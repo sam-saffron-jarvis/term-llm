@@ -1,6 +1,10 @@
 package schema
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+)
 
 func TestJSONSchemaToOpenResponsesParametersDoesNotApplyOpenAIStrictRules(t *testing.T) {
 	t.Parallel()
@@ -16,9 +20,7 @@ func TestJSONSchemaToOpenResponsesParametersDoesNotApplyOpenAIStrictRules(t *tes
 		},
 		"required": []interface{}{"optional"},
 	})
-	if err != nil {
-		t.Fatalf("ParseToolJSONSchemaMap: %v", err)
-	}
+	must.NoErr(t, err, "ParseToolJSONSchemaMap")
 
 	params := parsed.ToOpenResponsesParameters()
 	props := params["properties"].(map[string]interface{})
@@ -49,9 +51,7 @@ func TestJSONSchemaToOpenAIParametersAppliesStrictRules(t *testing.T) {
 		},
 		"required": []interface{}{"optional"},
 	})
-	if err != nil {
-		t.Fatalf("ParseToolJSONSchemaMap: %v", err)
-	}
+	must.NoErr(t, err, "ParseToolJSONSchemaMap")
 
 	params := parsed.ToOpenAIParameters(true)
 	props := params["properties"].(map[string]interface{})
@@ -92,9 +92,7 @@ func TestJSONSchemaToOpenAIParametersScrubsUnsupportedKeywords(t *testing.T) {
 		},
 		"$defs": map[string]interface{}{"value": map[string]interface{}{"type": "string"}},
 	})
-	if err != nil {
-		t.Fatalf("ParseToolJSONSchemaMap: %v", err)
-	}
+	must.NoErr(t, err, "ParseToolJSONSchemaMap")
 
 	params := parsed.ToOpenAIParameters(false)
 	assertNoUnsupportedOpenAIKeywords(t, params)

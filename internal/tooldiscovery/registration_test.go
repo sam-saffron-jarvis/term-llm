@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/mcp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type collisionLocalTool struct{ testLocalTool }
@@ -39,17 +40,11 @@ func TestRejectedCatalogueRegistrationIsNotDiscovered(t *testing.T) {
 			provider := mockprovider.NewMockProvider("collision")
 			eng := engine.NewEngine(provider, nil)
 			local := &collisionLocalTool{testLocalTool{name: target.Name}}
-			if err := eng.Tools().Register(local); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, eng.Tools().Register(local))
 			planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: mode, Strategy: "portable"}, manager, eng)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			req := core.Request{SessionID: "collision", Tools: []core.ToolSpec{local.Spec()}}
-			if _, err := planner.BeginRun(context.Background(), provider, &req, "collision-run"); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(planner.BeginRun(context.Background(), provider, &req, "collision-run")))
 			if hasTool(req.Tools, target.Name) || planner.CanActivateDeferredTool(target.Name) {
 				t.Fatal("rejected remote schema was advertised or force-activatable")
 			}
@@ -90,19 +85,13 @@ func TestDiscoveryCleanupRetainsReplacementOccupants(t *testing.T) {
 			provider := mockprovider.NewMockProvider("cleanup")
 			eng := engine.NewEngine(provider, nil)
 			planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred"}, manager, eng)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			req := core.Request{SessionID: "cleanup"}
-			if _, err := planner.BeginRun(context.Background(), provider, &req, "cleanup-run"); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(planner.BeginRun(context.Background(), provider, &req, "cleanup-run")))
 			local := &collisionLocalTool{testLocalTool{name: target.Name}}
 			search := &collisionLocalTool{testLocalTool{name: ToolSearchName}}
 			for _, tool := range []core.Tool{local, search} {
-				if err := eng.Tools().RegisterOverride(tool, "explicit host replacement"); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, eng.Tools().RegisterOverride(tool, "explicit host replacement"))
 			}
 			if cleanup == "catalogue removal" {
 				snapshot := *manager.CatalogueSnapshot()
@@ -129,16 +118,10 @@ func TestNativeDiscoveryRechecksInstalledOriginAndSchema(t *testing.T) {
 			provider := &nativeScriptProvider{supported: true}
 			eng := engine.NewEngine(provider, nil)
 			planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "native"}, manager, eng)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			req := core.Request{SessionID: "native-conflict"}
-			if _, err := planner.BeginRun(context.Background(), provider, &req, "native-conflict-run"); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := planner.PrepareTurn(context.Background(), provider, &req, "native-conflict-run", 0, 5); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(planner.BeginRun(context.Background(), provider, &req, "native-conflict-run")))
+			must.NoErr(t, must.ErrOf(planner.PrepareTurn(context.Background(), provider, &req, "native-conflict-run", 0, 5)))
 			call := core.ToolDiscoveryCall{ID: "discover", Arguments: json.RawMessage(`{"tool_names":["special_action"]}`)}
 			output, err := planner.ResolveNativeToolDiscovery(context.Background(), "native-conflict-run", call)
 			if err != nil || len(output.Tools) != 1 {
@@ -155,9 +138,7 @@ func TestNativeDiscoveryRechecksInstalledOriginAndSchema(t *testing.T) {
 				changed.Description = "another schema binding"
 				err = eng.Tools().RegisterDeferred(mcp.NewCatalogMCPTool(manager, changed))
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if planner.CanActivateDeferredTool(target.Name) || hasTool(planner.ActiveToolSpecs(req.SessionID), target.Name) {
 				t.Fatal("stale active/forced surface accepted a replacement binding")
 			}
@@ -165,9 +146,7 @@ func TestNativeDiscoveryRechecksInstalledOriginAndSchema(t *testing.T) {
 				t.Fatal("native child resolved to the replacement occupant")
 			}
 			rediscovered, err := planner.ResolveNativeToolDiscovery(context.Background(), "native-conflict-run", call)
-			if err != nil {
-				t.Fatalf("rediscovery failed the run: %v", err)
-			}
+			must.NoErr(t, err, "rediscovery failed the run")
 			for _, tool := range rediscovered.Tools {
 				if tool.Spec.Name == target.Name {
 					t.Fatal("native discovery re-advertised the replaced capability")
@@ -198,29 +177,19 @@ func TestPortableSearchCollisionCannotAcquirePlannerAllowance(t *testing.T) {
 			eng := engine.NewEngine(provider, nil)
 			local := &collisionLocalTool{testLocalTool{name: ToolSearchName}}
 			if !late {
-				if err := eng.Tools().Register(local); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, eng.Tools().Register(local))
 			}
 			planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "portable"}, manager, eng)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			req := core.Request{SessionID: "portable-conflict"}
 			_, err = planner.BeginRun(context.Background(), provider, &req, "portable-conflict-run")
 			if late {
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := planner.PrepareTurn(context.Background(), provider, &req, "portable-conflict-run", 0, 5); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
+				must.NoErr(t, must.ErrOf(planner.PrepareTurn(context.Background(), provider, &req, "portable-conflict-run", 0, 5)))
 				if !planner.AllowsPlannerTool("portable-conflict-run", ToolSearchName) {
 					t.Fatal("valid planner tool lacks its run allowance")
 				}
-				if err := eng.Tools().RegisterOverride(local, "host replacement"); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, eng.Tools().RegisterOverride(local, "host replacement"))
 				if planner.AllowsPlannerTool("portable-conflict-run", ToolSearchName) {
 					t.Fatal("colliding local tool inherited the planner exception")
 				}
@@ -244,9 +213,7 @@ func TestIdenticalCatalogueRefreshKeepsDiscoveryBindingGeneration(t *testing.T) 
 	manager := startDiscoveryTestManager(t)
 	eng := engine.NewEngine(mockprovider.NewMockProvider("refresh"), nil)
 	planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred"}, manager, eng)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	target := discoveryCollisionTarget(t, manager)
 	before, _ := eng.Tools().BindingGeneration(target.Name)
 	planner.syncCatalogue(manager.CatalogueSnapshot())
@@ -260,9 +227,7 @@ func TestLateStartupSnapshotCannotRemoveNewerTools(t *testing.T) {
 	manager := startDiscoveryTestManager(t)
 	eng := engine.NewEngine(mockprovider.NewMockProvider("late"), nil)
 	planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred"}, manager, eng)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	target := discoveryCollisionTarget(t, manager)
 	planner.syncCatalogue(&mcp.CatalogueSnapshot{})
 	if !planner.CanActivateDeferredTool(target.Name) {

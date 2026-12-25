@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/ui"
 )
@@ -33,13 +34,11 @@ func TestAskProgressiveRunnerSinkAccountsGuardianUsage(t *testing.T) {
 func TestAskProgressiveBridge_PropagatesSteeringID(t *testing.T) {
 	bridge := NewProgressiveBridge(ui.DefaultStreamBufferSize)
 
-	if err := bridge.HandleEvent(core.Event{
+	must.NoErr(t, bridge.HandleEvent(core.Event{
 		Type:       core.EventSteering,
 		Text:       "keep sleeping",
 		SteeringID: "bridge-steer-1",
-	}); err != nil {
-		t.Fatalf("HandleEvent() error = %v", err)
-	}
+	}), "HandleEvent() error")
 
 	ev := <-bridge.Events()
 	if ev.Type != ui.StreamEventSteering {
@@ -105,9 +104,7 @@ func TestAskProgressiveBridge_StopUnblocksProducerAfterConsumerWriteError(t *tes
 
 func TestAskProgressiveBridgeAccountsCacheWarming(t *testing.T) {
 	bridge := NewProgressiveBridge(2)
-	if err := bridge.HandleEvent(core.Event{Type: core.EventCacheKeepalive, Model: "warm-model", Use: &core.Usage{InputTokens: 10, CachedInputTokens: 9000}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, bridge.HandleEvent(core.Event{Type: core.EventCacheKeepalive, Model: "warm-model", Use: &core.Usage{InputTokens: 10, CachedInputTokens: 9000}}))
 	if got := <-bridge.Events(); got.Type != ui.StreamEventCacheKeepalive || got.Model != "warm-model" || got.CachedTokens != 9000 {
 		t.Errorf("event = %+v", got)
 	}

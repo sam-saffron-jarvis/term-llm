@@ -10,14 +10,13 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/fileprivacy"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestStartupOptions(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	configDir, err := os.UserConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, test := range []struct {
 		name, host, origin, want string
 		auto, fail               bool
@@ -41,9 +40,7 @@ func TestStartupOptions(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if opts.PublicURL != test.want || opts.autoBootstrap != test.auto || opts.StateDir != filepath.Join(configDir, "term-llm", "proxy") {
 				t.Fatalf("unexpected defaults: %+v", opts)
 			}
@@ -53,38 +50,24 @@ func TestStartupOptions(t *testing.T) {
 
 func TestAutomaticLocalBootstrapLifecycle(t *testing.T) {
 	opts, err := startupOptions(Options{Host: "127.0.0.1", Port: 8082, StateDir: filepath.Join(t.TempDir(), "private state's directory")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer s.Close()
 	path := s.passkey.generatedBootstrap
 	secret, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	decoded, err := hex.DecodeString(strings.TrimSpace(string(secret)))
 	if err != nil || len(decoded) != 32 {
 		t.Fatalf("bootstrap must have 256 random bits: %v", err)
 	}
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := fileprivacy.CheckFile(info); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, fileprivacy.CheckFile(info))
 	// The generated secret uses the same one-use exchange as operator files.
 	token, err := s.passkey.bootstrap.Verify(secret)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.passkey.bootstrap.Authenticate(token.Token); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(s.passkey.bootstrap.Authenticate(token.Token)))
 	if _, err := s.passkey.bootstrap.Verify(secret); err == nil {
 		t.Fatal("bootstrap secret reused")
 	}
@@ -99,21 +82,15 @@ func TestAutomaticLocalBootstrapLifecycle(t *testing.T) {
 	if strings.Contains(text, strings.TrimSpace(string(secret))) {
 		t.Fatal("secret printed to startup output")
 	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("temporary bootstrap file retained: %v", err)
 	}
 	restarted, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer restarted.Close()
 	fresh, err := os.ReadFile(restarted.passkey.generatedBootstrap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if bytes.Equal(secret, fresh) {
 		t.Fatal("restart rearmed old enrollment secret")
 	}
@@ -126,9 +103,7 @@ func TestAutomaticBootstrapDoesNotReplaceOperatorProvisioning(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			opts, err := startupOptions(Options{Host: test.host, Port: 8082, PublicURL: test.origin, StateDir: filepath.Join(t.TempDir(), "state")})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if _, err := Open(opts); err == nil || !strings.Contains(err.Error(), "--passkey-bootstrap-token-file") {
 				t.Fatalf("remote setup must require explicit bootstrap: %v", err)
 			}
@@ -136,18 +111,12 @@ func TestAutomaticBootstrapDoesNotReplaceOperatorProvisioning(t *testing.T) {
 	}
 	s, opts := passkeyFixture(t)
 	bootstrapPasskey(t, newPasskeyBrowser(t, s))
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 	opts.PasskeyBootstrapTokenFile = ""
 	opts, err := startupOptions(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	restarted, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer restarted.Close()
 	if restarted.passkey.generatedBootstrap != "" || restarted.passkey.bootstrap.Enabled() {
 		t.Fatal("enrolled proxy reenabled bootstrap")
@@ -164,9 +133,7 @@ func TestRunLocalOnboarding(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	var out bytes.Buffer
-	if err := Run(ctx, Options{Port: 0}, &out); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Run(ctx, Options{Port: 0}, &out))
 	if !strings.Contains(out.String(), "http://localhost:") || strings.Contains(out.String(), "localhost:0/") {
 		t.Fatal(out.String())
 	}
@@ -179,25 +146,15 @@ func TestRunLocalOnboarding(t *testing.T) {
 
 func TestLocalEnrollmentSurvivesRestartWithoutNewBootstrap(t *testing.T) {
 	opts, err := startupOptions(Options{Host: "127.0.0.1", Port: 8082, StateDir: filepath.Join(t.TempDir(), "state")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer s.Close()
 	_, credential := localAssertionCredential(t)
-	if _, err := s.passkey.store.CommitFirstCredential(credential, "My laptop"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.passkey.store.CommitFirstCredential(credential, "My laptop")))
+	must.NoErr(t, s.Close())
 	restarted, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer restarted.Close()
 	if restarted.passkey.generatedBootstrap != "" || restarted.passkey.bootstrap.Enabled() {
 		t.Fatal("enrolled local startup generated another bootstrap secret")
@@ -209,9 +166,7 @@ func TestLocalEnrollmentSurvivesRestartWithoutNewBootstrap(t *testing.T) {
 
 func TestBootstrapFileCleanupOnStartupFailure(t *testing.T) {
 	opts, err := startupOptions(Options{Host: "127.0.0.1", Port: 8082, StateDir: filepath.Join(t.TempDir(), "state"), ConfigFile: "missing-config.yaml"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if s, err := Open(opts); err == nil {
 		s.Close()
 		t.Fatal("expected configuration error")
@@ -222,36 +177,24 @@ func TestBootstrapFileCleanupOnStartupFailure(t *testing.T) {
 	}
 	opts.ConfigFile = ""
 	s, err := Open(opts)
-	if err != nil {
-		t.Fatalf("failed startup retained auth lock: %v", err)
-	}
+	must.NoErr(t, err, "failed startup retained auth lock")
 	defer s.Close()
 }
 
 func TestLocalExplicitBootstrapFileRemainsOperatorOwned(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "operator-bootstrap")
-	if err := os.WriteFile(path, []byte(hostSecret), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(hostSecret), 0600))
 	opts, err := startupOptions(Options{Host: "127.0.0.1", Port: 8082, StateDir: filepath.Join(dir, "state"), PasskeyBootstrapTokenFile: path})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer s.Close()
 	if s.passkey.generatedBootstrap != "" {
 		t.Fatal("explicit secret replaced")
 	}
-	if _, err := s.passkey.bootstrap.Verify([]byte(hostSecret)); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.passkey.bootstrap.Verify([]byte(hostSecret))))
+	must.NoErr(t, s.Close())
 	contents, err := os.ReadFile(path)
 	if err != nil || string(contents) != hostSecret {
 		t.Fatalf("operator secret changed: %v", err)
@@ -271,9 +214,7 @@ func TestProxyStartupIsConcise(t *testing.T) {
 			s := testService(t)
 			s.opts.PublicURL = "http://localhost:8082"
 			if test.debug {
-				if err := s.setPayloadDebugEnabled(true); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, s.setPayloadDebugEnabled(true))
 			}
 			var out bytes.Buffer
 			s.printStartup(&out, "127.0.0.1:8082")

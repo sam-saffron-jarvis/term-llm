@@ -14,6 +14,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"modernc.org/sqlite"
 )
 
@@ -25,9 +26,7 @@ func rollupFixture(t *testing.T) *sql.DB {
 func rollupFixtureAt(t *testing.T, path string) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { db.Close() })
 	execRollup(t, db, `CREATE TABLE money_history(request_id TEXT PRIMARY KEY,started INTEGER NOT NULL,caller TEXT NOT NULL,route TEXT NOT NULL,data TEXT NOT NULL);
  CREATE INDEX money_history_started ON money_history(started,request_id);`+RollupSchemaV12+SpendSchemaV17)
@@ -35,9 +34,7 @@ func rollupFixtureAt(t *testing.T, path string) *sql.DB {
 }
 func execRollup(t *testing.T, db *sql.DB, q string, args ...any) {
 	t.Helper()
-	if _, err := db.Exec(q, args...); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(q, args...)))
 }
 func warmAll(t *testing.T, db *sql.DB) {
 	t.Helper()
@@ -48,18 +45,14 @@ func warmAll(t *testing.T, db *sql.DB) {
 func stageTestSlot(t *testing.T, db *sql.DB) *StagedSlot {
 	t.Helper()
 	stage, err := StageSlot(t.Context(), db, time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return stage
 }
 func persistTestSlot(t *testing.T, db *sql.DB, stage *StagedSlot) {
 	t.Helper()
 	// This is correctness coverage, not a CPU/disk performance test. Use
 	// the same chunked writer, with test cancellation but no per-chunk clock.
-	if _, err := stage.persist(t.Context(), db, 0); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(stage.persist(t.Context(), db, 0)))
 }
 func fixtureMoney(seed int) MoneyRecord {
 	amount := int64(1 + seed%700)
@@ -85,9 +78,7 @@ func fixtureMoney(seed int) MoneyRecord {
 func insertRollup(t *testing.T, db *sql.DB, id string, stamp int64, seed int) {
 	t.Helper()
 	data, err := json.Marshal(fixtureMoney(seed))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	execRollup(t, db, "INSERT INTO money_history VALUES(?,?,'fallback-client','fallback-route',?)", id, stamp, string(data))
 }
 
@@ -113,26 +104,18 @@ func TestTimelineRollupRawParity(t *testing.T) {
 	var checks []check
 	for _, zone := range []string{"Australia/Sydney", "America/New_York", "Asia/Kolkata", "Asia/Kathmandu"} {
 		loc, err := time.LoadLocation(zone)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		now := time.Date(2026, 11, 1, 13, 7, 0, 500000, loc)
 		for _, sel := range []Selection{{Range: "today"}, {Range: "7d"}, {Range: "custom", From: "2026-10-29", To: "2026-10-31"}, {Range: "custom", From: "2026-08-30", To: "2026-11-01"}} {
 			for _, group := range []string{"total", "model", "provider", "client"} {
 				for _, scope := range []Scope{nil, {"client": "d1\x00tag1", "provider": "p1"}, {"model": "model:"}} {
 					chart, err := sel.Calendar(now, loc)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					want, err := Read(t.Context(), db, chart, group, scope)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					// Read mutates the supplied bucket slice.
 					chart, err = sel.Calendar(now, loc)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					checks = append(checks, check{chart, group, scope, want})
 				}
 			}
@@ -162,9 +145,7 @@ func TestTimelineRollupInvalidationAndWarmerRace(t *testing.T) {
 	cv := func() Response {
 		chart, _ := New(now, time.UTC, "today")
 		got, err := Read(t.Context(), db, chart, "total", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return got
 	}
 	compareAfterWarm := func(got Response) {
@@ -202,9 +183,7 @@ func TestTimelineColdReadRejectsCombinedBudgetBeforeFetchingData(t *testing.T) {
 	db := rollupFixture(t)
 	now := time.Date(2026, 11, 30, 1, 1, 0, 0, time.UTC)
 	chart, err := New(now, time.UTC, "today")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	prev, _ := chart.PreviousWindow()
 	// Neither window is individually over budget. Include rows in each dirty
 	// window's full slots and partial end, as well as rows past the cutoff.
@@ -220,9 +199,7 @@ func TestTimelineColdReadRejectsCombinedBudgetBeforeFetchingData(t *testing.T) {
 	// decoder-first read fails authorization instead of returning ErrWarming.
 	db.SetMaxOpenConns(1)
 	conn, err := db.Conn(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = conn.Raw(func(raw any) error {
 		return raw.(sqlite.AuthorizerRegisterer).RegisterAuthorizer(func(action sqlite.AuthorizerActionCode, table, column, _, _ string) sqlite.AuthorizerReturnCode {
 			if action == sqlite.AuthRead && table == "money_history" && column == "data" {
@@ -232,9 +209,7 @@ func TestTimelineColdReadRejectsCombinedBudgetBeforeFetchingData(t *testing.T) {
 		})
 	})
 	conn.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := Read(t.Context(), db, chart, "total", nil); !errors.Is(err, ErrWarming) {
 		t.Fatalf("cold raw budget: got %v, want ErrWarming without JSON access", err)
 	}
@@ -244,9 +219,7 @@ func TestTimelineRawPreflightUsesCoveringIndex(t *testing.T) {
 	db := rollupFixture(t)
 	for _, from := range []string{edgeRawFrom, dirtyRawFrom} {
 		rows, err := db.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+countRaw+from+limitRaw, 1, 10, 20)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var plan string
 		for rows.Next() {
 			var id, parent, unused int
@@ -258,9 +231,7 @@ func TestTimelineRawPreflightUsesCoveringIndex(t *testing.T) {
 			plan += detail + "\n"
 		}
 		rows.Close()
-		if err := rows.Err(); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, rows.Err())
 		if !strings.Contains(plan, "USING COVERING INDEX money_history_started (started>? AND started<?)") {
 			t.Fatalf("expected a covering timestamp seek, got:\n%s", plan)
 		}
@@ -271,33 +242,21 @@ func TestTimelineRollupSQLIntegerOverflowDoesNotFailRead(t *testing.T) {
 	db := rollupFixture(t)
 	const slot = 1_900_000
 	data, err := json.Marshal(MoneyRecord{Money: pricing.Money{Billing: "pay_as_you_go", Kind: "charged", Currency: "USD", Source: "fixture", AsOf: "2026-10-12", Amount: new(maxMoneyMicros)}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tx, err := db.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer tx.Rollback()
 	for i := range 1030 {
 		// Distinct clients give every row a price at the JSON limit. The model
 		// grouping exceeds SQLite's int64 range as well as the JSON money limit.
-		if _, err := tx.Exec(`INSERT INTO money_history VALUES(?,?,?,'p',?)`, i, slot*SlotMillis, i, string(data)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(tx.Exec(`INSERT INTO money_history VALUES(?,?,?,'p',?)`, i, slot*SlotMillis, i, string(data))))
 	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tx.Commit())
 	warmAll(t, db)
 	chart, err := New(time.UnixMilli(slot*SlotMillis).Add(time.Hour), time.UTC, "today")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got, err := Read(t.Context(), db, chart, "model", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var count int64
 	for _, b := range got.Buckets {
 		for _, s := range b.Series {

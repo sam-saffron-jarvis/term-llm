@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func sourceFixture(t *testing.T) string {
@@ -44,12 +46,8 @@ func sourceFixture(t *testing.T) string {
 
 func writeSource(t *testing.T, name, content string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(name, []byte(content), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(name), 0755))
+	must.NoErr(t, os.WriteFile(name, []byte(content), 0600))
 }
 
 func fixtureGit(t *testing.T, args ...string) {
@@ -62,9 +60,7 @@ func fixtureGit(t *testing.T, args ...string) {
 func TestDiscoveryExcludesScratchBeforeGoList(t *testing.T) {
 	sourceFixture(t)
 	pkgs, err := listPackages()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var got []string
 	for _, p := range pkgs {
 		got = append(got, p.Dir)
@@ -73,16 +69,12 @@ func TestDiscoveryExcludesScratchBeforeGoList(t *testing.T) {
 		t.Fatalf("packages %v; want %v", got, want)
 	}
 	mods, paths, err := nestedModules()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !reflect.DeepEqual(mods, []string{"internal/reflow"}) || paths["internal/reflow"] != "example.test/reflow" {
 		t.Fatalf("nested modules %v %v", mods, paths)
 	}
 	files, err := repositoryGoFiles()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !contains(files, "internal/reflow/reflow.go") || !contains(files, "internal/new/new_test.go") {
 		t.Fatalf("missing owned files: %v", files)
 	}
@@ -94,9 +86,7 @@ func TestDiscoveryExcludesScratchBeforeGoList(t *testing.T) {
 	// Exercise production full-mode discovery without running build/test/format
 	// against any fixture source (especially the deliberately malformed scratch).
 	var stdout, stderr bytes.Buffer
-	if err := execute(true, "unused", true, &stdout, &stderr); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, execute(true, "unused", true, &stdout, &stderr))
 	for _, forbidden := range []string{"tmp/", "node_modules/", "./...", "gofmt -l .\n"} {
 		if strings.Contains(stdout.String(), forbidden) {
 			t.Fatalf("full plan includes %q:\n%s", forbidden, &stdout)
@@ -167,13 +157,9 @@ func TestTestArgsRejectExplicitScratch(t *testing.T) {
 func TestDiscoveredTestOnlyPackagesRemainCheckedButNotBuilt(t *testing.T) {
 	sourceFixture(t)
 	pkgs, err := listPackages()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	files, err := repositoryGoFiles()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	plan := BuildPlan(Input{All: true, Pkgs: pkgs, GoFiles: files})
 	for _, step := range plan.Steps {
 		switch step.Name {

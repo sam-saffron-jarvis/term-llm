@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 // Presets keep their profile's authentication, billing, transport and custody
@@ -127,9 +129,7 @@ func TestRoutePresetsCompileAndForwardNativeCredentials(t *testing.T) {
 				return // Template: the operator supplies the server URL.
 			}
 			target, err := url.Parse(preset.Upstream)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if target.Scheme != "https" && preset.Billing != "local" {
 				t.Fatal("unexpected insecure preset")
 			}
@@ -147,9 +147,7 @@ func TestRoutePresetsCompileAndForwardNativeCredentials(t *testing.T) {
 				}
 				return
 			}
-			if _, err := compile(fixtureProviders(Config{Routes: []Route{r}}), 1, materials); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(compile(fixtureProviders(Config{Routes: []Route{r}}), 1, materials)))
 			const suffix = "chat/completions"
 			var requests atomic.Int32
 			token := ""
@@ -191,8 +189,7 @@ func TestRoutePresetsCompileAndForwardNativeCredentials(t *testing.T) {
 			token = caller(t, s, r.Name)
 			req := httptest.NewRequest(http.MethodPost, r.LocalPrefix+suffix+"?alt=sse", strings.NewReader(`{"model":"test"}`))
 			req.Header.Set(r.CallerAuth.Header, r.CallerAuth.Prefix+token)
-			result := httptest.NewRecorder()
-			s.ServeHTTP(result, req)
+			result := webtest.Serve(s.ServeHTTP, req)
 			if result.Code != 200 || result.Body.String() != "data: {}\n\n" || requests.Load() != 1 {
 				t.Fatalf("forwarding failed: %d %s", result.Code, result.Body.String())
 			}
@@ -202,9 +199,7 @@ func TestRoutePresetsCompileAndForwardNativeCredentials(t *testing.T) {
 
 func TestRoutePresetsRequireAuthenticatedState(t *testing.T) {
 	s := testService(t)
-	if result := adminRequest(s, "GET", "state", nil, nil, ""); result.Code != http.StatusUnauthorized {
-		t.Fatal(result.Code)
-	}
+	webtest.Status(t, adminRequest(s, "GET", "state", nil, nil, ""), http.StatusUnauthorized)
 	cookie, csrf := loginAdmin(t, s)
 	result := adminRequest(s, "GET", "state", nil, cookie, csrf)
 	var state struct {

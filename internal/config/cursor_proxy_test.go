@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCursorProxyBlocksAPIKeyExchangeWithoutFallingBackToDirect(t *testing.T) {
@@ -23,9 +24,7 @@ func TestCursorProxyBlocksAPIKeyExchangeWithoutFallingBackToDirect(t *testing.T)
 			} else {
 				cfg.Proxy.Providers = []string{"cursor-bin"}
 			}
-			if err := cfg.materializeProxy(nil); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, cfg.materializeProxy(nil))
 			pc := cfg.Providers["cursor-bin"]
 			err := pc.ResolveForInference()
 			if mode == "direct" {

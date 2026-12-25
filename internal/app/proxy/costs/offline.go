@@ -9,17 +9,6 @@ import (
 	"github.com/term-llm/term-llm/internal/usage"
 )
 
-// finishRequestMoney keeps explicit owner cards authoritative, including a card
-// that cannot price a cache component. Plan comparisons are kept outside actual
-// billing; bundled fallback never fills a card's holes or overrides a charge.
-func finishRequestMoney(in pricing.MoneyInput, route providerplan.Route, observed *usagetap.ObservedUsage, rates []pricing.MoneyRate) pricing.Money {
-	return finishRequestMoneyUsingCatalog(in, route, observed, rates, nil)
-}
-
-func finishRequestMoneyUsingCatalog(in pricing.MoneyInput, route providerplan.Route, observed *usagetap.ObservedUsage, rates []pricing.MoneyRate, catalog catalogMoney) pricing.Money {
-	return finishRequestMoneyWithEvidence(in, route, observed, rates, catalog, moneyRequestEvidence{})
-}
-
 func finishRequestMoneyWithEvidence(in pricing.MoneyInput, route providerplan.Route, observed *usagetap.ObservedUsage, rates []pricing.MoneyRate, catalog catalogMoney, evidence moneyRequestEvidence) pricing.Money {
 	if in.Billing == "plan" && !in.RefusedBeforeDispatch {
 		money := pricing.CalculateMoney(in, nil)

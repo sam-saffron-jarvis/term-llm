@@ -19,7 +19,23 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
+
+func (e *widgetEntry) process() *os.Process {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.processLocked()
+}
+
+func (e *widgetEntry) processLocked() *os.Process {
+	if e.owned == nil || e.owned.Cmd() == nil {
+		return nil
+	}
+	return e.owned.Cmd().Process
+}
 
 func TestWidgetStopSerializesConcurrentRestart(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -48,9 +64,7 @@ func TestWidgetStopSerializesConcurrentRestart(t *testing.T) {
 	}
 	m.entries[e.manifest.Mount] = e
 
-	if err := m.ensureRunning(e); err != nil {
-		t.Fatalf("start initial widget: %v", err)
-	}
+	must.NoErr(t, m.ensureRunning(e), "start initial widget")
 	defer e.stopProcess()
 
 	e.mu.Lock()
@@ -97,9 +111,7 @@ func TestWidgetStopSerializesConcurrentRestart(t *testing.T) {
 	}
 	select {
 	case err := <-startDone:
-		if err != nil {
-			t.Fatalf("start replacement widget: %v", err)
-		}
+		must.NoErr(t, err, "start replacement widget")
 	case <-time.After(2 * time.Second):
 		t.Fatal("replacement did not start after old process exited")
 	}
@@ -123,9 +135,7 @@ func TestWidgetStopSerializesConcurrentRestart(t *testing.T) {
 	}
 
 	socketPath := filepath.Join(socketRuntimeDir, e.manifest.ID+".sock")
-	if _, err := os.Stat(socketPath); err != nil {
-		t.Fatalf("replacement socket is unavailable: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(socketPath)), "replacement socket is unavailable")
 
 	rr := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/widgets/restart-widget/", nil)
@@ -192,9 +202,7 @@ func TestManagerProxyStripsCredentials(t *testing.T) {
 	}))
 	defer upstream.Close()
 	target, err := url.Parse(upstream.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	m := &Manager{entries: map[string]*widgetEntry{
 		"example": {
 			manifest: &Manifest{ID: "example", Mount: "example"},
@@ -211,9 +219,7 @@ func TestManagerProxyStripsCredentials(t *testing.T) {
 	originalHeaders := req.Header.Clone()
 	rec := httptest.NewRecorder()
 	m.Proxy("example", rec, req)
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("status = %d body=%q", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusNoContent)
 	for name, values := range originalHeaders {
 		if got := req.Header.Values(name); !slices.Equal(got, values) {
 			t.Errorf("original %s changed: got %q, want %q", name, got, values)
@@ -233,9 +239,7 @@ func TestManagerProxyForwardsRequestSpecificPublicPrefix(t *testing.T) {
 	}))
 	defer upstream.Close()
 	target, err := url.Parse(upstream.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	m := &Manager{
 		basePath: "/chat",
 		entries: map[string]*widgetEntry{
@@ -254,9 +258,7 @@ func TestManagerProxyForwardsRequestSpecificPublicPrefix(t *testing.T) {
 	req.Header.Set("X-Forwarded-Proto", "https")
 	req.Header.Set("Forwarded", `host=evil.example;proto=http`)
 	m.Proxy("memory", rec, req)
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("status = %d body=%q", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusNoContent)
 	if gotPrefix != "/hub/node/jarvis/widgets/memory" {
 		t.Fatalf("widget X-Forwarded-Prefix = %q, want /hub/node/jarvis/widgets/memory", gotPrefix)
 	}
@@ -393,9 +395,7 @@ func TestManagerReapIdleKeepsActiveProxyRequest(t *testing.T) {
 	defer releaseOnce.Do(func() { close(release) })
 
 	targetURL, err := url.Parse(upstream.URL)
-	if err != nil {
-		t.Fatalf("parse upstream URL: %v", err)
-	}
+	must.NoErr(t, err, "parse upstream URL")
 
 	m := &Manager{
 		basePath: "/chat",
@@ -469,9 +469,7 @@ func TestManagerReapIdleKeepsActiveProxyRequest(t *testing.T) {
 	releaseOnce.Do(func() { close(release) })
 	select {
 	case err := <-errCh:
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	case <-time.After(2 * time.Second):
 		t.Fatal("proxy request did not finish")
 	}

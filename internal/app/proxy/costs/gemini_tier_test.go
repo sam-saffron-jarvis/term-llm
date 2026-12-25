@@ -3,7 +3,6 @@ package costs
 import (
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +11,8 @@ import (
 	"github.com/term-llm/term-llm/internal/app/proxy/providerplan"
 	"github.com/term-llm/term-llm/internal/app/proxy/requesthistory"
 	"github.com/term-llm/term-llm/internal/app/proxy/requestmeta"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 const geminiRoot = "https://generativelanguage.googleapis.com/v1beta"
@@ -28,26 +29,17 @@ func geminiExchange(t *testing.T, route providerplan.Route, model, requested, se
 		tier = `,"serviceTier":"` + served + `"`
 	}
 	path := "/models/" + model + ":streamGenerateContent"
-	req := httptest.NewRequest("POST", route.Upstream+path, strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON("POST", route.Upstream+path, body)
 	o := requestmeta.New(req.Body, req.Context(), req.Method, req.URL.Path, path, "gemini", route.Upstream, req.Header, req.ContentLength)
-	if _, err := io.Copy(io.Discard, o); err != nil {
-		t.Fatal(err)
-	}
-	if err := o.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(io.Copy(io.Discard, o)))
+	must.NoErr(t, o.Close())
 	meta := o.Finalize()
 	rec := &requesthistory.Record{Started: at.UnixMilli(), Outcome: "complete", Status: http.StatusOK, RequestMeta: &meta}
 	resp := &http.Response{Request: req, StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(
 		`data: {"modelVersion":"` + model + `","usageMetadata":{"promptTokenCount":1000000,"cachedContentTokenCount":200000,"candidatesTokenCount":60000,"thoughtsTokenCount":40000,"totalTokenCount":1100000` + tier + `}}` + "\n\n"))}
 	ObserveResponseUsage(route, resp, rec)
-	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-		t.Fatal(err)
-	}
-	if err := resp.Body.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(io.Copy(io.Discard, resp.Body)))
+	must.NoErr(t, resp.Body.Close())
 	return rec
 }
 

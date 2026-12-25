@@ -14,6 +14,9 @@ import (
 	"github.com/term-llm/term-llm/internal/filetrack"
 	"github.com/term-llm/term-llm/internal/gitdiff"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/worktree"
 )
 
@@ -22,26 +25,14 @@ func TestSessionFileChangesGitScopes(t *testing.T) {
 	ctx := context.Background()
 	repo := newGitRepoForBindingTest(t)
 	path := filepath.Join(repo, "scope-test.md")
-	if err := os.WriteFile(path, []byte("staged\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("staged\n"), 0o644))
 	runGitForBindingTest(t, repo, "add", "scope-test.md")
-	if err := os.WriteFile(path, []byte("working\nextra\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("working\nextra\n"), 0o644))
 
-	sessions, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { sessions.Close() })
-	if err := sessions.Create(ctx, &session.Session{ID: "git-session", CWD: repo, CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	sessions := sessiontest.New(t)
+	must.NoErr(t, sessions.Create(ctx, &session.Session{ID: "git-session", CWD: repo, CreatedAt: time.Now(), UpdatedAt: time.Now()}))
 	files, err := filetrack.Open(filepath.Join(t.TempDir(), "files.db"), filetrack.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { files.Close() })
 	srv := &serveServer{store: sessions, fileTrackStoreFn: func() *filetrack.Store { return files }}
 
@@ -74,8 +65,7 @@ func TestSessionFileChangesGitScopes(t *testing.T) {
 			}
 
 			req := httptest.NewRequest(http.MethodGet, "/v1/sessions/git-session/file-changes/content?scope="+tc.scope+"&path="+path+"&side=after", nil)
-			rr := httptest.NewRecorder()
-			srv.handleSessionByID(rr, req)
+			rr := webtest.Serve(srv.handleSessionByID, req)
 			want := "working\nextra\n"
 			if tc.scope == filechanges.ScopeStaged {
 				want = "staged\n"
@@ -107,39 +97,27 @@ func TestSessionGitRepoUsesBoundWorktreeCheckout(t *testing.T) {
 	srv, store := newServeProjectTestServer(t)
 	mainRepo := newGitRepoForBindingTest(t)
 	project := &session.Project{Name: "Worktree project", CanonicalDir: mainRepo}
-	if err := store.CreateProject(ctx, project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, project))
 	managed, err := worktree.Create(ctx, mainRepo, worktree.CreateOptions{Name: "diff-scope"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	mainOnly := filepath.Join(mainRepo, "main-only.txt")
 	worktreeOnly := filepath.Join(managed.Dir, "worktree-only.txt")
-	if err := os.WriteFile(mainOnly, []byte("main\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(worktreeOnly, []byte("worktree\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(mainOnly, []byte("main\n"), 0o644))
+	must.NoErr(t, os.WriteFile(worktreeOnly, []byte("worktree\n"), 0o644))
 	now := time.Now()
 	sess := &session.Session{
 		ID: "worktree-session", ProjectID: project.ID, CWD: managed.Dir, WorktreeDir: managed.Dir,
 		CreatedAt: now, UpdatedAt: now,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 
 	repo, ok := srv.fileChangesFeature().SessionGitRepo(ctx, sess.ID)
 	if !ok {
 		t.Fatal("bound worktree was not recognized as a Git checkout")
 	}
 	changes, err := repo.List(ctx, gitdiff.ScopeUncommitted)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(changes) != 1 || changes[0].Path != worktreeOnly {
 		t.Fatalf("worktree changes = %#v, want only %q", changes, worktreeOnly)
 	}

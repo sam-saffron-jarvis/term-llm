@@ -6,15 +6,15 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRunAttemptBoundsAddedRendering(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRR(okBackend(), Options{Budget: 50 * time.Millisecond})
 		attempt, err := r.Begin(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		release := make(chan struct{})
 		done := make(chan struct{})
 		started := time.Now()

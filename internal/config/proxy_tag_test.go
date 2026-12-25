@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestProxyTagMaterializesGlobalAndNativeBindings(t *testing.T) {
@@ -49,9 +50,7 @@ providers:
       token: ${TAG_TEST_NATIVE_TOKEN}
 `)
 		cfg, err := LoadWithoutCredentials()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if cfg.Proxy.Tag != tag || cfg.Proxy.Token != "${TAG_TEST_PROXY_TOKEN}" {
 			t.Fatal("materialization did not preserve the tag and credential reference")
 		}
@@ -74,19 +73,13 @@ func TestProxyTagOnlyConfigRoundTrips(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", home)
 	writeTestConfig(t, home, "proxy:\n  tag: laptop-1\n")
 	cfg, err := LoadWithoutCredentials()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cfg.Proxy.Tag != "laptop-1" || cfg.Proxy.URL != "" {
 		t.Fatal("tag-only config did not load without a proxy URL")
 	}
-	if err := Save(cfg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Save(cfg))
 	saved, err := LoadWithoutCredentials()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if saved.Proxy.Tag != cfg.Proxy.Tag {
 		t.Fatal("saving a tag-only config lost the tag")
 	}

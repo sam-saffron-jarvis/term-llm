@@ -26,6 +26,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const testToken = "sk-tlp-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -33,22 +34,16 @@ const testToken = "sk-tlp-0123456789abcdef0123456789abcdef0123456789abcdef012345
 func testCIDR(t *testing.T, raw string) *net.IPNet {
 	t.Helper()
 	_, network, err := net.ParseCIDR(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return network
 }
 
 func testCA(t *testing.T, hosts ...string) []byte {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	now := time.Now()
 	if len(hosts) == 0 {
 		hosts = []string{"api.anthropic.com", "platform.claude.com"}
@@ -69,9 +64,7 @@ func testCA(t *testing.T, hosts ...string) []byte {
 		ExcludedIPRanges:            []*net.IPNet{testCIDR(t, "0.0.0.0/0"), testCIDR(t, "::/0")},
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
 
@@ -95,18 +88,14 @@ func metadataServer(t *testing.T) *httptest.Server {
 func fakeClaude(t *testing.T, dir, body string) string {
 	t.Helper()
 	path := filepath.Join(dir, "claude")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("#!/bin/sh\n"+body), 0o700))
 	return path
 }
 
 func envMap(t *testing.T, path string) map[string]string {
 	t.Helper()
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	values := map[string]string{}
 	for _, line := range strings.Split(string(data), "\n") {
 		if key, value, ok := strings.Cut(line, "="); ok {
@@ -138,17 +127,11 @@ env > "$ENV_FILE"
 exit 0
 `)
 	homeClaude := filepath.Join(home, ".claude")
-	if err := os.Mkdir(homeClaude, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(homeClaude, 0o700))
 	settingsBefore := []byte(`{"model":"sonnet","env":{"CLAUDE_CODE_OAUTH_TOKEN":"real-login"}}`)
 	credentialsBefore := []byte(`{"accessToken":"real-credential"}`)
-	if err := os.WriteFile(filepath.Join(homeClaude, "settings.json"), settingsBefore, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(homeClaude, ".credentials.json"), credentialsBefore, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(homeClaude, "settings.json"), settingsBefore, 0o600))
+	must.NoErr(t, os.WriteFile(filepath.Join(homeClaude, ".credentials.json"), credentialsBefore, 0o600))
 	env := []string{
 		"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CACHE_HOME=" + cache,
 		"ARGS_FILE=" + argsPath, "ENV_FILE=" + envPath, "PRESERVED=yes",
@@ -169,9 +152,7 @@ exit 0
 		t.Fatalf("run: %v (stderr %q)", err, errOut.String())
 	}
 	args, err := os.ReadFile(argsPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if string(args) != "--resume\n-p\nhello world\n" {
 		t.Fatalf("native arguments = %q", args)
 	}
@@ -183,9 +164,7 @@ exit 0
 		t.Fatal("unrelated environment was not preserved")
 	}
 	expectedState, err := proxyclient.ClaudeNativeStateDir(root, testToken)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if values["CLAUDE_CONFIG_DIR"] != expectedState || values["ANTHROPIC_CONFIG_DIR"] != expectedState {
 		t.Fatalf("native config dirs = %q/%q", values["CLAUDE_CONFIG_DIR"], values["ANTHROPIC_CONFIG_DIR"])
 	}
@@ -231,18 +210,12 @@ func TestResolveConfiguredConnectionUsesMaterializedProviderProxy(t *testing.T) 
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	path := filepath.Join(dir, "term-llm", "config.yaml")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o700))
 	root := "https://provider-local.example.test/claude-bin"
 	configYAML := "providers:\n  claude-bin:\n    proxy:\n      url: " + root + "\n      token: " + testToken + "\n"
-	if err := os.WriteFile(path, []byte(configYAML), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(configYAML), 0o600))
 	cfg, err := config.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	connection, configured, err := ResolveConfiguredConnection(cfg)
 	if err != nil || !configured || connection.Root != root || connection.Token != testToken {
 		t.Fatalf("configured connection = %+v, configured=%v, err=%v", connection, configured, err)
@@ -253,18 +226,12 @@ func TestResolveConfiguredConnectionForNamedAlias(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	path := filepath.Join(dir, "term-llm", "config.yaml")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o700))
 	root := "https://provider-alias.example.test/work-claude"
 	configYAML := "providers:\n  work-claude:\n    type: claude-bin\n    proxy:\n      url: " + root + "\n      token: " + testToken + "\n"
-	if err := os.WriteFile(path, []byte(configYAML), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(configYAML), 0o600))
 	cfg, err := config.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	connection, configured, err := ResolveConfiguredConnectionFor(cfg, "work-claude")
 	if err != nil || !configured || connection.Root != root || connection.Token != testToken {
 		t.Fatalf("alias connection = %+v, configured=%v, err=%v", connection, configured, err)
@@ -373,42 +340,28 @@ func TestRunResolvesConfiguredBindingAndTokenReference(t *testing.T) {
 	root := server.URL + "/claude-bin"
 	argsPath := filepath.Join(work, "args")
 	command := fakeClaude(t, work, "printf '%s\\n' \"$HTTPS_PROXY\" > \"$ARGS_FILE\"\nexit 0\n")
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "claude-bin", Token: testToken}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "claude-bin", Token: testToken}}))
 	load := func() (*config.Config, error) {
 		return &config.Config{Providers: map[string]config.ProviderConfig{"claude-bin": {ProxyBinding: root}}}, nil
 	}
 	env := []string{"PATH=" + os.Getenv("PATH"), "ARGS_FILE=" + argsPath}
-	if err := Run(context.Background(), Options{Command: command, LoadConfig: load, Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Env: env}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Run(context.Background(), Options{Command: command, LoadConfig: load, Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Env: env}))
 	data, err := os.ReadFile(argsPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	proxy, err := url.Parse(strings.TrimSpace(string(data)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if password, _ := proxy.User.Password(); password != testToken {
 		t.Fatal("configured binding did not provide the scoped client token")
 	}
 
 	tokenFile := filepath.Join(work, "token")
-	if err := os.WriteFile(tokenFile, []byte(testToken), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := Run(context.Background(), Options{
+	must.NoErr(t, os.WriteFile(tokenFile, []byte(testToken), 0o600))
+	must.NoErr(t, Run(context.Background(), Options{
 		URL: root, Token: "file://" + tokenFile, Command: command,
 		Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Env: env,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	data, err = os.ReadFile(argsPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	proxy, err = url.Parse(strings.TrimSpace(string(data)))
 	if err != nil || proxy.User == nil {
 		t.Fatalf("token reference proxy URL = %q, %v", data, err)
@@ -426,9 +379,7 @@ func TestRunConfiguredInvalidBindingFailsBeforeExec(t *testing.T) {
 		{Root: "https://invalid-kind.example.test/claude-bin", Kind: "chatgpt", Token: testToken},
 		{Root: "https://invalid-token.example.test/claude-bin", Kind: "claude-bin", Token: "sk-ant-vendor-secret"},
 	} {
-		if err := proxyclient.Register([]proxyclient.Binding{binding}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, proxyclient.Register([]proxyclient.Binding{binding}))
 		load := func() (*config.Config, error) {
 			return &config.Config{Providers: map[string]config.ProviderConfig{"claude-bin": {ProxyBinding: binding.Root}}}, nil
 		}

@@ -16,6 +16,7 @@ import (
 	"github.com/term-llm/term-llm/internal/mcp"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCmdRunnerUnboundRemoteSettingsRejectAmbientCWD(t *testing.T) {
@@ -23,9 +24,7 @@ func TestCmdRunnerUnboundRemoteSettingsRejectAmbientCWD(t *testing.T) {
 	for _, platform := range []string{runpkg.PlatformWeb, runpkg.PlatformTelegram} {
 		t.Run(platform, func(t *testing.T) {
 			settings, err := runner.resolveSettings(&config.Config{}, nil, runpkg.Request{Platform: platform}, "")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if settings.BaseDir != "" || settings.ShellWorkingDir != "" || !settings.RequireExplicitWorkingDir || settings.PrimaryWorkspace != "" {
 				t.Fatalf("unbound remote settings = %#v", settings)
 			}
@@ -34,16 +33,12 @@ func TestCmdRunnerUnboundRemoteSettingsRejectAmbientCWD(t *testing.T) {
 
 	bound := t.TempDir()
 	settings, err := runner.resolveSettings(&config.Config{}, nil, runpkg.Request{Platform: runpkg.PlatformWeb, Cwd: bound}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if settings.BaseDir != bound || settings.ShellWorkingDir != bound || settings.PrimaryWorkspace != bound || settings.RequireExplicitWorkingDir {
 		t.Fatalf("explicitly bound web settings = %#v", settings)
 	}
 	local, err := runner.resolveSettings(&config.Config{}, nil, runpkg.Request{Platform: runpkg.PlatformConsole}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if local.BaseDir == "" || local.ShellWorkingDir == "" || local.PrimaryWorkspace == "" || local.RequireExplicitWorkingDir {
 		t.Fatalf("local settings lost cwd compatibility = %#v", local)
 	}
@@ -52,9 +47,7 @@ func TestCmdRunnerUnboundRemoteSettingsRejectAmbientCWD(t *testing.T) {
 func TestCmdRunnerResolveSettingsUsesRequestWorkingDir(t *testing.T) {
 	workingDir := newEmptyGitRepoForTest(t)
 	const marker = "instructions-from-current-worktree"
-	if err := os.WriteFile(filepath.Join(workingDir, "AGENTS.md"), []byte(marker), 0o644); err != nil {
-		t.Fatalf("write AGENTS.md: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(workingDir, "AGENTS.md"), []byte(marker), 0o644), "write AGENTS.md")
 
 	runner := newCmdRunner(&config.Config{}, cmdRunnerOptions{}).(*cmdRunner)
 	settings, err := runner.resolveSettings(&config.Config{}, &agents.Agent{
@@ -62,9 +55,7 @@ func TestCmdRunnerResolveSettingsUsesRequestWorkingDir(t *testing.T) {
 		SystemPrompt: "review system prompt",
 		AgentsMd:     "true",
 	}, runpkg.Request{Platform: runpkg.PlatformConsole, Cwd: workingDir}, "")
-	if err != nil {
-		t.Fatalf("resolveSettings: %v", err)
-	}
+	must.NoErr(t, err, "resolveSettings")
 	if !strings.Contains(settings.SystemPrompt, marker) {
 		t.Fatalf("SystemPrompt does not contain request-directory instructions %q: %q", marker, settings.SystemPrompt)
 	}
@@ -82,12 +73,8 @@ func TestCmdRunnerResolveSettingsUsesRequestWorkingDir(t *testing.T) {
 func TestCmdRunnerPrepareUsesRequestWorkingDirForSkills(t *testing.T) {
 	workingDir := t.TempDir()
 	skillDir := filepath.Join(workingDir, ".skills", "worktree-skill")
-	if err := os.MkdirAll(skillDir, 0o755); err != nil {
-		t.Fatalf("create skill directory: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("---\nname: worktree-skill\ndescription: Skill from current worktree\n---\nInstructions.\n"), 0o644); err != nil {
-		t.Fatalf("write skill: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(skillDir, 0o755), "create skill directory")
+	must.NoErr(t, os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("---\nname: worktree-skill\ndescription: Skill from current worktree\n---\nInstructions.\n"), 0o644), "write skill")
 	cfg := &config.Config{
 		DefaultProvider: "mock",
 		Providers: map[string]config.ProviderConfig{
@@ -109,9 +96,7 @@ func TestCmdRunnerPrepareUsesRequestWorkingDirForSkills(t *testing.T) {
 		Cwd:              workingDir,
 		DeferSession:     true,
 	}, eventSinkFunc(nil))
-	if err != nil {
-		t.Fatalf("prepare: %v", err)
-	}
+	must.NoErr(t, err, "prepare")
 	defer env.Close()
 	if !strings.Contains(env.settings.SystemPrompt, "worktree-skill") {
 		t.Fatalf("SystemPrompt does not contain request-directory skill: %q", env.settings.SystemPrompt)
@@ -136,9 +121,7 @@ func TestCmdRunnerPreparePropagatesWorkingDirToLLMRequest(t *testing.T) {
 		Cwd:              workingDir,
 		DeferSession:     true,
 	}, eventSinkFunc(nil))
-	if err != nil {
-		t.Fatalf("prepare: %v", err)
-	}
+	must.NoErr(t, err, "prepare")
 	defer env.Close()
 
 	if env.llmReq.WorkingDir != workingDir {
@@ -162,9 +145,7 @@ func TestCmdRunnerEnsureRunSessionUsesExplicitPrimaryWorkspace(t *testing.T) {
 		"",
 		SessionSettings{BaseDir: workingDir, PrimaryWorkspace: workingDir},
 	)
-	if err != nil {
-		t.Fatalf("ensureRunSession: %v", err)
-	}
+	must.NoErr(t, err, "ensureRunSession")
 	if sess == nil {
 		t.Fatal("ensureRunSession returned nil")
 	}
@@ -243,9 +224,7 @@ func TestCmdRunnerPersistedSessionCreateFailure(t *testing.T) {
 				return
 			}
 
-			if err != nil {
-				t.Fatalf("Run() error = %v, want nil", err)
-			}
+			must.NoErr(t, err, "Run() error")
 			if requests := provider.RecordedRequests(); len(requests) != 1 {
 				t.Fatalf("provider requests = %d, want 1", len(requests))
 			}
@@ -274,9 +253,7 @@ func TestCmdRunnerPrepareUsesBorrowedEngineProvider(t *testing.T) {
 		ProviderInstance: provider,
 		DeferSession:     true,
 	}, eventSinkFunc(nil))
-	if err != nil {
-		t.Fatalf("prepare: %v", err)
-	}
+	must.NoErr(t, err, "prepare")
 	defer env.Close()
 
 	if env.engine != engine {
@@ -334,7 +311,7 @@ func TestCmdRunnerBorrowedEngineDiscovery(t *testing.T) {
 			engine := appruntime.NewEngine(provider, cfg)
 			engine.SetToolSurfacePlanner(&cmdRunnerDiscoveryPlanner{})
 			runner := newCmdRunner(cfg, cmdRunnerOptions{}).(*cmdRunner)
-			_, err := runner.Run(context.Background(), runpkg.Request{
+			must.NoErr(t, must.ErrOf(runner.Run(context.Background(), runpkg.Request{
 				Platform:               runpkg.PlatformConsole,
 				Messages:               []core.Message{core.UserText("check status")},
 				Engine:                 engine,
@@ -345,10 +322,7 @@ func TestCmdRunnerBorrowedEngineDiscovery(t *testing.T) {
 				NoSearch:               true,
 				IncludeConfiguredTools: &tc.configuredTools,
 				EnableToolDiscovery:    tc.explicitDiscovery,
-			}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			}, nil)))
 			requests := provider.RecordedRequests()
 			if len(requests) != 1 {
 				t.Fatalf("provider requests = %d, want 1", len(requests))

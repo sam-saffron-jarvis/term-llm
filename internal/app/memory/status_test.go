@@ -13,6 +13,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	memorydb "github.com/term-llm/term-llm/internal/memory"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestStatusSessionAgentAttribution(t *testing.T) {
@@ -20,11 +22,7 @@ func TestStatusSessionAgentAttribution(t *testing.T) {
 	dir := t.TempDir()
 	sessionPath := filepath.Join(dir, "sessions.db")
 	memoryPath := filepath.Join(dir, "memory.db")
-	sessStore, err := session.NewStore(session.Config{Enabled: true, Path: sessionPath})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer sessStore.Close()
+	sessStore := sessiontest.Open(t, sessionPath)
 	memStore := openTestMemoryStore(t, memoryPath)
 	defer memStore.Close()
 
@@ -43,26 +41,18 @@ func TestStatusSessionAgentAttribution(t *testing.T) {
 		{agent: "default", status: session.StatusComplete},
 	} {
 		sess := &session.Session{ID: session.NewID(), Agent: fixture.agent, Status: fixture.status}
-		if err := sessStore.Create(ctx, sess); err != nil {
-			t.Fatal(err)
-		}
-		if err := sessStore.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("synthetic status fixture"), -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, sessStore.Create(ctx, sess))
+		must.NoErr(t, sessStore.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("synthetic status fixture"), -1)))
 		if fixture.mined {
-			if err := memStore.UpsertState(ctx, &memorydb.MiningState{
+			must.NoErr(t, memStore.UpsertState(ctx, &memorydb.MiningState{
 				SessionID: sess.ID, Agent: fixture.agent, LastMinedOffset: 1, MinedAt: minedAt,
-			}); err != nil {
-				t.Fatal(err)
-			}
+			}))
 		}
 	}
 	for _, agent := range []string{"developer", "other", "default"} {
-		if err := memStore.CreateFragment(ctx, &memorydb.Fragment{
+		must.NoErr(t, memStore.CreateFragment(ctx, &memorydb.Fragment{
 			Agent: agent, Path: "fragments/status.md", Content: "synthetic fragment",
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 	}
 
 	defaultRow := memoryStatusRow{Agent: "default", FragmentCount: 1, SessionsPending: 3}
@@ -100,11 +90,7 @@ func TestStatusExcludesChildSessionsFromPending(t *testing.T) {
 	dir := t.TempDir()
 	sessionPath := filepath.Join(dir, "sessions.db")
 	memoryPath := filepath.Join(dir, "memory.db")
-	sessStore, err := session.NewStore(session.Config{Enabled: true, Path: sessionPath})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer sessStore.Close()
+	sessStore := sessiontest.Open(t, sessionPath)
 	memStore := openTestMemoryStore(t, memoryPath)
 	defer memStore.Close()
 
@@ -125,27 +111,19 @@ func TestStatusExcludesChildSessionsFromPending(t *testing.T) {
 			ID: fixture.id, ParentID: fixture.parentID, IsSubagent: fixture.parentID != "",
 			Agent: fixture.agent, Status: fixture.status,
 		}
-		if err := sessStore.Create(ctx, sess); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, sessStore.Create(ctx, sess))
 		for range 2 {
-			if err := sessStore.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("synthetic child status fixture"), -1)); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, sessStore.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("synthetic child status fixture"), -1)))
 		}
 	}
 	// Existing child-derived memory stays visible even if its session has new
 	// unmined messages. Excluding it from pending must not erase its history.
-	if err := memStore.UpsertState(ctx, &memorydb.MiningState{
+	must.NoErr(t, memStore.UpsertState(ctx, &memorydb.MiningState{
 		SessionID: "historical-child", Agent: "history", LastMinedOffset: 1, MinedAt: minedAt,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := memStore.CreateFragment(ctx, &memorydb.Fragment{
+	}))
+	must.NoErr(t, memStore.CreateFragment(ctx, &memorydb.Fragment{
 		Agent: "history", Path: "fragments/child.md", Content: "synthetic historical memory",
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 
 	developerRow := memoryStatusRow{Agent: "developer", SessionsPending: 1}
 	historyRow := memoryStatusRow{Agent: "history", FragmentCount: 1, LastMinedAt: &minedAt}
@@ -181,24 +159,16 @@ func TestStatusExcludesChildSessionsFromPending(t *testing.T) {
 func captureStatusJSON(t *testing.T, opts StatusOptions) []memoryStatusRow {
 	t.Helper()
 	out, err := os.CreateTemp(t.TempDir(), "status-*.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer out.Close()
 	oldStdout := os.Stdout
 	defer func() { os.Stdout = oldStdout }()
 	os.Stdout = out
 	err = Status(opts)
 	os.Stdout = oldStdout
-	if err != nil {
-		t.Fatalf("Status: %v", err)
-	}
-	if _, err := out.Seek(0, 0); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err, "Status")
+	must.NoErr(t, must.ErrOf(out.Seek(0, 0)))
 	var rows []memoryStatusRow
-	if err := json.NewDecoder(out).Decode(&rows); err != nil {
-		t.Fatalf("decode status JSON: %v", err)
-	}
+	must.NoErr(t, json.NewDecoder(out).Decode(&rows), "decode status JSON")
 	return rows
 }

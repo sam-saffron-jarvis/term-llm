@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Generate a disposable signer and verification policy in the test fixture.
@@ -23,9 +25,7 @@ func configureRecoverySigner(t *testing.T, root string) {
 		t.Fatalf("create test signer: %v %s", err, out)
 	}
 	pub, err := os.ReadFile(key + ".pub")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	writeTest(t, dir, "allowed", "fixture@example.com "+string(pub))
 	gitTest(t, root, "config", "gpg.format", "ssh")
 	gitTest(t, root, "config", "gpg.ssh.program", bin)

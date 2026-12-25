@@ -547,21 +547,6 @@ func (e *StreamEditExecutor) executeOnce(ctx context.Context, messages []core.Me
 	return e.results, e.aboutText, nil, nil
 }
 
-// Results returns the edit results from the last execution.
-func (e *StreamEditExecutor) Results() []EditResult {
-	return e.results
-}
-
-// AboutText returns the about section text from the last execution.
-func (e *StreamEditExecutor) AboutText() string {
-	return e.aboutText
-}
-
-// AccumulatedOutput returns the full LLM output accumulated during execution.
-func (e *StreamEditExecutor) AccumulatedOutput() string {
-	return e.accumulated.String()
-}
-
 // readContextArgs holds the parsed arguments for read_context tool.
 type readContextArgs struct {
 	Path      string `json:"path"`

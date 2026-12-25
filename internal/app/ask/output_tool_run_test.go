@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAskTypedOutputToolRunsOnCompleteAfterCentralizedRunner(t *testing.T) {
@@ -28,9 +29,7 @@ func TestAskTypedOutputToolRunsOnCompleteAfterCentralizedRunner(t *testing.T) {
 	}
 
 	agentDir := filepath.Join(t.TempDir(), "output-agent")
-	if err := os.MkdirAll(agentDir, 0o755); err != nil {
-		t.Fatalf("mkdir agent: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(agentDir, 0o755), "mkdir agent")
 	agentYAML := `name: output-agent
 output_tool:
   name: set_commit_message
@@ -48,16 +47,12 @@ output_tool:
 on_complete: |
   tee .git/COMMIT_EDITMSG > .git/GITGUI_MSG
 `
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(agentYAML), 0o644); err != nil {
-		t.Fatalf("write agent: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(agentYAML), 0o644), "write agent")
 
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir config: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755), "mkdir config")
 	configYAML := `default_provider: mock
 providers:
   mock:
@@ -65,17 +60,11 @@ providers:
 sessions:
   enabled: false
 `
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o644), "write config")
 
 	oldDir, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
-	if err := os.Chdir(repo); err != nil {
-		t.Fatalf("chdir: %v", err)
-	}
+	must.NoErr(t, err, "getwd")
+	must.NoErr(t, os.Chdir(repo), "chdir")
 	t.Cleanup(func() { _ = os.Chdir(oldDir) })
 
 	const message = "chore: replace stale message"

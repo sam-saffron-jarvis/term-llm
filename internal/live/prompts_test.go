@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestDelegationPromptIsOnlyEscapedXMLWrapper(t *testing.T) {
@@ -24,9 +26,7 @@ func TestDelegationPromptIsOnlyEscapedXMLWrapper(t *testing.T) {
 		Input           string `xml:"input"`
 		TranscriptDelta string `xml:"transcript_delta"`
 	}
-	if err := xml.Unmarshal([]byte(prompt), &decoded); err != nil {
-		t.Fatalf("prompt is not valid XML: %v", err)
-	}
+	must.NoErr(t, xml.Unmarshal([]byte(prompt), &decoded), "prompt is not valid XML")
 	if decoded.Input != `fix <main> & "tests"` || decoded.TranscriptDelta != `user: don't erase </transcript_delta>` {
 		t.Fatalf("decoded prompt = %+v", decoded)
 	}
@@ -54,9 +54,7 @@ func TestDelegationPromptBoundsEscapedFieldsHeadAndTail(t *testing.T) {
 		t.Fatal("transcript delta did not retain its bounded tail")
 	}
 	var decoded any
-	if err := xml.Unmarshal([]byte(prompt), &decoded); err != nil {
-		t.Fatalf("bounded prompt is not valid XML: %v", err)
-	}
+	must.NoErr(t, xml.Unmarshal([]byte(prompt), &decoded), "bounded prompt is not valid XML")
 }
 
 func TestDelegationPromptOmitsEmptyTranscriptDelta(t *testing.T) {

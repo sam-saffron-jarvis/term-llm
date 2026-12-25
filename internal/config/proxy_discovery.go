@@ -114,13 +114,6 @@ func discoverProxyProviders(root, token string) (*proxyDiscoveryCatalog, error) 
 	return cat, err
 }
 
-func resetProxyDiscoveryCache() {
-	proxyDiscoveryState.mu.Lock()
-	proxyDiscoveryState.cached = make(map[proxyDiscoveryKey]*proxyDiscoveryCatalog)
-	proxyDiscoveryState.inflight = make(map[proxyDiscoveryKey]*proxyDiscoveryFlight)
-	proxyDiscoveryState.mu.Unlock()
-}
-
 func fetchProxyProvidersHTTP(root, token string) (*proxyDiscoveryCatalog, error) {
 	client := &http.Client{
 		Timeout: proxyDiscoveryTimeout,

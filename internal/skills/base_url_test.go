@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAncillaryConfiguredRoots(t *testing.T) {
@@ -46,18 +48,10 @@ func TestAncillaryConfiguredRoots(t *testing.T) {
 	t.Setenv("SKILLSMP_BASE_URL", server.URL+"/proxy/registry/")
 	t.Setenv("GITHUB_TOKEN", "fake-token")
 	client := NewGitHubClient()
-	if _, err := client.fetchContents(context.Background(), server.URL+"/proxy/api/repos/owner/repo/contents/skills?ref=branch%26special"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := client.countFiles(context.Background(), GitHubRepoRef{Owner: "owner", Repo: "repo"}, "skills", "branch&special"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := client.FetchSkillMD(context.Background(), DiscoveredSkill{Path: "skills/example", RepoRef: GitHubRepoRef{Owner: "owner", Repo: "repo", Branch: "main"}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := NewRemoteRegistryClientWithKey("registry-key").Search(context.Background(), query); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(client.fetchContents(context.Background(), server.URL+"/proxy/api/repos/owner/repo/contents/skills?ref=branch%26special")))
+	must.NoErr(t, must.ErrOf(client.countFiles(context.Background(), GitHubRepoRef{Owner: "owner", Repo: "repo"}, "skills", "branch&special")))
+	must.NoErr(t, must.ErrOf(client.FetchSkillMD(context.Background(), DiscoveredSkill{Path: "skills/example", RepoRef: GitHubRepoRef{Owner: "owner", Repo: "repo", Branch: "main"}})))
+	must.NoErr(t, must.ErrOf(NewRemoteRegistryClientWithKey("registry-key").Search(context.Background(), query)))
 	if len(calls) != 3 {
 		t.Fatalf("calls=%v", calls)
 	}
@@ -94,9 +88,7 @@ func TestDiscoverSkillsEscapesBranchOnce(t *testing.T) {
 	skills, err := NewGitHubClient().DiscoverSkills(context.Background(), GitHubRepoRef{
 		Owner: "owner", Repo: "repo", Path: "skills", Branch: branch,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(skills) != 1 || skills[0].FileCount != 2 || skills[0].RepoRef.Branch != branch {
 		t.Fatalf("skills=%+v", skills)
 	}

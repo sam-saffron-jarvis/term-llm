@@ -6,23 +6,20 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 // A sidebar shared with a busy terminal can hold hundreds of ask runs between
 // two chats. filter=sidebar must return full pages of rows the sidebar renders
 // instead of pages the client filters down to nothing.
 func TestHandleSessions_SidebarFilterFillsPages(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	base := time.Now()
 	rows := []struct {
@@ -50,8 +47,7 @@ func TestHandleSessions_SidebarFilterFillsPages(t *testing.T) {
 	srv := &serveServer{store: store}
 	get := func(query string) (int, []string, string) {
 		t.Helper()
-		rr := httptest.NewRecorder()
-		srv.handleSessions(rr, httptest.NewRequest(http.MethodGet, "/v1/sessions?"+query, nil))
+		rr := webtest.Serve(srv.handleSessions, httptest.NewRequest(http.MethodGet, "/v1/sessions?"+query, nil))
 		if rr.Code != http.StatusOK {
 			return rr.Code, nil, ""
 		}

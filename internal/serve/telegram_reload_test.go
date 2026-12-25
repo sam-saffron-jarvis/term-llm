@@ -13,6 +13,7 @@ import (
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 	"github.com/term-llm/term-llm/internal/process"
 	"github.com/term-llm/term-llm/internal/restart"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestTelegramPollingReloadCancelsOnlyIdlePollAndResumes(t *testing.T) {
@@ -42,9 +43,7 @@ func TestTelegramPollingReloadCancelsOnlyIdlePollAndResumes(t *testing.T) {
 	}))
 	defer server.Close()
 	bot, err := tgbotapi.NewBotAPIWithClient("fixture", server.URL+"/bot%s/%s", server.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	mgr := &telegramSessionMgr{sessions: make(map[int64]*telegramSession)}
@@ -64,9 +63,7 @@ func TestTelegramPollingReloadCancelsOnlyIdlePollAndResumes(t *testing.T) {
 	}
 	executions := make(chan struct{}, 1)
 	stop, err := restart.Default.Bind(ctx, func(context.Context) error { executions <- struct{}{}; return errors.New("fixture exec failure") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	restart.Default.Request()
 	select {

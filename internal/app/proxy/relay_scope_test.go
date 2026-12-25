@@ -3,14 +3,14 @@ package proxy
 import (
 	"net/url"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLegacyGrantFingerprint(t *testing.T) {
 	const want = "893cfb1254147237d97adecfbb7c62b0f684826e6d840c71222e2e084a564d9e"
 	u, err := url.Parse("https://example.test/api")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	r := Route{Upstream: u.String(), SetHeaders: map[string]HeaderRule{"X-Api-Key": {Secret: "key", Prefix: "Bearer "}}, Allow: []string{"GET =/models"}}
 	if got := routeAuthority(r, "https://example.test:443", u); got != want {
 		t.Fatalf("legacy authority = %s, want %s", got, want)
@@ -20,9 +20,7 @@ func TestLegacyGrantFingerprint(t *testing.T) {
 func TestRelayGrantFingerprintIncludesCallerAuthRedirectsAndSlots(t *testing.T) {
 	cfg := relayConfig("https://example.test", "X-Slot")
 	base, err := compile(cfg, 1, relaySecrets)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ar := base.routes[0]
 	for _, tc := range []struct {
 		name string

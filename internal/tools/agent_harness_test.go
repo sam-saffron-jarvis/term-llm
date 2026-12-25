@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type scriptedLifecycleProvider struct {
@@ -58,9 +59,7 @@ func TestAgentLifecycleEngineHarness(t *testing.T) {
 	cfg := DefaultToolConfig()
 	cfg.Enabled = []string{SpawnAgentToolName}
 	manager, err := NewToolManager(&cfg, &config.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	runner := &lifecycleRunner{entered: make(chan string, 2), release: make(chan struct{})}
 	close(runner.release)
 	manager.GetSpawnAgentTool().SetRunner(runner)
@@ -75,9 +74,7 @@ func TestAgentLifecycleEngineHarness(t *testing.T) {
 		harness.AddTool(tool)
 	}
 	text, err := harness.Run(core.ContextWithSessionID(context.Background(), "parent"), core.Request{Messages: []core.Message{core.UserText("delegate then check")}, Tools: manager.GetSpecs(), MaxTurns: 8})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	runner.mu.Lock()
 	resumed := runner.resumed
 	runner.mu.Unlock()

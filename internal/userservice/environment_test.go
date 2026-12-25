@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCredentialsDirectoryEnvironment(t *testing.T) {
@@ -16,17 +18,11 @@ func TestCredentialsDirectoryEnvironment(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "oauth stores")
 	s.Environment[key] = dir
 	root := t.TempDir()
-	if err := os.Chmod(root, 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chmod(root, 0700))
 	path := filepath.Join(root, "service.json")
-	if err := Save(path, s); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Save(path, s))
 	recorded, err := Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	env := RunnerEnvironment(recorded, []string{key + "=/unrelated/ambient"}, nil)
 	if !slices.Contains(env, key+"="+dir) || slices.Contains(env, key+"=/unrelated/ambient") {
 		t.Fatalf("runner did not preserve recorded credential directory: %v", env)

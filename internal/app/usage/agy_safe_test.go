@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/proxyclient"
 )
 
 //go:embed testdata/agy-usage-1.5.25.json
@@ -38,7 +39,7 @@ func TestAgyUsageLoadErrorPreservesCause(t *testing.T) {
 	t.Cleanup(func() { loadProviderUsageConfig = old })
 	underlying := errors.New("configuration unavailable")
 	loadProviderUsageConfig = func() (*config.Config, error) { return nil, underlying }
-	err := withAgyBinUsage(context.Background(), nil)
+	err := withAgyBinUsageFor(context.Background(), proxyclient.AgyNativeKind, nil)
 	if !errors.Is(err, underlying) || !strings.Contains(err.Error(), "could not load Antigravity proxy usage configuration") {
 		t.Fatal(err)
 	}

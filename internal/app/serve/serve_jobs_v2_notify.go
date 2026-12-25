@@ -21,10 +21,6 @@ func (s *serveServer) notifyJobsV2RunDone(ctx context.Context, run jobsV2Run, jo
 	return servejobs.NotifyRunDone(ctx, jobsHTTPHostAdapter{server: s}, run, job, status, result, exitReason, truncated, errText)
 }
 
-func (s *serveServer) notifyQueuedAgentWeb(ctx context.Context, runID, sessionID, message string) error {
-	return s.notifyQueuedAgentWebNotice(ctx, runID, sessionID, message, core.JobNotificationProvenance{})
-}
-
 // notifyQueuedAgentWebNotice delivers a queued-job completion notice to its
 // originating web session.
 func (s *serveServer) notifyQueuedAgentWebNotice(ctx context.Context, runID, sessionID, message string, info core.JobNotificationProvenance) error {

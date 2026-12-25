@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestInspectMediaTemporalReads(t *testing.T) {
@@ -135,9 +136,7 @@ func renderInspectMedia(t *testing.T, ffmpeg string, args ...string) {
 
 func writeInspectMediaFile(t *testing.T, path string, data []byte) {
 	t.Helper()
-	if err := os.WriteFile(path, data, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, data, 0600))
 }
 
 func executeInspectMedia(t *testing.T, tool core.Tool, args string) core.ToolOutput {
@@ -199,9 +198,7 @@ func inspectMediaColor(t *testing.T, p *core.ToolImageData, width, height int) b
 		t.Fatal("invalid JPEG part metadata")
 	}
 	raw, err := base64.StdEncoding.DecodeString(p.Base64)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	img, err := jpeg.Decode(bytes.NewReader(raw))
 	if err != nil || img.Bounds().Dx() != width || img.Bounds().Dy() != height {
 		t.Fatalf("bad sample JPEG: %v", err)

@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestHeaderTransportEffectiveOrigin(t *testing.T) {
@@ -28,18 +30,12 @@ func TestHeaderTransportEffectiveOrigin(t *testing.T) {
 				observed = req.Header.Get("X-Secret")
 				return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
 			}), map[string]string{"X-Secret": "configured-secret"}, tc.endpoint)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, tc.target, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			req.Header.Set("X-Secret", "caller-secret")
 			resp, err := transport.RoundTrip(req)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			resp.Body.Close()
 			want := ""
 			if tc.allowed {

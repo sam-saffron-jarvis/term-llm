@@ -6,6 +6,7 @@ import (
 	"time"
 
 	servejobs "github.com/term-llm/term-llm/internal/app/serve/jobs"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type jobsV2HostRunnerFunc func(context.Context, jobsV2Job, progressWriter) (jobsV2RunResult, error)
@@ -17,9 +18,7 @@ func (fn jobsV2HostRunnerFunc) Run(ctx context.Context, job jobsV2Job, pw progre
 func newJobsV2HostManager(t testing.TB, workers int, runners map[jobsV2RunnerType]jobsV2Runner, notify jobsV2RunDoneNotifier) *jobsV2Manager {
 	t.Helper()
 	mgr, err := servejobs.NewManager(":memory:", workers, runners, notify)
-	if err != nil {
-		t.Fatalf("jobs.NewManager: %v", err)
-	}
+	must.NoErr(t, err, "jobs.NewManager")
 	t.Cleanup(func() {
 		if err := mgr.Close(); err != nil {
 			t.Errorf("close jobs manager: %v", err)

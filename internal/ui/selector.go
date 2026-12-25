@@ -10,7 +10,6 @@ import (
 	"charm.land/bubbles/v2/spinner"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
@@ -267,15 +266,6 @@ func runWithSpinnerInternalWithHooks(ctx context.Context, debug bool, progress <
 	}
 
 	return m.result.value, m.result.err
-}
-
-func runWithSpinner(ctx context.Context, debug bool, run func(context.Context) (any, error)) (any, error) {
-	return runWithSpinnerInternal(ctx, debug, nil, run)
-}
-
-// RunWithSpinner shows a spinner while executing the provided function.
-func RunWithSpinner(ctx context.Context, debug bool, run func(context.Context) (any, error)) (any, error) {
-	return runWithSpinner(ctx, debug, run)
 }
 
 // RunWithSpinnerProgress shows a spinner with progress updates while executing the provided function.
@@ -556,33 +546,6 @@ func selectCommandNonInteractive(suggestions []core.CommandSuggestion, allow boo
 		return "", "", fmt.Errorf("no command suggestions available")
 	}
 	return suggestions[0].Command, "", nil
-}
-
-// GetRefinement prompts the user for additional guidance
-func GetRefinement() (string, error) {
-	var refinement string
-
-	form := huh.NewForm(
-		huh.NewGroup(
-			huh.NewInput().
-				Title("What else should I know?").
-				Placeholder("e.g., use ripgrep instead of grep").
-				Value(&refinement),
-		),
-	)
-
-	// Use /dev/tty directly to bypass shell redirections
-	if tty, err := getTTY(); err == nil {
-		defer tty.Close()
-		form = form.WithInput(tty).WithOutput(tty)
-	}
-
-	err := form.Run()
-	if err != nil {
-		return "", err
-	}
-
-	return refinement, nil
 }
 
 // ShowError displays an error message

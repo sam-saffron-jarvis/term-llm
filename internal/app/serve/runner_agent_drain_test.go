@@ -3,6 +3,7 @@ package serve
 import (
 	"context"
 	"github.com/term-llm/term-llm/internal/app/runtime"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"testing"
 	"time"
 
@@ -49,9 +50,7 @@ func TestSpawnRunnerShutdownHonorsDeadlineWithBlockedPrompt(t *testing.T) {
 	tool.SetRunner(child)
 	runner := &SpawnAgentRunner{lifecycle: tool}
 	ctx := core.ContextWithSessionID(context.Background(), "parent")
-	if _, err := tool.Execute(ctx, []byte(`{"agent_name":"developer","prompt":"work","wait":0}`)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(ctx, []byte(`{"agent_name":"developer","prompt":"work","wait":0}`))))
 	<-child.entered
 	deadline, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
@@ -69,9 +68,7 @@ func TestRunEnvironmentDrainsDetachedChild(t *testing.T) {
 	env := &cmdRunEnvironment{req: runpkg.Request{IsSubagent: true}, runtime: &serveRuntime{spawnRunner: runner}, runCtx: context.Background()}
 	ctx := core.ContextWithSessionID(context.Background(), "parent")
 	result, err := tool.Execute(ctx, []byte(`{"agent_name":"developer","prompt":"work","wait":0}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if result.Content == "" {
 		t.Fatal("missing agent result")
 	}
@@ -97,9 +94,7 @@ func TestRunEnvironmentWithoutOwnerDrainsDetachedChild(t *testing.T) {
 	tool.SetRunner(child)
 	runner := &SpawnAgentRunner{lifecycle: tool}
 	ctx := core.ContextWithSessionID(context.Background(), "parent")
-	if _, err := tool.Execute(ctx, []byte(`{"agent_name":"developer","prompt":"work","wait":0}`)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(ctx, []byte(`{"agent_name":"developer","prompt":"work","wait":0}`))))
 	<-child.entered
 	storeClosed := make(chan struct{})
 	env := &cmdRunEnvironment{runtime: &serveRuntime{spawnRunner: runner}, runCtx: ctx, closeStore: func() { close(storeClosed) }}
@@ -127,17 +122,13 @@ func TestRunEnvironmentWithoutOwnerDrainsDetachedChild(t *testing.T) {
 
 func TestAgentHostOwnerRejectsAdoptionAfterShutdown(t *testing.T) {
 	owner := &runtime.AgentHostOwner{}
-	if err := owner.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, owner.Shutdown(context.Background()))
 	child := &blockingChildRunner{entered: make(chan struct{}), release: make(chan struct{})}
 	tool := tools.NewSpawnAgentTool(tools.SpawnConfig{MaxParallel: 1, MaxDepth: 2}, 0)
 	tool.SetRunner(child)
 	runner := &SpawnAgentRunner{lifecycle: tool}
 	ctx := core.ContextWithSessionID(context.Background(), "parent")
-	if _, err := tool.Execute(ctx, []byte(`{"agent_name":"developer","prompt":"work","wait":0}`)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(ctx, []byte(`{"agent_name":"developer","prompt":"work","wait":0}`))))
 	<-child.entered
 	closed := false
 	owner.Adopt(&serveRuntime{spawnRunner: runner}, func() { closed = true })
@@ -154,9 +145,7 @@ func TestRunEnvironmentHandsOffDetachedChildAcrossTurns(t *testing.T) {
 	runner := &SpawnAgentRunner{lifecycle: tool}
 	ctx := core.ContextWithSessionID(context.Background(), "parent")
 	res, err := tool.Execute(ctx, []byte(`{"agent_name":"developer","prompt":"work","wait":0}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	<-child.entered
 	closed := make(chan struct{})
 	env := &cmdRunEnvironment{runtime: &serveRuntime{spawnRunner: runner}, agentOwner: owner, runCtx: ctx}
@@ -172,9 +161,7 @@ func TestRunEnvironmentHandsOffDetachedChildAcrossTurns(t *testing.T) {
 	close(child.release)
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if err := owner.Shutdown(shutdownCtx); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, owner.Shutdown(shutdownCtx))
 }
 
 func TestSubagentDrainCancellationShutsDownGrandchild(t *testing.T) {
@@ -184,9 +171,7 @@ func TestSubagentDrainCancellationShutsDownGrandchild(t *testing.T) {
 	runner := &SpawnAgentRunner{lifecycle: tool}
 	ctx, cancel := context.WithCancel(core.ContextWithSessionID(context.Background(), "child"))
 	defer cancel()
-	if _, err := tool.Execute(ctx, []byte(`{"agent_name":"developer","prompt":"grandchild","wait":0}`)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(ctx, []byte(`{"agent_name":"developer","prompt":"grandchild","wait":0}`))))
 	<-child.entered
 	env := &cmdRunEnvironment{req: runpkg.Request{IsSubagent: true}, runtime: &serveRuntime{spawnRunner: runner}, runCtx: ctx}
 	done := make(chan struct{})

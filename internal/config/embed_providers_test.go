@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestEmbedProvidersLoadFromFile(t *testing.T) {
@@ -23,13 +24,9 @@ func TestEmbedProvidersLoadFromFile(t *testing.T) {
       headers: {X-Team: search}
 `)
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	conn, err := cfg.Embed.ResolveProvider("tei")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if conn.Endpoint.BaseURL != "https://tei.example.test/v1" || conn.APIKey != "secret" || conn.Model != "Qwen/Qwen3-Embedding-8B" || conn.Endpoint.Headers["X-Team"] != "search" {
 		t.Fatalf("connection = %+v", conn)
 	}

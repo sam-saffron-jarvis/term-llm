@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSamplingApprovalFailsClosedInCI(t *testing.T) {
@@ -170,9 +171,7 @@ func TestSamplingHandlerYoloMode(t *testing.T) {
 	}
 
 	result, err := handler.Handle(context.Background(), "test-server", req)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	if result.Role != "assistant" {
 		t.Errorf("expected role 'assistant', got %q", result.Role)
@@ -204,9 +203,7 @@ func TestSamplingHandlerAutoApprove(t *testing.T) {
 	}
 
 	result, err := handler.Handle(context.Background(), "auto-server", req)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	textContent, ok := result.Content.(*mcp.TextContent)
 	if !ok {
@@ -258,9 +255,7 @@ func TestSamplingHandlerSessionApproval(t *testing.T) {
 
 	// First call - should work and store approval
 	result1, err := handler.Handle(context.Background(), "session-server", req)
-	if err != nil {
-		t.Fatalf("first call unexpected error: %v", err)
-	}
+	must.NoErr(t, err, "first call unexpected error")
 
 	textContent1, ok := result1.Content.(*mcp.TextContent)
 	if !ok {
@@ -272,9 +267,7 @@ func TestSamplingHandlerSessionApproval(t *testing.T) {
 
 	// Second call - should use cached approval
 	result2, err := handler.Handle(context.Background(), "session-server", req)
-	if err != nil {
-		t.Fatalf("second call unexpected error: %v", err)
-	}
+	must.NoErr(t, err, "second call unexpected error")
 
 	textContent2, ok := result2.Content.(*mcp.TextContent)
 	if !ok {
@@ -311,10 +304,7 @@ func TestSamplingHandlerMaxTokensOverride(t *testing.T) {
 		},
 	}
 
-	_, err := handler.Handle(context.Background(), "limited-server", req)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(handler.Handle(context.Background(), "limited-server", req)))
 
 	if capturedRequest.MaxOutputTokens != 50 {
 		t.Errorf("expected MaxOutputTokens 50, got %d", capturedRequest.MaxOutputTokens)
@@ -355,9 +345,7 @@ func TestSamplingHandlerNilSamplingConfig(t *testing.T) {
 	}
 
 	result, err := handler.Handle(context.Background(), "nil-sampling-server", req)
-	if err != nil {
-		t.Fatalf("unexpected error with nil Sampling config: %v", err)
-	}
+	must.NoErr(t, err, "unexpected error with nil Sampling config")
 
 	textContent, ok := result.Content.(*mcp.TextContent)
 	if !ok {
@@ -390,10 +378,7 @@ func TestSamplingHandlerSystemPrompt(t *testing.T) {
 		},
 	}
 
-	_, err := handler.Handle(context.Background(), "test-server", req)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(handler.Handle(context.Background(), "test-server", req)))
 
 	// Check that system prompt was included
 	if len(capturedRequest.Messages) < 2 {

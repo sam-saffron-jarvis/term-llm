@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestToolDefinitionsPreserveWireDeclarations(t *testing.T) {
@@ -94,9 +96,7 @@ func TestDecodeBodyPreservesOpenAIErrorResponses(t *testing.T) {
 			var payload struct {
 				Error struct{ Type, Message string }
 			}
-			if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(response.Body.Bytes(), &payload))
 			if response.Code != tc.status || payload.Error.Type != "invalid_request_error" || !strings.HasPrefix(payload.Error.Message, tc.message) {
 				t.Fatalf("response = %d %s", response.Code, response.Body.String())
 			}

@@ -5,22 +5,18 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestPackageMapUpToDate(t *testing.T) {
-	if err := syncMap(filepath.Join("..", ".."), true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, syncMap(filepath.Join("..", ".."), true))
 }
 
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	must.NoErr(t, os.WriteFile(path, []byte(content), 0o644))
 }
 
 func TestSyncMapWritesAndChecks(t *testing.T) {
@@ -44,20 +40,14 @@ func TestSyncMapWritesAndChecks(t *testing.T) {
 	if err := syncMap(root, true); err == nil || !strings.Contains(err.Error(), "run make pkgmap") {
 		t.Fatalf("expected drift error, got %v", err)
 	}
-	if err := syncMap(root, false); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, syncMap(root, false))
 	got, err := os.ReadFile(filepath.Join(root, mapFile))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := "# Map\n" + beginMarker + "\n- `.` — runs the example.\n- `internal/a` — does A things.\n- `internal/linux` — is platform specific.\n" + endMarker + "\nafter\n"
 	if string(got) != want {
 		t.Fatalf("PACKAGES.md =\n%s\nwant\n%s", got, want)
 	}
-	if err := syncMap(root, true); err != nil {
-		t.Fatalf("regenerated map still drifts: %v", err)
-	}
+	must.NoErr(t, syncMap(root, true), "regenerated map still drifts")
 }
 
 func TestRenderRejectsUndocumentedPackages(t *testing.T) {

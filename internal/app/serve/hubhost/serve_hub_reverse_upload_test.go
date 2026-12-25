@@ -17,6 +17,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/term-llm/term-llm/internal/hub"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Pace WebSocket writes below the old 20 MiB/10s threshold. Crucially, a giant
@@ -100,15 +101,11 @@ func testHubReverseLargeCanceledUpload(t *testing.T) {
 		HandshakeTimeout: 10 * time.Second,
 	}
 	peer, _, err := dialer.Dial("ws://example.com/api/connect?node_id="+node.ID, http.Header{"Authorization": {"Bearer token"}, hubNodeIDHeader: {node.ID}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer peer.Close()
 	synctest.Wait() // Let registration and the heartbeat ticker start before the upload.
 	c, err := s.reverse.connection(node)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer c.closeWithError(errors.New("throttled test complete"))
 	socket := c.conn.UnderlyingConn().(*throttledUploadConn)
 	beforePing := c.lastSeenValue()
@@ -179,9 +176,7 @@ func testHubReverseLargeCanceledUpload(t *testing.T) {
 	if err := containmentAwaitWithin(t, first, 70*time.Second); !errors.Is(err, context.Canceled) {
 		t.Fatalf("upload error=%v", err)
 	}
-	if err := containmentAwaitWithin(t, sibling, 30*time.Second); err != nil {
-		t.Fatalf("sibling failed after canceled upload: %v", err)
-	}
+	must.NoErr(t, containmentAwaitWithin(t, sibling, 30*time.Second), "sibling failed after canceled upload")
 	var uploadID string
 	gotCancel, gotSibling := false, false
 	watchdog := time.After(5 * time.Second)

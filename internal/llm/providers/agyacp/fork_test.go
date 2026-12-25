@@ -9,14 +9,13 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestBoundaryForkSendsDeltaResumesWarmAndCleansUpOnClose(t *testing.T) {
 	live := fixtureProvider(t)
 	turn1 := request("UNIQUE_PARENT_TURN_ONE_MARKER")
-	if _, err := drain(t, live, turn1, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, live, turn1, "")))
 	parentState, ok := live.ExportProviderState()
 	if !ok {
 		t.Fatal("expected exported provider state")
@@ -37,21 +36,15 @@ func TestBoundaryForkSendsDeltaResumesWarmAndCleansUpOnClose(t *testing.T) {
 		t.Fatal("expected ForkConversationAtBoundary to succeed")
 	}
 	forked := forkedRaw.(*Provider)
-	if _, err := drain(t, forked, sideReq1, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, forked, sideReq1, "")))
 
 	// Verify MCP config for the forked helper has no servers (tool-free).
 	cfgBytes, err := os.ReadFile(filepath.Join(forked.state.SessionDir, "config", "mcp_config.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var cfg struct {
 		Servers map[string]any `json:"mcpServers"`
 	}
-	if err := json.Unmarshal(cfgBytes, &cfg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(cfgBytes, &cfg))
 	if len(cfg.Servers) != 0 {
 		t.Fatalf("expected empty mcpServers for tool-free fork, got %s", cfgBytes)
 	}
@@ -73,9 +66,7 @@ func TestBoundaryForkSendsDeltaResumesWarmAndCleansUpOnClose(t *testing.T) {
 		WorkingDir: turn1.WorkingDir,
 		Messages:   append(append([]core.Message(nil), sideReq1.Messages...), core.AssistantText("fixture answer"), user("SIDE_QUESTION_TWO")),
 	}
-	if _, err := drain(t, forked, sideReq2, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, forked, sideReq2, "")))
 	prompts = loggedMethodParams(t, "session/prompt")
 	if len(prompts) != 3 {
 		t.Fatalf("prompt count = %d, want 3", len(prompts))
@@ -92,9 +83,7 @@ func TestBoundaryForkSendsDeltaResumesWarmAndCleansUpOnClose(t *testing.T) {
 
 	// Closing the unpromoted fork removes its temporary session dir and leaves parent untouched.
 	forkDir := forked.state.SessionDir
-	if err := forked.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, forked.Close())
 	if _, err := os.Stat(forkDir); !os.IsNotExist(err) {
 		t.Fatalf("fork temporary session dir still exists after Close: %v", err)
 	}
@@ -109,9 +98,7 @@ func TestBoundaryForkSendsDeltaResumesWarmAndCleansUpOnClose(t *testing.T) {
 func TestBoundaryForkDeniesAllToolPermissions(t *testing.T) {
 	live := fixtureProvider(t)
 	turn1 := request("parent turn")
-	if _, err := drain(t, live, turn1, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, live, turn1, "")))
 	parentState, _ := live.ExportProviderState()
 	sideReq := core.Request{
 		WorkingDir: turn1.WorkingDir,
@@ -123,9 +110,7 @@ func TestBoundaryForkDeniesAllToolPermissions(t *testing.T) {
 	}
 	forked := forkedRaw.(*Provider)
 	defer forked.Close()
-	if _, err := drain(t, forked, sideReq, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, forked, sideReq, "")))
 	log := logText(t)
 	if !strings.Contains(log, `"optionId":"no"`) {
 		t.Fatalf("expected tool permission rejection in noTools fork, log:\n%s", log)
@@ -138,9 +123,7 @@ func TestBoundaryForkDeniesAllToolPermissions(t *testing.T) {
 func TestBoundaryForkRefusals(t *testing.T) {
 	live := fixtureProvider(t)
 	turn1 := request("parent turn")
-	if _, err := drain(t, live, turn1, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, live, turn1, "")))
 	parentState, _ := live.ExportProviderState()
 	validMsgs := append(append([]core.Message(nil), turn1.Messages...), core.AssistantText("fixture answer"), user("side q"))
 
@@ -159,9 +142,7 @@ func TestBoundaryForkRefusals(t *testing.T) {
 	// Parent advances after state capture: boundary state is now stale.
 	turn2 := request("parent turn")
 	turn2.Messages = append(turn2.Messages, core.AssistantText("fixture answer"), user("parent turn 2"))
-	if _, err := drain(t, live, turn2, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, live, turn2, "")))
 	if forked, ok := live.ForkConversationAtBoundary(parentState, validMsgs); ok || forked != nil {
 		t.Fatal("expected refusal after parent advanced past captured state")
 	}
@@ -170,9 +151,7 @@ func TestBoundaryForkRefusals(t *testing.T) {
 func TestBoundaryForkUnsupportedCapabilityFailsClosedUnderRequireFork(t *testing.T) {
 	live := fixtureProvider(t)
 	turn1 := request("parent turn")
-	if _, err := drain(t, live, turn1, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, live, turn1, "")))
 	parentState, _ := live.ExportProviderState()
 	sideReq := core.Request{
 		WorkingDir: turn1.WorkingDir,
@@ -186,9 +165,7 @@ func TestBoundaryForkUnsupportedCapabilityFailsClosedUnderRequireFork(t *testing
 	defer forked.Close()
 
 	var initResp map[string]any
-	if err := json.Unmarshal(initializeFixture, &initResp); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(initializeFixture, &initResp))
 	caps := initResp["agentCapabilities"].(map[string]any)
 	sessCaps := caps["sessionCapabilities"].(map[string]any)
 	delete(sessCaps, "fork")
@@ -203,9 +180,7 @@ func TestBoundaryForkUnsupportedCapabilityFailsClosedUnderRequireFork(t *testing
 	scripted(t, map[string]any{
 		"initialize": []any{map[string]any{"result": initResp}},
 	})
-	if _, err := drain(t, liveNoFork, turn1, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, liveNoFork, turn1, "")))
 	noForkState, _ := liveNoFork.ExportProviderState()
 	if f, ok := liveNoFork.ForkConversationAtBoundary(noForkState, sideReq.Messages); ok || f != nil {
 		t.Fatal("expected live provider without fork capability to refuse upfront via forkCap")
@@ -215,23 +190,17 @@ func TestBoundaryForkUnsupportedCapabilityFailsClosedUnderRequireFork(t *testing
 func TestTipForkRetryReverifiesParentAndFallsBackOnPersistentForkError(t *testing.T) {
 	parent := fixtureProvider(t)
 	turn1 := request("parent turn one")
-	if _, err := drain(t, parent, turn1, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, parent, turn1, "")))
 	copiedState, _ := parent.ExportProviderState()
 
 	// Case 1: Persistent non-"not found" error on non-requireFork tip branch falls back to session/new + replay.
 	child1, err := New(parent.model, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	child1.command = parent.command
 	child1.auxiliary = parent.auxiliary
 	child1.timers = parent.timers
 	t.Cleanup(func() { _ = child1.Close() })
-	if err := child1.ImportProviderState(copiedState); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, child1.ImportProviderState(copiedState))
 	scripted(t, map[string]any{
 		"session/fork": []any{map[string]any{"error": map[string]any{"code": -32001, "message": "internal fork failure"}}},
 	})
@@ -240,9 +209,7 @@ func TestTipForkRetryReverifiesParentAndFallsBackOnPersistentForkError(t *testin
 		WorkingDir: turn1.WorkingDir,
 		Messages:   append(append([]core.Message(nil), turn1.Messages...), core.AssistantText("fixture answer"), user("child question")),
 	}
-	if _, err := drain(t, child1, childReq, ""); err != nil {
-		t.Fatalf("expected non-requireFork fallback to replay, got %v", err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, child1, childReq, "")), "expected non-requireFork fallback to replay")
 	prompts := loggedMethodParams(t, "session/prompt")
 	if !strings.Contains(prompts[len(prompts)-1], "parent turn one") || !strings.Contains(prompts[len(prompts)-1], "child question") {
 		t.Fatalf("fallback did not replay transcript: %s", prompts[len(prompts)-1])
@@ -251,16 +218,12 @@ func TestTipForkRetryReverifiesParentAndFallsBackOnPersistentForkError(t *testin
 	// Case 2: First fork attempt fails before session/fork (cancelled ctx), parent then advances,
 	// child retries -> must re-verify parent manifest and replay instead of forking post-branch turns.
 	child2, err := New(parent.model, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	child2.command = parent.command
 	child2.auxiliary = parent.auxiliary
 	child2.timers = parent.timers
 	t.Cleanup(func() { _ = child2.Close() })
-	if err := child2.ImportProviderState(copiedState); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, child2.ImportProviderState(copiedState))
 	scripted(t, map[string]any{
 		"initialize": []any{map[string]any{"error": map[string]any{"code": -32000, "message": "transient init error"}}},
 	})
@@ -276,13 +239,9 @@ func TestTipForkRetryReverifiesParentAndFallsBackOnPersistentForkError(t *testin
 	scripted(t, map[string]any{})
 	turn2 := request("parent turn one")
 	turn2.Messages = append(turn2.Messages, core.AssistantText("fixture answer"), user("PARENT_POST_BRANCH_TURN"))
-	if _, err := drain(t, parent, turn2, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, parent, turn2, "")))
 	forksBefore := strings.Count(logText(t), `"method":"session/fork"`)
-	if _, err := drain(t, child2, childReq2, ""); err != nil {
-		t.Fatalf("child retry failed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, child2, childReq2, "")), "child retry failed")
 	if forksAfter := strings.Count(logText(t), `"method":"session/fork"`); forksAfter != forksBefore {
 		t.Fatalf("retried child called session/fork after parent advanced (%d -> %d)", forksBefore, forksAfter)
 	}
@@ -291,9 +250,7 @@ func TestTipForkRetryReverifiesParentAndFallsBackOnPersistentForkError(t *testin
 func TestForkRejectsParentSessionIDCollision(t *testing.T) {
 	live := fixtureProvider(t)
 	turn1 := request("parent turn")
-	if _, err := drain(t, live, turn1, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, live, turn1, "")))
 	parentState, _ := live.ExportProviderState()
 	parentSessionID := live.state.SessionID
 	sideReq := core.Request{
@@ -318,9 +275,7 @@ func TestForkRejectsParentSessionIDCollision(t *testing.T) {
 func TestTemporaryHelperForkWithSessionIDStaysOwnerlessAndCleansUp(t *testing.T) {
 	live := fixtureProvider(t)
 	turn1 := request("parent work")
-	if _, err := drain(t, live, turn1, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, live, turn1, "")))
 	forkedRaw, ok := live.ForkHelperConversation()
 	if !ok {
 		t.Fatal("expected ForkHelperConversation to succeed")
@@ -331,16 +286,12 @@ func TestTemporaryHelperForkWithSessionIDStaysOwnerlessAndCleansUp(t *testing.T)
 		WorkingDir: turn1.WorkingDir,
 		Messages:   []core.Message{user("handover summary")},
 	}
-	if _, err := drain(t, forked, handoverReq, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, forked, handoverReq, "")))
 	forkDir := forked.state.SessionDir
 	if forked.state.Owner != "" {
 		t.Fatalf("temporary helper fork recorded Owner = %q, want empty", forked.state.Owner)
 	}
-	if err := forked.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, forked.Close())
 	if _, err := os.Stat(forkDir); !os.IsNotExist(err) {
 		t.Fatalf("temporary helper dir was not removed when req carried SessionID: %v", err)
 	}
@@ -349,9 +300,7 @@ func TestTemporaryHelperForkWithSessionIDStaysOwnerlessAndCleansUp(t *testing.T)
 func TestBoundaryForkConcurrentWithLiveCloseHasNoRace(t *testing.T) {
 	live := fixtureProvider(t)
 	turn1 := request("parent turn")
-	if _, err := drain(t, live, turn1, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, live, turn1, "")))
 	parentState, _ := live.ExportProviderState()
 	validMsgs := append(append([]core.Message(nil), turn1.Messages...), core.AssistantText("fixture answer"), user("side q"))
 
@@ -405,9 +354,7 @@ func TestNoToolsForkCancelsOnlyWhenNativeToolActuallyExecutes(t *testing.T) {
 func TestBoundaryForkRequireForkFailsClosedWhenParentMissing(t *testing.T) {
 	live := fixtureProvider(t)
 	turn1 := request("parent turn")
-	if _, err := drain(t, live, turn1, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, live, turn1, "")))
 	parentState, _ := live.ExportProviderState()
 	sideReq := core.Request{
 		WorkingDir: turn1.WorkingDir,
@@ -437,9 +384,7 @@ func TestForkHelperConversationSuffixOnlyHandover(t *testing.T) {
 		t.Fatal("fresh provider should not fork")
 	}
 	turn1 := request("parent work")
-	if _, err := drain(t, live, turn1, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, live, turn1, "")))
 	forkedRaw, ok := live.ForkHelperConversation()
 	if !ok {
 		t.Fatal("expected ForkHelperConversation to succeed")
@@ -454,9 +399,7 @@ func TestForkHelperConversationSuffixOnlyHandover(t *testing.T) {
 			user("Summarize the conversation for handover."),
 		},
 	}
-	if _, err := drain(t, forked, handoverReq, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, forked, handoverReq, "")))
 	if got := strings.Count(logText(t), `"method":"session/fork"`); got != 1 {
 		t.Fatalf("session/fork count = %d, want 1", got)
 	}
@@ -469,9 +412,7 @@ func TestForkHelperConversationSuffixOnlyHandover(t *testing.T) {
 func TestTipForkFailsClosedToReplayWhenParentAdvances(t *testing.T) {
 	parent := fixtureProvider(t)
 	turn1 := request("turn one")
-	if _, err := drain(t, parent, turn1, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, parent, turn1, "")))
 	copiedState, ok := parent.ExportProviderState()
 	if !ok {
 		t.Fatal("expected parent state")
@@ -480,31 +421,23 @@ func TestTipForkFailsClosedToReplayWhenParentAdvances(t *testing.T) {
 	// Parent moves on to turn 2 after child was branched.
 	turn2 := request("turn one")
 	turn2.Messages = append(turn2.Messages, core.AssistantText("fixture answer"), user("PARENT_TURN_TWO_SECRET"))
-	if _, err := drain(t, parent, turn2, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, parent, turn2, "")))
 
 	// Child imports the pre-turn-2 state and runs under a new owner ID.
 	child, err := New(parent.model, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	child.command = parent.command
 	child.auxiliary = parent.auxiliary
 	child.timers = parent.timers
 	t.Cleanup(func() { _ = child.Close() })
-	if err := child.ImportProviderState(copiedState); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, child.ImportProviderState(copiedState))
 
 	childReq := core.Request{
 		SessionID:  "child-session",
 		WorkingDir: turn1.WorkingDir,
 		Messages:   append(append([]core.Message(nil), turn1.Messages...), core.AssistantText("fixture answer"), user("child turn")),
 	}
-	if _, err := drain(t, child, childReq, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, child, childReq, "")))
 	log := logText(t)
 	if strings.Contains(log, `"method":"session/fork"`) {
 		t.Fatalf("stale parent fork should not call session/fork:\n%s", log)

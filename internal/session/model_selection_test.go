@@ -8,39 +8,26 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLastModelSelectionMigrationV78(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := NewSQLiteStore(Config{Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := openTestStore(t, path)
 	meta := &Session{Provider: "ChatGPT", Model: "gpt-6.2-sol-high-ultrafast"}
-	if err := store.Create(ctx, meta); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, meta))
 	fresh, err := sqliteutil.SchemaSignature(ctx, store.db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Synthetic v77 fixture: v78 only adds a column; reverse that exact DDL.
-	if _, err := store.db.Exec(`ALTER TABLE sessions DROP COLUMN last_model_selection;
+	must.NoErr(t, must.ErrOf(store.db.Exec(`ALTER TABLE sessions DROP COLUMN last_model_selection;
 		UPDATE schema_version SET version = 77;
 		CREATE TRIGGER fail_v78 BEFORE UPDATE OF version ON schema_version WHEN NEW.version = 78
-		BEGIN SELECT RAISE(ABORT, 'injected v78 marker failure'); END`); err != nil {
-		t.Fatal(err)
-	}
+		BEGIN SELECT RAISE(ABORT, 'injected v78 marker failure'); END`)))
 	ro, err := NewSQLiteStore(Config{Path: path, ReadOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	assertLegacyModelSelection(t, ro, meta)
-	if err := ro.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ro.Close())
 	if err := initSchema(store.db); err == nil || !strings.Contains(err.Error(), "injected v78 marker failure") {
 		t.Fatalf("migration error = %v", err)
 	}
@@ -51,12 +38,8 @@ func TestLastModelSelectionMigrationV78(t *testing.T) {
 	if exists, err := sqliteutil.ColumnExists(store.db, "sessions", "last_model_selection"); err != nil || exists {
 		t.Fatalf("rollback left column = %v: %v", exists, err)
 	}
-	if _, err := store.db.Exec(`DROP TRIGGER fail_v78`); err != nil {
-		t.Fatal(err)
-	}
-	if err := initSchema(store.db); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.Exec(`DROP TRIGGER fail_v78`)))
+	must.NoErr(t, initSchema(store.db))
 	assertLegacyModelSelection(t, store, meta)
 	upgraded, err := sqliteutil.SchemaSignature(ctx, store.db)
 	if err != nil || !reflect.DeepEqual(fresh, upgraded) {
@@ -74,35 +57,23 @@ func assertLegacyModelSelection(t *testing.T, store *SQLiteStore, want *Session)
 
 func TestRecordLastModelSelection(t *testing.T) {
 	ctx := t.Context()
-	store, err := NewSQLiteStore(Config{Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := newTestStore(t)
 	meta := &Session{ProviderKey: "chatgpt", Model: "gpt-6.2-sol-high-ultrafast"}
-	if err := store.Create(ctx, meta); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, meta))
 	recordCtx := WithModelSelectionRecording(ctx, store, meta.ID)
 	for _, tier := range []string{core.ServiceTierUltrafast, core.ServiceTierFast, ""} {
 		want := core.ModelSelection{Model: "gpt-6.2-sol", Effort: "high", ServiceTier: tier}
 		stream, err := core.StreamWithModelSelection(nil, want, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		core.ObserveStreamModelSelection(recordCtx, meta.ID, stream)
-		if err := store.Update(ctx, meta); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Update(ctx, meta))
 		got, err := store.Get(ctx, meta.ID)
 		if err != nil || got.LastModelSelection == nil || *got.LastModelSelection != want {
 			t.Fatalf("last selection = %+v, want %+v: %v", got.LastModelSelection, want, err)
 		}
 	}
 	meta.Model = "other"
-	if err := store.Update(ctx, meta); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(ctx, meta))
 	assertLegacyModelSelection(t, store, meta)
 }
 
@@ -113,9 +84,7 @@ func TestRecordLastModelSelectionHonorsLease(t *testing.T) {
 	record := WithModelSelectionRecording(fenced, store, id)
 	fast, _ := core.StreamWithModelSelection(nil, core.ModelSelection{Model: "model", ServiceTier: core.ServiceTierFast}, nil)
 	core.ObserveStreamModelSelection(record, id, fast)
-	if _, err := store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: lease.ResponseID, OwnerInstanceID: "owner", FencingToken: lease.FencingToken, Outcome: ResponseRunCompleted}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: lease.ResponseID, OwnerInstanceID: "owner", FencingToken: lease.FencingToken, Outcome: ResponseRunCompleted})))
 	standard, _ := core.StreamWithModelSelection(nil, core.ModelSelection{Model: "model"}, nil)
 	core.ObserveStreamModelSelection(record, id, standard)
 	got, err := store.Get(ctx, id)

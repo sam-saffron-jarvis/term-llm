@@ -9,8 +9,6 @@ import (
 // Cobra callers retain these adapters until their command implementations move.
 func loadConfig() (*config.Config, error) { return bootstrap.LoadConfig() }
 
-func registerModelLimits(cfg *config.Config) { bootstrap.RegisterModelLimits(cfg) }
-
 func loadConfigWithSetup() (*config.Config, error) { return bootstrap.LoadConfigWithSetup() }
 
 func applyProviderOverrides(cfg *config.Config, provider, model, providerFlag string) error {

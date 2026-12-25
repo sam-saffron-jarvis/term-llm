@@ -12,7 +12,6 @@ import (
 	"github.com/term-llm/term-llm/internal/agents"
 	appmemory "github.com/term-llm/term-llm/internal/app/memory"
 	"github.com/term-llm/term-llm/internal/app/runtime"
-	bootstrap "github.com/term-llm/term-llm/internal/app/runtime/bootstrap"
 	oncomplete "github.com/term-llm/term-llm/internal/app/runtime/oncomplete"
 	"github.com/term-llm/term-llm/internal/app/serve/childlifecycle"
 	"github.com/term-llm/term-llm/internal/config"
@@ -78,12 +77,6 @@ func (r *SpawnAgentRunner) modelPolicyState() ParentModelState {
 	return ParentModelState{}
 }
 
-// NewSpawnAgentRunner creates a new SpawnAgentRunner.
-// parentApprovalMgr enables sub-agents to inherit parent's session approvals and prompting.
-func NewSpawnAgentRunner(cfg *config.Config, yoloMode bool, parentApprovalMgr *tools.ApprovalManager) (*SpawnAgentRunner, error) {
-	return NewSpawnAgentRunnerWithStore(cfg, yoloMode, parentApprovalMgr, nil, "")
-}
-
 // NewSpawnAgentRunnerWithStore creates a new SpawnAgentRunner with session tracking.
 // store is used to save subagent turns, parentSessionID links child sessions to parent.
 func NewSpawnAgentRunnerWithStore(cfg *config.Config, yoloMode bool, parentApprovalMgr *tools.ApprovalManager, store session.Store, parentSessionID string) (*SpawnAgentRunner, error) {
@@ -116,15 +109,6 @@ func (r *SpawnAgentRunner) SetMediaPublisher(publisher tools.MediaPublisher) {
 		defer r.publisherMu.Unlock()
 		r.mediaPublisher = publisher
 	}
-}
-
-func (r *SpawnAgentRunner) currentMediaPublisher() tools.MediaPublisher {
-	if r == nil {
-		return nil
-	}
-	r.publisherMu.RLock()
-	defer r.publisherMu.RUnlock()
-	return r.mediaPublisher
 }
 
 // SetChildRunObserver installs a host observer for delegated runs. Like
@@ -305,20 +289,6 @@ func (r *SpawnAgentRunner) RunAgentWithCallback(ctx context.Context, agentName s
 func (r *SpawnAgentRunner) RunAgentWithCallbackAndOptions(ctx context.Context, agentName string, prompt string, depth int,
 	callID string, cb tools.SubagentEventCallback, opts tools.SpawnAgentRunOptions) (tools.SpawnAgentRunResult, error) {
 	return r.runAgentInternal(ctx, agentName, prompt, depth, callID, cb, opts)
-}
-
-func (r *SpawnAgentRunner) buildRunRequest(ctx context.Context, agentName, prompt, childSessionID string, depth int, search bool, opts tools.SpawnAgentRunOptions) runpkg.Request {
-	request := runpkg.ChildRunRequest{
-		Kind:           runpkg.ChildRunSpawnAgent,
-		AgentName:      agentName,
-		Prompt:         prompt,
-		ModelOverride:  opts.ModelOverride,
-		BaseDir:        opts.BaseDir,
-		ChildSessionID: opts.ChildSessionID,
-		Depth:          depth,
-		RemainingDepth: opts.RemainingDepth,
-	}
-	return r.buildChildExecutionRequest(ctx, request, childSessionID, search)
 }
 
 func (r *SpawnAgentRunner) buildChildExecutionRequest(ctx context.Context, request runpkg.ChildRunRequest, childSessionID string, search bool) runpkg.Request {
@@ -892,50 +862,6 @@ func subagentEventFromLLM(event core.Event) tools.SubagentEvent {
 		}
 	}
 	return tools.SubagentEvent{}
-}
-
-// setupAgentTools keeps the historical spawn-agent tool wiring path available for
-// focused tests while delegating to the shared SessionSettings tool setup.
-func (r *SpawnAgentRunner) setupAgentTools(cfg *config.Config, engine *engine.Engine, agent *agents.Agent, depth int, childSessionID string) (*tools.ToolManager, error) {
-	remaining := agent.Spawn.MaxDepth
-	if remaining <= 0 {
-		remaining = tools.DefaultSpawnConfig().MaxDepth
-	}
-	return r.setupAgentToolsWithBudget(cfg, engine, agent, depth, childSessionID, remaining)
-}
-
-func (r *SpawnAgentRunner) setupAgentToolsWithBudget(cfg *config.Config, engine *engine.Engine, agent *agents.Agent, depth int, childSessionID string, remaining int) (*tools.ToolManager, error) {
-	baseDir := r.currentBaseDir()
-	settings, err := ResolveSettingsInDir(cfg, agent, CLIFlags{MemoryPaths: r.memoryPaths}, cfg.Ask.Provider, cfg.Ask.Model, cfg.Ask.Instructions, cfg.Ask.MaxTurns, tools.DefaultSubagentMaxTurns, baseDir)
-	if err != nil {
-		return nil, err
-	}
-	settings.SessionID = childSessionID
-	settings.ExcludeTools = []string{tools.AskUserToolName}
-	settings.Provider = strings.TrimSpace(cfg.DefaultProvider)
-	settings.Model = strings.TrimSpace(bootstrap.ActiveModel(cfg))
-	toolMgr, err := settings.SetupToolManager(cfg, engine)
-	if err != nil || toolMgr == nil {
-		return toolMgr, err
-	}
-	toolMgr.Registry.SetPlanStore(r.store)
-	toolMgr.Registry.SetMediaPublisher(r.currentMediaPublisher())
-	if r.yoloMode && r.parentApprovalMgr == nil {
-		toolMgr.ApprovalMgr.SetYoloMode(true)
-	}
-	if r.parentApprovalMgr != nil {
-		if err := toolMgr.ApprovalMgr.SetParent(r.parentApprovalMgr); err != nil {
-			return nil, fmt.Errorf("failed to set parent approval manager: %w", err)
-		}
-	}
-	nested, err := wireSpawnAgentWithBudget(cfg, toolMgr, r.yoloMode, r.store, childSessionID, depth, &remaining, r.sessionStore, r.memoryPaths)
-	if err != nil {
-		return nil, err
-	}
-	if nested != nil {
-		nested.SetChildRunObserver(r.currentChildRunObserver())
-	}
-	return toolMgr, nil
 }
 
 // safeStoreOp wraps a store operation with panic recovery so that panics in

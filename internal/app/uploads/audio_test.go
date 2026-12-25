@@ -11,23 +11,18 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAudioReferencePartResolvesWithoutSerializingBytes(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	raw, err := base64.StdEncoding.DecodeString("UklGRjQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YRAAAAAAAAAAAAAAAAAAAAAAAAAA")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ref, err := StoreReference(context.Background(), "voice.wav", "application/octet-stream", bytes.NewReader(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	id, _ := json.Marshal(ref.UploadID)
 	part, err := ParseReferencePart(map[string]json.RawMessage{"type": json.RawMessage(`"input_upload"`), "upload_id": id})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !core.IsAudioFilePart(part) || part.FileData.Base64 != "" || part.FileData.MediaType != core.WAVMediaType || part.FileData.DurationMS != 1 || part.FileData.UploadID != ref.UploadID || part.FileData.SizeBytes != int64(len(raw)) {
 		t.Fatalf("reference part = %#v", part.FileData)
 	}

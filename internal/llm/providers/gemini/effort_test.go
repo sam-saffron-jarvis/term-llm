@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNativeEffortWire(t *testing.T) {
@@ -57,9 +58,7 @@ func TestNativeEffortWire(t *testing.T) {
 				req.Tools = []core.ToolSpec{{Name: "probe", Schema: map[string]any{"type": "object"}}}
 			}
 			s, err := p.Stream(context.Background(), req)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer s.Close()
 			for {
 				ev, err := s.Recv()
@@ -145,9 +144,7 @@ func TestFixedGatewayThinkingConfig(t *testing.T) {
 	}{{"", &budget, &budget}, {"HIGH", &budget, nil}, {"", nil, nil}} {
 		clone := p.WithRequestConfig(p.Model(), tc.level, tc.budget, nil)
 		_, cfg, err := clone.requestThinking(req)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if tc.level == "" && tc.wantBudget == nil {
 			if cfg != nil {
 				t.Errorf("unexpected config: %+v", cfg)

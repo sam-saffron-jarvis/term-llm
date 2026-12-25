@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const tierAnswer = `data: {"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"ok"}]}}]}` + "\n\n"
@@ -71,9 +72,7 @@ func TestServiceTierWire(t *testing.T) {
 			if tc.gateway {
 				p = p.WithRequestConfig("gemini-4-hydrogen", "", nil, nil)
 			}
-			if err := readAnswer(p, tc.req); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, readAnswer(p, tc.req))
 			if got := wire["serviceTier"]; got != tc.want {
 				t.Errorf("serviceTier = %v, want %v", got, tc.want)
 			}

@@ -6,21 +6,17 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func writeCredentialsDirConfig(t *testing.T, name, text string) string {
 	t.Helper()
 	dir, err := GetConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(dir, 0o700))
 	path := filepath.Join(dir, name)
-	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(text), 0o600))
 	return path
 }
 
@@ -100,24 +96,18 @@ func TestCredentialsDirLoadAndSetupSave(t *testing.T) {
 	// Setup's fresh Config must preserve the literal YAML setting and must not
 	// turn an environment-only override into a persisted configuration choice.
 	t.Setenv("TERM_LLM_CREDENTIALS_DIR", t.TempDir())
-	if err := Save(&Config{DefaultProvider: "ollama"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Save(&Config{DefaultProvider: "ollama"}))
 	got, err := ReadCredentialsDir()
 	if err != nil || got != "~/creds/oauth" {
 		t.Fatalf("saved setting = %q, %v", got, err)
 	}
 	// config.yaml now takes precedence over the original config.yml.
-	if err := os.WriteFile(path, []byte("credentials_dir: relative-invalid"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("credentials_dir: relative-invalid"), 0o600))
 	if got, err := ReadCredentialsDir(); err != nil || got != "~/creds/oauth" {
 		t.Fatalf("file priority changed: %q, %v", got, err)
 	}
 	cfg.CredentialsDir = t.TempDir()
-	if err := Save(cfg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Save(cfg))
 	if got, err := ReadCredentialsDir(); err != nil || got != cfg.CredentialsDir {
 		t.Fatalf("explicit save lost field: %q, %v", got, err)
 	}
@@ -135,8 +125,6 @@ func TestCredentialsDirLoadRejectsInvalidUnlessOverridden(t *testing.T) {
 			t.Fatalf("expected sanitized invalid path error: %v", err)
 		}
 		t.Setenv("TERM_LLM_CREDENTIALS_DIR", t.TempDir())
-		if _, err := loadUnresolved(); err != nil {
-			t.Fatalf("environment did not override unused YAML value: %v", err)
-		}
+		must.NoErr(t, must.ErrOf(loadUnresolved()), "environment did not override unused YAML value")
 	}
 }

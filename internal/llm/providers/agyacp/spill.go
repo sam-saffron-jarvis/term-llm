@@ -63,12 +63,6 @@ func utf8Tail(text string, n int) string {
 	return text[start:]
 }
 
-func (p *Provider) budgetText(text string, budget int) (string, error) {
-	p.mu.Lock()
-	dir := p.state.SessionDir
-	p.mu.Unlock()
-	return budgetText(dir, text, budget)
-}
 func budgetText(dir, text string, budget int) (string, error) {
 	if len(text) <= budget {
 		return text, nil
@@ -85,12 +79,6 @@ func budgetText(dir, text string, budget int) (string, error) {
 	return utf8Head(text, remaining/2) + marker + utf8Tail(text, remaining-remaining/2), nil
 }
 
-func (p *Provider) readSpill(id string, offset int) (string, error) {
-	p.mu.Lock()
-	dir := p.state.SessionDir
-	p.mu.Unlock()
-	return readSpill(dir, id, offset, p.outputBudget.LoadAsInt())
-}
 func readSpill(sessionDir, id string, offset, budget int) (string, error) {
 	if len(id) != 64 {
 		return "", fmt.Errorf("invalid spill ID")

@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/restart"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type testHost struct {
@@ -65,9 +66,7 @@ func newEmptyGitRepoForTest(t *testing.T) string {
 func newCommitRepoForTest(t *testing.T) string {
 	t.Helper()
 	dir := newEmptyGitRepoForTest(t)
-	if err := os.WriteFile(filepath.Join(dir, "base.txt"), []byte("base\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "base.txt"), []byte("base\n"), 0o644))
 	commitAPIGit(t, dir, "add", "-A")
 	commitAPIGit(t, dir, "commit", "-qm", "base")
 	return dir

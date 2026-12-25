@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/skills"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -29,22 +30,14 @@ func TestInlineSkillEngineRequestsRetainInstructionsAndExposeCapabilities(t *tes
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			dir := filepath.Join(root, ".skills", "probe")
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(dir, 0o755))
 			const body = "Use the fixture; keep $ARGUMENTS[0] literal."
 			manifest := "---\nname: probe\ndescription: Inline fixture\ncontext: fork\nallowed-tools: []\ntools:\n  - name: probe_script\n    description: Fixture script\n    script: probe.sh\n---\n" + body + "\n"
-			if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(manifest), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(manifest), 0o644))
 			registry, err := skills.NewRegistry(skills.RegistryConfig{IncludeProjectSkills: true, ProjectDir: root})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			manager, err := tools.NewToolManager(&tools.ToolConfig{}, &config.Config{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			t.Cleanup(manager.ApprovalMgr.Close)
 			// Exercise the request path used by native, session-owning CLI providers.
 			provider := mockprovider.NewMockProvider("mock").WithCapabilities(core.Capabilities{
@@ -55,14 +48,10 @@ func TestInlineSkillEngineRequestsRetainInstructionsAndExposeCapabilities(t *tes
 			registrations, policyChanges := 0, 0
 			tool.SetOnToolsActivated(func(defs []skills.SkillToolDef, dir string) {
 				registrations++
-				if err := tools.RegisterSkillScriptTools(eng, manager, defs, dir); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, tools.RegisterSkillScriptTools(eng, manager, defs, dir))
 			})
 			tool.SetOnActivated(func([]string, bool) { policyChanges++ })
-			if err := eng.Tools().Register(tool); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, eng.Tools().Register(tool))
 			eng.SetAllowedToolsFilter([]string{tools.ActivateSkillToolName, "probe_script"})
 			texts := []string{"Start this task.", "Continue this task.", "Continue without another reference."}
 			texts[tc.introduction] = "Use /probe for this task."
@@ -73,25 +62,19 @@ func TestInlineSkillEngineRequestsRetainInstructionsAndExposeCapabilities(t *tes
 				stream, err := eng.Stream(context.Background(), core.Request{
 					SessionID: "one", Messages: append([]core.Message(nil), history...), Tools: eng.Tools().AllSpecs(), MaxTurns: 2,
 				})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				var reply strings.Builder
 				for {
 					event, recvErr := stream.Recv()
 					if errors.Is(recvErr, io.EOF) {
 						break
 					}
-					if recvErr != nil {
-						t.Fatal(recvErr)
-					}
+					must.NoErr(t, recvErr)
 					if event.Type == core.EventTextDelta {
 						reply.WriteString(event.Text)
 					}
 				}
-				if err := stream.Close(); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, stream.Close())
 				if reply.Len() == 0 {
 					t.Fatal("missing assistant response for durable history")
 				}
@@ -102,9 +85,7 @@ func TestInlineSkillEngineRequestsRetainInstructionsAndExposeCapabilities(t *tes
 						t.Fatalf("introduction registered scripts %d times, want once", registrations)
 					}
 					// Subsequent requests must restore cached instructions without the source.
-					if err := os.Remove(filepath.Join(dir, "SKILL.md")); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, os.Remove(filepath.Join(dir, "SKILL.md")))
 				}
 			}
 			requests := provider.RecordedRequests()

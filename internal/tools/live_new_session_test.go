@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLiveNewSessionRequiresOriginatingTurnAuthority(t *testing.T) {
@@ -86,9 +87,7 @@ func TestLiveNewSessionArgumentsAreOptionalTrimmedAndTyped(t *testing.T) {
 			_, err := tool.Execute(ctx, json.RawMessage(args))
 			switch name {
 			case "empty", "null fields":
-				if err != nil {
-					t.Fatalf("optional fields were refused: %v", err)
-				}
+				must.NoErr(t, err, "optional fields were refused")
 			default:
 				var toolErr *ToolError
 				if !errors.As(err, &toolErr) || toolErr.Type != ErrInvalidParams {
@@ -100,9 +99,7 @@ func TestLiveNewSessionArgumentsAreOptionalTrimmedAndTyped(t *testing.T) {
 	if len(seen) != 2 || seen[0] != (LiveNewSessionRequest{}) || seen[1] != (LiveNewSessionRequest{}) {
 		t.Fatalf("requests that reached the host = %+v, want two empty requests", seen)
 	}
-	if _, err := tool.Execute(ctx, json.RawMessage(`{"project":"  Reflow  ","agent":"  Reviewer "}`)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(ctx, json.RawMessage(`{"project":"  Reflow  ","agent":"  Reviewer "}`))))
 	if want := (LiveNewSessionRequest{Project: "Reflow", Agent: "Reviewer"}); seen[2] != want {
 		t.Fatalf("trimmed request = %+v, want %+v", seen[2], want)
 	}
@@ -128,9 +125,7 @@ func TestLiveNewSessionOutputNamesTheConversationItStarted(t *testing.T) {
 			return LiveNewSessionResult{SessionID: "20260917-130000-3f5c1a9b", SessionNumber: 43, Project: "Reflow", Agent: "reviewer"}, nil
 		}), "chat")
 	out, err := (&LiveNewSessionTool{}).Execute(ctx, json.RawMessage(`{}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var decoded struct {
 		SessionID     string `json:"session_id"`
 		SessionNumber int64  `json:"session_number"`

@@ -12,22 +12,19 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestEphemeralHasEmptyServersAndNoStateMutation(t *testing.T) {
 	p := fixtureProvider(t)
 	req := request("first")
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	before, _ := p.ExportProviderState()
 	req.Ephemeral = true
 	req.SessionID = "ephemeral"
 	req.Messages = []core.Message{user("title")}
 	req.Tools = []core.ToolSpec{{Name: "echo", Schema: map[string]any{"type": "object"}}}
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	after, _ := p.ExportProviderState()
 	if string(before) != string(after) {
 		t.Fatal("ephemeral changed primary cursor")
@@ -36,16 +33,12 @@ func TestEphemeralHasEmptyServersAndNoStateMutation(t *testing.T) {
 func TestToolSurfaceChangeRestartsAndResumes(t *testing.T) {
 	p := fixtureProvider(t)
 	req := request("first")
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	proc := p.process
 	id := p.state.SessionID
 	req.Messages = append(req.Messages, user("second"))
 	req.Tools = []core.ToolSpec{{Name: "echo", Schema: map[string]any{"type": "object"}}}
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	if proc == p.process || id != p.state.SessionID {
 		t.Fatal("tool change did not restart+resume")
 	}
@@ -56,24 +49,18 @@ func TestToolSurfaceChangeRestartsAndResumes(t *testing.T) {
 func TestBranchForksAndInterruptedStateReplays(t *testing.T) {
 	p := fixtureProvider(t)
 	req := request("first")
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	oldID := p.state.SessionID
 	req.SessionID = "branch"
 	req.Messages = append(req.Messages, user("branch turn"))
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	if oldID == p.state.SessionID || !strings.Contains(logText(t), `"method":"session/fork"`) {
 		t.Fatal("branch did not fork")
 	}
 	p.mu.Lock()
 	p.state.InFlight = true
 	p.mu.Unlock()
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	text := logText(t)
 	if strings.Count(text, `"method":"session/new"`) < 2 {
 		t.Fatal("interrupted state was resumed")
@@ -82,39 +69,27 @@ func TestBranchForksAndInterruptedStateReplays(t *testing.T) {
 func TestManifestRestoresCLIAndFencesCrash(t *testing.T) {
 	p := fixtureProvider(t)
 	req := request("first")
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	state, _ := p.ExportProviderState()
 	id := p.state.SessionID
 	p.mu.Lock()
 	p.state.InFlight = true
 	p.mu.Unlock()
-	if err := p.saveManifest(req.SessionID); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.ImportProviderState(state); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.saveManifest(req.SessionID))
+	must.NoErr(t, p.ImportProviderState(state))
 	if !p.state.InFlight {
 		t.Fatal("older host cursor hid crash marker")
 	}
 	p.mu.Lock()
 	p.state.InFlight = false
 	p.mu.Unlock()
-	if err := p.saveManifest(req.SessionID); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.saveManifest(req.SessionID))
+	must.NoErr(t, p.Close())
 	p.mu.Lock()
 	p.state = providerState{}
 	p.mu.Unlock()
 	req.Messages = append(req.Messages, user("second"))
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	if p.state.SessionID != id {
 		t.Fatal("CLI manifest not resumed")
 	}
@@ -136,9 +111,7 @@ func TestEngineAbortCancelsOwnToolExecution(t *testing.T) {
 	req := request("call tool")
 	req.Tools = []core.ToolSpec{tool.Spec()}
 	s, err := e.Stream(ctx, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -207,9 +180,7 @@ func TestProcessCapLRUAndIdleTimer(t *testing.T) {
 	}
 	procs[1].busy = false
 	procs[2].busy = false
-	if err := pool.reserve(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, pool.reserve())
 	if pool.entries[procs[1]] {
 		t.Fatal("oldest idle process not killed")
 	}
@@ -240,19 +211,13 @@ func (t *cancelTool) Preview(json.RawMessage) string { return "echo" }
 func TestRetentionUsesOfficialCLIAndRefusesActiveWriter(t *testing.T) {
 	p := fixtureProvider(t)
 	req := request("retention")
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	if err := p.deleteSession(context.Background(), req.SessionID); err == nil {
 		t.Fatal("cleaned active native writer")
 	}
 	dir := p.state.SessionDir
-	if err := p.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.deleteSession(context.Background(), req.SessionID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.Close())
+	must.NoErr(t, p.deleteSession(context.Background(), req.SessionID))
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatal("session directory retained")
 	}
@@ -265,9 +230,7 @@ func TestRetentionUsesOfficialCLIAndRefusesActiveWriter(t *testing.T) {
 func TestInterruptedPromptCannotBeAutomaticallyRetried(t *testing.T) {
 	p := fixtureProvider(t)
 	req := request("first")
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	p.mu.Lock()
 	p.state.InFlight = true
 	p.state.PendingTranscriptID = transcriptID(stableMessages(req))
@@ -276,41 +239,29 @@ func TestInterruptedPromptCannotBeAutomaticallyRetried(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 	req.Messages = append(req.Messages, user("continue explicitly"))
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 }
 
 func TestSingleNativeOwnerRejectsWithoutChangingConfig(t *testing.T) {
 	p := fixtureProvider(t)
 	req := request("first")
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	state, _ := p.ExportProviderState()
 	path := filepath.Join(p.state.SessionDir, "config", "mcp_config.json")
 	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	q, err := New(p.model, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	q.command = p.command
 	q.auxiliary = p.auxiliary
 	t.Cleanup(func() { _ = q.Close() })
-	if err := q.ImportProviderState(state); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, q.ImportProviderState(state))
 	req.Messages = append(req.Messages, user("second"))
 	if _, err := drain(t, q, req, ""); err == nil {
 		t.Fatal("second native writer admitted")
 	}
 	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if string(before) != string(after) {
 		t.Fatal("rejected writer changed MCP config")
 	}

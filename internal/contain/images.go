@@ -52,16 +52,6 @@ func ImageDir(name string) (string, error) {
 	return filepath.Join(root, name), nil
 }
 
-// AgentImageDockerfilePath returns the stable managed legacy Arch Dockerfile
-// path for the built-in agent runtime image.
-func AgentImageDockerfilePath() (string, error) {
-	dir, err := ImageDir("agent")
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "Dockerfile"), nil
-}
-
 // AgentImageHash returns a deterministic short hex fingerprint of the embedded
 // agent image build context. The hash changes whenever any embedded file under
 // images/agent is added, removed, renamed, or modified. It is suffixed onto

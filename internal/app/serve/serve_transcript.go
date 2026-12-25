@@ -42,8 +42,6 @@ type transcriptStartupSideload struct {
 	Bodies    transcriptBodiesResponse `json:"bodies"`
 }
 
-func transcriptRoleCode(role string) byte { return wire.TranscriptRoleCode(role) }
-
 func (s *serveServer) transcriptIndexerForWeb() (session.TranscriptIndexer, bool) {
 	if s == nil || s.store == nil {
 		return nil, false

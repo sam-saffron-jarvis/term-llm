@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestToolResponseConcurrentWrites(t *testing.T) {
@@ -37,8 +39,7 @@ func TestToolResponseDoesNotFlushAfterHandlerReturns(t *testing.T) {
 	handler := toolResponseMiddleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		toolContext = r.Context()
 	}))
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/mcp", nil))
+	recorder := webtest.Serve(handler.ServeHTTP, httptest.NewRequest(http.MethodPost, "/mcp", nil))
 	toolContext.Value(toolResponseKey{}).(*toolResponse).start()
 	if recorder.Flushed || recorder.Body.Len() != 0 {
 		t.Fatal("late tool start wrote to a completed response")

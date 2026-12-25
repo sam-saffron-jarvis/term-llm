@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/costs"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestMoneySummaryComesFromForwardedTrafficAndSurvivesTechnicalRetention(t *testing.T) {
@@ -44,18 +46,13 @@ func TestMoneySummaryComesFromForwardedTrafficAndSurvivesTechnicalRetention(t *t
 	token := caller(t, s, "api", "plan", "unknown")
 	cookie, csrf := loginAdmin(t, s)
 	settings := MoneySettings{Timezone: "UTC", Budget: &MoneyBudget{Currency: "USD", LimitMicros: 1000000}, Rates: []MoneyRate{{Provider: "api", Model: "fixture-large", Currency: "USD", Source: "SYNTHETIC PRICE LIST", AsOf: "2026-11-01", Input: moneyPtr(3000000), Output: moneyPtr(15000000), CacheRead: moneyPtr(300000), CacheWrite: moneyPtr(0)}}}
-	if rr := adminRequest(s, "PUT", "money", settings, cookie, csrf); rr.Code != 200 {
-		t.Fatalf("save settings: %d %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, adminRequest(s, "PUT", "money", settings, cookie, csrf), 200, "save settings")
 	for _, prefix := range []string{"/api/", "/plan/", "/unknown/"} {
 		req := httptest.NewRequest("POST", prefix+"responses", strings.NewReader(`{"synthetic":true}`))
 		req.Header.Set("X-Local", "Local "+token)
 		req.Header.Set("X-Term-LLM-Proxy-App", "Kitchen assistant")
-		rr := httptest.NewRecorder()
-		s.ServeHTTP(rr, req)
-		if rr.Code != 200 {
-			t.Fatalf("forward: %d %s", rr.Code, rr.Body.String())
-		}
+		rr := webtest.Serve(s.ServeHTTP, req)
+		webtest.Status(t, rr, 200, "forward")
 	}
 	if hits.Load() != 3 {
 		t.Fatal("unexpected replay/count")
@@ -63,13 +60,9 @@ func TestMoneySummaryComesFromForwardedTrafficAndSurvivesTechnicalRetention(t *t
 	check := func() costs.MoneySummary {
 		t.Helper()
 		rr := adminRequest(s, "GET", "summary", nil, cookie, csrf)
-		if rr.Code != 200 {
-			t.Fatalf("summary: %d %s", rr.Code, rr.Body.String())
-		}
+		webtest.Status(t, rr, 200, "summary")
 		var summary costs.MoneySummary
-		if err := json.Unmarshal(rr.Body.Bytes(), &summary); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &summary))
 		if summary.Month.Requests != 3 || summary.Month.Included != 1 || summary.Month.Unmeasured != 1 || len(summary.Month.Totals) != 1 || summary.Month.Totals[0].Total != 49950 {
 			t.Fatalf("wrong backend-populated summary: %+v", summary)
 		}
@@ -83,40 +76,28 @@ func TestMoneySummaryComesFromForwardedTrafficAndSurvivesTechnicalRetention(t *t
 	}
 	check()
 	records, _, err := s.store.records(nil, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, r := range records {
 		if r.Route == "plan" && (r.Money == nil || r.Money.Amount != nil || r.Money.Currency != "") {
 			t.Fatal("plan was assigned a charge")
 		}
 	}
-	if _, err := s.store.db.Exec("DELETE FROM requests"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("DELETE FROM requests")))
 	check() // monthly evidence is not the short-lived request table or a page
 	// Later price changes cannot silently reprice old activity.
 	settings.Rates[0].Input = moneyPtr(9000000)
-	if rr := adminRequest(s, "PUT", "money", settings, cookie, csrf); rr.Code != 200 {
-		t.Fatal(rr.Code)
-	}
+	webtest.Status(t, adminRequest(s, "PUT", "money", settings, cookie, csrf), 200)
 	check()
-	if rr := adminRequest(s, "GET", "summary", nil, nil, ""); rr.Code != 401 {
-		t.Fatal("summary exposed without admin session")
-	}
+	webtest.Status(t, adminRequest(s, "GET", "summary", nil, nil, ""), 401, "summary exposed without admin session")
 }
 
 func TestMoneyAndRequestTerminalWriteAreAtomicAndIdempotent(t *testing.T) {
 	s := testService(t)
 	rec := Record{ID: "money-atomic", Started: time.Now().UnixMilli(), Outcome: "unknown"}
-	if err := s.store.start(context.Background(), &rec); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.start(context.Background(), &rec))
 	rec.Outcome = "complete"
 	rec.Money = &Money{Billing: "plan", Kind: "included"}
-	if _, err := s.store.db.Exec("CREATE TRIGGER fail_money BEFORE INSERT ON money_history BEGIN SELECT RAISE(ABORT,'synthetic'); END"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("CREATE TRIGGER fail_money BEFORE INSERT ON money_history BEGIN SELECT RAISE(ABORT,'synthetic'); END")))
 	if err := s.store.finish(rec); err == nil {
 		t.Fatal("money persistence failure ignored")
 	}
@@ -125,15 +106,9 @@ func TestMoneyAndRequestTerminalWriteAreAtomicAndIdempotent(t *testing.T) {
 	if outcome != "unknown" {
 		t.Fatal("request marked complete without money snapshot")
 	}
-	if _, err := s.store.db.Exec("DROP TRIGGER fail_money"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.store.finish(rec); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.store.finish(rec); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("DROP TRIGGER fail_money")))
+	must.NoErr(t, s.store.finish(rec))
+	must.NoErr(t, s.store.finish(rec))
 	var n int
 	s.store.db.QueryRow("SELECT count(*) FROM money_history WHERE request_id=?", rec.ID).Scan(&n)
 	if n != 1 {

@@ -16,6 +16,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -79,9 +80,7 @@ func TestToolManagerHasPathCapableTools(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			manager, err := tools.NewToolManager(&tools.ToolConfig{Enabled: tt.enabled}, &config.Config{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer manager.ApprovalMgr.Close()
 			if got := toolManagerHasPathCapableTools(manager); got != tt.want {
 				t.Fatalf("toolManagerHasPathCapableTools() = %v, want %v", got, tt.want)
@@ -96,27 +95,19 @@ func TestToolManagerHasPathCapableTools(t *testing.T) {
 func TestSessionIsConversationBranchUsesDurableLineage(t *testing.T) {
 	ctx := context.Background()
 	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 
 	source := &session.Session{ID: "title-branch-source", Provider: "mock", Model: "mock"}
-	if err := store.Create(ctx, source); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, source))
 	anchor := session.NewMessage(source.ID, core.AssistantText("branch here"), -1)
-	if err := store.AddMessage(ctx, source.ID, anchor); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, source.ID, anchor))
 	branchStore := store.(session.ConversationBranchStore)
 	result, err := branchStore.CreateBranch(ctx, source.ID, session.CreateBranchOptions{
 		AnchorMessageID: anchor.ID,
 		IdempotencyKey:  "title-branch-child",
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if sessionIsConversationBranch(ctx, store, source.ID) {
 		t.Fatal("root session was identified as a branch")
 	}
@@ -165,9 +156,7 @@ func TestBuildChatHandoverApprovalManager_SeedsShellPolicy(t *testing.T) {
 		ShellAllow: []string{"go test *"},
 		Scripts:    []string{"./handover.sh"},
 	})
-	if err != nil {
-		t.Fatalf("buildChatHandoverApprovalManager() error = %v", err)
-	}
+	must.NoErr(t, err, "buildChatHandoverApprovalManager() error")
 
 	cases := []struct {
 		command string
@@ -191,27 +180,19 @@ func TestBuildChatHandoverApprovalManager_SeedsShellPolicy(t *testing.T) {
 
 func TestResolveChatHandoverSystemPromptWithConfig_UsesStartupPipelineIncludingSkills(t *testing.T) {
 	origWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer os.Chdir(origWD)
 
 	tmp := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(tmp, ".skills", "demo"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(tmp, ".skills", "demo", "SKILL.md"), []byte(`---
+	must.NoErr(t, os.MkdirAll(filepath.Join(tmp, ".skills", "demo"), 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(tmp, ".skills", "demo", "SKILL.md"), []byte(`---
 name: demo
 description: Demo skill
 ---
 
 Use this demo skill when appropriate.
-`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(tmp); err != nil {
-		t.Fatal(err)
-	}
+`), 0o644))
+	must.NoErr(t, os.Chdir(tmp))
 
 	r := testInvocation()
 
@@ -227,9 +208,7 @@ Use this demo skill when appropriate.
 	targetAgent := &agents.Agent{Name: "target", SystemPrompt: "Target prompt"}
 
 	got, err := r.resolveChatHandoverSystemPromptWithConfig(cfg, targetAgent, "openai", "gpt-4o", appmemory.Paths{})
-	if err != nil {
-		t.Fatalf("resolveChatHandoverSystemPromptWithConfig() error = %v", err)
-	}
+	must.NoErr(t, err, "resolveChatHandoverSystemPromptWithConfig() error")
 	if !strings.Contains(got, "Target prompt") {
 		t.Fatalf("resolved prompt missing target prompt: %q", got)
 	}
@@ -240,31 +219,19 @@ Use this demo skill when appropriate.
 
 func TestResolveChatRuntimeSystemContextUsesExplicitDirectoryWithoutChdir(t *testing.T) {
 	processCWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	projectDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(projectDir, "AGENTS.md"), []byte("worktree project instructions"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(projectDir, "AGENTS.md"), []byte("worktree project instructions"), 0o644))
 	skillDir := filepath.Join(projectDir, ".skills", "worktree-skill")
-	if err := os.MkdirAll(skillDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("---\nname: worktree-skill\ndescription: Worktree skill\n---\nUse it."), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(skillDir, 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("---\nname: worktree-skill\ndescription: Worktree skill\n---\nUse it."), 0o644))
 	cfg := &config.Config{}
 	cfg.Skills = config.SkillsConfig{Enabled: true, AutoInvoke: true, MetadataBudgetTokens: 8000, MaxVisibleSkills: 8, IncludeProjectSkills: true, IncludeEcosystemPaths: false}
 	agent := &agents.Agent{Name: "target", SystemPrompt: "cwd={{cwd}}\n{{agents}}"}
 	resolved, err := testInvocation().resolveChatRuntimeSystemContextWithConfig(cfg, agent, "openai", "model", projectDir, "", "", appmemory.Paths{})
-	if err != nil {
-		t.Fatalf("resolve runtime context: %v", err)
-	}
+	must.NoErr(t, err, "resolve runtime context")
 	canonicalProjectDir, err := filepath.EvalSymlinks(projectDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, want := range []string{canonicalProjectDir, "worktree project instructions", "worktree-skill"} {
 		if !strings.Contains(resolved.SystemPrompt, want) {
 			t.Fatalf("resolved prompt missing %q: %s", want, resolved.SystemPrompt)
@@ -282,9 +249,7 @@ func TestResolveChatRuntimeSystemContextUsesExplicitDirectoryWithoutChdir(t *tes
 
 func TestBuildChatProgramInput_AutoSendDisablesInput(t *testing.T) {
 	got, err := testInvocation().buildChatProgramInput(true)
-	if err != nil {
-		t.Fatalf("buildChatProgramInput(true) error = %v", err)
-	}
+	must.NoErr(t, err, "buildChatProgramInput(true) error")
 	if !got.disableInput {
 		t.Fatal("buildChatProgramInput(true) should disable input")
 	}
@@ -300,15 +265,11 @@ func TestBuildChatProgramInput_InteractiveUsesTTYInput(t *testing.T) {
 	r := testInvocation()
 
 	ttyIn, ttyInWriter, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("os.Pipe() input error = %v", err)
-	}
+	must.NoErr(t, err, "os.Pipe() input error")
 	defer ttyInWriter.Close()
 
 	ttyOutReader, ttyOut, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("os.Pipe() output error = %v", err)
-	}
+	must.NoErr(t, err, "os.Pipe() output error")
 	defer ttyOutReader.Close()
 
 	r.deps.OpenTTY = func() (*os.File, *os.File, error) {
@@ -316,9 +277,7 @@ func TestBuildChatProgramInput_InteractiveUsesTTYInput(t *testing.T) {
 	}
 
 	got, err := r.buildChatProgramInput(false)
-	if err != nil {
-		t.Fatalf("buildChatProgramInput(false) error = %v", err)
-	}
+	must.NoErr(t, err, "buildChatProgramInput(false) error")
 	if got.disableInput {
 		t.Fatal("buildChatProgramInput(false) should keep input enabled")
 	}
@@ -424,9 +383,7 @@ func TestChatHandoverNilCommandMigration(t *testing.T) {
 		t.Fatalf("nil target=%q %v", got, err)
 	}
 	resolved, err := r.resolveChatRuntimeSystemContextWithConfig(nil, nil, "", "", "", "", "", appmemory.Paths{})
-	if err != nil {
-		t.Fatalf("nil config/agent helper: %v", err)
-	}
+	must.NoErr(t, err, "nil config/agent helper")
 	if resolved.ApplySkills == nil {
 		t.Fatal("nil helper must still provide skills cleanup")
 	}

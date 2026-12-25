@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNewObscurifyProviderNormalizesAPIKey(t *testing.T) {
@@ -50,9 +52,7 @@ func TestObscurifyListModelsReadsContextAndPricing(t *testing.T) {
 
 	provider := &ObscurifyProvider{OpenAICompatProvider: NewOpenAICompatProvider(srv.URL, "key", "", "Obscurify.ai")}
 	models, err := provider.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels: %v", err)
-	}
+	must.NoErr(t, err, "ListModels")
 	if len(models) != 1 {
 		t.Fatalf("got %d models, want 1", len(models))
 	}

@@ -12,6 +12,8 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/mediatype"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestHTMLMediaDelivery(t *testing.T) {
@@ -19,13 +21,9 @@ func TestHTMLMediaDelivery(t *testing.T) {
 	p := &serveMediaPublisher{dir: dir}
 	source := filepath.Join(t.TempDir(), "demo.htm")
 	const body = `<!doctype html><html><head></head><body><button onclick="this.textContent='done'">Run</button></body></html>`
-	if err := os.WriteFile(source, []byte(body), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(source, []byte(body), 0600))
 	stored, err := p.PublishMedia(context.Background(), source, "text/html")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s := &serveServer{cfg: serveServerConfig{basePath: "/chat", filesDir: dir, requireAuth: true, token: "tkn-123", ui: true}, cfgRef: &config.Config{}, mediaPublisher: p}
 	s.cfgRef.Image.OutputDir = dir
 	entries := s.toolMediaEntries([]core.MediaArtifact{{Reference: "ref", StoredPath: stored, MediaType: "text/html"}})
@@ -45,8 +43,7 @@ func TestHTMLMediaDelivery(t *testing.T) {
 		if tc.auth {
 			req.Header.Set("Authorization", "Bearer tkn-123")
 		}
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
+		rec := webtest.Serve(mux.ServeHTTP, req)
 		if rec.Code != tc.status {
 			t.Fatalf("%+v: %d: %s", tc, rec.Code, rec.Body.String())
 		}
@@ -67,9 +64,7 @@ func TestHTMLMediaDelivery(t *testing.T) {
 		}
 	}
 	script, err := os.ReadFile("server/preview_snapshot.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	preview := body + "<script>" + string(script) + "</script>"
 	request := func(method, path string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -79,13 +74,10 @@ func TestHTMLMediaDelivery(t *testing.T) {
 			req.Header.Set("If-Modified-Since", "Fri, 31 Dec 9999 23:59:59 GMT")
 			req.Header.Set("Range", "bytes=0-14")
 		}
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
+		rec := webtest.Serve(mux.ServeHTTP, req)
 		return rec
 	}
-	if rec := mediaDownloadRequest(mux, "GET", url+"?preview=1", false, ""); rec.Code != 401 {
-		t.Fatalf("unauthorized preview: %d", rec.Code)
-	}
+	webtest.Status(t, mediaDownloadRequest(mux, "GET", url+"?preview=1", false, ""), 401, "unauthorized preview")
 	for _, method := range []string{"GET", "HEAD"} {
 		rec := request(method, url+"?preview=1")
 		h := rec.Header()
@@ -105,35 +97,29 @@ func TestHTMLMediaDelivery(t *testing.T) {
 		}
 	}
 	textName := strings.TrimSuffix(filepath.Base(stored), ".html") + ".txt"
-	if err := os.WriteFile(filepath.Join(dir, textName), []byte(body), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, textName), []byte(body), 0600))
 	if rec := request("GET", "/chat/media/"+textName+"?preview=1"); rec.Code != 200 || rec.Body.String() != body || rec.Header().Get("Content-Security-Policy") != passiveFileCSP {
 		t.Fatalf("preview altered plain text: %d %v", rec.Code, rec.Header())
 	}
 	for _, prefix := range []string{"files", "images"} {
 		req := httptest.NewRequest("GET", "/chat/"+prefix+"/"+filepath.Base(stored), nil)
 		req.Header.Set("Authorization", "Bearer tkn-123")
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
+		rec := webtest.Serve(mux.ServeHTTP, req)
 		if rec.Code != 200 || rec.Header().Get("Content-Security-Policy") != passiveFileCSP || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
 			t.Fatalf("alternate %s: %d %v", prefix, rec.Code, rec.Header())
 		}
 	}
 	hub := hubWithBackend(t, "/chat", mux.ServeHTTP)
-	rec := httptest.NewRecorder()
-	hub.handler().ServeHTTP(rec, httptest.NewRequest("GET", "/node/alpha"+strings.TrimPrefix(url, "/chat"), nil))
+	rec := webtest.Serve(hub.handler().ServeHTTP, httptest.NewRequest("GET", "/node/alpha"+strings.TrimPrefix(url, "/chat"), nil))
 	if rec.Code != 200 || rec.Body.String() != body || rec.Header().Get("Content-Security-Policy") != interactiveHTMLCSP {
 		t.Fatalf("Hub rewrote artifact: %d %v %s", rec.Code, rec.Header(), rec.Body.String())
 	}
-	rec = httptest.NewRecorder()
-	hub.handler().ServeHTTP(rec, httptest.NewRequest("GET", "/node/alpha"+strings.TrimPrefix(url, "/chat")+"?preview=1", nil))
+	rec = webtest.Serve(hub.handler().ServeHTTP, httptest.NewRequest("GET", "/node/alpha"+strings.TrimPrefix(url, "/chat")+"?preview=1", nil))
 	if rec.Code != 200 || rec.Body.String() != preview || rec.Header().Get("Content-Security-Policy") != interactiveHTMLCSP || rec.Header().Get("Cache-Control") != "private, no-store" {
 		t.Fatalf("Hub altered preview: %d %v", rec.Code, rec.Header())
 	}
 	for _, prefix := range []string{"files", "images"} {
-		rec := httptest.NewRecorder()
-		hub.handler().ServeHTTP(rec, httptest.NewRequest("GET", "/node/alpha/"+prefix+"/"+filepath.Base(stored), nil))
+		rec := webtest.Serve(hub.handler().ServeHTTP, httptest.NewRequest("GET", "/node/alpha/"+prefix+"/"+filepath.Base(stored), nil))
 		if rec.Code != 200 || rec.Header().Get("Content-Disposition") != "" || rec.Header().Get("Content-Security-Policy") != passiveFileCSP || rec.Body.String() != body {
 			t.Fatalf("Hub altered passive %s document: %d %v %s", prefix, rec.Code, rec.Header(), rec.Body.String())
 		}
@@ -143,8 +129,7 @@ func TestHTMLMediaDelivery(t *testing.T) {
 		if path == "/node/alpha/" {
 			handler = hub.handler()
 		}
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		rec := webtest.Serve(handler.ServeHTTP, httptest.NewRequest("GET", path, nil))
 		if rec.Code != 200 || rec.Header().Get("Content-Security-Policy") != "frame-src 'self'" || !strings.Contains(rec.Body.String(), "TERM_LLM_UI_PREFIX") {
 			t.Fatalf("chat shell %s: %d %v", path, rec.Code, rec.Header())
 		}
@@ -153,9 +138,7 @@ func TestHTMLMediaDelivery(t *testing.T) {
 		}
 	}
 	for _, size := range []int64{0, mediatype.HTMLFormat().MaxBytes + 1} {
-		if err := os.Truncate(stored, size); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.Truncate(stored, size))
 		rec := request("GET", url+"?preview=1")
 		if rec.Code != 404 {
 			t.Fatalf("preview size %d: status %d", size, rec.Code)
@@ -167,9 +150,7 @@ func TestHTMLPublisherRejectsInvalidCopy(t *testing.T) {
 	p := &serveMediaPublisher{dir: t.TempDir()}
 	source := filepath.Join(t.TempDir(), "invalid.html")
 	for _, data := range [][]byte{nil, {0xff}, {'a', 0}, make([]byte, (4<<20)+1)} {
-		if err := os.WriteFile(source, data, 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(source, data, 0600))
 		if _, err := p.PublishMedia(context.Background(), source, "text/html"); err == nil {
 			t.Fatal("invalid copy accepted")
 		}
@@ -187,29 +168,21 @@ func TestHTMLMediaStoreIsolation(t *testing.T) {
 	write := func(name string) string {
 		t.Helper()
 		path := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte("<!doctype html><title>Demo</title>"), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0700))
+		must.NoErr(t, os.WriteFile(path, []byte("<!doctype html><title>Demo</title>"), 0600))
 		return path
 	}
 	stored := write(hash + ".html")
 	for _, name := range []string{"demo.html", hash + ".htm", strings.ToUpper(hash) + ".html", "nested/" + hash + ".html"} {
 		write(name)
-		rec := httptest.NewRecorder()
-		s.handleMedia(rec, httptest.NewRequest("GET", "/media/"+name, nil))
+		rec := webtest.Serve(s.handleMedia, httptest.NewRequest("GET", "/media/"+name, nil))
 		if rec.Code != 404 || s.mediaURL(filepath.Join(dir, name)) != "" {
 			t.Errorf("noncanonical %s: %d", name, rec.Code)
 		}
 	}
 	link := strings.Repeat("b", 32) + ".html"
-	if err := os.Symlink(stored, filepath.Join(dir, link)); err != nil {
-		t.Fatal(err)
-	}
-	rec := httptest.NewRecorder()
-	s.handleMedia(rec, httptest.NewRequest("GET", "/media/"+link, nil))
+	must.NoErr(t, os.Symlink(stored, filepath.Join(dir, link)))
+	rec := webtest.Serve(s.handleMedia, httptest.NewRequest("GET", "/media/"+link, nil))
 	if rec.Code != 404 || s.mediaURL(filepath.Join(dir, link)) != "" {
 		t.Errorf("store symlink accepted: %d", rec.Code)
 	}

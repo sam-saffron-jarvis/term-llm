@@ -11,16 +11,14 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	memorydb "github.com/term-llm/term-llm/internal/memory"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestMemoryMinePersistedSubagentFiltering(t *testing.T) {
 	ctx := context.Background()
 	sessionPath := filepath.Join(t.TempDir(), "sessions.db")
-	writer, err := session.NewStore(session.Config{Enabled: true, Path: sessionPath})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { writer.Close() })
+	writer := sessiontest.Open(t, sessionPath)
 
 	quietAt := time.Now().Add(-time.Hour)
 	sessions := []session.Session{
@@ -42,36 +40,24 @@ func TestMemoryMinePersistedSubagentFiltering(t *testing.T) {
 			t.Fatalf("Create(%s): %v", sess.ID, err)
 		}
 		for range 4 {
-			if err := writer.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("synthetic activity"), -1)); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, writer.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("synthetic activity"), -1)))
 		}
 	}
 	// Backdate synthetic activity without sleeping through the quiet period.
 	db, err := sql.Open("sqlite", sessionPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
-	if _, err := db.ExecContext(ctx, "UPDATE sessions SET updated_at = ?", quietAt); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.ExecContext(ctx, "UPDATE sessions SET updated_at = ?", quietAt)))
 
 	// Mine reads sessions back from SQLite, where IsSubagent is not persisted.
 	reader, err := session.NewStore(session.Config{Enabled: true, Path: sessionPath, ReadOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer reader.Close()
 	memStore, err := memorydb.NewStore(memorydb.Config{Path: filepath.Join(t.TempDir(), "memory.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer memStore.Close()
 	summaries, err := listMemorySourceSessions(ctx, reader, "developer")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	for _, include := range []bool{false, true} {
 		name := "exclude"
@@ -87,18 +73,14 @@ func TestMemoryMinePersistedSubagentFiltering(t *testing.T) {
 				mined = append(mined, candidate.Session.ID)
 				return memoryMineCandidateVisitResult{Attempted: true, Successful: true}, nil
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			slices.Sort(mined)
 			if !slices.Equal(mined, want) {
 				t.Errorf("mining candidates = %v, want %v", mined, want)
 			}
 
 			candidates, err := opts.collectInsightCandidates(ctx, reader, memStore, summaries, "")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var insights []string
 			for _, candidate := range candidates {
 				insights = append(insights, candidate.Session.ID)
@@ -118,9 +100,7 @@ func TestMemoryMineSubagentFlagWithoutParent(t *testing.T) {
 	for _, include := range []bool{false, true} {
 		opts := MineOptions{Env: testEnv("", ""), IncludeSubagents: include}
 		_, eligible, err := opts.buildMemoryMineCandidate(context.Background(), store, session.SessionSummary{ID: "child"}, "", time.Time{})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if eligible != include {
 			t.Errorf("IncludeSubagents=%v: eligible=%v", include, eligible)
 		}

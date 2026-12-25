@@ -5,6 +5,14 @@ import (
 	"testing"
 )
 
+// GetToolKind returns the permission policy class for a tool spec name.
+func GetToolKind(name string) ToolKind {
+	if d := lookupBuiltin(name); d != nil {
+		return d.Policy
+	}
+	return ""
+}
+
 func TestBuiltinDescriptorsComplete(t *testing.T) {
 	seen := map[string]bool{}
 	for _, descriptor := range BuiltinToolDescriptors() {

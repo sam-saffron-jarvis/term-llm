@@ -338,6 +338,3 @@ func normalizeSchemaRecursive(schema map[string]interface{}) map[string]interfac
 
 	return schema
 }
-
-// DeepCopyMap deep-copies a schema map.
-func DeepCopyMap(m map[string]interface{}) map[string]interface{} { return deepCopyMap(m) }

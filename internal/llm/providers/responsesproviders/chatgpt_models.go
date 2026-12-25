@@ -507,18 +507,12 @@ func firstNonZero(values ...int) int {
 	return 0
 }
 
-func chatGPTModelsCachePath() (string, error) { return chatGPTModelCachePath(chatGPTModelsCacheFile) }
-
 func chatGPTModelCachePath(file string) (string, error) {
 	dataDir, err := appdata.GetDataDir()
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(dataDir, file), nil
-}
-
-func loadChatGPTModelsCache(expectedVersion string) (chatGPTModelsCache, error) {
-	return loadChatGPTModelsCacheForAccount(expectedVersion, "")
 }
 
 func loadChatGPTModelsCacheForAccount(expectedVersion, expectedAccountID string) (chatGPTModelsCache, error) {
@@ -549,10 +543,6 @@ func loadChatGPTModelsCacheFile(file, expectedVersion, expectedAccountID string)
 	}
 	cache.normalize()
 	return cache, nil
-}
-
-func saveChatGPTModelsCache(cache chatGPTModelsCache) error {
-	return saveChatGPTModelsCacheFile(chatGPTModelsCacheFile, cache)
 }
 
 func saveChatGPTModelsCacheFile(file string, cache chatGPTModelsCache) error {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/credentials"
 	"github.com/term-llm/term-llm/internal/oauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestChatGPTDeviceLoginEventsAndPersistence(t *testing.T) {
@@ -28,9 +29,7 @@ func TestChatGPTDeviceLoginEventsAndPersistence(t *testing.T) {
 		}
 		return &oauth.ChatGPTCredentials{AccessToken: "fixture-access", RefreshToken: "fixture-refresh", ExpiresAt: time.Now().Add(time.Hour).Unix()}, nil
 	}
-	if err := loginChatGPT(context.Background(), emit, nil, request, authorize, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, loginChatGPT(context.Background(), emit, nil, request, authorize, nil))
 	stored, err := credentials.GetChatGPTCredentials()
 	if err != nil || stored.AccessToken != "fixture-access" {
 		t.Fatalf("expected saved credentials, got err=%v", err)

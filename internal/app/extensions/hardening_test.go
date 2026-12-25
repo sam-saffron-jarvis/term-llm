@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestForkCommitInOfficialRepoIsReviewed(t *testing.T) {
@@ -23,9 +25,7 @@ func TestForkCommitInOfficialRepoIsReviewed(t *testing.T) {
 			opts.Yes = true
 			withJS(f, "export function activate(){}")
 			f.forked = map[string]bool{jsCommit: tc.forked}
-			if err := opts.Install(context.Background(), "term-llm/term-llm/examples/glow"); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, opts.Install(context.Background(), "term-llm/term-llm/examples/glow"))
 			if n := len(opts.Reviewer.(*fakeReviewer).calls); n != tc.want {
 				t.Fatalf("reviewer called %d times, want %d\n%s", n, tc.want, out)
 			}
@@ -48,9 +48,7 @@ func TestIncompleteReviewNeedsAcceptRisk(t *testing.T) {
 		t.Fatal("install proceeded on an incomplete review")
 	}
 	opts.AcceptRisk = true
-	if err := opts.Install(context.Background(), "someone/glow"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, opts.Install(context.Background(), "someone/glow"))
 }
 
 func TestExplicitReviewRequestFailsWhenUnavailable(t *testing.T) {
@@ -81,13 +79,9 @@ func TestExplicitReviewRequestFailsWhenUnavailable(t *testing.T) {
 func TestUpdateOverLocalEditsNeedsOverwriteLocal(t *testing.T) {
 	opts, out, f := newOptions(t, "", false)
 	opts.Yes = true
-	if err := opts.Install(context.Background(), "someone/glow"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, opts.Install(context.Background(), "someone/glow"))
 	style := filepath.Join(opts.Dir, "glow", "style.css")
-	if err := os.WriteFile(style, []byte("mine{}"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(style, []byte("mine{}"), 0644))
 	f.head = commitB
 	opts.AllowJS = true
 	out.Reset()
@@ -101,9 +95,7 @@ func TestUpdateOverLocalEditsNeedsOverwriteLocal(t *testing.T) {
 		t.Fatalf("local edit replaced without approval: %q", b)
 	}
 	opts.OverwriteLocal = true
-	if err := opts.Update(context.Background(), []string{"glow"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, opts.Update(context.Background(), []string{"glow"}))
 	if b, _ := os.ReadFile(filepath.Join(opts.Dir, ".previous", "glow", "style.css")); string(b) != "mine{}" {
 		t.Fatalf("rollback copy lost the local edit: %q", b)
 	}
@@ -114,9 +106,7 @@ func TestProviderAsksForTheReview(t *testing.T) {
 		t.Run(source, func(t *testing.T) {
 			opts, out, _ := newOptions(t, "", false)
 			opts.Yes, opts.Provider = true, "fake:model"
-			if err := opts.Install(context.Background(), source); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, opts.Install(context.Background(), source))
 			if n := len(opts.Reviewer.(*fakeReviewer).calls); n != 1 {
 				t.Fatalf("reviewer called %d times for a CSS-only install with --provider\n%s", n, out)
 			}
@@ -128,9 +118,7 @@ func TestNewlyActivatedEntryPointIsReviewedInFull(t *testing.T) {
 	opts, out, f := newOptions(t, "", false)
 	opts.Yes, opts.Scan = true, ScanNever
 	f.commits[commitA]["late.js"] = []byte("export function activate(){}\n")
-	if err := opts.Install(context.Background(), "someone/glow"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, opts.Install(context.Background(), "someone/glow"))
 	// The update edits the dormant script slightly and switches it on.
 	f.head = commitB
 	f.commits[commitB] = map[string][]byte{

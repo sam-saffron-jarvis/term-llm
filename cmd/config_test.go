@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/cache"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/providerhttp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/venice"
 	"gopkg.in/yaml.v3"
 )
@@ -89,15 +90,11 @@ func TestInstallFishCompletionUsesXDGConfigHome(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", xdgConfigHome)
 
-	if err := installShellCompletion("fish"); err != nil {
-		t.Fatalf("install fish completion: %v", err)
-	}
+	must.NoErr(t, installShellCompletion("fish"), "install fish completion")
 
 	path := filepath.Join(xdgConfigHome, "fish", "completions", "term-llm.fish")
 	content, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read installed fish completion: %v", err)
-	}
+	must.NoErr(t, err, "read installed fish completion")
 	if !bytes.Contains(content, []byte("complete -c term-llm")) {
 		t.Fatalf("installed file %s is not a Fish completion script", path)
 	}
@@ -110,18 +107,12 @@ func TestConfigSet_AtomicWriteFailureLeavesExistingConfigUntouched(t *testing.T)
 	xdgHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", xdgHome)
 	configDir := filepath.Join(xdgHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir config dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755), "mkdir config dir")
 	configPath := filepath.Join(configDir, "config.yaml")
 	original := []byte("default_provider: anthropic\n")
-	if err := os.WriteFile(configPath, original, 0o644); err != nil {
-		t.Fatalf("seed config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(configPath, original, 0o644), "seed config")
 
-	if err := os.Chmod(configDir, 0o500); err != nil {
-		t.Fatalf("chmod config dir: %v", err)
-	}
+	must.NoErr(t, os.Chmod(configDir, 0o500), "chmod config dir")
 	defer os.Chmod(configDir, 0o755)
 
 	err := configSet(nil, []string{"default_provider", "openai"})
@@ -133,9 +124,7 @@ func TestConfigSet_AtomicWriteFailureLeavesExistingConfigUntouched(t *testing.T)
 	}
 
 	data, readErr := os.ReadFile(configPath)
-	if readErr != nil {
-		t.Fatalf("read config after failed set: %v", readErr)
-	}
+	must.NoErr(t, readErr, "read config after failed set")
 	if string(data) != string(original) {
 		t.Fatalf("config was modified after failed atomic write:\n got: %q\nwant: %q", string(data), string(original))
 	}
@@ -145,22 +134,14 @@ func TestConfigSet_AtomicWritePreservesExistingMode(t *testing.T) {
 	xdgHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", xdgHome)
 	configDir := filepath.Join(xdgHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir config dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755), "mkdir config dir")
 	configPath := filepath.Join(configDir, "config.yaml")
-	if err := os.WriteFile(configPath, []byte("default_provider: anthropic\n"), 0o600); err != nil {
-		t.Fatalf("seed config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(configPath, []byte("default_provider: anthropic\n"), 0o600), "seed config")
 
-	if err := configSet(nil, []string{"default_provider", "openai"}); err != nil {
-		t.Fatalf("config set: %v", err)
-	}
+	must.NoErr(t, configSet(nil, []string{"default_provider", "openai"}), "config set")
 
 	info, err := os.Stat(configPath)
-	if err != nil {
-		t.Fatalf("stat config: %v", err)
-	}
+	must.NoErr(t, err, "stat config")
 	if got := info.Mode().Perm(); got != 0o600 {
 		t.Fatalf("expected mode 0600 to be preserved, got %o", got)
 	}
@@ -174,17 +155,11 @@ func TestConfigSetRejectsInvalidLiveControlPlane(t *testing.T) {
 
 func TestConfigSetNormalizesLegacyLiveControlPlaneString(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if err := configSet(nil, []string{"live.control_plane", " TrUe "}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, configSet(nil, []string{"live.control_plane", " TrUe "}))
 	path, err := config.GetConfigPath()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(data), "control_plane: agent") {
 		t.Fatalf("config = %s", data)
 	}
@@ -225,12 +200,10 @@ func TestVeniceImageConfigModelCompletions(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("VENICE_API_KEY", "test-venice")
 	key := venice.MediaCacheKey(venice.CatalogScope(providerhttp.Endpoint{BaseURL: venice.BaseURL}, "test-venice"))
-	if err := cache.WriteModelInfoCache(key, []cache.CachedModel{
+	must.NoErr(t, cache.WriteModelInfoCache(key, []cache.CachedModel{
 		{ID: "discovered-image", Type: "image"},
 		{ID: "discovered-edit", Type: "inpaint"},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	for key, want := range map[string][]string{
 		"image.venice.model":      {"discovered-image"},
 		"image.venice.edit_model": {"discovered-edit"},
@@ -257,13 +230,9 @@ func TestOllamaConfigModelCompletionFallsBackWhenEndpointUnavailable(t *testing.
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755))
 	raw := []byte("providers:\n  ollama:\n    type: ollama\n    base_url: http://127.0.0.1:1\n")
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), raw, 0o600))
 
 	got := configValueCompletions("providers.ollama.model", "qwen2.5-coder")
 	if !slices.Contains(got, "qwen2.5-coder:7b") {
@@ -278,13 +247,9 @@ func TestProviderModelConfigCompletionRespectsAllowedModels(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755))
 	raw := []byte("providers:\n  corp:\n    type: openai_compatible\n    base_url: http://127.0.0.1:1\n    models: [allowed, blocked]\n    allowed_models: [allowed, pinned]\n  primary:\n    type: openai_compatible\n    models: [primary-model]\n    allowed_models: [primary-model]\n    fast_provider: corp\n")
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), raw, 0o600))
 
 	got := configValueCompletions("providers.corp.model", "")
 	if want := []string{"allowed", "pinned"}; !slices.Equal(got, want) {
@@ -351,9 +316,7 @@ func TestDefaultConfigContentContainsEveryDefault(t *testing.T) {
 	var defaults struct {
 		LinkedDevices config.LinkedDevicesConfig `yaml:"linked_devices"`
 	}
-	if err := yaml.Unmarshal([]byte(content), &defaults); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, yaml.Unmarshal([]byte(content), &defaults))
 	servers := defaults.LinkedDevices.ICEServers
 	if len(servers) != 1 || len(servers[0].URLs) != 1 || servers[0].URLs[0] != "stun:stun.term-llm.com:3478" || servers[0].CredentialSource != "" || servers[0].Username != "" || servers[0].Credential != "" {
 		t.Fatalf("generated default ICE policy must contain credential-free STUN only: %+v", servers)
@@ -371,25 +334,17 @@ func TestDefaultConfigContentContainsEveryDefault(t *testing.T) {
 func TestConfigResetWritesGeneratedDefaultsAtomically(t *testing.T) {
 	xdgHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", xdgHome)
-	if err := configReset(nil, nil); err != nil {
-		t.Fatalf("config reset: %v", err)
-	}
+	must.NoErr(t, configReset(nil, nil), "config reset")
 	configPath := filepath.Join(xdgHome, "term-llm", "config.yaml")
 	info, err := os.Stat(configPath)
-	if err != nil {
-		t.Fatalf("stat reset config: %v", err)
-	}
+	must.NoErr(t, err, "stat reset config")
 	if got := info.Mode().Perm(); got != 0o600 {
 		t.Fatalf("reset config mode = %o, want 0600", got)
 	}
 	data, err := os.ReadFile(configPath)
-	if err != nil {
-		t.Fatalf("read reset config: %v", err)
-	}
+	must.NoErr(t, err, "read reset config")
 	var root yaml.Node
-	if err := yaml.Unmarshal(data, &root); err != nil {
-		t.Fatalf("reset config is not valid YAML: %v", err)
-	}
+	must.NoErr(t, yaml.Unmarshal(data, &root), "reset config is not valid YAML")
 	rawKeys := make(map[string]bool)
 	unknownKeys := make(map[string]bool)
 	extractConfigKeys(&root, "", rawKeys, unknownKeys)
@@ -425,9 +380,7 @@ image:
       X-Site: feature-site-secret
 `)
 	var root yaml.Node
-	if err := yaml.Unmarshal(raw, &root); err != nil {
-		t.Fatalf("parse raw config: %v", err)
-	}
+	must.NoErr(t, yaml.Unmarshal(raw, &root), "parse raw config")
 	rawKeys := make(map[string]bool)
 	unknownKeys := make(map[string]bool)
 	extractConfigKeys(&root, "", rawKeys, unknownKeys)
@@ -450,35 +403,23 @@ image:
 func TestClassifyConfigShowResetAndCompletion(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	path, err := config.GetConfigPath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o700))
 	raw := []byte("classify:\n  default_provider: custom\n  providers:\n    custom:\n      type: typesafe\n      api_key: $(exit 1)\n      model: custom-model\n")
-	if err := os.WriteFile(path, raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, raw, 0o600))
 	cfg, err := config.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cfg.Classify.Providers["custom"].APIKey != "$(exit 1)" {
 		t.Fatal("credential was changed during load")
 	}
 	var root yaml.Node
-	if err := yaml.Unmarshal(raw, &root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, yaml.Unmarshal(raw, &root))
 	keys := map[string]bool{"classify.default_provider": true, "classify.providers.custom.type": true, "classify.providers.custom.api_key": true, "classify.providers.custom.model": true}
 	for _, reset := range []bool{false, true} {
 		var out bytes.Buffer
 		printAnnotatedConfigFiltered(&out, config.GetDefaults(), keys, nil, &root, true, cfg, reset)
 		var parsed map[string]any
-		if err := yaml.Unmarshal(out.Bytes(), &parsed); err != nil {
-			t.Fatalf("invalid config: %v", err)
-		}
+		must.NoErr(t, yaml.Unmarshal(out.Bytes(), &parsed), "invalid config")
 		classify, ok := parsed["classify"].(map[string]any)
 		if !ok {
 			t.Fatal("missing classify hierarchy")
@@ -515,9 +456,7 @@ func TestLinkedDevicesConfigRedaction(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", configDir)
 
 	configPath := filepath.Join(configDir, "term-llm", "config.yaml")
-	if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(configPath), 0o755))
 
 	// Write config with explicit sensitive values
 	raw := []byte(`default_provider: openai
@@ -534,20 +473,14 @@ linked_devices:
       credential: turn-secret-password
 `)
 
-	if err := os.WriteFile(configPath, raw, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(configPath, raw, 0o644))
 
 	cfg, err := config.Load()
-	if err != nil {
-		t.Fatalf("Load failed: %v", err)
-	}
+	must.NoErr(t, err, "Load failed")
 
 	// Parse raw config for display
 	var root yaml.Node
-	if err := yaml.Unmarshal(raw, &root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, yaml.Unmarshal(raw, &root))
 
 	rawKeys := map[string]bool{
 		"default_provider":                    true,

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/grokprotocol"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type grokRoundTripFunc func(*http.Request) (*http.Response, error)
@@ -80,13 +81,9 @@ func TestGrokDeviceAuthorizationRequestAndPolling(t *testing.T) {
 		return nil
 	}
 	device, err := client.RequestDeviceCode(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	token, err := client.PollDeviceToken(context.Background(), device)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if token.AccessToken != "access" || token.RefreshToken != "refresh" || token.ExpiresIn != 3600 {
 		t.Fatalf("token = %+v", token)
 	}
@@ -225,9 +222,7 @@ func TestGrokOAuthDiagnosticsAreBoundedSanitizedAndRedacted(t *testing.T) {
 	isolateGrokOAuthTestEnv(t)
 	description := "bad\u001b[31m refresh_token=secret-refresh " + strings.Repeat("x", 500)
 	descriptionJSON, err := json.Marshal(description)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	client := NewGrokOAuthClient(&http.Client{Transport: grokRoundTripFunc(func(*http.Request) (*http.Response, error) {
 		return grokHTTPResponse(400, `{"error":{"code":"server_error","error_description":`+string(descriptionJSON)+`}}`), nil
 	})})

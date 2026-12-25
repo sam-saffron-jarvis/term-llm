@@ -9,6 +9,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSteeringInterruptsMidGenerationThroughEngine(t *testing.T) {
@@ -39,9 +40,7 @@ func TestSteeringInterruptsMidGenerationThroughEngine(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			s, err := eng.Stream(ctx, req)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer s.Close()
 
 			steered := false
@@ -49,9 +48,7 @@ func TestSteeringInterruptsMidGenerationThroughEngine(t *testing.T) {
 			sawDone := false
 			for {
 				event, err := s.Recv()
-				if err != nil {
-					t.Fatalf("stream error: %v", err)
-				}
+				must.NoErr(t, err, "stream error")
 				if event.Type == core.EventTextDelta && strings.Contains(event.Text, "waiting") && !steered {
 					steered = true
 					_, status := eng.QueueSteeringWithStatus(engine.QueuedSteering{

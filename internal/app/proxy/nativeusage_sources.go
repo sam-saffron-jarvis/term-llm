@@ -41,14 +41,6 @@ func nativeUsageIdentity(a accountRecord) string {
 	return nativeUsageKey(a.Name, a.Kind, fmt.Sprint(a.identityVersion), a.credentials.AccountID, a.claudeSharedID)
 }
 
-// nativeUsageSources takes a read-only inventory. It does not open a vault,
-// read client credentials, consult worker grants, or send upstream requests.
-func (s *Service) nativeUsageSources() []nativeUsageSource {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.nativeUsageSourcesLocked()
-}
-
 func (s *Service) nativeUsageSourcesLocked() []nativeUsageSource {
 	snap := s.snap
 	if s.closing || snap == nil {

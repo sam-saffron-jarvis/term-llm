@@ -9,14 +9,13 @@ import (
 
 	"github.com/term-llm/term-llm/internal/proxyprofile"
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAgySafeCompatibilityAndProxyMerge(t *testing.T) {
 	yes, no := true, false
 	for _, safe := range []*bool{&yes, &no} {
-		if err := ValidateProviderCompatibility("work", &ProviderConfig{Type: ProviderTypeAgyBin, Safe: safe}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, ValidateProviderCompatibility("work", &ProviderConfig{Type: ProviderTypeAgyBin, Safe: safe}))
 		if err := ValidateProviderCompatibility("work", &ProviderConfig{Type: ProviderTypeClaudeBin, Safe: safe}); err == nil {
 			t.Fatal("safe accepted on claude-bin")
 		}
@@ -30,9 +29,7 @@ func TestAgySafeCompatibilityAndProxyMerge(t *testing.T) {
 	}
 	pc := ProviderConfig{Type: ProviderTypeAgyBin, Safe: &yes, ProxyBinding: "https://proxy.example/work"}
 	for _, err := range []error{ValidateProviderCompatibility("work", &pc), pc.ResolveCredentials("work"), pc.ResolveForInference()} {
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 }
 
@@ -40,14 +37,10 @@ func TestRemovedAgyModeWarnsOnlyOnce(t *testing.T) {
 	warnLegacyAgy = sync.Once{}
 	log := t.TempDir()
 	closeLog, err := runtimeoutput.Start(log)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer closeLog()
 	for _, value := range []bool{true, false, false} {
-		if err := ValidateProviderCompatibility("agy-bin", &ProviderConfig{Safe: &value}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, ValidateProviderCompatibility("agy-bin", &ProviderConfig{Safe: &value}))
 	}
 	data, err := os.ReadFile(filepath.Join(log, "tui.log"))
 	if err != nil || strings.Count(string(data), "legacy mode was removed and ACP is used") != 1 {
@@ -58,12 +51,8 @@ func TestRemovedAgyModeWarnsOnlyOnce(t *testing.T) {
 func TestAgySafeConfigLoadsOptInAndNilDefault(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	path, err := GetConfigPath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0700))
 	data := `providers:
   agy-bin:
     safe: true
@@ -73,13 +62,9 @@ func TestAgySafeConfigLoadsOptInAndNilDefault(t *testing.T) {
   omitted:
     type: agy-bin
 `
-	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(data), 0600))
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if value := cfg.Providers["agy-bin"].Safe; value == nil || !*value {
 		t.Fatal("opt-in not loaded")
 	}
@@ -90,13 +75,9 @@ func TestAgySafeConfigLoadsOptInAndNilDefault(t *testing.T) {
 	if omitted.Safe != nil {
 		t.Fatal("nil default changed")
 	}
-	if err := Save(cfg); err != nil {
-		t.Fatalf("Save: %v", err)
-	}
+	must.NoErr(t, Save(cfg), "Save")
 	reloaded, err := Load()
-	if err != nil {
-		t.Fatalf("reload after Save: %v", err)
-	}
+	must.NoErr(t, err, "reload after Save")
 	if value := reloaded.Providers["legacy"].Safe; value == nil || *value {
 		t.Fatal("Save lost explicit safe: false")
 	}

@@ -9,6 +9,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -17,16 +18,10 @@ func TestChildCostsIncludeWebSearches(t *testing.T) {
 	srv, store, _ := newAgentWakeFixture(t, mockprovider.NewMockProvider("mock"))
 	ctx := context.Background()
 	child := &session.Session{ID: "child", ParentID: "wake-parent", Provider: "debug", Model: "claude-opus-5", IsSubagent: true}
-	if err := store.Create(ctx, child); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, child))
 	usage := core.Usage{InputTokens: 1_000_000, WebSearchRequests: 3}
-	if err := store.UpdateMetrics(ctx, child.ID, 1, 0, usage.InputTokens, 0, 0, 0); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.RecordModelUsage(ctx, child.ID, session.NewModelUsage(child.Model, session.ModelUsageMain, usage, 1, 0)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.UpdateMetrics(ctx, child.ID, 1, 0, usage.InputTokens, 0, 0, 0))
+	must.NoErr(t, store.RecordModelUsage(ctx, child.ID, session.NewModelUsage(child.Model, session.ModelUsageMain, usage, 1, 0)))
 
 	const want = 5.03 // $5 of input and three 1-cent searches
 	if got, _, err := sessioncost.Load(ctx, store, "wake-parent", false); err != nil || math.Abs(got.Descendants.APIValue.Known()-want) > 1e-9 || got.Descendants.APIValue.Partial {

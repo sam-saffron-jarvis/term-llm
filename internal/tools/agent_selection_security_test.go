@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/modelpolicy"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type rejectingAgentJobTransport struct{ calls int }
@@ -30,21 +31,15 @@ func TestQueueAgentRejectsFilesystemPathsBeforeAdmission(t *testing.T) {
 				return nil
 			})
 			args, err := json.Marshal(QueueAgentArgs{AgentName: name, Prompt: "review"})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			out, err := tool.Execute(context.Background(), args)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var result struct {
 				Error struct {
 					Type ToolErrorType `json:"type"`
 				} `json:"error"`
 			}
-			if err := json.Unmarshal([]byte(out.Content), &result); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal([]byte(out.Content), &result))
 			if !out.IsError || result.Error.Type != ErrInvalidParams || !strings.Contains(out.Content, "agent_name") {
 				t.Errorf("path selection result = %+v, want invalid agent_name", out)
 			}
@@ -64,17 +59,11 @@ func TestInitiateHandoverRejectsFilesystemPathsBeforeUI(t *testing.T) {
 				return true, nil
 			})
 			args, err := json.Marshal(InitiateHandoverArgs{Agent: name})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			out, err := NewInitiateHandoverTool().Execute(ctx, args)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var result InitiateHandoverResult
-			if err := json.Unmarshal([]byte(out.Content), &result); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal([]byte(out.Content), &result))
 			if result.Status != "error" || !strings.Contains(result.Error, "agent") || called {
 				t.Errorf("path selection result = %+v, UI called=%v", result, called)
 			}

@@ -21,7 +21,6 @@ import (
 )
 
 const (
-	chatGPTUsageURL            = "https://chatgpt.com/backend-api/wham/usage"
 	openCodeGoUsageURL         = rp.OpenCodeGoBaseURL + "/usage"
 	grokUsageURL               = "https://cli-chat-proxy.grok.com/v1/billing?format=credits"
 	maxGrokUsageResponseBytes  = 4 << 20
@@ -150,17 +149,6 @@ type grokUsageCent struct {
 
 var httpClient = rp.ChatGPTHTTPClient()
 
-// Fetch fetches current account-level usage directly from provider.
-func Fetch(ctx context.Context, provider string) (*Report, error) {
-	return FetchWithAPIKey(ctx, provider, "")
-}
-
-// FetchWithAPIKey fetches live usage with an explicitly resolved
-// API key when the provider requires one. OAuth providers ignore apiKey.
-func FetchWithAPIKey(ctx context.Context, provider, apiKey string) (*Report, error) {
-	return FetchWithBaseURL(ctx, provider, apiKey, "")
-}
-
 // FetchWithBaseURL uses the inference API root for Grok and OpenCode Go usage.
 // ChatGPT usage is a separate wham account service, not the Codex API.
 func FetchWithBaseURL(ctx context.Context, provider, apiKey, baseURL string) (*Report, error) {
@@ -189,10 +177,6 @@ func FetchWithEndpoint(ctx context.Context, provider, apiKey string, endpoint pr
 	default:
 		return nil, fmt.Errorf("live usage is not supported for provider %q", provider)
 	}
-}
-
-func fetchChatGPTProviderUsage(ctx context.Context) (*Report, error) {
-	return fetchChatGPTProviderUsageWithRoot(ctx, "")
 }
 
 func fetchChatGPTProviderUsageWithRoot(ctx context.Context, apiRoot string) (*Report, error) {
@@ -626,11 +610,6 @@ type FormatOptions struct {
 	Width int
 	// ASCII replaces block meter glyphs for limited terminals.
 	ASCII bool
-}
-
-// Format formats a live provider usage report using default meter options.
-func Format(report *Report, now time.Time) string {
-	return FormatWithOptions(report, now, FormatOptions{})
 }
 
 // FormatWithOptions formats a responsive stacked provider usage report.

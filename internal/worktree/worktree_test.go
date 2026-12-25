@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 var worktreeTestRepoTemplate string
@@ -84,9 +86,7 @@ func worktreeTestGitEnv() []string {
 func newGitRepoForWorktreeTest(t *testing.T) string {
 	t.Helper()
 	repo := filepath.Join(t.TempDir(), "repo")
-	if err := os.CopyFS(repo, os.DirFS(worktreeTestRepoTemplate)); err != nil {
-		t.Fatalf("copy git test template: %v", err)
-	}
+	must.NoErr(t, os.CopyFS(repo, os.DirFS(worktreeTestRepoTemplate)), "copy git test template")
 	return repo
 }
 
@@ -114,28 +114,18 @@ func cleanupWorktreeTest(t *testing.T, dir string) {
 func TestCreateMovesRootChangesIntoNewWorktree(t *testing.T) {
 	t.Parallel()
 	repo := newGitRepoForWorktreeTest(t)
-	if err := os.WriteFile(filepath.Join(repo, "older.txt"), []byte("existing stash\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile older stash: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "older.txt"), []byte("existing stash\n"), 0o644), "WriteFile older stash")
 	runGitForWorktreeTest(t, repo, "stash", "push", "--include-untracked", "--message", "existing")
 	wantStashes := runGitForWorktreeTest(t, repo, "stash", "list", "--format=%H")
 
-	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("unstaged\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile tracked: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "staged.txt"), []byte("staged\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile staged: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "file.txt"), []byte("unstaged\n"), 0o644), "WriteFile tracked")
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "staged.txt"), []byte("staged\n"), 0o644), "WriteFile staged")
 	runGitForWorktreeTest(t, repo, "add", "staged.txt")
-	if err := os.WriteFile(filepath.Join(repo, "untracked.txt"), []byte("untracked\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile untracked: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "untracked.txt"), []byte("untracked\n"), 0o644), "WriteFile untracked")
 	wantStatus := runGitForWorktreeTest(t, repo, "status", "--porcelain")
 
 	wt, err := Create(context.Background(), repo, CreateOptions{Name: "move-changes", MoveChanges: true})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	cleanupWorktreeTest(t, wt.Dir)
 
 	if got := runGitForWorktreeTest(t, repo, "status", "--porcelain"); got != "" {
@@ -155,12 +145,8 @@ func TestCreateMovesRootChangesIntoNewWorktree(t *testing.T) {
 func TestCreateRestoresRootChangesWhenSetupFails(t *testing.T) {
 	t.Parallel()
 	repo := newGitRepoForWorktreeTest(t)
-	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("changed\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile tracked: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "new.txt"), []byte("new\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile untracked: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "file.txt"), []byte("changed\n"), 0o644), "WriteFile tracked")
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "new.txt"), []byte("new\n"), 0o644), "WriteFile untracked")
 	runGitForWorktreeTest(t, repo, "add", "file.txt")
 	wantStatus := runGitForWorktreeTest(t, repo, "status", "--porcelain")
 
@@ -186,9 +172,7 @@ func TestCreateRestoresRootChangesWhenSetupFails(t *testing.T) {
 func TestCreateRetainsRecoveryCopiesWhenRootRestoreFails(t *testing.T) {
 	t.Parallel()
 	repo := newGitRepoForWorktreeTest(t)
-	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("original changes\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile tracked: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "file.txt"), []byte("original changes\n"), 0o644), "WriteFile tracked")
 
 	_, err := Create(context.Background(), repo, CreateOptions{
 		Name:        "move-restore-failure",
@@ -203,17 +187,13 @@ func TestCreateRetainsRecoveryCopiesWhenRootRestoreFails(t *testing.T) {
 	}
 
 	items, listErr := List(repo)
-	if listErr != nil {
-		t.Fatalf("List: %v", listErr)
-	}
+	must.NoErr(t, listErr, "List")
 	if len(items) != 1 || items[0].Name != "move-restore-failure" {
 		t.Fatalf("managed worktrees = %+v, want failed worktree retained", items)
 	}
 	cleanupWorktreeTest(t, items[0].Dir)
 	gotMoved, readErr := os.ReadFile(filepath.Join(items[0].Dir, "file.txt"))
-	if readErr != nil {
-		t.Fatalf("ReadFile retained worktree: %v", readErr)
-	}
+	must.NoErr(t, readErr, "ReadFile retained worktree")
 	if string(gotMoved) != "original changes\n" {
 		t.Fatalf("retained worktree file = %q, want original changes", gotMoved)
 	}
@@ -227,23 +207,17 @@ func TestCreateRetainsRecoveryCopiesWhenRootRestoreFails(t *testing.T) {
 func TestCreateCopyFilesDoesNotOverwriteMovedChanges(t *testing.T) {
 	t.Parallel()
 	repo := newGitRepoForWorktreeTest(t)
-	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("moved changes\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile tracked: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "file.txt"), []byte("moved changes\n"), 0o644), "WriteFile tracked")
 
 	wt, err := Create(context.Background(), repo, CreateOptions{
 		Name:        "move-copy-overlap",
 		MoveChanges: true,
 		CopyFiles:   []string{"file.txt"},
 	})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	cleanupWorktreeTest(t, wt.Dir)
 	got, err := os.ReadFile(filepath.Join(wt.Dir, "file.txt"))
-	if err != nil {
-		t.Fatalf("ReadFile moved file: %v", err)
-	}
+	must.NoErr(t, err, "ReadFile moved file")
 	if string(got) != "moved changes\n" {
 		t.Fatalf("worktree file = %q, want moved changes", got)
 	}
@@ -251,9 +225,7 @@ func TestCreateCopyFilesDoesNotOverwriteMovedChanges(t *testing.T) {
 
 func TestCreateKeepsSuccessfulWorktreeWhenRecoveryRefCleanupFails(t *testing.T) {
 	repo := newGitRepoForWorktreeTest(t)
-	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("moved changes\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile tracked: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "file.txt"), []byte("moved changes\n"), 0o644), "WriteFile tracked")
 	finishMigrationTestHook = func(*changeMigration) error {
 		return errors.New("forced ref cleanup failure")
 	}
@@ -265,9 +237,7 @@ func TestCreateKeepsSuccessfulWorktreeWhenRecoveryRefCleanupFails(t *testing.T) 
 		MoveChanges: true,
 		ProgressFn:  func(message string) { progress = append(progress, message) },
 	})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	if len(progress) == 0 || !strings.Contains(progress[len(progress)-1], "recovery ref cleanup failed") {
 		t.Fatalf("final progress = %q, want recovery ref cleanup warning", progress)
 	}
@@ -288,18 +258,14 @@ func TestCreateKeepsSuccessfulWorktreeWhenRecoveryRefCleanupFails(t *testing.T) 
 
 func TestCreateRestoresUnrelatedStashDroppedByConcurrentChange(t *testing.T) {
 	repo := newGitRepoForWorktreeTest(t)
-	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("moved changes\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile tracked: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "file.txt"), []byte("moved changes\n"), 0o644), "WriteFile tracked")
 	injected := false
 	runGitTestHook = func(dir string, args []string) {
 		if injected || len(args) < 2 || args[0] != "stash" || args[1] != "drop" {
 			return
 		}
 		injected = true
-		if err := os.WriteFile(filepath.Join(dir, "concurrent.txt"), []byte("concurrent stash\n"), 0o644); err != nil {
-			t.Fatalf("write concurrent stash file: %v", err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "concurrent.txt"), []byte("concurrent stash\n"), 0o644), "write concurrent stash file")
 		runGitForWorktreeTest(t, dir, "stash", "push", "--include-untracked", "--message", "concurrent")
 	}
 	t.Cleanup(func() { runGitTestHook = nil })
@@ -319,14 +285,10 @@ func TestCreateRestoresUnrelatedStashDroppedByConcurrentChange(t *testing.T) {
 func TestListUsesPorcelainMetadataWithoutPerWorktreeGitProbes(t *testing.T) {
 	repo := newGitRepoForWorktreeTest(t)
 	wt1, err := Create(context.Background(), repo, CreateOptions{Name: "list-fast-one"})
-	if err != nil {
-		t.Fatalf("Create wt1: %v", err)
-	}
+	must.NoErr(t, err, "Create wt1")
 	t.Cleanup(func() { _ = os.RemoveAll(wt1.Dir) })
 	wt2, err := Create(context.Background(), repo, CreateOptions{Name: "list-fast-two"})
-	if err != nil {
-		t.Fatalf("Create wt2: %v", err)
-	}
+	must.NoErr(t, err, "Create wt2")
 	t.Cleanup(func() { _ = os.RemoveAll(wt2.Dir) })
 
 	type gitCall struct {
@@ -343,9 +305,7 @@ func TestListUsesPorcelainMetadataWithoutPerWorktreeGitProbes(t *testing.T) {
 	t.Cleanup(func() { runGitTestHook = nil })
 
 	items, err := List(repo)
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
+	must.NoErr(t, err, "List")
 	if len(items) != 2 {
 		t.Fatalf("List returned %d worktrees, want 2: %+v", len(items), items)
 	}
@@ -390,16 +350,12 @@ func TestListKeepsDetachedBranchEmpty(t *testing.T) {
 	t.Parallel()
 	repo := newGitRepoForWorktreeTest(t)
 	wt, err := Create(context.Background(), repo, CreateOptions{Name: "detached-list"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	cleanupWorktreeTest(t, wt.Dir)
 	runGitForWorktreeTest(t, wt.Dir, "checkout", "--detach", "-q")
 
 	items, err := List(repo)
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
+	must.NoErr(t, err, "List")
 	if len(items) != 1 {
 		t.Fatalf("List returned %d worktrees, want 1: %+v", len(items), items)
 	}
@@ -412,26 +368,18 @@ func TestListComparesDetachedWorktreeWithMainCheckout(t *testing.T) {
 	t.Parallel()
 	repo := newGitRepoForWorktreeTest(t)
 	wt, err := Create(context.Background(), repo, CreateOptions{Name: "main-divergence"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	cleanupWorktreeTest(t, wt.Dir)
 
-	if err := os.WriteFile(filepath.Join(wt.Dir, "worktree.txt"), []byte("worktree\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "worktree.txt"), []byte("worktree\n"), 0o644))
 	runGitForWorktreeTest(t, wt.Dir, "add", "worktree.txt")
 	runGitForWorktreeTest(t, wt.Dir, "commit", "-q", "-m", "worktree commit")
-	if err := os.WriteFile(filepath.Join(repo, "main.txt"), []byte("main\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "main.txt"), []byte("main\n"), 0o644))
 	runGitForWorktreeTest(t, repo, "add", "main.txt")
 	runGitForWorktreeTest(t, repo, "commit", "-q", "-m", "main commit")
 
 	items, err := List(repo)
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
+	must.NoErr(t, err, "List")
 	if len(items) != 1 {
 		t.Fatalf("List returned %d worktrees, want 1: %+v", len(items), items)
 	}
@@ -443,22 +391,16 @@ func TestListComparesDetachedWorktreeWithMainCheckout(t *testing.T) {
 func TestMetadataByDirUsesCanonicalPathKeys(t *testing.T) {
 	root := t.TempDir()
 	realDir := filepath.Join(t.TempDir(), "real")
-	if err := os.MkdirAll(realDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(realDir, 0o755), "MkdirAll")
 	linkDir := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(realDir, linkDir); err != nil {
 		t.Skipf("symlink unsupported: %v", err)
 	}
 	want := metadata{Name: "canonical", Dir: linkDir, Base: "base"}
-	if err := writeMetadata(root, want); err != nil {
-		t.Fatalf("writeMetadata: %v", err)
-	}
+	must.NoErr(t, writeMetadata(root, want), "writeMetadata")
 
 	key, err := samePathKey(realDir)
-	if err != nil {
-		t.Fatalf("samePathKey: %v", err)
-	}
+	must.NoErr(t, err, "samePathKey")
 	got, ok := metadataByDir(root)[key]
 	if !ok || got.Name != want.Name {
 		t.Fatalf("metadataByDir[%q] = %+v, %v; want metadata %q", key, got, ok, want.Name)
@@ -470,18 +412,12 @@ func TestDiffIncludesUntrackedFiles(t *testing.T) {
 
 	repo := newGitRepoForWorktreeTest(t)
 	wt, err := Create(context.Background(), repo, CreateOptions{Name: "diff-test"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	cleanupWorktreeTest(t, wt.Dir)
 
-	if err := os.WriteFile(filepath.Join(wt.Dir, "new.txt"), []byte("hello from untracked\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile new.txt: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "new.txt"), []byte("hello from untracked\n"), 0o644), "WriteFile new.txt")
 	diff, err := Diff(wt.Dir)
-	if err != nil {
-		t.Fatalf("Diff: %v", err)
-	}
+	must.NoErr(t, err, "Diff")
 	if !strings.Contains(diff, "new.txt") || !strings.Contains(diff, "+hello from untracked") {
 		t.Fatalf("diff = %q, want untracked file diff", diff)
 	}
@@ -490,9 +426,7 @@ func TestDiffIncludesUntrackedFiles(t *testing.T) {
 func TestDiffUsesConstantGitProcessesAndCapsUntrackedFiles(t *testing.T) {
 	repo := newGitRepoForWorktreeTest(t)
 	wt, err := Create(context.Background(), repo, CreateOptions{Name: "diff-process-bound"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	cleanupWorktreeTest(t, wt.Dir)
 	t.Cleanup(func() { runGitTestHook = nil })
 
@@ -541,20 +475,14 @@ func TestDiffUsesConstantGitProcessesAndCapsUntrackedFiles(t *testing.T) {
 func TestDiffRetriesAfterUntrackedPathDisappears(t *testing.T) {
 	repo := newGitRepoForWorktreeTest(t)
 	wt, err := Create(context.Background(), repo, CreateOptions{Name: "diff-untracked-race"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	cleanupWorktreeTest(t, wt.Dir)
 	t.Cleanup(func() { runGitTestHook = nil })
 
 	stablePath := filepath.Join(wt.Dir, "stable.txt")
-	if err := os.WriteFile(stablePath, []byte("stable\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile stable: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(stablePath, []byte("stable\n"), 0o644), "WriteFile stable")
 	vanishingPath := filepath.Join(wt.Dir, "vanishing.txt")
-	if err := os.WriteFile(vanishingPath, []byte("vanishing\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile vanishing: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(vanishingPath, []byte("vanishing\n"), 0o644), "WriteFile vanishing")
 
 	addCalls := 0
 	var removeErr error
@@ -569,12 +497,8 @@ func TestDiffRetriesAfterUntrackedPathDisappears(t *testing.T) {
 	}
 	result, err := DiffContext(context.Background(), wt.Dir)
 	runGitTestHook = nil
-	if err != nil {
-		t.Fatalf("DiffContext: %v", err)
-	}
-	if removeErr != nil {
-		t.Fatalf("remove vanishing path: %v", removeErr)
-	}
+	must.NoErr(t, err, "DiffContext")
+	must.NoErr(t, removeErr, "remove vanishing path")
 	if addCalls != 2 {
 		t.Fatalf("git add calls = %d, want one retry", addCalls)
 	}
@@ -595,15 +519,11 @@ func TestDiffSignalsFailedUntrackedDiscovery(t *testing.T) {
 	}
 	repo := newGitRepoForWorktreeTest(t)
 	wt, err := Create(context.Background(), repo, CreateOptions{Name: "diff-untracked-failure"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	cleanupWorktreeTest(t, wt.Dir)
 
 	realGit, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatalf("LookPath git: %v", err)
-	}
+	must.NoErr(t, err, "LookPath git")
 	shimDir := t.TempDir()
 	shim := filepath.Join(shimDir, "git")
 	script := `#!/bin/sh
@@ -613,16 +533,12 @@ if [ "$1" = "ls-files" ] && [ "$2" = "--others" ]; then
 fi
 exec "$REAL_GIT" "$@"
 `
-	if err := os.WriteFile(shim, []byte(script), 0o755); err != nil {
-		t.Fatalf("WriteFile git shim: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(shim, []byte(script), 0o755), "WriteFile git shim")
 	t.Setenv("REAL_GIT", realGit)
 	t.Setenv("PATH", shimDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	result, err := DiffContext(context.Background(), wt.Dir)
-	if err != nil {
-		t.Fatalf("DiffContext: %v", err)
-	}
+	must.NoErr(t, err, "DiffContext")
 	if !result.Truncated || !slices.Contains(result.TruncationReasons, diffUntrackedUnavailableReason) {
 		t.Fatalf("result truncated=%t reasons=%v, want unavailable-untracked signal", result.Truncated, result.TruncationReasons)
 	}
@@ -633,19 +549,13 @@ func TestDiffBoundsLargeOutput(t *testing.T) {
 
 	repo := newGitRepoForWorktreeTest(t)
 	wt, err := Create(context.Background(), repo, CreateOptions{Name: "diff-output-bound"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	cleanupWorktreeTest(t, wt.Dir)
 
 	large := strings.Repeat("a changed line that cannot fit in the diff limit\n", maxDiffBytes/20)
-	if err := os.WriteFile(filepath.Join(wt.Dir, "file.txt"), []byte(large), 0o644); err != nil {
-		t.Fatalf("WriteFile file.txt: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "file.txt"), []byte(large), 0o644), "WriteFile file.txt")
 	result, err := DiffContext(context.Background(), wt.Dir)
-	if err != nil {
-		t.Fatalf("DiffContext: %v", err)
-	}
+	must.NoErr(t, err, "DiffContext")
 	if !result.Truncated || !slices.Contains(result.TruncationReasons, diffOutputLimitReason) {
 		t.Fatalf("result truncated=%t reasons=%v, want output truncation", result.Truncated, result.TruncationReasons)
 	}
@@ -660,18 +570,12 @@ func TestDiffContextCancelsActiveGitProcess(t *testing.T) {
 	}
 	repo := newGitRepoForWorktreeTest(t)
 	wt, err := Create(context.Background(), repo, CreateOptions{Name: "diff-cancel"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	cleanupWorktreeTest(t, wt.Dir)
-	if err := os.WriteFile(filepath.Join(wt.Dir, "file.txt"), []byte("changed\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile file.txt: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "file.txt"), []byte("changed\n"), 0o644), "WriteFile file.txt")
 
 	realGit, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatalf("LookPath git: %v", err)
-	}
+	must.NoErr(t, err, "LookPath git")
 	shimDir := t.TempDir()
 	ready := filepath.Join(shimDir, "ready")
 	shim := filepath.Join(shimDir, "git")
@@ -682,9 +586,7 @@ if [ "$1" = "diff" ]; then
 fi
 exec "$REAL_GIT" "$@"
 `
-	if err := os.WriteFile(shim, []byte(script), 0o755); err != nil {
-		t.Fatalf("WriteFile git shim: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(shim, []byte(script), 0o755), "WriteFile git shim")
 	t.Setenv("REAL_GIT", realGit)
 	t.Setenv("DIFF_READY", ready)
 	t.Setenv("PATH", shimDir+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -723,22 +625,14 @@ func TestMergeBackStagesWorktreeChangesOnRoot(t *testing.T) {
 
 	repo := newGitRepoForWorktreeTest(t)
 	wt, err := Create(context.Background(), repo, CreateOptions{Name: "merge-test"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	cleanupWorktreeTest(t, wt.Dir)
 
-	if err := os.WriteFile(filepath.Join(wt.Dir, "file.txt"), []byte("changed\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile tracked: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(wt.Dir, "new.txt"), []byte("new file\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile untracked: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "file.txt"), []byte("changed\n"), 0o644), "WriteFile tracked")
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "new.txt"), []byte("new file\n"), 0o644), "WriteFile untracked")
 
 	res, err := MergeBack(context.Background(), wt.Dir, MergeOptions{})
-	if err != nil {
-		t.Fatalf("MergeBack: %v", err)
-	}
+	must.NoErr(t, err, "MergeBack")
 	if !res.Applied || res.Committed {
 		t.Fatalf("MergeBack result = %+v, want applied staged without commit", res)
 	}
@@ -753,17 +647,11 @@ func TestMergeBackRefusesDirtyRootByDefault(t *testing.T) {
 
 	repo := newGitRepoForWorktreeTest(t)
 	wt, err := Create(context.Background(), repo, CreateOptions{Name: "dirty-root-test"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	cleanupWorktreeTest(t, wt.Dir)
 
-	if err := os.WriteFile(filepath.Join(wt.Dir, "file.txt"), []byte("worktree change\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile worktree: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "root-only.txt"), []byte("dirty root\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile root dirty: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "file.txt"), []byte("worktree change\n"), 0o644), "WriteFile worktree")
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "root-only.txt"), []byte("dirty root\n"), 0o644), "WriteFile root dirty")
 	_, err = MergeBack(context.Background(), wt.Dir, MergeOptions{})
 	if !errors.Is(err, ErrRootDirty) {
 		t.Fatalf("MergeBack error = %v, want ErrRootDirty", err)
@@ -773,22 +661,14 @@ func TestMergeBackRefusesDirtyRootByDefault(t *testing.T) {
 func TestConcurrentMergeBackSerializesRootMutation(t *testing.T) {
 	repo := newGitRepoForWorktreeTest(t)
 	firstWorktree, err := Create(context.Background(), repo, CreateOptions{Name: "concurrent-first"})
-	if err != nil {
-		t.Fatalf("Create first worktree: %v", err)
-	}
+	must.NoErr(t, err, "Create first worktree")
 	cleanupWorktreeTest(t, firstWorktree.Dir)
 	secondWorktree, err := Create(context.Background(), repo, CreateOptions{Name: "concurrent-second"})
-	if err != nil {
-		t.Fatalf("Create second worktree: %v", err)
-	}
+	must.NoErr(t, err, "Create second worktree")
 	cleanupWorktreeTest(t, secondWorktree.Dir)
 
-	if err := os.WriteFile(filepath.Join(firstWorktree.Dir, "file.txt"), []byte("first merge\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile first worktree: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(secondWorktree.Dir, "file.txt"), []byte("second merge\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile second worktree: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(firstWorktree.Dir, "file.txt"), []byte("first merge\n"), 0o644), "WriteFile first worktree")
+	must.NoErr(t, os.WriteFile(filepath.Join(secondWorktree.Dir, "file.txt"), []byte("second merge\n"), 0o644), "WriteFile second worktree")
 
 	firstRootClean := make(chan struct{})
 	secondAttempted := make(chan struct{})
@@ -870,9 +750,7 @@ func TestConcurrentMergeBackSerializesRootMutation(t *testing.T) {
 		t.Fatalf("root status = %q, want successful merge staged", got)
 	}
 	data, err := os.ReadFile(filepath.Join(repo, "file.txt"))
-	if err != nil {
-		t.Fatalf("ReadFile root file: %v", err)
-	}
+	must.NoErr(t, err, "ReadFile root file")
 	if got := string(data); got != "first merge\n" {
 		t.Fatalf("root file = %q, want successful merge content", got)
 	}
@@ -882,19 +760,13 @@ func TestMergeBackConflictCleansCherryPickState(t *testing.T) {
 	t.Parallel()
 	repo := newGitRepoForWorktreeTest(t)
 	wt, err := Create(context.Background(), repo, CreateOptions{Name: "conflict-test"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	t.Cleanup(func() { _ = os.RemoveAll(wt.Dir) })
 
-	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("root changed\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile root: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "file.txt"), []byte("root changed\n"), 0o644), "WriteFile root")
 	runGitForWorktreeTest(t, repo, "add", "file.txt")
 	runGitForWorktreeTest(t, repo, "commit", "-m", "root change")
-	if err := os.WriteFile(filepath.Join(wt.Dir, "file.txt"), []byte("worktree changed\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile worktree: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "file.txt"), []byte("worktree changed\n"), 0o644), "WriteFile worktree")
 
 	res, err := MergeBack(context.Background(), wt.Dir, MergeOptions{})
 	if !errors.Is(err, ErrConflict) {
@@ -917,9 +789,7 @@ func TestMergeBackConflictCleansCherryPickState(t *testing.T) {
 		t.Fatalf("CHERRY_PICK_HEAD should be absent after cleanup, stat err=%v", err)
 	}
 	data, err := os.ReadFile(filepath.Join(repo, "file.txt"))
-	if err != nil {
-		t.Fatalf("ReadFile root file: %v", err)
-	}
+	must.NoErr(t, err, "ReadFile root file")
 	if got := string(data); got != "root changed\n" {
 		t.Fatalf("root file = %q, want original root change", got)
 	}
@@ -928,22 +798,16 @@ func TestMergeBackConflictCleansCherryPickState(t *testing.T) {
 func TestCleanupCherryPickStatePreservesChangesWithoutCherryPick(t *testing.T) {
 	t.Parallel()
 	repo := newGitRepoForWorktreeTest(t)
-	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("unrelated staged change\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile root: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "file.txt"), []byte("unrelated staged change\n"), 0o644), "WriteFile root")
 	runGitForWorktreeTest(t, repo, "add", "file.txt")
 	before := runGitForWorktreeTest(t, repo, "status", "--porcelain")
 
-	if err := cleanupCherryPickState(repo); err != nil {
-		t.Fatalf("cleanupCherryPickState: %v", err)
-	}
+	must.NoErr(t, cleanupCherryPickState(repo), "cleanupCherryPickState")
 	if after := runGitForWorktreeTest(t, repo, "status", "--porcelain"); after != before {
 		t.Fatalf("root status changed from %q to %q without cherry-pick state", before, after)
 	}
 	data, err := os.ReadFile(filepath.Join(repo, "file.txt"))
-	if err != nil {
-		t.Fatalf("ReadFile root: %v", err)
-	}
+	must.NoErr(t, err, "ReadFile root")
 	if got := string(data); got != "unrelated staged change\n" {
 		t.Fatalf("root file = %q, want unrelated staged change preserved", got)
 	}
@@ -955,16 +819,10 @@ func TestPromoteToRootChecksOutBranchAndAppliesDirtyWorktreeChanges(t *testing.T
 	repo := newGitRepoForWorktreeTest(t)
 	previousBranch := strings.TrimSpace(runGitForWorktreeTest(t, repo, "branch", "--show-current"))
 	wt, err := Create(context.Background(), repo, CreateOptions{Name: "promote-test"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 
-	if err := os.WriteFile(filepath.Join(wt.Dir, "file.txt"), []byte("promoted tracked\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile tracked: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(wt.Dir, "new.txt"), []byte("promoted untracked\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile untracked: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "file.txt"), []byte("promoted tracked\n"), 0o644), "WriteFile tracked")
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "new.txt"), []byte("promoted untracked\n"), 0o644), "WriteFile untracked")
 
 	res, err := PromoteToRoot(context.Background(), wt.Dir, "feature/promote", PromoteOptions{})
 	if err != nil {
@@ -994,13 +852,9 @@ func TestPromoteToRootRefusesDirtyRoot(t *testing.T) {
 	repo := newGitRepoForWorktreeTest(t)
 	previousBranch := strings.TrimSpace(runGitForWorktreeTest(t, repo, "branch", "--show-current"))
 	wt, err := Create(context.Background(), repo, CreateOptions{Name: "promote-dirty-root"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	cleanupWorktreeTest(t, wt.Dir)
-	if err := os.WriteFile(filepath.Join(repo, "root-only.txt"), []byte("dirty root\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile root dirty: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "root-only.txt"), []byte("dirty root\n"), 0o644), "WriteFile root dirty")
 
 	res, err := PromoteToRoot(context.Background(), wt.Dir, "feature-dirty", PromoteOptions{})
 	if !errors.Is(err, ErrRootDirty) {
@@ -1019,9 +873,7 @@ func TestPromoteToRootRejectsExistingBranch(t *testing.T) {
 
 	repo := newGitRepoForWorktreeTest(t)
 	wt, err := Create(context.Background(), repo, CreateOptions{Name: "promote-existing"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	cleanupWorktreeTest(t, wt.Dir)
 	runGitForWorktreeTest(t, repo, "branch", "already-there")
 
@@ -1035,9 +887,7 @@ func TestPromoteToRootRollsBackAfterCheckoutFailure(t *testing.T) {
 	repo := newGitRepoForWorktreeTest(t)
 	previousBranch := strings.TrimSpace(runGitForWorktreeTest(t, repo, "branch", "--show-current"))
 	wt, err := Create(context.Background(), repo, CreateOptions{Name: "promote-rollback"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	cleanupWorktreeTest(t, wt.Dir)
 	promoteToRootTestHook = func(stage string) error {
 		if stage == "after-checkout" {
@@ -1067,9 +917,7 @@ func TestStartAssistedMergeNoChangesLeavesRootUnchanged(t *testing.T) {
 
 	repo := newGitRepoForWorktreeTest(t)
 	wt, err := Create(context.Background(), repo, CreateOptions{Name: "assist-noop"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	cleanupWorktreeTest(t, wt.Dir)
 
 	res, err := StartAssistedMerge(context.Background(), wt.Dir, AssistedMergeOptions{})
@@ -1090,16 +938,10 @@ func TestStartAssistedMergeRefusesDirtyRootWithoutChangingIt(t *testing.T) {
 	repo := newGitRepoForWorktreeTest(t)
 	previousBranch := strings.TrimSpace(runGitForWorktreeTest(t, repo, "branch", "--show-current"))
 	wt, err := Create(context.Background(), repo, CreateOptions{Name: "assist-dirty-root"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	cleanupWorktreeTest(t, wt.Dir)
-	if err := os.WriteFile(filepath.Join(wt.Dir, "source.txt"), []byte("source change\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile worktree: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "root.txt"), []byte("root change\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile root: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "source.txt"), []byte("source change\n"), 0o644), "WriteFile worktree")
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "root.txt"), []byte("root change\n"), 0o644), "WriteFile root")
 	before := runGitForWorktreeTest(t, repo, "status", "--porcelain")
 
 	res, err := StartAssistedMerge(context.Background(), wt.Dir, AssistedMergeOptions{})
@@ -1120,13 +962,9 @@ func TestStartAssistedMergeAppliesCleanlyOnCurrentRootBranch(t *testing.T) {
 	repo := newGitRepoForWorktreeTest(t)
 	previousBranch := strings.TrimSpace(runGitForWorktreeTest(t, repo, "branch", "--show-current"))
 	wt, err := Create(context.Background(), repo, CreateOptions{Name: "assist-clean"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	cleanupWorktreeTest(t, wt.Dir)
-	if err := os.WriteFile(filepath.Join(wt.Dir, "assisted.txt"), []byte("applied to root\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile worktree: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "assisted.txt"), []byte("applied to root\n"), 0o644), "WriteFile worktree")
 
 	res, err := StartAssistedMerge(context.Background(), wt.Dir, AssistedMergeOptions{})
 	if err != nil {
@@ -1149,18 +987,12 @@ func TestStartAssistedMergeLeavesConflictsOnCurrentRootBranch(t *testing.T) {
 	repo := newGitRepoForWorktreeTest(t)
 	previousBranch := strings.TrimSpace(runGitForWorktreeTest(t, repo, "branch", "--show-current"))
 	wt, err := Create(context.Background(), repo, CreateOptions{Name: "assist-conflict"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	t.Cleanup(func() { _ = os.RemoveAll(wt.Dir) })
-	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("root assisted change\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile root: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "file.txt"), []byte("root assisted change\n"), 0o644), "WriteFile root")
 	runGitForWorktreeTest(t, repo, "add", "file.txt")
 	runGitForWorktreeTest(t, repo, "commit", "-m", "root assisted change")
-	if err := os.WriteFile(filepath.Join(wt.Dir, "file.txt"), []byte("worktree assisted change\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile worktree: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "file.txt"), []byte("worktree assisted change\n"), 0o644), "WriteFile worktree")
 
 	res, err := StartAssistedMerge(context.Background(), wt.Dir, AssistedMergeOptions{})
 	t.Cleanup(func() {

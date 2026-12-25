@@ -373,10 +373,6 @@ func (t CatalogTool) ToolSpec() core.ToolSpec {
 	return spec
 }
 
-func buildToolSnapshot(server string, generation uint64, tools []*sdkmcp.Tool) (*ToolSnapshot, error) {
-	return buildToolSnapshotWithDescription(server, generation, "", tools)
-}
-
 func buildToolSnapshotWithDescription(server string, generation uint64, namespaceDescription string, tools []*sdkmcp.Tool) (*ToolSnapshot, error) {
 	candidate := &ToolSnapshot{
 		Generation:           generation,

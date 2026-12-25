@@ -21,14 +21,6 @@ const (
 // returned trimmed so future service tiers can pass through when supported.
 func NormalizeServiceTier(value string) string { return core.NormalizeServiceTier(value) }
 
-// ModelSupportsServiceTier reports whether the current catalog field advertises tier.
-func ModelSupportsServiceTier(model core.ModelInfo, tier string) bool {
-	tier = NormalizeServiceTier(tier)
-	return tier != "" && slices.ContainsFunc(model.ServiceTiers, func(t core.ModelServiceTier) bool {
-		return NormalizeServiceTier(t.ID) == tier
-	})
-}
-
 // ModelSupportsFast reports whether model metadata advertises fast mode.
 func ModelSupportsFast(model core.ModelInfo) bool {
 	return core.ModelSupportsSpeedTier(model, ServiceTierFast)

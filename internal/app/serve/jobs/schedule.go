@@ -184,14 +184,6 @@ func clampJobsV2Delay(delay, minDelay, idleDelay time.Duration) time.Duration {
 	return delay
 }
 
-func (m *Manager) nextSchedulerDelay(now time.Time) time.Duration {
-	delay, err := m.nextSchedulerDelayWithError(now)
-	if err != nil {
-		return jobsV2SchedulerErrorDelay
-	}
-	return delay
-}
-
 func (m *Manager) nextSchedulerDelayWithError(now time.Time) (time.Duration, error) {
 	idleDelay := m.schedulerIdleDelay
 	if idleDelay <= 0 {
@@ -400,15 +392,6 @@ func jobsV2ConcurrencyLimit(job Job) int {
 		return job.MaxConcurrentRuns
 	}
 	return 1
-}
-
-func (m *Manager) countActiveRuns(jobID string) (int, error) {
-	var active int
-	err := m.db.QueryRow(`SELECT COUNT(1) FROM job_runs_v2 WHERE job_id = ? AND status IN (?, ?, ?)`, jobID, RunQueued, RunClaimed, RunRunning).Scan(&active)
-	if err != nil {
-		return 0, err
-	}
-	return active, nil
 }
 
 func (m *Manager) enqueueRunWithConcurrencyLimit(job Job, trigger string, scheduledFor time.Time, onLimit func(*sql.Tx) error, afterInsert func(*sql.Tx, string) error) (string, int, bool, error) {

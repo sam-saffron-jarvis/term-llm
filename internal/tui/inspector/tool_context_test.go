@@ -114,7 +114,7 @@ func TestInspectorResultCallContextExpandAll(t *testing.T) {
 		{Role: core.RoleAssistant, Parts: []core.Part{inspectorCall("call", command)}},
 		{Role: core.RoleTool, Parts: []core.Part{inspectorResult("call")}},
 	}
-	m := New(messages, 100, 24, ui.DefaultStyles())
+	m := NewWithConfig(messages, 100, 24, ui.DefaultStyles(), nil, nil)
 	found := false
 	for _, item := range m.items {
 		if (item.ItemType == "tool_call" && strings.Contains(item.ID, "-tr-") && strings.HasSuffix(item.ID, "-call")) && item.IsTruncated {

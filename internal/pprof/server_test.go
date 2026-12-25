@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestServerStartStop(t *testing.T) {
@@ -17,18 +19,14 @@ func TestServerStartStop(t *testing.T) {
 
 	// Start on random port
 	port, err := srv.Start(0)
-	if err != nil {
-		t.Fatalf("Start() error: %v", err)
-	}
+	must.NoErr(t, err, "Start() error")
 	if port == 0 {
 		t.Fatal("Start() returned port 0")
 	}
 
 	// Verify we can reach the pprof endpoint
 	resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/debug/pprof/", port))
-	if err != nil {
-		t.Fatalf("GET /debug/pprof/ error: %v", err)
-	}
+	must.NoErr(t, err, "GET /debug/pprof/ error")
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
@@ -41,20 +39,6 @@ func TestServerStartStop(t *testing.T) {
 
 	if err := srv.Stop(ctx); err != nil {
 		t.Errorf("Stop() error: %v", err)
-	}
-}
-
-func TestServerPort(t *testing.T) {
-	srv := NewServer()
-
-	port, err := srv.Start(0)
-	if err != nil {
-		t.Fatalf("Start() error: %v", err)
-	}
-	defer srv.Stop(context.Background())
-
-	if got := srv.Port(); got != port {
-		t.Errorf("Port() = %d, want %d", got, port)
 	}
 }
 
@@ -111,15 +95,11 @@ func TestPortFileWriteRead(t *testing.T) {
 
 	srv := NewServer()
 	port, err := srv.Start(0)
-	if err != nil {
-		t.Fatalf("Start() error: %v", err)
-	}
+	must.NoErr(t, err, "Start() error")
 
 	// Check the port file was written
 	readPort, err := ReadPortFile()
-	if err != nil {
-		t.Fatalf("ReadPortFile() error: %v", err)
-	}
+	must.NoErr(t, err, "ReadPortFile() error")
 	if readPort != port {
 		t.Errorf("ReadPortFile() = %d, want %d", readPort, port)
 	}
@@ -177,9 +157,7 @@ func TestGetCacheDir(t *testing.T) {
 	// Test with XDG_CACHE_HOME set
 	t.Setenv("XDG_CACHE_HOME", "/custom/cache")
 	dir, err := GetCacheDir()
-	if err != nil {
-		t.Fatalf("GetCacheDir() error: %v", err)
-	}
+	must.NoErr(t, err, "GetCacheDir() error")
 	if dir != "/custom/cache/term-llm" {
 		t.Errorf("GetCacheDir() = %q, want %q", dir, "/custom/cache/term-llm")
 	}
@@ -187,9 +165,7 @@ func TestGetCacheDir(t *testing.T) {
 	// Test without XDG_CACHE_HOME
 	os.Unsetenv("XDG_CACHE_HOME")
 	dir, err = GetCacheDir()
-	if err != nil {
-		t.Fatalf("GetCacheDir() error: %v", err)
-	}
+	must.NoErr(t, err, "GetCacheDir() error")
 	home, _ := os.UserHomeDir()
 	want := filepath.Join(home, ".cache", "term-llm")
 	if dir != want {
@@ -200,9 +176,7 @@ func TestGetCacheDir(t *testing.T) {
 func TestPprofEndpoints(t *testing.T) {
 	srv := NewServer()
 	port, err := srv.Start(0)
-	if err != nil {
-		t.Fatalf("Start() error: %v", err)
-	}
+	must.NoErr(t, err, "Start() error")
 	defer srv.Stop(context.Background())
 
 	endpoints := []string{
@@ -226,9 +200,7 @@ func TestPprofEndpoints(t *testing.T) {
 
 			// Read body to ensure endpoint works
 			_, err = io.ReadAll(resp.Body)
-			if err != nil {
-				t.Fatalf("reading response error: %v", err)
-			}
+			must.NoErr(t, err, "reading response error")
 
 			if resp.StatusCode != http.StatusOK {
 				t.Errorf("GET %s status = %d, want 200", ep, resp.StatusCode)

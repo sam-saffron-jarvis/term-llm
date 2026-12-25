@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"github.com/spf13/cobra"
 	"github.com/term-llm/term-llm/internal/process"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"reflect"
 )
 
@@ -23,13 +24,9 @@ func TestProcessListJSON(t *testing.T) {
 	var output bytes.Buffer
 	command.SetOut(&output)
 	command.SetArgs([]string{"--json"})
-	if err := command.Execute(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, command.Execute())
 	var records []process.Record
-	if err := json.Unmarshal(output.Bytes(), &records); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(output.Bytes(), &records))
 	if len(records) != 2 || records[0].PID != 10 || records[1].PID != 30 {
 		t.Fatalf("expected sorted records excluding self, got %+v", records)
 	}
@@ -40,9 +37,7 @@ func TestProcessListEmptyJSON(t *testing.T) {
 	var output bytes.Buffer
 	command.SetOut(&output)
 	command.SetArgs([]string{"--json"})
-	if err := command.Execute(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, command.Execute())
 	if output.String() != "[]\n" {
 		t.Fatalf("got %q", output.String())
 	}
@@ -97,9 +92,7 @@ func TestProcessRestartAllSnapshot(t *testing.T) {
 		}
 	}
 	close(release)
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, <-done)
 	if !seen[10] || !seen[30] || listCalls.Load() != 1 {
 		t.Fatalf("snapshot: %+v calls=%d", seen, listCalls.Load())
 	}
@@ -159,9 +152,7 @@ func TestProcessRestartWaitDeadlineIsOptIn(t *testing.T) {
 				args = append(args, "--timeout", timeout)
 			}
 			command.SetArgs(args)
-			if err := command.Execute(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, command.Execute())
 		})
 	}
 }
@@ -224,9 +215,7 @@ func TestProcessRestartCompletionProtocol(t *testing.T) {
 				want = "123\n:4\n"
 			}
 			root.SetArgs([]string{request, "process", "restart", "12"})
-			if err := root.Execute(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, root.Execute())
 			if output.String() != want {
 				t.Fatalf("got %q want %q", output.String(), want)
 			}

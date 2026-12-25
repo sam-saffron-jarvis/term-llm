@@ -8,6 +8,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/ui"
 )
@@ -178,9 +179,7 @@ func TestPersistedDetachedReceiptRefreshesCachedStatusWithoutCollecting(t *testi
 	m.applyPersistedSubagents(first().(persistedSubagentsLoadedMsg))
 	running := m.persistedSubagents["spawn"]
 	row.Status = "turn_limit"
-	if err := store.PutAgentRun(t.Context(), row); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(t.Context(), row))
 	m.applyPersistedSubagents(m.loadPersistedSubagentsCmd()().(persistedSubagentsLoadedMsg))
 	got := m.persistedSubagents["spawn"]
 	if got.AgentID != child || got.SubagentStatus != "turn_limit" || got.Fingerprint == running.Fingerprint || got.Output != "original output" {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/credentials"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLiveFactoryResolvesEndpointsAtStart(t *testing.T) {
@@ -20,9 +21,7 @@ func TestLiveFactoryResolvesEndpointsAtStart(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			if kind == "chatgpt" {
-				if err := credentials.SaveChatGPTCredentials(&credentials.ChatGPTCredentials{AccessToken: "fake", ExpiresAt: time.Now().Add(time.Hour).Unix()}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, credentials.SaveChatGPTCredentials(&credentials.ChatGPTCredentials{AccessToken: "fake", ExpiresAt: time.Now().Add(time.Hour).Unix()}))
 			}
 			called := false
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -53,16 +52,12 @@ func TestLiveFactoryResolvesEndpointsAtStart(t *testing.T) {
 				cfg.Gemini.BaseURL = raw
 			}
 			provider, err := NewProviderWithClient(cfg, server.Client())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			endpoint := server.URL + "/nested/v1/"
 			if kind == "gemini" {
 				endpoint = server.URL + "/nested/v1/live?custom=x%26y"
 			}
-			if err := os.WriteFile(endpointFile, []byte(endpoint), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(endpointFile, []byte(endpoint), 0600))
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			if _, err = provider.Start(ctx, "v=0\r\na=offer\r\n", SessionOptions{}); err == nil {
@@ -78,9 +73,7 @@ func TestLiveFactoryResolvesEndpointsAtStart(t *testing.T) {
 func TestLiveEndpointRejectsExplicitEmpty(t *testing.T) {
 	t.Setenv("EMPTY_LIVE_ROOT", "")
 	emptyFile := filepath.Join(t.TempDir(), "endpoint")
-	if err := os.WriteFile(emptyFile, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(emptyFile, nil, 0600))
 	for _, raw := range []string{"${EMPTY_LIVE_ROOT}", "file://" + emptyFile} {
 		for _, path := range []string{"live.gemini.base_url", "live.chatgpt.sideband_base_url"} {
 			got, err := resolveLiveEndpoint(path, raw, "wss://public.example/live")

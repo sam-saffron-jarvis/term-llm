@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // A provider that manages its own context reports occupancy for display. The
@@ -44,18 +45,14 @@ func testReportedContextIsDisplayOnly(t *testing.T, withTools bool) {
 		req.Tools = []core.ToolSpec{tool.Spec()}
 	}
 	stream, err := e.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("Stream() error: %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	forwarded := 0
 	for {
 		ev, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv() error: %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 		if ev.Type == core.EventContextUsage {
 			forwarded++
 		}

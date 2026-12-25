@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCaptureRipgrepStderrDrainsBeyondCaptureLimit(t *testing.T) {
@@ -30,10 +32,8 @@ func TestCaptureRipgrepOutputStopsNearByteCapForOversizedLine(t *testing.T) {
 	limits := ripgrepCaptureLimits{maxOutputLines: 100, maxBufferedBytes: 1024}
 	input := strings.NewReader(strings.Repeat("x", limits.maxBufferedBytes*4) + "\n")
 
-	out, truncated, err := captureRipgrepOutput(input, limits)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out, truncated, err := captureRipgrepOutputWithConsumer(input, limits, nil)
+	must.NoErr(t, err)
 	if !truncated {
 		t.Fatal("expected capture to be truncated")
 	}
@@ -46,10 +46,8 @@ func TestCaptureRipgrepOutputPreservesCompleteLinesBeforeOversizedPartial(t *tes
 	limits := ripgrepCaptureLimits{maxOutputLines: 100, maxBufferedBytes: 64}
 	input := strings.NewReader("one\ntwo\n" + strings.Repeat("x", 128) + "\n")
 
-	out, truncated, err := captureRipgrepOutput(input, limits)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	out, truncated, err := captureRipgrepOutputWithConsumer(input, limits, nil)
+	must.NoErr(t, err)
 	if !truncated {
 		t.Fatal("expected capture to be truncated")
 	}
@@ -64,9 +62,7 @@ func TestCaptureRipgrepOutputWithConsumerStopsAtGlobalMaxResults(t *testing.T) {
 	limiter := newRipgrepResultLimiter(100)
 
 	out, truncated, err := captureRipgrepOutputWithConsumer(bytes.NewReader(input), limits, limiter.consumeJSONLine)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if !truncated {
 		t.Fatal("expected capture to stop once the global result cap is satisfied and another result is seen")
 	}
@@ -78,9 +74,7 @@ func TestCaptureRipgrepOutputWithConsumerStopsAtGlobalMaxResults(t *testing.T) {
 	}
 
 	matches, err := parseRipgrepOutput(out, 100, 0)
-	if err != nil {
-		t.Fatalf("unexpected parse error: %v", err)
-	}
+	must.NoErr(t, err, "unexpected parse error")
 	if len(matches) != 100 {
 		t.Fatalf("expected 100 matches from the buffered prefix, got %d", len(matches))
 	}
@@ -92,9 +86,7 @@ func TestCaptureRipgrepOutputWithConsumerDoesNotTruncateAtExactJSONLimit(t *test
 	limiter := newRipgrepResultLimiter(100)
 
 	_, truncated, err := captureRipgrepOutputWithConsumer(bytes.NewReader(input), limits, limiter.consumeJSONLine)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if truncated {
 		t.Fatal("did not expect capture to be marked truncated when output has exactly the global cap")
 	}
@@ -106,9 +98,7 @@ func TestCaptureRipgrepOutputWithConsumerLimitsFilesWithMatches(t *testing.T) {
 	limiter := newRipgrepResultLimiter(2)
 
 	out, truncated, err := captureRipgrepOutputWithConsumer(input, limits, limiter.consumePathLine)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if !truncated {
 		t.Fatal("expected capture to stop at the global file cap")
 	}
@@ -122,9 +112,7 @@ func TestGrepTool_UsesFilePath(t *testing.T) {
 	token := "unique_grep_token_1234567890"
 	filePath := filepath.Join(dir, "sample.txt")
 
-	if err := os.WriteFile(filePath, []byte("before "+token+" after"), 0644); err != nil {
-		t.Fatalf("failed to write temp file: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filePath, []byte("before "+token+" after"), 0644), "failed to write temp file")
 
 	tool := NewGrepTool(nil, DefaultOutputLimits())
 	args, err := json.Marshal(GrepArgs{
@@ -132,14 +120,10 @@ func TestGrepTool_UsesFilePath(t *testing.T) {
 		Path:             dir,
 		FilesWithMatches: true,
 	})
-	if err != nil {
-		t.Fatalf("failed to marshal args: %v", err)
-	}
+	must.NoErr(t, err, "failed to marshal args")
 
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 
 	if !strings.Contains(output.Content, filePath) {
 		t.Fatalf("expected output to contain %q, got: %s", filePath, output.Content)
@@ -152,7 +136,7 @@ func TestFormatGrepResults_SingleFile(t *testing.T) {
 		{FilePath: "pkg/foo.go", LineNumber: 20, Match: "func Bar()", Context: "> 20: func Bar()"},
 	}
 
-	result := formatGrepResults(matches, false)
+	result := formatGrepResultsWithBudget(matches, false, maxOutputBytes)
 
 	// Summary line
 	if !strings.Contains(result, "2 matches in 1 file") {
@@ -183,7 +167,7 @@ func TestFormatGrepResults_MultipleFiles(t *testing.T) {
 		{FilePath: "b/two.go", LineNumber: 9, Match: "match3", Context: "> 9: match3"},
 	}
 
-	result := formatGrepResults(matches, false)
+	result := formatGrepResultsWithBudget(matches, false, maxOutputBytes)
 
 	if !strings.Contains(result, "3 matches in 2 files") {
 		t.Errorf("expected summary '3 matches in 2 files', got:\n%s", result)
@@ -265,14 +249,14 @@ func TestFormatFilesWithMatches_Truncated(t *testing.T) {
 
 func TestFormatGrepResults_Truncated(t *testing.T) {
 	matches := []GrepMatch{{FilePath: "x.go", LineNumber: 1, Match: "foo", Context: "> 1: foo"}}
-	result := formatGrepResults(matches, true)
+	result := formatGrepResultsWithBudget(matches, true, maxOutputBytes)
 	if !strings.Contains(result, "[Results truncated at limit]") {
 		t.Errorf("expected truncation notice, got:\n%s", result)
 	}
 }
 
 func TestFormatGrepResults_Empty(t *testing.T) {
-	result := formatGrepResults(nil, false)
+	result := formatGrepResultsWithBudget(nil, false, maxOutputBytes)
 	if result != "" {
 		t.Errorf("expected empty string for nil matches, got %q", result)
 	}
@@ -390,7 +374,7 @@ func TestFormatGrepResults_EllipsisSeparator(t *testing.T) {
 		{FilePath: "f.go", LineNumber: 300, Match: "matchB", Context: "> 300: matchB"},
 	}
 
-	result := formatGrepResults(matches, false)
+	result := formatGrepResultsWithBudget(matches, false, maxOutputBytes)
 
 	if !strings.Contains(result, "  …") {
 		t.Errorf("expected ellipsis separator between non-adjacent blocks:\n%s", result)
@@ -427,9 +411,7 @@ func TestParseRipgrepOutput_MergesAdjacent(t *testing.T) {
 	input := []byte(strings.Join(lines, "\n"))
 
 	matches, err := parseRipgrepOutput(input, 100, 2)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if len(matches) != 1 {
 		t.Fatalf("expected 1 merged match, got %d", len(matches))
 	}
@@ -508,9 +490,7 @@ func TestParseRipgrepOutput_NoContextBleed(t *testing.T) {
 	input := []byte(strings.Join(lines, "\n"))
 
 	matches, err := parseRipgrepOutput(input, 100, 2)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if len(matches) != 2 {
 		t.Fatalf("expected 2 matches, got %d", len(matches))
 	}
@@ -567,9 +547,7 @@ func TestParseRipgrepOutput_BeforeContext(t *testing.T) {
 	input := []byte(strings.Join(lines, "\n"))
 
 	matches, err := parseRipgrepOutput(input, 100, 2)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if len(matches) != 1 {
 		t.Fatalf("expected 1 match, got %d", len(matches))
 	}
@@ -610,9 +588,7 @@ func TestParseRipgrepOutput_EndEventFlush(t *testing.T) {
 	input := []byte(strings.Join(lines, "\n"))
 
 	matches, err := parseRipgrepOutput(input, 100, 3)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if len(matches) != 2 {
 		t.Fatalf("expected 2 matches, got %d", len(matches))
 	}
@@ -656,7 +632,7 @@ func TestFormatGrepResults_PerFileOverflow(t *testing.T) {
 		})
 	}
 
-	result := formatGrepResults(matches, false)
+	result := formatGrepResultsWithBudget(matches, false, maxOutputBytes)
 
 	// File header should show true total.
 	expected := fmt.Sprintf("big.go (%d matches):", maxMatchesPerFileDisplay+3)
@@ -680,12 +656,8 @@ func TestGrepTool_GroupedOutput(t *testing.T) {
 	dir := t.TempDir()
 
 	// Write two files, both containing the token
-	if err := os.WriteFile(filepath.Join(dir, "alpha.go"), []byte("line1\nmatch_here\nline3"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "beta.go"), []byte("other\nmatch_here\nend"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "alpha.go"), []byte("line1\nmatch_here\nline3"), 0644))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "beta.go"), []byte("other\nmatch_here\nend"), 0644))
 
 	tool := NewGrepTool(nil, DefaultOutputLimits())
 	args, _ := json.Marshal(GrepArgs{
@@ -695,9 +667,7 @@ func TestGrepTool_GroupedOutput(t *testing.T) {
 	})
 
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	// Should have summary
 	if !strings.Contains(output.Content, "2 matches in 2 files") {
@@ -722,19 +692,13 @@ func TestGrepTool_TypeFilter_Integration(t *testing.T) {
 
 	dir := t.TempDir()
 	token := "TYPE_FILTER_TOKEN"
-	if err := os.WriteFile(filepath.Join(dir, "match.go"), []byte("package x\n// "+token+"\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "match.txt"), []byte(token+"\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "match.go"), []byte("package x\n// "+token+"\n"), 0644))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "match.txt"), []byte(token+"\n"), 0644))
 
 	tool := NewGrepTool(nil, DefaultOutputLimits())
 	args, _ := json.Marshal(GrepArgs{Pattern: token, Path: dir, Type: "go", ContextLines: 0})
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	if !strings.Contains(output.Content, "match.go") {
 		t.Fatalf("expected go file in output:\n%s", output.Content)
@@ -751,26 +715,20 @@ func TestGrepTool_Multiline_Integration(t *testing.T) {
 
 	dir := t.TempDir()
 	content := "first line\nSECOND_LINE\nthird line\n"
-	if err := os.WriteFile(filepath.Join(dir, "multi.txt"), []byte(content), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "multi.txt"), []byte(content), 0644))
 
 	tool := NewGrepTool(nil, DefaultOutputLimits())
 
 	withoutArgs, _ := json.Marshal(GrepArgs{Pattern: "first line\\nSECOND_LINE", Path: dir, ContextLines: 0})
 	withoutOutput, err := tool.Execute(context.Background(), withoutArgs)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(withoutOutput.Content, "No matches found") {
 		t.Fatalf("expected multiline-disabled search to miss, got:\n%s", withoutOutput.Content)
 	}
 
 	withArgs, _ := json.Marshal(GrepArgs{Pattern: "first line\\nSECOND_LINE", Path: dir, ContextLines: 0, Multiline: true})
 	withOutput, err := tool.Execute(context.Background(), withArgs)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(withOutput.Content, "multi.txt") {
 		t.Fatalf("expected multiline-enabled search to hit file, got:\n%s", withOutput.Content)
 	}
@@ -789,9 +747,7 @@ func TestGrepTool_RawRipgrepOutputCap_Integration(t *testing.T) {
 	for i := 0; i < testRawLineCap+50; i++ {
 		content.WriteString("HARD_CAP_TOKEN\n")
 	}
-	if err := os.WriteFile(path, []byte(content.String()), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(content.String()), 0644))
 
 	// Exercise the same Execute path as production, but inject a small raw-output
 	// cap so this fixture proves truncation without forcing rg to emit 10k JSON
@@ -800,9 +756,7 @@ func TestGrepTool_RawRipgrepOutputCap_Integration(t *testing.T) {
 	tool.rgCaptureLimits.maxOutputLines = testRawLineCap
 	args, _ := json.Marshal(GrepArgs{Pattern: "HARD_CAP_TOKEN", Path: dir, MaxResults: testRawLineCap + 50, ContextLines: 0})
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	if !strings.Contains(output.Content, "[Results truncated at limit]") {
 		t.Fatalf("expected raw ripgrep truncation notice, got:\n%s", output.Content)
@@ -852,9 +806,7 @@ func TestAutoEnrich_SingleMatch(t *testing.T) {
 			content.WriteString(fmt.Sprintf("padding line %d\n", i))
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, "target.go"), []byte(content.String()), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "target.go"), []byte(content.String()), 0644))
 
 	tool := NewGrepTool(nil, DefaultOutputLimits())
 
@@ -865,9 +817,7 @@ func TestAutoEnrich_SingleMatch(t *testing.T) {
 		ContextLines: 0,
 	})
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	// Auto-enrich bumps to 30 lines for a single block.
 	// The file has 39 padding lines + 1 match.  With 30 lines of context
@@ -890,9 +840,7 @@ func TestAutoEnrich_SingleMatch(t *testing.T) {
 		ContextLines: 1,
 	})
 	output2, err := tool.Execute(context.Background(), args2)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	contextLineCount2 := 0
 	for _, line := range strings.Split(output2.Content, "\n") {
 		if strings.HasPrefix(line, "  ") && strings.Contains(line, "padding line") {
@@ -919,18 +867,14 @@ func TestEnrichGrepMatchesFromFilesExpandsAndMerges(t *testing.T) {
 			content.WriteString(fmt.Sprintf("padding line %d\n", i))
 		}
 	}
-	if err := os.WriteFile(path, []byte(content.String()), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(content.String()), 0644))
 
 	matches := []GrepMatch{
 		{FilePath: path, LineNumber: 20, Match: "first TOKEN", Context: "> 20: first TOKEN"},
 		{FilePath: path, LineNumber: 32, Match: "second TOKEN", Context: "> 32: second TOKEN"},
 	}
 	enriched, err := enrichGrepMatchesFromFiles(context.Background(), matches, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(enriched) != 1 {
 		t.Fatalf("expected overlapping enriched windows to merge into 1 block, got %d: %+v", len(enriched), enriched)
 	}
@@ -962,26 +906,16 @@ func TestSortGrepMatchesByMtime(t *testing.T) {
 	newer := filepath.Join(dir, "newer.go")
 
 	token := "MTIME_SORT_TOKEN"
-	if err := os.WriteFile(older, []byte("package x\n// "+token+"\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(newer, []byte("package x\n// "+token+"\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(older, []byte("package x\n// "+token+"\n"), 0644))
+	must.NoErr(t, os.WriteFile(newer, []byte("package x\n// "+token+"\n"), 0644))
 	base := time.Now()
-	if err := os.Chtimes(older, base.Add(-2*time.Hour), base.Add(-2*time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(newer, base, base); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chtimes(older, base.Add(-2*time.Hour), base.Add(-2*time.Hour)))
+	must.NoErr(t, os.Chtimes(newer, base, base))
 
 	tool := NewGrepTool(nil, DefaultOutputLimits())
 	args, _ := json.Marshal(GrepArgs{Pattern: token, Path: dir, ContextLines: 0})
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	newerPos := strings.Index(output.Content, "newer.go")
 	olderPos := strings.Index(output.Content, "older.go")
@@ -1011,7 +945,7 @@ func TestFormatGrepResults_ByteCap(t *testing.T) {
 		})
 	}
 
-	result := formatGrepResults(matches, false)
+	result := formatGrepResultsWithBudget(matches, false, maxOutputBytes)
 
 	// Must contain the cap notice.
 	if !strings.Contains(result, "output capped at 50KB") {

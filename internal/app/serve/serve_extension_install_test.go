@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -16,6 +15,8 @@ import (
 	extapp "github.com/term-llm/term-llm/internal/app/extensions"
 	"github.com/term-llm/term-llm/internal/app/serve/extinstall"
 	"github.com/term-llm/term-llm/internal/extensions"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 const (
@@ -73,10 +74,7 @@ func installFixture(t *testing.T) (*serveExtensions, *installFetcher, *installRe
 func postExtension(t *testing.T, mux *http.ServeMux, path string, body any) (int, map[string]any) {
 	t.Helper()
 	b, _ := json.Marshal(body)
-	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(b))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, req)
+	w := webtest.Serve(mux.ServeHTTP, webtest.JSON(http.MethodPost, path, string(b)))
 	var out map[string]any
 	_ = json.Unmarshal(w.Body.Bytes(), &out)
 	return w.Code, out
@@ -216,9 +214,7 @@ func TestSettingsInstallRefusesFlagEnabledID(t *testing.T) {
 	e, _, _, mux := installFixture(t)
 	e.flagSet = true
 	e.enabledFlag = []string{"dracula", "glow"}
-	if err := e.reload(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.reload())
 	if code, out := postExtension(t, mux, "/admin/extensions/install/preview", map[string]string{"source": "someone/glow"}); code != http.StatusBadRequest {
 		t.Fatalf("preview: %d %v", code, out)
 	}
@@ -280,15 +276,9 @@ func TestSettingsInstallRefusesConfigListedID(t *testing.T) {
 	// The fixture's config lists dracula; write an extensions.yaml that doesn't,
 	// and list glow in the config instead.
 	cfg, _ := os.ReadFile(e.configPath)
-	if err := os.WriteFile(e.configPath, bytes.Replace(cfg, []byte("extensions: [dracula]"), []byte("extensions: [dracula, glow]"), 1), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.reload(); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.save([]string{}, e.manager.Status().ConfigRevision); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(e.configPath, bytes.Replace(cfg, []byte("extensions: [dracula]"), []byte("extensions: [dracula, glow]"), 1), 0o644))
+	must.NoErr(t, e.reload())
+	must.NoErr(t, e.save([]string{}, e.manager.Status().ConfigRevision))
 	if code, out := postExtension(t, mux, "/admin/extensions/install/preview", map[string]string{"source": "someone/glow"}); code != http.StatusBadRequest {
 		t.Fatalf("preview: %d %v", code, out)
 	}
@@ -299,9 +289,7 @@ func TestSettingsRemoveStillListedInConfigWarnsAndRescans(t *testing.T) {
 	_, plan := postExtension(t, mux, "/admin/extensions/install/preview", map[string]string{"source": "someone/glow"})
 	postExtension(t, mux, "/admin/extensions/install/apply", map[string]any{"plan_id": plan["plan_id"]})
 	cfg, _ := os.ReadFile(e.configPath)
-	if err := os.WriteFile(e.configPath, bytes.Replace(cfg, []byte("extensions: [dracula]"), []byte("extensions: [dracula, glow]"), 1), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(e.configPath, bytes.Replace(cfg, []byte("extensions: [dracula]"), []byte("extensions: [dracula, glow]"), 1), 0o644))
 	code, status := postExtension(t, mux, "/admin/extensions/remove", map[string]string{"id": "glow"})
 	if code != http.StatusOK || status["warning"] == nil {
 		t.Fatalf("remove: %d %v", code, status)
@@ -319,10 +307,7 @@ func TestSettingsInstallRoutesRequireAuth(t *testing.T) {
 	mux := http.NewServeMux()
 	(&serveServer{cfg: serveServerConfig{requireAuth: true, token: "secret"}, extensions: e}).registerExtensionRoutes(mux)
 	for _, path := range []string{"/admin/extensions/install/preview", "/admin/extensions/update/preview", "/admin/extensions/install/review", "/admin/extensions/install/apply", "/admin/extensions/install/discard", "/admin/extensions/rollback", "/admin/extensions/remove"} {
-		req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader([]byte(`{"source":"someone/glow","id":"dracula"}`)))
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		mux.ServeHTTP(w, req)
+		w := webtest.Serve(mux.ServeHTTP, webtest.JSON(http.MethodPost, path, `{"source":"someone/glow","id":"dracula"}`))
 		if w.Code != http.StatusUnauthorized {
 			t.Fatalf("%s without a token: %d", path, w.Code)
 		}

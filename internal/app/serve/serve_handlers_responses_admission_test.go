@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/serve/branchnotes"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestHandleResponsesRejectsInvalidAdmissionRequests(t *testing.T) {
@@ -201,9 +203,7 @@ func TestHandleResponsesRejectsInvalidAdmissionRequests(t *testing.T) {
 			for name, value := range test.headers {
 				request.Header.Set(name, value)
 			}
-			response := httptest.NewRecorder()
-
-			server.handleResponses(response, request)
+			response := webtest.Serve(server.handleResponses, request)
 
 			if response.Code != test.wantStatus || !strings.Contains(response.Body.String(), test.wantBody) {
 				t.Fatalf("response = %d %s, want status %d containing %q", response.Code, response.Body.String(), test.wantStatus, test.wantBody)
@@ -222,11 +222,8 @@ func TestHandleResponsesRejectsResolvedSessionAdmission(t *testing.T) {
 		t.Parallel()
 		server := &serveServer{}
 		server.responseToSession.Store("legacy-response", 42)
-		request := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"input":"hello","previous_response_id":"legacy-response"}`))
-		request.Header.Set("Content-Type", "application/json")
-		response := httptest.NewRecorder()
-
-		server.handleResponses(response, request)
+		request := webtest.JSON(http.MethodPost, "/v1/responses", `{"input":"hello","previous_response_id":"legacy-response"}`)
+		response := webtest.Serve(server.handleResponses, request)
 
 		if response.Code != http.StatusInternalServerError || !strings.Contains(response.Body.String(), "corrupted session mapping") {
 			t.Fatalf("response = %d %s", response.Code, response.Body.String())
@@ -237,12 +234,9 @@ func TestHandleResponsesRejectsResolvedSessionAdmission(t *testing.T) {
 		t.Parallel()
 		server := &serveServer{}
 		server.responseToSession.Store("legacy-response", "mapped-session")
-		request := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"input":"hello","previous_response_id":"legacy-response"}`))
-		request.Header.Set("Content-Type", "application/json")
+		request := webtest.JSON(http.MethodPost, "/v1/responses", `{"input":"hello","previous_response_id":"legacy-response"}`)
 		request.Header.Set(requestSessionIDHeader, "header-session")
-		response := httptest.NewRecorder()
-
-		server.handleResponses(response, request)
+		response := webtest.Serve(server.handleResponses, request)
 
 		if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), `session_id \"header-session\" conflicts`) {
 			t.Fatalf("response = %d %s", response.Code, response.Body.String())
@@ -253,12 +247,9 @@ func TestHandleResponsesRejectsResolvedSessionAdmission(t *testing.T) {
 		t.Parallel()
 		server := &serveServer{}
 		server.branchNotes.Start("busy-session", &branchnotes.Job{})
-		request := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"input":"hello"}`))
-		request.Header.Set("Content-Type", "application/json")
+		request := webtest.JSON(http.MethodPost, "/v1/responses", `{"input":"hello"}`)
 		request.Header.Set(requestSessionIDHeader, "busy-session")
-		response := httptest.NewRecorder()
-
-		server.handleResponses(response, request)
+		response := webtest.Serve(server.handleResponses, request)
 
 		if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "branch context is still being prepared") {
 			t.Fatalf("response = %d %s", response.Code, response.Body.String())
@@ -285,9 +276,7 @@ func TestPrepareResolvedResponseAdmissionCanceledDoesNotCallNilRelease(t *testin
 		t.Fatal("canceled admission returned a nil release function")
 	}
 	release()
-	if response.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d, want %d", response.Code, http.StatusServiceUnavailable)
-	}
+	webtest.Status(t, response, http.StatusServiceUnavailable)
 }
 
 func TestPrepareResolvedResponseAdmissionReleasesClaimOnWorkspaceRejection(t *testing.T) {
@@ -313,8 +302,6 @@ func TestPrepareResolvedResponseAdmissionReleasesClaimOnWorkspaceRejection(t *te
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	retryRelease, err := manager.admitIdempotency(ctx, "scope", "key")
-	if err != nil {
-		t.Fatalf("reacquire released claim: %v", err)
-	}
+	must.NoErr(t, err, "reacquire released claim")
 	retryRelease()
 }

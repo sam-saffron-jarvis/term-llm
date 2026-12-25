@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/acp"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestVibeCommandEnvForcesRestrictionsAndDropsAPIKey(t *testing.T) {
@@ -65,9 +66,7 @@ func envMap(entries []string) map[string]string {
 func vibeUpdate(t *testing.T, update map[string]any) json.RawMessage {
 	t.Helper()
 	data, err := json.Marshal(map[string]any{"sessionId": "s", "update": update})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return data
 }
 
@@ -190,12 +189,8 @@ func TestParseVibeUsageRejectsInvalidCounts(t *testing.T) {
 
 func TestCheckVibeModel(t *testing.T) {
 	options := json.RawMessage(`[{"id":"mode","currentValue":"accept-edits"},{"id":"model","currentValue":"mistral-large-4-0-3","options":[{"value":"mistral-large-4-0-3"},{"value":"glm-5-3"}]}]`)
-	if err := checkVibeModel(options, "mistral-large-4-0-3"); err != nil {
-		t.Fatalf("matching model: %v", err)
-	}
-	if err := checkVibeModel(options, ""); err != nil {
-		t.Fatalf("default model: %v", err)
-	}
+	must.NoErr(t, checkVibeModel(options, "mistral-large-4-0-3"), "matching model")
+	must.NoErr(t, checkVibeModel(options, ""), "default model")
 	err := checkVibeModel(options, "mistral-tiny")
 	var userErr *UserFacingProviderError
 	if !errors.As(err, &userErr) || !strings.Contains(userErr.Detail, "mistral-large-4-0-3, glm-5-3") {
@@ -214,9 +209,7 @@ func TestVibeProviderStateRoundTripAndValidation(t *testing.T) {
 		t.Fatal("expected exported state")
 	}
 	restored := NewVibeBinProvider("", nil)
-	if err := restored.ImportProviderState(data); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, restored.ImportProviderState(data))
 	if restored.sessionID != "session-1" || restored.messagesSent != 4 {
 		t.Fatalf("restored = %q/%d", restored.sessionID, restored.messagesSent)
 	}
@@ -235,9 +228,7 @@ func TestVibeMessagesForRequestSendsOnlyNewUserTurn(t *testing.T) {
 		core.AssistantText("late assistant output"), core.UserText("second"),
 	}
 	got, err := p.messagesForRequest(core.Request{Messages: messages})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(got) != 1 || core.CollectTextParts(got[0].Parts) != "second" {
 		t.Fatalf("messages = %+v", got)
 	}
@@ -249,9 +240,7 @@ func TestVibeMessagesForRequestSendsOnlyNewUserTurn(t *testing.T) {
 func TestVibePromptBlocksPrefixesSystemInstructions(t *testing.T) {
 	policy := vibeToolPolicy([]core.ToolSpec{{Name: "read_file"}})
 	blocks, err := vibePromptBlocks([]core.Message{core.SystemText("be terse"), core.UserText("hello")}, policy, "be terse")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(blocks) != 2 || !strings.HasPrefix(blocks[0].Text, "<system_instructions>\n"+policy+"\n\nbe terse") || blocks[1].Text != "hello" {
 		t.Fatalf("blocks = %+v", blocks)
 	}
@@ -301,9 +290,7 @@ func installFakeVibeACP(t *testing.T) string {
 	t.Helper()
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	binDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(binDir, vibeACPBinary), []byte(fakeVibeACP), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(binDir, vibeACPBinary), []byte(fakeVibeACP), 0o755))
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	logPath := filepath.Join(t.TempDir(), "vibe.log")
 	t.Setenv("VIBE_FAKE_LOG", logPath)
@@ -314,18 +301,14 @@ func installFakeVibeACP(t *testing.T) string {
 func collectVibeTestEvents(t *testing.T, p *VibeBinProvider, req core.Request) []core.Event {
 	t.Helper()
 	stream, err := p.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var events []core.Event
 	for {
 		event, err := stream.Recv()
 		if err == io.EOF {
 			return events
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventError {
 			t.Fatal(event.Err)
 		}
@@ -379,9 +362,7 @@ func TestVibeBinProviderStreamsAndReusesSession(t *testing.T) {
 	}
 
 	raw, err := os.ReadFile(logPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	log := string(raw)
 	for _, want := range []string{"ENV MISTRAL_API_KEY=unset", `ENV VIBE_ENABLED_TOOLS=["termllm_*"]`, "ENV VIBE_ACTIVE_MODEL=glm-5-3", filepath.Join("term-llm", "vibe-bin", "cwd")} {
 		if !strings.Contains(log, want) {
@@ -406,9 +387,7 @@ func TestVibeBinProviderResumesImportedSession(t *testing.T) {
 	logPath := installFakeVibeACP(t)
 	p := NewVibeBinProvider("", nil)
 	defer p.CleanupMCP()
-	if err := p.ImportProviderState([]byte(`{"session_id":"vibe-session","messages_sent":2}`)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.ImportProviderState([]byte(`{"session_id":"vibe-session","messages_sent":2}`)))
 	events := collectVibeTestEvents(t, p, core.Request{Messages: []core.Message{
 		core.UserText("old question"), core.AssistantText("old reply"), core.UserText("follow up"),
 	}})
@@ -419,9 +398,7 @@ func TestVibeBinProviderResumesImportedSession(t *testing.T) {
 		t.Fatalf("usage after load must use the replayed baseline, got %+v", usage)
 	}
 	raw, err := os.ReadFile(logPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	log := string(raw)
 	if !strings.Contains(log, `"method":"session/load"`) || strings.Contains(log, `"method":"session/new"`) {
 		t.Fatalf("expected session/load only:\n%s", log)
@@ -463,9 +440,7 @@ func TestVibeBinProviderACPUsesTurnMCPBridge(t *testing.T) {
 func assertACPTurnMCPServers(t *testing.T, logPath string, methods []string, endpoints []cliMCPEndpoint) {
 	t.Helper()
 	log, err := os.ReadFile(logPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	i := 0
 	for _, line := range strings.Split(string(log), "\n") {
 		var request struct {
@@ -500,9 +475,7 @@ func TestVibeBinProviderReportsMissingBinary(t *testing.T) {
 	p := NewVibeBinProvider("", nil)
 	defer p.CleanupMCP()
 	stream, err := p.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hi")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for {
 		event, err := stream.Recv()
 		var userErr *UserFacingProviderError
@@ -512,9 +485,7 @@ func TestVibeBinProviderReportsMissingBinary(t *testing.T) {
 			}
 			return
 		}
-		if err != nil {
-			t.Fatalf("unexpected error %v", err)
-		}
+		must.NoErr(t, err)
 	}
 }
 
@@ -560,9 +531,7 @@ func TestVibeBinProviderRealToolSmoke(t *testing.T) {
 			Schema:      map[string]any{"type": "object", "properties": map[string]any{}},
 		}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var text string
 	toolCalls := 0
 	for {
@@ -570,9 +539,7 @@ func TestVibeBinProviderRealToolSmoke(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		switch event.Type {
 		case core.EventError:
 			t.Fatal(event.Err)
@@ -611,9 +578,7 @@ func TestVibeBinProviderRealCollidingToolSmoke(t *testing.T) {
 			Schema:      map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string"}}, "required": []string{"path"}},
 		}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var text string
 	toolCalls := 0
 	for {
@@ -621,9 +586,7 @@ func TestVibeBinProviderRealCollidingToolSmoke(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		switch event.Type {
 		case core.EventError:
 			t.Fatal(event.Err)

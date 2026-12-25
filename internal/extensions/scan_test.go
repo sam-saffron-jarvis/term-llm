@@ -2,6 +2,8 @@ package extensions
 
 import (
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func findingRules(findings []Finding) map[string]int {
@@ -52,7 +54,7 @@ func TestStaticCheckFlagsRiskyPatterns(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := findingRules(StaticCheck(map[string][]byte{tc.file: []byte(tc.code)}))
+			got := findingRules(StaticCheckChanges(nil, map[string][]byte{tc.file: []byte(tc.code)}))
 			if got[tc.rule] == 0 {
 				t.Fatalf("rule %s not flagged; got %v", tc.rule, got)
 			}
@@ -69,7 +71,7 @@ func TestStaticCheckIgnoresHarmlessCode(t *testing.T) {
 		"style.css":        []byte(":root { --accent: #f0f; }\n.a { background: url(img/bg.png); }\n"),
 		"extension.yaml":   []byte("title: fetch(everything)\n"),
 	}
-	if got := StaticCheck(files); len(got) != 0 {
+	if got := StaticCheckChanges(nil, files); len(got) != 0 {
 		t.Fatalf("flagged harmless code: %+v", findingRules(got))
 	}
 }
@@ -79,7 +81,7 @@ func TestStaticCheckFlagsMinifiedCodeOnce(t *testing.T) {
 	for len(long) < 5000 {
 		long = append(long, "var a=1;"...)
 	}
-	got := findingRules(StaticCheck(map[string][]byte{"main.js": append(append(long, '\n'), long...)}))
+	got := findingRules(StaticCheckChanges(nil, map[string][]byte{"main.js": append(append(long, '\n'), long...)}))
 	if got["minified"] != 1 {
 		t.Fatalf("minified findings = %d, want 1", got["minified"])
 	}
@@ -99,7 +101,7 @@ func TestStaticCheckChangesOnlyReportsNewLines(t *testing.T) {
 
 func TestStaticCheckSortsHighFirstAndCapsRepeats(t *testing.T) {
 	code := "fetch(a)\nfetch(b)\nfetch(c)\nfetch(d)\nfetch(e)\nfetch(f)\nfetch(g)\neval(x)\n"
-	got := StaticCheck(map[string][]byte{"main.js": []byte(code)})
+	got := StaticCheckChanges(nil, map[string][]byte{"main.js": []byte(code)})
 	if got[0].Rule.ID != "eval" {
 		t.Fatalf("first finding = %s, want eval", got[0].Rule.ID)
 	}
@@ -115,9 +117,7 @@ func TestSourceInOfficialOrg(t *testing.T) {
 		"someone/term-llm":                      false,
 	} {
 		s, err := ParseSource(raw)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if s.InOfficialOrg() != want {
 			t.Errorf("%s InOfficialOrg() = %v, want %v", raw, s.InOfficialOrg(), want)
 		}

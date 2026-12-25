@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type fakeCatalog struct {
@@ -39,12 +41,8 @@ func TestResolveRequiresProviderModel(t *testing.T) {
 }
 
 func TestResolveDelegatesToCatalog(t *testing.T) {
-	if _, err := Resolve(context.Background(), nil, "codex:gpt-5.4"); err != nil {
-		t.Fatalf("Validate without catalog = %v, want nil", err)
-	}
-	if _, err := Resolve(context.Background(), &fakeCatalog{err: errors.New("never")}, ""); err != nil {
-		t.Fatalf("Resolve(empty model) = %v, want nil", err)
-	}
+	must.NoErr(t, must.ErrOf(Resolve(context.Background(), nil, "codex:gpt-5.4")), "Validate without catalog")
+	must.NoErr(t, must.ErrOf(Resolve(context.Background(), &fakeCatalog{err: errors.New("never")}, "")), "Resolve(empty model)")
 
 	reject := errors.New(`unknown provider "codex"`)
 	catalog := &fakeCatalog{err: reject}

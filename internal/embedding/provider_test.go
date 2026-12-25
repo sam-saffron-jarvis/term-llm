@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNewEmbeddingProviderVeniceModel(t *testing.T) {
@@ -12,9 +13,7 @@ func TestNewEmbeddingProviderVeniceModel(t *testing.T) {
 		"venice": {APIKey: "venice-key"},
 	}}
 	provider, err := NewEmbeddingProvider(cfg, "venice:text-embedding-qwen3-8b")
-	if err != nil {
-		t.Fatalf("NewEmbeddingProvider: %v", err)
-	}
+	must.NoErr(t, err, "NewEmbeddingProvider")
 	venice, ok := provider.(*VeniceProvider)
 	if !ok {
 		t.Fatalf("provider type = %T", provider)
@@ -26,9 +25,7 @@ func TestNewEmbeddingProviderVeniceModel(t *testing.T) {
 
 func TestNewEmbeddingProviderChatGPTOAuthModel(t *testing.T) {
 	provider, err := NewEmbeddingProvider(&config.Config{}, "chatgpt:text-embedding-3-large")
-	if err != nil {
-		t.Fatalf("NewEmbeddingProvider: %v", err)
-	}
+	must.NoErr(t, err, "NewEmbeddingProvider")
 	chatgpt, ok := provider.(*ChatGPTProvider)
 	if !ok {
 		t.Fatalf("provider type = %T", provider)
@@ -43,9 +40,7 @@ func TestNewEmbeddingProviderResolvesOllamaBaseURL(t *testing.T) {
 	cfg.Embed.Ollama.BaseURL = "$(printf https://ollama.example.test)"
 
 	provider, err := NewEmbeddingProvider(cfg, "ollama")
-	if err != nil {
-		t.Fatalf("NewEmbeddingProvider: %v", err)
-	}
+	must.NoErr(t, err, "NewEmbeddingProvider")
 	ollama, ok := provider.(*OllamaProvider)
 	if !ok {
 		t.Fatalf("provider type = %T, want *OllamaProvider", provider)
@@ -178,17 +173,13 @@ func TestOllamaEmbeddingDefaultsToLocalWhenInferenceIsRemote(t *testing.T) {
 		BaseURL: "https://shared.invalid", APIKey: "$(exit 7)", Headers: map[string]string{"X-Route": "$(exit 8)"},
 	}}}
 	p, err := NewEmbeddingProvider(cfg, "ollama")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := p.(*OllamaProvider).baseURL; got != config.DefaultEmbedOllamaBaseURL {
 		t.Fatalf("baseURL = %q", got)
 	}
 	cfg.Embed.Ollama.BaseURL = "https://feature.example/prefix/"
 	p, err = NewEmbeddingProvider(cfg, "ollama")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := p.(*OllamaProvider).baseURL; got != "https://feature.example/prefix" {
 		t.Fatalf("feature baseURL = %q", got)
 	}

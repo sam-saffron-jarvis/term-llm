@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRegistryConfiguredRoot(t *testing.T) {
@@ -19,9 +21,7 @@ func TestRegistryConfiguredRoot(t *testing.T) {
 	}))
 	defer server.Close()
 	t.Setenv("MCP_REGISTRY_BASE_URL", server.URL+"/proxy/nested/")
-	if _, err := NewRegistryClient().Search(context.Background(), SearchOptions{Query: "x &?#"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(NewRegistryClient().Search(context.Background(), SearchOptions{Query: "x &?#"})))
 	if !called {
 		t.Fatal("missing request")
 	}

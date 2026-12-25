@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type archiveTestEntry struct {
@@ -29,21 +31,13 @@ func testReleaseArchive(t *testing.T, entries []archiveTestEntry) []byte {
 		} else {
 			header.Size = int64(len(entry.body))
 		}
-		if err := tw.WriteHeader(header); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, tw.WriteHeader(header))
 		if header.Size != 0 {
-			if _, err := tw.Write([]byte(entry.body)); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(tw.Write([]byte(entry.body))))
 		}
 	}
-	if err := tw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := gz.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tw.Close())
+	must.NoErr(t, gz.Close())
 	return buf.Bytes()
 }
 
@@ -69,13 +63,9 @@ func TestExtractBinarySafety(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			archivePath := filepath.Join(dir, "release.tar.gz")
-			if err := os.WriteFile(archivePath, testReleaseArchive(t, tc.entries), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(archivePath, testReleaseArchive(t, tc.entries), 0o600))
 			dest, err := os.CreateTemp(dir, "dest")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer dest.Close()
 			err = extractBinaryWithLimits(archivePath, dest, 64, 16<<10)
 			if (err == nil) != tc.ok {
@@ -114,13 +104,9 @@ func TestExtractRejectsDecompressionBombAndCorruption(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "release.tar.gz")
-			if err := os.WriteFile(path, tc.archive, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, tc.archive, 0o600))
 			dest, err := os.CreateTemp(dir, "dest")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer dest.Close()
 			if err := extractBinaryWithLimits(path, dest, 64, 8<<10); err == nil {
 				t.Fatal("accepted corrupt/oversize archive")
@@ -135,16 +121,10 @@ func testReleaseZip(t *testing.T, entries []archiveTestEntry) []byte {
 	zw := zip.NewWriter(&buf)
 	for _, entry := range entries {
 		w, err := zw.Create(entry.name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := w.Write([]byte(entry.body)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
+		must.NoErr(t, must.ErrOf(w.Write([]byte(entry.body))))
 	}
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, zw.Close())
 	return buf.Bytes()
 }
 
@@ -166,13 +146,9 @@ func TestExtractZipReleaseBinary(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "term-llm_1.2.3_windows_amd64.zip")
-			if err := os.WriteFile(path, testReleaseZip(t, tc.entries), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, testReleaseZip(t, tc.entries), 0o600))
 			dest, err := os.CreateTemp(dir, "dest")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer dest.Close()
 			err = extractBinaryWithLimitsNamed(path, dest, tc.max, 1<<20, "term-llm.exe")
 			if tc.wantErr {
@@ -181,13 +157,9 @@ func TestExtractZipReleaseBinary(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("extract: %v", err)
-			}
+			must.NoErr(t, err, "extract")
 			data, err := os.ReadFile(dest.Name())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if string(data) != tc.want {
 				t.Fatalf("extracted %q, want %q", data, tc.want)
 			}

@@ -10,6 +10,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/sidequestion"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestSideActionAuthorization(t *testing.T) {
@@ -42,8 +44,7 @@ func TestSideNotifySteersOnlyOriginalRun(t *testing.T) {
 	f.started.sideProviderFactory = func(_, _ string) (core.Provider, error) { return provider, nil }
 	post := func(body string, want int) {
 		t.Helper()
-		rr := httptest.NewRecorder()
-		s.handleSideQuestion(rr, httptest.NewRequest("POST", "/api/sessions/"+id+"/side-question", strings.NewReader(body)))
+		rr := webtest.Serve(s.handleSideQuestion, httptest.NewRequest("POST", "/api/sessions/"+id+"/side-question", strings.NewReader(body)))
 		if rr.Code != want || (want == 200 && (strings.Contains(rr.Body.String(), `"error"`) || !strings.Contains(rr.Body.String(), `"done"`))) {
 			t.Fatalf("POST %d %s", rr.Code, rr.Body.String())
 		}
@@ -72,13 +73,9 @@ func TestSideNotifySteersOnlyOriginalRun(t *testing.T) {
 	post(`{"question":"Tell main to add that test.","expected_response_id":"`+runID+`"}`, 200)
 	check(1, "queued")
 	late := sideQuestionStart{ExpectedResponseID: runID, Question: "Tell main to do it"}
-	if err := s.prepareSideAction(httptest.NewRequest("POST", "/", nil), id, &late); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.prepareSideAction(httptest.NewRequest("POST", "/", nil), id, &late))
 	close(f.gate.release)
-	if err := <-f.done; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, <-f.done)
 	check(0, "removed")
 	check(1, "delivered")
 	if got, err := late.Execute(ctx, &sidequestion.Proposal{Text: "late"}); err != nil || got.Status != "failed" {

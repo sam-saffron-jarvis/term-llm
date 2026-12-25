@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSplitShellWordsPreservesQuotesAndEmptyArguments(t *testing.T) {
@@ -53,9 +55,7 @@ func TestApprovalPatternValidationAndMatching(t *testing.T) {
 			t.Errorf("pattern %q error = %v; want %q", tc.pattern, err, tc.message)
 		}
 	}
-	if err := ValidateApprovalPattern(`git "two words" **/*.go`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ValidateApprovalPattern(`git "two words" **/*.go`))
 	if !MatchPattern("**/*.go", "deep/path/file.go") || MatchPattern("*.go", "deep/file.go") || MatchPattern("[", "x") {
 		t.Fatal("word glob matching changed")
 	}

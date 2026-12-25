@@ -170,56 +170,6 @@ func NewEmbeddedWorkspaceApprovalModel(workspace string, width int) *ApprovalMod
 	}
 }
 
-// newApprovalModel creates a new approval model for file access (internal use).
-func newApprovalModel(path string, repoInfo *GitRepoInfo, isWrite bool) *ApprovalModel {
-	width := 80
-	if w, _, err := term.GetSize(int(os.Stdout.Fd())); err == nil && w > 0 {
-		width = w
-	}
-
-	title := "Read Access Request"
-	accentColor := approvalReadColor
-	if isWrite {
-		title = "Write Access Request"
-		accentColor = approvalWriteColor
-	}
-
-	options := BuildFileOptions(path, repoInfo, isWrite)
-
-	return &ApprovalModel{
-		title:       title,
-		path:        path,
-		repoInfo:    repoInfo,
-		options:     options,
-		cursor:      0,
-		width:       width,
-		isWrite:     isWrite,
-		accentColor: accentColor,
-	}
-}
-
-// newShellApprovalModel creates a new approval model for shell commands (internal use).
-func newShellApprovalModel(command, workDir string, repoInfo *GitRepoInfo) *ApprovalModel {
-	width := 80
-	if w, _, err := term.GetSize(int(os.Stdout.Fd())); err == nil && w > 0 {
-		width = w
-	}
-
-	options := BuildShellOptions(command, repoInfo)
-
-	return &ApprovalModel{
-		title:       "Shell Command Request",
-		path:        command,
-		workDir:     workDir,
-		repoInfo:    repoInfo,
-		options:     options,
-		cursor:      0,
-		width:       width,
-		isShell:     true,
-		accentColor: approvalWriteColor, // Shell commands use write color
-	}
-}
-
 // BuildFileOptions creates the options for a file access prompt.
 func BuildFileOptions(path string, repoInfo *GitRepoInfo, isWrite bool) []ApprovalOption {
 	var options []ApprovalOption

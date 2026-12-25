@@ -213,10 +213,6 @@ func (m *Model) renderReasoningSegmentBlock(seg ui.ReasoningSegment) string {
 	return m.renderReasoningPartBlockWithConfig(partFromReasoningSegment(seg), reasoningConfigWithSegmentExpansion(m.effectiveReasoningConfig(), seg.Expanded))
 }
 
-func (m *Model) renderReasoningPartBlock(part core.Part) string {
-	return m.renderReasoningPartBlockWithConfig(part, m.effectiveReasoningConfig())
-}
-
 func (m *Model) renderReasoningPartBlockWithConfig(part core.Part, cfg config.ReasoningConfig) string {
 	return renderchat.RenderReasoningPart(m.width, m.renderMd, m.toolsExpanded, reasoningDisplayPart(part), cfg)
 }

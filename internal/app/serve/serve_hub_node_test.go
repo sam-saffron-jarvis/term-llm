@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/serve/hubhost"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestServeHealthIdentityGating(t *testing.T) {
@@ -20,38 +22,31 @@ func TestServeHealthIdentityGating(t *testing.T) {
 	}}
 
 	// Unauthenticated: bare status only.
-	rec := httptest.NewRecorder()
-	srv.handleHealth(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d", rec.Code)
-	}
+	rec := webtest.Serve(srv.handleHealth, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	webtest.Status(t, rec, http.StatusOK)
 	if strings.Contains(rec.Body.String(), "jarvis") {
 		t.Errorf("unauthenticated healthz leaked identity: %s", rec.Body.String())
 	}
 
 	// With the bearer token: identity fields included.
-	rec = httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	req.Header.Set("Authorization", "Bearer node-token")
-	srv.handleHealth(rec, req)
+	rec = webtest.Serve(srv.handleHealth, req)
 	var resp struct {
 		Status       string   `json:"status"`
 		Agent        string   `json:"agent"`
 		Version      string   `json:"version"`
 		Capabilities []string `json:"capabilities"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 	if resp.Agent != "jarvis" || resp.Version == "" || len(resp.Capabilities) == 0 {
 		t.Errorf("authed healthz = %+v, want identity fields", resp)
 	}
 
 	// Wrong token: no identity.
-	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	req.Header.Set("Authorization", "Bearer wrong")
-	srv.handleHealth(rec, req)
+	rec = webtest.Serve(srv.handleHealth, req)
 	if strings.Contains(rec.Body.String(), "jarvis") {
 		t.Errorf("wrong-token healthz leaked identity: %s", rec.Body.String())
 	}
@@ -86,13 +81,9 @@ func TestHubRebaseNeedlesMatchServeOutput(t *testing.T) {
 		t.Error("rebased html lost canonical relative Preact module URL")
 	}
 	moduleURL, err := url.Parse("https://hub.example/node/x/" + uiBuildAsset(t, "dist/app.js"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	lazyURL, err := moduleURL.Parse("./" + strings.TrimPrefix(uiBuildAsset(t, "dist/chunks/katex.js"), "dist/"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got, want := lazyURL.Path, "/node/x/"+uiBuildAsset(t, "dist/chunks/katex.js"); got != want {
 		t.Fatalf("Hub lazy chunk path = %q, want %q", got, want)
 	}

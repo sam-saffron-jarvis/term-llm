@@ -41,17 +41,14 @@ const (
 type ToolErrorType string
 
 const (
-	ErrFileNotFound       ToolErrorType = "FILE_NOT_FOUND"
-	ErrInvalidParams      ToolErrorType = "INVALID_PARAMS"
-	ErrPathNotInWorkspace ToolErrorType = "PATH_NOT_IN_WORKSPACE"
-	ErrExecutionFailed    ToolErrorType = "EXECUTION_FAILED"
-	ErrPermissionDenied   ToolErrorType = "PERMISSION_DENIED"
-	ErrBinaryFile         ToolErrorType = "BINARY_FILE"
-	ErrFileTooLarge       ToolErrorType = "FILE_TOO_LARGE"
-	ErrImageGenFailed     ToolErrorType = "IMAGE_GEN_FAILED"
-	ErrUnsupportedFormat  ToolErrorType = "UNSUPPORTED_FORMAT"
-	ErrTimeout            ToolErrorType = "TIMEOUT"
-	ErrSymlinkEscape      ToolErrorType = "SYMLINK_ESCAPE"
+	ErrFileNotFound      ToolErrorType = "FILE_NOT_FOUND"
+	ErrInvalidParams     ToolErrorType = "INVALID_PARAMS"
+	ErrExecutionFailed   ToolErrorType = "EXECUTION_FAILED"
+	ErrPermissionDenied  ToolErrorType = "PERMISSION_DENIED"
+	ErrBinaryFile        ToolErrorType = "BINARY_FILE"
+	ErrImageGenFailed    ToolErrorType = "IMAGE_GEN_FAILED"
+	ErrUnsupportedFormat ToolErrorType = "UNSUPPORTED_FORMAT"
+	ErrSymlinkEscape     ToolErrorType = "SYMLINK_ESCAPE"
 	// ErrCancelledByUser distinguishes a deliberate human stop from a generic
 	// execution failure. A model that cannot tell them apart retries work the
 	// user just asked it to abandon.
@@ -109,14 +106,6 @@ func (p *ToolPayload) ToJSON() string {
 		return p.Output
 	}
 	return string(data)
-}
-
-// ToolMetadata contains execution metrics.
-type ToolMetadata struct {
-	ExecutionTimeMs   int64 `json:"execution_time_ms"`
-	PermissionCheckMs int64 `json:"permission_check_ms,omitempty"`
-	OutputBytes       int64 `json:"output_bytes"`
-	Truncated         bool  `json:"truncated,omitempty"`
 }
 
 // Tool specification names
@@ -181,11 +170,3 @@ func containsBuiltinName(names []string, name string) bool {
 
 // ValidToolName checks if a name is a valid local tool spec name.
 func ValidToolName(name string) bool { d := lookupBuiltin(name); return d != nil && !d.nonLocal }
-
-// GetToolKind returns the permission policy class for a tool spec name.
-func GetToolKind(name string) ToolKind {
-	if d := lookupBuiltin(name); d != nil {
-		return d.Policy
-	}
-	return ""
-}

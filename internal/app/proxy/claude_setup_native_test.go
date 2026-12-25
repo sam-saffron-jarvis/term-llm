@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func claudeSetupAssertMetadata(t *testing.T, s *Service, out nativeSetupReply, route string) {
@@ -20,8 +22,7 @@ func nativeSetupAssertMetadata(t *testing.T, s *Service, out nativeSetupReply, r
 	// net/http's server receives origin-form URLs, not a forward-proxy target.
 	r.URL.Scheme, r.URL.Host = "", ""
 	r.Header.Set("Authorization", "Bearer "+out.Token)
-	w := httptest.NewRecorder()
-	s.ServeHTTP(w, r)
+	w := webtest.Serve(s.ServeHTTP, r)
 	var meta struct {
 		Route           string `json:"route"`
 		Certificate     string `json:"certificate_pem"`
@@ -55,9 +56,7 @@ func TestClaudeSetupIncompatibleRouteNotAdopted(t *testing.T) {
 			cookie, csrf := loginAdmin(t, s)
 			for _, action := range []string{"", "connect"} {
 				rr := adminRequest(s, "POST", "claude/setup", nativeSetupInput{Revision: &s.snap.revision, Route: custom.Name, SharedAction: action}, cookie, csrf)
-				if rr.Code != 400 {
-					t.Fatalf("adopted incompatible route: %d %s", rr.Code, rr.Body.String())
-				}
+				webtest.Status(t, rr, 400, "adopted incompatible route")
 			}
 			if len(s.snap.routes) != 1 || claudeSetupDBState(t, s, "accounts") != before {
 				t.Fatal("rejected setup changed existing routes or accounts")

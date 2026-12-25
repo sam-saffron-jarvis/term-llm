@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/ui"
 )
@@ -71,9 +72,7 @@ func TestStreamingBlock_ExpandedShellTool(t *testing.T) {
 	sb := NewStreamingBlock(80, nil)
 	sb.SetToolsExpanded(true)
 	args, err := json.Marshal(tools.ShellArgs{Command: "git status", Description: "Check git status"})
-	if err != nil {
-		t.Fatalf("failed to marshal args: %v", err)
-	}
+	must.NoErr(t, err, "failed to marshal args")
 	started := sb.StartTool("call-1", "shell", "Check git status", args)
 	if !started {
 		t.Fatal("StartTool should return true for first tool")

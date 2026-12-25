@@ -19,7 +19,9 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
-	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -44,7 +46,7 @@ func (p *serveRuntimePersistentToolProvider) Capabilities() core.Capabilities {
 func TestWebPromptWindowColdRestartModelSwapAndDefaultFlag(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	ctx := context.Background()
-	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "sessions.db"))
+	store := sessiontest.New(t)
 	cfg := &config.Config{
 		DefaultProvider: "mock",
 		Providers:       map[string]config.ProviderConfig{"mock": {Model: "model-a"}},
@@ -120,8 +122,7 @@ func TestWebPromptWindowColdRestartModelSwapAndDefaultFlag(t *testing.T) {
 	}
 	// Seed an unrelated provider state key to verify cold restart no-op does not
 	// wipe session_provider_state (while mock's own JSON state is imported by srv2).
-	stateStore := store.(session.ProviderStateStore)
-	if err := stateStore.SaveProviderState(ctx, id, "other-provider", []byte("state-v1")); err != nil {
+	if err := store.SaveProviderState(ctx, id, "other-provider", []byte("state-v1")); err != nil {
 		restore1()
 		t.Fatal(err)
 	}
@@ -129,15 +130,9 @@ func TestWebPromptWindowColdRestartModelSwapAndDefaultFlag(t *testing.T) {
 
 	// 2. Break the agent prompt with a cyclic include on disk.
 	agentDir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm", "agents", "ada")
-	if err := os.WriteFile(filepath.Join(agentDir, "prompts", "cycle_a.md"), []byte("{{file:cycle_b.md}}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "prompts", "cycle_b.md"), []byte("{{file:cycle_a.md}}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "system.md"), []byte("V2 {{file:prompts/cycle_a.md}}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "prompts", "cycle_a.md"), []byte("{{file:cycle_b.md}}"), 0o600))
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "prompts", "cycle_b.md"), []byte("{{file:cycle_a.md}}"), 0o600))
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "system.md"), []byte("V2 {{file:prompts/cycle_a.md}}"), 0o600))
 
 	// 3. Simulate cold restart with a different server default flag AND model swap.
 	var providers2 []*serveRuntimePersistentProvider
@@ -165,7 +160,7 @@ func TestWebPromptWindowColdRestartModelSwapAndDefaultFlag(t *testing.T) {
 	if snap, err := pwStore.LoadPromptWindow(ctx, id); err != nil || snap.Prompt != pinnedPrompt {
 		t.Fatalf("cold restart drifted durable prompt: %+v err=%v", snap, err)
 	}
-	if blob, err := stateStore.LoadProviderState(ctx, id, "other-provider"); err != nil || string(blob) != "state-v1" {
+	if blob, err := store.LoadProviderState(ctx, id, "other-provider"); err != nil || string(blob) != "state-v1" {
 		t.Fatalf("cold restart no-op cleared provider state: %q err=%v", string(blob), err)
 	}
 }
@@ -173,7 +168,7 @@ func TestWebPromptWindowColdRestartModelSwapAndDefaultFlag(t *testing.T) {
 func TestWebAgentPromptOnlyIncludeSaveSkipsRebuildWhileRuntimeSaveRebuilds(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Cleanup(SwapProcessSessionInputs(NewSessionInputCoordinator()))
-	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "sessions.db"))
+	store := sessiontest.New(t)
 	cfg := &config.Config{
 		DefaultProvider: "mock",
 		Providers:       map[string]config.ProviderConfig{"mock": {Model: "default-model"}},
@@ -280,7 +275,7 @@ func TestWebAgentPromptOnlyIncludeSaveSkipsRebuildWhileRuntimeSaveRebuilds(t *te
 
 func TestWebWorktreeRebindInvalidatesAndNeverResurrectsAfterColdRestart(t *testing.T) {
 	ctx := context.Background()
-	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "sessions.db"))
+	store := sessiontest.New(t)
 	cfg := &config.Config{
 		DefaultProvider: "mock",
 		Providers:       map[string]config.ProviderConfig{"mock": {Model: "mock-model"}},
@@ -296,28 +291,16 @@ func TestWebWorktreeRebindInvalidatesAndNeverResurrectsAfterColdRestart(t *testi
 		Mode:        session.ModeChat,
 		CWD:         dirA,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.SystemText("PROMPT_DIR_A"), 0)); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("hello"), 1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.SystemText("PROMPT_DIR_A"), 0)))
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("hello"), 1)))
 	pwStore, _ := session.AsPromptWindowStore(store)
-	if _, err := pwStore.PinPromptWindow(ctx, sess.ID, "PROMPT_DIR_A", session.NormalizePromptWindowBinding("", dirA), true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(pwStore.PinPromptWindow(ctx, sess.ID, "PROMPT_DIR_A", session.NormalizePromptWindowBinding("", dirA), true)))
 
 	// Simulate worktree rebind to dirB: invalidate prompt window & update CWD.
-	if err := pwStore.InvalidatePromptWindow(ctx, sess.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, pwStore.InvalidatePromptWindow(ctx, sess.ID))
 	sess.CWD = dirB
-	if err := store.Update(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(ctx, sess))
 
 	// Simulate cold restart (fresh coordinator + fresh serveServer).
 	t.Cleanup(SwapProcessSessionInputs(NewSessionInputCoordinator()))
@@ -356,9 +339,7 @@ func TestWebWorktreeRebindInvalidatesAndNeverResurrectsAfterColdRestart(t *testi
 		RuntimeDir:    dirB,
 		RefreshInputs: true,
 	}, serveWorkspaceBinding{RuntimeDir: dirB})
-	if err != nil {
-		t.Fatalf("prepareUIRuntime after worktree rebind: %v", err)
-	}
+	must.NoErr(t, err, "prepareUIRuntime after worktree rebind")
 	wantPrompt := "PROMPT_FOR_" + dirB
 	if rt.systemPrompt != wantPrompt {
 		t.Fatalf("resurrected stale prompt %q, want %q", rt.systemPrompt, wantPrompt)
@@ -371,10 +352,8 @@ func TestWebWorktreeRebindInvalidatesAndNeverResurrectsAfterColdRestart(t *testi
 
 func TestWebForkInheritsExactPinnedPromptAndUndoKeepsWindow(t *testing.T) {
 	ctx := context.Background()
-	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "sessions.db"))
+	store := sessiontest.New(t)
 	pwStore, _ := session.AsPromptWindowStore(store)
-	branchStore := store.(session.ConversationBranchStore)
-	undoStore := store.(session.TranscriptUndoRedoStore)
 	cfg := &config.Config{
 		DefaultProvider: "mock",
 		Providers:       map[string]config.ProviderConfig{"mock": {Model: "mock-model"}},
@@ -398,35 +377,23 @@ func TestWebForkInheritsExactPinnedPromptAndUndoKeepsWindow(t *testing.T) {
 				Mode:        session.ModeChat,
 				CWD:         dir,
 			}
-			if err := store.Create(ctx, parent); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(ctx, parent))
 			seq := 0
 			if tc.prompt != "" {
-				if err := store.AddMessage(ctx, parent.ID, session.NewMessage(parent.ID, core.SystemText(tc.prompt), seq)); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.AddMessage(ctx, parent.ID, session.NewMessage(parent.ID, core.SystemText(tc.prompt), seq)))
 				seq++
 			}
-			if err := store.AddMessage(ctx, parent.ID, session.NewMessage(parent.ID, core.UserText("u1"), seq)); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.AddMessage(ctx, parent.ID, session.NewMessage(parent.ID, core.UserText("u1"), seq)))
 			a1 := session.NewMessage(parent.ID, core.AssistantText("a1"), seq+1)
-			if err := store.AddMessage(ctx, parent.ID, a1); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := pwStore.PinPromptWindow(ctx, parent.ID, tc.prompt, session.NormalizePromptWindowBinding("", dir), true); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.AddMessage(ctx, parent.ID, a1))
+			must.NoErr(t, must.ErrOf(pwStore.PinPromptWindow(ctx, parent.ID, tc.prompt, session.NormalizePromptWindowBinding("", dir), true)))
 
 			// Fork inherits exact pinned prompt bytes.
-			branch, err := branchStore.CreateBranch(ctx, parent.ID, session.CreateBranchOptions{
+			branch, err := store.CreateBranch(ctx, parent.ID, session.CreateBranchOptions{
 				AnchorMessageID: a1.ID,
 				IdempotencyKey:  "fork-" + tc.name,
 			})
-			if err != nil {
-				t.Fatalf("CreateBranch: %v", err)
-			}
+			must.NoErr(t, err, "CreateBranch")
 
 			// Cold prepare on forked child must use exact inherited prompt, NOT server default.
 			t.Cleanup(SwapProcessSessionInputs(NewSessionInputCoordinator()))
@@ -465,21 +432,15 @@ func TestWebForkInheritsExactPinnedPromptAndUndoKeepsWindow(t *testing.T) {
 				RuntimeDir:    dir,
 				RefreshInputs: true,
 			}, serveWorkspaceBinding{RuntimeDir: dir})
-			if err != nil {
-				t.Fatalf("prepareUIRuntime on fork: %v", err)
-			}
+			must.NoErr(t, err, "prepareUIRuntime on fork")
 			if rt.systemPrompt != tc.prompt {
 				t.Fatalf("fork runtime systemPrompt = %q, want exact %q", rt.systemPrompt, tc.prompt)
 			}
 
 			// Undo on parent keeps parent's pinned prompt window intact.
-			mutState, err := undoStore.TranscriptMutationState(ctx, parent.ID)
-			if err != nil {
-				t.Fatalf("TranscriptMutationState: %v", err)
-			}
-			if _, err := undoStore.UndoLastUserTurn(ctx, parent.ID, mutState); err != nil {
-				t.Fatalf("UndoLastUserTurn: %v", err)
-			}
+			mutState, err := store.TranscriptMutationState(ctx, parent.ID)
+			must.NoErr(t, err, "TranscriptMutationState")
+			must.NoErr(t, must.ErrOf(store.UndoLastUserTurn(ctx, parent.ID, mutState)), "UndoLastUserTurn")
 			snap, err := pwStore.LoadPromptWindow(ctx, parent.ID)
 			if err != nil || snap.State != session.PromptWindowPinned || snap.Prompt != tc.prompt {
 				t.Fatalf("undo altered parent prompt window: %+v err=%v", snap, err)
@@ -492,7 +453,7 @@ func TestWebCompactionRerendersPublishesAndRetainsOnRenderFailure(t *testing.T) 
 	ctx := context.Background()
 	coord := NewSessionInputCoordinator()
 	t.Cleanup(SwapProcessSessionInputs(coord))
-	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "sessions.db"))
+	store := sessiontest.New(t)
 	pwStore, _ := session.AsPromptWindowStore(store)
 	dir := t.TempDir()
 
@@ -504,21 +465,15 @@ func TestWebCompactionRerendersPublishesAndRetainsOnRenderFailure(t *testing.T) 
 		Mode:        session.ModeChat,
 		CWD:         dir,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	for i, m := range []core.Message{
 		core.SystemText("OLD_PROMPT"),
 		core.UserText("turn 1"),
 		core.AssistantText("reply 1"),
 	} {
-		if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, m, i)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, m, i)))
 	}
-	if _, err := pwStore.PinPromptWindow(ctx, sess.ID, "OLD_PROMPT", session.NormalizePromptWindowBinding("", dir), true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(pwStore.PinPromptWindow(ctx, sess.ID, "OLD_PROMPT", session.NormalizePromptWindowBinding("", dir), true)))
 	RegisterOwnedSessionInputs(store, sess, SessionInputSelection{
 		BasePrompt:   "OLD_PROMPT",
 		Prompt:       "OLD_PROMPT",
@@ -555,9 +510,7 @@ func TestWebCompactionRerendersPublishesAndRetainsOnRenderFailure(t *testing.T) 
 		Summary:     "summary-1",
 	}
 	_, _, refreshed, err := session.ApplyCompaction(compactCtx, store, sess, nil, result)
-	if err != nil {
-		t.Fatalf("ApplyCompaction 1: %v", err)
-	}
+	must.NoErr(t, err, "ApplyCompaction 1")
 	rt.sessionMeta = refreshed
 	result.SetSystemPrompt(nextPrompt)
 	rt.publishCompactedPrompt(sess.ID, pinBinding, nextPrompt)
@@ -601,7 +554,7 @@ func TestWebCompactionRerendersPublishesAndRetainsOnRenderFailure(t *testing.T) 
 func TestWebConcurrentColdPrepareConvergesOnOnePinnedPrompt(t *testing.T) {
 	ctx := context.Background()
 	t.Cleanup(SwapProcessSessionInputs(NewSessionInputCoordinator()))
-	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "sessions.db"))
+	store := sessiontest.New(t)
 	pwStore, _ := session.AsPromptWindowStore(store)
 	cfg := &config.Config{
 		DefaultProvider: "mock",
@@ -616,12 +569,8 @@ func TestWebConcurrentColdPrepareConvergesOnOnePinnedPrompt(t *testing.T) {
 		Mode:        session.ModeChat,
 		CWD:         dir,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
-	if err := pwStore.InvalidatePromptWindow(ctx, sess.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
+	must.NoErr(t, pwStore.InvalidatePromptWindow(ctx, sess.ID))
 
 	var seq atomic.Int32
 	factory := func(ctx context.Context, request serveRuntimeRequest) (*serveRuntime, error) {
@@ -695,7 +644,7 @@ func TestWebConcurrentColdPrepareConvergesOnOnePinnedPrompt(t *testing.T) {
 func TestCompatAPIDoesNotPinOrMutatePromptWindow(t *testing.T) {
 	ctx := context.Background()
 	t.Cleanup(SwapProcessSessionInputs(NewSessionInputCoordinator()))
-	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "sessions.db"))
+	store := sessiontest.New(t)
 	pwStore, _ := session.AsPromptWindowStore(store)
 	cfg := &config.Config{
 		DefaultProvider: "mock",
@@ -709,9 +658,7 @@ func TestCompatAPIDoesNotPinOrMutatePromptWindow(t *testing.T) {
 		Mode:        session.ModeChat,
 		CWD:         t.TempDir(),
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	factory := func(ctx context.Context, request serveRuntimeRequest) (*serveRuntime, error) {
 		runner := newCmdRunner(cfg, cmdRunnerOptions{
 			Store:            store,
@@ -745,9 +692,7 @@ func TestCompatAPIDoesNotPinOrMutatePromptWindow(t *testing.T) {
 		t.Fatalf("runtimeForRequest: %v", err)
 	}
 	snap, err := pwStore.LoadPromptWindow(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("LoadPromptWindow: %v", err)
-	}
+	must.NoErr(t, err, "LoadPromptWindow")
 	if snap.State != session.PromptWindowNone {
 		t.Fatalf("compat API unexpectedly mutated prompt window: %+v", snap)
 	}
@@ -793,11 +738,8 @@ func TestWebPromptWindowColdCompaction(t *testing.T) {
 				r := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+id+"/runtime/compact", strings.NewReader("{}"))
 				r.Header.Set("X-Term-LLM-UI-Version", "test")
 				r.Header.Set("Content-Type", "application/json")
-				w := httptest.NewRecorder()
-				s.handleSessionByID(w, r)
-				if w.Code != http.StatusAccepted {
-					t.Fatalf("compact: %d %s", w.Code, w.Body)
-				}
+				w := webtest.Serve(s.handleSessionByID, r)
+				webtest.Status(t, w, http.StatusAccepted, "compact")
 				if activity := waitForServeCompaction(t, s, id); activity.Status != "completed" {
 					t.Fatalf("compact: %+v", activity)
 				}
@@ -821,16 +763,14 @@ func TestWebPromptWindowColdCompaction(t *testing.T) {
 }
 
 func TestWebCompactionRetiresStalePromptTickets(t *testing.T) {
-	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "sessions.db"))
+	store := sessiontest.New(t)
 	c := NewSessionInputCoordinator()
 	binding := InputBinding("agent", "")
 	id := session.NewID()
 	acquire := func() *SessionInputTicket {
 		t.Helper()
 		ticket, err := c.Acquire(t.Context(), store, id, binding)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return ticket
 	}
 	first := acquire().Finish(SessionInputSelection{Prompt: "A", PromptFrozen: true, Tools: "glob"})

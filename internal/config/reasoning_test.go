@@ -1,6 +1,10 @@
 package config
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+)
 
 func TestResolveReasoningServeDefaultsAndOverrides(t *testing.T) {
 	t.Setenv("TERM_LLM_SHOW_RAW_REASONING", "")
@@ -57,9 +61,7 @@ func TestLoadReasoningServeDisplayInheritance(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", home)
 			writeTestConfig(t, home, tt.yaml)
 			cfg, err := Load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if got := cfg.ResolveReasoning("serve").Display; got != tt.serve {
 				t.Errorf("serve display = %q, want %q", got, tt.serve)
 			}

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestDisplayTextSurvivesPersistenceAndReconciliation(t *testing.T) {
@@ -15,9 +16,7 @@ func TestDisplayTextSurvivesPersistenceAndReconciliation(t *testing.T) {
 	if len(input.Parts) != 1 {
 		t.Fatal("NewMessage mutated source parts")
 	}
-	if err := store.AddMessage(context.Background(), sess.ID, stored); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(context.Background(), sess.ID, stored))
 	messages, err := store.GetMessages(context.Background(), sess.ID, 0, 0)
 	if err != nil || len(messages) != 1 {
 		t.Fatalf("messages=%v, err=%v", messages, err)

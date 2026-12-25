@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestHasTTYRejectsCI(t *testing.T) {
@@ -44,13 +45,9 @@ func TestDetectAvailableProvidersMarksChatGPTReadyWithOAuthCredentials(t *testin
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 
 	credDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(credDir, 0o700); err != nil {
-		t.Fatalf("MkdirAll() error = %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(credDir, 0o700), "MkdirAll() error")
 	credPath := filepath.Join(credDir, "chatgpt_oauth.json")
-	if err := os.WriteFile(credPath, []byte(`{"access_token":"token","expires_at":4102444800}`), 0o600); err != nil {
-		t.Fatalf("WriteFile() error = %v", err)
-	}
+	must.NoErr(t, os.WriteFile(credPath, []byte(`{"access_token":"token","expires_at":4102444800}`), 0o600), "WriteFile() error")
 
 	providers := detectAvailableProviders()
 	if len(providers) == 0 {
@@ -72,9 +69,7 @@ func TestValidateProviderSelectionAllowsChatGPTWithoutStoredCredentials(t *testi
 	}
 
 	selected, err := validateProviderSelection(providers, "chatgpt")
-	if err != nil {
-		t.Fatalf("validateProviderSelection() error = %v", err)
-	}
+	must.NoErr(t, err, "validateProviderSelection() error")
 	if selected == nil || selected.value != "chatgpt" {
 		t.Fatalf("selected = %#v, want chatgpt", selected)
 	}
@@ -156,17 +151,13 @@ func TestHeadlessSetupRequiresConfiguredProvider(t *testing.T) {
 		}
 	}
 	path, err := config.GetConfigPath()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("headless setup wrote config without credentials: %v", err)
 	}
 	t.Setenv("ZEN_API_KEY", "test-key")
 	cfg, err := RunHeadlessSetup()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cfg.DefaultProvider != "zen" || cfg.Providers["zen"].Model != "deepseek-v4-flash" {
 		t.Fatalf("unexpected headless defaults: %s %+v", cfg.DefaultProvider, cfg.Providers["zen"])
 	}
@@ -201,9 +192,7 @@ func TestWizardSafeAgyAvailabilityUsesOnlyPath(t *testing.T) {
 	cfg := &config.Config{Providers: map[string]config.ProviderConfig{"agy-bin": {Safe: &yes}}}
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "agy")
-	if err := os.WriteFile(binary, []byte("#!/bin/sh\nexit 99\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(binary, []byte("#!/bin/sh\nexit 99\n"), 0700))
 	t.Setenv("PATH", dir)
 	for _, option := range detectAvailableProviders(cfg) {
 		if option.value == "agy-bin" {

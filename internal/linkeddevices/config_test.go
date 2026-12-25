@@ -14,6 +14,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/peerbroker"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLinkedDevicesServerOptionsPreserveExplicitICEPolicy(t *testing.T) {
@@ -128,9 +129,7 @@ func TestLinkedDevicesLoadedPolicyDoesNotUseBrokerTURNDefaults(t *testing.T) {
 					brokerConfig.TURNProvider = provider
 				}
 				handler, err := peerbroker.NewHandler(brokerConfig)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer handler.Close()
 				var calls atomic.Int64
 				broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -138,46 +137,30 @@ func TestLinkedDevicesLoadedPolicyDoesNotUseBrokerTURNDefaults(t *testing.T) {
 					handler.ServeHTTP(w, r)
 				}))
 				defer broker.Close()
-				if err := os.MkdirAll(filepath.Join(configDir, "term-llm"), 0700); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(filepath.Join(configDir, "term-llm"), 0700))
 				contents := "default_provider: openai\nlinked_devices:\n  broker_url: " + broker.URL + "\n" + tc.yamlValue
-				if err := os.WriteFile(filepath.Join(configDir, "term-llm", "config.yaml"), []byte(contents), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(filepath.Join(configDir, "term-llm", "config.yaml"), []byte(contents), 0600))
 				cfg, err := config.Load()
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				options := ServerOptionsFromConfig(cfg)
 				if options.UnavailableReason != "" || options.ICEPolicy == nil || !options.ICEPolicy.Configured() {
 					t.Fatalf("default policy must be explicitly configured: %+v", options)
 				}
 				runtime, err := New(Options{DataDir: t.TempDir(), Target: "default-policy", StoreInstanceID: "store", Authenticated: true, BrokerURL: options.BrokerURL, ICEPolicy: options.ICEPolicy})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer runtime.Close()
-				if err := runtime.Start(); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, runtime.Start())
 				if calls.Load() != 0 {
 					t.Fatalf("disabled runtime contacted broker %d times", calls.Load())
 				}
-				if err := runtime.Enable(t.Context()); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, runtime.Enable(t.Context()))
 				runtime.mu.Lock()
 				client, hostID, capability := runtime.broker, runtime.hostID, runtime.leaseCapability
 				runtime.mu.Unlock()
 				ice, err := client.ICE(t.Context(), hostID, peerbroker.PeerHost, "", capability)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				encoded, err := json.Marshal(ice.ICEServers)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if string(encoded) != tc.wantICE || !ice.ExpiresAt.IsZero() || provider.calls.Load() != 0 {
 					t.Fatalf("ICE policy fell back to broker defaults: servers=%s expiry=%v mints=%d", encoded, ice.ExpiresAt, provider.calls.Load())
 				}

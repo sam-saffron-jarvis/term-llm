@@ -12,13 +12,13 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/providers/opencompat"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestServeOpenRouterGatewaySkipsPublicCatalog(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	if err := cache.WriteModelInfoCache("openrouter", []cache.CachedModel{{ID: "public-only"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cache.WriteModelInfoCache("openrouter", []cache.CachedModel{{ID: "public-only"}}))
 	for _, configuredRoot := range []bool{true, false} {
 		t.Run(fmt.Sprintf("configured-root=%t", configuredRoot), func(t *testing.T) {
 			var called atomic.Bool
@@ -39,12 +39,9 @@ func TestServeOpenRouterGatewaySkipsPublicCatalog(t *testing.T) {
 			// selects its default OpenRouter root.
 			p := opencompat.NewOpenRouterProvider("fake", "gateway-only", "", pc.AppTitle)
 			p.SetBaseURL(api.URL + "/nested/v1")
-			if err := p.SetConfiguredHeaders(pc.Headers); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, p.SetConfiguredHeaders(pc.Headers))
 			srv := &serveServer{cfgRef: &config.Config{DefaultProvider: "openrouter", Providers: map[string]config.ProviderConfig{"openrouter": pc}}, modelsProviders: map[string]core.Provider{"openrouter": p}}
-			rr := httptest.NewRecorder()
-			srv.handleModels(rr, httptest.NewRequest(http.MethodGet, "/v1/models?provider=openrouter", nil))
+			rr := webtest.Serve(srv.handleModels, httptest.NewRequest(http.MethodGet, "/v1/models?provider=openrouter", nil))
 			if rr.Code != 200 || !called.Load() || !strings.Contains(rr.Body.String(), "gateway-only") || strings.Contains(rr.Body.String(), "public-only") {
 				t.Fatalf("code=%d called=%v body=%s", rr.Code, called.Load(), rr.Body)
 			}

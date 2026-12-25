@@ -3,6 +3,8 @@ package nativeusage
 import (
 	"fmt"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestChatGPTCreditBalanceDisplay(t *testing.T) {
@@ -18,9 +20,7 @@ func TestChatGPTCreditBalanceDisplay(t *testing.T) {
 		t.Run(tt.balance, func(t *testing.T) {
 			body := fmt.Sprintf(`{"rate_limit":{"primary_window":{"used_percent":0}},"credits":{"has_credits":true,"balance":%q}}`, tt.balance)
 			report, err := DecodeChatGPT([]byte(body))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if want := tt.want + " credits remaining"; report.Detail != want {
 				t.Errorf("detail = %q, want %q", report.Detail, want)
 			}

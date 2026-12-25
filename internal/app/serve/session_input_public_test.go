@@ -7,20 +7,19 @@ import (
 
 	app "github.com/term-llm/term-llm/internal/app/serve"
 	"github.com/term-llm/term-llm/internal/config"
-	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestSessionInputPublicCoordinatorPreservesInternedSelection(t *testing.T) {
 	coordinator := app.NewSessionInputCoordinator()
-	store := testutil.NewSessionInputStore(t, ":memory:")
+	store := sessiontest.Open(t, ":memory:")
 	binding := app.InputBinding(" agent ", "directory")
 	if binding.Agent != "agent" || binding.Dir != "directory" {
 		t.Fatalf("binding = %#v", binding)
 	}
 	ticket, err := coordinator.Acquire(context.Background(), store, "first", binding)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer ticket.Fail()
 	if !ticket.Owner() {
 		t.Fatal("first ticket did not own selection")
@@ -31,17 +30,13 @@ func TestSessionInputPublicCoordinatorPreservesInternedSelection(t *testing.T) {
 		t.Fatal("Finish did not publish the returned immutable selection")
 	}
 	other, err := coordinator.Acquire(context.Background(), store, "second", binding)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer other.Fail()
 	if other.Finish(pair) != selected {
 		t.Fatal("equal selections were not interned across tickets")
 	}
 	fresh, err := coordinator.AcquireFresh(context.Background(), store, "first", binding)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	fresh.Fail()
 	if coordinator.Ready(store, "first") != selected {
 		t.Fatal("failed fresh preparation did not restore the exact former pointer")
@@ -93,9 +88,7 @@ func TestSessionInputPublicCLIFlagsFreezePromptAndResolveFreshTools(t *testing.T
 	settings, err := app.ResolveSettingsInDir(&config.Config{}, nil, app.CLIFlags{
 		Inputs: selection, ToolsSet: true, Tools: "read_file", SystemMessageSet: true, SystemMessage: "replacement",
 	}, "", "", "", 0, 1, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if settings.SystemPrompt != selection.Prompt || settings.Tools != "read_file" {
 		t.Fatalf("prompt/tools split failed: prompt=%q tools=%q", settings.SystemPrompt, settings.Tools)
 	}

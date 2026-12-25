@@ -6,12 +6,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/term-llm/term-llm/internal/app/serve/protocol"
 	"io"
 	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/term-llm/term-llm/internal/app/serve/protocol"
 
 	"github.com/term-llm/term-llm/internal/tools"
 )
@@ -394,12 +395,6 @@ func (s *Shell) writeFromLocked(ctx context.Context, source writeSource, data []
 		s.mu.Unlock()
 	}
 	return s.writeProcessContextLocked(ctx, data)
-}
-
-func (s *Shell) interruptWriteCount() uint64 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.interruptWrites
 }
 
 func (s *Shell) recordQueuedInputError(err error) {

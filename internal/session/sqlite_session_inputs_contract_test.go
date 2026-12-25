@@ -3,11 +3,11 @@ package session
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSessionInputRefreshTransactionContract(t *testing.T) {
@@ -25,41 +25,25 @@ func TestSessionInputRefreshTransactionContract(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
-			store, err := NewSQLiteStore(Config{Enabled: true, Path: filepath.Join(t.TempDir(), "test.db")})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			store := newTestStore(t)
 			sess := &Session{ID: NewID(), Tools: "saved", Search: true, MCP: "unchanged", Model: "model", Provider: "provider", Mode: ModeChat, LastTotalTokens: 123, LastMessageCount: 4}
-			if err := store.Create(ctx, sess); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(ctx, sess))
 			if tc.system {
-				if err := store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, core.SystemText("old"), 0)); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, core.SystemText("old"), 0)))
 			}
 			for i, msg := range []core.Message{core.UserText("human"), core.SystemText("later"), core.AssistantText("reply")} {
-				if err := store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, msg, i+1)); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, msg, i+1)))
 			}
 			for _, key := range []string{"a", "b"} {
-				if err := store.SaveProviderState(ctx, sess.ID, key, []byte("state")); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.SaveProviderState(ctx, sess.ID, key, []byte("state")))
 			}
 			before, _ := store.GetMessages(ctx, sess.ID, 0, 0)
 			saved, _ := store.Get(ctx, sess.ID)
 			beforeRev, _ := store.TranscriptRev(ctx, sess.ID)
 			var cursor int64
-			if err := store.db.QueryRow(`SELECT COALESCE(MAX(sequence),0) FROM session_change_log`).Scan(&cursor); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.db.QueryRow(`SELECT COALESCE(MAX(sequence),0) FROM session_change_log`).Scan(&cursor))
 			result, err := store.RefreshSessionInputs(ctx, sess.ID, tc.prompt, tc.tools, func(a, b string) bool { return a == b })
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			after, _ := store.GetMessages(ctx, sess.ID, 0, 0)
 			for i := range before {
 				if before[i].Role != core.RoleSystem || before[i].Sequence != 0 {
@@ -75,18 +59,14 @@ func TestSessionInputRefreshTransactionContract(t *testing.T) {
 			}
 			for kind, want := range map[string]int{"session.transcript_changed": tc.transcript, "session.metadata_changed": tc.metadata} {
 				var count int
-				if err := store.db.QueryRow(`SELECT COUNT(*) FROM session_change_log WHERE sequence>? AND kind=?`, cursor, kind).Scan(&count); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.db.QueryRow(`SELECT COUNT(*) FROM session_change_log WHERE sequence>? AND kind=?`, cursor, kind).Scan(&count))
 				if count != want {
 					t.Fatalf("%s events = %d want %d", kind, count, want)
 				}
 			}
 			for _, key := range []string{"a", "b"} {
 				blob, err := store.LoadProviderState(ctx, sess.ID, key)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if result.Changed() && len(blob) != 0 {
 					t.Fatal("stale provider state survived")
 				}
@@ -107,27 +87,15 @@ func TestSessionInputRefreshTransactionContract(t *testing.T) {
 // leading system row and never rewrite archived pre-compaction system rows.
 func TestSessionInputRefreshCompactionPreservesArchiveAndRollback(t *testing.T) {
 	ctx := context.Background()
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: filepath.Join(t.TempDir(), "test.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := newTestStore(t)
 	sess := &Session{ID: NewID(), Tools: "saved", CompactionCount: 1, CompactionSeq: 2}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	for i, msg := range []core.Message{core.SystemText("initial"), core.UserText("preserved"), core.SystemText("active"), core.SystemText("later"), core.UserText("tail")} {
-		if err := store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, msg, i)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, msg, i)))
 	}
-	if _, err := store.db.Exec(`UPDATE sessions SET compaction_seq=2,compaction_count=1 WHERE id=?`, sess.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.Exec(`UPDATE sessions SET compaction_seq=2,compaction_count=1 WHERE id=?`, sess.ID)))
 	before, _ := store.GetMessages(ctx, sess.ID, 0, 0)
-	if _, err := store.db.Exec(`CREATE TRIGGER reject_refresh BEFORE UPDATE OF tools ON sessions BEGIN SELECT RAISE(ABORT,'test rollback'); END`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.Exec(`CREATE TRIGGER reject_refresh BEFORE UPDATE OF tools ON sessions BEGIN SELECT RAISE(ABORT,'test rollback'); END`)))
 	if _, err := store.RefreshSessionInputs(ctx, sess.ID, "new", "new", nil); err == nil {
 		t.Fatal("expected rollback")
 	}
@@ -135,13 +103,9 @@ func TestSessionInputRefreshCompactionPreservesArchiveAndRollback(t *testing.T) 
 	if !reflect.DeepEqual(before, rolledBack) {
 		t.Fatal("partial prompt changes escaped rollback")
 	}
-	if _, err := store.db.Exec(`DROP TRIGGER reject_refresh`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.Exec(`DROP TRIGGER reject_refresh`)))
 	result, err := store.RefreshSessionInputs(ctx, sess.ID, "", "saved", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(result.Messages) != 1 || result.Messages[0].Sequence != 2 {
 		t.Fatalf("archived row was modified or wrong active row changed: %+v", result)
 	}
@@ -154,9 +118,7 @@ func TestSessionInputRefreshCompactionPreservesArchiveAndRollback(t *testing.T) 
 		t.Fatal("boundary changed")
 	}
 	active, err := LoadActiveMessages(ctx, store, after)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	projected := ProjectSelectedSessionPrompt(LLMActiveMessages(active, 0, ""), "")
 	if len(projected) != 2 || projected[0].Parts[0].Text != "later" {
 		t.Fatalf("empty leading projection dropped later system: %+v", projected)
@@ -166,16 +128,12 @@ func TestSessionInputRefreshCompactionPreservesArchiveAndRollback(t *testing.T) 
 	}
 	// A non-system active row must not rewrite either archived seq 0 or a later
 	// system message. A stale empty boundary falls back to the initial row.
-	if _, err := store.db.Exec(`UPDATE sessions SET compaction_seq=1 WHERE id=?`, sess.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.Exec(`UPDATE sessions SET compaction_seq=1 WHERE id=?`, sess.ID)))
 	result, err = store.RefreshSessionInputs(ctx, sess.ID, "new", "saved", nil)
 	if err != nil || len(result.Messages) != 0 {
 		t.Fatalf("non-leading system or archived row changed: %+v %v", result, err)
 	}
-	if _, err := store.db.Exec(`UPDATE sessions SET compaction_seq=100 WHERE id=?`, sess.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.Exec(`UPDATE sessions SET compaction_seq=100 WHERE id=?`, sess.ID)))
 	result, err = store.RefreshSessionInputs(ctx, sess.ID, "fallback", "saved", nil)
 	if err != nil || len(result.Messages) != 1 || result.Messages[0].Sequence != 0 {
 		t.Fatalf("stale boundary: %+v %v", result, err)

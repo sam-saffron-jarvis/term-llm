@@ -15,17 +15,14 @@ import (
 	"github.com/term-llm/term-llm/internal/cache"
 	"github.com/term-llm/term-llm/internal/filelock"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func restartFixture(t *testing.T, p *Provider) core.Request {
 	t.Helper()
 	req := request("first")
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
+	must.NoErr(t, p.Close())
 	req.Messages = append(req.Messages, user("second"))
 	return req
 }
@@ -68,9 +65,7 @@ func TestReviewListPaginationAndMissingSession(t *testing.T) {
 	p := fixtureProvider(t)
 	req := restartFixture(t, p)
 	scripted(t, map[string]any{"session/list": []any{map[string]any{"result": map[string]any{"sessions": []any{}, "nextCursor": "second"}}, map[string]any{"result": map[string]any{"sessions": []any{}}}}})
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	text := logText(t)
 	if strings.Count(text, `"method":"session/list"`) != 2 || strings.Count(text, `"method":"session/new"`) != 2 {
 		t.Fatal(text)
@@ -86,9 +81,7 @@ func TestReviewListCapabilityAndLoadReplaySuppression(t *testing.T) {
 	req := restartFixture(t, p)
 	scripted(t, map[string]any{"session/resume": []any{map[string]any{"error": map[string]any{"code": -32601, "message": "unavailable"}}}})
 	events, err := drain(t, p, req, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(logText(t), `"method":"session/load"`) {
 		t.Fatal("load fallback missing")
 	}
@@ -111,20 +104,14 @@ func TestReviewForeignAndMissingImportedDirectoriesReplay(t *testing.T) {
 			if outside {
 				state.SessionDir = filepath.Join(t.TempDir(), "foreign")
 			} else {
-				if err := os.RemoveAll(state.SessionDir); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.RemoveAll(state.SessionDir))
 			}
 			raw, _ := json.Marshal(state)
-			if err := p.ImportProviderState(raw); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, p.ImportProviderState(raw))
 			if p.state.SessionID != "" {
 				t.Fatal("foreign cursor retained")
 			}
-			if _, err := drain(t, p, req, ""); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 		})
 	}
 }
@@ -135,9 +122,7 @@ func TestReviewTurnContextDoesNotRestartProcess(t *testing.T) {
 	dev := core.Message{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: "ephemeral roster one"}}}
 	req.ProviderConversation = &core.ProviderConversation{Messages: stable, TurnContext: []core.Message{dev}}
 	req.Messages = core.WithTurnContext(stable, []core.Message{dev})
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	proc := p.process
 	stable = append(stable, user("second"))
 	dev.Parts = []core.Part{{Type: core.PartText, Text: "ephemeral roster two"}}
@@ -146,9 +131,7 @@ func TestReviewTurnContextDoesNotRestartProcess(t *testing.T) {
 	if strings.Contains(systemAppend(req), "ephemeral roster") {
 		t.Fatal("turn context in append")
 	}
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	if p.process != proc {
 		t.Fatal("turn context forced process restart")
 	}
@@ -162,16 +145,12 @@ func TestReviewTurnContextDoesNotRestartProcess(t *testing.T) {
 func TestReviewConfigOptionsSkipUnchangedAndUseSuffixedRoster(t *testing.T) {
 	p := fixtureProvider(t)
 	req := request("hello")
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	if strings.Contains(logText(t), `"method":"session/set_config_option"`) {
 		t.Fatal("redundant configuration calls")
 	}
 	p.process.options = map[string]configOption{"model": {ID: "model", Current: "gemini-4-neon-low", Options: []configChoice{{Value: "gemini-4-neon-high"}, {Value: "gemini-4-neon-low"}}}}
-	if err := p.configure(context.Background(), p.process, "gemini-4-neon-high", ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.configure(context.Background(), p.process, "gemini-4-neon-high", ""))
 	text := logText(t)
 	if !strings.Contains(text, `"value":"gemini-4-neon-high"`) || strings.Contains(text, `"configId":"thought_level"`) {
 		t.Fatal(text)
@@ -185,19 +164,13 @@ func TestReviewForkCapabilityAndLockFailureOwnership(t *testing.T) {
 	}
 	p := fixtureProvider(t)
 	req := request("first")
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	req.SessionID = "branch"
 	req.Messages = append(req.Messages, user("fork"))
 	// Fork opens the conversation. A fallible native lock must retain its id.
-	if err := privateDir(filepath.Join(p.root, "locks")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, privateDir(filepath.Join(p.root, "locks")))
 	release, err := filelock.TryLock(filepath.Join(p.root, "locks", "fork-session.lock"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer release()
 	if _, err := drain(t, p, req, ""); err == nil {
 		t.Fatal("expected native lock failure")
@@ -213,14 +186,10 @@ func TestReviewForkCapabilityAndLockFailureOwnership(t *testing.T) {
 func TestReviewChildExitImmediatelyReleasesResources(t *testing.T) {
 	p := fixtureProvider(t)
 	req := request("hello")
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	proc := p.process
 	id := p.state.SessionID
-	if err := proc.owned.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proc.owned.Close())
 	<-proc.done
 	processes.mu.Lock()
 	present := processes.entries[proc]
@@ -229,9 +198,7 @@ func TestReviewChildExitImmediatelyReleasesResources(t *testing.T) {
 		t.Fatal("exited process retained pool slot")
 	}
 	release, err := filelock.TryLock(filepath.Join(p.root, "locks", id+".lock"))
-	if err != nil {
-		t.Fatal("native lock leaked")
-	}
+	must.NoErr(t, err, "native lock leaked")
 	_ = release()
 }
 func TestReviewIdleTimerGenerationIgnoresStaleCallback(t *testing.T) {
@@ -257,9 +224,7 @@ func TestReviewCatalogIgnoresHeadersAndUsesSeparateCache(t *testing.T) {
 	if len(models) != 1 || models[0].ID != "gemini-4-neon" {
 		t.Fatalf("%+v", models)
 	}
-	if _, err := p.ListModels(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(p.ListModels(context.Background())))
 	if _, err := cache.ReadModelCache("agy-bin"); err == nil {
 		t.Fatal("legacy cache was written")
 	}
@@ -276,9 +241,7 @@ func TestReviewIdentityAndLegacyHint(t *testing.T) {
 	version := buildinfo.Version
 	buildinfo.Version = "test-build-123"
 	defer func() { buildinfo.Version = version }()
-	if _, err := drain(t, p, request("hello"), ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, request("hello"), "")))
 	if !strings.Contains(logText(t), "test-build-123") {
 		t.Fatal("ClientInfo version is not build identity")
 	}
@@ -306,9 +269,7 @@ func TestReviewEphemeralLaneWorksWhenAllMainSlotsAreBusy(t *testing.T) {
 	}()
 	req := request("title")
 	req.Ephemeral = true
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatalf("title blocked by main process cap: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")), "title blocked by main process cap")
 	if len(ephemeralSlots) != 0 {
 		t.Fatal("ephemeral lane leaked")
 	}
@@ -333,9 +294,7 @@ func TestReviewConfigureCrashReleasesSlotAndLock(t *testing.T) {
 		t.Fatal("configure crash retained slot")
 	}
 	release, err := filelock.TryLock(filepath.Join(p.root, "locks", p.state.SessionID+".lock"))
-	if err != nil {
-		t.Fatal("configure crash retained lock")
-	}
+	must.NoErr(t, err, "configure crash retained lock")
 	_ = release()
 }
 func TestReviewPurgeHintOnlyOnceAndWhenCacheExists(t *testing.T) {
@@ -344,9 +303,7 @@ func TestReviewPurgeHintOnlyOnceAndWhenCacheExists(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", cacheDir)
 	req := request("first")
 	events, err := drain(t, p, req, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	hints := func(events []core.Event) int {
 		n := 0
 		for _, event := range events {
@@ -359,9 +316,7 @@ func TestReviewPurgeHintOnlyOnceAndWhenCacheExists(t *testing.T) {
 	if hints(events) != 0 {
 		t.Fatal("hint without legacy cache")
 	}
-	if err := os.MkdirAll(filepath.Join(cacheDir, "term-llm", "agy-bin"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(cacheDir, "term-llm", "agy-bin"), 0700))
 	req.Messages = append(req.Messages, user("second"))
 	events, err = drain(t, p, req, "")
 	if err != nil || hints(events) != 1 {
@@ -377,20 +332,14 @@ func TestReviewPurgeHintOnlyOnceAndWhenCacheExists(t *testing.T) {
 func TestReviewUnsupportedForkReplaysWithoutCallingFork(t *testing.T) {
 	p := fixtureProvider(t)
 	var init map[string]any
-	if err := json.Unmarshal(initializeFixture, &init); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(initializeFixture, &init))
 	init["agentCapabilities"].(map[string]any)["sessionCapabilities"].(map[string]any)["fork"] = false
 	scripted(t, map[string]any{"initialize": []any{map[string]any{"result": init}, map[string]any{"result": init}}})
 	req := request("first")
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	req.SessionID = "unsupported-fork-branch"
 	req.Messages = append(req.Messages, user("branch"))
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	log := logText(t)
 	if strings.Contains(log, `"method":"session/fork"`) || strings.Count(log, `"method":"session/new"`) != 2 {
 		t.Fatal(log)

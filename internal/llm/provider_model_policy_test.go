@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestProviderAllowedModels(t *testing.T) {
@@ -64,9 +65,7 @@ func TestProviderAllowedModelsConfiguredAliasesAndEfforts(t *testing.T) {
 				t.Errorf("allowed=%q accepted %q", allowed, model)
 			}
 		}
-		if err := CheckProviderModelAllowed(cfg, "other", "anything"); err != nil {
-			t.Fatal("restriction leaked to another provider:", err)
-		}
+		must.NoErr(t, CheckProviderModelAllowed(cfg, "other", "anything"), "restriction leaked to another provider")
 	}
 }
 
@@ -133,15 +132,11 @@ func TestProviderAllowedModelsAnyProvider(t *testing.T) {
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			cfg := &config.Config{Providers: map[string]config.ProviderConfig{tc.provider: {Type: tc.kind, Model: tc.base, AllowedModels: []string{tc.base}}}}
-			if err := CheckProviderModelAllowed(cfg, tc.provider, tc.variant); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, CheckProviderModelAllowed(cfg, tc.provider, tc.variant))
 			if err := CheckProviderModelAllowed(cfg, tc.provider, "unrelated"); err == nil {
 				t.Fatal("non-Claude provider restriction ignored")
 			}
-			if err := CheckProviderModelAllowed(cfg, "other-provider", "unrelated"); err != nil {
-				t.Fatal("restriction applied by type instead of provider key", err)
-			}
+			must.NoErr(t, CheckProviderModelAllowed(cfg, "other-provider", "unrelated"), "restriction applied by type instead of provider key")
 		})
 	}
 }

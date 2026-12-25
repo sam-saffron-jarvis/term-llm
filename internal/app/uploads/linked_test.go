@@ -10,6 +10,9 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func chunkRequest(data []byte, offset int, token string) *http.Request {
@@ -31,9 +34,7 @@ func postChunk(t *testing.T, s *LinkedUploads, ctx context.Context, device strin
 	t.Helper()
 	rec := httptest.NewRecorder()
 	s.HandleChunk(rec, r, device, ctx, &ReferenceHandler{}, "")
-	if rec.Code != want {
-		t.Fatalf("status=%d, want %d: %s", rec.Code, want, rec.Body)
-	}
+	webtest.Status(t, rec, want)
 	return rec.Body.Bytes()
 }
 func acceptedToken(t *testing.T, body []byte) string {
@@ -67,9 +68,7 @@ func TestLinkedUploadRoundTrip(t *testing.T) {
 	final := func() *http.Request { return chunkRequest(raw[2*linkedChunkBytes:], 2*linkedChunkBytes, token) }
 	postChunk(t, &s, ctx, "phone", chunkRequest(raw[:5], 2*linkedChunkBytes, token), 400)
 	var ref Reference
-	if err := json.Unmarshal(postChunk(t, &s, ctx, "phone", final(), 201), &ref); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(postChunk(t, &s, ctx, "phone", final(), 201), &ref))
 	got, _, data, err := ResolveReference(ref.UploadID)
 	if err != nil || got != ref || got.Filename != "a +.bin" || !bytes.Equal(raw, data) {
 		t.Fatalf("stored ref=%+v, bytes=%d, err=%v", got, len(data), err)

@@ -11,6 +11,8 @@ import (
 
 var testScope = Scope{{Host: "host", Prefix: "/chat"}}
 
+func NewHost(mode Mode) *Host { return &Host{mode: mode, reports: NewRecorder()} }
+
 func postReportFrom(r *Recorder, peer, contentType, body string) int {
 	req := httptest.NewRequest(http.MethodPost, ReportPath, strings.NewReader(body))
 	req.Header.Set("Content-Type", contentType)

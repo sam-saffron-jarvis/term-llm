@@ -8,14 +8,13 @@ import (
 	"time"
 
 	memorydb "github.com/term-llm/term-llm/internal/memory"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestPromotionSelectionIncludesRecentlyEditedOlderFragments(t *testing.T) {
 	ctx := context.Background()
 	store, err := memorydb.NewStore(memorydb.Config{Path: filepath.Join(t.TempDir(), "memory.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	now := time.Now().UTC()
 	for _, frag := range []memorydb.Fragment{
@@ -23,14 +22,10 @@ func TestPromotionSelectionIncludesRecentlyEditedOlderFragments(t *testing.T) {
 		{Agent: "assistant", Path: "fragments/stale.md", Content: "old observation", CreatedAt: now.Add(-90 * 24 * time.Hour), UpdatedAt: now.Add(-60 * 24 * time.Hour)},
 		{Agent: "other", Path: "fragments/other.md", Content: "other agent", CreatedAt: now.Add(-90 * 24 * time.Hour), UpdatedAt: now.Add(-time.Minute)},
 	} {
-		if err := store.CreateFragment(ctx, &frag); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.CreateFragment(ctx, &frag))
 	}
 	changed, _, err := collectPromoteChangedFragments(ctx, store, "assistant", time.Hour, now)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(changed) != 1 || changed[0].Path != "fragments/edited.md" {
 		t.Fatal("promotion omitted recently edited older record or included stale/other-agent records")
 	}
@@ -48,18 +43,14 @@ func TestPromotionSelectionRespectsTimeZoneOffsets(t *testing.T) {
 	for _, hours := range []int{-8, 11} {
 		t.Run(fmt.Sprintf("UTC%+d", hours), func(t *testing.T) {
 			store, err := memorydb.NewStore(memorydb.Config{Path: filepath.Join(t.TempDir(), "memory.db")})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer store.Close()
 			local := time.FixedZone("TST", hours*3600)
 			for _, frag := range []memorydb.Fragment{
 				{Agent: "assistant", Path: "fragments/recent.md", Content: "recent", CreatedAt: now.Add(-90 * 24 * time.Hour), UpdatedAt: now.Add(-time.Minute).In(local)},
 				{Agent: "assistant", Path: "fragments/stale.md", Content: "stale", CreatedAt: now.Add(-90 * 24 * time.Hour), UpdatedAt: now.Add(-2 * time.Hour).In(local)},
 			} {
-				if err := store.CreateFragment(ctx, &frag); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.CreateFragment(ctx, &frag))
 			}
 			changed, _, err := collectPromoteChangedFragments(ctx, store, "assistant", time.Hour, now)
 			if err != nil || len(changed) != 1 || changed[0].Path != "fragments/recent.md" {
@@ -69,9 +60,7 @@ func TestPromotionSelectionRespectsTimeZoneOffsets(t *testing.T) {
 			previousLocal := time.Local
 			time.Local = local
 			defer func() { time.Local = previousLocal }()
-			if _, err := store.UpdateFragment(ctx, "assistant", "fragments/stale.md", "newly updated"); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(store.UpdateFragment(ctx, "assistant", "fragments/stale.md", "newly updated")))
 			changed, _, err = collectPromoteChangedFragments(ctx, store, "assistant", time.Hour, time.Now().UTC())
 			if err != nil || len(changed) != 2 {
 				t.Fatal("real local-zone update omitted")

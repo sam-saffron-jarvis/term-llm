@@ -2,19 +2,15 @@ package session
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestFailedAgentRunRequiresDurableHistory(t *testing.T) {
 	ctx := context.Background()
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := newTestStore(t)
 	for _, tc := range []struct {
 		name     string
 		started  bool
@@ -30,13 +26,9 @@ func TestFailedAgentRunRequiresDurableHistory(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := AgentRun{ID: tc.name, Status: "failed", Started: tc.started}
 			if len(tc.messages) > 0 {
-				if err := store.Create(ctx, &Session{ID: r.ID, Provider: "test", Model: "test"}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.Create(ctx, &Session{ID: r.ID, Provider: "test", Model: "test"}))
 				for _, msg := range tc.messages {
-					if err := store.AddMessage(ctx, r.ID, NewMessage(r.ID, msg, -1)); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, store.AddMessage(ctx, r.ID, NewMessage(r.ID, msg, -1)))
 				}
 			}
 			if got := AgentRunResumable(ctx, store, r); got != tc.want {

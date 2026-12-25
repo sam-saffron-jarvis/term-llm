@@ -11,6 +11,19 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 )
 
+// ParseCodeModeReceipt parses only Content of the three script lifecycle tools.
+// Parts supply ordered observed output, never an alternate source of metadata.
+// Malformed, legacy, and unrelated results return nil. Only the final text part
+// exactly matching Content (optionally prefixed by the transport newline) is
+// excluded; identical JSON deliberately emitted earlier remains visible output.
+func ParseCodeModeReceipt(name, content string, parts []core.ToolContentPart) *CodeModeReceipt {
+	r := parseCodeModeReceipt(name, content)
+	if r != nil {
+		codeModeCollectOutput(r, codeModeObservedParts(content, parts))
+	}
+	return r
+}
+
 func scriptTestCall(name, source, target string) *core.ToolCall {
 	args, _ := json.Marshal(map[string]string{"code": source, "cell_id": target})
 	return &core.ToolCall{ID: "invocation", Name: name, Arguments: args}

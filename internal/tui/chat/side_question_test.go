@@ -19,6 +19,7 @@ import (
 	renderchat "github.com/term-llm/term-llm/internal/render/chat"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/sidequestion"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -406,9 +407,7 @@ func TestSideCancellationDoesNotCancelMain(t *testing.T) {
 	if sideCtx.Err() == nil {
 		t.Fatal("side context was not cancelled")
 	}
-	if mainCtx.Err() != nil {
-		t.Fatal("side cancellation cancelled main")
-	}
+	must.NoErr(t, mainCtx.Err(), "side cancellation cancelled main")
 }
 
 func TestLateSideGenerationIgnoredAndClearConfirmed(t *testing.T) {

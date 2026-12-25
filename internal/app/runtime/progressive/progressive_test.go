@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	toolpkg "github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -90,9 +91,7 @@ func TestValidateProgressiveDefaultsStopWhenToTimeout(t *testing.T) {
 		Enabled: true,
 		Timeout: 5 * time.Minute,
 	}
-	if err := ValidateAskOptions(&opts); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, ValidateAskOptions(&opts))
 	if opts.StopWhen != StopWhenTimeout {
 		t.Fatalf("StopWhen = %q, want %q", opts.StopWhen, StopWhenTimeout)
 	}
@@ -102,9 +101,7 @@ func TestValidateProgressiveDefaultsStopWhenToDoneWithoutTimeout(t *testing.T) {
 	opts := AskOptions{
 		Enabled: true,
 	}
-	if err := ValidateAskOptions(&opts); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, ValidateAskOptions(&opts))
 	if opts.StopWhen != StopWhenDone {
 		t.Fatalf("StopWhen = %q, want %q", opts.StopWhen, StopWhenDone)
 	}
@@ -138,9 +135,7 @@ func TestRunProgressiveSessionFinalizesOnNaturalCompletion(t *testing.T) {
 			Mode: core.ToolChoiceAuto,
 		},
 	}, RunOptions{})
-	if err != nil {
-		t.Fatalf("RunSession error = %v", err)
-	}
+	must.NoErr(t, err, "RunSession error")
 
 	if !result.Finalized {
 		t.Fatal("expected finalized result")
@@ -169,9 +164,7 @@ func TestRunProgressiveSessionTimeoutDoesNotStartDetachedFinalizationAfterDeadli
 		Messages: []core.Message{core.UserText("Investigate X")},
 		MaxTurns: 2,
 	}, RunOptions{StopWhen: StopWhenTimeout})
-	if err != nil {
-		t.Fatalf("RunSession error = %v", err)
-	}
+	must.NoErr(t, err, "RunSession error")
 	if result.ExitReason != jobs.ExitReasonTimeout {
 		t.Fatalf("exit reason = %q, want %q", result.ExitReason, jobs.ExitReasonTimeout)
 	}
@@ -341,9 +334,7 @@ func TestRunProgressivePassDoesNotDuplicateProducedAssistantWhenResponseCallback
 			return context.DeadlineExceeded
 		},
 	}, NewTracker())
-	if err != nil {
-		t.Fatalf("runProgressivePass error = %v", err)
-	}
+	must.NoErr(t, err, "runProgressivePass error")
 
 	if len(result.produced) != 2 {
 		t.Fatalf("produced messages = %d, want assistant + tool result exactly once", len(result.produced))
@@ -361,9 +352,7 @@ func TestNewProgressTrackerFromMessagesSeedsCommittedProgress(t *testing.T) {
 		"state":  map[string]any{"step": "draft"},
 		"reason": "milestone",
 	})
-	if err != nil {
-		t.Fatalf("marshal call args: %v", err)
-	}
+	must.NoErr(t, err, "marshal call args")
 
 	tracker := newProgressTrackerFromMessages([]core.Message{
 		{

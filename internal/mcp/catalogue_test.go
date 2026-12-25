@@ -7,11 +7,13 @@ import (
 	"unicode/utf8"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestBuildToolSnapshotCanonicalHashAndMetadata(t *testing.T) {
 	readOnly := true
-	first, err := buildToolSnapshot("demo", 1, []*sdkmcp.Tool{{
+	first, err := buildToolSnapshotWithDescription("demo", 1, "", []*sdkmcp.Tool{{
 		Name:        "find_issue",
 		Description: "Find an issue",
 		InputSchema: map[string]any{
@@ -23,10 +25,8 @@ func TestBuildToolSnapshotCanonicalHashAndMetadata(t *testing.T) {
 		OutputSchema: map[string]any{"properties": map[string]any{"id": map[string]any{"type": "string"}}, "type": "object"},
 		Annotations:  &sdkmcp.ToolAnnotations{ReadOnlyHint: readOnly, Title: "Find issue"},
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := buildToolSnapshot("demo", 2, []*sdkmcp.Tool{{
+	must.NoErr(t, err)
+	second, err := buildToolSnapshotWithDescription("demo", 2, "", []*sdkmcp.Tool{{
 		Name:        "find_issue",
 		Description: "Find an issue",
 		InputSchema: map[string]any{
@@ -38,9 +38,7 @@ func TestBuildToolSnapshotCanonicalHashAndMetadata(t *testing.T) {
 		OutputSchema: map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "string"}}},
 		Annotations:  &sdkmcp.ToolAnnotations{Title: "Find issue", ReadOnlyHint: readOnly},
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if first.Hash != second.Hash || first.Tools[0].SchemaHash != second.Tools[0].SchemaHash {
 		t.Fatalf("canonical hashes differ: snapshot %q/%q tool %q/%q", first.Hash, second.Hash, first.Tools[0].SchemaHash, second.Tools[0].SchemaHash)
 	}
@@ -54,12 +52,10 @@ func TestBuildToolSnapshotCanonicalHashAndMetadata(t *testing.T) {
 		t.Fatal("output schema was not preserved")
 	}
 
-	changed, err := buildToolSnapshot("demo", 3, []*sdkmcp.Tool{{
+	changed, err := buildToolSnapshotWithDescription("demo", 3, "", []*sdkmcp.Tool{{
 		Name: "find_issue", Description: "Find and inspect an issue", InputSchema: first.Tools[0].InputSchema,
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if changed.Tools[0].Annotations.Present {
 		t.Fatalf("missing SDK annotations were marked present: %#v", changed.Tools[0].Annotations)
 	}
@@ -69,24 +65,22 @@ func TestBuildToolSnapshotCanonicalHashAndMetadata(t *testing.T) {
 }
 
 func TestBuildToolSnapshotRejectsDuplicateAndInvalidSchema(t *testing.T) {
-	if _, err := buildToolSnapshot("demo", 1, []*sdkmcp.Tool{
+	if _, err := buildToolSnapshotWithDescription("demo", 1, "", []*sdkmcp.Tool{
 		{Name: "same", InputSchema: map[string]any{}},
 		{Name: "same", InputSchema: map[string]any{}},
 	}); err == nil {
 		t.Fatal("duplicate tool names were accepted")
 	}
-	if _, err := buildToolSnapshot("demo", 1, []*sdkmcp.Tool{{Name: "bad", InputSchema: []any{"not", "object"}}}); err == nil {
+	if _, err := buildToolSnapshotWithDescription("demo", 1, "", []*sdkmcp.Tool{{Name: "bad", InputSchema: []any{"not", "object"}}}); err == nil {
 		t.Fatal("non-object input schema was accepted")
 	}
 }
 
 func TestClientToolsReturnsCopySafeProjection(t *testing.T) {
-	snapshot, err := buildToolSnapshot("demo", 1, []*sdkmcp.Tool{{
+	snapshot, err := buildToolSnapshotWithDescription("demo", 1, "", []*sdkmcp.Tool{{
 		Name: "safe", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"value": map[string]any{"type": "string"}}},
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	client := NewClient("demo", ServerConfig{})
 	client.snapshot.Store(snapshot)
 	first := client.Tools()
@@ -203,9 +197,7 @@ func TestNormalizeCatalogueIdentitiesBoundsLongFlattenedNames(t *testing.T) {
 func TestNamespaceDescriptionUsesMetadataAndSmallUTF8SafeCap(t *testing.T) {
 	description := strings.Repeat("é", MaxNamespaceDescriptionBytes)
 	snapshot, err := buildToolSnapshotWithDescription("demo", 1, description, []*sdkmcp.Tool{{Name: "lookup", InputSchema: map[string]any{}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tool := normalizeCatalogueIdentities([]CatalogTool{namespaceCatalogTool("demo", snapshot.NamespaceDescription, snapshot.Tools[0])})[0]
 	if len(tool.NamespaceDescription) != MaxNamespaceDescriptionBytes || !utf8.ValidString(tool.NamespaceDescription) {
 		t.Fatalf("description bytes=%d valid=%v", len(tool.NamespaceDescription), utf8.ValidString(tool.NamespaceDescription))

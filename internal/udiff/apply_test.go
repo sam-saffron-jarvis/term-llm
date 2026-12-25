@@ -1,9 +1,29 @@
 package udiff
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+// Apply applies the hunks to the given content and returns the modified content.
+// Returns an error on the first failed hunk (strict mode).
+func Apply(content string, hunks []Hunk) (string, error) {
+	lines := strings.Split(content, "\n")
+
+	// Apply hunks in order
+	for i, hunk := range hunks {
+		var err error
+		lines, err = applyHunk(lines, hunk)
+		if err != nil {
+			return "", fmt.Errorf("hunk %d: %w", i+1, err)
+		}
+	}
+
+	return strings.Join(lines, "\n"), nil
+}
 
 // === Basic Operations ===
 
@@ -22,9 +42,7 @@ func TestApplySimpleReplace(t *testing.T) {
 	}}
 
 	result, err := Apply(content, hunks)
-	if err != nil {
-		t.Fatalf("Apply failed: %v", err)
-	}
+	must.NoErr(t, err, "Apply failed")
 
 	expected := `func Add(a, b int) int {
     return a + b + 1
@@ -49,9 +67,7 @@ func TestApplyAddLines(t *testing.T) {
 	}}
 
 	result, err := Apply(content, hunks)
-	if err != nil {
-		t.Fatalf("Apply failed: %v", err)
-	}
+	must.NoErr(t, err, "Apply failed")
 
 	expected := `func Foo() {
     doSomething()
@@ -80,9 +96,7 @@ func TestApplyRemoveLines(t *testing.T) {
 	}}
 
 	result, err := Apply(content, hunks)
-	if err != nil {
-		t.Fatalf("Apply failed: %v", err)
-	}
+	must.NoErr(t, err, "Apply failed")
 
 	expected := `func Foo() {
     line1()
@@ -120,9 +134,7 @@ func Other() {
 	}}
 
 	result, err := Apply(content, hunks)
-	if err != nil {
-		t.Fatalf("Apply failed: %v", err)
-	}
+	must.NoErr(t, err, "Apply failed")
 
 	if !strings.Contains(result, "newImpl()") {
 		t.Error("expected result to contain newImpl()")
@@ -162,9 +174,7 @@ func TestApplyElisionFunctionBody(t *testing.T) {
 	}}
 
 	result, err := Apply(content, hunks)
-	if err != nil {
-		t.Fatalf("Apply failed: %v", err)
-	}
+	must.NoErr(t, err, "Apply failed")
 
 	expected := `func Process(items []Item) error {
     return newProcess(items)
@@ -209,9 +219,7 @@ func Second() {
 	}
 
 	result, err := Apply(content, hunks)
-	if err != nil {
-		t.Fatalf("Apply failed: %v", err)
-	}
+	must.NoErr(t, err, "Apply failed")
 
 	if !strings.Contains(result, "new1()") {
 		t.Error("expected result to contain new1()")
@@ -251,9 +259,7 @@ func Other() {
 	}}
 
 	result, err := Apply(content, hunks)
-	if err != nil {
-		t.Fatalf("Apply failed: %v", err)
-	}
+	must.NoErr(t, err, "Apply failed")
 
 	// func Other should still exist
 	if !strings.Contains(result, "func Other()") {
@@ -292,9 +298,7 @@ func After() {}`
 	}}
 
 	result, err := Apply(content, hunks)
-	if err != nil {
-		t.Fatalf("Apply failed: %v", err)
-	}
+	must.NoErr(t, err, "Apply failed")
 
 	if !strings.Contains(result, "shallow()") {
 		t.Error("expected shallow() in result")
@@ -329,9 +333,7 @@ func Next() {}`
 	}}
 
 	result, err := Apply(content, hunks)
-	if err != nil {
-		t.Fatalf("Apply failed: %v", err)
-	}
+	must.NoErr(t, err, "Apply failed")
 
 	if !strings.Contains(result, "replaced()") {
 		t.Error("expected replaced() in result")
@@ -365,9 +367,7 @@ func Keep() {}`
 	}}
 
 	result, err := Apply(content, hunks)
-	if err != nil {
-		t.Fatalf("Apply failed: %v", err)
-	}
+	must.NoErr(t, err, "Apply failed")
 
 	if !strings.Contains(result, "new()") {
 		t.Error("expected new() in result")
@@ -402,9 +402,7 @@ func ProcessItems() {
 	}}
 
 	result, err := Apply(content, hunks)
-	if err != nil {
-		t.Fatalf("Apply failed: %v", err)
-	}
+	must.NoErr(t, err, "Apply failed")
 
 	// First function should remain unchanged
 	if !strings.Contains(result, "first()") {
@@ -459,9 +457,7 @@ func Do() {
 	}}
 
 	result, err := Apply(content, hunks)
-	if err != nil {
-		t.Fatalf("Apply failed: %v", err)
-	}
+	must.NoErr(t, err, "Apply failed")
 
 	// First match should be replaced
 	if !strings.Contains(result, "replaced()") {
@@ -489,9 +485,7 @@ func TestApplyWhitespaceTolerance(t *testing.T) {
 	}}
 
 	result, err := Apply(content, hunks)
-	if err != nil {
-		t.Fatalf("Apply failed: %v", err)
-	}
+	must.NoErr(t, err, "Apply failed")
 
 	if !strings.Contains(result, "baz()") {
 		t.Error("expected baz() in result with whitespace tolerance")
@@ -534,9 +528,7 @@ func Third() {
 	}
 
 	result, err := Apply(content, hunks)
-	if err != nil {
-		t.Fatalf("Apply failed: %v", err)
-	}
+	must.NoErr(t, err, "Apply failed")
 
 	if !strings.Contains(result, "newA()") {
 		t.Error("expected newA() in result")
@@ -565,63 +557,13 @@ line3`
 	}
 
 	result, err := Apply(content, hunks)
-	if err != nil {
-		t.Fatalf("Apply failed: %v", err)
-	}
+	must.NoErr(t, err, "Apply failed")
 
 	expected := `line1
 LINE2
 line3`
 	if result != expected {
 		t.Errorf("unexpected result:\n%s\n\nexpected:\n%s", result, expected)
-	}
-}
-
-// === ApplyFileDiffs Tests ===
-
-func TestApplyFileDiffs(t *testing.T) {
-	files := map[string]string{
-		"a.go": "func A() { old() }",
-		"b.go": "func B() { keep() }",
-	}
-
-	diffs := []FileDiff{{
-		Path: "a.go",
-		Hunks: []Hunk{{
-			Context: "func A",
-			Lines: []Line{
-				{Type: Remove, Content: "func A() { old() }"},
-				{Type: Add, Content: "func A() { new() }"},
-			},
-		}},
-	}}
-
-	result, err := ApplyFileDiffs(files, diffs)
-	if err != nil {
-		t.Fatalf("ApplyFileDiffs failed: %v", err)
-	}
-
-	if result["a.go"] != "func A() { new() }" {
-		t.Errorf("a.go not updated: %s", result["a.go"])
-	}
-	if result["b.go"] != "func B() { keep() }" {
-		t.Errorf("b.go should be unchanged: %s", result["b.go"])
-	}
-}
-
-func TestApplyFileDiffsFileNotFound(t *testing.T) {
-	files := map[string]string{
-		"a.go": "content",
-	}
-
-	diffs := []FileDiff{{
-		Path:  "nonexistent.go",
-		Hunks: []Hunk{},
-	}}
-
-	_, err := ApplyFileDiffs(files, diffs)
-	if err == nil {
-		t.Error("expected error for missing file")
 	}
 }
 
@@ -686,18 +628,14 @@ func main() {
 }`
 
 	files, err := Parse(diff)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	must.NoErr(t, err, "Parse failed")
 
 	if len(files) != 1 {
 		t.Fatalf("expected 1 file, got %d", len(files))
 	}
 
 	result, err := Apply(content, files[0].Hunks)
-	if err != nil {
-		t.Fatalf("Apply failed: %v", err)
-	}
+	must.NoErr(t, err, "Apply failed")
 
 	if !strings.Contains(result, "return x * 2") {
 		t.Error("expected new implementation")

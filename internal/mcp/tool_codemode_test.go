@@ -5,7 +5,22 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+// NewMCPTool creates a new MCP tool wrapper from the legacy projected shape.
+func NewMCPTool(manager *Manager, spec ToolSpec) *MCPTool {
+	return &MCPTool{
+		manager: manager,
+		toolSpec: core.ToolSpec{
+			Name:        spec.Name,
+			Description: spec.Description,
+			Schema:      spec.Schema,
+		},
+	}
+}
 
 // makeCatalogTool builds a minimal CatalogTool for use in CodeModeIdentity tests.
 // server and originalName are the per-server identity; the flattened Name uses
@@ -91,9 +106,7 @@ func TestCodeModeIdentity_CatalogueTool_Present(t *testing.T) {
 	}
 
 	spec, hash, err := tool.CodeModeIdentity(context.Background())
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if hash != wantHash {
 		t.Errorf("hash = %q, want %q", hash, wantHash)
 	}
@@ -167,9 +180,7 @@ func TestCodeModeIdentity_LegacyTool_Present(t *testing.T) {
 	})
 
 	spec, hash, err := legacyTool.CodeModeIdentity(context.Background())
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	// The aggregate SchemaHash is recomputed by finalizeCatalogTool from the
 	// actual schema; verify it is non-empty rather than a fixed value.
 	if hash == "" {

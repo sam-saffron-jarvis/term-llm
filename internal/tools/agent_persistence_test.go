@@ -12,6 +12,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 type persistentLifecycleRunner struct {
@@ -24,9 +26,7 @@ func (r *persistentLifecycleRunner) AgentRunStore() session.AgentRunStore { retu
 func TestAgentCollectAcrossTurnStoreHandles(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sessions.db")
 	firstStore, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	child := &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}
 	firstTool := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2}, 0)
 	firstTool.SetRunner(&persistentLifecycleRunner{lifecycleRunner: child, store: firstStore})
@@ -34,17 +34,9 @@ func TestAgentCollectAcrossTurnStoreHandles(t *testing.T) {
 	first := lifecycleResult(t, lifecycleCall(t, firstTool, ctx, `{"agent_name":"developer","prompt":"work","wait":0}`))
 	<-child.entered
 	close(child.release)
-	if err := firstTool.Drain(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := firstStore.Close(); err != nil {
-		t.Fatal(err)
-	}
-	secondStore, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer secondStore.Close()
+	must.NoErr(t, firstTool.Drain(ctx))
+	must.NoErr(t, firstStore.Close())
+	secondStore := sessiontest.Open(t, path)
 	secondTool := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2}, 0)
 	secondTool.SetRunner(&persistentLifecycleRunner{lifecycleRunner: &lifecycleRunner{}, store: secondStore})
 	out := lifecycleCall(t, &agentControlTool{name: WaitAgentToolName, spawn: secondTool}, ctx, `{"agent_ids":["`+first.AgentID+`"],"max_wait":0}`)
@@ -75,11 +67,7 @@ func (r *budgetRecordingRunner) ContinueAgent(ctx context.Context, id, name, ins
 
 func TestAgentLifecycleQueuedShutdownRestartsFreshAfterReload(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer store.Close()
+		store := sessiontest.New(t)
 		runner := &persistentLifecycleRunner{lifecycleRunner: &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}, store: store}
 		firstTool := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2}, 0)
 		firstTool.SetRunner(runner)
@@ -96,9 +84,7 @@ func TestAgentLifecycleQueuedShutdownRestartsFreshAfterReload(t *testing.T) {
 		if queued.Status != "queued" {
 			t.Fatalf("queued = %+v", queued)
 		}
-		if err := firstTool.Shutdown(context.Background()); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, firstTool.Shutdown(context.Background()))
 		lifecycleCall(t, wait, ctx, `{"agent_ids":["`+first.AgentID+`"],"max_wait":0}`)
 		after, err := store.GetAgentRun(ctx, first.AgentID)
 		if err != nil || after.CollectedAt.IsZero() {
@@ -135,9 +121,7 @@ func TestAgentLifecycleQueuedShutdownRestartsFreshAfterReload(t *testing.T) {
 			t.Fatalf("queued child budget = %d, want 0 from resuming parent", got)
 		}
 		close(fresh.release)
-		if err := replacement.Drain(context.Background()); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, replacement.Drain(context.Background()))
 		fresh.mu.Lock()
 		defer fresh.mu.Unlock()
 		if fresh.calls != 1 || fresh.resumed != 0 {
@@ -148,11 +132,7 @@ func TestAgentLifecycleQueuedShutdownRestartsFreshAfterReload(t *testing.T) {
 
 func TestAgentLifecycleReloadListInterruptedAndResume(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer store.Close()
+		store := sessiontest.New(t)
 		runner := &persistentLifecycleRunner{lifecycleRunner: &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}, store: store}
 		firstTool := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2, DefaultTimeout: 300}, 0)
 		firstTool.SetRunner(runner)
@@ -165,9 +145,7 @@ func TestAgentLifecycleReloadListInterruptedAndResume(t *testing.T) {
 		if err != nil || !before.CollectedAt.IsZero() {
 			t.Fatalf("running agent collected: %+v, %v", before, err)
 		}
-		if err := firstTool.Shutdown(context.Background()); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, firstTool.Shutdown(context.Background()))
 		// The resuming parent's allowlist no longer names developer; an existing
 		// child is still resumable while the parent's depth budget permits it.
 		replacement := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2, DefaultTimeout: 300, AllowedAgents: []string{"codebase"}}, 0)
@@ -201,9 +179,7 @@ func TestAgentLifecycleReloadListInterruptedAndResume(t *testing.T) {
 func TestCompletedAgentNextIsFinal(t *testing.T) {
 	out := agentOutput(session.AgentRun{ID: "child", Status: "completed", Output: "answer"})
 	var result SpawnAgentResult
-	if err := json.Unmarshal([]byte(out.Content), &result); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(out.Content), &result))
 	if !result.Resumable || result.Output != "answer" || !strings.Contains(result.Next, "result is final") || strings.Contains(result.Next, `"continue"`) {
 		t.Fatalf("completed result = %+v", result)
 	}
@@ -223,11 +199,7 @@ func (r *admissionRetryRunner) ContinueAgent(ctx context.Context, id, name, inst
 }
 
 func TestContinueAgentAdmissionFailurePreservesResumableRecord(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	child := &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}
 	runner := &admissionRetryRunner{persistentLifecycleRunner: &persistentLifecycleRunner{lifecycleRunner: child, store: store}}
 	spawn := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2, DefaultTimeout: 5}, 0)

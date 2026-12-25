@@ -15,12 +15,15 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/serve/liveclient"
+	"github.com/term-llm/term-llm/internal/app/serve/liveprogress"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/linkeddevices"
 	"github.com/term-llm/term-llm/internal/live"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/mcp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 type linkedLiveTestProvider struct {
@@ -76,9 +79,7 @@ func TestLinkedLiveTurnChecksMCPBeforeCallingProvider(t *testing.T) {
 	s := newTestServeServer()
 	defer s.sessionMgr.Close()
 	rt, _, err := s.runtimeForRequest(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	private := map[string]mcp.ServerConfig{"not-shared": {Type: "http", URL: "https://private.example/mcp"}}
 	writeServeMCPConfig(t, private)
 	rt.mcpManager = mcp.NewManagerWithConfig(&mcp.Config{Servers: private})
@@ -87,10 +88,9 @@ func TestLinkedLiveTurnChecksMCPBeforeCallingProvider(t *testing.T) {
 	record.linkedOwner = linkeddevices.NewLiveOwner(linkedLiveRequest(http.MethodPost, "/v1/live/sessions", "", "peer", ctx))
 	d := &serveLiveDelegator{server: s, live: record}
 	run, err := d.startDelegatedRun(rt, id, "", []core.Message{core.UserText("hello")}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = d.streamRun(ctx, run, func(live.DelegationChunk) {})
+	must.NoErr(t, err)
+	emit := func(live.DelegationChunk) {}
+	err = d.streamRunProgress(ctx, run, emit, liveprogress.New(emit, time.Now))
 	if err == nil || !strings.Contains(err.Error(), "not shared") {
 		t.Fatalf("delegation: %v", err)
 	}
@@ -116,8 +116,7 @@ func TestLinkedLiveStartRejectsInvalidDeclarationsAndUnsupportedTransport(t *tes
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			srv, _, provider := newLinkedLiveTestServer(t, test.provider)
-			response := httptest.NewRecorder()
-			srv.handleLiveSessions(response, linkedLiveRequest(http.MethodPost, "/v1/live/sessions", test.body, "device-a", test.lifetime))
+			response := webtest.Serve(srv.handleLiveSessions, linkedLiveRequest(http.MethodPost, "/v1/live/sessions", test.body, "device-a", test.lifetime))
 			if response.Code != test.want || provider.starts != 0 || len(srv.liveSessions) != 0 {
 				t.Fatalf("start = %d %s, provider starts = %d", response.Code, response.Body.String(), provider.starts)
 			}
@@ -132,8 +131,7 @@ func TestLinkedLiveWebRTCStartPreservesProviderPath(t *testing.T) {
 			lifetime, revoke := context.WithCancel(context.Background())
 			defer revoke()
 			body, _ := json.Marshal(liveStartRequest{SessionID: "linked-rtc", SDP: browserOffer, AudioTransport: transport})
-			response := httptest.NewRecorder()
-			srv.handleLiveSessions(response, linkedLiveRequest(http.MethodPost, "/v1/live/sessions", string(body), "device-a", lifetime))
+			response := webtest.Serve(srv.handleLiveSessions, linkedLiveRequest(http.MethodPost, "/v1/live/sessions", string(body), "device-a", lifetime))
 			var started map[string]any
 			_ = json.Unmarshal(response.Body.Bytes(), &started)
 			if response.Code != http.StatusOK || started["transport"] != "webrtc" || started["delegation_mode"] != "server" || provider.starts != 1 {
@@ -161,12 +159,9 @@ func TestLinkedLiveCapabilityReflectsReadinessAndTransport(t *testing.T) {
 					provider.readyErr = errors.New("fake unavailable")
 				}
 				owner := srv.liveCapability(context.Background())
-				response := httptest.NewRecorder()
-				srv.handleCapabilities(response, linkedLiveRequest(http.MethodGet, "/v1/capabilities", "", "device-a", context.Background()))
+				response := webtest.Serve(srv.handleCapabilities, linkedLiveRequest(http.MethodGet, "/v1/capabilities", "", "device-a", context.Background()))
 				var payload map[string]any
-				if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, json.Unmarshal(response.Body.Bytes(), &payload))
 				caps := payload["live"].(map[string]any)
 				linked := payload["linked_devices"].(map[string]any)
 				if caps["enabled"] != (state == "ready") || linked["voice"] != caps["enabled"] || caps["transport"] != owner["transport"] || caps["provider"] != owner["provider"] || !reflect.DeepEqual(caps["delegation_modes"], []any{"server", "client"}) {
@@ -184,17 +179,14 @@ func TestLinkedLiveHandlerBoundariesDenyOwnerAndOtherDeviceCalls(t *testing.T) {
 		if owner != "" {
 			record.linkedOwner = linkeddevices.NewLiveOwner(linkedLiveRequest(http.MethodPost, "/v1/live/sessions", "", owner, context.Background()))
 		}
-		if err := srv.registerLiveSession(record); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, srv.registerLiveSession(record))
 		for path, method := range map[string]string{
 			"": http.MethodDelete, "/events": http.MethodGet, "/audio/output": http.MethodGet,
 			"/audio/input": http.MethodPost, "/diagnostics": http.MethodPost,
 			"/text": http.MethodPost, "/session": http.MethodPost,
 			"/client_tools": http.MethodPost, "/tool_calls/r1/result": http.MethodPost, "/delegations/d1/result": http.MethodPost,
 		} {
-			response := httptest.NewRecorder()
-			srv.httpHandler().ServeHTTP(response, linkedLiveRequest(method, "/chat/v1/live/sessions/"+record.id+path, `{}`, "device-a", context.Background()))
+			response := webtest.Serve(srv.httpHandler().ServeHTTP, linkedLiveRequest(method, "/chat/v1/live/sessions/"+record.id+path, `{}`, "device-a", context.Background()))
 			if response.Code != http.StatusNotFound {
 				t.Fatalf("other owner %q %s = %d %s", owner, path, response.Code, response.Body.String())
 			}
@@ -205,11 +197,8 @@ func TestLinkedLiveHandlerBoundariesDenyOwnerAndOtherDeviceCalls(t *testing.T) {
 		// Ordinary owner authentication and control remain unchanged.
 		r := httptest.NewRequest(http.MethodDelete, "/chat/v1/live/sessions/"+record.id, nil)
 		r.Header.Set("Authorization", "Bearer test-owner-token")
-		response := httptest.NewRecorder()
-		srv.httpHandler().ServeHTTP(response, r)
-		if response.Code != http.StatusOK {
-			t.Fatalf("owner stop = %d %s", response.Code, response.Body.String())
-		}
+		response := webtest.Serve(srv.httpHandler().ServeHTTP, r)
+		webtest.Status(t, response, http.StatusOK, "owner stop")
 	}
 }
 
@@ -221,8 +210,7 @@ func TestLinkedLiveHandlerBoundariesDenyWebSocketAndAliases(t *testing.T) {
 		"/live_bad.id/text", "/live_%6fwn/text",
 	} {
 		for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
-			response := httptest.NewRecorder()
-			srv.httpHandler().ServeHTTP(response, linkedLiveRequest(method, "/chat/v1/live/sessions"+path, `{}`, "device-a", context.Background()))
+			response := webtest.Serve(srv.httpHandler().ServeHTTP, linkedLiveRequest(method, "/chat/v1/live/sessions"+path, `{}`, "device-a", context.Background()))
 			if response.Code != http.StatusForbidden {
 				t.Errorf("%s %s = %d %s", method, path, response.Code, response.Body.String())
 			}
@@ -244,9 +232,7 @@ func TestLinkedLiveHTTPPCMLifecycle(t *testing.T) {
 			client := ts.Client()
 			client.Timeout = 5 * time.Second
 			start, err := client.Post(ts.URL+"/chat/v1/live/sessions", "application/json", strings.NewReader(`{"session_id":"linked-pcm","audio_transport":"http_pcm","client_tools":[]}`))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var started struct {
 				ID              string `json:"live_id"`
 				Transport       string `json:"transport"`
@@ -262,9 +248,7 @@ func TestLinkedLiveHTTPPCMLifecycle(t *testing.T) {
 			post := func(path, body string, want int) {
 				t.Helper()
 				response, err := client.Post(base+path, "application/octet-stream", strings.NewReader(body))
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer response.Body.Close()
 				if response.StatusCode != want {
 					data, _ := io.ReadAll(response.Body)
@@ -274,9 +258,7 @@ func TestLinkedLiveHTTPPCMLifecycle(t *testing.T) {
 			post("/audio/input", "\x01\x00", http.StatusConflict)
 			// Query parameters do not substitute for the one-use header capability.
 			bad, err := client.Get(base + "/audio/output?token=" + started.AudioCapability)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			bad.Body.Close()
 			if bad.StatusCode != http.StatusUnauthorized {
 				t.Fatalf("query capability status = %d", bad.StatusCode)
@@ -284,9 +266,7 @@ func TestLinkedLiveHTTPPCMLifecycle(t *testing.T) {
 			r, _ := http.NewRequest(http.MethodGet, base+"/audio/output", nil)
 			r.Header.Set("X-Term-LLM-Live-Audio-Capability", started.AudioCapability)
 			output, err := client.Do(r)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer output.Body.Close()
 			if output.StatusCode != http.StatusOK {
 				t.Fatalf("output = %d", output.StatusCode)
@@ -297,9 +277,7 @@ func TestLinkedLiveHTTPPCMLifecycle(t *testing.T) {
 				t.Fatalf("first audio event = %q", event)
 			}
 			second, err := client.Do(r.Clone(context.Background()))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			second.Body.Close()
 			if second.StatusCode != http.StatusUnauthorized {
 				t.Fatalf("reused audio token = %d", second.StatusCode)
@@ -321,17 +299,13 @@ func TestLinkedLiveHTTPPCMLifecycle(t *testing.T) {
 			var frame struct {
 				Audio string `json:"audio"`
 			}
-			if err := json.Unmarshal([]byte(data), &frame); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal([]byte(data), &frame))
 			decoded, err := base64.StdEncoding.DecodeString(frame.Audio)
 			if err != nil || string(decoded) != "\x03\x00\x04\x00" {
 				t.Fatalf("output PCM = %v, err = %v", decoded, err)
 			}
 			events, err := client.Get(base + "/events")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer events.Body.Close()
 			if events.StatusCode != http.StatusOK {
 				t.Fatalf("events = %d", events.StatusCode)
@@ -351,9 +325,7 @@ func TestLinkedLiveHTTPPCMLifecycle(t *testing.T) {
 			} else {
 				stop, _ := http.NewRequest(http.MethodDelete, base, nil)
 				response, err := client.Do(stop)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				response.Body.Close()
 				if response.StatusCode != http.StatusOK {
 					t.Fatalf("stop = %d", response.StatusCode)
@@ -383,8 +355,7 @@ func TestLinkedLiveRevocationCancelsProviderStartup(t *testing.T) {
 	}
 	finished := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
-		response := httptest.NewRecorder()
-		srv.handleLiveSessions(response, linkedLiveRequest(http.MethodPost, "/v1/live/sessions", `{"audio_transport":"http_pcm"}`, "device-a", lifetime))
+		response := webtest.Serve(srv.handleLiveSessions, linkedLiveRequest(http.MethodPost, "/v1/live/sessions", `{"audio_transport":"http_pcm"}`, "device-a", lifetime))
 		finished <- response
 	}()
 	select {
@@ -413,8 +384,7 @@ func TestLinkedLiveClientToolAndDelegationResults(t *testing.T) {
 			if mode == "client" {
 				body = `{"session_id":"linked-tools","audio_transport":"http_pcm","delegation_mode":"client","delegation_context":"phone tools"}`
 			}
-			w := httptest.NewRecorder()
-			srv.handleLiveSessions(w, linkedLiveRequest(http.MethodPost, "/v1/live/sessions", body, "phone", lifetime))
+			w := webtest.Serve(srv.handleLiveSessions, linkedLiveRequest(http.MethodPost, "/v1/live/sessions", body, "phone", lifetime))
 			var started map[string]any
 			if err := json.Unmarshal(w.Body.Bytes(), &started); err != nil || w.Code != http.StatusOK || started["delegation_mode"] != mode {
 				t.Fatalf("start = %d %s: %v", w.Code, w.Body.String(), err)
@@ -425,8 +395,7 @@ func TestLinkedLiveClientToolAndDelegationResults(t *testing.T) {
 			}
 			post := func(device, path, body string, want int) {
 				t.Helper()
-				response := httptest.NewRecorder()
-				srv.httpHandler().ServeHTTP(response, linkedLiveRequest(http.MethodPost, "/chat/v1/live/sessions/"+record.id+path, body, device, lifetime))
+				response := webtest.Serve(srv.httpHandler().ServeHTTP, linkedLiveRequest(http.MethodPost, "/chat/v1/live/sessions/"+record.id+path, body, device, lifetime))
 				if response.Code != want {
 					t.Fatalf("peer %s %s = %d %s", device, path, response.Code, response.Body.String())
 				}
@@ -445,9 +414,7 @@ func TestLinkedLiveClientToolAndDelegationResults(t *testing.T) {
 				done, err = record.beginClientDelegation("round", "linked-tools", "ping the phone")
 				action, answer = "/delegations/round/result", `{"output":"pong"}`
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			post("other-phone", action, answer, http.StatusNotFound)
 			post("phone", action, answer, http.StatusOK)
 			select {

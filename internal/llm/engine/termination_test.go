@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type terminationRecordingLogger struct{ events []core.Event }
@@ -29,18 +30,14 @@ func TestEngineLogsProviderTerminationReason(t *testing.T) {
 				req := core.Request{Messages: []core.Message{core.UserText("hi")}}
 				if mode != "simple" {
 					tool := guardianRecordingTool{}
-					if err := registry.Register(tool); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, registry.Register(tool))
 					req.Tools = []core.ToolSpec{tool.Spec()}
 				}
 				engine := NewEngine(provider, registry)
 				logger := &terminationRecordingLogger{}
 				engine.SetDebugLogger(logger)
 				s, err := engine.Stream(context.Background(), req)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer s.Close()
 				done := 0
 				for {
@@ -48,9 +45,7 @@ func TestEngineLogsProviderTerminationReason(t *testing.T) {
 					if err == io.EOF {
 						break
 					}
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					if event.Type == core.EventError {
 						t.Fatal(event.Err)
 					}

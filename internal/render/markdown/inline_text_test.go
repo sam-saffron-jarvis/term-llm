@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"unicode"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 var controlEntityPayloads = []struct {
@@ -58,9 +60,7 @@ func TestANSIRenderSanitizesEntityTerminalControls(t *testing.T) {
 				t.Run(name, func(t *testing.T) {
 					config := Config{Palette: palette, Width: 200}
 					got, err := RenderString("before"+payload.source+" after", config)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					// Strip only renderer SGR, not arbitrary terminal sequences:
 					// a general ANSI stripper would hide the injection under test.
 					plain := testANSIEscapeRe.ReplaceAllString(got, "")
@@ -98,13 +98,9 @@ func TestANSIRenderEntitySanitizationPreservesMarkdown(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			config := Config{Palette: testPalette, Width: 80}
 			got, err := RenderString(tc.source, config)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			want, err := RenderString(tc.clean, config)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if got != want {
 				t.Fatalf("RenderString() = %q, want %q", got, want)
 			}
@@ -154,9 +150,7 @@ func TestANSIRenderPreservesLiteralCodeEntities(t *testing.T) {
 	} {
 		t.Run(source, func(t *testing.T) {
 			got, err := RenderString(source, Config{Palette: testPalette, Width: 100})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if plain := testANSIEscapeRe.ReplaceAllString(got, ""); !strings.Contains(plain, literal) {
 				t.Fatalf("literal code entities changed: %q", got)
 			}

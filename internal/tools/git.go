@@ -18,11 +18,6 @@ func GetGitRepoID(root string) string {
 	return gitidentity.GetGitRepoID(root)
 }
 
-// IsPathInRepo checks if the given path is under the specified repository root.
-func IsPathInRepo(path, repoRoot string) bool {
-	return gitidentity.IsPathInRepo(path, repoRoot)
-}
-
 // GetRelativePath returns the path relative to the repo root, or the original path if not in repo.
 func GetRelativePath(path, repoRoot string) string {
 	return gitidentity.GetRelativePath(path, repoRoot)

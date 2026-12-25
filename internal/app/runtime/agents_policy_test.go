@@ -7,6 +7,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/agents"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMCPPolicySearchPathReferenceCannotBecomeTrustedOnResume(t *testing.T) {
@@ -14,47 +15,31 @@ func TestMCPPolicySearchPathReferenceCannotBecomeTrustedOnResume(t *testing.T) {
 	t.Chdir(t.TempDir())
 	// A relative search root must still persist an unambiguous path reference.
 	searchDir := filepath.Join("search", "foo")
-	if err := os.MkdirAll(searchDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(searchDir, "agent.yaml"), []byte("name: migration-data\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(searchDir, 0700))
+	must.NoErr(t, os.WriteFile(filepath.Join(searchDir, "agent.yaml"), []byte("name: migration-data\n"), 0600))
 	cfg := &config.Config{Agents: config.AgentsConfig{SearchPaths: []string{"search"}}}
 	agent, err := LoadAgent("foo", cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	reference := agents.Reference(agent)
 	if !filepath.IsAbs(reference) || agents.PolicyIdentity(agent) != "" {
 		t.Fatalf("untrusted reference=%q identity=%q", reference, agents.PolicyIdentity(agent))
 	}
 	userRoot, err := agents.GetUserAgentsDir()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	userDir := filepath.Join(userRoot, "foo")
-	if err := os.MkdirAll(userDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(userDir, "agent.yaml"), []byte("name: foo\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(userDir, 0700))
+	must.NoErr(t, os.WriteFile(filepath.Join(userDir, "agent.yaml"), []byte("name: foo\n"), 0600))
 	trusted, err := LoadAgent("foo", cfg)
 	if err != nil || agents.PolicyIdentity(trusted) != "foo" {
 		t.Fatalf("user agent not trusted: %v, %v", trusted, err)
 	}
 	resumed, err := LoadPersistedAgent(reference, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if resumed.Name != "migration-data" || agents.Reference(resumed) != reference || agents.PolicyIdentity(resumed) != "" {
 		t.Fatalf("search path acquired identity: %+v", resumed)
 	}
 	// Legacy ambiguous names cannot acquire trust while resolving to a search path.
-	if err := os.RemoveAll(userDir); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.RemoveAll(userDir))
 	legacy, err := LoadPersistedAgent("foo", cfg)
 	if err != nil || agents.PolicyIdentity(legacy) != "" || agents.Reference(legacy) != reference {
 		t.Fatalf("legacy reference failed: %+v %v", legacy, err)

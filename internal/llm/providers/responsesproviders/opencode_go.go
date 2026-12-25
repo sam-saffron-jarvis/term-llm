@@ -98,10 +98,6 @@ func latestOpenCodeGoCatalog() *opencodeGoModelCatalog {
 	return openCodeGoCatalogs.latest
 }
 
-func NewOpenCodeGoProvider(apiKey, model string) *OpenCodeGoProvider {
-	return NewOpenCodeGoProviderWithBaseURL(apiKey, model, "")
-}
-
 // NewOpenCodeGoProviderWithBaseURL creates an OpenCode Go provider using an
 // optional compatible proxy base URL.
 func NewOpenCodeGoProviderWithBaseURL(apiKey, model, baseURL string) *OpenCodeGoProvider {

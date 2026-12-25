@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/session/promptnav"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCompactionMessagePredicates(t *testing.T) {
@@ -40,53 +41,33 @@ func TestCompactionMessagePredicates(t *testing.T) {
 	}
 }
 
-func newContextStateTestStore(t *testing.T) Store {
-	t.Helper()
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	return store
-}
-
 func seedContextStateSession(t *testing.T, ctx context.Context, store Store) *Session {
 	t.Helper()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "model", CreatedAt: time.Now(), UpdatedAt: time.Now(), CompactionSeq: -1, LastTotalTokens: 999, LastMessageCount: 42, LastContextWindow: 2048}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 	msgs := []core.Message{
 		core.SystemText("system"),
 		core.UserText("old user"),
 		core.AssistantText("old assistant"),
 	}
 	for _, msg := range msgs {
-		if err := store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, msg, -1)); err != nil {
-			t.Fatalf("AddMessage: %v", err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, msg, -1)), "AddMessage")
 	}
 	return sess
 }
 
 func TestLoadActiveMessagesUsesCompactionBoundary(t *testing.T) {
 	ctx := context.Background()
-	store := newContextStateTestStore(t)
+	store := openTestStore(t, ":memory:")
 	sess := seedContextStateSession(t, ctx, store)
 
 	compactRows := []Message{*NewMessage(sess.ID, core.UserText("summary"), -1), *NewMessage(sess.ID, core.AssistantText("ack"), -1)}
-	if err := store.CompactMessages(ctx, sess.ID, compactRows); err != nil {
-		t.Fatalf("CompactMessages: %v", err)
-	}
+	must.NoErr(t, store.CompactMessages(ctx, sess.ID, compactRows), "CompactMessages")
 	refreshed, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
+	must.NoErr(t, err, "Get")
 
 	active, err := LoadActiveMessages(ctx, store, refreshed)
-	if err != nil {
-		t.Fatalf("LoadActiveMessages: %v", err)
-	}
+	must.NoErr(t, err, "LoadActiveMessages")
 	if len(active) != 2 || active[0].TextContent != "summary" || active[1].TextContent != "ack" {
 		t.Fatalf("active messages = %#v, want compacted rows only", active)
 	}
@@ -94,32 +75,24 @@ func TestLoadActiveMessagesUsesCompactionBoundary(t *testing.T) {
 
 func TestLoadActiveMessagesUsesLatestCompactionBoundary(t *testing.T) {
 	ctx := context.Background()
-	store := newContextStateTestStore(t)
+	store := openTestStore(t, ":memory:")
 	sess := seedContextStateSession(t, ctx, store)
 
-	if err := store.CompactMessages(ctx, sess.ID, []Message{
+	must.NoErr(t, store.CompactMessages(ctx, sess.ID, []Message{
 		*NewMessage(sess.ID, core.UserText("first summary"), -1),
 		*NewMessage(sess.ID, core.AssistantText("first ack"), -1),
-	}); err != nil {
-		t.Fatalf("first CompactMessages: %v", err)
-	}
+	}), "first CompactMessages")
 	first, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get first: %v", err)
-	}
+	must.NoErr(t, err, "Get first")
 	firstSeq := first.CompactionSeq
 	activeAfterFirst, err := LoadActiveMessages(ctx, store, first)
-	if err != nil {
-		t.Fatalf("LoadActiveMessages first: %v", err)
-	}
+	must.NoErr(t, err, "LoadActiveMessages first")
 	result := &engine.CompactionResult{NewMessages: []core.Message{core.UserText("second summary"), core.AssistantText("second ack")}}
 	if _, _, _, err := ApplyCompaction(ctx, store, first, activeAfterFirst, result); err != nil {
 		t.Fatalf("second ApplyCompaction: %v", err)
 	}
 	second, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get second: %v", err)
-	}
+	must.NoErr(t, err, "Get second")
 	if second.CompactionCount != 2 {
 		t.Fatalf("CompactionCount = %d, want 2", second.CompactionCount)
 	}
@@ -127,9 +100,7 @@ func TestLoadActiveMessagesUsesLatestCompactionBoundary(t *testing.T) {
 		t.Fatalf("second CompactionSeq = %d, want greater than first %d", second.CompactionSeq, firstSeq)
 	}
 	active, err := LoadActiveMessages(ctx, store, second)
-	if err != nil {
-		t.Fatalf("LoadActiveMessages second: %v", err)
-	}
+	must.NoErr(t, err, "LoadActiveMessages second")
 	if len(active) != 2 || active[0].TextContent != "second summary" || active[1].TextContent != "second ack" {
 		t.Fatalf("active after second compaction = %#v, want second compacted rows only", active)
 	}
@@ -137,13 +108,11 @@ func TestLoadActiveMessagesUsesLatestCompactionBoundary(t *testing.T) {
 
 func TestLoadActiveMessagesUsesFullHistoryWithoutBoundary(t *testing.T) {
 	ctx := context.Background()
-	store := newContextStateTestStore(t)
+	store := openTestStore(t, ":memory:")
 	sess := seedContextStateSession(t, ctx, store)
 
 	active, err := LoadActiveMessages(ctx, store, sess)
-	if err != nil {
-		t.Fatalf("LoadActiveMessages: %v", err)
-	}
+	must.NoErr(t, err, "LoadActiveMessages")
 	if len(active) != 3 {
 		t.Fatalf("len(active) = %d, want 3", len(active))
 	}
@@ -167,25 +136,15 @@ func (s *initialScrollbackCountingStore) GetMessagesFrom(ctx context.Context, se
 
 func TestLoadInitialScrollbackWithBoundaryStartsAtCompactionSeq(t *testing.T) {
 	ctx := context.Background()
-	sqliteStore, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	t.Cleanup(func() { _ = sqliteStore.Close() })
+	sqliteStore := openTestStore(t, ":memory:")
 	store := &initialScrollbackCountingStore{SQLiteStore: sqliteStore}
 	sess := seedContextStateSession(t, ctx, store)
-	if err := store.CompactMessages(ctx, sess.ID, []Message{*NewMessage(sess.ID, core.UserText("summary"), -1)}); err != nil {
-		t.Fatalf("CompactMessages: %v", err)
-	}
+	must.NoErr(t, store.CompactMessages(ctx, sess.ID, []Message{*NewMessage(sess.ID, core.UserText("summary"), -1)}), "CompactMessages")
 	refreshed, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
+	must.NoErr(t, err, "Get")
 
 	initial, idx, err := LoadInitialScrollbackWithBoundary(ctx, store, refreshed)
-	if err != nil {
-		t.Fatalf("LoadInitialScrollbackWithBoundary: %v", err)
-	}
+	must.NoErr(t, err, "LoadInitialScrollbackWithBoundary")
 	if idx != 0 {
 		t.Fatalf("idx = %d, want 0 for compacted initial tail", idx)
 	}
@@ -202,20 +161,14 @@ func TestLoadInitialScrollbackWithBoundaryStartsAtCompactionSeq(t *testing.T) {
 
 func TestLoadScrollbackWithBoundary(t *testing.T) {
 	ctx := context.Background()
-	store := newContextStateTestStore(t)
+	store := openTestStore(t, ":memory:")
 	sess := seedContextStateSession(t, ctx, store)
-	if err := store.CompactMessages(ctx, sess.ID, []Message{*NewMessage(sess.ID, core.UserText("summary"), -1)}); err != nil {
-		t.Fatalf("CompactMessages: %v", err)
-	}
+	must.NoErr(t, store.CompactMessages(ctx, sess.ID, []Message{*NewMessage(sess.ID, core.UserText("summary"), -1)}), "CompactMessages")
 	refreshed, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
+	must.NoErr(t, err, "Get")
 
 	all, idx, err := LoadScrollbackWithBoundary(ctx, store, refreshed)
-	if err != nil {
-		t.Fatalf("LoadScrollbackWithBoundary: %v", err)
-	}
+	must.NoErr(t, err, "LoadScrollbackWithBoundary")
 	if len(all) != 4 {
 		t.Fatalf("len(all) = %d, want 4", len(all))
 	}
@@ -226,18 +179,14 @@ func TestLoadScrollbackWithBoundary(t *testing.T) {
 
 func TestApplyCompactionPersistsAppendsRefreshesAndClearsEstimate(t *testing.T) {
 	ctx := context.Background()
-	store := newContextStateTestStore(t)
+	store := openTestStore(t, ":memory:")
 	sess := seedContextStateSession(t, ctx, store)
 	full, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages")
 
 	result := &engine.CompactionResult{NewMessages: []core.Message{core.UserText("compact summary"), core.AssistantText("ack")}}
 	updated, activeStart, refreshed, err := ApplyCompaction(ctx, store, sess, full, result)
-	if err != nil {
-		t.Fatalf("ApplyCompaction: %v", err)
-	}
+	must.NoErr(t, err, "ApplyCompaction")
 	if activeStart != len(full) {
 		t.Fatalf("activeStart = %d, want %d", activeStart, len(full))
 	}
@@ -251,9 +200,7 @@ func TestApplyCompactionPersistsAppendsRefreshesAndClearsEstimate(t *testing.T) 
 		t.Fatalf("context estimate = (%d,%d,%d), want cleared", refreshed.LastTotalTokens, refreshed.LastMessageCount, refreshed.LastContextWindow)
 	}
 	active, err := LoadActiveMessages(ctx, store, refreshed)
-	if err != nil {
-		t.Fatalf("LoadActiveMessages: %v", err)
-	}
+	must.NoErr(t, err, "LoadActiveMessages")
 	if len(active) != 2 || active[0].TextContent != "compact summary" {
 		t.Fatalf("persisted active = %#v, want compacted rows", active)
 	}
@@ -261,12 +208,10 @@ func TestApplyCompactionPersistsAppendsRefreshesAndClearsEstimate(t *testing.T) 
 
 func TestApplyCompactionDropsPersistedSystemAndReinjectsCurrentPrompt(t *testing.T) {
 	ctx := context.Background()
-	store := newContextStateTestStore(t)
+	store := openTestStore(t, ":memory:")
 	sess := seedContextStateSession(t, ctx, store)
 	full, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages")
 
 	result := &engine.CompactionResult{NewMessages: []core.Message{
 		core.SystemText("old compaction-time instructions"),
@@ -274,9 +219,7 @@ func TestApplyCompactionDropsPersistedSystemAndReinjectsCurrentPrompt(t *testing
 		core.AssistantText("I've reviewed the context summary. I'll continue from where we left off."),
 	}}
 	updated, activeStart, refreshed, err := ApplyCompaction(ctx, store, sess, full, result)
-	if err != nil {
-		t.Fatalf("ApplyCompaction: %v", err)
-	}
+	must.NoErr(t, err, "ApplyCompaction")
 	if activeStart != len(full) {
 		t.Fatalf("activeStart = %d, want %d", activeStart, len(full))
 	}
@@ -288,9 +231,7 @@ func TestApplyCompactionDropsPersistedSystemAndReinjectsCurrentPrompt(t *testing
 	}
 
 	active, err := LoadActiveMessages(ctx, store, refreshed)
-	if err != nil {
-		t.Fatalf("LoadActiveMessages: %v", err)
-	}
+	must.NoErr(t, err, "LoadActiveMessages")
 	if len(active) != 2 || active[0].Role != core.RoleUser || !engine.IsInternalCompactionSummaryText(active[0].TextContent) {
 		t.Fatalf("persisted active rows = %#v, want summary + ack without pinned system", active)
 	}
@@ -317,9 +258,7 @@ func TestApplyCompactionMarksRetainedRawSuffixHiddenFromDisplay(t *testing.T) {
 	}}
 
 	updated, activeStart, _, err := ApplyCompaction(context.Background(), nil, nil, full, result)
-	if err != nil {
-		t.Fatalf("ApplyCompaction: %v", err)
-	}
+	must.NoErr(t, err, "ApplyCompaction")
 	if activeStart != len(full) {
 		t.Fatalf("activeStart = %d, want %d at compacted summary", activeStart, len(full))
 	}
@@ -338,33 +277,25 @@ func TestApplyCompactionMarksRetainedRawSuffixHiddenFromDisplay(t *testing.T) {
 
 func TestLoadScrollbackWithBoundaryMarksRetainedRawSuffixHiddenFromDisplay(t *testing.T) {
 	ctx := context.Background()
-	store := newContextStateTestStore(t)
+	store := openTestStore(t, ":memory:")
 	sess := seedContextStateSession(t, ctx, store)
 	for _, msg := range []core.Message{
 		core.UserText("recent user"),
 		core.AssistantText("recent assistant"),
 	} {
-		if err := store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, msg, -1)); err != nil {
-			t.Fatalf("AddMessage recent: %v", err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, msg, -1)), "AddMessage recent")
 	}
-	if err := store.CompactMessages(ctx, sess.ID, []Message{
+	must.NoErr(t, store.CompactMessages(ctx, sess.ID, []Message{
 		*NewMessage(sess.ID, core.UserText("[Context Compaction]\n\n<SUMMARY_AND_NEXT_ACTIONS>\ncontinue\n</SUMMARY_AND_NEXT_ACTIONS>"), -1),
 		*NewMessage(sess.ID, core.AssistantText("I've reviewed the context summary. I'll continue from where we left off."), -1),
 		*NewMessage(sess.ID, core.UserText("recent user"), -1),
 		*NewMessage(sess.ID, core.AssistantText("recent assistant"), -1),
-	}); err != nil {
-		t.Fatalf("CompactMessages: %v", err)
-	}
+	}), "CompactMessages")
 	refreshed, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
+	must.NoErr(t, err, "Get")
 
 	all, idx, err := LoadScrollbackWithBoundary(ctx, store, refreshed)
-	if err != nil {
-		t.Fatalf("LoadScrollbackWithBoundary: %v", err)
-	}
+	must.NoErr(t, err, "LoadScrollbackWithBoundary")
 	got := messageTexts(all)
 	want := []string{"system", "old user", "old assistant", "recent user", "recent assistant", "[Context Compaction]\n\n<SUMMARY_AND_NEXT_ACTIONS>\ncontinue\n</SUMMARY_AND_NEXT_ACTIONS>", "I've reviewed the context summary. I'll continue from where we left off.", "recent user", "recent assistant"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
@@ -381,17 +312,13 @@ func TestLoadScrollbackWithBoundaryMarksRetainedRawSuffixHiddenFromDisplay(t *te
 	}
 
 	persisted, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages after backfill: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages after backfill")
 	if !persisted[6].CompactionTail || !persisted[7].CompactionTail || !persisted[8].CompactionTail {
 		t.Fatalf("legacy compaction tail hints were not persisted: %#v", persisted[6:])
 	}
 
 	active, err := LoadActiveMessages(ctx, store, refreshed)
-	if err != nil {
-		t.Fatalf("LoadActiveMessages: %v", err)
-	}
+	must.NoErr(t, err, "LoadActiveMessages")
 	if len(active) != 4 || active[2].TextContent != "recent user" || active[3].TextContent != "recent assistant" {
 		t.Fatalf("active messages = %#v, want compacted summary/ack plus retained raw suffix", active)
 	}
@@ -446,19 +373,15 @@ func (s failingAfterCompactStore) Get(ctx context.Context, id string) (*Session,
 
 func TestApplyCompactionReturnsUpdatedStateAfterBestEffortFailures(t *testing.T) {
 	ctx := context.Background()
-	base := newContextStateTestStore(t)
+	base := openTestStore(t, ":memory:")
 	sess := seedContextStateSession(t, ctx, base)
 	full, err := base.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages")
 	store := failingAfterCompactStore{Store: base, failUpdateContext: true, failGet: true}
 
 	result := &engine.CompactionResult{NewMessages: []core.Message{core.UserText("compact summary"), core.AssistantText("ack")}}
 	updated, activeStart, refreshed, err := ApplyCompaction(ctx, store, sess, full, result)
-	if err != nil {
-		t.Fatalf("ApplyCompaction returned error after CompactMessages succeeded: %v", err)
-	}
+	must.NoErr(t, err, "ApplyCompaction returned error after CompactMessages succeeded")
 	if activeStart != len(full) || len(updated) != len(full)+2 {
 		t.Fatalf("updated state = len %d activeStart %d, want len %d activeStart %d", len(updated), activeStart, len(full)+2, len(full))
 	}
@@ -466,9 +389,7 @@ func TestApplyCompactionReturnsUpdatedStateAfterBestEffortFailures(t *testing.T)
 		t.Fatalf("refresh fallback = %#v, want session %q with compaction routing ID %q", refreshed, sess.ID, result.CacheRoutingID)
 	}
 	stored, err := base.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("base Get: %v", err)
-	}
+	must.NoErr(t, err, "base Get")
 	if stored.CompactionSeq < 0 || stored.CompactionCount != 1 {
 		t.Fatalf("stored compaction metadata = seq %d count %d, want compacted", stored.CompactionSeq, stored.CompactionCount)
 	}
@@ -500,17 +421,13 @@ func TestLLMActiveMessagesExcludesPreBoundary(t *testing.T) {
 // The model must get it again with the next message, and nobody else see it.
 func TestContinuationPromptPersistsHidden(t *testing.T) {
 	ctx := t.Context()
-	store := newContextStateTestStore(t)
+	store := openTestStore(t, ":memory:")
 	sess := seedContextStateSession(t, ctx, store)
 	result := &engine.CompactionResult{NewMessages: []core.Message{core.UserText("[Context Compaction]\nsummary"), core.UserText(engine.ContextContinuationPrompt)}}
 	_, _, sess, err := ApplyCompaction(ctx, store, sess, nil, result)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	active, err := LoadActiveMessages(ctx, store, sess)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	last := active[len(active)-1]
 	if core.MessageText(last.ToLLMMessage()) != engine.ContextContinuationPrompt {
 		t.Fatalf("saved history ends with %+v", last)
@@ -518,7 +435,7 @@ func TestContinuationPromptPersistsHidden(t *testing.T) {
 	if _, visible := promptnav.PromptSnippet(last.Parts, last.TextContent, last.ClientMessageID); visible || !last.IsHiddenHarnessPrompt() || last.TextContent != "" {
 		t.Fatalf("the prompt is visible: %+v", last)
 	}
-	_, index, err := store.(TranscriptIndexer).GetTranscriptIndex(ctx, sess.ID)
+	_, index, err := store.GetTranscriptIndex(ctx, sess.ID)
 	if err != nil || slices.ContainsFunc(index, func(item TranscriptIndexItem) bool { return item.ID == last.ID }) {
 		t.Fatalf("the transcript shows the prompt: %+v, %v", index, err)
 	}
@@ -544,14 +461,12 @@ func TestApplyCompactionKeepsDeveloperContextInPlace(t *testing.T) {
 
 func testCompactionKeepsDeveloperContext(t *testing.T, scrollback func(context.Context, Store, *Session) ([]Message, int, error)) {
 	ctx := t.Context()
-	store := newContextStateTestStore(t)
+	store := openTestStore(t, ":memory:")
 	sess := seedContextStateSession(t, ctx, store)
 	add := func(rows ...*Message) {
 		t.Helper()
 		for _, row := range rows {
-			if err := store.AddMessage(ctx, sess.ID, row); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.AddMessage(ctx, sess.ID, row))
 		}
 	}
 	skill := func(name, text string) *Message {
@@ -572,9 +487,7 @@ func testCompactionKeepsDeveloperContext(t *testing.T, scrollback func(context.C
 
 	for compaction := range 2 {
 		full, _, err := scrollback(ctx, store, sess)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		result := &engine.CompactionResult{NewMessages: []core.Message{
 			core.SystemText("system"), core.UserText("[Context Compaction]\nsummary"), core.AssistantText(engine.CompactionAckText), core.UserText("question"),
 		}}
@@ -598,9 +511,7 @@ func testCompactionKeepsDeveloperContext(t *testing.T, scrollback func(context.C
 			"next turn": LoadScrollbackWithBoundary, "after a restart": LoadInitialScrollbackWithBoundary,
 		} {
 			rows, start, err := load(ctx, store, sess)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if got := texts(LLMActiveMessages(rows, start, "system")); !slices.Equal(got[:len(sent)], sent) {
 				t.Errorf("compaction %d, %s: changed what was sent:\n before %q\n after  %q", compaction, name, sent, got)
 			}

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // TestLinkerKeepsMethodDeadCodeElimination fails if anything reachable from
@@ -35,12 +37,8 @@ func TestLinkerKeepsMethodDeadCodeElimination(t *testing.T) {
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, cmd.Start())
 
 	parent := make(map[string]string) // first symbol that made each symbol reachable
 	var marked []string
@@ -69,9 +67,7 @@ func TestLinkerKeepsMethodDeadCodeElimination(t *testing.T) {
 			parent[to] = from
 		}
 	}
-	if err := scanner.Err(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, scanner.Err())
 	if err := cmd.Wait(); err != nil {
 		t.Fatalf("go build -ldflags=-dumpdep: %v\n%s%s", err, stdout.String(), other.String())
 	}

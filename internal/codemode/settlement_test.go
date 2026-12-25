@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSettleInOrder(t *testing.T) {
@@ -62,9 +64,7 @@ func TestSettleInOrderAsyncEarlyExit(t *testing.T) {
  const [r]=await Promise.all([calls[0]]);
  if(!r.isError) throw Error('resolved error flag lost');
  store('finished',true); text('slow settled');`}, Sink: func(_ string, value json.RawMessage) error { output <- string(value); return nil }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer cell.Cancel()
 	select {
 	case got := <-output:
@@ -104,9 +104,7 @@ func TestSettleInOrderBreakStillRequiresAwait(t *testing.T) {
  const calls=[tools.slow({}),tools.reject({})];
  for await(const r of settleInOrder(calls)) break;
  store('notCommitted',true);`}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer cell.Cancel()
 	defer close(host.release)
 	result := waitCellDone(t, cell)

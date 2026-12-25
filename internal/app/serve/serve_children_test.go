@@ -20,6 +20,9 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -39,57 +42,39 @@ func TestChildReadRevisionIsSafeForProductionEpochs(t *testing.T) {
 
 func TestHandleSessionChildrenReturnsBoundedAuthoritativeProjection(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	parent := &session.Session{ID: "parent", Provider: "debug", Model: "fast", Mode: session.ModeChat}
-	if err := store.Create(ctx, parent); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, parent))
 	child := &session.Session{
 		ID: "child", Provider: "debug", Model: "fast", Mode: session.ModeChat,
 		ParentID: parent.ID, IsSubagent: true, Agent: "reviewer", Status: session.StatusComplete,
 	}
-	if err := store.Create(ctx, child); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.UpdateMetrics(ctx, child.ID, 2, 3, 11, 7, 13, 5); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, child))
+	must.NoErr(t, store.UpdateMetrics(ctx, child.ID, 2, 3, 11, 7, 13, 5))
 	if storedChild, getErr := store.Get(ctx, child.ID); getErr != nil || storedChild.ParentID != parent.ID {
 		t.Fatalf("stored child = %#v, err = %v", storedChild, getErr)
 	}
-	if err := store.AddMessage(ctx, child.ID, &session.Message{
+	must.NoErr(t, store.AddMessage(ctx, child.ID, &session.Message{
 		Role: core.RoleUser, Parts: []core.Part{{Type: core.PartText, Text: "Review the concurrency boundary"}},
 		TextContent: "Review the concurrency boundary",
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	spawnCall := session.NewMessage(parent.ID, core.Message{Role: core.RoleAssistant, Parts: []core.Part{{
 		Type: core.PartToolCall, ToolCall: &core.ToolCall{ID: "spawn-1", Name: tools.SpawnAgentToolName},
 	}}}, -1)
-	if err := store.AddMessage(ctx, parent.ID, spawnCall); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, parent.ID, spawnCall))
 	spawnResult, _ := json.Marshal(tools.SpawnAgentResult{AgentName: "reviewer", SessionID: child.ID})
-	if err := store.AddMessage(ctx, parent.ID, session.NewMessage(
+	must.NoErr(t, store.AddMessage(ctx, parent.ID, session.NewMessage(
 		parent.ID,
 		core.ToolResultMessage("spawn-1", tools.SpawnAgentToolName, string(spawnResult), nil),
 		-1,
-	)); err != nil {
-		t.Fatal(err)
-	}
+	)))
 	parentMessages, err := store.GetMessages(ctx, parent.ID, 1, 0)
 	if err != nil || len(parentMessages) != 1 {
 		t.Fatalf("parent messages = %#v, err = %v", parentMessages, err)
 	}
 	spawnItemID := parentMessages[0].ID
 	unrelated := &session.Session{ID: "unrelated", Provider: "debug", Model: "fast", Mode: session.ModeChat}
-	if err := store.Create(ctx, unrelated); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, unrelated))
 
 	listed, listErr := store.List(ctx, session.ListOptions{ParentID: parent.ID, Limit: maxChildRunProjection, SortByActivity: true})
 	if listErr != nil || len(listed) != 1 {
@@ -102,17 +87,13 @@ func TestHandleSessionChildrenReturnsBoundedAuthoritativeProjection(t *testing.T
 	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/parent/children", nil)
 	rr := httptest.NewRecorder()
 	srv.handleSessionChildren(rr, req, parent.ID)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	var payload struct {
 		ParentSessionID string               `json:"parent_session_id"`
 		Revision        int64                `json:"revision"`
 		Children        []childRunProjection `json:"children"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &payload))
 	if payload.ParentSessionID != parent.ID || payload.Revision <= 0 || len(payload.Children) != 1 {
 		t.Fatalf("projection = %#v", payload)
 	}
@@ -135,27 +116,19 @@ func TestHandleSessionChildrenReturnsBoundedAuthoritativeProjection(t *testing.T
 	conditional.Header.Set("If-None-Match", etag)
 	conditionalResult := httptest.NewRecorder()
 	srv.handleSessionChildren(conditionalResult, conditional, parent.ID)
-	if conditionalResult.Code != http.StatusNotModified {
-		t.Fatalf("conditional status = %d, want 304", conditionalResult.Code)
-	}
+	webtest.Status(t, conditionalResult, http.StatusNotModified, "conditional")
 }
 
 // Running calls have no spawn result yet: the registry is the only source of
 // the call-to-child relationship until the result is persisted on the parent.
 func TestHandleSessionChildrenExposesLiveSpawnCallID(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	for _, sess := range []*session.Session{
 		{ID: "parent", Provider: "debug", Model: "fast", Mode: session.ModeChat},
 		{ID: "child", ParentID: "parent", Provider: "debug", Model: "fast", Mode: session.ModeChat},
 	} {
-		if err := store.Create(ctx, sess); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(ctx, sess))
 	}
 	runs := newServeResponseRunManager()
 	defer runs.Close()
@@ -165,15 +138,11 @@ func TestHandleSessionChildrenExposesLiveSpawnCallID(t *testing.T) {
 	})
 	rr := httptest.NewRecorder()
 	srv.handleSessionChildren(rr, httptest.NewRequest(http.MethodGet, "/v1/sessions/parent/children", nil), "parent")
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	var payload struct {
 		Children []childRunProjection `json:"children"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &payload))
 	if len(payload.Children) != 1 {
 		t.Fatalf("projection = %+v", payload)
 	}
@@ -199,22 +168,14 @@ func TestRuntimeSpawnPersistsChildForStats(t *testing.T) {
 			defer cancel()
 			dbPath := filepath.Join(t.TempDir(), "sessions.db")
 			store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: dbPath})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer store.Close()
 			parent := &session.Session{ID: "web-parent", Provider: "debug", Model: "fast", Mode: session.ModeChat}
-			if err := store.Create(ctx, parent); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(ctx, parent))
 			root := t.TempDir()
 			agentDir := filepath.Join(root, "stats-child")
-			if err := os.MkdirAll(agentDir, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte("name: stats-child\nmodel: debug:fast\nskills: none\nmax_turns: 1\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(agentDir, 0o755))
+			must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte("name: stats-child\nmodel: debug:fast\nskills: none\nmax_turns: 1\n"), 0o644))
 			cfg := &config.Config{DefaultProvider: "debug", Providers: map[string]config.ProviderConfig{"debug": {Model: "fast", FastModel: "fast"}}, Agents: config.AgentsConfig{SearchPaths: []string{root}}}
 			defaults := serveRuntimeRunnerDefaults(serveAgentRuntimeOptions{flags: serveRuntimeFixtureOptions(), cfg: cfg, store: store}, serveRuntimeRequest{SessionID: parent.ID}, tools.ModePrompt)
 			cfg.Sessions = config.SessionsConfig{Enabled: true, Path: dbPath}
@@ -231,9 +192,7 @@ func TestRuntimeSpawnPersistsChildForStats(t *testing.T) {
 			defaults.ToolsSet = true
 			runner := newCmdRunner(cfg, defaults).(*cmdRunner)
 			env, err := runner.prepare(ctx, runpkg.Request{Platform: platform, SessionID: requestParent, Persist: tc.job, Provider: "debug", Model: "fast", Cwd: t.TempDir(), DeferSession: true}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer env.Close()
 			spawn := env.runtime.toolMgr.GetSpawnAgentTool()
 			if spawn == nil {
@@ -246,9 +205,7 @@ func TestRuntimeSpawnPersistsChildForStats(t *testing.T) {
 			} else {
 				output, err = spawn.Execute(toolCtx, json.RawMessage(`{"agent_name":"stats-child","prompt":"`+shortDebugChildPrompt+`","model":"debug:fast"}`))
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var result tools.SpawnAgentResult
 			if err := json.Unmarshal([]byte(output.Content), &result); err != nil || result.SessionID == "" || (!tc.cancel && result.Error != "") {
 				t.Fatalf("spawn result = %s, err = %v", output.Content, err)
@@ -275,9 +232,7 @@ func TestRuntimeSpawnPersistsChildForStats(t *testing.T) {
 			var payload struct {
 				Children []childRunProjection `json:"children"`
 			}
-			if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &payload))
 			if rr.Code != http.StatusOK || len(payload.Children) != 1 || payload.Children[0].SessionID != child.ID || payload.Children[0].OutputTokens != child.OutputTokens || payload.Children[0].ParentSessionID != parent.ID || payload.Children[0].State != wantState || payload.Children[0].EndedAt < payload.Children[0].StartedAt || payload.Children[0].EndedAt == 0 {
 				t.Fatalf("web stats projection = %s", rr.Body.String())
 			}
@@ -338,9 +293,7 @@ func executeCancelledStatsChild(t *testing.T, ctx context.Context, cancel contex
 	case <-watchdog.Done():
 		t.Fatal("parent close did not finish after child drained")
 	}
-	if result.err != nil {
-		t.Fatal(result.err)
-	}
+	must.NoErr(t, result.err)
 	return result.output
 }
 
@@ -349,11 +302,7 @@ func executeCancelledStatsChild(t *testing.T, ctx context.Context, cancel contex
 // flatten grandchildren into direct children.
 func TestHandleSessionChildrenScopedToChildExcludesParentAndSiblings(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	sessions := []*session.Session{
 		{ID: "parent", Provider: "debug", Model: "fast", Mode: session.ModeChat},
 		{ID: "child", ParentID: "parent", IsSubagent: true, Agent: "developer", Provider: "debug", Model: "fast", Mode: session.ModeChat},
@@ -362,9 +311,7 @@ func TestHandleSessionChildrenScopedToChildExcludesParentAndSiblings(t *testing.
 		{ID: "unrelated", Provider: "debug", Model: "fast", Mode: session.ModeChat},
 	}
 	for _, item := range sessions {
-		if err := store.Create(ctx, item); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(ctx, item))
 	}
 	runs := newServeResponseRunManager()
 	defer runs.Close()
@@ -380,9 +327,7 @@ func TestHandleSessionChildrenScopedToChildExcludesParentAndSiblings(t *testing.
 			ParentSessionID string               `json:"parent_session_id"`
 			Children        []childRunProjection `json:"children"`
 		}
-		if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(recorder.Body.Bytes(), &payload))
 		if payload.ParentSessionID != id {
 			t.Fatalf("%s projection parent = %q", id, payload.ParentSessionID)
 		}

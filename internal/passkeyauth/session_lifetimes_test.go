@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSessionLifetimesResolve(t *testing.T) {
@@ -38,16 +40,12 @@ func TestSessionsHonorConfiguredLifetimes(t *testing.T) {
 	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	lifetimes := SessionLifetimes{Idle: 30 * 24 * time.Hour, Absolute: 90 * 24 * time.Hour}
 	sessions, err := NewSessionsWithLifetimes(func() time.Time { return now }, nil, lifetimes)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if sessions.Lifetimes() != lifetimes {
 		t.Fatalf("Lifetimes() = %+v", sessions.Lifetimes())
 	}
 	issued, err := sessions.Create("cred")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !issued.Info.IdleExpiresAt.Equal(now.Add(lifetimes.Idle)) || !issued.Info.AbsoluteExpiresAt.Equal(now.Add(lifetimes.Absolute)) {
 		t.Fatalf("issued expiries = %+v", issued.Info)
 	}
@@ -70,48 +68,32 @@ func TestDurableSessionsAdoptChangedLifetimes(t *testing.T) {
 	path := filepath.Join(privateTempDir(t), "sessions.json")
 	opts := SessionsOptions{Path: path, RPID: "hub.example", UserID: "user-handle", ValidCredential: acceptAnyCredential, Now: func() time.Time { return now }}
 	sessions, err := OpenSessions(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	issued, err := sessions.Create("cred")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := sessions.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, sessions.Close())
 
 	// Raising the lifetimes keeps sessions issued under the old defaults and
 	// extends them, rather than signing every browser out.
 	opts.Lifetimes = SessionLifetimes{Idle: 30 * 24 * time.Hour, Absolute: 90 * 24 * time.Hour}
 	now = issued.Info.IdleExpiresAt.Add(-time.Minute)
 	longer, err := OpenSessions(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// The new idle deadline must apply even before the first request.
 	now = issued.Info.IdleExpiresAt.Add(time.Hour)
 	p, err := longer.Authenticate(issued.Token)
-	if err != nil {
-		t.Fatalf("session issued under default lifetimes was dropped: %v", err)
-	}
+	must.NoErr(t, err, "session issued under default lifetimes was dropped")
 	info, err := longer.Info(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !info.AbsoluteExpiresAt.Equal(issued.Info.CreatedAt.Add(opts.Lifetimes.Absolute)) {
 		t.Fatalf("absolute expiry not recomputed: %s", info.AbsoluteExpiresAt)
 	}
-	if err := longer.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, longer.Close())
 
 	// Shortening them applies to existing sessions on the next start.
 	opts.Lifetimes = SessionLifetimes{Idle: time.Hour, Absolute: 2 * time.Hour}
 	shorter, err := OpenSessions(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer shorter.Close()
 	if shorter.Count() != 0 {
 		t.Fatal("session older than the new absolute lifetime survived restart")
@@ -142,29 +124,19 @@ func TestDurableSessionIdleDeadlineOnRestart(t *testing.T) {
 				ValidCredential: acceptAnyCredential, Now: func() time.Time { return now }, Lifetimes: tc.before,
 			}
 			sessions, err := OpenSessions(opts)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			issued, err := sessions.Create("cred")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if tc.activityAt > 0 {
 				now = now.Add(tc.activityAt)
-				if _, err := sessions.Authenticate(issued.Token); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(sessions.Authenticate(issued.Token)))
 			}
-			if err := sessions.Close(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, sessions.Close())
 
 			now = issued.Info.CreatedAt.Add(tc.restartAt)
 			opts.Lifetimes = tc.after
 			reopened, err := OpenSessions(opts)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer reopened.Close()
 			_, err = reopened.Authenticate(issued.Token)
 			if tc.wantValid && err != nil {
@@ -185,9 +157,7 @@ func TestPersistedSessionRejectsInconsistentDeadlines(t *testing.T) {
 		CredentialRecordID: "cred", CreatedAt: now, LastSeenAt: now,
 		IdleExpiresAt: now.Add(time.Hour), AbsoluteExpiresAt: now.Add(MaxSessionLifetime),
 	}
-	if _, err := decodePersistedSession(saved); err != nil {
-		t.Fatalf("valid maximum lifetime rejected: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(decodePersistedSession(saved)), "valid maximum lifetime rejected")
 	for _, tc := range []struct {
 		name           string
 		idle, absolute time.Time

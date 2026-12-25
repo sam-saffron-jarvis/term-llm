@@ -11,15 +11,14 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/fileprivacy"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	_ "modernc.org/sqlite"
 )
 
 func privateStateDir(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "state")
-	if err := fileprivacy.MkdirAll(dir); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, fileprivacy.MkdirAll(dir))
 	return dir
 }
 
@@ -56,9 +55,7 @@ func TestFormatHelpers(t *testing.T) {
 func TestBoxSealOpenNonceUniquenessAndAAD(t *testing.T) {
 	dir := privateStateDir(t)
 	box := New(dir)
-	if err := box.ValidateExisting(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, box.ValidateExisting())
 	if _, err := os.Stat(KeyPath(dir)); !os.IsNotExist(err) {
 		t.Fatalf("ValidateExisting unexpectedly created key file: %v", err)
 	}
@@ -73,13 +70,9 @@ func TestBoxSealOpenNonceUniquenessAndAAD(t *testing.T) {
 
 	const secretValue = `{"private_key":"fixture-pem-material","client_email":"sa@example.iam"}`
 	ct1, err := box.Seal("sa", FormatJSON, secretValue)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ct2, err := box.Seal("sa", FormatJSON, secretValue)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if bytes.Equal(ct1, ct2) {
 		t.Fatal("repeated Seal reused nonce / produced identical ciphertext")
 	}
@@ -99,9 +92,7 @@ func TestBoxSealOpenNonceUniquenessAndAAD(t *testing.T) {
 
 	// Reopen with a fresh Box instance.
 	reopened := New(dir)
-	if err := reopened.ValidateExisting(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, reopened.ValidateExisting())
 	got, err := reopened.Open("sa", FormatJSON, ct1)
 	if err != nil || got != secretValue {
 		t.Fatalf("reopened Open = %q, %v", got, err)
@@ -139,9 +130,7 @@ func TestBoxSealOpenNonceUniquenessAndAAD(t *testing.T) {
 
 	// Different key must fail decryption.
 	otherBox := New(privateStateDir(t))
-	if _, err := otherBox.Seal("other", FormatPEM, "pem-body"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(otherBox.Seal("other", FormatPEM, "pem-body")))
 	if _, err := otherBox.Open("sa", FormatJSON, ct1); err == nil {
 		t.Fatal("wrong key decrypted ciphertext")
 	}
@@ -178,9 +167,7 @@ func TestBoxKeyHardeningRejectsUnsafeFiles(t *testing.T) {
 	t.Run("corrupt key never replaced", func(t *testing.T) {
 		dir := privateStateDir(t)
 		path := KeyPath(dir)
-		if err := os.WriteFile(path, []byte("not-a-valid-key"), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(path, []byte("not-a-valid-key"), 0600))
 		b := New(dir)
 		if err := b.ValidateExisting(); err == nil {
 			t.Fatal("accepted corrupt key file")
@@ -196,9 +183,7 @@ func TestBoxKeyHardeningRejectsUnsafeFiles(t *testing.T) {
 	t.Run("symlink key never followed or replaced", func(t *testing.T) {
 		dir := privateStateDir(t)
 		target := filepath.Join(t.TempDir(), "elsewhere")
-		if err := os.WriteFile(target, []byte("untouched"), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(target, []byte("untouched"), 0600))
 		if err := os.Symlink(target, KeyPath(dir)); err != nil {
 			t.Skipf("symlinks unavailable: %v", err)
 		}
@@ -216,12 +201,8 @@ func TestBoxKeyHardeningRejectsUnsafeFiles(t *testing.T) {
 		}
 		dir := privateStateDir(t)
 		b := New(dir)
-		if _, err := b.Seal("sa", FormatPEM, "pem"); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Chmod(KeyPath(dir), 0644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(b.Seal("sa", FormatPEM, "pem")))
+		must.NoErr(t, os.Chmod(KeyPath(dir), 0644))
 		reopened := New(dir)
 		if err := reopened.ValidateExisting(); err == nil {
 			t.Fatal("accepted world-readable key file")
@@ -245,19 +226,13 @@ func TestStoreCustodyAndDowngradeGuards(t *testing.T) {
 	dir := privateStateDir(t)
 	box := New(dir)
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
-	if _, err := db.Exec("CREATE TABLE secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL);" + SchemaV14); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec("CREATE TABLE secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL);"+SchemaV14)))
 
 	runTx := func(fn func(*sql.Tx) error) error {
 		tx, err := db.Begin()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer tx.Rollback()
 		if err := fn(tx); err != nil {
 			return err
@@ -266,16 +241,10 @@ func TestStoreCustodyAndDowngradeGuards(t *testing.T) {
 	}
 
 	// Write text secret and structured JSON secret.
-	if err := runTx(func(tx *sql.Tx) error { return WriteTextTx(tx, "api", "static-key", false) }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runTx(func(tx *sql.Tx) error { return WriteTextTx(tx, "api", "static-key", false) }))
 	ct, err := box.Seal("sa", FormatJSON, `{"k":"v"}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := runTx(func(tx *sql.Tx) error { return WriteStructuredTx(tx, "sa", FormatJSON, ct, false) }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, runTx(func(tx *sql.Tx) error { return WriteStructuredTx(tx, "sa", FormatJSON, ct, false) }))
 
 	// Structured secret must NOT exist in legacy secrets table.
 	var textCount int
@@ -291,32 +260,22 @@ func TestStoreCustodyAndDowngradeGuards(t *testing.T) {
 		t.Fatal("WriteTextTx inserted duplicate name alongside structured secret")
 	}
 	ctPEM, err := box.Seal("sa", FormatPEM, "pem-body")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if err := runTx(func(tx *sql.Tx) error { return WriteStructuredTx(tx, "sa", FormatPEM, ctPEM, true) }); err == nil {
 		t.Fatal("WriteStructuredTx allowed in-place json->pem format change")
 	}
 	ctAPI, err := box.Seal("api", FormatJSON, `{"k":"v"}`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if err := runTx(func(tx *sql.Tx) error { return WriteStructuredTx(tx, "api", FormatJSON, ctAPI, true) }); err == nil {
 		t.Fatal("WriteStructuredTx replaced static text secret")
 	}
 
 	// Same-format rotation succeeds.
 	ct2, err := box.Seal("sa", FormatJSON, `{"k":"v2"}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := runTx(func(tx *sql.Tx) error { return WriteStructuredTx(tx, "sa", FormatJSON, ct2, true) }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, runTx(func(tx *sql.Tx) error { return WriteStructuredTx(tx, "sa", FormatJSON, ct2, true) }))
 	all, err := LoadAll(db, box)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if all["api"] != (Entry{Value: "static-key"}) {
 		t.Fatalf("unexpected text entry: %+v", all["api"])
 	}
@@ -325,15 +284,11 @@ func TestStoreCustodyAndDowngradeGuards(t *testing.T) {
 	}
 
 	// Tampered DB with duplicate name in both tables fails closed on LoadAll.
-	if _, err := db.Exec("INSERT INTO secrets(name,value) VALUES('sa','tampered')"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec("INSERT INTO secrets(name,value) VALUES('sa','tampered')")))
 	if _, err := LoadAll(db, box); err == nil {
 		t.Fatal("LoadAll accepted duplicate secret across tables")
 	}
-	if err := runTx(func(tx *sql.Tx) error { return DeleteTx(tx, "sa") }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runTx(func(tx *sql.Tx) error { return DeleteTx(tx, "sa") }))
 	all, err = LoadAll(db, box)
 	if err != nil || len(all) != 1 || all["api"].Value != "static-key" {
 		t.Fatalf("after DeleteTx: %+v %v", all, err)

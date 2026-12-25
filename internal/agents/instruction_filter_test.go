@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestFilterInstructionsForModel(t *testing.T) {
@@ -323,13 +325,9 @@ func TestNewTemplateContextResolvesGatesThroughWithLLM(t *testing.T) {
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir config: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755), "mkdir config")
 	userDoc := "user shared\n[[[claude-bin:opus]]]\nuser opus only\n"
-	if err := os.WriteFile(filepath.Join(configDir, "AGENTS.md"), []byte(userDoc), 0o644); err != nil {
-		t.Fatalf("write user AGENTS.md: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "AGENTS.md"), []byte(userDoc), 0o644), "write user AGENTS.md")
 
 	project := t.TempDir()
 	ctx := NewTemplateContextForTemplateInDir("{{agents}}", project)
@@ -359,19 +357,13 @@ func TestDiscoverProjectInstructionsForModelScopesGatesToUserFile(t *testing.T) 
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir config: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755), "mkdir config")
 	userDoc := "user shared\n[[[claude-bin:opus]]]\nuser opus only\n"
-	if err := os.WriteFile(filepath.Join(configDir, "AGENTS.md"), []byte(userDoc), 0o644); err != nil {
-		t.Fatalf("write user AGENTS.md: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "AGENTS.md"), []byte(userDoc), 0o644), "write user AGENTS.md")
 
 	project := t.TempDir()
 	projectDoc := "project shared\n[[[claude-bin:opus]]]\nproject gated text\n"
-	if err := os.WriteFile(filepath.Join(project, "AGENTS.md"), []byte(projectDoc), 0o644); err != nil {
-		t.Fatalf("write project AGENTS.md: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(project, "AGENTS.md"), []byte(projectDoc), 0o644), "write project AGENTS.md")
 
 	got := DiscoverProjectInstructionsInDir(project, "chatgpt", "gpt-6-astra")
 	if strings.Contains(got, "user opus only") {

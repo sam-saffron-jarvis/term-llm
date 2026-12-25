@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCheckGHUsesActiveAccountAPI(t *testing.T) {
@@ -21,9 +23,7 @@ func TestCheckGHUsesActiveAccountAPI(t *testing.T) {
 		return gistTestCommand(t, 0, "")
 	}}
 
-	if err := client.checkGH(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.checkGH())
 	if gotName != "gh" {
 		t.Fatalf("command = %q, want gh", gotName)
 	}

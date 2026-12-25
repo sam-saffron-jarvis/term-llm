@@ -169,10 +169,6 @@ func webBranchTreePointsForActiveRun(messages []session.Message, activeAnchorRow
 	return BranchTreePoints(messages, activeAnchorRowID)
 }
 
-func webBranchTreePoints(messages []session.Message) []webBranchTreePoint {
-	return webBranchTreePointsForActiveRun(messages, 0)
-}
-
 func (s *Component) HandleSessionTree(w http.ResponseWriter, r *http.Request, sessionID string) {
 	if s == nil || s.host.Store() == nil {
 		wire.WriteOpenAIError(w, http.StatusNotFound, "not_found_error", "session history is unavailable")

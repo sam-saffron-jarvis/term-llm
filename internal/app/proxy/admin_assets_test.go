@@ -7,17 +7,15 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/serveui"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestProxyAssetVersioningAndCaching(t *testing.T) {
 	s := testService(t)
 	version := serveui.ProxyAssetVersion()
 
-	shell := httptest.NewRecorder()
-	s.ServeHTTP(shell, httptest.NewRequest(http.MethodGet, "http://localhost/_proxy/", nil))
-	if shell.Code != http.StatusOK {
-		t.Fatalf("shell status = %d", shell.Code)
-	}
+	shell := webtest.Serve(s.ServeHTTP, httptest.NewRequest(http.MethodGet, "http://localhost/_proxy/", nil))
+	webtest.Status(t, shell, http.StatusOK, "shell")
 	if got := shell.Header().Get("Cache-Control"); got != "no-cache" {
 		t.Fatalf("shell Cache-Control = %q, want no-cache", got)
 	}
@@ -29,8 +27,7 @@ func TestProxyAssetVersioningAndCaching(t *testing.T) {
 	}
 
 	for _, name := range []string{"proxy.css", "proxy.js"} {
-		versioned := httptest.NewRecorder()
-		s.ServeHTTP(versioned, httptest.NewRequest(http.MethodGet, "http://localhost/_proxy/assets/"+name+"?v="+version, nil))
+		versioned := webtest.Serve(s.ServeHTTP, httptest.NewRequest(http.MethodGet, "http://localhost/_proxy/assets/"+name+"?v="+version, nil))
 		if versioned.Code != http.StatusOK {
 			t.Fatalf("%s versioned status = %d", name, versioned.Code)
 		}
@@ -38,8 +35,7 @@ func TestProxyAssetVersioningAndCaching(t *testing.T) {
 			t.Fatalf("%s versioned Cache-Control = %q, want immutable", name, got)
 		}
 
-		unversioned := httptest.NewRecorder()
-		s.ServeHTTP(unversioned, httptest.NewRequest(http.MethodGet, "http://localhost/_proxy/assets/"+name, nil))
+		unversioned := webtest.Serve(s.ServeHTTP, httptest.NewRequest(http.MethodGet, "http://localhost/_proxy/assets/"+name, nil))
 		if unversioned.Code != http.StatusOK {
 			t.Fatalf("%s unversioned status = %d", name, unversioned.Code)
 		}

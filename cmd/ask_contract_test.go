@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/term-llm/term-llm/internal/app/ask"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCaptureAskInvocationFreezesInputs(t *testing.T) {
@@ -77,9 +78,7 @@ func TestAskPersistentExplicitFlag(t *testing.T) {
 	}
 	old := askPersistent
 	defer func() { askPersistent = old }()
-	if err := flag.Value.Set("true"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, flag.Value.Set("true"))
 	opts, deps := captureAskInvocation(&cobra.Command{})
 	if !opts.Persistent {
 		t.Fatal("flag was not captured")
@@ -104,9 +103,7 @@ func TestAskExplicitEmptySystemMessageSetsChanged(t *testing.T) {
 	})
 	askSystemMessage = "stale"
 	flag.Changed = false
-	if err := askCmd.Flags().Parse([]string{"--system-message="}); err != nil {
-		t.Fatalf("parse --system-message=: %v", err)
-	}
+	must.NoErr(t, askCmd.Flags().Parse([]string{"--system-message="}), "parse --system-message")
 	opts, _ := captureAskInvocation(askCmd)
 	if !opts.Changed.System {
 		t.Fatalf("expected opts.Changed.System=true for --system-message=, got %+v", opts.Changed)

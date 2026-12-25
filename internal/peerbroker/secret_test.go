@@ -5,18 +5,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestReadSecretFileAcceptsPrivateFileAfterOpen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "secret")
 	secret := strings.Repeat("s", MinCredentialLen)
-	if err := os.WriteFile(path, []byte(secret), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(secret), 0o600))
 	got, err := ReadSecretFile(path)
-	if err != nil {
-		t.Fatalf("ReadSecretFile: %v", err)
-	}
+	must.NoErr(t, err, "ReadSecretFile")
 	if got != secret {
 		t.Fatalf("secret = %q", got)
 	}

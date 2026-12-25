@@ -14,6 +14,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/filetrack"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/testutil/processinfo"
 )
 
@@ -159,9 +160,7 @@ func TestShellToolCleansBackgroundDescendantsBeforeTracking(t *testing.T) {
 	dir := t.TempDir()
 	trackedPath := filepath.Join(dir, "tracked.txt")
 	childReleasePath := filepath.Join(dir, "child-release")
-	if err := os.WriteFile(trackedPath, []byte("before\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(trackedPath, []byte("before\n"), 0644))
 
 	recorder := &blockingAttributedRecorder{
 		fakeFileRecorder: &fakeFileRecorder{},
@@ -209,18 +208,12 @@ func TestShellToolCleansBackgroundDescendantsBeforeTracking(t *testing.T) {
 
 	// If cleanup is deferred until Execute returns, releasing this known-live
 	// child lets it mutate the file while the recorder keeps tracking blocked.
-	if err := os.WriteFile(childReleasePath, []byte("release\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(childReleasePath, []byte("release\n"), 0644))
 
 	pidData, err := os.ReadFile(filepath.Join(dir, "child.pid"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pid, err := strconv.Atoi(strings.TrimSpace(string(pidData)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	deadline := time.Now().Add(5 * time.Second)
 	for !processinfo.ProcessHasExited(pid) {
 		if time.Now().After(deadline) {
@@ -229,9 +222,7 @@ func TestShellToolCleansBackgroundDescendantsBeforeTracking(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	final, err := os.ReadFile(trackedPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if string(final) != string(rec.After) {
 		t.Fatalf("file changed after tracking snapshot: recorded %q, final %q", rec.After, final)
 	}
@@ -240,9 +231,7 @@ func TestShellToolCleansBackgroundDescendantsBeforeTracking(t *testing.T) {
 	recorderReleased = true
 	select {
 	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("shell Execute did not return after recorder release")
 	}

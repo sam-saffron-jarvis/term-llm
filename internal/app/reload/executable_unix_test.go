@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestExecutableCapturedBeforeSymlinkReplacement(t *testing.T) {
@@ -16,25 +18,17 @@ func TestExecutableCapturedBeforeSymlinkReplacement(t *testing.T) {
 		if Executable() != invoked {
 			t.Fatalf("did not preserve invocation symlink: %q != %q", Executable(), invoked)
 		}
-		if err := os.Remove(invoked); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(filepath.Join(filepath.Dir(invoked), "new-version"), invoked); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.Remove(invoked))
+		must.NoErr(t, os.Symlink(filepath.Join(filepath.Dir(invoked), "new-version"), invoked))
 		if Executable() != invoked {
 			t.Fatalf("recomputed executable after replacement: %q", Executable())
 		}
 		return
 	}
 	current, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	link := filepath.Join(t.TempDir(), "installed")
-	if err := os.Symlink(current, link); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Symlink(current, link))
 	child := exec.Command(link, "-test.run=^TestExecutableCapturedBeforeSymlinkReplacement$")
 	child.Env = append(os.Environ(), probe+"=1")
 	if output, err := child.CombinedOutput(); err != nil {

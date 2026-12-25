@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"io"
 	"os"
 	"path/filepath"
@@ -31,9 +32,7 @@ func boundaryForkState(t *testing.T, sessionID string, messagesSent int, message
 		MessagesSent:     messagesSent,
 		TranscriptDigest: claudeTranscriptDigest(messages, messagesSent),
 	})
-	if err != nil {
-		t.Fatalf("marshal provider state: %v", err)
-	}
+	must.NoErr(t, err, "marshal provider state")
 	return state
 }
 
@@ -45,9 +44,7 @@ func drainBoundaryForkStream(t *testing.T, stream core.Stream) {
 		if err == io.EOF {
 			return
 		}
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 		if event.Type == core.EventError {
 			t.Fatalf("stream error: %v", event.Err)
 		}
@@ -57,9 +54,7 @@ func drainBoundaryForkStream(t *testing.T, stream core.Stream) {
 func mustJSON(t *testing.T, value any) []byte {
 	t.Helper()
 	data, err := json.Marshal(value)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
+	must.NoErr(t, err, "marshal")
 	return data
 }
 
@@ -116,15 +111,11 @@ func TestClaudeBinBoundaryForkResumesAndDeliversOnlyTheUndeliveredDelta(t *testi
 		WorkingDir: workingDir,
 		MaxTurns:   1,
 	})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	drainBoundaryForkStream(t, stream)
 
 	argsBytes, err := os.ReadFile(argsFile)
-	if err != nil {
-		t.Fatalf("read args: %v", err)
-	}
+	must.NoErr(t, err, "read args")
 	args := string(argsBytes)
 	if !strings.Contains(args, "--resume\nlive-session\n") {
 		t.Fatalf("boundary fork did not resume the captured session:\n%s", args)
@@ -137,9 +128,7 @@ func TestClaudeBinBoundaryForkResumesAndDeliversOnlyTheUndeliveredDelta(t *testi
 	}
 
 	stdinBytes, err := os.ReadFile(stdinFile)
-	if err != nil {
-		t.Fatalf("read stdin: %v", err)
-	}
+	must.NoErr(t, err, "read stdin")
 	stdin := string(stdinBytes)
 	for _, delivered := range []string{"Refactor the widget loader.", "Now add a test.", "Extracted loadWidget"} {
 		if strings.Contains(stdin, delivered) {
@@ -192,16 +181,12 @@ func TestClaudeBinBranchStopsForkingOnceItOwnsASession(t *testing.T) {
 	}
 
 	first, err := clone.Stream(context.Background(), core.Request{Model: "opus-max", Messages: request, MaxTurns: 1})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	drainBoundaryForkStream(t, first)
 
 	followUp := append(append([]core.Message(nil), request...), core.AssistantText("answer"), core.UserText("second side question"))
 	second, err := clone.Stream(context.Background(), core.Request{Model: "opus-max", Messages: followUp, MaxTurns: 1})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	drainBoundaryForkStream(t, second)
 
 	if len(turns) != 2 {
@@ -332,22 +317,16 @@ func TestClaudeBinTipForkStateImportForksOnceAndTakesOwnership(t *testing.T) {
 		t.Fatal("expected exported provider state")
 	}
 	var raw map[string]any
-	if err := json.Unmarshal(exported, &raw); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(exported, &raw))
 	if raw["owner"] != "parent-session" {
 		t.Fatalf("exported owner = %v, want parent-session", raw["owner"])
 	}
 	raw["fork_session"] = true
 	copiedForChild, err := json.Marshal(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	child := NewClaudeBinProvider("opus-max", nil)
-	if err := child.ImportProviderState(copiedForChild); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, child.ImportProviderState(copiedForChild))
 	if !child.forkSession || child.owner != "parent-session" || child.sessionID != "parent-native" {
 		t.Fatalf("imported child state = {session:%q owner:%q fork:%v}", child.sessionID, child.owner, child.forkSession)
 	}

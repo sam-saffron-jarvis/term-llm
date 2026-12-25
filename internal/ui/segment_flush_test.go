@@ -299,7 +299,7 @@ func TestFlushStreamingText_ToolToTextCompactsLeadingBlankLinesInRenderedText(t 
 func TestFlushStreamingText_ToolAndTextInOnePrint(t *testing.T) {
 	// Regression test: when FlushStreamingText returns both a completed tool
 	// and threshold-triggered text in a single ToPrint, the tool→text separator
-	// must use the full SegmentSeparator (not FlushLeadingSeparator) since no
+	// must use the full separator (not FlushLeadingSeparator) since no
 	// tea.Printf newline occurs between them within the same ToPrint.
 	width := 80
 	renderMd := func(s string, w int) string {
@@ -337,7 +337,7 @@ func TestFlushStreamingText_ToolAndTextInOnePrint(t *testing.T) {
 	}
 
 	// Check spacing between tool line and text: should be one blank line
-	// since SegmentSeparator(SegmentTool, SegmentText) = "\n\n"
+	// since SegmentSeparatorAfter(SegmentTool, SegmentText, false) = "\n\n"
 	between := stripped[toolIdx:textIdx]
 	newlines := strings.Count(between, "\n")
 	if newlines != 2 {
@@ -430,13 +430,13 @@ func TestRenderUnflushed_ShowsPendingParagraphContent(t *testing.T) {
 
 	tracker.AddTextSegment("This paragraph should stream before block completion", width)
 
-	output := stripAnsi(tracker.RenderUnflushed(width, RenderMarkdown, false))
+	output := StripANSI(tracker.RenderUnflushed(width, RenderMarkdown, false))
 	if !strings.Contains(output, "This paragraph should stream before block completion") {
 		t.Fatalf("expected pending paragraph content to be visible, got %q", output)
 	}
 
 	tracker.AddTextSegment("\n\n", width)
-	output = stripAnsi(tracker.RenderUnflushed(width, RenderMarkdown, false))
+	output = StripANSI(tracker.RenderUnflushed(width, RenderMarkdown, false))
 	if !strings.Contains(output, "This paragraph should stream before block completion") {
 		t.Fatalf("expected paragraph content to remain visible after block boundary, got %q", output)
 	}
@@ -448,7 +448,7 @@ func TestRenderUnflushed_HidesPendingTableContent(t *testing.T) {
 
 	tracker.AddTextSegment("| A | B |\n|---|---|\n| 1 |", width)
 
-	output := stripAnsi(tracker.RenderUnflushed(width, RenderMarkdown, false))
+	output := StripANSI(tracker.RenderUnflushed(width, RenderMarkdown, false))
 	if strings.Contains(output, "| A | B |") || strings.Contains(output, "|---|---|") {
 		t.Fatalf("expected pending table lines to stay hidden, got %q", output)
 	}
@@ -460,7 +460,7 @@ func TestRenderUnflushed_HidesPendingListMarkerContent(t *testing.T) {
 
 	tracker.AddTextSegment("1. ", width)
 
-	output := stripAnsi(tracker.RenderUnflushed(width, RenderMarkdown, false))
+	output := StripANSI(tracker.RenderUnflushed(width, RenderMarkdown, false))
 	if strings.Contains(output, "1.") {
 		t.Fatalf("expected pending list marker to stay hidden, got %q", output)
 	}
@@ -472,7 +472,7 @@ func TestRenderUnflushed_HidesPendingAsteriskPrefix(t *testing.T) {
 
 	tracker.AddTextSegment("*", width)
 
-	output := stripAnsi(tracker.RenderUnflushed(width, RenderMarkdown, false))
+	output := StripANSI(tracker.RenderUnflushed(width, RenderMarkdown, false))
 	if strings.Contains(output, "*") {
 		t.Fatalf("expected pending asterisk prefix to stay hidden, got %q", output)
 	}
@@ -731,7 +731,7 @@ func TestStreamingFlush_CodeBlockThenText(t *testing.T) {
 		allPrinted.WriteString("\n")
 	}
 
-	output := stripAnsi(allPrinted.String())
+	output := StripANSI(allPrinted.String())
 	if !strings.Contains(output, "This keeps the constraint consistent no matter how the model is updated.") {
 		t.Fatalf("Expected paragraph after code block to be present in output.\nOutput:\n%s", output)
 	}
@@ -776,7 +776,7 @@ func TestStreamingFlush_BlockquoteThenText(t *testing.T) {
 		allPrinted.WriteString("\n")
 	}
 
-	output := stripAnsi(allPrinted.String())
+	output := StripANSI(allPrinted.String())
 	if !strings.Contains(output, "This keeps the list item going after the quote.") {
 		t.Fatalf("Expected paragraph after blockquote to be present in output.\nOutput:\n%s", output)
 	}
@@ -822,7 +822,7 @@ func TestStreamingFlush_TableThenText(t *testing.T) {
 		allPrinted.WriteString("\n")
 	}
 
-	output := stripAnsi(allPrinted.String())
+	output := StripANSI(allPrinted.String())
 	if !strings.Contains(output, "After the table, more text in the same item.") {
 		t.Fatalf("Expected paragraph after table to be present in output.\nOutput:\n%s", output)
 	}
@@ -867,7 +867,7 @@ func TestStreamingFlush_OrderedNestedListRemainsTight(t *testing.T) {
 		allPrinted.WriteString("\n")
 	}
 
-	output := stripAnsi(allPrinted.String())
+	output := StripANSI(allPrinted.String())
 	lines := strings.Split(output, "\n")
 	nestedOne := -1
 	nestedTwo := -1
@@ -926,7 +926,7 @@ func TestStreamingFlush_UserReproKeepsOrderedItemsAfterNestedList(t *testing.T) 
 		allPrinted.WriteString("\n")
 	}
 
-	output := stripAnsi(allPrinted.String())
+	output := StripANSI(allPrinted.String())
 	if !strings.Contains(output, "Step three") {
 		t.Fatalf("expected Step three to remain visible\nOutput:\n%s", output)
 	}
@@ -954,7 +954,7 @@ func streamMarkdownForTest(md string, width, chunkSize int) string {
 		printed.WriteString(result.ToPrint)
 		printed.WriteString("\n")
 	}
-	return stripAnsi(printed.String())
+	return StripANSI(printed.String())
 }
 
 func TestStreamingFlush_HeadingThenText(t *testing.T) {
@@ -1017,7 +1017,7 @@ func TestStreamingFlush_SuggestionsKeepsAllNumberedItems(t *testing.T) {
 				allPrinted.WriteString("\n")
 			}
 
-			output := stripAnsi(allPrinted.String())
+			output := StripANSI(allPrinted.String())
 
 			i1 := strings.Index(output, "1. Major: down migration")
 			i2 := strings.Index(output, "2. Major: get_patch response contract changed")

@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -26,16 +27,12 @@ func TestChatApprovalResolverUsesMutableExplicitPolicy(t *testing.T) {
 			command := &cobra.Command{}
 			command.Flags().String("approval", "", "")
 			if tt.explicit != "" {
-				if err := command.Flags().Set("approval", tt.explicit); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, command.Flags().Set("approval", tt.explicit))
 			}
 			opts, deps := captureChatInvocation(command)
 			// Later Cobra/global mutations are not a source of runtime policy.
 			chatApproval, chatYolo, chatAutoApproval = "invalid", true, true
-			if err := command.Flags().Set("approval", "invalid"); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, command.Flags().Set("approval", "invalid"))
 			cfg := &config.Config{}
 			cfg.Chat.ApprovalMode = "auto"
 			initial, err := deps.ResolveApproval(cfg, nil, nil, opts.Approval)
@@ -95,9 +92,7 @@ func TestChatApprovalResolverValidationAndConfigPrecedence(t *testing.T) {
 			command.Flags().StringVar(&chatApproval, "approval", "", "")
 			command.Flags().BoolVar(&chatYolo, "yolo", false, "")
 			command.Flags().BoolVar(&chatAutoApproval, "auto", false, "")
-			if err := command.ParseFlags(tt.flags); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, command.ParseFlags(tt.flags))
 			opts, deps := captureChatInvocation(command)
 			cfg := &config.Config{}
 			cfg.Chat.ApprovalMode = "invalid" // Explicit CLI still wins over config validation.

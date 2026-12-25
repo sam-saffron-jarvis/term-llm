@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestClaudeSharedLocalFormRefreshDoesNotReachIssuer(t *testing.T) {
@@ -32,13 +34,9 @@ func TestClaudeSharedAccessAliasCannotCrossRoutesToSameAccount(t *testing.T) {
 	configure(t, f.service, Config{Routes: []Route{primary, sibling}}, nil)
 	token := caller(t, f.service, primary.Name, sibling.Name)
 	a, err := f.service.store.account(primary.Account)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	forwarder, err := f.service.claudeForwarder()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	alias := func(ar activeRoute) string {
 		scope := claudeSharedTestCallerScope(t, f.service, ar, token)
 		return claudeSharedAlias(forwarder.ca.vaultKey, a, scope, claudeProxyProvider.accessPrefix)
@@ -57,9 +55,7 @@ func TestClaudeSharedAccessAliasCannotCrossRoutesToSameAccount(t *testing.T) {
 func TestClaudeVaultWhitelistMetadataCannotEchoTokenViaScope(t *testing.T) {
 	data, _ := json.Marshal(map[string]any{"access_token": "real-access", "refresh_token": "real-refresh", "token_type": "Bearer", "expires_in": 3600, "scope": "user:profile user:inference real-access real-refresh", "nested": map[string]string{"token": "real-access"}, "id_token": "real-refresh"})
 	reply, err := parseClaudeVaultReply(data)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	reply.AccessToken = "placeholder-access"
 	reply.RefreshToken = "placeholder-refresh"
 	sanitized, _ := json.Marshal(reply)
@@ -96,9 +92,7 @@ func TestClaudeSharedInFlightCodeCannotSurviveIdenticalRegrant(t *testing.T) {
 
 func TestClaudeSharedCodeReservationMustCommitBeforeDispatch(t *testing.T) {
 	f := newClaudeForwardProbeFixture(t)
-	if _, err := f.service.store.db.Exec(`CREATE TRIGGER refuse_code_reservation BEFORE UPDATE OF reserved ON claude_shared_enrollment WHEN NEW.reserved=1 BEGIN SELECT RAISE(ABORT,'reservation failed'); END`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(f.service.store.db.Exec(`CREATE TRIGGER refuse_code_reservation BEFORE UPDATE OF reserved ON claude_shared_enrollment WHEN NEW.reserved=1 BEGIN SELECT RAISE(ABORT,'reservation failed'); END`)))
 	response := claudeVaultDirect(t, f, claudeVaultCodePayload)
 	if response.Code == 200 || f.oauthCalls.Load() != 0 {
 		t.Fatal("code dispatched without a durable binding reservation")

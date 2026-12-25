@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestWebAgentDefaults(t *testing.T) {
@@ -31,9 +33,7 @@ func TestWebConfigAbsentCommonUsesStockList(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	writeTestConfig(t, configHome, "")
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cfg.Web.ProjectDefaultAgent != DefaultWebProjectDefaultAgent {
 		t.Fatalf("project default = %q", cfg.Web.ProjectDefaultAgent)
 	}
@@ -50,9 +50,7 @@ func TestWebConfigExplicitCommonReplacesStockList(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	writeTestConfig(t, configHome, "web:\n  agent_picker:\n    common: [custom-a, custom-b]\n")
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := cfg.Web.AgentPicker.CommonAgents(); !reflect.DeepEqual(got, []string{"custom-a", "custom-b"}) {
 		t.Fatalf("common = %#v", got)
 	}
@@ -63,9 +61,7 @@ func TestWebConfigEmptyCommonDisablesSplit(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	writeTestConfig(t, configHome, "web:\n  agent_picker:\n    common: []\n")
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cfg.Web.AgentPicker.Common == nil {
 		t.Fatal("an explicit [] must stay explicit, not fall back to the stock list")
 	}
@@ -82,9 +78,7 @@ func TestWebConfigDefaultAgentsLoad(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	writeTestConfig(t, configHome, "web:\n  default_agent: helper\n  project_default_agent: planner\n")
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cfg.Web.DefaultAgent != "helper" || cfg.Web.ProjectDefaultAgent != "planner" {
 		t.Fatalf("web defaults = %+v", cfg.Web)
 	}

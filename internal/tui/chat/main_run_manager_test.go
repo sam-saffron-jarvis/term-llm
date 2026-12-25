@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"errors"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tui/chat/agentbarrier"
 	"sync"
 	"testing"
@@ -153,18 +154,14 @@ func TestStaleMainRunSubscriberClosureDoesNotReplaceCurrentSubscription(t *testi
 func TestRejectedMainRunUIEnvelopeIsRetainedForOwningSession(t *testing.T) {
 	manager := NewMainRunManager(context.Background())
 	defer manager.Close(time.Second)
-	if _, err := manager.Start("owner", MainRunExecution{Execute: func(ctx context.Context, _ func(ui.StreamEvent)) error {
+	must.NoErr(t, must.ErrOf(manager.Start("owner", MainRunExecution{Execute: func(ctx context.Context, _ func(ui.StreamEvent)) error {
 		<-ctx.Done()
 		return ctx.Err()
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	}})))
 	oldSink := make(chan tea.Msg, 1)
 	detach := manager.AttachUISink("owner", func(msg tea.Msg) { oldSink <- msg })
 	defer detach()
-	if err := manager.DeliverUI("owner", BackgroundRunsMsg{Count: 9}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.DeliverUI("owner", BackgroundRunsMsg{Count: 9}))
 	envelope := (<-oldSink).(mainRunUIEnvelope)
 
 	visible := newTestChatModel(false)
@@ -199,9 +196,7 @@ func TestMainRunManagerDetachDoesNotBackpressureExecutionAndReplayIsOrdered(t *t
 		close(release)
 		return nil
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	select {
 	case <-release:
 	case <-time.After(time.Second):
@@ -240,12 +235,8 @@ func TestMainRunManagerConcurrentSessionsAndSessionExclusivity(t *testing.T) {
 			return ctx.Err()
 		}
 	}
-	if _, err := manager.Start("one", MainRunExecution{Execute: execute}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := manager.Start("two", MainRunExecution{Execute: execute}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(manager.Start("one", MainRunExecution{Execute: execute})))
+	must.NoErr(t, must.ErrOf(manager.Start("two", MainRunExecution{Execute: execute})))
 	started.Wait()
 	if got := manager.ActiveCount(); got != 2 {
 		t.Fatalf("active count=%d", got)
@@ -262,7 +253,7 @@ func TestMainRunManagerRoutesSteeringToOwningSession(t *testing.T) {
 	block := make(chan struct{})
 	queued := make(chan engine.QueuedSteering, 1)
 	cancelled := make(chan string, 1)
-	if _, err := manager.Start("steered", MainRunExecution{
+	must.NoErr(t, must.ErrOf(manager.Start("steered", MainRunExecution{
 		Execute: func(ctx context.Context, _ func(ui.StreamEvent)) error {
 			select {
 			case <-block:
@@ -276,9 +267,7 @@ func TestMainRunManagerRoutesSteeringToOwningSession(t *testing.T) {
 			return engine.SteeringQueueQueued
 		},
 		CancelSteering: func(id string) bool { cancelled <- id; return true },
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})))
 	entry := engine.QueuedSteering{ID: "steer-1", Message: core.UserText("change course")}
 	if status := manager.QueueSteering("steered", entry); status != engine.SteeringQueueQueued {
 		t.Fatalf("queue status = %q", status)
@@ -296,20 +285,16 @@ func TestMainRunManagerQueuesInteractiveRequestUntilSessionAttaches(t *testing.T
 	manager := NewMainRunManager(context.Background())
 	defer manager.Close(time.Second)
 	block := make(chan struct{})
-	if _, err := manager.Start("prompt-session", MainRunExecution{Execute: func(ctx context.Context, emit func(ui.StreamEvent)) error {
+	must.NoErr(t, must.ErrOf(manager.Start("prompt-session", MainRunExecution{Execute: func(ctx context.Context, emit func(ui.StreamEvent)) error {
 		select {
 		case <-block:
 			return nil
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	}})))
 	message := BackgroundRunsMsg{Count: 3}
-	if err := manager.DeliverUI("prompt-session", message); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.DeliverUI("prompt-session", message))
 	got := make(chan tea.Msg, 1)
 	detach := manager.AttachUISink("prompt-session", func(msg tea.Msg) { got <- msg })
 	defer detach()
@@ -327,12 +312,10 @@ func TestMainRunManagerQueuesInteractiveRequestUntilSessionAttaches(t *testing.T
 func TestMainRunManagerDeliverUIDoesNotHoldRunLockDuringSinkSend(t *testing.T) {
 	manager := NewMainRunManager(context.Background())
 	defer manager.Close(time.Second)
-	if _, err := manager.Start("busy", MainRunExecution{Execute: func(ctx context.Context, _ func(ui.StreamEvent)) error {
+	must.NoErr(t, must.ErrOf(manager.Start("busy", MainRunExecution{Execute: func(ctx context.Context, _ func(ui.StreamEvent)) error {
 		<-ctx.Done()
 		return ctx.Err()
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	}})))
 	// Model a blocked Bubble Tea Send: the sink cannot make progress until the
 	// update loop drains, and the update loop needs run-scoped manager calls.
 	sinkEntered := make(chan struct{})
@@ -361,19 +344,15 @@ func TestMainRunManagerAttachUISinkDoesNotBlockOnPendingDelivery(t *testing.T) {
 	manager := NewMainRunManager(context.Background())
 	defer manager.Close(time.Second)
 	block := make(chan struct{})
-	if _, err := manager.Start("pending-session", MainRunExecution{Execute: func(ctx context.Context, _ func(ui.StreamEvent)) error {
+	must.NoErr(t, must.ErrOf(manager.Start("pending-session", MainRunExecution{Execute: func(ctx context.Context, _ func(ui.StreamEvent)) error {
 		select {
 		case <-block:
 			return nil
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := manager.DeliverUI("pending-session", BackgroundRunsMsg{Count: 7}); err != nil {
-		t.Fatal(err)
-	}
+	}})))
+	must.NoErr(t, manager.DeliverUI("pending-session", BackgroundRunsMsg{Count: 7}))
 
 	// An in-process session switch attaches the sink from the Bubble Tea
 	// update loop, where a synchronous flush through Program.Send would
@@ -413,23 +392,19 @@ func TestMainRunManagerUISinkAttachedBeforeStartAndStaleDetachIsSafe(t *testing.
 	second := make(chan tea.Msg, 1)
 	detachFirst := manager.AttachUISink("prompt-session", func(msg tea.Msg) { first <- msg })
 	block := make(chan struct{})
-	if _, err := manager.Start("prompt-session", MainRunExecution{Execute: func(ctx context.Context, _ func(ui.StreamEvent)) error {
+	must.NoErr(t, must.ErrOf(manager.Start("prompt-session", MainRunExecution{Execute: func(ctx context.Context, _ func(ui.StreamEvent)) error {
 		select {
 		case <-block:
 			return nil
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	}})))
 	detachSecond := manager.AttachUISink("prompt-session", func(msg tea.Msg) { second <- msg })
 	defer detachSecond()
 	detachFirst()
 	message := BackgroundRunsMsg{Count: 2}
-	if err := manager.DeliverUI("prompt-session", message); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.DeliverUI("prompt-session", message))
 	select {
 	case got := <-second:
 		if unwrapMainRunUIMessage(got) != message {
@@ -464,9 +439,7 @@ func TestAttachMainRunReconstructsAtLatestSequenceAndRestoresSafeAnchor(t *testi
 		},
 		AnchorMessageID: anchorID,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	<-started
 	m.SetMainRunManager(manager)
 	if cmd := m.attachMainRun(m.SessionID()); cmd == nil {
@@ -500,7 +473,7 @@ func TestAttachMainRunRestoresPresentationAndReplaysDetachedSuffix(t *testing.T)
 	started := make(chan struct{})
 	emitDetachedSuffix := make(chan struct{})
 	detachedSuffixEmitted := make(chan struct{})
-	_, err := manager.Start(old.SessionID(), MainRunExecution{Execute: func(ctx context.Context, emit func(ui.StreamEvent)) error {
+	must.NoErr(t, must.ErrOf(manager.Start(old.SessionID(), MainRunExecution{Execute: func(ctx context.Context, emit func(ui.StreamEvent)) error {
 		emit(ui.StreamEvent{
 			Type: ui.StreamEventToolStart, ToolCallID: "agent-call", ToolName: tools.SpawnAgentToolName,
 			ToolInfo: "reviewer", ToolArgs: []byte(`{"agent_name":"reviewer","prompt":"review this"}`),
@@ -515,10 +488,7 @@ func TestAttachMainRunRestoresPresentationAndReplaysDetachedSuffix(t *testing.T)
 		}
 		<-ctx.Done()
 		return ctx.Err()
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}})))
 	<-started
 
 	old.SetMainRunManager(manager)
@@ -583,9 +553,7 @@ func TestAttachCompletedMainRunConsumesVisibleCompletionAttention(t *testing.T) 
 	manager := NewMainRunManager(t.Context())
 	defer manager.Close(time.Second)
 	snapshot, err := manager.Start(m.SessionID(), MainRunExecution{Execute: func(context.Context, func(ui.StreamEvent)) error { return nil }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	<-snapshot.Done
 	if !manager.Status(m.SessionID()).Unvisited {
 		t.Fatal("completion did not request attention")
@@ -617,20 +585,16 @@ func TestMainRunManagerCancelResolvesDetachedApproval(t *testing.T) {
 	manager := NewMainRunManager(context.Background())
 	defer manager.Close(time.Second)
 	blocked := make(chan struct{})
-	if _, err := manager.Start("approval-session", MainRunExecution{Execute: func(ctx context.Context, _ func(ui.StreamEvent)) error {
+	must.NoErr(t, must.ErrOf(manager.Start("approval-session", MainRunExecution{Execute: func(ctx context.Context, _ func(ui.StreamEvent)) error {
 		select {
 		case <-blocked:
 			return nil
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	}})))
 	done := make(chan tools.ApprovalResult, 1)
-	if err := manager.DeliverUI("approval-session", ApprovalRequestMsg{DoneCh: done}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.DeliverUI("approval-session", ApprovalRequestMsg{DoneCh: done}))
 	if !manager.Cancel("approval-session") {
 		t.Fatal("cancel did not find approval run")
 	}
@@ -649,16 +613,13 @@ func TestMainRunManagerCloseCancelsAndCleansEveryRun(t *testing.T) {
 	var cleaned sync.WaitGroup
 	cleaned.Add(2)
 	for _, sessionID := range []string{"a", "b"} {
-		_, err := manager.Start(sessionID, MainRunExecution{
+		must.NoErr(t, must.ErrOf(manager.Start(sessionID, MainRunExecution{
 			Execute: func(ctx context.Context, emit func(ui.StreamEvent)) error {
 				<-ctx.Done()
 				return ctx.Err()
 			},
 			Cleanup: cleaned.Done,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		})))
 	}
 	manager.Close(time.Second)
 	done := make(chan struct{})
@@ -674,9 +635,7 @@ func TestMainRunManagerPropagatesExecutionErrorInSnapshot(t *testing.T) {
 	manager := NewMainRunManager(context.Background())
 	defer manager.Close(time.Second)
 	want := errors.New("provider failed")
-	if _, err := manager.Start("failed", MainRunExecution{Execute: func(context.Context, func(ui.StreamEvent)) error { return want }}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(manager.Start("failed", MainRunExecution{Execute: func(context.Context, func(ui.StreamEvent)) error { return want }})))
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		_, _, _, snapshot, detach := manager.Subscribe("failed", 0)
@@ -710,9 +669,7 @@ func TestMainRunManagerMarksEveryBackgroundTerminalOutcomeUnvisited(t *testing.T
 				<-release
 				return tc.err
 			}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			close(release)
 			<-snapshot.Done
 			status := manager.Status("session")
@@ -733,9 +690,7 @@ func TestMainRunManagerCancellationRequestsAttention(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !manager.Cancel("session") {
 		t.Fatal("cancel did not find active run")
 	}
@@ -755,9 +710,7 @@ func TestMainRunManagerVisibleCompletionIsAlreadyVisited(t *testing.T) {
 		<-release
 		return nil
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	close(release)
 	<-snapshot.Done
 	if status := manager.Status("session"); status.Active || status.Unvisited {
@@ -774,9 +727,7 @@ func TestMainRunManagerActiveVisitDoesNotConsumeFutureResult(t *testing.T) {
 		<-release
 		return nil
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if manager.Visit("session", snapshot.RunID) {
 		t.Fatal("active run was marked visited before it had a result")
 	}
@@ -793,18 +744,14 @@ func TestMainRunManagerVisitIsRunAware(t *testing.T) {
 	defer manager.Close(time.Second)
 
 	first, err := manager.Start("session", MainRunExecution{Execute: func(context.Context, func(ui.StreamEvent)) error { return nil }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	<-first.Done
 	if !manager.Status("session").Unvisited {
 		t.Fatal("first completion was not marked unvisited")
 	}
 
 	second, err := manager.Start("session", MainRunExecution{Execute: func(context.Context, func(ui.StreamEvent)) error { return nil }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	<-second.Done
 	if manager.Visit("session", first.RunID) {
 		t.Fatal("stale visit matched the replacement run")

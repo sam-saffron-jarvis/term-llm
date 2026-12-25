@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"io"
 	"sync/atomic"
 	"testing"
@@ -72,9 +73,7 @@ func readSuspension(t *testing.T, stream core.Stream) *core.Continuation {
 		if err == io.EOF {
 			t.Fatal("invocation completed rather than suspended")
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Err != nil {
 			var suspended *SuspendedError
 			if !errors.As(event.Err, &suspended) {
@@ -88,16 +87,12 @@ func readSuspension(t *testing.T, stream core.Stream) *core.Continuation {
 func TestContinuationPausesAfterHelloBeforeToolDispatch(t *testing.T) {
 	c := &restart.Coordinator{}
 	ctx, release, err := c.Root(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer release()
 	ctx, closeTask := c.NewTask(ctx)
 	defer closeTask()
 	stop, err := c.Bind(context.Background(), func(context.Context) error { return errors.New("fixture exec") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	provider := &continuationProvider{}
 	tool := &continuationTool{}
@@ -106,9 +101,7 @@ func TestContinuationPausesAfterHelloBeforeToolDispatch(t *testing.T) {
 	engine := NewEngine(provider, registry)
 	engine.SetResponseCompletedCallback(func(context.Context, int, core.Message, core.TurnMetrics) error { c.Request(); return nil })
 	stream, err := engine.Stream(ctx, core.Request{Messages: []core.Message{core.UserText("run")}, Tools: []core.ToolSpec{tool.Spec()}, MaxTurns: 3})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	saved := readSuspension(t, stream)
 	if tool.calls.Load() != 0 || len(saved.Pending) != 1 || core.MessageText(saved.Request.Messages[len(saved.Request.Messages)-1]) != "Hello" {
 		t.Fatalf("bad boundary: %+v calls=%d", saved, tool.calls.Load())
@@ -117,9 +110,7 @@ func TestContinuationPausesAfterHelloBeforeToolDispatch(t *testing.T) {
 	// completed assistant text is context, not a second visible Hello message.
 	restored := NewEngine(provider, registry)
 	next, err := restored.Stream(context.Background(), core.Request{Resume: saved})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer next.Close()
 	for {
 		event, err := next.Recv()
@@ -142,25 +133,19 @@ func TestContinuationCancellationJoinsActualTool(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := &restart.Coordinator{InterruptAfter: 10 * time.Millisecond}
 		ctx, release, err := c.Root(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer release()
 		ctx, closeTask := c.NewTask(ctx)
 		defer closeTask()
 		stop, err := c.Bind(context.Background(), func(context.Context) error { return errors.New("fixture exec") })
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer stop()
 		tool := &continuationTool{started: make(chan struct{}), release: make(chan struct{}), ignoreCancellation: true}
 		registry := NewToolRegistry()
 		registry.Register(tool)
 		engine := NewEngine(&continuationProvider{}, registry)
 		stream, err := engine.Stream(ctx, core.Request{Messages: []core.Message{core.UserText("run")}, Tools: []core.ToolSpec{tool.Spec()}, MaxTurns: 3})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		done := make(chan *core.Continuation, 1)
 		go func() { done <- readSuspension(t, stream) }()
 		<-tool.started
@@ -197,9 +182,7 @@ func (v *checkpointVideoReader) Execute(ctx context.Context, _ json.RawMessage) 
 func TestPendingVideoCheckpointRebindsOnlyAttachedOriginal(t *testing.T) {
 	reader := &checkpointVideoReader{got: make(chan string, 1)}
 	reg := NewToolRegistry()
-	if err := reg.Register(reader); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, reg.Register(reader))
 	e := NewEngine(&continuationProvider{}, reg)
 	file := core.Part{Type: core.PartFile, FileData: &core.ToolFileData{UploadID: "approved", MediaType: "video/mp4"}}
 	call := core.ToolCall{Name: reader.Spec().Name, ID: "call", VideoUploadID: "approved", Arguments: json.RawMessage(`{"video_id":"untrusted"}`)}
@@ -225,9 +208,7 @@ func TestPendingVideoCheckpointRebindsOnlyAttachedOriginal(t *testing.T) {
 	if _, err := e.resumePending(t.Context(), &missing, saved, send, nil, nil); err == nil {
 		t.Fatal("pending read lost its attachment")
 	}
-	if _, err := e.resumePending(t.Context(), &restored, saved, send, nil, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(e.resumePending(t.Context(), &restored, saved, send, nil, nil)))
 	select {
 	case id := <-reader.got:
 		if id != "approved" {

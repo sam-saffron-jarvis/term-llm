@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/lifecycle"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCommandSinkTmuxEndToEnd(t *testing.T) {
@@ -36,23 +37,17 @@ func TestCommandSinkTmuxEndToEnd(t *testing.T) {
 		Name:    "tmux",
 		Command: []string{os.Args[0], "-test.run=^TestTermhostTmuxBridgeHelper$", "--", server, pane},
 	}, runCommand)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	state := lifecycle.NewEvent(lifecycle.KindState, 1, time.Now(), lifecycle.Metadata{Producer: "term-llm"}, lifecycle.Snapshot{State: lifecycle.Blocked})
-	if err := sink.Send(context.Background(), state); err != nil {
-		t.Fatalf("state sink: %v", err)
-	}
+	must.NoErr(t, sink.Send(context.Background(), state), "state sink")
 	value, err := runTmux("show-options", "-p", "-v", "-t", pane, "@term_llm_lifecycle")
 	if err != nil || strings.TrimSpace(string(value)) != "blocked" {
 		t.Fatalf("tmux state = %q, err=%v", value, err)
 	}
 
 	release := lifecycle.NewEvent(lifecycle.KindRelease, 2, time.Now(), lifecycle.Metadata{Producer: "term-llm"}, lifecycle.Snapshot{})
-	if err := sink.Send(context.Background(), release); err != nil {
-		t.Fatalf("release sink: %v", err)
-	}
+	must.NoErr(t, sink.Send(context.Background(), release), "release sink")
 	value, err = runTmux("show-options", "-p", "-v", "-t", pane, "@term_llm_lifecycle")
 	if err != nil || strings.TrimSpace(string(value)) != "release" {
 		t.Fatalf("tmux release = %q, err=%v", value, err)
@@ -75,9 +70,7 @@ func TestTermhostTmuxBridgeHelper(t *testing.T) {
 	}
 	server, pane := os.Args[separator+1], os.Args[separator+2]
 	var event lifecycle.Event
-	if err := json.NewDecoder(os.Stdin).Decode(&event); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.NewDecoder(os.Stdin).Decode(&event))
 	value := string(event.State)
 	if event.Kind == lifecycle.KindRelease {
 		value = "release"

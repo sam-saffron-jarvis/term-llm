@@ -6,6 +6,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func waitAttempt(t *testing.T, c *Coordinator) {
@@ -24,14 +26,10 @@ func TestDrainOwnsChildrenAfterParentCancellation(t *testing.T) {
 	c := &Coordinator{Timeout: time.Second}
 	ctx, cancel := context.WithCancel(context.Background())
 	ctx, release, err := c.Enter(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	called := make(chan struct{}, 1)
 	stop, err := c.Bind(context.Background(), func(context.Context) error { called <- struct{}{}; return errors.New("exec failed") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	c.Request()
 	if _, _, err := c.Enter(context.Background()); !errors.Is(err, ErrDraining) {
@@ -39,9 +37,7 @@ func TestDrainOwnsChildrenAfterParentCancellation(t *testing.T) {
 	}
 	// An already-admitted operation may still spawn children while draining.
 	_, childDone, err := c.Enter(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cancel()
 	release()
 	release()
@@ -59,9 +55,7 @@ func TestDrainOwnsChildrenAfterParentCancellation(t *testing.T) {
 		t.Fatal(c.Status())
 	}
 	_, done, err := c.Enter(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	done()
 }
 
@@ -70,9 +64,7 @@ func TestTimeoutDoesNotCancelWorkAndCanRetry(t *testing.T) {
 	ctx, done, _ := c.Enter(context.Background())
 	var calls atomic.Int32
 	stop, err := c.Bind(context.Background(), func(context.Context) error { calls.Add(1); return errors.New("test exec") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	c.Request()
 	c.Request()
@@ -97,9 +89,7 @@ func TestStartupSignalCoalescesUntilReady(t *testing.T) {
 	}
 	var calls atomic.Int32
 	stop, err := c.Bind(context.Background(), func(context.Context) error { calls.Add(1); return errors.New("test exec") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	waitAttempt(t, c)
 	if calls.Load() != 1 || c.Status().Attempt != 1 {
@@ -116,9 +106,7 @@ func TestUnbindJoinsAndShutdownPreventsExec(t *testing.T) {
 	defer release()
 	var calls atomic.Int32
 	stop, err := c.Bind(context.Background(), func(context.Context) error { calls.Add(1); return nil })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	c.Request()
 	stop()
 	stop()
@@ -127,9 +115,7 @@ func TestUnbindJoinsAndShutdownPreventsExec(t *testing.T) {
 	}
 	// A fresh owner can bind after the previous attempt has joined.
 	stop, err = c.Bind(context.Background(), func(context.Context) error { return errors.New("test") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	stop()
 }
 
@@ -137,9 +123,7 @@ func TestUnbindWaitsForReplacementCallback(t *testing.T) {
 	c := &Coordinator{}
 	entered, leave := make(chan struct{}), make(chan struct{})
 	stop, err := c.Bind(context.Background(), func(ctx context.Context) error { close(entered); <-leave; return ctx.Err() })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	c.Request()
 	<-entered
 	joined := make(chan struct{})
@@ -160,9 +144,7 @@ func TestUnbindWaitsForReplacementCallback(t *testing.T) {
 func TestDefaultRestartStaysPendingWithoutDeadline(t *testing.T) {
 	c := &Coordinator{}
 	work, release, err := c.Root(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer release()
 	deadlines := make(chan bool, 1)
 	stop, err := c.Bind(context.Background(), func(ctx context.Context) error {
@@ -170,9 +152,7 @@ func TestDefaultRestartStaysPendingWithoutDeadline(t *testing.T) {
 		deadlines <- limited
 		return errors.New("fixture exec failure")
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	c.Request()
 	c.Request()

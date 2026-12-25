@@ -67,15 +67,6 @@ func NewRemoteRegistryClient() *RemoteRegistryClient {
 	}
 }
 
-// NewRemoteRegistryClientWithKey creates a client with an explicit API key.
-func NewRemoteRegistryClientWithKey(apiKey string) *RemoteRegistryClient {
-	client := NewRemoteRegistryClient()
-	if apiKey != "" {
-		client.apiKey = apiKey
-	}
-	return client
-}
-
 // Search performs a keyword search for skills.
 func (r *RemoteRegistryClient) Search(ctx context.Context, query string) (*RemoteSearchResult, error) {
 	return r.doSearch(ctx, "/skills/search", query)

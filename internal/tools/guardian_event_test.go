@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGuardianEventRetainsShellCorrelation(t *testing.T) {
@@ -41,9 +42,7 @@ func TestGuardianTimingOnErrorAndInheritedCallback(t *testing.T) {
 	}, nil)
 	child := NewApprovalManager(nil)
 	defer child.Close()
-	if err := child.SetParent(parent); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, child.SetParent(parent))
 	d, err := child.ReviewPolicy(context.Background(), PolicyReviewRequest{})
 	if err != context.Canceled || d.DurationMS <= 0 || d.StateBytes != 123 {
 		t.Fatalf("%+v %v", d, err)

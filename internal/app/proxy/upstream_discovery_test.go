@@ -10,6 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func stubUpstreamSRV(t *testing.T, resolve func(string) (string, error)) {
@@ -60,9 +63,7 @@ func TestSRVUpstreamForwardsTLSWithBoundCredential(t *testing.T) {
 			t.Fatalf("%s returned %d: %s", name, rr.Code, rr.Body)
 		}
 		stored, _, _, err := s.store.load()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		saved := stored.Routes[0].Upstream
 		if useRules {
 			saved = stored.Routes[0].Rules[0].Upstream
@@ -85,15 +86,11 @@ func TestSRVUpstreamRecompileKeepsPinnedOriginAndRediscoveryKeepsAuthority(t *te
 	c := Config{Routes: []Route{route("svc", "/svc/", raw, "X-Local", "key")}}
 	secrets := map[string]material{"key": boundMaterial(t, endpoint, "old-key")}
 	first, err := compile(fixtureProviders(c), 1, secrets)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	resolved = "https://api.example.test:9443/v1"
 	secrets = map[string]material{"key": boundMaterial(t, endpoint, "rotated-key")}
 	next, err := first.recompile(fixtureProviders(c), secrets)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if calls != 1 || next.routes[0].target.String() != endpoint+"/v1" || next.routes[0].authority != first.routes[0].authority || next.routes[0].headers.Get("X-Upstream-Key") != "Real rotated-key" {
 		t.Fatal("secret rotation did not retain the exact pinned upstream and scope")
 	}
@@ -107,10 +104,8 @@ func TestSRVUpstreamReloadReconcilesGrantsAndKeepsLastGoodSnapshot(t *testing.T)
 	s := testService(t)
 	configDir := t.TempDir()
 	s.opts.ConfigFile = filepath.Join(configDir, "proxy.yaml")
-	if err := os.WriteFile(filepath.Join(configDir, "cdck-key"), []byte("fixture-key"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(s.opts.ConfigFile, []byte(fmt.Sprintf(`providers: {svc: {label: Test}}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "cdck-key"), []byte("fixture-key"), 0o600))
+	must.NoErr(t, os.WriteFile(s.opts.ConfigFile, []byte(fmt.Sprintf(`providers: {svc: {label: Test}}
 secrets:
   cdck: {file: %q}
 routes:
@@ -120,9 +115,7 @@ routes:
     upstream: srv://_inference._tcp.example.test/v1
     set_headers:
       Authorization: {secret: cdck, prefix: "Bearer "}
-`, filepath.Join(configDir, "cdck-key"))), 0o600); err != nil {
-		t.Fatal(err)
-	}
+`, filepath.Join(configDir, "cdck-key"))), 0o600))
 	resolved := "https://first.example.test:8443/v1"
 	var lookupErr error
 	stubUpstreamSRV(t, func(string) (string, error) { return resolved, lookupErr })
@@ -131,42 +124,30 @@ routes:
 		s.reload(w)
 		return w
 	}
-	if w := reload(); w.Code != http.StatusOK {
-		t.Fatalf("initial reload: %d %s", w.Code, w.Body)
-	}
+	webtest.Status(t, reload(), http.StatusOK, "initial reload")
 	token := caller(t, s, "svc")
 	old := s.snap
 	lookupErr = errors.New("SRV unavailable")
 	if w := reload(); w.Code != http.StatusBadRequest || s.snap != old {
 		t.Fatalf("failed reload must leave old snapshot active: %d %s", w.Code, w.Body)
 	}
-	if _, err := s.store.authorize(token, old.routes[0]); err != nil {
-		t.Fatalf("failed reload changed grants: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.authorize(token, old.routes[0])), "failed reload changed grants")
 	lookupErr = nil
 	resolved = "https://second.example.test:8443/v1"
 	if w := reload(); w.Code != http.StatusOK || s.snap.routes[0].target.String() != resolved {
 		t.Fatalf("reload did not switch to the newly discovered target: %d %s", w.Code, w.Body)
 	}
-	if _, err := s.store.authorize(token, s.snap.routes[0]); err != nil {
-		t.Fatalf("grant did not survive SRV target change: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.authorize(token, s.snap.routes[0])), "grant did not survive SRV target change")
 	opts := s.opts
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 	resolved = "https://third.example.test:9443/v1"
 	s, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer s.Close()
 	if got := s.snap.routes[0].target.String(); got != resolved {
 		t.Fatalf("restart retained old target: %s", got)
 	}
-	if _, err := s.store.authorize(token, s.snap.routes[0]); err != nil {
-		t.Fatalf("grant did not survive restart: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.authorize(token, s.snap.routes[0])), "grant did not survive restart")
 }
 
 func TestSRVServiceAuthorityStillBindsScope(t *testing.T) {
@@ -207,9 +188,7 @@ func TestSRVServiceAuthorityStillBindsScope(t *testing.T) {
 						r.Upstream, r.Allow, r.SetHeaders = "", nil, nil
 					}
 					snap, err := compile(fixtureProviders(Config{Routes: []Route{r}}), 1, map[string]material{"key": {Value: "fixture-key"}})
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					return snap.routes[0].authority
 				}
 				const upstream = "srv://_frontier._tcp.example.test/v1"

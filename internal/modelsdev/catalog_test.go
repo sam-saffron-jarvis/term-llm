@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const fixture = `{
@@ -36,9 +37,7 @@ func fixtureClient(body string) *http.Client {
 
 func TestDecodePreservesMetadataAndOptionalRates(t *testing.T) {
 	catalog, err := Decode(strings.NewReader(fixture))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	provider := catalog["anthropic"]
 	if provider.ID != "anthropic" || provider.Name != "Anthropic" || provider.API != "https://api.anthropic.com/v1" {
 		t.Fatalf("provider metadata = %+v", provider)
@@ -116,24 +115,18 @@ func TestFetchConfiguredRootAndInjectedTransport(t *testing.T) {
 		}
 		return fixtureClient(fixture).Transport.RoundTrip(req)
 	})
-	if _, err := Fetch(context.Background(), client, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(Fetch(context.Background(), client, "")))
 }
 
 func TestFetchDelegatedRootUsesProxyClient(t *testing.T) {
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: "https://delegated-catalog.example/", Token: "test-scoped-token"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: "https://delegated-catalog.example/", Token: "test-scoped-token"}}))
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if req.Header.Get("Authorization") != "Bearer test-scoped-token" {
 			t.Fatal("delegated catalog did not use scoped proxy authentication")
 		}
 		return fixtureClient(fixture).Transport.RoundTrip(req)
 	})}
-	if _, err := Fetch(context.Background(), client, "https://delegated-catalog.example/api.json"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(Fetch(context.Background(), client, "https://delegated-catalog.example/api.json")))
 }
 
 func TestFetchErrorsAndCancellation(t *testing.T) {

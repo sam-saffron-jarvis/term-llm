@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type videoDeadlineTransport func(*http.Request) (*http.Response, error)
@@ -64,9 +66,7 @@ func TestVideoPaidDeadlineNoShortMethodCaps(t *testing.T) {
 				case "complete":
 					err = p.Complete(ctx, job)
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			})
 		}
 	}

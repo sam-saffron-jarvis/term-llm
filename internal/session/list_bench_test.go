@@ -10,12 +10,7 @@ import (
 
 func BenchmarkSQLiteStoreListWithLargeHistories(b *testing.B) {
 	ctx := context.Background()
-	dbPath := filepath.Join(b.TempDir(), "sessions.db")
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		b.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := newTestStore(b)
 
 	const sessionCount = 120
 	const messagesPerSession = 400

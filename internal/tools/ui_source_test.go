@@ -5,14 +5,14 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestUIGetSourceBoundedCompiledRead(t *testing.T) {
 	tool := &UIGetSourceTool{}
 	out, err := tool.Execute(context.Background(), json.RawMessage(`{"target":"compiled","operation":"read","path":"compiled/index.html","start_line":1,"end_line":4}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	b, _ := json.Marshal(out)
 	if !strings.Contains(string(b), "compiled-only") || !strings.Contains(string(b), "total_lines") {
 		t.Fatalf("%s", b)
@@ -31,9 +31,7 @@ func TestUIGetSourceExtractionRequiresApproval(t *testing.T) {
 func TestUIExtensionsContextOnly(t *testing.T) {
 	tool := &UIExtensionsTool{}
 	out, err := tool.Execute(context.Background(), json.RawMessage(`{"operation":"reload"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	b, _ := json.Marshal(out)
 	if !strings.Contains(string(b), "only in term-llm serve web") {
 		t.Fatal(string(b))

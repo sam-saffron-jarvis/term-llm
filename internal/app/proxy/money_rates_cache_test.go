@@ -15,6 +15,8 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func fixtureRateSettings(input int64) MoneySettings {
@@ -49,9 +51,7 @@ func newRateFixture(t *testing.T) (*Service, func(int64)) {
 	cookie, csrf := loginAdmin(t, s)
 	return s, func(input int64) {
 		t.Helper()
-		if rr := adminRequest(s, "PUT", "money", fixtureRateSettings(input), cookie, csrf); rr.Code != 200 {
-			t.Fatalf("PUT money: %d %s", rr.Code, rr.Body)
-		}
+		webtest.Status(t, adminRequest(s, "PUT", "money", fixtureRateSettings(input), cookie, csrf), 200, "PUT money")
 	}
 }
 
@@ -62,9 +62,7 @@ func TestFinalizeMoneyRatesFollowCommittedEdits(t *testing.T) {
 	// Neither frozen records nor general settings consumers own the cached rates.
 	*first.Rate.Input = 9_999_000_000
 	general, err := s.currentMoneySettings(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	*general.Rates[0].Input = 8_888_000_000
 	general.Rates[0].Model = "mutated"
 	assertFixturePrice(t, s, 1000)
@@ -74,31 +72,21 @@ func TestFinalizeMoneyRatesFollowCommittedEdits(t *testing.T) {
 	// An external writer doesn't publish a new config snapshot. See its new
 	// price on the first read after commit, but not during the transaction.
 	db, err := sql.Open("sqlite", filepath.Join(s.opts.StateDir, "proxy.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
 	tx, err := db.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer tx.Rollback()
-	if _, err := tx.Exec(`UPDATE money_settings SET data=json_set(data,'$.rates[0].input_micros_per_million',3000000)`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(tx.Exec(`UPDATE money_settings SET data=json_set(data,'$.rates[0].input_micros_per_million',3000000)`)))
 	assertFixturePrice(t, s, 2000)
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tx.Commit())
 	assertFixturePrice(t, s, 3000)
 }
 
 func TestFinalizeMoneyRatesRejectInvalidSettingsAfterPriming(t *testing.T) {
 	s := testService(t)
 	raw, err := json.Marshal(fixtureRateSettings(1_000_000))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	restore := func() {
 		t.Helper()
 		execProxySQL(t, s.store, "INSERT OR REPLACE INTO money_settings(id,data) VALUES(1,?)", string(raw))
@@ -133,15 +121,9 @@ func TestFinalizeMoneyRatesFollowFileReload(t *testing.T) {
 	s.opts.ConfigFile = filepath.Join(t.TempDir(), "proxy.yaml")
 	for _, input := range []int64{5_000_000, 7_000_000} {
 		raw, err := yaml.Marshal(Config{Routes: []Route{}, Money: fixtureRateSettings(input)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(s.opts.ConfigFile, raw, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if rr := adminRequest(s, "POST", "reload", nil, cookie, csrf); rr.Code != 200 {
-			t.Fatalf("reload: %d %s", rr.Code, rr.Body)
-		}
+		must.NoErr(t, err)
+		must.NoErr(t, os.WriteFile(s.opts.ConfigFile, raw, 0o600))
+		webtest.Status(t, adminRequest(s, "POST", "reload", nil, cookie, csrf), 200, "reload")
 		assertFixturePrice(t, s, input/1000)
 	}
 }

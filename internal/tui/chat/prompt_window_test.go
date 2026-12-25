@@ -11,6 +11,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestReloadInspectRefreshPromptDistinguishesExplicitIdleReloadFromSIGUSR2(t *testing.T) {
@@ -19,9 +21,7 @@ func TestReloadInspectRefreshPromptDistinguishesExplicitIdleReloadFromSIGUSR2(t 
 		reply := make(chan ReloadInspection, 1)
 		m.inspectReload(ReloadInspectMsg{Context: context.Background(), Reply: reply})
 		got := <-reply
-		if got.Err != nil {
-			t.Fatalf("inspectReload err = %v", got.Err)
-		}
+		must.NoErr(t, got.Err, "inspectReload err")
 		return got.State
 	}
 
@@ -98,26 +98,18 @@ func TestModelSwapKeepsFrozenSystemPromptWindow(t *testing.T) {
 
 func TestHandleCompactDoneHostVsNativeAndCancelledPromptWindow(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	m := newTestChatModel(true)
 	m.store = store
 	m.config.Chat.Instructions = "OLD_WINDOW_PROMPT"
-	if err := store.Create(ctx, m.sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, m.sess))
 	pwStore, ok := session.AsPromptWindowStore(store)
 	if !ok {
 		t.Fatal("expected prompt window store")
 	}
 	binding := session.NormalizePromptWindowBinding(m.sess.Agent, m.sess.CWD)
-	if _, err := pwStore.PinPromptWindow(ctx, m.sess.ID, "OLD_WINDOW_PROMPT", binding, true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(pwStore.PinPromptWindow(ctx, m.sess.ID, "OLD_WINDOW_PROMPT", binding, true)))
 
 	hookCalls := 0
 	m.SetCompactionPromptHook(func(ctx context.Context, st session.Store, sess *session.Session, full []session.Message, result *engine.CompactionResult, overridden bool, overridePrompt string) ([]session.Message, int, *session.Session, string, bool, error) {
@@ -165,9 +157,7 @@ func TestHandleCompactDoneHostVsNativeAndCancelledPromptWindow(t *testing.T) {
 		*session.NewMessage(m.sess.ID, core.UserText("hi"), 1),
 	}
 	for i := range m.messages {
-		if err := store.AddMessage(ctx, m.sess.ID, &m.messages[i]); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, m.sess.ID, &m.messages[i]))
 	}
 	m.handleCompactDone(compactDoneMsg{
 		result: &engine.CompactionResult{
@@ -196,24 +186,16 @@ func TestFallbackNewAndClearResolveFreshPromptAndProjectIt(t *testing.T) {
 		{name: "cmdClear", run: func(m *Model) { m.cmdClear() }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			store := sessiontest.New(t)
 
 			m := newTestChatModel(true)
 			m.store = store
 			m.config.Chat.Instructions = "FROZEN_A"
 			m.systemPromptOverridden = true
 			m.systemPromptOverride = "OVERRIDE_A"
-			if err := store.Create(ctx, m.sess); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(ctx, m.sess))
 			pwStore, _ := session.AsPromptWindowStore(store)
-			if _, err := pwStore.PinPromptWindow(ctx, m.sess.ID, "FROZEN_A", session.NormalizePromptWindowBinding(m.sess.Agent, m.sess.CWD), true); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(pwStore.PinPromptWindow(ctx, m.sess.ID, "FROZEN_A", session.NormalizePromptWindowBinding(m.sess.Agent, m.sess.CWD), true)))
 			oldID := m.sess.ID
 
 			var observed []string
@@ -270,27 +252,19 @@ func TestFallbackNewAndClearResolveFreshPromptAndProjectIt(t *testing.T) {
 
 func TestWorktreeSwitchOnlyRefreshesActiveLeadingSystemAndMarksFrozen(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	m := newTestChatModel(true)
 	m.store = store
 	m.sess.CWD = t.TempDir()
-	if err := store.Create(ctx, m.sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, m.sess))
 
 	archivedSys := session.NewMessage(m.sess.ID, core.SystemText("ARCHIVED_SYSTEM"), 0)
 	archivedUser := session.NewMessage(m.sess.ID, core.UserText("old turn"), 1)
 	activeSys := session.NewMessage(m.sess.ID, core.SystemText("ACTIVE_OLD"), 2)
 	activeUser := session.NewMessage(m.sess.ID, core.UserText("new turn"), 3)
 	for _, msg := range []*session.Message{archivedSys, archivedUser, activeSys, activeUser} {
-		if err := store.AddMessage(ctx, m.sess.ID, msg); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, m.sess.ID, msg))
 	}
 	m.messages = []session.Message{*archivedSys, *archivedUser, *activeSys, *activeUser}
 	m.compactionIdx = 2
@@ -300,9 +274,7 @@ func TestWorktreeSwitchOnlyRefreshesActiveLeadingSystemAndMarksFrozen(t *testing
 		return RuntimeSystemContext{SystemPrompt: "WORKTREE_" + filepath.Base(dir)}, nil
 	}, RuntimeSystemContext{SystemPrompt: "ACTIVE_OLD", PromptFrozen: true})
 
-	if err := m.applyRuntimeDirectory(dirB, dirB); err != nil {
-		t.Fatalf("applyRuntimeDirectory(dirB): %v", err)
-	}
+	must.NoErr(t, m.applyRuntimeDirectory(dirB, dirB), "applyRuntimeDirectory(dirB)")
 	wantB := "WORKTREE_" + filepath.Base(dirB)
 	if !m.runtimeSystemContext.PromptFrozen {
 		t.Fatal("worktree switch must mark new runtime context PromptFrozen=true")
@@ -314,9 +286,7 @@ func TestWorktreeSwitchOnlyRefreshesActiveLeadingSystemAndMarksFrozen(t *testing
 		t.Fatalf("active leading system row = %q, want %q", m.messages[2].TextContent, wantB)
 	}
 	persisted, err := store.GetMessages(ctx, m.sess.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if persisted[0].TextContent != "ARCHIVED_SYSTEM" || persisted[2].TextContent != wantB {
 		t.Fatalf("persisted rows = (%q, %q), want (ARCHIVED_SYSTEM, %q)", persisted[0].TextContent, persisted[2].TextContent, wantB)
 	}
@@ -325,17 +295,13 @@ func TestWorktreeSwitchOnlyRefreshesActiveLeadingSystemAndMarksFrozen(t *testing
 	// worktree switch must leave archived system row untouched.
 	m.compactionIdx = 3
 	dirC := t.TempDir()
-	if err := m.applyRuntimeDirectory(dirC, dirC); err != nil {
-		t.Fatalf("applyRuntimeDirectory(dirC): %v", err)
-	}
+	must.NoErr(t, m.applyRuntimeDirectory(dirC, dirC), "applyRuntimeDirectory(dirC)")
 	wantC := "WORKTREE_" + filepath.Base(dirC)
 	if !m.runtimeSystemContext.PromptFrozen || m.config.Chat.Instructions != wantC {
 		t.Fatalf("runtime context after dirC = (%v, %q), want (true, %q)", m.runtimeSystemContext.PromptFrozen, m.config.Chat.Instructions, wantC)
 	}
 	persisted, err = store.GetMessages(ctx, m.sess.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if persisted[0].TextContent != "ARCHIVED_SYSTEM" || persisted[2].TextContent != wantB {
 		t.Fatalf("archived rows mutated when active window lacked system row: (%q, %q)", persisted[0].TextContent, persisted[2].TextContent)
 	}

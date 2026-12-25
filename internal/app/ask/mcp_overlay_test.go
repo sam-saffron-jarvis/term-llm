@@ -16,6 +16,8 @@ import (
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestMain(m *testing.M) {
@@ -26,9 +28,7 @@ func TestMain(m *testing.M) {
 func mcptestStdioServer(t *testing.T) mcp.ServerConfig {
 	t.Helper()
 	exe, err := os.Executable()
-	if err != nil {
-		t.Fatalf("os.Executable: %v", err)
-	}
+	must.NoErr(t, err, "os.Executable")
 	return mcp.ServerConfig{
 		Command: exe,
 		Env:     map[string]string{mcptest.ChildEnv: "1"},
@@ -39,12 +39,8 @@ func writeAskOverlayFile(t *testing.T, servers map[string]mcp.ServerConfig) stri
 	t.Helper()
 	path := filepath.Join(t.TempDir(), ".mcp.json")
 	data, err := json.Marshal(map[string]any{"mcpServers": servers})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.WriteFile(path, data, 0o600))
 	return path
 }
 
@@ -66,15 +62,11 @@ func TestAskMCPOverlayStartsTestServerAndExposesTools(t *testing.T) {
 	root := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
 	mcpJSONPath := filepath.Join(root, "mcp.json")
 	beforeMCPJSON, err := os.ReadFile(mcpJSONPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	db := seedAskSessionDB(t, filepath.Join(t.TempDir(), "sessions.db"))
 	cfgYAML := fmt.Sprintf("default_provider: mock\nproviders: {mock: {model: mock-model}}\nsessions: {enabled: true, path: %q}\nskills: {enabled: false}\n", db)
-	if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte(cfgYAML), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "config.yaml"), []byte(cfgYAML), 0o600))
 
 	overlayPath := writeAskOverlayFile(t, map[string]mcp.ServerConfig{
 		"demo": mcptestStdioServer(t),
@@ -121,28 +113,20 @@ func TestAskMCPOverlayStartsTestServerAndExposesTools(t *testing.T) {
 	}
 
 	// Verify no overlay name was persisted to the session store.
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: db})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.Open(t, db)
 	summaries, err := store.List(context.Background(), session.ListOptions{Limit: 5})
 	if err != nil || len(summaries) == 0 {
 		t.Fatalf("store.List = %v, %v", summaries, err)
 	}
 	saved, err := store.Get(context.Background(), summaries[0].ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if saved.MCP != "" {
 		t.Fatalf("persisted session MCP = %q, want empty (no overlay names)", saved.MCP)
 	}
 
 	// Verify global mcp.json was untouched.
 	afterMCPJSON, err := os.ReadFile(mcpJSONPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !bytes.Equal(beforeMCPJSON, afterMCPJSON) {
 		t.Fatalf("global mcp.json changed")
 	}
@@ -165,15 +149,9 @@ func TestAskMCPOverlayResumeRestoresPriorSelectionWithoutOverlayNames(t *testing
 			root := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
 			db := seedAskSessionDB(t, filepath.Join(t.TempDir(), "sessions.db"))
 			cfgYAML := fmt.Sprintf("default_provider: mock\nproviders: {mock: {model: mock-model}}\nsessions: {enabled: true, path: %q}\nskills: {enabled: false}\n", db)
-			if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte(cfgYAML), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(root, "config.yaml"), []byte(cfgYAML), 0o600))
 
-			store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: db})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			store := sessiontest.Open(t, db)
 			sess := &session.Session{
 				ID:          session.NewID(),
 				MCP:         "global_srv",
@@ -182,9 +160,7 @@ func TestAskMCPOverlayResumeRestoresPriorSelectionWithoutOverlayNames(t *testing
 				Model:       "mock-model",
 				Mode:        session.ModeAsk,
 			}
-			if err := store.Create(context.Background(), sess); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(context.Background(), sess))
 
 			overlayPath := writeAskOverlayFile(t, map[string]mcp.ServerConfig{
 				"ov_srv": mcptestStdioServer(t),
@@ -226,9 +202,7 @@ func TestAskMCPOverlayResumeRestoresPriorSelectionWithoutOverlayNames(t *testing
 
 			// Stored session must retain prior selection with zero overlay names.
 			savedAfter1, err := store.Get(context.Background(), sess.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if savedAfter1.MCP != "global_srv" {
 				t.Fatalf("stored MCP after overlay resume = %q, want global_srv", savedAfter1.MCP)
 			}

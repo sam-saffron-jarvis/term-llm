@@ -8,9 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/app/runtime"
 	appserve "github.com/term-llm/term-llm/internal/app/serve"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -112,17 +114,13 @@ func TestProductionSessionStorePersistsAgentRuns(t *testing.T) {
 		t.Fatal("production session store unavailable")
 	}
 	runner, err := appserve.NewSpawnAgentRunnerWithStore(cfg, false, tools.NewApprovalManager(tools.NewToolPermissions()), store, "parent")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	runs := runner.AgentRunStore()
 	if runs == nil {
 		t.Fatal("production runner lost agent-run persistence")
 	}
 	want := session.AgentRun{ID: "child", ParentSessionID: "parent", AgentName: "developer", Prompt: "test", Status: "completed", OwnerInstanceID: "owner", UpdatedAt: time.Now().UTC()}
-	if err := runs.PutAgentRun(context.Background(), want); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runs.PutAgentRun(context.Background(), want))
 	got, err := runs.GetAgentRun(context.Background(), want.ID)
 	if err != nil || got.Status != want.Status || got.ParentSessionID != want.ParentSessionID {
 		t.Fatalf("round trip = %+v, %v", got, err)
@@ -140,7 +138,7 @@ func TestSessionStoreConfigPassesStripImageBase64(t *testing.T) {
 	sessionDBPath = ""
 
 	cfg := &config.Config{Sessions: config.SessionsConfig{Enabled: true, StripImageBase64: true}}
-	got := sessionStoreConfig(cfg)
+	got := runtime.SessionStoreConfigWith(cfg, sessionStoreOverrides())
 	if !got.StripImageBase64 {
 		t.Fatal("StripImageBase64 = false, want true")
 	}

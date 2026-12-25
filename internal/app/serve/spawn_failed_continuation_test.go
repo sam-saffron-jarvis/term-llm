@@ -14,6 +14,7 @@ import (
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil/fakecli"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -54,29 +55,21 @@ if not os.path.exists(os.environ["FAKE_CLAUDE_EFFECT"]):
 else:
     print(json.dumps({"type":"result","subtype":"success","result":"recovered","usage":{"input_tokens":1,"output_tokens":1}}), flush=True)
 `
-			if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(fakecli.PythonScript(t, script)), 0755); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(dir, "claude"), []byte(fakecli.PythonScript(t, script)), 0755))
 			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 			t.Setenv("FAKE_CLAUDE_LOG", logPath)
 			t.Setenv("FAKE_CLAUDE_EFFECT", sideEffect)
 			t.Setenv("FAKE_CLAUDE_ERROR", childOverloaded)
 			t.Setenv("FAKE_CLAUDE_MODE", mode)
 			agentDir := filepath.Join(dir, "agents", "recovery-child")
-			if err := os.MkdirAll(agentDir, 0755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte("name: recovery-child\nmodel: claude-bin:haiku\nskills: none\nmax_turns: 4\ntools:\n  enabled: [shell]\n"), 0644); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(agentDir, 0755))
+			must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte("name: recovery-child\nmodel: claude-bin:haiku\nskills: none\nmax_turns: 4\ntools:\n  enabled: [shell]\n"), 0644))
 			dbPath := filepath.Join(dir, "sessions.db")
 			cfg := &config.Config{DefaultProvider: "debug", Providers: map[string]config.ProviderConfig{"debug": {Model: "fast", FastModel: "fast"}, "claude-bin": {Type: "claude-bin", Model: "haiku"}}, Agents: config.AgentsConfig{SearchPaths: []string{filepath.Join(dir, "agents")}}, Sessions: config.SessionsConfig{Enabled: true, Path: dbPath}}
 			ctx := core.ContextWithCallID(core.ContextWithSessionID(context.Background(), "recovery-parent"), "recovery-spawn")
 			openEnv := func() (session.Store, *cmdRunEnvironment) {
 				store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: dbPath})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defaults := cmdRunnerOptions{ConfigSet: true, Store: store, Yolo: true, Tools: "spawn_agent", ToolsSet: true}
 				env, err := newCmdRunner(cfg, defaults).(*cmdRunner).prepare(ctx, runpkg.Request{Platform: runpkg.PlatformConsole, SessionID: "recovery-parent", Provider: "debug", Model: "fast", Cwd: dir, DeferSession: true}, nil)
 				if err != nil {
@@ -87,17 +80,11 @@ else:
 			}
 			store, env := openEnv()
 			defer func() { env.Close(); store.Close() }()
-			if err := store.Create(ctx, &session.Session{ID: "recovery-parent", Provider: "debug", Model: "fast"}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(ctx, &session.Session{ID: "recovery-parent", Provider: "debug", Model: "fast"}))
 			out, err := env.runtime.toolMgr.GetSpawnAgentTool().Execute(ctx, json.RawMessage(`{"agent_name":"recovery-child","prompt":"Perform one side effect then finish","wait":10}`))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var first tools.SpawnAgentResult
-			if err := json.Unmarshal([]byte(out.Content), &first); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal([]byte(out.Content), &first))
 			expectedError := "claude API error: " + childOverloaded
 			if mode == "initialization_failure" {
 				expectedError = "claude API error: authentication failed"
@@ -128,9 +115,7 @@ else:
 			}
 			id := first.AgentID
 			messages, err := store.GetMessages(ctx, id, 0, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			results := 0
 			for _, msg := range messages {
 				for _, part := range msg.Parts {
@@ -148,9 +133,7 @@ else:
 				t.Fatalf("failed child provider state = %s, %v", state, err)
 			}
 			if mode == "transcript_fallback" {
-				if err := stateStore.DeleteProviderState(ctx, id, "claude-bin"); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, stateStore.DeleteProviderState(ctx, id, "claude-bin"))
 			}
 			// Close both runtime and SQLite handle, then build a fresh manager/provider.
 			env.Close()
@@ -186,9 +169,7 @@ else:
 				t.Fatalf("side effect = %q, %v", effect, err)
 			}
 			calls, err := os.ReadFile(logPath)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			lines := strings.Split(strings.TrimSpace(string(calls)), "\n")
 			if len(lines) != 2 {
 				t.Fatalf("provider invoked %d times (committed failure must not retry): %s", len(lines), calls)
@@ -197,9 +178,7 @@ else:
 				Args  []string        `json:"args"`
 				Input json.RawMessage `json:"input"`
 			}
-			if err := json.Unmarshal([]byte(lines[1]), &second); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal([]byte(lines[1]), &second))
 			resumed := strings.Contains(strings.Join(second.Args, " "), "--resume ")
 			if resumed != native {
 				t.Fatalf("native resume = %t, want %t; args=%v", resumed, native, second.Args)
@@ -211,9 +190,7 @@ else:
 				t.Fatalf("fallback lost committed tool history: %s", second.Input)
 			}
 			messages, err = store.GetMessages(ctx, id, 0, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			toolCalls, toolResults := 0, 0
 			for _, msg := range messages {
 				for _, part := range msg.Parts {

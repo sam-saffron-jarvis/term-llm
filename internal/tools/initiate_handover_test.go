@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestInitiateHandoverTool_Spec(t *testing.T) {
@@ -39,13 +41,9 @@ func TestInitiateHandoverTool_Execute_EmptyAgent(t *testing.T) {
 	tool := NewInitiateHandoverTool()
 	args, _ := json.Marshal(InitiateHandoverArgs{Agent: ""})
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var result InitiateHandoverResult
-	if err := json.Unmarshal([]byte(out.Content), &result); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(out.Content), &result))
 	if result.Status != "error" {
 		t.Errorf("expected error status, got %q", result.Status)
 	}
@@ -58,13 +56,9 @@ func TestInitiateHandoverTool_Execute_NoUIFunc(t *testing.T) {
 	tool := NewInitiateHandoverTool()
 	args, _ := json.Marshal(InitiateHandoverArgs{Agent: "developer"})
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var result InitiateHandoverResult
-	if err := json.Unmarshal([]byte(out.Content), &result); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(out.Content), &result))
 	if result.Status != "error" {
 		t.Errorf("expected error status, got %q", result.Status)
 	}
@@ -82,13 +76,9 @@ func TestInitiateHandoverTool_Execute_Confirmed(t *testing.T) {
 
 	args, _ := json.Marshal(InitiateHandoverArgs{Agent: "developer"})
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var result InitiateHandoverResult
-	if err := json.Unmarshal([]byte(out.Content), &result); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(out.Content), &result))
 	if result.Status != "confirmed" {
 		t.Errorf("expected confirmed, got %q", result.Status)
 	}
@@ -103,13 +93,9 @@ func TestInitiateHandoverTool_Execute_Cancelled(t *testing.T) {
 
 	args, _ := json.Marshal(InitiateHandoverArgs{Agent: "developer"})
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var result InitiateHandoverResult
-	if err := json.Unmarshal([]byte(out.Content), &result); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(out.Content), &result))
 	if result.Status != "cancelled" {
 		t.Errorf("expected cancelled, got %q", result.Status)
 	}
@@ -129,13 +115,9 @@ func TestInitiateHandoverTool_Execute_ContextHandler(t *testing.T) {
 
 	args, _ := json.Marshal(InitiateHandoverArgs{Agent: "@reviewer"})
 	out, err := tool.Execute(ctx, args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var result InitiateHandoverResult
-	if err := json.Unmarshal([]byte(out.Content), &result); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(out.Content), &result))
 	if result.Status != "confirmed" {
 		t.Errorf("expected confirmed, got %q", result.Status)
 	}

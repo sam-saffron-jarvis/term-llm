@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/credentials"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func stubCopilotSessionRefresh(t *testing.T, apiBaseURL string) *int {
@@ -59,9 +60,7 @@ func TestEnsureValidSessionKeepsUnexpiredToken(t *testing.T) {
 		sessionTokenExpiry: time.Now().Add(10 * time.Minute),
 	}
 
-	if err := provider.ensureValidSession(context.Background()); err != nil {
-		t.Fatalf("ensureValidSession returned error: %v", err)
-	}
+	must.NoErr(t, provider.ensureValidSession(context.Background()), "ensureValidSession returned error")
 	if *requests != 0 {
 		t.Fatalf("expected no token refresh request, got %d", *requests)
 	}
@@ -79,9 +78,7 @@ func TestEnsureValidSessionRefreshesNearExpiry(t *testing.T) {
 		sessionTokenExpiry: time.Now().Add(30 * time.Second),
 	}
 
-	if err := provider.ensureValidSession(context.Background()); err != nil {
-		t.Fatalf("ensureValidSession returned error: %v", err)
-	}
+	must.NoErr(t, provider.ensureValidSession(context.Background()), "ensureValidSession returned error")
 	if *requests != 1 {
 		t.Fatalf("expected 1 token refresh request, got %d", *requests)
 	}
@@ -101,9 +98,7 @@ func TestEnsureValidSessionRefreshesMissingExpiry(t *testing.T) {
 		sessionToken: "token-without-expiry",
 	}
 
-	if err := provider.ensureValidSession(context.Background()); err != nil {
-		t.Fatalf("ensureValidSession returned error: %v", err)
-	}
+	must.NoErr(t, provider.ensureValidSession(context.Background()), "ensureValidSession returned error")
 	if *requests != 1 {
 		t.Fatalf("expected 1 token refresh request, got %d", *requests)
 	}
@@ -136,9 +131,7 @@ func TestCopilotHTTPClientUsesHTTP2WithLargerIdlePool(t *testing.T) {
 	defer transport.CloseIdleConnections()
 
 	response, err := (&http.Client{Transport: transport}).Get(server.URL)
-	if err != nil {
-		t.Fatalf("HTTP/2 request: %v", err)
-	}
+	must.NoErr(t, err, "HTTP/2 request")
 	defer response.Body.Close()
 	if response.ProtoMajor != 2 {
 		t.Fatalf("response protocol = %s, want HTTP/2", response.Proto)
@@ -149,9 +142,7 @@ func TestCopilotCustomBaseURLSurvivesTokenRefresh(t *testing.T) {
 	requests := stubCopilotSessionRefresh(t, "https://api.business.githubcopilot.com")
 	provider := NewCopilotProviderWithCreds(&credentials.CopilotCredentials{AccessToken: "oauth-token"}, "")
 	provider.SetBaseURL("https://gateway.example/proxy/v1///")
-	if err := provider.ensureValidSession(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, provider.ensureValidSession(context.Background()))
 	if *requests != 1 {
 		t.Fatalf("token exchange requests = %d", *requests)
 	}
@@ -202,9 +193,7 @@ func TestCopilotRechecksInferenceHeadersAfterSessionRootChange(t *testing.T) {
 	})}
 	p := NewCopilotProviderWithCreds(&credentials.CopilotCredentials{AccessToken: "oauth-token"}, "gpt-5.2")
 	p.apiBaseURL, p.sessionToken, p.sessionTokenExpiry = copilotDefaultAPIURL, "old-token", time.Now().Add(time.Hour)
-	if err := p.SetConfiguredHeaders(map[string]string{"X-Gateway": "private"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.SetConfiguredHeaders(map[string]string{"X-Gateway": "private"}))
 	req := Request{Messages: []Message{UserText("hello")}}
 	_, err := p.Stream(context.Background(), req)
 	assertCopilotInferenceScopeError(t, err)
@@ -213,9 +202,7 @@ func TestCopilotRechecksInferenceHeadersAfterSessionRootChange(t *testing.T) {
 	assertCopilotInferenceScopeError(t, err)
 	p.SetBaseURL(untrusted)
 	s, err := p.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStreamToDone(t, s)
 	if initial != 1 || exchange != 1 || next != 1 {
 		t.Fatalf("route calls = %d, %d, %d; want one each", initial, exchange, next)
@@ -225,9 +212,7 @@ func TestCopilotRechecksInferenceHeadersAfterSessionRootChange(t *testing.T) {
 func TestCopilotRejectsConfiguredHeadersOnUnlistedSessionRoot(t *testing.T) {
 	requests := stubCopilotSessionRefresh(t, "https://session-selected.example.test")
 	p := NewCopilotProviderWithCreds(&credentials.CopilotCredentials{AccessToken: "oauth-token"}, "gpt-4.1")
-	if err := p.SetConfiguredHeaders(map[string]string{"X-Gateway": "private"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.SetConfiguredHeaders(map[string]string{"X-Gateway": "private"}))
 	ctx := context.Background()
 	// The first listing obtains a session; both the listing and a later Chat
 	// Completions request must fail before contacting the unlisted root.
@@ -243,9 +228,7 @@ func TestCopilotRejectsConfiguredHeadersOnUnlistedSessionRoot(t *testing.T) {
 func TestCopilotResponsesRefreshDoesNotReplayAcrossTrustedRoots(t *testing.T) {
 	requests := stubCopilotSessionRefresh(t, "https://api.business.githubcopilot.com")
 	p := NewCopilotProviderWithCreds(&credentials.CopilotCredentials{AccessToken: "oauth-token"}, "gpt-5.2")
-	if err := p.SetConfiguredHeaders(map[string]string{"X-Gateway": "private"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.SetConfiguredHeaders(map[string]string{"X-Gateway": "private"}))
 	err := p.refreshResponsesSession(context.Background(), copilotDefaultAPIURL+"/responses")
 	if err == nil || !strings.Contains(err.Error(), "API endpoint changed") {
 		t.Fatalf("refresh across trusted roots error = %v", err)
@@ -275,9 +258,7 @@ data: [DONE]
 	})
 	p := &CopilotProvider{apiBaseURL: "https://example.invalid"}
 	stream, err := p.streamChatCompletions(t.Context(), Request{Messages: []Message{UserText("hello")}}, "test")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	var text strings.Builder
 	for {

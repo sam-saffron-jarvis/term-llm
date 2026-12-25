@@ -14,6 +14,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSessionStoreConfigWithExplicitOverrides(t *testing.T) {
@@ -63,9 +64,7 @@ func TestInitSessionStoreWithUsesExplicitPathAndDisable(t *testing.T) {
 	if store == nil {
 		t.Fatal("explicit store unavailable")
 	}
-	if _, err := os.Stat(selected); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(selected)))
 	if _, err := os.Stat(configured); !os.IsNotExist(err) {
 		t.Fatalf("configured path used instead of override: %v", err)
 	}
@@ -74,24 +73,18 @@ func TestInitSessionStoreWithUsesExplicitPathAndDisable(t *testing.T) {
 func TestInitSessionStoreWithFutureSchemaDoesNotOfferReset(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sessions.db")
 	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
 	// A deliberately far-future marker avoids coupling this test to the current
 	// session schema version. Sentinel data must survive failed initialization.
 	const futureVersion = 2147483647
-	if _, err := db.Exec(`
+	must.NoErr(t, must.ErrOf(db.Exec(`
 		CREATE TABLE schema_version (version INTEGER NOT NULL);
 		INSERT INTO schema_version VALUES (2147483647);
 		CREATE TABLE sentinel (value TEXT);
 		INSERT INTO sentinel VALUES ('keep me');
-	`); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	`)))
+	must.NoErr(t, db.Close())
 
 	cfg := &config.Config{Sessions: config.SessionsConfig{Enabled: true, Path: path}}
 	var output bytes.Buffer
@@ -113,9 +106,7 @@ func TestInitSessionStoreWithFutureSchemaDoesNotOfferReset(t *testing.T) {
 	}
 
 	db, err = sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
 	var version int
 	if err := db.QueryRow(`SELECT version FROM schema_version`).Scan(&version); err != nil || version != futureVersion {

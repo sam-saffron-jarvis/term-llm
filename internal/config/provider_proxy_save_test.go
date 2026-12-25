@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"gopkg.in/yaml.v3"
 )
 
@@ -15,41 +16,29 @@ func TestProviderProxySaveRoundTripPreservesCredentialReference(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", home)
 	token := strings.Repeat("file-scoped-", 3)
 	tokenPath := filepath.Join(home, "scoped-token")
-	if err := os.WriteFile(tokenPath, []byte(token), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(tokenPath, []byte(token), 0600))
 	reference := "file://" + tokenPath
 	cfg := &Config{DefaultProvider: "native-alias", Providers: map[string]ProviderConfig{
 		"native-alias": {Type: ProviderTypeClaudeBin, Model: "claude-sonnet-5-5", Proxy: &ProviderProxyConfig{URL: "https://save-local.example.test/team/native/", Token: reference}},
 		"claude-bin":   {Model: "claude-opus-5-5"},
 	}}
-	if err := Save(cfg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Save(cfg))
 	path, err := GetConfigPath()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(before), reference) || strings.Contains(string(before), token) || strings.Contains(string(before), "TERM_LLM_CLAUDE_PROXY_ROOT") {
 		t.Fatal("saved config lost its source reference or serialized runtime state")
 	}
 	var source Config
-	if err := yaml.Unmarshal(before, &source); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, yaml.Unmarshal(before, &source))
 	// ProviderConfig uses mapstructure for legacy fields, so inspect only the
 	// proxy's explicit YAML shape here; Load below checks full decoding.
 	if p := source.Providers["native-alias"].Proxy; p == nil || p.Token != reference || p.URL != cfg.Providers["native-alias"].Proxy.URL {
 		t.Fatal("provider-local proxy did not survive YAML round trip")
 	}
 	loaded, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pc := loaded.GetProviderConfig("native-alias")
 	if pc == nil || pc.Proxy == nil || pc.Proxy.Token != reference || pc.ProxyBinding != "https://save-local.example.test/team/native" || pc.Model != "claude-sonnet-5-5" {
 		t.Fatal("provider-local proxy did not survive save/load")

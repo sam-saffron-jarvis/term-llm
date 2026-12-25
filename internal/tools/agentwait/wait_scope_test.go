@@ -10,6 +10,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools/agentwake"
 )
 
@@ -53,9 +54,7 @@ func (h *scopedAttachHost) Watch(context.Context, string, WaitArgs) (agentwake.R
 
 func TestWaitAllScopesAttachmentToEachSiblingWait(t *testing.T) {
 	host := &scopedAttachHost{}
-	if _, err := Wait(context.Background(), "parent", WaitArgs{AgentIDs: []string{"a", "b"}, MaxWait: new(30)}, host); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(Wait(context.Background(), "parent", WaitArgs{AgentIDs: []string{"a", "b"}, MaxWait: new(30)}, host)))
 	if got := strings.Join(host.events, ","); got != "attach:a,wait:a,detach:a,attach:b,wait:b,detach:b" {
 		t.Fatalf("attach lifecycle = %q", got)
 	}
@@ -150,9 +149,7 @@ func TestWaitAgentDefaultBudgetAndExplicitZero(t *testing.T) {
 		t.Run(tc.args, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				args, err := DecodeArgs([]byte(tc.args))
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				host := &budgetHost{}
 				started := time.Now()
 				_, err = Wait(t.Context(), "parent", args, host)

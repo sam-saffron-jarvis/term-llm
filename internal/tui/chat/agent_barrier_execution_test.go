@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/tui/chat/agentbarrier"
 	"github.com/term-llm/term-llm/internal/ui"
@@ -236,9 +237,7 @@ func TestMainRunHumanStopCannotTargetReplacement(t *testing.T) {
 	manager := NewMainRunManager(t.Context())
 	defer manager.Close(time.Second)
 	first, err := manager.Start("session", MainRunExecution{Execute: func(context.Context, func(ui.StreamEvent)) error { return nil }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	<-first.Done
 	started := make(chan context.Context, 1)
 	second, err := manager.Start("session", MainRunExecution{Execute: func(ctx context.Context, _ func(ui.StreamEvent)) error {
@@ -246,9 +245,7 @@ func TestMainRunHumanStopCannotTargetReplacement(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctx := <-started
 	if manager.Stop("session", first.RunID) {
 		t.Fatal("stale Stop accepted")
@@ -265,9 +262,7 @@ func TestMainRunHumanStopCannotTargetReplacement(t *testing.T) {
 func barrierNoticeCount(t *testing.T, store session.Store, sessionID string) int {
 	t.Helper()
 	rows, err := store.GetMessages(t.Context(), sessionID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	count := 0
 	for _, row := range rows {
 		if core.HasGoalSteeringPart(row.Parts) {
@@ -282,7 +277,7 @@ func TestAgentBarrierUnadmittedPreparationDoesNotPersistNotice(t *testing.T) {
 		t.Run(rejection, func(t *testing.T) {
 			m, store, manager, c := barrierFixture(t)
 			row := putBarrierChild(t, store, m.SessionID(), "owed", "completed")
-			result := c.prepareCmd(manager, []session.AgentRun{row})().(AgentBarrierMsg)
+			result := c.prepareWakeCmd(manager, []session.AgentRun{row}, nil, true)().(AgentBarrierMsg)
 			if result.err != nil || result.prepared == nil {
 				t.Fatalf("prepare: %v", result.err)
 			}
@@ -301,10 +296,7 @@ func TestAgentBarrierUnadmittedPreparationDoesNotPersistNotice(t *testing.T) {
 				driveBarrierCommands(t, visible, func() tea.Msg { return result })
 			case "start_rejected":
 				cmd := result.Update(visible)
-				_, err := manager.Start(m.SessionID(), MainRunExecution{Execute: func(ctx context.Context, _ func(ui.StreamEvent)) error { <-ctx.Done(); return ctx.Err() }})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(manager.Start(m.SessionID(), MainRunExecution{Execute: func(ctx context.Context, _ func(ui.StreamEvent)) error { <-ctx.Done(); return ctx.Err() }})))
 				driveBarrierCommands(t, visible, cmd)
 			}
 			if count := barrierNoticeCount(t, store, m.SessionID()); count != 0 {
@@ -352,9 +344,7 @@ func TestAgentBarrierLostLeaseSuppressionCannotSweepSuccessor(t *testing.T) {
 	offered := putBarrierChild(t, store, m.SessionID(), "offered", "completed")
 	owned := putBarrierChild(t, store, m.SessionID(), "owned", "completed")
 	owned.ParentResponseID = "stopped-turn"
-	if err := store.PutAgentRun(t.Context(), owned); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(t.Context(), owned))
 	retry := &barrierRetryStore{SQLiteStore: store, kind: "events", failed: make(chan struct{}), recover: make(chan struct{})}
 	retry.onFailure = func(ctx context.Context) error {
 		next := offered
@@ -372,7 +362,7 @@ func TestAgentBarrierLostLeaseSuppressionCannotSweepSuccessor(t *testing.T) {
 	stopped.Store(true)
 	done := make(chan error, 1)
 	go func() {
-		done <- agentbarrier.Complete(ctx, leaseCtx, t.Context(), retry, stopped, []session.AgentRun{offered}, context.Canceled)
+		done <- agentbarrier.CompleteWake(ctx, leaseCtx, t.Context(), retry, stopped, []session.AgentRun{offered}, nil, context.Canceled)
 	}()
 	waitBarrierSignal(t, retry.failed)
 	close(retry.recover)
@@ -403,9 +393,9 @@ func (s barrierGetErrorStore) Get(context.Context, string) (*session.Session, er
 func TestAgentBarrierDeletedParentIsQuiet(t *testing.T) {
 	outage := errors.New("store unavailable")
 	for _, err := range []error{session.ErrNotFound, sql.ErrNoRows, outage} {
-		events, gotErr := agentbarrier.Pending(t.Context(), barrierGetErrorStore{err: err}, "deleted")
-		if len(events) != 0 || (err == outage && !errors.Is(gotErr, outage)) || (err != outage && gotErr != nil) {
-			t.Fatalf("Pending(%v) = %v, %v", err, events, gotErr)
+		state, gotErr := agentbarrier.PendingWakeState(t.Context(), barrierGetErrorStore{err: err}, "deleted")
+		if len(state.Events) != 0 || (err == outage && !errors.Is(gotErr, outage)) || (err != outage && gotErr != nil) {
+			t.Fatalf("PendingWakeState(%v) = %v, %v", err, state.Events, gotErr)
 		}
 	}
 }

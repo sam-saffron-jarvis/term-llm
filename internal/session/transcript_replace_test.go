@@ -8,6 +8,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session/transcriptprefix"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // These tests are the executable form of the transcript replacement contract
@@ -26,13 +27,9 @@ type transcriptState struct {
 func loadTranscriptState(t *testing.T, ctx context.Context, store Store, id string) transcriptState {
 	t.Helper()
 	sess, err := store.Get(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rows, err := store.GetMessages(ctx, id, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	boundary := -1
 	if HasCompactionBoundary(sess) {
 		boundary = sess.CompactionSeq
@@ -66,14 +63,10 @@ func newTranscriptSession(t *testing.T, ctx context.Context, store Store, state 
 	case "uncompacted":
 	case "compacted":
 		tail := []Message{*NewMessage(sess.ID, core.UserText("summary"), -1), *NewMessage(sess.ID, core.AssistantText("ack"), -1)}
-		if err := store.CompactMessages(ctx, sess.ID, tail); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.CompactMessages(ctx, sess.ID, tail))
 	case "stale boundary":
 		// A boundary with no rows at or after it (legacy/corrupt state).
-		if _, err := store.(*SQLiteStore).db.ExecContext(ctx, "UPDATE sessions SET compaction_seq = 10, compaction_count = 1 WHERE id = ?", sess.ID); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(store.(*SQLiteStore).db.ExecContext(ctx, "UPDATE sessions SET compaction_seq = 10, compaction_count = 1 WHERE id = ?", sess.ID)))
 	default:
 		t.Fatalf("unknown state %q", state)
 	}
@@ -109,7 +102,7 @@ func TestTranscriptReplacementContract(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
-			store := newContextStateTestStore(t)
+			store := openTestStore(t, ":memory:")
 			sess := newTranscriptSession(t, ctx, store, tc.state)
 			before := loadTranscriptState(t, ctx, store, sess.ID)
 
@@ -142,13 +135,9 @@ func TestTranscriptReplacementContract(t *testing.T) {
 			}
 			if tc.wantBound >= 0 {
 				sessAfter, err := store.Get(ctx, sess.ID)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				active, err := LoadActiveMessages(ctx, store, sessAfter)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if len(active) != len(tc.wantRows)-tc.wantBound {
 					t.Fatalf("active context = %q, want rows from %d of %q", texts(active), tc.wantBound, tc.wantRows)
 				}
@@ -161,24 +150,20 @@ func TestTranscriptReplacementContract(t *testing.T) {
 // beyond those it replaces; retained compaction-tail copies never count.
 func TestReplaceActiveTailCountsOnlyNewUserTurns(t *testing.T) {
 	ctx := context.Background()
-	store := newContextStateTestStore(t)
+	store := openTestStore(t, ":memory:")
 	sess := newTranscriptSession(t, ctx, store, "compacted")
 	start := loadTranscriptState(t, ctx, store, sess.ID).userTurns
 
 	retained := *NewMessage(sess.ID, core.UserText("unanswered (retained copy)"), -1)
 	retained.CompactionTail = true
 	tail := append(messagesFor(sess.ID, "summary"), retained, *NewMessage(sess.ID, core.UserText("new turn"), -1))
-	if err := store.ReplaceMessages(ctx, sess.ID, tail); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, tail))
 	// "summary" replaces the existing summary user row; the retained copy does
 	// not count; "new turn" does.
 	if got := loadTranscriptState(t, ctx, store, sess.ID).userTurns; got != start+1 {
 		t.Fatalf("user_turns = %d, want %d", got, start+1)
 	}
-	if err := store.ReplaceMessages(ctx, sess.ID, tail); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, tail))
 	if got := loadTranscriptState(t, ctx, store, sess.ID).userTurns; got != start+1 {
 		t.Fatalf("rewriting the same tail changed user_turns to %d, want %d", got, start+1)
 	}
@@ -189,7 +174,7 @@ func TestReplaceActiveTailCountsOnlyNewUserTurns(t *testing.T) {
 func TestReplacementCompactionTailMarkers(t *testing.T) {
 	ctx := context.Background()
 	for _, reset := range []bool{false, true} {
-		store := newContextStateTestStore(t)
+		store := openTestStore(t, ":memory:")
 		sess := newTranscriptSession(t, ctx, store, "compacted")
 		retained := *NewMessage(sess.ID, core.UserText("retained"), -1)
 		retained.CompactionTail = true
@@ -197,9 +182,7 @@ func TestReplacementCompactionTailMarkers(t *testing.T) {
 		if reset {
 			write = store.ResetMessages
 		}
-		if err := write(ctx, sess.ID, append(messagesFor(sess.ID, "summary"), retained)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, write(ctx, sess.ID, append(messagesFor(sess.ID, "summary"), retained)))
 		rows := loadTranscriptState(t, ctx, store, sess.ID).rows
 		if got := rows[len(rows)-1].CompactionTail; got == reset {
 			t.Fatalf("reset=%t: compaction_tail = %t, want %t", reset, got, !reset)
@@ -212,25 +195,19 @@ func TestReplacementCompactionTailMarkers(t *testing.T) {
 // markers on provider-derived snapshots whose rows cannot carry CompactionTail.
 func TestCompactedReplacementCompactionTailToggle(t *testing.T) {
 	ctx := context.Background()
-	store := newContextStateTestStore(t)
+	store := openTestStore(t, ":memory:")
 	sess := newTranscriptSession(t, ctx, store, "compacted")
 	retained := *NewMessage(sess.ID, core.UserText("retained"), -1)
 	retained.CompactionTail = true
-	if err := store.ReplaceMessages(ctx, sess.ID, append(messagesFor(sess.ID, "summary"), retained)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, append(messagesFor(sess.ID, "summary"), retained)))
 	before := loadTranscriptState(t, ctx, store, sess.ID)
 	tailIdx := len(before.rows) - 1
 	sess, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	// Provider-projected write preserves persisted CompactionTail on unchanged prefix.
 	projected := append(messagesFor(sess.ID, "summary"), *NewMessage(sess.ID, core.UserText("retained"), -1))
-	if err := store.ReplaceMessages(transcriptprefix.WithPreserveCompactionTail(ctx), sess.ID, projected); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.ReplaceMessages(transcriptprefix.WithPreserveCompactionTail(ctx), sess.ID, projected))
 	kept := loadTranscriptState(t, ctx, store, sess.ID)
 	if !kept.rows[tailIdx].CompactionTail || kept.userTurns != before.userTurns {
 		t.Fatalf("projected write changed marker/turns: tail=%t turns=%d (want true, %d)", kept.rows[tailIdx].CompactionTail, kept.userTurns, before.userTurns)
@@ -238,22 +215,16 @@ func TestCompactedReplacementCompactionTailToggle(t *testing.T) {
 
 	// Authoritative write clears then re-marks CompactionTail deliberately.
 	active, err := LoadActiveMessages(ctx, store, sess)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	active[len(active)-1].CompactionTail = false
-	if err := store.ReplaceMessages(ctx, sess.ID, active); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, active))
 	cleared := loadTranscriptState(t, ctx, store, sess.ID)
 	if cleared.rows[tailIdx].CompactionTail || cleared.userTurns != before.userTurns+1 {
 		t.Fatalf("clear failed: tail=%t turns=%d (want false, %d)", cleared.rows[tailIdx].CompactionTail, cleared.userTurns, before.userTurns+1)
 	}
 
 	active[len(active)-1].CompactionTail = true
-	if err := store.ReplaceMessages(ctx, sess.ID, active); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, active))
 	marked := loadTranscriptState(t, ctx, store, sess.ID)
 	if !marked.rows[tailIdx].CompactionTail || marked.userTurns != cleared.userTurns {
 		t.Fatalf("mark failed: tail=%t turns=%d (want true, %d)", marked.rows[tailIdx].CompactionTail, marked.userTurns, cleared.userTurns)

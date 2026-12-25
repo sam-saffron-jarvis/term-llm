@@ -20,6 +20,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/providers/responses"
 	"github.com/term-llm/term-llm/internal/llm/schema"
 	"github.com/term-llm/term-llm/internal/providerhttp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/venice"
 )
 
@@ -38,9 +39,7 @@ func TestNewProviderByName_ResolvesConfiguredVeniceCredentialsOnDemand(t *testin
 	}
 
 	provider, err := NewProviderByName(cfg, "venice", "")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if provider == nil {
 		t.Fatal("expected provider")
 	}
@@ -70,9 +69,7 @@ func TestCreateProviderFromConfig_VeniceTrimsConfiguredAPIKey(t *testing.T) {
 		ResolvedAPIKey: "  test-key\n",
 		Model:          "venice-uncensored",
 	}, factoryOptions())
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	venice, ok := provider.(*opencompat.VeniceProvider)
 	if !ok {
@@ -105,9 +102,7 @@ func TestVeniceProvider429IsRetried(t *testing.T) {
 	stream, err := provider.Stream(context.Background(), core.Request{
 		Messages: []core.Message{core.UserText("hello")},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var text string
@@ -153,9 +148,7 @@ func TestNewProviderByName_ResolvesConfiguredNearAICredentialsOnDemand(t *testin
 	}
 
 	provider, err := NewProviderByName(cfg, "nearai", "")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if provider == nil {
 		t.Fatal("expected provider")
 	}
@@ -185,9 +178,7 @@ func TestCreateProviderFromConfig_NearAITrimsConfiguredAPIKey(t *testing.T) {
 		ResolvedAPIKey: "  test-key\n",
 		Model:          "zai-org/GLM-5.1-FP8",
 	}, factoryOptions())
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	nearai, ok := provider.(*opencompat.NearAIProvider)
 	if !ok {
@@ -229,9 +220,7 @@ func TestProviderHTTPClients_UseHTTP2WithLargerIdlePool(t *testing.T) {
 			defer transport.CloseIdleConnections()
 
 			response, err := (&http.Client{Transport: transport}).Get(server.URL)
-			if err != nil {
-				t.Fatalf("HTTP/2 request: %v", err)
-			}
+			must.NoErr(t, err, "HTTP/2 request")
 			defer response.Body.Close()
 			if response.ProtoMajor != 2 {
 				t.Fatalf("response protocol = %s, want HTTP/2", response.Proto)
@@ -632,9 +621,7 @@ func TestOpenRouterDefaultRequiresKey(t *testing.T) {
 					}
 					continue
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				router, ok := p.(*opencompat.OpenAICompatProvider)
 				if !ok || router.Model() != "openrouter/free" || router.APIKey() != key {
 					t.Fatalf("configured=%v: wrong OpenRouter defaults", configured)
@@ -659,9 +646,7 @@ func TestNewProviderByName_ResolvesConfiguredSambaNovaCredentialsOnDemand(t *tes
 	}
 
 	provider, err := NewProviderByName(cfg, "sambanova", "")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if provider == nil {
 		t.Fatal("expected provider")
 	}
@@ -691,9 +676,7 @@ func TestCreateProviderFromConfig_SambaNovaTrimsConfiguredAPIKey(t *testing.T) {
 		ResolvedAPIKey: "  test-key\n",
 		Model:          "gpt-oss-120b",
 	}, factoryOptions())
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	sn, ok := provider.(*opencompat.SambaNovaProvider)
 	if !ok {
@@ -718,9 +701,7 @@ func TestVeniceImageModelDiscoveryIsExplicit(t *testing.T) {
 	if got := GetImageModelIDs("venice", cfg); len(got) != 0 {
 		t.Fatalf("unexpected models %v", got)
 	}
-	if err := cache.WriteModelInfoCache(venice.MediaCacheKey(venice.CatalogScope(providerhttp.Endpoint{BaseURL: venice.BaseURL}, "test-only")), []cache.CachedModel{{ID: "cached-image", Type: "image"}, {ID: "cached-edit", Type: "inpaint"}, {ID: "not-image", Type: "video"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cache.WriteModelInfoCache(venice.MediaCacheKey(venice.CatalogScope(providerhttp.Endpoint{BaseURL: venice.BaseURL}, "test-only")), []cache.CachedModel{{ID: "cached-image", Type: "image"}, {ID: "cached-edit", Type: "inpaint"}, {ID: "not-image", Type: "video"}}))
 	if got := GetImageModelIDs("venice", cfg); !reflect.DeepEqual(got, []string{"cached-edit", "cached-image"}) {
 		t.Fatalf("cached models %v", got)
 	}
@@ -804,9 +785,7 @@ func TestNearAIProviderListModelsUsesCatalogEndpointAndFiltersNonChatModels(t *t
 
 	provider := &opencompat.NearAIProvider{OpenAICompatProvider: opencompat.NewOpenAICompatProvider(ts.URL, "test-key", "zai-org/GLM-5.1-FP8", "NEAR AI")}
 	models, err := provider.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels() error = %v", err)
-	}
+	must.NoErr(t, err, "ListModels() error")
 	if len(models) != 4 {
 		t.Fatalf("ListModels() returned %d models, want 4: %#v", len(models), models)
 	}
@@ -847,7 +826,7 @@ func TestOpenRouterCachedLimitFeedsProviderModelLookup(t *testing.T) {
 	cacheHome := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cacheHome)
 
-	opencompat.RefreshOpenRouterCacheSync("", []core.ModelInfo{{ID: "minimax/minimax-m3", InputLimit: 1048576}})
+	must.NoErr(t, cache.WriteModelInfoCache("openrouter", opencompat.ModelInfosToCache([]core.ModelInfo{{ID: "minimax/minimax-m3", InputLimit: 1048576}})), "WriteModelInfoCache")
 
 	if got := InputLimitForProviderModel("openrouter", "minimax/minimax-m3"); got != 1048576 {
 		t.Fatalf("InputLimitForProviderModel(openrouter, minimax/minimax-m3) = %d, want 1048576", got)
@@ -888,9 +867,7 @@ func TestSambaNovaProviderListModelsUsesProviderScopedLimitsAndPricing(t *testin
 
 	provider := &opencompat.SambaNovaProvider{OpenAICompatProvider: opencompat.NewOpenAICompatProvider(ts.URL, "test-key", "gpt-oss-120b", "SambaNova")}
 	models, err := provider.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels() error = %v", err)
-	}
+	must.NoErr(t, err, "ListModels() error")
 	if len(models) != 2 {
 		t.Fatalf("ListModels() returned %d models, want 2", len(models))
 	}
@@ -924,9 +901,7 @@ func TestVeniceListModelsKeepsLiveContextLengthForUncuratedModels(t *testing.T) 
 
 	provider := &opencompat.VeniceProvider{OpenAICompatProvider: opencompat.NewOpenAICompatProvider(ts.URL, "test-key", "", "Venice")}
 	models, err := provider.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels: %v", err)
-	}
+	must.NoErr(t, err, "ListModels")
 	if len(models) != 1 {
 		t.Fatalf("models len = %d, want 1", len(models))
 	}

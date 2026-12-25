@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const initialSQL = "database/migrations/001_Initial-A.sql"
@@ -28,12 +30,8 @@ func writeLocalFiles(t *testing.T, dir, id string, files map[string][]byte) {
 	t.Helper()
 	for name, b := range files {
 		file := filepath.Join(dir, id, name)
-		if err := os.MkdirAll(filepath.Dir(file), 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(file, b, 0644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(filepath.Dir(file), 0755))
+		must.NoErr(t, os.WriteFile(file, b, 0644))
 	}
 }
 
@@ -67,9 +65,7 @@ func TestDatabaseLayoutValidation(t *testing.T) {
 			dir := t.TempDir()
 			writeLocalFiles(t, dir, "notes", files)
 			m := NewManager()
-			if err := m.Reload(dir, []string{"notes"}, "config", false, "", ""); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, m.Reload(dir, []string{"notes"}, "config", false, "", ""))
 			if got := m.Status().Entries[0].Error; !strings.Contains(got, tc.want) {
 				t.Fatalf("snapshot validation: %s; want %s", got, tc.want)
 			}
@@ -87,9 +83,7 @@ func TestExtractTarballKeepsOnlyDatabaseProgram(t *testing.T) {
 		{name: initialSQL, body: "CREATE TABLE notes (body TEXT);"},
 	}
 	files, err := ExtractTarball(bytes.NewReader(makeTarball(t, entries...)), "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got, want := sortedKeys(files), []string{initialSQL, queriesPath, "extension.yaml", "main.js"}; !slices.Equal(got, want) {
 		t.Fatalf("files = %v, want %v", got, want)
 	}
@@ -114,9 +108,7 @@ func TestDatabaseSnapshotNeedsExactLocalApproval(t *testing.T) {
 	m := NewManager()
 	reload := func(root string, ids []string, disabled bool) Snapshot {
 		t.Helper()
-		if err := m.Reload(root, ids, "config", disabled, "", ""); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, m.Reload(root, ids, "config", disabled, "", ""))
 		return m.Status()
 	}
 	unapproved := reload(dir, []string{"notes"}, false)
@@ -199,9 +191,7 @@ func TestInstallApprovalPersistsAcrossRollback(t *testing.T) {
 	f.commits[commitA] = databaseFixture("SELECT 1;")
 	f.commits[commitB] = databaseFixture("SELECT 2;")
 	plan, err := in.PlanInstall(ctx, "someone/notes", "notes")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if err := in.Apply(plan); err == nil {
 		t.Fatal("Apply accepted an unapproved database plan")
 	}
@@ -211,27 +201,17 @@ func TestInstallApprovalPersistsAcrossRollback(t *testing.T) {
 		t.Fatalf("modified staged files: %v", err)
 	}
 	plan.files = files
-	if err := in.ApplyWithDatabaseApproval(plan); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, in.ApplyWithDatabaseApproval(plan))
 	f.head = commitB
 	plan, err = in.PlanUpdate(ctx, "notes", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !slices.Equal(plan.Changes.Changed, []string{queriesPath}) || len(plan.Changes.Dropped) != 0 {
 		t.Fatalf("update didn't track installed SQL: %+v", plan.Changes)
 	}
-	if err := in.ApplyWithDatabaseApproval(plan); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := in.Rollback("notes"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, in.ApplyWithDatabaseApproval(plan))
+	must.NoErr(t, must.ErrOf(in.Rollback("notes")))
 	m := NewManager()
-	if err := m.Reload(in.Dir, []string{"notes"}, "config", false, "", ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, m.Reload(in.Dir, []string{"notes"}, "config", false, "", ""))
 	if got, ok := m.Database(m.Status().Generation, "notes"); !ok || string(got[queriesPath]) != "SELECT 1;" {
 		t.Fatalf("approved prior version was not restored: %+v", m.Status())
 	}
@@ -249,23 +229,15 @@ func TestDatabaseApprovalsAndDataCannotBeInsideBuilderRoot(t *testing.T) {
 			if err := CheckDatabaseApprovalDirectory(filepath.Join(store, "subdir")); err == nil {
 				t.Fatalf("accepted a root inside %s", name)
 			}
-			if err := os.MkdirAll(filepath.Dir(store), 0755); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(filepath.Dir(store), 0755))
 			dir := t.TempDir()
 			hidden := filepath.Join(dir, ".hidden")
-			if err := os.Mkdir(hidden, 0755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(hidden, store); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.Mkdir(hidden, 0755))
+			must.NoErr(t, os.Symlink(hidden, store))
 			if err := CheckDatabaseApprovalDirectory(dir); err == nil {
 				t.Fatalf("accepted symlinked %s inside the builder root", name)
 			}
-			if err := CheckDatabaseApprovalDirectory(t.TempDir()); err != nil {
-				t.Fatalf("rejected a separate builder root: %v", err)
-			}
+			must.NoErr(t, CheckDatabaseApprovalDirectory(t.TempDir()), "rejected a separate builder root")
 			writeLocalFiles(t, dir, "notes", databaseFixture("SELECT 1;"))
 			if ok, err := ApproveDatabase(dir, "notes", func(string, map[string][]byte) (bool, error) {
 				t.Fatal("overlapping root reached consent prompt")

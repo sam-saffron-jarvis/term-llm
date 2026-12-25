@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestChangeCountCacheBoundedLRU(t *testing.T) {
@@ -62,9 +64,7 @@ func TestRecentRunCountsReuseHashesAndCheckRetention(t *testing.T) {
 	before := []byte(strings.Repeat("before\n", 100))
 	after := []byte(strings.Repeat("after\n", 80))
 	rec := ChangeRecord{SessionID: "session", RunID: "run-1", Path: "/work/file.txt", Before: before, After: after}
-	if _, err := recordTestChange(ctx, store, rec); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(recordTestChange(ctx, store, rec)))
 	check := func(sessionID string, runs int, available bool, adds, dels int) CumulativeChange {
 		t.Helper()
 		changes, err := store.ListRecentRunChanges(ctx, sessionID, runs)
@@ -84,14 +84,10 @@ func TestRecentRunCountsReuseHashesAndCheckRetention(t *testing.T) {
 
 	// Identical content in another file/session uses the same scalar entry.
 	rec.SessionID, rec.Path = "other", "/work/other.txt"
-	if _, err := recordTestChange(ctx, store, rec); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(recordTestChange(ctx, store, rec)))
 	// Corrupt compressed bodies without removing the hashes. Warm lists must
 	// only check existence; attempting to load/decompress would be truncated.
-	if _, err := store.db.Exec(`UPDATE blobs SET data=X'00', compression='gzip'`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.Exec(`UPDATE blobs SET data=X'00', compression='gzip'`)))
 	check("session", -1, true, 80, 100)
 	check("other", 1, true, 80, 100)
 	if len(store.changeCounts.entries) != 1 {
@@ -100,33 +96,23 @@ func TestRecentRunCountsReuseHashesAndCheckRetention(t *testing.T) {
 
 	// Simulate retention GC of either side while file_changes retains hashes.
 	for _, side := range []string{"before_hash", "after_hash"} {
-		if _, err := store.db.Exec(`DELETE FROM blobs WHERE hash=(SELECT ` + side + ` FROM file_changes WHERE session_id='session' LIMIT 1)`); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(store.db.Exec(`DELETE FROM blobs WHERE hash=(SELECT `+side+` FROM file_changes WHERE session_id='session' LIMIT 1)`)))
 		check("session", -1, false, 0, 0)
 		// Restore the side for the next check. Failed availability must not
 		// replace successful counts with cached truncated/zero results.
 		tx, err := store.db.Begin()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for _, content := range [][]byte{before, after} {
-			if _, err := insertBlob(ctx, tx, content); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(insertBlob(ctx, tx, content)))
 		}
-		if err := tx.Commit(); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, tx.Commit())
 		check("session", -1, true, 80, 100)
 	}
 
 	// A different latest hash and a different baseline must not reuse counts.
-	if _, err := recordTestChange(ctx, store, ChangeRecord{
+	must.NoErr(t, must.ErrOf(recordTestChange(ctx, store, ChangeRecord{
 		SessionID: "session", RunID: "run-2", Path: "/work/file.txt", Before: after, After: []byte("latest\n"),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})))
 	got := check("session", -1, true, 1, 100)
 	if got.SnapshotSeq != 2 || got.Seq != 2 {
 		t.Fatalf("warm refresh lost sequence identity: %#v", got)
@@ -147,18 +133,12 @@ func TestRecentRunCountsDoNotCacheUnavailableContent(t *testing.T) {
 			if failure == "unknown" {
 				rec.After, rec.AfterUnknown = nil, true
 			}
-			if _, err := recordTestChange(ctx, store, rec); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(recordTestChange(ctx, store, rec)))
 			switch failure {
 			case "missing":
-				if _, err := store.db.Exec(`DELETE FROM blobs`); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(store.db.Exec(`DELETE FROM blobs`)))
 			case "corrupt":
-				if _, err := store.db.Exec(`UPDATE blobs SET data=X'00', compression='gzip'`); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(store.db.Exec(`UPDATE blobs SET data=X'00', compression='gzip'`)))
 			}
 			changes, err := store.ListRecentRunChanges(ctx, "session", -1)
 			if err != nil || len(changes) != 1 || changes[0].ContentAvailable || !changes[0].Truncated || changes[0].Adds != 0 || changes[0].Dels != 0 {
@@ -168,11 +148,9 @@ func TestRecentRunCountsDoNotCacheUnavailableContent(t *testing.T) {
 				t.Fatal("unavailable result entered the count cache")
 			}
 			if failure == "unknown" {
-				if _, err := recordTestChange(ctx, store, ChangeRecord{
+				must.NoErr(t, must.ErrOf(recordTestChange(ctx, store, ChangeRecord{
 					SessionID: "session", RunID: "run-2", Path: rec.Path, Before: []byte("observed before\n"), After: content,
-				}); err != nil {
-					t.Fatal(err)
-				}
+				})))
 			} else if _, err := store.db.Exec(`INSERT OR REPLACE INTO blobs(hash,size,compression,data)
 				SELECT after_hash,?,'none',? FROM file_changes WHERE session_id='session'`, len(content), content); err != nil {
 				t.Fatal(err)
@@ -190,12 +168,10 @@ func TestRecentRunCountsWarmRefreshBeyond512Files(t *testing.T) {
 	ctx := context.Background()
 	const files = 600
 	for file := 0; file < files; file++ {
-		if _, err := recordTestChange(ctx, store, ChangeRecord{
+		must.NoErr(t, must.ErrOf(recordTestChange(ctx, store, ChangeRecord{
 			SessionID: "session", RunID: "run", Path: fmt.Sprintf("/work/file-%d.txt", file),
 			Before: []byte(fmt.Sprintf("before %d\n", file)), After: []byte(fmt.Sprintf("after %d\n", file)),
-		}); err != nil {
-			t.Fatal(err)
-		}
+		})))
 	}
 	check := func() {
 		t.Helper()
@@ -212,9 +188,7 @@ func TestRecentRunCountsWarmRefreshBeyond512Files(t *testing.T) {
 	check()
 	// Existing keys must serve every file without decompression after warming
 	// more than 512 unique pairs, rather than cyclically evicting each other.
-	if _, err := store.db.Exec(`UPDATE blobs SET data=X'00', compression='gzip'`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.Exec(`UPDATE blobs SET data=X'00', compression='gzip'`)))
 	check()
 	check()
 }

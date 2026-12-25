@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestDefaultHTTPClient_HasNoOverallTimeout(t *testing.T) {
@@ -27,9 +28,7 @@ func TestReadSSEEvent_AllowsEventAndDataLinesWithoutSpace(t *testing.T) {
 	reader := bufio.NewReader(strings.NewReader("event:error\ndata:{\"error\":{\"message\":\"boom\"}}\n\n"))
 
 	eventType, data, eof, err := readSSEEvent(reader)
-	if err != nil {
-		t.Fatalf("readSSEEvent: %v", err)
-	}
+	must.NoErr(t, err, "readSSEEvent")
 	if eof {
 		t.Fatal("expected event separator, not EOF")
 	}
@@ -45,9 +44,7 @@ func TestReadSSEEvent_StripsOnlyOptionalSingleSpaceAfterColon(t *testing.T) {
 	reader := bufio.NewReader(strings.NewReader("data:  leading-space\n\n"))
 
 	_, data, eof, err := readSSEEvent(reader)
-	if err != nil {
-		t.Fatalf("readSSEEvent: %v", err)
-	}
+	must.NoErr(t, err, "readSSEEvent")
 	if eof {
 		t.Fatal("expected event separator, not EOF")
 	}
@@ -74,9 +71,7 @@ func TestOpenAICompatListModelsParsesOpenRouterContextLength(t *testing.T) {
 		DefaultReasoningEffort: "high",
 	}})
 	models, err := provider.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels: %v", err)
-	}
+	must.NoErr(t, err, "ListModels")
 	if len(models) != 1 {
 		t.Fatalf("models len = %d, want 1", len(models))
 	}
@@ -106,9 +101,7 @@ func TestOpenAICompatListModelsParsesNumericPricing(t *testing.T) {
 
 	provider := NewOpenAICompatProvider(server.URL, "", "", "NumericCompat")
 	models, err := provider.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels: %v", err)
-	}
+	must.NoErr(t, err, "ListModels")
 	if len(models) != 1 {
 		t.Fatalf("models len = %d, want 1", len(models))
 	}
@@ -124,9 +117,7 @@ func TestOpenAICompatStream_ExplicitReasoningParserConfigAndProviderModelEffort(
 			t.Fatalf("unexpected path %q", r.URL.Path)
 		}
 		var got oaiChatRequest
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 		requestCh <- got
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w,
@@ -140,14 +131,10 @@ func TestOpenAICompatStream_ExplicitReasoningParserConfigAndProviderModelEffort(
 	provider := NewOpenAICompatProvider(server.URL, "", "zai-org/GLM-5.2-max", "Compat")
 	provider.SetReasoningParser(boolPtr(true), boolPtr(true), "enable_thinking")
 	stream, err := provider.Stream(context.Background(), Request{Messages: []Message{UserText("hello")}})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	for {
 		event, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 		if event.Type == EventDone {
 			break
 		}
@@ -176,9 +163,7 @@ func TestOpenAICompatStream_ModelConfigAliasEffortAndParser(t *testing.T) {
 	requestCh := make(chan oaiChatRequest, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var got oaiChatRequest
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 		requestCh <- got
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n")
@@ -196,14 +181,10 @@ func TestOpenAICompatStream_ModelConfigAliasEffortAndParser(t *testing.T) {
 		ReasoningEfforts: []string{"high", "max"},
 	}})
 	stream, err := provider.Stream(context.Background(), Request{Messages: []Message{UserText("hello")}, MaxOutputTokens: 9999})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	for {
 		event, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 		if event.Type == EventDone {
 			break
 		}
@@ -240,20 +221,12 @@ func TestOpenAICompatStream_AllowsLargeSSEDataLines(t *testing.T) {
 				Delta: &oaiMessage{Content: largeText},
 			}},
 		})
-		if err != nil {
-			t.Fatalf("marshal chunk: %v", err)
-		}
+		must.NoErr(t, err, "marshal chunk")
 
 		w.Header().Set("Content-Type", "text/event-stream")
-		if _, err := w.Write([]byte("data: ")); err != nil {
-			t.Fatalf("write prefix: %v", err)
-		}
-		if _, err := w.Write(chunk); err != nil {
-			t.Fatalf("write chunk: %v", err)
-		}
-		if _, err := w.Write([]byte("\n\ndata: [DONE]\n\n")); err != nil {
-			t.Fatalf("write done: %v", err)
-		}
+		must.NoErr(t, must.ErrOf(w.Write([]byte("data: "))), "write prefix")
+		must.NoErr(t, must.ErrOf(w.Write(chunk)), "write chunk")
+		must.NoErr(t, must.ErrOf(w.Write([]byte("\n\ndata: [DONE]\n\n"))), "write done")
 	}))
 	defer server.Close()
 
@@ -264,9 +237,7 @@ func TestOpenAICompatStream_AllowsLargeSSEDataLines(t *testing.T) {
 			Parts: []Part{{Type: PartText, Text: "hello"}},
 		}},
 	})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	var got strings.Builder
@@ -276,9 +247,7 @@ func TestOpenAICompatStream_AllowsLargeSSEDataLines(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		switch event.Type {
 		case EventTextDelta:
 			got.WriteString(event.Text)
@@ -304,9 +273,7 @@ func TestOpenAICompatStream_DebugRawSSE(t *testing.T) {
 			t.Run(fmt.Sprintf("payload=%s/debug=%t", payload, enabled), func(t *testing.T) {
 				// Do not parallelize: raw diagnostics write to process stderr.
 				capture, err := os.CreateTemp(t.TempDir(), "stderr")
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer capture.Close()
 				original := os.Stderr
 				os.Stderr = capture
@@ -322,9 +289,7 @@ func TestOpenAICompatStream_DebugRawSSE(t *testing.T) {
 					DebugRaw: enabled,
 					Messages: []Message{{Role: RoleUser, Parts: []Part{{Type: PartText, Text: "hello"}}}},
 				})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer stream.Close()
 				for {
 					_, err := stream.Recv()
@@ -333,9 +298,7 @@ func TestOpenAICompatStream_DebugRawSSE(t *testing.T) {
 					}
 				}
 				output, err := os.ReadFile(capture.Name())
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if enabled {
 					if !strings.Contains(string(output), "Test SSE Event") || !strings.Contains(string(output), payload) {
 						t.Fatalf("missing raw SSE payload in diagnostics: %s", output)
@@ -367,9 +330,7 @@ func TestOpenAICompatStream_EmitsReasoningBeforeContentWithinDelta(t *testing.T)
 			stream, err := provider.Stream(context.Background(), Request{
 				Messages: []Message{{Role: RoleUser, Parts: []Part{{Type: PartText, Text: "hello"}}}},
 			})
-			if err != nil {
-				t.Fatalf("stream: %v", err)
-			}
+			must.NoErr(t, err, "stream")
 			defer stream.Close()
 
 			var gotEvents []string
@@ -379,9 +340,7 @@ func TestOpenAICompatStream_EmitsReasoningBeforeContentWithinDelta(t *testing.T)
 				if err == io.EOF {
 					break
 				}
-				if err != nil {
-					t.Fatalf("recv: %v", err)
-				}
+				must.NoErr(t, err, "recv")
 				switch event.Type {
 				case EventReasoningDelta:
 					gotReasoning.WriteString(event.Text)
@@ -426,9 +385,7 @@ func TestOpenAICompatStream_EmitsReasoningContentDeltas(t *testing.T) {
 			Parts: []Part{{Type: PartText, Text: "hello"}},
 		}},
 	})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	var gotReasoning string
@@ -439,9 +396,7 @@ func TestOpenAICompatStream_EmitsReasoningContentDeltas(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		switch event.Type {
 		case EventReasoningDelta:
 			gotReasoning += event.Text
@@ -480,9 +435,7 @@ func TestOpenAICompatStream_SuppressesLeadingWhitespaceOnlyContentDeltas(t *test
 	stream, err := provider.Stream(context.Background(), Request{
 		Messages: []Message{{Role: RoleUser, Parts: []Part{{Type: PartText, Text: "hello"}}}},
 	})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	var gotText string
@@ -493,9 +446,7 @@ func TestOpenAICompatStream_SuppressesLeadingWhitespaceOnlyContentDeltas(t *test
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		switch event.Type {
 		case EventTextDelta:
 			gotText += event.Text
@@ -534,9 +485,7 @@ func TestOpenAICompatStream_PreservesLeadingWhitespaceOnlyContentWithoutReasonin
 	stream, err := provider.Stream(context.Background(), Request{
 		Messages: []Message{{Role: RoleUser, Parts: []Part{{Type: PartText, Text: "hello"}}}},
 	})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	var gotText string
@@ -545,9 +494,7 @@ func TestOpenAICompatStream_PreservesLeadingWhitespaceOnlyContentWithoutReasonin
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		switch event.Type {
 		case EventTextDelta:
 			gotText += event.Text
@@ -579,9 +526,7 @@ func TestOpenAICompatStream_HandlesMultiLineSSEPayload(t *testing.T) {
 			Parts: []Part{{Type: PartText, Text: "hello"}},
 		}},
 	})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	var gotText string
@@ -592,9 +537,7 @@ func TestOpenAICompatStream_HandlesMultiLineSSEPayload(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		switch event.Type {
 		case EventTextDelta:
 			gotText += event.Text
@@ -639,9 +582,7 @@ func TestOpenAICompatStream_HandlesMultiLineErrorEvent(t *testing.T) {
 			Parts: []Part{{Type: PartText, Text: "hello"}},
 		}},
 	})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	for {
@@ -649,9 +590,7 @@ func TestOpenAICompatStream_HandlesMultiLineErrorEvent(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		switch event.Type {
 		case EventError:
 			if event.Err == nil {
@@ -678,9 +617,7 @@ func TestOpenAICompatStream_CloseUnblocksPendingRead(t *testing.T) {
 			Delta: &oaiMessage{Content: "hello"},
 		}},
 	})
-	if err != nil {
-		t.Fatalf("marshal chunk: %v", err)
-	}
+	must.NoErr(t, err, "marshal chunk")
 
 	bodyReader, bodyWriter := io.Pipe()
 	defer bodyReader.Close()
@@ -699,9 +636,7 @@ func TestOpenAICompatStream_CloseUnblocksPendingRead(t *testing.T) {
 
 	provider := NewOpenAICompatProvider("https://example.test/v1", "", "test-model", "Test")
 	stream, err := provider.Stream(context.Background(), Request{Messages: []Message{UserText("hello")}})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 
 	sseChunk := append(append([]byte("data: "), chunk...), []byte("\n\n")...)
 	writeDone := make(chan error, 1)
@@ -711,18 +646,14 @@ func TestOpenAICompatStream_CloseUnblocksPendingRead(t *testing.T) {
 	}()
 
 	event, err := stream.Recv()
-	if err != nil {
-		t.Fatalf("recv first event: %v", err)
-	}
+	must.NoErr(t, err, "recv first event")
 	if event.Type != EventTextDelta || event.Text != "hello" {
 		t.Fatalf("first event = %+v, want text delta %q", event, "hello")
 	}
 
 	select {
 	case err := <-writeDone:
-		if err != nil {
-			t.Fatalf("write initial SSE chunk: %v", err)
-		}
+		must.NoErr(t, err, "write initial SSE chunk")
 	case <-time.After(time.Second):
 		t.Fatal("stream goroutine did not consume the initial SSE chunk")
 	}
@@ -734,9 +665,7 @@ func TestOpenAICompatStream_CloseUnblocksPendingRead(t *testing.T) {
 
 	select {
 	case err := <-closeDone:
-		if err != nil {
-			t.Fatalf("stream.Close() error = %v", err)
-		}
+		must.NoErr(t, err, "stream.Close() error")
 	case <-time.After(500 * time.Millisecond):
 		t.Fatal("stream.Close() blocked while the provider goroutine was waiting for more SSE bytes")
 	}
@@ -748,9 +677,7 @@ func TestOpenAICompatStream_CloseDoesNotHangWhenConsumerStopsReceiving(t *testin
 			Delta: &oaiMessage{Content: "x"},
 		}},
 	})
-	if err != nil {
-		t.Fatalf("marshal chunk: %v", err)
-	}
+	must.NoErr(t, err, "marshal chunk")
 
 	wroteChunks := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -785,9 +712,7 @@ func TestOpenAICompatStream_CloseDoesNotHangWhenConsumerStopsReceiving(t *testin
 			Parts: []Part{{Type: PartText, Text: "hello"}},
 		}},
 	})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 
 	select {
 	case <-wroteChunks:
@@ -804,9 +729,7 @@ func TestOpenAICompatStream_CloseDoesNotHangWhenConsumerStopsReceiving(t *testin
 
 	select {
 	case err := <-closeDone:
-		if err != nil {
-			t.Fatalf("stream.Close() error = %v", err)
-		}
+		must.NoErr(t, err, "stream.Close() error")
 	case <-time.After(2 * time.Second):
 		t.Fatal("stream.Close() blocked while stream goroutine was trying to emit events")
 	}
@@ -826,21 +749,11 @@ func TestOpenAICompatStream_ReturnsErrorForMalformedFinalJSONChunk(t *testing.T)
 		w.Header().Set("Content-Type", "text/event-stream")
 
 		data, err := json.Marshal(firstChunk)
-		if err != nil {
-			t.Fatalf("marshal chunk: %v", err)
-		}
-		if _, err := w.Write([]byte("data: ")); err != nil {
-			t.Fatalf("write prefix: %v", err)
-		}
-		if _, err := w.Write(data); err != nil {
-			t.Fatalf("write chunk: %v", err)
-		}
-		if _, err := w.Write([]byte("\n\n")); err != nil {
-			t.Fatalf("write separator: %v", err)
-		}
-		if _, err := w.Write([]byte(`data: {"choices":[`)); err != nil {
-			t.Fatalf("write malformed chunk: %v", err)
-		}
+		must.NoErr(t, err, "marshal chunk")
+		must.NoErr(t, must.ErrOf(w.Write([]byte("data: "))), "write prefix")
+		must.NoErr(t, must.ErrOf(w.Write(data)), "write chunk")
+		must.NoErr(t, must.ErrOf(w.Write([]byte("\n\n"))), "write separator")
+		must.NoErr(t, must.ErrOf(w.Write([]byte(`data: {"choices":[`))), "write malformed chunk")
 	}))
 	defer server.Close()
 
@@ -851,9 +764,7 @@ func TestOpenAICompatStream_ReturnsErrorForMalformedFinalJSONChunk(t *testing.T)
 			Parts: []Part{{Type: PartText, Text: "hello"}},
 		}},
 	})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	var toolCalls []ToolCall
@@ -864,9 +775,7 @@ func TestOpenAICompatStream_ReturnsErrorForMalformedFinalJSONChunk(t *testing.T)
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		switch event.Type {
 		case EventToolCall:
 			if event.Tool == nil {
@@ -910,18 +819,10 @@ func TestOpenAICompatStream_ReturnsErrorForPartialToolArgumentsAtEOF(t *testing.
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		data, err := json.Marshal(chunk)
-		if err != nil {
-			t.Fatalf("marshal chunk: %v", err)
-		}
-		if _, err := w.Write([]byte("data: ")); err != nil {
-			t.Fatalf("write prefix: %v", err)
-		}
-		if _, err := w.Write(data); err != nil {
-			t.Fatalf("write chunk: %v", err)
-		}
-		if _, err := w.Write([]byte("\n\n")); err != nil {
-			t.Fatalf("write separator: %v", err)
-		}
+		must.NoErr(t, err, "marshal chunk")
+		must.NoErr(t, must.ErrOf(w.Write([]byte("data: "))), "write prefix")
+		must.NoErr(t, must.ErrOf(w.Write(data)), "write chunk")
+		must.NoErr(t, must.ErrOf(w.Write([]byte("\n\n"))), "write separator")
 		// Close without [DONE]. The final decoded SSE frame is valid JSON, but the
 		// accumulated function.arguments string is not complete JSON.
 	}))
@@ -934,9 +835,7 @@ func TestOpenAICompatStream_ReturnsErrorForPartialToolArgumentsAtEOF(t *testing.
 			Parts: []Part{{Type: PartText, Text: "hello"}},
 		}},
 	})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	var sawError bool
@@ -945,9 +844,7 @@ func TestOpenAICompatStream_ReturnsErrorForPartialToolArgumentsAtEOF(t *testing.
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		switch event.Type {
 		case EventToolCall:
 			t.Fatalf("expected partial arguments to fail before emitting tool call, got %+v", event.Tool)
@@ -997,22 +894,12 @@ func TestOpenAICompatStream_KeepsToolCallsSeparateWhenIndexesAreOmitted(t *testi
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, chunk := range []oaiChatResponse{firstChunk, secondChunk} {
 			data, err := json.Marshal(chunk)
-			if err != nil {
-				t.Fatalf("marshal chunk: %v", err)
-			}
-			if _, err := w.Write([]byte("data: ")); err != nil {
-				t.Fatalf("write prefix: %v", err)
-			}
-			if _, err := w.Write(data); err != nil {
-				t.Fatalf("write chunk: %v", err)
-			}
-			if _, err := w.Write([]byte("\n\n")); err != nil {
-				t.Fatalf("write separator: %v", err)
-			}
+			must.NoErr(t, err, "marshal chunk")
+			must.NoErr(t, must.ErrOf(w.Write([]byte("data: "))), "write prefix")
+			must.NoErr(t, must.ErrOf(w.Write(data)), "write chunk")
+			must.NoErr(t, must.ErrOf(w.Write([]byte("\n\n"))), "write separator")
 		}
-		if _, err := w.Write([]byte("data: [DONE]\n\n")); err != nil {
-			t.Fatalf("write done: %v", err)
-		}
+		must.NoErr(t, must.ErrOf(w.Write([]byte("data: [DONE]\n\n"))), "write done")
 	}))
 	defer server.Close()
 
@@ -1023,9 +910,7 @@ func TestOpenAICompatStream_KeepsToolCallsSeparateWhenIndexesAreOmitted(t *testi
 			Parts: []Part{{Type: PartText, Text: "hello"}},
 		}},
 	})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	var toolCalls []ToolCall
@@ -1034,9 +919,7 @@ func TestOpenAICompatStream_KeepsToolCallsSeparateWhenIndexesAreOmitted(t *testi
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		switch event.Type {
 		case EventToolCall:
 			if event.Tool == nil {
@@ -1611,9 +1494,7 @@ func TestOpenAICompatProviderStreamSendsExplicitParallelToolCallsFalse(t *testin
 		if r.URL.Path != "/chat/completions" {
 			t.Fatalf("unexpected path %q", r.URL.Path)
 		}
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte("data: [DONE]\n\n"))
 	}))
@@ -1634,16 +1515,12 @@ func TestOpenAICompatProviderStreamSendsExplicitParallelToolCallsFalse(t *testin
 		}},
 		ParallelToolCalls: false,
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	for {
 		ev, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("Recv() error = %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 		if ev.Type == EventDone {
 			break
 		}
@@ -1674,9 +1551,7 @@ func TestOpenAICompatProviderStreamSendsExplicitZeroTemperatureAndTopP(t *testin
 		if r.URL.Path != "/chat/completions" {
 			t.Fatalf("unexpected path %q", r.URL.Path)
 		}
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte("data: [DONE]\n\n"))
 	}))
@@ -1690,16 +1565,12 @@ func TestOpenAICompatProviderStreamSendsExplicitZeroTemperatureAndTopP(t *testin
 		TopP:           0,
 		TopPSet:        true,
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	for {
 		ev, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("Recv() error = %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 		if ev.Type == EventDone {
 			break
 		}
@@ -1732,9 +1603,7 @@ func TestOpenAICompatProviderStreamOmitsUnsetTemperatureAndTopP(t *testing.T) {
 		if r.URL.Path != "/chat/completions" {
 			t.Fatalf("unexpected path %q", r.URL.Path)
 		}
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte("data: [DONE]\n\n"))
 	}))
@@ -1744,16 +1613,12 @@ func TestOpenAICompatProviderStreamOmitsUnsetTemperatureAndTopP(t *testing.T) {
 	stream, err := provider.Stream(context.Background(), Request{
 		Messages: []Message{UserText("hello")},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	for {
 		ev, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("Recv() error = %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 		if ev.Type == EventDone {
 			break
 		}
@@ -1830,9 +1695,7 @@ func TestOpenAICompatProviderStreamSendsReasoningEffort(t *testing.T) {
 			}
 
 			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-					t.Fatalf("decode request: %v", err)
-				}
+				must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 				w.Header().Set("Content-Type", "text/event-stream")
 				_, _ = w.Write([]byte("data: [DONE]\n\n"))
 			}))
@@ -1850,16 +1713,12 @@ func TestOpenAICompatProviderStreamSendsReasoningEffort(t *testing.T) {
 				Messages:        []Message{UserText("hello")},
 				ReasoningEffort: tt.requestEffort,
 			})
-			if err != nil {
-				t.Fatalf("Stream() error = %v", err)
-			}
+			must.NoErr(t, err, "Stream() error")
 			defer stream.Close()
 
 			for {
 				ev, err := stream.Recv()
-				if err != nil {
-					t.Fatalf("Recv() error = %v", err)
-				}
+				must.NoErr(t, err, "Recv() error")
 				if ev.Type == EventDone {
 					break
 				}
@@ -1919,9 +1778,7 @@ func TestVLLMProviderStreamSendsThinkingControls(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var raw map[string]interface{}
 			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
-					t.Fatalf("decode request: %v", err)
-				}
+				must.NoErr(t, json.NewDecoder(r.Body).Decode(&raw), "decode request")
 				w.Header().Set("Content-Type", "text/event-stream")
 				_, _ = w.Write([]byte("data: [DONE]\n\n"))
 			}))
@@ -1931,7 +1788,7 @@ func TestVLLMProviderStreamSendsThinkingControls(t *testing.T) {
 			if providerModel == "" {
 				providerModel = "Qwen/Qwen3.5-122B-A10B"
 			}
-			provider := NewVLLMProvider(ts.URL, "test-key", providerModel, "Test vLLM")
+			provider := NewVLLMProviderFull(ts.URL, "", "test-key", providerModel, "Test vLLM", nil)
 			provider.vllmThinkingParam = tt.paramOverride
 			provider.SetModelConfigs(tt.modelConfigs)
 			stream, err := provider.Stream(context.Background(), Request{
@@ -1939,16 +1796,12 @@ func TestVLLMProviderStreamSendsThinkingControls(t *testing.T) {
 				Messages:        []Message{UserText("hello")},
 				ReasoningEffort: tt.effort,
 			})
-			if err != nil {
-				t.Fatalf("Stream() error = %v", err)
-			}
+			must.NoErr(t, err, "Stream() error")
 			defer stream.Close()
 
 			for {
 				ev, err := stream.Recv()
-				if err != nil {
-					t.Fatalf("Recv() error = %v", err)
-				}
+				must.NoErr(t, err, "Recv() error")
 				if ev.Type == EventDone {
 					break
 				}
@@ -2006,15 +1859,13 @@ func TestVLLMProviderReplaysReasoningWithCurrentFieldName(t *testing.T) {
 		} `json:"messages"`
 	}
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte("data: [DONE]\n\n"))
 	}))
 	defer ts.Close()
 
-	provider := NewVLLMProvider(ts.URL, "test-key", "Qwen/Qwen3.5-122B-A10B", "Test vLLM")
+	provider := NewVLLMProviderFull(ts.URL, "", "test-key", "Qwen/Qwen3.5-122B-A10B", "Test vLLM", nil)
 	stream, err := provider.Stream(context.Background(), Request{
 		Messages: []Message{
 			UserText("first"),
@@ -2022,15 +1873,11 @@ func TestVLLMProviderReplaysReasoningWithCurrentFieldName(t *testing.T) {
 			UserText("second"),
 		},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 	for {
 		ev, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("Recv() error = %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 		if ev.Type == EventDone {
 			break
 		}
@@ -2102,9 +1949,7 @@ func TestReadSSELine_TreatsUnexpectedEOFAsEOF(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := bufio.NewReader(&unexpectedEOFReader{r: strings.NewReader(tc.input)})
 			line, eof, err := readSSELine(r)
-			if err != nil {
-				t.Fatalf("expected nil error for io.ErrUnexpectedEOF, got %v", err)
-			}
+			must.NoErr(t, err, "expected nil error for io.ErrUnexpectedEOF")
 			if !eof {
 				t.Fatal("expected eof=true")
 			}
@@ -2118,9 +1963,7 @@ func TestReadSSELine_TreatsUnexpectedEOFAsEOF(t *testing.T) {
 func TestReadSSELine_TreatsWrappedUnexpectedEOFAsEOF(t *testing.T) {
 	r := bufio.NewReader(&wrappedUnexpectedEOFReader{r: strings.NewReader("data: [DONE]")})
 	line, eof, err := readSSELine(r)
-	if err != nil {
-		t.Fatalf("expected nil error for wrapped io.ErrUnexpectedEOF, got %v", err)
-	}
+	must.NoErr(t, err, "expected nil error for wrapped io.ErrUnexpectedEOF")
 	if !eof {
 		t.Fatal("expected eof=true")
 	}
@@ -2138,22 +1981,16 @@ func TestOpenAICompatStream_ReturnsIncompleteErrorWithoutDone(t *testing.T) {
 
 	provider := NewOpenAICompatProvider(server.URL, "", "test-model", "Test")
 	stream, err := provider.Stream(context.Background(), Request{Messages: []Message{{Role: RoleUser, Parts: []Part{{Type: PartText, Text: "hello"}}}}})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	event, err := stream.Recv()
-	if err != nil {
-		t.Fatalf("recv text: %v", err)
-	}
+	must.NoErr(t, err, "recv text")
 	if event.Type != EventTextDelta || event.Text != "hello" {
 		t.Fatalf("expected text delta hello, got %+v", event)
 	}
 	event, err = stream.Recv()
-	if err != nil {
-		t.Fatalf("recv error event: %v", err)
-	}
+	must.NoErr(t, err, "recv error event")
 	if event.Type != EventError {
 		t.Fatalf("expected EventError, got %+v", event)
 	}
@@ -2216,9 +2053,7 @@ func TestOpenAICompatStream_ConfiguredMaxOutputTokensSentWhenRequestUnset(t *tes
 	requestCh := make(chan oaiChatRequest, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var got oaiChatRequest
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 		requestCh <- got
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n")
@@ -2234,9 +2069,7 @@ func TestOpenAICompatStream_ConfiguredMaxOutputTokensSentWhenRequestUnset(t *tes
 		Messages: []Message{UserText("hello")},
 		// MaxOutputTokens intentionally not set (0)
 	})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	drainStreamToDone(t, stream)
 
 	select {
@@ -2274,9 +2107,7 @@ func TestOpenAICompatStream_FinishReasonLengthWithToolCallsReturnsOutputLimitErr
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, chunk := range []oaiChatResponse{chunk1, chunk2} {
 			data, err := json.Marshal(chunk)
-			if err != nil {
-				t.Fatalf("marshal chunk: %v", err)
-			}
+			must.NoErr(t, err, "marshal chunk")
 			_, _ = w.Write([]byte("data: "))
 			_, _ = w.Write(data)
 			_, _ = w.Write([]byte("\n\n"))
@@ -2290,9 +2121,7 @@ func TestOpenAICompatStream_FinishReasonLengthWithToolCallsReturnsOutputLimitErr
 	stream, err := provider.Stream(context.Background(), Request{
 		Messages: []Message{UserText("hello")},
 	})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	var sawToolCall, sawDone, sawError bool
@@ -2301,9 +2130,7 @@ func TestOpenAICompatStream_FinishReasonLengthWithToolCallsReturnsOutputLimitErr
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		switch event.Type {
 		case EventToolCall:
 			sawToolCall = true
@@ -2354,9 +2181,7 @@ func TestOpenAICompatStream_FinishReasonLengthWithValidToolJSONStillBlocked(t *t
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		data, err := json.Marshal(chunk)
-		if err != nil {
-			t.Fatalf("marshal chunk: %v", err)
-		}
+		must.NoErr(t, err, "marshal chunk")
 		_, _ = w.Write([]byte("data: "))
 		_, _ = w.Write(data)
 		_, _ = w.Write([]byte("\n\ndata: [DONE]\n\n"))
@@ -2367,9 +2192,7 @@ func TestOpenAICompatStream_FinishReasonLengthWithValidToolJSONStillBlocked(t *t
 	stream, err := provider.Stream(context.Background(), Request{
 		Messages: []Message{UserText("hello")},
 	})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	var sawToolCall, sawError bool
@@ -2378,9 +2201,7 @@ func TestOpenAICompatStream_FinishReasonLengthWithValidToolJSONStillBlocked(t *t
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		switch event.Type {
 		case EventToolCall:
 			sawToolCall = true
@@ -2417,9 +2238,7 @@ func TestOpenAICompatStream_FinishReasonLengthWithoutToolCallsAllowed(t *testing
 	stream, err := provider.Stream(context.Background(), Request{
 		Messages: []Message{UserText("hello")},
 	})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	var sawDone bool
@@ -2429,9 +2248,7 @@ func TestOpenAICompatStream_FinishReasonLengthWithoutToolCallsAllowed(t *testing
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		switch event.Type {
 		case EventTextDelta:
 			gotText += event.Text
@@ -2495,9 +2312,7 @@ func TestOpenAICompatStream_FinishReasonLengthWithReasoningAndVisibleTextComplet
 	stream, err := provider.Stream(context.Background(), Request{
 		Messages: []Message{UserText("hello")},
 	})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	var sawDone, sawReasoning, sawText bool
@@ -2506,9 +2321,7 @@ func TestOpenAICompatStream_FinishReasonLengthWithReasoningAndVisibleTextComplet
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		switch event.Type {
 		case EventReasoningDelta:
 			sawReasoning = true
@@ -2548,9 +2361,7 @@ func TestOpenAICompatStream_FinishReasonLengthReasoningOnlyNoVisibleTextReturnsE
 	stream, err := provider.Stream(context.Background(), Request{
 		Messages: []Message{UserText("hello")},
 	})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	var sawError bool
@@ -2559,9 +2370,7 @@ func TestOpenAICompatStream_FinishReasonLengthReasoningOnlyNoVisibleTextReturnsE
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		if event.Type == EventError {
 			sawError = true
 			var outputErr *OutputLimitError
@@ -2595,9 +2404,7 @@ func TestOpenAICompatStream_FinishReasonLengthToolCallsNoDone(t *testing.T) {
 	stream, err := provider.Stream(context.Background(), Request{
 		Messages: []Message{UserText("hello")},
 	})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	var sawError bool
@@ -2606,9 +2413,7 @@ func TestOpenAICompatStream_FinishReasonLengthToolCallsNoDone(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		if event.Type == EventToolCall {
 			t.Fatal("truncated tool call must not be emitted")
 		}
@@ -2639,9 +2444,7 @@ func TestOpenAICompatStream_EmitsToolCallBeforeIncompleteError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		data, err := json.Marshal(chunk)
-		if err != nil {
-			t.Fatalf("marshal chunk: %v", err)
-		}
+		must.NoErr(t, err, "marshal chunk")
 		_, _ = w.Write([]byte("data: "))
 		_, _ = w.Write(data)
 		_, _ = w.Write([]byte("\n\n"))
@@ -2650,15 +2453,11 @@ func TestOpenAICompatStream_EmitsToolCallBeforeIncompleteError(t *testing.T) {
 
 	provider := NewOpenAICompatProvider(server.URL, "", "test-model", "Test")
 	stream, err := provider.Stream(context.Background(), Request{Messages: []Message{{Role: RoleUser, Parts: []Part{{Type: PartText, Text: "hello"}}}}})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	event, err := stream.Recv()
-	if err != nil {
-		t.Fatalf("recv tool call: %v", err)
-	}
+	must.NoErr(t, err, "recv tool call")
 	if event.Type != EventToolCall || event.Tool == nil {
 		t.Fatalf("expected EventToolCall, got %+v", event)
 	}
@@ -2666,9 +2465,7 @@ func TestOpenAICompatStream_EmitsToolCallBeforeIncompleteError(t *testing.T) {
 		t.Fatalf("unexpected tool call: %+v", event.Tool)
 	}
 	event, err = stream.Recv()
-	if err != nil {
-		t.Fatalf("recv error event: %v", err)
-	}
+	must.NoErr(t, err, "recv error event")
 	if event.Type != EventError {
 		t.Fatalf("expected EventError, got %+v", event)
 	}

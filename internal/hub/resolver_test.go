@@ -3,6 +3,8 @@ package hub
 import (
 	"fmt"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type fakeResolver struct {
@@ -26,9 +28,7 @@ func TestRegistryDedupesByPrecedence(t *testing.T) {
 		}},
 	)
 	nodes, err := r.Nodes()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(nodes) != 3 {
 		t.Fatalf("len(nodes) = %d, want 3 (duplicate dropped)", len(nodes))
 	}
@@ -55,9 +55,7 @@ func TestRegistrySoftFailsBrokenResolver(t *testing.T) {
 func TestRegistryStampsSource(t *testing.T) {
 	r := NewRegistry(fakeResolver{source: "config", nodes: []Node{{ID: "a", Name: "a", URL: "http://127.0.0.1:1"}}})
 	nodes, err := r.Nodes()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if nodes[0].Source != "config" {
 		t.Fatalf("Source = %q, want stamped from resolver", nodes[0].Source)
 	}

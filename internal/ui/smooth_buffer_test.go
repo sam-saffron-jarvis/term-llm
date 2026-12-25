@@ -284,6 +284,17 @@ func TestExtractWords_MixedContent(t *testing.T) {
 	}
 }
 
+// extractWords extracts up to n words from content, chunking long words.
+// Returns (extracted, remaining).
+func extractWords(content string, n int) (string, string) {
+	if content == "" || n <= 0 {
+		return "", content
+	}
+
+	result, consumed := extractWordsFromBytes([]byte(content), n, false)
+	return result, content[consumed:]
+}
+
 func TestSmoothBuffer_ConcurrentAccess(t *testing.T) {
 	b := NewSmoothBuffer()
 	done := make(chan bool)

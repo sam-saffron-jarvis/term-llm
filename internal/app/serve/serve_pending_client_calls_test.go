@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func pendingClientCallIDs(calls []core.ToolCall) []string {
@@ -40,9 +41,7 @@ func runPendingClientCallScenario(t *testing.T, turns ...mockprovider.MockTurn) 
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceAuto},
 		MaxTurns:   6,
 	})
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	must.NoErr(t, err, "Run() error")
 	return result
 }
 
@@ -120,9 +119,7 @@ func TestPendingClientCallsSurviveInlineServerToolInSameTurn(t *testing.T) {
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceAuto},
 		MaxTurns:   4,
 	})
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	must.NoErr(t, err, "Run() error")
 	if provider.calls != 1 {
 		t.Fatalf("provider calls = %d, want the run to stop on the passthrough call", provider.calls)
 	}
@@ -212,9 +209,7 @@ func TestResponseRunSnapshotCarriesPendingClientCalls(t *testing.T) {
 	run := newResponseRun("resp-pending-client", "sess-pending-client", "", "test", time.Now().Unix(), nil)
 	run.finalRevReader = func() (int64, error) { return 1, nil }
 	calls := wire.PendingClientCallsPayload([]core.ToolCall{pendingTestCall("call_c1", "webmcp__ping")})
-	if err := run.complete(map[string]any{"response": map[string]any{"id": run.id, "pending_client_calls": calls}}, core.Usage{}, core.Usage{}); err != nil {
-		t.Fatalf("complete: %v", err)
-	}
+	must.NoErr(t, run.complete(map[string]any{"response": map[string]any{"id": run.id, "pending_client_calls": calls}}, core.Usage{}, core.Usage{}), "complete")
 	snapshot := run.snapshot()
 	if snapshot["status"] != "completed" {
 		t.Fatalf("status = %v, want completed", snapshot["status"])
@@ -227,13 +222,9 @@ func TestResponseRunSnapshotCarriesPendingClientCalls(t *testing.T) {
 func TestPendingClientCallsValueAcceptsDecodedJSON(t *testing.T) {
 	native := wire.PendingClientCallsPayload([]core.ToolCall{pendingTestCall("call_c1", "webmcp__ping")})
 	encoded, err := json.Marshal(native)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var decoded any
-	if err := json.Unmarshal(encoded, &decoded); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(encoded, &decoded))
 	got := wire.PendingClientCallsValue(decoded)
 	if len(got) != 1 || got[0]["call_id"] != "call_c1" || got[0]["name"] != "webmcp__ping" {
 		t.Fatalf("decoded pending calls = %#v", got)

@@ -12,8 +12,11 @@ import (
 	"github.com/term-llm/term-llm/internal/cache"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/providerhttp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/venice"
 )
+
+const veniceImageCacheKey = venice.ImageCacheKey
 
 func TestVeniceImageModelDeferredCredentials(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
@@ -24,9 +27,7 @@ func TestVeniceImageModelDeferredCredentials(t *testing.T) {
 	cfg.Image.Venice.Model = "custom"
 	for _, warm := range []bool{false, true} {
 		if warm {
-			if err := cache.WriteModelInfoCache(veniceImageCacheKey, []cache.CachedModel{{ID: "cached", Type: "image"}}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, cache.WriteModelInfoCache(veniceImageCacheKey, []cache.CachedModel{{ID: "cached", Type: "image"}}))
 		}
 		want := []string{"custom"}
 
@@ -41,9 +42,7 @@ func TestVeniceImageModelDeferredCredentials(t *testing.T) {
 
 func TestVeniceImageCompletionCustomAndDeferredBaseURL(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	if err := cache.WriteModelInfoCache(veniceImageCacheKey, []cache.CachedModel{{ID: "public", Type: "image"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cache.WriteModelInfoCache(veniceImageCacheKey, []cache.CachedModel{{ID: "public", Type: "image"}}))
 	seen := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen++
@@ -59,9 +58,7 @@ func TestVeniceImageCompletionCustomAndDeferredBaseURL(t *testing.T) {
 	if got := GetVeniceImageModelIDs(cfg, "image"); len(got) != 0 {
 		t.Fatalf("public cache leaked: %v", got)
 	}
-	if err := cache.WriteModelInfoCache(venice.MediaCacheKey(venice.CatalogScope(providerhttp.Endpoint{BaseURL: server.URL + "/proxy"}, "test")), []cache.CachedModel{{ID: "private", Type: "image"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cache.WriteModelInfoCache(venice.MediaCacheKey(venice.CatalogScope(providerhttp.Endpoint{BaseURL: server.URL + "/proxy"}, "test")), []cache.CachedModel{{ID: "private", Type: "image"}}))
 	if got := GetVeniceImageModelIDs(cfg, "image"); !reflect.DeepEqual(got, []string{"private"}) {
 		t.Fatalf("models = %v", got)
 	}

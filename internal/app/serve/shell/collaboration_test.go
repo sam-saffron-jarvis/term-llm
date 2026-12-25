@@ -15,8 +15,15 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/serve/protocol"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
+
+func (s *Shell) interruptWriteCount() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.interruptWrites
+}
 
 type recordingServeShellProcess struct {
 	writes int
@@ -89,9 +96,7 @@ func TestServeShellEvictionSerializesCloseBeforeReplacement(t *testing.T) {
 	}
 	close(process.releaseClose)
 	<-evicted
-	if err := <-created; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, <-created)
 }
 
 func TestServeShellTeardownInvalidatesBeforeRemovingAuthority(t *testing.T) {
@@ -132,9 +137,7 @@ func TestServeShellTeardownInvalidatesBeforeRemovingAuthority(t *testing.T) {
 		t.Fatalf("authority disappeared before invalidation: %+v", mode)
 	}
 	shell.writeMu.Unlock()
-	if err := <-closed; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, <-closed)
 	if mode := controller.Mode(context.Background(), "session"); mode.Enabled {
 		t.Fatalf("authority remained enabled after close: %+v", mode)
 	}
@@ -500,9 +503,7 @@ func TestCollaborativeShellReportsAcceptedBrowserInputDeliveryFailure(t *testing
 		}
 		time.Sleep(time.Millisecond)
 	}
-	if err := shell.writeFrom(writeBrowser, []byte("human reply\n")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, shell.writeFrom(writeBrowser, []byte("human reply\n")))
 	close(process.releaseMarkers)
 	result, err := <-resultC, <-errC
 	if tools.CollaborativeShellErrorKind(err) != "input_rejected" {
@@ -522,20 +523,12 @@ func TestServeShellInjectionGateFlushesAfterBeginMarker(t *testing.T) {
 	shell.process = process
 	nonce := strings.Repeat("G", protocol.NonceSize)
 	payload, err := protocol.BuildCommandPayload(nonce, "read answer")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	waiter, start, err := shell.startProtocolWrite(context.Background(), writeAgent, nonce, 'E', payload, commandDisplay("read answer"), 1024)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := shell.writeFrom(writeBrowser, []byte("human")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, shell.writeFrom(writeBrowser, []byte("human")))
 	shell.AppendOutput([]byte("\x1b]7770;P;" + nonce + "\x07"))
-	if err := shell.writeFrom(writeBrowser, []byte{3}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, shell.writeFrom(writeBrowser, []byte{3}))
 	if err := shell.writeFrom(writeBrowser, bytes.Repeat([]byte("x"), queuedInputBytes)); !errors.Is(err, ErrInputQueueFull) {
 		t.Fatalf("queue overflow error = %v", err)
 	}
@@ -568,9 +561,7 @@ func TestServeShellProtocolWaiterIgnoresWrongNonceAndRejectsMalformedCurrent(t *
 	waiter.ch <- protocol.Marker{Kind: 'P', Nonce: nonce}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if _, err := waitMarker(ctx, context.Background(), waiter, 'P'); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(waitMarker(ctx, context.Background(), waiter, 'P')))
 	malformed := &markerWaiter{nonce: nonce, ch: make(chan protocol.Marker, 1)}
 	malformed.ch <- protocol.Marker{Kind: 'P', Nonce: nonce, Malformed: true}
 	if _, err := waitMarker(ctx, context.Background(), malformed, 'P'); err == nil {
@@ -689,9 +680,7 @@ func TestCollaborativeShellPinnedBindingFailsClosedAfterExitOrReplacement(t *tes
 			approval := tools.NewApprovalManager(tools.NewToolPermissions())
 			approval.SetApprovalMode(tools.ModeYolo)
 			registry, err := tools.NewLocalToolRegistry(&tools.ToolConfig{Enabled: []string{tools.ShellToolName}}, nil, approval)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			registry.SetCollaborativeShellController(controller, tools.ShellRoutingControllerRequired)
 			tool, ok := registry.Get(tools.ShellToolName)
 			if !ok {
@@ -811,9 +800,7 @@ func TestServeShellQueuedLeaseCancellationDoesNotLeak(t *testing.T) {
 		t.Fatalf("queued cancellation error = %v", err)
 	}
 	shell.commandLease <- struct{}{}
-	if err := shell.acquireCommandLease(context.Background()); err != nil {
-		t.Fatalf("lease leaked after queued cancellation: %v", err)
-	}
+	must.NoErr(t, shell.acquireCommandLease(context.Background()), "lease leaked after queued cancellation")
 	shell.commandLease <- struct{}{}
 }
 
@@ -867,9 +854,7 @@ func TestServeShellCommandPayloadSafety(t *testing.T) {
 	nonce := strings.Repeat("Z", protocol.NonceSize)
 	command := "printf '%s\\n' \"hello\"\ncat <<'EOF'\n~ssh-safe\n" + strings.Repeat("x", 5000) + "\nEOF"
 	payload, err := protocol.BuildCommandPayload(nonce, command)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if bytes.ContainsAny(payload, "\x1b\x07") {
 		t.Fatal("wrapper contains a raw protocol control byte")
 	}
@@ -884,9 +869,7 @@ func TestServeShellCommandPayloadSafety(t *testing.T) {
 	if !bytes.Contains(payload, []byte("GIT_PAGER=cat")) || !bytes.Contains(payload, []byte("GIT_TERMINAL_PROMPT=0")) || !bytes.Contains(payload, []byte("export PAGER GIT_PAGER")) {
 		t.Fatalf("shared command lacks noninteractive environment isolation: %q", payload)
 	}
-	if _, err := protocol.BuildCommandPayload(nonce, strings.Repeat("'", 5000)); err != nil {
-		t.Fatalf("safely representable quote-heavy command rejected: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(protocol.BuildCommandPayload(nonce, strings.Repeat("'", 5000))), "safely representable quote-heavy command rejected")
 	if _, err := protocol.BuildCommandPayload(nonce, "bad\x00command"); err == nil {
 		t.Fatal("NUL command accepted")
 	}
@@ -902,9 +885,7 @@ func TestServeShellCommandPayloadConfiguresPagerEnvironmentAndPreservesState(t *
 	}
 	nonce := strings.Repeat("I", protocol.NonceSize)
 	payload, err := protocol.BuildCommandPayload(nonce, "printf 'during=%s:%s\\n' \"$PAGER\" \"$GIT_TERMINAL_PROMPT\"; cd /")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	payload = append(payload, []byte("printf 'after=%s cwd=%s\\n' \"$PAGER\" \"$PWD\"\n")...)
 	cmd := exec.Command(shellPath)
 	cmd.Stdin = bytes.NewReader(payload)
@@ -953,9 +934,7 @@ func TestServeShellCaptureAcrossFragmentedMarkers(t *testing.T) {
 		t.Fatalf("claimed end = %d, want marker end %d", end, wantEnd)
 	}
 	activity, err := shell.reserveActivity(shell.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if activity == nil || !strings.Contains(activity.Excerpt, "prompt") || strings.Contains(activity.Excerpt, "hello") {
 		t.Fatalf("activity after fragmented markers = %#v", activity)
 	}
@@ -994,9 +973,7 @@ func TestServeShellActivityIncludesOnlyPTYDisplayedBrowserInput(t *testing.T) {
 	shell.mu.Unlock()
 	shell.AppendOutput([]byte("ls\r\nAGENTS.md  cmd  frontend\r\nsam@arch term-llm % "))
 	activity, err := shell.reserveActivity(shell.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if activity == nil || !strings.Contains(activity.Excerpt, "ls") || !strings.Contains(activity.Excerpt, "AGENTS.md  cmd  frontend") || !strings.Contains(activity.Excerpt, "sam@arch term-llm %") {
 		t.Fatalf("displayed browser activity = %#v", activity)
 	}
@@ -1011,9 +988,7 @@ func TestServeShellActivityDoesNotExposeUnechoedBrowserInput(t *testing.T) {
 	// disabled, only the process output is visible to the agent.
 	shell.AppendOutput([]byte("authenticated\r\nsam@arch term-llm % "))
 	activity, err := shell.reserveActivity(shell.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if activity == nil || strings.Contains(activity.Excerpt, "super-secret-password") || !strings.Contains(activity.Excerpt, "authenticated") {
 		t.Fatalf("unechoed browser activity = %#v", activity)
 	}
@@ -1040,15 +1015,11 @@ func TestServeShellActivityExcludesClaimedRanges(t *testing.T) {
 	shell.mu.Unlock()
 	shell.AppendOutput([]byte("prompt\n"))
 	activity, err := shell.reserveActivity(shell.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(activity.Excerpt, "human") || !strings.Contains(activity.Excerpt, "prompt") || strings.Contains(activity.Excerpt, "agent secret") {
 		t.Fatalf("activity excerpt = %q", activity.Excerpt)
 	}
-	if err := shell.commitActivity(activity.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, shell.commitActivity(activity.ID))
 	if again, err := shell.reserveActivity(shell.id); err != nil || again != nil {
 		t.Fatalf("second reservation = %#v, %v", again, err)
 	}
@@ -1081,15 +1052,11 @@ func TestServeShellActivityOverrunRetainsRecentTailAndAdvances(t *testing.T) {
 		shell.AppendOutput([]byte("segment\n"))
 	}
 	activity, err := shell.reserveActivity(shell.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if activity == nil || !activity.Truncated || activity.StartOffset == 0 || !strings.Contains(activity.Excerpt, "segment") {
 		t.Fatalf("activity = %#v", activity)
 	}
-	if err := shell.commitActivity(activity.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, shell.commitActivity(activity.ID))
 	shell.mu.Lock()
 	cursor, end := shell.activityCursor, shell.nextOffset
 	shell.mu.Unlock()
@@ -1103,9 +1070,7 @@ func TestServeShellActivitySingleOversizedBurstRetainsRecentTail(t *testing.T) {
 	burst := append(bytes.Repeat([]byte("x"), activityBytes+4096), []byte("recent-tail\n")...)
 	shell.AppendOutput(burst)
 	activity, err := shell.reserveActivity(shell.id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if activity == nil || !activity.Truncated || !strings.Contains(activity.Excerpt, "recent-tail") {
 		t.Fatalf("activity = %#v", activity)
 	}
@@ -1198,9 +1163,7 @@ func TestCollaborativeShellRealPTYErrexitFailsClosed(t *testing.T) {
 	if err != nil {
 		t.Skipf("start PTY: %v", err)
 	}
-	if err := shell.writeFrom(writeBrowser, []byte("set -e\n")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, shell.writeFrom(writeBrowser, []byte("set -e\n")))
 	probeCtx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	err = shell.Probe(probeCtx)
 	cancel()
@@ -1210,13 +1173,9 @@ func TestCollaborativeShellRealPTYErrexitFailsClosed(t *testing.T) {
 
 	// Recreate a clean shell, enable sharing, and then let an agent command make
 	// the protocol-incompatible state change. Missing E must fail closed.
-	if err := manager.CloseShell("errexit", shell.id); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.CloseShell("errexit", shell.id))
 	shell, _, err = manager.Create("errexit", t.TempDir(), 80, 24)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	probeCtx, cancel = context.WithTimeout(context.Background(), 750*time.Millisecond)
 	if err := shell.Probe(probeCtx); err != nil {
 		cancel()
@@ -1384,9 +1343,7 @@ func TestCollaborativeShellRealPTYStatePersistence(t *testing.T) {
 	if err != nil {
 		t.Skipf("start PTY: %v", err)
 	}
-	if err := shell.writeFrom(writeBrowser, []byte("export BROWSER_COLLAB=browser; cd /; sh -i\n")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, shell.writeFrom(writeBrowser, []byte("export BROWSER_COLLAB=browser; cd /; sh -i\n")))
 	probeCtx, cancel := context.WithTimeout(context.Background(), 750*time.Millisecond)
 	if err := shell.Probe(probeCtx); err != nil {
 		cancel()
@@ -1403,9 +1360,7 @@ func TestCollaborativeShellRealPTYStatePersistence(t *testing.T) {
 		Command: command, TimeoutSeconds: 3,
 		ExpectedShellID: shell.id, OutputLimit: 1 << 20,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if result.ExitCode != 0 || !strings.Contains(result.Stdout, "browser=browser:/") || !strings.Contains(result.Stdout, "visible:/") {
 		t.Fatalf("result = %+v", result)
 	}
@@ -1428,9 +1383,7 @@ func TestCollaborativeShellRealPTYStatePersistence(t *testing.T) {
 	shell.mu.Lock()
 	browserCheckOffset := shell.nextOffset
 	shell.mu.Unlock()
-	if err := shell.writeFrom(writeBrowser, []byte("printf 'browser-sees=%s:%s\\n' \"$COLLAB_TEST\" \"$PWD\"\n")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, shell.writeFrom(writeBrowser, []byte("printf 'browser-sees=%s:%s\\n' \"$COLLAB_TEST\" \"$PWD\"\n")))
 	deadline := time.Now().Add(2 * time.Second)
 	browserObserved := false
 	var browserReplay bytes.Buffer
@@ -1508,9 +1461,7 @@ func TestCollaborativeShellRealPTYStatePersistence(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	if err := shell.writeFrom(writeBrowser, []byte("human reply\n")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, shell.writeFrom(writeBrowser, []byte("human reply\n")))
 	if result, err := <-interactive, <-interactiveErr; err != nil || !strings.Contains(result.Stdout, "answer=human reply") {
 		t.Fatalf("interactive result = %+v, %v", result, err)
 	}

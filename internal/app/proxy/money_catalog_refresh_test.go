@@ -12,6 +12,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
 	"github.com/term-llm/term-llm/internal/modelsdev"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestPricingRefreshAPI(t *testing.T) {
@@ -25,9 +27,7 @@ func TestPricingRefreshAPI(t *testing.T) {
 	s := testService(t)
 	s.pricing = modelsdev.NewClient(t.TempDir(), upstream.Client())
 	s.pricing.Endpoint = upstream.URL
-	if err := s.pricing.Refresh(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.pricing.Refresh(context.Background()))
 	cookie, csrf := loginAdmin(t, s)
 	price := func() string {
 		observed := ObservedUsage{Protocol: usagetap.Messages, Usage: usagetap.Usage{Model: "claude-haiku-5-5", Tier: "standard", Source: usagetap.Reported, Turns: 1, Input: 2, Output: 19, CacheWrite: 36098}}
@@ -41,15 +41,9 @@ func TestPricingRefreshAPI(t *testing.T) {
 
 	// The model launches while the snapshot is still well within its TTL.
 	body.Store(`{"anthropic":{"models":{"claude-haiku-5-5":{"cost":{"input":0.1,"output":0.5,"cache_read":0.01,"cache_write":0.125}}}}}`)
-	if rr := adminRequest(s, "POST", "pricing/refresh", nil, nil, ""); rr.Code != 401 {
-		t.Fatalf("unauthenticated refresh: %d", rr.Code)
-	}
-	if rr := adminRequest(s, "POST", "pricing/refresh", nil, cookie, "wrong"); rr.Code != 403 {
-		t.Fatalf("refresh without CSRF: %d", rr.Code)
-	}
-	if rr := adminRequest(s, "GET", "pricing/refresh", nil, cookie, csrf); rr.Code != 405 {
-		t.Fatalf("GET refresh: %d", rr.Code)
-	}
+	webtest.Status(t, adminRequest(s, "POST", "pricing/refresh", nil, nil, ""), 401, "unauthenticated refresh")
+	webtest.Status(t, adminRequest(s, "POST", "pricing/refresh", nil, cookie, "wrong"), 403, "refresh without CSRF")
+	webtest.Status(t, adminRequest(s, "GET", "pricing/refresh", nil, cookie, csrf), 405, "GET refresh")
 	if got := price(); got != "unpriced" {
 		t.Fatalf("rejected refresh changed prices: %s", got)
 	}
@@ -72,14 +66,10 @@ func TestPricingRefreshAPI(t *testing.T) {
 	}
 
 	body.Store("broken")
-	if rr := adminRequest(s, "POST", "pricing/refresh", nil, cookie, csrf); rr.Code != 502 {
-		t.Fatalf("failed fetch: %d %s", rr.Code, rr.Body)
-	}
+	webtest.Status(t, adminRequest(s, "POST", "pricing/refresh", nil, cookie, csrf), 502, "failed fetch")
 	if got := price(); got != "estimated" {
 		t.Fatalf("failed fetch discarded prices: %s", got)
 	}
 	t.Setenv("TERM_LLM_OFFLINE", "1")
-	if rr := adminRequest(s, "POST", "pricing/refresh", nil, cookie, csrf); rr.Code != 409 {
-		t.Fatalf("offline refresh: %d", rr.Code)
-	}
+	webtest.Status(t, adminRequest(s, "POST", "pricing/refresh", nil, cookie, csrf), 409, "offline refresh")
 }

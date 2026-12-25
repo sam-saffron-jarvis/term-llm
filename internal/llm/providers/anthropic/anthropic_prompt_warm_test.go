@@ -16,6 +16,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type warmTransport func(*http.Request) (*http.Response, error)
@@ -112,9 +113,7 @@ func (w *warmRun) run(t *testing.T) {
 			w.baseURL = anthropicDefaultBaseURL
 		}
 		client, err := newAnthropicClient("test-key", w.baseURL, httpClient)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if w.model == "" {
 			w.model = "claude-opus-5-6"
 		}
@@ -129,18 +128,14 @@ func (w *warmRun) run(t *testing.T) {
 			SessionID: "chat", MaxTurns: 5, Tools: []core.ToolSpec{tool.Spec()}, ToolChoice: w.choice, Search: w.search,
 			Messages: []core.Message{core.SystemText("Be brief."), core.UserText("wait for the agent")},
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer stream.Close()
 		for {
 			event, err := stream.Recv()
 			if err == io.EOF {
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if event.Err != nil {
 				t.Error(event.Err)
 			}
@@ -183,9 +178,7 @@ func TestPromptWarmingExpectsTheFinishedPrompt(t *testing.T) {
 		"first write":    {core.Usage{CacheWriteTokens: 9000}, core.Usage{CachedInputTokens: 9000}},
 	} {
 		client, err := newAnthropicClient("test-key", anthropicDefaultBaseURL, http.DefaultClient)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var got core.Usage
 		var call anthropicCall
 		ctx := core.WithPromptWarmCapture(t.Context(), func(warm core.PromptWarm) { got = warm.Expect })
@@ -279,7 +272,7 @@ func TestPromptWarmingSkipsUnsuitableRequests(t *testing.T) {
 // a route advertised as Anthropic's API promises that max_tokens 0 is free.
 func TestPromptWarmingThroughACredentialProxy(t *testing.T) {
 	const host = "https://anthropic-warm-proxy.example"
-	if err := proxyclient.Register([]proxyclient.Binding{
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{
 		{Root: host + "/plan", InferenceProfile: "anthropic", Token: "test-key"},
 		{Root: host + "/opencode-go", Token: "test-key"},
 		{Root: host + "/other", InferenceProfile: "openai_compat", Token: "test-key"},
@@ -287,9 +280,7 @@ func TestPromptWarmingThroughACredentialProxy(t *testing.T) {
 		{Root: host + "/oauth", InferenceProfile: "anthropic", Kind: "chatgpt", Token: "test-key"},
 		{Root: host + "/shadowed", InferenceProfile: "anthropic", Token: "test-key"},
 		{Root: host + "/shadowed/v1/messages", Token: "test-key"},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	for path, warmed := range map[string]int{
 		"/plan": 2, "/opencode-go": 0, "/other": 0, "/stranger": 0, "/oauth": 0, "/shadowed": 0, "/plan/child": 0, "/missing": 0,
 	} {

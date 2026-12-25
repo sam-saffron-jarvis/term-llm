@@ -19,6 +19,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/providers/opencompat"
 	rp "github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
 	"github.com/term-llm/term-llm/internal/providerspec"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNewProviderRejectsDisabledProvider(t *testing.T) {
@@ -120,9 +121,7 @@ func TestCreateProviderFromConfigKeyProviderEnvFallback(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(tc.envKey, "  env-key  ")
 			provider, err := factory.Create(tc.name, &config.ProviderConfig{Type: tc.kind}, factoryOptions())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if reflect.TypeOf(provider) != reflect.TypeOf(tc.want) {
 				t.Fatalf("provider type = %T, want %T", provider, tc.want)
 			}
@@ -134,9 +133,7 @@ func TestCreateProviderFromConfigClaudeBinPreservesHooks(t *testing.T) {
 	provider, err := factory.Create("claude-bin", &config.ProviderConfig{
 		Type: config.ProviderTypeClaudeBin, EnableHooks: true,
 	}, factoryOptions())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	claude, ok := provider.(*clibin.ClaudeBinProvider)
 	if !ok || !claude.HooksEnabled() {
 		t.Fatalf("provider = %T, want ClaudeBinProvider with hooks enabled", provider)
@@ -152,9 +149,7 @@ func TestCreateProviderFromConfigClaudeBinThinkingSummaries(t *testing.T) {
 		provider, err := factory.Create("claude-bin", &config.ProviderConfig{
 			Type: config.ProviderTypeClaudeBin, ThinkingSummaries: tc.option,
 		}, factoryOptions())
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		claude, ok := provider.(*clibin.ClaudeBinProvider)
 		if !ok || claude.ThinkingSummariesEnabled() != tc.want {
 			t.Fatalf("thinking_summaries %v: provider %T, want summaries %v", tc.option, provider, tc.want)
@@ -179,9 +174,7 @@ func TestCreateProviderFromConfigGrokBin(t *testing.T) {
 		Model: "grok-4.5-high",
 		Env:   map[string]string{"GROK_AUTH_PATH": "/custom/auth.json"},
 	}, factoryOptions())
-	if err != nil {
-		t.Fatalf("createProviderFromConfig: %v", err)
-	}
+	must.NoErr(t, err, "createProviderFromConfig")
 	grok, ok := provider.(*clibin.GrokBinProvider)
 	if !ok {
 		t.Fatalf("provider type = %T, want *GrokBinProvider", provider)
@@ -198,9 +191,7 @@ func TestCreateProviderFromConfigCursorBin(t *testing.T) {
 		Model: "grok-4.5-high-fast",
 		Env:   map[string]string{"CURSOR_API_ENDPOINT": "https://example.test"},
 	}, factoryOptions())
-	if err != nil {
-		t.Fatalf("createProviderFromConfig: %v", err)
-	}
+	must.NoErr(t, err, "createProviderFromConfig")
 	cursor, ok := provider.(*clibin.CursorBinProvider)
 	if !ok {
 		t.Fatalf("provider type = %T, want *CursorBinProvider", provider)
@@ -213,9 +204,7 @@ func TestCreateProviderFromConfigCursorBin(t *testing.T) {
 
 func TestNewProviderByNameGrokBinNeedsNoAPIKey(t *testing.T) {
 	provider, err := NewProviderByName(&config.Config{Providers: map[string]config.ProviderConfig{}}, "grok-bin", "grok-4.5")
-	if err != nil {
-		t.Fatalf("NewProviderByName: %v", err)
-	}
+	must.NoErr(t, err, "NewProviderByName")
 	if provider.Credential() != "grok-bin" {
 		t.Fatalf("credential = %q, want grok-bin", provider.Credential())
 	}
@@ -223,9 +212,7 @@ func TestNewProviderByNameGrokBinNeedsNoAPIKey(t *testing.T) {
 
 func TestNewProviderByNameCursorBinNeedsNoAPIKey(t *testing.T) {
 	provider, err := NewProviderByName(&config.Config{Providers: map[string]config.ProviderConfig{}}, "cursor-bin", "grok-4.5-low")
-	if err != nil {
-		t.Fatalf("NewProviderByName: %v", err)
-	}
+	must.NoErr(t, err, "NewProviderByName")
 	if provider.Credential() != "cursor-bin" {
 		t.Fatalf("credential = %q, want cursor-bin", provider.Credential())
 	}
@@ -250,16 +237,12 @@ func TestCreateProviderFromConfigAnthropicCustomBaseURL(t *testing.T) {
 		BaseURL: ts.URL + "/proxy",
 		Model:   "custom-model",
 	}, factoryOptions())
-	if err != nil {
-		t.Fatalf("createProviderFromConfig: %v", err)
-	}
+	must.NoErr(t, err, "createProviderFromConfig")
 	anthropicProvider, ok := provider.(*anthropic.AnthropicProvider)
 	if !ok {
 		t.Fatalf("provider type = %T, want *anthropic.AnthropicProvider", provider)
 	}
-	if _, err := anthropicProvider.ListModels(context.Background()); err != nil {
-		t.Fatalf("ListModels: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(anthropicProvider.ListModels(context.Background())), "ListModels")
 	if gotPath != "/proxy/v1/models" {
 		t.Fatalf("request path = %q, want %q", gotPath, "/proxy/v1/models")
 	}
@@ -293,22 +276,16 @@ func TestCreateProviderFromConfigRoutesLazyBaseURLs(t *testing.T) {
 				Model:   "custom-model",
 			},
 		}}
-		if err := cfg.ResolveProviderCredentials("custom"); err != nil {
-			t.Fatalf("ResolveProviderCredentials: %v", err)
-		}
+		must.NoErr(t, cfg.ResolveProviderCredentials("custom"), "ResolveProviderCredentials")
 		providerCfg := cfg.Providers["custom"]
 		provider, err := factory.Create("custom", &providerCfg, factoryOptions())
-		if err != nil {
-			t.Fatalf("createProviderFromConfig: %v", err)
-		}
+		must.NoErr(t, err, "createProviderFromConfig")
 		compat, ok := provider.(*opencompat.OpenAICompatProvider)
 		if !ok {
 			t.Fatalf("provider type = %T, want *OpenAICompatProvider", provider)
 		}
 		resp, err := compat.MakeChatRequest(context.Background(), opencompat.OAIChatRequest{Model: "custom-model"})
-		if err != nil {
-			t.Fatalf("makeChatRequest: %v", err)
-		}
+		must.NoErr(t, err, "makeChatRequest")
 		resp.Body.Close()
 		if gotPath != "/v1/chat/completions" {
 			t.Fatalf("request path = %q, want %q", gotPath, "/v1/chat/completions")
@@ -322,14 +299,10 @@ func TestCreateProviderFromConfigRoutesLazyBaseURLs(t *testing.T) {
 				Model:   "custom-model",
 			},
 		}}
-		if err := cfg.ResolveProviderCredentials("ollama"); err != nil {
-			t.Fatalf("ResolveProviderCredentials: %v", err)
-		}
+		must.NoErr(t, cfg.ResolveProviderCredentials("ollama"), "ResolveProviderCredentials")
 		providerCfg := cfg.Providers["ollama"]
 		provider, err := factory.Create("ollama", &providerCfg, factoryOptions())
-		if err != nil {
-			t.Fatalf("createProviderFromConfig: %v", err)
-		}
+		must.NoErr(t, err, "createProviderFromConfig")
 		ollamaProvider, ok := provider.(*ollama.Provider)
 		if !ok {
 			t.Fatalf("provider type = %T, want *ollama.Provider", provider)
@@ -346,9 +319,7 @@ func TestCreateProviderFromConfigOpenCodeGo(t *testing.T) {
 		ResolvedAPIKey: "test-key",
 		Model:          "glm-5.2",
 	}, factoryOptions())
-	if err != nil {
-		t.Fatalf("createProviderFromConfig: %v", err)
-	}
+	must.NoErr(t, err, "createProviderFromConfig")
 	if _, ok := provider.(*rp.OpenCodeGoProvider); !ok {
 		t.Fatalf("provider type = %T, want *OpenCodeGoProvider", provider)
 	}
@@ -361,9 +332,7 @@ func TestCreateProviderFromConfigOpenCodeGoUsesBaseURLOverride(t *testing.T) {
 		Model:          "muse-spark-1.2-contributor",
 		BaseURL:        "https://example.test/muse/v1/",
 	}, factoryOptions())
-	if err != nil {
-		t.Fatalf("createProviderFromConfig: %v", err)
-	}
+	must.NoErr(t, err, "createProviderFromConfig")
 	openCodeGo, ok := provider.(*rp.OpenCodeGoProvider)
 	if !ok {
 		t.Fatalf("provider type = %T, want *OpenCodeGoProvider", provider)
@@ -450,16 +419,12 @@ func TestOpenAICompatReasoningParserOptionsReadsExplicitConfig(t *testing.T) {
 func TestNewProviderByNameNoRetryReturnsUnderlyingAdapter(t *testing.T) {
 	cfg := &config.Config{Providers: map[string]config.ProviderConfig{}}
 	provider, err := NewProviderByNameNoRetry(cfg, "ollama", "qwen:7b")
-	if err != nil {
-		t.Fatalf("NewProviderByNameNoRetry: %v", err)
-	}
+	must.NoErr(t, err, "NewProviderByNameNoRetry")
 	if _, ok := provider.(*ollama.Provider); !ok {
 		t.Fatalf("provider type = %T, want *ollama.Provider", provider)
 	}
 	wrapped, err := NewProviderByName(cfg, "ollama", "qwen:7b")
-	if err != nil {
-		t.Fatalf("NewProviderByName: %v", err)
-	}
+	must.NoErr(t, err, "NewProviderByName")
 	if _, ok := wrapped.(*RetryProvider); !ok {
 		t.Fatalf("production provider type = %T, want *RetryProvider", wrapped)
 	}
@@ -481,9 +446,7 @@ func TestZenRequiresKey(t *testing.T) {
 	}
 	t.Setenv("ZEN_API_KEY", "env-key")
 	providerFromEnv, err := NewProviderByNameNoRetry(&config.Config{}, "zen", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	zen := providerFromEnv.(*rp.ZenProvider)
 	if zen.APIKey() != "env-key" || zen.Model() != "deepseek-v4-flash" {
 		t.Fatal("Zen did not use environment credentials and paid default")

@@ -14,6 +14,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/awsauth"
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestBedrockResponsesPathPolicy(t *testing.T) {
@@ -96,9 +98,7 @@ func TestBedrockResponsesSignedWithProviderProject(t *testing.T) {
 			a := testAccount(t, s, "aws-sigv4", up, false)
 			a.operator.Region = "us-west-2"
 			a.credentials = accountCredentials{AccessKeyID: "synthetic-access-key", SecretAccessKey: "synthetic-secret-key"}
-			if err := s.store.replaceAccount(context.Background(), a, 1); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.store.replaceAccount(context.Background(), a, 1))
 			r := accountRoute(up.URL)
 			r.Provider, r.Upstream = "work", up.URL
 			r.Allow = []string{"POST /model/", "POST /openai/v1/responses"}
@@ -107,18 +107,13 @@ func TestBedrockResponsesSignedWithProviderProject(t *testing.T) {
 				provider.Client = &proxyprofile.ClientProviderConfig{Headers: map[string]string{"OpenAI-Project": tc.configured}}
 			}
 			configure(t, s, Config{Routes: []Route{r}, Providers: map[string]Provider{"work": provider}}, nil)
-			if err := s.validateAccounts(s.snap); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.validateAccounts(s.snap))
 			req := httptest.NewRequest("POST", "/account"+tc.path, bytes.NewReader([]byte(payload)))
 			req.Header.Set("Authorization", "Bearer "+caller(t, s, r.Name))
 			req.Header.Set("OpenAI-Project", "proj_worker")
 			project, signed = "unset", ""
-			rr := httptest.NewRecorder()
-			s.ServeHTTP(rr, req)
-			if rr.Code != 200 {
-				t.Fatalf("status %d: %s", rr.Code, rr.Body.String())
-			}
+			rr := webtest.Serve(s.ServeHTTP, req)
+			webtest.Status(t, rr, 200)
 			if project != tc.want {
 				t.Errorf("project = %q, want %q", project, tc.want)
 			}

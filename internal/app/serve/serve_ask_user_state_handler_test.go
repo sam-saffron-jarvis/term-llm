@@ -11,6 +11,8 @@ import (
 
 	planpkg "github.com/term-llm/term-llm/internal/plan"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 type sessionStatePlanStore struct {
@@ -55,16 +57,10 @@ func (s *sessionStatePlanStore) DeletePlanSnapshot(_ context.Context, sessionID 
 func getSessionStateResponse(t *testing.T, store session.Store, sessionID string) map[string]json.RawMessage {
 	t.Helper()
 	srv := &serveServer{store: store}
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sessionID+"/state", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sessionID+"/state", nil))
+	webtest.Status(t, rr, http.StatusOK)
 	var response map[string]json.RawMessage
-	if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &response), "decode response")
 	return response
 }
 
@@ -121,20 +117,14 @@ func TestHandleSessionStateSamplesTranscriptRevisionAfterActiveRun(t *testing.T)
 		manager.clearActiveRun(sessionID, responseID)
 	}
 	srv := &serveServer{store: store, responseRuns: manager}
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sessionID+"/state", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sessionID+"/state", nil))
+	webtest.Status(t, rr, http.StatusOK)
 	var response struct {
 		ActiveRun        bool   `json:"active_run"`
 		ActiveResponseID string `json:"active_response_id"`
 		TranscriptRev    int64  `json:"transcript_rev"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &response), "decode response")
 	if !response.ActiveRun || response.ActiveResponseID != responseID || response.TranscriptRev != finalRev {
 		t.Fatalf("state sample = %+v, want active ownership paired with final transcript_rev %d", response, finalRev)
 	}
@@ -153,13 +143,9 @@ func TestHandleSessionStateReturnsLatestAuthoritativePlan(t *testing.T) {
 		{Step: "  Inspect flow  ", Status: planpkg.StatusCompleted},
 		{Step: "Add tests", Status: planpkg.StatusInProgress},
 	}}
-	if _, err := store.SavePlanSnapshot(context.Background(), "session-a", first); err != nil {
-		t.Fatalf("save first plan: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(store.SavePlanSnapshot(context.Background(), "session-a", first)), "save first plan")
 	version, err := store.SavePlanSnapshot(context.Background(), "session-a", latest)
-	if err != nil {
-		t.Fatalf("save latest plan: %v", err)
-	}
+	must.NoErr(t, err, "save latest plan")
 
 	response := getSessionStateResponse(t, store, "session-a")
 	raw, ok := response["current_plan"]
@@ -167,9 +153,7 @@ func TestHandleSessionStateReturnsLatestAuthoritativePlan(t *testing.T) {
 		t.Fatal("current_plan field omitted for capable store")
 	}
 	var got currentPlanResponse
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatalf("decode current_plan: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &got), "decode current_plan")
 	want := currentPlanResponse{
 		Version: version,
 		Steps: []planpkg.Step{
@@ -191,12 +175,8 @@ func TestHandleSessionStatePlanCapabilitySemantics(t *testing.T) {
 			t.Fatalf("current_plan = %q, present=%v; want explicit null", raw, ok)
 		}
 
-		if _, err := store.SavePlanSnapshot(context.Background(), "session-a", planpkg.Snapshot{Plan: []planpkg.Step{{Step: "Work", Status: planpkg.StatusCompleted}}}); err != nil {
-			t.Fatalf("save plan: %v", err)
-		}
-		if err := store.DeletePlanSnapshot(context.Background(), "session-a"); err != nil {
-			t.Fatalf("clear plan: %v", err)
-		}
+		must.NoErr(t, must.ErrOf(store.SavePlanSnapshot(context.Background(), "session-a", planpkg.Snapshot{Plan: []planpkg.Step{{Step: "Work", Status: planpkg.StatusCompleted}}})), "save plan")
+		must.NoErr(t, store.DeletePlanSnapshot(context.Background(), "session-a"), "clear plan")
 		response = getSessionStateResponse(t, store, "session-a")
 		if raw, ok := response["current_plan"]; !ok || string(raw) != "null" {
 			t.Fatalf("current_plan after clear = %q, present=%v; want explicit null", raw, ok)
@@ -215,14 +195,10 @@ func TestHandleSessionStatePlanCapabilitySemantics(t *testing.T) {
 		version, err := base.SavePlanSnapshot(context.Background(), "session-a", planpkg.Snapshot{
 			Plan: []planpkg.Step{{Step: "Wrapped plan", Status: planpkg.StatusInProgress}},
 		})
-		if err != nil {
-			t.Fatalf("save plan: %v", err)
-		}
+		must.NoErr(t, err, "save plan")
 		response := getSessionStateResponse(t, session.NewLoggingStore(base, nil), "session-a")
 		var got currentPlanResponse
-		if err := json.Unmarshal(response["current_plan"], &got); err != nil {
-			t.Fatalf("decode current_plan: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal(response["current_plan"], &got), "decode current_plan")
 		if got.Version != version || len(got.Steps) != 1 || got.Steps[0].Step != "Wrapped plan" {
 			t.Fatalf("current_plan = %#v, want delegated wrapped plan at version %d", got, version)
 		}
@@ -248,9 +224,7 @@ func TestHandleSessionStatePlanCapabilitySemantics(t *testing.T) {
 
 func TestHandleSessionStateReturnsPlanWhenRestoredTranscriptPageOmitsCompactedToolCall(t *testing.T) {
 	store := newSessionStatePlanStore()
-	if _, err := store.SavePlanSnapshot(context.Background(), "session-restored", planpkg.Snapshot{Plan: []planpkg.Step{{Step: "Survives compaction", Status: planpkg.StatusInProgress}}}); err != nil {
-		t.Fatalf("save restored plan: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(store.SavePlanSnapshot(context.Background(), "session-restored", planpkg.Snapshot{Plan: []planpkg.Step{{Step: "Survives compaction", Status: planpkg.StatusInProgress}}})), "save restored plan")
 	// Simulate a freshly restored server whose loaded transcript page contains
 	// only a compaction tail marker, not the historical update_plan call.
 	store.messages["session-restored"] = []session.Message{{
@@ -262,9 +236,7 @@ func TestHandleSessionStateReturnsPlanWhenRestoredTranscriptPageOmitsCompactedTo
 
 	response := getSessionStateResponse(t, store, "session-restored")
 	var got currentPlanResponse
-	if err := json.Unmarshal(response["current_plan"], &got); err != nil {
-		t.Fatalf("decode current_plan: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(response["current_plan"], &got), "decode current_plan")
 	if got.Version != 1 || len(got.Steps) != 1 || got.Steps[0].Step != "Survives compaction" {
 		t.Fatalf("current_plan = %#v, want restored authoritative snapshot", got)
 	}
@@ -272,12 +244,8 @@ func TestHandleSessionStateReturnsPlanWhenRestoredTranscriptPageOmitsCompactedTo
 
 func TestHandleSessionStateKeepsPlansIsolatedFromTranscriptAndSessions(t *testing.T) {
 	store := newSessionStatePlanStore()
-	if _, err := store.SavePlanSnapshot(context.Background(), "session-a", planpkg.Snapshot{Plan: []planpkg.Step{{Step: "Only A", Status: planpkg.StatusCompleted}}}); err != nil {
-		t.Fatalf("save session-a plan: %v", err)
-	}
-	if _, err := store.SavePlanSnapshot(context.Background(), "session-b", planpkg.Snapshot{Plan: []planpkg.Step{{Step: "Only B", Status: planpkg.StatusInProgress}}}); err != nil {
-		t.Fatalf("save session-b plan: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(store.SavePlanSnapshot(context.Background(), "session-a", planpkg.Snapshot{Plan: []planpkg.Step{{Step: "Only A", Status: planpkg.StatusCompleted}}})), "save session-a plan")
+	must.NoErr(t, must.ErrOf(store.SavePlanSnapshot(context.Background(), "session-b", planpkg.Snapshot{Plan: []planpkg.Step{{Step: "Only B", Status: planpkg.StatusInProgress}}})), "save session-b plan")
 
 	for _, tc := range []struct {
 		sessionID string
@@ -289,9 +257,7 @@ func TestHandleSessionStateKeepsPlansIsolatedFromTranscriptAndSessions(t *testin
 		t.Run(tc.sessionID, func(t *testing.T) {
 			response := getSessionStateResponse(t, store, tc.sessionID)
 			var got currentPlanResponse
-			if err := json.Unmarshal(response["current_plan"], &got); err != nil {
-				t.Fatalf("decode current_plan: %v", err)
-			}
+			must.NoErr(t, json.Unmarshal(response["current_plan"], &got), "decode current_plan")
 			if len(got.Steps) != 1 || got.Steps[0].Step != tc.wantStep {
 				t.Fatalf("steps = %#v, want only %q", got.Steps, tc.wantStep)
 			}

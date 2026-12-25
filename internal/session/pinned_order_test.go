@@ -14,6 +14,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func createPinTestSession(t *testing.T, store *SQLiteStore, id string, activity time.Time) {
@@ -56,31 +57,23 @@ func listPinTestIDs(t *testing.T, store *SQLiteStore, opts ListOptions) []string
 	t.Helper()
 	opts.Limit = -1
 	summaries, err := store.List(context.Background(), opts)
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
+	must.NoErr(t, err, "List")
 	return summaryIDs(summaries)
 }
 
 func pinRanks(t *testing.T, db *sql.DB) map[string]int64 {
 	t.Helper()
 	rows, err := db.Query(`SELECT id, pin_order FROM sessions WHERE pin_order IS NOT NULL`)
-	if err != nil {
-		t.Fatalf("query ranks: %v", err)
-	}
+	must.NoErr(t, err, "query ranks")
 	defer rows.Close()
 	ranks := map[string]int64{}
 	for rows.Next() {
 		var id string
 		var rank int64
-		if err := rows.Scan(&id, &rank); err != nil {
-			t.Fatalf("scan rank: %v", err)
-		}
+		must.NoErr(t, rows.Scan(&id, &rank), "scan rank")
 		ranks[id] = rank
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("iterate ranks: %v", err)
-	}
+	must.NoErr(t, rows.Err(), "iterate ranks")
 	return ranks
 }
 
@@ -91,7 +84,7 @@ func TestUnrankedPinKeySQLMatchesGoValue(t *testing.T) {
 }
 
 func TestSetSessionPinnedAppendsKeepsAndClearsRank(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	base := time.Now().Add(-time.Hour)
 	for i, id := range []string{"a", "b", "c"} {
@@ -138,15 +131,13 @@ func TestSetSessionPinnedAppendsKeepsAndClearsRank(t *testing.T) {
 }
 
 func TestCreatePinnedSessionAppendsAfterExistingPins(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	createPinTestSession(t, store, "existing", time.Now().Add(-time.Hour))
 	pinTestSessions(t, store, "existing")
 
 	created := &Session{ID: "created-pinned", Provider: "mock", Model: "mock-model", Pinned: true}
-	if err := store.Create(ctx, created); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, created))
 	if created.PinOrder != 2 {
 		t.Fatalf("created pin rank = %d, want 2", created.PinOrder)
 	}
@@ -161,7 +152,7 @@ func TestCreatePinnedSessionAppendsAfterExistingPins(t *testing.T) {
 }
 
 func TestListKeepsPinnedOrderWhenActivityChanges(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	base := time.Now().Add(-time.Hour)
 	for i, id := range []string{"a", "b", "c", "d", "e"} {
 		createPinTestSession(t, store, id, base.Add(time.Duration(i)*time.Minute))
@@ -186,44 +177,30 @@ func TestListKeepsPinnedOrderWhenActivityChanges(t *testing.T) {
 }
 
 func TestUpdateSnapshotDoesNotChangePinState(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	base := time.Now().Add(-time.Hour)
 	createPinTestSession(t, store, "a", base)
 	createPinTestSession(t, store, "b", base.Add(time.Minute))
 
 	staleUnpinned, err := store.Get(ctx, "a")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pinTestSessions(t, store, "a", "b")
-	if _, err := store.ReorderPinnedSessions(ctx, []string{"b", "a"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.ReorderPinnedSessions(ctx, []string{"b", "a"})))
 
 	// A long-running runtime persists its older snapshot.
 	staleUnpinned.Name = "renamed by runtime"
-	if err := store.Update(ctx, staleUnpinned); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(ctx, staleUnpinned))
 	loaded, err := store.Get(ctx, "a")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if loaded.Name != "renamed by runtime" || !loaded.Pinned || loaded.PinOrder != 2 {
 		t.Fatalf("after stale update a = name %q pinned %t rank %d; want rename, pinned, rank 2", loaded.Name, loaded.Pinned, loaded.PinOrder)
 	}
 
 	stalePinned, err := store.Get(ctx, "b")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SetSessionPinned(ctx, "b", false); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Update(ctx, stalePinned); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(store.SetSessionPinned(ctx, "b", false)))
+	must.NoErr(t, store.Update(ctx, stalePinned))
 	loaded, err = store.Get(ctx, "b")
 	if err != nil || loaded.Pinned || loaded.PinOrder != 0 {
 		t.Fatalf("stale pinned snapshot re-pinned b: %+v, %v", loaded, err)
@@ -231,7 +208,7 @@ func TestUpdateSnapshotDoesNotChangePinState(t *testing.T) {
 }
 
 func TestReorderPinnedSessionsPermutesOnlyListedSlots(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	base := time.Now().Add(-time.Hour)
 	for i, id := range []string{"a", "b", "c", "hidden"} {
@@ -239,23 +216,15 @@ func TestReorderPinnedSessionsPermutesOnlyListedSlots(t *testing.T) {
 	}
 	pinTestSessions(t, store, "a", "b", "c", "hidden")
 	archived, err := store.Get(ctx, "hidden")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	archived.Archived = true
-	if err := store.Update(ctx, archived); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(ctx, archived))
 	before, err := store.Get(ctx, "a")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	// The caller only sees a, b, and c; the archived pin keeps its slot.
 	order, err := store.ReorderPinnedSessions(ctx, []string{"c", "a"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	wantPositions := []PinnedPosition{{ID: "c", PinOrder: 1}, {ID: "b", PinOrder: 2}, {ID: "a", PinOrder: 3}, {ID: "hidden", PinOrder: 4}}
 	if !reflect.DeepEqual(order.Positions, wantPositions) || !reflect.DeepEqual(order.Changed, []string{"c", "a"}) {
 		t.Fatalf("reorder = %+v, want positions %+v changed [c a]", order, wantPositions)
@@ -269,23 +238,19 @@ func TestReorderPinnedSessionsPermutesOnlyListedSlots(t *testing.T) {
 		t.Fatalf("repeated reorder = %+v, %v; want idempotent", again, err)
 	}
 	after, err := store.Get(ctx, "a")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !after.UpdatedAt.Equal(before.UpdatedAt) {
 		t.Fatalf("reorder changed activity time: %v -> %v", before.UpdatedAt, after.UpdatedAt)
 	}
 
-	if _, err := store.ReorderPinnedSessions(ctx, []string{"hidden", "c", "b", "a"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.ReorderPinnedSessions(ctx, []string{"hidden", "c", "b", "a"})))
 	if got, want := pinRanks(t, store.db), map[string]int64{"hidden": 1, "c": 2, "b": 3, "a": 4}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("full reorder ranks = %v, want %v", got, want)
 	}
 }
 
 func TestReorderPinnedSessionsRejectsInvalidRequestsWithoutWriting(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	base := time.Now().Add(-time.Hour)
 	for i, id := range []string{"a", "b", "unpinned"} {
 		createPinTestSession(t, store, id, base.Add(time.Duration(i)*time.Minute))
@@ -316,7 +281,7 @@ func TestReorderPinnedSessionsRejectsInvalidRequestsWithoutWriting(t *testing.T)
 }
 
 func TestReorderPinnedSessionsPublishesMetadataChanges(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	base := time.Now().Add(-time.Hour)
 	for i, id := range []string{"a", "b", "c"} {
@@ -324,16 +289,10 @@ func TestReorderPinnedSessionsPublishesMetadataChanges(t *testing.T) {
 	}
 	pinTestSessions(t, store, "a", "b", "c")
 	cursor, err := store.StoreChangeCursor(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.ReorderPinnedSessions(ctx, []string{"b", "a"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(store.ReorderPinnedSessions(ctx, []string{"b", "a"})))
 	changes, err := store.ListStoreChanges(ctx, cursor, 100)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	changed := map[string]bool{}
 	for _, change := range changes {
 		if change.Kind == StoreChangeSessionMetadataChanged {
@@ -346,7 +305,7 @@ func TestReorderPinnedSessionsPublishesMetadataChanges(t *testing.T) {
 }
 
 func TestListCursorPagesThroughPinnedRanks(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	base := time.Now().Add(-time.Hour)
 	for i, id := range []string{"p0", "u0", "p1", "u1", "p2", "u2", "p3", "u3", "p4"} {
@@ -363,17 +322,13 @@ func TestListCursorPagesThroughPinnedRanks(t *testing.T) {
 	var got []string
 	for page := 0; page < len(want); page++ {
 		summaries, err := store.List(ctx, ListOptions{Limit: 2, SortByActivity: true, ProjectCursor: cursor})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		got = append(got, summaryIDs(summaries)...)
 		if len(summaries) < 2 {
 			break
 		}
 		decoded, err := DecodeProjectSessionCursor(EncodeRecentSessionCursor(summaries[len(summaries)-1]))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		cursor = &decoded
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -383,43 +338,31 @@ func TestListCursorPagesThroughPinnedRanks(t *testing.T) {
 	// A cursor minted before ranks existed restarts the pinned block instead
 	// of skipping rows; clients merge pages by ID.
 	legacy, err := DecodeProjectSessionCursor(EncodeRecentSessionCursor(SessionSummary{Pinned: true, PinOrder: 2, Number: 99, CreatedAt: base}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	legacy.PinOrder = 0
 	summaries, err := store.List(ctx, ListOptions{Limit: -1, SortByActivity: true, ProjectCursor: &legacy})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if gotLegacy := summaryIDs(summaries); !reflect.DeepEqual(gotLegacy, want) {
 		t.Fatalf("legacy cursor page = %v, want every row %v", gotLegacy, want)
 	}
 }
 
 func TestSidebarOrdersProjectPinsByRankAndContinuesCursor(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	alpha := &Project{Name: "Alpha", CanonicalDir: filepath.Join(t.TempDir(), "alpha")}
-	if err := store.CreateProject(ctx, alpha); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, alpha))
 	base := time.Now().Add(-time.Hour)
 	for i, id := range []string{"s0", "s1", "s2", "s3"} {
 		createPinTestSession(t, store, id, base.Add(time.Duration(i)*time.Minute))
-		if _, err := store.BindSessionWorkspace(ctx, id, SessionWorkspaceBinding{ProjectID: alpha.ID, CWD: alpha.CanonicalDir}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(store.BindSessionWorkspace(ctx, id, SessionWorkspaceBinding{ProjectID: alpha.ID, CWD: alpha.CanonicalDir})))
 	}
 	pinTestSessions(t, store, "s0", "s2")
-	if _, err := store.ReorderPinnedSessions(ctx, []string{"s2", "s0"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.ReorderPinnedSessions(ctx, []string{"s2", "s0"})))
 	touchPinTestSession(t, store, "s0", base.Add(time.Hour))
 
 	groups, err := store.Sidebar(ctx, SidebarOptions{PerProject: 1, IncludeArchivedProjects: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var group *SidebarGroup
 	for i := range groups {
 		if groups[i].Project != nil && groups[i].Project.ID == alpha.ID {
@@ -433,13 +376,9 @@ func TestSidebarOrdersProjectPinsByRankAndContinuesCursor(t *testing.T) {
 		t.Fatalf("sidebar pin rank = %d, want 1", group.Sessions[0].PinOrder)
 	}
 	cursor, err := DecodeProjectSessionCursor(group.NextCursor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rest, err := store.List(ctx, ListOptions{Limit: -1, SortByActivity: true, ProjectID: alpha.ID, ProjectCursor: &cursor})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got, want := summaryIDs(rest), []string{"s0", "s3", "s1"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("remaining project page = %v, want %v", got, want)
 	}
@@ -478,7 +417,7 @@ func failMigration60(t *testing.T) func() {
 func TestSessionMigration60BackfillsPinnedOrderFromActivityAndRetries(t *testing.T) {
 	db := openProjectMigration46DB(t)
 	base := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	if _, err := db.Exec(`
+	must.NoErr(t, must.ErrOf(db.Exec(`
 		INSERT INTO sessions (id, number, provider, model, created_at, last_message_at, pinned, archived) VALUES
 			('old-pin', 10, 'mock', 'mock', ?, ?, TRUE, FALSE),
 			('new-pin', 11, 'mock', 'mock', ?, ?, TRUE, FALSE),
@@ -492,9 +431,7 @@ func TestSessionMigration60BackfillsPinnedOrderFromActivityAndRetries(t *testing
 		base, base.Add(time.Hour),
 		base, base.Add(time.Hour),
 		base, base.Add(4*time.Hour),
-	); err != nil {
-		t.Fatalf("seed historical pins: %v", err)
-	}
+	)), "seed historical pins")
 
 	restore := failMigration60(t)
 	err := initSchema(db)
@@ -509,13 +446,16 @@ func TestSessionMigration60BackfillsPinnedOrderFromActivityAndRetries(t *testing
 	if exists, err := sqliteutil.ColumnExists(db, "sessions", "pin_order"); err != nil || exists {
 		t.Fatalf("pin_order after rollback exists=%t err=%v", exists, err)
 	}
-	if exists, err := sqliteutil.IndexExists(db, "idx_sessions_sidebar_activity"); err != nil || !exists {
+	indexExists := func(name string) (bool, error) {
+		var exists int
+		err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?)`, name).Scan(&exists)
+		return exists != 0, err
+	}
+	if exists, err := indexExists("idx_sessions_sidebar_activity"); err != nil || !exists {
 		t.Fatalf("v59 sidebar index after rollback exists=%t err=%v", exists, err)
 	}
 
-	if err := initSchema(db); err != nil {
-		t.Fatalf("retry from version 59: %v", err)
-	}
+	must.NoErr(t, initSchema(db), "retry from version 59")
 	if err := db.QueryRow(`SELECT version FROM schema_version`).Scan(&version); err != nil || version != schemaVersion {
 		t.Fatalf("marker after retry = %d, %v", version, err)
 	}
@@ -530,28 +470,20 @@ func TestSessionMigration60BackfillsPinnedOrderFromActivityAndRetries(t *testing
 		t.Fatalf("backfill metadata change rows = %d, %v; want none", backfillEvents, err)
 	}
 	for _, index := range []string{"idx_sessions_sidebar_activity", "idx_sessions_sidebar_last_user_activity"} {
-		if exists, err := sqliteutil.IndexExists(db, index); err != nil || exists {
+		if exists, err := indexExists(index); err != nil || exists {
 			t.Fatalf("replaced index %s exists=%t err=%v", index, exists, err)
 		}
 	}
 
 	fresh, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	fresh.SetMaxOpenConns(1)
 	defer fresh.Close()
-	if err := initSchema(fresh); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(fresh))
 	freshSignature, err := sqliteutil.SchemaSignature(context.Background(), fresh)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	migratedSignature, err := sqliteutil.SchemaSignature(context.Background(), db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !reflect.DeepEqual(freshSignature, migratedSignature) {
 		t.Fatalf("fresh and v60-migrated schemas differ\n--- fresh ---\n%s\n--- migrated ---\n%s", strings.Join(freshSignature, "\n"), strings.Join(migratedSignature, "\n"))
 	}
@@ -561,13 +493,11 @@ func TestReadOnlyPreV60StoreListsWithoutPinnedOrder(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sessions.db")
 	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db.SetMaxOpenConns(1)
 	seedProjectMigration46Schema(t, db)
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	if _, err := db.Exec(`
+	must.NoErr(t, must.ErrOf(db.Exec(`
 		UPDATE sessions SET name = '', summary = '', created_at = ?;
 		INSERT INTO sessions (id, number, name, summary, provider, model, created_at, last_message_at, pinned) VALUES
 			('older-pin', 1, '', '', 'mock', 'mock', ?, ?, TRUE),
@@ -577,40 +507,30 @@ func TestReadOnlyPreV60StoreListsWithoutPinnedOrder(t *testing.T) {
 		base, base,
 		base, base.Add(24*time.Hour),
 		base, base.Add(48*time.Hour),
-	); err != nil {
-		t.Fatal(err)
-	}
+	)))
 	restore := failMigration60(t)
 	err = initSchema(db)
 	restore()
 	if err == nil {
 		t.Fatal("migration 60 unexpectedly succeeded")
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, db.Close())
 
 	readOnly, err := NewSQLiteStore(Config{Enabled: true, Path: path, ReadOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer readOnly.Close()
 	if readOnly.hasPinOrder {
 		t.Fatal("read-only v59 store reported pin_order")
 	}
 	summaries, err := readOnly.List(ctx, ListOptions{Limit: -1, SortByActivity: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// The fixture's legacy row has no messages, so its creation time is its
 	// activity.
 	if got, want := summaryIDs(summaries), []string{"newer-pin", "older-pin", "legacy-project-migration", "regular"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("read-only order = %v, want activity-ordered pins first %v", got, want)
 	}
 	decoded, err := DecodeProjectSessionCursor(EncodeRecentSessionCursor(summaries[0]))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if next, err := readOnly.List(ctx, ListOptions{Limit: -1, SortByActivity: true, ProjectCursor: &decoded}); err != nil || len(next) != 3 {
 		t.Fatalf("read-only cursor page = %v, %v", summaryIDs(next), err)
 	}

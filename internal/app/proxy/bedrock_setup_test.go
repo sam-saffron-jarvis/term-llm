@@ -4,6 +4,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestBedrockAccountRuntime(t *testing.T) {
@@ -64,8 +66,7 @@ func TestBedrockProviderSetupAndDiscovery(t *testing.T) {
 	token := caller(t, s, "dev")
 	req := httptest.NewRequest("GET", "/_proxy/client/v2/providers", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
-	rr := httptest.NewRecorder()
-	s.ServeHTTP(rr, req)
+	rr := webtest.Serve(s.ServeHTTP, req)
 	if strings.Contains(rr.Body.String(), "synthetic-") || strings.Contains(rr.Body.String(), "bedrock-runtime.") {
 		t.Fatal("client discovery exposed signing credentials or the upstream URL")
 	}

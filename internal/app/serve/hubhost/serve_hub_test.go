@@ -18,11 +18,25 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/serve/wire"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 
 	"github.com/term-llm/term-llm/internal/app/serve/csp"
 	"github.com/term-llm/term-llm/internal/hub"
 	"github.com/term-llm/term-llm/internal/widgets"
 )
+
+func resetHubRegistrationForTest() func() {
+	hubRegistrationCfg.Lock()
+	prevToken, prevFromEnv := hubRegistrationCfg.token, hubRegistrationCfg.tokenFromEnv
+	hubRegistrationCfg.token, hubRegistrationCfg.tokenFromEnv = "", false
+	hubRegistrationCfg.Unlock()
+	return func() {
+		hubRegistrationCfg.Lock()
+		hubRegistrationCfg.token, hubRegistrationCfg.tokenFromEnv = prevToken, prevFromEnv
+		hubRegistrationCfg.Unlock()
+	}
+}
 
 // hubWithBackend spins up a fake node serve and returns a hub fronting it as
 // node "alpha" with the given base path and a fixed token.
@@ -56,28 +70,21 @@ func TestHubAuthProtectsDashboardAPIAndProxy(t *testing.T) {
 	s.token = "hub-secret"
 	h := s.handler()
 
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("/healthz without auth status = %d, want 200", rec.Code)
-	}
+	rec := webtest.Serve(h.ServeHTTP, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	webtest.Status(t, rec, http.StatusOK, "/healthz without auth")
 
 	for _, path := range []string{"/", "/api/nodes", "/node/alpha/"} {
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		rec := webtest.Serve(h.ServeHTTP, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusUnauthorized {
 			t.Fatalf("%s without auth status = %d, want 401", path, rec.Code)
 		}
 	}
 
-	rec = httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/node/alpha/v1/models", nil)
 	req.Header.Set("Authorization", "bearer hub-secret")
 	req.Header.Set(requestSessionIDHeader, "sess-safe")
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("authorized proxy status = %d body=%q", rec.Code, rec.Body.String())
-	}
+	rec = webtest.Serve(h.ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusOK, "authorized proxy")
 	if gotAuth != "Bearer tkn-123" {
 		t.Fatalf("backend Authorization = %q, want node token injection", gotAuth)
 	}
@@ -92,8 +99,7 @@ func TestHubProxiesProjectWorktreeRoutes(t *testing.T) {
 		gotPath, gotQuery, gotAuth = r.URL.Path, r.URL.RawQuery, r.Header.Get("Authorization")
 		io.WriteString(w, `{"ok":true}`)
 	})
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/node/alpha/v1/projects/prj_one/worktrees/diff?dir=%2Fmanaged%2Fone", nil))
+	rec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/node/alpha/v1/projects/prj_one/worktrees/diff?dir=%2Fmanaged%2Fone", nil))
 	if rec.Code != http.StatusOK || gotPath != "/chat/v1/projects/prj_one/worktrees/diff" || gotQuery != "dir=%2Fmanaged%2Fone" || gotAuth != "Bearer tkn-123" {
 		t.Fatalf("project proxy status=%d path=%q query=%q auth=%q body=%s", rec.Code, gotPath, gotQuery, gotAuth, rec.Body.String())
 	}
@@ -107,11 +113,8 @@ func TestHubAuthQueryTokenSetsCookie(t *testing.T) {
 	s.token = "hub-secret"
 	h := s.handler()
 
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/?token=hub-secret", nil))
-	if rec.Code != http.StatusFound {
-		t.Fatalf("query token status = %d, want 302", rec.Code)
-	}
+	rec := webtest.Serve(h.ServeHTTP, httptest.NewRequest(http.MethodGet, "/?token=hub-secret", nil))
+	webtest.Status(t, rec, http.StatusFound, "query token")
 	if loc := rec.Header().Get("Location"); loc != "/" {
 		t.Fatalf("redirect location = %q, want /", loc)
 	}
@@ -122,11 +125,8 @@ func TestHubAuthQueryTokenSetsCookie(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/node/alpha/v1/models", nil)
 	req.AddCookie(cookies[0])
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("cookie-auth proxy status = %d body=%q", rec.Code, rec.Body.String())
-	}
+	rec = webtest.Serve(h.ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusOK, "cookie-auth proxy")
 }
 
 func TestHubBasePathRebasesProxyDashboardLinksAndRedirects(t *testing.T) {
@@ -143,11 +143,8 @@ func TestHubBasePathRebasesProxyDashboardLinksAndRedirects(t *testing.T) {
 	s.basePath = "/hub"
 	h := s.handler()
 
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/hub/node/alpha/", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("proxy status = %d body=%q", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(h.ServeHTTP, httptest.NewRequest(http.MethodGet, "/hub/node/alpha/", nil))
+	webtest.Status(t, rec, http.StatusOK, "proxy")
 	got := rec.Body.String()
 	for _, want := range []string{
 		`<base href="/hub/node/alpha/">`,
@@ -159,26 +156,18 @@ func TestHubBasePathRebasesProxyDashboardLinksAndRedirects(t *testing.T) {
 		}
 	}
 
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/hub/node/alpha?x=1", nil))
-	if rec.Code != http.StatusTemporaryRedirect {
-		t.Fatalf("bare node status = %d, want 307", rec.Code)
-	}
+	rec = webtest.Serve(h.ServeHTTP, httptest.NewRequest(http.MethodGet, "/hub/node/alpha?x=1", nil))
+	webtest.Status(t, rec, http.StatusTemporaryRedirect, "bare node")
 	if loc := rec.Header().Get("Location"); loc != "/hub/node/alpha/?x=1" {
 		t.Fatalf("bare node redirect = %q, want /hub/node/alpha/?x=1", loc)
 	}
 
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/hub/api/nodes", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("nodes status = %d body=%q", rec.Code, rec.Body.String())
-	}
+	rec = webtest.Serve(h.ServeHTTP, httptest.NewRequest(http.MethodGet, "/hub/api/nodes", nil))
+	webtest.Status(t, rec, http.StatusOK, "nodes")
 	var resp struct {
 		Nodes []hubNodeView `json:"nodes"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode nodes: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &resp), "decode nodes")
 	if len(resp.Nodes) != 1 || resp.Nodes[0].ProxyPath != "/hub/node/alpha/" {
 		t.Fatalf("nodes response = %+v", resp.Nodes)
 	}
@@ -193,20 +182,14 @@ func TestHubBasePathAuthRedirectsAndLoginAction(t *testing.T) {
 	s.basePath = "/hub"
 	h := s.handler()
 
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/hub?token=hub-secret", nil))
-	if rec.Code != http.StatusTemporaryRedirect {
-		t.Fatalf("base path slash status = %d, want 307", rec.Code)
-	}
+	rec := webtest.Serve(h.ServeHTTP, httptest.NewRequest(http.MethodGet, "/hub?token=hub-secret", nil))
+	webtest.Status(t, rec, http.StatusTemporaryRedirect, "base path slash")
 	if loc := rec.Header().Get("Location"); loc != "/hub/?token=hub-secret" {
 		t.Fatalf("base path slash redirect = %q, want query preserved", loc)
 	}
 
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/hub/?token=hub-secret&next=1", nil))
-	if rec.Code != http.StatusFound {
-		t.Fatalf("query token status = %d, want 302", rec.Code)
-	}
+	rec = webtest.Serve(h.ServeHTTP, httptest.NewRequest(http.MethodGet, "/hub/?token=hub-secret&next=1", nil))
+	webtest.Status(t, rec, http.StatusFound, "query token")
 	if loc := rec.Header().Get("Location"); loc != "/hub/?next=1" {
 		t.Fatalf("query token redirect = %q, want /hub/?next=1", loc)
 	}
@@ -215,13 +198,10 @@ func TestHubBasePathAuthRedirectsAndLoginAction(t *testing.T) {
 		t.Fatalf("auth cookie = %#v, want path /hub/", cookies)
 	}
 
-	rec = httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/hub/node/alpha/", nil)
 	req.Header.Set("Accept", "text/html")
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("login status = %d, want 401", rec.Code)
-	}
+	rec = webtest.Serve(h.ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusUnauthorized, "login")
 	if body := rec.Body.String(); !strings.Contains(body, `action="/hub/node/alpha/"`) {
 		t.Fatalf("login action not under base path: %s", body)
 	}
@@ -235,13 +215,10 @@ func TestHubAuthBrowserNavigationShowsLoginPage(t *testing.T) {
 	s.token = "hub-secret"
 	h := s.handler()
 
-	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.Header.Set("Accept", "text/html")
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("browser login status = %d, want 401", rec.Code)
-	}
+	rec := webtest.Serve(h.ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusUnauthorized, "browser login")
 	body := rec.Body.String()
 	for _, want := range []string{
 		"Hub - term-llm",
@@ -269,13 +246,10 @@ func TestHubAuthInvalidBrowserTokenShowsLoginError(t *testing.T) {
 	s.requireAuth = true
 	s.token = "hub-secret"
 
-	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/?token=wrong", nil)
 	req.Header.Set("Sec-Fetch-Mode", "navigate")
-	s.handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("invalid browser token status = %d, want 401", rec.Code)
-	}
+	rec := webtest.Serve(s.handler().ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusUnauthorized, "invalid browser token")
 	if body := rec.Body.String(); !strings.Contains(body, "not accepted") || !strings.Contains(body, "Hub token") {
 		t.Fatalf("invalid token login body = %q", body)
 	}
@@ -288,13 +262,10 @@ func TestHubAuthAPIStillReturnsJSONError(t *testing.T) {
 	s.requireAuth = true
 	s.token = "hub-secret"
 
-	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/nodes", nil)
 	req.Header.Set("Accept", "text/html")
-	s.handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("API status = %d, want 401", rec.Code)
-	}
+	rec := webtest.Serve(s.handler().ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusUnauthorized, "API")
 	ct := rec.Header().Get("Content-Type")
 	if !strings.Contains(ct, "application/json") {
 		t.Fatalf("API content-type = %q, want JSON", ct)
@@ -312,46 +283,34 @@ func TestHubRegistrationInfoRequiresHubAuthAndNoStores(t *testing.T) {
 	s.registrationToken = "reg-secret"
 	h := s.handler()
 
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/registration-info", nil))
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated status = %d, want 401", rec.Code)
-	}
+	rec := webtest.Serve(h.ServeHTTP, httptest.NewRequest(http.MethodGet, "/api/registration-info", nil))
+	webtest.Status(t, rec, http.StatusUnauthorized, "unauthenticated")
 	if strings.Contains(rec.Body.String(), "reg-secret") {
 		t.Fatalf("unauthenticated response leaked registration token: %s", rec.Body.String())
 	}
 
-	rec = httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/registration-info", nil)
 	req.Header.Set("Authorization", "Bearer hub-secret")
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("authenticated status = %d body=%q", rec.Code, rec.Body.String())
-	}
+	rec = webtest.Serve(h.ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusOK, "authenticated")
 	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
 		t.Fatalf("Cache-Control = %q, want no-store", cc)
 	}
 	var info hubRegistrationInfo
-	if err := json.Unmarshal(rec.Body.Bytes(), &info); err != nil {
-		t.Fatalf("decode registration info: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &info), "decode registration info")
 	if !info.Enabled || !info.TokenConfigured || !info.CanPersistNodes || info.RegistrationToken != "reg-secret" {
 		t.Fatalf("registration info = %+v", info)
 	}
 
-	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodGet, "/api/registration-info", nil)
 	req.Header.Set("Authorization", "Bearer hub-secret")
 	req.Header.Set("Sec-Fetch-Site", "cross-site")
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("cross-site status = %d, want 403", rec.Code)
-	}
+	rec = webtest.Serve(h.ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusForbidden, "cross-site")
 
-	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPost, "/api/registration-info", nil)
 	req.Header.Set("Authorization", "Bearer hub-secret")
-	h.ServeHTTP(rec, req)
+	rec = webtest.Serve(h.ServeHTTP, req)
 	if rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != "GET" {
 		t.Fatalf("method status=%d allow=%q, want 405 Allow: GET", rec.Code, rec.Header().Get("Allow"))
 	}
@@ -362,11 +321,8 @@ func TestHubIndexBootstrapDoesNotEmbedRegistrationToken(t *testing.T) {
 	s := newHubServer(hub.NewRegistry(store), store)
 	s.registrationToken = "reg-secret"
 
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("index status = %d", rec.Code)
-	}
+	rec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/", nil))
+	webtest.Status(t, rec, http.StatusOK, "index")
 	body := rec.Body.String()
 	for _, want := range []string{
 		`id="root"`,
@@ -396,29 +352,19 @@ func TestHubBasePathMountsDashboardAPIAndProxy(t *testing.T) {
 	s.basePath = "/hub"
 	h := s.handler()
 
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("root healthz status = %d, want 200", rec.Code)
-	}
+	rec := webtest.Serve(h.ServeHTTP, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	webtest.Status(t, rec, http.StatusOK, "root healthz")
 
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/nodes", nil))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("unmounted API status = %d, want 404", rec.Code)
-	}
+	rec = webtest.Serve(h.ServeHTTP, httptest.NewRequest(http.MethodGet, "/api/nodes", nil))
+	webtest.Status(t, rec, http.StatusNotFound, "unmounted API")
 
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/hub", nil))
+	rec = webtest.Serve(h.ServeHTTP, httptest.NewRequest(http.MethodGet, "/hub", nil))
 	if rec.Code != http.StatusTemporaryRedirect || rec.Header().Get("Location") != "/hub/" {
 		t.Fatalf("mount redirect status=%d location=%q, want 307 /hub/", rec.Code, rec.Header().Get("Location"))
 	}
 
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/hub/", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("index status = %d body=%q", rec.Code, rec.Body.String())
-	}
+	rec = webtest.Serve(h.ServeHTTP, httptest.NewRequest(http.MethodGet, "/hub/", nil))
+	webtest.Status(t, rec, http.StatusOK, "index")
 	for _, want := range []string{
 		`&#34;basePath&#34;:&#34;/hub&#34;`,
 		`href="/hub/dist/hub.css?v=`,
@@ -429,32 +375,23 @@ func TestHubBasePathMountsDashboardAPIAndProxy(t *testing.T) {
 		}
 	}
 
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/hub/api/nodes", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("nodes status = %d body=%q", rec.Code, rec.Body.String())
-	}
+	rec = webtest.Serve(h.ServeHTTP, httptest.NewRequest(http.MethodGet, "/hub/api/nodes", nil))
+	webtest.Status(t, rec, http.StatusOK, "nodes")
 	var nodesResp struct {
 		Nodes []hubNodeView `json:"nodes"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &nodesResp); err != nil {
-		t.Fatalf("decode nodes response: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &nodesResp), "decode nodes response")
 	if len(nodesResp.Nodes) != 1 || nodesResp.Nodes[0].ProxyPath != "/hub/node/alpha/" {
 		t.Fatalf("nodes response = %+v, want prefixed proxy path", nodesResp.Nodes)
 	}
 
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/hub/node/alpha", nil))
+	rec = webtest.Serve(h.ServeHTTP, httptest.NewRequest(http.MethodGet, "/hub/node/alpha", nil))
 	if rec.Code != http.StatusTemporaryRedirect || rec.Header().Get("Location") != "/hub/node/alpha/" {
 		t.Fatalf("node redirect status=%d location=%q, want 307 /hub/node/alpha/", rec.Code, rec.Header().Get("Location"))
 	}
 
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/hub/node/alpha/", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("node proxy status = %d body=%q", rec.Code, rec.Body.String())
-	}
+	rec = webtest.Serve(h.ServeHTTP, httptest.NewRequest(http.MethodGet, "/hub/node/alpha/", nil))
+	webtest.Status(t, rec, http.StatusOK, "node proxy")
 	got := rec.Body.String()
 	for _, want := range []string{`<base href="/hub/node/alpha/">`, `window.TERM_LLM_UI_PREFIX="/hub/node/alpha"`, `"nodeBasePath":"/chat"`, `"url":"/hub/"`} {
 		if !strings.Contains(got, want) {
@@ -472,19 +409,15 @@ func TestHubAuthQueryTokenRedirectsInsideBasePath(t *testing.T) {
 	s.basePath = "/hub"
 	h := s.handler()
 
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/hub/?token=hub-secret", nil))
+	rec := webtest.Serve(h.ServeHTTP, httptest.NewRequest(http.MethodGet, "/hub/?token=hub-secret", nil))
 	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/hub/" {
 		t.Fatalf("query token redirect status=%d location=%q, want 302 /hub/", rec.Code, rec.Header().Get("Location"))
 	}
 
-	rec = httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/hub/", nil)
 	req.Header.Set("Accept", "text/html")
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("login status = %d, want 401", rec.Code)
-	}
+	rec = webtest.Serve(h.ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusUnauthorized, "login")
 	if !strings.Contains(rec.Body.String(), `action="/hub/"`) {
 		t.Fatalf("login form action not mounted: %s", rec.Body.String())
 	}
@@ -493,11 +426,8 @@ func TestHubAuthQueryTokenRedirectsInsideBasePath(t *testing.T) {
 func TestHubBasePathRejectsEncodedSeparators(t *testing.T) {
 	s := newHubServer(hub.NewRegistry(), nil)
 	s.basePath = "/hub"
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/hub/node/a%2fb/", nil))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", rec.Code)
-	}
+	rec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/hub/node/a%2fb/", nil))
+	webtest.Status(t, rec, http.StatusBadRequest)
 }
 
 func TestNormalizeHubBasePath(t *testing.T) {
@@ -538,15 +468,10 @@ func TestHubRegistrationInfoDisabledOmitsToken(t *testing.T) {
 	store := hub.NewStore(filepath.Join(t.TempDir(), "nodes.json"))
 	s := newHubServer(hub.NewRegistry(store), store)
 
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/registration-info", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%q", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/api/registration-info", nil))
+	webtest.Status(t, rec, http.StatusOK)
 	var info hubRegistrationInfo
-	if err := json.Unmarshal(rec.Body.Bytes(), &info); err != nil {
-		t.Fatalf("decode registration info: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &info), "decode registration info")
 	if info.Enabled || info.TokenConfigured || !info.CanPersistNodes || info.RegistrationToken != "" {
 		t.Fatalf("disabled registration info = %+v", info)
 	}
@@ -559,15 +484,10 @@ func TestHubRegistrationInfoWithTokenButNoStoreOmitsToken(t *testing.T) {
 	s := newHubServer(hub.NewRegistry(), nil)
 	s.registrationToken = "reg-secret"
 
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/registration-info", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%q", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/api/registration-info", nil))
+	webtest.Status(t, rec, http.StatusOK)
 	var info hubRegistrationInfo
-	if err := json.Unmarshal(rec.Body.Bytes(), &info); err != nil {
-		t.Fatalf("decode registration info: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &info), "decode registration info")
 	if info.Enabled || !info.TokenConfigured || info.CanPersistNodes || info.RegistrationToken != "" {
 		t.Fatalf("persistence-disabled registration info = %+v", info)
 	}
@@ -583,14 +503,11 @@ func TestHubRegisterNodeCreatesUpdatesAndAuthenticatesReverseNode(t *testing.T) 
 	h := s.handler()
 
 	payload := `{"id":"docker-a","name":"Docker A","connection":"reverse","base_path":"/chat","token":"node-token-1"}`
-	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/register-node", strings.NewReader(payload))
 	req.Header.Set("Authorization", "Bearer reg-secret")
 	req.Header.Set("Content-Type", "application/json")
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("register status = %d body=%q", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(h.ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusCreated, "register")
 	body := rec.Body.String()
 	if strings.Contains(body, "node-token-1") || !strings.Contains(body, `"created":true`) || !strings.Contains(body, `"has_token":true`) {
 		t.Fatalf("register response leaked/missed fields: %s", body)
@@ -604,14 +521,11 @@ func TestHubRegisterNodeCreatesUpdatesAndAuthenticatesReverseNode(t *testing.T) 
 	}
 
 	payload = `{"id":"docker-a","name":"Docker A2","connection":"reverse","base_path":"/chat","token":"node-token-2"}`
-	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPost, "/api/register-node", strings.NewReader(payload))
 	req.Header.Set("Authorization", "Bearer reg-secret")
 	req.Header.Set("Content-Type", "application/json")
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("update status = %d body=%q", rec.Code, rec.Body.String())
-	}
+	rec = webtest.Serve(h.ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusOK, "update")
 	if strings.Contains(rec.Body.String(), "node-token-2") || !strings.Contains(rec.Body.String(), `"created":false`) {
 		t.Fatalf("update response = %s", rec.Body.String())
 	}
@@ -636,30 +550,21 @@ func TestHubRegisterNodeAuthDisabledAndConflict(t *testing.T) {
 	}}}, store), store)
 	h := s.handler()
 
-	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/register-node", strings.NewReader(`{"id":"docker-a","base_path":"/chat","token":"node-token"}`))
 	req.Header.Set("Authorization", "Bearer reg-secret")
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("disabled registration status = %d, want 404", rec.Code)
-	}
+	rec := webtest.Serve(h.ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusNotFound, "disabled registration")
 
 	s.registrationToken = "reg-secret"
-	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPost, "/api/register-node", strings.NewReader(`{"id":"docker-a","base_path":"/chat","token":"node-token"}`))
 	req.Header.Set("Authorization", "Bearer wrong")
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("wrong token status = %d, want 401", rec.Code)
-	}
+	rec = webtest.Serve(h.ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusUnauthorized, "wrong token")
 
-	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPost, "/api/register-node", strings.NewReader(`{"id":"static-a","base_path":"/chat","token":"node-token"}`))
 	req.Header.Set("Authorization", "Bearer reg-secret")
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("static conflict status = %d body=%q", rec.Code, rec.Body.String())
-	}
+	rec = webtest.Serve(h.ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusConflict, "static conflict")
 }
 
 func TestHubUnregisterNodeRemovesRegisteredNodeIdempotently(t *testing.T) {
@@ -669,21 +574,15 @@ func TestHubUnregisterNodeRemovesRegisteredNodeIdempotently(t *testing.T) {
 	h := s.handler()
 
 	payload := `{"id":"docker-a","name":"Docker A","connection":"reverse","base_path":"/chat","token":"node-token-1"}`
-	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/register-node", strings.NewReader(payload))
 	req.Header.Set("Authorization", "Bearer reg-secret")
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("register status = %d body=%q", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(h.ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusCreated, "register")
 
-	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodDelete, "/api/register-node/docker-a", nil)
 	req.Header.Set("Authorization", "Bearer reg-secret")
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("unregister status = %d body=%q", rec.Code, rec.Body.String())
-	}
+	rec = webtest.Serve(h.ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusOK, "unregister")
 	if body := rec.Body.String(); !strings.Contains(body, `"id":"docker-a"`) || !strings.Contains(body, `"removed":true`) {
 		t.Fatalf("unregister response = %s", body)
 	}
@@ -695,13 +594,10 @@ func TestHubUnregisterNodeRemovesRegisteredNodeIdempotently(t *testing.T) {
 		t.Fatalf("unregistered node authenticated: node=%+v err=%v", node, err)
 	}
 
-	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodDelete, "/api/register-node/docker-a", nil)
 	req.Header.Set("Authorization", "Bearer reg-secret")
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("idempotent unregister status = %d body=%q", rec.Code, rec.Body.String())
-	}
+	rec = webtest.Serve(h.ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusOK, "idempotent unregister")
 	if !strings.Contains(rec.Body.String(), `"removed":false`) {
 		t.Fatalf("idempotent unregister response = %s", rec.Body.String())
 	}
@@ -712,27 +608,20 @@ func TestHubUnregisterNodeAuthDisabledAndMethod(t *testing.T) {
 	s := newHubServer(hub.NewRegistry(store), store)
 	h := s.handler()
 
-	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodDelete, "/api/register-node/docker-a", nil)
 	req.Header.Set("Authorization", "Bearer reg-secret")
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("disabled unregister status = %d, want 404", rec.Code)
-	}
+	rec := webtest.Serve(h.ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusNotFound, "disabled unregister")
 
 	s.registrationToken = "reg-secret"
-	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodDelete, "/api/register-node/docker-a", nil)
 	req.Header.Set("Authorization", "Bearer wrong")
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("wrong token unregister status = %d, want 401", rec.Code)
-	}
+	rec = webtest.Serve(h.ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusUnauthorized, "wrong token unregister")
 
-	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPost, "/api/register-node/docker-a", nil)
 	req.Header.Set("Authorization", "Bearer reg-secret")
-	h.ServeHTTP(rec, req)
+	rec = webtest.Serve(h.ServeHTTP, req)
 	if rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != "DELETE" {
 		t.Fatalf("method status=%d allow=%q, want 405 Allow: DELETE", rec.Code, rec.Header().Get("Allow"))
 	}
@@ -740,20 +629,15 @@ func TestHubUnregisterNodeAuthDisabledAndMethod(t *testing.T) {
 
 func TestHubUnregisterNodeRejectsDirectLocalNode(t *testing.T) {
 	store := hub.NewStore(filepath.Join(t.TempDir(), "nodes.json"))
-	if _, err := store.Add(hub.Node{ID: "direct-a", Name: "Direct A", URL: "http://127.0.0.1:1", BasePath: "/chat", Token: "direct-token"}); err != nil {
-		t.Fatalf("add direct node: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(store.Add(hub.Node{ID: "direct-a", Name: "Direct A", URL: "http://127.0.0.1:1", BasePath: "/chat", Token: "direct-token"})), "add direct node")
 	s := newHubServer(hub.NewRegistry(store), store)
 	s.registrationToken = "reg-secret"
 	h := s.handler()
 
-	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodDelete, "/api/register-node/direct-a", nil)
 	req.Header.Set("Authorization", "Bearer reg-secret")
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("unregister direct status = %d body=%q, want 403", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(h.ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusForbidden, "unregister direct")
 	if _, ok := s.registry.Lookup("direct-a"); !ok {
 		t.Fatal("direct local node was removed by registration token")
 	}
@@ -770,9 +654,7 @@ func TestUnregisterServeHubNodeClient(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	if err := unregisterServeHubNode(t.Context(), ts.Client(), ts.URL, "reg-secret", "docker-a"); err != nil {
-		t.Fatalf("unregisterServeHubNode: %v", err)
-	}
+	must.NoErr(t, unregisterServeHubNode(t.Context(), ts.Client(), ts.URL, "reg-secret", "docker-a"), "unregisterServeHubNode")
 	if gotAuth != "Bearer reg-secret" {
 		t.Fatalf("request auth=%q", gotAuth)
 	}
@@ -786,23 +668,18 @@ func TestHubRegisterServeNodeClient(t *testing.T) {
 			t.Fatalf("unexpected registration request %s %s", r.Method, r.URL.Path)
 		}
 		gotAuth = r.Header.Get("Authorization")
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 		wire.WriteJSON(w, http.StatusCreated, map[string]any{"node": map[string]any{"id": got.ID, "has_token": true}, "created": true})
 	}))
 	defer ts.Close()
 
-	err := registerServeHubNode(t.Context(), ts.Client(), ts.URL, "reg-secret", hubRegisterNodeRequest{
+	must.NoErr(t, registerServeHubNode(t.Context(), ts.Client(), ts.URL, "reg-secret", hubRegisterNodeRequest{
 		ID:         "docker-a",
 		Name:       "Docker A",
 		Connection: "reverse",
 		BasePath:   "/chat",
 		Token:      "node-token",
-	})
-	if err != nil {
-		t.Fatalf("registerServeHubNode: %v", err)
-	}
+	}), "registerServeHubNode")
 	if gotAuth != "Bearer reg-secret" || got.ID != "docker-a" || got.Token != "node-token" || got.Connection != "reverse" {
 		t.Fatalf("request auth=%q body=%+v", gotAuth, got)
 	}
@@ -837,8 +714,7 @@ func TestHubAuthSkipsReverseConnectNodeAuth(t *testing.T) {
 	s.requireAuth = true
 	s.token = "hub-secret"
 
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/connect", nil))
+	rec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/api/connect", nil))
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want node-auth 401", rec.Code)
 	}
@@ -848,15 +724,11 @@ func TestHubAuthSkipsReverseConnectNodeAuth(t *testing.T) {
 }
 
 func TestValidateHubBindAllowsPublicOnlyWithAuth(t *testing.T) {
-	if err := validateHubBind("0.0.0.0", 8090, true); err != nil {
-		t.Fatalf("public bind with auth: %v", err)
-	}
+	must.NoErr(t, validateHubBind("0.0.0.0", 8090, true), "public bind with auth")
 	if err := validateHubBind("0.0.0.0", 8090, false); err == nil {
 		t.Fatal("expected public bind without auth to fail")
 	}
-	if err := validateHubBind("127.0.0.1", 8090, false); err != nil {
-		t.Fatalf("loopback bind without auth: %v", err)
-	}
+	must.NoErr(t, validateHubBind("127.0.0.1", 8090, false), "loopback bind without auth")
 }
 
 func TestHubProxyInjectsTokenAndStripsCredentials(t *testing.T) {
@@ -874,7 +746,6 @@ func TestHubProxyInjectsTokenAndStripsCredentials(t *testing.T) {
 		io.WriteString(w, "hello from node")
 	})
 
-	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/node/alpha/v1/models?limit=5", nil)
 	// Client-supplied credentials must never reach the node; the hub injects
 	// the real per-node token server-side.
@@ -885,11 +756,9 @@ func TestHubProxyInjectsTokenAndStripsCredentials(t *testing.T) {
 	req.Header.Set("X-Forwarded-Proto", "https")
 	req.Header.Set("X-Forwarded-Prefix", "/spoofed")
 	req.Host = "hub.example.com"
-	s.handler().ServeHTTP(rec, req)
+	rec := webtest.Serve(s.handler().ServeHTTP, req)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%q", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusOK)
 	if gotAuth != "Bearer tkn-123" {
 		t.Errorf("backend Authorization = %q, want injected token", gotAuth)
 	}
@@ -917,12 +786,9 @@ func TestHubProxyRebasesAndInjectsHubContext(t *testing.T) {
 		io.WriteString(w, body)
 	})
 
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/node/alpha/", nil))
+	rec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/node/alpha/", nil))
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d", rec.Code)
-	}
+	webtest.Status(t, rec, http.StatusOK)
 	got := rec.Body.String()
 	if !strings.Contains(got, `<base href="/node/alpha/">`) {
 		t.Errorf("base tag not rebased: %s", got)
@@ -950,11 +816,8 @@ func TestHubProxyAdaptsNodeCSP(t *testing.T) {
 		io.WriteString(w, body)
 	})
 
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/node/alpha/", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d", rec.Code)
-	}
+	rec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/node/alpha/", nil))
+	webtest.Status(t, rec, http.StatusOK)
 	if got := rec.Header().Get(csp.HeaderEnforce); got != csp.Baseline {
 		t.Fatalf("enforced baseline = %q", got)
 	}
@@ -1012,14 +875,10 @@ func TestHubProxySkipsRebaseForOversizedHTML(t *testing.T) {
 				Body: io.NopCloser(bytes.NewReader(data)), Request: req,
 				ContentLength: int64(len(data)),
 			}
-			if err := hubRebaseProxyResponse(resp); err != nil {
-				t.Fatalf("hubRebaseProxyResponse: %v", err)
-			}
+			must.NoErr(t, hubRebaseProxyResponse(resp), "hubRebaseProxyResponse")
 			defer resp.Body.Close()
 			got, err := io.ReadAll(resp.Body)
-			if err != nil {
-				t.Fatalf("read body: %v", err)
-			}
+			must.NoErr(t, err, "read body")
 			if string(got) != body {
 				t.Fatalf("oversized body changed: len=%d want=%d", len(got), len(body))
 			}
@@ -1066,9 +925,7 @@ func TestHubProxyPreservesHTMLRepresentationMetadata(t *testing.T) {
 				header.Set("Content-Range", tc.contentRange)
 			}
 			resp := &http.Response{Request: req, StatusCode: tc.status, Header: header, Body: body, ContentLength: 123}
-			if err := hubRebaseProxyResponse(resp); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, hubRebaseProxyResponse(resp))
 			defer resp.Body.Close()
 			if resp.Body != body || resp.ContentLength != 123 || resp.Header.Get("Content-Length") != "123" || resp.Header.Get("Content-Encoding") != "gzip" {
 				t.Fatalf("response representation was changed: %+v", resp)
@@ -1084,8 +941,7 @@ func TestHubProxyLeavesNonHTMLUntouched(t *testing.T) {
 		io.WriteString(w, body)
 	})
 
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/node/alpha/v1/responses", nil))
+	rec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/node/alpha/v1/responses", nil))
 	if rec.Body.String() != body {
 		t.Errorf("SSE body rewritten: %q", rec.Body.String())
 	}
@@ -1096,8 +952,7 @@ func TestHubProxyRewritesLocation(t *testing.T) {
 		http.Redirect(w, r, "/chat/", http.StatusMovedPermanently)
 	})
 
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/node/alpha/chat", nil))
+	rec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/node/alpha/chat", nil))
 	if loc := rec.Header().Get("Location"); loc != "/node/alpha/" {
 		t.Errorf("Location = %q, want /node/alpha/", loc)
 	}
@@ -1130,18 +985,14 @@ func TestHubRewriteLocationHeaderVariants(t *testing.T) {
 
 func TestHubProxyUnknownNodeIs404(t *testing.T) {
 	s := newHubServer(hub.NewRegistry(), nil)
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/node/ghost/", nil))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404", rec.Code)
-	}
+	rec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/node/ghost/", nil))
+	webtest.Status(t, rec, http.StatusNotFound)
 }
 
 func TestHubProxyRejectsEncodedSeparatorsAndTraversal(t *testing.T) {
 	s := newHubServer(hub.NewRegistry(), nil)
 	for _, path := range []string{"/node/a%2fb/", "/node/alpha/..%2fetc"} {
-		rec := httptest.NewRecorder()
-		s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		rec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("%s status = %d, want 400", path, rec.Code)
 		}
@@ -1149,8 +1000,7 @@ func TestHubProxyRejectsEncodedSeparatorsAndTraversal(t *testing.T) {
 	// Go's ServeMux redirects dot-dot paths to their cleaned form before the
 	// handler runs; hit the handler directly to verify its own guard for
 	// requests that bypass mux cleaning.
-	rec := httptest.NewRecorder()
-	s.handleNodeProxy(rec, httptest.NewRequest(http.MethodGet, "/node/alpha/../escape", nil))
+	rec := webtest.Serve(s.handleNodeProxy, httptest.NewRequest(http.MethodGet, "/node/alpha/../escape", nil))
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("dot-dot status = %d, want 400", rec.Code)
 	}
@@ -1182,11 +1032,8 @@ func TestHubStripHopByHopHeaders(t *testing.T) {
 
 func TestHubBareNodePathRedirects(t *testing.T) {
 	s := hubWithBackend(t, "/chat", func(w http.ResponseWriter, r *http.Request) {})
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/node/alpha?x=1", nil))
-	if rec.Code != http.StatusTemporaryRedirect {
-		t.Fatalf("status = %d, want 307", rec.Code)
-	}
+	rec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/node/alpha?x=1", nil))
+	webtest.Status(t, rec, http.StatusTemporaryRedirect)
 	if loc := rec.Header().Get("Location"); loc != "/node/alpha/?x=1" {
 		t.Errorf("Location = %q", loc)
 	}
@@ -1250,11 +1097,8 @@ func TestHubNodesAPIIncludesBoundedSessionSummary(t *testing.T) {
 	}}}), nil)
 	s.basePath = "/hub"
 
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/hub/api/nodes", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/hub/api/nodes", nil))
+	webtest.Status(t, rec, http.StatusOK)
 	if strings.Contains(rec.Body.String(), "node-token") {
 		t.Fatal("node token leaked into /api/nodes response")
 	}
@@ -1265,9 +1109,7 @@ func TestHubNodesAPIIncludesBoundedSessionSummary(t *testing.T) {
 	var resp struct {
 		Nodes []hubNodeView `json:"nodes"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 	if len(resp.Nodes) != 1 {
 		t.Fatalf("nodes = %+v", resp.Nodes)
 	}
@@ -1300,8 +1142,7 @@ func TestHubNodesAPIIncludesBoundedSessionSummary(t *testing.T) {
 		t.Fatalf("recent session = %+v", n.Sessions.Recent[0])
 	}
 
-	resumeRec := httptest.NewRecorder()
-	s.handler().ServeHTTP(resumeRec, httptest.NewRequest(http.MethodGet, n.Sessions.ResumePath, nil))
+	resumeRec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, n.Sessions.ResumePath, nil))
 	if resumeRec.Code != http.StatusOK || resumedPath != "/chat/chat/1005" {
 		t.Fatalf("resume request status=%d backend path=%q body=%s", resumeRec.Code, resumedPath, resumeRec.Body.String())
 	}
@@ -1333,20 +1174,15 @@ func TestHubNodesAPIDoesNotLeakTokens(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"status":"ok","agent":"alpha-agent"}`)
 	})
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/nodes", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d", rec.Code)
-	}
+	rec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/api/nodes", nil))
+	webtest.Status(t, rec, http.StatusOK)
 	if strings.Contains(rec.Body.String(), "tkn-123") {
 		t.Fatal("node token leaked into /api/nodes response")
 	}
 	var resp struct {
 		Nodes []hubNodeView `json:"nodes"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 	if len(resp.Nodes) != 1 {
 		t.Fatalf("nodes = %+v", resp.Nodes)
 	}
@@ -1378,17 +1214,12 @@ func TestHubNodesAPIDiagnostics(t *testing.T) {
 		{ID: "notoken", Name: "NoToken", Source: hub.SourceConfig, URL: jobs.URL, BasePath: "/chat"},
 	}
 	s := newHubServer(hub.NewRegistry(fakeHubResolver{nodes: nodes}), nil)
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/nodes", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/api/nodes", nil))
+	webtest.Status(t, rec, http.StatusOK)
 	var resp struct {
 		Nodes []hubNodeView `json:"nodes"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 	byID := map[string]hubNodeView{}
 	for _, n := range resp.Nodes {
 		byID[n.ID] = n
@@ -1412,8 +1243,7 @@ func assertDiagnosticCode(t *testing.T, n hubNodeView, code string) {
 
 func TestHubIndexUsesStandaloneFrontendShell(t *testing.T) {
 	s := newHubServer(hub.NewRegistry(), nil)
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	rec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/", nil))
 	body := rec.Body.String()
 	for _, want := range []string{`id="root"`, `src="/dist/hub.js?v=`, `href="/dist/hub.css?v=`} {
 		if !strings.Contains(body, want) {
@@ -1439,34 +1269,25 @@ func TestHubAddTestRemoveNodeFlow(t *testing.T) {
 	h := s.handler()
 
 	// Test connection (does not persist).
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/nodes/test",
-		strings.NewReader(`{"url":"`+backend.URL+`/chat","token":"t"}`))
-	req.Header.Set("Content-Type", "application/json")
-	h.ServeHTTP(rec, req)
+	req := webtest.JSON(http.MethodPost, "/api/nodes/test",
+		`{"url":"`+backend.URL+`/chat","token":"t"}`)
+	rec := webtest.Serve(h.ServeHTTP, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"reachable":true`) {
 		t.Fatalf("test status = %d body=%s", rec.Code, rec.Body.String())
 	}
 
 	// Add.
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPost, "/api/nodes",
-		strings.NewReader(`{"name":"Beta","url":"`+backend.URL+`/chat","token":"beta-token"}`))
-	req.Header.Set("Content-Type", "application/json")
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("add status = %d body=%s", rec.Code, rec.Body.String())
-	}
+	req = webtest.JSON(http.MethodPost, "/api/nodes",
+		`{"name":"Beta","url":"`+backend.URL+`/chat","token":"beta-token"}`)
+	rec = webtest.Serve(h.ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusCreated, "add")
 	if node, ok := s.registry.Lookup("beta"); !ok || node.Token != "beta-token" {
 		t.Fatalf("added node not resolvable: %+v %v", node, ok)
 	}
 
 	// Remove.
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/nodes/beta", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("remove status = %d body=%s", rec.Code, rec.Body.String())
-	}
+	rec = webtest.Serve(h.ServeHTTP, httptest.NewRequest(http.MethodDelete, "/api/nodes/beta", nil))
+	webtest.Status(t, rec, http.StatusOK, "remove")
 	if _, ok := s.registry.Lookup("beta"); ok {
 		t.Fatal("removed node still resolvable")
 	}
@@ -1476,35 +1297,25 @@ func TestHubRejectsCrossSiteBrowserRequests(t *testing.T) {
 	s := hubWithBackend(t, "/chat", func(w http.ResponseWriter, r *http.Request) {
 		t.Fatal("cross-site request reached backend")
 	})
-	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/node/alpha/v1/responses", strings.NewReader(`{}`))
 	req.Header.Set("Origin", "https://evil.example")
 	req.Header.Set("Sec-Fetch-Site", "cross-site")
-	s.handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("proxy cross-site status = %d, want 403", rec.Code)
-	}
+	rec := webtest.Serve(s.handler().ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusForbidden, "proxy cross-site")
 
 	store := hub.NewStore(filepath.Join(t.TempDir(), "nodes.json"))
 	s = newHubServer(hub.NewRegistry(store), store)
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPost, "/api/nodes", strings.NewReader(`{"url":"http://127.0.0.1:1/chat"}`))
-	req.Header.Set("Content-Type", "application/json")
+	req = webtest.JSON(http.MethodPost, "/api/nodes", `{"url":"http://127.0.0.1:1/chat"}`)
 	req.Header.Set("Origin", "https://evil.example")
 	req.Header.Set("Sec-Fetch-Site", "cross-site")
-	s.handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("api cross-site status = %d, want 403", rec.Code)
-	}
+	rec = webtest.Serve(s.handler().ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusForbidden, "api cross-site")
 }
 
 func TestHubIndexBranding(t *testing.T) {
 	s := newHubServer(hub.NewRegistry(), hub.NewStore(filepath.Join(t.TempDir(), "nodes.json")))
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d", rec.Code)
-	}
+	rec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/", nil))
+	webtest.Status(t, rec, http.StatusOK)
 	body := rec.Body.String()
 	for _, want := range []string{
 		"Hub - term-llm",
@@ -1591,8 +1402,7 @@ func TestHubHeadDoesNotClobberContentLength(t *testing.T) {
 		}
 		io.WriteString(w, body)
 	})
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodHead, "/node/alpha/", nil))
+	rec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodHead, "/node/alpha/", nil))
 	if cl := rec.Header().Get("Content-Length"); cl != fmt.Sprintf("%d", len(body)) {
 		t.Errorf("HEAD Content-Length = %q, want %d", cl, len(body))
 	}

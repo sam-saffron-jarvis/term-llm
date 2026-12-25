@@ -21,6 +21,8 @@ import (
 	"github.com/term-llm/term-llm/internal/app/proxy/providercheck"
 	"github.com/term-llm/term-llm/internal/app/proxy/providerhealth"
 	"github.com/term-llm/term-llm/internal/app/proxy/providerplan"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func exchangeTestTLS(t *testing.T, s *Service, servers ...*httptest.Server) {
@@ -105,18 +107,10 @@ func TestExchangeRuntimeDispatchAdmission401AndNoRetry(t *testing.T) {
 	token := caller(t, s, "relay-route")
 
 	// Denied and malformed requests must never mint.
-	if w := relayRequest(s, "wrong-token", "GET", "/posts.json", nil, nil); w.Code != 401 {
-		t.Fatalf("bad caller: %d", w.Code)
-	}
-	if w := relayRequest(s, token, "DELETE", "/posts.json", nil, nil); w.Code != 403 {
-		t.Fatalf("policy denied: %d", w.Code)
-	}
-	if w := relayRequest(s, token, "GET", "/posts.json?authorization=spoof", nil, nil); w.Code != 400 {
-		t.Fatalf("managed query param: %d", w.Code)
-	}
-	if w := relayRequest(s, token, "GET", "/posts.json?access_token=spoof", nil, nil); w.Code != 400 {
-		t.Fatalf("access_token query param: %d", w.Code)
-	}
+	webtest.Status(t, relayRequest(s, "wrong-token", "GET", "/posts.json", nil, nil), 401, "bad caller")
+	webtest.Status(t, relayRequest(s, token, "DELETE", "/posts.json", nil, nil), 403, "policy denied")
+	webtest.Status(t, relayRequest(s, token, "GET", "/posts.json?authorization=spoof", nil, nil), 400, "managed query param")
+	webtest.Status(t, relayRequest(s, token, "GET", "/posts.json?access_token=spoof", nil, nil), 400, "access_token query param")
 	if w := relayRequest(s, token, "POST", "/posts.json", strings.NewReader("x"), func(r *http.Request) {
 		r.Header["Authorization"] = []string{"a", "b"}
 	}); w.Code != 400 {
@@ -157,9 +151,7 @@ func TestExchangeRuntimeDispatchAdmission401AndNoRetry(t *testing.T) {
 
 	// Upstream 401 invalidates cache with NO retry and marks provider red.
 	upStatus.Store(401)
-	if w := relayRequest(s, token, "GET", "/posts.json", nil, nil); w.Code != 401 {
-		t.Fatalf("expected forwarded 401, got %d", w.Code)
-	}
+	webtest.Status(t, relayRequest(s, token, "GET", "/posts.json", nil, nil), 401, "expected forwarded 401")
 	if upCalls.Load() != 4 || mints.Load() != 1 || s.snap.exchanges["reports"].Status().Cached {
 		t.Fatalf("401 retried or kept stale cache: up=%d mints=%d cached=%v", upCalls.Load(), mints.Load(), s.snap.exchanges["reports"].Status().Cached)
 	}
@@ -168,9 +160,7 @@ func TestExchangeRuntimeDispatchAdmission401AndNoRetry(t *testing.T) {
 	}
 
 	// Rate-limited request must not mint a replacement token.
-	if w := relayRequest(s, token, "GET", "/posts.json", nil, nil); w.Code != 429 {
-		t.Fatalf("expected 429 rate limit, got %d", w.Code)
-	}
+	webtest.Status(t, relayRequest(s, token, "GET", "/posts.json", nil, nil), 429, "expected 429 rate limit")
 	if mints.Load() != 1 {
 		t.Fatalf("rate-limited request triggered mint: %d", mints.Load())
 	}
@@ -244,9 +234,7 @@ func TestExchangeDryRunNeverMintsAndEnforcesApproval(t *testing.T) {
 	}}, cookie, csrf); rr.Code != 200 {
 		t.Fatalf("remove approval: %d %s", rr.Code, rr.Body)
 	}
-	if rr := relayRequest(s, client.Token, "GET", "/posts.json", nil, nil); rr.Code != 401 {
-		t.Fatalf("unapproved client admitted: %d", rr.Code)
-	}
+	webtest.Status(t, relayRequest(s, client.Token, "GET", "/posts.json", nil, nil), 401, "unapproved client admitted")
 	prev := proxyResponse[forwardhttp.Preview](t, adminRequest(s, "POST", "providers/relay-api/preview", map[string]string{
 		"client_id": client.Caller.ID, "method": "GET", "path": "/posts.json",
 	}, cookie, csrf), 200)
@@ -337,18 +325,14 @@ func TestExchangeNeverLeaksToHistoryDebugOrErrors(t *testing.T) {
 		}
 		if file == debugheaders.UpstreamRequest {
 			var headers debugheaders.Summary
-			if err := json.Unmarshal([]byte(preview.Content), &headers); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal([]byte(preview.Content), &headers))
 			if got := debugTestHeader(headers, "Authorization"); got.Name != "" || headers.AuthorizationScheme != "" {
 				t.Fatalf("upstream-request.headers should not contain exchange placeholder or token: %+v", headers)
 			}
 		}
 	}
 	manifestBytes, err := os.ReadFile(filepath.Join(s.payloadDebug.root, id, "manifest.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Contains(string(manifestBytes), minted) || !strings.Contains(string(manifestBytes), "[redacted]") {
 		t.Fatalf("debug manifest leaked echoed token: %s", manifestBytes)
 	}
@@ -410,9 +394,7 @@ func TestExchangeProviderTestAndDraftIsolation(t *testing.T) {
 		t.Fatalf("draft test mutated live exchange cache: %+v", s.snap.exchanges["reports"].Status())
 	}
 	draftCreate.Revision = s.snap.revision
-	if w := adminRequest(s, "POST", "providers", draftCreate, cookie, csrf); w.Code != 201 {
-		t.Fatalf("create after draft test: %d %s", w.Code, w.Body)
-	}
+	webtest.Status(t, adminRequest(s, "POST", "providers", draftCreate, cookie, csrf), 201, "create after draft test")
 	if providers, _ := adminProviderMap(t, s); providers["draft-relay"].Status != "green" || providers["draft-relay"].LastSuccessSource != "test" {
 		t.Fatalf("new exchange relay did not inherit draft test: %+v", providers["draft-relay"])
 	}

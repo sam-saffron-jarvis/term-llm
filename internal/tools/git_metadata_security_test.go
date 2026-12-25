@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Ordinary repository approval is not consent to change Git's execution/config
@@ -59,9 +60,7 @@ func TestGitMetadataSecurity_OrdinaryRepoApproval(t *testing.T) {
 				manager.SetApprovalMode(ModePrompt)
 				manager.IgnoreProjectApprovals = true
 				manager.workspaceTrustStore = nil // No persisted trust/config or Git subprocesses.
-				if err := manager.SetPrimaryWorkspace(root); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, manager.SetPrimaryWorkspace(root))
 				workspacePrompts := 0
 				manager.WorkspacePromptFunc = func(got string) (WorkspaceApprovalResult, error) {
 					workspacePrompts++
@@ -70,9 +69,7 @@ func TestGitMetadataSecurity_OrdinaryRepoApproval(t *testing.T) {
 					}
 					return WorkspaceApprovalResult{Approved: true}, nil
 				}
-				if err := manager.EnsurePrimaryWorkspaceAccess(context.Background()); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, manager.EnsurePrimaryWorkspaceAccess(context.Background()))
 				distinctPrompts := 0
 				manager.PromptUIFunc = func(string, bool, bool, string) (ApprovalResult, error) {
 					distinctPrompts++
@@ -117,9 +114,7 @@ func TestGitMetadataSecurity_OrdinaryRepoApproval(t *testing.T) {
 func gitMetadataSecurityFixture(t *testing.T) string {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	createGitMetadataSecurityAdmin(t, filepath.Join(root, ".git"))
 	writeGitMetadataSecurityFile(t, filepath.Join(root, "source.txt"), "# before\n")
 	return root
@@ -128,9 +123,7 @@ func gitMetadataSecurityFixture(t *testing.T) string {
 func createGitMetadataSecurityAdmin(t *testing.T, admin string) {
 	t.Helper()
 	for _, dir := range []string{"objects", "refs", "hooks"} {
-		if err := os.MkdirAll(filepath.Join(admin, dir), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(filepath.Join(admin, dir), 0o700))
 	}
 	for path, content := range map[string]string{
 		"HEAD": "ref: refs/heads/main\n", "config": "# before\n", filepath.Join("hooks", "pre-commit"): "# before\n",
@@ -141,12 +134,8 @@ func createGitMetadataSecurityAdmin(t *testing.T, admin string) {
 
 func writeGitMetadataSecurityFile(t *testing.T, path, content string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	must.NoErr(t, os.WriteFile(path, []byte(content), 0o600))
 }
 
 func executeGitMetadataSecurityTool(t *testing.T, manager *ApprovalManager, toolName, path string, configs ...*ToolConfig) core.ToolOutput {
@@ -158,18 +147,14 @@ func executeGitMetadataSecurityTool(t *testing.T, manager *ApprovalManager, tool
 			fixturePath = configs[0].ResolvePath(path)
 		}
 		before, err := os.ReadFile(fixturePath)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		args = EditFileArgs{Path: path, OldText: string(before), NewText: "# after\n"}
 		if toolName == UnifiedDiffToolName {
 			args = UnifiedDiffArgs{Diff: fmt.Sprintf("--- %s\n+++ %s\n@@ -1 +1 @@\n-%s+# after\n", path, path, before)}
 		}
 	}
 	raw, err := json.Marshal(args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var output core.ToolOutput
 	switch toolName {
 	case EditFileToolName:

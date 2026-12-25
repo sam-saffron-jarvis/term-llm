@@ -14,6 +14,7 @@ import (
 	"github.com/term-llm/term-llm/internal/app/proxy/moneytimeline"
 	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func freshTimelineAggregate() *moneytimeline.Aggregate {
@@ -108,12 +109,8 @@ func TestTimelineCostModesCurrenciesAndFloor(t *testing.T) {
 func insertTimelineEvidence(t *testing.T, s *Service, id string, at time.Time, row MoneyRecord) {
 	t.Helper()
 	raw, err := json.Marshal(row)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.store.db.Exec("INSERT INTO money_history(request_id,started,caller,route,data) VALUES(?,?,?,?,?)", id, at.UnixMilli(), row.DeviceID, row.Provider, string(raw)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("INSERT INTO money_history(request_id,started,caller,route,data) VALUES(?,?,?,?,?)", id, at.UnixMilli(), row.DeviceID, row.Provider, string(raw))))
 }
 func TestTimelineThirtyDaysCrossMonthClipsBoundsWithoutRowCap(t *testing.T) {
 	s := testService(t)
@@ -128,9 +125,7 @@ func TestTimelineThirtyDaysCrossMonthClipsBoundsWithoutRowCap(t *testing.T) {
 	insertTimelineEvidence(t, s, "too-old", start.Add(-time.Millisecond), row)
 	insertTimelineEvidence(t, s, "future", now.Add(time.Second), row)
 	got, err := s.moneyTimeline(context.Background(), now, "30d", "total", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(got.Buckets) != 30 || !got.Start.Equal(start) || !got.End.Equal(now) {
 		t.Fatalf("wrong calendar bounds: %+v", got)
 	}
@@ -154,27 +149,17 @@ func TestTimelineUsageBackfillPreservesFrozenMoneyAndUnknownFields(t *testing.T)
 	now := time.Now()
 	u := &ObservedUsage{Protocol: usagetap.Responses, Usage: usagetap.Usage{Input: 100, CachedInput: 20, Output: 30, Source: usagetap.Reported}}
 	rec := Record{ID: "legacy-usage", Started: now.UnixMilli(), CallerID: "device", Route: "route", Usage: u, Money: &Money{Billing: "pay_as_you_go", Kind: "charged", Currency: "USD", Amount: moneyPtr(123)}}
-	if err := s.store.start(context.Background(), &rec); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.start(context.Background(), &rec))
 	rawMoney := `{"billing":"pay_as_you_go","kind":"charged","currency":"USD","amount_micros":123,"future_price_snapshot":{"opaque":"unchanged"}}`
 	raw := `{"Started":"` + now.UTC().Format(time.RFC3339Nano) + `","DeviceID":"device","Money":` + rawMoney + `,"future_attribution":{"keep":true}}`
-	if _, err := s.store.db.Exec("UPDATE money_history SET data=? WHERE request_id=?", raw, rec.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("UPDATE money_history SET data=? WHERE request_id=?", raw, rec.ID)))
 	for i := 0; i < 2; i++ {
-		if err := s.store.reconcileMoneyHistory(context.Background(), now.Add(-time.Hour).UnixMilli(), now.Add(time.Hour).UnixMilli()); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, s.store.reconcileMoneyHistory(context.Background(), now.Add(-time.Hour).UnixMilli(), now.Add(time.Hour).UnixMilli()))
 	}
 	var after string
-	if err := s.store.db.QueryRow("SELECT data FROM money_history WHERE request_id=?", rec.ID).Scan(&after); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.db.QueryRow("SELECT data FROM money_history WHERE request_id=?", rec.ID).Scan(&after))
 	var fields map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(after), &fields); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(after), &fields))
 	if string(fields["Money"]) != rawMoney || !strings.Contains(string(fields["future_attribution"]), "keep") || len(fields["usage"]) == 0 {
 		t.Fatalf("backfill changed frozen evidence: %s", after)
 	}
@@ -187,19 +172,11 @@ func TestTimelineDurableUsageSurvivesTechnicalRetention(t *testing.T) {
 	s := testService(t)
 	now := time.Now()
 	row := Record{ID: "durable-tokens", Started: now.UnixMilli(), CallerID: "device", Route: "route", Outcome: "complete", Usage: &ObservedUsage{Protocol: usagetap.Messages, Usage: usagetap.Usage{Input: 10, CachedInput: 3, CacheWrite: 2, Output: 5, Source: usagetap.Reported}}, Money: pendingRequestMoney("plan")}
-	if err := s.store.start(context.Background(), &row); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.store.finish(row); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.store.db.Exec("DELETE FROM requests WHERE id=?", row.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.start(context.Background(), &row))
+	must.NoErr(t, s.store.finish(row))
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("DELETE FROM requests WHERE id=?", row.ID)))
 	got, err := s.moneyTimeline(context.Background(), now.Add(time.Second), "today", "total", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var tokens int64
 	for _, b := range got.Buckets {
 		for _, x := range b.Series {
@@ -259,9 +236,7 @@ func TestTimelineSparseDaysKeepTheirNamedGroups(t *testing.T) {
 		insertTimelineEvidence(t, s, row.DeviceID, now.AddDate(0, 0, -2*i), row)
 	}
 	got, err := s.moneyTimeline(context.Background(), now, "30d", "client", time.UTC)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for i, bucket := range got.Buckets {
 		want := []moneytimeline.Series{}
 		daysAgo := len(got.Buckets) - 1 - i

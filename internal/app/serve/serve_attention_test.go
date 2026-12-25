@@ -6,33 +6,25 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func attentionHandlerFixture(t *testing.T) (*serveServer, *session.SQLiteStore, string, session.AttentionState) {
 	t.Helper()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	sessionID := session.NewID()
-	if err := store.Create(ctx, &session.Session{ID: sessionID, Provider: "test", Model: "test", Origin: session.OriginWeb, CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: sessionID, Provider: "test", Model: "test", Origin: session.OriginWeb, CreatedAt: time.Now(), UpdatedAt: time.Now()}))
 	lease, err := store.AdmitResponseRun(ctx, session.ResponseRunAdmission{ResponseID: "resp_attention", SessionID: sessionID, RunEpoch: 1, OwnerInstanceID: "owner", StartedAt: time.Now()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	state, err := store.FinalizeResponseRun(ctx, session.ResponseRunTerminal{ResponseID: "resp_attention", OwnerInstanceID: "owner", FencingToken: lease.FencingToken, Outcome: session.ResponseRunCompleted, FinalRev: 3})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return &serveServer{store: store}, store, sessionID, state
 }
 
@@ -40,8 +32,7 @@ func TestSessionAttentionSeenHandlerRequiresExactStoreAndSequence(t *testing.T) 
 	srv, _, sessionID, state := attentionHandlerFixture(t)
 	request := func(body any) *httptest.ResponseRecorder {
 		data, _ := json.Marshal(body)
-		req := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+sessionID+"/attention/seen", bytes.NewReader(data))
-		req.Header.Set("Content-Type", "application/json")
+		req := webtest.JSON(http.MethodPost, "/v1/sessions/"+sessionID+"/attention/seen", string(data))
 		rr := httptest.NewRecorder()
 		srv.handleSessionAttentionSeen(rr, req, sessionID)
 		return rr
@@ -53,13 +44,9 @@ func TestSessionAttentionSeenHandlerRequiresExactStoreAndSequence(t *testing.T) 
 		t.Fatalf("store mismatch status = %d", rr.Code)
 	}
 	rr := request(map[string]any{"store_instance_id": state.StoreInstanceID, "through_seq": state.LatestAttentionSeq})
-	if rr.Code != http.StatusOK {
-		t.Fatalf("seen status = %d, body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK, "seen")
 	var response session.AttentionState
-	if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &response))
 	if response.Unseen || response.SeenThroughSeq != state.LatestAttentionSeq {
 		t.Fatalf("seen response = %+v", response)
 	}
@@ -95,50 +82,30 @@ func (s *conflictOnceAttentionStore) StoreInstanceID(ctx context.Context) (strin
 }
 
 func TestSessionsStatusRetriesDurableRunningSnapshotConflict(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	sessionID := session.NewID()
-	if err := store.Create(ctx, &session.Session{ID: sessionID, Provider: "test", Model: "test", Origin: session.OriginWeb, CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.AdmitResponseRun(ctx, session.ResponseRunAdmission{ResponseID: "running-response", SessionID: sessionID,
-		RunEpoch: 1, OwnerInstanceID: "other-process", StartedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: sessionID, Provider: "test", Model: "test", Origin: session.OriginWeb, CreatedAt: time.Now(), UpdatedAt: time.Now()}))
+	must.NoErr(t, must.ErrOf(store.AdmitResponseRun(ctx, session.ResponseRunAdmission{ResponseID: "running-response", SessionID: sessionID,
+		RunEpoch: 1, OwnerInstanceID: "other-process", StartedAt: time.Now()})))
 	wrapped := &conflictOnceAttentionStore{Store: store, attention: store}
 	srv := &serveServer{store: wrapped}
-	recorder := httptest.NewRecorder()
-	srv.handleSessionsStatus(recorder, httptest.NewRequest(http.MethodGet, "/v1/sessions/status", nil))
+	recorder := webtest.Serve(srv.handleSessionsStatus, httptest.NewRequest(http.MethodGet, "/v1/sessions/status", nil))
 	if recorder.Code != http.StatusOK || wrapped.calls < 2 || !bytes.Contains(recorder.Body.Bytes(), []byte(`"active_run":true`)) {
 		t.Fatalf("conflict retry status=%d calls=%d body=%s", recorder.Code, wrapped.calls, recorder.Body.String())
 	}
 }
 
 func TestSessionsStatusDoesNotAdvertiseNonLocalDurableResponseStream(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	sessionID := session.NewID()
-	if err := store.Create(ctx, &session.Session{ID: sessionID, Provider: "test", Model: "test", Origin: session.OriginWeb, CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.AdmitResponseRun(ctx, session.ResponseRunAdmission{ResponseID: "remote-response", SessionID: sessionID,
-		RunEpoch: 1, OwnerInstanceID: "other-process", StartedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: sessionID, Provider: "test", Model: "test", Origin: session.OriginWeb, CreatedAt: time.Now(), UpdatedAt: time.Now()}))
+	must.NoErr(t, must.ErrOf(store.AdmitResponseRun(ctx, session.ResponseRunAdmission{ResponseID: "remote-response", SessionID: sessionID,
+		RunEpoch: 1, OwnerInstanceID: "other-process", StartedAt: time.Now()})))
 	srv := &serveServer{store: store}
-	recorder := httptest.NewRecorder()
-	srv.handleSessionsStatus(recorder, httptest.NewRequest(http.MethodGet, "/v1/sessions/status", nil))
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
-	}
+	recorder := webtest.Serve(srv.handleSessionsStatus, httptest.NewRequest(http.MethodGet, "/v1/sessions/status", nil))
+	webtest.Status(t, recorder, http.StatusOK)
 	var payload struct {
 		Sessions []struct {
 			ID               string `json:"id"`
@@ -146,9 +113,7 @@ func TestSessionsStatusDoesNotAdvertiseNonLocalDurableResponseStream(t *testing.
 			ActiveResponseID string `json:"active_response_id"`
 		} `json:"sessions"`
 	}
-	if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(recorder.Body.Bytes(), &payload))
 	if len(payload.Sessions) != 1 || !payload.Sessions[0].ActiveRun || payload.Sessions[0].ActiveResponseID != "" {
 		t.Fatalf("durable non-local status = %+v", payload.Sessions)
 	}
@@ -156,26 +121,18 @@ func TestSessionsStatusDoesNotAdvertiseNonLocalDurableResponseStream(t *testing.
 
 func TestAttentionHandlersReportUnsupportedStore(t *testing.T) {
 	srv := &serveServer{}
-	snapshot := httptest.NewRecorder()
-	srv.handleAttention(snapshot, httptest.NewRequest(http.MethodGet, "/v1/attention?kind=unseen", nil))
-	if snapshot.Code != http.StatusNotImplemented {
-		t.Fatalf("snapshot status = %d, body=%s", snapshot.Code, snapshot.Body.String())
-	}
+	snapshot := webtest.Serve(srv.handleAttention, httptest.NewRequest(http.MethodGet, "/v1/attention?kind=unseen", nil))
+	webtest.Status(t, snapshot, http.StatusNotImplemented, "snapshot")
 	seen := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/session/attention/seen", bytes.NewBufferString(`{"store_instance_id":"store","through_seq":1}`))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/sessions/session/attention/seen", `{"store_instance_id":"store","through_seq":1}`)
 	srv.handleSessionAttentionSeen(seen, req, "session")
-	if seen.Code != http.StatusNotImplemented {
-		t.Fatalf("seen status = %d, body=%s", seen.Code, seen.Body.String())
-	}
+	webtest.Status(t, seen, http.StatusNotImplemented, "seen")
 }
 
 func TestSelectedWebSessionIncludesAttentionVisitGate(t *testing.T) {
 	srv, _, sessionID, state := attentionHandlerFixture(t)
 	selected, err := srv.selectedWebSession(context.Background(), sessionID, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if selected == nil || selected.AttentionStoreInstanceID != state.StoreInstanceID ||
 		selected.AttentionSeq != state.LatestAttentionSeq || selected.AttentionFinalRev != 3 || !selected.AttentionUnseen {
 		t.Fatalf("selected attention projection = %+v, marker=%+v", selected, state)
@@ -184,12 +141,8 @@ func TestSelectedWebSessionIncludesAttentionVisitGate(t *testing.T) {
 
 func TestAttentionSnapshotHandlerETagAndNoTranscriptContent(t *testing.T) {
 	srv, _, _, _ := attentionHandlerFixture(t)
-	req := httptest.NewRequest(http.MethodGet, "/v1/attention?kind=unseen&limit=1", nil)
-	rr := httptest.NewRecorder()
-	srv.handleAttention(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("snapshot status = %d, body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleAttention, httptest.NewRequest(http.MethodGet, "/v1/attention?kind=unseen&limit=1", nil))
+	webtest.Status(t, rr, http.StatusOK, "snapshot")
 	if rr.Header().Get("ETag") == "" {
 		t.Fatal("missing ETag")
 	}
@@ -198,11 +151,8 @@ func TestAttentionSnapshotHandlerETagAndNoTranscriptContent(t *testing.T) {
 	}
 	revalidate := httptest.NewRequest(http.MethodGet, "/v1/attention?kind=unseen&limit=1", nil)
 	revalidate.Header.Set("If-None-Match", rr.Header().Get("ETag"))
-	notModified := httptest.NewRecorder()
-	srv.handleAttention(notModified, revalidate)
-	if notModified.Code != http.StatusNotModified {
-		t.Fatalf("revalidation status = %d", notModified.Code)
-	}
+	notModified := webtest.Serve(srv.handleAttention, revalidate)
+	webtest.Status(t, notModified, http.StatusNotModified, "revalidation")
 }
 
 func TestSessionAttentionUnseenHTTP(t *testing.T) {
@@ -221,9 +171,7 @@ func TestSessionAttentionUnseenHTTP(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, store, id, latest := attentionHandlerFixture(t)
-			if _, err := store.MarkAttentionSeen(context.Background(), id, latest.StoreInstanceID, latest.LatestAttentionSeq); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(store.MarkAttentionSeen(context.Background(), id, latest.StoreInstanceID, latest.LatestAttentionSeq)))
 			body := tc.body
 			if body == "" {
 				data, _ := json.Marshal(markAttentionSeenRequest{StoreInstanceID: latest.StoreInstanceID, ThroughSeq: latest.LatestAttentionSeq})
@@ -246,14 +194,10 @@ func TestSessionAttentionUnseenHTTP(t *testing.T) {
 			if !srv.routeSessionCore(w, r, id, id, "attention/unseen") {
 				t.Fatal("unseen route not registered")
 			}
-			if w.Code != tc.want {
-				t.Fatalf("status=%d want=%d body=%s", w.Code, tc.want, w.Body.String())
-			}
+			webtest.Status(t, w, tc.want)
 			if tc.want == 200 {
 				var state session.AttentionState
-				if err := json.Unmarshal(w.Body.Bytes(), &state); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &state))
 				if !state.Unseen || state.SeenThroughSeq != 0 || state.SeenRev != 2 || state.SeenSource != "manual" {
 					t.Fatalf("unseen=%+v", state)
 				}
@@ -267,14 +211,11 @@ func TestSessionAttentionSeenSourceHeader(t *testing.T) {
 		t.Run(source, func(t *testing.T) {
 			srv, store, id, latest := attentionHandlerFixture(t)
 			data, _ := json.Marshal(markAttentionSeenRequest{StoreInstanceID: latest.StoreInstanceID, ThroughSeq: latest.LatestAttentionSeq})
-			r := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+id+"/attention/seen", bytes.NewReader(data))
-			r.Header.Set("Content-Type", "application/json")
+			r := webtest.JSON(http.MethodPost, "/v1/sessions/"+id+"/attention/seen", string(data))
 			r.Header.Set("X-Term-LLM-Attention-Source", source)
 			w := httptest.NewRecorder()
 			srv.handleSessionAttentionSeen(w, r, id)
-			if w.Code != 200 {
-				t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
-			}
+			webtest.Status(t, w, 200)
 			state, err := store.GetAttention(context.Background(), id)
 			want := source
 			if source == "unknown" {

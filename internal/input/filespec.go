@@ -77,11 +77,3 @@ func ExtractLines(content string, startLine, endLine int) string {
 
 	return strings.Join(lines[start:end], "\n")
 }
-
-// FormatSpecPath returns a display path that includes the region if specified
-func (fs FileSpec) FormatSpecPath() string {
-	if !fs.HasRegion {
-		return fs.Path
-	}
-	return fmt.Sprintf("%s:%d-%d", fs.Path, fs.StartLine, fs.EndLine)
-}

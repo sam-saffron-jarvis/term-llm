@@ -11,17 +11,8 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
-
-func newProjectTestStore(t *testing.T) *SQLiteStore {
-	t.Helper()
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	return store
-}
 
 func TestProjectMigrationsAndCRUDStableIdentity(t *testing.T) {
 	found47, found48 := false, false
@@ -32,12 +23,10 @@ func TestProjectMigrationsAndCRUDStableIdentity(t *testing.T) {
 	if !found47 || !found48 {
 		t.Fatalf("project migrations present = 47:%t 48:%t", found47, found48)
 	}
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	p := &Project{Name: "Alpha", CanonicalDir: filepath.Join(t.TempDir(), "alpha")}
-	if err := store.CreateProject(ctx, p); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, p))
 	if len(p.ID) <= len("prj_") || p.ID[:4] != "prj_" {
 		t.Fatalf("project ID = %q", p.ID)
 	}
@@ -49,13 +38,9 @@ func TestProjectMigrationsAndCRUDStableIdentity(t *testing.T) {
 		t.Fatalf("duplicate ID = %q, want %q", duplicate.ID, p.ID)
 	}
 	archive := true
-	if _, err := store.UpdateProject(ctx, p.ID, ProjectUpdate{Archived: &archive}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.UpdateProject(ctx, p.ID, ProjectUpdate{Archived: &archive})))
 	restored := &Project{Name: "Restored", CanonicalDir: p.CanonicalDir}
-	if err := store.CreateProject(ctx, restored); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, restored))
 	if restored.ID != p.ID || restored.Archived() {
 		t.Fatalf("restored project = %#v", restored)
 	}
@@ -68,9 +53,7 @@ func TestProjectMigrationsAndCRUDStableIdentity(t *testing.T) {
 func openProjectMigration46DB(t *testing.T) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
 	seedProjectMigration46Schema(t, db)
@@ -89,42 +72,30 @@ func seedProjectMigration46Schema(t *testing.T, db *sql.DB) {
 		t.Fatal("pin_order column not found in current schema")
 	}
 	preProjectSchema = prePinOrderSchema
-	if _, err := db.Exec(preProjectSchema); err != nil {
-		t.Fatalf("seed pre-project schema: %v", err)
-	}
-	if _, err := db.Exec(`
+	must.NoErr(t, must.ErrOf(db.Exec(preProjectSchema)), "seed pre-project schema")
+	must.NoErr(t, must.ErrOf(db.Exec(`
 		CREATE TABLE schema_version (version INTEGER NOT NULL);
 		INSERT INTO schema_version(version) VALUES (46);
 		INSERT INTO sessions (id, provider, model) VALUES ('legacy-project-migration', 'mock', 'mock');
-	`); err != nil {
-		t.Fatalf("seed schema version: %v", err)
-	}
+	`)), "seed schema version")
 }
 
 func TestProjectMigration47UpgradesExistingDatabase(t *testing.T) {
 	db := openProjectMigration46DB(t)
-	if err := initSchema(db); err != nil {
-		t.Fatalf("initSchema: %v", err)
-	}
+	must.NoErr(t, initSchema(db), "initSchema")
 
 	var version int
-	if err := db.QueryRow("SELECT version FROM schema_version").Scan(&version); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, db.QueryRow("SELECT version FROM schema_version").Scan(&version))
 	if version != schemaVersion {
 		t.Fatalf("schema version = %d, want %d", version, schemaVersion)
 	}
 	var projectID sql.NullString
-	if err := db.QueryRow("SELECT project_id FROM sessions WHERE id = 'legacy-project-migration'").Scan(&projectID); err != nil {
-		t.Fatalf("read migrated session: %v", err)
-	}
+	must.NoErr(t, db.QueryRow("SELECT project_id FROM sessions WHERE id = 'legacy-project-migration'").Scan(&projectID), "read migrated session")
 	if projectID.Valid {
 		t.Fatalf("legacy session project_id = %q, want NULL", projectID.String)
 	}
 	var projectsTable int
-	if err := db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'projects'").Scan(&projectsTable); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'projects'").Scan(&projectsTable))
 	if projectsTable != 1 {
 		t.Fatalf("projects table count = %d, want 1", projectsTable)
 	}
@@ -132,32 +103,22 @@ func TestProjectMigration47UpgradesExistingDatabase(t *testing.T) {
 
 func TestProjectMigration48RepairsVersion47WithoutProjectColumn(t *testing.T) {
 	db := openProjectMigration46DB(t)
-	if _, err := db.Exec("UPDATE schema_version SET version = ?", projectSchemaVersion); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec("UPDATE schema_version SET version = ?", projectSchemaVersion)))
 
-	if err := initSchema(db); err != nil {
-		t.Fatalf("initSchema: %v", err)
-	}
+	must.NoErr(t, initSchema(db), "initSchema")
 
 	var version int
-	if err := db.QueryRow("SELECT version FROM schema_version").Scan(&version); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, db.QueryRow("SELECT version FROM schema_version").Scan(&version))
 	if version != schemaVersion {
 		t.Fatalf("schema version = %d, want %d", version, schemaVersion)
 	}
 	var projectID sql.NullString
-	if err := db.QueryRow("SELECT project_id FROM sessions WHERE id = 'legacy-project-migration'").Scan(&projectID); err != nil {
-		t.Fatalf("read repaired session: %v", err)
-	}
+	must.NoErr(t, db.QueryRow("SELECT project_id FROM sessions WHERE id = 'legacy-project-migration'").Scan(&projectID), "read repaired session")
 	if projectID.Valid {
 		t.Fatalf("legacy session project_id = %q, want NULL", projectID.String)
 	}
 	var projectsTable int
-	if err := db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'projects'").Scan(&projectsTable); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'projects'").Scan(&projectsTable))
 	if projectsTable != 1 {
 		t.Fatalf("projects table count = %d, want 1", projectsTable)
 	}
@@ -189,42 +150,32 @@ func TestProjectMigration47FailureLeavesNoPartialSchema(t *testing.T) {
 		t.Fatal("initSchema succeeded; want injected migration failure")
 	}
 	var version int
-	if err := db.QueryRow("SELECT version FROM schema_version").Scan(&version); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, db.QueryRow("SELECT version FROM schema_version").Scan(&version))
 	if version != 46 {
 		t.Fatalf("schema version = %d, want 46", version)
 	}
 	var projectsTable int
-	if err := db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'projects'").Scan(&projectsTable); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'projects'").Scan(&projectsTable))
 	if projectsTable != 0 {
 		t.Fatal("failed migration left projects table behind")
 	}
 	rows, err := db.Query("PRAGMA table_info(sessions)")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer rows.Close()
 	for rows.Next() {
 		var cid, notNull, primaryKey int
 		var name, columnType string
 		var defaultValue any
-		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey))
 		if name == "project_id" {
 			t.Fatal("failed migration left project_id column behind")
 		}
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rows.Err())
 }
 
 func TestConcurrentDuplicateProjectCreateKeepsOneIdentity(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	dir := t.TempDir()
 	start := make(chan struct{})
@@ -249,31 +200,23 @@ func TestConcurrentDuplicateProjectCreateKeepsOneIdentity(t *testing.T) {
 }
 
 func TestSessionProjectRoundTripSearchAndConditionalBinding(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	p := &Project{Name: "Alpha", CanonicalDir: t.TempDir()}
-	if err := store.CreateProject(ctx, p); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, p))
 	sess := createWorkspaceTestSession(t, store, "project-session")
 	binding := SessionWorkspaceBinding{ProjectID: p.ID, CWD: p.CanonicalDir}
 	bound, err := store.BindSessionWorkspace(ctx, sess.ID, binding)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if bound.ProjectID != p.ID || bound.CWD != p.CanonicalDir || bound.ProjectName != p.Name {
 		t.Fatalf("bound session = %#v", bound)
 	}
-	if _, err := store.BindSessionWorkspace(ctx, sess.ID, binding); err != nil {
-		t.Fatalf("idempotent bind: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(store.BindSessionWorkspace(ctx, sess.ID, binding)), "idempotent bind")
 	if _, err := store.BindSessionWorkspace(ctx, sess.ID, SessionWorkspaceBinding{ProjectID: "prj_other", CWD: t.TempDir()}); !errors.Is(err, ErrWorkspaceConflict) {
 		t.Fatalf("conflicting bind = %v", err)
 	}
 	msg := NewMessage(sess.ID, core.UserText("project needle"), 0)
-	if err := store.AddMessage(ctx, sess.ID, msg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, msg))
 	listed, err := store.List(ctx, ListOptions{ProjectID: p.ID})
 	if err != nil || len(listed) != 1 || listed[0].ProjectID != p.ID || listed[0].ProjectName != p.Name {
 		t.Fatalf("listed = %#v, %v", listed, err)
@@ -283,12 +226,8 @@ func TestSessionProjectRoundTripSearchAndConditionalBinding(t *testing.T) {
 		t.Fatalf("searched = %#v, %v", searched, err)
 	}
 	legacy := &Session{ID: "legacy-assignment", Provider: "mock", Model: "mock", CWD: p.CanonicalDir, CreatedAt: time.Now(), UpdatedAt: time.Now(), Status: StatusComplete}
-	if err := store.Create(ctx, legacy); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AssignSessionProject(ctx, legacy.ID, p.ID, legacy.CWD, legacy.WorktreeDir); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, legacy))
+	must.NoErr(t, store.AssignSessionProject(ctx, legacy.ID, p.ID, legacy.CWD, legacy.WorktreeDir))
 	assigned, err := store.Get(ctx, legacy.ID)
 	if err != nil || assigned.ProjectID != p.ID || assigned.CWD != p.CanonicalDir || assigned.WorktreeDir != "" {
 		t.Fatalf("assigned session = %#v, %v", assigned, err)
@@ -297,14 +236,10 @@ func TestSessionProjectRoundTripSearchAndConditionalBinding(t *testing.T) {
 		t.Fatalf("second assignment = %v", err)
 	}
 	moved := &Session{ID: "assignment-moved", Provider: "mock", Model: "mock", CWD: p.CanonicalDir, CreatedAt: time.Now(), UpdatedAt: time.Now(), Status: StatusComplete}
-	if err := store.Create(ctx, moved); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, moved))
 	expectedCWD := moved.CWD
 	moved.CWD = t.TempDir()
-	if err := store.Update(ctx, moved); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(ctx, moved))
 	if err := store.AssignSessionProject(ctx, moved.ID, p.ID, expectedCWD, ""); !errors.Is(err, ErrWorkspaceConflict) {
 		t.Fatalf("assignment after workspace change = %v", err)
 	}
@@ -315,22 +250,16 @@ func TestSessionProjectRoundTripSearchAndConditionalBinding(t *testing.T) {
 }
 
 func TestSwitchSessionWorkspaceExplicitlyMovesProjectSession(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	project := &Project{Name: "Switchable", CanonicalDir: t.TempDir()}
-	if err := store.CreateProject(ctx, project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, project))
 	sess := createWorkspaceTestSession(t, store, "switch-workspace")
 	first := filepath.Join(project.CanonicalDir, "first")
-	if _, err := store.BindSessionWorkspace(ctx, sess.ID, SessionWorkspaceBinding{ProjectID: project.ID, CWD: first, WorktreeDir: first}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.BindSessionWorkspace(ctx, sess.ID, SessionWorkspaceBinding{ProjectID: project.ID, CWD: first, WorktreeDir: first})))
 	second := filepath.Join(project.CanonicalDir, "second")
 	moved, err := store.SwitchSessionWorkspace(ctx, sess.ID, SessionWorkspaceBinding{ProjectID: project.ID, CWD: second, WorktreeDir: second})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if moved.CWD != second || moved.WorktreeDir != second || moved.ProjectID != project.ID {
 		t.Fatalf("switched session = %#v", moved)
 	}
@@ -340,34 +269,26 @@ func TestSwitchSessionWorkspaceExplicitlyMovesProjectSession(t *testing.T) {
 }
 
 func TestStaleSessionUpdateCannotOverwriteProjectWorkspaceBinding(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	project := &Project{Name: "Immutable", CanonicalDir: t.TempDir()}
-	if err := store.CreateProject(ctx, project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, project))
 	stale := createWorkspaceTestSession(t, store, "stale-metadata-update")
 	binding := SessionWorkspaceBinding{ProjectID: project.ID, CWD: project.CanonicalDir, WorktreeDir: filepath.Join(project.CanonicalDir, "managed")}
-	if _, err := store.BindSessionWorkspace(ctx, stale.ID, binding); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.BindSessionWorkspace(ctx, stale.ID, binding)))
 	stale.Name = "metadata update after binding"
 	stale.CWD = ""
 	stale.WorktreeDir = ""
-	if err := store.Update(ctx, stale); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(ctx, stale))
 	persisted, err := store.Get(ctx, stale.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if persisted.ProjectID != project.ID || persisted.CWD != binding.CWD || persisted.WorktreeDir != binding.WorktreeDir || persisted.Name != stale.Name {
 		t.Fatalf("stale update changed immutable binding: %#v", persisted)
 	}
 }
 
 func TestConcurrentWorkspaceBindingFirstWriterWins(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	sess := createWorkspaceTestSession(t, store, "binding-race")
 	start := make(chan struct{})
@@ -409,53 +330,35 @@ func TestConcurrentWorkspaceBindingFirstWriterWins(t *testing.T) {
 }
 
 func TestProjectSidebarActivityUsesAllRowsBeyondPinnedWindow(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	alpha := &Project{Name: "Alpha", CanonicalDir: filepath.Join(t.TempDir(), "alpha")}
 	beta := &Project{Name: "Beta", CanonicalDir: filepath.Join(t.TempDir(), "beta")}
 	for _, project := range []*Project{alpha, beta} {
-		if err := store.CreateProject(ctx, project); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.CreateProject(ctx, project))
 	}
 	old := time.Now().Add(-24 * time.Hour)
 	for i := 0; i < 4; i++ {
 		sess := createWorkspaceTestSession(t, store, fmt.Sprintf("alpha-pinned-%d", i))
-		if _, err := store.BindSessionWorkspace(ctx, sess.ID, SessionWorkspaceBinding{ProjectID: alpha.ID, CWD: alpha.CanonicalDir}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := store.SetSessionPinned(ctx, sess.ID, true); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(store.BindSessionWorkspace(ctx, sess.ID, SessionWorkspaceBinding{ProjectID: alpha.ID, CWD: alpha.CanonicalDir})))
+		must.NoErr(t, must.ErrOf(store.SetSessionPinned(ctx, sess.ID, true)))
 		message := NewMessage(sess.ID, core.UserText("old pinned"), 0)
 		message.CreatedAt = old.Add(time.Duration(i) * time.Minute)
-		if err := store.AddMessage(ctx, sess.ID, message); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, message))
 	}
 	latest := createWorkspaceTestSession(t, store, "alpha-latest-unpinned")
-	if _, err := store.BindSessionWorkspace(ctx, latest.ID, SessionWorkspaceBinding{ProjectID: alpha.ID, CWD: alpha.CanonicalDir}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.BindSessionWorkspace(ctx, latest.ID, SessionWorkspaceBinding{ProjectID: alpha.ID, CWD: alpha.CanonicalDir})))
 	latestMessage := NewMessage(latest.ID, core.UserText("latest unpinned"), 0)
 	latestMessage.CreatedAt = time.Now()
-	if err := store.AddMessage(ctx, latest.ID, latestMessage); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, latest.ID, latestMessage))
 	betaSession := createWorkspaceTestSession(t, store, "beta-middle")
-	if _, err := store.BindSessionWorkspace(ctx, betaSession.ID, SessionWorkspaceBinding{ProjectID: beta.ID, CWD: beta.CanonicalDir}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.BindSessionWorkspace(ctx, betaSession.ID, SessionWorkspaceBinding{ProjectID: beta.ID, CWD: beta.CanonicalDir})))
 	betaMessage := NewMessage(betaSession.ID, core.UserText("middle"), 0)
 	betaMessage.CreatedAt = time.Now().Add(-time.Hour)
-	if err := store.AddMessage(ctx, betaSession.ID, betaMessage); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, betaSession.ID, betaMessage))
 
 	groups, err := store.Sidebar(ctx, SidebarOptions{PerProject: 2, IncludeArchivedProjects: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Groups list in their persisted rank; each still reports its latest
 	// activity, including rows beyond the pinned window.
 	activity := map[string]time.Time{}
@@ -470,40 +373,28 @@ func TestProjectSidebarActivityUsesAllRowsBeyondPinnedWindow(t *testing.T) {
 }
 
 func TestProjectSidebarBoundedGroupsAndIndependentCursor(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	alpha := &Project{Name: "Alpha", CanonicalDir: filepath.Join(t.TempDir(), "alpha")}
 	beta := &Project{Name: "Beta", CanonicalDir: filepath.Join(t.TempDir(), "beta")}
 	for _, p := range []*Project{alpha, beta} {
-		if err := store.CreateProject(ctx, p); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.CreateProject(ctx, p))
 	}
 	for i := 0; i < 4; i++ {
 		s := createWorkspaceTestSession(t, store, fmt.Sprintf("alpha-%d", i))
-		if _, err := store.BindSessionWorkspace(ctx, s.ID, SessionWorkspaceBinding{ProjectID: alpha.ID, CWD: alpha.CanonicalDir}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(store.BindSessionWorkspace(ctx, s.ID, SessionWorkspaceBinding{ProjectID: alpha.ID, CWD: alpha.CanonicalDir})))
 		msg := NewMessage(s.ID, core.UserText(fmt.Sprintf("turn %d", i)), 0)
 		msg.CreatedAt = time.Now().Add(time.Duration(i) * time.Second)
-		if err := store.AddMessage(ctx, s.ID, msg); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, s.ID, msg))
 	}
 	spawnChild := createWorkspaceTestSession(t, store, "spawn-child")
 	spawnChild.ParentID = "alpha-0"
 	spawnChild.IsSubagent = true
-	if err := store.Update(ctx, spawnChild); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.BindSessionWorkspace(ctx, spawnChild.ID, SessionWorkspaceBinding{ProjectID: alpha.ID, CWD: alpha.CanonicalDir}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(ctx, spawnChild))
+	must.NoErr(t, must.ErrOf(store.BindSessionWorkspace(ctx, spawnChild.ID, SessionWorkspaceBinding{ProjectID: alpha.ID, CWD: alpha.CanonicalDir})))
 	spawnMessage := NewMessage(spawnChild.ID, core.UserText("internal delegated review"), 0)
 	spawnMessage.CreatedAt = time.Now().Add(time.Hour)
-	if err := store.AddMessage(ctx, spawnChild.ID, spawnMessage); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, spawnChild.ID, spawnMessage))
 	if matches, err := store.Search(ctx, SearchOptions{Query: "internal delegated review", ExcludeSubagents: true}); err != nil || len(matches) != 0 {
 		t.Fatalf("spawn_agent child leaked into sidebar search: %#v, %v", matches, err)
 	}
@@ -518,9 +409,7 @@ func TestProjectSidebarBoundedGroupsAndIndependentCursor(t *testing.T) {
 	}
 	createWorkspaceTestSession(t, store, "legacy-null")
 	groups, err := store.Sidebar(ctx, SidebarOptions{PerProject: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var alphaGroup, betaGroup, nullGroup *SidebarGroup
 	for i := range groups {
 		group := &groups[i]
@@ -551,14 +440,10 @@ func TestProjectSidebarBoundedGroupsAndIndependentCursor(t *testing.T) {
 	// A newer row arriving before the cursor must not shift the second page or
 	// duplicate a row from the first page.
 	newest := createWorkspaceTestSession(t, store, "alpha-newest")
-	if _, err := store.BindSessionWorkspace(ctx, newest.ID, SessionWorkspaceBinding{ProjectID: alpha.ID, CWD: alpha.CanonicalDir}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.BindSessionWorkspace(ctx, newest.ID, SessionWorkspaceBinding{ProjectID: alpha.ID, CWD: alpha.CanonicalDir})))
 	newestMessage := NewMessage(newest.ID, core.UserText("new after first page"), 0)
 	newestMessage.CreatedAt = time.Now().Add(time.Hour)
-	if err := store.AddMessage(ctx, newest.ID, newestMessage); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, newest.ID, newestMessage))
 	page, err := store.List(ctx, ListOptions{ProjectID: alpha.ID, ProjectCursor: &cursor, Limit: 2, SortByActivity: true, ExcludeSubagents: true})
 	if err != nil || len(page) != 2 {
 		all, _ := store.List(ctx, ListOptions{ProjectID: alpha.ID, Limit: 10, SortByActivity: true})
@@ -576,50 +461,36 @@ func TestProjectSidebarBoundedGroupsAndIndependentCursor(t *testing.T) {
 }
 
 func TestProjectSidebarCountsRespectArchivedSessionFilter(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	project := &Project{Name: "Archived conversations", CanonicalDir: t.TempDir()}
-	if err := store.CreateProject(ctx, project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, project))
 	sess := createWorkspaceTestSession(t, store, "archived-project-session")
-	if _, err := store.BindSessionWorkspace(ctx, sess.ID, SessionWorkspaceBinding{ProjectID: project.ID, CWD: project.CanonicalDir}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.BindSessionWorkspace(ctx, sess.ID, SessionWorkspaceBinding{ProjectID: project.ID, CWD: project.CanonicalDir})))
 	sess.Archived = true
-	if err := store.Update(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(ctx, sess))
 	groups, err := store.Sidebar(ctx, SidebarOptions{PerProject: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(groups) != 1 || groups[0].SessionCount != 0 || len(groups[0].Sessions) != 0 {
 		t.Fatalf("filtered sidebar groups = %#v", groups)
 	}
 	groups, err = store.Sidebar(ctx, SidebarOptions{PerProject: 2, IncludeArchivedSessions: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(groups) != 1 || groups[0].SessionCount != 1 || len(groups[0].Sessions) != 1 {
 		t.Fatalf("archived-inclusive sidebar groups = %#v", groups)
 	}
 }
 
 func TestClaimProjectSessionsIsIdempotentAndSnapshotGuarded(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	project := &Project{Name: "Claim", CanonicalDir: t.TempDir()}
-	if err := store.CreateProject(ctx, project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, project))
 	matching := createWorkspaceTestSession(t, store, "claim-matching")
 	moved := createWorkspaceTestSession(t, store, "claim-moved")
 	staleMoved := ProjectSessionMatch{ID: moved.ID, CWD: moved.CWD, WorktreeDir: moved.WorktreeDir}
 	moved.CWD = t.TempDir()
-	if err := store.Update(ctx, moved); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(ctx, moved))
 
 	claimed, err := store.ClaimProjectSessions(ctx, project.ID, []ProjectSessionMatch{
 		{ID: matching.ID, CWD: matching.CWD, WorktreeDir: matching.WorktreeDir},
@@ -640,22 +511,18 @@ func TestClaimProjectSessionsIsIdempotentAndSnapshotGuarded(t *testing.T) {
 }
 
 func TestBootstrapProjectIsAtomicAndIdempotent(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	legacy := createWorkspaceTestSession(t, store, "legacy-bootstrap")
 	p := &Project{Name: "Bootstrap", CanonicalDir: t.TempDir()}
-	if err := store.BootstrapProject(ctx, p, []ProjectSessionMatch{{ID: legacy.ID, CWD: legacy.CWD, WorktreeDir: legacy.WorktreeDir}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.BootstrapProject(ctx, p, []ProjectSessionMatch{{ID: legacy.ID, CWD: legacy.CWD, WorktreeDir: legacy.WorktreeDir}}))
 	firstID := p.ID
 	loaded, err := store.Get(ctx, legacy.ID)
 	if err != nil || loaded.ProjectID != firstID {
 		t.Fatalf("backfilled session = %#v, %v", loaded, err)
 	}
 	repeated := &Project{Name: "Other", CanonicalDir: t.TempDir()}
-	if err := store.BootstrapProject(ctx, repeated, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.BootstrapProject(ctx, repeated, nil))
 	if repeated.ID != firstID {
 		t.Fatalf("repeated bootstrap ID = %q, want %q", repeated.ID, firstID)
 	}
@@ -666,27 +533,19 @@ func TestBootstrapProjectIsAtomicAndIdempotent(t *testing.T) {
 }
 
 func TestBootstrapProjectSkipsSessionWhoseWorkspaceChanged(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	legacy := createWorkspaceTestSession(t, store, "bootstrap-workspace-race")
 	legacy.CWD = t.TempDir()
-	if err := store.Update(ctx, legacy); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(ctx, legacy))
 	match := ProjectSessionMatch{ID: legacy.ID, CWD: legacy.CWD, WorktreeDir: legacy.WorktreeDir}
 	legacy.CWD = t.TempDir()
-	if err := store.Update(ctx, legacy); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(ctx, legacy))
 
 	project := &Project{Name: "Bootstrap", CanonicalDir: match.CWD}
-	if err := store.BootstrapProject(ctx, project, []ProjectSessionMatch{match}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.BootstrapProject(ctx, project, []ProjectSessionMatch{match}))
 	loaded, err := store.Get(ctx, legacy.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if loaded.ProjectID != "" {
 		t.Fatalf("changed workspace was claimed by bootstrap project: %#v", loaded)
 	}

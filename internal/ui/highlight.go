@@ -265,8 +265,3 @@ var ansiPattern = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 func StripANSI(s string) string {
 	return ansiPattern.ReplaceAllString(s, "")
 }
-
-// ANSILen returns the display width of a string, ignoring ANSI codes
-func ANSILen(s string) int {
-	return ansiDisplayWidth(s, 0)
-}

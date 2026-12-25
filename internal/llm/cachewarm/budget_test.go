@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/usage"
 )
 
@@ -106,21 +107,15 @@ func TestLocalPrices(t *testing.T) {
 // A similar name says nothing about the price: Spark has none.
 func TestLocalPricesIgnoreSimilarModels(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "term-llm")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o755))
 	const rate = `{"input_cost_per_token": 1e-6, "output_cost_per_token": 1e-5, "cache_read_input_token_cost": 1e-7}`
-	if err := os.WriteFile(filepath.Join(dir, "pricing.json"), []byte(`{"gpt-5.3-codex": `+rate+`, "openai/only-listed": `+rate+`}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "pricing.json"), []byte(`{"gpt-5.3-codex": `+rate+`, "openai/only-listed": `+rate+`}`), 0o600))
 	t.Setenv("XDG_CACHE_HOME", filepath.Dir(dir))
 	original := localPricing
 	localPricing = sync.OnceValue(usage.NewPricingFetcher)
 	defer func() { localPricing = original }()
 
-	if _, err := localPricing().GetPricingLocal("gpt-5.3-codex-spark"); err != nil {
-		t.Fatalf("the general lookup no longer guesses: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(localPricing().GetPricingLocal("gpt-5.3-codex-spark")), "the general lookup no longer guesses")
 	if p := localPrices(16, "gpt-5.3-codex-spark"); p != nil {
 		t.Errorf("Spark is priced as %+v", p)
 	}

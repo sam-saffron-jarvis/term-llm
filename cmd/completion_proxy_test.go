@@ -15,6 +15,7 @@ import (
 	modelsapp "github.com/term-llm/term-llm/internal/app/models"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestShellCompletionListsProxyOpenCodeGoModels(t *testing.T) {
@@ -64,9 +65,7 @@ func TestShellCompletionListsProxyOpenCodeGoModels(t *testing.T) {
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0700))
 	content := fmt.Sprintf(`default_provider: opencode-go
 providers:
   opencode-go:
@@ -76,9 +75,7 @@ proxy:
   token: %s
   providers: [opencode-go]
 `, server.URL, token)
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(content), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(content), 0600))
 
 	oldOut, oldErr := rootCmd.OutOrStdout(), rootCmd.ErrOrStderr()
 	var out, stderr bytes.Buffer
@@ -92,9 +89,7 @@ proxy:
 	check := func(prefix, want string) {
 		t.Helper()
 		out.Reset()
-		if err := executeWithArgs([]string{cobra.ShellCompRequestCmd, "ask", "-p", prefix}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, executeWithArgs([]string{cobra.ShellCompRequestCmd, "ask", "-p", prefix}))
 		if got := strings.TrimSpace(out.String()); got != want {
 			t.Errorf("completion for %q = %q, want %q", prefix, got, want)
 		}
@@ -113,13 +108,9 @@ proxy:
 	// A separate cache proves the models command itself populates completion.
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	options := modelsapp.Options{Provider: "opencode-go", JSON: true, LoadConfig: loadConfigWithSetup}
-	if err := options.Run(modelsCmd, nil); err != nil {
-		t.Fatalf("listing proxy models: %v", err)
-	}
+	must.NoErr(t, options.Run(modelsCmd, nil), "listing proxy models")
 	cfg, err := config.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Check the cache-only path so a live completion refresh cannot mask
 	// a missing cache write by the models command.
 	if got := llm.GetProviderCompletions("opencode-go:mu", false, cfg); len(got) != 1 || got[0] != "opencode-go:muse-proxy" {

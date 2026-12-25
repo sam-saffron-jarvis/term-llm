@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Shape observed from Claude Code 2.1.332 on a claude.ai subscription signed in
@@ -29,9 +30,7 @@ func feedClaudeLineWithContext(t *testing.T, p *ClaudeBinProvider, ctx context.C
 		fallbackText    string
 		handledTerminal bool
 	)
-	if err := p.handleClaudeLine(ctx, line, false, send, &lastUsage, &sawTextDelta, &fallbackText, &handledTerminal, nil, false); err != nil {
-		t.Fatalf("handleClaudeLine: %v", err)
-	}
+	must.NoErr(t, p.handleClaudeLine(ctx, line, false, send, &lastUsage, &sawTextDelta, &fallbackText, &handledTerminal, nil, false), "handleClaudeLine")
 }
 
 func resetObservedClaudeRateLimits(t *testing.T) {

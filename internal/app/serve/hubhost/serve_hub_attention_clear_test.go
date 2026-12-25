@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/serve/wire"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 
 	"github.com/term-llm/term-llm/internal/hub"
 	"github.com/term-llm/term-llm/internal/session"
@@ -24,24 +26,18 @@ import (
 func openProjection(t *testing.T) *hub.AttentionProjectionStore {
 	t.Helper()
 	p, err := hub.OpenAttentionProjectionStore(filepath.Join(t.TempDir(), "attention.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = p.Close() })
 	return p
 }
 func seedRows(t *testing.T, s *hub.AttentionProjectionStore, node, store string, a ...hub.SessionActivity) {
 	t.Helper()
-	if err := s.ReplaceNode(context.Background(), node, store, "", a); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.ReplaceNode(context.Background(), node, store, "", a))
 }
 func requireKeys(t *testing.T, s *hub.AttentionProjectionStore, want ...string) {
 	t.Helper()
 	a, _, err := s.List(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got := make([]string, 0, len(a))
 	for _, v := range a {
 		got = append(got, v.NodeID+"/"+v.SessionID+"/"+v.Kind+fmt.Sprintf("@%d", v.AttentionSeq))
@@ -53,17 +49,12 @@ func requireKeys(t *testing.T, s *hub.AttentionProjectionStore, want ...string) 
 	}
 }
 func doClear(h http.Handler, target string) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(http.MethodPost, target, strings.NewReader("{}"))
-	r.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, r)
+	rec := webtest.Serve(h.ServeHTTP, webtest.JSON(http.MethodPost, target, "{}"))
 	return rec
 }
 func requireClear(t *testing.T, r *httptest.ResponseRecorder, cleared, failed int64) {
 	t.Helper()
-	if r.Code != http.StatusOK {
-		t.Fatalf("clear status = %d, body=%s", r.Code, r.Body.String())
-	}
+	webtest.Status(t, r, http.StatusOK, "clear")
 	var v struct {
 		Cleared int64 `json:"cleared"`
 		Failed  int64 `json:"failed"`
@@ -241,9 +232,7 @@ func TestHubAttentionClearStaleFetchRetriesCurrent(t *testing.T) {
 	srv.attentionStore = store
 	ctx := context.Background()
 	nodes, _ := srv.registry.Nodes()
-	if err := srv.collectNodeAttention(ctx, nodes[0]); err != nil {
-		t.Fatalf("prime: %v", err)
-	}
+	must.NoErr(t, srv.collectNodeAttention(ctx, nodes[0]), "prime")
 	requireKeys(t, store, "alpha/sess_old/terminal_unseen@5")
 	g.phase.Store(1)
 	done := make(chan error, 1)
@@ -255,9 +244,7 @@ func TestHubAttentionClearStaleFetchRetriesCurrent(t *testing.T) {
 		g.phase.Store(2)
 		close(g.resume)
 	})
-	if err := <-done; err != nil {
-		t.Fatalf("collect: %v", err)
-	}
+	must.NoErr(t, <-done, "collect")
 	requireKeys(t, store, "alpha/sess_new/terminal_unseen@9")
 	if srv.attentionDiagnostics.SnapshotRetries.Load() != 1 {
 		t.Fatalf("retries = %d, want 1", srv.attentionDiagnostics.SnapshotRetries.Load())
@@ -273,24 +260,17 @@ func TestHubAttentionClearGuardsOriginMountAuth(t *testing.T) {
 	srv.attentionStore = store
 	seedRows(t, store, "alpha", "store-a", hub.SessionActivity{SessionID: "sess_guard", Kind: "terminal_unseen", AttentionSeq: 3, TerminalAt: time.UnixMilli(1)})
 	h := srv.handler()
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/attention/clear", nil))
-	if rec.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("GET = %d", rec.Code)
-	}
+	rec := webtest.Serve(h.ServeHTTP, httptest.NewRequest(http.MethodGet, "/api/attention/clear", nil))
+	webtest.Status(t, rec, http.StatusMethodNotAllowed, "GET")
 	for _, c := range []struct {
 		name string
 		mut  func(*http.Request)
 	}{{"no JSON", func(r *http.Request) { r.Header.Del("Content-Type") }}, {"cross-site", func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") }}, {"same-site", func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "same-site") }}, {"cross-origin", func(r *http.Request) { r.Header.Set("Origin", "https://hub.example") }}} {
 		t.Run(c.name, func(t *testing.T) {
-			q := httptest.NewRequest(http.MethodPost, "/api/attention/clear", strings.NewReader("{}"))
-			q.Header.Set("Content-Type", "application/json")
+			q := webtest.JSON(http.MethodPost, "/api/attention/clear", "{}")
 			c.mut(q)
-			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, q)
-			if rec.Code != http.StatusForbidden {
-				t.Fatalf("status = %d", rec.Code)
-			}
+			rec := webtest.Serve(h.ServeHTTP, q)
+			webtest.Status(t, rec, http.StatusForbidden)
 			requireKeys(t, store, "alpha/sess_guard/terminal_unseen@3")
 		})
 	}
@@ -299,17 +279,11 @@ func TestHubAttentionClearGuardsOriginMountAuth(t *testing.T) {
 	}
 	srv.requireAuth, srv.token, srv.basePath = true, "hub-secret", "/hub"
 	h = srv.handler()
-	if rec := doClear(h, "/hub/api/attention/clear"); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("unauth = %d", rec.Code)
-	}
-	if rec := doClear(h, "/api/attention/clear"); rec.Code != http.StatusNotFound {
-		t.Fatalf("unmounted = %d", rec.Code)
-	}
-	q := httptest.NewRequest(http.MethodPost, "/hub/api/attention/clear", strings.NewReader("{}"))
-	q.Header.Set("Content-Type", "application/json")
+	webtest.Status(t, doClear(h, "/hub/api/attention/clear"), http.StatusUnauthorized, "unauth")
+	webtest.Status(t, doClear(h, "/api/attention/clear"), http.StatusNotFound, "unmounted")
+	q := webtest.JSON(http.MethodPost, "/hub/api/attention/clear", "{}")
 	q.Header.Set("Authorization", "Bearer hub-secret")
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, q)
+	rec = webtest.Serve(h.ServeHTTP, q)
 	requireClear(t, rec, 1, 0)
 	requireKeys(t, store)
 }
@@ -367,9 +341,7 @@ func TestHubAttentionSupersededCollectNotFailure(t *testing.T) {
 		t.Fatalf("collector failures = %d, want 0", got)
 	}
 	st, err := store.GetSync(context.Background(), "alpha")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if st.LastError != "" {
 		t.Fatalf("node error = %q, want none", st.LastError)
 	}
@@ -429,9 +401,7 @@ func TestHubAttentionClearUsesStoreAliasWithoutSessionRow(t *testing.T) {
 			}
 			srv.attentionStore = openProjection(t)
 			seedRows(t, srv.attentionStore, "stale", "store-a", hub.SessionActivity{SessionID: "done", Kind: "terminal_unseen", AttentionSeq: 7})
-			if err := srv.attentionStore.MarkUnavailable(context.Background(), "stale", true); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, srv.attentionStore.MarkUnavailable(context.Background(), "stale", true))
 			seedRows(t, srv.attentionStore, "alpha", "store-a")
 			requireClear(t, doClear(srv.handler(), "/api/attention/clear"), 1, 0)
 			requireKeys(t, srv.attentionStore)
@@ -476,16 +446,12 @@ func TestHubAttentionSeenItem(t *testing.T) {
 			if method == "" {
 				method = http.MethodPost
 			}
-			r := httptest.NewRequest(method, "/hub/api/attention/seen", strings.NewReader(body))
-			r.Header.Set("Content-Type", "application/json")
+			r := webtest.JSON(method, "/hub/api/attention/seen", body)
 			if tc.origin != "" {
 				r.Header.Set("Origin", tc.origin)
 			}
-			w := httptest.NewRecorder()
-			srv.handler().ServeHTTP(w, r)
-			if w.Code != tc.want {
-				t.Fatalf("status=%d want=%d body=%s", w.Code, tc.want, w.Body.String())
-			}
+			w := webtest.Serve(srv.handler().ServeHTTP, r)
+			webtest.Status(t, w, tc.want)
 			if tc.want == 200 {
 				if strings.TrimSpace(w.Body.String()) != `{"cleared":1}` || calls.Load() != 1 || srv.attentionGeneration != 1 {
 					t.Fatalf("ack body=%s calls=%d generation=%d", w.Body.String(), calls.Load(), srv.attentionGeneration)

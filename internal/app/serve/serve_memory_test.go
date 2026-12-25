@@ -15,6 +15,8 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/linkeddevices"
 	memorydb "github.com/term-llm/term-llm/internal/memory"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 const memoryTestRoute = "/chat/admin/memory"
@@ -35,16 +37,14 @@ func memoryWebFixture(t *testing.T) (*serveServer, string) {
 
 func memoryWebRequest(t *testing.T, handler http.Handler, body string, status int) *httptest.ResponseRecorder {
 	t.Helper()
-	r := httptest.NewRequest(http.MethodPost, memoryTestRoute, strings.NewReader(body))
-	r.Header.Set("Content-Type", "application/json")
+	r := webtest.JSON(http.MethodPost, memoryTestRoute, body)
 	r.Header.Set("Authorization", "Bearer "+memoryTestToken)
 	return assertMemoryResponse(t, handler, r, status)
 }
 
 func assertMemoryResponse(t *testing.T, handler http.Handler, r *http.Request, status int) *httptest.ResponseRecorder {
 	t.Helper()
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, r)
+	w := webtest.Serve(handler.ServeHTTP, r)
 	if w.Code != status {
 		t.Fatalf("memory %s returned %d, want %d: %s", r.Method, w.Code, status, w.Body)
 	}
@@ -182,9 +182,7 @@ func TestWebMemoryNativePathAndWireWrites(t *testing.T) {
 	if strings.TrimSpace(w.Body.String()) != `{"items":[]}` {
 		t.Fatalf("empty compatible store: %s", w.Body)
 	}
-	if _, err := os.Stat(path); err != nil {
-		t.Fatalf("no configured memory.db: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(path)), "no configured memory.db")
 	if _, err := os.Stat(srv.memoryPaths.DBPath); !os.IsNotExist(err) {
 		t.Fatalf("unexpected default store: %v", err)
 	}
@@ -215,9 +213,7 @@ func TestWebMemoryBrowsePolicyAndProvenance(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "explicit.db")
 	srv.memoryPaths = appmemory.Paths{DBPath: path, DefaultDBPath: envPath}
 	store, err := memorydb.NewStore(memorydb.Config{Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	const agent, safe = "ada", "fragments/01-safe.md"
 	const excluded, protected = "fragments/02-private/a.md", "fragments/03-protected.md"
@@ -232,19 +228,13 @@ func TestWebMemoryBrowsePolicyAndProvenance(t *testing.T) {
 		{Agent: agent, Path: "fragments/fixture-private-456.md", Content: "targetword hidden name"},
 		{Agent: "other", Path: safe, Content: "targetword another agent"},
 	} {
-		if err := store.CreateFragment(t.Context(), &f); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.CreateFragment(t.Context(), &f))
 	}
 	for _, id := range []string{"123", "fixture-private-884"} {
-		if err := store.AddFragmentSource(t.Context(), agent, protected, id, 0, 2); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddFragmentSource(t.Context(), agent, protected, id, 0, 2))
 	}
 	for i := range 23 {
-		if err := store.AddFragmentSource(t.Context(), agent, safe, fmt.Sprintf("chat-%d", i), i, i+2); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddFragmentSource(t.Context(), agent, safe, fmt.Sprintf("chat-%d", i), i, i+2))
 	}
 	before, err := store.GetFragment(t.Context(), agent, safe)
 	if err != nil || before == nil {

@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestClaudeSharedEnrollmentPreservesTypedIdentity(t *testing.T) {
@@ -32,9 +34,7 @@ func TestClaudeVaultIdentityStringsRedactKnownRealTokens(t *testing.T) {
 	previous := &claudeVaultRecord{state: "ready", private: claudeVaultPrivate{Access: "fixture-old-access", Refresh: "fixture-old-refresh", Scope: claudeTestScope}}
 	body := []byte(`{"access_token":"fixture-next-access","refresh_token":"fixture-next-refresh","token_type":"Bearer","expires_in":3600,"scope":"user:profile user:inference","account":{"uuid":"account/fixture-next-access","email_address":"fixture-next-refresh@example.invalid"},"organization":{"uuid":"organization/fixture-old-access","name":"Organization/fixture-old-refresh"}}`)
 	reply, err := parseClaudeVaultReplyForRefresh(body, previous)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if reply.Account == nil || reply.Account.UUID != "account/[redacted]" || reply.Account.EmailAddress != "[redacted]@example.invalid" || reply.Organization == nil || reply.Organization.UUID != "organization/[redacted]" || reply.Organization.Name != "Organization/[redacted]" {
 		t.Fatal("known current/prior token metadata echo not redacted")
 	}

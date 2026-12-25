@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/providerhttp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestParallelSearcherSearch(t *testing.T) {
@@ -41,13 +42,9 @@ func TestParallelSearcherSearch(t *testing.T) {
 	searcher.client.Transport = rewriteTransport{base: ts.Client().Transport, target: ts.URL}
 
 	results, err := searcher.Search(context.Background(), "  hello  ", 2)
-	if err != nil {
-		t.Fatalf("Search error = %v", err)
-	}
+	must.NoErr(t, err, "Search error")
 	recorded := <-requests
-	if recorded.err != nil {
-		t.Fatalf("decode request: %v", recorded.err)
-	}
+	must.NoErr(t, recorded.err, "decode request")
 	if recorded.method != http.MethodPost {
 		t.Errorf("method = %s, want POST", recorded.method)
 	}
@@ -121,9 +118,7 @@ func TestParallelSearcherMaxResults(t *testing.T) {
 
 			searcher := NewParallelSearcher("test-key", ts.Client())
 			searcher.client.Transport = rewriteTransport{base: ts.Client().Transport, target: ts.URL}
-			if _, err := searcher.Search(context.Background(), "hello", tt.requested); err != nil {
-				t.Fatalf("Search error = %v", err)
-			}
+			must.NoErr(t, must.ErrOf(searcher.Search(context.Background(), "hello", tt.requested)), "Search error")
 			select {
 			case err := <-decodeErr:
 				t.Fatal(err)
@@ -206,9 +201,7 @@ func TestNewSearcherParallel(t *testing.T) {
 
 	cfg.Search.Parallel.APIKey = "test-key"
 	searcher, err := NewSearcher(cfg)
-	if err != nil {
-		t.Fatalf("NewSearcher error = %v", err)
-	}
+	must.NoErr(t, err, "NewSearcher error")
 	if _, ok := searcher.(*ParallelSearcher); !ok {
 		t.Fatalf("searcher = %T, want *ParallelSearcher", searcher)
 	}

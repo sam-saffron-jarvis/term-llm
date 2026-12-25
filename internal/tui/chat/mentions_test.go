@@ -19,6 +19,7 @@ import (
 	"github.com/term-llm/term-llm/internal/mentions"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/session/export"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/tui/chat/composer"
 	"github.com/term-llm/term-llm/internal/ui"
@@ -285,9 +286,7 @@ func TestAgentMentionRankingUsesFullPopupDomainWithoutFiveAgentCap(t *testing.T)
 		"my-code-helper", "coder", "xcode", "code", "c-o-d-e", "codebase", "unrelated",
 	}}
 	matches, err := rankAgentMentionMatches(capability, "code", mentionMatchLimit)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := []string{"code", "coder", "codebase", "xcode", "my-code-helper", "c-o-d-e"}
 	if len(matches) != len(want) {
 		t.Fatalf("matches = %#v", matches)
@@ -406,9 +405,7 @@ func TestMentionSelectionInsertsOnlyOrdinaryText(t *testing.T) {
 func TestManualMentionAttachesAtSubmitAndPreservesUserText(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "manual.txt")
-	if err := os.WriteFile(path, []byte("manual body\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("manual body\n"), 0o644))
 	m := newTestChatModel(false)
 	m.mentionRoot = root
 	content := "please review @manual.txt"
@@ -426,9 +423,7 @@ func TestManualMentionAttachesAtSubmitAndPreservesUserText(t *testing.T) {
 
 func TestSuccessfulMentionPreservesExplicitFileTextContentConsumers(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "mention.txt"), []byte("mention-only-body\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "mention.txt"), []byte("mention-only-body\n"), 0o644))
 	m := newTestChatModel(false)
 	m.mentionRoot = root
 	m.files = []FileAttachment{{Name: "explicit.txt", Content: "explicitsearchbody\n"}}
@@ -457,18 +452,12 @@ func TestSuccessfulMentionPreservesExplicitFileTextContentConsumers(t *testing.T
 	}
 
 	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	persistedSession := &session.Session{ID: session.NewID(), Provider: "test", Model: "test", Mode: session.ModeChat}
-	if err := store.Create(context.Background(), persistedSession); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), persistedSession))
 	last.SessionID = persistedSession.ID
-	if err := store.AddMessage(context.Background(), persistedSession.ID, &last); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(context.Background(), persistedSession.ID, &last))
 	results, err := store.Search(context.Background(), session.SearchOptions{Query: "explicitsearchbody", Limit: 5})
 	if err != nil || len(results) != 1 {
 		t.Fatalf("explicit /file text search results = %#v, err=%v", results, err)
@@ -485,9 +474,7 @@ func TestSuccessfulMentionPreservesExplicitFileTextContentConsumers(t *testing.T
 
 func TestAgentMentionSubmissionKeepsVisibleTextCleanAndOrdersProviderContext(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("eager-note-body\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "note.txt"), []byte("eager-note-body\n"), 0o644))
 	m := newTestChatModel(false)
 	m.mentionRoot = root
 	m.agentMentionCapability = &fakeAgentMentionCapability{names: []string{"codebase"}, denied: make(map[string]error)}
@@ -539,10 +526,8 @@ func TestAgentMentionSubmissionKeepsVisibleTextCleanAndOrdersProviderContext(t *
 	if strings.Contains(exported, "term_llm_agent_mentions") || strings.Contains(exported, "eager-note-body") || !strings.Contains(exported, content) {
 		t.Fatalf("markdown export leaked provider-only context or lost visible text: %q", exported)
 	}
-	htmlExport, err := export.ToHTML(&session.Session{Name: "agent mentions"}, []session.Message{last}, export.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	htmlExport, _, err := export.ToHTMLWithResult(&session.Session{Name: "agent mentions"}, []session.Message{last}, export.Options{})
+	must.NoErr(t, err)
 	if strings.Contains(htmlExport, "term_llm_agent_mentions") || strings.Contains(htmlExport, "eager-note-body") || !strings.Contains(htmlExport, "@agent:codebase") {
 		t.Fatalf("HTML export leaked provider-only context or lost visible text: %q", htmlExport)
 	}
@@ -554,9 +539,7 @@ func TestAgentMentionDelegationContextSerializesNamesAsJSONData(t *testing.T) {
 	m.agentMentionCapability = &fakeAgentMentionCapability{names: []string{name}, denied: make(map[string]error)}
 	content := mentions.InsertAgentText(name)
 	context, err := m.agentMentionDelegationContext(content)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Count(context, "</term_llm_agent_mentions>") != 1 || !strings.Contains(context, `- "review team"`) {
 		t.Fatalf("agent name was not serialized as JSON data: %q", context)
 	}
@@ -659,9 +642,7 @@ func TestInvalidAgentMentionBlocksNormalSubmissionAndPreservesDraftAttachments(t
 
 func TestDuplicateMentionsUseRawTextDeduplicationAndRemainVisible(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "same.txt"), []byte("unique attachment body\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "same.txt"), []byte("unique attachment body\n"), 0o644))
 	m := newTestChatModel(false)
 	m.mentionRoot = root
 	content := "compare @same.txt with @./same.txt and @same.txt"
@@ -872,9 +853,7 @@ func TestFailedMentionAttachmentStillSends(t *testing.T) {
 
 func TestDeniedMentionDoesNotPromptOrBlockSending(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "denied.txt"), []byte("do not attach"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "denied.txt"), []byte("do not attach"), 0o644))
 	approval := tools.NewApprovalManager(tools.NewToolPermissions())
 	prompted := false
 	approval.PromptUIFunc = func(string, bool, bool, string) (tools.ApprovalResult, error) {
@@ -895,9 +874,7 @@ func TestDeniedMentionDoesNotPromptOrBlockSending(t *testing.T) {
 
 func TestStreamingSteeringGetsSubmitTimeMentionContext(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("steering attachment"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "note.txt"), []byte("steering attachment"), 0o644))
 	m := newTestChatModel(false)
 	m.mentionRoot = root
 	m.streaming = true
@@ -924,9 +901,7 @@ func TestStreamingSteeringGetsSubmitTimeMentionContext(t *testing.T) {
 
 func TestStreamingSteeringGetsAgentDelegationBeforeEagerFileContext(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("steering eager body"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "note.txt"), []byte("steering eager body"), 0o644))
 	m := newTestChatModel(false)
 	m.mentionRoot = root
 	m.agentMentionCapability = &fakeAgentMentionCapability{names: []string{"reviewer"}, denied: make(map[string]error)}
@@ -1021,9 +996,7 @@ func TestVisiblePastedAgentMentionPreservesDeliberateDelegation(t *testing.T) {
 func TestAtMentionsEnvironmentDisablesSubmitTimeFileAndAgentSemantics(t *testing.T) {
 	t.Setenv("TERM_LLM_AT_MENTIONS", "0")
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("hidden-file-sentinel"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "note.txt"), []byte("hidden-file-sentinel"), 0o644))
 	m := newTestChatModel(false)
 	m.mentionRoot = root
 	capability := &fakeAgentMentionCapability{names: []string{"reviewer"}, denied: map[string]error{"reviewer": errors.New("must not validate")}}

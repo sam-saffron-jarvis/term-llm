@@ -23,6 +23,8 @@ import (
 	"github.com/term-llm/term-llm/internal/live"
 	liveclassify "github.com/term-llm/term-llm/internal/live/classify"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 type recordingDecisionLog struct {
@@ -140,12 +142,8 @@ func TestPrepareLiveClassifySecuresExistingDiagnosticsDirectory(t *testing.T) {
 	dataHome := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dataHome)
 	diagnosticsDir := filepath.Join(dataHome, "term-llm", "diagnostics")
-	if err := os.MkdirAll(diagnosticsDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(diagnosticsDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(diagnosticsDir, 0o755))
+	must.NoErr(t, os.Chmod(diagnosticsDir, 0o755))
 	cfg := &config.Config{
 		Classify: config.ClassifyConfig{Providers: map[string]config.ClassifyProviderConfig{
 			"typesafe": {Type: "typesafe", APIKey: "test", Model: "jev-latest"},
@@ -156,23 +154,17 @@ func TestPrepareLiveClassifySecuresExistingDiagnosticsDirectory(t *testing.T) {
 	defer func() { newLiveClassifyBackend = old }()
 	newLiveClassifyBackend = func(backends.Connection) (classify.Backend, error) { return noOpClassifyClient{}, nil }
 	_, store, err := prepareLiveClassify(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if store == nil {
 		t.Fatal("decision store is nil")
 	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Close())
 	for path, want := range map[string]os.FileMode{
 		diagnosticsDir:                           0o700,
 		filepath.Join(diagnosticsDir, "live.db"): 0o600,
 	} {
 		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if got := info.Mode().Perm(); got != want {
 			t.Fatalf("%s mode = %o, want %o", path, got, want)
 		}
@@ -194,7 +186,7 @@ func TestPrepareLiveClassifyFailsAtStartupAndReloadWithoutResolvableProvider(t *
 func TestStartLiveControllerInstallsClassifyRouter(t *testing.T) {
 	srv := newTestServeServer()
 	srv.cfgRef = &config.Config{Live: classifyLiveConfig()}
-	srv.store = newSessionDirectoryTestStore(t)
+	srv.store = sessiontest.New(t)
 	createDirectorySession(t, srv.store, &session.Session{ID: "controller-classify", GeneratedShortTitle: "Controller classify"})
 	called := make(chan struct{}, 1)
 	srv.liveClassifier = liveDecisionClassifierFunc(func(context.Context, liveclassify.State) (liveclassify.Decision, error) {
@@ -206,9 +198,7 @@ func TestStartLiveControllerInstallsClassifyRouter(t *testing.T) {
 	})
 	provider := &stubLiveSession{events: make(chan live.Event, 8), closed: make(chan struct{})}
 	record := newLiveSession("classify-controller", "controller-classify")
-	if err := srv.registerLiveSession(record); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.registerLiveSession(record))
 	if !srv.startLiveController(record, provider) {
 		t.Fatal("controller did not start")
 	}
@@ -273,7 +263,7 @@ func TestLiveClassifyRouterPhaseOneActions(t *testing.T) {
 }
 
 func TestLiveClassifyStatusIncludesRunningSessionAndJobs(t *testing.T) {
-	store := newSessionDirectoryTestStore(t)
+	store := sessiontest.New(t)
 	createDirectorySession(t, store, &session.Session{ID: "status-running", GeneratedShortTitle: "Active voice work"})
 	srv := newTestServeServer()
 	srv.store = store
@@ -307,13 +297,9 @@ func TestLiveClassifyStatusIncludesRunningSessionAndJobs(t *testing.T) {
 		Name: "recent report", Enabled: true, RunnerType: jobsV2RunnerProgram,
 		RunnerConfig: json.RawMessage(`{"command":"true"}`), TriggerType: jobsV2TriggerManual, TriggerConfig: json.RawMessage(`{}`),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	recentRun, err := jobs.TriggerJob(recentJob.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	completed := waitJobsV2HostCompletion(t, completions)
 	if completed.ID != recentRun.ID {
 		t.Fatalf("completed run ID = %q, want %q", completed.ID, recentRun.ID)
@@ -322,12 +308,8 @@ func TestLiveClassifyStatusIncludesRunningSessionAndJobs(t *testing.T) {
 		Name: "active backup", Enabled: true, RunnerType: jobsV2RunnerProgram,
 		RunnerConfig: json.RawMessage(`{"command":"true"}`), TriggerType: jobsV2TriggerManual, TriggerConfig: json.RawMessage(`{}`),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := jobs.TriggerJob(activeJob.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(jobs.TriggerJob(activeJob.ID)))
 	select {
 	case <-activeStarted:
 	case <-time.After(2 * time.Second):
@@ -335,9 +317,7 @@ func TestLiveClassifyStatusIncludesRunningSessionAndJobs(t *testing.T) {
 	}
 
 	answer, err := srv.liveClassifyStatus(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, want := range []string{"Currently running:", "Active voice work", "active backup", "Recent:", "recent report succeeded"} {
 		if !strings.Contains(answer, want) {
 			t.Fatalf("status %q missing %q", answer, want)
@@ -346,19 +326,15 @@ func TestLiveClassifyStatusIncludesRunningSessionAndJobs(t *testing.T) {
 }
 
 func TestLiveClassifyStatusDegradesToSessionsWhenJobsUnavailable(t *testing.T) {
-	store := newSessionDirectoryTestStore(t)
+	store := sessiontest.New(t)
 	createDirectorySession(t, store, &session.Session{ID: "status-session-only", GeneratedShortTitle: "Session fallback"})
 	jobs := newJobsV2HostManager(t, 0, map[jobsV2RunnerType]jobsV2Runner{}, nil)
-	if err := jobs.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, jobs.Close())
 	srv := newTestServeServer()
 	srv.store = store
 	srv.jobsV2 = jobs
 	answer, err := srv.liveClassifyStatus(context.Background())
-	if err != nil {
-		t.Fatalf("status failed instead of degrading: %v", err)
-	}
+	must.NoErr(t, err, "status failed instead of degrading")
 	if !strings.Contains(answer, "Session fallback") {
 		t.Fatalf("sessions-only status = %q", answer)
 	}
@@ -399,17 +375,11 @@ func TestLiveClassifyRouterFailuresPreserveOriginalInput(t *testing.T) {
 func TestLiveClassifyRouterSlowDecisionWriterNeverBlocksRouting(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "live.db")
 	decisions, err := liveclassify.OpenDecisionStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	locker, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer locker.Close()
-	if _, err := locker.Exec("BEGIN IMMEDIATE"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(locker.Exec("BEGIN IMMEDIATE")))
 	router, _, _, cleanup := newLiveClassifyRouterHarness(t, liveClassifyResponse(liveclassify.IntentSteer, 0.99, 0))
 	defer cleanup()
 	router.Decisions = decisions
@@ -423,27 +393,17 @@ func TestLiveClassifyRouterSlowDecisionWriterNeverBlocksRouting(t *testing.T) {
 			t.Fatalf("Route blocked on decision writer for %v", elapsed)
 		}
 	}
-	if _, err := locker.Exec("ROLLBACK"); err != nil {
-		t.Fatal(err)
-	}
-	if err := decisions.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(locker.Exec("ROLLBACK")))
+	must.NoErr(t, decisions.Close())
 }
 
 func TestLiveClassifyRouterDecisionInsertFailureLeavesResultUntouched(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "live.db")
 	decisions, err := liveclassify.OpenDecisionStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec("DROP TABLE route_decisions"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(db.Exec("DROP TABLE route_decisions")))
 	_ = db.Close()
 	router, _, _, cleanup := newLiveClassifyRouterHarness(t, liveClassifyResponse(liveclassify.IntentSteer, 0.99, 0))
 	defer cleanup()
@@ -453,9 +413,7 @@ func TestLiveClassifyRouterDecisionInsertFailureLeavesResultUntouched(t *testing
 	if routeErr != nil || result.Handled || result.Input != original {
 		t.Fatalf("result = %+v, err = %v", result, routeErr)
 	}
-	if err := decisions.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, decisions.Close())
 }
 
 func TestLiveClassifyRouterLogStateFalseStoresOnlyErrorCategories(t *testing.T) {
@@ -504,18 +462,12 @@ func TestLiveClassifyRouterLogStateFalseStoresOnlyErrorCategories(t *testing.T) 
 			defer cleanup()
 			srv.cfgRef.Live.Classify.LogState = false
 			current, err := srv.store.Get(context.Background(), "source")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			current.GeneratedShortTitle = titleMarker
-			if err := srv.store.Update(context.Background(), current); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, srv.store.Update(context.Background(), current))
 			decisionsPath := filepath.Join(t.TempDir(), "live.db")
 			decisions, err := liveclassify.OpenDecisionStore(decisionsPath)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			router.Decisions = decisions
 			router.Classifier = tc.classifier
 			if tc.resolver != nil {
@@ -525,13 +477,9 @@ func TestLiveClassifyRouterLogStateFalseStoresOnlyErrorCategories(t *testing.T) 
 			if err != nil || result.Handled || result.Input != messageMarker {
 				t.Fatalf("result = %+v, err = %v", result, err)
 			}
-			if err := decisions.Close(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, decisions.Close())
 			reader, err := liveclassify.OpenDecisionStoreReadOnly(decisionsPath)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer reader.Close()
 			stored, err := reader.List(context.Background(), time.Time{}, 10)
 			if err != nil || len(stored) != 1 {
@@ -583,9 +531,7 @@ func TestLiveClassifyRouterLengthSkipAvoidsSessionStore(t *testing.T) {
 func TestLiveClassifyRouterNewSessionFailureFailsOpenOriginalInput(t *testing.T) {
 	router, srv, _, cleanup := newLiveClassifyRouterHarness(t, liveClassifyResponse(liveclassify.IntentNewSession, 0.99, 0))
 	defer cleanup()
-	if err := srv.store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.store.Close())
 	const original = "start a fresh conversation"
 	result, err := router.Route(context.Background(), live.RouteRequest{Input: original})
 	if err != nil || result.Handled || result.Input != original {
@@ -607,9 +553,7 @@ func TestLiveClassifyRouterLogsDecisionsAndHonoursLogState(t *testing.T) {
 		t.Fatalf("decision row = %+v", row)
 	}
 	srv.cfgRef.Live.Classify.LogState = false
-	if _, err := router.Route(context.Background(), live.RouteRequest{Input: "fix it again"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(router.Route(context.Background(), live.RouteRequest{Input: "fix it again"})))
 	if row := logRows.last(); len(row.StateJSON) != 0 || len(row.Probabilities) == 0 {
 		t.Fatalf("log_state=false row = %+v", row)
 	}
@@ -637,15 +581,13 @@ func newLiveClassifyRouterHarnessWithDelay(t *testing.T, body string, delay, tim
 		timeout = time.Second
 	}
 	classifier, closeHTTP := testLiveClassifier(t, body, delay, timeout)
-	store := newSessionDirectoryTestStore(t)
+	store := sessiontest.New(t)
 	createDirectorySession(t, store, &session.Session{ID: "source", GeneratedShortTitle: "Source"})
 	srv := newTestServeServer()
 	srv.store = store
 	srv.cfgRef = &config.Config{Live: classifyLiveConfig()}
 	record := newLiveSession("live-classify", "source")
-	if err := srv.registerLiveSession(record); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.registerLiveSession(record))
 	return livecontrol.NewClassifyRouter(liveControlHost{srv, record}, classifier, nil), srv, record, closeHTTP
 }
 

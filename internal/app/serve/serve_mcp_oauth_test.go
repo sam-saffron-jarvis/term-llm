@@ -16,6 +16,9 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/mcp"
 	mcpoauth "github.com/term-llm/term-llm/internal/mcp/oauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"golang.org/x/oauth2"
 )
 
@@ -23,16 +26,11 @@ func TestServeMCPOAuthRoutesProtectFlowButNotStateGatedCallback(t *testing.T) {
 	s := &serveServer{cfg: serveServerConfig{basePath: "/ui", requireAuth: true, token: "serve-token"}}
 	handler := s.httpHandler()
 
-	flowReq := httptest.NewRequest("GET", "http://example.test/ui/v1/mcp/oauth/flows/unknown", nil)
-	flowRec := httptest.NewRecorder()
-	handler.ServeHTTP(flowRec, flowReq)
-	if flowRec.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated flow status = %d, want 401", flowRec.Code)
-	}
+	flowRec := webtest.Serve(handler.ServeHTTP, httptest.NewRequest("GET", "http://example.test/ui/v1/mcp/oauth/flows/unknown", nil))
+	webtest.Status(t, flowRec, http.StatusUnauthorized, "unauthenticated flow")
 
 	callbackReq := httptest.NewRequest("GET", "http://hostile.test/ui/v1/mcp/oauth/callback?state=invalid&code=secret-code&redirect_uri=https://evil.example", nil)
-	callbackRec := httptest.NewRecorder()
-	handler.ServeHTTP(callbackRec, callbackReq)
+	callbackRec := webtest.Serve(handler.ServeHTTP, callbackReq)
 	if callbackRec.Code != http.StatusBadRequest {
 		t.Fatalf("state-gated callback status = %d, want 400 (not auth rejection)", callbackRec.Code)
 	}
@@ -42,8 +40,7 @@ func TestServeMCPOAuthRoutesProtectFlowButNotStateGatedCallback(t *testing.T) {
 		t.Fatal("callback reflected request secrets")
 	}
 
-	wrongMethod := httptest.NewRecorder()
-	handler.ServeHTTP(wrongMethod, httptest.NewRequest(http.MethodPost, "/ui/v1/mcp/oauth/callback", nil))
+	wrongMethod := webtest.Serve(handler.ServeHTTP, httptest.NewRequest(http.MethodPost, "/ui/v1/mcp/oauth/callback", nil))
 	if wrongMethod.Code != http.StatusMethodNotAllowed || wrongMethod.Header().Get("Allow") != http.MethodGet {
 		t.Fatalf("callback status = %d, Allow = %q; want 405 and GET", wrongMethod.Code, wrongMethod.Header().Get("Allow"))
 	}
@@ -83,9 +80,7 @@ func TestServeMCPOAuthCallbackURL(t *testing.T) {
 				r.TLS = &tls.ConnectionState{}
 			}
 			got, err := s.mcpHTTP().OAuthCallbackURL(r)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if got != tt.want {
 				t.Fatalf("callback URL = %q, want %q", got, tt.want)
 			}
@@ -128,13 +123,8 @@ func patchServeMCPOAuthSelection(t *testing.T, srv *serveServer, sessionID strin
 	if selected {
 		body = `{"enabled":["protected"]}`
 	}
-	req := httptest.NewRequest(http.MethodPatch, "/v1/sessions/"+sessionID+"/mcp", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("selection status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSessionByID, webtest.JSON(http.MethodPatch, "/v1/sessions/"+sessionID+"/mcp", body))
+	webtest.Status(t, rr, http.StatusOK, "selection")
 }
 
 func TestServeMCPOAuthCompletionReconnectsSelectedServer(t *testing.T) {
@@ -180,12 +170,10 @@ func TestServeMCPOAuthCompletionReconnectsSelectedServer(t *testing.T) {
 			server = httptest.NewServer(mux)
 			t.Cleanup(server.Close)
 			writeServeMCPConfig(t, map[string]mcp.ServerConfig{"protected": {URL: server.URL + "/mcp", OAuth: &mcp.OAuthConfig{ClientID: "registered-client"}}})
-			store := newServeMCPTestStore(t)
+			store := sessiontest.Open(t, ":memory:")
 			srv, _ := newServeMCPHandlerTestServer(t, store)
 			rt, err := srv.metadataRuntime(t.Context(), "sess_oauth_completion")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			rt.toolDiscovery.Mode = tc.mode
 			patchServeMCPOAuthSelection(t, srv, "sess_oauth_completion", tc.initial)
 			if _, attached := rt.engine.ToolDiscoveryDiagnostics(""); !attached {
@@ -194,30 +182,21 @@ func TestServeMCPOAuthCompletionReconnectsSelectedServer(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			flow, err := rt.mcpManager.StartOAuth(ctx, "protected", mcp.OAuthStartOptions{RedirectURL: "http://127.0.0.1/callback", SkipReconnect: true})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			u, err := url.Parse(flow.AuthorizationURL)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			patchServeMCPOAuthSelection(t, srv, "sess_oauth_completion", tc.final)
 			query := url.Values{"state": {u.Query().Get("state")}, "code": {"test-code"}}
 			callback := func(rawQuery string) *httptest.ResponseRecorder {
 				r := httptest.NewRequest(http.MethodGet, "/v1/mcp/oauth/callback", nil)
 				r.URL.RawQuery = rawQuery
-				rec := httptest.NewRecorder()
-				srv.mcpHTTP().OAuthCallback(rec, r)
+				rec := webtest.Serve(srv.mcpHTTP().OAuthCallback, r)
 				assertServeMCPOAuthCallbackHeaders(t, rec)
 				return rec
 			}
 			rawQuery := query.Encode()
-			if rec := callback(rawQuery + "&code=test-code"); rec.Code != http.StatusBadRequest {
-				t.Fatalf("ambiguous callback status = %d, want 400", rec.Code)
-			}
-			if rec := callback(rawQuery); rec.Code != http.StatusOK {
-				t.Fatalf("valid callback after rejection status = %d, want 200", rec.Code)
-			}
+			webtest.Status(t, callback(rawQuery+"&code=test-code"), http.StatusBadRequest, "ambiguous callback")
+			webtest.Status(t, callback(rawQuery), http.StatusOK, "valid callback after rejection")
 			coordinator := mcpoauth.DefaultCoordinator()
 			completed, err := coordinator.Wait(ctx, flow.ID)
 			if err != nil || completed == nil || completed.State != mcpoauth.FlowSucceeded {
@@ -264,9 +243,7 @@ func TestServeMCPOAuthCompletionReconnectsSelectedServer(t *testing.T) {
 						t.Fatalf("reconnected tools=%v", tools)
 					}
 					tool := waitForServeMCPTool(t, rt, "protected__greet")
-					if _, err := tool.Execute(ctx, nil); err != nil {
-						t.Fatalf("reconnected tool call: %v", err)
-					}
+					must.NoErr(t, must.ErrOf(tool.Execute(ctx, nil)), "reconnected tool call")
 					return
 				case <-ctx.Done():
 					t.Fatal("selected server did not reconnect after sign-in")
@@ -293,9 +270,7 @@ func TestServeMCPEnsurePicksUpExternalSignIn(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path, err := mcpoauth.DefaultStorePath()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var requests atomic.Int32
 			server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "protected", Version: "1"}, nil)
 			sdkmcp.AddTool(server, &sdkmcp.Tool{Name: "greet"}, func(context.Context, *sdkmcp.CallToolRequest, struct{}) (*sdkmcp.CallToolResult, any, error) {
@@ -318,7 +293,7 @@ func TestServeMCPEnsurePicksUpExternalSignIn(t *testing.T) {
 			t.Cleanup(httpServer.Close)
 			endpoint := httpServer.URL + "/mcp"
 			writeServeMCPConfig(t, map[string]mcp.ServerConfig{"protected": {URL: endpoint}})
-			store := newServeMCPTestStore(t)
+			store := sessiontest.Open(t, ":memory:")
 			srv, created := newServeMCPHandlerTestServer(t, store)
 			patchServeMCPOAuthSelection(t, srv, "sess_external_sign_in", true)
 			rt := *created
@@ -335,18 +310,12 @@ func TestServeMCPEnsurePicksUpExternalSignIn(t *testing.T) {
 			_, err = grantStore.Update(endpoint, func(*mcpoauth.Session) (*mcpoauth.Session, error) {
 				return &mcpoauth.Session{Endpoint: endpoint, Config: mcpoauth.OAuth2Config{ClientID: "client", Endpoint: oauth2.Endpoint{TokenURL: httpServer.URL + "/token"}}, Token: &oauth2.Token{AccessToken: "external", RefreshToken: refresh, Expiry: expiry}}, nil
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if tc.retry {
 				handler, err := mcpoauth.DefaultCoordinator().Handler(endpoint, mcpoauth.Options{HTTPClient: httpServer.Client()})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				source, err := handler.TokenSource(t.Context())
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if _, err := source.Token(); err == nil {
 					t.Fatal("expected refresh failure")
 				}
@@ -357,9 +326,7 @@ func TestServeMCPEnsurePicksUpExternalSignIn(t *testing.T) {
 			before := requests.Load()
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			if err := srv.ensureRuntimeMCPForSession(ctx, "sess_external_sign_in", rt); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, srv.ensureRuntimeMCPForSession(ctx, "sess_external_sign_in", rt))
 			if tc.wantState != mcpoauth.AuthSignedIn {
 				if got := requests.Load(); got != before {
 					t.Fatalf("non-signed-in grant triggered reconnect: %d -> %d", before, got)
@@ -374,9 +341,7 @@ func TestServeMCPEnsurePicksUpExternalSignIn(t *testing.T) {
 					t.Fatalf("rejected external grant status=%s", status)
 				}
 				before = requests.Load()
-				if err := srv.ensureRuntimeMCPForSession(ctx, "sess_external_sign_in", rt); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, srv.ensureRuntimeMCPForSession(ctx, "sess_external_sign_in", rt))
 				if got := requests.Load(); got != before {
 					t.Fatalf("rejected grant retried per request: %d -> %d", before, got)
 				}
@@ -386,9 +351,7 @@ func TestServeMCPEnsurePicksUpExternalSignIn(t *testing.T) {
 				t.Fatalf("external sign-in status=%s", status)
 			}
 			tool := waitForServeMCPTool(t, rt, "protected__greet")
-			if _, err := tool.Execute(ctx, nil); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(tool.Execute(ctx, nil)))
 		})
 	}
 }
@@ -397,9 +360,7 @@ func TestServeMCPInsufficientScopeDoesNotRestartUnchangedGrant(t *testing.T) {
 	for _, noExpiry := range []bool{false, true} {
 		t.Run(fmt.Sprintf("no expiry=%v", noExpiry), func(t *testing.T) {
 			path, err := mcpoauth.DefaultStorePath()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var requests atomic.Int32
 			server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "scoped", Version: "1"}, nil)
 			sdkmcp.AddTool(server, &sdkmcp.Tool{Name: "greet"}, func(context.Context, *sdkmcp.CallToolRequest, struct{}) (*sdkmcp.CallToolResult, any, error) {
@@ -424,11 +385,9 @@ func TestServeMCPInsufficientScopeDoesNotRestartUnchangedGrant(t *testing.T) {
 			_, err = store.Update(httpServer.URL, func(*mcpoauth.Session) (*mcpoauth.Session, error) {
 				return &mcpoauth.Session{Endpoint: httpServer.URL, Config: mcpoauth.OAuth2Config{ClientID: "client"}, Token: &oauth2.Token{AccessToken: "limited", Expiry: expiry}}, nil
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			writeServeMCPConfig(t, map[string]mcp.ServerConfig{"protected": {URL: httpServer.URL}})
-			srv, created := newServeMCPHandlerTestServer(t, newServeMCPTestStore(t))
+			srv, created := newServeMCPHandlerTestServer(t, sessiontest.Open(t, ":memory:"))
 			patchServeMCPOAuthSelection(t, srv, "sess_scope_step_up", true)
 			rt := *created
 			if rt.mcpManager.AuthStatuses()["protected"].State != mcpoauth.AuthSignedIn {
@@ -436,9 +395,7 @@ func TestServeMCPInsufficientScopeDoesNotRestartUnchangedGrant(t *testing.T) {
 			}
 			before := requests.Load()
 			for range 3 {
-				if err := srv.ensureRuntimeMCPForSession(t.Context(), "sess_scope_step_up", rt); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, srv.ensureRuntimeMCPForSession(t.Context(), "sess_scope_step_up", rt))
 			}
 			if got := requests.Load(); got != before {
 				t.Errorf("unchanged insufficient-scope grant restarted per request: %d -> %d", before, got)
@@ -448,12 +405,8 @@ func TestServeMCPInsufficientScopeDoesNotRestartUnchangedGrant(t *testing.T) {
 				current.Token.AccessToken = "broader"
 				return current, nil
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := srv.ensureRuntimeMCPForSession(t.Context(), "sess_scope_step_up", rt); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
+			must.NoErr(t, srv.ensureRuntimeMCPForSession(t.Context(), "sess_scope_step_up", rt))
 			if status, _ := rt.mcpManager.ServerStatus("protected"); status != mcp.StatusReady {
 				t.Fatalf("new grant did not reconnect: %s", status)
 			}

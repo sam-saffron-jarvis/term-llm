@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestOpenAISidebandUsesPublicURLAndBearerAuth(t *testing.T) {
@@ -36,9 +38,7 @@ func TestOpenAISidebandUsesPublicURLAndBearerAuth(t *testing.T) {
 		CallID:  "rtc_abc/unsafe?",
 		APIKey:  "sk-public",
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer channel.Close()
 
 	event := receiveEvent(t, channel.Events())
@@ -84,9 +84,7 @@ func TestOpenAILiveSidebandUsesAttachURLBearerAuthAndLiveParser(t *testing.T) {
 		ParseEvent: parseOpenAILiveEvent,
 		Protocol:   "GPT-Live",
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer channel.Close()
 
 	event := receiveEvent(t, channel.Events())
@@ -130,9 +128,7 @@ func TestOpenAISidebandReconnectsAndSends(t *testing.T) {
 		APIKey:         "key",
 		InitialBackoff: 5 * time.Millisecond,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer channel.Close()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -146,9 +142,7 @@ func TestOpenAISidebandReconnectsAndSends(t *testing.T) {
 		case <-time.After(time.Millisecond):
 		}
 	}
-	if err := channel.Send(ctx, openAIClientEvent{Type: "response.create"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, channel.Send(ctx, openAIClientEvent{Type: "response.create"}))
 	select {
 	case payload := <-received:
 		if !strings.Contains(payload, `"response.create"`) {
@@ -188,16 +182,12 @@ func TestDialOpenAISidebandClassifiesHandshakeFailures(t *testing.T) {
 
 func TestOpenAISidebandURLValidation(t *testing.T) {
 	got, err := openAISidebandURL("https://api.openai.com/v1/", "rtc_1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got != "wss://api.openai.com/v1/realtime?call_id=rtc_1" {
 		t.Fatalf("URL = %q", got)
 	}
 	liveURL, err := openAILiveSidebandURL("https://api.openai.com/v1/", "live_1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if liveURL != "wss://api.openai.com/v1/live/sessions/live_1/attach" {
 		t.Fatalf("Live URL = %q", liveURL)
 	}

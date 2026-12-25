@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/pairing"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestEncodeQR(t *testing.T) {
@@ -23,21 +24,15 @@ func TestEncodeQR(t *testing.T) {
 		InvitationCapability: "test-capability",
 	}
 	dataURL, err := encodeQR(link.String())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	encoded, ok := strings.CutPrefix(dataURL, "data:image/png;base64,")
 	if !ok {
 		t.Fatal("QR is not a PNG data URL")
 	}
 	data, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	img, err := png.Decode(bytes.NewReader(data))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if bounds := img.Bounds(); bounds.Dx() != 256 || bounds.Dy() != 256 {
 		t.Fatalf("QR dimensions = %v, want 256x256", bounds)
 	}

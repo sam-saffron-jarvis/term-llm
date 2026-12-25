@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type fakeRunner struct {
@@ -61,19 +63,13 @@ func (f *fakeRunner) Output(ctx context.Context, name string, args []string, opt
 func writeComposeForDockerTest(t *testing.T, name string, body string) string {
 	t.Helper()
 	dir, err := ContainerDir(name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(dir, 0o755))
 	path := filepath.Join(dir, "compose.yaml")
 	if body == "" {
 		body = "services:\n  app:\n    image: alpine\n"
 	}
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(body), 0o644))
 	return dir
 }
 
@@ -88,9 +84,7 @@ func TestDockerPSDisablesSizeQueries(t *testing.T) {
 	output := []byte(`{"Names":"box","State":"running","Status":"Up","Labels":"org.term-llm.contain=true"}`)
 	r := &fakeRunner{output: output}
 	got, err := DockerPS(context.Background(), r, io.Discard)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := []string{"ps", "-a", "--size=false", "--filter", "label=org.term-llm.contain=true", "--format", "{{json .}}"}
 	if r.name != "docker" || !reflect.DeepEqual(r.args, want) {
 		t.Fatalf("command = %q %q, want docker %q", r.name, r.args, want)
@@ -135,9 +129,7 @@ services:
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			r := &fakeRunner{}
-			if err := tc.run(r); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, tc.run(r))
 			if r.name != "docker" {
 				t.Fatalf("name = %q", r.name)
 			}
@@ -167,27 +159,21 @@ services:
 	base := []string{"compose", "-f", compose, "--project-directory", dir, "-p", "term-llm-contain-labelbox"}
 
 	r := &fakeRunner{}
-	if err := Exec(context.Background(), r, "labelbox", []string{"id", "-un"}, nil, io.Discard, io.Discard); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Exec(context.Background(), r, "labelbox", []string{"id", "-un"}, nil, io.Discard, io.Discard))
 	want := append(append([]string{}, base...), "exec", "--user", "appuser", "web", "id", "-un")
 	if !reflect.DeepEqual(r.args, want) {
 		t.Fatalf("exec args = %#v\nwant %#v", r.args, want)
 	}
 
 	r = &fakeRunner{}
-	if err := Shell(context.Background(), r, "labelbox", nil, io.Discard, io.Discard); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Shell(context.Background(), r, "labelbox", nil, io.Discard, io.Discard))
 	want = append(append([]string{}, base...), "exec", "--user", "appuser", "web", "/bin/bash")
 	if !reflect.DeepEqual(r.args, want) {
 		t.Fatalf("args = %#v\nwant %#v", r.args, want)
 	}
 
 	r = &fakeRunner{}
-	if err := ShellWithOptions(context.Background(), r, "labelbox", ShellOptions{User: "root"}, nil, io.Discard, io.Discard); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ShellWithOptions(context.Background(), r, "labelbox", ShellOptions{User: "root"}, nil, io.Discard, io.Discard))
 	want = append(append([]string{}, base...), "exec", "--user", "root", "web", "/bin/bash")
 	if !reflect.DeepEqual(r.args, want) {
 		t.Fatalf("override args = %#v\nwant %#v", r.args, want)
@@ -211,18 +197,14 @@ services:
 	base := []string{"compose", "-f", compose, "--project-directory", dir, "-p", "term-llm-contain-homebox"}
 
 	r := &fakeRunner{}
-	if err := Shell(context.Background(), r, "homebox", nil, io.Discard, io.Discard); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Shell(context.Background(), r, "homebox", nil, io.Discard, io.Discard))
 	want := append(append([]string{}, base...), "exec", "--user", "agent", "--workdir", "/home/agent", "-e", "HOME=/home/agent", "-e", "USER=agent", "-e", "LOGNAME=agent", "web", "/bin/zsh")
 	if !reflect.DeepEqual(r.args, want) {
 		t.Fatalf("shell args = %#v\nwant %#v", r.args, want)
 	}
 
 	r = &fakeRunner{}
-	if err := Exec(context.Background(), r, "homebox", []string{"pwd"}, nil, io.Discard, io.Discard); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Exec(context.Background(), r, "homebox", []string{"pwd"}, nil, io.Discard, io.Discard))
 	want = append(append([]string{}, base...), "exec", "--user", "agent", "--workdir", "/home/agent", "-e", "HOME=/home/agent", "-e", "USER=agent", "-e", "LOGNAME=agent", "web", "pwd")
 	if !reflect.DeepEqual(r.args, want) {
 		t.Fatalf("exec args = %#v\nwant %#v", r.args, want)
@@ -246,18 +228,14 @@ services:
 	base := []string{"compose", "-f", compose, "--project-directory", dir, "-p", "term-llm-contain-box", "exec", "-e", "TERM=xterm-kitty", "-e", "COLORTERM=truecolor", "-e", "FORCE_COLOR=3", "web"}
 
 	r := &fakeRunner{}
-	if err := Exec(context.Background(), r, "box", []string{"printf", "hi"}, nil, io.Discard, io.Discard); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Exec(context.Background(), r, "box", []string{"printf", "hi"}, nil, io.Discard, io.Discard))
 	want := append(append([]string{}, base...), "printf", "hi")
 	if !reflect.DeepEqual(r.args, want) {
 		t.Fatalf("exec args = %#v\nwant %#v", r.args, want)
 	}
 
 	r = &fakeRunner{}
-	if err := Shell(context.Background(), r, "box", nil, io.Discard, io.Discard); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Shell(context.Background(), r, "box", nil, io.Discard, io.Discard))
 	want = append(append([]string{}, base...), "/bin/zsh")
 	if !reflect.DeepEqual(r.args, want) {
 		t.Fatalf("shell args = %#v\nwant %#v", r.args, want)
@@ -278,9 +256,7 @@ services:
 	base := []string{"compose", "-f", compose, "--project-directory", dir, "-p", "term-llm-contain-box"}
 
 	r := &fakeRunner{outputs: [][]byte{[]byte("container123\n"), []byte("127.0.0.1\n")}}
-	if err := Exec(context.Background(), r, "box", []string{"true"}, nil, io.Discard, io.Discard); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Exec(context.Background(), r, "box", []string{"true"}, nil, io.Discard, io.Discard))
 	want := append(append([]string{}, base...), "exec", "web", "true")
 	if !reflect.DeepEqual(r.args, want) {
 		t.Fatalf("args without opt-in = %#v\nwant %#v", r.args, want)
@@ -288,9 +264,7 @@ services:
 
 	t.Setenv(containPrimarySelectionProxyEnableEnv, "1")
 	r = &fakeRunner{outputs: [][]byte{[]byte("container123\n"), []byte("127.0.0.1\n")}}
-	if err := Exec(context.Background(), r, "box", []string{"true"}, nil, io.Discard, io.Discard); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Exec(context.Background(), r, "box", []string{"true"}, nil, io.Discard, io.Discard))
 	args := strings.Join(r.args, "\x00")
 	if !strings.Contains(args, containPrimarySelectionURLEnv+"=http://127.0.0.1:") {
 		t.Fatalf("proxy URL env not injected when opted in: %#v", r.args)
@@ -308,9 +282,7 @@ func TestStartUsesComposeUpRegardlessOfExistingContainers(t *testing.T) {
 			compose := filepath.Join(dir, "compose.yaml")
 			base := []string{"docker", "compose", "-f", compose, "--project-directory", dir, "-p", "term-llm-contain-box"}
 			runner := &fakeRunner{output: []byte(output)}
-			if err := Start(context.Background(), runner, "box", io.Discard, io.Discard); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, Start(context.Background(), runner, "box", io.Discard, io.Discard))
 			wantOutputs := [][]string{append(append([]string{}, base...), "ps", "--all", "-q")}
 			if !reflect.DeepEqual(runner.outputsRun, wantOutputs) {
 				t.Fatalf("outputs = %#v\nwant %#v", runner.outputsRun, wantOutputs)
@@ -329,9 +301,7 @@ func TestRemoveCommandDownsVolumesAndDeletesWorkspace(t *testing.T) {
 	compose := filepath.Join(dir, "compose.yaml")
 	base := []string{"docker", "compose", "-f", compose, "--project-directory", dir, "-p", "term-llm-contain-box"}
 	r := &fakeRunner{}
-	if err := Remove(context.Background(), r, "box", io.Discard, io.Discard); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Remove(context.Background(), r, "box", io.Discard, io.Discard))
 	want := [][]string{
 		append(append([]string{}, base...), "down", "--volumes", "--remove-orphans"),
 	}
@@ -346,16 +316,10 @@ func TestRemoveCommandDownsVolumesAndDeletesWorkspace(t *testing.T) {
 func TestRebuildSyncsManagedAgentImageBeforeDocker(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	agentDir, err := ImageDir("agent")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(agentDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(agentDir, 0o755))
 	dockerfile := filepath.Join(agentDir, "Dockerfile")
-	if err := os.WriteFile(dockerfile, []byte("FROM scratch\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(dockerfile, []byte("FROM scratch\n"), 0o644))
 
 	dir := writeComposeForDockerTest(t, "agentbox", `services:
   app:
@@ -366,13 +330,9 @@ func TestRebuildSyncsManagedAgentImageBeforeDocker(t *testing.T) {
 	compose := filepath.Join(dir, "compose.yaml")
 	base := []string{"docker", "compose", "-f", compose, "--project-directory", dir, "-p", "term-llm-contain-agentbox"}
 	r := &fakeRunner{}
-	if err := Rebuild(context.Background(), r, "agentbox", io.Discard, io.Discard); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Rebuild(context.Background(), r, "agentbox", io.Discard, io.Discard))
 	data, err := os.ReadFile(dockerfile)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(data), managedImageMarker) {
 		t.Fatalf("managed image was not synced before rebuild; Dockerfile = %s", data)
 	}
@@ -391,9 +351,7 @@ func TestRebuildCommand(t *testing.T) {
 	compose := filepath.Join(dir, "compose.yaml")
 	base := []string{"docker", "compose", "-f", compose, "--project-directory", dir, "-p", "term-llm-contain-box"}
 	r := &fakeRunner{}
-	if err := Rebuild(context.Background(), r, "box", io.Discard, io.Discard); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Rebuild(context.Background(), r, "box", io.Discard, io.Discard))
 	want := [][]string{
 		append(append([]string{}, base...), "build", "--pull", "--no-cache"),
 		append(append([]string{}, base...), "up", "-d", "--force-recreate"),
@@ -409,13 +367,9 @@ func TestExecRecipeCopiesFilesBeforeCommand(t *testing.T) {
 	clearConsoleEnvForContainTest(t)
 
 	configDir := filepath.Join(tempHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755))
 	oauthPayload := []byte(`{"access_token":"abc","refresh_token":"xyz"}`)
-	if err := os.WriteFile(filepath.Join(configDir, "chatgpt_oauth.json"), oauthPayload, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "chatgpt_oauth.json"), oauthPayload, 0o600))
 
 	dir := writeComposeForDockerTest(t, "copybox", `x-term-llm:
   default_service: app
@@ -441,9 +395,7 @@ services:
 
 	r := &fakeRunner{}
 	var stderr strings.Builder
-	if err := Exec(context.Background(), r, "copybox", []string{"seed-chatgpt-auth"}, strings.NewReader("final stdin"), io.Discard, &stderr); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Exec(context.Background(), r, "copybox", []string{"seed-chatgpt-auth"}, strings.NewReader("final stdin"), io.Discard, &stderr))
 
 	if len(r.runs) != 2 {
 		t.Fatalf("runs = %#v, want copy then final exec", r.runs)
@@ -515,12 +467,8 @@ func TestExecRecipeCopyOnlyNoCommandUsesTrue(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", tempHome)
 	clearConsoleEnvForContainTest(t)
 	configDir := filepath.Join(tempHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(configDir, "copilot_oauth.json"), []byte(`{"access_token":"abc"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "copilot_oauth.json"), []byte(`{"access_token":"abc"}`), 0o600))
 	dir := writeComposeForDockerTest(t, "copyonly", `x-term-llm:
   default_service: app
   workspace: /home/agent
@@ -536,9 +484,7 @@ services:
 	compose := filepath.Join(dir, "compose.yaml")
 	base := []string{"docker", "compose", "-f", compose, "--project-directory", dir, "-p", "term-llm-contain-copyonly"}
 	r := &fakeRunner{}
-	if err := Exec(context.Background(), r, "copyonly", []string{"seed-copilot-auth"}, nil, io.Discard, io.Discard); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Exec(context.Background(), r, "copyonly", []string{"seed-copilot-auth"}, nil, io.Discard, io.Discard))
 	if len(r.runs) != 2 {
 		t.Fatalf("runs = %#v, want copy plus true command", r.runs)
 	}
@@ -553,12 +499,8 @@ func TestExecRecipeCopyFilesRejectsInvalidModeAndRelativeDestination(t *testing.
 	t.Setenv("XDG_CONFIG_HOME", tempHome)
 	clearConsoleEnvForContainTest(t)
 	configDir := filepath.Join(tempHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(configDir, "chatgpt_oauth.json"), []byte(`{"access_token":"abc"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "chatgpt_oauth.json"), []byte(`{"access_token":"abc"}`), 0o600))
 	tests := []struct {
 		name    string
 		copyYML string

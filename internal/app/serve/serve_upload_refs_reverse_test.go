@@ -27,6 +27,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Real reverse WebSocket Hub -> authenticated node routes -> engine -> scripted
@@ -125,16 +126,12 @@ func TestSixLargeUploadRefsThroughReverseHub(t *testing.T) {
 	}
 	wg.Wait()
 	for i, err := range uploadErrs {
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		t.Logf("original=original-%d.png bytes=%d upload_status=201", i+1, len(originals[i]))
 	}
 	makeBody := func(parts []map[string]any) []byte {
 		body, err := json.Marshal(map[string]any{"stream": true, "input": []any{map[string]any{"type": "message", "role": "user", "content": parts}}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return body
 	}
 	inlineBody := makeBody(inline)
@@ -151,14 +148,10 @@ func TestSixLargeUploadRefsThroughReverseHub(t *testing.T) {
 			r.Header.Set(responseServerInstanceHeader, instance)
 		}
 		resp, err := hubTS.Client().Do(r)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		reply, err := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return resp.StatusCode, resp.Header, reply
 	}
 	status, _, reply := send(inlineBody, "")
@@ -224,9 +217,7 @@ func TestSixLargeUploadRefsThroughReverseHub(t *testing.T) {
 	}
 	wg.Wait()
 	for _, err := range verifyErrs {
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	entries, err := os.ReadDir(uploads.Dir())
 	if err != nil || len(entries) != 6 {

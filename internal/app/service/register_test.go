@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/userservice"
 )
 
@@ -32,12 +33,8 @@ func TestRegisterOnly(t *testing.T) {
 			path := e.specPath(kind)
 			writeExisting := func(path string) {
 				t.Helper()
-				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte("existing"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0700))
+				must.NoErr(t, os.WriteFile(path, []byte("existing"), 0600))
 			}
 			if scenario == "existing plist" {
 				writeExisting(plist)
@@ -105,9 +102,7 @@ func TestRegisterOnly(t *testing.T) {
 				if readErr != nil || !strings.Contains(string(data), "<key>RunAtLoad</key><true/>") || !strings.Contains(out.String(), "service start web --no-enable") {
 					t.Fatalf("unexpected registration: %s / %v; output %s", data, readErr, &out)
 				}
-				if _, err := userservice.Load(path); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(userservice.Load(path)))
 			case "existing plist", "late plist":
 				if readErr != nil || string(data) != "existing" {
 					t.Fatalf("modified existing plist: %s / %v", data, readErr)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/providerhttp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const sofyaFixture = `{"query":"hello","answer":null,"results":[{"title":"Result 1","url":"https://example.com/1","content":"Page text 1","description":"Snippet 1","fetched":false},{"title":"No URL","url":"","description":"dropped"},{"title":"Result 2","url":"https://example.com/2","content":"Content fallback","description":null}],"search_depth":"snippets","credits_used":1}`
@@ -27,9 +28,7 @@ func newSofyaTestServer(t *testing.T, check func(r *http.Request, body sofyaRequ
 			t.Fatalf("Content-Type = %q, want application/json", got)
 		}
 		var body sofyaRequest
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Fatalf("decode body: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&body), "decode body")
 		check(r, body)
 		fmt.Fprint(w, sofyaFixture)
 	}))
@@ -51,9 +50,7 @@ func TestSofyaSearcherSearch(t *testing.T) {
 	searcher.client.Transport = recordingRewriteTransport{base: ts.Client().Transport, target: ts.URL, gotURL: &gotURL}
 
 	results, err := searcher.Search(context.Background(), "hello", 3)
-	if err != nil {
-		t.Fatalf("Search error = %v", err)
-	}
+	must.NoErr(t, err, "Search error")
 	if want := sofyaBaseURL + "/search"; gotURL != want {
 		t.Fatalf("url = %q, want %q", gotURL, want)
 	}
@@ -79,9 +76,7 @@ func TestSofyaSearcherMaxResults(t *testing.T) {
 		searcher.client.Transport = rewriteTransport{base: ts.Client().Transport, target: ts.URL}
 		results, err := searcher.Search(context.Background(), "hello", tc.in)
 		ts.Close()
-		if err != nil {
-			t.Fatalf("Search error = %v", err)
-		}
+		must.NoErr(t, err, "Search error")
 		if tc.in == 1 && len(results) != 1 {
 			t.Fatalf("len(results) = %d, want 1", len(results))
 		}
@@ -151,13 +146,9 @@ func TestSofyaFactoryCredentials(t *testing.T) {
 			cfg := &config.Config{}
 			cfg.Search.Provider = "sofya"
 			cfg.Search.Sofya.APIKey = tc.configured
-			if err := Available(cfg); err != nil {
-				t.Fatalf("Available() = %v", err)
-			}
+			must.NoErr(t, Available(cfg), "Available()")
 			s, err := NewSearcher(cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if got := s.(*SofyaSearcher).apiKey; got != tc.want {
 				t.Fatalf("apiKey = %q, want %q", got, tc.want)
 			}
@@ -169,9 +160,7 @@ func TestSofyaFactoryCredentialError(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Search.Provider = "sofya"
 	cfg.Search.Sofya.APIKey = "file://" + t.TempDir() + "/missing-key"
-	if err := Available(cfg); err != nil {
-		t.Fatalf("Available must not resolve credentials: %v", err)
-	}
+	must.NoErr(t, Available(cfg), "Available must not resolve credentials")
 	if _, err := NewSearcher(cfg); err == nil || !strings.Contains(err.Error(), "search.sofya.api_key") {
 		t.Fatalf("NewSearcher error = %v, want credential resolution error", err)
 	}
@@ -184,9 +173,7 @@ func TestSofyaSearcherLive(t *testing.T) {
 		t.Skip("set SOFYA_LIVE=1 and SOFYA_API_KEY to call the live API")
 	}
 	results, err := NewSofyaSearcher(os.Getenv("SOFYA_API_KEY"), nil).Search(context.Background(), "golang context package", 3)
-	if err != nil {
-		t.Fatalf("Search error = %v", err)
-	}
+	must.NoErr(t, err, "Search error")
 	if len(results) == 0 || !strings.HasPrefix(results[0].URL, "http") || results[0].Snippet == "" {
 		t.Fatalf("results = %+v", results)
 	}

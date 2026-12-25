@@ -3,7 +3,6 @@ package uploads
 import (
 	"bytes"
 	"encoding/binary"
-	"encoding/json"
 	"image"
 )
 
@@ -20,28 +19,6 @@ func ImageDisplayDimensions(raw []byte) (width, height int) {
 		width, height = height, width
 	}
 	return width, height
-}
-
-// UploadedImageDimensions accepts client dimensions only when they exactly
-// match the server-derived, EXIF-aware display dimensions.
-func UploadedImageDimensions(raw []byte, clientWidth, clientHeight int) (width, height int) {
-	width, height = ImageDisplayDimensions(raw)
-	if width <= 0 || height <= 0 {
-		return 0, 0
-	}
-	if clientWidth == width && clientHeight == height {
-		return clientWidth, clientHeight
-	}
-	return width, height
-}
-
-// JSONImageDimension decodes one positive platform-sized JSON image dimension.
-func JSONImageDimension(raw json.RawMessage) int {
-	var value int64
-	if len(raw) == 0 || json.Unmarshal(raw, &value) != nil || value <= 0 || value > int64(^uint(0)>>1) {
-		return 0
-	}
-	return int(value)
 }
 
 func jpegEXIFOrientation(raw []byte) int {

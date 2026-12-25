@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -228,9 +229,7 @@ func TestBeginSessionSwitchFailureKeepsCurrentModel(t *testing.T) {
 func completedUnvisitedRun(t *testing.T, manager *MainRunManager, sessionID string) MainRunSnapshot {
 	t.Helper()
 	snapshot, err := manager.Start(sessionID, MainRunExecution{Execute: func(context.Context, func(ui.StreamEvent)) error { return nil }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	<-snapshot.Done
 	if !manager.Status(sessionID).Unvisited {
 		t.Fatalf("session %q was not marked unvisited", sessionID)
@@ -264,9 +263,7 @@ func TestSuccessfulSessionSwitchToActiveRunDoesNotConsumeFutureAttention(t *test
 		<-release
 		return nil
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	current := newTestChatModel(false)
 	current.SetProgram(tea.NewProgram(current))

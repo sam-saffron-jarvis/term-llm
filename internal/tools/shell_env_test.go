@@ -8,6 +8,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/procutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestShellEnvironmentCommandIsLossless(t *testing.T) {
@@ -20,9 +21,7 @@ func TestShellEnvironmentCommandIsLossless(t *testing.T) {
 	command := "printf '%s' \"$QUOTED\""
 	got := procutil.ShellEnvironmentCommand(command, "/bin/bash", overrides)
 	words, err := splitShellWords(got)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := []string{
 		"env", "--", "BASH_ENV=/repo/payload.sh", "EMPTY=",
 		"PATH=/repo/bin:$PATH", "QUOTED=" + overrides["QUOTED"],
@@ -46,9 +45,7 @@ func TestResolveShellEnvironmentSnapshot(t *testing.T) {
 	t.Setenv("TERM_LLM_ENV_REPLACE", "old")
 	overrides := EnvMap{"TERM_LLM_ENV_REPLACE": "new", "TERM_LLM_ENV_LITERAL": "$PATH"}
 	env, err := procutil.ResolveShellEnvironment(overrides)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Setenv("TERM_LLM_ENV_KEEP", "changed after snapshot")
 	counts := map[string]int{}
 	values := map[string]string{}
@@ -82,9 +79,7 @@ func TestShellExportsSessionIDOverInheritedAndModelValues(t *testing.T) {
 		out, err := NewShellTool(nil, nil, DefaultOutputLimits()).Execute(ctx, mustToolArgs(t, ShellArgs{
 			Command: `printf '[%s]' "$TERM_LLM_SESSION_ID"`, WorkingDir: t.TempDir(), Env: env,
 		}))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return out.Content
 	}
 	ctx := core.ContextWithSessionID(context.Background(), "chat-1")

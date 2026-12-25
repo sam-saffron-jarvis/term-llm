@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type recoveryExecLog struct {
@@ -206,9 +207,7 @@ func TestEngineRecoveryBatchIdentity(t *testing.T) {
 			stream, err := e.Stream(context.Background(), core.Request{
 				Messages: []core.Message{core.UserText("go")}, Tools: tools, ToolMap: tc.toolMap, MaxTurns: 8,
 			})
-			if err != nil {
-				t.Fatalf("Stream() error = %v", err)
-			}
+			must.NoErr(t, err, "Stream() error")
 			defer stream.Close()
 
 			var retries int

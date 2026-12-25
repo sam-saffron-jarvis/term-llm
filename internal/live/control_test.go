@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // TestControlRejectionTextStatesTheReason is the whole retry channel for a request
@@ -33,15 +35,13 @@ func TestControlRejectionTextStatesTheReason(t *testing.T) {
 	}
 }
 
-// TestRefuseControlTagsAReasonForHosts pins the one thing a host cannot build for
-// itself: the refusal marker that keeps model-directed guidance off the browser's
-// error channel. The routing lane itself falls open rather than refusing, so the
-// header on RefuseControl has to stay honest about who uses it.
-func TestRefuseControlTagsAReasonForHosts(t *testing.T) {
+// TestRefuseControlTagsAReason pins the refusal marker that keeps model-directed
+// guidance off the browser's error channel.
+func TestRefuseControlTagsAReason(t *testing.T) {
 	reason := errors.New("the call is ending")
-	tagged := RefuseControl(reason)
+	tagged := refuseControl(reason)
 	if !isControlRefusal(tagged) {
-		t.Fatal("RefuseControl produced an error the controller reads as a failure")
+		t.Fatal("refuseControl produced an error the controller reads as a failure")
 	}
 	if tagged.Error() != reason.Error() {
 		t.Fatalf("refusal text = %q, want %q", tagged.Error(), reason.Error())
@@ -55,7 +55,5 @@ func TestRefuseControlTagsAReasonForHosts(t *testing.T) {
 	if got := controlRejectionText(tagged); !strings.Contains(got, reason.Error()) {
 		t.Fatalf("refusal did not reach the voice model with its reason: %q", got)
 	}
-	if got := refuseControl(nil); got != nil {
-		t.Fatalf("refusing nothing produced %v", got)
-	}
+	must.NoErr(t, refuseControl(nil), "refusing nothing produced")
 }

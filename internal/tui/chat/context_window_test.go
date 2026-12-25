@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -33,9 +34,7 @@ func streamWindowReading(t *testing.T, m *Model, p *mockprovider.MockProvider, r
 	t.Helper()
 	p.AddTurn(mockprovider.MockTurn{Text: "done", Context: &reading})
 	stream, err := m.engine.Stream(t.Context(), core.Request{Messages: []core.Message{core.UserText("hi")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for {
 		if _, err := stream.Recv(); err == io.EOF {
 			break
@@ -62,14 +61,10 @@ func TestTUIContextWindowStreamDoneSQLiteReopen(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")}
 			store, err := session.NewSQLiteStore(cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			s := reportedWindowSession()
 			s.ProviderKey, s.Model = tc.savedProvider, tc.savedModel
-			if err := store.Create(t.Context(), s); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(t.Context(), s))
 			p := mockprovider.NewMockProvider("claude-bin").WithCapabilities(core.Capabilities{ManagesOwnContext: true})
 			m := newReportedWindowChat(store, s, p, engine.NewEngine(p, nil), tc.activeModel)
 			reading := core.ContextUsage{UsedTokens: 634800, Window: 1000000}
@@ -79,18 +74,12 @@ func TestTUIContextWindowStreamDoneSQLiteReopen(t *testing.T) {
 			if m.sess.LastTotalTokens != reading.UsedTokens || m.sess.LastContextWindow != tc.wantWindow {
 				t.Errorf("stream done: in-memory estimate = %d/%d, want %d/%d", m.sess.LastTotalTokens, m.sess.LastContextWindow, reading.UsedTokens, tc.wantWindow)
 			}
-			if err := store.Close(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Close())
 			reopened, err := session.NewSQLiteStore(cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer reopened.Close()
 			saved, err := reopened.Get(t.Context(), s.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if saved.LastTotalTokens != reading.UsedTokens || saved.LastContextWindow != tc.wantWindow {
 				t.Errorf("reopened SQLite estimate = %d/%d, want %d/%d", saved.LastTotalTokens, saved.LastContextWindow, reading.UsedTokens, tc.wantWindow)
 			}

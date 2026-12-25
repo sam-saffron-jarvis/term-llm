@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/filetrack"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func executeTrackedShell(t *testing.T, recorder *fakeFileRecorder, dir, command string, affectedPaths ...string) {
@@ -37,13 +38,9 @@ func executeTrackedShellKind(t *testing.T, recorder *fakeFileRecorder, dir, comm
 	args, err := json.Marshal(ShellArgs{
 		Command: command, WorkingDir: dir, AffectedPaths: affectedPaths, OutputClaims: claims,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	output, err := tool.Execute(trackingContext(), args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if output.IsError {
 		t.Fatalf("shell command failed: %s", output.Content)
 	}
@@ -75,12 +72,8 @@ func runTestGit(t *testing.T, dir string, args ...string) string {
 
 func writeTestFile(t *testing.T, path, content string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0755))
+	must.NoErr(t, os.WriteFile(path, []byte(content), 0644))
 }
 
 func initCommittedTestRepo(t *testing.T, dir string, files map[string]string) {
@@ -127,7 +120,7 @@ func TestShellSnapshotChangesAroundContentReadCap(t *testing.T) {
 	beyondCap := paths[maxShellContentReads]
 	writeTestFile(t, captured, "captured changed\n")
 	writeTestFile(t, beyondCap, "beyond cap changed\n")
-	changes := postShellChanges(ctx, recorder, snap)
+	changes := postShellTracking(ctx, recorder, snap).FileChanges
 	if len(changes) != 2 {
 		t.Fatalf("changes = %+v, want two changed paths around cap", changes)
 	}
@@ -150,9 +143,7 @@ func TestShellSnapshotByteComparesCapturedContentWithUnchangedStat(t *testing.T)
 	recorder := &fakeFileRecorder{}
 	ctx := trackingContext()
 	claims, err := normalizeOutputClaims(dir, []OutputClaim{{Path: "tracked.txt", Kind: filetrack.ClaimTransform}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	snap := preShellSnapshotWithClaims(ctx, recorder, dir, []string{"tracked.txt"}, claims)
 	entry := snap.files[path]
 	if entry == nil || entry.content == nil {
@@ -160,18 +151,14 @@ func TestShellSnapshotByteComparesCapturedContentWithUnchangedStat(t *testing.T)
 	}
 
 	writeTestFile(t, path, "after!\n") // same byte length as "before\n"
-	if err := os.Chtimes(path, entry.modTime, entry.modTime); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chtimes(path, entry.modTime, entry.modTime))
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if info.Size() != entry.size || !info.ModTime().Equal(entry.modTime) {
 		t.Fatalf("failed to emulate unchanged stat: size=%d/%d mtime=%v/%v", info.Size(), entry.size, info.ModTime(), entry.modTime)
 	}
 
-	changes := postShellChanges(ctx, recorder, snap)
+	changes := postShellTracking(ctx, recorder, snap).FileChanges
 	if len(changes) != 1 {
 		t.Fatalf("changes = %+v, want captured same-stat edit", changes)
 	}
@@ -334,9 +321,7 @@ func TestShellBroadScopeUsesDeepestNestedRepoOwnership(t *testing.T) {
 	outer := t.TempDir()
 	initCommittedTestRepo(t, outer, map[string]string{"outer.txt": "outer\n"})
 	nested := filepath.Join(outer, "nested")
-	if err := os.MkdirAll(nested, 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(nested, 0755))
 	initCommittedTestRepo(t, nested, map[string]string{"clean.txt": "clean\n", "dirty.txt": "base\n"})
 
 	recorder := &fakeFileRecorder{}
@@ -482,9 +467,7 @@ if [ "$cmd" = "status" ]; then
 fi
 exec %q "$@"
 `, realGit)
-			if err := os.WriteFile(wrapperPath, []byte(wrapper), 0755); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(wrapperPath, []byte(wrapper), 0755))
 			t.Setenv("PATH", wrapperDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 			recorder := &fakeFileRecorder{}
@@ -532,9 +515,7 @@ if [ "$cmd" = "status" ]; then
 fi
 exec %q "$@"
 `, marker, marker, realGit)
-	if err := os.WriteFile(wrapperPath, []byte(wrapper), 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(wrapperPath, []byte(wrapper), 0755))
 	t.Setenv("PATH", wrapperDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	recorder := &fakeFileRecorder{}
@@ -569,9 +550,7 @@ if [ "$cmd" = "status" ]; then
 fi
 exec %q "$@"
 `, realGit)
-	if err := os.WriteFile(wrapperPath, []byte(wrapper), 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(wrapperPath, []byte(wrapper), 0755))
 	t.Setenv("PATH", wrapperDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 75*time.Millisecond)
@@ -606,9 +585,7 @@ func TestShellRepoResolverBoundsCandidateAncestorsToCommandScope(t *testing.T) {
 	}
 
 	nested := filepath.Join(scope, "unrelated", "nested")
-	if err := os.MkdirAll(nested, 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(nested, 0755))
 	initCommittedTestRepo(t, nested, map[string]string{"nested.txt": "nested\n"})
 	if got := resolver.owningRepoForCandidate(filepath.Join(nested, "nested.txt"), workDir, workRepo); canonicalTestPath(got) != canonicalTestPath(nested) {
 		t.Fatalf("absolute nested candidate repo = %q, want %q", got, nested)
@@ -621,9 +598,7 @@ func TestShellAbsoluteGlobClaimsExternalNestedRepoWithinWorkspace(t *testing.T) 
 	workDir := filepath.Join(scope, "work")
 	writeTestFile(t, filepath.Join(workDir, "work.txt"), "work\n")
 	nested := filepath.Join(scope, "external", "nested")
-	if err := os.MkdirAll(nested, 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(nested, 0755))
 	initCommittedTestRepo(t, nested, map[string]string{"tracked.txt": "before\n"})
 	runTestGit(t, nested, "config", "user.name", "t")
 	runTestGit(t, nested, "config", "user.email", "t@t")

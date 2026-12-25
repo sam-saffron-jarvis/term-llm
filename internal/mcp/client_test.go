@@ -22,6 +22,7 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	mcpoauth "github.com/term-llm/term-llm/internal/mcp/oauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/testutil/processinfo"
 	"golang.org/x/oauth2"
 )
@@ -46,9 +47,7 @@ func TestCreateStdioTransport_InheritsEnv(t *testing.T) {
 	}
 
 	transport, stdioErr := client.createStdioTransport(context.Background())
-	if stdioErr != nil {
-		t.Fatalf("createStdioTransport: %v", stdioErr)
-	}
+	must.NoErr(t, stdioErr, "createStdioTransport")
 	ct, ok := transport.(*commandTransport)
 	if !ok {
 		t.Fatal("expected commandTransport")
@@ -90,9 +89,7 @@ func TestCreateStdioTransport_NoEnvNil(t *testing.T) {
 	}
 
 	transport, stdioErr := client.createStdioTransport(context.Background())
-	if stdioErr != nil {
-		t.Fatalf("createStdioTransport: %v", stdioErr)
-	}
+	must.NoErr(t, stdioErr, "createStdioTransport")
 	ct, ok := transport.(*commandTransport)
 	if !ok {
 		t.Fatal("expected commandTransport")
@@ -115,9 +112,7 @@ func TestCreateStdioTransport_EmptyEnvNil(t *testing.T) {
 	}
 
 	transport, stdioErr := client.createStdioTransport(context.Background())
-	if stdioErr != nil {
-		t.Fatalf("createStdioTransport: %v", stdioErr)
-	}
+	must.NoErr(t, stdioErr, "createStdioTransport")
 	ct, ok := transport.(*commandTransport)
 	if !ok {
 		t.Fatal("expected commandTransport")
@@ -166,9 +161,7 @@ func TestCreateStdioTransport_EnvOverridesParent(t *testing.T) {
 	}
 
 	transport, stdioErr := client.createStdioTransport(context.Background())
-	if stdioErr != nil {
-		t.Fatalf("createStdioTransport: %v", stdioErr)
-	}
+	must.NoErr(t, stdioErr, "createStdioTransport")
 	ct := transport.(*commandTransport)
 
 	// The overridden value should appear (last wins in exec.Cmd)
@@ -276,9 +269,7 @@ func TestClientStart_StatelessServerSubscriptionsListen(t *testing.T) {
 				case <-ctx.Done():
 					t.Fatal("subscriptions/listen was not attempted")
 				}
-				if _, err := client.session.ListTools(ctx, &sdkmcp.ListToolsParams{}); err != nil {
-					t.Fatalf("list tools after subscriptions/listen rejection: %v", err)
-				}
+				must.NoErr(t, must.ErrOf(client.session.ListTools(ctx, &sdkmcp.ListToolsParams{})), "list tools after subscriptions/listen rejection")
 			} else {
 				select {
 				case <-listenSeen:
@@ -303,9 +294,7 @@ func TestCreateHTTPTransport_UsesTransportLevelTimeouts(t *testing.T) {
 	}
 
 	transport, err := client.createHTTPTransport()
-	if err != nil {
-		t.Fatalf("createHTTPTransport: %v", err)
-	}
+	must.NoErr(t, err, "createHTTPTransport")
 	st, ok := transport.(*sdkmcp.StreamableClientTransport)
 	if !ok {
 		t.Fatal("expected sdkmcp.StreamableClientTransport")
@@ -361,9 +350,7 @@ func TestCreateHTTPTransport_HeadersWrapTimeoutTransport(t *testing.T) {
 	}
 
 	transport, err := client.createHTTPTransport()
-	if err != nil {
-		t.Fatalf("createHTTPTransport: %v", err)
-	}
+	must.NoErr(t, err, "createHTTPTransport")
 	st := transport.(*sdkmcp.StreamableClientTransport)
 	if st.HTTPClient.Timeout != 0 {
 		t.Fatalf("HTTPClient.Timeout = %v, want 0 so context controls long-running calls", st.HTTPClient.Timeout)
@@ -411,9 +398,7 @@ func TestCreateHTTPTransport_OAuthWiringAndAuthorizationHeaderPrecedence(t *test
 				oauthCoordinator: mcpoauth.NewCoordinator(mcpoauth.NewFileStore(filepath.Join(t.TempDir(), "oauth.json"))),
 			}
 			transport, err := client.createHTTPTransport()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			streamable := transport.(*sdkmcp.StreamableClientTransport)
 			if got := streamable.OAuthHandler != nil; got != tt.wantHandler {
 				t.Fatalf("OAuthHandler attached = %v, want %v", got, tt.wantHandler)
@@ -463,18 +448,14 @@ func TestCreateHTTPTransport_BackgroundOAuthDoesNotDiscover(t *testing.T) {
 		oauthCoordinator: mcpoauth.NewCoordinator(mcpoauth.NewFileStore(filepath.Join(t.TempDir(), "oauth.json"))),
 	}
 	transport, err := client.createHTTPTransport()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	streamable := transport.(*sdkmcp.StreamableClientTransport)
 	if streamable.OAuthHandler == nil {
 		t.Fatal("expected OAuth handler")
 	}
 
 	req, err := http.NewRequest(http.MethodPost, server.URL+"/mcp", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	challenge := &http.Response{
 		StatusCode: http.StatusUnauthorized,
 		Header: http.Header{"Www-Authenticate": []string{
@@ -496,9 +477,7 @@ func TestCreateHTTPTransport_BackgroundOAuthDoesNotDiscover(t *testing.T) {
 
 func TestHeaderTransportAddsHeadersWithoutMutatingRequest(t *testing.T) {
 	req, err := http.NewRequest("GET", "https://example.com/mcp", nil)
-	if err != nil {
-		t.Fatalf("NewRequest: %v", err)
-	}
+	must.NoErr(t, err, "NewRequest")
 	req.Header.Set("Authorization", "caller")
 
 	var observedAuth string
@@ -517,9 +496,7 @@ func TestHeaderTransportAddsHeadersWithoutMutatingRequest(t *testing.T) {
 	}
 
 	resp, err := transport.RoundTrip(req)
-	if err != nil {
-		t.Fatalf("RoundTrip: %v", err)
-	}
+	must.NoErr(t, err, "RoundTrip")
 	resp.Body.Close()
 
 	if observedAuth != "Bearer token" {
@@ -540,9 +517,7 @@ func TestCreateStdioTransport_ConfiguresDetachedProcessGroupCancellation(t *test
 	}
 
 	transport, stdioErr := client.createStdioTransport(context.Background())
-	if stdioErr != nil {
-		t.Fatalf("createStdioTransport: %v", stdioErr)
-	}
+	must.NoErr(t, stdioErr, "createStdioTransport")
 	ct := transport.(*commandTransport)
 
 	if ct.Command.Cmd().Cancel == nil {
@@ -582,16 +557,12 @@ func TestClientStop_CancelsStdioProcessGroup(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	if err := client.Start(ctx); err != nil {
-		t.Fatalf("Start() error = %v", err)
-	}
+	must.NoErr(t, client.Start(ctx), "Start() error")
 
 	pid := waitForRecordedPID(t, pidFile)
 	defer func() { _ = processinfo.KillProcess(pid) }()
 
-	if err := client.Stop(); err != nil {
-		t.Fatalf("Stop() error = %v", err)
-	}
+	must.NoErr(t, client.Stop(), "Stop() error")
 
 	waitForMCPProcessExit(t, pid)
 }
@@ -836,12 +807,9 @@ func TestBackgroundOAuthConnection(t *testing.T) {
 			endpoint := httpServer.URL + "/mcp"
 			store := mcpoauth.NewFileStore(filepath.Join(t.TempDir(), "oauth.json"))
 			if tc.token != nil {
-				_, err := store.Update(endpoint, func(*mcpoauth.Session) (*mcpoauth.Session, error) {
+				must.NoErr(t, must.ErrOf(store.Update(endpoint, func(*mcpoauth.Session) (*mcpoauth.Session, error) {
 					return &mcpoauth.Session{Endpoint: endpoint, Issuer: httpServer.URL, Config: mcpoauth.OAuth2Config{ClientID: "stored", Endpoint: oauth2.Endpoint{TokenURL: httpServer.URL + "/token", AuthURL: httpServer.URL + "/authorize", AuthStyle: oauth2.AuthStyleInParams}}, Token: tc.token}, nil
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
+				})))
 			}
 			manager := NewManagerWithConfig(&Config{Servers: map[string]ServerConfig{"protected": {Type: "http", URL: endpoint}}})
 			manager.oauthCoordinator = mcpoauth.NewCoordinator(store)
@@ -850,9 +818,7 @@ func TestBackgroundOAuthConnection(t *testing.T) {
 			manager.SetStatusChannel(updates)
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			if err := manager.Enable(ctx, "protected"); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, manager.Enable(ctx, "protected"))
 			attempt := 0
 			for {
 				select {
@@ -887,9 +853,7 @@ func TestBackgroundOAuthConnection(t *testing.T) {
 							t.Error("refreshed bearer was not sent to the resource")
 						}
 						stored, err := store.Load(endpoint)
-						if err != nil {
-							t.Fatal(err)
-						}
+						must.NoErr(t, err)
 						if stored.Token.AccessToken != "rotated" || stored.Token.RefreshToken != "rotated-refresh" {
 							t.Error("rotated grant not persisted")
 						}
@@ -905,9 +869,7 @@ func TestBackgroundOAuthConnection(t *testing.T) {
 					}
 					if tc.reconnect && attempt == 0 {
 						attempt++
-						if err := manager.Restart(ctx, "protected"); err != nil {
-							t.Fatal(err)
-						}
+						must.NoErr(t, manager.Restart(ctx, "protected"))
 						continue
 					}
 					return
@@ -964,17 +926,13 @@ func TestBackgroundInsufficientScopePreservesOtherToolCalls(t *testing.T) {
 	before, err := store.Update(httpServer.URL, func(*mcpoauth.Session) (*mcpoauth.Session, error) {
 		return &mcpoauth.Session{Endpoint: httpServer.URL, Config: mcpoauth.OAuth2Config{ClientID: "client"}, Token: &oauth2.Token{AccessToken: "valid", Expiry: time.Now().Add(time.Hour)}}, nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	client := NewClient("step-up", ServerConfig{URL: httpServer.URL})
 	client.oauthCoordinator = mcpoauth.NewCoordinator(store)
 	defer client.Stop()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	if err := client.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.Start(ctx))
 	if _, err := client.CallTool(ctx, "restricted", nil); !errors.Is(err, mcpoauth.ErrAuthenticationRequired) {
 		t.Fatalf("restricted tool error = %v", err)
 	}
@@ -982,15 +940,11 @@ func TestBackgroundInsufficientScopePreservesOtherToolCalls(t *testing.T) {
 		t.Errorf("scope challenge changed auth state to %s", got)
 	}
 	after, err := store.Load(httpServer.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if after.Version != before.Version || !after.Token.Expiry.Equal(before.Token.Expiry) {
 		t.Error("scope challenge changed stored grant")
 	}
-	if _, err := client.CallTool(ctx, "normal", nil); err != nil {
-		t.Fatalf("unrelated tool after scope challenge: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(client.CallTool(ctx, "normal", nil)), "unrelated tool after scope challenge")
 	if normalCalls.Load() != 1 {
 		t.Error("subsequent request did not send the valid stored bearer")
 	}
@@ -1013,9 +967,7 @@ func TestBuildProgrammatic_TextOnly(t *testing.T) {
 		Content []json.RawMessage `json:"content"`
 		IsError bool              `json:"isError"`
 	}
-	if err := json.Unmarshal(raw, &env); err != nil {
-		t.Fatalf("Programmatic is not valid JSON: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &env), "Programmatic is not valid JSON")
 	if len(env.Content) != 1 {
 		t.Fatalf("content blocks = %d, want 1", len(env.Content))
 	}
@@ -1033,9 +985,7 @@ func TestBuildProgrammatic_IsErrorPreserved(t *testing.T) {
 	var env struct {
 		IsError bool `json:"isError"`
 	}
-	if err := json.Unmarshal(raw, &env); err != nil {
-		t.Fatalf("envelope JSON: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &env), "envelope JSON")
 	if !env.IsError {
 		t.Error("isError not preserved in programmatic envelope")
 	}
@@ -1053,9 +1003,7 @@ func TestBuildProgrammatic_StructuredContent(t *testing.T) {
 	var env struct {
 		StructuredContent json.RawMessage `json:"structuredContent"`
 	}
-	if err := json.Unmarshal(raw, &env); err != nil {
-		t.Fatalf("envelope JSON: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &env), "envelope JSON")
 	if string(env.StructuredContent) == "" || string(env.StructuredContent) == "null" {
 		t.Errorf("structuredContent not preserved: %s", env.StructuredContent)
 	}

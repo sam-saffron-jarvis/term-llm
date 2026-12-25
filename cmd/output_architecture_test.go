@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Keep this list scoped to application workers used by an interactive UI.
@@ -37,9 +39,7 @@ func TestInteractiveWorkersDoNotBypassDiagnosticSink(t *testing.T) {
 	var violations []string
 	for _, dir := range append(packages, ".", hostDir, chatDir) {
 		entries, err := os.ReadDir(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for _, entry := range entries {
 			name := entry.Name()
 			if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || (dir == "." && !cmdFiles[name]) || (dir == hostDir && !hostFiles[name]) {
@@ -48,9 +48,7 @@ func TestInteractiveWorkersDoNotBypassDiagnosticSink(t *testing.T) {
 			path := filepath.Join(dir, name)
 			fs := token.NewFileSet()
 			file, err := parser.ParseFile(fs, path, nil, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			for _, decl := range file.Decls {
 				fn, ok := decl.(*ast.FuncDecl)
 				if !ok || fn.Body == nil {

@@ -16,6 +16,7 @@ import (
 	"github.com/term-llm/term-llm/internal/acp"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func fixtureProvider(t *testing.T) *Provider {
@@ -25,9 +26,7 @@ func fixtureProvider(t *testing.T) *Provider {
 	t.Setenv("TERM_LLM_CLI_WIRE_TRACE", "")
 	t.Setenv("TERM_LLM_AGY_TEST_LOG", filepath.Join(t.TempDir(), "agent.jsonl"))
 	p, err := New("gemini-4-neon-high", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	p.command = func(_ string, args ...string) *exec.Cmd {
 		return exec.Command(os.Args[0], append([]string{"-test.run=^TestACPHelper$", "--", "--agy-fixture"}, args...)...)
 	}
@@ -71,9 +70,7 @@ func drain(t *testing.T, p *Provider, req core.Request, output string) ([]core.E
 func logText(t *testing.T) string {
 	t.Helper()
 	data, err := os.ReadFile(os.Getenv("TERM_LLM_AGY_TEST_LOG"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(data)
 }
 func TestSafeProcessResumeAndGuards(t *testing.T) {
@@ -81,9 +78,7 @@ func TestSafeProcessResumeAndGuards(t *testing.T) {
 	t.Setenv("SSH_CLIENT", "inherited-ssh")
 	req := request("first turn")
 	events, err := drain(t, p, req, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	found := false
 	for _, event := range events {
 		if event.Type == core.EventContextUsage && event.Context.Window == 1048576 {
@@ -97,23 +92,15 @@ func TestSafeProcessResumeAndGuards(t *testing.T) {
 	if !ok {
 		t.Fatal("missing state")
 	}
-	if err := p.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.Close())
 	q, err := New(p.model, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	q.command = p.command
 	t.Cleanup(func() { _ = q.Close() })
-	if err := q.ImportProviderState(state); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, q.ImportProviderState(state))
 	req.Messages = append(req.Messages, core.Message{Role: core.RoleAssistant, Parts: []core.Part{{Type: core.PartText, Text: "fixture answer"}}}, user("second turn"))
 	events, err = drain(t, q, req, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, event := range events {
 		if strings.Contains(event.Text, "MUST NOT REPLAY") {
 			t.Fatal("resume replay was forwarded")
@@ -165,9 +152,7 @@ func TestToolBudgetAndInlineFlush(t *testing.T) {
 	req.Tools = []core.ToolSpec{{Name: "echo", Schema: map[string]any{"type": "object"}}}
 	p.RequestInlineFlush()
 	events, err := drain(t, p, req, strings.Repeat("é", 10000))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	count := 0
 	cancelled := false
 	for _, event := range events {
@@ -194,14 +179,10 @@ func TestAbortCancelsNativePrompt(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	s, err := p.Stream(ctx, request("wait for abort"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for {
 		event, err := s.Recv()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventTextDelta {
 			break
 		}
@@ -212,9 +193,7 @@ func TestAbortCancelsNativePrompt(t *testing.T) {
 		return turn != nil && turn.promptWritten
 	})
 	cancel()
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 	if !strings.Contains(logText(t), `"method":"session/cancel"`) {
 		t.Fatal("missing cancel")
 	}
@@ -232,17 +211,11 @@ func TestAuthRequiredGuidance(t *testing.T) {
 }
 func TestSpillUTF8AndIsolation(t *testing.T) {
 	p := fixtureProvider(t)
-	if err := prepareRoot(p.root); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.newSessionDir(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, prepareRoot(p.root))
+	must.NoErr(t, p.newSessionDir())
 	full := strings.Repeat("你好🙂", 2000)
-	bounded, err := p.budgetText(full, resultBudget)
-	if err != nil {
-		t.Fatal(err)
-	}
+	bounded, err := budgetText(p.state.SessionDir, full, resultBudget)
+	must.NoErr(t, err)
 	if len(bounded) > 9000 || !utf8.ValidString(bounded) || !strings.Contains(bounded, "read_spill") {
 		t.Fatal("invalid bounded output")
 	}
@@ -250,10 +223,8 @@ func TestSpillUTF8AndIsolation(t *testing.T) {
 	var got strings.Builder
 	offset := 0
 	for offset < len(full) {
-		part, err := p.readSpill(id, offset)
-		if err != nil {
-			t.Fatal(err)
-		}
+		part, err := readSpill(p.state.SessionDir, id, offset, p.outputBudget.LoadAsInt())
+		must.NoErr(t, err)
 		chunk := strings.Split(part, "\n[read_spill")[0]
 		got.WriteString(chunk)
 		offset += len(chunk)
@@ -261,7 +232,7 @@ func TestSpillUTF8AndIsolation(t *testing.T) {
 	if got.String() != full {
 		t.Fatal("spill lost bytes")
 	}
-	if _, err := p.readSpill("../credentials", 0); err == nil {
+	if _, err := readSpill(p.state.SessionDir, "../credentials", 0, p.outputBudget.LoadAsInt()); err == nil {
 		t.Fatal("accepted path")
 	}
 	prompt, err := p.budgetPrompt(strings.Repeat("x", 200000))
@@ -337,12 +308,8 @@ func TestEnvironmentRefusesInterception(t *testing.T) {
 }
 func TestCapabilitiesRequired(t *testing.T) {
 	var response acp.InitializeResponse
-	if err := json.Unmarshal(initializeFixture, &response); err != nil {
-		t.Fatal(err)
-	}
-	if err := checkCapabilities(response); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(initializeFixture, &response))
+	must.NoErr(t, checkCapabilities(response))
 	response.AgentCapabilities.PromptCapabilities.Image = false
 	if checkCapabilities(response) == nil {
 		t.Fatal("missing feature accepted")
@@ -351,35 +318,23 @@ func TestCapabilitiesRequired(t *testing.T) {
 
 func TestProfileAndLoginOperatingContract(t *testing.T) {
 	p := fixtureProvider(t)
-	if err := prepareRoot(p.root); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.newSessionDir(); err != nil {
-		t.Fatal(err)
-	}
-	if err := writeConfig(p.state.SessionDir, "http://127.0.0.1:12345/mcp", "synthetic-bridge-token"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, prepareRoot(p.root))
+	must.NoErr(t, p.newSessionDir())
+	must.NoErr(t, writeConfig(p.state.SessionDir, "http://127.0.0.1:12345/mcp", "synthetic-bridge-token"))
 	data, err := os.ReadFile(filepath.Join(p.state.SessionDir, "config", "mcp_config.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(data), `"timeoutSeconds":86400`) {
 		t.Fatal("timeout not lifted")
 	}
 	agent, err := os.ReadFile(filepath.Join(p.state.SessionDir, "config", "agents", "term-llm.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, required := range []string{"excludeDefaultComponents: false", "inheritCustomizations: false", "tools: []"} {
 		if !strings.Contains(string(agent), required) {
 			t.Fatalf("missing %s", required)
 		}
 	}
 	command, err := LoginCommand(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := []string{"agy", "acp", "--login", "--gemini-dir", filepath.Join(p.root, "home", ".gemini")}
 	if strings.Join(command.Args, "\x00") != strings.Join(want, "\x00") {
 		t.Fatalf("login argv: %v", command.Args)
@@ -403,17 +358,13 @@ func TestAgentNoticeErrorMapping(t *testing.T) {
 	if err := agentTextError("This service has been disabled for violation of the Terms of Service"); err == nil {
 		t.Fatal("ToS-disabled notice accepted")
 	}
-	if err := agentTextError("ordinary assistant answer"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, agentTextError("ordinary assistant answer"))
 }
 
 func TestDeletingLegacySessionDoesNotValidateSafeMode(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("TERM_LLM_CLI_WIRE_TRACE", "enabled-for-legacy")
-	if err := DeleteSession(context.Background(), "legacy-owner"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, DeleteSession(context.Background(), "legacy-owner"))
 }
 
 func TestNativeActivityIsDisplayOnly(t *testing.T) {
@@ -437,12 +388,8 @@ func TestNativeActivityIsDisplayOnly(t *testing.T) {
 func TestModelAndUsageUseOfficialProfileCommands(t *testing.T) {
 	p := fixtureProvider(t)
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	if _, err := p.ListModels(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.ReadUsage(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(p.ListModels(context.Background())))
+	must.NoErr(t, must.ErrOf(p.ReadUsage(context.Background())))
 	text := logText(t)
 	if !strings.Contains(text, `"args":["models"]`) || !strings.Contains(text, `"args":["usage","--json"]`) {
 		t.Fatal(text)

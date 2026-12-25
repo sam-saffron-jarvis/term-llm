@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Synthetic catalog/model choices test serialization, not live compatibility.
@@ -40,12 +42,8 @@ func TestVideoOptionalWireShape(t *testing.T) {
 				req.ImageURL = "https://example.org/main?signature=secret"
 				req.ReferenceImages = []InputImage{{URL: "http://example.org/ref"}, {Path: "local.png", Data: []byte("png")}}
 			}
-			if _, err := p.Quote(context.Background(), req); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := p.Queue(context.Background(), req); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(p.Quote(context.Background(), req)))
+			must.NoErr(t, must.ErrOf(p.Queue(context.Background(), req)))
 			for _, body := range payloads {
 				_, resolution := body["resolution"]
 				_, audio := body["audio"]

@@ -157,7 +157,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/diff` — provides shared constants for diff handling across packages.
 - `internal/docsgen` — renders source-backed sections of the documentation.
 - `internal/doctor` — implements offline health checks for a term-llm install.
-- `internal/edit` — provides editing functionality for the term-llm.
+- `internal/edit` — provides streaming edit parsing and application.
 - `internal/embedding` — implements the text embedding providers behind `term-llm embed` and memory search.
 - `internal/emoji` — searches the English Unicode emoji catalog for composer completions.
 - `internal/exitcode` — defines term-llm's process exit codes and the error type carrying them.
@@ -302,8 +302,11 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/testutil/fakecli` — helps tests write fake CLI executables as scripts.
 - `internal/testutil/mcptest` — provides the shared real MCP subprocess used by tests.
 - `internal/testutil/mediafixture` — synthesizes small structural identification fixtures.
+- `internal/testutil/must` — provides one-line error guards for Go tests.
 - `internal/testutil/procenv` — owns process-wide test environment isolation shared by command and application test binaries.
 - `internal/testutil/processinfo` — provides cycle-safe process predicates shared by tests.
+- `internal/testutil/sessiontest` — opens real SQLite session stores for tests and closes them on cleanup.
+- `internal/testutil/webtest` — provides short helpers for exercising HTTP handlers in tests.
 - `internal/textmatch` — provides string similarity, slug and line-range helpers.
 - `internal/tooldiscovery` — implements deferred MCP tool search, tool_search and planning.
 - `internal/tooldiscovery/evalcmd` — runs tool-discovery evaluations against fixture MCP servers and catalogues.

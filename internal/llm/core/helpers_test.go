@@ -22,18 +22,6 @@ func TestChooseModelAndTruncate(t *testing.T) {
 	}
 }
 
-func TestFlattenSystemUser(t *testing.T) {
-	msgs := []Message{
-		{Role: RoleSystem, Parts: []Part{{Type: PartText, Text: "sys"}}},
-		{Role: RoleUser, Parts: []Part{{Type: PartText, Text: "a"}, {Type: PartFile, Text: "b"}}},
-		{Role: RoleTool, Parts: []Part{{Type: PartToolResult, ToolResult: &ToolResult{Content: "res"}}}},
-	}
-	sys, user := FlattenSystemUser(msgs)
-	if sys != "sys" || user != "ab\n\nres" {
-		t.Fatalf("got %q %q", sys, user)
-	}
-}
-
 func TestTruncateToolResultContentKeepsImages(t *testing.T) {
 	parts := []ToolContentPart{
 		{Type: ToolContentPartText, Text: strings.Repeat("a", 50)},

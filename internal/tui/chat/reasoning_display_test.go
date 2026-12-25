@@ -63,3 +63,7 @@ func TestReasoningSegmentSelectsDisplayNotReplay(t *testing.T) {
 		t.Fatalf("aggregate replay selected: %#v", got)
 	}
 }
+
+func (m *Model) renderReasoningPartBlock(part core.Part) string {
+	return m.renderReasoningPartBlockWithConfig(part, m.effectiveReasoningConfig())
+}

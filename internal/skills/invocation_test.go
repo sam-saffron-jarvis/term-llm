@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestInvocationFor(t *testing.T) {
@@ -76,9 +78,7 @@ func TestInvocationFor(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("InvocationFor() error = %v", err)
-			}
+			must.NoErr(t, err, "InvocationFor() error")
 			if got != tt.want {
 				t.Fatalf("InvocationFor() = %#v, want %#v", got, tt.want)
 			}
@@ -174,9 +174,7 @@ func TestExpandInvocationArguments(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("ExpandInvocationArguments() error = %v", err)
-			}
+			must.NoErr(t, err, "ExpandInvocationArguments() error")
 			if got != tt.want {
 				t.Fatalf("ExpandInvocationArguments() = %q, want %q", got, tt.want)
 			}
@@ -186,9 +184,7 @@ func TestExpandInvocationArguments(t *testing.T) {
 
 func TestParseInvocationArguments(t *testing.T) {
 	got, err := ParseInvocationArguments(`one "two three" '' four\ five`)
-	if err != nil {
-		t.Fatalf("ParseInvocationArguments() error = %v", err)
-	}
+	must.NoErr(t, err, "ParseInvocationArguments() error")
 	want := []string{"one", "two three", "", "four five"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("ParseInvocationArguments() = %#v, want %#v", got, want)

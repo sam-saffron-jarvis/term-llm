@@ -116,11 +116,6 @@ func buildResponsesInputItems(messages []Message, options responsesInputOptions)
 	return inputItems
 }
 
-// BuildResponsesInput converts []Message to Open Responses input format.
-func BuildResponsesInput(messages []Message) []ResponsesInputItem {
-	return BuildResponsesInputWithFilePolicy(messages, nil)
-}
-
 // BuildResponsesInputWithFilePolicy converts []Message to Open Responses input
 // format and sends PartFile as native input_file only when policy allows its
 // MIME type and decoded size. Passing nil uses OpenAI Responses defaults.
@@ -133,7 +128,7 @@ func buildResponsesInput(messages []Message, options responsesInputOptions) []Re
 }
 
 // BuildResponsesContinuationInput converts only the newest turn payload needed for a
-// server-state continuation. Unlike BuildResponsesInput it intentionally skips
+// server-state continuation. Unlike BuildResponsesInputWithFilePolicy it intentionally skips
 // whole-transcript tool-history sanitization so trailing tool results can be sent
 // back against server-side conversation state without rebuilding earlier turns.
 func BuildResponsesContinuationInput(messages []Message) []ResponsesInputItem {

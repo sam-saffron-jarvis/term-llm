@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMCPPolicyAskResumeUsesSameAgentAndCleansSelection(t *testing.T) {
@@ -28,30 +29,18 @@ func TestMCPPolicyAskResumeUsesSameAgentAndCleansSelection(t *testing.T) {
 			db := seedAskSessionDB(t, filepath.Join(t.TempDir(), "sessions.db"))
 			root := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
 			body := fmt.Sprintf("default_provider: mock\nproviders: {mock: {model: mock-model}}\nsessions: {enabled: true, path: %q}\nskills: {enabled: false}\nmcp: {servers: {denied: {agents: []}}}\n", db)
-			if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte(body), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(root, "config.yaml"), []byte(body), 0600))
 			for _, name := range []string{"original", "other"} {
 				dir := filepath.Join(root, "agents", name)
-				if err := os.MkdirAll(dir, 0700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: self-asserted\nmcp: [{name: denied}]\n"), 0600); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(dir, "system.md"), []byte("Prompt for "+name), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(dir, 0700))
+				must.NoErr(t, os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: self-asserted\nmcp: [{name: denied}]\n"), 0600))
+				must.NoErr(t, os.WriteFile(filepath.Join(dir, "system.md"), []byte("Prompt for "+name), 0600))
 			}
 			store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: db})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer store.Close()
 			sess := &session.Session{ID: session.NewID(), Agent: "original", MCP: "denied,removed", Provider: "mock", ProviderKey: "mock", Model: "mock-model", Mode: session.ModeAsk}
-			if err := store.Create(context.Background(), sess); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(context.Background(), sess))
 			provider := mockprovider.NewMockProvider("mock").AddTextResponse("answer")
 			var output bytes.Buffer
 			deps := testDependencies(&output, &output)
@@ -89,9 +78,7 @@ func TestMCPPolicyAskResumeUsesSameAgentAndCleansSelection(t *testing.T) {
 				t.Fatalf("wrong run agent: %s", prompt.String())
 			}
 			saved, err := store.Get(context.Background(), sess.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if saved.Agent != "original" || saved.MCP != "" {
 				t.Fatalf("resume metadata=%+v", saved)
 			}

@@ -8,15 +8,14 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestTerminalWorkingDirectorySequence(t *testing.T) {
 	dir := filepath.Join(string(filepath.Separator), "tmp", "term llm", "worktree#1")
 	got := terminalWorkingDirectorySequence(dir)
 	hostname, err := os.Hostname()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := (&url.URL{Scheme: "file", Host: hostname, Path: "/tmp/term llm/worktree#1"}).String()
 	want = "\x1b]7;" + want + "\x1b\\"
 	if got != want {
@@ -48,9 +47,7 @@ func TestPendingWorkingDirectoryReportIsEmittedAfterUpdate(t *testing.T) {
 
 func TestNewSessionReportsProcessWorkingDirectory(t *testing.T) {
 	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	for _, tt := range []struct {
 		name string

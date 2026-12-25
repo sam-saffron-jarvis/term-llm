@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestClaudeSetupClearAllPreservesOtherAccessAndHistory(t *testing.T) {
@@ -30,32 +33,18 @@ func TestClaudeSetupClearAllPreservesOtherAccessAndHistory(t *testing.T) {
 	}
 	configure(t, s, c, nil)
 	mixed, mixedToken, err := s.store.createCaller("Mixed client", []string{native.Name, other.Name}, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	manualClient, _, err := s.store.createCaller("Manual client", []string{manual.Name}, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	empty, _, err := s.store.createCaller("Claude Code", nil, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	otherClient, otherToken, err := s.store.createCaller("Other only", []string{other.Name}, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	oldRevoked, _, err := s.store.createCaller("Already revoked", []string{native.Name}, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.store.revokeCaller(context.Background(), oldRevoked.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, s.store.revokeCaller(context.Background(), oldRevoked.ID))
 	orphan, _, err := s.store.createCaller("Orphaned native", nil, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// A stale enrollment on an existing Claude account still identifies the
 	// affected caller, even if its recorded route no longer exists.
 	execProxySQL(t, s.store, "INSERT INTO claude_shared_enrollment(account,caller,route,authority,expires,reserved) VALUES(?,?,'gone-route','stale-native-authority',0,1)", "unused-slot", orphan.ID)
@@ -64,15 +53,9 @@ func TestClaudeSetupClearAllPreservesOtherAccessAndHistory(t *testing.T) {
 	// user's config or login. Clearing setup must not prune any of them.
 	rec, req := debugRequest("px_claude_clear")
 	rec.CallerID, rec.Route = first.CallerID, native.Name
-	if err := s.store.start(context.Background(), &rec); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.store.finish(rec); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.setPayloadDebugEnabled(true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.start(context.Background(), &rec))
+	must.NoErr(t, s.store.finish(rec))
+	must.NoErr(t, s.setPayloadDebugEnabled(true))
 	capture := s.payloadDebug.begin(rec, req)
 	if capture == nil {
 		t.Fatal("missing synthetic capture")
@@ -81,14 +64,10 @@ func TestClaudeSetupClearAllPreservesOtherAccessAndHistory(t *testing.T) {
 	capture.finish(rec)
 	capturePath := filepath.Join(capture.dir, "manifest.json")
 	captureBefore, err := os.ReadFile(capturePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	preserved := claudeSetupDBState(t, s, "requests", "money_history", "money_settings", "secrets")
 	otherAccount, err := s.store.account("claude-bin")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctxNative, cancelNative := context.WithCancelCause(context.Background())
 	ctxOther, cancelOther := context.WithCancelCause(context.Background())
 	defer cancelNative(nil)
@@ -132,9 +111,7 @@ func TestClaudeSetupClearAllPreservesOtherAccessAndHistory(t *testing.T) {
 			}
 		}
 		for _, token := range []string{mixedToken, otherToken} {
-			if _, err := s.store.authorize(token, s.snap.routes[0]); err != nil {
-				t.Fatalf("non-Claude token lost access: %v", err)
-			}
+			must.NoErr(t, must.ErrOf(s.store.authorize(token, s.snap.routes[0])), "non-Claude token lost access")
 		}
 		if _, err := s.store.authorize(first.Token, native); err == nil {
 			t.Fatal("Claude-only caller not revoked")
@@ -162,36 +139,26 @@ func TestClaudeSetupClearFencesLateOAuthAfterIdenticalRecreation(t *testing.T) {
 			out := claudeSetupPost(t, s, cookie, csrf)
 			native := s.snap.routes[0]
 			a, err := s.store.account(native.Account)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			other := Route{Name: "other", LocalPrefix: "/other/", Upstream: "https://example.test", Enabled: true}
 			configure(t, s, Config{Routes: []Route{native.Route, other}}, nil)
-			if err := s.store.updateGrants(out.CallerID, []string{native.Name, other.Name}, s.snap, nil); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.store.updateGrants(out.CallerID, []string{native.Name, other.Name}, s.snap, nil))
 			scope := claudeForwardScope{caller: out.CallerID, route: native.Name, account: native.Account, authority: native.authority, identity: a.identityVersion}
 			ctx := context.Background()
 			before := a
 			if refresh {
 				markNativeSetupAccountReady(t, s, a.Name, [32]byte{42})
 				a, err = s.store.account(a.Name)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				before = a
 				before.State = "refreshing"
-				if err := s.store.changeClaudeSharedAccount(ctx, a, before); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, s.store.changeClaudeSharedAccount(ctx, a, before))
 			} else if err := s.store.reserveClaudeSharedEnrollment(ctx, scope); err != nil {
 				t.Fatal(err)
 			}
 
 			clear := adminRequest(s, "DELETE", "claude/setup", map[string]any{"revision": s.snap.revision}, cookie, csrf)
-			if clear.Code != 200 {
-				t.Fatal(clear.Code, clear.Body.String())
-			}
+			webtest.Status(t, clear, 200)
 			// Recreate the identical identity/grant. The mixed caller was correctly
 			// retained; reservation deletion must independently fence completion.
 			recreated := newNativeAccount(a.Name, a.Kind)
@@ -199,21 +166,13 @@ func TestClaudeSetupClearFencesLateOAuthAfterIdenticalRecreation(t *testing.T) {
 			if refresh {
 				recreated.State = "refreshing"
 			}
-			if err := s.store.replaceAccount(ctx, recreated, 0); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.store.replaceAccount(ctx, recreated, 0))
 			configure(t, s, Config{Routes: []Route{native.Route, other}}, nil)
-			if err := s.store.updateGrants(out.CallerID, []string{native.Name, other.Name}, s.snap, nil); err != nil {
-				t.Fatal(err)
-			}
-			if err := claudeVaultBindingValid(context.Background(), s.store.db, scope); err != nil {
-				t.Fatal("fixture must restore the original binding", err)
-			}
+			must.NoErr(t, s.store.updateGrants(out.CallerID, []string{native.Name, other.Name}, s.snap, nil))
+			must.NoErr(t, claudeVaultBindingValid(context.Background(), s.store.db, scope), "fixture must restore the original binding")
 			next := before
 			next.Generation++
-			if err := sealNativeAccount([32]byte{42}, &next, claudeVaultReply{AccessToken: "synthetic-access", RefreshToken: "synthetic-refresh", ExpiresIn: 3600}, ""); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, sealNativeAccount([32]byte{42}, &next, claudeVaultReply{AccessToken: "synthetic-access", RefreshToken: "synthetic-refresh", ExpiresIn: 3600}, ""))
 			if refresh {
 				err = s.store.changeClaudeSharedAccount(ctx, before, next)
 			} else {

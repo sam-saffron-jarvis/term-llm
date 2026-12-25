@@ -87,30 +87,6 @@ func TestProbeNon200(t *testing.T) {
 	}
 }
 
-func TestProbeAllKeysByID(t *testing.T) {
-	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
-	}))
-	defer backend.Close()
-
-	dead := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	deadURL := dead.URL
-	dead.Close()
-
-	p := NewProber(http.DefaultTransport)
-	statuses := p.ProbeAll(context.Background(), []Node{
-		{ID: "a", URL: backend.URL},
-		{ID: "b", URL: deadURL},
-	})
-	if !statuses["a"].Reachable {
-		t.Errorf("a = %+v, want reachable", statuses["a"])
-	}
-	if statuses["b"].Reachable {
-		t.Errorf("b = %+v, want unreachable", statuses["b"])
-	}
-}
-
 // probeTestBody tracks consumption so the bound is checked without allocating
 // or serving an arbitrarily large response over the network.
 type probeTestBody struct {

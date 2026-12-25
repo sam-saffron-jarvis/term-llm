@@ -1,6 +1,10 @@
 package serve
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+)
 
 func TestNormalizeAudioUploadNameUsesTruthfulParameterizedContentType(t *testing.T) {
 	tests := []struct {
@@ -17,9 +21,7 @@ func TestNormalizeAudioUploadNameUsesTruthfulParameterizedContentType(t *testing
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := normalizeAudioUploadName(tt.filename, tt.contentType)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if got != tt.want {
 				t.Fatalf("normalizeAudioUploadName() = %q, want %q", got, tt.want)
 			}

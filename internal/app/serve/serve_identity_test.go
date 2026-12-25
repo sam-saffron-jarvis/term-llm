@@ -14,6 +14,7 @@ import (
 	"github.com/term-llm/term-llm/internal/pairing"
 	"github.com/term-llm/term-llm/internal/passkeyauth"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestRequestIdentity(t *testing.T) {
@@ -72,16 +73,13 @@ func TestIdentityAuthAndViewer(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil)
 			req.Header.Set("Remote-User", id)
 			req.Header.Set("Authorization", "Bearer secret")
-			w := httptest.NewRecorder()
-			s.auth(func(w http.ResponseWriter, r *http.Request) {
+			w := webtest.Serve(s.auth(func(w http.ResponseWriter, r *http.Request) {
 				payload := map[string]any{}
 				w.Header().Set("ETag", `W/"base"`)
 				addViewerCapability(w, r, payload)
 				writeJSON(w, 200, payload)
-			})(w, req)
-			if w.Code != 200 {
-				t.Fatal(w.Code)
-			}
+			}), req)
+			webtest.Status(t, w, 200)
 			etags = append(etags, w.Header().Get("ETag"))
 			var body map[string]any
 			_ = json.Unmarshal(w.Body.Bytes(), &body)
@@ -108,16 +106,10 @@ func TestIdentityPasskeyAuthentication(t *testing.T) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	denied := httptest.NewRecorder()
-	handler(denied, request)
-	if denied.Code != http.StatusUnauthorized {
-		t.Fatal("identity header bypassed passkeys")
-	}
-	accepted := httptest.NewRecorder()
-	handler(accepted, browserauth.WithPrincipal(request, passkeyauth.Principal{SessionID: "session"}))
-	if accepted.Code != http.StatusNoContent {
-		t.Fatal(accepted.Code)
-	}
+	denied := webtest.Serve(handler, request)
+	webtest.Status(t, denied, http.StatusUnauthorized, "identity header bypassed passkeys")
+	accepted := webtest.Serve(handler, browserauth.WithPrincipal(request, passkeyauth.Principal{SessionID: "session"}))
+	webtest.Status(t, accepted, http.StatusNoContent)
 }
 
 func identityFromContext(ctx context.Context) *authorship.Identity {

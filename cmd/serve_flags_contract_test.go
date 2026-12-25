@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // These are the 19 distinct Changed bits read by serve startup/runtime and
@@ -23,9 +25,7 @@ func bindServeContractArgs(t *testing.T, args ...string) (*cobra.Command, *Serve
 	t.Helper()
 	cmd, opts := &cobra.Command{}, &ServeOptions{}
 	bindServeFlags(cmd, opts)
-	if err := cmd.ParseFlags(args); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cmd.ParseFlags(args))
 	return cmd, opts
 }
 
@@ -67,9 +67,7 @@ func TestServeFlagsContract(t *testing.T) {
 			cmd, opts := bindServeContractArgs(t, tc.args...)
 			assertServeContractChanged(t, cmd, tc.changed)
 			widgets, err := cmd.Flags().GetBool("enable-widgets")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			got := serveContractValues{opts.Projects, opts.NoProjects, opts.AllowNoAuth, opts.DisableLocationSharing, widgets, opts.Auto, opts.Yolo, opts.ResponseTimeout, opts.AuthMode, opts.BasePath, opts.Title, opts.Tools, opts.SystemMessage, opts.Approval, opts.MaxTurns, opts.ExtensionIDs}
 			// pflag distinguishes nil from explicit empty slices; the contract is
 			// no extension IDs in both cases, with Changed carrying precedence.

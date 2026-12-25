@@ -9,6 +9,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func fixtureVideoRequest() (ResponsesRequest, string) {
@@ -55,17 +56,10 @@ func TestVideoParallelOrderAndReplay(t *testing.T) {
 		return fmt.Sprintf(`{"type":"video_read_call","id":"v%d","call_id":"read%d","execution":"client","status":"completed","video_id":%q,"compression":0.05,"start_seconds":0,"end_seconds":1,"modalities":["audio"]}`, n, n, id)
 	}
 	for _, i := range []int{1, 0} {
-		_, err := h.HandleJSONEvent([]byte(fmt.Sprintf(`{"type":"response.output_item.done","output_index":%d,"item":%s}`, i, call(i))), "", send)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(h.HandleJSONEvent([]byte(fmt.Sprintf(`{"type":"response.output_item.done","output_index":%d,"item":%s}`, i, call(i))), "", send)))
 	}
-	if _, err := h.HandleJSONEvent([]byte(`{"type":"response.completed","response":{"output":[`+call(0)+`,`+call(1)+`]}}`), "", send); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.Finish(send); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(h.HandleJSONEvent([]byte(`{"type":"response.completed","response":{"output":[`+call(0)+`,`+call(1)+`]}}`), "", send)))
+	must.NoErr(t, h.Finish(send))
 	assistant := Message{Role: RoleAssistant}
 	var results []Message
 	for i := range 2 {
@@ -101,7 +95,7 @@ func TestVideoParallelOrderAndReplay(t *testing.T) {
 		if !fallback.omittedVideo {
 			t.Error("failed to invalidate continuation")
 		}
-		got, _ := json.Marshal(BuildResponsesInput(fallback.Messages))
+		got, _ := json.Marshal(BuildResponsesInputWithFilePolicy(fallback.Messages, nil))
 		if bytes.Contains(got, []byte("video_read_call")) || bytes.Contains(got, []byte("decoder/path")) {
 			t.Errorf("orphan replay: %s", got)
 		}

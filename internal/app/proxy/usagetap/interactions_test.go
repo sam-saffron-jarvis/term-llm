@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const (
@@ -19,9 +21,7 @@ const (
 func interactionResponse(t testing.TB, method, endpoint string) *http.Response {
 	t.Helper()
 	req, err := http.NewRequest(method, endpoint, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return &http.Response{
 		Request: req, StatusCode: http.StatusOK,
 		Header: http.Header{"Content-Type": {"application/json; charset=utf-8"}},

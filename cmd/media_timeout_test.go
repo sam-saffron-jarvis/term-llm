@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type mediaDeadlineTransport func(*http.Request) (*http.Response, error)
@@ -87,9 +88,7 @@ func TestImageCLIDefaultDoesNotCapLongerParent(t *testing.T) {
 	old := imageCmd.Context()
 	imageCmd.SetContext(parent)
 	t.Cleanup(func() { imageCmd.SetContext(old) })
-	if err := imageCmd.ParseFlags(nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, imageCmd.ParseFlags(nil))
 	options := captureImageOptions(imageCmd)
 	ctx, cancel := options.RequestContext(parent)
 	defer cancel()

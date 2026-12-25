@@ -10,15 +10,14 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/testutil/mediafixture"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestInspectMediaDeniesUnapprovedFiles(t *testing.T) {
 	t.Setenv("PATH", t.TempDir()) // Denial must happen before decoder lookup.
 	dir := t.TempDir()
 	for _, name := range []string{"attachment.wav", "sibling.wav"} {
-		if err := os.WriteFile(filepath.Join(dir, name), mediafixture.WAV(), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, name), mediafixture.WAV(), 0600))
 	}
 	mgr := newApprovalAutoTestManager(NewToolPermissions())
 	mgr.SetApprovalMode(ModeAuto)
@@ -28,9 +27,7 @@ func TestInspectMediaDeniesUnapprovedFiles(t *testing.T) {
 		}
 		return PolicyDecision{Allowed: false, Rationale: "not approved"}, nil
 	}, nil)
-	if err := mgr.AddReadFile(filepath.Join(dir, "attachment.wav")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.AddReadFile(filepath.Join(dir, "attachment.wav")))
 	tool := NewInspectMediaTool(mgr, &ToolConfig{BaseDir: dir})
 	assertInspectMediaError(t, tool, `{"path":"attachment.wav"}`, "ffprobe is unavailable")
 	assertInspectMediaError(t, tool, `{"path":"sibling.wav","mode":"read","start_ms":0,"end_ms":50,"include_audio":true}`, "PERMISSION_DENIED")
@@ -43,9 +40,7 @@ func TestInspectMediaDeniesUnapprovedFiles(t *testing.T) {
 
 func TestInspectMediaRegisteredAsOptInReadTool(t *testing.T) {
 	mgr, err := NewToolManager(&ToolConfig{Enabled: []string{"inspect_media"}}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tool, ok := mgr.Registry.Get("inspect_media")
 	if !ok || tool.Spec().Name != "inspect_media" || GetToolKind("inspect_media") != KindRead {
 		t.Fatal("inspect_media not registered as a read tool")

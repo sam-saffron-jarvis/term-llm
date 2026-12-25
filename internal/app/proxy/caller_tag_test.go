@@ -13,6 +13,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestCallerTagAttribution(t *testing.T) {
@@ -28,22 +30,14 @@ func TestCallerTagAttribution(t *testing.T) {
 		"vendor": boundMaterial(t, upstream.URL, "fixture-vendor"),
 	})
 	caller, secret, err := s.store.createCaller("Name", []string{"api"}, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tagged := tagFixtureCaller(t, secret)
 	for _, token := range []string{secret, tagged} {
-		if rr := call(s, "GET", "/api/resource", "X-Local", token, nil); rr.Code != http.StatusNoContent {
-			t.Fatalf("forward status = %d", rr.Code)
-		}
+		webtest.Status(t, call(s, "GET", "/api/resource", "X-Local", token, nil), http.StatusNoContent, "forward")
 	}
 	unknown := tagFixtureCaller(t, randomToken("sk-tlp-"))
-	if rr := call(s, "GET", "/api/resource", "X-Local", unknown, nil); rr.Code != http.StatusUnauthorized {
-		t.Fatalf("unknown tagged caller status = %d", rr.Code)
-	}
-	if rr := call(s, "GET", "/api/resource", "X-Local", secret+"._invalid", nil); rr.Code != http.StatusUnauthorized {
-		t.Fatalf("invalid tag status = %d", rr.Code)
-	}
+	webtest.Status(t, call(s, "GET", "/api/resource", "X-Local", unknown, nil), http.StatusUnauthorized, "unknown tagged caller")
+	webtest.Status(t, call(s, "GET", "/api/resource", "X-Local", secret+"._invalid", nil), http.StatusUnauthorized, "invalid tag")
 
 	records, _, err := s.store.records(nil, 10)
 	if err != nil || len(records) != 2 {
@@ -55,9 +49,7 @@ func TestCallerTagAttribution(t *testing.T) {
 			t.Fatalf("unexpected attribution: %+v", rec)
 		}
 		var data []byte
-		if err := s.store.db.QueryRow("SELECT data FROM money_history WHERE request_id=?", rec.ID).Scan(&data); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, s.store.db.QueryRow("SELECT data FROM money_history WHERE request_id=?", rec.ID).Scan(&data))
 		var money MoneyRecord
 		if err := json.Unmarshal(data, &money); err != nil || money.Tag != tag || money.DeviceID != caller.ID {
 			t.Fatalf("unexpected persisted money attribution: %+v, %v", money, err)
@@ -78,9 +70,7 @@ func assertCallerTagTimeline(t *testing.T, s *Service, callerID string) {
 	t.Helper()
 	now := time.Now()
 	series, err := s.moneyTimeline(context.Background(), now, "7d", "client", time.UTC)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	labels := map[string]string{}
 	for _, bucket := range series.Buckets {
 		for _, group := range bucket.Series {
@@ -107,8 +97,7 @@ func TestCallerTagClientQueries(t *testing.T) {
 		t.Run(endpoint, func(t *testing.T) {
 			r := httptest.NewRequest("GET", "/_proxy/client/"+endpoint, nil)
 			r.Header.Set("Authorization", "Bearer "+tagged)
-			rr := httptest.NewRecorder()
-			s.ServeHTTP(rr, r)
+			rr := webtest.Serve(s.ServeHTTP, r)
 			if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), want) || strings.Contains(rr.Body.String(), "abcd") {
 				t.Fatalf("client lookup did not return the underlying caller/grants: status %d", rr.Code)
 			}
@@ -135,8 +124,6 @@ func TestCallerTagClaudeNativeForward(t *testing.T) {
 func tagFixtureCaller(t *testing.T, secret string) string {
 	t.Helper()
 	token, err := proxyprofile.TagCallerToken(secret, "abcd")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return token
 }

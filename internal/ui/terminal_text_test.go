@@ -7,6 +7,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/terminaltext"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -54,9 +55,7 @@ func TestHistoricalAndExpandedShellDetailsNeutralizeControls(t *testing.T) {
 		Description: "describe\rFAKE ROW",
 		Env:         tools.EnvMap{"EVIL": "\x1b]2;title\x07"},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	call := &core.ToolCall{
 		Name:      "shell",
 		ToolInfo:  "preview\rFAKE ROW\x1b[31m",

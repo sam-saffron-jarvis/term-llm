@@ -7,6 +7,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // clientIDUniqueStore mirrors the session store's unique index on
@@ -73,9 +74,7 @@ func TestPersistSteeringReconcilesDuplicateReceipt(t *testing.T) {
 	msg.ClientMessageID = "tui-steer-1"
 
 	// An earlier process already wrote this identity into the same session.
-	if err := store.AddMessage(context.Background(), m.sess.ID, session.NewMessage(m.sess.ID, msg, -1)); err != nil {
-		t.Fatalf("seed existing steering: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(context.Background(), m.sess.ID, session.NewMessage(m.sess.ID, msg, -1)), "seed existing steering")
 	var warnings []string
 	m.store = session.NewLoggingStore(store, func(format string, args ...any) {
 		warnings = append(warnings, format)
@@ -105,9 +104,7 @@ func TestPersistSteeringRejectsDifferentContentForSameID(t *testing.T) {
 
 	msg := core.UserText("steer left")
 	msg.ClientMessageID = "tui-steer-1"
-	if err := store.AddMessage(context.Background(), m.sess.ID, session.NewMessage(m.sess.ID, msg, -1)); err != nil {
-		t.Fatalf("seed existing steering: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(context.Background(), m.sess.ID, session.NewMessage(m.sess.ID, msg, -1)), "seed existing steering")
 	store.addErr = context.DeadlineExceeded
 	var warnings int
 	m.store = session.NewLoggingStore(store, func(string, ...any) { warnings++ })

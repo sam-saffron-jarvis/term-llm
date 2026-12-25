@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestExplicitSkillsPreloadInstructions(t *testing.T) {
@@ -39,18 +40,12 @@ func TestExplicitSkillsPreloadInstructions(t *testing.T) {
 			t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
 			for _, name := range []string{"helper", "other"} {
 				dir := filepath.Join(project, ".skills", name)
-				if err := os.MkdirAll(dir, 0755); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(dir, 0755))
 				manifest := "---\nname: " + name + "\ndescription: Test skill\n---\nUnique instructions for " + name + "."
-				if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(manifest), 0644); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(manifest), 0644))
 			}
 			if tc.agentsMarkup != "" {
-				if err := os.WriteFile(filepath.Join(project, "AGENTS.md"), []byte(tc.agentsMarkup), 0644); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(filepath.Join(project, "AGENTS.md"), []byte(tc.agentsMarkup), 0644))
 			}
 			cfg := &config.SkillsConfig{
 				Enabled: true, AutoInvoke: true, IncludeProjectSkills: true,
@@ -86,13 +81,9 @@ func TestPreparedExecPreloadsReuseSkillSetup(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
 			t.Setenv("CODEX_HOME", filepath.Join(root, "codex"))
 			dir := filepath.Join(root, ".skills", "helper")
-			if err := os.MkdirAll(dir, 0755); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(dir, 0755))
 			path := filepath.Join(dir, "SKILL.md")
-			if err := os.WriteFile(path, []byte("---\nname: helper\ndescription: Example\n---\nUnique helper body."), 0644); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, []byte("---\nname: helper\ndescription: Example\n---\nUnique helper body."), 0644))
 			cfg := &config.Config{
 				DefaultProvider: "mock", Providers: map[string]config.ProviderConfig{"mock": {Model: "mock-model"}},
 				Skills: config.SkillsConfig{Enabled: true, AutoInvoke: true, IncludeProjectSkills: true, AlwaysEnabled: []string{"helper"}},
@@ -101,18 +92,12 @@ func TestPreparedExecPreloadsReuseSkillSetup(t *testing.T) {
 				Platform: runpkg.PlatformExec, Cwd: root, Skills: flag, DeferSession: true,
 				ProviderInstance: mockprovider.NewMockProvider("mock"),
 			}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer env.Close()
 			// The accessor must reuse the prepared/admitted selection, not rescan.
-			if err := os.Remove(path); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.Remove(path))
 			got, err := env.PreloadedSkillInstructions()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if has := strings.Contains(got, "Unique helper body."); has != (flag != "") {
 				t.Fatalf("flag %q returned wrong bodies: %s", flag, got)
 			}

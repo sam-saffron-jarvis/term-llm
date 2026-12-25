@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/procutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCommandTransportPipeSetupFailureClosesOwner(t *testing.T) {
@@ -25,9 +26,7 @@ func TestCommandTransportPipeSetupFailureClosesOwner(t *testing.T) {
 			cmd := exec.Command(os.Args[0], "-test.run=^$")
 			tc.setup(cmd)
 			owned, err := procutil.PrepareCommand(cmd)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, err = (&commandTransport{Command: owned}).Connect(context.Background())
 			if err == nil {
 				t.Fatal("Connect succeeded with a pre-set pipe")

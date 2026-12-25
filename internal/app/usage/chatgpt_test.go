@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/providerusage"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRunDirectProviderUsageWritesChatGPTPlanLimits(t *testing.T) {
@@ -42,9 +43,7 @@ func TestRunDirectProviderUsageWritesChatGPTPlanLimits(t *testing.T) {
 	var out bytes.Buffer
 	command := &cobra.Command{}
 	command.SetOut(&out)
-	if err := o.runDirectProviderUsage(command, "chatgpt"); err != nil {
-		t.Fatalf("runDirectProviderUsage: %v", err)
-	}
+	must.NoErr(t, o.runDirectProviderUsage(command, "chatgpt"), "runDirectProviderUsage")
 	for _, want := range []string{"ChatGPT Codex", "Plus plan", "5 hour window\n  ██████░░░░░░░░░░░░░░░░  25% used"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("output missing %q:\n%s", want, out.String())
@@ -77,9 +76,7 @@ func TestRunUsageRoutesGrokToOAuthUsageFetcher(t *testing.T) {
 	var out bytes.Buffer
 	command := &cobra.Command{}
 	command.SetOut(&out)
-	if err := o.Run(command, nil); err != nil {
-		t.Fatalf("runUsage: %v", err)
-	}
+	must.NoErr(t, o.Run(command, nil), "runUsage")
 	for _, want := range []string{"Grok", "Weekly limit", "1 week window", "42% used"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("output missing %q:\n%s", want, out.String())
@@ -131,9 +128,7 @@ func TestRunDirectProviderUsageOpenCodeGoUsesConfiguredKey(t *testing.T) {
 	var out bytes.Buffer
 	command := &cobra.Command{}
 	command.SetOut(&out)
-	if err := o.runDirectProviderUsage(command, "opencode-go"); err != nil {
-		t.Fatalf("runDirectProviderUsage: %v", err)
-	}
+	must.NoErr(t, o.runDirectProviderUsage(command, "opencode-go"), "runDirectProviderUsage")
 	if loads != 1 {
 		t.Fatalf("config loads = %d, want 1", loads)
 	}

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestListForValidationKeepsFirstValidSkill(t *testing.T) {
@@ -12,12 +14,8 @@ func TestListForValidationKeepsFirstValidSkill(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		root := t.TempDir()
 		dir := filepath.Join(root, "same")
-		if err := os.Mkdir(dir, 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: same\ndescription: valid skill\n---\nBody"), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.Mkdir(dir, 0700))
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: same\ndescription: valid skill\n---\nBody"), 0600))
 		paths = append(paths, searchPath{path: root, source: SourceLocal})
 	}
 	r := &Registry{searchPaths: paths}
@@ -33,18 +31,12 @@ func TestListForValidationIncludesSkippedInvalidManifests(t *testing.T) {
 		"broken": "---\nname: [not valid yaml\n---\nBody",
 	} {
 		path := filepath.Join(dir, name)
-		if err := os.Mkdir(path, 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(path, "SKILL.md"), []byte(content), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.Mkdir(path, 0700))
+		must.NoErr(t, os.WriteFile(filepath.Join(path, "SKILL.md"), []byte(content), 0600))
 	}
 	r := &Registry{searchPaths: []searchPath{{path: dir, source: SourceLocal}}, shadowCounts: make(map[string]int), cache: make(map[string]*Skill)}
 	valid, err := r.List()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(valid) != 1 {
 		t.Fatalf("List() returned %d valid skills", len(valid))
 	}

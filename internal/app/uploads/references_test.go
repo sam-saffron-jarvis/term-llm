@@ -14,15 +14,14 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/testutil/mediafixture"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestReferenceRoundTripAndRestart(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	for _, raw := range [][]byte{[]byte("hello"), {}} {
 		ref, err := StoreReference(context.Background(), "café + notes.txt", "application/octet-stream", bytes.NewReader(raw))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if !IsReferenceID(ref.UploadID) || ref.SizeBytes != int64(len(raw)) || ref.Filename != "café + notes.txt" {
 			t.Fatalf("reference = %#v", ref)
 		}
@@ -67,15 +66,11 @@ func TestReferenceRejectsCorruptionAndForgedPaths(t *testing.T) {
 		}},
 		{"original directory", func(t *testing.T, _, original, _ string) {
 			os.Remove(original)
-			if err := os.Mkdir(original, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.Mkdir(original, 0o700))
 		}},
 		{"metadata symlink", func(t *testing.T, _, _, metadata string) {
 			raw, err := os.ReadFile(metadata)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			external := filepath.Join(t.TempDir(), "metadata")
 			mustWriteReferenceTest(t, external, raw)
 			os.Remove(metadata)
@@ -89,9 +84,7 @@ func TestReferenceRejectsCorruptionAndForgedPaths(t *testing.T) {
 		{"metadata forged path", func(t *testing.T, _, _, metadata string) {
 			raw, _ := os.ReadFile(metadata)
 			var m map[string]any
-			if err := json.Unmarshal(raw, &m); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(raw, &m))
 			m["path"] = "/etc/passwd"
 			raw, _ = json.Marshal(m)
 			mustWriteReferenceTest(t, metadata, raw)
@@ -105,9 +98,7 @@ func TestReferenceRejectsCorruptionAndForgedPaths(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("XDG_DATA_HOME", t.TempDir())
 			ref, err := StoreReference(context.Background(), "notes.txt", "text/plain", strings.NewReader("hello"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			original := filepath.Join(Dir(), ref.UploadID)
 			metadata := filepath.Join(filepath.Dir(Dir()), "upload-refs", ref.UploadID+".json")
 			tc.edit(t, ref.UploadID, original, metadata)
@@ -130,9 +121,7 @@ func TestReferenceRejectsCorruptionAndForgedPaths(t *testing.T) {
 
 func mustWriteReferenceTest(t *testing.T, path string, raw []byte) {
 	t.Helper()
-	if err := os.WriteFile(path, raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, raw, 0o600))
 }
 
 func assertNoStagedUploads(t *testing.T) {
@@ -200,9 +189,7 @@ func TestReferenceRejectsPrivateDirectorySymlinks(t *testing.T) {
 		t.Run(dir, func(t *testing.T) {
 			t.Setenv("XDG_DATA_HOME", t.TempDir())
 			data := filepath.Dir(Dir())
-			if err := os.MkdirAll(data, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(data, 0o700))
 			if err := os.Symlink(t.TempDir(), filepath.Join(data, dir)); err != nil {
 				t.Skip(err)
 			}
@@ -216,9 +203,7 @@ func TestReferenceRejectsPrivateDirectorySymlinks(t *testing.T) {
 func TestReferenceFailurePreservesOtherRequestsAndCompletedOriginals(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	ref, err := StoreReference(context.Background(), "kept.txt", "text/plain", strings.NewReader("live original"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	staleStage := filepath.Join(filepath.Dir(Dir()), "upload-staging", "other-request-stage")
 	mustWriteReferenceTest(t, staleStage, []byte("not owned by this request"))
 	if _, err := StoreReference(context.Background(), "failed.bin", "application/octet-stream", failedUploadReader{}); !errors.Is(err, io.ErrUnexpectedEOF) {
@@ -257,9 +242,7 @@ func (r *publicationFailureReader) Read(b []byte) (int, error) {
 	}
 	r.done = true
 	metadata := filepath.Join(filepath.Dir(Dir()), "upload-refs")
-	if err := os.Remove(metadata); err != nil {
-		r.t.Fatal(err)
-	}
+	must.NoErr(r.t, os.Remove(metadata))
 	mustWriteReferenceTest(r.t, metadata, []byte("metadata directory unavailable"))
 	return copy(b, []byte("complete original")), nil
 }
@@ -268,18 +251,12 @@ func TestVideoReferenceAndInlineKeepOnlyLocalOriginal(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	raw := mediafixture.WebM(1, 2)
 	ref, err := StoreReference(t.Context(), "clip.webm", "video/webm", bytes.NewReader(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	id, _ := json.Marshal(ref.UploadID)
 	fromRef, err := ParseReferencePart(map[string]json.RawMessage{"upload_id": id})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	fromInline, err := ParseUploadedFilePart("movie.webm", "video/webm", base64.StdEncoding.EncodeToString(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, file := range []*core.ToolFileData{fromRef.FileData, fromInline.FileData} {
 		if file == nil || !IsReferenceID(file.UploadID) || file.Base64 != "" || file.MediaType != "video/webm" {
 			t.Fatalf("invalid video attachment: %+v", file)

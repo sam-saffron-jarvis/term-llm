@@ -7,6 +7,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/agents"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMCPPolicyLegacyBareReferencesResumeWithoutAmbiguousTrust(t *testing.T) {
@@ -14,20 +15,14 @@ func TestMCPPolicyLegacyBareReferencesResumeWithoutAmbiguousTrust(t *testing.T) 
 		t.Run(kind, func(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			userRoot, err := agents.GetUserAgentsDir()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			searchRoot := t.TempDir()
 			name := "foo"
 			cfg := &config.Config{Agents: config.AgentsConfig{UseBuiltin: true, SearchPaths: []string{searchRoot}}}
 			write := func(root, body string) {
 				dir := filepath.Join(root, name)
-				if err := os.MkdirAll(dir, 0700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte(body), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(dir, 0700))
+				must.NoErr(t, os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte(body), 0600))
 			}
 			if kind == "search" || kind == "user-and-search" {
 				write(searchRoot, "name: foo\n")
@@ -48,9 +43,7 @@ func TestMCPPolicyLegacyBareReferencesResumeWithoutAmbiguousTrust(t *testing.T) 
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if kind == "missing" {
 				if agent != nil {
 					t.Fatal("missing definition resolved")

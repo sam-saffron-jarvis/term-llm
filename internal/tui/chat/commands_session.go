@@ -294,49 +294,6 @@ func (m *Model) cmdResume(args []string) (tea.Model, tea.Cmd) {
 	return m.openResumeBrowser()
 }
 
-// resumeFormatAge returns a compact human-readable age string.
-func resumeFormatAge(t time.Time) string {
-	d := time.Since(t)
-	switch {
-	case d < time.Minute:
-		return "just now"
-	case d < time.Hour:
-		return fmt.Sprintf("%dm ago", int(d.Minutes()))
-	case d < 24*time.Hour:
-		return fmt.Sprintf("%dh ago", int(d.Hours()))
-	case d < 7*24*time.Hour:
-		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
-	default:
-		return t.Format("Jan 2")
-	}
-}
-
-// resumeShortenModel returns a compact model name for display in the session picker.
-// It strips the "claude-" prefix and any trailing 8-digit date suffix, then truncates.
-func resumeShortenModel(model string) string {
-	s := strings.TrimPrefix(model, "claude-")
-	// Strip trailing date suffix of the form -YYYYMMDD
-	if len(s) > 9 {
-		suffix := s[len(s)-9:]
-		if suffix[0] == '-' {
-			allDigits := true
-			for _, c := range suffix[1:] {
-				if c < '0' || c > '9' {
-					allDigits = false
-					break
-				}
-			}
-			if allDigits {
-				s = s[:len(s)-9]
-			}
-		}
-	}
-	if len(s) > 12 {
-		s = s[:12]
-	}
-	return s
-}
-
 func (m *Model) cmdCache(value string) (tea.Model, tea.Cmd) {
 	m.setTextareaValue("")
 	if strings.EqualFold(strings.TrimSpace(value), "stats") {

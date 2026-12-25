@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func loadGrepRerankYAML(t *testing.T, yaml string) (*Config, error) {
@@ -15,24 +17,16 @@ func loadGrepRerankYAML(t *testing.T, yaml string) (*Config, error) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	if yaml != "" {
 		dir, err := GetConfigDir()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yaml), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
+		must.NoErr(t, os.MkdirAll(dir, 0o755))
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yaml), 0o600))
 	}
 	return Load()
 }
 
 func TestGrepRerankDefaults(t *testing.T) {
 	cfg, err := loadGrepRerankYAML(t, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := GrepRerankConfig{Enabled: true, Threshold: 0.5, TimeoutMS: 2000, MaxCandidates: 150}
 	if cfg.Tools.GrepRerank != want {
 		t.Fatalf("defaults = %+v, want %+v", cfg.Tools.GrepRerank, want)
@@ -47,24 +41,18 @@ func TestGrepRerankDefaults(t *testing.T) {
 
 func TestGrepRerankLoadsOverridesAndExplicitFalse(t *testing.T) {
 	cfg, err := loadGrepRerankYAML(t, "tools:\n  grep_rerank:\n    enabled: false\n    provider: nonexistent\n    threshold: 0.25\n    timeout_ms: 500\n    max_candidates: 40\n")
-	if err != nil {
-		t.Fatalf("unknown provider must not fail load: %v", err)
-	}
+	must.NoErr(t, err, "unknown provider must not fail load")
 	want := GrepRerankConfig{Enabled: false, Provider: "nonexistent", Threshold: 0.25, TimeoutMS: 500, MaxCandidates: 40}
 	if cfg.Tools.GrepRerank != want {
 		t.Fatalf("got %+v, want %+v", cfg.Tools.GrepRerank, want)
 	}
 	data, err := yaml.Marshal(map[string]any{"tools": map[string]any{"grep_rerank": cfg.Tools.GrepRerank}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(data), "enabled: false") {
 		t.Fatalf("explicit false lost during serialization: %s", data)
 	}
 	roundTrip, err := loadGrepRerankYAML(t, string(data))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if roundTrip.Tools.GrepRerank != want {
 		t.Fatalf("round trip = %+v, want %+v", roundTrip.Tools.GrepRerank, want)
 	}
@@ -78,9 +66,7 @@ func TestGrepRerankLoadRejectsInvalidRanges(t *testing.T) {
 
 func TestGrepRerankValidate(t *testing.T) {
 	valid := GrepRerankConfig{Enabled: true, Threshold: 0.5, TimeoutMS: 2000, MaxCandidates: 150}
-	if err := valid.Validate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, valid.Validate())
 	cases := map[string]func(*GrepRerankConfig){
 		"nan threshold":      func(c *GrepRerankConfig) { c.Threshold = math.NaN() },
 		"inf threshold":      func(c *GrepRerankConfig) { c.Threshold = math.Inf(1) },
@@ -100,16 +86,10 @@ func TestGrepRerankValidate(t *testing.T) {
 	}
 	edge := valid
 	edge.Threshold, edge.TimeoutMS, edge.MaxCandidates = 1, 10000, 2
-	if err := edge.Validate(); err != nil {
-		t.Fatalf("upper/lower bounds: %v", err)
-	}
+	must.NoErr(t, edge.Validate(), "upper/lower bounds")
 	edge.Threshold, edge.MaxCandidates = 0, 500
-	if err := edge.Validate(); err != nil {
-		t.Fatalf("bounds: %v", err)
-	}
+	must.NoErr(t, edge.Validate(), "bounds")
 	// Unknown provider never invalidates the config.
 	edge.Provider = "does-not-exist"
-	if err := edge.Validate(); err != nil {
-		t.Fatalf("provider: %v", err)
-	}
+	must.NoErr(t, edge.Validate(), "provider")
 }

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMCPCheckMissing(t *testing.T) {
@@ -50,9 +52,7 @@ func TestMCPCheckStdioCommands(t *testing.T) {
 			"missing":   map[string]string{"command": bogusCommand},
 		},
 	})
-	if err != nil {
-		t.Fatalf("marshal mcp config: %v", err)
-	}
+	must.NoErr(t, err, "marshal mcp config")
 	check := MCPCheck{Path: mcpConfigFile(t, data)}
 	findings := check.Run(context.Background())
 
@@ -105,8 +105,6 @@ func TestMCPCheckNonHTTPURL(t *testing.T) {
 func mcpConfigFile(t *testing.T, data []byte) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "mcp.json")
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatalf("write mcp config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(path, data, 0o600), "write mcp config")
 	return path
 }

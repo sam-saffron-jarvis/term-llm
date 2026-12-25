@@ -385,7 +385,7 @@ func TestInspectorScriptResultWrapsUnbrokenTextAtNarrowWidth(t *testing.T) {
 		core.ToolContentPart{Type: core.ToolContentPartText, Text: "\n" + cjk + "\n"},
 		core.ToolContentPart{Type: core.ToolContentPartText, Text: "\n" + envelope},
 	)
-	m := New([]session.Message{{Role: core.RoleTool, Parts: []core.Part{part}}}, 40, 24, ui.DefaultStyles())
+	m := NewWithConfig([]session.Message{{Role: core.RoleTool, Parts: []core.Part{part}}}, 40, 24, ui.DefaultStyles(), nil, nil)
 
 	var joined strings.Builder
 	for i, line := range m.contentLines {
@@ -415,7 +415,7 @@ func TestInspectorScriptResultExpandsFullRecordedOutput(t *testing.T) {
 		core.ToolContentPart{Type: core.ToolContentPartText, Text: "\n" + envelope},
 	)
 
-	m := New([]session.Message{{Role: core.RoleTool, Parts: []core.Part{part}}}, 120, 24, ui.DefaultStyles())
+	m := NewWithConfig([]session.Message{{Role: core.RoleTool, Parts: []core.Part{part}}}, 120, 24, ui.DefaultStyles(), nil, nil)
 	collapsed := ui.StripANSI(strings.Join(m.contentLines, "\n"))
 	if !strings.Contains(collapsed, "Output:") {
 		t.Fatalf("collapsed inspector missing output section:\n%s", collapsed)

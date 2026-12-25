@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/restart"
 	runpkg "github.com/term-llm/term-llm/internal/run"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type blockingCloseTestStream struct {
@@ -39,9 +40,7 @@ func coordinatorRejectingBackgroundActivity(t *testing.T) (*restart.Coordinator,
 		<-replaceRelease
 		return errors.New("test replacement stopped")
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	coordinator.Request()
 	deadline := time.After(time.Second)
 	for {
@@ -101,9 +100,7 @@ func TestStartTelegramStreamCloseRejectedAdmissionStaysAsynchronous(t *testing.T
 func TestStartTelegramRunnerRejectedAdmissionClosesPipe(t *testing.T) {
 	coordinator := &restart.Coordinator{}
 	ctx, releaseOperation, err := coordinator.Root(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	releaseOperation()
 
 	pipe := runpkg.NewEventPipe(context.Background(), 1)
@@ -132,9 +129,7 @@ func TestStartTelegramRunnerRejectedAdmissionClosesPipe(t *testing.T) {
 func TestLaunchTelegramStreamConsumerSettlesRejectedAdmission(t *testing.T) {
 	coordinator := &restart.Coordinator{}
 	ctx, release, err := coordinator.Root(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	release()
 
 	consumerDone := make(chan struct{})

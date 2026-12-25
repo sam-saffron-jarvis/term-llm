@@ -6,6 +6,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestResourceChecksPrecedeAllPreparation(t *testing.T) {
@@ -14,9 +16,7 @@ func TestResourceChecksPrecedeAllPreparation(t *testing.T) {
 	c.Register(&Resource{Prepare: func(context.Context) (func(context.Context), error) { prepared.Add(1); return nil, nil }})
 	c.Register(&Resource{Check: func(context.Context) error { return errors.New("busy terminal") }})
 	stop, err := c.Bind(context.Background(), func(context.Context) error { t.Error("exec after failed check"); return nil })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	c.Request()
 	waitAttempt(t, c)
@@ -39,9 +39,7 @@ func TestRollbackDescendantsRetainOwnership(t *testing.T) {
 	}})
 	var executions atomic.Int32
 	stop, err := c.Bind(context.Background(), func(context.Context) error { executions.Add(1); return errors.New("exec failed") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	c.Request()
 	waitAttempt(t, c)
@@ -58,15 +56,11 @@ func TestRollbackDescendantsRetainOwnership(t *testing.T) {
 func TestAdmissionCancellationDoesNotCancelAdmittedWork(t *testing.T) {
 	c := &Coordinator{Timeout: time.Second}
 	work, release, err := c.Root(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	intake, cancel := c.AdmissionContext(context.Background())
 	defer cancel()
 	stop, err := c.Bind(context.Background(), func(context.Context) error { return errors.New("failed exec") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	c.Request()
 	select {
@@ -74,16 +68,12 @@ func TestAdmissionCancellationDoesNotCancelAdmittedWork(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("idle intake not stopped")
 	}
-	if work.Err() != nil {
-		t.Fatal("admitted operation cancelled")
-	}
+	must.NoErr(t, work.Err(), "admitted operation cancelled")
 	release()
 	waitAttempt(t, c)
 	next, cancelNext := c.AdmissionContext(context.Background())
 	defer cancelNext()
-	if next.Err() != nil {
-		t.Fatal("intake did not reopen")
-	}
+	must.NoErr(t, next.Err(), "intake did not reopen")
 }
 
 // Observe the wait loop without adding a production scheduling/test hook.
@@ -103,9 +93,7 @@ func (ctx resumeProbeContext) Err() error {
 func TestResumeWaitsAcrossReloadGenerationsAndOwnsFreshWork(t *testing.T) {
 	c := &Coordinator{}
 	old, release, err := c.Root(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	release()
 	old, closeTask := c.NewTask(old)
 	defer closeTask()
@@ -143,9 +131,7 @@ func TestResumeWaitsAcrossReloadGenerationsAndOwnsFreshWork(t *testing.T) {
 	close(second)
 	c.mu.Unlock()
 	got := <-resumed
-	if got.err != nil {
-		t.Fatal(got.err)
-	}
+	must.NoErr(t, got.err)
 	defer got.release()
 	if CurrentTask(got.ctx) != CurrentTask(old) {
 		t.Fatal("lost original continuation task")
@@ -154,9 +140,7 @@ func TestResumeWaitsAcrossReloadGenerationsAndOwnsFreshWork(t *testing.T) {
 		t.Fatal("old ownership revived", err)
 	}
 	_, childDone, err := Child(got.ctx)
-	if err != nil {
-		t.Fatal("new ownership unusable", err)
-	}
+	must.NoErr(t, err, "new ownership unusable")
 	childDone()
 	c.mu.Lock()
 	active := c.active

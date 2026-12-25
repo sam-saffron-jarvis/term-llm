@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestPrepareMountedRequestStripsExactlyOnce(t *testing.T) {
@@ -155,15 +157,13 @@ func TestAdmitDevice(t *testing.T) {
 	handler := AdmitDevice(next, owner)
 
 	request := httptest.NewRequest(http.MethodGet, "/v1/sessions", nil)
-	recorder := httptest.NewRecorder()
-	handler(recorder, request)
+	recorder := webtest.Serve(handler, request)
 	if recorder.Code != http.StatusUnauthorized || ownerCalls != 1 {
 		t.Fatalf("ordinary request = %d, owner calls %d", recorder.Code, ownerCalls)
 	}
 
 	request = WithDevicePrincipal(request, DevicePrincipal{DeviceID: "dev_1", Scope: ScopeWebV1})
-	recorder = httptest.NewRecorder()
-	handler(recorder, request)
+	recorder = webtest.Serve(handler, request)
 	if recorder.Code != http.StatusNoContent || ownerCalls != 1 {
 		t.Fatalf("device request = %d, owner calls %d", recorder.Code, ownerCalls)
 	}

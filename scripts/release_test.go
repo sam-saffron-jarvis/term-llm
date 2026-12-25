@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestReleaseAutoWaitsForGitHubWorkflow(t *testing.T) {
@@ -66,9 +68,7 @@ source "$release_script" --auto --wait
 		t.Errorf("output did not report auto-detected version:\n%s", output)
 	}
 	logData, err := os.ReadFile(logPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	log := string(logData)
 	if count := strings.Count(log, "gh run list "); count != 2 {
 		t.Errorf("gh run list call count = %d, want 2\n%s", count, log)
@@ -83,7 +83,5 @@ source "$release_script" --auto --wait
 
 func writeExecutable(t *testing.T, path, contents string) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte(contents), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(contents), 0o755))
 }

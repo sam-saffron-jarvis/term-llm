@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/passkeyauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestBearer(t *testing.T) {
@@ -122,21 +123,15 @@ func TestSecretProvisioning(t *testing.T) {
 		t.Fatalf("ParseSecret = %q, %v", hash, err)
 	}
 	path := filepath.Join(t.TempDir(), "bootstrap")
-	if err := os.WriteFile(path, []byte(secret+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(secret+"\n"), 0o600))
 	if _, err := HostGrant(passkeyauth.GrantBootstrap, path, true, hash); err == nil {
 		t.Fatal("one-use host secret may equal the persistent operator secret")
 	}
-	if _, err := HostGrant(passkeyauth.GrantBootstrap, path, true, Hash(secret+"x")); err != nil {
-		t.Fatalf("distinct host secret rejected: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(HostGrant(passkeyauth.GrantBootstrap, path, true, Hash(secret+"x"))), "distinct host secret rejected")
 	if _, err := HostGrant(passkeyauth.GrantBootstrap, path, false, hash); err == nil {
 		t.Fatal("configured bootstrap file reused after enrollment")
 	}
-	if _, err := HostGrant(passkeyauth.GrantRecovery, path+".gone", false, hash); err != nil {
-		t.Fatalf("missing disabled file rejected: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(HostGrant(passkeyauth.GrantRecovery, path+".gone", false, hash)), "missing disabled file rejected")
 	if _, err := HostGrant(passkeyauth.GrantRecovery, path+".gone", true, hash); err == nil {
 		t.Fatal("missing enabled file accepted")
 	}

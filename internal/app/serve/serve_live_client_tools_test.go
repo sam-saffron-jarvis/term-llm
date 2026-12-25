@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -21,7 +20,13 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
+
+func (l *liveSession) beginClientToolRequest(requestID, sessionID, responseID string, calls []liveclient.ToolCall, deadline ...time.Time) (<-chan struct{}, error) {
+	return l.beginClientToolRequestForContext(context.Background(), requestID, sessionID, responseID, calls, deadline...)
+}
 
 // pageToolDefinition is a page tool as the web UI declares it.
 func pageToolDefinition(name string) json.RawMessage {
@@ -72,10 +77,7 @@ func postLiveToolResult(t *testing.T, srv *serveServer, liveID, requestID, body 
 
 func postLivePath(t *testing.T, srv *serveServer, method, path, body string) (int, map[string]any) {
 	t.Helper()
-	request := httptest.NewRequest(method, path, strings.NewReader(body))
-	request.Header.Set("Content-Type", "application/json")
-	recorder := httptest.NewRecorder()
-	srv.handleLiveSessionByID(recorder, request)
+	recorder := webtest.Serve(srv.handleLiveSessionByID, webtest.JSON(method, path, body))
 	var decoded map[string]any
 	if recorder.Body.Len() > 0 {
 		_ = json.Unmarshal(recorder.Body.Bytes(), &decoded)
@@ -127,9 +129,7 @@ func newPageToolDelegation(t *testing.T, sessionID string, tools ...json.RawMess
 	t.Helper()
 	srv := newTestServeServer()
 	runtime, _, err := srv.runtimeForRequest(context.Background(), sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	provider, ok := runtime.provider.(*mockprovider.MockProvider)
 	if !ok {
 		t.Fatalf("unexpected provider %T", runtime.provider)
@@ -138,9 +138,7 @@ func newPageToolDelegation(t *testing.T, sessionID string, tools ...json.RawMess
 	record.delegationMode = liveDelegationModeServer
 	record.capabilities = live.ConfigCapabilities(config.LiveConfig{})
 	record.clientTools = tools
-	if err := srv.registerLiveSession(record); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.registerLiveSession(record))
 	delegator := &serveLiveDelegator{server: srv, live: record, toolResendInterval: time.Hour, toolTimeout: 10 * time.Second}
 	return srv, record, provider, delegator
 }
@@ -272,9 +270,7 @@ func TestLiveDelegationRunsPageToolsOnTheClientAndSpeaksTheContinuation(t *testi
 	harness := newClientDelegationHarness(t)
 	const sessionID = "page-tools-session"
 	runtime, _, err := harness.srv.runtimeForRequest(context.Background(), sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	provider := runtime.provider.(*mockprovider.MockProvider)
 	provider.AddToolCall("call_ping", "webmcp__ping", map[string]any{"message": "hi"}).AddTextResponse("Your phone answered pong.")
 
@@ -334,9 +330,7 @@ func TestLiveDelegationRunsPageToolsOnTheClientAndSpeaksTheContinuation(t *testi
 func TestLiveDelegationRunsServerToolsThenPageToolsOverSeveralRounds(t *testing.T) {
 	srv, record, provider, delegator := newPageToolDelegation(t, "rounds-session", pageToolDefinition("webmcp__ping"))
 	runtime, _, err := srv.runtimeForRequest(context.Background(), "rounds-session")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	probe := &liveContextProbeTool{}
 	runtime.engine.RegisterTool(probe)
 	provider.AddToolCall("call_server", "live_probe", map[string]any{})
@@ -362,9 +356,7 @@ func TestLiveDelegationRunsServerToolsThenPageToolsOverSeveralRounds(t *testing.
 		t.Fatalf("second round status = %d", status)
 	}
 
-	if err := waitForDelegationRun(t, done); err != nil {
-		t.Fatalf("Run = %v", err)
-	}
+	must.NoErr(t, waitForDelegationRun(t, done), "Run")
 	if !strings.Contains(speech.String(), "Both rounds are done.") {
 		t.Fatalf("spoken answer = %q", speech.String())
 	}
@@ -406,9 +398,7 @@ func TestLiveDelegationAnswersInlinePageToolCallsWithinTheTurn(t *testing.T) {
 	if status, _ := postLiveToolResult(t, srv, record.id, requestID, `{"outputs":[{"call_id":"call_inline","output":"pong"}]}`); status != http.StatusOK {
 		t.Fatalf("result status = %d", status)
 	}
-	if err := waitForDelegationRun(t, done); err != nil {
-		t.Fatalf("Run = %v", err)
-	}
+	must.NoErr(t, waitForDelegationRun(t, done), "Run")
 	result, ok := provider.InlineToolResult("call_inline")
 	if !ok || result.Err != nil || result.Result.Content != "pong" {
 		t.Fatalf("inline result = %+v (answered %v)", result, ok)
@@ -494,9 +484,7 @@ func TestLiveDelegationRunsParallelInlinePageToolsOneRoundAtATime(t *testing.T) 
 				t.Fatalf("round %d status = %d", round, status)
 			}
 		}
-		if err := waitForDelegationRun(t, done); err != nil {
-			t.Fatalf("Run = %v", err)
-		}
+		must.NoErr(t, waitForDelegationRun(t, done), "Run")
 		for _, id := range []string{"call_a", "call_b"} {
 			result, ok := provider.InlineToolResult(id)
 			if !ok || result.Err != nil || result.Result.Content != answered[id] {
@@ -519,9 +507,7 @@ func newInlineRunnerHarness(t *testing.T, sessionID string) *inlineRunnerHarness
 	t.Helper()
 	srv, record, _, delegator := newPageToolDelegation(t, sessionID, pageToolDefinition("webmcp__ping"))
 	runtime, _, err := srv.runtimeForRequest(context.Background(), sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h := &inlineRunnerHarness{srv: srv, record: record}
 	runtime.approvalMu.Lock()
 	runtime.pauseResponseTimeout = func() func() {
@@ -639,9 +625,7 @@ func TestLiveDelegationWithoutPageToolsNeverAsksTheClient(t *testing.T) {
 			_, record, provider, delegator := newPageToolDelegation(t, "no-tools-"+strings.ReplaceAll(testCase.name, " ", "-"), testCase.tools...)
 			provider.AddTurn(mockprovider.MockTurn{Text: "Working on it.", ToolCalls: []core.ToolCall{pageToolCall("call_ping")}}).AddTextResponse("That tool is unavailable.")
 			done, speech := runPageToolDelegation(context.Background(), delegator, "ping my phone")
-			if err := waitForDelegationRun(t, done); err != nil {
-				t.Fatalf("Run = %v", err)
-			}
+			must.NoErr(t, waitForDelegationRun(t, done), "Run")
 			if !strings.Contains(speech.String(), "That tool is unavailable.") {
 				t.Fatalf("spoken answer = %q", speech.String())
 			}
@@ -662,9 +646,7 @@ func TestLiveDelegationWithoutPageToolsNeverAsksTheClient(t *testing.T) {
 func TestLiveToolCallResultIsValidatedAndIdempotent(t *testing.T) {
 	srv, record, _, _ := newPageToolDelegation(t, "result-session", pageToolDefinition("webmcp__ping"))
 	calls := []liveclient.ToolCall{{CallID: "c1", Name: "webmcp__ping", Arguments: "{}"}, {CallID: "c2", Name: "webmcp__ping", Arguments: "{}"}}
-	if _, err := record.beginClientToolRequest("tools_1", "result-session", "resp_1", calls); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(record.beginClientToolRequest("tools_1", "result-session", "resp_1", calls)))
 	for _, testCase := range []struct {
 		name   string
 		body   string
@@ -735,9 +717,7 @@ func TestLiveClientToolResultDigestKeepsReplaysExact(t *testing.T) {
 
 	record := newLiveSession("live_digest", "digest-session")
 	calls := []liveclient.ToolCall{{CallID: "c1", Name: "webmcp__ping", Arguments: "{}"}}
-	if _, err := record.beginClientToolRequest("tools_1", "digest-session", "resp_1", calls); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(record.beginClientToolRequest("tools_1", "digest-session", "resp_1", calls)))
 	if outcome := record.completeClientToolRequest("tools_1", liveclient.ToolResult{Outputs: []string{"pong"}}); outcome != liveDelegationResultAccepted {
 		t.Fatalf("first result outcome = %v", outcome)
 	}
@@ -865,9 +845,7 @@ func TestLivePageToolResultsAreRefusedAfterAnotherTurnTookTheSession(t *testing.
 			}
 			<-stopped.settled
 			runtime, _, err := srv.runtimeForRequest(context.Background(), sessionID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			testCase.moveOn(srv, runtime, sessionID)
 			if status, _ := postLiveToolResult(t, srv, record.id, requestID, `{"outputs":[{"call_id":"call_ping","output":"pong"}]}`); status != http.StatusOK {
 				t.Fatalf("result status = %d", status)
@@ -886,9 +864,7 @@ func TestLivePageToolContinuationAdmissionRejectsTurnCompletedAfterPrecheck(t *t
 	srv, _, _, delegator := newPageToolDelegation(t, "admission-fence-session", pageToolDefinition("webmcp__ping"))
 	const sessionID = "admission-fence-session"
 	runtime, _, err := srv.runtimeForRequest(context.Background(), sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// A completed delegation run has a concrete continuation ID; checking an
 	// empty expectation would only exercise the fallback branch of the fence.
 	srv.registerResponseID(runtime, "resp_stopped_turn", sessionID)

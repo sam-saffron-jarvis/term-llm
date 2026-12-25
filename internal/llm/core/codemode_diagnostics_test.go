@@ -5,21 +5,19 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMarshalCodeModeJSONDiagnostics(t *testing.T) {
 	want := "script_error: TypeError: broken\n    at <anonymous> (cell.js:14:43)\n"
 	raw, err := MarshalCodeModeJSON(CodeModeEnvelope{CellID: "cm_test", Status: "failed", Error: want})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(raw), "<anonymous>") || strings.Contains(string(raw), `\\n`) {
 		t.Fatalf("unreadable diagnostic: %s", raw)
 	}
 	var got CodeModeEnvelope
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &got))
 	if got.Error != want {
 		t.Fatalf("error = %q, want %q", got.Error, want)
 	}
@@ -27,9 +25,7 @@ func TestMarshalCodeModeJSONDiagnostics(t *testing.T) {
 
 func TestCodeModeProjectionKeepsDiagnosticFramesReadable(t *testing.T) {
 	raw, err := MarshalCodeModeJSON(CodeModeEnvelope{CellID: "cm_test", Status: "failed", Error: "script_error: broken\n    at <anonymous> (cell.js:1:1)"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	output := ToolOutput{Content: string(raw), PreserveJSON: true, ContentParts: []ToolContentPart{
 		{Type: ToolContentPartText, Text: strings.Repeat("x", 1000)},
 		{Type: ToolContentPartText, Text: "\n" + string(raw)},
@@ -44,13 +40,9 @@ func TestCodeModeEnvelopeMaxWaitSeconds(t *testing.T) {
 	for _, seconds := range []int64{0, 60, 600} {
 		envelope := CodeModeEnvelopeFor(CodeModeCallResult{Yield: time.Duration(seconds) * time.Second}, "wait")
 		raw, err := MarshalCodeModeJSON(envelope)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var decoded map[string]any
-		if err := json.Unmarshal(raw, &decoded); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(raw, &decoded))
 		if got, ok := decoded["max_wait"]; !ok || got != float64(seconds) {
 			t.Fatalf("max_wait = %v, want %d: %s", got, seconds, raw)
 		}

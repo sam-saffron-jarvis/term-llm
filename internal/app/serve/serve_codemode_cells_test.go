@@ -1,7 +1,6 @@
 package serve
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -16,6 +15,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -29,9 +30,7 @@ func cellTestRuntime(t *testing.T, id, dir string, allow bool) *serveRuntime {
 		cfg.ReadDirs = []string{dir}
 	}
 	manager, err := tools.NewToolManager(&cfg, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	e := engine.NewEngine(mockprovider.NewMockProvider("cells"), nil)
 	rt := &serveRuntime{engine: e, toolMgr: manager}
 	manager.CodeModePromptBinder = rt.codeModeCellPrompts
@@ -79,9 +78,7 @@ func waitScriptTerminal(ctx context.Context, rt *serveRuntime, sessionID, cellID
 
 func TestCodeModeIdleApprovalsParkPermitsAndReconnect(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "file"), []byte("content"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "file"), []byte("content"), 0600))
 	const count = 17
 	runtimes := make([]*serveRuntime, count)
 	ids := make([]string, count)
@@ -117,9 +114,7 @@ func TestCodeModeIdleApprovalsParkPermitsAndReconnect(t *testing.T) {
 		}
 	}
 	// Warm up QuickJS compilation on cell 0 before launching the rest with bounded concurrency.
-	if err := spawnOne(0); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, spawnOne(0))
 	sem := make(chan struct{}, 4)
 	var spawnWG sync.WaitGroup
 	errs := make(chan error, count-1)
@@ -172,9 +167,7 @@ func TestCodeModeIdleApprovalsParkPermitsAndReconnect(t *testing.T) {
 	if once < 0 {
 		t.Fatal("missing once option")
 	}
-	if err := rt.submitApproval(ids[0], p.ApprovalID, once, false, false); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rt.submitApproval(ids[0], p.ApprovalID, once, false, false))
 	result, err := waitScriptTerminal(t.Context(), rt, ids[0], p.CellID)
 	if err != nil || result.Status != "completed" {
 		t.Fatalf("approved idle cell: %+v %v", result, err)
@@ -224,13 +217,10 @@ func TestCodeModeIdleStopEndpointCancelsAllAndProtectsEviction(t *testing.T) {
 		t.Fatal("idle runtime with live cell became evictable")
 	}
 	for _, body := range []string{fmt.Sprintf(`{"cell_id":%q}`, cells[0]), `{}`} {
-		request := httptest.NewRequest(http.MethodPost, "/v1/sessions/idle/code-cells/cancel", bytes.NewBufferString(body))
-		request.Header.Set("Content-Type", "application/json")
+		request := webtest.JSON(http.MethodPost, "/v1/sessions/idle/code-cells/cancel", body)
 		response := httptest.NewRecorder()
 		server.routeSessionCore(response, request, "idle", "idle", "code-cells/cancel")
-		if response.Code != 200 {
-			t.Fatalf("idle cancel %d %s", response.Code, response.Body.String())
-		}
+		webtest.Status(t, response, 200, "idle cancel")
 	}
 	for _, id := range cells {
 		result, err := rt.engine.WaitCodeMode(core.ContextWithSessionID(context.Background(), "idle"), id, time.Second, 0)
@@ -250,9 +240,7 @@ func TestCodeModeIdleStopEndpointCancelsAllAndProtectsEviction(t *testing.T) {
 
 func TestCodeModeParallelApprovalWaitersDoNotStarveOtherSessions(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "file"), []byte("approved"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "file"), []byte("approved"), 0600))
 	const parallelCount = 6
 	var wg sync.WaitGroup
 	errs := make(chan error, parallelCount)
@@ -322,9 +310,7 @@ func TestCodeModeCellApprovalsAreSessionScoped(t *testing.T) {
 		Cells     []core.CodeModeCellSummary `json:"cells"`
 		Approvals []serveApprovalPrompt      `json:"pending_approvals"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &response))
 	if w.Code != http.StatusOK || len(response.Cells) != 1 || response.Cells[0].Status != "running" || len(response.Approvals) != 1 || response.Approvals[0].ApprovalID != local.ApprovalID {
 		t.Fatalf("foreign approval entered session A: %d %s", w.Code, w.Body.String())
 	}

@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestProxyFaviconAvailableBeforeSignIn(t *testing.T) {
@@ -18,13 +20,11 @@ func TestProxyFaviconAvailableBeforeSignIn(t *testing.T) {
 			} else {
 				s = testService(t)
 			}
-			shell := httptest.NewRecorder()
-			s.ServeHTTP(shell, httptest.NewRequest(http.MethodGet, origin+"/_proxy/", nil))
+			shell := webtest.Serve(s.ServeHTTP, httptest.NewRequest(http.MethodGet, origin+"/_proxy/", nil))
 			if shell.Code != http.StatusOK || !strings.Contains(shell.Body.String(), `rel="icon" type="image/svg+xml" href="/_proxy/assets/favicon.svg"`) {
 				t.Fatalf("missing favicon link: %d %s", shell.Code, shell.Body.String())
 			}
-			icon := httptest.NewRecorder()
-			s.ServeHTTP(icon, httptest.NewRequest(http.MethodGet, origin+"/_proxy/assets/favicon.svg", nil))
+			icon := webtest.Serve(s.ServeHTTP, httptest.NewRequest(http.MethodGet, origin+"/_proxy/assets/favicon.svg", nil))
 			if icon.Code != http.StatusOK || icon.Header().Get("Content-Type") != "image/svg+xml" || icon.Body.String() != proxyFavicon {
 				t.Fatalf("favicon response: %d %v %s", icon.Code, icon.Header(), icon.Body.String())
 			}

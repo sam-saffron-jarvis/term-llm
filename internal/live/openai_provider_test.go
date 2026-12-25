@@ -15,6 +15,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestOpenAIProviderGPTLiveEndToEnd(t *testing.T) {
@@ -80,9 +81,7 @@ func TestOpenAIProviderGPTLiveEndToEnd(t *testing.T) {
 	cfg.OpenAI.BaseURL = server.URL + "/v1"
 	cfg.OpenAI.Headers = map[string]string{"openai-beta": "$(printf 'live_preview=v1, another_preview=v2')"}
 	provider, err := NewProviderWithClient(cfg, server.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, ok := provider.(*OpenAIProvider); !ok || provider.Name() != config.LiveProviderOpenAI {
 		t.Fatalf("provider = %T/%q", provider, provider.Name())
 	}
@@ -95,9 +94,7 @@ func TestOpenAIProviderGPTLiveEndToEnd(t *testing.T) {
 			{Role: "developer", Text: "repository fact"},
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	liveSession, ok := session.(*openAILiveSession)
 	if !ok {
 		t.Fatalf("session = %T, want *openAILiveSession", session)
@@ -169,23 +166,17 @@ func TestOpenAIProviderGPTLiveEndToEnd(t *testing.T) {
 		}
 	}
 
-	if err := session.AppendDelegation(context.Background(), "item_delegate", DelegationChunk{Channel: ChannelQuiet, Text: "Checking now."}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, session.AppendDelegation(context.Background(), "item_delegate", DelegationChunk{Channel: ChannelQuiet, Text: "Checking now."}))
 	thinking := receiveOpenAILiveClientMessage(t, clientMessages)
 	if thinking.Type != "session.thinking.append" || thinking.DelegationID == nil || *thinking.DelegationID != "item_delegate" || thinking.Content != "Checking now." {
 		t.Fatalf("thinking append = %+v", thinking)
 	}
-	if err := session.AppendDelegation(context.Background(), "item_delegate", DelegationChunk{Channel: ChannelSpeakable, Text: "Tests passed."}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, session.AppendDelegation(context.Background(), "item_delegate", DelegationChunk{Channel: ChannelSpeakable, Text: "Tests passed."}))
 	commentary := receiveOpenAILiveClientMessage(t, clientMessages)
 	if commentary.Type != "session.commentary.append" || commentary.DelegationID == nil || *commentary.DelegationID != "item_delegate" || commentary.Content != "Tests passed." {
 		t.Fatalf("commentary append = %+v", commentary)
 	}
-	if err := session.AppendText(context.Background(), "[USER] use order 123"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, session.AppendText(context.Background(), "[USER] use order 123"))
 	typed := receiveOpenAILiveClientMessage(t, clientMessages)
 	if typed.Type != openAILiveThinkingAppend || typed.DelegationID != nil || typed.Content != "[USER] use order 123" {
 		t.Fatalf("typed context = %+v", typed)
@@ -194,25 +185,19 @@ func TestOpenAIProviderGPTLiveEndToEnd(t *testing.T) {
 	if typedRequest.Kind != EventDelegationCreated || typedRequest.Text != "use order 123" || typedRequest.DelegationID == "" {
 		t.Fatalf("typed delegation = %+v", typedRequest)
 	}
-	if err := session.AppendDelegation(context.Background(), typedRequest.DelegationID, DelegationChunk{Channel: ChannelSpeakable, Text: "Order found."}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, session.AppendDelegation(context.Background(), typedRequest.DelegationID, DelegationChunk{Channel: ChannelSpeakable, Text: "Order found."}))
 	typedResult := receiveOpenAILiveClientMessage(t, clientMessages)
 	if typedResult.Type != openAILiveCommentaryAppend || typedResult.DelegationID != nil || typedResult.Content != "Order found." {
 		t.Fatalf("typed result = %+v", typedResult)
 	}
-	if err := liveSession.appendContext(context.Background(), openAILiveInstructionsAppend, nil, "Wait for the user."); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, liveSession.appendContext(context.Background(), openAILiveInstructionsAppend, nil, "Wait for the user."))
 	instruction := receiveOpenAILiveClientMessage(t, clientMessages)
 	if instruction.Type != openAILiveInstructionsAppend || instruction.DelegationID != nil || instruction.Content != "Wait for the user." {
 		t.Fatalf("instruction append = %+v", instruction)
 	}
 
 	longResult := strings.Repeat("x", MaxAppendBytes+1)
-	if err := session.AppendDelegation(context.Background(), "item_delegate", DelegationChunk{Channel: ChannelSpeakable, Text: longResult}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, session.AppendDelegation(context.Background(), "item_delegate", DelegationChunk{Channel: ChannelSpeakable, Text: longResult}))
 	firstPart := receiveOpenAILiveClientMessage(t, clientMessages)
 	secondPart := receiveOpenAILiveClientMessage(t, clientMessages)
 	if firstPart.Type != openAILiveCommentaryAppend || len(firstPart.Content) != MaxAppendBytes || secondPart.Type != openAILiveCommentaryAppend || secondPart.Content != "x" {
@@ -221,9 +206,7 @@ func TestOpenAIProviderGPTLiveEndToEnd(t *testing.T) {
 
 	closeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if err := liveSession.Close(closeCtx); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, liveSession.Close(closeCtx))
 	closeEvent := receiveOpenAIClientType(t, clientMessages)
 	if closeEvent != "session.close" {
 		t.Fatalf("close command = %q", closeEvent)
@@ -272,9 +255,7 @@ func TestOpenAIProviderRoutesRealtimeModelsToLegacyTransport(t *testing.T) {
 	cfg.OpenAI.Model = "my-realtime-model"
 	cfg.OpenAI.BaseURL = server.URL + "/v1"
 	session, err := NewOpenAIProvider(cfg, server.Client()).Start(context.Background(), "v=0\r\n", SessionOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, ok := session.(*openAISession); !ok {
 		t.Fatalf("session = %T, want legacy Realtime", session)
 	}
@@ -294,9 +275,7 @@ func TestOpenAISessionDropsProgressFromFunctionOutput(t *testing.T) {
 		{Channel: ChannelSpeakable, Text: "[PROGRESS] Still working.", Progress: true},
 		{Channel: ChannelSpeakable, Text: "Tests passed."},
 	} {
-		if err := session.AppendDelegation(context.Background(), "call_1", chunk); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, session.AppendDelegation(context.Background(), "call_1", chunk))
 	}
 	if got, want := session.delegations["call_1"].text.String(), "[Progress update] Checking now.\nTests passed."; got != want {
 		t.Fatalf("function output = %q, want %q", got, want)
@@ -413,9 +392,7 @@ func receiveOpenAIClientType(t *testing.T, messages <-chan []byte) string {
 
 func writeOpenAIEvent(t *testing.T, conn *websocket.Conn, event any) {
 	t.Helper()
-	if err := conn.WriteJSON(event); err != nil {
-		t.Fatalf("write OpenAI server event: %v", err)
-	}
+	must.NoErr(t, conn.WriteJSON(event), "write OpenAI server event")
 }
 
 func TestOpenAILiveCloseReportsMissingFinalEvent(t *testing.T) {
@@ -472,9 +449,7 @@ func TestOpenAIProviderSendsConfiguredAndEnvironmentHeaders(t *testing.T) {
 		"Origin":              "https://must-not-win.example",
 	}
 	session, err := NewOpenAIProvider(cfg, server.Client()).Start(context.Background(), "v=0\r\n", SessionOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer func() { _ = session.Close(context.Background()) }()
 	for _, path := range []string{"/v1/realtime/calls", "/v1/realtime"} {
 		got := <-requests
@@ -525,13 +500,9 @@ func TestOpenAIProviderOmitsBetaOnDelegatedOperations(t *testing.T) {
 			cfg.OpenAI.Model = "my-realtime-model"
 			cfg.OpenAI.BaseURL = server.URL + "/v1"
 			cfg.OpenAI.Headers = map[string]string{"OpenAI-Beta": beta}
-			if err := proxyclient.Register([]proxyclient.Binding{{Root: cfg.OpenAI.BaseURL + scope.path, Kind: "openai", Token: "proxy-key"}}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: cfg.OpenAI.BaseURL + scope.path, Kind: "openai", Token: "proxy-key"}}))
 			session, err := NewOpenAIProvider(cfg, server.Client()).Start(context.Background(), "v=0\r\n", SessionOptions{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer func() { _ = session.Close(context.Background()) }()
 		})
 	}

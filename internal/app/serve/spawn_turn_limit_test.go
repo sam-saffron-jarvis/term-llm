@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type turnLimitTestTool struct{}
@@ -28,14 +29,10 @@ func (turnLimitTestTool) Execute(_ context.Context, _ json.RawMessage) (core.Too
 func TestChildTurnLimitPersistsToolResultsWithMockProvider(t *testing.T) {
 	ctx := context.Background()
 	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	parent := &session.Session{ID: "parent", Provider: "mock", Model: "mock-model"}
-	if err := store.Create(ctx, parent); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, parent))
 	mock := mockprovider.NewMockProvider("mock").AddToolCall("call-one", "test_tool", map[string]any{})
 	cfg := &config.Config{DefaultProvider: "mock", Providers: map[string]config.ProviderConfig{"mock": {Model: "mock-model"}}}
 	runner := newCmdRunner(cfg, cmdRunnerOptions{Store: store})
@@ -46,9 +43,7 @@ func TestChildTurnLimitPersistsToolResultsWithMockProvider(t *testing.T) {
 		t.Fatalf("run error = %v, want typed turn limit", err)
 	}
 	messages, err := store.GetMessages(ctx, "child", 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	calls, results := map[string]bool{}, map[string]bool{}
 	for _, msg := range messages {
 		for _, part := range msg.Parts {

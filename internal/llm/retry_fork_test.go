@@ -8,6 +8,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type retryForkBoundary struct {
@@ -124,7 +125,7 @@ func TestRetryProviderIsolateReturnsSelfWhenInnerCannotIsolate(t *testing.T) {
 	if got := isolatedConversationProvider(wrapped); got != wrapped {
 		t.Fatalf("isolatedConversationProvider(wrapped) returned new wrapper %p != %p", got, wrapped)
 	}
-	if _, err := Handover(
+	must.NoErr(t, must.ErrOf(Handover(
 		t.Context(),
 		wrapped,
 		"m",
@@ -135,9 +136,7 @@ func TestRetryProviderIsolateReturnsSelfWhenInnerCannotIsolate(t *testing.T) {
 		"agent-b",
 		engine.CompactionConfig{InputLimit: 10_000},
 		engine.HandoverOptions{AllowProviderFork: true},
-	); err != nil {
-		t.Fatal(err)
-	}
+	)))
 	if inner.cleanups != 0 {
 		t.Fatalf("handover cleaned up live non-isolating provider (%d cleanups)", inner.cleanups)
 	}

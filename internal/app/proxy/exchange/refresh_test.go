@@ -11,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func refreshFixture(t *testing.T, refreshTok, clientSecret string) (Config, string) {
@@ -30,9 +32,7 @@ func refreshFixture(t *testing.T, refreshTok, clientSecret string) (Config, stri
 		delete(payload, "client_secret")
 	}
 	data, err := json.Marshal(payload)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cfg := Config{
 		Type:          TypeRefreshToken,
 		Secret:        "colab-oauth",
@@ -57,9 +57,7 @@ func TestRefreshTokenRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected secret metadata: keys=%v pub=%v", keys, pub)
 	}
 	src, err := Compile(cfg, "json", secret)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if src.Status().Issuer != "764086051850-colab-fixture.apps.googleusercontent.com" {
 		t.Fatalf("unexpected issuer: %q", src.Status().Issuer)
 	}
@@ -111,9 +109,7 @@ func TestRefreshTokenPublicClientAndADCFormat(t *testing.T) {
 		AllowedOrigin: colabAllowedOrigin,
 	}
 	src, err := Compile(cfg, "json", adc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	src.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		_ = r.ParseForm()
 		if r.PostForm.Has("client_secret") {
@@ -185,9 +181,7 @@ func TestRefreshTokenRejectsRedirectAndRotation(t *testing.T) {
 
 	// Redirect must be refused without following.
 	redirectSrc, err := Compile(cfg, "json", secret)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var calls atomic.Int32
 	redirectSrc.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		calls.Add(1)
@@ -203,9 +197,7 @@ func TestRefreshTokenRejectsRedirectAndRotation(t *testing.T) {
 
 	// Rotated refresh token must be rejected without leaking token values.
 	rotSrc, err := Compile(cfg, "json", secret)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rotSrc.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		return jsonResponse(200, `{"token_type":"Bearer","access_token":"ya29.leak-check","expires_in":3600,"refresh_token":"1//rotated-secret"}`), nil
 	})
@@ -219,9 +211,7 @@ func TestRefreshTokenRejectsRedirectAndRotation(t *testing.T) {
 
 	// Returning the identical refresh token is safe and accepted.
 	sameSrc, err := Compile(cfg, "json", secret)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sameSrc.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		return jsonResponse(200, `{"token_type":"Bearer","access_token":"ya29.ok","expires_in":3600,"refresh_token":"1//fixed-refresh"}`), nil
 	})
@@ -234,13 +224,9 @@ func TestRefreshTokenUserSwitchChangesGrantAndHealthFingerprint(t *testing.T) {
 	cfg, userA := refreshFixture(t, "1//user-a-refresh", "shared-client-secret")
 	_, userB := refreshFixture(t, "1//user-b-refresh", "shared-client-secret")
 	srcA, err := Compile(cfg, "json", userA)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	srcB, err := Compile(cfg, "json", userB)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if srcA.Fingerprint() == srcB.Fingerprint() {
 		t.Fatal("switching Google users with shared client_id kept identical grant fingerprint")
 	}
@@ -256,18 +242,14 @@ func TestRefreshTokenCustomPublicClient(t *testing.T) {
 		t.Fatalf("unexpected metadata: keys=%v pub=%v", keys, pub)
 	}
 	waiting, err := Waiting(cfg, "json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if waiting.Colab() || waiting.Status().LastError == "" {
 		t.Fatal("missing credential reported ready")
 	}
 	for _, scope := range []string{"", "reports.read items.list"} {
 		cfg.Scope = scope
 		src, err := Compile(cfg, "json", raw)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		src.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			if r.Method != http.MethodPost || r.URL.String() != cfg.TokenURL || r.ParseForm() != nil {
 				t.Error("unexpected token request")
@@ -277,9 +259,7 @@ func TestRefreshTokenCustomPublicClient(t *testing.T) {
 			}
 			return jsonResponse(200, `{"token_type":"Bearer","access_token":"issued"}`), nil
 		})
-		if err := src.Test(t.Context()); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, src.Test(t.Context()))
 	}
 }
 
@@ -340,14 +320,10 @@ func TestRefreshTokenPinEnforcementAndPartialPinDenials(t *testing.T) {
 func TestRefreshTokenColabFingerprintPreservedAndDetection(t *testing.T) {
 	unpinnedCfg, unpinnedSecret := refreshFixture(t, "1//same-refresh", "same-secret")
 	unpinnedSrc, err := Compile(unpinnedCfg, "json", unpinnedSecret)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pinnedGoogleSecret := `{"client_id":"764086051850-colab-fixture.apps.googleusercontent.com","client_secret":"same-secret","refresh_token":"1//same-refresh","token_url":"https://oauth2.googleapis.com/token","allowed_origin":"https://colab.research.google.com"}`
 	pinnedSrc, err := Compile(unpinnedCfg, "json", pinnedGoogleSecret)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if unpinnedSrc.Fingerprint() != pinnedSrc.Fingerprint() || unpinnedSrc.HealthFingerprint() != pinnedSrc.HealthFingerprint() {
 		t.Fatal("explicit Google+Colab pins altered existing Colab approval or health fingerprint")
 	}

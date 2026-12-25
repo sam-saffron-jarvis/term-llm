@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	memorydb "github.com/term-llm/term-llm/internal/memory"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestWithLockedRecentFile_SerializesConcurrentAccess(t *testing.T) {
@@ -57,9 +58,7 @@ func TestWithLockedRecentFile_SerializesConcurrentAccess(t *testing.T) {
 	}
 
 	for range 2 {
-		if err := <-errCh; err != nil {
-			t.Fatalf("withLockedRecentFile: %v", err)
-		}
+		must.NoErr(t, <-errCh, "withLockedRecentFile")
 	}
 }
 
@@ -67,37 +66,25 @@ func TestMemoryPromoteRechecksCutoffAfterWaitingForRecentLock(t *testing.T) {
 	ctx := context.Background()
 	tmp := t.TempDir()
 	agentDir := filepath.Join(tmp, "agent")
-	if err := os.MkdirAll(filepath.Join(agentDir, "memory"), 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte("name: promote-test\ndescription: test\n"), 0o644); err != nil {
-		t.Fatalf("write agent.yaml: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(agentDir, "memory"), 0o755), "MkdirAll")
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte("name: promote-test\ndescription: test\n"), 0o644), "write agent.yaml")
 	recentPath := filepath.Join(agentDir, "memory", "recent.md")
-	if err := os.WriteFile(recentPath, []byte("### Rules and preferences\n\n- old recent [2026-12-01]\n"), 0o644); err != nil {
-		t.Fatalf("write recent.md: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(recentPath, []byte("### Rules and preferences\n\n- old recent [2026-12-01]\n"), 0o644), "write recent.md")
 
 	store, err := memorydb.NewStore(memorydb.Config{Path: filepath.Join(tmp, "memory.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	must.NoErr(t, err, "NewStore")
 	defer store.Close()
 
 	oldCutoff := time.Now().Add(-2 * time.Hour).UTC()
 	fragTime := time.Now().Add(-1 * time.Hour).UTC()
-	if err := store.SetMeta(ctx, memoryPromoteMetaKey(agentDir), oldCutoff.Format(time.RFC3339)); err != nil {
-		t.Fatalf("SetMeta old cutoff: %v", err)
-	}
-	if err := store.CreateFragment(ctx, &memorydb.Fragment{
+	must.NoErr(t, store.SetMeta(ctx, memoryPromoteMetaKey(agentDir), oldCutoff.Format(time.RFC3339)), "SetMeta old cutoff")
+	must.NoErr(t, store.CreateFragment(ctx, &memorydb.Fragment{
 		Agent:     agentDir,
 		Path:      "fragments/new.md",
 		Content:   "new fact",
 		CreatedAt: fragTime,
 		UpdatedAt: fragTime,
-	}); err != nil {
-		t.Fatalf("CreateFragment: %v", err)
-	}
+	}), "CreateFragment")
 
 	firstAcquired := make(chan struct{})
 	releaseFirst := make(chan struct{})
@@ -139,19 +126,13 @@ func TestMemoryPromoteRechecksCutoffAfterWaitingForRecentLock(t *testing.T) {
 	}
 
 	advancedCutoff := time.Now().UTC()
-	if err := store.SetMeta(ctx, memoryPromoteMetaKey(agentDir), advancedCutoff.Format(time.RFC3339)); err != nil {
-		t.Fatalf("SetMeta advanced cutoff: %v", err)
-	}
+	must.NoErr(t, store.SetMeta(ctx, memoryPromoteMetaKey(agentDir), advancedCutoff.Format(time.RFC3339)), "SetMeta advanced cutoff")
 	close(releaseFirst)
 
-	if err := <-firstErr; err != nil {
-		t.Fatalf("first withLockedRecentFile: %v", err)
-	}
+	must.NoErr(t, <-firstErr, "first withLockedRecentFile")
 	select {
 	case res := <-runDone:
-		if res.err != nil {
-			t.Fatalf("runMemoryPromoteFlow: %v", res.err)
-		}
+		must.NoErr(t, res.err, "runMemoryPromoteFlow")
 		if res.count != 0 {
 			t.Fatalf("promoted count = %d, want 0 after cutoff advanced while waiting for lock", res.count)
 		}
@@ -166,38 +147,26 @@ func TestMemoryPromoteRechecksCutoffAfterWaitingForRecentLock(t *testing.T) {
 func TestWriteRecentFileAtomically_ReplacesContentWithoutLeakingTemps(t *testing.T) {
 	dir := t.TempDir()
 	recentPath := filepath.Join(dir, "recent.md")
-	if err := os.WriteFile(recentPath, []byte("old"), 0o600); err != nil {
-		t.Fatalf("seed recent.md: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(recentPath, []byte("old"), 0o600), "seed recent.md")
 
 	before, err := os.Stat(recentPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := writeRecentFileAtomically(recentPath, "new content", func() error { return nil }); err != nil {
-		t.Fatalf("writeRecentFileAtomically: %v", err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, writeRecentFileAtomically(recentPath, "new content", func() error { return nil }), "writeRecentFileAtomically")
 
 	data, err := os.ReadFile(recentPath)
-	if err != nil {
-		t.Fatalf("read recent.md: %v", err)
-	}
+	must.NoErr(t, err, "read recent.md")
 	if string(data) != "new content" {
 		t.Fatalf("got %q, want %q", string(data), "new content")
 	}
 
 	info, err := os.Stat(recentPath)
-	if err != nil {
-		t.Fatalf("stat recent.md: %v", err)
-	}
+	must.NoErr(t, err, "stat recent.md")
 	if got, want := info.Mode().Perm(), before.Mode().Perm(); got != want {
 		t.Fatalf("mode = %o, want the original %o", got, want)
 	}
 
 	leftovers, err := filepath.Glob(filepath.Join(dir, ".recent.md.*.tmp"))
-	if err != nil {
-		t.Fatalf("glob temp files: %v", err)
-	}
+	must.NoErr(t, err, "glob temp files")
 	if len(leftovers) != 0 {
 		t.Fatalf("unexpected temp files left behind: %v", leftovers)
 	}

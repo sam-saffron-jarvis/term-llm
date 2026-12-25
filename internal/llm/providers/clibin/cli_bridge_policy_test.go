@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // The MCP bridge must enqueue an engine event, not call the legacy executor
@@ -57,9 +58,7 @@ func TestCLIProvidersBridgeDoesNotExecuteRawCallback(t *testing.T) {
 				t.Fatalf("bridge did not forward an engine-owned tool call: %+v", event)
 			}
 			event.ToolResponse <- core.ToolExecutionResponse{Result: core.TextOutput("engine result")}
-			if err := <-result; err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, <-result)
 			if got := rawCalls.Load(); got != 0 {
 				t.Fatalf("raw executor called %d times", got)
 			}

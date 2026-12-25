@@ -89,32 +89,6 @@ type SessionInfo struct {
 	Resuming  bool
 }
 
-// StreamJSON consumes ui.StreamEvent values from events and emits JSONL
-// events through e. It emits session.started first, a stats event and a
-// done event last (in that order) even when the context is cancelled.
-//
-// If a ui.StreamEventError is observed, an error event is emitted and the
-// wrapped error is returned after stats/done are flushed.
-func StreamJSON(ctx context.Context, events <-chan ui.StreamEvent, e *JSONEmitter, stats *ui.SessionStats, info SessionInfo) error {
-	if err := EmitSessionStarted(e, info); err != nil {
-		return err
-	}
-	totalTokens, streamErr, writeErr := StreamJSONEvents(ctx, events, e)
-	if writeErr != nil {
-		return writeErr
-	}
-	if err := EmitFinal(e, stats, totalTokens); err != nil {
-		return err
-	}
-	if streamErr != nil {
-		if errors.Is(streamErr, context.Canceled) || errors.Is(streamErr, context.DeadlineExceeded) {
-			return nil
-		}
-		return &TerminalFlushedError{err: streamErr}
-	}
-	return nil
-}
-
 // EmitSessionStarted writes the opening session.started event.
 func EmitSessionStarted(e *JSONEmitter, info SessionInfo) error {
 	return e.emit("session.started", map[string]any{

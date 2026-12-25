@@ -3,34 +3,27 @@ package agentbarrier
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/runboundary"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
 func TestPersistNoticeReusesOnlyTrustedExactGenerations(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "session.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	parent := &session.Session{ID: session.NewID(), Provider: "mock", Model: "mock"}
-	if err := store.Create(t.Context(), parent); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(t.Context(), parent))
 	events := []session.AgentRun{{ID: "b", RunGeneration: 2, Status: "completed"}, {ID: "a", RunGeneration: 1, Status: "completed"}}
 	notice := tools.AgentLifecycleMessage(events, true)
 	// Matching human-authored text must never substitute for host provenance.
 	quoted := core.UserText(core.MessageText(notice))
 	human := session.NewMessage(parent.ID, quoted, -1)
-	if err := store.AddMessage(t.Context(), parent.ID, human); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(t.Context(), parent.ID, human))
 	messages := []core.Message{quoted}
 	boundary := runboundary.New("run", messages, human.ID, true, runboundary.ProviderContext{})
 	ctx := core.ContextWithSessionID(t.Context(), parent.ID)
@@ -38,13 +31,11 @@ func TestPersistNoticeReusesOnlyTrustedExactGenerations(t *testing.T) {
 	owned, cancel := ExecutionContext(ctx, stopped)
 	defer cancel()
 	stopped.Store(true) // Human Stop raced publication; generic cancellation has not arrived.
-	if owned.Err() != nil {
-		t.Fatal("test requires a live context with newly recorded Stop intent")
-	}
-	if _, row, err := PersistNotice(owned, store, events, messages, boundary); !errors.Is(err, context.Canceled) || row != nil {
+	must.NoErr(t, owned.Err(), "test requires a live context with newly recorded Stop intent")
+	if _, row, err := PersistNoticeWatches(owned, store, events, nil, messages, boundary, true); !errors.Is(err, context.Canceled) || row != nil {
 		t.Fatalf("late stop persisted a notice: row=%+v err=%v", row, err)
 	}
-	messages, row, err := PersistNotice(ctx, store, events, messages, boundary)
+	messages, row, err := PersistNoticeWatches(ctx, store, events, nil, messages, boundary, true)
 	if err != nil || row == nil || row.ID == human.ID {
 		t.Fatalf("human text reused as a host notice: row=%+v err=%v", row, err)
 	}
@@ -53,12 +44,12 @@ func TestPersistNoticeReusesOnlyTrustedExactGenerations(t *testing.T) {
 	// durable row's provenance, not expect markers in provider history.
 	messages[len(messages)-1] = row.ToLLMMessage()
 	events[0], events[1] = events[1], events[0]
-	messages, row, err = PersistNotice(ctx, store, events, messages, boundary)
+	messages, row, err = PersistNoticeWatches(ctx, store, events, nil, messages, boundary, true)
 	if err != nil || row != nil || len(messages) != 2 || boundary.CompletedSnapshot().DurableAnchorID != anchor {
 		t.Fatalf("retry changed notice or anchor: row=%+v messages=%d err=%v", row, len(messages), err)
 	}
 	events[0].RunGeneration++
-	_, row, err = PersistNotice(ctx, store, events, messages, boundary)
+	_, row, err = PersistNoticeWatches(ctx, store, events, nil, messages, boundary, true)
 	if err != nil || row == nil || row.ID == anchor {
 		t.Fatalf("another generation reused a stale notice: row=%+v err=%v", row, err)
 	}

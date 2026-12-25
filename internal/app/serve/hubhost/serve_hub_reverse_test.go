@@ -19,8 +19,22 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/term-llm/term-llm/internal/hub"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/widgets"
 )
+
+func (p *hubReversePending) doneClosed() bool {
+	if p == nil {
+		return true
+	}
+	select {
+	case <-p.done:
+		return true
+	default:
+		return false
+	}
+}
 
 func TestHubReverseConnectionNextRequestIDIsUnique(t *testing.T) {
 	var c hubReverseConnection
@@ -90,11 +104,8 @@ func TestHubReverseNodeProxy(t *testing.T) {
 	req.Host = "hub.example.com"
 	req.Header.Set("X-Forwarded-Proto", "https")
 	req.Header.Set(requestSessionIDHeader, "sess-safe")
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%q", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(s.handler().ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusOK)
 	if !strings.Contains(rec.Body.String(), `"agent":"artist"`) {
 		t.Fatalf("body = %q", rec.Body.String())
 	}
@@ -108,8 +119,7 @@ func TestHubReverseNodeProxy(t *testing.T) {
 		t.Fatalf("reverse backend forwarded origin = %q %q, want hub.example.com https", forwardedHost, forwardedProto)
 	}
 	projectReq := httptest.NewRequest(http.MethodGet, "/node/artist/v1/projects/prj_one/worktrees/diff?dir=%2Fmanaged%2Fone", nil)
-	projectRec := httptest.NewRecorder()
-	s.handler().ServeHTTP(projectRec, projectReq)
+	projectRec := webtest.Serve(s.handler().ServeHTTP, projectReq)
 	if projectRec.Code != http.StatusOK || projectPath != "/chat/v1/projects/prj_one/worktrees/diff" || projectQuery != "dir=%2Fmanaged%2Fone" {
 		t.Fatalf("project reverse status=%d path=%q query=%q body=%s", projectRec.Code, projectPath, projectQuery, projectRec.Body.String())
 	}
@@ -152,11 +162,8 @@ func TestHubReverseNodeProxyPreservesCompression(t *testing.T) {
 			t.Run(encoding+"/"+path, func(t *testing.T) {
 				req := httptest.NewRequest(http.MethodGet, "/node/artist/"+path, nil)
 				req.Header.Set("Accept-Encoding", encoding)
-				rec := httptest.NewRecorder()
-				s.handler().ServeHTTP(rec, req)
-				if rec.Code != http.StatusOK {
-					t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
-				}
+				rec := webtest.Serve(s.handler().ServeHTTP, req)
+				webtest.Status(t, rec, http.StatusOK)
 				body := rec.Body.Bytes()
 				if encoding == "gzip, deflate, br" {
 					if rec.Header().Get("Content-Encoding") != "gzip" {
@@ -169,14 +176,10 @@ func TestHubReverseNodeProxyPreservesCompression(t *testing.T) {
 						t.Fatal("non-HTML gzip bytes changed across the reverse tunnel")
 					}
 					reader, err := gzip.NewReader(bytes.NewReader(body))
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					defer reader.Close()
 					body, err = io.ReadAll(reader)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 				} else if rec.Header().Get("Content-Encoding") != "" {
 					t.Fatalf("non-gzip client received encoded body: %v", rec.Header())
 				}
@@ -203,12 +206,8 @@ func hubTestGzip(t *testing.T, body string) []byte {
 	t.Helper()
 	var compressed bytes.Buffer
 	writer := gzip.NewWriter(&compressed)
-	if _, err := io.WriteString(writer, body); err != nil {
-		t.Fatal(err)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(io.WriteString(writer, body)))
+	must.NoErr(t, writer.Close())
 	return compressed.Bytes()
 }
 
@@ -288,11 +287,8 @@ func TestHubReverseNodeSessionsSummary(t *testing.T) {
 	go RunReverseConnector(ctx, hubTS.URL, "artist", "node-token", backend.URL, "/chat", backend.Client())
 	waitForReverseNode(t, s, "artist")
 
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/nodes", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%q", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/api/nodes", nil))
+	webtest.Status(t, rec, http.StatusOK)
 	if sessionsAuth != "Bearer node-token" {
 		t.Fatalf("sessions Authorization = %q, want node token injection", sessionsAuth)
 	}
@@ -300,9 +296,7 @@ func TestHubReverseNodeSessionsSummary(t *testing.T) {
 	var resp struct {
 		Nodes []hubNodeView `json:"nodes"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 	if len(resp.Nodes) != 1 || resp.Nodes[0].Sessions == nil {
 		t.Fatalf("nodes response = %+v", resp.Nodes)
 	}
@@ -334,9 +328,7 @@ func TestHubReverseNodeProxyStreamsChunkedResponse(t *testing.T) {
 	go RunReverseConnector(ctx, hubTS.URL, "artist", "node-token", backend.URL, "/chat", backend.Client())
 	waitForReverseNode(t, s, "artist")
 
-	req := httptest.NewRequest(http.MethodGet, "/node/artist/stream", nil)
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, req)
+	rec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/node/artist/stream", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body len=%d", rec.Code, rec.Body.Len())
 	}
@@ -382,9 +374,7 @@ func TestHubReverseNodeProxyStreamsShellSSEIncrementally(t *testing.T) {
 	requestCtx, cancelRequest := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancelRequest()
 	request, err := http.NewRequestWithContext(requestCtx, http.MethodGet, hubTS.URL+"/node/artist/v1/sessions/shell-session/shell/stream?shell_id=sh_one&offset=0", nil)
-	if err != nil {
-		t.Fatalf("new request: %v", err)
-	}
+	must.NoErr(t, err, "new request")
 	request.Header.Set("Accept-Encoding", "gzip")
 	type readResult struct {
 		body string
@@ -417,9 +407,7 @@ func TestHubReverseNodeProxyStreamsShellSSEIncrementally(t *testing.T) {
 
 	select {
 	case result := <-firstRead:
-		if result.err != nil {
-			t.Fatalf("read first SSE event: %v", result.err)
-		}
+		must.NoErr(t, result.err, "read first SSE event")
 		if result.body != firstEvent {
 			t.Fatalf("first SSE event = %q, want %q", result.body, firstEvent)
 		}
@@ -462,11 +450,8 @@ func TestHubReverseNodeProxyRejectsOversizedRequestBody(t *testing.T) {
 	conn := waitForReverseNodeConnection(t, s, "artist")
 
 	req := httptest.NewRequest(http.MethodPost, "/node/artist/upload", io.LimitReader(repeatByteReader('a'), hubReverseMaxRequestBodyBytes+1))
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("status = %d body=%q", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(s.handler().ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusRequestEntityTooLarge)
 	if !strings.Contains(rec.Body.String(), "reverse request body exceeds") {
 		t.Fatalf("body = %q", rec.Body.String())
 	}
@@ -475,11 +460,8 @@ func TestHubReverseNodeProxyRejectsOversizedRequestBody(t *testing.T) {
 	}
 	// Fence through the same reverse tunnel to prove no upload frame was queued
 	// behind the rejection and the tunnel remains usable.
-	probeRec := httptest.NewRecorder()
-	s.handler().ServeHTTP(probeRec, httptest.NewRequest(http.MethodGet, "/node/artist/healthz", nil))
-	if probeRec.Code != http.StatusOK {
-		t.Fatalf("follow-up probe status = %d body=%q", probeRec.Code, probeRec.Body.String())
-	}
+	probeRec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/node/artist/healthz", nil))
+	webtest.Status(t, probeRec, http.StatusOK, "follow-up probe")
 	select {
 	case <-backendUploadCalled:
 		t.Fatal("backend received oversized reverse request body")
@@ -517,13 +499,9 @@ func TestHubReverseResponseCancellation(t *testing.T) {
 	reqCtx, cancelReq := context.WithCancel(context.Background())
 	req := httptest.NewRequest(http.MethodGet, "http://reverse.local/chat/slow", nil).WithContext(reqCtx)
 	resp, err := s.reverse.do(reqCtx, node, req)
-	if err != nil {
-		t.Fatalf("reverse do: %v", err)
-	}
+	must.NoErr(t, err, "reverse do")
 	buf := make([]byte, 5)
-	if _, err := io.ReadFull(resp.Body, buf); err != nil {
-		t.Fatalf("read first chunk: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(io.ReadFull(resp.Body, buf)), "read first chunk")
 	cancelReq()
 	_, err = io.ReadAll(resp.Body)
 	if err == nil || !errors.Is(err, context.Canceled) {
@@ -548,9 +526,7 @@ func TestHubReverseReadLoopIsolatesUnreadResponseOverflow(t *testing.T) {
 	header.Set("Authorization", "Bearer node-token")
 	header.Set(hubNodeIDHeader, "artist")
 	conn, _, err := websocket.DefaultDialer.Dial(wsURL, header)
-	if err != nil {
-		t.Fatalf("dial reverse websocket: %v", err)
-	}
+	must.NoErr(t, err, "dial reverse websocket")
 	defer conn.Close()
 	waitForReverseNode(t, s, "artist")
 
@@ -572,13 +548,9 @@ func TestHubReverseReadLoopIsolatesUnreadResponseOverflow(t *testing.T) {
 		firstResult <- reverseDoResult{resp: resp, err: err}
 	}()
 	firstReq := waitForReverseRequest(t, frames, "/chat/unread-stream")
-	if err := conn.WriteJSON(hubReverseResponse{Type: hubReverseFrameResponseStart, ID: firstReq.ID, Status: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/plain"}}}); err != nil {
-		t.Fatalf("write first response_start: %v", err)
-	}
+	must.NoErr(t, conn.WriteJSON(hubReverseResponse{Type: hubReverseFrameResponseStart, ID: firstReq.ID, Status: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/plain"}}}), "write first response_start")
 	first := waitForReverseDoResult(t, firstResult)
-	if first.err != nil {
-		t.Fatalf("first reverse do: %v", first.err)
-	}
+	must.NoErr(t, first.err, "first reverse do")
 	defer first.resp.Body.Close()
 
 	// Leave the first body unread and overflow only its bounded response queue.
@@ -616,18 +588,12 @@ func TestHubReverseReadLoopIsolatesUnreadResponseOverflow(t *testing.T) {
 			t.Fatalf("timed out waiting for overflow cancel and sibling request (cancel=%v sibling=%q)", gotCancel, secondReq.ID)
 		}
 	}
-	if err := conn.WriteJSON(hubReverseResponse{ID: secondReq.ID, Status: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/plain"}}, Body: []byte("ok")}); err != nil {
-		t.Fatalf("write second response: %v", err)
-	}
+	must.NoErr(t, conn.WriteJSON(hubReverseResponse{ID: secondReq.ID, Status: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/plain"}}, Body: []byte("ok")}), "write second response")
 	second := waitForReverseDoResult(t, secondResult)
-	if second.err != nil {
-		t.Fatalf("second reverse do after unread stream overflow: %v", second.err)
-	}
+	must.NoErr(t, second.err, "second reverse do after unread stream overflow")
 	defer second.resp.Body.Close()
 	body, err := io.ReadAll(second.resp.Body)
-	if err != nil {
-		t.Fatalf("read second body: %v", err)
-	}
+	must.NoErr(t, err, "read second body")
 	if string(body) != "ok" {
 		t.Fatalf("second body = %q", body)
 	}
@@ -653,9 +619,7 @@ func TestHubReverseReadLoopCompletesLargeActivelyDrainedStream(t *testing.T) {
 	header.Set("Authorization", "Bearer node-token")
 	header.Set(hubNodeIDHeader, "artist")
 	conn, _, err := websocket.DefaultDialer.Dial(wsURL, header)
-	if err != nil {
-		t.Fatalf("dial reverse websocket: %v", err)
-	}
+	must.NoErr(t, err, "dial reverse websocket")
 	defer conn.Close()
 	waitForReverseNode(t, s, "artist")
 
@@ -677,13 +641,9 @@ func TestHubReverseReadLoopCompletesLargeActivelyDrainedStream(t *testing.T) {
 		result <- reverseDoResult{resp: resp, err: err}
 	}()
 	request := waitForReverseRequest(t, frames, "/chat/large-stream")
-	if err := conn.WriteJSON(hubReverseResponse{Type: hubReverseFrameResponseStart, ID: request.ID, Status: http.StatusOK}); err != nil {
-		t.Fatalf("write response_start: %v", err)
-	}
+	must.NoErr(t, conn.WriteJSON(hubReverseResponse{Type: hubReverseFrameResponseStart, ID: request.ID, Status: http.StatusOK}), "write response_start")
 	response := waitForReverseDoResult(t, result)
-	if response.err != nil {
-		t.Fatalf("reverse do: %v", response.err)
-	}
+	must.NoErr(t, response.err, "reverse do")
 	defer response.resp.Body.Close()
 
 	s.reverse.mu.RLock()
@@ -741,15 +701,11 @@ func TestHubReverseReadLoopCompletesLargeActivelyDrainedStream(t *testing.T) {
 			t.Fatalf("write body frame %d: %v", i, err)
 		}
 	}
-	if err := conn.WriteJSON(hubReverseResponse{Type: hubReverseFrameResponseEnd, ID: request.ID}); err != nil {
-		t.Fatalf("write response_end: %v", err)
-	}
+	must.NoErr(t, conn.WriteJSON(hubReverseResponse{Type: hubReverseFrameResponseEnd, ID: request.ID}), "write response_end")
 
 	select {
 	case got := <-bodyResult:
-		if got.err != nil {
-			t.Fatalf("read large response body: %v", got.err)
-		}
+		must.NoErr(t, got.err, "read large response body")
 		if len(got.body) != frameCount || strings.Trim(string(got.body), "x") != "" {
 			t.Fatalf("large response body length/content mismatch: len=%d want=%d", len(got.body), frameCount)
 		}
@@ -777,9 +733,7 @@ func TestHubReversePendingDefersTerminalBehindFullBodyQueue(t *testing.T) {
 	pr, pw := io.Pipe()
 	go (&hubReverseConnection{}).copyReverseResponseBody(context.Background(), "request", pending, pw)
 	body, err := io.ReadAll(pr)
-	if err != nil {
-		t.Fatalf("read deferred-terminal body: %v", err)
-	}
+	must.NoErr(t, err, "read deferred-terminal body")
 	if len(body) != hubReversePendingBuffer {
 		t.Fatalf("body length = %d, want %d", len(body), hubReversePendingBuffer)
 	}
@@ -880,9 +834,7 @@ func TestHubReverseReadLoopSurvivesCanceledUndrainedStream(t *testing.T) {
 	header.Set("Authorization", "Bearer node-token")
 	header.Set(hubNodeIDHeader, "artist")
 	conn, _, err := websocket.DefaultDialer.Dial(wsURL, header)
-	if err != nil {
-		t.Fatalf("dial reverse websocket: %v", err)
-	}
+	must.NoErr(t, err, "dial reverse websocket")
 	defer conn.Close()
 	waitForReverseNode(t, s, "artist")
 
@@ -917,13 +869,9 @@ func TestHubReverseReadLoopSurvivesCanceledUndrainedStream(t *testing.T) {
 		firstResult <- reverseDoResult{resp: resp, err: err}
 	}()
 	firstReq := waitForReverseRequest(t, requests, "/chat/stream")
-	if err := conn.WriteJSON(hubReverseResponse{Type: hubReverseFrameResponseStart, ID: firstReq.ID, Status: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/plain"}}}); err != nil {
-		t.Fatalf("write first response_start: %v", err)
-	}
+	must.NoErr(t, conn.WriteJSON(hubReverseResponse{Type: hubReverseFrameResponseStart, ID: firstReq.ID, Status: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/plain"}}}), "write first response_start")
 	first := waitForReverseDoResult(t, firstResult)
-	if first.err != nil {
-		t.Fatalf("first reverse do: %v", first.err)
-	}
+	must.NoErr(t, first.err, "first reverse do")
 	defer first.resp.Body.Close()
 
 	// Queue several frames behind the unread body without overflowing its buffer.
@@ -942,16 +890,12 @@ func TestHubReverseReadLoopSurvivesCanceledUndrainedStream(t *testing.T) {
 
 	select {
 	case err := <-writerDone:
-		if err != nil {
-			t.Fatalf("write queued body frames: %v", err)
-		}
+		must.NoErr(t, err, "write queued body frames")
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for reverse writer")
 	}
 	// Ping/pong fences the Hub's WebSocket read loop after all queued body frames.
-	if err := conn.WriteControl(websocket.PingMessage, []byte("queued"), time.Now().Add(2*time.Second)); err != nil {
-		t.Fatalf("write ping fence: %v", err)
-	}
+	must.NoErr(t, conn.WriteControl(websocket.PingMessage, []byte("queued"), time.Now().Add(2*time.Second)), "write ping fence")
 	select {
 	case <-pong:
 	case <-time.After(2 * time.Second):
@@ -969,18 +913,12 @@ func TestHubReverseReadLoopSurvivesCanceledUndrainedStream(t *testing.T) {
 		secondResult <- reverseDoResult{resp: resp, err: err}
 	}()
 	secondReq := waitForReverseRequest(t, requests, "/chat/healthz")
-	if err := conn.WriteJSON(hubReverseResponse{ID: secondReq.ID, Status: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/plain"}}, Body: []byte("ok")}); err != nil {
-		t.Fatalf("write second response: %v", err)
-	}
+	must.NoErr(t, conn.WriteJSON(hubReverseResponse{ID: secondReq.ID, Status: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/plain"}}, Body: []byte("ok")}), "write second response")
 	second := waitForReverseDoResult(t, secondResult)
-	if second.err != nil {
-		t.Fatalf("second reverse do after canceled stream: %v", second.err)
-	}
+	must.NoErr(t, second.err, "second reverse do after canceled stream")
 	defer second.resp.Body.Close()
 	body, err := io.ReadAll(second.resp.Body)
-	if err != nil {
-		t.Fatalf("read second body: %v", err)
-	}
+	must.NoErr(t, err, "read second body")
 	if string(body) != "ok" {
 		t.Fatalf("second body = %q", body)
 	}
@@ -1142,9 +1080,7 @@ func TestHubReverseDelegationNodeJSON(t *testing.T) {
 	var out struct {
 		ID string `json:"id"`
 	}
-	if err := s.doNodeJSON(ctx, node, http.MethodPost, "/v2/jobs", map[string]string{"name": "demo"}, &out); err != nil {
-		t.Fatalf("doNodeJSON: %v", err)
-	}
+	must.NoErr(t, s.doNodeJSON(ctx, node, http.MethodPost, "/v2/jobs", map[string]string{"name": "demo"}, &out), "doNodeJSON")
 	if out.ID != "job_reverse" {
 		t.Fatalf("id = %q", out.ID)
 	}
@@ -1152,8 +1088,7 @@ func TestHubReverseDelegationNodeJSON(t *testing.T) {
 
 func assertReverseProxyContains(t *testing.T, s *hubServer, path, want string) {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	rec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, path, nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("%s status = %d body=%q", path, rec.Code, rec.Body.String())
 	}

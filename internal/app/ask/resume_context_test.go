@@ -16,7 +16,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
-	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 // Every `ask --resume` is a new process. It must repeat what the last one sent,
@@ -24,12 +25,8 @@ import (
 func TestAskResumeRepeatsSentMessages(t *testing.T) {
 	path, _, sess := resumableSession(t, "")
 	skill := filepath.Join(os.Getenv("HOME"), "term-llm", "skills", "house-style")
-	if err := os.MkdirAll(skill, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte("---\nname: house-style\ndescription: How we write.\n---\nSign every message.\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(skill, 0o700))
+	must.NoErr(t, os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte("---\nname: house-style\ndescription: How we write.\n---\nSign every message.\n"), 0o600))
 
 	var sent []core.Message
 	for _, prompt := range []string{"Write a note as /house-style asks.", "And another.", "One more."} {
@@ -70,9 +67,7 @@ func TestAskResumeSendsOneSystemPrompt(t *testing.T) {
 			path, store, sess := resumableSession(t, "ask: {instructions: Be brief.}\n")
 			save := func(messages []core.Message) {
 				for _, message := range messages {
-					if err := store.AddMessage(t.Context(), sess.ID, session.NewMessage(sess.ID, message, -1)); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, store.AddMessage(t.Context(), sess.ID, session.NewMessage(sess.ID, message, -1)))
 				}
 			}
 			save(test.saved)
@@ -92,9 +87,7 @@ func TestAskResumeSendsOneSystemPrompt(t *testing.T) {
 				want = append(want, "assistant: Done.")
 			}
 			rows, err := store.GetMessages(t.Context(), sess.ID, 0, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			prompts := 0
 			for _, row := range rows {
 				if row.Role == core.RoleSystem {
@@ -118,18 +111,12 @@ func resumableSession(t *testing.T, extraConfig string) (string, session.Store, 
 	t.Setenv("CODEX_HOME", filepath.Join(home, "codex"))
 	t.Chdir(t.TempDir())
 	path := seedAskSessionDB(t, filepath.Join(home, "sessions.db"))
-	if err := os.MkdirAll(filepath.Join(home, "term-llm"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(home, "term-llm"), 0o700))
 	body := fmt.Sprintf("default_provider: mock\nproviders: {mock: {model: mock-model}}\nsessions: {enabled: true, path: %q}\n", path) + extraConfig
-	if err := os.WriteFile(filepath.Join(home, "term-llm", "config.yaml"), []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	store := testutil.NewSessionInputStore(t, path)
+	must.NoErr(t, os.WriteFile(filepath.Join(home, "term-llm", "config.yaml"), []byte(body), 0o600))
+	store := sessiontest.Open(t, path)
 	sess := &session.Session{ID: session.NewID(), CWD: t.TempDir(), Provider: "mock", ProviderKey: "mock", Model: "mock-model", Mode: session.ModeAsk}
-	if err := store.Create(t.Context(), sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(t.Context(), sess))
 	return path, store, sess
 }
 

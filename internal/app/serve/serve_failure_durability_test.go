@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestFailedRunPreservesDurableToolRounds(t *testing.T) {
@@ -23,13 +24,9 @@ func TestFailedRunPreservesDurableToolRounds(t *testing.T) {
 			srv.projectsEnabled = false
 			srv.cfgRef = &config.Config{DefaultProvider: "flashnext"}
 			sess := &session.Session{ID: session.NewID(), Provider: "flashnext", ProviderKey: "flashnext", Model: "flashnext", ReasoningEffort: "medium", Mode: session.ModeChat, CompactionSeq: -1}
-			if err := store.Create(ctx, sess); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(ctx, sess))
 			for _, msg := range []core.Message{core.UserText("old question"), core.AssistantText("old answer")} {
-				if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)))
 			}
 			providerErr := errors.New("provider stream failed after durable tool rounds")
 			provider := mockprovider.NewMockProvider("flashnext")
@@ -57,17 +54,13 @@ func TestFailedRunPreservesDurableToolRounds(t *testing.T) {
 				candidate = makeRuntime(mockprovider.NewMockProvider("flashnext").AddError(errors.New("effort probe failed")))
 				input := []core.Message{core.UserText("failed switch input")}
 				exec, err := srv.beginResponseModelSwap(ctx, sess.ID, plan, input)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				_, _, err = srv.runResponseWithModelSwapFallback(ctx, candidate, true, false, input, core.Request{SessionID: sess.ID}, sess.ID, exec)
 				if err == nil {
 					t.Fatal("expected probe failure")
 				}
 				stored, err := store.GetMessages(ctx, sess.ID, 0, 0)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if !sessionMessagesContainText(stored, "failed switch input") {
 					t.Fatal("rollback removed the durably committed failed-switch input")
 				}
@@ -83,9 +76,7 @@ func TestFailedRunPreservesDurableToolRounds(t *testing.T) {
 			var err error
 			if mode == "failed effort swap" {
 				exec, beginErr := srv.beginResponseModelSwap(ctx, sess.ID, plan, input)
-				if beginErr != nil {
-					t.Fatal(beginErr)
-				}
+				must.NoErr(t, beginErr)
 				candidate.turnCompletedCB = capture
 				_, _, err = srv.runResponseWithModelSwapFallback(ctx, candidate, true, false, input, req, sess.ID, exec)
 			} else {
@@ -99,9 +90,7 @@ func TestFailedRunPreservesDurableToolRounds(t *testing.T) {
 				t.Fatalf("expected input and three durable tool rounds, got %d rows", len(durable))
 			}
 			stored, err := store.GetMessages(ctx, sess.ID, 0, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			assertDurableMessagePrefix(t, durable, stored)
 			if mode == "failed effort swap" {
 				if !previous.ensurePersistedSession(ctx, sess.ID, nil) {
@@ -131,21 +120,15 @@ func TestFailureReconciliationDoesNotReplaceDurableTranscript(t *testing.T) {
 	ctx := context.Background()
 	_, store := newServeProjectTestServer(t)
 	sess := &session.Session{ID: session.NewID(), Mode: session.ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	base := []core.Message{core.UserText("old question"), core.AssistantText("old answer")}
 	input := []core.Message{core.UserText("durable new input")}
 	produced := []core.Message{core.AssistantText("durable output")}
 	for _, msg := range append(append(copyLLMMessageSlice(base), input...), produced...) {
-		if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)))
 	}
 	durable, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rt := &serveRuntime{store: store}
 	// A failed incremental write has disabled append-only mode. Even if the
 	// in-memory base is divergent, finalization must not replace durable rows.
@@ -155,8 +138,6 @@ func TestFailureReconciliationDoesNotReplaceDurableTranscript(t *testing.T) {
 	p.lastAppendedIdx = len(produced)
 	p.reconcileFailure(ctx, ctx, errors.New("provider failed"), "", func() {})
 	stored, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	assertDurableMessagePrefix(t, durable, stored)
 }

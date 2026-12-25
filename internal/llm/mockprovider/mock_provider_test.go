@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"io"
 	"testing"
 	"time"
@@ -62,9 +63,7 @@ func TestMockProvider_StreamTextResponse(t *testing.T) {
 	stream, err := p.Stream(ctx, core.Request{
 		Messages: []core.Message{core.UserText("Hi")},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var text string
@@ -75,9 +74,7 @@ func TestMockProvider_StreamTextResponse(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv() error = %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 
 		switch event.Type {
 		case core.EventTextDelta:
@@ -108,9 +105,7 @@ func TestMockProvider_StreamToolCall(t *testing.T) {
 
 	ctx := context.Background()
 	stream, err := p.Stream(ctx, core.Request{})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var toolCall *core.ToolCall
@@ -120,9 +115,7 @@ func TestMockProvider_StreamToolCall(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv() error = %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 
 		if event.Type == core.EventToolCall {
 			toolCall = event.Tool
@@ -140,9 +133,7 @@ func TestMockProvider_StreamToolCall(t *testing.T) {
 	}
 
 	var args map[string]string
-	if err := json.Unmarshal(toolCall.Arguments, &args); err != nil {
-		t.Fatalf("failed to unmarshal args: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(toolCall.Arguments, &args), "failed to unmarshal args")
 	if args["path"] != "main.go" {
 		t.Errorf("args[path] = %q, want %q", args["path"], "main.go")
 	}
@@ -159,9 +150,7 @@ func TestMockProvider_MultiTurn(t *testing.T) {
 
 	// First turn: tool call
 	stream1, err := p.Stream(ctx, core.Request{Messages: []core.Message{core.UserText("What's in main.go?")}})
-	if err != nil {
-		t.Fatalf("Stream() turn 1 error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() turn 1 error")
 
 	var gotToolCall bool
 	for {
@@ -169,9 +158,7 @@ func TestMockProvider_MultiTurn(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv() turn 1 error = %v", err)
-		}
+		must.NoErr(t, err, "Recv() turn 1 error")
 		if event.Type == core.EventToolCall {
 			gotToolCall = true
 		}
@@ -187,9 +174,7 @@ func TestMockProvider_MultiTurn(t *testing.T) {
 		core.UserText("What's in main.go?"),
 		core.ToolResultMessage("call_1", "read_file", "package main\n\nfunc main() {}", nil),
 	}})
-	if err != nil {
-		t.Fatalf("Stream() turn 2 error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() turn 2 error")
 
 	var text string
 	for {
@@ -197,9 +182,7 @@ func TestMockProvider_MultiTurn(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv() turn 2 error = %v", err)
-		}
+		must.NoErr(t, err, "Recv() turn 2 error")
 		if event.Type == core.EventTextDelta {
 			text += event.Text
 		}
@@ -226,17 +209,13 @@ func TestMockProvider_NoMoreTurns(t *testing.T) {
 
 	// First turn succeeds
 	stream1, err := p.Stream(ctx, core.Request{})
-	if err != nil {
-		t.Fatalf("Stream() turn 1 error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() turn 1 error")
 	for {
 		_, err := stream1.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv() error = %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 	}
 	stream1.Close()
 
@@ -256,9 +235,7 @@ func TestMockProvider_Error(t *testing.T) {
 
 	ctx := context.Background()
 	stream, err := p.Stream(ctx, core.Request{})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var gotError error
@@ -297,9 +274,7 @@ func TestMockProvider_Delay(t *testing.T) {
 	start := time.Now()
 
 	stream, err := p.Stream(ctx, core.Request{})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	// Consume all events
@@ -308,9 +283,7 @@ func TestMockProvider_Delay(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv() error = %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 	}
 
 	elapsed := time.Since(start)
@@ -331,9 +304,7 @@ func TestMockProvider_CancelDuringDelay(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	stream, err := p.Stream(ctx, core.Request{})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	// Cancel immediately
@@ -380,9 +351,7 @@ func TestMockProvider_Reset(t *testing.T) {
 
 	// Should be able to stream again
 	stream2, err := p.Stream(ctx, core.Request{})
-	if err != nil {
-		t.Fatalf("Stream() after reset error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() after reset error")
 	for {
 		_, err := stream2.Recv()
 		if err == io.EOF {

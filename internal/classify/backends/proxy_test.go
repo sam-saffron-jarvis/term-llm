@@ -14,6 +14,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 
 	"gopkg.in/yaml.v3"
 )
@@ -43,20 +44,12 @@ func loadClassifyProxy(t *testing.T, selection, providers, local string) (*confi
 	t.Setenv("CLASSIFY_PROXY_TEST_TOKEN", classifyProxyTestToken)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	path, err := config.GetConfigPath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o700))
 	yml := fmt.Sprintf("proxy:\n  url: %s\n  token: ${CLASSIFY_PROXY_TEST_TOKEN}\n%s%s", server.URL, selection, local)
-	if err := os.WriteFile(path, []byte(yml), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(yml), 0o600))
 	cfg, err := config.LoadWithoutCredentials()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return cfg, server.URL
 }
 
@@ -100,9 +93,7 @@ func TestResolveOptInClassifiersThroughProxy(t *testing.T) {
 				t.Fatalf("classifier was not available: %v", err)
 			}
 			conn, err := Resolve(p, Overrides{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if conn.BaseURL != root+tc.route || conn.APIKey != classifyProxyTestToken || len(conn.Headers) != 0 || conn.AccountID != "" {
 				t.Fatal("classifier did not use the advertised endpoint and scoped credentials exclusively")
 			}
@@ -149,17 +140,13 @@ func TestResolveMissingAndUnselectedClassifiers(t *testing.T) {
 	} {
 		cfg, _ := loadClassifyProxy(t, tc.selection, tc.advertised, "")
 		p, err := cfg.Classify.ResolveProvider("typesafe")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		conn, err := Resolve(p, Overrides{})
 		if err != nil || conn.BaseURL != config.DefaultTypeSafeBaseURL || conn.APIKey != "direct-typesafe-key" {
 			t.Fatalf("unselected classifier did not stay direct for selection %q: %v", tc.selection, err)
 		}
 		decisions, err := cfg.Classify.ResolveProvider("openai")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if _, _, managed, _ := decisions.ProxyConnection(); managed {
 			t.Fatal("OpenAI chat selection also bound Decisions")
 		}
@@ -170,9 +157,7 @@ func TestNamedInferenceProviderCannotClaimClassifier(t *testing.T) {
 	const providers = `[{"id":"typesafe","family":"inference","routes":[{"name":"typesafe","local_prefix":"/legacy-inference/"}]}]`
 	cfg, _ := loadClassifyProxy(t, "  providers: [typesafe]\n", providers, "")
 	p, err := cfg.Classify.ResolveProvider("typesafe")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, _, managed, err := p.ProxyConnection(); !managed || err == nil {
 		t.Fatal("explicit selection fell back despite no granted TypeSafe classification route")
 	}

@@ -9,6 +9,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/session/export"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSessionShareExportOptionsRequireExplicitRawReasoning(t *testing.T) {
@@ -19,17 +20,13 @@ func TestSessionShareExportOptionsRequireExplicitRawReasoning(t *testing.T) {
 		Parts: []core.Part{{Type: core.PartText, Text: "Final answer.", ReasoningContent: "private raw chain", ReasoningKind: core.ReasoningKindRaw}},
 	}}
 	withoutOptions, err := ShareExportOptions(cfg, sess, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	without := export.ToMarkdown(sess, messages, withoutOptions)
 	if strings.Contains(without, "private raw chain") {
 		t.Fatalf("generic session share implicitly included raw reasoning: %q", without)
 	}
 	withOptions, err := ShareExportOptions(cfg, sess, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	with := export.ToMarkdown(sess, messages, withOptions)
 	if !strings.Contains(with, "private raw chain") {
 		t.Fatalf("explicit raw share omitted reasoning: %q", with)

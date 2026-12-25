@@ -27,12 +27,6 @@ func newEventStream(ctx context.Context, run func(context.Context, eventSender) 
 	return stream.New(ctx, wrapRun(run))
 }
 
-// newEventStreamWithCancelHook is like newEventStream, with an extra hook
-// invoked by Close after canceling the stream context.
-func newEventStreamWithCancelHook(ctx context.Context, cancelHook func(), run func(context.Context, eventSender) error) core.Stream {
-	return stream.NewWithCancelHook(ctx, cancelHook, wrapRun(run))
-}
-
 func wrapRun(run func(context.Context, eventSender) error) func(context.Context, stream.Sender) error {
 	return func(ctx context.Context, s stream.Sender) error {
 		return run(ctx, eventSender{ctx: s.Context(), ch: s.Chan()})

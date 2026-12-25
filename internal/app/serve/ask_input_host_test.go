@@ -4,6 +4,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 	"testing"
 )
@@ -13,9 +14,7 @@ func TestSetupToolManagerKeepsAutoToolsScopedAndMergesExplicitTools(t *testing.T
 	defaultsEngine := engine.NewEngine(mockprovider.NewMockProvider("mock"), nil)
 	defaults := SessionSettings{AutoTools: []string{tools.ReadFileToolName}}
 	defaultsMgr, err := defaults.SetupToolManager(cfg, defaultsEngine)
-	if err != nil {
-		t.Fatalf("SetupToolManager defaults: %v", err)
-	}
+	must.NoErr(t, err, "SetupToolManager defaults")
 	defer defaultsMgr.ApprovalMgr.Close()
 	if _, ok := defaultsMgr.Registry.Get(tools.ReadFileToolName); !ok {
 		t.Fatalf("auto tool %q was not registered", tools.ReadFileToolName)
@@ -30,9 +29,7 @@ func TestSetupToolManagerKeepsAutoToolsScopedAndMergesExplicitTools(t *testing.T
 		AutoTools: []string{tools.ReadFileToolName, tools.ViewImageToolName},
 	}
 	toolMgr, err := settings.SetupToolManager(cfg, engine)
-	if err != nil {
-		t.Fatalf("SetupToolManager: %v", err)
-	}
+	must.NoErr(t, err, "SetupToolManager")
 	defer toolMgr.ApprovalMgr.Close()
 	for _, name := range []string{tools.ShellToolName, tools.ReadFileToolName, tools.ViewImageToolName} {
 		if _, ok := toolMgr.Registry.Get(name); !ok {

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/term-llm/term-llm/internal/app/runtime"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -80,11 +82,7 @@ func runStopScenarioWith(t *testing.T, stop bool) (string, *session.SQLiteStore,
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	path := filepath.Join(t.TempDir(), "sessions.db")
 	cfg := &config.Config{DefaultProvider: "mock", Providers: map[string]config.ProviderConfig{"mock": {Model: "mock-model"}}, Sessions: config.SessionsConfig{Enabled: true, Path: path}}
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.Open(t, path)
 	parentID := "stop-parent"
 	if !stop {
 		parentID = "finish-parent"
@@ -93,9 +91,7 @@ func runStopScenarioWith(t *testing.T, stop bool) (string, *session.SQLiteStore,
 	runner := newCmdRunner(cfg, cmdRunnerOptions{Store: store, Tools: "spawn_agent", ToolsSet: true, AgentOwner: &runtime.AgentHostOwner{}}).(*cmdRunner)
 	baseCtx := core.ContextWithSessionID(context.Background(), parentID)
 	env, err := runner.prepare(baseCtx, runpkg.Request{Platform: runpkg.PlatformConsole, SessionID: parentID, ProviderInstance: provider, Cwd: t.TempDir(), DeferSession: true}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	child := &stopChildRunner{entered: make(chan struct{}, 2), release: make(chan struct{})}
 	t.Cleanup(func() {
 		close(child.release)
@@ -138,9 +134,7 @@ func runStopScenarioWith(t *testing.T, stop bool) (string, *session.SQLiteStore,
 func agentRunsByPrompt(t *testing.T, store *session.SQLiteStore, parent string) map[string]session.AgentRun {
 	t.Helper()
 	runs, err := store.ListAgentRuns(context.Background(), parent)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	byPrompt := make(map[string]session.AgentRun, len(runs))
 	for _, run := range runs {
 		byPrompt[run.Prompt] = run

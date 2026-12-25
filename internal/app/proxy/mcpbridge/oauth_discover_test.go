@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type oauthTestRoundTripper func(*http.Request) (*http.Response, error)
@@ -102,9 +104,7 @@ func TestDiscoverChallengePRMAndCrossOriginIssuer(t *testing.T) {
 	})
 
 	got, err := Discover(context.Background(), client, resource)
-	if err != nil {
-		t.Fatalf("Discover failed: %v", err)
-	}
+	must.NoErr(t, err, "Discover failed")
 	if seenAuthHeader.Load() {
 		t.Fatal("Discover must not send credentials")
 	}
@@ -204,9 +204,7 @@ func TestDiscoverWellKnownFallbackAndOIDCVariants(t *testing.T) {
 			})
 
 			got, err := Discover(context.Background(), client, tc.resource)
-			if err != nil {
-				t.Fatalf("Discover failed: %v", err)
-			}
+			must.NoErr(t, err, "Discover failed")
 			if got.AuthMethod != tc.wantMethod {
 				t.Fatalf("AuthMethod = %q, want %q", got.AuthMethod, tc.wantMethod)
 			}

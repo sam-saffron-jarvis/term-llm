@@ -14,6 +14,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/ui"
 )
@@ -166,15 +167,13 @@ func TestScriptStatusUsesReattachedRunEngineOnSwitch(t *testing.T) {
 	cellID := spawnStatusCell(t, h, next.SessionID(), "Background transfer")
 	manager := NewMainRunManager(t.Context())
 	t.Cleanup(func() { manager.Close(time.Second) })
-	if _, err := manager.Start(next.SessionID(), MainRunExecution{
+	must.NoErr(t, must.ErrOf(manager.Start(next.SessionID(), MainRunExecution{
 		Engine: h.Engine,
 		Execute: func(ctx context.Context, _ func(ui.StreamEvent)) error {
 			<-ctx.Done()
 			return ctx.Err()
 		},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})))
 	next.SetMainRunManager(manager)
 	visible, _ := m.Update(sessionSwitchedMsg{model: next})
 	if visible != next || !next.streaming || next.engine == h.Engine {
@@ -209,9 +208,7 @@ func spawnStatusCell(t *testing.T, h *testutil.EngineHarness, id, label string) 
 		"code": "await tools.block_fixture({})", "label": label, "max_wait": 0,
 	}).AddTextResponse("Started the script.")
 	ctx := core.ContextWithSessionID(t.Context(), id)
-	if _, err := h.Stream(ctx, core.Request{Messages: []core.Message{core.UserText("Start")}, Tools: h.Registry.AllSpecs()}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(h.Stream(ctx, core.Request{Messages: []core.Message{core.UserText("Start")}, Tools: h.Registry.AllSpecs()})))
 	cells := h.Engine.CodeModeCells(id)
 	if len(cells) != 1 || !cells[0].Live || cells[0].Label != label {
 		t.Fatalf("expected a detached cell labelled %q, got %+v", label, cells)

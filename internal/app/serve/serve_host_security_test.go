@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	appserver "github.com/term-llm/term-llm/internal/app/serve/server"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestServeRejectsDNSRebindingHost(t *testing.T) {
@@ -18,8 +19,7 @@ func TestServeRejectsDNSRebindingHost(t *testing.T) {
 			r.Header.Set("Sec-Fetch-Site", "same-origin")
 			r.Header.Set("Authorization", "Bearer secret")
 			r.Header.Set("X-Forwarded-Host", "localhost:8080")
-			w := httptest.NewRecorder()
-			h.ServeHTTP(w, r)
+			w := webtest.Serve(h.ServeHTTP, r)
 			if w.Code != http.StatusForbidden {
 				t.Errorf("auth=%v path=%s status=%d; want forbidden for rebound Host", authenticated, path, w.Code)
 			}

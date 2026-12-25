@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAgentMentionPartRoundTripKeepsProviderContextOffVisibleSurfaces(t *testing.T) {
@@ -21,13 +22,9 @@ func TestAgentMentionPartRoundTripKeepsProviderContextOffVisibleSurfaces(t *test
 	}
 
 	partsJSON, err := stored.PartsJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var roundTrip Message
-	if err := roundTrip.SetPartsFromJSON(partsJSON); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, roundTrip.SetPartsFromJSON(partsJSON))
 	roundTrip.TextContent = roundTrip.ExtractTextContent()
 	if roundTrip.TextContent != visible || len(roundTrip.Parts) != 2 || roundTrip.Parts[1].Type != core.PartAgentMention {
 		t.Fatalf("session round trip = %#v", roundTrip)
@@ -41,19 +38,11 @@ func TestAgentMentionPartRoundTripKeepsProviderContextOffVisibleSurfaces(t *test
 	}
 
 	sess := &Session{ID: NewID(), Name: "agent mentions", Provider: "mock", Model: "mock", Mode: ModeChat}
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	stored.SessionID = sess.ID
-	if err := store.AddMessage(ctx, sess.ID, stored); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, stored))
 	loaded, err := store.GetMessages(ctx, sess.ID, 0, 0)
 	if err != nil || len(loaded) != 1 || loaded[0].TextContent != visible || loaded[0].Parts[1].Type != core.PartAgentMention {
 		t.Fatalf("SQLite round trip = %#v, err=%v", loaded, err)

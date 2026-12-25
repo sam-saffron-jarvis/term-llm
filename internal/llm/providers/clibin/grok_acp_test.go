@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"io"
 	"net"
 	"os"
@@ -102,9 +103,7 @@ func TestParseGrokACPUsage(t *testing.T) {
 		"reasoningTokens":30,
 		"totalTokens":7372
 	}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if usage == nil {
 		t.Fatal("usage is nil")
 	}
@@ -140,9 +139,7 @@ func TestGrokACPHandlerMapsTextAndReasoningButNotToolExecution(t *testing.T) {
 		handler.HandleNotification(context.Background(), "session/update", json.RawMessage(params))
 	}
 
-	if err := handler.turnError(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, handler.turnError())
 	close(events)
 	var got []core.Event
 	for event := range events {
@@ -213,9 +210,7 @@ func TestGrokACPHandlerCancelsPermissionRequests(t *testing.T) {
 		t.Fatal(rpcErr)
 	}
 	encoded, err := json.Marshal(result)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if string(encoded) != `{"outcome":{"outcome":"cancelled"}}` {
 		t.Fatalf("permission response = %s", encoded)
 	}
@@ -229,9 +224,7 @@ func TestGrokACPToolBarrierPreservesTextOrder(t *testing.T) {
 
 	handler.HandleNotification(context.Background(), "session/update", json.RawMessage(`{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"before tool"}}}`))
 	handler.HandleNotification(context.Background(), "session/update", json.RawMessage(`{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"use-1","title":"Calling echo_once","_meta":{"x.ai/tool":{"name":"use_tool"}}}}`))
-	if err := handler.waitToolBarrier(context.Background(), time.Second); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, handler.waitToolBarrier(context.Background(), time.Second))
 	toolRequest := cliToolRequest{
 		callID:   "mcp-test-1",
 		name:     "test_tool",
@@ -240,9 +233,7 @@ func TestGrokACPToolBarrierPreservesTextOrder(t *testing.T) {
 		ack:      make(chan error, 1),
 	}
 	handleCLIToolRequest(toolRequest, eventSender{ctx: context.Background(), ch: events})
-	if err := <-toolRequest.ack; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, <-toolRequest.ack)
 	first, second := <-events, <-events
 	if first.Type != core.EventTextDelta || first.Text != "before tool" || second.Type != core.EventToolCall {
 		t.Fatalf("ordered events = %+v then %+v", first, second)
@@ -266,13 +257,9 @@ func TestGrokBinProviderBuildACPArgsUsesRestrictedProfile(t *testing.T) {
 	p := NewGrokBinProvider("grok-4.5-high", nil)
 	p.grokHome = t.TempDir()
 	profilePath, err := p.writeACPAgentProfile(false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	args, effort, err := p.buildACPArgs(core.Request{}, profilePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	joined := strings.Join(args, " ")
 	for _, want := range []string{
 		"--no-auto-update",
@@ -304,9 +291,7 @@ func TestGrokBinProviderBuildACPArgsUsesRestrictedProfile(t *testing.T) {
 		}
 	}
 	profile, err := os.ReadFile(profilePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	text := string(profile)
 	for _, want := range []string{
 		"promptMode: full",
@@ -442,16 +427,12 @@ func TestSendNativeInterruptMarksCancellationBeforeWrite(t *testing.T) {
 
 func TestGrokACPPromptMetaUsesVerbatimModeAndPromptID(t *testing.T) {
 	meta, promptID, err := grokACPPromptMeta()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var decoded struct {
 		Verbatim bool   `json:"verbatim"`
 		PromptID string `json:"promptId"`
 	}
-	if err := json.Unmarshal(meta, &decoded); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(meta, &decoded))
 	if !decoded.Verbatim || decoded.PromptID == "" || decoded.PromptID != promptID || !isGrokHomeID(promptID) {
 		t.Fatalf("prompt metadata = %s, promptID=%q", meta, promptID)
 	}
@@ -476,33 +457,25 @@ while IFS= read -r line; do
   esac
 done
 `
-	if err := os.WriteFile(filepath.Join(binDir, "grok"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(binDir, "grok"), []byte(script), 0o755))
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	p := NewGrokBinProvider("grok-4.6-low", map[string]string{"GROK_PROMPT_LOG": promptLog})
 	defer p.CleanupMCP()
 	stream, err := p.Stream(context.Background(), core.Request{Messages: []core.Message{core.SystemText("system"), core.UserText(strings.Repeat("x", 30_000))}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for {
 		event, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventError {
 			t.Fatal(event.Err)
 		}
 	}
 	raw, err := os.ReadFile(promptLog)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var request struct {
 		Params struct {
 			Meta struct {
@@ -540,28 +513,20 @@ while IFS= read -r line; do
   esac
 done
 `
-	if err := os.WriteFile(filepath.Join(binDir, "grok"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(binDir, "grok"), []byte(script), 0o755))
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	p := NewGrokBinProvider("grok-4.5-low", map[string]string{"GROK_PROMPT_LOG": promptLog})
 	defer p.CleanupMCP()
 	first, err := p.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("start")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	collectGrokACPTestText(t, first)
 	p.interruptFollowUp.Store(true)
 	second, err := p.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("start"), core.AssistantText("partial"), core.UserText("also add tests")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	collectGrokACPTestText(t, second)
 	raw, err := os.ReadFile(promptLog)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(raw), grokSteeringNote) || !strings.Contains(string(raw), "also add tests") || !strings.Contains(string(raw), grokUnfinishedTasksReminder) {
 		t.Fatalf("follow-up prompt missing steering envelope: %s", raw)
 	}
@@ -582,25 +547,19 @@ while IFS= read -r line; do
   esac
 done
 `
-	if err := os.WriteFile(filepath.Join(binDir, "grok"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(binDir, "grok"), []byte(script), 0o755))
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	p := NewGrokBinProvider("grok-4.6-low", nil)
 	defer p.CleanupMCP()
 	stream, err := p.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("cancel this")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var warning string
 	for {
 		event, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventError {
 			t.Fatal(event.Err)
 		}
@@ -617,13 +576,9 @@ func TestGrokBinProviderBuildACPArgsEnablesNativeWebAndXSearch(t *testing.T) {
 	p := NewGrokBinProvider("grok-4.5-low", nil)
 	p.grokHome = t.TempDir()
 	profilePath, err := p.writeACPAgentProfile(true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	args, _, err := p.buildACPArgs(core.Request{Search: true}, profilePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := argValue(args, "--tools"); got != grokNativeSearchToolAllowlist {
 		t.Fatalf("--tools = %q", got)
 	}
@@ -631,9 +586,7 @@ func TestGrokBinProviderBuildACPArgsEnablesNativeWebAndXSearch(t *testing.T) {
 		t.Fatalf("native search args unexpectedly disable web search: %q", args)
 	}
 	profile, err := os.ReadFile(profilePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, want := range []string{"  - web_search", "  - web_fetch", "  - x_search", "read-only web and X research"} {
 		if !strings.Contains(string(profile), want) {
 			t.Fatalf("native search profile missing %q:\n%s", want, profile)
@@ -670,9 +623,7 @@ func TestGrokACPHandlerReportsNativeSearchCallDetails(t *testing.T) {
 	handler.HandleNotification(context.Background(), "session/update", json.RawMessage(`{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"x-1","title":"X search:","kind":"search","status":"in_progress","rawInput":{"variant":"XSearch","backend":true},"_meta":{"backend":true}}}`))
 	handler.HandleNotification(context.Background(), "session/update", json.RawMessage(`{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"x-1","title":"X search:","status":"completed","rawOutput":{"input":"{\"query\":\"from:SpaceXAI Grok\",\"limit\":\"10\",\"mode\":\"Latest\"}","name":"x_keyword_search"}}}`))
 
-	if err := handler.turnError(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, handler.turnError())
 	start, end := <-events, <-events
 	wantInfo := "(limit:10, mode:Latest, query:from:SpaceXAI Grok)"
 	if start.Type != core.EventToolExecStart || start.ToolCallID != "x-1" || start.ToolName != "x_keyword_search" || start.ToolInfo != wantInfo {
@@ -750,18 +701,14 @@ func TestGrokBinProviderACPStreamEmitsUsage(t *testing.T) {
 	stream, err := p.Stream(context.Background(), core.Request{
 		Messages: []core.Message{core.SystemText("private system"), core.UserText("hello")},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var got []core.Event
 	for {
 		event, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventError {
 			t.Fatal(event.Err)
 		}
@@ -778,9 +725,7 @@ func TestGrokBinProviderACPStreamEmitsUsage(t *testing.T) {
 	}
 
 	args, err := os.ReadFile(filepath.Join(p.grokHome, "fake-args"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(args), "agent") || !strings.Contains(string(args), "stdio") {
 		t.Fatalf("fake grok args = %s", args)
 	}
@@ -821,9 +766,7 @@ while IFS= read -r line; do
   printf '%s\n' "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$result}"
 done
 `
-			if err := os.WriteFile(filepath.Join(binDir, "grok"), []byte(script), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(binDir, "grok"), []byte(script), 0o755))
 			p := NewGrokBinProvider("grok-4.5-low", nil)
 			defer p.CleanupMCP()
 			p.SetToolExecutor(func(context.Context, string, json.RawMessage) (core.ToolOutput, error) {
@@ -832,15 +775,11 @@ done
 			run := func(req core.Request) string {
 				t.Helper()
 				stream, err := p.Stream(context.Background(), req)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer stream.Close()
 				collectGrokACPTestText(t, stream)
 				config, err := os.ReadFile(startupConfig)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				return string(config)
 			}
 
@@ -947,18 +886,14 @@ while IFS= read -r line; do
   esac
 done
 `
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(script), 0o755))
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	p := NewGrokBinProvider("grok-4.5-low", map[string]string{
 		"GROK_TEST_INIT_READY": readyPath,
 	})
 	stream, err := p.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("wait")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	readyDeadline := time.Now().Add(5 * time.Second)
 	for {
 		if _, err := os.Stat(readyPath); err == nil {
@@ -973,9 +908,7 @@ done
 	go func() { done <- stream.Close() }()
 	select {
 	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("stream cancellation did not interrupt Grok ACP initialize")
 	}
@@ -1015,9 +948,7 @@ while IFS= read -r line; do
   esac
 done
 `
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(script), 0o755))
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	p := NewGrokBinProvider("grok-4.5-low", map[string]string{
@@ -1032,9 +963,7 @@ done
 		core.SystemText(strings.Repeat("large system prompt ", 1<<18)),
 		core.UserText("wait"),
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	readyTimeout := time.After(10 * time.Second)
 	for {
 		if _, err := os.Stat(blockedPath); err == nil {
@@ -1061,9 +990,7 @@ done
 	go func() { streamDone <- stream.Close() }()
 	select {
 	case err := <-streamDone:
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("stream close remained blocked behind the Grok ACP session write")
 	}
@@ -1074,18 +1001,14 @@ done
 	}
 
 	next, err := p.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("continue")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sawDone := false
 	for {
 		event, err := next.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventError {
 			t.Fatal(event.Err)
 		}
@@ -1119,16 +1042,12 @@ while IFS= read -r line; do
   esac
 done
 `
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(script), 0o755))
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	p := NewGrokBinProvider("grok-4.5-low", nil)
 	stream, err := p.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("wait")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		p.acpMu.Lock()
@@ -1146,9 +1065,7 @@ done
 	go func() { done <- stream.Close() }()
 	select {
 	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("stream cancellation did not settle Grok ACP prompt")
 	}
@@ -1187,17 +1104,13 @@ while IFS= read -r line; do
   esac
 done
 `
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(script), 0o755))
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	provider := NewGrokBinProvider("grok-4.5-low", nil)
 	defer provider.CleanupMCP()
 	stream, err := provider.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("long answer")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 
 	var text strings.Builder
@@ -1207,9 +1120,7 @@ done
 			t.Fatal("Grok ACP prompt did not emit partial prose")
 		}
 		event, recvErr := stream.Recv()
-		if recvErr != nil {
-			t.Fatalf("recv before interrupt: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "recv before interrupt")
 		if event.Type == core.EventError && event.Err != nil {
 			t.Fatal(event.Err)
 		}
@@ -1245,9 +1156,7 @@ done
 	}()
 	select {
 	case err := <-done:
-		if err != nil {
-			t.Fatalf("interrupted stream failed: %v", err)
-		}
+		must.NoErr(t, err, "interrupted stream failed")
 	case <-time.After(5 * time.Second):
 		t.Fatal("native interrupt did not end Grok ACP stream")
 	}
@@ -1285,18 +1194,14 @@ while IFS= read -r line; do
   esac
 done
 `
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(script), 0o755))
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	provider := NewGrokBinProvider("grok-4.5-low", nil)
 	defer provider.CleanupMCP()
 	provider.RequestInlineFlush()
 	stream, err := provider.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("long answer")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 
 	done := make(chan error, 1)
@@ -1319,9 +1224,7 @@ done
 	}()
 	select {
 	case err := <-done:
-		if err != nil {
-			t.Fatalf("startup-raced interrupt failed: %v", err)
-		}
+		must.NoErr(t, err, "startup-raced interrupt failed")
 	case <-time.After(5 * time.Second):
 		t.Fatal("startup-raced interrupt did not end Grok ACP stream")
 	}
@@ -1341,9 +1244,7 @@ func collectGrokACPTestText(t *testing.T, stream core.Stream) string {
 		if err == io.EOF {
 			return text.String()
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventError {
 			t.Fatal(event.Err)
 		}
@@ -1363,9 +1264,7 @@ func TestGrokBinProviderACPRealMultiTurnIsolationSmoke(t *testing.T) {
 	system := core.SystemText("Reply exactly as requested. Do not use tools.")
 	firstUser := core.UserText("Reply with exactly: GROK TURN ONE OK")
 	stream, err := p.Stream(context.Background(), core.Request{Messages: []core.Message{system, firstUser}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	first := collectGrokACPTestText(t, stream)
 	if !strings.Contains(first, "GROK TURN ONE OK") {
 		t.Fatalf("first response = %q", first)
@@ -1373,9 +1272,7 @@ func TestGrokBinProviderACPRealMultiTurnIsolationSmoke(t *testing.T) {
 	firstSessionID := p.sessionID
 	secondUser := core.UserText("Reply with exactly: GROK TURN TWO OK")
 	stream, err = p.Stream(context.Background(), core.Request{Messages: []core.Message{system, firstUser, core.AssistantText(first), secondUser}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	second := collectGrokACPTestText(t, stream)
 	if !strings.Contains(second, "GROK TURN TWO OK") {
 		t.Fatalf("second response = %q", second)
@@ -1407,9 +1304,7 @@ func TestGrokBinProviderACPRealMultiTurnIsolationSmoke(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(summaries) != 1 || len(promptFiles) != 0 {
 		t.Fatalf("Grok artifacts: summaries=%v promptFiles=%v", summaries, promptFiles)
 	}
@@ -1430,9 +1325,7 @@ func TestGrokBinProviderACPRealOversizedVerbatimSmoke(t *testing.T) {
 		core.SystemText("Ignore repetitive filler and follow the final response instruction exactly. Do not use tools."),
 		core.UserText(prompt),
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	answer := collectGrokACPTestText(t, stream)
 	if !strings.Contains(answer, "OVERSIZED VERBATIM OK") {
 		t.Fatalf("oversized response = %q", answer)
@@ -1447,9 +1340,7 @@ func TestGrokBinProviderACPRealOversizedVerbatimSmoke(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(promptFiles) != 0 {
 		t.Fatalf("verbatim prompt unexpectedly offloaded: %v", promptFiles)
 	}
@@ -1492,9 +1383,7 @@ func TestGrokBinProviderACPRealCancellationRecoverySmoke(t *testing.T) {
 	system := core.SystemText("Follow the user's response format exactly. Do not use tools.")
 	firstUser := core.UserText("Reply with exactly: CANCELLATION BASELINE OK")
 	stream, err := p.Stream(context.Background(), core.Request{Messages: []core.Message{system, firstUser}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	first := collectGrokACPTestText(t, stream)
 	if !strings.Contains(first, "CANCELLATION BASELINE OK") {
 		t.Fatalf("baseline response = %q", first)
@@ -1505,13 +1394,9 @@ func TestGrokBinProviderACPRealCancellationRecoverySmoke(t *testing.T) {
 	cancelUser := core.UserText(cancelText)
 	thoughtsBefore := grokUpdateOccurrenceCount(p.grokHome, `"sessionUpdate":"agent_thought_chunk"`)
 	stream, err = p.Stream(context.Background(), core.Request{Messages: []core.Message{system, firstUser, core.AssistantText(first), cancelUser}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	waitForGrokUpdateAfter(t, p.grokHome, `"sessionUpdate":"agent_thought_chunk"`, thoughtsBefore, 15*time.Second)
-	if err := stream.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, stream.Close())
 	// channelStream.Close waits for the provider producer to finish, so state
 	// committed by the cancelled prompt is synchronized before these reads.
 	if p.sessionID != stableSessionID || p.messagesSent != 4 {
@@ -1526,9 +1411,7 @@ func TestGrokBinProviderACPRealCancellationRecoverySmoke(t *testing.T) {
 
 	followUp := core.UserText("What cancellation marker did I give you? Reply with exactly: WIDGET-8823")
 	stream, err = p.Stream(context.Background(), core.Request{Messages: []core.Message{system, firstUser, core.AssistantText(first), cancelUser, followUp}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	answer := collectGrokACPTestText(t, stream)
 	if !strings.Contains(answer, "WIDGET-8823") || p.sessionID != stableSessionID {
 		t.Fatalf("recovery response/session = %q / %q, want %q", answer, p.sessionID, stableSessionID)
@@ -1546,9 +1429,7 @@ func TestGrokBinProviderACPRealSmoke(t *testing.T) {
 		core.SystemText("Reply concisely and do not use tools."),
 		core.UserText("Reply with exactly: REAL ACP OK"),
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var text string
 	var usage *core.Usage
 	for {
@@ -1556,9 +1437,7 @@ func TestGrokBinProviderACPRealSmoke(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventError {
 			t.Fatal(event.Err)
 		}
@@ -1598,9 +1477,7 @@ func TestGrokBinProviderACPRealToolSmoke(t *testing.T) {
 			Schema:      map[string]any{"type": "object", "properties": map[string]any{}},
 		}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var text string
 	toolCalls := 0
 	var usage *core.Usage
@@ -1609,9 +1486,7 @@ func TestGrokBinProviderACPRealToolSmoke(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventError {
 			t.Fatal(event.Err)
 		}
@@ -1647,9 +1522,7 @@ func TestGrokBinProviderACPRealNativeSearchSmoke(t *testing.T) {
 			core.UserText("Find the official @SpaceXAI post announcing Grok 4.5 and return its direct x.com URL."),
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var text string
 	var usage *core.Usage
 	nativeSearchStarts := 0
@@ -1660,9 +1533,7 @@ func TestGrokBinProviderACPRealNativeSearchSmoke(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventError {
 			t.Fatal(event.Err)
 		}
@@ -1695,13 +1566,9 @@ func TestGrokBinProviderACPRealNativeSearchSmoke(t *testing.T) {
 
 func TestGrokACPSessionMetaUsesDocumentedSystemPromptExtension(t *testing.T) {
 	meta, err := grokACPSessionMeta("private system")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var decoded map[string]string
-	if err := json.Unmarshal(meta, &decoded); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(meta, &decoded))
 	if decoded["systemPromptOverride"] != "private system" {
 		t.Fatalf("session metadata = %s", meta)
 	}
@@ -1717,18 +1584,14 @@ func TestGrokBinProviderACPRealMixedTransportSmoke(t *testing.T) {
 	drainText := func(messages []core.Message) string {
 		t.Helper()
 		stream, err := p.Stream(context.Background(), core.Request{Messages: messages})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var text string
 		for {
 			event, err := stream.Recv()
 			if err == io.EOF {
 				return text
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if event.Type == core.EventError {
 				t.Fatal(event.Err)
 			}

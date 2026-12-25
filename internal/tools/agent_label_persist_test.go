@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 // flakyLabelStore fails label writes while failures remain (negative: always).
@@ -67,11 +68,7 @@ func TestLabelWriteFailureIsFlushedAtFinishBeforeEviction(t *testing.T) {
 		t.Fatalf("finish did not flush the label: %+v", run)
 	}
 	commit() // a delayed duplicate acknowledgement is a no-op
-	reopened, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: f.dbPath})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reopened.Close()
+	reopened := sessiontest.Open(t, f.dbPath)
 	if run, err := reopened.GetAgentRun(context.Background(), child.AgentID); err != nil || run.Label != "New" {
 		t.Fatalf("reloaded run = %+v, %v", run, err)
 	}

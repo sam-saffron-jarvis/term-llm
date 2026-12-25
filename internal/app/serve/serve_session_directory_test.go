@@ -10,18 +10,10 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
-
-func newSessionDirectoryTestStore(t *testing.T) *session.SQLiteStore {
-	t.Helper()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	return store
-}
 
 func createDirectorySession(t *testing.T, store session.Store, sess *session.Session) {
 	t.Helper()
@@ -61,13 +53,11 @@ func toolDirectoryEntryByID(entries []tools.SessionDirectoryEntry, id string) (t
 
 func TestSessionDirectoryRecentListOrdersDecoratesAndExcludesSubagents(t *testing.T) {
 	ctx := context.Background()
-	store := newSessionDirectoryTestStore(t)
-	if err := store.CreateProject(ctx, &session.Project{
+	store := sessiontest.New(t)
+	must.NoErr(t, store.CreateProject(ctx, &session.Project{
 		ID: "project-1", Name: "Reflow", CanonicalDir: filepath.Join(t.TempDir(), "reflow"),
 		CreatedAt: time.Now().Add(-time.Hour), UpdatedAt: time.Now(),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	base := time.Now().Add(-2 * time.Hour).Truncate(time.Millisecond)
 	createDirectorySession(t, store, &session.Session{
 		ID: "dir-old", Summary: "older work", ProjectID: "project-1", ProjectName: "Reflow",
@@ -93,18 +83,14 @@ func TestSessionDirectoryRecentListOrdersDecoratesAndExcludesSubagents(t *testin
 	if !ok {
 		t.Fatal("store does not support durable response runs")
 	}
-	if _, err := lifecycle.AdmitResponseRun(ctx, session.ResponseRunAdmission{
+	must.NoErr(t, must.ErrOf(lifecycle.AdmitResponseRun(ctx, session.ResponseRunAdmission{
 		ResponseID: "reply", SessionID: "dir-recent", RunEpoch: 1,
 		OwnerInstanceID: "other-process", StartedAt: time.Now(),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})))
 	srv := &serveServer{store: store}
 
 	entries, err := srv.sessionDirectory(ctx, sessionDirectoryQuery{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(entries) != 2 {
 		t.Fatalf("entries = %+v", entries)
 	}
@@ -127,25 +113,19 @@ func TestSessionDirectoryRecentListOrdersDecoratesAndExcludesSubagents(t *testin
 	}
 
 	runningOnly, err := srv.sessionDirectory(ctx, sessionDirectoryQuery{RunningOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(runningOnly) != 1 || runningOnly[0].ID != "dir-recent" {
 		t.Fatalf("running filter = %+v", runningOnly)
 	}
 
 	archived, err := srv.sessionDirectory(ctx, sessionDirectoryQuery{IncludeArchived: true, Limit: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(archived) != 1 {
 		t.Fatalf("limit ignored: %+v", archived)
 	}
 
 	scoped, err := srv.sessionDirectory(ctx, sessionDirectoryQuery{ProjectID: "missing-project"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(scoped) != 0 {
 		t.Fatalf("project filter = %+v", scoped)
 	}
@@ -153,7 +133,7 @@ func TestSessionDirectoryRecentListOrdersDecoratesAndExcludesSubagents(t *testin
 
 func TestSessionDirectorySearchUsesTranscriptSnippets(t *testing.T) {
 	ctx := context.Background()
-	store := newSessionDirectoryTestStore(t)
+	store := sessiontest.New(t)
 	createDirectorySession(t, store, &session.Session{ID: "dir-haystack", GeneratedShortTitle: "SQLite lookups"})
 	createDirectorySession(t, store, &session.Session{ID: "dir-other", Summary: "unrelated"})
 	addDirectoryMessage(t, store, "dir-haystack", "the transcript indexer keeps a needle-token marker")
@@ -161,9 +141,7 @@ func TestSessionDirectorySearchUsesTranscriptSnippets(t *testing.T) {
 	srv := &serveServer{store: store}
 
 	entries, err := srv.sessionDirectory(ctx, sessionDirectoryQuery{Query: "needle-token"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(entries) != 1 || entries[0].ID != "dir-haystack" {
 		t.Fatalf("search entries = %+v", entries)
 	}
@@ -174,9 +152,7 @@ func TestSessionDirectorySearchUsesTranscriptSnippets(t *testing.T) {
 		t.Fatalf("search entry = %+v", entries[0])
 	}
 	running, err := srv.sessionDirectory(ctx, sessionDirectoryQuery{Query: "needle-token", RunningOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(running) != 0 {
 		t.Fatalf("running-only search = %+v", running)
 	}
@@ -195,22 +171,18 @@ func TestSessionDirectoryReportsMissingStore(t *testing.T) {
 }
 
 func TestSessionDirectoryLimitsAreBounded(t *testing.T) {
-	store := newSessionDirectoryTestStore(t)
+	store := sessiontest.New(t)
 	for i := range sessionDirectoryMaxLimit + 5 {
 		createDirectorySession(t, store, &session.Session{ID: session.NewID(), Summary: "bulk " + string(rune('a'+i%26))})
 	}
 	srv := &serveServer{store: store}
 	entries, err := srv.sessionDirectory(context.Background(), sessionDirectoryQuery{Limit: -1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(entries) != sessionDirectoryStoreDefaultLimit {
 		t.Fatalf("default limit entries = %d", len(entries))
 	}
 	entries, err = srv.sessionDirectory(context.Background(), sessionDirectoryQuery{Limit: 10_000})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(entries) != sessionDirectoryMaxLimit {
 		t.Fatalf("clamped entries = %d", len(entries))
 	}
@@ -218,7 +190,7 @@ func TestSessionDirectoryLimitsAreBounded(t *testing.T) {
 
 func TestSessionDirectoryMarksSessionsWaitingForInput(t *testing.T) {
 	ctx := context.Background()
-	store := newSessionDirectoryTestStore(t)
+	store := sessiontest.New(t)
 	createDirectorySession(t, store, &session.Session{ID: "dir-waiting", Summary: "needs approval"})
 	createDirectorySession(t, store, &session.Session{ID: "dir-idle", Summary: "nothing pending"})
 	addDirectoryMessage(t, store, "dir-waiting", "run the migration")
@@ -230,9 +202,7 @@ func TestSessionDirectoryMarksSessionsWaitingForInput(t *testing.T) {
 	}}}
 
 	entries, err := srv.sessionDirectory(ctx, sessionDirectoryQuery{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	waiting, ok := directoryEntryByID(entries, "dir-waiting")
 	if !ok || !waiting.NeedsInput {
 		t.Fatalf("waiting entry = %+v", waiting)
@@ -252,12 +222,10 @@ func admitRunningSession(t *testing.T, store session.Store, sessionID string) {
 	if !ok {
 		t.Fatal("store does not support durable response runs")
 	}
-	if _, err := lifecycle.AdmitResponseRun(context.Background(), session.ResponseRunAdmission{
+	must.NoErr(t, must.ErrOf(lifecycle.AdmitResponseRun(context.Background(), session.ResponseRunAdmission{
 		ResponseID: "reply-" + sessionID, SessionID: sessionID, RunEpoch: 1,
 		OwnerInstanceID: "other-process", StartedAt: time.Now(),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})))
 }
 
 // seedIdleDirectorySessions creates count idle sessions newer than at, so a
@@ -280,7 +248,7 @@ func seedIdleDirectorySessions(t *testing.T, store session.Store, count int, at 
 // no hint that the answer was truncated.
 func TestSessionDirectoryRunningOnlyIsDrivenByTheRunningSet(t *testing.T) {
 	ctx := context.Background()
-	store := newSessionDirectoryTestStore(t)
+	store := sessiontest.New(t)
 	started := time.Now().Add(-2 * time.Hour).Truncate(time.Millisecond)
 	createDirectorySession(t, store, &session.Session{ID: "dir-old-running", Summary: "long build", CreatedAt: started, UpdatedAt: started})
 	seedIdleDirectorySessions(t, store, sessionDirectoryStoreDefaultLimit+5, started)
@@ -296,9 +264,7 @@ func TestSessionDirectoryRunningOnlyIsDrivenByTheRunningSet(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			entries, err := srv.sessionDirectory(ctx, sessionDirectoryQuery{RunningOnly: true, Limit: limit})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if len(entries) != 1 || entries[0].ID != "dir-old-running" || !entries[0].Running {
 				t.Fatalf("running-only entries = %+v", entries)
 			}
@@ -310,9 +276,7 @@ func TestSessionDirectoryRunningOnlyIsDrivenByTheRunningSet(t *testing.T) {
 		admitRunningSession(t, store, id)
 	}
 	entries, err := srv.sessionDirectory(ctx, sessionDirectoryQuery{RunningOnly: true, Limit: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(entries) != 2 {
 		t.Fatalf("running-only limit ignored: %+v", entries)
 	}
@@ -330,14 +294,12 @@ func TestSessionDirectoryRunningOnlyIsDrivenByTheRunningSet(t *testing.T) {
 // model speaks with confidence and the user has no way to doubt.
 func TestSessionDirectoryRunningOnlyWithNothingRunningIsEmpty(t *testing.T) {
 	ctx := context.Background()
-	store := newSessionDirectoryTestStore(t)
+	store := sessiontest.New(t)
 	seedIdleDirectorySessions(t, store, 5, time.Now().Add(-time.Hour))
 	srv := &serveServer{store: store}
 
 	entries, err := srv.sessionDirectory(ctx, sessionDirectoryQuery{RunningOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(entries) != 0 {
 		t.Fatalf("an idle instance reported %d running sessions: %+v", len(entries), entries)
 	}
@@ -346,9 +308,7 @@ func TestSessionDirectoryRunningOnlyWithNothingRunningIsEmpty(t *testing.T) {
 	for name, limit := range map[string]int{"tool default": 10, "store default": 0} {
 		t.Run(name, func(t *testing.T) {
 			toolEntries, err := srv.sessionDirectoryForTool(ctx, tools.SessionDirectoryQuery{RunningOnly: true, Limit: limit})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if len(toolEntries) != 0 {
 				t.Fatalf("running-only tool lookup reported %+v", toolEntries)
 			}
@@ -357,9 +317,7 @@ func TestSessionDirectoryRunningOnlyWithNothingRunningIsEmpty(t *testing.T) {
 	// The sessions are still there: this is about the running filter, not about the
 	// listing.
 	listed, err := srv.sessionDirectory(ctx, sessionDirectoryQuery{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(listed) != 5 {
 		t.Fatalf("idle sessions = %+v", listed)
 	}
@@ -371,38 +329,30 @@ func TestSessionDirectoryRunningOnlyWithNothingRunningIsEmpty(t *testing.T) {
 // switch target, so the directory has to be able to reach one.
 func TestSessionDirectoryForToolForwardsIncludeArchived(t *testing.T) {
 	ctx := context.Background()
-	store := newSessionDirectoryTestStore(t)
+	store := sessiontest.New(t)
 	createDirectorySession(t, store, &session.Session{ID: "dir-live", Summary: "current work"})
 	createDirectorySession(t, store, &session.Session{ID: "dir-archived", Summary: "old work", Archived: true})
 	addDirectoryMessage(t, store, "dir-archived", "the archived decision was reverted")
 	srv := &serveServer{store: store}
 
 	visible, err := srv.sessionDirectoryForTool(ctx, tools.SessionDirectoryQuery{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, ok := toolDirectoryEntryByID(visible, "dir-archived"); ok {
 		t.Fatalf("archived session listed by default: %+v", visible)
 	}
 	withArchived, err := srv.sessionDirectoryForTool(ctx, tools.SessionDirectoryQuery{IncludeArchived: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, ok := toolDirectoryEntryByID(withArchived, "dir-archived"); !ok {
 		t.Fatalf("include_archived not forwarded: %+v", withArchived)
 	}
 	// The same switch reaches an archived session through search as well.
 	searched, err := srv.sessionDirectoryForTool(ctx, tools.SessionDirectoryQuery{IncludeArchived: true, Query: "reverted"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, ok := toolDirectoryEntryByID(searched, "dir-archived"); !ok {
 		t.Fatalf("archived search returned nothing: %+v", searched)
 	}
 	hidden, err := srv.sessionDirectoryForTool(ctx, tools.SessionDirectoryQuery{Query: "reverted"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(hidden) != 0 {
 		t.Fatalf("archived search without include_archived: %+v", hidden)
 	}

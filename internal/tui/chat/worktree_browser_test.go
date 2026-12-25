@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	worktreesui "github.com/term-llm/term-llm/internal/tui/worktrees"
 	"github.com/term-llm/term-llm/internal/worktree"
 )
@@ -75,9 +76,7 @@ func TestCmdWorktreeBrowseRefusesActiveOperation(t *testing.T) {
 func TestWorktreeBrowserOpenBindsAndCloses(t *testing.T) {
 	repo := newGitRepoForChatWorktreeTest(t)
 	wt, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "browser-open"})
-	if err != nil {
-		t.Fatalf("create worktree: %v", err)
-	}
+	must.NoErr(t, err, "create worktree")
 	m := newTestChatModel(false)
 	m.sess = &session.Session{ID: "browser-open", CWD: repo}
 	result, _ := m.ExecuteCommand("/worktree browse")

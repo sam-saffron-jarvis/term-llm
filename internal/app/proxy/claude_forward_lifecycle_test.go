@@ -14,6 +14,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func claudeForwardWaitSockets(t *testing.T, s *Service) {
@@ -62,9 +65,7 @@ func TestClaudeForwardRevocationAndShutdownCloseTunnels(t *testing.T) {
 				conn, _ = f.native(t)
 			}
 			if kind == "shutdown" || kind == "pending-handshake" {
-				if err := f.service.Close(); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, f.service.Close())
 			} else {
 				f.service.mu.Lock()
 				ar, caller, err := f.service.claudeForwardRouteLocked("claude", f.token)
@@ -85,9 +86,7 @@ func TestClaudeForwardRevocationAndShutdownCloseTunnels(t *testing.T) {
 					f.service.reconcileSockets(&snapshot{})
 				}
 				f.service.mu.Unlock()
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				claudeForwardWaitSockets(t, f.service)
 			}
 			conn.SetReadDeadline(time.Now().Add(2 * time.Second))
@@ -110,9 +109,7 @@ func TestClaudeForwardReauthorizesEachNativeRequest(t *testing.T) {
 		err = f.service.store.updateGrants(caller.ID, nil, f.service.snap, nil)
 	}
 	f.service.mu.Unlock()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if code, _ := claudeForwardNativeCall(t, conn, reader, "GET", "/v1/models", claudeAPIHost, f.access, ""); code != 401 {
 		t.Fatal("stale tunnel grant", code)
 	}
@@ -136,9 +133,7 @@ func TestClaudeForwardFollowsCurrentLocalPrefixAndAuth(t *testing.T) {
 		f.service.snap = snap
 	}
 	f.service.mu.Unlock()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if code, _ := claudeForwardNativeCall(t, conn, reader, "GET", "/v1/models", claudeAPIHost, f.access, ""); code != 200 {
 		t.Fatal("stale local mount or auth", code)
 	}
@@ -188,9 +183,7 @@ func TestClaudeForwardBootstrapSecurityAndEligibility(t *testing.T) {
 	req.Host = "evil.example"
 	rr = httptest.NewRecorder()
 	f.service.claudeForward(rr, req)
-	if rr.Code != 403 {
-		t.Fatal("PublicURL host not checked", rr.Code)
-	}
+	webtest.Status(t, rr, 403, "PublicURL host not checked")
 	f.service.opts.PublicURL = ""
 	for _, kind := range []string{"disabled", "wrong kind", "no account", "wrong upstream", "explicit port", "base path", "userinfo"} {
 		t.Run(kind, func(t *testing.T) {
@@ -204,9 +197,7 @@ func TestClaudeForwardBootstrapSecurityAndEligibility(t *testing.T) {
 				ar.Enabled = false
 			case "wrong kind":
 				// Account kind is immutable through the normal store API.
-				if _, err := f.service.store.db.Exec("UPDATE accounts SET kind='chatgpt' WHERE name='claude'"); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(f.service.store.db.Exec("UPDATE accounts SET kind='chatgpt' WHERE name='claude'")))
 				defer func() {
 					if _, err := f.service.store.db.Exec("UPDATE accounts SET kind='claude-bin' WHERE name='claude'"); err != nil {
 						t.Error("restore account kind:", err)
@@ -229,9 +220,7 @@ func TestClaudeForwardBootstrapSecurityAndEligibility(t *testing.T) {
 			req.Header.Set("X-Scoped-Key", "Local "+f.token)
 			rr := httptest.NewRecorder()
 			f.service.claudeForward(rr, req)
-			if rr.Code != 401 {
-				t.Fatal("ineligible route bootstrap", rr.Code)
-			}
+			webtest.Status(t, rr, 401, "ineligible route bootstrap")
 			_, _, status := f.connect(t, claudeAPIHost+":443", claudeForwardBasic("claude", f.token))
 			if status != 407 {
 				t.Fatal("ineligible route tunnel", status)
@@ -249,9 +238,7 @@ func TestClaudeForwardUnauthorizedDoesNotCreateCA(t *testing.T) {
 	req.Host = "localhost"
 	rr := httptest.NewRecorder()
 	s.claudeForward(rr, req)
-	if rr.Code != 401 {
-		t.Fatal(rr.Code)
-	}
+	webtest.Status(t, rr, 401)
 	if s.claudeNative != nil {
 		t.Fatal("unauthorized request initialized trust")
 	}
@@ -259,24 +246,17 @@ func TestClaudeForwardUnauthorizedDoesNotCreateCA(t *testing.T) {
 		t.Fatal("unauthorized request accessed CA state", err)
 	}
 	req = httptest.NewRequest("GET", "http://evil.example/v1/messages", nil)
-	rr = httptest.NewRecorder()
-	s.ServeHTTP(rr, req)
-	if rr.Code != 400 {
-		t.Fatal("plain HTTP absolute forwarding", rr.Code)
-	}
+	rr = webtest.Serve(s.ServeHTTP, req)
+	webtest.Status(t, rr, 400, "plain HTTP absolute forwarding")
 }
 
 func TestClaudeForwardCAServiceRestart(t *testing.T) {
 	f := newClaudeForwardFixture(t)
 	first := f.bootstrap(t, f.token)
 	opts := f.service.opts
-	if err := f.service.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, f.service.Close())
 	s, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer s.Close()
 	req := httptest.NewRequest("GET", "/claude/"+claudeForwardDiscovery, nil)
 	req.Host = "localhost"
@@ -298,13 +278,9 @@ func TestClaudeForwardNativeRequestLimits(t *testing.T) {
 	conn.Close()
 	claudeForwardWaitSockets(t, f.service)
 	conn, reader = f.native(t)
-	if _, err := fmt.Fprintf(conn, "GET /v1/models HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\nX-Large: %s\r\n\r\n", claudeAPIHost, f.access, strings.Repeat("x", 80<<10)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(fmt.Fprintf(conn, "GET /v1/models HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\nX-Large: %s\r\n\r\n", claudeAPIHost, f.access, strings.Repeat("x", 80<<10))))
 	resp, err := http.ReadResponse(reader, &http.Request{Method: "GET"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != 431 {
@@ -354,17 +330,13 @@ func (c *claudeForwardPipelinedClient) Read(p []byte) (int, error) {
 func TestClaudeForwardPreservesBufferedClientHello(t *testing.T) {
 	f := newClaudeForwardFixture(t)
 	conn, err := net.DialTimeout("tcp", f.server.Listener.Addr().String(), 3*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(5 * time.Second))
 	prefix := fmt.Sprintf("CONNECT %s:443 HTTP/1.1\r\nHost: %s:443\r\n%s\r\n", claudeAPIHost, claudeAPIHost, claudeForwardBasic("claude", f.token))
 	pipelined := &claudeForwardPipelinedClient{Conn: conn, prefix: prefix, reader: bufio.NewReader(conn)}
 	secure := tls.Client(pipelined, &tls.Config{ServerName: claudeAPIHost, RootCAs: f.roots, MinVersion: tls.VersionTLS12})
-	if err := secure.Handshake(); err != nil {
-		t.Fatal("buffered ClientHello lost", err)
-	}
+	must.NoErr(t, secure.Handshake(), "buffered ClientHello lost")
 	defer secure.Close()
 	if code, _ := claudeForwardNativeCall(t, secure, bufio.NewReader(secure), "GET", "/v1/models", claudeAPIHost, f.access, ""); code != 200 {
 		t.Fatal(code)
@@ -382,8 +354,7 @@ func TestClaudeForwardScopeGuardBlocksPrefixReassignment(t *testing.T) {
 	req := httptest.NewRequest("GET", "/other/v1/models", nil)
 	req.Header.Set("X-Scoped-Key", "Local "+token)
 	req = req.WithContext(context.WithValue(req.Context(), claudeForwardScopeKey{}, claudeForwardScope{route: original.Name, authority: original.authority}))
-	rr := httptest.NewRecorder()
-	f.service.forward(rr, req)
+	rr := webtest.Serve(f.service.forward, req)
 	if rr.Code != 401 || f.vendorCalls.Load() != 0 {
 		t.Fatal("native request rebound to another granted route", rr.Code)
 	}

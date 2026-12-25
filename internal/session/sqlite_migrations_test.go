@@ -11,39 +11,31 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/term-llm/term-llm/internal/session/agentrundb"
 	"github.com/term-llm/term-llm/internal/session/modelusagedb"
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 
 	_ "modernc.org/sqlite"
 )
 
 func TestAgentRunMigrationFromV62PreservesRowsAndAddsNoDeadline(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	v62 := schema + projectsSchemaV47 + changeLogSchemaV52 + attentionSchemaV54 + rushSchemaV57 + modelusagedb.SchemaV58 + agentRunSchemaV62
-	if _, err := db.Exec(v62); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`CREATE TABLE schema_version (id INTEGER PRIMARY KEY CHECK (id=1),version INTEGER NOT NULL); INSERT INTO schema_version(id,version) VALUES(1,62); INSERT INTO session_agent_runs(child_session_id,parent_session_id,agent_name,prompt,run_status,owner_instance_id,updated_at) VALUES('child','parent','developer','work','interrupted','old-host:1:1',CURRENT_TIMESTAMP)`); err != nil {
-		t.Fatal(err)
-	}
-	if err := initSchema(db); err != nil {
-		t.Fatal(err)
-	}
-	row, err := scanAgentRun(db.QueryRow(`SELECT ` + agentRunColumns + ` FROM session_agent_runs WHERE child_session_id='child'`))
+	must.NoErr(t, must.ErrOf(db.Exec(v62)))
+	must.NoErr(t, must.ErrOf(db.Exec(`CREATE TABLE schema_version (id INTEGER PRIMARY KEY CHECK (id=1),version INTEGER NOT NULL); INSERT INTO schema_version(id,version) VALUES(1,62); INSERT INTO session_agent_runs(child_session_id,parent_session_id,agent_name,prompt,run_status,owner_instance_id,updated_at) VALUES('child','parent','developer','work','interrupted','old-host:1:1',CURRENT_TIMESTAMP)`)))
+	must.NoErr(t, initSchema(db))
+	row, err := agentrundb.Get(context.Background(), db, "child", false)
 	if err != nil || row.Status != "interrupted" || row.BaseDir != "" || row.NotifyWhenDone || len(row.Media) != 0 {
 		t.Fatalf("migrated run=%+v %v", row, err)
 	}
 	// The v63 migration adds only cwd, delivery and media metadata. It must
 	// never install an execution deadline or revive a child.
 	columns, err := db.Query(`PRAGMA table_info(session_agent_runs)`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer columns.Close()
 	for columns.Next() {
 		var number int
@@ -51,9 +43,7 @@ func TestAgentRunMigrationFromV62PreservesRowsAndAddsNoDeadline(t *testing.T) {
 		var notNull int
 		var def sql.NullString
 		var key int
-		if err := columns.Scan(&number, &name, &kind, &notNull, &def, &key); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, columns.Scan(&number, &name, &kind, &notNull, &def, &key))
 		if strings.Contains(name, "deadline") || strings.Contains(name, "execution_timeout") {
 			t.Fatalf("unexpected child execution deadline: %s", name)
 		}
@@ -65,38 +55,22 @@ func TestSessionMigrationListInvariants(t *testing.T) {
 	for i, migration := range migrations {
 		list[i] = sqliteutil.Migration{Version: migration.version, Description: migration.description, Up: migration.up}
 	}
-	if err := sqliteutil.ValidateMigrations(list, 1, schemaVersion, true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, sqliteutil.ValidateMigrations(list, 1, schemaVersion, true))
 }
 
 func TestSessionMigrationAddsIndexedChangeLog(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db.SetMaxOpenConns(1)
 	defer db.Close()
-	if _, err := db.Exec(schema + projectsSchemaV47); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`CREATE TABLE schema_version (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL); INSERT INTO schema_version(id, version) VALUES(1, 51)`); err != nil {
-		t.Fatal(err)
-	}
-	if err := initSchema(db); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(schema+projectsSchemaV47)))
+	must.NoErr(t, must.ErrOf(db.Exec(`CREATE TABLE schema_version (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL); INSERT INTO schema_version(id, version) VALUES(1, 51)`)))
+	must.NoErr(t, initSchema(db))
 	var table string
-	if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'session_change_log'`).Scan(&table); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`INSERT INTO sessions(id, provider, model) VALUES('external', 'test', 'model')`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, db.QueryRow(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'session_change_log'`).Scan(&table))
+	must.NoErr(t, must.ErrOf(db.Exec(`INSERT INTO sessions(id, provider, model) VALUES('external', 'test', 'model')`)))
 	var kind, sessionID string
-	if err := db.QueryRow(`SELECT kind, session_id FROM session_change_log ORDER BY sequence DESC LIMIT 1`).Scan(&kind, &sessionID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, db.QueryRow(`SELECT kind, session_id FROM session_change_log ORDER BY sequence DESC LIMIT 1`).Scan(&kind, &sessionID))
 	if kind != StoreChangeSessionCreated || sessionID != "external" {
 		t.Fatalf("change = %q/%q", kind, sessionID)
 	}
@@ -104,17 +78,11 @@ func TestSessionMigrationAddsIndexedChangeLog(t *testing.T) {
 
 func TestSessionMigrationFailureResumesFromPriorCommittedVersion(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db.SetMaxOpenConns(1)
 	defer db.Close()
-	if _, err := db.Exec(canonicalSessionSchema); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`CREATE TABLE schema_version(version INTEGER NOT NULL); INSERT INTO schema_version VALUES(0)`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(canonicalSessionSchema)))
+	must.NoErr(t, must.ErrOf(db.Exec(`CREATE TABLE schema_version(version INTEGER NOT NULL); INSERT INTO schema_version VALUES(0)`)))
 	original := migrations
 	defer func() { migrations = original }()
 	migrations = append([]migration(nil), original...)
@@ -123,16 +91,12 @@ func TestSessionMigrationFailureResumesFromPriorCommittedVersion(t *testing.T) {
 		t.Fatal("migration unexpectedly succeeded")
 	}
 	var version int
-	if err := db.QueryRow(`SELECT version FROM schema_version`).Scan(&version); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, db.QueryRow(`SELECT version FROM schema_version`).Scan(&version))
 	if version != 1 {
 		t.Fatalf("marker after migration 2 failure = %d, want committed version 1", version)
 	}
 	migrations = original
-	if err := initSchema(db); err != nil {
-		t.Fatalf("retry from version 1: %v", err)
-	}
+	must.NoErr(t, initSchema(db), "retry from version 1")
 	if err := db.QueryRow(`SELECT version FROM schema_version`).Scan(&version); err != nil || version != schemaVersion {
 		t.Fatalf("final marker=%d err=%v", version, err)
 	}
@@ -140,17 +104,11 @@ func TestSessionMigrationFailureResumesFromPriorCommittedVersion(t *testing.T) {
 
 func TestSessionMigrationRejectsFutureVersionBeforeWrites(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db.SetMaxOpenConns(1)
 	defer db.Close()
-	if err := initSchema(db); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`UPDATE schema_version SET version = ?`, schemaVersion+1); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(db))
+	must.NoErr(t, must.ErrOf(db.Exec(`UPDATE schema_version SET version = ?`, schemaVersion+1)))
 	err = initSchema(db)
 	if err == nil || !strings.Contains(err.Error(), "newer than supported") {
 		t.Fatalf("future version error = %v", err)
@@ -163,14 +121,10 @@ func TestSessionMigrationRejectsFutureVersionBeforeWrites(t *testing.T) {
 
 func TestSessionMigrationRejectsUnknownUnversionedSchema(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db.SetMaxOpenConns(1)
 	defer db.Close()
-	if _, err := db.Exec(`CREATE TABLE unrelated(id INTEGER)`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(`CREATE TABLE unrelated(id INTEGER)`)))
 	if err := initSchema(db); err == nil || !strings.Contains(err.Error(), "unknown unversioned") {
 		t.Fatalf("unknown schema error = %v", err)
 	}
@@ -182,24 +136,14 @@ func TestSessionMigrationRejectsUnknownUnversionedSchema(t *testing.T) {
 
 func TestSessionMigrationNormalizesDuplicateIdenticalLegacyMarkers(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db.SetMaxOpenConns(1)
 	defer db.Close()
-	if _, err := db.Exec(schema); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`CREATE TABLE schema_version(version INTEGER NOT NULL); INSERT INTO schema_version VALUES(48),(48)`); err != nil {
-		t.Fatal(err)
-	}
-	if err := initSchema(db); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(schema)))
+	must.NoErr(t, must.ErrOf(db.Exec(`CREATE TABLE schema_version(version INTEGER NOT NULL); INSERT INTO schema_version VALUES(48),(48)`)))
+	must.NoErr(t, initSchema(db))
 	var rows, version int
-	if err := db.QueryRow(`SELECT COUNT(*),MAX(version) FROM schema_version`).Scan(&rows, &version); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, db.QueryRow(`SELECT COUNT(*),MAX(version) FROM schema_version`).Scan(&rows, &version))
 	if rows != 1 || version != schemaVersion {
 		t.Fatalf("marker rows=%d version=%d", rows, version)
 	}
@@ -207,17 +151,11 @@ func TestSessionMigrationNormalizesDuplicateIdenticalLegacyMarkers(t *testing.T)
 
 func TestSessionMigrationRejectsConflictingLegacyMarkers(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db.SetMaxOpenConns(1)
 	defer db.Close()
-	if _, err := db.Exec(schema); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`CREATE TABLE schema_version(version INTEGER NOT NULL); INSERT INTO schema_version VALUES(48),(49)`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(schema)))
+	must.NoErr(t, must.ErrOf(db.Exec(`CREATE TABLE schema_version(version INTEGER NOT NULL); INSERT INTO schema_version VALUES(48),(49)`)))
 	if err := initSchema(db); err == nil || !strings.Contains(err.Error(), "conflicting") {
 		t.Fatalf("conflicting marker error = %v", err)
 	}
@@ -229,9 +167,7 @@ func TestSessionMigrationRejectsConflictingLegacyMarkers(t *testing.T) {
 
 func TestSessionOldestSupportedUnversionedFixtureMigratesWithData(t *testing.T) {
 	migrated, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	migrated.SetMaxOpenConns(1)
 	defer migrated.Close()
 	fixture := `
@@ -256,40 +192,24 @@ func TestSessionOldestSupportedUnversionedFixtureMigratesWithData(t *testing.T) 
 	CREATE TRIGGER messages_au AFTER UPDATE ON messages BEGIN INSERT INTO messages_fts(messages_fts,rowid,text_content) VALUES('delete',old.id,old.text_content); INSERT INTO messages_fts(rowid,text_content) VALUES(new.id,new.text_content); END;
 	INSERT INTO sessions(id,name,provider,model) VALUES('s','legacy','p','m');
 	INSERT INTO messages(session_id,role,parts,text_content,sequence) VALUES('s','user','[]','hello',0),('s','assistant','[]','world',1);`
-	if _, err := migrated.Exec(fixture); err != nil {
-		t.Fatal(err)
-	}
-	if err := initSchema(migrated); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(migrated.Exec(fixture)))
+	must.NoErr(t, initSchema(migrated))
 	var messageCount, persistedCount int
-	if err := migrated.QueryRow(`SELECT COUNT(*) FROM messages WHERE session_id='s'`).Scan(&messageCount); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrated.QueryRow(`SELECT message_count FROM sessions WHERE id='s'`).Scan(&persistedCount); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, migrated.QueryRow(`SELECT COUNT(*) FROM messages WHERE session_id='s'`).Scan(&messageCount))
+	must.NoErr(t, migrated.QueryRow(`SELECT message_count FROM sessions WHERE id='s'`).Scan(&persistedCount))
 	if messageCount != 2 || persistedCount != 2 {
 		t.Fatalf("legacy message rows=%d persisted count=%d", messageCount, persistedCount)
 	}
 
 	fresh, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	fresh.SetMaxOpenConns(1)
 	defer fresh.Close()
-	if err := initSchema(fresh); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(fresh))
 	freshSignature, err := sqliteutil.SchemaSignature(context.Background(), fresh)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	migratedSignature, err := sqliteutil.SchemaSignature(context.Background(), migrated)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !reflect.DeepEqual(freshSignature, migratedSignature) {
 		t.Fatalf("fresh and oldest supported unversioned session schemas differ")
 	}
@@ -297,26 +217,16 @@ func TestSessionOldestSupportedUnversionedFixtureMigratesWithData(t *testing.T) 
 
 func TestSessionFreshAndVersion46MigratedSchemasEquivalent(t *testing.T) {
 	fresh, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	fresh.SetMaxOpenConns(1)
 	defer fresh.Close()
-	if err := initSchema(fresh); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(fresh))
 	migrated := openProjectMigration46DB(t)
-	if err := initSchema(migrated); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(migrated))
 	freshSignature, err := sqliteutil.SchemaSignature(context.Background(), fresh)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	migratedSignature, err := sqliteutil.SchemaSignature(context.Background(), migrated)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !reflect.DeepEqual(freshSignature, migratedSignature) {
 		t.Fatalf("fresh and version-46-migrated session schemas differ\n--- fresh ---\n%s\n--- migrated ---\n%s", strings.Join(freshSignature, "\n"), strings.Join(migratedSignature, "\n"))
 	}
@@ -328,13 +238,9 @@ func TestSessionConcurrentBootstrapPublishesOneMarker(t *testing.T) {
 	for i := range dbs {
 		var err error
 		dbs[i], err = sql.Open("sqlite", path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer dbs[i].Close()
-		if _, err := dbs[i].Exec(`PRAGMA busy_timeout=5000`); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(dbs[i].Exec(`PRAGMA busy_timeout=5000`)))
 	}
 	start := make(chan struct{})
 	errs := make(chan error, 2)
@@ -350,14 +256,10 @@ func TestSessionConcurrentBootstrapPublishesOneMarker(t *testing.T) {
 	ready.Wait()
 	close(start)
 	for range dbs {
-		if err := <-errs; err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, <-errs)
 	}
 	var rows, version int
-	if err := dbs[0].QueryRow(`SELECT COUNT(*),MAX(version) FROM schema_version`).Scan(&rows, &version); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, dbs[0].QueryRow(`SELECT COUNT(*),MAX(version) FROM schema_version`).Scan(&rows, &version))
 	if rows != 1 || version != schemaVersion {
 		t.Fatalf("marker rows=%d version=%d", rows, version)
 	}
@@ -365,14 +267,10 @@ func TestSessionConcurrentBootstrapPublishesOneMarker(t *testing.T) {
 
 func TestSessionFreshMarkerIsStructurallySingleton(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db.SetMaxOpenConns(1)
 	defer db.Close()
-	if err := initSchema(db); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(db))
 	if _, err := db.Exec(`INSERT INTO schema_version(id,version) VALUES(2,?)`, schemaVersion); err == nil {
 		t.Fatal("singleton marker accepted a second row")
 	}
@@ -383,64 +281,38 @@ func TestSessionFreshMarkerIsStructurallySingleton(t *testing.T) {
 func openAttentionV64DB(t *testing.T) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
-	if _, err := db.Exec(schema + projectsSchemaV47 + changeLogSchemaV52 + attentionSchemaV54 + rushSchemaV57 + modelusagedb.SchemaV58 + agentRunSchemaV63); err != nil {
-		t.Fatal(err)
-	}
-	if err := ensureCurrentSessionIndexes(db); err != nil {
-		t.Fatal(err)
-	}
-	if err := createMessageCountTriggersV27(db); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(pinOrderSchemaV60); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateProjectOrderV61(db); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`CREATE TABLE schema_version (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL);
+	must.NoErr(t, must.ErrOf(db.Exec(schema+projectsSchemaV47+changeLogSchemaV52+attentionSchemaV54+rushSchemaV57+modelusagedb.SchemaV58+agentRunSchemaV63)))
+	must.NoErr(t, ensureCurrentSessionIndexes(db))
+	must.NoErr(t, createMessageCountTriggersV27(db))
+	must.NoErr(t, must.ErrOf(db.Exec(pinOrderSchemaV60)))
+	must.NoErr(t, migrateProjectOrderV61(db))
+	must.NoErr(t, must.ErrOf(db.Exec(`CREATE TABLE schema_version (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL);
 		INSERT INTO schema_version VALUES(1,64);
 		INSERT INTO sessions(id,provider,model) VALUES('old','test','test');
-		INSERT INTO session_attention(session_id, latest_attention_seq, seen_through_seq, seen_at, updated_at) VALUES('old',17,17,123,123)`); err != nil {
-		t.Fatal(err)
-	}
+		INSERT INTO session_attention(session_id, latest_attention_seq, seen_through_seq, seen_at, updated_at) VALUES('old',17,17,123,123)`)))
 	return db
 }
 
 func TestAttentionMigrationV65PreservesRowsAndMatchesFresh(t *testing.T) {
 	db := openAttentionV64DB(t)
-	if err := initSchema(db); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(db))
 	var latest, through, rev, seenAt int64
 	var source sql.NullString
-	if err := db.QueryRow(`SELECT latest_attention_seq, seen_through_seq, seen_rev, seen_source, seen_at FROM session_attention WHERE session_id='old'`).Scan(&latest, &through, &rev, &source, &seenAt); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, db.QueryRow(`SELECT latest_attention_seq, seen_through_seq, seen_rev, seen_source, seen_at FROM session_attention WHERE session_id='old'`).Scan(&latest, &through, &rev, &source, &seenAt))
 	if latest != 17 || through != 17 || rev != 0 || source.Valid || seenAt != 123 {
 		t.Fatalf("migration lost data: %d/%d/%d/%v/%d", latest, through, rev, source, seenAt)
 	}
 	fresh, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer fresh.Close()
-	if err := initSchema(fresh); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(fresh))
 	want, err := sqliteutil.SchemaSignature(context.Background(), fresh)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got, err := sqliteutil.SchemaSignature(context.Background(), db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !reflect.DeepEqual(want, got) {
 		for _, entry := range want {
 			if !slices.Contains(got, entry) {
@@ -485,9 +357,7 @@ func TestAttentionMigrationV65RollbackAndRetry(t *testing.T) {
 		t.Fatalf("rolled-back column exists=%v err=%v", exists, err)
 	}
 	migrations = original
-	if err := initSchema(db); err != nil {
-		t.Fatalf("retry: %v", err)
-	}
+	must.NoErr(t, initSchema(db), "retry")
 	if err := db.QueryRow(`SELECT version FROM schema_version`).Scan(&version); err != nil || version != schemaVersion {
 		t.Fatalf("retried marker=%d err=%v", version, err)
 	}

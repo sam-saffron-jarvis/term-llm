@@ -7,6 +7,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/restart"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"strings"
 	"testing"
 	"time"
@@ -105,9 +106,7 @@ func TestReloadWaitsForActualToolAfterCallerCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	ctx, release, err := c.Enter(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tool := newContextIgnoringTool(1)
 	engine := NewEngine(&fakeProvider{}, nil)
 	returned := make(chan struct{})
@@ -119,9 +118,7 @@ func TestReloadWaitsForActualToolAfterCallerCancellation(t *testing.T) {
 	<-tool.started
 	replaced := make(chan struct{}, 1)
 	stop, err := c.Bind(context.Background(), func(context.Context) error { replaced <- struct{}{}; return errors.New("fixture exec") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	c.Request()
 	cancel()

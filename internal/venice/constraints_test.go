@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/cache"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCatalogConstraintsNormalizeWithoutPoisoningValidation(t *testing.T) {
@@ -35,21 +36,15 @@ func TestCatalogConstraintsNormalizeWithoutPoisoningValidation(t *testing.T) {
 			if err != nil || len(models) != 1 {
 				t.Fatal(models, err)
 			}
-			if err := StoreMediaModels(s.URL, "video", models); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, StoreMediaModels(s.URL, "video", models))
 			resolution := "4k"
-			if err := ValidateVideoOptions(s.URL, "synthetic", "5s", &resolution); err != nil {
-				t.Fatal("equivalent valid choice rejected", err)
-			}
+			must.NoErr(t, ValidateVideoOptions(s.URL, "synthetic", "5s", &resolution), "equivalent valid choice rejected")
 			err = ValidateVideoOptions(s.URL, "synthetic", "7s", nil)
 			if tc.known != (err != nil) {
 				t.Fatalf("known=%t err=%v", tc.known, err)
 			}
 			if tc.known && tc.name != "scalar" {
-				if err := ValidateVideoOptions(s.URL, "synthetic", "0.5s", nil); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, ValidateVideoOptions(s.URL, "synthetic", "0.5s", nil))
 			}
 		})
 	}
@@ -59,16 +54,10 @@ func TestLegacyCachedConstraintStringsNormalize(t *testing.T) {
 	root := "https://fixture.invalid/relay"
 	for _, values := range [][]string{{"5", "6s"}, {"5", "unknown"}} {
 		models := []cache.CachedModel{{ID: "synthetic", Type: "video", Media: &cache.MediaModelMetadata{FetchedAt: time.Now(), Durations: values}}}
-		if err := cache.WriteModelInfoCache(MediaCacheKey(root), models); err != nil {
-			t.Fatal(err)
-		}
-		if err := ValidateVideoOptions(root, "synthetic", "5s", nil); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, cache.WriteModelInfoCache(MediaCacheKey(root), models))
+		must.NoErr(t, ValidateVideoOptions(root, "synthetic", "5s", nil))
 		if strings.Contains(strings.Join(values, ","), "unknown") {
-			if err := ValidateVideoOptions(root, "synthetic", "8s", nil); err != nil {
-				t.Fatal("partial unknown constraint poisoned cache", err)
-			}
+			must.NoErr(t, ValidateVideoOptions(root, "synthetic", "8s", nil), "partial unknown constraint poisoned cache")
 		}
 	}
 }

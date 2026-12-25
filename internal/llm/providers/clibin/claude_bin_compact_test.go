@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func resumedClaudeProvider() *ClaudeBinProvider {
@@ -52,9 +53,7 @@ func TestClaudeNativeCompactRunsSlashCompactOnResumedSession(t *testing.T) {
 	}
 
 	res, err := p.NativeCompact(context.Background(), core.NativeCompactRequest{SystemPrompt: "stale caller prompt"})
-	if err != nil {
-		t.Fatalf("NativeCompact: %v", err)
-	}
+	must.NoErr(t, err, "NativeCompact")
 	if res.PreTokens != 726 || res.PostTokens != 321 {
 		t.Fatalf("result = %+v", res)
 	}
@@ -111,9 +110,7 @@ func TestClaudeNativeCompactWorkingDirSurvivesStateRoundTrip(t *testing.T) {
 	}
 	restored := NewClaudeBinProvider("haiku", nil)
 	restored.lastSystemPrompt = "other session"
-	if err := restored.ImportProviderState(state); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, restored.ImportProviderState(state))
 	if restored.sessionWorkingDir != "/work/repo" || restored.lastSystemPrompt != "" {
 		t.Fatalf("restored dir=%q prompt=%q", restored.sessionWorkingDir, restored.lastSystemPrompt)
 	}
@@ -123,9 +120,7 @@ func TestClaudeStreamJSONInputEscapesLeadingSlash(t *testing.T) {
 	// Claude Code would otherwise intercept "/remote-control ..." as a command.
 	p := NewClaudeBinProvider("haiku", nil)
 	var msg sdkUserMessage
-	if err := json.Unmarshal([]byte(p.buildStreamJsonInput([]core.Message{core.UserText("/remote-control explain")}, "")), &msg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(p.buildStreamJsonInput([]core.Message{core.UserText("/remote-control explain")}, "")), &msg))
 	if got := msg.Message.Content[0].Text; got != " /remote-control explain" {
 		t.Fatalf("text = %q, want leading-space escape", got)
 	}

@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const (
@@ -23,9 +25,7 @@ const (
 func parseClaudeTestBootstrap(t *testing.T, metadata map[string]any) (*nativeBootstrap, error) {
 	t.Helper()
 	body, err := json.Marshal(metadata)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return claudeNativePolicy.parseBootstrap(claudeSharedTestOrigin+"/team/claude-bin", body)
 }
 
@@ -69,9 +69,7 @@ func TestClaudeNativeCommandHandoffOffline(t *testing.T) {
 				metadata["scopes"] = tt.scopes
 			}
 			bootstrap, err := parseClaudeTestBootstrap(t, metadata)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestClaudeNativeFakeChild$")
 			ambient := []string{
 				"CLAUDE_NATIVE_FAKE_CHILD=1", "UNRELATED=kept", "HTTPS_PROXY=http://ambient.invalid", "NO_PROXY=*",
@@ -86,25 +84,17 @@ func TestClaudeNativeCommandHandoffOffline(t *testing.T) {
 			if runtime.GOOS != "windows" {
 				// Ensure the OAuth descriptor does not clobber an existing ExtraFile.
 				file, err := os.Open(os.DevNull)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer file.Close()
 				cmd.ExtraFiles = append(cmd.ExtraFiles, file)
 			}
 			stateDir, err := os.MkdirTemp(t.TempDir(), "private-")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			// A reused client profile may hold an earlier proxy login alias.
 			credentials := filepath.Join(stateDir, claudeNativeCredentialsFile)
-			if err := os.WriteFile(credentials, []byte(`{"claudeAiOauth":{}}`), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(credentials, []byte(`{"claudeAiOauth":{}}`), 0o600))
 			cleanup, err := prepareClaudeNativeCommand(cmd, bootstrap, claudeNativeTestToken, stateDir)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if cleanup != nil {
 				defer cleanup()
 			}
@@ -112,13 +102,9 @@ func TestClaudeNativeCommandHandoffOffline(t *testing.T) {
 				t.Fatalf("operator login must clear only a stale profile login: placeholder=%q stat=%v", tt.placeholder, err)
 			}
 			output, err := cmd.Output()
-			if err != nil {
-				t.Fatalf("launch fake Claude: %v", err)
-			}
+			must.NoErr(t, err, "launch fake Claude")
 			var got map[string]string
-			if err := json.Unmarshal(output, &got); err != nil {
-				t.Fatalf("decode child output: %v", err)
-			}
+			must.NoErr(t, json.Unmarshal(output, &got), "decode child output")
 			if got["read_token"] != tt.placeholder || got[claudeOAuthScopesEnv] != tt.scopes {
 				t.Fatal("child did not see the expected scoped credential")
 			}

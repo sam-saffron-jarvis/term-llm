@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestClaudeVaultInitialExchangeRejectsRefreshMetadataOmissions(t *testing.T) {
@@ -64,13 +66,9 @@ func TestClaudeVaultRefreshOmissionsRetainCustodyWithoutScopeEscalation(t *testi
 			conn.Close()
 			claudeForwardWaitSockets(t, f.service)
 			a, err := f.service.store.account("claude")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			forwarder, err := f.service.claudeForwarder()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			secret, err := claudeSharedSecret(forwarder.ca.vaultKey, a)
 			expectedRefresh := "first-real-refresh"
 			if omission == "scope" {

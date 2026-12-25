@@ -570,13 +570,6 @@ func (m *machine) setup(in Input, names []string) error {
 	return m.invoke(run, []uint64{body})
 }
 
-func (m *machine) evalDiscard(s string) (uint64, error) {
-	v, e := m.eval(s, "host.js")
-	if e == nil {
-		_, _ = m.call("qjs_free_value", v)
-	}
-	return 0, e
-}
 func (m *machine) jobPending() bool {
 	v, e := m.call("qjs_is_job_pending")
 	if e != nil {

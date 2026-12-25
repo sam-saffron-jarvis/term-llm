@@ -11,23 +11,21 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestServeServerConfigUploadsRoute(t *testing.T) {
 	tests := []struct {
 		basePath    string
-		wantUI      string
 		wantUploads string
 	}{
-		{"/ui", "/ui/", "/ui/uploads/"},
-		{"/chat", "/chat/", "/chat/uploads/"},
-		{"/app/v2", "/app/v2/", "/app/v2/uploads/"},
+		{"/ui", "/ui/uploads/"},
+		{"/chat", "/chat/uploads/"},
+		{"/app/v2", "/app/v2/uploads/"},
 	}
 	for _, tt := range tests {
 		cfg := serveServerConfig{basePath: tt.basePath}
-		if got := cfg.uiRoute(); got != tt.wantUI {
-			t.Errorf("basePath=%q uiRoute()=%q, want %q", tt.basePath, got, tt.wantUI)
-		}
 		if got := cfg.uploadsRoute(); got != tt.wantUploads {
 			t.Errorf("basePath=%q uploadsRoute()=%q, want %q", tt.basePath, got, tt.wantUploads)
 		}
@@ -42,12 +40,8 @@ func writeUpload(t *testing.T, name, body string) string {
 	if dir == "" {
 		t.Fatal("serveUploadsDir() is empty")
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o700))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600))
 	return name
 }
 
@@ -102,9 +96,7 @@ func TestHandleUpload(t *testing.T) {
 			setup: func(t *testing.T) string {
 				writeUpload(t, "notes_a1b2.txt", body)
 				sibling := filepath.Join(filepath.Dir(serveUploadsDir()), "secret.txt")
-				if err := os.WriteFile(sibling, []byte(body), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(sibling, []byte(body), 0o600))
 				return ""
 			},
 			wantStatus: http.StatusNotFound,
@@ -122,12 +114,8 @@ func TestHandleUpload(t *testing.T) {
 			method: http.MethodGet,
 			setup: func(t *testing.T) string {
 				dir := serveUploadsDir()
-				if err := os.MkdirAll(filepath.Join(dir, "nested"), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(dir, "nested", "deep.txt"), []byte(body), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(filepath.Join(dir, "nested"), 0o700))
+				must.NoErr(t, os.WriteFile(filepath.Join(dir, "nested", "deep.txt"), []byte(body), 0o600))
 				return "/uploads/nested/deep.txt"
 			},
 			wantStatus: http.StatusNotFound,
@@ -194,13 +182,10 @@ func TestHandleUpload(t *testing.T) {
 				target = tt.rawTarget
 			}
 			req := httptest.NewRequest(tt.method, target, nil)
-			rr := httptest.NewRecorder()
 			srv := &serveServer{}
-			srv.handleUpload(rr, req)
+			rr := webtest.Serve(srv.handleUpload, req)
 
-			if rr.Code != tt.wantStatus {
-				t.Fatalf("status = %d, want %d (%s)", rr.Code, tt.wantStatus, rr.Body.String())
-			}
+			webtest.Status(t, rr, tt.wantStatus)
 			if tt.wantAllow != "" && rr.Header().Get("Allow") != tt.wantAllow {
 				t.Errorf("Allow = %q, want %q", rr.Header().Get("Allow"), tt.wantAllow)
 			}
@@ -250,11 +235,8 @@ func TestHandleUploadServesThroughHubProxy(t *testing.T) {
 	backend := http.StripPrefix("/chat", http.HandlerFunc(srv.handleUpload))
 	hub := hubWithBackend(t, "/chat", backend.ServeHTTP)
 
-	rec := httptest.NewRecorder()
-	hub.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/node/alpha/uploads/"+name, nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(hub.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/node/alpha/uploads/"+name, nil))
+	webtest.Status(t, rec, http.StatusOK)
 	if got := rec.Header().Get("Content-Disposition"); got != `attachment; filename="`+name+`"` {
 		t.Errorf("Content-Disposition = %q, want attachment for %q", got, name)
 	}
@@ -274,30 +256,23 @@ func TestUploadRouteRequiresAuth(t *testing.T) {
 	handler := srv.httpHandler()
 	target := "/chat/uploads/" + name
 
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("anonymous status = %d, want 401", rec.Code)
-	}
+	rec := webtest.Serve(handler.ServeHTTP, httptest.NewRequest(http.MethodGet, target, nil))
+	webtest.Status(t, rec, http.StatusUnauthorized, "anonymous")
 	if strings.Contains(rec.Body.String(), "guarded body") {
 		t.Error("unauthorized response leaked the file body")
 	}
 
-	rec = httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, target, nil)
 	req.AddCookie(&http.Cookie{Name: "term_llm_token", Value: "secret"})
-	handler.ServeHTTP(rec, req)
+	rec = webtest.Serve(handler.ServeHTTP, req)
 	if rec.Code != http.StatusOK || rec.Body.String() != "guarded body" {
 		t.Fatalf("cookie download status = %d body = %q", rec.Code, rec.Body.String())
 	}
 
-	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodGet, target, nil)
 	req.AddCookie(&http.Cookie{Name: "term_llm_token", Value: "wrong"})
-	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("wrong cookie status = %d, want 401", rec.Code)
-	}
+	rec = webtest.Serve(handler.ServeHTTP, req)
+	webtest.Status(t, rec, http.StatusUnauthorized, "wrong cookie")
 }
 
 // TestUploadFileURLEscapesAndRoundTrips guards the two halves agreeing: stored
@@ -315,8 +290,7 @@ func TestUploadFileURLEscapesAndRoundTrips(t *testing.T) {
 		t.Fatalf("uploadFileURL = %q, want %q", got, want)
 	}
 
-	rec := httptest.NewRecorder()
-	srv.handleUpload(rec, httptest.NewRequest(http.MethodGet, got, nil))
+	rec := webtest.Serve(srv.handleUpload, httptest.NewRequest(http.MethodGet, got, nil))
 	if rec.Code != http.StatusOK || rec.Body.String() != body {
 		t.Fatalf("round trip status = %d body = %q", rec.Code, rec.Body.String())
 	}
@@ -329,11 +303,8 @@ func TestUploadRouteMountedUnderBasePath(t *testing.T) {
 	name := writeUpload(t, "notes_a1b2.txt", "mounted body")
 
 	srv := &serveServer{cfg: serveServerConfig{ui: true, basePath: "/chat"}}
-	rec := httptest.NewRecorder()
-	srv.httpHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/chat/uploads/"+name, nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(srv.httpHandler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/chat/uploads/"+name, nil))
+	webtest.Status(t, rec, http.StatusOK)
 	if got := rec.Header().Get("Content-Disposition"); got != `attachment; filename="`+name+`"` {
 		t.Errorf("Content-Disposition = %q, want attachment for %q", got, name)
 	}
@@ -342,8 +313,7 @@ func TestUploadRouteMountedUnderBasePath(t *testing.T) {
 	}
 
 	// The route must not answer on the un-prefixed path.
-	rec = httptest.NewRecorder()
-	srv.httpHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/uploads/"+name, nil))
+	rec = webtest.Serve(srv.httpHandler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/uploads/"+name, nil))
 	if rec.Code != http.StatusTemporaryRedirect {
 		t.Errorf("un-prefixed /uploads/ status = %d, want 307 redirect to the UI root", rec.Code)
 	}
@@ -352,21 +322,13 @@ func TestUploadRouteMountedUnderBasePath(t *testing.T) {
 func TestSessionMessageFilePartDownloadURL(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	uploadsDir := serveUploadsDir()
-	if err := os.MkdirAll(filepath.Join(uploadsDir, "nested"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(uploadsDir, "nested"), 0o700))
 	inside := filepath.Join(uploadsDir, "notes_a1b2.txt")
-	if err := os.WriteFile(inside, []byte("body"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(inside, []byte("body"), 0o600))
 	nested := filepath.Join(uploadsDir, "nested", "deep.txt")
-	if err := os.WriteFile(nested, []byte("body"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(nested, []byte("body"), 0o600))
 	outside := filepath.Join(t.TempDir(), "secret.txt")
-	if err := os.WriteFile(outside, []byte("body"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(outside, []byte("body"), 0o600))
 
 	for _, tt := range []struct {
 		name     string
@@ -421,9 +383,7 @@ func TestSessionMessagePartEntryFileJSONContract(t *testing.T) {
 		Kind:      filePartKindUpload,
 	}
 	raw, err := json.Marshal(entry)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := `{"type":"file","text":"archive.zip","mime_type":"application/zip","file_url":"/ui/uploads/archive_a1b2.zip","size_bytes":1234,"kind":"upload"}`
 	if string(raw) != want {
 		t.Fatalf("file part JSON = %s, want %s", raw, want)
@@ -432,9 +392,7 @@ func TestSessionMessagePartEntryFileJSONContract(t *testing.T) {
 	// A reference chip carries no download metadata at all.
 	reference := sessionMessagePartEntry{Type: "file", Text: "docs/notes.md", Kind: filePartKindReference}
 	raw, err = json.Marshal(reference)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want = `{"type":"file","text":"docs/notes.md","kind":"reference"}`
 	if string(raw) != want {
 		t.Fatalf("reference part JSON = %s, want %s", raw, want)

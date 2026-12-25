@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestProviderBaseURLResolvesSRVInPlace(t *testing.T) {
@@ -20,12 +22,8 @@ func TestProviderBaseURLResolvesSRVInPlace(t *testing.T) {
 		return "", []*net.SRV{{Target: "gateway.example.test.", Port: 8443}}, nil
 	}
 	cfg := &ProviderConfig{BaseURL: "srv://_anthropic._tcp.example.test/anthropic"}
-	if err := resolveProviderCredentials("custom", cfg); err != nil {
-		t.Fatalf("resolveProviderCredentials: %v", err)
-	}
-	if err := cfg.ResolveForInference(); err != nil {
-		t.Fatalf("ResolveForInference: %v", err)
-	}
+	must.NoErr(t, resolveProviderCredentials("custom", cfg), "resolveProviderCredentials")
+	must.NoErr(t, cfg.ResolveForInference(), "ResolveForInference")
 	if want := "https://gateway.example.test:8443/anthropic"; cfg.BaseURL != want {
 		t.Fatalf("BaseURL = %q, want %q", cfg.BaseURL, want)
 	}
@@ -76,14 +74,10 @@ func TestResolveCommand_RejectsOversizedOutput(t *testing.T) {
 func TestResolveValue_FileContents(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "token.txt")
-	if err := os.WriteFile(path, []byte("  secret-token\n"), 0o600); err != nil {
-		t.Fatalf("write file: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("  secret-token\n"), 0o600), "write file")
 
 	got, err := ResolveValue("file://" + path)
-	if err != nil {
-		t.Fatalf("ResolveValue(file) error: %v", err)
-	}
+	must.NoErr(t, err, "ResolveValue(file) error")
 	if got != "secret-token" {
 		t.Fatalf("ResolveValue(file) = %q, want %q", got, "secret-token")
 	}
@@ -93,22 +87,16 @@ func TestResolveValue_FileJSONFragment(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "creds.json")
 	content := `{"access_token":"abc123","nested":{"value":"xyz"}}`
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatalf("write file: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(content), 0o600), "write file")
 
 	got, err := ResolveValue("file://" + path + "#access_token")
-	if err != nil {
-		t.Fatalf("ResolveValue(file#access_token) error: %v", err)
-	}
+	must.NoErr(t, err, "ResolveValue(file#access_token) error")
 	if got != "abc123" {
 		t.Fatalf("ResolveValue(file#access_token) = %q, want %q", got, "abc123")
 	}
 
 	got, err = ResolveValue("file://" + path + "#nested.value")
-	if err != nil {
-		t.Fatalf("ResolveValue(file#nested.value) error: %v", err)
-	}
+	must.NoErr(t, err, "ResolveValue(file#nested.value) error")
 	if got != "xyz" {
 		t.Fatalf("ResolveValue(file#nested.value) = %q, want %q", got, "xyz")
 	}
@@ -119,9 +107,7 @@ func TestResolveValueFileYAMLFragment(t *testing.T) {
 		t.Run(ext, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "secrets"+ext)
 			content := "# Private secrets\nopenai: 'sk-test'\nshared: &token quoted-secret\nnested:\n  token: *token\n  number: '012345'\n"
-			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, []byte(content), 0o600))
 			for fragment, want := range map[string]string{"openai": "sk-test", "nested.token": "quoted-secret", "nested.number": "012345"} {
 				got, err := ResolveValue("file://" + path + "#" + fragment)
 				if err != nil || got != want {
@@ -147,9 +133,7 @@ func TestResolveValueFileYAMLErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "secrets.yml")
-			if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, []byte(tc.content), 0o600))
 			if _, err := ResolveValue("file://" + path + "#" + tc.fragment); err == nil {
 				t.Fatal("expected fragment resolution error")
 			}
@@ -165,17 +149,13 @@ func TestResolveValueFileNullFragment(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), tc.name)
-			if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, []byte(tc.content), 0o600))
 			ref := Cred("file://" + path + "#token")
 			if got, err := ref.Resolve(); err == nil || got != "" || !strings.Contains(err.Error(), "is null") {
 				t.Fatalf("null fragment = %q, %v", got, err)
 			}
 			// JSON is valid YAML too. Repairing the source must work without reset.
-			if err := os.WriteFile(path, []byte(`{"token":"repaired"}`), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, []byte(`{"token":"repaired"}`), 0o600))
 			if got, err := ref.Resolve(); err != nil || got != "repaired" {
 				t.Fatalf("repaired fragment = %q, %v", got, err)
 			}
@@ -185,9 +165,7 @@ func TestResolveValueFileNullFragment(t *testing.T) {
 
 func TestResolveValueFileYAMLScalarAndMixedKeys(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "secrets.yml")
-	if err := os.WriteFile(path, []byte("123: ignored\nport: 8080\nenabled: true\ntoken: quoted-token\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("123: ignored\nport: 8080\nenabled: true\ntoken: quoted-token\n"), 0o600))
 	for field, want := range map[string]string{"port": "8080", "enabled": "true", "token": "quoted-token"} {
 		if got, err := ResolveValue("file://" + path + "#" + field); err != nil || got != want {
 			t.Fatalf("%s = %q, %v", field, got, err)

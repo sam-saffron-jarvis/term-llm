@@ -67,11 +67,6 @@ func (s *Server) Start(port int) (int, error) {
 	return s.port, nil
 }
 
-// Port returns the port the server is listening on.
-func (s *Server) Port() int {
-	return s.port
-}
-
 // Stop gracefully shuts down the pprof server.
 func (s *Server) Stop(ctx context.Context) error {
 	// Remove the port registry file

@@ -5,6 +5,8 @@ import (
 	"os/user"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestExpand_TildeSlash(t *testing.T) {
@@ -13,9 +15,7 @@ func TestExpand_TildeSlash(t *testing.T) {
 		t.Skip("cannot determine home dir")
 	}
 	got, err := Expand("~/foo/bar")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	want := home + "/foo/bar"
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
@@ -28,9 +28,7 @@ func TestExpand_BareTilde(t *testing.T) {
 		t.Skip("cannot determine home dir")
 	}
 	got, err := Expand("~")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if got != home {
 		t.Errorf("got %q, want %q", got, home)
 	}
@@ -38,9 +36,7 @@ func TestExpand_BareTilde(t *testing.T) {
 
 func TestExpand_AbsPath(t *testing.T) {
 	got, err := Expand("/absolute/path")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if got != "/absolute/path" {
 		t.Errorf("got %q, want unchanged", got)
 	}
@@ -48,9 +44,7 @@ func TestExpand_AbsPath(t *testing.T) {
 
 func TestExpand_RelativePath(t *testing.T) {
 	got, err := Expand("relative/path")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if got != "relative/path" {
 		t.Errorf("got %q, want unchanged", got)
 	}
@@ -58,9 +52,7 @@ func TestExpand_RelativePath(t *testing.T) {
 
 func TestExpand_Empty(t *testing.T) {
 	got, err := Expand("")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if got != "" {
 		t.Errorf("got %q, want empty string", got)
 	}
@@ -68,9 +60,7 @@ func TestExpand_Empty(t *testing.T) {
 
 func TestExpand_TildeInMiddle(t *testing.T) {
 	got, err := Expand("/some/~/path")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if got != "/some/~/path" {
 		t.Errorf("got %q, want unchanged", got)
 	}
@@ -83,9 +73,7 @@ func TestExpand_TildeUsername(t *testing.T) {
 		t.Skip("cannot determine current user")
 	}
 	got, err := Expand("~" + current.Username)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if got != current.HomeDir {
 		t.Errorf("got %q, want %q", got, current.HomeDir)
 	}
@@ -97,9 +85,7 @@ func TestExpand_TildeUsernameSubpath(t *testing.T) {
 		t.Skip("cannot determine current user")
 	}
 	got, err := Expand("~" + current.Username + "/docs")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	want := current.HomeDir + "/docs"
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)

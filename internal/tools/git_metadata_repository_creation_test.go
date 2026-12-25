@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGitMetadataSecurity_CannotAssembleImplicitRepository(t *testing.T) {
@@ -30,19 +32,13 @@ func TestGitMetadataSecurity_CannotAssembleImplicitRepository(t *testing.T) {
 			root := gitMetadataSecurityFixture(t)
 			manager := NewApprovalManager(NewToolPermissions())
 			manager.IgnoreProjectApprovals = true
-			if err := manager.permissions.AddWriteDir(root); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, manager.permissions.AddWriteDir(root))
 			src := filepath.Join(root, "src")
 			for _, name := range order {
 				args, err := json.Marshal(WriteFileArgs{Path: filepath.Join(src, filepath.FromSlash(name)), Content: files[name]})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				out, err := NewWriteFileTool(manager).Execute(t.Context(), args)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if out.IsError != (name == "HEAD") {
 					t.Errorf("write %s error=%v output=%q; only the reserved HEAD marker must be denied", name, out.IsError, out.Content)
 				}
@@ -68,13 +64,9 @@ func TestGitMetadataSecurity_CannotCompletePartialRepository(t *testing.T) {
 			if missing == present {
 				present = "refs"
 			}
-			if err := os.MkdirAll(filepath.Join(src, present), 0755); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(filepath.Join(src, present), 0755))
 			manager := NewApprovalManager(NewToolPermissions())
-			if err := manager.permissions.AddWriteDir(root); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, manager.permissions.AddWriteDir(root))
 			// Ordinary siblings remain writable while the layout is incomplete.
 			if out := executeGitMetadataSecurityTool(t, manager, WriteFileToolName, filepath.Join(src, "notes.txt")); out.IsError {
 				t.Fatalf("ordinary sibling write failed: %+v", out)
@@ -101,9 +93,7 @@ func TestGitMetadataSecurity_HeadMarkerReadsAndYolo(t *testing.T) {
 	path := filepath.Join(root, "HEAD")
 	writeGitMetadataSecurityFile(t, path, "ref: refs/heads/main\n")
 	manager := NewApprovalManager(NewToolPermissions())
-	if err := manager.permissions.AddReadDir(root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.permissions.AddReadDir(root))
 	outcome, err := manager.CheckPathApproval(ReadFileToolName, path, path, false)
 	if err != nil || outcome == Cancel {
 		t.Fatalf("approved HEAD read failed: outcome=%v error=%v", outcome, err)

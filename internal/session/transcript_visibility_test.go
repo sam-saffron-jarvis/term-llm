@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Path notes are developer rows, but the web transcript must deliver them so
@@ -17,9 +18,7 @@ func TestTranscriptReadsIncludePathNotesButNotOtherDeveloperRows(t *testing.T) {
 	developer := NewMessage(sess.ID, core.Message{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: "internal context"}}}, -1)
 	note := NewPathNoteMessage(sess.ID, "- carried finding", core.PathNoteProvenance{SourceSessionID: "source", AnchorMessageID: 7}, -1)
 	for _, msg := range []*Message{user, answer, developer, note} {
-		if err := store.AddMessage(ctx, sess.ID, msg); err != nil {
-			t.Fatalf("AddMessage: %v", err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, msg), "AddMessage")
 	}
 	want := []int64{user.ID, answer.ID, note.ID}
 	whole := []TranscriptRange{{StartSeq: user.Sequence, StartID: user.ID, EndSeq: note.Sequence, EndID: note.ID}}

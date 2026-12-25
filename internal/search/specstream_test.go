@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/providerhttp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const specStreamFixture = `{"data":{"answer":{"value":"Hello is a greeting.","page":"https://example.com/1","sources":["https://example.com/1"],"seen_at":null},"sources":[{"url":"https://example.com/1","title":"Result 1","site":"example.com","snippet":"Snippet 1","published":null,"modified":null,"cited":true,"highlights":["Passage one.","Passage two."]},{"url":"","title":"No URL","snippet":"dropped"},{"url":"https://example.com/2","title":"Result 2","site":"example.com","snippet":"Snippet fallback","cited":false}],"passages":[{"url":"https://example.com/1","title":"Result 1","text":"Passage one."}]}}`
@@ -40,9 +41,7 @@ func TestSpecStreamSearcherSearch(t *testing.T) {
 	searcher.client.Transport = recordingRewriteTransport{base: ts.Client().Transport, target: ts.URL, gotURL: &gotURL}
 
 	results, err := searcher.Search(context.Background(), "hello", 3)
-	if err != nil {
-		t.Fatalf("Search error = %v", err)
-	}
+	must.NoErr(t, err, "Search error")
 	if want := specStreamBaseURL + "/web-search?num=3&q=hello&speed=fast"; gotURL != want {
 		t.Fatalf("url = %q, want %q", gotURL, want)
 	}
@@ -71,9 +70,7 @@ func TestSpecStreamSearcherMaxResults(t *testing.T) {
 		searcher.baseURL = ts.URL
 		results, err := searcher.Search(context.Background(), "hello", tc.in)
 		ts.Close()
-		if err != nil {
-			t.Fatalf("Search error = %v", err)
-		}
+		must.NoErr(t, err, "Search error")
 		if tc.in == 1 && len(results) != 1 {
 			t.Fatalf("len(results) = %d, want 1", len(results))
 		}
@@ -143,13 +140,9 @@ func TestSpecStreamFactoryCredentials(t *testing.T) {
 			cfg := &config.Config{}
 			cfg.Search.Provider = "specstream"
 			cfg.Search.SpecStream.APIKey = tc.configured
-			if err := Available(cfg); err != nil {
-				t.Fatalf("Available() = %v", err)
-			}
+			must.NoErr(t, Available(cfg), "Available()")
 			s, err := NewSearcher(cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if got := s.(*SpecStreamSearcher).apiKey; got != tc.want {
 				t.Fatalf("apiKey = %q, want %q", got, tc.want)
 			}
@@ -161,9 +154,7 @@ func TestSpecStreamFactoryCredentialError(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Search.Provider = "specstream"
 	cfg.Search.SpecStream.APIKey = "file://" + t.TempDir() + "/missing-key"
-	if err := Available(cfg); err != nil {
-		t.Fatalf("Available must not resolve credentials: %v", err)
-	}
+	must.NoErr(t, Available(cfg), "Available must not resolve credentials")
 	if _, err := NewSearcher(cfg); err == nil || !strings.Contains(err.Error(), "search.specstream.api_key") {
 		t.Fatalf("NewSearcher error = %v, want credential resolution error", err)
 	}

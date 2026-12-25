@@ -11,6 +11,7 @@ import (
 
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/llm/providers/anthropic"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type silentBedrock struct{ body io.ReadCloser }
@@ -27,9 +28,7 @@ func TestStalledBedrockResponseCountsAsLost(t *testing.T) {
 		events, err := transport.StreamMessages(context.Background(), anthropic.TransportRequest{
 			Model: "claude-test", Body: []byte(`{}`), HTTPClient: &http.Client{Transport: silentBedrock{body}},
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer events.Close()
 		started := time.Now()
 		_, _, err = events.Next()

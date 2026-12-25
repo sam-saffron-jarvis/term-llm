@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -74,15 +75,11 @@ func TestAgentWakeFailureAfterWaitPreservesObservationMediaAndRetries(t *testing
 	}
 	srv, store, rt := newAgentWakeFixtureWithProvider(t, provider)
 	run := session.AgentRun{ID: childID, ParentSessionID: "wake-parent", AgentName: "artist", Prompt: "draw", Status: "completed", StopReason: "completed", RunGeneration: 1, NotifyWhenDone: true, NotifyOrigin: tools.QueueAgentOriginWeb, Output: "drawn", Media: []core.MediaArtifact{media}, OwnerInstanceID: "finished", UpdatedAt: time.Now()}
-	if err := store.PutAgentRun(context.Background(), run); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(context.Background(), run))
 	cfg := tools.DefaultToolConfig()
 	cfg.Enabled = []string{tools.SpawnAgentToolName}
 	manager, err := tools.NewToolManager(&cfg, &config.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	spawnTool := manager.GetSpawnAgentTool()
 	spawnTool.SetRunner(&serveWaitStoreRunner{store: store})
 	waitTool, ok := manager.Registry.Get(tools.WaitAgentToolName)
@@ -99,9 +96,7 @@ func TestAgentWakeFailureAfterWaitPreservesObservationMediaAndRetries(t *testing
 	}
 	// The provider failure must not consume the result or drop media/observations.
 	stored, err := store.GetAgentRun(context.Background(), childID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !stored.CollectedAt.IsZero() || !stored.NotifiedAt.IsZero() {
 		t.Fatalf("failed lifecycle turn consumed child: %+v", stored)
 	}

@@ -15,6 +15,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/providerspec"
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 // legacyClientModelEntry mirrors the pre-Phase-3 strict decoder (no stall_guard
@@ -131,8 +133,7 @@ stall_guard:
 		if capHeader != "" {
 			req.Header.Set(proxyprofile.ClassificationDiscoveryHeader, capHeader)
 		}
-		rr := httptest.NewRecorder()
-		s.ServeHTTP(rr, req)
+		rr := webtest.Serve(s.ServeHTTP, req)
 		if rr.Code != http.StatusOK {
 			t.Fatalf("discovery cap=%q status=%d: %s", capHeader, rr.Code, rr.Body.String())
 		}
@@ -173,9 +174,7 @@ stall_guard:
 				} `json:"config"`
 			} `json:"providers"`
 		}
-		if err := json.Unmarshal(rr.Body.Bytes(), &rawModels); err != nil {
-			t.Fatalf("decode raw models: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &rawModels), "decode raw models")
 		if got := string(bytes.TrimSpace(rawModels.Providers[0].Config.Models[1])); got != `"bare-guarded"` {
 			t.Fatalf("bare-guarded in legacy discovery = %s, want plain string %q", got, "bare-guarded")
 		}
@@ -191,9 +190,7 @@ stall_guard:
 		var out struct {
 			Providers []clientProviderInfo `json:"providers"`
 		}
-		if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
-			t.Fatalf("decode capable discovery: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &out), "decode capable discovery")
 		if len(out.Providers) != 1 || out.Providers[0].Config == nil {
 			t.Fatalf("capable discovery missing provider config: %+v", out.Providers)
 		}
@@ -267,20 +264,15 @@ func TestStallGuardOnlyConfigDoesNotDropProviderForLegacyClient(t *testing.T) {
 	// Legacy client sees both providers and their routes with nil config (not dropped).
 	reqLegacy := httptest.NewRequest(http.MethodGet, "/_proxy/client/v2/providers", nil)
 	reqLegacy.Header.Set("Authorization", "Bearer "+token)
-	rrLegacy := httptest.NewRecorder()
-	s.ServeHTTP(rrLegacy, reqLegacy)
-	if rrLegacy.Code != http.StatusOK {
-		t.Fatalf("legacy status = %d: %s", rrLegacy.Code, rrLegacy.Body.String())
-	}
+	rrLegacy := webtest.Serve(s.ServeHTTP, reqLegacy)
+	webtest.Status(t, rrLegacy, http.StatusOK, "legacy")
 	if strings.Contains(rrLegacy.Body.String(), "stall_guard") || strings.Contains(rrLegacy.Body.String(), `"headers"`) || strings.Contains(rrLegacy.Body.String(), "X-Site") {
 		t.Fatalf("legacy leaked restricted fields: %s", rrLegacy.Body.String())
 	}
 	var legacyOut struct {
 		Providers []clientProviderInfo `json:"providers"`
 	}
-	if err := json.Unmarshal(rrLegacy.Body.Bytes(), &legacyOut); err != nil {
-		t.Fatalf("decode legacy: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rrLegacy.Body.Bytes(), &legacyOut), "decode legacy")
 	if len(legacyOut.Providers) != 2 {
 		t.Fatalf("legacy dropped providers: got %d, want 2 (%+v)", len(legacyOut.Providers), legacyOut.Providers)
 	}
@@ -294,20 +286,15 @@ func TestStallGuardOnlyConfigDoesNotDropProviderForLegacyClient(t *testing.T) {
 	reqCap := httptest.NewRequest(http.MethodGet, "/_proxy/client/v2/providers", nil)
 	reqCap.Header.Set("Authorization", "Bearer "+token)
 	reqCap.Header.Set(proxyprofile.ClassificationDiscoveryHeader, proxyprofile.StallGuardDiscoveryCapability)
-	rrCap := httptest.NewRecorder()
-	s.ServeHTTP(rrCap, reqCap)
-	if rrCap.Code != http.StatusOK {
-		t.Fatalf("capable status = %d: %s", rrCap.Code, rrCap.Body.String())
-	}
+	rrCap := webtest.Serve(s.ServeHTTP, reqCap)
+	webtest.Status(t, rrCap, http.StatusOK, "capable")
 	if strings.Contains(rrCap.Body.String(), `"headers"`) || strings.Contains(rrCap.Body.String(), "X-Site") {
 		t.Fatalf("capable leaked headers: %s", rrCap.Body.String())
 	}
 	var capOut struct {
 		Providers []clientProviderInfo `json:"providers"`
 	}
-	if err := json.Unmarshal(rrCap.Body.Bytes(), &capOut); err != nil {
-		t.Fatalf("decode capable: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rrCap.Body.Bytes(), &capOut), "decode capable")
 	if len(capOut.Providers) != 2 {
 		t.Fatalf("capable provider count = %d, want 2", len(capOut.Providers))
 	}
@@ -388,8 +375,7 @@ stall_guard:
 	// Existing caller grant continues to work without re-approval.
 	req := httptest.NewRequest(http.MethodPost, "/cdck_mom/chat/completions", strings.NewReader("{}"))
 	req.Header.Set("X-Caller-Key", "Local "+token)
-	rr := httptest.NewRecorder()
-	s.ServeHTTP(rr, req)
+	rr := webtest.Serve(s.ServeHTTP, req)
 	if rr.Code != http.StatusNoContent || hits.Load() != 1 {
 		t.Fatalf("forward after stall_guard edit = %d hits=%d: %s", rr.Code, hits.Load(), rr.Body.String())
 	}
@@ -409,18 +395,14 @@ stall_guard:
 func TestStallGuardStorageRestartExportImportAndParseRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	adminFile := filepath.Join(dir, "admin-token")
-	if err := os.WriteFile(adminFile, []byte(strings.Repeat("a", 64)), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(adminFile, []byte(strings.Repeat("a", 64)), 0o600))
 	opts := Options{
 		StateDir:       filepath.Join(dir, "state"),
 		AdminTokenFile: adminFile,
 		Auth:           "token",
 	}
 	s, err := Open(opts)
-	if err != nil {
-		t.Fatalf("open service: %v", err)
-	}
+	must.NoErr(t, err, "open service")
 	cookie, csrf := loginAdmin(t, s)
 
 	// Explicitly exercise false and zero pointer overrides so omitempty/pointer semantics are tested end-to-end.
@@ -504,22 +486,16 @@ stall_guard:
 	assertClientConfig(t, "state before restart", stateBefore.Providers[0].Config)
 
 	exportRec := adminRequest(s, http.MethodGet, "export", nil, cookie, csrf)
-	if exportRec.Code != http.StatusOK {
-		t.Fatalf("export = %d: %s", exportRec.Code, exportRec.Body.String())
-	}
+	webtest.Status(t, exportRec, http.StatusOK, "export")
 	exportedYAML := exportRec.Body.String()
 	if !strings.Contains(exportedYAML, "stall_guard:") || !strings.Contains(exportedYAML, "enabled: false") {
 		t.Fatalf("export missing stall_guard or explicit false:\n%s", exportedYAML)
 	}
 
 	// 2. Restart UI service on the same SQLite StateDir and read back stored JSON.
-	if err := s.Close(); err != nil {
-		t.Fatalf("close service: %v", err)
-	}
+	must.NoErr(t, s.Close(), "close service")
 	reopened, err := Open(opts)
-	if err != nil {
-		t.Fatalf("reopen service after restart: %v", err)
-	}
+	must.NoErr(t, err, "reopen service after restart")
 	defer reopened.Close()
 	assertClientConfig(t, "reopened sqlite snapshot", reopened.snap.config.Providers["cdck_mom"].Client)
 	reCookie, reCSRF := loginAdmin(t, reopened)
@@ -530,18 +506,14 @@ stall_guard:
 
 	// 3. File-mode reload from exported YAML preserves all false/zero stall_guard fields.
 	cfgFile := filepath.Join(dir, "proxy.yaml")
-	if err := os.WriteFile(cfgFile, []byte(exportedYAML), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(cfgFile, []byte(exportedYAML), 0o600))
 	fileSvc, err := Open(Options{
 		StateDir:       filepath.Join(dir, "file-state"),
 		AdminTokenFile: adminFile,
 		ConfigFile:     cfgFile,
 		Auth:           "token",
 	})
-	if err != nil {
-		t.Fatalf("file-mode open from export failed: %v", err)
-	}
+	must.NoErr(t, err, "file-mode open from export failed")
 	defer fileSvc.Close()
 	assertClientConfig(t, "file-mode loaded export", fileSvc.snap.config.Providers["cdck_mom"].Client)
 
@@ -552,9 +524,7 @@ stall_guard:
 	if !slices.Contains(preview.Added, "Provider: cdck_mom") || !slices.Contains(preview.Added, "Route: cdck_mom") {
 		t.Fatalf("unexpected import preview: %+v", preview)
 	}
-	if rec := adminRequest(fresh, http.MethodPost, "import", commitReq, freshCookie, freshCSRF); rec.Code != http.StatusOK {
-		t.Fatalf("import commit = %d: %s", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, adminRequest(fresh, http.MethodPost, "import", commitReq, freshCookie, freshCSRF), http.StatusOK, "import commit")
 	assertClientConfig(t, "imported ui snapshot", fresh.snap.config.Providers["cdck_mom"].Client)
 
 	// 5. Clean pasted YAML (/provider-config/parse) keeps stall_guard for both bare and wrapped forms

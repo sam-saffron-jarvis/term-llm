@@ -14,6 +14,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/restart"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Put a barrier immediately after the real destructive drain, before the tool
@@ -41,9 +42,7 @@ func TestScriptObservationSurvivesCancelledDelivery(t *testing.T) {
 				}
 				return originalRun(ctx, args)
 			}
-			if err := e.RegisterTool(effect); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, e.RegisterTool(effect))
 			first, err := e.ExecCodeMode(base, `await tools.hold({}); text('abcd' + 'remaining');`, 0, 0)
 			if err != nil || first.CellID == "" {
 				t.Fatalf("start: %+v, %v", first, err)
@@ -66,38 +65,30 @@ func TestScriptObservationSurvivesCancelledDelivery(t *testing.T) {
 				if mode == "bridge restart" {
 					reload = &restart.Coordinator{InterruptAfter: time.Millisecond}
 					root, release, err := reload.Root(ctx)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					defer release()
 					var closeTask func()
 					ctx, closeTask = reload.NewTask(root)
 					defer closeTask()
 					stop, err := reload.Bind(ctx, func(context.Context) error { return errors.New("fixture replacement") })
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					defer stop()
 				}
 				drained := make(chan core.CodeModeCallResult, 1)
 				publish := make(chan struct{})
-				if err := e.RegisterTool(lifecycleCodeTestTool{codeTestTool{name: call.Name, run: func(ctx context.Context, _ json.RawMessage) (core.ToolOutput, error) {
+				must.NoErr(t, e.RegisterTool(lifecycleCodeTestTool{codeTestTool{name: call.Name, run: func(ctx context.Context, _ json.RawMessage) (core.ToolOutput, error) {
 					page, err := core.CodeModeControllerFromContext(ctx).WaitCodeMode(ctx, first.CellID, 0, 1)
 					drained <- page
 					<-publish
 					return core.ToolOutput{ContentParts: page.Parts, ChildCalls: page.Calls}, err
-				}}}); err != nil {
-					t.Fatal(err)
-				}
+				}}}))
 				ordinaryStarted, releaseOrdinary := make(chan struct{}), make(chan struct{})
 				defer close(releaseOrdinary)
-				if err := e.RegisterTool(codeTestTool{name: ordinary.Name, run: func(context.Context, json.RawMessage) (core.ToolOutput, error) {
+				must.NoErr(t, e.RegisterTool(codeTestTool{name: ordinary.Name, run: func(context.Context, json.RawMessage) (core.ToolOutput, error) {
 					close(ordinaryStarted)
 					<-releaseOrdinary
 					return core.TextOutput("late unrelated result"), nil
-				}}); err != nil {
-					t.Fatal(err)
-				}
+				}}))
 				var messages []core.Message
 				var runErr error
 				callbackCount := 0
@@ -198,9 +189,7 @@ func TestScriptObservationSurvivesCancelledDelivery(t *testing.T) {
 					return nil
 				})
 				stream, err := replacement.Stream(base, core.Request{Resume: saved})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer stream.Close()
 				for {
 					event, err := stream.Recv()
@@ -272,9 +261,7 @@ func TestParallelCollectorKeepsResultsReceivedWhileJoiningScriptControl(t *testi
 		defer cancel()
 		calls := []core.ToolCall{{ID: "started", Name: codemode.WaitToolName}, {ID: "ordinary"}, {ID: "unreturned"}}
 		deliveries := scriptBatchDeliveries(calls)
-		if err := startScriptDelivery(ctx, &deliveries[0]); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, startScriptDelivery(ctx, &deliveries[0]))
 		cancel()
 		results := make(chan indexedToolOutcome, len(calls))
 		outcomes := make([]toolCallOutcome, len(calls))

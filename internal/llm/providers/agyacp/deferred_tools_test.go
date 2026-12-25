@@ -9,24 +9,19 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestDeferredToolLoadsLazilyAndRunsThroughCallMCPTool(t *testing.T) {
 	p := fixtureProvider(t)
-	if err := prepareRoot(p.root); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.newSessionDir(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, prepareRoot(p.root))
+	must.NoErr(t, p.newSessionDir())
 	req := request("lazy")
 	req.Tools = []core.ToolSpec{
 		{Name: "shell", Schema: map[string]any{"type": "object"}},
 		{Name: "github__list_issues", Schema: map[string]any{"type": "object"}, DeferLoading: true},
 	}
-	if err := p.prepareBridge(req); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.prepareBridge(req))
 	alwaysLoad := map[string]bool{}
 	for _, tool := range listBridgeTools(t, p) {
 		alwaysLoad[tool.Name] = tool.Meta["antigravity/alwaysLoad"] == true
@@ -42,9 +37,7 @@ func TestDeferredToolLoadsLazilyAndRunsThroughCallMCPTool(t *testing.T) {
 	toolCall := map[string]any{"toolCallId": "lazy", "name": "call_mcp_tool", "rawInput": map[string]any{"ServerName": "term-llm", "ToolName": "github__list_issues", "Arguments": map[string]any{}}}
 	update, _ := json.Marshal(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "lazy", "name": "call_mcp_tool", "rawInput": toolCall["rawInput"]})
 	var notice sessionUpdate
-	if err := json.Unmarshal(update, &notice); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(update, &notice))
 	p.mu.Lock()
 	p.updateTurn(p.active, notice)
 	native := len(p.active.nativeCalls)

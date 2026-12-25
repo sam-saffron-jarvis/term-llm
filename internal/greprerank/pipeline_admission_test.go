@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func waitSearchWorkers(t *testing.T, ready func() bool) {
@@ -38,9 +40,7 @@ func TestSearchWorkerAdmissionRetainedUntilActualExit(t *testing.T) {
 		// Separate rerankers model concurrent registries/sessions. Admission is global.
 		r := newRR(okBackend(), Options{Budget: 20 * time.Millisecond})
 		attempt, err := r.Begin(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		got, err := RunAttempt(context.Background(), attempt, func(_ context.Context, publish func(string)) (string, error) {
 			entered.Add(1)
 			current := active.Add(1)
@@ -65,9 +65,7 @@ func TestSearchWorkerAdmissionRetainedUntilActualExit(t *testing.T) {
 	busyReranker := newRR(okBackend(), Options{Budget: time.Second})
 	for range breakerFailures + 2 {
 		attempt, err := busyReranker.Begin(context.Background())
-		if err != nil {
-			t.Fatalf("busy skips tripped breaker: %v", err)
-		}
+		must.NoErr(t, err, "busy skips tripped breaker")
 		type outcome struct {
 			text string
 			err  error
@@ -94,9 +92,7 @@ func TestSearchWorkerAdmissionRetainedUntilActualExit(t *testing.T) {
 	gates[0] = nil
 	waitSearchWorkers(t, func() bool { return len(searchWorkers) < MaxSearchWorkers })
 	attempt, err := busyReranker.Begin(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got, err := RunAttempt(context.Background(), attempt, func(context.Context, func(string)) (string, error) { return "ordinary", nil }, func(context.Context, string) (string, error) { return "ranked", nil }, func(prefix string) string { return prefix })
 	if err != nil || got != "ranked" {
 		t.Fatalf("admission did not recover: %q %v", got, err)
@@ -107,9 +103,7 @@ func TestSearchWorkerAdmissionHonorsCanceledParent(t *testing.T) {
 	r := newRR(okBackend(), Options{})
 	parent, cancel := context.WithCancel(context.Background())
 	attempt, err := r.Begin(parent)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cancel()
 	_, err = RunAttempt(parent, attempt, func(context.Context, func(string)) (string, error) {
 		t.Error("canceled parent started a worker")
@@ -123,9 +117,7 @@ func TestSearchWorkerAdmissionHonorsCanceledParent(t *testing.T) {
 func TestSearchWorkerAdmissionRejectsExpiredAttempt(t *testing.T) {
 	r := newRR(okBackend(), Options{Budget: time.Millisecond})
 	attempt, err := r.Begin(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	attempt.Start()
 	<-attempt.Context().Done()
 	_, err = RunAttempt(context.Background(), attempt, func(context.Context, func(string)) (string, error) {

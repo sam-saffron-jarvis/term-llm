@@ -12,11 +12,13 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/credentials"
+	"github.com/term-llm/term-llm/internal/openaiapi"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestChatGPTProviderUsesOAuthTokenAndModel(t *testing.T) {
 	creds := &credentials.ChatGPTCredentials{AccessToken: "oauth-token", ExpiresAt: time.Now().Add(time.Hour).Unix()}
-	provider := NewChatGPTProvider()
+	provider := newChatGPTProviderWithEndpoint(openaiapi.Endpoint{BaseURL: openaiapi.DefaultBaseURL})
 	provider.model = "text-embedding-3-large"
 	provider.loadCredentials = func() (*credentials.ChatGPTCredentials, error) { return creds, nil }
 	provider.refresh = func(*credentials.ChatGPTCredentials) error {
@@ -37,9 +39,7 @@ func TestChatGPTProviderUsesOAuthTokenAndModel(t *testing.T) {
 	}
 
 	result, err := provider.Embed(context.Background(), EmbedRequest{Texts: []string{"hello"}})
-	if err != nil {
-		t.Fatalf("Embed: %v", err)
-	}
+	must.NoErr(t, err, "Embed")
 	if result.Model != "text-embedding-3-large" || result.Dimensions != 3072 {
 		t.Fatalf("result = %#v", result)
 	}
@@ -47,7 +47,7 @@ func TestChatGPTProviderUsesOAuthTokenAndModel(t *testing.T) {
 
 func TestChatGPTProviderRefreshesExpiredToken(t *testing.T) {
 	creds := &credentials.ChatGPTCredentials{AccessToken: "expired", ExpiresAt: time.Now().Add(-time.Hour).Unix()}
-	provider := NewChatGPTProvider()
+	provider := newChatGPTProviderWithEndpoint(openaiapi.Endpoint{BaseURL: openaiapi.DefaultBaseURL})
 	provider.loadCredentials = func() (*credentials.ChatGPTCredentials, error) { return creds, nil }
 	provider.refresh = func(got *credentials.ChatGPTCredentials) error {
 		if got != creds {
@@ -64,13 +64,11 @@ func TestChatGPTProviderRefreshesExpiredToken(t *testing.T) {
 		return &EmbeddingResult{}, nil
 	}
 
-	if _, err := provider.Embed(context.Background(), EmbedRequest{Texts: []string{"hello"}}); err != nil {
-		t.Fatalf("Embed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(provider.Embed(context.Background(), EmbedRequest{Texts: []string{"hello"}})), "Embed")
 }
 
 func TestChatGPTProviderReportsCredentialFailure(t *testing.T) {
-	provider := NewChatGPTProvider()
+	provider := newChatGPTProviderWithEndpoint(openaiapi.Endpoint{BaseURL: openaiapi.DefaultBaseURL})
 	provider.loadCredentials = func() (*credentials.ChatGPTCredentials, error) {
 		return nil, errors.New("missing")
 	}
@@ -103,16 +101,12 @@ func TestChatGPTFactoryDedicatedEndpoint(t *testing.T) {
 	cfg.Embed.ChatGPT.BaseURL = server.URL + "/proxy/v1/"
 	cfg.Embed.ChatGPT.Headers = map[string]string{"X-Gateway": "feature", "Authorization": "wrong"}
 	provider, err := NewEmbeddingProvider(cfg, "chatgpt")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	p := provider.(*ChatGPTProvider)
 	p.loadCredentials = func() (*credentials.ChatGPTCredentials, error) {
 		return &credentials.ChatGPTCredentials{AccessToken: "oauth-test", ExpiresAt: time.Now().Add(time.Hour).Unix()}, nil
 	}
-	if _, err := p.Embed(context.Background(), EmbedRequest{Texts: []string{"hello"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(p.Embed(context.Background(), EmbedRequest{Texts: []string{"hello"}})))
 }
 
 func TestChatGPTFactoryUsesCodexRootOnlyForInheritance(t *testing.T) {
@@ -138,16 +132,12 @@ func TestChatGPTFactoryUsesCodexRootOnlyForInheritance(t *testing.T) {
 			cfg := &config.Config{Providers: map[string]config.ProviderConfig{"chatgpt": {Headers: map[string]string{"X-Codex": "codex"}}}}
 			cfg.Embed.ChatGPT.BaseURL = tc.root
 			provider, err := NewEmbeddingProvider(cfg, "chatgpt")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			p := provider.(*ChatGPTProvider)
 			p.loadCredentials = func() (*credentials.ChatGPTCredentials, error) {
 				return &credentials.ChatGPTCredentials{AccessToken: "oauth-test", ExpiresAt: time.Now().Add(time.Hour).Unix()}, nil
 			}
-			if _, err := p.Embed(context.Background(), EmbedRequest{Texts: []string{"hello"}}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(p.Embed(context.Background(), EmbedRequest{Texts: []string{"hello"}})))
 		})
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestBuildResponsesAssistantItemsUsesOnlyOpaqueReplayWhenPresent(t *testing.T) {
@@ -19,9 +20,7 @@ func TestBuildResponsesAssistantItemsUsesOnlyOpaqueReplayWhenPresent(t *testing.
 		t.Fatalf("items = %#v, want only opaque replay item", items)
 	}
 	encoded, err := json.Marshal(items[0])
-	if err != nil {
-		t.Fatalf("json.Marshal() error = %v", err)
-	}
+	must.NoErr(t, err, "json.Marshal() error")
 	if string(encoded) != string(raw) {
 		t.Fatalf("encoded replay = %s, want exact %s", encoded, raw)
 	}

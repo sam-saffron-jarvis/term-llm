@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLinkedDevicesDefaults(t *testing.T) {
@@ -16,9 +18,7 @@ func TestLinkedDevicesDefaults(t *testing.T) {
 	writeTestConfig(t, configDir, "default_provider: openai")
 
 	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load failed: %v", err)
-	}
+	must.NoErr(t, err, "Load failed")
 
 	// broker_url has no schema default (so it cannot shadow the environment
 	// override); the hosted default applies at resolution.
@@ -53,9 +53,7 @@ func TestLinkedDevicesDiagnosticsOptIn(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", configDir)
 	writeTestConfig(t, configDir, "default_provider: openai\nlinked_devices:\n  diagnostics: true\n")
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !cfg.LinkedDevices.Diagnostics {
 		t.Fatal("linked_devices.diagnostics opt-in was not loaded")
 	}
@@ -73,9 +71,7 @@ linked_devices:
 `)
 
 	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load failed: %v", err)
-	}
+	must.NoErr(t, err, "Load failed")
 
 	// Explicit empty list should be preserved
 	if cfg.LinkedDevices.ICEServers == nil {
@@ -106,9 +102,7 @@ linked_devices:
 `)
 
 	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load failed: %v", err)
-	}
+	must.NoErr(t, err, "Load failed")
 
 	if cfg.LinkedDevices.BrokerURL != "https://broker.example.com" {
 		t.Errorf("expected broker_url https://broker.example.com, got %q", cfg.LinkedDevices.BrokerURL)
@@ -423,9 +417,7 @@ linked_devices:
 `)
 
 	cfg, err := loadUnresolved()
-	if err != nil {
-		t.Fatalf("loadUnresolved failed: %v", err)
-	}
+	must.NoErr(t, err, "loadUnresolved failed")
 
 	// Before resolution, values should be unresolved
 	if !strings.HasPrefix(cfg.LinkedDevices.BrokerURL, "$") {
@@ -433,9 +425,7 @@ linked_devices:
 	}
 
 	// Resolve
-	if err := cfg.ResolveLinkedDevices(); err != nil {
-		t.Fatalf("ResolveLinkedDevices failed: %v", err)
-	}
+	must.NoErr(t, cfg.ResolveLinkedDevices(), "ResolveLinkedDevices failed")
 
 	// After resolution
 	if cfg.LinkedDevices.BrokerURL != "https://broker.env.example.com" {
@@ -512,9 +502,7 @@ linked_devices:
 			writeTestConfig(t, configDir, config)
 
 			cfg, err := loadUnresolved()
-			if err != nil {
-				t.Fatalf("loadUnresolved failed: %v", err)
-			}
+			must.NoErr(t, err, "loadUnresolved failed")
 
 			err = cfg.ResolveLinkedDevices()
 			if err == nil {
@@ -550,18 +538,14 @@ func TestLinkedDevicesBrokerURLPrecedence(t *testing.T) {
 			writeTestConfig(t, configDir, "default_provider: openai\n"+tt.config)
 
 			cfg, err := Load()
-			if err != nil {
-				t.Fatalf("Load failed: %v", err)
-			}
+			must.NoErr(t, err, "Load failed")
 			if !cfg.LinkedDevicesEnabled() {
 				t.Fatal("linked devices unavailable")
 			}
 			if got := cfg.LinkedDevicesBrokerURL(); got != tt.want {
 				t.Fatalf("effective broker URL = %q, want %q", got, tt.want)
 			}
-			if err := cfg.ResolveLinkedDevices(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, cfg.ResolveLinkedDevices())
 			if cfg.LinkedDevices.BrokerURL != tt.want {
 				t.Fatalf("resolved broker URL = %q, want %q", cfg.LinkedDevices.BrokerURL, tt.want)
 			}
@@ -655,14 +639,10 @@ func TestLinkedDevicesDefaultsRenderValidYAML(t *testing.T) {
 	defaults := DefaultLinkedDevicesICEServers()
 
 	data, err := yaml.Marshal(defaults)
-	if err != nil {
-		t.Fatalf("failed to marshal defaults to YAML: %v", err)
-	}
+	must.NoErr(t, err, "failed to marshal defaults to YAML")
 
 	var parsed []LinkedDevicesICEServerConfig
-	if err := yaml.Unmarshal(data, &parsed); err != nil {
-		t.Fatalf("failed to unmarshal YAML: %v", err)
-	}
+	must.NoErr(t, yaml.Unmarshal(data, &parsed), "failed to unmarshal YAML")
 
 	if len(parsed) != len(defaults) {
 		t.Errorf("round-trip changed length: %d -> %d", len(defaults), len(parsed))
@@ -686,9 +666,7 @@ linked_devices:
 	// Load should succeed without trying to resolve admission_credential
 	// because broker_url is empty (feature disabled)
 	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load failed when feature unused: %v", err)
-	}
+	must.NoErr(t, err, "Load failed when feature unused")
 
 	// Verify the unresolved value is still there
 	if !strings.HasPrefix(cfg.LinkedDevices.AdmissionCredential, "$") {

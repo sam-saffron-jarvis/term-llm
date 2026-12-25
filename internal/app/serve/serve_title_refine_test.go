@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -16,30 +15,25 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func newTitleRefineTestStore(t *testing.T, id string) *session.SQLiteStore {
 	t.Helper()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.New(t)
 	now := time.Now().UTC()
-	if err := store.Create(context.Background(), &session.Session{
+	must.NoErr(t, store.Create(context.Background(), &session.Session{
 		ID: id, Provider: "mock", ProviderKey: "mock", Model: "mock-model",
 		Mode: session.ModeChat, Origin: session.OriginWeb, CreatedAt: now, UpdatedAt: now,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	return store
 }
 
 func addTitleRefineMessage(t *testing.T, store session.Store, sessionID string, message core.Message) {
 	t.Helper()
-	if err := store.AddMessage(context.Background(), sessionID, session.NewMessage(sessionID, message, -1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(context.Background(), sessionID, session.NewMessage(sessionID, message, -1)))
 }
 
 func TestSessionTitleRefineIncludesLatestMessageAfterPrefixLimit(t *testing.T) {
@@ -72,9 +66,7 @@ func TestSessionTitleRefineIncludesLatestMessageAfterPrefixLimit(t *testing.T) {
 
 	server.handleSessionTitleRefine(response, req, sessionID)
 
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
-	}
+	webtest.Status(t, response, http.StatusOK)
 	requests := provider.RecordedRequests()
 	if len(requests) != 1 || len(requests[0].Messages) < 2 {
 		t.Fatalf("recorded requests = %#v", requests)
@@ -90,13 +82,9 @@ func TestSessionTitleRefineReturnsExpectedAbstention(t *testing.T) {
 	store := newTitleRefineTestStore(t, sessionID)
 	addTitleRefineMessage(t, store, sessionID, core.UserText("please fix it"))
 	sess, err := store.Get(context.Background(), sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sess.Name = "Existing title"
-	if err := store.Update(context.Background(), sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(context.Background(), sess))
 
 	provider := mockprovider.NewMockProvider("title").AddTextResponse(
 		`{"short_title":null,"long_title":null,"confidence":0}`,
@@ -113,13 +101,9 @@ func TestSessionTitleRefineReturnsExpectedAbstention(t *testing.T) {
 
 	server.handleSessionTitleRefine(response, req, sessionID)
 
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
-	}
+	webtest.Status(t, response, http.StatusOK)
 	var body map[string]any
-	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(response.Body.Bytes(), &body))
 	if body["refinement_status"] != "abstained" {
 		t.Fatalf("refinement_status = %#v, want abstained", body["refinement_status"])
 	}

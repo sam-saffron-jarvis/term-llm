@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 	"sync"
 	"time"
 
@@ -17,8 +16,6 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/session"
 	transcriptstore "github.com/term-llm/term-llm/internal/session/transcript"
-	"github.com/term-llm/term-llm/internal/terminaltext"
-	"github.com/term-llm/term-llm/internal/tools"
 )
 
 // initializeAskPersistence stores the turn's opening rows before the provider is
@@ -272,21 +269,6 @@ func (p *AssistantPersistence) reset() {
 	p.lastAssistant = core.Message{}
 	p.lastAssistantSet = false
 	p.mu.Unlock()
-}
-
-func persistAskAssistantResponse(ctx context.Context, store session.Store, sess *session.Session, assistantMsg core.Message, durationMs int64, reasoningPersistenceCfg config.ReasoningConfig) error {
-	sessionMsg := session.NewMessageWithReasoningPolicy(sess.ID, assistantMsg, -1, reasoningPersistenceCfg)
-	sessionMsg.DurationMs = durationMs
-	return store.AddMessage(ctx, sess.ID, sessionMsg)
-}
-
-func writeGuardianStatus(w io.Writer, event tools.GuardianEvent) {
-	if w == nil {
-		return
-	}
-	if message := strings.TrimSpace(terminaltext.SanitizeSingleLine(event.Message)); message != "" {
-		fmt.Fprintln(w, message)
-	}
 }
 
 type engineCompactionResult = engine.CompactionResult

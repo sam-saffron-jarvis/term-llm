@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestDoJSONRequestUsesDefaultClientAndCustomHeaders(t *testing.T) {
@@ -31,9 +33,7 @@ func TestDoJSONRequestUsesDefaultClientAndCustomHeaders(t *testing.T) {
 		URL: server.URL, Method: http.MethodPost, APIKey: "ignored", Payload: map[string]string{"hello": "world"}, Provider: "test",
 		Headers: http.Header{"Authorization": {"Custom token"}, "X-Test": {"yes"}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if string(body) != `{"ok":true}` || contentType != "application/json" {
 		t.Fatalf("response = %q, %q", body, contentType)
 	}

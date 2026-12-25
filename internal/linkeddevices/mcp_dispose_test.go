@@ -16,15 +16,15 @@ import (
 	"github.com/term-llm/term-llm/internal/linkeddevices/testdevice"
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/peerbroker"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestDeviceMCPStateIsDisposedWithItsAuthority(t *testing.T) {
 	config := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", config)
 	b, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer b.Close()
 	broker := httptest.NewServer(b)
 	defer broker.Close()
@@ -50,23 +50,18 @@ func TestDeviceMCPStateIsDisposedWithItsAuthority(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	})}
 	runtime, err := linkeddevices.New(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runtime.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	sas := make(chan string, 1)
 	device, err := testdevice.New(testdevice.Config{StatePath: t.TempDir() + "/device.json", Endpoint: linkedDevicesLoopbackEndpoint(), OnSAS: func(code string) { sas <- code }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pairRuntimeDevice(t, ctx, runtime, device, sas)
 	id := runtime.Status().Devices[0].ID
 	setManage := func(rt *linkeddevices.Runtime, enabled bool) {
 		t.Helper()
-		rr := httptest.NewRecorder()
-		rt.Handler().ServeHTTP(rr, httptest.NewRequest("POST", "/v1/linked-devices/devices/"+id+"/mcp-management", strings.NewReader(fmt.Sprintf(`{"enabled":%t}`, enabled))))
+		rr := webtest.Serve(rt.Handler().ServeHTTP, httptest.NewRequest("POST", "/v1/linked-devices/devices/"+id+"/mcp-management", strings.NewReader(fmt.Sprintf(`{"enabled":%t}`, enabled))))
 		if rr.Code != http.StatusNoContent {
 			t.Fatalf("set management %t: %d", enabled, rr.Code)
 		}
@@ -74,27 +69,19 @@ func TestDeviceMCPStateIsDisposedWithItsAuthority(t *testing.T) {
 	accounts := filepath.Join(config, "term-llm", "mcp-linked", fmt.Sprintf("%x.json", sha256.Sum256([]byte(id))))
 	seed := func() {
 		t.Helper()
-		if err := mcp.UpdateConfig(func(cfg *mcp.Config) error {
+		must.NoErr(t, mcp.UpdateConfig(func(cfg *mcp.Config) error {
 			cfg.AddServer("host", mcp.ServerConfig{Type: "http", URL: "https://host.example/mcp"})
 			cfg.AddServer("other-device", mcp.ServerConfig{Type: "http", URL: "https://remote.example/mcp", LinkedInstaller: "other"})
 			cfg.AddServer("mine", mcp.ServerConfig{Type: "http", URL: "https://remote.example/mcp", LinkedInstaller: id})
 			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.MkdirAll(filepath.Dir(accounts), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(accounts, []byte(`{}`), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		}))
+		must.NoErr(t, os.MkdirAll(filepath.Dir(accounts), 0o700))
+		must.NoErr(t, os.WriteFile(accounts, []byte(`{}`), 0o600))
 	}
 	expect := func(want string) {
 		t.Helper()
 		cfg, err := mcp.LoadConfig()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if got := strings.Join(cfg.ServerNames(), ","); got != want {
 			t.Fatalf("servers = %s, want %s", got, want)
 		}
@@ -106,9 +93,7 @@ func TestDeviceMCPStateIsDisposedWithItsAuthority(t *testing.T) {
 	setManage(runtime, true)
 	seed()
 	session, err := device.Connect(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	session.Close()
 	if session, err = device.Connect(ctx); err != nil {
 		t.Fatal(err)
@@ -129,9 +114,7 @@ func TestDeviceMCPStateIsDisposedWithItsAuthority(t *testing.T) {
 		}
 	}()
 	<-started
-	if err := runtime.Revoke(ctx, id); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runtime.Revoke(ctx, id))
 	close(revoked)
 	<-installed
 	<-wrote
@@ -140,13 +123,9 @@ func TestDeviceMCPStateIsDisposedWithItsAuthority(t *testing.T) {
 
 	// A disposal interrupted before restart is completed by the next start.
 	seed()
-	if err := runtime.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runtime.Close())
 	reopened, err := linkeddevices.New(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer reopened.Close()
 	expect("host,other-device")
 }

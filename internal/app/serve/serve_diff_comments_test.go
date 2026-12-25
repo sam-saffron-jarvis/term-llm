@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +15,9 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func testDiffComment() *core.DiffComment {
@@ -38,13 +40,9 @@ func TestParseUserMessageContentAcceptsDiffCommentMetadata(t *testing.T) {
 		map[string]any{"type": "diff_comment", "diff_comment": comment},
 		map[string]any{"type": "input_text", "text": "provider-facing anchored instruction"},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	message, err := parseUserMessageContent(content)
-	if err != nil {
-		t.Fatalf("parseUserMessageContent: %v", err)
-	}
+	must.NoErr(t, err, "parseUserMessageContent")
 	if len(message.Parts) != 2 || message.Parts[0].Type != core.PartDiffComment || message.Parts[0].DiffComment == nil {
 		t.Fatalf("parts = %#v", message.Parts)
 	}
@@ -71,13 +69,9 @@ func TestParseUserMessageContentAcceptsGitDiffCommentsWithoutFileChangeSequence(
 				map[string]any{"type": "diff_comment", "diff_comment": comment},
 				map[string]any{"type": "input_text", "text": "provider-facing anchored instruction"},
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			message, err := parseUserMessageContent(content)
-			if err != nil {
-				t.Fatalf("parseUserMessageContent: %v", err)
-			}
+			must.NoErr(t, err, "parseUserMessageContent")
 			got := message.Parts[0].DiffComment
 			if got == nil || got.Scope != tc.wantScope || got.FileChangeSeq != 0 {
 				t.Fatalf("git diff comment = %#v", got)
@@ -95,13 +89,9 @@ func TestParseUserMessageContentAcceptsDiffCommentBatchAndEnforcesCap(t *testing
 	}
 	parts = append(parts, map[string]any{"type": "input_text", "text": "one provider-facing batch"})
 	content, err := json.Marshal(parts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	message, err := parseUserMessageContent(content)
-	if err != nil {
-		t.Fatalf("parse batch at cap: %v", err)
-	}
+	must.NoErr(t, err, "parse batch at cap")
 	if len(message.Parts) != diffCommentMaxPartsPerMessage+1 {
 		t.Fatalf("parts = %d, want %d", len(message.Parts), diffCommentMaxPartsPerMessage+1)
 	}
@@ -110,9 +100,7 @@ func TestParseUserMessageContentAcceptsDiffCommentBatchAndEnforcesCap(t *testing
 	extra.ID = "diff-comment-over-cap"
 	parts = append(parts[:len(parts)-1], map[string]any{"type": "diff_comment", "diff_comment": &extra}, parts[len(parts)-1])
 	content, err = json.Marshal(parts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := parseUserMessageContent(content); err == nil || !strings.Contains(err.Error(), "too many diff_comment parts (max 25)") {
 		t.Fatalf("error = %v", err)
 	}
@@ -131,9 +119,7 @@ func TestParseUserMessageContentRejectsDiffCommentAggregatePayloadOverCap(t *tes
 	}
 	parts = append(parts, map[string]any{"type": "input_text", "text": "provider-facing batch"})
 	content, err := json.Marshal(parts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := parseUserMessageContent(content); err == nil || !strings.Contains(err.Error(), "aggregate payload limit (262144 bytes)") {
 		t.Fatalf("error = %v", err)
 	}
@@ -159,12 +145,8 @@ func TestParseUserMessageContentAcceptsMultiTurnDiffComment(t *testing.T) {
 				map[string]any{"type": "diff_comment", "diff_comment": comment},
 				map[string]any{"type": "input_text", "text": "provider text"},
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := parseUserMessageContent(content); err != nil {
-				t.Fatalf("parse multi-turn comment: %v", err)
-			}
+			must.NoErr(t, err)
+			must.NoErr(t, must.ErrOf(parseUserMessageContent(content)), "parse multi-turn comment")
 		})
 	}
 }
@@ -191,9 +173,7 @@ func TestParseUserMessageContentRejectsInvalidDiffCommentScopeAndSequence(t *tes
 				map[string]any{"type": "diff_comment", "diff_comment": comment},
 				map[string]any{"type": "input_text", "text": "provider text"},
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if _, err := parseUserMessageContent(content); err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("error = %v, want %q", err, tc.wantErr)
 			}
@@ -241,9 +221,7 @@ func TestParseUserMessageContentRejectsOversizedDiffCommentPayloads(t *testing.T
 			comment := testDiffComment()
 			tt.mutate(comment)
 			raw, err := json.Marshal(comment)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if _, err := parseDiffCommentPart(raw); err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Fatalf("error = %v, want containing %q", err, tt.wantErr)
 			}
@@ -266,9 +244,7 @@ func TestHandleSessionInterruptAcceptsTypedDiffComment(t *testing.T) {
 		map[string]any{"type": "diff_comment", "diff_comment": comment},
 		map[string]any{"type": "input_text", "text": "provider-facing anchored instruction"},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	body, err := json.Marshal(map[string]any{
 		"message":           "provider-facing anchored instruction",
 		"content":           json.RawMessage(content),
@@ -276,16 +252,10 @@ func TestHandleSessionInterruptAcceptsTypedDiffComment(t *testing.T) {
 		"client_message_id": "interrupt-comment-1",
 		"delivery":          "steer",
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/session-interrupt-comment/interrupt", strings.NewReader(string(body)))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	(&serveServer{sessionMgr: manager}).handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	must.NoErr(t, err)
+	req := webtest.JSON(http.MethodPost, "/v1/sessions/session-interrupt-comment/interrupt", string(body))
+	rr := webtest.Serve((&serveServer{sessionMgr: manager}).handleSessionByID, req)
+	webtest.Status(t, rr, http.StatusOK)
 	pending := engine.ListPendingSteering()
 	if len(pending) != 1 || len(pending[0].Message.Parts) != 2 || pending[0].Message.Parts[0].Type != core.PartDiffComment {
 		t.Fatalf("pending steering = %#v", pending)
@@ -306,40 +276,24 @@ func TestDiffCommentMetadataIsStrippedFromProviderMessages(t *testing.T) {
 
 func TestHandleSessionDiffCommentsScansTypedTranscriptParts(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	const sessionID = "session-comments"
-	if err := store.Create(ctx, &session.Session{ID: sessionID, Provider: "test", Model: "test", Mode: session.ModeChat}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: sessionID, Provider: "test", Model: "test", Mode: session.ModeChat}))
 	message := session.NewMessage(sessionID, core.Message{Role: core.RoleUser, ClientMessageID: "client-comment-1", Parts: []core.Part{
 		{Type: core.PartDiffComment, DiffComment: testDiffComment()},
 		{Type: core.PartText, Text: "provider-facing anchored instruction"},
 	}}, -1)
-	if err := store.AddMessage(ctx, sessionID, message); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AddMessage(ctx, sessionID, session.NewMessage(sessionID, core.UserText("prose mentioning diff_comment must not count"), -1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sessionID, message))
+	must.NoErr(t, store.AddMessage(ctx, sessionID, session.NewMessage(sessionID, core.UserText("prose mentioning diff_comment must not count"), -1)))
 
 	srv := &serveServer{store: store}
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sessionID+"/diff-comments", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sessionID+"/diff-comments", nil))
+	webtest.Status(t, rr, http.StatusOK)
 	var payload struct {
 		Comments      []sessionDiffCommentEntry `json:"comments"`
 		TranscriptRev int64                     `json:"transcript_rev"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &payload))
 	if len(payload.Comments) != 1 || payload.Comments[0].Comment == nil || payload.TranscriptRev <= 0 {
 		t.Fatalf("payload = %#v", payload)
 	}

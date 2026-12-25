@@ -11,12 +11,3 @@ func WithPartialRendering() StreamRendererOption {
 		sr.partialEnabled = true
 	}
 }
-
-// WithTerminalWidth sets the terminal width for accurate line counting
-// during partial rendering. This is used to calculate how many lines
-// the rendered output occupies for cursor repositioning.
-func WithTerminalWidth(width int) StreamRendererOption {
-	return func(sr *StreamRenderer) {
-		sr.termWidth = width
-	}
-}

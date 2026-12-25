@@ -3,6 +3,8 @@ package live
 import (
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestParseOpenAIEventNormalizesRealtimeEvents(t *testing.T) {
@@ -65,9 +67,7 @@ func TestParseOpenAIEventNormalizesRealtimeEvents(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			got, err := parseOpenAIEvent([]byte(test.json))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if got != test.want {
 				t.Fatalf("event = %+v, want %+v", got, test.want)
 			}
@@ -82,9 +82,7 @@ func TestParseOpenAIEventRejectsBadDelegationArgumentsAsProviderError(t *testing
 		`{"type":"response.function_call_arguments.done","name":"delegate_to_controller","call_id":"call_1","arguments":"{\"input\":\"  \"}"}`,
 	} {
 		event, err := parseOpenAIEvent([]byte(payload))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Kind != EventError || !strings.Contains(event.Text, "OpenAI Realtime delegation") {
 			t.Fatalf("event = %+v", event)
 		}
@@ -136,9 +134,7 @@ func TestParseOpenAILiveEventNormalizesDocumentedEvents(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			got, err := parseOpenAILiveEvent([]byte(test.json))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if got != test.want {
 				t.Fatalf("event = %+v, want %+v", got, test.want)
 			}
@@ -148,9 +144,7 @@ func TestParseOpenAILiveEventNormalizesDocumentedEvents(t *testing.T) {
 
 func TestParseOpenAILiveEventRejectsMissingClientDelegationID(t *testing.T) {
 	event, err := parseOpenAILiveEvent([]byte(`{"type":"session.delegation.created","delegation":{"type":"delegation","target":"client"}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if event.Kind != EventError || !strings.Contains(event.Text, "missing an id") {
 		t.Fatalf("event = %+v", event)
 	}

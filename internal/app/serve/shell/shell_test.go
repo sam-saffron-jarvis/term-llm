@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/testutil/processinfo"
 )
 
@@ -126,13 +127,9 @@ func TestServeShellProcessDrainsHighVolumeOutputBeforeExit(t *testing.T) {
 	const repetitions = 4_096
 	const block = "0123456789abcdef0123456789abcdef"
 	payload := strings.Repeat(block, repetitions)
-	if err := os.WriteFile(filepath.Join(dir, "output.txt"), []byte(payload), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "output.txt"), []byte(payload), 0o600))
 	script := filepath.Join(dir, "write-and-exit.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\ncat output.txt\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(script, []byte("#!/bin/sh\ncat output.txt\n"), 0o755))
 	t.Setenv("SHELL", script)
 
 	var outputMu sync.Mutex
@@ -154,9 +151,7 @@ func TestServeShellProcessDrainsHighVolumeOutputBeforeExit(t *testing.T) {
 		_, _ = output.Write(data)
 		outputMu.Unlock()
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() {
 		releaseOnce.Do(func() { close(releaseOutput) })
 		process.Close()
@@ -205,9 +200,7 @@ func TestServeShellCleanupOnIdleSessionDeletionAndShutdown(t *testing.T) {
 	manager := NewManager(10*time.Millisecond, func(string) bool { return exists.Load() })
 	cwd := t.TempDir()
 	first, _, err := manager.Create("idle", cwd, 80, 24)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	first.mu.Lock()
 	first.lastUsed = time.Now().Add(-time.Hour)
 	first.mu.Unlock()
@@ -215,18 +208,14 @@ func TestServeShellCleanupOnIdleSessionDeletionAndShutdown(t *testing.T) {
 	waitForShellExit(t, first)
 
 	second, _, err := manager.Create("deleted", cwd, 80, 24)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	exists.Store(false)
 	manager.evictExpired()
 	waitForShellExit(t, second)
 
 	exists.Store(true)
 	third, _, err := manager.Create("shutdown", cwd, 80, 24)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	manager.Close()
 	waitForShellExit(t, third)
 	if _, _, err := manager.Create("late", cwd, 80, 24); !errors.Is(err, ErrClosed) {
@@ -251,13 +240,9 @@ func TestServeShellProcessGroupCleanup(t *testing.T) {
 	manager := NewManager(time.Minute, nil)
 	defer manager.Close()
 	shell, _, err := manager.Create("group", t.TempDir(), 80, 24)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Whitespace after $! avoids interactive Bash history expansion of !;.
-	if err := shell.write([]byte("sleep 30 & child=$! ; printf '__child__%s\\n' \"$child\"\n")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, shell.writeFrom(writeBrowser, []byte("sleep 30 & child=$! ; printf '__child__%s\\n' \"$child\"\n")))
 	var childPID int
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {

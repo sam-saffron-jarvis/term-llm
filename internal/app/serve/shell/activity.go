@@ -1,8 +1,9 @@
 package shell
 
 import (
-	"github.com/term-llm/term-llm/internal/app/serve/protocol"
 	"unicode/utf8"
+
+	"github.com/term-llm/term-llm/internal/app/serve/protocol"
 
 	"github.com/term-llm/term-llm/internal/terminaltext"
 )
@@ -62,13 +63,6 @@ func (s *Shell) activityExcerptBetweenLocked(start, end int64, limit int) (strin
 	raw, truncated := s.activityBytesBetweenLocked(start, end)
 	text, textTruncated := sanitizeActivityText(raw, limit)
 	return text, truncated || textTruncated
-}
-
-func (s *Shell) activityExcerptBetween(start, end int64, limit int) (string, bool) {
-	s.mu.Lock()
-	text, truncated := s.activityExcerptBetweenLocked(start, end, limit)
-	s.mu.Unlock()
-	return text, truncated
 }
 
 // consumeShellResultActivity returns setup/lease-wait activity at most once in

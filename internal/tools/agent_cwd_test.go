@@ -10,6 +10,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 type cwdLifecycleRunner struct {
@@ -34,14 +36,8 @@ func (r *cwdLifecycleRunner) SteerAgent(string, string) (string, string) { retur
 func TestSpawnAgentCWDAndContinuation(t *testing.T) {
 	root := t.TempDir()
 	child := filepath.Join(root, "child")
-	if err := os.Mkdir(child, 0700); err != nil {
-		t.Fatal(err)
-	}
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "session.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	must.NoErr(t, os.Mkdir(child, 0700))
+	store := sessiontest.New(t)
 	runner := &cwdLifecycleRunner{lifecycleRunner: &lifecycleRunner{entered: make(chan string, 8), release: make(chan struct{})}, store: store, dir: root, seen: make(chan SpawnAgentRunOptions, 3)}
 	close(runner.release)
 	ctx := core.ContextWithSessionID(context.Background(), "parent")
@@ -51,9 +47,7 @@ func TestSpawnAgentCWDAndContinuation(t *testing.T) {
 		args, _ := json.Marshal(SpawnAgentArgs{AgentName: "developer", Prompt: "work", CWD: tc.cwd, Wait: new(int)})
 		result := lifecycleResult(t, lifecycleCall(t, tool, ctx, string(args)))
 		<-runner.seen
-		if err := tool.Drain(ctx); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, tool.Drain(ctx))
 		stored, err := store.GetAgentRun(ctx, result.AgentID)
 		if err != nil || stored.BaseDir != tc.want {
 			t.Fatalf("cwd %q: %+v, %v", tc.cwd, stored, err)
@@ -66,9 +60,7 @@ func TestSpawnAgentCWDAndContinuation(t *testing.T) {
 			if opts := <-runner2.seen; opts.BaseDir != child {
 				t.Fatalf("continuation base dir %q, want %q", opts.BaseDir, child)
 			}
-			if err := tool2.Drain(ctx); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, tool2.Drain(ctx))
 		}
 	}
 }

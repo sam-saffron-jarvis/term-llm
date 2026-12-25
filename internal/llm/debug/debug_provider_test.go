@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"io"
 	"strings"
 	"testing"
@@ -72,9 +73,7 @@ func TestDebugProviderStream(t *testing.T) {
 	ctx := context.Background()
 
 	stream, err := p.Stream(ctx, Request{})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var fullText strings.Builder
@@ -85,9 +84,7 @@ func TestDebugProviderStream(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("stream error: %v", err)
-		}
+		must.NoErr(t, err, "stream error")
 		switch event.Type {
 		case EventTextDelta:
 			fullText.WriteString(event.Text)
@@ -137,9 +134,7 @@ func TestDebugProviderJitterStreamIsDeterministicAndUTF8Safe(t *testing.T) {
 		p.pattern[i].Delay = 0
 	}
 	stream, err := p.Stream(context.Background(), Request{})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var fullText strings.Builder
@@ -149,9 +144,7 @@ func TestDebugProviderJitterStreamIsDeterministicAndUTF8Safe(t *testing.T) {
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatalf("stream receive: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "stream receive")
 		if event.Type != EventTextDelta {
 			continue
 		}
@@ -215,9 +208,7 @@ func TestDebugCompactionScenario(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			stream, err := p.Stream(context.Background(), Request{Messages: tt.messages})
-			if err != nil {
-				t.Fatalf("Stream() error = %v", err)
-			}
+			must.NoErr(t, err, "Stream() error")
 			defer stream.Close()
 			var text strings.Builder
 			var usage *Usage
@@ -226,9 +217,7 @@ func TestDebugCompactionScenario(t *testing.T) {
 				if recvErr == io.EOF {
 					break
 				}
-				if recvErr != nil {
-					t.Fatalf("Recv() error = %v", recvErr)
-				}
+				must.NoErr(t, recvErr, "Recv() error")
 				if event.Type == EventTextDelta {
 					text.WriteString(event.Text)
 				}
@@ -257,9 +246,7 @@ func TestDebugToolCompactionScenario(t *testing.T) {
 	}
 
 	stream, err := p.Stream(context.Background(), Request{Messages: preResults, Tools: []ToolSpec{glob}})
-	if err != nil {
-		t.Fatalf("pre Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "pre Stream() error")
 	preCall, preUsage, _ := collectDebugScenarioStream(t, stream)
 	if preCall == nil || preCall.ID != "debug_compact_pre_3" {
 		t.Fatalf("pre call = %+v, want debug_compact_pre_3", preCall)
@@ -272,9 +259,7 @@ func TestDebugToolCompactionScenario(t *testing.T) {
 		UserText("[Context Compaction]\nTool compaction probe: continue with post-compaction calls."),
 	}, preResults[1:]...)
 	stream, err = p.Stream(context.Background(), Request{Messages: postMessages, Tools: []ToolSpec{glob}})
-	if err != nil {
-		t.Fatalf("post Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "post Stream() error")
 	postCall, _, _ := collectDebugScenarioStream(t, stream)
 	if postCall == nil || postCall.ID != "debug_compact_post_1" {
 		t.Fatalf("post call = %+v, want debug_compact_post_1", postCall)
@@ -286,9 +271,7 @@ func TestDebugToolCompactionScenario(t *testing.T) {
 		ToolResultMessage("debug_compact_post_3", "glob", "go.mod", nil),
 	)
 	stream, err = p.Stream(context.Background(), Request{Messages: postMessages, Tools: []ToolSpec{glob}})
-	if err != nil {
-		t.Fatalf("final Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "final Stream() error")
 	finalCall, _, finalText := collectDebugScenarioStream(t, stream)
 	if finalCall != nil || !strings.Contains(finalText, "3 tool calls before compaction and 3 after") {
 		t.Fatalf("final call=%+v text=%q", finalCall, finalText)
@@ -306,9 +289,7 @@ func collectDebugScenarioStream(t *testing.T, stream Stream) (*ToolCall, *Usage,
 		if err == io.EOF {
 			return call, usage, text.String()
 		}
-		if err != nil {
-			t.Fatalf("Recv() error = %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 		switch event.Type {
 		case EventToolCall:
 			call = event.Tool
@@ -328,9 +309,7 @@ func TestDebugProviderStreamCancellation(t *testing.T) {
 	defer cancel()
 
 	stream, err := p.Stream(ctx, Request{})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	// Read a few events then cancel
@@ -355,6 +334,15 @@ func TestDebugProviderStreamCancellation(t *testing.T) {
 			}
 		}
 	}
+}
+
+// GetPresets returns a copy of available presets for testing.
+func GetPresets() map[string]debugPreset {
+	result := make(map[string]debugPreset)
+	for k, v := range presets {
+		result[k] = v
+	}
+	return result
 }
 
 func TestDebugPresets(t *testing.T) {
@@ -577,9 +565,7 @@ func TestDebugProviderMixedStream(t *testing.T) {
 			Parts: []Part{{Type: PartText, Text: "markdown*20,read README.md,glob **/*.go,markdown*30"}},
 		}},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var events []Event
@@ -588,9 +574,7 @@ func TestDebugProviderMixedStream(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("stream error: %v", err)
-		}
+		must.NoErr(t, err, "stream error")
 		events = append(events, event)
 	}
 
@@ -656,9 +640,7 @@ func TestDebugProviderMixedStreamToolArguments(t *testing.T) {
 			Parts: []Part{{Type: PartText, Text: "markdown,read README.md,shell ls -la"}},
 		}},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var toolCalls []*ToolCall
@@ -667,9 +649,7 @@ func TestDebugProviderMixedStreamToolArguments(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("stream error: %v", err)
-		}
+		must.NoErr(t, err, "stream error")
 		if event.Type == EventToolCall {
 			toolCalls = append(toolCalls, event.Tool)
 		}
@@ -681,18 +661,14 @@ func TestDebugProviderMixedStreamToolArguments(t *testing.T) {
 
 	// Check read_file args
 	var readArgs map[string]string
-	if err := json.Unmarshal(toolCalls[0].Arguments, &readArgs); err != nil {
-		t.Fatalf("failed to unmarshal read_file args: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(toolCalls[0].Arguments, &readArgs), "failed to unmarshal read_file args")
 	if readArgs["path"] != "README.md" {
 		t.Errorf("read_file path = %q, want README.md", readArgs["path"])
 	}
 
 	// Check shell args
 	var shellArgs map[string]string
-	if err := json.Unmarshal(toolCalls[1].Arguments, &shellArgs); err != nil {
-		t.Fatalf("failed to unmarshal shell args: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(toolCalls[1].Arguments, &shellArgs), "failed to unmarshal shell args")
 	if shellArgs["command"] != "ls -la" {
 		t.Errorf("shell command = %q, want 'ls -la'", shellArgs["command"])
 	}
@@ -744,9 +720,7 @@ func TestDebugProviderDSLEdgeCases(t *testing.T) {
 					Parts: []Part{{Type: PartText, Text: tt.prompt}},
 				}},
 			})
-			if err != nil {
-				t.Fatalf("Stream() error = %v", err)
-			}
+			must.NoErr(t, err, "Stream() error")
 			defer stream.Close()
 
 			var gotText, gotToolCall bool
@@ -755,9 +729,7 @@ func TestDebugProviderDSLEdgeCases(t *testing.T) {
 				if err == io.EOF {
 					break
 				}
-				if err != nil {
-					t.Fatalf("stream error: %v", err)
-				}
+				must.NoErr(t, err, "stream error")
 				switch event.Type {
 				case EventTextDelta:
 					gotText = true
@@ -796,9 +768,7 @@ func TestDebugProviderEditCommand(t *testing.T) {
 			Parts: []Part{{Type: PartText, Text: "edit " + testFile}},
 		}},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var toolCalls []*ToolCall
@@ -807,9 +777,7 @@ func TestDebugProviderEditCommand(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("stream error: %v", err)
-		}
+		must.NoErr(t, err, "stream error")
 		if event.Type == EventToolCall {
 			toolCalls = append(toolCalls, event.Tool)
 		}
@@ -869,9 +837,7 @@ func TestDebugProviderEditCommandFallback(t *testing.T) {
 			Parts: []Part{{Type: PartText, Text: "edit nonexistent_file.txt"}},
 		}},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var toolCalls []*ToolCall
@@ -880,9 +846,7 @@ func TestDebugProviderEditCommandFallback(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("stream error: %v", err)
-		}
+		must.NoErr(t, err, "stream error")
 		if event.Type == EventToolCall {
 			toolCalls = append(toolCalls, event.Tool)
 		}
@@ -958,9 +922,7 @@ func TestParseCommandCallsAnyOfferedTool(t *testing.T) {
 		t.Fatalf("calls = %#v, want one webmcp__ping call", calls)
 	}
 	var args map[string]string
-	if err := json.Unmarshal(calls[0].Arguments, &args); err != nil {
-		t.Fatalf("unmarshal args: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(calls[0].Arguments, &args), "unmarshal args")
 	if args["message"] != "hi" || args["mode"] != "a=b" || len(args) != 2 {
 		t.Fatalf("args = %#v", args)
 	}
@@ -1030,9 +992,7 @@ func TestParseCommandWriteLines(t *testing.T) {
 				}
 
 				var args map[string]string
-				if err := json.Unmarshal(call.Arguments, &args); err != nil {
-					t.Fatalf("failed to unmarshal args: %v", err)
-				}
+				must.NoErr(t, json.Unmarshal(call.Arguments, &args), "failed to unmarshal args")
 
 				if args["path"] != tt.wantPath {
 					t.Errorf("got path %q, want %q", args["path"], tt.wantPath)
@@ -1097,9 +1057,7 @@ func TestParseSequenceDSLWithWrite(t *testing.T) {
 func drainDebugStream(t *testing.T, p *DebugProvider, req Request) ([]*ToolCall, string) {
 	t.Helper()
 	stream, err := p.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var calls []*ToolCall
@@ -1109,9 +1067,7 @@ func drainDebugStream(t *testing.T, p *DebugProvider, req Request) ([]*ToolCall,
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("stream error: %v", err)
-		}
+		must.NoErr(t, err, "stream error")
 		switch event.Type {
 		case EventToolCall:
 			calls = append(calls, event.Tool)
@@ -1145,9 +1101,7 @@ func TestDebugProviderCommandsWorkAfterEarlierToolResults(t *testing.T) {
 		t.Fatalf("got %d tool calls, want 1 (later-turn command must still parse)", len(calls))
 	}
 	var args map[string]string
-	if err := json.Unmarshal(calls[0].Arguments, &args); err != nil {
-		t.Fatalf("failed to unmarshal args: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(calls[0].Arguments, &args), "failed to unmarshal args")
 	if args["path"] != "b.txt" {
 		t.Errorf("read_file path = %q, want b.txt", args["path"])
 	}

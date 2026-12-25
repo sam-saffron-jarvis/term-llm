@@ -1,12 +1,14 @@
 package memory
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+)
 
 func TestMemoryConsolidateApplyModeDefaultsToDryRun(t *testing.T) {
 	apply, err := memoryConsolidateApplyMode(false, false)
-	if err != nil {
-		t.Fatalf("memoryConsolidateApplyMode default error = %v", err)
-	}
+	must.NoErr(t, err, "memoryConsolidateApplyMode default error")
 	if apply {
 		t.Fatal("memoryConsolidateApplyMode default returned apply=true, want dry-run")
 	}
@@ -14,9 +16,7 @@ func TestMemoryConsolidateApplyModeDefaultsToDryRun(t *testing.T) {
 
 func TestMemoryConsolidateApplyModeRequiresNoDryRunConflict(t *testing.T) {
 	apply, err := memoryConsolidateApplyMode(false, true)
-	if err != nil {
-		t.Fatalf("memoryConsolidateApplyMode apply error = %v", err)
-	}
+	must.NoErr(t, err, "memoryConsolidateApplyMode apply error")
 	if !apply {
 		t.Fatal("memoryConsolidateApplyMode apply returned false")
 	}

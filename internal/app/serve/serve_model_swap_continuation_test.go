@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestFailedModelSwapPublishesUsableContinuation(t *testing.T) {
@@ -20,13 +21,9 @@ func TestFailedModelSwapPublishesUsableContinuation(t *testing.T) {
 	srv.projectsEnabled = false
 	srv.cfgRef = &config.Config{DefaultProvider: "old"}
 	sess := &session.Session{ID: session.NewID(), Provider: "old", ProviderKey: "old", Model: "old-model", Mode: session.ModeChat, CompactionSeq: -1}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	for _, msg := range []core.Message{core.UserText("original question"), core.AssistantText("original answer")} {
-		if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)))
 	}
 	makeRuntime := func(key, model string, provider *mockprovider.MockProvider) *serveRuntime {
 		rt := &serveRuntime{provider: provider, providerKey: key, defaultModel: model, engine: engine.NewEngine(provider, nil), store: store}
@@ -48,14 +45,10 @@ func TestFailedModelSwapPublishesUsableContinuation(t *testing.T) {
 	}
 	input := []core.Message{core.UserText("switch to bad model")}
 	exec, err := srv.beginResponseModelSwap(ctx, sess.ID, responseModelSwapPlan{enabled: true, previousProvider: "old", previousModel: "old-model", requestedProvider: "bad", requestedModel: "bad-model"}, input)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(exec.markRolledBack)
 	run, err := srv.startResponseRun(candidate, true, false, input, core.Request{SessionID: sess.ID, Model: "bad-model"}, sess.ID, startResponseRunOptions{uiSession: true, modelSwap: exec})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { srv.responseRuns.Close() })
 	select {
 	case <-run.settled:

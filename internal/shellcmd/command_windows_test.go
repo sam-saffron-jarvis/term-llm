@@ -72,7 +72,7 @@ func TestDefaultPowerShellCommandContext(t *testing.T) {
 	if base != "powershell.exe" && base != "pwsh.exe" {
 		t.Skipf("default PowerShell unavailable: %s", base)
 	}
-	out, err := CommandContext(context.Background(), `Write-Output 'default-shell-ok'`).CombinedOutput()
+	out, err := CommandContextFor(context.Background(), Path(), `Write-Output 'default-shell-ok'`).CombinedOutput()
 	if err != nil {
 		t.Fatalf("PowerShell command: %v (%s)", err, out)
 	}

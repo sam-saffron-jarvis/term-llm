@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/term-llm/term-llm/internal/image"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestShouldUseImageSpinner(t *testing.T) {
@@ -110,9 +111,7 @@ func TestRunImageWithSpinnerUsesDirectGenerationWhenNonInteractive(t *testing.T)
 		calls++
 		return want, nil
 	}, "Generating image")
-	if err != nil {
-		t.Fatalf("runImageWithSpinner() error = %v", err)
-	}
+	must.NoErr(t, err, "runImageWithSpinner() error")
 	if got != want {
 		t.Fatalf("runImageWithSpinner() result = %p, want %p", got, want)
 	}
@@ -147,9 +146,7 @@ func TestRunImageWithSpinnerFallsBackWhenTTYUnavailable(t *testing.T) {
 	got, err := runImageWithSpinner(context.Background(), nil, func(context.Context) (*image.ImageResult, error) {
 		return want, nil
 	}, "Generating image")
-	if err != nil {
-		t.Fatalf("runImageWithSpinner() error = %v", err)
-	}
+	must.NoErr(t, err, "runImageWithSpinner() error")
 	if got != want {
 		t.Fatalf("runImageWithSpinner() result = %p, want %p", got, want)
 	}

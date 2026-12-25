@@ -7,6 +7,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/agents"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMCPPolicyLegacyYAMLNamesCannotAcquireTrustedIdentity(t *testing.T) {
@@ -19,41 +20,27 @@ func TestMCPPolicyLegacyYAMLNamesCannotAcquireTrustedIdentity(t *testing.T) {
 			}
 			if kind != "builtin" {
 				root, err := agents.GetUserAgentsDir()
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				dir := filepath.Join(root, name)
-				if err := os.MkdirAll(dir, 0700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: "+name+"\n"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(dir, 0700))
+				must.NoErr(t, os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: "+name+"\n"), 0600))
 			}
 			search := t.TempDir()
 			dir := filepath.Join(search, "helper")
-			if err := os.MkdirAll(dir, 0700); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(dir, 0700))
 			path := filepath.Join(dir, "agent.yaml")
 			if kind == "unreadable" {
-				if err := os.Mkdir(path, 0700); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Mkdir(path, 0700))
 			} else {
 				body := "name: " + name + "\n"
 				if kind == "malformed" {
 					body = "name: [broken"
 				}
-				if err := os.WriteFile(path, []byte(body), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(path, []byte(body), 0600))
 			}
 			cfg := &config.Config{Agents: config.AgentsConfig{UseBuiltin: true, SearchPaths: []string{search}}}
 			fresh, err := LoadAgent(name, cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if agents.PolicyIdentity(fresh) != name {
 				t.Fatal("fixture must resolve trusted registry name")
 			}

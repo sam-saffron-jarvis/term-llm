@@ -10,6 +10,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/skills"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func skillsCommandTestModel(t *testing.T, altScreen bool) *Model {
@@ -223,9 +224,7 @@ func TestRefusedSkillTurnLeavesNoInstructionsOrToolFilter(t *testing.T) {
 	updated, _ := m.ExecuteCommand("/locked internal/config")
 	m = updated.(*Model)
 	stored, err := store.GetMessages(context.Background(), m.SessionID(), 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if m.streaming || len(m.messages) != 1 || len(stored) != 1 || !strings.Contains(m.footerMessage, "another process") {
 		t.Fatalf("refused turn: streaming=%v memory=%d stored=%d footer=%q", m.streaming, len(m.messages), len(stored), m.footerMessage)
 	}

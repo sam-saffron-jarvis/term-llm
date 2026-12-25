@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/openaiapi"
 	"github.com/term-llm/term-llm/internal/providerhttp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestOpenAIProviderEmbedRequestAndResponse(t *testing.T) {
@@ -23,24 +24,19 @@ func TestOpenAIProviderEmbedRequestAndResponse(t *testing.T) {
 		if auth := r.Header.Get("Authorization"); auth != "Bearer test-key" {
 			t.Fatalf("authorization = %q", auth)
 		}
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"object":"list","model":"text-embedding-3-small","data":[{"object":"embedding","index":0,"embedding":[0.1,0.2]},{"object":"embedding","index":1,"embedding":[0.3,0.4]}],"usage":{"prompt_tokens":6,"total_tokens":6}}`))
 	}))
 	defer server.Close()
 
-	provider := NewOpenAIProvider("test-key")
-	provider.endpoint = openaiapi.Endpoint{BaseURL: server.URL + "/v1"}
+	provider := NewOpenAIProviderWithEndpoint("test-key", openaiapi.Endpoint{BaseURL: server.URL + "/v1"})
 	result, err := provider.Embed(context.Background(), EmbedRequest{
 		Texts:      []string{"alpha", "beta"},
 		Model:      "text-embedding-3-small",
 		Dimensions: 2,
 	})
-	if err != nil {
-		t.Fatalf("Embed: %v", err)
-	}
+	must.NoErr(t, err, "Embed")
 
 	wantReq := map[string]any{
 		"model":           "text-embedding-3-small",
@@ -65,19 +61,14 @@ func TestOpenAIProviderEmbedRequestAndResponse(t *testing.T) {
 func TestOpenAIProviderEmbedOmitsZeroDimensions(t *testing.T) {
 	var got map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 		_, _ = w.Write([]byte(`{"model":"m","data":[]}`))
 	}))
 	defer server.Close()
 
-	provider := NewOpenAIProvider("test-key")
-	provider.endpoint = openaiapi.Endpoint{BaseURL: server.URL}
+	provider := NewOpenAIProviderWithEndpoint("test-key", openaiapi.Endpoint{BaseURL: server.URL})
 	result, err := provider.Embed(context.Background(), EmbedRequest{Texts: []string{"x"}})
-	if err != nil {
-		t.Fatalf("Embed: %v", err)
-	}
+	must.NoErr(t, err, "Embed")
 	if _, ok := got["dimensions"]; ok {
 		t.Fatalf("dimensions should be omitted: %#v", got)
 	}
@@ -97,8 +88,7 @@ func TestOpenAIProviderEmbedReturnsStatusError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	provider := NewOpenAIProvider("bad-key")
-	provider.endpoint = openaiapi.Endpoint{BaseURL: server.URL}
+	provider := NewOpenAIProviderWithEndpoint("bad-key", openaiapi.Endpoint{BaseURL: server.URL})
 	_, err := provider.Embed(context.Background(), EmbedRequest{Texts: []string{"x"}})
 	var statusErr *providerhttp.StatusError
 	if !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusUnauthorized {
@@ -119,9 +109,7 @@ func TestOpenAIProviderEmbedSendsOrganizationAndProject(t *testing.T) {
 	defer server.Close()
 
 	provider := NewOpenAIProviderWithEndpoint("test-key", openaiapi.Endpoint{BaseURL: server.URL + "/proxy/v1", Headers: map[string]string{"OpenAI-Organization": "org-1", "OpenAI-Project": "proj-1", "Authorization": "Bearer other", "Content-Type": "text/plain"}})
-	if _, err := provider.Embed(context.Background(), EmbedRequest{Texts: []string{"x"}}); err != nil {
-		t.Fatalf("Embed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(provider.Embed(context.Background(), EmbedRequest{Texts: []string{"x"}})), "Embed")
 	if gotPath != "/proxy/v1/embeddings" || gotOrg != "org-1" || gotProject != "proj-1" || gotAuth != "Bearer test-key" || gotType != "application/json" {
 		t.Fatalf("path/org/project/auth/type = %q/%q/%q/%q/%q", gotPath, gotOrg, gotProject, gotAuth, gotType)
 	}
@@ -137,9 +125,7 @@ func TestNewEmbeddingProviderOpenAIUsesSharedEndpoint(t *testing.T) {
 	}}
 	cfg.Embed.OpenAI.APIKey = "embed-key"
 	provider, err := NewEmbeddingProvider(cfg, "openai")
-	if err != nil {
-		t.Fatalf("NewEmbeddingProvider: %v", err)
-	}
+	must.NoErr(t, err, "NewEmbeddingProvider")
 	openai, ok := provider.(*OpenAIProvider)
 	if !ok {
 		t.Fatalf("provider type = %T", provider)

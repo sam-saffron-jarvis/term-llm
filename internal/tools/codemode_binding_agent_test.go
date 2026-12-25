@@ -10,6 +10,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools/agentwait"
 )
 
@@ -58,18 +59,14 @@ func newAgentBindingRegistry(t *testing.T, enabled ...string) *ToolManager {
 	cfg := DefaultToolConfig()
 	cfg.Enabled = enabled
 	manager, err := NewToolManager(&cfg, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return manager
 }
 
 func captureBindingAuthority(t *testing.T, registry *LocalToolRegistry, sessionID string, names []string) core.CodeModeAuthority {
 	t.Helper()
 	authority, err := registry.captureCodeModeAuthority(context.Background(), core.CodeModeCellRef{SessionID: sessionID, CellID: "cell", Ctx: context.Background()}, names, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return authority
 }
 
@@ -211,9 +208,7 @@ func TestCodeModeAgentAuthorityPinsRunnerAndDepthAcrossHostRewiring(t *testing.T
 		t.Fatalf("nested spawn depth = %d, want pinned depth 1", depth)
 	}
 	close(first.release)
-	if err := live.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, live.Shutdown(context.Background()))
 	_ = spawned
 }
 
@@ -224,9 +219,7 @@ func TestCodeModeBindingsFailClosedPerToolWithoutConfiguredService(t *testing.T)
 	cfg := DefaultToolConfig()
 	cfg.Enabled = []string{SpawnAgentToolName, ReadFileToolName}
 	manager, err := NewToolManager(&cfg, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	registry := manager.Registry
 	registry.mu.Lock()
 	registry.tools[WaitAgentToolName] = &agentControlTool{name: WaitAgentToolName}
@@ -254,9 +247,7 @@ func TestCodeModeBindingsFailClosedPerToolWithoutConfiguredService(t *testing.T)
 	cfg = DefaultToolConfig()
 	cfg.Enabled = []string{UpdatePlanToolName}
 	manager, err = NewToolManager(&cfg, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	registry = manager.Registry
 	registry.mu.Lock()
 	registry.tools[UpdatePlanToolName] = struct{ core.Tool }{Tool: registry.tools[UpdatePlanToolName]}
@@ -277,9 +268,7 @@ func TestCodeModeUpdatePlanAuthoritySharesConfiguredController(t *testing.T) {
 	cfg := DefaultToolConfig()
 	cfg.Enabled = []string{UpdatePlanToolName}
 	manager, err := NewToolManager(&cfg, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	registry := manager.Registry
 	live, ok := registry.Get(UpdatePlanToolName)
 	if !ok {

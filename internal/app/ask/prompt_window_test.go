@@ -16,7 +16,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
-	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func setupAskPromptWindowEnv(t *testing.T) (dbPath, workspace, agentDir, recentPath string) {
@@ -30,9 +31,7 @@ func setupAskPromptWindowEnv(t *testing.T) (dbPath, workspace, agentDir, recentP
 	workspace = filepath.Join(root, "project")
 	dbPath = filepath.Join(root, "sessions.db")
 	for _, dir := range []string{memDir, workspace} {
-		if err := os.MkdirAll(dir, 0755); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(dir, 0755))
 	}
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", xdg)
@@ -40,20 +39,12 @@ func setupAskPromptWindowEnv(t *testing.T) (dbPath, workspace, agentDir, recentP
 	t.Chdir(workspace)
 
 	cfgYAML := fmt.Sprintf("default_provider: mock\nproviders:\n  mock:\n    model: mock-model\nsessions:\n  enabled: true\n  path: %q\nskills:\n  enabled: false\n", dbPath)
-	if err := os.WriteFile(filepath.Join(cfgDir, "config.yaml"), []byte(cfgYAML), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(cfgDir, "config.yaml"), []byte(cfgYAML), 0644))
 	agentYAML := "name: probe\ndescription: probe\nagents_md: \"false\"\nskills: \"none\"\ntools:\n  enabled: [read_file, shell]\n"
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(agentYAML), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "system.md"), []byte("IDENTITY_A\n{{file:memory/recent.md}}\nPOLICY_A"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(agentYAML), 0644))
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "system.md"), []byte("IDENTITY_A\n{{file:memory/recent.md}}\nPOLICY_A"), 0644))
 	recentPath = filepath.Join(memDir, "recent.md")
-	if err := os.WriteFile(recentPath, []byte("RECENT_A"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(recentPath, []byte("RECENT_A"), 0644))
 	return dbPath, workspace, agentDir, recentPath
 }
 
@@ -92,7 +83,7 @@ func TestAskPromptWindowColdResumeBrokenIncludeLiveRevocationAndOverrides(t *tes
 		if err := Run(ctx, []string{"hello"}, opts, deps); err != nil {
 			t.Fatalf("ask.Run(%+v): %v\n%s", opts, err, out.String())
 		}
-		store := testutil.NewSessionInputStore(t, dbPath)
+		store := sessiontest.Open(t, dbPath)
 		cur, err := store.GetCurrent(ctx)
 		if err != nil || cur == nil {
 			t.Fatalf("GetCurrent: %+v %v", cur, err)
@@ -111,25 +102,14 @@ func TestAskPromptWindowColdResumeBrokenIncludeLiveRevocationAndOverrides(t *tes
 	}
 
 	// Seed provider state and record transcript_rev to prove no-op resume protects both.
-	store := testutil.NewSessionInputStore(t, dbPath)
-	stateStore := store.(session.ProviderStateStore)
-	if err := stateStore.SaveProviderState(ctx, sid, "mock", []byte("warm-checkpoint")); err != nil {
-		t.Fatal(err)
-	}
+	store := sessiontest.Open(t, dbPath)
+	must.NoErr(t, store.SaveProviderState(ctx, sid, "mock", []byte("warm-checkpoint")))
 
 	// Edit system.md to include a broken cyclic include (and delete recent.md).
-	if err := os.WriteFile(filepath.Join(agentDir, "cycle_a.md"), []byte("{{file:cycle_b.md}}"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "cycle_b.md"), []byte("{{file:cycle_a.md}}"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "system.md"), []byte("IDENTITY_B\n{{file:cycle_a.md}}\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(recentPath); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "cycle_a.md"), []byte("{{file:cycle_b.md}}"), 0644))
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "cycle_b.md"), []byte("{{file:cycle_a.md}}"), 0644))
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "system.md"), []byte("IDENTITY_B\n{{file:cycle_a.md}}\n"), 0644))
+	must.NoErr(t, os.Remove(recentPath))
 
 	// Prove a fresh ask.Run genuinely fails when expanding the cyclic include.
 	{
@@ -151,15 +131,13 @@ func TestAskPromptWindowColdResumeBrokenIncludeLiveRevocationAndOverrides(t *tes
 	if got := extractSystemPrompts(p2.Requests[0]); len(got) != 1 || got[0] != wantInitial {
 		t.Fatalf("cold resume prompt = %q, want frozen %q", got, wantInitial)
 	}
-	if blob, err := stateStore.LoadProviderState(ctx, sid, "mock"); err != nil || string(blob) != "warm-checkpoint" {
+	if blob, err := store.LoadProviderState(ctx, sid, "mock"); err != nil || string(blob) != "warm-checkpoint" {
 		t.Fatalf("no-op cold resume cleared provider state: %q %v", blob, err)
 	}
 
 	// Revoke shell from agent.yaml; cold resume must enforce live revocation while keeping frozen prompt.
 	revokedYAML := "name: probe\ndescription: probe\nagents_md: \"false\"\nskills: \"none\"\ntools:\n  enabled: [read_file]\n"
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(revokedYAML), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(revokedYAML), 0644))
 	p3, _ := runTurn(Options{Resume: sid, Changed: FlagState{Resume: true}})
 	if got := extractSystemPrompts(p3.Requests[0]); len(got) != 1 || got[0] != wantInitial {
 		t.Fatalf("revocation resume mutated prompt = %q, want %q", got, wantInitial)
@@ -202,25 +180,16 @@ func TestAskPromptWindowColdResumeBrokenIncludeLiveRevocationAndOverrides(t *tes
 
 func TestAskCompactionRerendersPromptAndRetainsOnRenderOrCommitFailure(t *testing.T) {
 	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store := testutil.NewSessionInputStore(t, dbPath)
+	store := sessiontest.New(t)
 	t.Cleanup(appserve.SwapProcessSessionInputs(appserve.NewSessionInputCoordinator()))
 
 	sess := &session.Session{ID: session.NewID(), Agent: "probe", CWD: t.TempDir(), Provider: "mock", Model: "mock-model", Mode: session.ModeAsk}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	binding := appserve.InputBinding(sess.Agent, sess.CWD)
 	normBinding := session.NormalizePromptWindowBinding(binding.Agent, binding.Dir)
-	if _, err := session.PinPromptWindow(ctx, store, sess.ID, "OLD_PROMPT", normBinding, true); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.SystemText("OLD_PROMPT"), 0)); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("u1"), 1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(session.PinPromptWindow(ctx, store, sess.ID, "OLD_PROMPT", normBinding, true)))
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.SystemText("OLD_PROMPT"), 0)))
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("u1"), 1)))
 
 	// 1. Successful re-render updates DB atomically, mutates CompactionResult for active loop, and updates coordinator.
 	currentPrompt := "OLD_PROMPT"
@@ -241,9 +210,7 @@ func TestAskCompactionRerendersPromptAndRetainsOnRenderOrCommitFailure(t *testin
 	res := &engine.CompactionResult{
 		NewMessages: []core.Message{core.SystemText("OLD_PROMPT"), core.UserText("[Context Compaction]\nsummary")},
 	}
-	if err := cb(ctx, res); err != nil {
-		t.Fatalf("compaction callback: %v", err)
-	}
+	must.NoErr(t, cb(ctx, res), "compaction callback")
 	if res.NextSystemPrompt == nil || *res.NextSystemPrompt != "NEW_PROMPT_AFTER_COMPACT" {
 		t.Fatalf("result.NextSystemPrompt = %v, want NEW_PROMPT_AFTER_COMPACT", res.NextSystemPrompt)
 	}
@@ -264,9 +231,7 @@ func TestAskCompactionRerendersPromptAndRetainsOnRenderOrCommitFailure(t *testin
 	res2 := &engine.CompactionResult{
 		NewMessages: []core.Message{core.SystemText("NEW_PROMPT_AFTER_COMPACT"), core.UserText("[Context Compaction]\nsummary 2")},
 	}
-	if err := cb(ctx, res2); err != nil {
-		t.Fatalf("compaction should succeed retaining old prompt on render error: %v", err)
-	}
+	must.NoErr(t, cb(ctx, res2), "compaction should succeed retaining old prompt on render error")
 	if !strings.Contains(stderr.String(), "broken include") {
 		t.Fatalf("expected warning on render failure, got %q", stderr.String())
 	}

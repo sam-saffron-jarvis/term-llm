@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/app/proxy/providerplan"
 	"github.com/term-llm/term-llm/internal/app/proxy/routeconfig"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func assertPlanActualUnchanged(t *testing.T, m pricing.Money, kind string) {
@@ -207,9 +208,7 @@ func TestMoneyPlanAPIEquivalentSummarySeparateFromSpending(t *testing.T) {
 	rows := []moneytimeline.MoneyRecord{{Started: now, Money: plan}, {Started: now, Money: partial}, {Started: now, Money: pricing.Money{Billing: "plan", Kind: "included"}}, {Started: now, Money: charged}}
 	settings := routeconfig.MoneySettings{Budget: &routeconfig.MoneyBudget{Currency: "USD", LimitMicros: 10000}}
 	summary, err := BuildMoneySummary(now, settings, rows)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, p := range []MoneyPeriod{summary.Month, summary.Today, summary.Devices[0].Period, summary.Apps[0].Period, summary.Providers[0].Period} {
 		if len(p.Totals) != 1 || p.Totals[0].Total != 123 || p.Totals[0].Charged != 123 || p.Totals[0].Estimated != 0 || p.APIEquivalentCovered != 2 || p.APIEquivalentUnpriced != 1 {
 			t.Fatalf("mixed actual/hypothetical accounting: %+v", p)

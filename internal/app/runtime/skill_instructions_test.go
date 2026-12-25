@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestInstructionOnlySkillPreloads(t *testing.T) {
@@ -16,12 +17,8 @@ func TestInstructionOnlySkillPreloads(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
 	t.Setenv("CODEX_HOME", filepath.Join(root, "codex"))
 	dir := filepath.Join(root, "config", "term-llm", "skills", "helper")
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: helper\ndescription: Example\n---\nUnique helper instructions."), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0755))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: helper\ndescription: Example\n---\nUnique helper instructions."), 0644))
 	cfg := &config.SkillsConfig{Enabled: true, AutoInvoke: true, AlwaysEnabled: []string{"helper"}}
 	for _, flag := range []string{"", "all", "*", "none", "helper", "helper,+"} {
 		t.Run(flag, func(t *testing.T) {

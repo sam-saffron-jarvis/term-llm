@@ -6,6 +6,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestResponseRunSnapshotRecoversModelSwapProgress(t *testing.T) {
@@ -83,9 +84,7 @@ func TestResponseRunModelSwapProgressSnapshotMetadata(t *testing.T) {
 				t.Fatalf("snapshot runtime identity = %#v, want %s/%s/%q", snapshot, tc.provider, tc.model, tc.effort)
 			}
 			if tc.stage == "failed" {
-				if _, err := run.fail(map[string]any{"response": map[string]any{"model": "target-model"}}, "invalid_request_error", "swap failed"); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(run.fail(map[string]any{"response": map[string]any{"model": "target-model"}}, "invalid_request_error", "swap failed")))
 				snapshot = run.snapshot()
 				if snapshot["status"] != "failed" || snapshot["provider"] != tc.provider || snapshot["model"] != tc.model || snapshot["reasoning_effort"] != tc.effort {
 					t.Fatalf("failed snapshot lost rolled-back identity: %#v", snapshot)

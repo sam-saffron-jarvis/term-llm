@@ -13,7 +13,6 @@ import (
 
 	"github.com/term-llm/term-llm/internal/formatutil"
 	"github.com/term-llm/term-llm/internal/llm/core"
-	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/tools/agentdto"
 	"github.com/term-llm/term-llm/internal/tools/agentpolicy"
@@ -635,43 +634,11 @@ func (t *SpawnAgentTool) CancelDescendants(ctx context.Context) error {
 // Preview returns a short description of the tool call.
 func (t *SpawnAgentTool) Preview(args json.RawMessage) string { return agentwait.SpawnPreview(args) }
 
-// classifySpawnAgentError maps runner/context errors to a stable tool error type.
-func classifySpawnAgentError(err error, parentCtx, childCtx context.Context) ToolErrorType {
-	if engine.IsMaxTurnsExceeded(err) {
-		return ErrExecutionFailed
-	}
-	if errors.Is(err, context.DeadlineExceeded) || parentCtx.Err() == context.DeadlineExceeded || childCtx.Err() == context.DeadlineExceeded {
-		return ErrTimeout
-	}
-	return ErrExecutionFailed
-}
-
 // formatError formats an error result.
 func (t *SpawnAgentTool) formatError(errType ToolErrorType, message string) string {
 	result := SpawnAgentResult{
 		Error: message,
 		Type:  string(errType),
-	}
-	data, _ := json.Marshal(result)
-	return string(data)
-}
-
-// formatErrorWithDuration formats an error result with duration.
-func (t *SpawnAgentTool) formatErrorWithDuration(errType ToolErrorType, message string, durationMs int64) string {
-	return t.formatErrorWithPartialResult(errType, message, durationMs, SpawnAgentRunResult{})
-}
-
-// formatErrorWithPartialResult formats an error result while preserving partial subagent output/session metadata.
-func (t *SpawnAgentTool) formatErrorWithPartialResult(errType ToolErrorType, message string, durationMs int64, runResult SpawnAgentRunResult) string {
-	result := SpawnAgentResult{
-		Output:                  runResult.Output,
-		Error:                   message,
-		Type:                    string(errType),
-		Duration:                durationMs,
-		SessionID:               runResult.SessionID,
-		Interventions:           runResult.Interventions,
-		InterventionDisposition: runResult.InterventionDisposition,
-		CancelledByUser:         runResult.CancelledByUser,
 	}
 	data, _ := json.Marshal(result)
 	return string(data)

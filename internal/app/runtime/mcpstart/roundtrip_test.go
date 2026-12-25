@@ -6,6 +6,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"io"
 	"os"
 	"strings"
@@ -18,9 +19,7 @@ func TestLeafMCPSubprocessRoundTrip(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	manager, err := EnableMCPServersWithFeedback(ctx, "greeter", engine.NewEngine(nil, engine.NewToolRegistry()), io.Discard, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if manager == nil {
 		t.Fatal("missing manager")
 	}

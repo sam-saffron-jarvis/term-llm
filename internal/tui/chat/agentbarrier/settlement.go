@@ -15,12 +15,6 @@ import (
 
 const attemptTimeout = 4 * time.Second
 
-// Complete retries persistence, never provider execution. ACK requires an owned
-// lease; human suppression is generation-scoped and may outlive lease loss.
-func Complete(ctx, settlementCtx, shutdownCtx context.Context, store session.AgentRunDeliveryStore, explicitStop *atomic.Bool, events []session.AgentRun, runErr error) error {
-	return CompleteWake(ctx, settlementCtx, shutdownCtx, store, explicitStop, events, nil, runErr)
-}
-
 // CompleteWake acknowledges offered events and durable watch claims as one
 // settlement while retaining the same retry and human-stop guarantees.
 func CompleteWake(ctx, settlementCtx, shutdownCtx context.Context, store session.AgentRunDeliveryStore, explicitStop *atomic.Bool, events []session.AgentRun, watches []session.AgentWatchClaim, runErr error) error {
@@ -119,16 +113,6 @@ func suppress(ctx context.Context, store session.AgentRunDeliveryStore, parent, 
 func parentResponseID(ctx context.Context) string {
 	fence, _ := session.ResponseRunFenceFromContext(ctx)
 	return fence.ResponseID
-}
-
-// PersistNotice writes synthetic input only after run admission. allDone
-// defaults to true for the unconditional barrier notice.
-func PersistNotice(ctx context.Context, store session.Store, events []session.AgentRun, messages []core.Message, boundary *runboundary.Tracker, allDone ...bool) ([]core.Message, *session.Message, error) {
-	complete := true
-	if len(allDone) > 0 {
-		complete = allDone[0]
-	}
-	return PersistNoticeWatches(ctx, store, events, nil, messages, boundary, complete)
 }
 
 // PersistNoticeWatches also embeds compact satisfied watch metadata.

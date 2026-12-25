@@ -11,17 +11,18 @@ import (
 	"github.com/term-llm/term-llm/internal/credentials"
 	rp "github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
 	"github.com/term-llm/term-llm/internal/oauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+const chatGPTUsageURL = "https://chatgpt.com/backend-api/wham/usage"
 
 func TestFetchProviderUsageChatGPT(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if err := credentials.SaveChatGPTCredentials(&credentials.ChatGPTCredentials{
+	must.NoErr(t, credentials.SaveChatGPTCredentials(&credentials.ChatGPTCredentials{
 		AccessToken: "access-token",
 		ExpiresAt:   time.Now().Add(time.Hour).Unix(),
 		AccountID:   "account-123",
-	}); err != nil {
-		t.Fatalf("save credentials: %v", err)
-	}
+	}), "save credentials")
 
 	originalClient := httpClient
 	defer func() { httpClient = originalClient }()
@@ -55,10 +56,8 @@ func TestFetchProviderUsageChatGPT(t *testing.T) {
 		}, nil
 	})}
 
-	report, err := Fetch(context.Background(), "chatgpt")
-	if err != nil {
-		t.Fatalf("Fetch: %v", err)
-	}
+	report, err := FetchWithBaseURL(context.Background(), "chatgpt", "", "")
+	must.NoErr(t, err, "FetchWithBaseURL")
 	if report.Provider != "chatgpt" || report.Plan != "pro" {
 		t.Fatalf("report identity = %#v", report)
 	}
@@ -79,14 +78,12 @@ func TestFetchProviderUsageChatGPT(t *testing.T) {
 
 func TestFetchProviderUsageGrok(t *testing.T) {
 	isolateGrokLLMTestEnv(t)
-	if err := credentials.SaveGrokCredentials(&credentials.GrokCredentials{
+	must.NoErr(t, credentials.SaveGrokCredentials(&credentials.GrokCredentials{
 		AccessToken:  "grok-access-token",
 		RefreshToken: "grok-refresh-token",
 		ExpiresAt:    time.Now().Add(time.Hour).Unix(),
 		AccountID:    "grok-account-123",
-	}); err != nil {
-		t.Fatalf("save credentials: %v", err)
-	}
+	}), "save credentials")
 
 	originalClient := httpClient
 	defer func() { httpClient = originalClient }()
@@ -127,10 +124,8 @@ func TestFetchProviderUsageGrok(t *testing.T) {
 		}, nil
 	})}
 
-	report, err := Fetch(context.Background(), "grok")
-	if err != nil {
-		t.Fatalf("Fetch: %v", err)
-	}
+	report, err := FetchWithBaseURL(context.Background(), "grok", "", "")
+	must.NoErr(t, err, "FetchWithBaseURL")
 	if report.Provider != "grok" || len(report.Limits) != 1 {
 		t.Fatalf("report = %#v", report)
 	}
@@ -155,14 +150,12 @@ func TestFetchProviderUsageGrok(t *testing.T) {
 
 func TestFetchProviderUsageGrokRefreshesRejectedCredentials(t *testing.T) {
 	isolateGrokLLMTestEnv(t)
-	if err := credentials.SaveGrokCredentials(&credentials.GrokCredentials{
+	must.NoErr(t, credentials.SaveGrokCredentials(&credentials.GrokCredentials{
 		AccessToken:  "rejected-access",
 		RefreshToken: "old-refresh",
 		ExpiresAt:    time.Now().Add(time.Hour).Unix(),
 		AccountID:    "grok-account-123",
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 
 	originalHTTP := httpClient
 	defer func() { httpClient = originalHTTP }()
@@ -182,10 +175,8 @@ func TestFetchProviderUsageGrokRefreshesRejectedCredentials(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"config":{"creditUsagePercent":5}}`))}, nil
 	})}
 
-	report, err := Fetch(context.Background(), "grok")
-	if err != nil {
-		t.Fatal(err)
-	}
+	report, err := FetchWithBaseURL(context.Background(), "grok", "", "")
+	must.NoErr(t, err)
 	if calls != 2 || report.Limits[0].PrimaryWindow.UsedPercent != 5 {
 		t.Fatalf("calls = %d, report = %#v", calls, report)
 	}
@@ -198,12 +189,10 @@ func TestFetchProviderUsageGrokRefreshesRejectedCredentials(t *testing.T) {
 func TestFetchProviderUsageGrokRetryFailures(t *testing.T) {
 	t.Run("second unauthorized", func(t *testing.T) {
 		isolateGrokLLMTestEnv(t)
-		if err := credentials.SaveGrokCredentials(&credentials.GrokCredentials{
+		must.NoErr(t, credentials.SaveGrokCredentials(&credentials.GrokCredentials{
 			AccessToken: "rejected-access", RefreshToken: "old-refresh",
 			ExpiresAt: time.Now().Add(time.Hour).Unix(), AccountID: "grok-account-123",
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		originalHTTP := httpClient
 		defer func() { httpClient = originalHTTP }()
 		stubGrokOAuthToken(t, http.StatusOK, `{"access_token":"fresh-access","refresh_token":"fresh-refresh","expires_in":3600}`)
@@ -211,7 +200,7 @@ func TestFetchProviderUsageGrokRetryFailures(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusUnauthorized, Status: "401 Unauthorized", Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"error":"unauthorized"}`))}, nil
 		})}
 
-		_, err := Fetch(context.Background(), "grok")
+		_, err := FetchWithBaseURL(context.Background(), "grok", "", "")
 		if err == nil || !strings.Contains(err.Error(), "remained unauthorized") || !strings.Contains(err.Error(), "auth login grok") {
 			t.Fatalf("error = %v", err)
 		}
@@ -219,12 +208,10 @@ func TestFetchProviderUsageGrokRetryFailures(t *testing.T) {
 
 	t.Run("refresh rejected", func(t *testing.T) {
 		isolateGrokLLMTestEnv(t)
-		if err := credentials.SaveGrokCredentials(&credentials.GrokCredentials{
+		must.NoErr(t, credentials.SaveGrokCredentials(&credentials.GrokCredentials{
 			AccessToken: "rejected-access", RefreshToken: "invalid-refresh",
 			ExpiresAt: time.Now().Add(time.Hour).Unix(), AccountID: "grok-account-123",
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		originalHTTP := httpClient
 		defer func() { httpClient = originalHTTP }()
 		stubGrokOAuthToken(t, http.StatusBadRequest, `{"error":"invalid_grant"}`)
@@ -232,7 +219,7 @@ func TestFetchProviderUsageGrokRetryFailures(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusUnauthorized, Status: "401 Unauthorized", Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"error":"expired"}`))}, nil
 		})}
 
-		_, err := Fetch(context.Background(), "grok")
+		_, err := FetchWithBaseURL(context.Background(), "grok", "", "")
 		if err == nil || !strings.Contains(err.Error(), "refresh rejected") || !strings.Contains(err.Error(), "auth login grok") {
 			t.Fatalf("error = %v", err)
 		}
@@ -265,9 +252,7 @@ func TestNormalizeGrokProviderUsageSupportsOmittedZeroPercentAndLegacyShape(t *t
 			},
 			PrepaidBalance: &grokUsageCent{},
 		}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		window := report.Limits[0].PrimaryWindow
 		if window.UsedPercent != 0 || window.DurationMinutes != 10080 || window.ResetsAt.IsZero() {
 			t.Fatalf("window = %#v", window)
@@ -283,9 +268,7 @@ func TestNormalizeGrokProviderUsageSupportsOmittedZeroPercentAndLegacyShape(t *t
 			CreditUsagePercent: &percent,
 			CurrentPeriod:      &grokUsagePeriod{Type: "USAGE_PERIOD_TYPE_WEEKLY"},
 		}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		limit := report.Limits[0]
 		if limit.PrimaryWindow.UsedPercent != 130 || !limit.LimitReached || limit.Allowed {
 			t.Fatalf("limit = %#v", limit)
@@ -299,9 +282,7 @@ func TestNormalizeGrokProviderUsageSupportsOmittedZeroPercentAndLegacyShape(t *t
 			OnDemandCap:        &grokUsageCent{Val: -5000},
 			OnDemandUsed:       &grokUsageCent{Val: -300},
 		}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		limit := report.Limits[0]
 		if !limit.Allowed || limit.LimitReached {
 			t.Fatalf("limit = %#v", limit)
@@ -319,9 +300,7 @@ func TestNormalizeGrokProviderUsageSupportsOmittedZeroPercentAndLegacyShape(t *t
 			BillingPeriodStart: "2026-08-01T00:00:00Z",
 			BillingPeriodEnd:   "2026-09-01T00:00:00Z",
 		}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		window := report.Limits[0].PrimaryWindow
 		if window.DurationMinutes != 7*24*60 || !window.ResetsAt.Equal(time.Date(2026, 9, 2, 0, 0, 0, 0, time.UTC)) {
 			t.Fatalf("window = %#v", window)
@@ -336,9 +315,7 @@ func TestNormalizeGrokProviderUsageSupportsOmittedZeroPercentAndLegacyShape(t *t
 			BillingPeriodStart: "2026-08-01T00:00:00Z",
 			BillingPeriodEnd:   "2026-09-01T00:00:00Z",
 		}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		window := report.Limits[0].PrimaryWindow
 		if window.DurationMinutes != 7*24*60 || !window.ResetsAt.IsZero() {
 			t.Fatalf("window = %#v", window)
@@ -352,9 +329,7 @@ func TestNormalizeGrokProviderUsageSupportsOmittedZeroPercentAndLegacyShape(t *t
 			BillingPeriodStart: "2026-08-01T00:00:00Z",
 			BillingPeriodEnd:   "2026-09-01T00:00:00Z",
 		}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		limit := report.Limits[0]
 		if limit.Name != "Monthly limit" || limit.PrimaryWindow.Label != "Monthly window" || limit.PrimaryWindow.UsedPercent != 25 || limit.PrimaryWindow.DurationMinutes != 31*24*60 {
 			t.Fatalf("limit = %#v", limit)
@@ -377,7 +352,7 @@ func TestFormatProviderUsageGrokCredits(t *testing.T) {
 			},
 		}},
 	}
-	formatted := Format(report, now)
+	formatted := FormatWithOptions(report, now, FormatOptions{})
 	for _, want := range []string{"Grok", "$12.50 credits", "Weekly limit", "43% used", "Resets in 4d"} {
 		if !strings.Contains(formatted, want) {
 			t.Fatalf("formatted Grok usage missing %q:\n%s", want, formatted)
@@ -415,10 +390,8 @@ func TestFetchProviderUsageOpenCodeGo(t *testing.T) {
 		}, nil
 	})}
 
-	report, err := FetchWithAPIKey(context.Background(), "opencode-go", " go-key ")
-	if err != nil {
-		t.Fatalf("FetchWithAPIKey: %v", err)
-	}
+	report, err := FetchWithBaseURL(context.Background(), "opencode-go", " go-key ", "")
+	must.NoErr(t, err, "FetchWithBaseURL")
 	if report.Provider != "opencode-go" || report.Source != "" || len(report.Limits) != 3 {
 		t.Fatalf("report = %#v", report)
 	}
@@ -439,7 +412,7 @@ func TestFetchProviderUsageOpenCodeGo(t *testing.T) {
 
 func TestFetchProviderUsageOpenCodeGoRequiresAPIKey(t *testing.T) {
 	t.Setenv("OPENCODE_API_KEY", "")
-	_, err := Fetch(context.Background(), "opencode-go")
+	_, err := FetchWithBaseURL(context.Background(), "opencode-go", "", "")
 	if err == nil || !strings.Contains(err.Error(), "OPENCODE_API_KEY") {
 		t.Fatalf("error = %v", err)
 	}
@@ -466,7 +439,7 @@ func TestFormatProviderUsage(t *testing.T) {
 		}},
 	}
 
-	got := Format(report, now)
+	got := FormatWithOptions(report, now, FormatOptions{})
 	for _, want := range []string{
 		"ChatGPT Codex",
 		"Plus plan",
@@ -503,7 +476,7 @@ func TestFormatProviderUsageProjectionMarkerAndWarning(t *testing.T) {
 		},
 	}
 
-	got := Format(report, now)
+	got := FormatWithOptions(report, now, FormatOptions{})
 	for _, want := range []string{
 		"██████████████░│░░░░░░  64% used",
 		"Resets in 2d · Projected: ~89%",
@@ -526,7 +499,7 @@ func TestFormatProviderUsageSuppressesUnreliableProjections(t *testing.T) {
 		},
 	}
 
-	got := Format(report, now)
+	got := FormatWithOptions(report, now, FormatOptions{})
 	if strings.Contains(got, "Projected:") || strings.Contains(got, "│") {
 		t.Fatalf("unreliable projection should be suppressed:\n%s", got)
 	}
@@ -566,7 +539,7 @@ func TestFormatProviderUsageASCIIAndNarrowFallback(t *testing.T) {
 }
 
 func TestFetchProviderUsageRejectsUnsupportedProvider(t *testing.T) {
-	_, err := Fetch(context.Background(), "openai")
+	_, err := FetchWithBaseURL(context.Background(), "openai", "", "")
 	if err == nil || !strings.Contains(err.Error(), "not supported") {
 		t.Fatalf("error = %v", err)
 	}

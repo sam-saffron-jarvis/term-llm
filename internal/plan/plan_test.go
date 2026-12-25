@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestParseAndValidateSnapshot(t *testing.T) {
@@ -34,9 +35,7 @@ func TestParseAndValidateSnapshot(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("Parse() error = %v", err)
-			}
+			must.NoErr(t, err, "Parse() error")
 			if got.Plan == nil {
 				t.Fatal("Parse() returned nil plan")
 			}
@@ -49,9 +48,7 @@ func TestParseAndValidateSnapshot(t *testing.T) {
 
 func TestParseUsesUnicodeCodePointLimits(t *testing.T) {
 	valid := strings.Repeat("🙂", MaxStepRunes)
-	if _, err := Parse(json.RawMessage(`{"plan":[{"step":"` + valid + `","status":"pending"}]}`)); err != nil {
-		t.Fatalf("valid Unicode length rejected: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(Parse(json.RawMessage(`{"plan":[{"step":"`+valid+`","status":"pending"}]}`))), "valid Unicode length rejected")
 	tooLong := valid + "🙂"
 	if _, err := Parse(json.RawMessage(`{"plan":[{"step":"` + tooLong + `","status":"pending"}]}`)); err == nil {
 		t.Fatal("oversized Unicode step accepted")

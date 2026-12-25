@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -57,9 +58,7 @@ func TestExecutionRendererInterruptionStopsOutstandingRunWithLiveContext(t *test
 	exec.session = &session.Session{ID: "renderer-interrupt"}
 
 	result, err := exec.run()
-	if err != nil {
-		t.Fatalf("run() error = %v, want nil", err)
-	}
+	must.NoErr(t, err, "run() error")
 	if !result.interrupted {
 		t.Fatal("result.interrupted = false, want explicit renderer interruption")
 	}

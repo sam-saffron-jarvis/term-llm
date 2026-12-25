@@ -14,6 +14,7 @@ import (
 	"github.com/term-llm/term-llm/internal/classify"
 	"github.com/term-llm/term-llm/internal/classify/backends"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/ui"
 )
@@ -53,28 +54,20 @@ func TestGuardianClassifySetupAndConfidenceBreaker(t *testing.T) {
 		return stub, nil
 	}
 	policyPath := filepath.Join(t.TempDir(), "policy.md")
-	if err := os.WriteFile(policyPath, []byte("custom guardian policy"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(policyPath, []byte("custom guardian policy"), 0600))
 	cfg := &config.Config{Guardian: config.GuardianConfig{Backend: "classify", PolicyPath: policyPath, TimeoutSeconds: 2, Classify: config.GuardianClassifyConfig{MinConfidence: 0.5}}, Classify: config.ClassifyConfig{DefaultProvider: "alias", Providers: map[string]config.ClassifyProviderConfig{"alias": {Type: "typesafe", APIKey: "test-key", BaseURL: "http://localhost:1234", TimeoutSeconds: 3}}}}
 	mgr := tools.NewApprovalManager(tools.NewToolPermissions())
 	defer mgr.Close()
-	if err := ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}))
 	if factories != 1 || stub.calls != 0 {
 		t.Fatal("setup must eagerly resolve without classifying")
 	}
 	path := filepath.Join(t.TempDir(), "unapproved")
-	if err := os.WriteFile(path, []byte("data"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("data"), 0600))
 	// Exercise Guardian classification, not the symlink-escape guard when the
 	// platform's temporary directory itself is a symlink (for example /var).
 	path, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var events []tools.GuardianEvent
 	mgr.GuardianEventFunc = func(e tools.GuardianEvent) { events = append(events, e) }
 	for i := 0; i < 3; i++ {
@@ -90,9 +83,7 @@ func TestGuardianClassifySetupAndConfidenceBreaker(t *testing.T) {
 		t.Fatalf("events: %+v", events)
 	}
 	var state map[string]any
-	if err := json.Unmarshal(stub.state, &state); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(stub.state, &state))
 	if !strings.Contains(state["policy"].(string), "custom guardian policy") {
 		t.Fatal("policy missing")
 	}
@@ -151,9 +142,7 @@ func TestGuardianClassifyOversizeFailsClosedWithoutCallingProvider(t *testing.T)
 	}
 	mgr := tools.NewApprovalManager(tools.NewToolPermissions())
 	defer mgr.Close()
-	if err := ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}))
 	var events []tools.GuardianEvent
 	mgr.GuardianEventFunc = func(event tools.GuardianEvent) { events = append(events, event) }
 	for i := 0; i < 3; i++ {
@@ -186,9 +175,7 @@ func TestGuardianClassifyLongHistoryStillReviewsShell(t *testing.T) {
 	}
 	mgr := tools.NewApprovalManager(tools.NewToolPermissions())
 	defer mgr.Close()
-	if err := ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}))
 	transcript := []tools.TranscriptEntry{
 		{Role: "parent_user", Text: strings.Repeat("Earlier parent task context. ", 3000)},
 		{Role: "user", Text: "Run the local regression test once more."},
@@ -215,9 +202,7 @@ func TestGuardianClassifyWiringPreservesActions(t *testing.T) {
 	cfg := &config.Config{Guardian: config.GuardianConfig{Backend: "classify", TimeoutSeconds: 2, Classify: config.GuardianClassifyConfig{MinConfidence: 0.5}}, Classify: config.ClassifyConfig{Providers: map[string]config.ClassifyProviderConfig{"typesafe": {APIKey: "test-key"}}}}
 	mgr := tools.NewApprovalManager(nil)
 	defer mgr.Close()
-	if err := installGuardianReviewerCallbacks(cfg, mgr, true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, installGuardianReviewerCallbacks(cfg, mgr, true))
 	for _, req := range []tools.PolicyReviewRequest{
 		{Command: "echo exact", WorkDir: "/workspace", ApprovalScope: "shared_shell"},
 		{ToolName: "read_file", Path: "/workspace/file"},
@@ -235,9 +220,7 @@ func TestGuardianClassifyWiringPreservesActions(t *testing.T) {
 			ApprovalContext string           `json:"approval_context"`
 			Transcript      []map[string]any `json:"transcript"`
 		}
-		if err := json.Unmarshal(stub.state, &state); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(stub.state, &state))
 		for key, want := range map[string]any{"command": req.Command, "workdir": req.WorkDir, "tool": req.ToolName, "path": req.Path, "selector": req.Selector, "is_write": req.IsWrite, "is_directory": req.IsDirectory, "workspace_access": req.WorkspaceAccess, "reason": req.Reason, "scope_id": req.ScopeID, "approval_scope": req.ApprovalScope} {
 			if state.Action[key] != want {
 				t.Fatalf("%s = %v, want %v", key, state.Action[key], want)

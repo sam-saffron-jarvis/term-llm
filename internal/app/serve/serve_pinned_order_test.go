@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -14,7 +15,22 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
+
+// waitForServeEvent is a test helper that avoids timing sleeps in publication tests.
+func waitForServeEvent(ctx context.Context, ch <-chan serveEvent) (serveEvent, error) {
+	select {
+	case event, ok := <-ch:
+		if !ok {
+			return serveEvent{}, io.EOF
+		}
+		return event, nil
+	case <-ctx.Done():
+		return serveEvent{}, ctx.Err()
+	}
+}
 
 type pinnedOrderTestEntry struct {
 	ID       string `json:"id"`
@@ -43,32 +59,23 @@ func touchPinnedOrderTestSession(t *testing.T, store *session.SQLiteStore, id st
 
 func patchSessionPinned(t *testing.T, srv *serveServer, id string, pinned bool) pinnedOrderTestEntry {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPatch, "/v1/sessions/"+id, strings.NewReader(fmt.Sprintf(`{"pinned":%t}`, pinned)))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
+	rr := webtest.Serve(srv.handleSessionByID, webtest.JSON(http.MethodPatch, "/v1/sessions/"+id, fmt.Sprintf(`{"pinned":%t}`, pinned)))
 	if rr.Code != http.StatusOK {
 		t.Fatalf("PATCH pinned=%t %s status=%d body=%s", pinned, id, rr.Code, rr.Body.String())
 	}
 	var entry pinnedOrderTestEntry
-	if err := json.Unmarshal(rr.Body.Bytes(), &entry); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &entry))
 	return entry
 }
 
 func patchPinnedOrder(srv *serveServer, body string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPatch, "/v1/sessions/pinned-order", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleSessionsPinnedOrder(rr, req)
+	rr := webtest.Serve(srv.handleSessionsPinnedOrder, webtest.JSON(http.MethodPatch, "/v1/sessions/pinned-order", body))
 	return rr
 }
 
 func listPinnedOrderEntries(t *testing.T, srv *serveServer, target string) ([]pinnedOrderTestEntry, string) {
 	t.Helper()
-	rr := httptest.NewRecorder()
-	srv.handleSessions(rr, httptest.NewRequest(http.MethodGet, target, nil))
+	rr := webtest.Serve(srv.handleSessions, httptest.NewRequest(http.MethodGet, target, nil))
 	if rr.Code != http.StatusOK {
 		t.Fatalf("GET %s status=%d body=%s", target, rr.Code, rr.Body.String())
 	}
@@ -76,9 +83,7 @@ func listPinnedOrderEntries(t *testing.T, srv *serveServer, target string) ([]pi
 		Sessions   []pinnedOrderTestEntry `json:"sessions"`
 		NextCursor string                 `json:"next_cursor"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &payload))
 	return payload.Sessions, payload.NextCursor
 }
 
@@ -134,20 +139,14 @@ func TestSessionsPinnedOrderReordersAtomically(t *testing.T) {
 		patchSessionPinned(t, srv, id, true)
 	}
 	subscription, err := srv.ensureEventBroker().Subscribe(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	rr := patchPinnedOrder(srv, `{"session_ids":["c","a","b"]}`)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("reorder status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK, "reorder")
 	var body struct {
 		Pinned []session.PinnedPosition `json:"pinned"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body))
 	want := []session.PinnedPosition{{ID: "c", PinOrder: 1}, {ID: "a", PinOrder: 2}, {ID: "b", PinOrder: 3}}
 	if !reflect.DeepEqual(body.Pinned, want) {
 		t.Fatalf("reorder response = %+v, want %+v", body.Pinned, want)
@@ -191,19 +190,14 @@ func TestSessionsPinnedOrderReordersAtomically(t *testing.T) {
 		})
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/pinned-order", strings.NewReader(`{"session_ids":["a"]}`))
-	req.Header.Set("Content-Type", "application/json")
-	methodRR := httptest.NewRecorder()
-	srv.handleSessionsPinnedOrder(methodRR, req)
+	req := webtest.JSON(http.MethodPost, "/v1/sessions/pinned-order", `{"session_ids":["a"]}`)
+	methodRR := webtest.Serve(srv.handleSessionsPinnedOrder, req)
 	if methodRR.Code != http.StatusMethodNotAllowed || methodRR.Header().Get("Allow") != http.MethodPatch {
 		t.Fatalf("POST status=%d allow=%q", methodRR.Code, methodRR.Header().Get("Allow"))
 	}
 	typeReq := httptest.NewRequest(http.MethodPatch, "/v1/sessions/pinned-order", strings.NewReader(`{"session_ids":["a"]}`))
-	typeRR := httptest.NewRecorder()
-	srv.handleSessionsPinnedOrder(typeRR, typeReq)
-	if typeRR.Code != http.StatusUnsupportedMediaType {
-		t.Fatalf("missing content type status=%d", typeRR.Code)
-	}
+	typeRR := webtest.Serve(srv.handleSessionsPinnedOrder, typeReq)
+	webtest.Status(t, typeRR, http.StatusUnsupportedMediaType, "missing content type")
 }
 
 // The reorder route must win over the /v1/sessions/ prefix (which would treat
@@ -214,34 +208,24 @@ func TestSessionsPinnedOrderRouteThroughServeMux(t *testing.T) {
 	base := time.Now().Add(-time.Hour)
 	for i, id := range []string{"a", "b"} {
 		createPinnedOrderTestSession(t, store, id, "", "", base.Add(time.Duration(i)*time.Minute))
-		if _, err := store.SetSessionPinned(context.Background(), id, true); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(store.SetSessionPinned(context.Background(), id, true)))
 	}
 	handler := srv.httpHandler()
 	send := func(token string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPatch, "/ui/v1/sessions/pinned-order", strings.NewReader(`{"session_ids":["b","a"]}`))
-		req.Header.Set("Content-Type", "application/json")
+		req := webtest.JSON(http.MethodPatch, "/ui/v1/sessions/pinned-order", `{"session_ids":["b","a"]}`)
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
-		rr := httptest.NewRecorder()
-		handler.ServeHTTP(rr, req)
+		rr := webtest.Serve(handler.ServeHTTP, req)
 		return rr
 	}
-	if rr := send(""); rr.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated reorder status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, send(""), http.StatusUnauthorized, "unauthenticated reorder")
 	rr := send("route-secret")
-	if rr.Code != http.StatusOK {
-		t.Fatalf("reorder through mux status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK, "reorder through mux")
 	var body struct {
 		Pinned []session.PinnedPosition `json:"pinned"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body))
 	if want := []session.PinnedPosition{{ID: "b", PinOrder: 1}, {ID: "a", PinOrder: 2}}; !reflect.DeepEqual(body.Pinned, want) {
 		t.Fatalf("reorder through mux = %+v, want %+v", body.Pinned, want)
 	}
@@ -249,9 +233,7 @@ func TestSessionsPinnedOrderRouteThroughServeMux(t *testing.T) {
 
 func TestSessionsPinnedOrderUnsupportedStore(t *testing.T) {
 	srv := &serveServer{store: &session.NoopStore{}}
-	if rr := patchPinnedOrder(srv, `{"session_ids":["a"]}`); rr.Code != http.StatusNotImplemented {
-		t.Fatalf("unsupported store status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, patchPinnedOrder(srv, `{"session_ids":["a"]}`), http.StatusNotImplemented, "unsupported store")
 }
 
 func TestSidebarRecentAndProjectsSharePinnedOrderAcrossPages(t *testing.T) {
@@ -259,9 +241,7 @@ func TestSidebarRecentAndProjectsSharePinnedOrderAcrossPages(t *testing.T) {
 	srv.cfgRef = &config.Config{Providers: map[string]config.ProviderConfig{}}
 	ctx := context.Background()
 	alpha := &session.Project{Name: "Alpha", CanonicalDir: t.TempDir()}
-	if err := store.CreateProject(ctx, alpha); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, alpha))
 	base := time.Now().Add(-time.Hour)
 	createPinnedOrderTestSession(t, store, "alpha-old", alpha.ID, alpha.CanonicalDir, base)
 	createPinnedOrderTestSession(t, store, "loose", "", "", base.Add(time.Minute))
@@ -270,25 +250,18 @@ func TestSidebarRecentAndProjectsSharePinnedOrderAcrossPages(t *testing.T) {
 	for _, id := range []string{"alpha-new", "loose", "alpha-old"} {
 		patchSessionPinned(t, srv, id, true)
 	}
-	if rr := patchPinnedOrder(srv, `{"session_ids":["alpha-old","alpha-new","loose"]}`); rr.Code != http.StatusOK {
-		t.Fatalf("reorder status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, patchPinnedOrder(srv, `{"session_ids":["alpha-old","alpha-new","loose"]}`), http.StatusOK, "reorder")
 	// Activity after the reorder must not move any pin.
 	touchPinnedOrderTestSession(t, store, "loose", time.Now())
 	wantPins := []string{"alpha-old", "alpha-new", "loose"}
 
-	rr := httptest.NewRecorder()
-	srv.handleSidebar(rr, httptest.NewRequest(http.MethodGet, "/v1/sidebar?per_project=12&include_archived_projects=1", nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("sidebar status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSidebar, httptest.NewRequest(http.MethodGet, "/v1/sidebar?per_project=12&include_archived_projects=1", nil))
+	webtest.Status(t, rr, http.StatusOK, "sidebar")
 	var sidebar struct {
 		Groups         []session.SidebarGroup `json:"groups"`
 		RecentSessions []pinnedOrderTestEntry `json:"recent_sessions"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &sidebar); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &sidebar))
 	var recentPins []string
 	for _, entry := range sidebar.RecentSessions {
 		if entry.Pinned {

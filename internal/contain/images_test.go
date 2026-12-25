@@ -5,25 +5,31 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+// AgentImageDockerfilePath returns the stable managed legacy Arch Dockerfile
+// path for the built-in agent runtime image.
+func AgentImageDockerfilePath() (string, error) {
+	dir, err := ImageDir("agent")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "Dockerfile"), nil
+}
 
 func TestSyncImageWritesAgentAsset(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	result, err := SyncImage("agent", false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if result.Name != "agent" {
 		t.Fatalf("Name = %q", result.Name)
 	}
 	dockerfile, err := AgentImageDockerfilePath()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	data, err := os.ReadFile(dockerfile)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	text := string(data)
 	for _, want := range []string{managedImageMarker, "ARG AGENT_BASE_IMAGE=archlinux:latest", "FROM ${AGENT_BASE_IMAGE}", "bash-completion", "zsh", "kitty-terminfo", "alias tl=term-llm", "compdef tl=term-llm", "term-llm config completion bash > /usr/share/bash-completion/completions/term-llm", "term-llm config completion zsh > /usr/share/zsh/site-functions/_term-llm", "curl -fsSL https://raw.githubusercontent.com/term-llm/term-llm/main/install.sh", "TERM_LLM_INSTALL_DIR=/usr/local/bin sh", "useradd -m -s /bin/zsh -G wheel agent", "agent ALL=(ALL) NOPASSWD: ALL", "sudo -Hu agent playwright install chromium", "git clone https://github.com/term-llm/term-llm.git /home/agent/source/term-llm", "COPY bootstrap/ /opt/term-llm/bootstrap/", "COPY entrypoint.sh /entrypoint.sh", "ENTRYPOINT [\"/entrypoint.sh\"]", "https://claude.ai/install.sh", "/home/agent/.local/bin/claude", "/usr/local/bin/claude --version"} {
 		if !strings.Contains(text, want) {
@@ -31,16 +37,12 @@ func TestSyncImageWritesAgentAsset(t *testing.T) {
 		}
 	}
 	archData, err := os.ReadFile(filepath.Join(result.Dir, "Dockerfile.arch"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(archData), managedImageMarker) || !strings.Contains(string(archData), "ARG AGENT_BASE_IMAGE=archlinux:latest") {
 		t.Fatalf("Dockerfile.arch was not synced as managed Arch Dockerfile")
 	}
 	fedoraData, err := os.ReadFile(filepath.Join(result.Dir, "Dockerfile.fedora"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	fedoraText := string(fedoraData)
 	for _, want := range []string{managedImageMarker, "ARG AGENT_BASE_IMAGE=fedora:43", "FROM ${AGENT_BASE_IMAGE}", "dnf -y upgrade", "git", "gcc-c++", "diffutils", "uv pip install playwright --system", "https://github.com/void-linux/runit.git", "gcc -std=gnu17 -O2 -Wall -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration", "sed -i '1i#include <grp.h>' chkshsgr.c", "make runsvdir runsv sv utmpset", "install -m 0755 runsvdir runsv sv utmpset", "/etc/bashrc", "/etc/zshrc"} {
 		if !strings.Contains(fedoraText, want) {
@@ -212,9 +214,7 @@ set -- serve web \
 			}
 		}
 	}
-	if _, err := SyncImage("agent", false); err != nil {
-		t.Fatalf("second SyncImage should update marker-free non-Dockerfile assets: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(SyncImage("agent", false)), "second SyncImage should update marker-free non-Dockerfile assets")
 	if !strings.HasPrefix(dockerfile, filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm", "images", "agent")) {
 		t.Fatalf("Dockerfile path = %q", dockerfile)
 	}
@@ -223,28 +223,18 @@ set -- serve web \
 func TestSyncImageRefusesNonManagedExistingFile(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	dockerfile, err := AgentImageDockerfilePath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(dockerfile), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(dockerfile, []byte("FROM scratch\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(filepath.Dir(dockerfile), 0o755))
+	must.NoErr(t, os.WriteFile(dockerfile, []byte("FROM scratch\n"), 0o644))
 	if _, err := SyncImage("agent", false); err == nil || !strings.Contains(err.Error(), "refusing to overwrite non-managed") {
 		t.Fatalf("SyncImage error = %v", err)
 	}
-	if _, err := SyncImage("agent", true); err != nil {
-		t.Fatalf("SyncImage force error = %v", err)
-	}
+	must.NoErr(t, must.ErrOf(SyncImage("agent", true)), "SyncImage force error")
 }
 
 func TestSyncImageDefaultAndUnknown(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if _, err := SyncImage("", false); err != nil {
-		t.Fatalf("default SyncImage error = %v", err)
-	}
+	must.NoErr(t, must.ErrOf(SyncImage("", false)), "default SyncImage error")
 	if _, err := SyncImage("nope", false); err == nil || !strings.Contains(err.Error(), "agent") {
 		t.Fatalf("unknown image error = %v", err)
 	}
@@ -252,9 +242,7 @@ func TestSyncImageDefaultAndUnknown(t *testing.T) {
 
 func TestAgentImageHashIsStableAndShort(t *testing.T) {
 	first, err := AgentImageHash()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(first) != 12 {
 		t.Fatalf("AgentImageHash length = %d, want 12 (got %q)", len(first), first)
 	}
@@ -268,9 +256,7 @@ func TestAgentImageHashIsStableAndShort(t *testing.T) {
 	// safe to bake into image tags.
 	for i := 0; i < 3; i++ {
 		again, err := AgentImageHash()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if again != first {
 			t.Fatalf("AgentImageHash not deterministic: %q vs %q", first, again)
 		}

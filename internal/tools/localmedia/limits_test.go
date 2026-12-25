@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestInspectMediaCallAndOutputLimits(t *testing.T) {
@@ -30,20 +32,14 @@ func TestInspectMediaCallAndOutputLimits(t *testing.T) {
 
 func TestInspectMediaFileIdentity(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	path := filepath.Join(dir, "media.mp4")
 	original := []byte("original file")
 	writeInspectMediaFile(t, path, original)
 	expected, err := os.Lstat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f, err := openApprovedFile(path, expected)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer f.Close()
 	// Renaming the approved pathname cannot rebind an existing descriptor,
 	// and a fresh open with the old approval identity must fail closed.

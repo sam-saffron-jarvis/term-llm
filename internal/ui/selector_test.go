@@ -10,20 +10,19 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRunWithSpinnerSkipsUIInCI(t *testing.T) {
 	t.Setenv("CI", "1")
 	calls := 0
-	got, err := RunWithSpinner(context.Background(), false, func(context.Context) (any, error) {
+	got, err := RunWithSpinnerProgress(context.Background(), false, nil, func(context.Context) (any, error) {
 		calls++
 		return "done", nil
 	})
-	if err != nil {
-		t.Fatalf("RunWithSpinner() error = %v", err)
-	}
+	must.NoErr(t, err, "RunWithSpinnerProgress() error")
 	if got != "done" || calls != 1 {
-		t.Fatalf("RunWithSpinner() = (%v, calls=%d), want (done, 1)", got, calls)
+		t.Fatalf("RunWithSpinnerProgress() = (%v, calls=%d), want (done, 1)", got, calls)
 	}
 }
 
@@ -33,7 +32,7 @@ func TestRunWithSpinnerDrainsProgressWhenSkipped(t *testing.T) {
 	defer cancel()
 	progress := make(chan ProgressUpdate)
 
-	_, err := RunWithSpinnerProgress(ctx, false, progress, func(ctx context.Context) (any, error) {
+	must.NoErr(t, must.ErrOf(RunWithSpinnerProgress(ctx, false, progress, func(ctx context.Context) (any, error) {
 		defer close(progress)
 		select {
 		case progress <- ProgressUpdate{Status: "working"}:
@@ -41,10 +40,7 @@ func TestRunWithSpinnerDrainsProgressWhenSkipped(t *testing.T) {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
-	})
-	if err != nil {
-		t.Fatalf("RunWithSpinnerProgress() error = %v", err)
-	}
+	})), "RunWithSpinnerProgress() error")
 }
 
 func TestSelectCommandRequiresExplicitNonInteractiveMode(t *testing.T) {
@@ -55,9 +51,7 @@ func TestSelectCommandRequiresExplicitNonInteractiveMode(t *testing.T) {
 		t.Fatalf("SelectCommand() error = %v, want explicit-mode guidance", err)
 	}
 	selected, refinement, err := SelectCommand(suggestions, "sh", nil, true)
-	if err != nil {
-		t.Fatalf("SelectCommand(allowNonTTY=true) error = %v", err)
-	}
+	must.NoErr(t, err, "SelectCommand(allowNonTTY=true) error")
 	if selected != "echo safe" || refinement != "" {
 		t.Fatalf("selection = (%q, %q), want first command", selected, refinement)
 	}

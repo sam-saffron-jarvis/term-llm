@@ -10,15 +10,14 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestConsecutiveModelSwapsPreserveTranscriptMarkers(t *testing.T) {
 	ctx := context.Background()
 	srv, store := newServeProjectTestServer(t)
 	sess := &session.Session{ID: session.NewID(), Provider: "mock", ProviderKey: "mock", Model: "original", Mode: session.ModeChat, CompactionSeq: -1}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	manager := newServeSessionManager(time.Minute, 10, nil)
 	t.Cleanup(manager.Close)
 	srv.sessionMgr = manager
@@ -38,18 +37,14 @@ func TestConsecutiveModelSwapsPreserveTranscriptMarkers(t *testing.T) {
 		plan := responseModelSwapPlan{enabled: true, previousProvider: "mock", previousModel: from, requestedProvider: "mock", requestedModel: target}
 		input := []core.Message{core.UserText("continue")}
 		exec, err := srv.beginResponseModelSwap(ctx, sess.ID, plan, input)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		t.Cleanup(exec.markRolledBack)
 		if _, _, err := srv.runResponseWithModelSwapFallback(ctx, candidate, true, false, input, core.Request{SessionID: sess.ID, Model: target}, sess.ID, exec); err != nil {
 			t.Fatal(err)
 		}
 
 		stored, err := store.GetMessages(ctx, sess.ID, 0, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var markers []core.ModelSwapMarker
 		for index, msg := range stored {
 			if marker, ok := core.ParseModelSwapMarker(msg.ToLLMMessage()); ok {
@@ -96,9 +91,7 @@ func checkModelSwapContextWindow(t *testing.T, path string) {
 		ID: session.NewID(), Provider: providerKey, ProviderKey: providerKey, Model: "sonnet",
 		Mode: session.ModeChat, CompactionSeq: -1, LastTotalTokens: source.UsedTokens, LastContextWindow: source.Window,
 	}
-	if err := store.Create(ctx, meta); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, meta))
 	manager := newServeSessionManager(time.Minute, 10, nil)
 	t.Cleanup(manager.Close)
 	srv.sessionMgr = manager
@@ -126,18 +119,14 @@ func checkModelSwapContextWindow(t *testing.T, path string) {
 	plan := responseModelSwapPlan{enabled: true, previousProvider: providerKey, previousModel: "sonnet", requestedProvider: providerKey, requestedModel: "opus"}
 	input := []core.Message{core.UserText("continue")}
 	exec, err := srv.beginResponseModelSwap(ctx, meta.ID, plan, input)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(exec.markRolledBack)
 	req := core.Request{SessionID: meta.ID, Model: "opus"}
 	wantModel, want := "opus", target
 	switch path {
 	case "stream":
 		run, err := srv.startResponseRun(candidate, true, false, input, req, meta.ID, startResponseRunOptions{uiSession: true, modelSwap: exec})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		t.Cleanup(srv.responseRuns.Close)
 		select {
 		case <-run.settled:
@@ -150,9 +139,7 @@ func checkModelSwapContextWindow(t *testing.T, path string) {
 	case "rollback":
 		// Exercise rollback after one target turn reported and accounted for
 		// usage, as can happen before a later tool round fails.
-		if _, err := candidate.Run(ctx, true, false, input, req); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(candidate.Run(ctx, true, false, input, req)))
 		exec.markRolledBack()
 		srv.restoreModelSwapRollback(ctx, meta.ID, exec, candidate, "failed", "naive")
 		wantModel, want = "sonnet", source

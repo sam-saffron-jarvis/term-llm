@@ -59,12 +59,7 @@ const (
 	agentRunSchemaV63 = agentrundb.SchemaV63
 	// agentHandleSchemaV81 is part of the canonical fresh schema.
 	agentHandleSchemaV81 = agentrundb.SchemaV81
-	agentRunColumns      = agentrundb.Columns
 )
-
-func scanAgentRun(row interface{ Scan(...any) error }) (AgentRun, error) {
-	return agentrundb.Scan(row)
-}
 
 func (s *SQLiteStore) ListPendingAgentRuns(ctx context.Context) ([]AgentRun, error) {
 	return s.listPendingAgentRuns(ctx, "")

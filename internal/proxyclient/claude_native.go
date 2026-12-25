@@ -43,20 +43,6 @@ func (p nativePolicy) stateDir(namespace, root, token string) (string, error) {
 	return filepath.Join(cache, "term-llm", namespace, hex.EncodeToString(sum[:16])), nil
 }
 
-// PrepareClaudeNativeEnvironment prepares an environment for the v2 operator
-// login flow. New launches should use PrepareClaudeNativeCommand so they also
-// support shared-worker metadata that requires a credential descriptor.
-func PrepareClaudeNativeEnvironment(ctx context.Context, root, token, stateDir string, env []string) ([]string, error) {
-	bootstrap, err := fetchClaudeBootstrap(ctx, root, token, stateDir)
-	if err != nil {
-		return nil, err
-	}
-	if bootstrap.claudeAccess.placeholder != "" {
-		return nil, errors.New("Claude proxy shared access requires command-aware preparation")
-	}
-	return prepareClaudeNativeEnv(env, bootstrap, token, stateDir)
-}
-
 // PrepareClaudeNativeCommand replaces the child environment with scoped proxy
 // routing, a process-local CA, and per-binding Claude configuration. Shared
 // worker metadata also supplies a scoped access placeholder; neither a vendor

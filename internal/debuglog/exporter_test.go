@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // These are deliberately not just recognizable credentials: a regex cannot tell
@@ -51,18 +53,12 @@ func exportFixture(t *testing.T) *Session {
 	}
 	var raw bytes.Buffer
 	for _, entry := range entries {
-		if err := json.NewEncoder(&raw).Encode(entry); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.NewEncoder(&raw).Encode(entry))
 	}
 	path := filepath.Join(t.TempDir(), "session-1.jsonl")
-	if err := os.WriteFile(path, raw.Bytes(), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, raw.Bytes(), 0600))
 	session, err := ParseSession(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return session
 }
 
@@ -76,9 +72,7 @@ func TestExportStructuralRedaction(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				session := exportFixture(t)
 				var out bytes.Buffer
-				if err := Export(&out, session, ExportOptions{Format: format, Redact: explicit}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, Export(&out, session, ExportOptions{Format: format, Redact: explicit}))
 				for _, secret := range exportSecrets {
 					if strings.Contains(out.String(), secret) {
 						t.Errorf("export leaked %q", secret)
@@ -102,20 +96,12 @@ func TestExportStructuralRedaction(t *testing.T) {
 func TestExportRawRedactsMalformedLines(t *testing.T) {
 	session := exportFixture(t)
 	f, err := os.OpenFile(session.FilePath, os.O_APPEND|os.O_WRONLY, 0600)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = f.WriteString("malformed private customer prompt\nnull\n[\"private tool output\"]\n")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, f.Close())
 	var out bytes.Buffer
-	if err := Export(&out, session, ExportOptions{Format: FormatRaw, Redact: true}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Export(&out, session, ExportOptions{Format: FormatRaw, Redact: true}))
 	if strings.Contains(out.String(), "private") {
 		t.Fatal("malformed raw line leaked")
 	}

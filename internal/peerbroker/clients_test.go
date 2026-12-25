@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type forwardedTransport struct {
@@ -34,9 +36,7 @@ func newForwardedClient(t *testing.T, srv *httptest.Server, ip string) *Client {
 	httpClient := *srv.Client()
 	httpClient.Transport = forwardedTransport{base: srv.Client().Transport, ip: ip}
 	client, err := NewClient(srv.URL, &httpClient)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return client
 }
 
@@ -44,17 +44,13 @@ func postChallenge(t *testing.T, srv *httptest.Server, ip string) int {
 	t.Helper()
 	encoded := base64.RawURLEncoding.EncodeToString(mustKey(t).Public().(ed25519.PublicKey))
 	req, err := http.NewRequest(http.MethodPost, srv.URL+"/v2/challenges", bytes.NewBufferString(`{"public_key":"`+encoded+`"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req.Header.Set("Content-Type", "application/json")
 	if ip != "" {
 		req.Header.Set("X-Real-IP", ip)
 	}
 	resp, err := srv.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	resp.Body.Close()
 	return resp.StatusCode
 }
@@ -129,9 +125,7 @@ func TestClientPolicyBoundsSocketsPerNetwork(t *testing.T) {
 	deviceCap := strings.Repeat("d", MinCredentialLen)
 	registration := mustRegister(t, client, key, "", []DeviceCapabilityHash{{DeviceID: "phone", Hash: HashCapability(deviceCap)}})
 	hostConn, err := client.DialHost(context.Background(), registration.HostID, registration.LeaseCapability)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := client.DialDevice(context.Background(), registration.HostID, "phone", deviceCap); !errors.Is(err, ErrRateLimited) {
 		t.Fatalf("second socket from one network error = %v, want quota", err)
 	}
@@ -154,9 +148,7 @@ func TestMaxConnectionLifetimeClosesWithRetryableCode(t *testing.T) {
 	_, client, _ := newBrokerClient(t, Config{MaxConnectionLifetime: 50 * time.Millisecond})
 	registration := mustRegister(t, client, mustKey(t), "", nil)
 	conn, err := client.DialHost(context.Background(), registration.HostID, registration.LeaseCapability)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer conn.Close()
 	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	for {
@@ -179,9 +171,7 @@ func TestPublicServeOptionsValidation(t *testing.T) {
 	}
 	withProxy := base
 	withProxy.TrustedProxies = []string{"127.0.0.1"}
-	if err := withProxy.Validate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, withProxy.Validate())
 	withAdmission := withProxy
 	withAdmission.AdmissionFile = "/run/secrets/admission"
 	if err := withAdmission.Validate(); err == nil {

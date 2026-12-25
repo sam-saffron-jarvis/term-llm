@@ -17,6 +17,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/providers/opencompat"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 // No special Rush capability: wrappers and native adapters use ordinary Stream.
@@ -111,14 +113,10 @@ func TestRushHTTPSettlesThenStartsExactlyOneOrderedReplacement(t *testing.T) {
 			}))
 			defer model.Close()
 			store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: ":memory:"})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer store.Close()
 			sess := &session.Session{ID: "rush-session", Provider: "compat", Model: "test", Mode: session.ModeChat}
-			if err := store.Create(context.Background(), sess); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(context.Background(), sess))
 			settlement := &rushHTTPSettlementProvider{
 				Provider: opencompat.NewOpenAICompatProvider(model.URL, "", "test", "compat"),
 				stopped:  make(chan struct{}),
@@ -155,9 +153,7 @@ func TestRushHTTPSettlesThenStartsExactlyOneOrderedReplacement(t *testing.T) {
 					return nil
 				},
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			select {
 			case <-entered:
 			case <-time.After(3 * time.Second):
@@ -177,25 +173,19 @@ func TestRushHTTPSettlesThenStartsExactlyOneOrderedReplacement(t *testing.T) {
 			}
 			for _, id := range []string{"z", "a"} {
 				_, _, err := rt.InterruptMessage(context.Background(), core.UserText("guidance "+id), "guidance "+id, id, nil, interruptDeliverySteer)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			clock.advance(2 * time.Second)
 			body, _ := json.Marshal(map[string]any{"request_id": "rush-once", "expected_response_id": run.id, "expected_run_epoch": run.runEpoch})
 			req := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+sess.ID+"/steering/rush", strings.NewReader(string(body)))
 			response := httptest.NewRecorder()
 			srv.handleSteeringRush(response, req, sess.ID, "")
-			if response.Code != 202 {
-				t.Fatalf("admission %d: %s", response.Code, response.Body.String())
-			}
+			webtest.Status(t, response, 202, "admission")
 			var op *session.RushOperation
 			waitForServeCondition(t, 3*time.Second, func() bool {
 				var err error
 				op, err = store.GetRush(t.Context(), sess.ID, "rush-once")
-				if err != nil {
-					t.Fatalf("read admitted rush: %v", err)
-				}
+				must.NoErr(t, err, "read admitted rush")
 				return !op.Status.Active()
 			}, "rush to start")
 			if op.Status != session.RushStarted {
@@ -221,9 +211,7 @@ func TestRushHTTPSettlesThenStartsExactlyOneOrderedReplacement(t *testing.T) {
 			}
 			retry := httptest.NewRecorder()
 			srv.handleSteeringRush(retry, httptest.NewRequest(http.MethodPost, req.URL.String(), strings.NewReader(string(body))), sess.ID, "")
-			if retry.Code != 200 {
-				t.Fatalf("retry %d: %s", retry.Code, retry.Body.String())
-			}
+			webtest.Status(t, retry, 200, "retry")
 			if calls.Load() != 2 {
 				t.Fatalf("provider calls = %d", calls.Load())
 			}
@@ -234,9 +222,7 @@ func TestRushHTTPSettlesThenStartsExactlyOneOrderedReplacement(t *testing.T) {
 			waitActiveRunSettled(t, replacement)
 			assertActiveTurn(t, store, sess.ID, 5000, started)
 			rows, err := store.GetMessages(context.Background(), sess.ID, 0, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			ids := map[string]int{}
 			sourceCount := 0
 			for _, row := range rows {
@@ -257,9 +243,7 @@ func TestSteeringWireProjectionPreservesUserContentAndSequence(t *testing.T) {
 	for _, canonical := range []bool{false, true} {
 		recorder := httptest.NewRecorder()
 		writer := wire.NewSteeringWriter(recorder, canonical)
-		if err := writeStoredResponseEvent(writer, event); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, writeStoredResponseEvent(writer, event))
 		want := "response.interjection"
 		if canonical {
 			want = "response.steering"

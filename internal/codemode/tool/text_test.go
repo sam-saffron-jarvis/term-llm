@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type legacyTextCell struct{ core.CodeModeCell }
@@ -32,13 +33,9 @@ func TestLegacyTextEmissionsSeparated(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := core.ContextWithCodeModeCell(context.Background(), legacyTextCell{})
 			args, err := json.Marshal(map[string]string{"code": tc.code})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			output, err := New().Execute(ctx, args)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if output.IsError || len(output.ContentParts) == 0 {
 				t.Fatalf("legacy cell failed: %+v", output)
 			}

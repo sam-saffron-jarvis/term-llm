@@ -9,15 +9,13 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools/agentrun"
 )
 
 func TestAgentCompletionCollectionSuppressesWakeAndPreservesMedia(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "session.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	child := &mediaRunner{lifecycleRunner: &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}, path: filepath.Join(t.TempDir(), "generated.png")}
 	tool := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2}, 0)
 	tool.SetRunner(&mediaPersistentRunner{mediaRunner: child, store: store})
@@ -30,9 +28,7 @@ func TestAgentCompletionCollectionSuppressesWakeAndPreservesMedia(t *testing.T) 
 	close(child.release)
 	waitCtx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	if err := tool.Drain(waitCtx); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tool.Drain(waitCtx))
 	// Drain waits for the child to finish, not for the wake callback that
 	// runs after completion. Wait for that callback's own signal.
 	select {
@@ -46,9 +42,7 @@ func TestAgentCompletionCollectionSuppressesWakeAndPreservesMedia(t *testing.T) 
 	// Simulate process restart: in-memory media is lost, but the uncollected
 	// persisted artifact remains available through wait_agent.
 	stored, err := store.GetAgentRun(ctx, spawned.AgentID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(stored.Media) != 1 || !stored.CollectedAt.IsZero() {
 		t.Fatalf("media not persisted before restart: %+v", stored)
 	}
@@ -73,15 +67,9 @@ type mediaPersistentRunner struct {
 func (r *mediaPersistentRunner) AgentRunStore() session.AgentRunStore { return r.store }
 
 func TestPendingAgentEventsRecoverSameProcessReloadWithoutResumingChild(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "session.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	record := session.AgentRun{ID: "reloaded-child", ParentSessionID: "parent", AgentName: "developer", Status: "running", NotifyOrigin: QueueAgentOriginWeb, OwnerInstanceID: agentrun.CurrentOwner(), UpdatedAt: time.Now()}
-	if err := store.PutAgentRun(context.Background(), record); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(context.Background(), record))
 	pending, err := PendingAgentEvents(context.Background(), store, "parent")
 	if err != nil || len(pending) != 1 || pending[0].Status != "interrupted" {
 		t.Fatalf("reloaded events = %+v, %v", pending, err)
@@ -111,11 +99,7 @@ func TestAgentNotifyIgnoredOnUntrustedHost(t *testing.T) {
 		{"telegram", QueueAgentOriginContext{Origin: QueueAgentOriginTelegram, SessionID: "parent"}, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "session.db")})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			store := sessiontest.New(t)
 			child := &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}
 			tool := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2}, 0)
 			tool.SetRunner(&persistentLifecycleRunner{lifecycleRunner: child, store: store})
@@ -144,13 +128,9 @@ func TestAgentNotifyIgnoredOnUntrustedHost(t *testing.T) {
 			}
 			waitCtx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
-			if err := tool.Drain(waitCtx); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, tool.Drain(waitCtx))
 			stored, err := store.GetAgentRun(context.Background(), result.AgentID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if tc.accepted {
 				if !stored.NotifyWhenDone || stored.NotifyOrigin != tc.origin.Origin {
 					t.Fatalf("accepted stored run = %+v", stored)

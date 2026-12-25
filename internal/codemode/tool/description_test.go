@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/codemode"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Execute the example agents actually see, rather than maintaining a separate copy.
@@ -45,9 +46,7 @@ func testDescriptionExample(t *testing.T, description string, async bool) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			payload, err := json.Marshal(map[string]any{"text": "example text", "isError": tt.isError, "timedOut": tt.timedOut})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			host := &descriptionHost{result: payload, reject: tt.reject}
 			input := codemode.Input{Code: `store("staged", 1);` + example}
 			var result codemode.Result
@@ -57,9 +56,7 @@ func testDescriptionExample(t *testing.T, description string, async bool) {
 					output = append(output, codemode.Emission{Kind: kind, Value: append(json.RawMessage(nil), value...)})
 					return nil
 				}})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				select {
 				case <-cell.Done():
 				case <-time.After(5 * time.Second):

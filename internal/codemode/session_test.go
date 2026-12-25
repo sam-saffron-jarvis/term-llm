@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type sessionSink struct {
@@ -69,9 +71,7 @@ func TestSessionCellYieldResumeAndFreshHeap(t *testing.T) {
 		Input: Input{Code: `globalThis.marker='first'; await sleep(60); text('a'); await sleep(60); text('b'); store('x',1);`},
 		Sink:  sink.emit,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	status, _ := cell.Wait(context.Background(), 10*time.Millisecond)
 	if status != "running" {
 		t.Fatalf("early status %q", status)
@@ -86,9 +86,7 @@ func TestSessionCellYieldResumeAndFreshHeap(t *testing.T) {
 	}
 
 	fresh, err := StartCell(context.Background(), CellSpec{Input: Input{Code: `if(globalThis.marker) throw Error('leak'); text('fresh');`}, Sink: sink.emit})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	freshResult := waitCellDone(t, fresh)
 	if freshResult.Status != "completed" {
 		t.Fatalf("fresh cell: %+v", freshResult)
@@ -103,9 +101,7 @@ func TestSessionCellRequestCancellationDoesNotStop(t *testing.T) {
 		Input: Input{Code: `await sleep(80); text('alive'); store('x',1);`},
 		Sink:  sink.emit,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cancel()
 	result := waitCellDone(t, cell)
 	if result.Status != "completed" || !result.StateCommitted {
@@ -120,9 +116,7 @@ func TestSessionCellRequestCancellationDoesNotStop(t *testing.T) {
 func TestSessionCellExplicitCancel(t *testing.T) {
 	t.Parallel()
 	cell, err := StartCell(context.Background(), CellSpec{Input: Input{Code: `while(true){}`}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	status, _ := cell.Wait(context.Background(), 20*time.Millisecond)
 	if status != "running" {
 		t.Fatalf("status before cancel %q", status)
@@ -146,9 +140,7 @@ func TestSessionStateLimitsAndImageHandles(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			sink := &sessionSink{}
 			cell, err := StartCell(context.Background(), CellSpec{Input: Input{Code: tc.code}, Sink: sink.emit})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			result := waitCellDone(t, cell)
 			if result.Status != "failed" || result.StateCommitted {
 				t.Fatalf("invalid state committed: %+v", result)
@@ -178,9 +170,7 @@ func TestSessionSinkRejectionFailsBeforeCommit(t *testing.T) {
 			return nil
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result := waitCellDone(t, cell)
 	if result.Status != "failed" || result.StateCommitted || !strings.Contains(result.Error, "image emission") {
 		t.Fatalf("sink rejection: %+v", result)

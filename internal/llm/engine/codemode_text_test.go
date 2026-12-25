@@ -10,6 +10,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/codemode"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCodeModeTextEmissionsSeparated(t *testing.T) {
@@ -28,9 +29,7 @@ func TestCodeModeTextEmissionsSeparated(t *testing.T) {
 			defer e.CloseCodeMode()
 			ctx := asyncCodeContext("separation", "exec")
 			result, err := e.ExecCodeMode(ctx, tc.code, 2*time.Second, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			result = awaitCodeModeTerminal(t, e, ctx, result)
 			if result.IsError {
 				t.Fatalf("cell failed: %+v", result)
@@ -45,12 +44,8 @@ func TestCodeModeTextEmissionsSeparated(t *testing.T) {
 func emitCodeModeText(t *testing.T, cell *codeModeAsyncCell, text string) {
 	t.Helper()
 	raw, err := json.Marshal(text)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cell.emit("text", raw); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, cell.emit("text", raw))
 }
 
 func TestCodeModeTextSeparatorBudgetSplits(t *testing.T) {

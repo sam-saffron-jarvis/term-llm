@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/providerhttp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func catalogResponse(status int, body string) *http.Response {
@@ -40,13 +41,9 @@ func TestListModelsPages(t *testing.T) {
 			return nil, fmt.Errorf("unexpected extra page")
 		}
 	})}})
-	if err := p.SetConfiguredHeaders(map[string]string{"X-Extra": "configured", "X-Gateway": "fake", "X-Goog-Api-Key": "fake"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.SetConfiguredHeaders(map[string]string{"X-Extra": "configured", "X-Gateway": "fake", "X-Goog-Api-Key": "fake"}))
 	got, err := p.ListModels(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if calls != 2 || len(got) != 2 || got[0].ID != "gemini-4-neon" || got[0].DisplayName != "Gemini 4 Neon" || got[0].InputLimit != 1000 || got[0].OutputLimit != 50 || !slices.Equal(got[0].ReasoningEfforts, []string{"low", "medium", "high", "xhigh"}) || got[1].ID != "gemma-b" || len(got[1].ReasoningEfforts) != 0 {
 		t.Fatalf("got %+v in %d requests", got, calls)
 	}

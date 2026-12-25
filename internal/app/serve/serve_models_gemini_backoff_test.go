@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGeminiWebRefreshRetainsRowsDuringScopedBackoff(t *testing.T) {
@@ -29,9 +30,7 @@ func TestGeminiWebRefreshRetainsRowsDuringScopedBackoff(t *testing.T) {
 	s := geminiHandlerServer(t, "work", pc)
 	checkGeminiHandlerModels(t, s, "work", "first")
 	_, key, err := llm.GeminiDiscoveryScope(pc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rows, _ := s.modelsCache.Snapshot("\x00"+key, time.Now())
 	s.modelsCache.Store("\x00"+key, rows, time.Time{})
 	for i := 0; i < 2; i++ {

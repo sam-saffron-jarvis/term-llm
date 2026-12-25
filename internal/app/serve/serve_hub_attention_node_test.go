@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/serve/hubhost"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 
 	"github.com/term-llm/term-llm/internal/hub"
 	"github.com/term-llm/term-llm/internal/session"
@@ -20,13 +21,9 @@ func TestHubAttentionClearHighestCachedSeqOneClick(t *testing.T) {
 	ctx := context.Background()
 	mkRun := func(resp string, epoch, rev int64) session.AttentionState {
 		l, err := sessions.AdmitResponseRun(ctx, session.ResponseRunAdmission{ResponseID: resp, SessionID: sid, RunEpoch: epoch, OwnerInstanceID: "owner", StartedAt: time.Now()})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		s, err := sessions.FinalizeResponseRun(ctx, session.ResponseRunTerminal{ResponseID: resp, OwnerInstanceID: "owner", FencingToken: l.FencingToken, Outcome: session.ResponseRunCompleted, FinalRev: rev})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return s
 	}
 	newer, newest := mkRun("resp_newer", 2, 4), mkRun("resp_newest", 3, 5)
@@ -45,9 +42,7 @@ func TestHubAttentionClearHighestCachedSeqOneClick(t *testing.T) {
 	srv := hubhost.NewServer(registry, nil, hubhost.HandlerOptions{AttentionStore: store})
 	seedRows(t, store, "alpha", first.StoreInstanceID, hub.SessionActivity{SessionID: sid, Kind: "terminal_unseen", AttentionSeq: first.LatestAttentionSeq, TerminalAt: time.UnixMilli(1)})
 	seedRows(t, store, "beta", first.StoreInstanceID, hub.SessionActivity{SessionID: sid, Kind: "terminal_unseen", AttentionSeq: newer.LatestAttentionSeq, TerminalAt: time.UnixMilli(4)})
-	if err := store.MarkUnavailable(ctx, "beta", false); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.MarkUnavailable(ctx, "beta", false))
 	// A removed registration must not hide the available route to this store.
 	seedRows(t, store, "ghost", first.StoreInstanceID, hub.SessionActivity{SessionID: sid, Kind: "terminal_unseen", AttentionSeq: newer.LatestAttentionSeq})
 	requireClear(t, doClear(srv.Handler(), "/api/attention/clear"), 1, 0)
@@ -56,15 +51,11 @@ func TestHubAttentionClearHighestCachedSeqOneClick(t *testing.T) {
 	}
 	requireKeys(t, store)
 	st, err := sessions.GetAttention(ctx, sid)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if st.SeenThroughSeq != newer.LatestAttentionSeq || !st.Unseen || st.LatestAttentionSeq != newest.LatestAttentionSeq {
 		t.Fatalf("durable = %+v, want seen %d newest %d", st, newer.LatestAttentionSeq, newest.LatestAttentionSeq)
 	}
-	if _, err := sessions.Get(ctx, sid); err != nil {
-		t.Fatalf("conversation was removed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(sessions.Get(ctx, sid)), "conversation was removed")
 }
 
 func TestHubAttentionManualUnseenResurfacesAfterSync(t *testing.T) {
@@ -81,22 +72,16 @@ func TestHubAttentionManualUnseenResurfacesAfterSync(t *testing.T) {
 	store := openProjection(t)
 	srv := hubhost.NewServer(registry, nil, hubhost.HandlerOptions{AttentionStore: store})
 	nodes, err := registry.Nodes()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	syncNode := func() {
 		t.Helper()
-		if err := srv.CollectNodeAttention(context.Background(), nodes[0]); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, srv.CollectNodeAttention(context.Background(), nodes[0]))
 	}
 	key := fmt.Sprintf("alpha/%s/terminal_unseen@%d", id, latest.LatestAttentionSeq)
 	syncNode()
 	requireKeys(t, store, key)
 	before, err := store.GetSync(context.Background(), "alpha")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	requireClear(t, doClear(srv.Handler(), "/api/attention/clear"), 1, 0)
 	requireKeys(t, store)
 	// First exercise recollection after a clear, then a conditional 304 while
@@ -108,9 +93,7 @@ func TestHubAttentionManualUnseenResurfacesAfterSync(t *testing.T) {
 	if err != nil || state.SeenSource != "hub" {
 		t.Fatalf("Hub source=%+v err=%v", state, err)
 	}
-	if _, err := sessions.MarkAttentionUnseen(context.Background(), id, latest.StoreInstanceID, latest.LatestAttentionSeq); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(sessions.MarkAttentionUnseen(context.Background(), id, latest.StoreInstanceID, latest.LatestAttentionSeq)))
 	syncNode()
 	requireKeys(t, store, key)
 	after, err := store.GetSync(context.Background(), "alpha")

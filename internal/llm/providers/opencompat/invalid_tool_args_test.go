@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCompatToolState_InvalidJSONProducesRecoverableCall(t *testing.T) {
@@ -19,9 +21,7 @@ func TestCompatToolState_InvalidJSONProducesRecoverableCall(t *testing.T) {
 	call.Function.Arguments = raw
 	s.Add([]oaiToolCall{call})
 
-	if err := s.Validate(); err != nil {
-		t.Fatalf("Validate() returned unexpected error for invalid JSON: %v", err)
-	}
+	must.NoErr(t, s.Validate(), "Validate() returned unexpected error for invalid JSON")
 	calls := s.Calls()
 	if len(calls) != 1 {
 		t.Fatalf("len(Calls()) = %d, want 1", len(calls))
@@ -92,9 +92,7 @@ func TestOpenAICompatStream_InvalidToolArgumentsEmitsRecoverableCallAndUsage(t *
 
 	provider := NewOpenAICompatProvider(server.URL, "", "test-model", "Test")
 	st, err := provider.Stream(context.Background(), Request{Messages: []Message{UserText("write html")}})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer st.Close()
 
 	var (
@@ -107,9 +105,7 @@ func TestOpenAICompatStream_InvalidToolArgumentsEmitsRecoverableCallAndUsage(t *
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatalf("Recv: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "Recv")
 		switch ev.Type {
 		case EventError:
 			t.Fatalf("unexpected EventError: %v", ev.Err)
@@ -161,9 +157,7 @@ func TestOpenAICompatStream_OutputLimitStillEmitsUsage(t *testing.T) {
 
 	provider := NewOpenAICompatProvider(server.URL, "", "test-model", "Test")
 	st, err := provider.Stream(context.Background(), Request{Messages: []Message{UserText("hi")}})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer st.Close()
 
 	var (
@@ -175,9 +169,7 @@ func TestOpenAICompatStream_OutputLimitStillEmitsUsage(t *testing.T) {
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatalf("Recv: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "Recv")
 		switch ev.Type {
 		case EventUsage:
 			gotUsage = ev.Use
@@ -228,7 +220,5 @@ func TestBuildCompatMessages_SanitizesInvalidToolCallArgumentsOnReplay(t *testin
 	if got := oaiMsgs[0].ToolCalls[0].Function.Arguments; got != "{}" {
 		t.Fatalf("replayed arguments = %q, want {}", got)
 	}
-	if _, err := json.Marshal(oaiMsgs); err != nil {
-		t.Fatalf("json.Marshal(oaiMsgs) failed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(json.Marshal(oaiMsgs)), "json.Marshal(oaiMsgs) failed")
 }

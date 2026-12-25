@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"reflect"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Shared sign-in arms the chosen client instead of minting a launcher client.
@@ -11,9 +13,7 @@ func TestNativeSharedSignInArmsExistingClient(t *testing.T) {
 	s := testService(t)
 	cookie, csrf := loginAdmin(t, s)
 	dev, token, err := s.store.createCaller("dev", nil, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	setup := func(in map[string]any) nativeSetupReply {
 		t.Helper()
 		in["revision"] = s.snap.revision
@@ -63,12 +63,8 @@ func TestNativeSharedSignInRejectsInvalidClientTarget(t *testing.T) {
 	s := testService(t)
 	cookie, csrf := loginAdmin(t, s)
 	revoked, _, err := s.store.createCaller("old", nil, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.store.revokeCaller(t.Context(), revoked.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, s.store.revokeCaller(t.Context(), revoked.ID))
 	launch := nativeSetupPost(t, s, "claude/setup", cookie, csrf, "create", "")
 	route := s.snap.routes[0].Name
 	before := proxyCount(t, s.store, "SELECT count(*) FROM callers")

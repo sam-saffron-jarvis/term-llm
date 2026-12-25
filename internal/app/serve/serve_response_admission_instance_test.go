@@ -3,6 +3,8 @@ package serve
 import (
 	"encoding/json"
 	"github.com/term-llm/term-llm/internal/app/uploads"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -25,17 +27,14 @@ func TestResponseAdmissionInstanceCapabilityAndFreshServer(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	w := httptest.NewRecorder()
-	first.handleCapabilities(w, httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil))
+	w := webtest.Serve(first.handleCapabilities, httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil))
 	var capabilities struct {
 		Admission struct {
 			Version    int    `json:"version"`
 			InstanceID string `json:"instance_id"`
 		} `json:"response_admission"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &capabilities); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &capabilities))
 	if capabilities.Admission.Version != 1 || capabilities.Admission.InstanceID != instance || !strings.Contains(w.Header().Get("ETag"), instance) {
 		t.Fatalf("capability = %#v, ETag=%s", capabilities, w.Header().Get("ETag"))
 	}
@@ -55,20 +54,17 @@ func TestResponseAdmissionInstanceMismatchBeforeParsingOrRuntime(t *testing.T) {
 		if continuation != "" {
 			r.Header.Set(requestSessionIDHeader, continuation)
 		}
-		w := httptest.NewRecorder()
-		srv.handleResponses(w, r)
+		w := webtest.Serve(srv.handleResponses, r)
 		if w.Code != 409 || !strings.Contains(w.Body.String(), `"type":"server_instance_changed"`) || srv.responseRuns != nil {
 			t.Fatalf("mismatch status=%d: %s", w.Code, w.Body.String())
 		}
 	}
 	for _, header := range []string{"", srv.responseAdmissionInstance()} {
-		r := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader("not JSON"))
-		r.Header.Set("Content-Type", "application/json")
+		r := webtest.JSON(http.MethodPost, "/v1/responses", "not JSON")
 		if header != "" {
 			r.Header.Set(responseServerInstanceHeader, header)
 		}
-		w := httptest.NewRecorder()
-		srv.handleResponses(w, r)
+		w := webtest.Serve(srv.handleResponses, r)
 		if w.Code != 400 || strings.Contains(w.Body.String(), "server_instance_changed") {
 			t.Fatalf("compatible/matching request=%d %s", w.Code, w.Body.String())
 		}
@@ -80,8 +76,7 @@ func TestUploadAndServerInstanceCORSHeaders(t *testing.T) {
 	srv.cfg.corsOrigins = []string{"http://example.com"}
 	r := newUploadRequest(nil)
 	r.Method = http.MethodOptions
-	w := httptest.NewRecorder()
-	srv.httpHandler().ServeHTTP(w, r)
+	w := webtest.Serve(srv.httpHandler().ServeHTTP, r)
 	allowed := w.Header().Get("Access-Control-Allow-Headers")
 	if w.Code != 204 || !strings.Contains(allowed, uploads.FilenameHeader) || !strings.Contains(allowed, responseServerInstanceHeader) {
 		t.Fatalf("preflight=%d allowed=%s", w.Code, allowed)

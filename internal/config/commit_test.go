@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCommitMessageAgentDefaultAndValidation(t *testing.T) {
@@ -30,24 +32,16 @@ func TestCommitRecoveryTests(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	root := t.TempDir()
 	dir, err := GetConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(dir, 0700))
 	data := fmt.Sprintf(`commit:
   recovery_tests:
     - root: %q
       command: [make, test, "arg with space"]
 `, root)
-	if err = os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(data), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(data), 0600))
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := cfg.Commit.RecoveryTestCommand(root); !reflect.DeepEqual(got, []string{"make", "test", "arg with space"}) {
 		t.Fatalf("command: %q", got)
 	}

@@ -322,15 +322,6 @@ type ResponsesPromptCacheOptions struct {
 	Prewarm bool `json:"prewarm,omitempty"`
 }
 
-// responsesAPIResponse is the response structure from the API
-type responsesAPIResponse struct {
-	ID     string                `json:"id"`
-	Object string                `json:"object"`
-	Output []responsesOutputItem `json:"output"`
-	Usage  *responsesUsage       `json:"usage,omitempty"`
-	Error  *responsesError       `json:"error,omitempty"`
-}
-
 // The terminal response repeats output items, sometimes without a preceding
 // output_item.done. Read only identity and disposition from that snapshot, not
 // a second copy of its text, encrypted reasoning or generated images.
@@ -460,21 +451,3 @@ func (e *responsesAPIEventError) protocolError() string {
 	}
 	return fmt.Sprintf("Responses API error: %s", e.APIError.Message)
 }
-
-// SSE event types from the streaming response
-type responsesSSEEvent struct {
-	Type     string          `json:"type"`
-	Response json.RawMessage `json:"response,omitempty"`
-	Delta    struct {
-		Text string `json:"text,omitempty"`
-	} `json:"delta,omitempty"`
-	// For function call events
-	Item        *responsesOutputItem `json:"item,omitempty"`
-	ItemID      string               `json:"item_id,omitempty"`
-	OutputIndex int                  `json:"output_index,omitempty"`
-}
-
-// BuildResponsesInputWithInstructions converts []Message to Open Responses input
-// format, extracting system messages as a separate instructions string instead of
-// including them as developer-role input items. This is used by providers that send
-// system content via the "instructions" request field (e.g., ChatGPT).

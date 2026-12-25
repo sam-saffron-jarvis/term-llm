@@ -12,7 +12,15 @@ import (
 
 	"github.com/term-llm/term-llm/internal/proxyclient"
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+func resetProxyDiscoveryCache() {
+	proxyDiscoveryState.mu.Lock()
+	proxyDiscoveryState.cached = make(map[proxyDiscoveryKey]*proxyDiscoveryCatalog)
+	proxyDiscoveryState.inflight = make(map[proxyDiscoveryKey]*proxyDiscoveryFlight)
+	proxyDiscoveryState.mu.Unlock()
+}
 
 func stubProxyDiscovery(t *testing.T, fn func(root, token string) (*proxyDiscoveryCatalog, error)) {
 	t.Helper()
@@ -88,9 +96,7 @@ func TestProxyDiscoveryMaterializesCustomProviderOncePerProcess(t *testing.T) {
 `)
 
 	cfg, err := LoadWithoutCredentials()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pc, ok := cfg.Providers["cdck_deepseek"]
 	if !ok {
 		t.Fatal("cdck_deepseek was not materialized from proxy discovery")
@@ -118,9 +124,7 @@ func TestProxyDiscoveryMaterializesCustomProviderOncePerProcess(t *testing.T) {
 	}
 
 	// Second load in the same process must reuse the once-per-process discovery cache.
-	if _, err := LoadWithoutCredentials(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(LoadWithoutCredentials()))
 	if got := calls.Load(); got != 1 {
 		t.Fatalf("discovery HTTP calls = %d, want 1 (once per process)", got)
 	}
@@ -166,9 +170,7 @@ providers:
     vision_via: gemini:gemini-2.5-pro
 `)
 	cfg, err := LoadWithoutCredentials()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pc := cfg.Providers["cdck_deepseek"]
 	if pc.Type != ProviderTypeVLLM || pc.ContextWindow != 200000 || pc.VLLMThinkingParam != "thinking" {
 		t.Fatalf("missing proxy base fields: %+v", pc)
@@ -297,9 +299,7 @@ func TestProxyDiscoveryV2ValidatesRoutesAndDefaults(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if (tc.name == "future-profile" || tc.name == "reserved-classifier") && (len(cat.Providers) != 1 || len(cat.Defaults) != 0) {
 				t.Fatal("incompatible route or its default was not skipped")
 			}

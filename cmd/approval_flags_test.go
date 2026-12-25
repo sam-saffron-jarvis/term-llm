@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCommonApprovalFlags(t *testing.T) {
@@ -23,9 +25,7 @@ func TestCommonApprovalFlags(t *testing.T) {
 		t.Run("accepts "+value, func(t *testing.T) {
 			command, approval, _, _ := newCommand()
 			command.SetArgs([]string{"--approval", value})
-			if err := command.Execute(); err != nil {
-				t.Fatalf("Execute() error = %v", err)
-			}
+			must.NoErr(t, command.Execute(), "Execute() error")
 			if *approval != value || !command.Flags().Changed("approval") {
 				t.Fatalf("approval = %q changed=%t, want %q changed", *approval, command.Flags().Changed("approval"), value)
 			}
@@ -59,9 +59,7 @@ func TestCommonApprovalFlags(t *testing.T) {
 	t.Run("aliases remain detectable", func(t *testing.T) {
 		command, _, auto, _ := newCommand()
 		command.SetArgs([]string{"--auto"})
-		if err := command.Execute(); err != nil {
-			t.Fatalf("Execute() error = %v", err)
-		}
+		must.NoErr(t, command.Execute(), "Execute() error")
 		if !*auto || !command.Flags().Changed("auto") {
 			t.Fatalf("auto = %t changed=%t, want true changed", *auto, command.Flags().Changed("auto"))
 		}

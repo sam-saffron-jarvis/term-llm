@@ -9,6 +9,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/providers/opencompat"
 	"github.com/term-llm/term-llm/internal/llm/providers/responses"
 	rp "github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestChatGPTNativeToolDiscoveryCapabilityIsExact(t *testing.T) {
@@ -45,9 +46,7 @@ func TestNamespaceMetadataDoesNotChangePortableFunctionName(t *testing.T) {
 		Namespace: &core.ToolNamespaceIdentity{Name: "federation", ChildName: "lookup"},
 	}
 	compat, err := opencompat.BuildCompatTools([]core.ToolSpec{spec})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(compat) != 1 || compat[0].Function.Name != "federation__lookup" {
 		t.Fatalf("portable tools = %#v", compat)
 	}

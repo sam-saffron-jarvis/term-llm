@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -96,21 +95,6 @@ func (r *childRunRegistry) lookup(childSessionID string) *childRunHandle {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.byChild[strings.TrimSpace(childSessionID)]
-}
-
-func (r *childRunRegistry) forParent(parentSessionID string) []*childRunHandle {
-	if r == nil {
-		return nil
-	}
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	children := r.byParent[strings.TrimSpace(parentSessionID)]
-	out := make([]*childRunHandle, 0, len(children))
-	for _, child := range children {
-		out = append(out, child)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].startedAt < out[j].startedAt })
-	return out
 }
 
 func (r *childRunRegistry) ChildRunStarted(info childRunInfo) childRunSession {

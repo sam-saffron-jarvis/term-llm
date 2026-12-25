@@ -3,6 +3,8 @@ package schema
 import (
 	"reflect"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestParseToolJSONSchemaMap_SanitizesAndPreservesExtras(t *testing.T) {
@@ -26,9 +28,7 @@ func TestParseToolJSONSchemaMap_SanitizesAndPreservesExtras(t *testing.T) {
 	}
 
 	parsed, err := ParseToolJSONSchemaMap(schema)
-	if err != nil {
-		t.Fatalf("ParseToolJSONSchemaMap: %v", err)
-	}
+	must.NoErr(t, err, "ParseToolJSONSchemaMap")
 	got := parsed.ToMap()
 	props := got["properties"].(map[string]interface{})
 

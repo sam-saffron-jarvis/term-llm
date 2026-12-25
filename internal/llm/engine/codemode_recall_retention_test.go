@@ -10,6 +10,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/codemode"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // A fake VM isolates retention from the already-tested bridge admission path.
@@ -56,9 +57,7 @@ func TestCodeModeRecallRetentionWaitsStayInOriginatingRun(t *testing.T) {
 
 		result, err := e.CancelCodeMode(unscoped, a.id)
 		requireExpiredRecall(t, result, err)
-		if ctx.Err() != nil {
-			t.Fatal("foreign cancel stopped the originating run's cell")
-		}
+		must.NoErr(t, ctx.Err(), "foreign cancel stopped the originating run's cell")
 
 		first, err := e.WaitCodeMode(ctx, a.id, 0, 1)
 		if err != nil || !first.RecallOutput || !first.HasMoreOutput || partsText(first) != "reca" || len(first.Calls) != 1 {
@@ -94,9 +93,7 @@ func TestCodeModeRecallRetentionExpiresLiveAndTerminalCells(t *testing.T) {
 			a.emitText(a.id + " output")
 		}
 		terminal.capability.images["image"] = core.ToolImageData{Base64: "YWJj"}
-		if err := terminal.emit("image", json.RawMessage(`"image"`)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, terminal.emit("image", json.RawMessage(`"image"`)))
 		terminal.finish(codemode.Result{Status: "failed", Error: "secret original VM error"})
 		synctest.Wait() // One cell is already in the terminal list.
 

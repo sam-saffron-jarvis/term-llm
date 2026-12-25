@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	"github.com/term-llm/term-llm/internal/app/runtime"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/mcp"
 	toolspkg "github.com/term-llm/term-llm/internal/tools"
@@ -75,9 +74,6 @@ type CommonFlagBindings struct {
 	Files            *[]string
 	FilesDescription string
 }
-
-// CommonFlags is kept as a backwards-compatible alias for common flag bindings.
-type CommonFlags = CommonFlagBindings
 
 type commonFlagMeta struct {
 	Name       string
@@ -397,8 +393,4 @@ func SkillsFlagCompletion(cmd *cobra.Command, args []string, toComplete string) 
 	completions = append(completions, names...)
 
 	return completions, directive
-}
-
-func applySkillsFlag(cfg *config.SkillsConfig, flag string) *config.SkillsConfig {
-	return runtime.ApplySkillsFlag(cfg, flag)
 }

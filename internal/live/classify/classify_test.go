@@ -14,6 +14,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/classify"
 	"github.com/term-llm/term-llm/internal/classify/typesafe"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGatePhaseOneTable(t *testing.T) {
@@ -55,9 +56,7 @@ func TestGatePhaseOneTable(t *testing.T) {
 func TestClassifierSendsBoundedStateAndValidatesAnswer(t *testing.T) {
 	var request classify.Request
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&request))
 		_, _ = w.Write([]byte(validResponse(IntentSwitchSession, 0.91, 0.2, 0.1)))
 	}))
 	defer server.Close()
@@ -68,16 +67,12 @@ func TestClassifierSendsBoundedStateAndValidatesAnswer(t *testing.T) {
 		RecentSessionTitles: make([]string, MaxRecentSessionTitles+3),
 	}
 	decision, err := classifier.Classify(context.Background(), state)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if decision.Intent != IntentSwitchSession || decision.Probabilities[IntentSwitchSession] != 0.91 || decision.AlsoRequest != 0.2 {
 		t.Fatalf("decision = %+v", decision)
 	}
 	var sent State
-	if err := json.Unmarshal(request.State, &sent); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(request.State, &sent))
 	if utf8.RuneCountInString(sent.Message) != MaxMessageRunes || utf8.RuneCountInString(sent.TranscriptDelta) != MaxTranscriptRunes || len(sent.RecentSessionTitles) != MaxRecentSessionTitles || utf8.RuneCountInString(sent.CurrentSessionTitle) != MaxSessionTitleRunes {
 		t.Fatalf("unbounded state = message %d transcript %d titles %d current %d", utf8.RuneCountInString(sent.Message), utf8.RuneCountInString(sent.TranscriptDelta), len(sent.RecentSessionTitles), utf8.RuneCountInString(sent.CurrentSessionTitle))
 	}
@@ -158,9 +153,7 @@ func TestClassifierHonorsTypeSafeTimeout(t *testing.T) {
 func testClassifier(t *testing.T, baseURL string, timeout time.Duration) *Classifier {
 	t.Helper()
 	client, err := typesafe.NewClient(typesafe.Options{APIKey: "test-key", BaseURL: baseURL, Timeout: timeout})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return &Classifier{Client: client, Model: "jev-latest"}
 }
 

@@ -10,14 +10,13 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/nativeusage"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func openTestCache(t *testing.T) *Cache {
 	t.Helper()
 	c, err := Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return c
 }
 
@@ -28,9 +27,7 @@ func TestSettingsPersistence(t *testing.T) {
 		t.Fatalf("default settings: %+v, %v", c.Snapshot(), err)
 	}
 	for _, minutes := range []int{10, 1440} {
-		if err := c.SetInterval(minutes); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, c.SetInterval(minutes))
 		reopened, err := Open(dir)
 		if err != nil || reopened.Snapshot().IntervalMinutes != minutes {
 			t.Fatalf("settings after restart: %+v, %v", reopened.Snapshot(), err)
@@ -41,12 +38,8 @@ func TestSettingsPersistence(t *testing.T) {
 			t.Fatalf("SetInterval(%d): %v", minutes, err)
 		}
 	}
-	if err := os.Remove(c.path); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(c.path, 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(c.path))
+	must.NoErr(t, os.Mkdir(c.path, 0700))
 	if err := c.SetInterval(15); err == nil || c.Snapshot().IntervalMinutes != 1440 {
 		t.Fatalf("failed save changed settings: %+v, %v", c.Snapshot(), err)
 	}
@@ -77,17 +70,13 @@ func TestScheduledPollingReschedulesOnIntervalChange(t *testing.T) {
 		if calls.Load() != 1 {
 			t.Fatalf("polled before interval: %d", calls.Load())
 		}
-		if err := c.SetInterval(10); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, c.SetInterval(10))
 		synctest.Wait()
 		if calls.Load() != 2 {
 			t.Fatalf("overdue poll not run immediately: %d", calls.Load())
 		}
 		time.Sleep(3 * time.Minute)
-		if err := c.SetInterval(12); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, c.SetInterval(12))
 		time.Sleep(9*time.Minute - time.Second)
 		synctest.Wait()
 		if calls.Load() != 2 {
@@ -164,9 +153,7 @@ func assertStale(t *testing.T, c *Cache, first Provider, message string) {
 
 func requestRefresh(t *testing.T, c *Cache) {
 	t.Helper()
-	if err := c.Refresh(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, c.Refresh())
 }
 
 func TestReconcileRejectsSupersededResultsAndCloseJoins(t *testing.T) {

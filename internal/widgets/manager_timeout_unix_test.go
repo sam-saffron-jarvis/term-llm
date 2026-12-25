@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestWidgetStartupTimeoutKillsProcessGroup(t *testing.T) {
@@ -35,9 +37,7 @@ func TestWidgetStartupTimeoutKillsProcessGroup(t *testing.T) {
 	// Check the actual shell PID: the asynchronous waiter can clear the
 	// entry's process pointer at any time after the timeout.
 	data, err := os.ReadFile(filepath.Join(dir, "pids"))
-	if err != nil {
-		t.Fatalf("read widget pids: %v", err)
-	}
+	must.NoErr(t, err, "read widget pids")
 	var leader, child int
 	if _, err := fmt.Sscan(string(data), &leader, &child); err != nil || leader <= 0 || child <= 0 {
 		t.Fatalf("invalid widget pids %q: %v", data, err)

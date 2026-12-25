@@ -23,6 +23,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	platform "github.com/term-llm/term-llm/internal/serve"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -100,9 +101,7 @@ func TestComposeServePlatformSessionFactoryMapsAndPreservesCleanup(t *testing.T)
 		return &serveRuntime{engine: eng, provider: provider, providerKey: "composition-alias", defaultModel: "composition-model", systemPrompt: "<preloaded_skills>rendered</preloaded_skills>"}, nil
 	})
 	sessionRuntime, err := factory(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if sessionRuntime.Engine != eng || sessionRuntime.Provider != provider || sessionRuntime.ProviderName != provider.Name() || sessionRuntime.ProviderKey != "composition-alias" || sessionRuntime.ModelName != "composition-model" {
 		t.Fatalf("session runtime = %#v", sessionRuntime)
 	}
@@ -221,9 +220,7 @@ func TestRunServeWithProductionPlatformComposition(t *testing.T) {
 	t.Setenv("TERM_LLM_JOBS_SERVER", "http://127.0.0.1:1/unwired")
 	t.Setenv("TERM_LLM_JOBS_TOKEN", "wrong-unwired-token")
 	configDir := filepath.Join(root, "config", "term-llm")
-	if err := os.MkdirAll(configDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o700))
 	configBody := fmt.Sprintf(`default_provider: debug
 providers:
   debug:
@@ -240,18 +237,12 @@ serve:
     vapid_public_key: fixture-public
     vapid_private_key: fixture-private
 `, filepath.Join(root, "sessions.db"))
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configBody), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configBody), 0o600))
 	agentsDir := filepath.Join(configDir, "agents")
 	writeAgentCatalogTestAgent(t, agentsDir, "platform-agent", "name: platform-agent\nskills: none\n")
-	if err := os.WriteFile(filepath.Join(agentsDir, "platform-agent", "system.md"), []byte("You are on {{platform}}."), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(agentsDir, "platform-agent", "system.md"), []byte("You are on {{platform}}."), 0o600))
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	port := listener.Addr().(*net.TCPAddr).Port
 	opts := serveRuntimeFixtureOptions()
 	opts.Host, opts.Port, opts.Token = "127.0.0.1", port, "composition-token"
@@ -317,9 +308,7 @@ serve:
 	cancel()
 	select {
 	case err := <-done:
-		if err != nil {
-			t.Fatalf("runServeWith shutdown: %v", err)
-		}
+		must.NoErr(t, err, "runServeWith shutdown")
 	case <-time.After(15 * time.Second):
 		t.Fatal("runServeWith did not stop")
 	}

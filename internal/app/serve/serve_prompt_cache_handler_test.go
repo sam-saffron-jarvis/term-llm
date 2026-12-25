@@ -9,6 +9,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // cacheLifetimeProvider records the lifetime each request would be sent with.
@@ -75,9 +76,7 @@ func TestSessionPromptCacheLeavesOtherPlatformsAlone(t *testing.T) {
 
 func TestSessionPromptCacheRejections(t *testing.T) {
 	s, store, _ := newPromptCacheFixture(t, false, "web")
-	if err := store.Create(t.Context(), &session.Session{ID: "cache-child", ParentID: authorHTTPSession, IsSubagent: true}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(t.Context(), &session.Session{ID: "cache-child", ParentID: authorHTTPSession, IsSubagent: true}))
 	for _, tc := range []struct {
 		name, method, path, body string
 		status                   int

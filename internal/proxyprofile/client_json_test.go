@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/providerspec"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func boolPtr(v bool) *bool          { return &v }
@@ -21,36 +22,24 @@ func float64Ptr(v float64) *float64 { return &v }
 
 func TestCDCKMoMFixtureRoundTripAndProjections(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("testdata", "cdck_mom.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	wantYAML := strings.TrimRight(string(raw), "\n")
 
 	cfg, err := ParseClientProviderYAML(raw)
-	if err != nil {
-		t.Fatalf("ParseClientProviderYAML failed: %v", err)
-	}
+	must.NoErr(t, err, "ParseClientProviderYAML failed")
 	gotYAML, err := MarshalClientProviderYAML(cfg)
-	if err != nil {
-		t.Fatalf("MarshalClientProviderYAML failed: %v", err)
-	}
+	must.NoErr(t, err, "MarshalClientProviderYAML failed")
 	if gotYAML != wantYAML {
 		t.Fatalf("canonical YAML mismatch:\ngot:\n%s\nwant:\n%s", gotYAML, wantYAML)
 	}
 
 	// JSON -> ParseClientProviderJSON -> MarshalClientProviderYAML produces identical YAML.
 	jsonBytes, err := json.Marshal(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	fromJSON, err := ParseClientProviderJSON(jsonBytes)
-	if err != nil {
-		t.Fatalf("ParseClientProviderJSON failed: %v", err)
-	}
+	must.NoErr(t, err, "ParseClientProviderJSON failed")
 	fromJSONYAML, err := MarshalClientProviderYAML(fromJSON)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if fromJSONYAML != wantYAML {
 		t.Fatalf("JSON round-trip YAML mismatch:\ngot:\n%s\nwant:\n%s", fromJSONYAML, wantYAML)
 	}
@@ -61,9 +50,7 @@ func TestCDCKMoMFixtureRoundTripAndProjections(t *testing.T) {
 		t.Fatalf("expected non-nil advertised config without headers, got %+v", baseAdvertised)
 	}
 	baseAdvJSON, err := json.Marshal(baseAdvertised)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Contains(string(baseAdvJSON), "headers") || strings.Contains(string(baseAdvJSON), "X-Discourse-AI-Site") {
 		t.Fatalf("advertised JSON leaked headers: %s", baseAdvJSON)
 	}
@@ -73,9 +60,7 @@ func TestCDCKMoMFixtureRoundTripAndProjections(t *testing.T) {
 	withGuard.Models = append([]ClientModelEntry(nil), cfg.Models...)
 	withGuard.StallGuard = &ClientStallGuard{Enabled: boolPtr(true), Shadow: boolPtr(true)}
 	withGuard.Models[0].StallGuard = &ClientStallGuard{Enabled: boolPtr(true), Shadow: boolPtr(false), Threshold: float64Ptr(0.35)}
-	if err := withGuard.Validate(); err != nil {
-		t.Fatalf("withGuard.Validate() failed: %v", err)
-	}
+	must.NoErr(t, withGuard.Validate(), "withGuard.Validate() failed")
 
 	// Alternate legacy and capable projections against the same snapshot.
 	caps := map[string]bool{StallGuardDiscoveryCapability: true}
@@ -84,13 +69,9 @@ func TestCDCKMoMFixtureRoundTripAndProjections(t *testing.T) {
 	legacy2 := withGuard.AdvertisedFor(map[string]bool{})
 
 	legacyJSON1, err := json.Marshal(legacy1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	legacyJSON2, err := json.Marshal(legacy2)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !bytes.Equal(legacyJSON1, baseAdvJSON) || !bytes.Equal(legacyJSON2, baseAdvJSON) {
 		t.Fatalf("legacy projection changed after adding stall_guard:\ngot1: %s\ngot2: %s\nwant: %s", legacyJSON1, legacyJSON2, baseAdvJSON)
 	}
@@ -99,9 +80,7 @@ func TestCDCKMoMFixtureRoundTripAndProjections(t *testing.T) {
 	}
 
 	// Legacy payload must decode with strict decoder.
-	if _, err := ParseClientProviderJSON(legacyJSON1); err != nil {
-		t.Fatalf("legacy projection failed strict JSON decode: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(ParseClientProviderJSON(legacyJSON1)), "legacy projection failed strict JSON decode")
 
 	// Capable projection includes both stall_guard blocks and still omits headers.
 	if capable1 == nil || capable1.StallGuard == nil || capable1.Models[0].StallGuard == nil {
@@ -158,9 +137,7 @@ func TestAdvertisedForNilAndEdgeProjections(t *testing.T) {
 		t.Fatalf("expected simple model after stripping stall_guard, got %+v", legacy)
 	}
 	legacyJSON, err := json.Marshal(legacy)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(legacyJSON), `"models":["plain-model"]`) {
 		t.Fatalf("model did not marshal as string after stripping stall_guard: %s", legacyJSON)
 	}
@@ -199,16 +176,12 @@ func TestClientStallGuardZeroFalseAndEmptyBlocks(t *testing.T) {
 		t.Fatal("model with only ID and empty StallGuard should be IsSimple()")
 	}
 	yamlOut, err := MarshalClientProviderYAML(withEmptyGuard)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Contains(yamlOut, "stall_guard") {
 		t.Fatalf("empty stall_guard leaked into YAML:\n%s", yamlOut)
 	}
 	jsonOut, err := json.Marshal(withEmptyGuard)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Contains(string(jsonOut), "stall_guard") {
 		t.Fatalf("empty stall_guard leaked into JSON: %s", jsonOut)
 	}
@@ -236,9 +209,7 @@ func TestClientStallGuardZeroFalseAndEmptyBlocks(t *testing.T) {
 		t.Fatal("explicit false/0 stall_guard must not be considered zero/simple")
 	}
 	y, err := MarshalClientProviderYAML(explicitZero)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	reparsedYAML, err := ParseClientProviderYAML([]byte(y))
 	if err != nil {
 		t.Fatalf("reparsing explicit false/0 YAML failed: %v\n%s", err, y)
@@ -247,9 +218,7 @@ func TestClientStallGuardZeroFalseAndEmptyBlocks(t *testing.T) {
 		t.Fatalf("YAML round-trip lost false/0 values:\ngot:  %+v\nwant: %+v", reparsedYAML, explicitZero)
 	}
 	j, err := json.Marshal(explicitZero)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	reparsedJSON, err := ParseClientProviderJSON(j)
 	if err != nil {
 		t.Fatalf("reparsing explicit false/0 JSON failed: %v\n%s", err, j)
@@ -335,9 +304,7 @@ func TestImportTermLLMProviderYAMLStallGuardBareAndWrapped(t *testing.T) {
 	// Bare block containing ONLY stall_guard must not be unwrapped as provider name "stall_guard".
 	bare := "stall_guard:\n  enabled: true\n  shadow: true\n"
 	parsedBare, err := ImportTermLLMProviderYAML([]byte(bare))
-	if err != nil {
-		t.Fatalf("bare stall_guard import failed: %v", err)
-	}
+	must.NoErr(t, err, "bare stall_guard import failed")
 	if parsedBare.Name != "" {
 		t.Fatalf("bare stall_guard misread as provider name %q", parsedBare.Name)
 	}
@@ -360,9 +327,7 @@ cdck_mom:
         enabled: false
 `
 	parsedWrapped, err := ImportTermLLMProviderYAML([]byte(wrapped))
-	if err != nil {
-		t.Fatalf("wrapped stall_guard import failed: %v", err)
-	}
+	must.NoErr(t, err, "wrapped stall_guard import failed")
 	if parsedWrapped.Name != "cdck_mom" {
 		t.Fatalf("Name = %q, want cdck_mom", parsedWrapped.Name)
 	}
@@ -379,9 +344,7 @@ cdck_mom:
 	// providers: wrapper form.
 	doubleWrapped := "providers:\n" + indentLines(wrapped, "  ")
 	parsedDouble, err := ImportTermLLMProviderYAML([]byte(doubleWrapped))
-	if err != nil {
-		t.Fatalf("providers-wrapped stall_guard import failed: %v", err)
-	}
+	must.NoErr(t, err, "providers-wrapped stall_guard import failed")
 	if parsedDouble.Name != "cdck_mom" || parsedDouble.Config.StallGuard == nil || !*parsedDouble.Config.StallGuard.Enabled {
 		t.Fatalf("double-wrapped parse = %+v", parsedDouble)
 	}
@@ -400,9 +363,7 @@ func indentLines(s, prefix string) string {
 func TestParseClientProviderJSONStrictness(t *testing.T) {
 	// Empty mapping {} is valid and distinct from missing/null.
 	empty, err := ParseClientProviderJSON([]byte(`{}`))
-	if err != nil {
-		t.Fatalf("ParseClientProviderJSON({}) failed: %v", err)
-	}
+	must.NoErr(t, err, "ParseClientProviderJSON({}) failed")
 	if !empty.IsZero() {
 		t.Fatalf("ParseClientProviderJSON({}) was not zero: %+v", empty)
 	}
@@ -414,9 +375,7 @@ func TestParseClientProviderJSONStrictness(t *testing.T) {
 		"stall_guard": {"enabled": true, "shadow": false, "threshold": 0.2, "max_nudges": 2},
 		"models": ["plain-id", {"id": "fancy", "stall_guard": {"enabled": false}}]
 	}`))
-	if err != nil {
-		t.Fatalf("valid nested JSON failed: %v", err)
-	}
+	must.NoErr(t, err, "valid nested JSON failed")
 	if nested.Responses == nil || nested.Responses.MultiAgent == nil || !nested.Responses.MultiAgent.Enabled {
 		t.Fatalf("nested responses lost: %+v", nested.Responses)
 	}
@@ -490,9 +449,7 @@ func TestParseClientProviderJSON64KiBCapOnCanonicalYAML(t *testing.T) {
 	// Padded JSON larger than 64 KiB whose canonical YAML is tiny must succeed.
 	padded := `{"type":` + strings.Repeat(" ", MaxClientProviderYAMLBytes+1024) + `"vllm"}`
 	cfg, err := ParseClientProviderJSON([]byte(padded))
-	if err != nil {
-		t.Fatalf("padded JSON with tiny YAML was rejected: %v", err)
-	}
+	must.NoErr(t, err, "padded JSON with tiny YAML was rejected")
 	if cfg.Type != providerspec.TypeVLLM {
 		t.Fatalf("Type = %q, want vllm", cfg.Type)
 	}
@@ -513,17 +470,11 @@ func TestParseClientProviderJSON64KiBCapOnCanonicalYAML(t *testing.T) {
 // silently change existing upload or Responses configuration.
 func TestGuardEditPreservesExistingNestedBlocks(t *testing.T) {
 	cfg, err := ParseClientProviderJSON([]byte(`{"responses":{"multi_agent":{"enabled":false}},"file_upload":{},"stall_guard":{"threshold":0}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	y, err := MarshalClientProviderYAML(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	round, err := ParseClientProviderYAML([]byte(y))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if round.FileUpload == nil || round.Responses == nil || round.Responses.MultiAgent == nil || round.Responses.MultiAgent.Enabled {
 		t.Fatalf("lost nested overrides: %s", y)
 	}

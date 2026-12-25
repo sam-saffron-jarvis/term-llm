@@ -15,6 +15,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 const refreshID = "web-ongoing"
@@ -25,12 +27,8 @@ func titleRefreshFixture(t *testing.T, outcome session.ResponseRunState, turns i
 	ctx := context.Background()
 	store := newServeAutoTitleTestStore(t, refreshID)
 	msgs, err := store.GetMessages(ctx, refreshID, 20, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.UpdateGeneratedTitle(ctx, refreshID, "Old cache", "Original question about a stale cache", time.Now(), msgs[len(msgs)-1].Sequence); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, store.UpdateGeneratedTitle(ctx, refreshID, "Old cache", "Original question about a stale cache", time.Now(), msgs[len(msgs)-1].Sequence))
 	return completeTitleFixture(t, store, outcome, func() {
 		add := func(m core.Message) { addTitleRefineMessage(t, store, refreshID, m) }
 		if turns > 1 {
@@ -51,29 +49,21 @@ func completeTitleFixture(t *testing.T, store *session.SQLiteStore, outcome sess
 	t.Helper()
 	ctx := context.Background()
 	lease, err := store.AdmitResponseRun(ctx, session.ResponseRunAdmission{ResponseID: "resp_title", SessionID: refreshID, RunEpoch: 1, OwnerInstanceID: "web", StartedAt: time.Now(), LeaseDuration: time.Minute})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	write()
 	rev, err := store.TranscriptRev(ctx, refreshID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.FinalizeResponseRun(ctx, session.ResponseRunTerminal{ResponseID: "resp_title", OwnerInstanceID: "web", FencingToken: lease.FencingToken, Outcome: outcome, FinalRev: rev, DurableOutputCount: 1}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(store.FinalizeResponseRun(ctx, session.ResponseRunTerminal{ResponseID: "resp_title", OwnerInstanceID: "web", FencingToken: lease.FencingToken, Outcome: outcome, FinalRev: rev, DurableOutputCount: 1})))
 	cfg := &config.Config{Serve: config.ServeConfig{AutoTitle: true}, Providers: map[string]config.ProviderConfig{"mock": {}}}
 	return &serveServer{store: session.NewLoggingStore(store, nil), cfgRef: cfg, autoTitleProviderFactory: func(key string) (core.Provider, error) { t.Fatal("unexpected provider call"); return nil, nil }}
 }
 
 func postRefresh(s *serveServer, body string, linked bool) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+refreshID+"/title/refresh", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/sessions/"+refreshID+"/title/refresh", body)
 	if linked {
 		req = linkeddevices.WithDevicePrincipal(req, linkeddevices.DevicePrincipal{DeviceID: "peer", Scope: linkeddevices.ScopeWebV1})
 	}
-	w := httptest.NewRecorder()
-	s.handleSessionByID(w, req)
+	w := webtest.Serve(s.handleSessionByID, req)
 	return w
 }
 
@@ -133,18 +123,13 @@ func TestSessionTitleRefreshProvenance(t *testing.T) {
 func TestSessionTitleRefreshConditions(t *testing.T) {
 	s, _ := titleRefreshFixture(t, session.ResponseRunCompleted, 2)
 	for method, code := range map[string]int{http.MethodGet: 405, http.MethodPost: 415} {
-		w := httptest.NewRecorder()
-		s.handleSessionByID(w, httptest.NewRequest(method, "/v1/sessions/"+refreshID+"/title/refresh", nil))
+		w := webtest.Serve(s.handleSessionByID, httptest.NewRequest(method, "/v1/sessions/"+refreshID+"/title/refresh", nil))
 		if w.Code != code || (code == 405 && w.Header().Get("Allow") != "POST") {
 			t.Errorf("%s: %d %s", method, w.Code, w.Body.String())
 		}
 	}
-	if w := postRefresh(s, completedTitle, true); w.Code != 403 {
-		t.Fatal(w.Code)
-	}
-	if w := postRefresh(s, `{}`, false); w.Code != 400 {
-		t.Fatal(w.Code)
-	}
+	webtest.Status(t, postRefresh(s, completedTitle, true), 403)
+	webtest.Status(t, postRefresh(s, `{}`, false), 400)
 	for _, body := range []string{`{"response_id":"old"}`, `{"response_id":"resp_title","agent":"other"}`, `{"response_id":"resp_title","project_id":"other"}`} {
 		if w := postRefresh(s, body, false); w.Code != 200 || !strings.Contains(w.Body.String(), `"updated":false`) {
 			t.Fatal(w.Code, w.Body.String())
@@ -168,9 +153,7 @@ func TestSessionTitleRefreshStaleResults(t *testing.T) {
 			provider := mockprovider.NewMockProvider("title")
 			s.autoTitleProviderFactory = func(string) (core.Provider, error) {
 				current, err := store.Get(ctx, refreshID)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				switch change {
 				case "manual":
 					current.Name = "My name"
@@ -185,12 +168,8 @@ func TestSessionTitleRefreshStaleResults(t *testing.T) {
 				case "abstain":
 					return provider.AddTextResponse(`{"confidence":0}`), nil
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := store.Update(ctx, current); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
+				must.NoErr(t, store.Update(ctx, current))
 				return provider.AddTextResponse(refreshResult), nil
 			}
 			for range 2 {
@@ -263,17 +242,13 @@ func TestSessionTitleRefreshWindow(t *testing.T) {
 			add := func(msg core.Message, age time.Duration) int {
 				m := session.NewMessage(refreshID, msg, -1)
 				m.CreatedAt = now.Add(-age)
-				if err := store.AddMessage(ctx, refreshID, m); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.AddMessage(ctx, refreshID, m))
 				return m.Sequence
 			}
 			add(core.UserText("previous topic"), tc.oldAge)
 			basis := add(core.AssistantText("previous answer"), tc.oldAge)
 			// Deliberately generated just now: idleness is about activity, not title age.
-			if err := store.UpdateGeneratedTitle(ctx, refreshID, "Old topic", "The original topic of discussion", now, basis); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.UpdateGeneratedTitle(ctx, refreshID, "Old topic", "The original topic of discussion", now, basis))
 			s := completeTitleFixture(t, store, session.ResponseRunCompleted, func() {
 				for i := 1; i <= tc.count; i++ {
 					add(core.UserText(fmt.Sprintf("question-%02d", i)), tc.age)
@@ -312,12 +287,8 @@ func TestSessionTitleRefreshVisibleText(t *testing.T) {
 			ctx := context.Background()
 			store := newServeAutoTitleTestStore(t, refreshID)
 			rows, err := store.GetMessages(ctx, refreshID, 10, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := store.UpdateGeneratedTitle(ctx, refreshID, "Old title", "Original cache question", time.Now(), rows[len(rows)-1].Sequence); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
+			must.NoErr(t, store.UpdateGeneratedTitle(ctx, refreshID, "Old title", "Original cache question", time.Now(), rows[len(rows)-1].Sequence))
 			s := completeTitleFixture(t, store, session.ResponseRunCompleted, func() {
 				add := func(m core.Message) { addTitleRefineMessage(t, store, refreshID, m) }
 				add(core.ExpandedUserText("Find trains", "private voice wrapper"))
@@ -340,9 +311,7 @@ func TestSessionTitleRefreshVisibleText(t *testing.T) {
 						*session.NewMessage(refreshID, core.UserText("[Context Compaction]\nprivate summary"), -1),
 						*session.NewMessage(refreshID, core.AssistantText(engine.CompactionAckText), -1),
 					}
-					if err := store.CompactMessages(ctx, refreshID, compacted); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, store.CompactMessages(ctx, refreshID, compacted))
 				case "media only":
 					add(core.Message{Role: core.RoleUser, Parts: []core.Part{{Type: core.PartFile, Text: "private file"}}})
 					add(core.AssistantText("File received"))

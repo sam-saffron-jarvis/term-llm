@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestPolicyIdentity(t *testing.T) {
@@ -23,26 +25,18 @@ func TestPolicyIdentity(t *testing.T) {
 			var err error
 			if kind != "builtin" {
 				dir := filepath.Join(root, "reviewer")
-				if err := os.MkdirAll(dir, 0700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: self-declared\nsession_history: true\n"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(dir, 0700))
+				must.NoErr(t, os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: self-declared\nsession_history: true\n"), 0600))
 				if kind == "local" {
 					agent, err = LoadFromPath(dir)
 				}
 			}
 			registry, e := NewRegistry(cfg)
-			if e != nil {
-				t.Fatal(e)
-			}
+			must.NoErr(t, e)
 			if kind != "local" {
 				agent, err = registry.Get("reviewer")
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if got := PolicyIdentity(agent); got != want {
 				t.Fatalf("PolicyIdentity=%q, want %q", got, want)
 			}

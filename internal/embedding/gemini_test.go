@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/providerhttp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGeminiEmbedUsesBatchRESTEndpoint(t *testing.T) {
@@ -22,9 +23,7 @@ func TestGeminiEmbedUsesBatchRESTEndpoint(t *testing.T) {
 		if key := r.Header.Get("x-goog-api-key"); key != "test-key" {
 			t.Fatalf("x-goog-api-key = %q", key)
 		}
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 		_, _ = w.Write([]byte(`{"embeddings":[{"values":[0.25,0.5]},{"values":[0.75,1]}]}`))
 	}))
 	defer server.Close()
@@ -33,9 +32,7 @@ func TestGeminiEmbedUsesBatchRESTEndpoint(t *testing.T) {
 	provider.baseURL = server.URL + "/v1beta/models"
 	provider.client = server.Client()
 	result, err := provider.Embed(context.Background(), EmbedRequest{Model: "custom-model", Texts: []string{"one", "two"}, TaskType: "RETRIEVAL_DOCUMENT", Dimensions: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(got.Requests) != 2 || got.Requests[0].Model != "models/custom-model" || got.Requests[0].Content.Parts[0].Text != "one" {
 		t.Fatalf("request = %+v", got)
 	}

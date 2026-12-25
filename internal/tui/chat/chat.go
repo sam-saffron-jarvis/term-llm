@@ -834,10 +834,6 @@ type HandoverRequestMsg struct {
 	DoneCh chan<- bool
 }
 
-func loadSessionMessagesForContext(ctx context.Context, store session.Store, sess *session.Session) ([]session.Message, error) {
-	return session.LoadActiveMessages(ctx, store, sess)
-}
-
 func loadSessionMessagesForScrollback(ctx context.Context, store session.Store, sess *session.Session) ([]session.Message, int, error) {
 	return session.LoadScrollbackWithBoundary(ctx, store, sess)
 }
@@ -918,25 +914,6 @@ func (m *Model) loadOlderScrollbackPrefix(ctx context.Context) tea.Cmd {
 	}
 	m.applyLoadedScrollback(loadedMsgs, compactionIdx)
 	return m.loadPersistedSubagentsCmd()
-}
-
-// New creates a new chat model.
-// fast-provider aware callers should use NewWithFastProvider.
-func New(cfg *config.Config, provider core.Provider, engine *engine.Engine, providerKey string, modelName string, mcpManager *mcp.Manager, maxTurns int, forceExternalSearch bool, disableExternalWebFetch bool, searchEnabled bool, localTools []string, toolsStr string, mcpStr string, showStats bool, initialText string, store session.Store, sess *session.Session, altScreen bool, autoSendQueue []string, autoSendExitOnDone bool, textMode bool, agentName string, platformDeveloperMessage string, yolo bool, toolMgrs ...*tools.ToolManager) *Model {
-	return NewWithFastProvider(cfg, provider, nil, engine, providerKey, modelName, mcpManager, maxTurns, forceExternalSearch, disableExternalWebFetch, searchEnabled, localTools, toolsStr, mcpStr, showStats, initialText, store, sess, altScreen, autoSendQueue, autoSendExitOnDone, textMode, agentName, platformDeveloperMessage, yolo, toolMgrs...)
-}
-
-// NewWithFastProvider creates a new chat model with an optional fast provider
-// for control-plane classification tasks. Callers that distinguish requested
-// policy from runtime fallback should use NewWithFastProviderAndApproval.
-func NewWithFastProvider(cfg *config.Config, provider core.Provider, fastProvider core.Provider, engine *engine.Engine, providerKey string, modelName string, mcpManager *mcp.Manager, maxTurns int, forceExternalSearch bool, disableExternalWebFetch bool, searchEnabled bool, localTools []string, toolsStr string, mcpStr string, showStats bool, initialText string, store session.Store, sess *session.Session, altScreen bool, autoSendQueue []string, autoSendExitOnDone bool, textMode bool, agentName string, platformDeveloperMessage string, yolo bool, toolMgrs ...*tools.ToolManager) *Model {
-	requested := tools.ModePrompt
-	if yolo {
-		requested = tools.ModeYolo
-	} else if len(toolMgrs) > 0 && toolMgrs[0] != nil && toolMgrs[0].ApprovalMgr != nil {
-		requested = toolMgrs[0].ApprovalMgr.ApprovalMode()
-	}
-	return NewWithFastProviderAndApproval(cfg, provider, fastProvider, engine, providerKey, modelName, mcpManager, maxTurns, forceExternalSearch, disableExternalWebFetch, searchEnabled, localTools, toolsStr, mcpStr, showStats, initialText, store, sess, altScreen, autoSendQueue, autoSendExitOnDone, textMode, agentName, platformDeveloperMessage, yolo, requested, toolMgrs...)
 }
 
 // NewWithFastProviderAndApproval preserves requested policy independently from

@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestForwardOpaqueSessionLifecycleAndDELETE(t *testing.T) {
@@ -50,9 +52,7 @@ func TestForwardOpaqueSessionLifecycleAndDELETE(t *testing.T) {
 	rr := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/mcp/srv1/", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`))
 	f.Serve(rr, req, b, testHooks(up.URL+"/mcp", "tok", b, nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("init status = %d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK, "init")
 	handle := rr.Header().Get("Mcp-Session-Id")
 	if handle == "" || handle == rawUpstreamID || !forwardValidSessionID(handle) {
 		t.Fatalf("opaque handle = %q (raw=%q)", handle, rawUpstreamID)
@@ -106,9 +106,7 @@ func TestForwardOpaqueSessionLifecycleAndDELETE(t *testing.T) {
 	// 5. DELETE without Mcp-Session-Id -> 400.
 	rr = httptest.NewRecorder()
 	f.Serve(rr, httptest.NewRequest(http.MethodDelete, "/mcp/srv1/", nil), b, testHooks(up.URL+"/mcp", "tok", b, nil))
-	if rr.Code != http.StatusBadRequest {
-		t.Fatalf("DELETE missing header: code=%d, want 400", rr.Code)
-	}
+	webtest.Status(t, rr, http.StatusBadRequest, "DELETE missing header")
 
 	// 6. Owned DELETE retires locally, sends upstream DELETE with rawUpstreamID, returns 204.
 	rec := &recordedCall{}
@@ -116,9 +114,7 @@ func TestForwardOpaqueSessionLifecycleAndDELETE(t *testing.T) {
 	req = httptest.NewRequest(http.MethodDelete, "/mcp/srv1/", nil)
 	req.Header.Set("Mcp-Session-Id", handle)
 	f.Serve(rr, req, b, testHooks(up.URL+"/mcp", "tok", b, rec))
-	if rr.Code != http.StatusNoContent {
-		t.Fatalf("owned DELETE: code=%d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusNoContent, "owned DELETE")
 	assertIsolationHeaders(t, rr.Header())
 	mu.Lock()
 	gotDeleted := deletedSession
@@ -162,15 +158,11 @@ func TestForwardSessionCollisionSwitchInvalidAndUpstream404(t *testing.T) {
 
 		rr1 := httptest.NewRecorder()
 		f.Serve(rr1, httptest.NewRequest(http.MethodPost, "/mcp/srv1/", strings.NewReader(`{}`)), b1, testHooks(up.URL+"/mcp", "tok", b1, nil))
-		if rr1.Code != http.StatusOK {
-			t.Fatalf("first binding status = %d", rr1.Code)
-		}
+		webtest.Status(t, rr1, http.StatusOK, "first binding")
 
 		rr2 := httptest.NewRecorder()
 		f.Serve(rr2, httptest.NewRequest(http.MethodPost, "/mcp/srv1/", strings.NewReader(`{}`)), b2, testHooks(up.URL+"/mcp", "tok", b2, nil))
-		if rr2.Code != http.StatusBadGateway {
-			t.Fatalf("collision status = %d, want 502", rr2.Code)
-		}
+		webtest.Status(t, rr2, http.StatusBadGateway, "collision")
 		if rr2.Header().Get("Mcp-Session-Id") != "" {
 			t.Fatalf("collision leaked session header")
 		}
@@ -179,9 +171,7 @@ func TestForwardSessionCollisionSwitchInvalidAndUpstream404(t *testing.T) {
 		bOtherServerSameResource := testBinding("srv-alias", "caller3")
 		rr3 := httptest.NewRecorder()
 		f.Serve(rr3, httptest.NewRequest(http.MethodPost, "/mcp/srv-alias/", strings.NewReader(`{}`)), bOtherServerSameResource, testHooks(up.URL+"/mcp", "tok", bOtherServerSameResource, nil))
-		if rr3.Code != http.StatusBadGateway {
-			t.Fatalf("cross-server same-resource collision status = %d, want 502", rr3.Code)
-		}
+		webtest.Status(t, rr3, http.StatusBadGateway, "cross-server same-resource collision")
 		if rr3.Header().Get("Mcp-Session-Id") != "" {
 			t.Fatalf("cross-server same-resource collision leaked session header")
 		}
@@ -230,25 +220,19 @@ func TestForwardSessionCollisionSwitchInvalidAndUpstream404(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/mcp/srv1/", strings.NewReader(`{}`))
 		req.Header.Set("Mcp-Session-Id", handle)
 		f.Serve(rr, req, b, testHooks(up.URL+"/mcp", "tok", b, nil))
-		if rr.Code != http.StatusBadGateway {
-			t.Fatalf("switch status = %d, want 502", rr.Code)
-		}
+		webtest.Status(t, rr, http.StatusBadGateway, "switch")
 
 		// Invalid ASCII -> 502.
 		mode.Store(2)
 		rr = httptest.NewRecorder()
 		f.Serve(rr, httptest.NewRequest(http.MethodPost, "/mcp/srv1/", strings.NewReader(`{}`)), b, testHooks(up.URL+"/mcp", "tok", b, nil))
-		if rr.Code != http.StatusBadGateway {
-			t.Fatalf("invalid session status = %d, want 502", rr.Code)
-		}
+		webtest.Status(t, rr, http.StatusBadGateway, "invalid session")
 
 		// Duplicate upstream session header -> 502.
 		mode.Store(3)
 		rr = httptest.NewRecorder()
 		f.Serve(rr, httptest.NewRequest(http.MethodPost, "/mcp/srv1/", strings.NewReader(`{}`)), b, testHooks(up.URL+"/mcp", "tok", b, nil))
-		if rr.Code != http.StatusBadGateway {
-			t.Fatalf("dup session status = %d, want 502", rr.Code)
-		}
+		webtest.Status(t, rr, http.StatusBadGateway, "dup session")
 	})
 
 	t.Run("upstream 404 retires local handle", func(t *testing.T) {
@@ -278,9 +262,7 @@ func TestForwardSessionCollisionSwitchInvalidAndUpstream404(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/mcp/srv1/", strings.NewReader(`{}`))
 		req.Header.Set("Mcp-Session-Id", handle)
 		f.Serve(rr, req, b, testHooks(up.URL+"/mcp", "tok", b, nil))
-		if rr.Code != http.StatusNotFound {
-			t.Fatalf("upstream 404 status = %d, want 404", rr.Code)
-		}
+		webtest.Status(t, rr, http.StatusNotFound, "upstream 404")
 
 		// Subsequent request fails locally with 404 without contacting upstream.
 		rr = httptest.NewRecorder()
@@ -320,9 +302,7 @@ func TestForwardDELETEBestEffort401AndAcquireError(t *testing.T) {
 	mint := func() string {
 		rr := httptest.NewRecorder()
 		f.Serve(rr, httptest.NewRequest(http.MethodPost, "/mcp/srv1/", strings.NewReader(`{}`)), b, testHooks(up.URL+"/mcp", "tok", b, nil))
-		if rr.Code != http.StatusOK {
-			t.Fatalf("mint failed: %d", rr.Code)
-		}
+		webtest.Status(t, rr, http.StatusOK, "mint failed")
 		return rr.Header().Get("Mcp-Session-Id")
 	}
 
@@ -333,9 +313,7 @@ func TestForwardDELETEBestEffort401AndAcquireError(t *testing.T) {
 	req := httptest.NewRequest(http.MethodDelete, "/mcp/srv1/", nil)
 	req.Header.Set("Mcp-Session-Id", h1)
 	f.Serve(rr, req, b, testHooks(up.URL+"/mcp", "tok", b, nil))
-	if rr.Code != http.StatusNoContent {
-		t.Fatalf("upstream 500 DELETE code = %d, want 204", rr.Code)
-	}
+	webtest.Status(t, rr, http.StatusNoContent, "upstream 500 DELETE")
 	if f.hasSession(h1, b) {
 		t.Fatal("handle not retired locally after upstream 500 DELETE")
 	}
@@ -363,9 +341,7 @@ func TestForwardDELETEBestEffort401AndAcquireError(t *testing.T) {
 		Acquire: func(context.Context) (Target, error) { return Target{}, errors.New("paused") },
 		Valid:   func(Binding) bool { return true },
 	})
-	if rr.Code != http.StatusServiceUnavailable {
-		t.Fatalf("Acquire error DELETE code = %d, want 503", rr.Code)
-	}
+	webtest.Status(t, rr, http.StatusServiceUnavailable, "Acquire error DELETE")
 	if f.hasSession(h3, b) {
 		t.Fatal("handle not retired locally on Acquire error DELETE")
 	}
@@ -431,18 +407,14 @@ func TestForwardSessionCapsIdleExpiryAndCancel(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/mcp/srv1/", strings.NewReader(`{}`))
 	req.Header.Set("Mcp-Session-Id", h3)
 	f.Serve(rr, req, b2, testHooks(up.URL+"/mcp", "tok", b2, nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("touch h3 got %d", rr.Code)
-	}
+	webtest.Status(t, rr, http.StatusOK, "touch h3")
 
 	now = now.Add(3 * time.Minute) // +6m total (h1/h2 idle 6m > 5m, h3 idle 3m <= 5m)
 	rr = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPost, "/mcp/srv1/", strings.NewReader(`{}`))
 	req.Header.Set("Mcp-Session-Id", h1)
 	f.Serve(rr, req, b1, testHooks(up.URL+"/mcp", "tok", b1, nil))
-	if rr.Code != http.StatusNotFound {
-		t.Fatalf("expired h1 got %d, want 404", rr.Code)
-	}
+	webtest.Status(t, rr, http.StatusNotFound, "expired h1")
 
 	// Expired entries are pruned on demand so b3 can now allocate.
 	if code, h4 := mint(b3); code != 200 || h4 == "" {

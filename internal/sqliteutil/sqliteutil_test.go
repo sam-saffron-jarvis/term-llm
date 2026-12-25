@@ -12,24 +12,20 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestWithImmediateMigrationTxCommitAndRollback(t *testing.T) {
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "migrations.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
 	ctx := context.Background()
-	if err := WithImmediateMigrationTx(ctx, db, func(exec Executor) error {
+	must.NoErr(t, WithImmediateMigrationTx(ctx, db, func(exec Executor) error {
 		_, err := exec.Exec("CREATE TABLE committed (id INTEGER PRIMARY KEY)")
 		return err
-	}); err != nil {
-		t.Fatalf("commit migration: %v", err)
-	}
-	if _, err := db.Exec("INSERT INTO committed(id) VALUES (1)"); err != nil {
-		t.Fatalf("committed table unavailable: %v", err)
-	}
+	}), "commit migration")
+	must.NoErr(t, must.ErrOf(db.Exec("INSERT INTO committed(id) VALUES (1)")), "committed table unavailable")
 
 	wantErr := errors.New("stop migration")
 	if err := WithImmediateMigrationTx(ctx, db, func(exec Executor) error {
@@ -43,19 +39,15 @@ func TestWithImmediateMigrationTxCommitAndRollback(t *testing.T) {
 	if _, err := db.Exec("SELECT * FROM rolled_back"); err == nil {
 		t.Fatal("rolled-back table still exists")
 	}
-	if err := WithImmediateMigrationTx(ctx, db, func(exec Executor) error {
+	must.NoErr(t, WithImmediateMigrationTx(ctx, db, func(exec Executor) error {
 		_, err := exec.Exec("CREATE TABLE reused_after_rollback (id INTEGER)")
 		return err
-	}); err != nil {
-		t.Fatalf("reuse after rollback: %v", err)
-	}
+	}), "reuse after rollback")
 }
 
 func TestWithImmediateMigrationTxCancellationRollsBack(t *testing.T) {
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "cancel.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	wantErr := errors.New("callback stopped")
@@ -76,9 +68,7 @@ func TestWithImmediateMigrationTxCancellationRollsBack(t *testing.T) {
 
 func TestWithImmediateMigrationTxExpiredContextBeforeCommitRollsBack(t *testing.T) {
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "cancel-before-commit.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	err = WithImmediateMigrationTx(ctx, db, func(exec Executor) error {
@@ -97,12 +87,10 @@ func TestWithImmediateMigrationTxExpiredContextBeforeCommitRollsBack(t *testing.
 	if _, err := db.Exec("SELECT * FROM canceled_before_commit"); err == nil {
 		t.Fatal("transaction committed despite canceled context")
 	}
-	if err := WithImmediateMigrationTx(context.Background(), db, func(exec Executor) error {
+	must.NoErr(t, WithImmediateMigrationTx(context.Background(), db, func(exec Executor) error {
 		_, err := exec.Exec("CREATE TABLE reused_after_cancel (id INTEGER)")
 		return err
-	}); err != nil {
-		t.Fatalf("subsequent migration failed: %v", err)
-	}
+	}), "subsequent migration failed")
 }
 
 type commitCancelStubConn struct {
@@ -137,13 +125,10 @@ func TestWithImmediateMigrationTxCommitIgnoresMidCommitCancellation(t *testing.T
 	db := sql.OpenDB(commitCancelStubConnector{conn: conn})
 	defer db.Close()
 
-	err := WithImmediateMigrationTx(ctx, db, func(exec Executor) error {
+	must.NoErr(t, WithImmediateMigrationTx(ctx, db, func(exec Executor) error {
 		_, err := exec.Exec("INSERT INTO items VALUES (1)")
 		return err
-	})
-	if err != nil {
-		t.Fatalf("WithImmediateMigrationTx() error = %v, want nil", err)
-	}
+	}), "WithImmediateMigrationTx() error")
 	want := []string{"BEGIN IMMEDIATE", "INSERT INTO items VALUES (1)", "COMMIT"}
 	if !slices.Equal(conn.queries, want) {
 		t.Fatalf("queries = %v, want %v", conn.queries, want)
@@ -153,28 +138,18 @@ func TestWithImmediateMigrationTxCommitIgnoresMidCommitCancellation(t *testing.T
 func TestWithImmediateMigrationTxBusyTimeout(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "busy.db")
 	db1, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db1.Close()
 	db2, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db2.Close()
 	for _, db := range []*sql.DB{db1, db2} {
-		if _, err := db.Exec(`PRAGMA busy_timeout = 10`); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(db.Exec(`PRAGMA busy_timeout = 10`)))
 	}
 	conn, err := db1.Conn(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer conn.Close()
-	if _, err := conn.ExecContext(context.Background(), "BEGIN IMMEDIATE"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(conn.ExecContext(context.Background(), "BEGIN IMMEDIATE")))
 	defer conn.ExecContext(context.Background(), "ROLLBACK")
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -190,9 +165,7 @@ func TestValidateMigrations(t *testing.T) {
 		{Version: 1, Description: "one", Up: func(Executor) error { return nil }},
 		{Version: 2, Description: "two", Up: func(Executor) error { return nil }},
 	}
-	if err := ValidateMigrations(valid, 1, 2, true); err != nil {
-		t.Fatalf("valid migrations: %v", err)
-	}
+	must.NoErr(t, ValidateMigrations(valid, 1, 2, true), "valid migrations")
 	cases := []struct {
 		name       string
 		migrations []Migration
@@ -215,18 +188,10 @@ func TestValidateMigrations(t *testing.T) {
 
 func TestSchemaPredicates(t *testing.T) {
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "predicates.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
 	err = WithImmediateMigrationTx(context.Background(), db, func(exec Executor) error {
 		if _, err := exec.Exec(`CREATE TABLE things (id INTEGER PRIMARY KEY, value TEXT)`); err != nil {
-			return err
-		}
-		if _, err := exec.Exec(`CREATE INDEX idx_things_value ON things(value)`); err != nil {
-			return err
-		}
-		if _, err := exec.Exec(`CREATE TRIGGER trg_things_insert AFTER INSERT ON things BEGIN UPDATE things SET value = NEW.value WHERE id = NEW.id; END`); err != nil {
 			return err
 		}
 		checks := []struct {
@@ -235,8 +200,6 @@ func TestSchemaPredicates(t *testing.T) {
 		}{
 			{"table", func() (bool, error) { return TableExists(exec, "things") }},
 			{"column", func() (bool, error) { return ColumnExists(exec, "things", "value") }},
-			{"index", func() (bool, error) { return IndexExists(exec, "idx_things_value") }},
-			{"trigger", func() (bool, error) { return TriggerExists(exec, "trg_things_insert") }},
 		}
 		for _, check := range checks {
 			exists, err := check.fn()
@@ -252,9 +215,7 @@ func TestSchemaPredicates(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }
 
 func TestNormalizeSchemaSQLPreservesCommasInStringDefaults(t *testing.T) {
@@ -277,9 +238,7 @@ func TestResolveDBPathOverride(t *testing.T) {
 		t.Fatalf("memory override = %q, %v", got, err)
 	}
 	got, err := ResolveDBPathOverride("~/$DB_DIR/store.db", defaultPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := filepath.Join(home, "nested", "store.db")
 	if got != want {
 		t.Fatalf("expanded override = %q, want %q", got, want)

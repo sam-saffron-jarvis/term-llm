@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/providers/opencompat"
 	"github.com/term-llm/term-llm/internal/llm/providers/responses"
 	rp "github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestChatGPTContextPolicy(t *testing.T) {
@@ -58,23 +59,17 @@ func TestChatGPTContextCacheStoresFactsAcrossConfigReload(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	defer rp.RegisterChatGPTContextConfig(nil)
 	facts := (rp.ChatGPTModelInfoForTest{Slug: "gpt-6-astra", ContextWindow: 272000, MaxContextWindow: 872000}).ToModelInfoForTest()
-	if err := rp.SaveChatGPTModelsCacheForTest(rp.ChatGPTModelsCacheForTest{ClientVersion: rp.ChatGPTModelsClientVersionForTest, Models: []core.ModelInfo{facts}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rp.SaveChatGPTModelsCacheForTest(rp.ChatGPTModelsCacheForTest{ClientVersion: rp.ChatGPTModelsClientVersionForTest, Models: []core.ModelInfo{facts}}))
 	for _, target := range []int{600000, 700000} {
 		rp.RegisterChatGPTContextConfig(map[string]config.ProviderConfig{"chatgpt": {ContextWindow: target}})
 		models, _, err := rp.CachedChatGPTModels()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if models[0].InputLimit != target || models[0].RecommendedContext != 372000 || models[0].MaxContext != 872000 {
 			t.Fatalf("resolved model: %+v", models[0])
 		}
 	}
 	cache, err := rp.LoadChatGPTModelsCacheForTest(rp.ChatGPTModelsClientVersionForTest)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cache.Models[0].InputLimit != 272000 || cache.Models[0].ConfiguredContext != 0 {
 		t.Fatalf("cache contains policy: %+v", cache.Models[0])
 	}
@@ -108,11 +103,11 @@ func TestChatGPTModelInfoPrefersExplicitMetadata(t *testing.T) {
 func TestNewChatGPTProviderWithCredsDefaultsToGPT61SolMedium(t *testing.T) {
 	t.Parallel()
 
-	provider := rp.NewChatGPTProviderWithCreds(&credentials.ChatGPTCredentials{
+	provider := rp.NewChatGPTProviderWithCredsAndOptions(&credentials.ChatGPTCredentials{
 		AccessToken: "test-token",
 		AccountID:   "test-account",
 		ExpiresAt:   time.Now().Add(1 * time.Hour).Unix(),
-	}, "")
+	}, "", rp.ChatGPTProviderOptions{})
 
 	model, effort, _ := rp.ChatGPTModelEffortTierForTest(provider)
 	if model != "gpt-6.1-sol" {
@@ -162,9 +157,7 @@ func TestGrokProviderExactEndpointHeadersAndResponsesFeatures(t *testing.T) {
 		if req.Header.Get("session_id") != "" {
 			t.Fatalf("unexpected generic session_id header %q", req.Header.Get("session_id"))
 		}
-		if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.NewDecoder(req.Body).Decode(&payload))
 		return rp.GrokSSEForTest(
 			`event: response.output_item.added`,
 			`data: {"type":"response.output_item.added","output_index":0,"item":{"type":"reasoning","id":"rs_1","encrypted_content":"enc_1","summary":[]}}`,
@@ -185,7 +178,7 @@ func TestGrokProviderExactEndpointHeadersAndResponsesFeatures(t *testing.T) {
 			`data: [DONE]`,
 		), nil
 	})}
-	provider := rp.NewGrokProviderWithCreds(&credentials.GrokCredentials{AccessToken: "access", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour).Unix(), AccountID: "acct_1"}, "grok-4.6-high")
+	provider := rp.NewGrokProviderWithCredsAndOptions(&credentials.GrokCredentials{AccessToken: "access", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour).Unix(), AccountID: "acct_1"}, "grok-4.6-high", rp.GrokProviderOptions{})
 	rp.ResetGrokResponsesClientForTest(provider, rp.GrokCredsForTest(provider), "must-not-send")
 	stream, err := provider.Stream(context.Background(), core.Request{
 		SessionID: "session_1",
@@ -200,16 +193,12 @@ func TestGrokProviderExactEndpointHeadersAndResponsesFeatures(t *testing.T) {
 		TopP:            0.8,
 		TopPSet:         true,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	seen := map[core.EventType]bool{}
 	for {
 		event, err := stream.Recv()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		seen[event.Type] = true
 		if event.Type == core.EventError {
 			t.Fatal(event.Err)
@@ -300,9 +289,7 @@ func TestOpenAIProviderStreamReasoningEffortPrecedence(t *testing.T) {
 			}
 
 			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-					t.Fatalf("decode request: %v", err)
-				}
+				must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 				w.Header().Set("Content-Type", "text/event-stream")
 				_, _ = w.Write([]byte("data: [DONE]\n\n"))
 			}))
@@ -323,16 +310,12 @@ func TestOpenAIProviderStreamReasoningEffortPrecedence(t *testing.T) {
 				Messages:        []core.Message{core.UserText("hello")},
 				ReasoningEffort: tt.requestEffort,
 			})
-			if err != nil {
-				t.Fatalf("Stream() error = %v", err)
-			}
+			must.NoErr(t, err, "Stream() error")
 			defer stream.Close()
 
 			for {
 				ev, err := stream.Recv()
-				if err != nil {
-					t.Fatalf("Recv() error = %v", err)
-				}
+				must.NoErr(t, err, "Recv() error")
 				if ev.Type == core.EventDone {
 					break
 				}
@@ -353,9 +336,7 @@ func TestOpenAIProviderStreamMapsGPT56AdvancedResponsesControls(t *testing.T) {
 	var beta string
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		beta = r.Header.Get("OpenAI-Beta")
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte("event: response.completed\n"))
 		_, _ = w.Write([]byte("data: {\"type\":\"response.completed\",\"response\":{}}\n\n"))
@@ -395,9 +376,7 @@ func TestOpenAIProviderStreamMapsGPT56AdvancedResponsesControls(t *testing.T) {
 			PromptCache:      core.PromptCacheOptions{Mode: "explicit"},
 		},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 	drainStreamToDone(t, stream)
 

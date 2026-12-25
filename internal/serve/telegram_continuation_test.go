@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/restart"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type telegramCheckpointProvider struct {
@@ -48,9 +49,7 @@ func TestTelegramContinuationPreservesMessageAndDoesNotDuplicateUserTurn(t *test
 	restart.Default = c
 	defer func() { restart.Default = old }()
 	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "telegram.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	provider := &telegramCheckpointProvider{MockProvider: mockprovider.NewMockProvider("mock").AddTurn(mockprovider.MockTurn{Text: "Hello", Usage: core.Usage{InputTokens: 11, OutputTokens: 7}, ToolCalls: []core.ToolCall{{ID: "one", Name: "checkpoint_effect", Arguments: json.RawMessage(`{}`)}}}).AddTextResponse("finished"), coordinator: c}
 	tool := &telegramCheckpointTool{}
@@ -60,23 +59,15 @@ func TestTelegramContinuationPreservesMessageAndDoesNotDuplicateUserTurn(t *test
 		return &SessionRuntime{Engine: engine.NewEngine(provider, registry), Provider: provider, ProviderName: "mock", ModelName: "fixture"}, nil
 	}}}
 	sess, err := mgr.getOrCreate(context.Background(), 42)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	bot := &fakeBotSender{nextID: 1}
 	ctx, release, err := c.Root(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer release()
 	stop, err := c.Bind(context.Background(), func(context.Context) error { return errors.New("fixture exec failure") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
-	if err := mgr.streamReply(ctx, bot, sess, 42, core.UserText("work")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.streamReply(ctx, bot, sess, 42, core.UserText("work")))
 	mgr.mu.Lock()
 	saved := mgr.pendingReload[42]
 	delete(mgr.pendingReload, 42)
@@ -87,17 +78,11 @@ func TestTelegramContinuationPreservesMessageAndDoesNotDuplicateUserTurn(t *test
 	release()
 	waitCtx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if err := c.WaitReady(waitCtx); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, c.WaitReady(waitCtx))
 	resumeCtx, releaseResume, err := c.Root(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer releaseResume()
-	if err := mgr.streamReplyContinuation(resumeCtx, bot, sess, 42, core.Message{}, nil, saved); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.streamReplyContinuation(resumeCtx, bot, sess, 42, core.Message{}, nil, saved))
 	if tool.calls.Load() != 1 {
 		t.Fatal("tool replayed", tool.calls.Load())
 	}
@@ -111,9 +96,7 @@ func TestTelegramContinuationPreservesMessageAndDoesNotDuplicateUserTurn(t *test
 		t.Fatal("delivery was duplicated or lost", placeholders, bot.allTexts())
 	}
 	messages, err := store.GetMessages(context.Background(), sess.meta.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	users := 0
 	for _, msg := range messages {
 		if msg.Role == core.RoleUser {
@@ -121,9 +104,7 @@ func TestTelegramContinuationPreservesMessageAndDoesNotDuplicateUserTurn(t *test
 		}
 	}
 	meta, err := store.Get(context.Background(), sess.meta.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if users != 1 || meta.UserTurns != 1 || meta.ToolCalls != 1 || meta.InputTokens < 11 {
 		t.Fatalf("duplicated/lost persisted progress: users=%d meta=%+v", users, meta)
 	}
@@ -139,9 +120,7 @@ func TestTelegramResumeErrorDoesNotExposeProviderDetails(t *testing.T) {
 		}},
 	}
 	bot := &fakeBotSender{}
-	if err := mgr.resumeTelegramContinuations(context.Background(), bot); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.resumeTelegramContinuations(context.Background(), bot))
 	deadline := time.After(time.Second)
 	for len(bot.allTexts()) == 0 {
 		select {

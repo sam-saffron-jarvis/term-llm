@@ -13,6 +13,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/openaiapi"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type openAIImageRoundTripper func(*http.Request) (*http.Response, error)
@@ -98,17 +99,14 @@ func TestOpenAIProviderGenerateUsesConfiguredModel(t *testing.T) {
 		}),
 	}
 
-	p := NewOpenAIProvider("test-key", "gpt-image-2")
-	_, err := p.Generate(context.Background(), GenerateRequest{
+	p := NewOpenAIProviderWithEndpoint("test-key", "gpt-image-2", openaiapi.Resolve(openaiapi.Endpoint{}))
+	must.NoErr(t, must.ErrOf(p.Generate(context.Background(), GenerateRequest{
 		Prompt:      "a neon fox",
 		Size:        "4K",
 		AspectRatio: "16:9",
 		Quality:     "xhigh",
 		Background:  "transparent",
-	})
-	if err != nil {
-		t.Fatalf("Generate returned error: %v", err)
-	}
+	})), "Generate returned error")
 	if captured.Model != "gpt-image-2" {
 		t.Fatalf("model = %q, want %q", captured.Model, "gpt-image-2")
 	}
@@ -154,9 +152,7 @@ func TestOpenAIProviderEditUsesConfiguredModelAndMultipleImages(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "https://gateway.invalid/v1")
 	cfg := &config.Config{Image: config.ImageConfig{OpenAI: config.ImageOpenAIConfig{APIKey: "test-key", Headers: map[string]string{"X-Gateway": "private", "Content-Type": "spoof"}}}}
 	p, err := NewImageProvider(cfg, "openai:gpt-image-2")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !p.SupportsMultiImage() {
 		t.Fatal("SupportsMultiImage() = false, want true for gpt-image-2")
 	}
@@ -172,9 +168,7 @@ func TestOpenAIProviderEditUsesConfiguredModelAndMultipleImages(t *testing.T) {
 		Quality:     "high",
 		Background:  "opaque",
 	})
-	if err != nil {
-		t.Fatalf("Edit returned error: %v", err)
-	}
+	must.NoErr(t, err, "Edit returned error")
 
 	mediaType, params, err := mime.ParseMediaType(capturedContentType)
 	if err != nil {
@@ -197,13 +191,9 @@ func TestOpenAIProviderEditUsesConfiguredModelAndMultipleImages(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("NextPart: %v", err)
-		}
+		must.NoErr(t, err, "NextPart")
 		data, err := io.ReadAll(part)
-		if err != nil {
-			t.Fatalf("ReadAll(part): %v", err)
-		}
+		must.NoErr(t, err, "ReadAll(part)")
 		switch part.FormName() {
 		case "model":
 			model = string(data)
@@ -252,12 +242,8 @@ func TestNewImageProviderOpenAIUsesSharedEndpoint(t *testing.T) {
 	}}
 	cfg.Image.OpenAI.APIKey = "image-key"
 	provider, err := NewImageProvider(cfg, "openai")
-	if err != nil {
-		t.Fatalf("NewImageProvider: %v", err)
-	}
-	if _, err := provider.Generate(context.Background(), GenerateRequest{Prompt: "a fox"}); err != nil {
-		t.Fatalf("Generate: %v", err)
-	}
+	must.NoErr(t, err, "NewImageProvider")
+	must.NoErr(t, must.ErrOf(provider.Generate(context.Background(), GenerateRequest{Prompt: "a fox"})), "Generate")
 	if got == nil || got.URL.String() != "https://gateway.example/v1/images/generations" {
 		t.Fatalf("request = %v", got)
 	}

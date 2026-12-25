@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type fakeActiveClock struct {
@@ -25,9 +26,7 @@ func timeTestRun(r *responseRun, c *fakeActiveClock) {
 
 func appendActivePrompt(t *testing.T, r *responseRun, kind string) {
 	t.Helper()
-	if err := r.appendEvent("response."+kind+".prompt", map[string]any{"call_id": "ask", "approval_id": "approval", "is_shell": true}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, r.appendEvent("response."+kind+".prompt", map[string]any{"call_id": "ask", "approval_id": "approval", "is_shell": true}))
 }
 
 func checkActiveRun(t *testing.T, r *responseRun, want time.Duration, blocked bool) {

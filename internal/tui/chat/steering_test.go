@@ -17,6 +17,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/providers/opencompat"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -62,9 +63,7 @@ func startSteeringTestRun(t *testing.T, sessionID string, bridges ...*steeringTe
 		_, status := eng.QueueSteeringWithStatus(entry)
 		return status
 	}, ListSteering: eng.ListPendingSteering})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	select {
 	case <-entered:
 	case <-time.After(3 * time.Second):
@@ -79,9 +78,7 @@ func startSteeringTestRun(t *testing.T, sessionID string, bridges ...*steeringTe
 func TestTUICancelRushBeforeAdmissionKeepsGuidanceAndAllowsNewRun(t *testing.T) {
 	manager, engine, source := startSteeringTestRun(t, "session")
 	command, err := manager.Rush("session", source.RunID, engine, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	manager.Cancel("session")
 	ready := command().(steeringReadyMsg)
 	if ready.err == nil {
@@ -99,9 +96,7 @@ func TestTUICancelRushBeforeAdmissionKeepsGuidanceAndAllowsNewRun(t *testing.T) 
 	if rows := manager.unsent.List("session"); len(rows) != 2 || len(engine.ListPendingSteering()) != 0 {
 		t.Fatalf("cancelled guidance remains executable or was lost: %+v", rows)
 	}
-	if _, err := manager.Start("session", MainRunExecution{Execute: func(context.Context, func(ui.StreamEvent)) error { return nil }}); err != nil {
-		t.Fatalf("session wedged after cancellation: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(manager.Start("session", MainRunExecution{Execute: func(context.Context, func(ui.StreamEvent)) error { return nil }})), "session wedged after cancellation")
 }
 
 func TestTUICancelAfterInputCommitKeepsUnansweredUserRowsVisible(t *testing.T) {
@@ -111,15 +106,11 @@ func TestTUICancelAfterInputCommitKeepsUnansweredUserRowsVisible(t *testing.T) {
 	model.engine = engine
 	model.mainRunID = source.RunID
 	command, err := manager.Rush(model.SessionID(), source.RunID, engine, store)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	coordinator := manager.steeringCoordinator(model.SessionID())
 	model.steeringHandoff = coordinator.ID
 	ready := command().(steeringReadyMsg)
-	if ready.err != nil {
-		t.Fatal(ready.err)
-	}
+	must.NoErr(t, ready.err)
 	manager.Cancel(model.SessionID())
 	_, next := model.handleSteeringReady(ready)
 	if next != nil {
@@ -190,9 +181,7 @@ func TestTUICancelRushWaitsForActualBridgedToolWithoutStore(t *testing.T) {
 		t.Fatal("tool did not start")
 	}
 	command, err := manager.Rush("session", source.RunID, engine, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ready := make(chan steeringReadyMsg, 1)
 	go func() { ready <- command().(steeringReadyMsg) }()
 	select {
@@ -260,13 +249,9 @@ func TestTUIRushContinuesThroughSourceTerminalUI(t *testing.T) {
 				model.provider = bridge
 				if durable {
 					store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: ":memory:"})
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					t.Cleanup(func() { manager.Close(time.Second); store.Close() })
-					if err := store.Create(context.Background(), model.sess); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, store.Create(context.Background(), model.sess))
 					model.store = store
 				}
 				_ = model.attachMainRun(model.SessionID())
@@ -304,9 +289,7 @@ func TestTUIRushContinuesThroughSourceTerminalUI(t *testing.T) {
 				case <-time.After(3 * time.Second):
 					t.Fatal("handoff did not settle")
 				}
-				if settled.err != nil {
-					t.Fatalf("source cancellation aborted Rush: %v", settled.err)
-				}
+				must.NoErr(t, settled.err, "source cancellation aborted Rush")
 				_, next := model.Update(settled)
 				if next == nil {
 					t.Fatal("UI did not authorize replacement")
@@ -393,9 +376,7 @@ func TestTUIRushKeepsPendingVisibleUntilReadyIsPresented(t *testing.T) {
 		t.Fatal("Rush unavailable")
 	}
 	ready := rush().(steeringReadyMsg)
-	if ready.err != nil {
-		t.Fatal(ready.err)
-	}
+	must.NoErr(t, ready.err)
 	// The worker has committed/transferred its queue, but Bubble Tea has not
 	// delivered the ready message. A late source terminal event must not drop it.
 	_, terminalCmd := model.Update(streamEventMsg{event: ui.ErrorEvent(context.Canceled), generation: model.streamGeneration, mainRunID: source.RunID, mainRunSubscription: model.mainRunSubscription})

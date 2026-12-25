@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/serve/browserauth"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestHubPublicAssetsAreExactAndHardened(t *testing.T) {
@@ -24,8 +25,7 @@ func TestHubPublicAssetsAreExactAndHardened(t *testing.T) {
 		{path: "/dist/hub.js", contentType: "text/javascript; charset=utf-8", cache: "no-cache"},
 		{path: "/dist/hub.css", contentType: "text/css; charset=utf-8", cache: "no-cache"},
 	} {
-		recorder := httptest.NewRecorder()
-		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, test.path, nil))
+		recorder := webtest.Serve(handler.ServeHTTP, httptest.NewRequest(http.MethodGet, test.path, nil))
 		if recorder.Code != http.StatusOK || recorder.Body.Len() == 0 {
 			t.Fatalf("GET %s status=%d bytes=%d", test.path, recorder.Code, recorder.Body.Len())
 		}
@@ -38,21 +38,18 @@ func TestHubPublicAssetsAreExactAndHardened(t *testing.T) {
 		if got := recorder.Header().Get("X-Content-Type-Options"); got != "nosniff" {
 			t.Errorf("GET %s nosniff=%q", test.path, got)
 		}
-		head := httptest.NewRecorder()
-		handler.ServeHTTP(head, httptest.NewRequest(http.MethodHead, test.path, nil))
+		head := webtest.Serve(handler.ServeHTTP, httptest.NewRequest(http.MethodHead, test.path, nil))
 		if head.Code != http.StatusOK || head.Body.Len() != 0 || head.Header().Get("Content-Length") == "" {
 			t.Errorf("HEAD %s status=%d bytes=%d length=%q", test.path, head.Code, head.Body.Len(), head.Header().Get("Content-Length"))
 		}
-		post := httptest.NewRecorder()
-		handler.ServeHTTP(post, httptest.NewRequest(http.MethodPost, test.path, nil))
+		post := webtest.Serve(handler.ServeHTTP, httptest.NewRequest(http.MethodPost, test.path, nil))
 		if post.Code != http.StatusMethodNotAllowed || post.Header().Get("Allow") != "GET, HEAD" {
 			t.Errorf("POST %s status=%d allow=%q", test.path, post.Code, post.Header().Get("Allow"))
 		}
 	}
 
 	for _, path := range []string{"/" + uiBuildAsset(t, "dist/app.js"), "/dist/hub.js.map", "/dist/hub.css/extra", "/api/nodes", "/"} {
-		recorder := httptest.NewRecorder()
-		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+		recorder := webtest.Serve(handler.ServeHTTP, httptest.NewRequest(http.MethodGet, path, nil))
 		if recorder.Code != http.StatusUnauthorized {
 			t.Errorf("unauthenticated GET %s status=%d, want 401", path, recorder.Code)
 		}
@@ -65,10 +62,9 @@ func TestHubPublicAssetsAreExactAndHardened(t *testing.T) {
 		"/dist//hub.js",
 		"/dist/hub.css/../hub.css",
 	} {
-		recorder := httptest.NewRecorder()
 		request := httptest.NewRequest(http.MethodGet, path, nil)
 		request.Header.Set("Authorization", "Bearer hub-secret")
-		handler.ServeHTTP(recorder, request)
+		recorder := webtest.Serve(handler.ServeHTTP, request)
 		if recorder.Code == http.StatusOK {
 			t.Errorf("authenticated traversal GET %s unexpectedly served a Hub asset", path)
 		}
@@ -110,8 +106,7 @@ func TestHubCSSVersionedCacheScope(t *testing.T) {
 	s := hubWithBackend(t, "/chat", func(w http.ResponseWriter, r *http.Request) {})
 	handler := s.handler()
 
-	shell := httptest.NewRecorder()
-	handler.ServeHTTP(shell, httptest.NewRequest(http.MethodGet, "/", nil))
+	shell := webtest.Serve(handler.ServeHTTP, httptest.NewRequest(http.MethodGet, "/", nil))
 	body := shell.Body.String()
 	start := strings.Index(body, `/dist/hub.css?v=`)
 	if start < 0 {
@@ -120,13 +115,11 @@ func TestHubCSSVersionedCacheScope(t *testing.T) {
 	versioned := body[start:]
 	versioned = versioned[:strings.Index(versioned, `"`)]
 
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, versioned, nil))
+	recorder := webtest.Serve(handler.ServeHTTP, httptest.NewRequest(http.MethodGet, versioned, nil))
 	if got := recorder.Header().Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
 		t.Fatalf("versioned CSS cache=%q", got)
 	}
-	recorder = httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/dist/hub.css?v=wrong", nil))
+	recorder = webtest.Serve(handler.ServeHTTP, httptest.NewRequest(http.MethodGet, "/dist/hub.css?v=wrong", nil))
 	if got := recorder.Header().Get("Cache-Control"); got != "no-cache" {
 		t.Fatalf("wrong-version CSS cache=%q", got)
 	}
@@ -134,8 +127,7 @@ func TestHubCSSVersionedCacheScope(t *testing.T) {
 
 func TestHubShellSecurityPoliciesAndDeepBearerAssets(t *testing.T) {
 	dashboard := hubWithBackend(t, "/chat", func(w http.ResponseWriter, r *http.Request) {})
-	dashboardRecorder := httptest.NewRecorder()
-	dashboard.handler().ServeHTTP(dashboardRecorder, httptest.NewRequest(http.MethodGet, "/", nil))
+	dashboardRecorder := webtest.Serve(dashboard.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/", nil))
 	if got := dashboardRecorder.Header().Get("Cache-Control"); got != "no-store" {
 		t.Fatalf("dashboard Cache-Control=%q", got)
 	}
@@ -159,13 +151,10 @@ func TestHubShellSecurityPoliciesAndDeepBearerAssets(t *testing.T) {
 	bearer.requireAuth = true
 	bearer.authMode = "bearer"
 	bearer.token = "secret"
-	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/hub/node/alpha/chat/", nil)
 	request.Header.Set("Accept", "text/html")
-	bearer.handler().ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusUnauthorized {
-		t.Fatalf("deep bearer status=%d", recorder.Code)
-	}
+	recorder := webtest.Serve(bearer.handler().ServeHTTP, request)
+	webtest.Status(t, recorder, http.StatusUnauthorized, "deep bearer")
 	for _, want := range []string{
 		`href="/hub/dist/hub.css?v=`,
 		`src="/hub/dist/hub.js?v=`,
@@ -194,10 +183,9 @@ func TestHubShellSecurityPoliciesAndDeepBearerAssets(t *testing.T) {
 		t.Fatal("bearer shell exposed the configured Hub token")
 	}
 
-	head := httptest.NewRecorder()
 	headRequest := httptest.NewRequest(http.MethodHead, "/hub/node/alpha/chat/", nil)
 	headRequest.Header.Set("Accept", "text/html")
-	bearer.handler().ServeHTTP(head, headRequest)
+	head := webtest.Serve(bearer.handler().ServeHTTP, headRequest)
 	if head.Code != http.StatusUnauthorized || head.Body.Len() != 0 {
 		t.Errorf("bearer HEAD status=%d bytes=%d", head.Code, head.Body.Len())
 	}

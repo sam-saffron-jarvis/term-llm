@@ -17,6 +17,8 @@ import (
 	"github.com/term-llm/term-llm/internal/process"
 	"github.com/term-llm/term-llm/internal/restart"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 const (
@@ -43,9 +45,7 @@ func newNoticeFixture(t *testing.T, mock *mockprovider.MockProvider) noticeFixtu
 	release := sync.OnceFunc(func() { close(provider.release) })
 	t.Cleanup(release)
 	for _, message := range []core.Message{core.UserText("start a job"), core.AssistantText("started")} {
-		if err := store.AddMessage(t.Context(), noticeSession, session.NewMessage(noticeSession, message, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(t.Context(), noticeSession, session.NewMessage(noticeSession, message, -1)))
 	}
 	return noticeFixture{srv, store, rt, provider, release, path}
 }
@@ -53,9 +53,7 @@ func newNoticeFixture(t *testing.T, mock *mockprovider.MockProvider) noticeFixtu
 func (f noticeFixture) notify(t *testing.T) {
 	t.Helper()
 	info := core.JobNotificationProvenance{JobID: "job_1", RunID: "run_1", Agent: "developer", Status: "succeeded"}
-	if err := f.srv.notifyQueuedAgentWebNotice(t.Context(), "run_1", noticeSession, noticeText, info); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, f.srv.notifyQueuedAgentWebNotice(t.Context(), "run_1", noticeSession, noticeText, info))
 }
 
 // start sends a message and waits until the model has it.
@@ -65,9 +63,7 @@ func (f noticeFixture) start(t *testing.T, req core.Request) *responseRun {
 	prompt.ClientMessageID = "client-work"
 	req.SessionID, req.Model, req.Tools = noticeSession, "fast", []core.ToolSpec{(&echoTool{}).Spec()}
 	run, err := f.srv.startResponseRun(f.rt, true, false, []core.Message{prompt}, req, noticeSession, startResponseRunOptions{uiSession: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.waitForModel(t)
 	return run
 }
@@ -83,9 +79,7 @@ func (f noticeFixture) waitForModel(t *testing.T) {
 
 func (f noticeFixture) stop(t *testing.T, run *responseRun) {
 	t.Helper()
-	if _, err := f.srv.stopConversation(t.Context(), noticeSession, stopTarget{ResponseID: run.id, Epoch: run.runEpoch}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(f.srv.stopConversation(t.Context(), noticeSession, stopTarget{ResponseID: run.id, Epoch: run.runEpoch})))
 	waitActiveRunSettled(t, run)
 	waitForServeCondition(t, 3*time.Second, func() bool { return f.srv.responseRuns.steeringTransition(noticeSession) == nil }, "stop to settle")
 }
@@ -93,9 +87,7 @@ func (f noticeFixture) stop(t *testing.T, run *responseRun) {
 func (f noticeFixture) saved(t *testing.T) []string {
 	t.Helper()
 	rows, err := f.store.GetMessages(context.Background(), noticeSession, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	messages := make([]core.Message, len(rows))
 	for i, row := range rows {
 		messages[i] = row.ToLLMMessage()
@@ -113,9 +105,7 @@ func (f noticeFixture) checkChat(t *testing.T, want []string) {
 	}
 	next := core.UserText("what now?")
 	next.ClientMessageID = "client-next"
-	if _, err := f.rt.Run(t.Context(), true, false, []core.Message{next}, core.Request{SessionID: noticeSession}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(f.rt.Run(t.Context(), true, false, []core.Message{next}, core.Request{SessionID: noticeSession})))
 	want = append(want, "user: what now?")
 	requests := f.provider.RecordedRequests()
 	if got := messageLines(requests[len(requests)-1].Messages); !slices.Equal(got, want) {
@@ -125,9 +115,7 @@ func (f noticeFixture) checkChat(t *testing.T, want []string) {
 		t.Fatalf("chat after the next message:\n%s", strings.Join(got, "\n"))
 	}
 	rows, err := f.store.GetMessages(t.Context(), noticeSession, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, row := range rows {
 		if row.TextContent == noticeText {
 			if info, ok := core.JobNotificationOf(row.Parts); !ok || info.JobID != "job_1" {
@@ -218,9 +206,7 @@ func TestJobNoticeReachesModel(t *testing.T) {
 			name: "during a compaction",
 			deliver: func(t *testing.T, f noticeFixture) {
 				compaction, err := f.rt.prepareCompaction(t.Context(), noticeSession)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				f.notify(t)
 				// It would end up before the summary, which the model never reads.
 				if slices.Contains(f.saved(t), noticeLine) {
@@ -281,9 +267,7 @@ func TestChatChangedByAnotherProcess(t *testing.T) {
 			name: "turn in a terminal",
 			change: func(t *testing.T, other *serveServer) {
 				for _, message := range []core.Message{core.UserText("typed there"), core.AssistantText("answered there")} {
-					if err := other.store.AddMessage(t.Context(), noticeSession, session.NewMessage(noticeSession, message, -1)); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, other.store.AddMessage(t.Context(), noticeSession, session.NewMessage(noticeSession, message, -1)))
 				}
 			},
 			want: []string{"user: typed there", "assistant: answered there"},
@@ -295,11 +279,7 @@ func TestChatChangedByAnotherProcess(t *testing.T) {
 			f.release()
 			waitActiveRunSettled(t, run)
 
-			store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: f.path})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			store := sessiontest.Open(t, f.path)
 			tc.change(t, &serveServer{store: store})
 			f.checkChat(t, append([]string{"user: long work", "assistant: done"}, tc.want...))
 		})
@@ -337,9 +317,7 @@ func TestJobNoticeDuringReload(t *testing.T) {
 				nextMock.AddTextResponse(answer)
 			}
 			f := newNoticeFixture(t, mock)
-			if err := f.srv.installWebReload(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, f.srv.installWebReload())
 			t.Cleanup(f.srv.reloadRunsUnregister)
 			handoff, resume := make(chan webReloadState, 1), make(chan struct{})
 			unbind, err := coordinator.Bind(t.Context(), func(ctx context.Context) error {
@@ -350,15 +328,11 @@ func TestJobNoticeDuringReload(t *testing.T) {
 				}
 				return errors.New("no new process in tests")
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			t.Cleanup(unbind)
 
 			_, jobEnded, err := coordinator.Root(t.Context()) // A reload waits for jobs.
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			run := f.start(t, core.Request{MaxTurns: 5})
 			coordinator.Request()
 			f.release()
@@ -422,16 +396,12 @@ func TestResentMessageBeforeJobNoticeIsKnown(t *testing.T) {
 	f.srv.cfg.ui = false
 	prompt := core.UserText("long work")
 	prompt.ClientMessageID = "client-work"
-	if err := f.store.AddMessage(t.Context(), noticeSession, session.NewMessage(noticeSession, prompt, -1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, f.store.AddMessage(t.Context(), noticeSession, session.NewMessage(noticeSession, prompt, -1)))
 	resend := func() error {
 		_, err := f.srv.claimUIFollowUp(t.Context(), true, false, f.rt, true, noticeSession, []core.Message{prompt})
 		return err
 	}
-	if err := resend(); err != nil {
-		t.Fatalf("unanswered message: %v", err)
-	}
+	must.NoErr(t, resend(), "unanswered message")
 	f.notify(t)
 	if err := resend(); !errors.Is(err, errResponseClientMessageAlreadyCommitted) {
 		t.Fatalf("message before the notice: %v", err)

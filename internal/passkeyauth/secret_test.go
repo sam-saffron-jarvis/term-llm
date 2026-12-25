@@ -5,21 +5,19 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestReadPrivateSecretFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "secret")
-	if err := os.WriteFile(path, []byte("abcdefghijklmnopqrstuv"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("abcdefghijklmnopqrstuv"), 0o600))
 	got, err := ReadPrivateSecretFile(path)
 	if err != nil || string(got) != "abcdefghijklmnopqrstuv" {
 		t.Fatalf("got=%q err=%v", got, err)
 	}
 	if runtime.GOOS != "windows" {
-		if err := os.Chmod(path, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.Chmod(path, 0o644))
 		if _, err := ReadPrivateSecretFile(path); err == nil {
 			t.Fatal("accepted insecure secret file")
 		}
@@ -35,13 +33,9 @@ func TestReadPrivateSecretFile(t *testing.T) {
 }
 func TestGenerateBootstrapSecret(t *testing.T) {
 	secret, display, err := GenerateBootstrapSecret(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(secret) != 39 || string(secret) != display {
 		t.Fatalf("secret=%q display=%q", secret, display)
 	}
-	if err := ValidateHostSecret(secret); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ValidateHostSecret(secret))
 }

@@ -6,17 +6,13 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
-	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestAgentReviewUncollectedMediaSurvivesLiveContinuation(t *testing.T) {
 	for _, mime := range []string{"image/png", "audio/mpeg"} {
 		t.Run(mime, func(t *testing.T) {
-			store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "session.db")})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			store := sessiontest.New(t)
 			child := &mediaRunner{lifecycleRunner: &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}, path: filepath.Join(t.TempDir(), "result"), mediaType: mime, reference: "0123456789abcdef0123456789abcdef"}
 			tool := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2}, 0)
 			tool.SetRunner(&mediaPersistentRunner{mediaRunner: child, store: store})

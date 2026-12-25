@@ -9,6 +9,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestAuthorHTTPDurableSteeringAfterRuntimeRestart(t *testing.T) {
@@ -50,14 +52,10 @@ func exerciseAuthorHTTPDurableSteeringAfterRuntimeRestart(t *testing.T) *serveSe
 	rt.setActiveInterrupt(active)
 	defer rt.clearActiveInterrupt(active)
 	prior := &session.Message{Role: "assistant", TextContent: "previous answer"}
-	if err := store.AddMessage(context.Background(), authorHTTPSession, prior); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(context.Background(), authorHTTPSession, prior))
 	body := `{"message":"durable guidance","client_message_id":"durable","delivery":"steer"}`
 	receipt, _ := authorHTTPJSON(t, s, http.MethodPost, "/v1/sessions/"+authorHTTPSession+"/interrupt", body, "bob", true)
-	if receipt.Code != 200 {
-		t.Fatalf("queue=%d %s", receipt.Code, receipt.Body.String())
-	}
+	webtest.Status(t, receipt, 200, "queue")
 	assertSteeringEventAuthor(t, run, "response.steering.queued", "bob")
 	rt.clearActiveInterrupt(active)
 	pending, err := store.ListPendingSteering(context.Background(), authorHTTPSession)
@@ -66,18 +64,12 @@ func exerciseAuthorHTTPDurableSteeringAfterRuntimeRestart(t *testing.T) *serveSe
 	}
 	assertStoredAuthors(t, store, nil, "")
 	path, err := session.SessionInputStoreIdentity(store)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s.responseRuns.Close()
 	s.sessionMgr.Close()
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Close())
 	reopened, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer reopened.Close()
 	// Recreate both runtime ownership and the HTTP host, retaining only SQLite.
 	t.Cleanup(SwapProcessSessionInputs(NewSessionInputCoordinator()))
@@ -97,9 +89,7 @@ func exerciseAuthorHTTPDurableSteeringAfterRuntimeRestart(t *testing.T) *serveSe
 		restarted.sessionMgr.Close()
 	}()
 	state, projection := authorHTTPJSON(t, restarted, http.MethodGet, "/v1/sessions/"+authorHTTPSession+"/state", "", "", false)
-	if state.Code != 200 {
-		t.Fatalf("state=%d %s", state.Code, state.Body.String())
-	}
+	webtest.Status(t, state, 200, "state")
 	restored := projection["pending_steering"].([]any)
 	if len(restored) != 1 || restored[0].(map[string]any)["author"].(map[string]any)["id"] != "bob" {
 		t.Fatalf("restored projection=%v", projection)
@@ -109,9 +99,7 @@ func exerciseAuthorHTTPDurableSteeringAfterRuntimeRestart(t *testing.T) *serveSe
 	anchor := latestDurableResponseID(authorRows(t, reopened))
 	body = fmt.Sprintf(`{"input":"durable guidance","client_message_id":"durable","previous_response_id":%q,"stream":false}`, anchor)
 	response, _ := authorHTTPJSON(t, restarted, http.MethodPost, "/v1/responses", body, "", true)
-	if response.Code != 200 {
-		t.Fatalf("resume=%d %s", response.Code, response.Body.String())
-	}
+	webtest.Status(t, response, 200, "resume")
 	assertStoredAuthors(t, reopened, []string{"bob"}, "bob")
 	assertMessageAuthorsAPI(t, restarted, []string{"bob"})
 	if pending, err := reopened.ListPendingSteering(context.Background(), authorHTTPSession); err != nil || len(pending) != 0 {

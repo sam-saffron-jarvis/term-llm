@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/serve/uiasset"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 // A proxied node UI must keep the node's compression for JS/CSS/JSON; the
@@ -29,8 +31,7 @@ func TestHubProxyPreservesNodeCompression(t *testing.T) {
 		if acceptEncoding != "" {
 			req.Header.Set("Accept-Encoding", acceptEncoding)
 		}
-		rec := httptest.NewRecorder()
-		s.handler().ServeHTTP(rec, req)
+		rec := webtest.Serve(s.handler().ServeHTTP, req)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s status = %d", path, rec.Code)
 		}
@@ -45,9 +46,7 @@ func TestHubProxyPreservesNodeCompression(t *testing.T) {
 		t.Fatalf("asset cache headers not passed through: %v", rec.Header())
 	}
 	reader, err := gzip.NewReader(rec.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if decoded, _ := io.ReadAll(reader); string(decoded) != asset {
 		t.Fatalf("asset body changed through proxy")
 	}
@@ -61,13 +60,9 @@ func TestHubProxyPreservesNodeCompression(t *testing.T) {
 	}
 	compressedLen := rec.Body.Len()
 	reader, err = gzip.NewReader(rec.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	decoded, err := io.ReadAll(reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	reader.Close()
 	got := string(decoded)
 	if !strings.Contains(got, `<base href="/node/alpha/">`) || !strings.Contains(got, "window.TERM_LLM_HUB=") {

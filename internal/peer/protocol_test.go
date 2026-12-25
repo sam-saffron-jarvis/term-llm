@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSendAdmissionIsContextCancellable(t *testing.T) {
@@ -25,13 +27,9 @@ func TestSendAdmissionIsContextCancellable(t *testing.T) {
 func TestFrameWireFormat(t *testing.T) {
 	f := &Frame{Type: TypeRequest, ID: "7", Method: "POST", Path: "/x", Header: http.Header{"Accept": {"a", "b"}}, Body: []byte("hi")}
 	b, err := encodeFrame(f, DefaultMaxFrameBytes)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var got map[string]any
-	if err := json.Unmarshal(b, &got); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(b, &got))
 	want := map[string]any{
 		"version": float64(1), "type": "request", "id": "7", "method": "POST", "path": "/x",
 		"header": map[string]any{"Accept": []any{"a", "b"}}, "body": "aGk=",
@@ -92,9 +90,7 @@ func TestContractVectorsRoundTrip(t *testing.T) {
 			t.Fatalf("vector %d: %+v, %v", i, f, err)
 		}
 		b, err := encodeFrame(f, DefaultMaxFrameBytes)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var want, got any
 		_ = json.Unmarshal([]byte(v), &want)
 		_ = json.Unmarshal(b, &got)
@@ -113,7 +109,5 @@ func TestContractVectorsRoundTrip(t *testing.T) {
 		l.MaxConcurrentStreams != 32 || l.MaxBufferedBytes != 1048576 {
 		t.Fatalf("defaults drifted from contract: %+v", l)
 	}
-	if _, err := cleanRequestPath("/node/agent/chat/v1/responses"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(cleanRequestPath("/node/agent/chat/v1/responses")))
 }

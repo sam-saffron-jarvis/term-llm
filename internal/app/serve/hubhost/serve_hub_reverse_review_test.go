@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestHubReverseCancelAfterSuccessfulWrite(t *testing.T) {
@@ -69,9 +71,7 @@ func TestHubReverseCancelAfterSuccessfulWrite(t *testing.T) {
 				t.Fatal("socket completion hook was not reached")
 			}
 			if responseReady {
-				if err := peer.WriteJSON(hubReverseResponse{Type: hubReverseFrameResponseStart, ID: sent.ID, Status: 200}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, peer.WriteJSON(hubReverseResponse{Type: hubReverseFrameResponseStart, ID: sent.ID, Status: 200}))
 				// Hold writeFrame at the socket completion boundary until the response lane
 				// is ready too, then cancel. The response branch must not lose cancellation.
 				watchdog := time.After(2 * time.Second)
@@ -96,9 +96,7 @@ func TestHubReverseCancelAfterSuccessfulWrite(t *testing.T) {
 			if err := containmentAwait(t, done); !errors.Is(err, context.Canceled) {
 				t.Fatalf("request error=%v", err)
 			}
-			if err := containmentAwait(t, containmentDo(s, t.Context(), node, "/barrier", nil)); err != nil {
-				t.Fatalf("healthy barrier: %v", err)
-			}
+			must.NoErr(t, containmentAwait(t, containmentDo(s, t.Context(), node, "/barrier", nil)), "healthy barrier")
 			sawCancel := false
 			watchdog := time.After(2 * time.Second)
 			for !sawCancel {

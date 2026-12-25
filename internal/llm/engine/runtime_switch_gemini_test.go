@@ -10,6 +10,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/providers/gemini"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type geminiSwitchTransport func(*http.Request) (*http.Response, error)
@@ -54,9 +55,7 @@ func TestEngineGeminiRuntimeSwitch(t *testing.T) {
 			reg.Register(tool)
 			e := NewEngine(gemini.NewWithOptions("test", initial+"-xhigh", gemini.Options{BaseURL: "https://gemini.invalid/models", Client: client}), reg)
 			stream, err := e.Stream(t.Context(), core.Request{Model: initial, ReasoningEffort: "xhigh", Messages: []core.Message{core.UserText("use probe")}, Tools: []core.ToolSpec{tool.Spec()}, MaxTurns: 3})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Close()
 			switches := 0
 			var runErr error
@@ -65,9 +64,7 @@ func TestEngineGeminiRuntimeSwitch(t *testing.T) {
 				if err == io.EOF {
 					break
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				switch ev.Type {
 				case core.EventToolExecStart:
 					if tc.effort == "" {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/fileprivacy"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCredentialDir(t *testing.T) {
@@ -20,9 +21,7 @@ func TestCredentialDir(t *testing.T) {
 	}
 	xdg := t.TempDir()
 	file := filepath.Join(t.TempDir(), "not-a-directory")
-	if err := os.WriteFile(file, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(file, nil, 0o600))
 	for _, tc := range []struct {
 		name, override, xdg, want string
 		invalid                   bool
@@ -84,17 +83,11 @@ func TestNativeCredentialStoresOverride(t *testing.T) {
 		t.Run(store.name, func(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			t.Setenv("TERM_LLM_CREDENTIALS_DIR", "")
-			if err := store.save(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.save())
 			defaultPath, err := store.path()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			original, err := os.ReadFile(defaultPath)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			custom := filepath.Join(t.TempDir(), "oauth")
 			t.Setenv("TERM_LLM_CREDENTIALS_DIR", custom)
 			path, err := store.path()
@@ -104,35 +97,25 @@ func TestNativeCredentialStoresOverride(t *testing.T) {
 			if store.exists() || store.load() == nil {
 				t.Fatal("missing override fell back to default credentials")
 			}
-			if err := store.save(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.save())
 			if !store.exists() || store.load() != nil {
 				t.Fatal("custom credentials not readable")
 			}
 			for _, p := range []string{custom, path} {
 				info, err := os.Stat(p)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if info.IsDir() {
 					err = fileprivacy.CheckDir(info)
 				} else {
 					err = fileprivacy.CheckFile(info)
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
-			if err := os.WriteFile(path, []byte("invalid-json"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, []byte("invalid-json"), 0o600))
 			if store.load() == nil {
 				t.Fatal("corrupt override fell back to default credentials")
 			}
-			if err := store.clear(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.clear())
 			if store.exists() || store.load() == nil {
 				t.Fatal("clear did not remove custom credentials")
 			}
@@ -178,12 +161,8 @@ func TestCredentialOverrideRefreshAndLocks(t *testing.T) {
 					continue // These operations use only the mutation lock.
 				}
 				info, err := os.Stat(filepath.Join(dir, filename+suffix))
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := fileprivacy.CheckFile(info); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
+				must.NoErr(t, fileprivacy.CheckFile(info))
 			}
 		})
 	}

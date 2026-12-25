@@ -7,7 +7,21 @@ import (
 	"github.com/term-llm/term-llm/internal/app/proxy/moneytimeline"
 	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
 	"github.com/term-llm/term-llm/internal/app/proxy/routeconfig"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+func BuildMoneySummary(now time.Time, settings routeconfig.MoneySettings, records []moneytimeline.MoneyRecord) (MoneySummary, error) {
+	builder, err := NewMoneySummaryBuilder(now, settings)
+	if err != nil {
+		return MoneySummary{}, err
+	}
+	for _, record := range records {
+		if err := builder.Add(record); err != nil {
+			return MoneySummary{}, err
+		}
+	}
+	return builder.Finish(), nil
+}
 
 func moneyPtr(n int64) *int64 { return &n }
 func testMoneyRate() pricing.MoneyRate {
@@ -32,9 +46,7 @@ func TestMoneySummary(t *testing.T) {
 		{Started: now.Add(time.Hour), Money: charged},
 	}
 	s, err := BuildMoneySummary(now, routeconfig.MoneySettings{Budget: &routeconfig.MoneyBudget{Currency: "USD", LimitMicros: 10000000}}, records)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if s.Month.Requests != 6 || s.Today.Requests != 5 || s.Month.Included != 0 || s.Month.PlanUnmeasured != 1 || s.Month.Unspecified != 1 {
 		t.Fatalf("%+v", s)
 	}
@@ -81,9 +93,7 @@ func TestMoneyBudgetFloorAndThreshold(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			m := pricing.Money{Billing: "pay_as_you_go", Kind: kind, Amount: moneyPtr(8000000), Currency: "USD", Source: "fixture", AsOf: "2026-11-16"}
 			s, err := BuildMoneySummary(now, routeconfig.MoneySettings{Budget: &routeconfig.MoneyBudget{Currency: "USD", LimitMicros: 10000000}}, []moneytimeline.MoneyRecord{{Started: now, Money: m}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if s.Budget.UsedPercent != 80 || s.Budget.RemainingMicros != 2000000 || s.Budget.Incomplete != (kind == "estimated_floor") {
 				t.Fatal(s.Budget)
 			}
@@ -94,9 +104,7 @@ func TestMoneyExactZeroEstimateQualifier(t *testing.T) {
 	now := time.Now()
 	m := pricing.Money{Billing: "pay_as_you_go", Kind: "estimated", Amount: moneyPtr(0), Currency: "USD", Source: "explicit free operator card", AsOf: "2026-11-16"}
 	s, err := BuildMoneySummary(now, routeconfig.MoneySettings{}, []moneytimeline.MoneyRecord{{Started: now, Money: m}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if s.Month.Totals[0].Qualifier != "about" {
 		t.Fatal(s.Month.Totals)
 	}
@@ -154,9 +162,7 @@ func TestMoneyMixedPlanUnknownHasDistinctCoverageAndOneCurrencyTotal(t *testing.
 	plan.Amount = moneyPtr(99000000)
 	rows := []moneytimeline.MoneyRecord{{Started: now, Money: charge}, {Started: now, Money: estimate}, {Started: now, Money: plan}}
 	s, err := BuildMoneySummary(now, routeconfig.MoneySettings{}, rows)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(s.Month.Totals) != 1 || s.Month.Totals[0].Currency != "USD" || s.Month.Totals[0].Total != 3000000 || s.Month.PlanUnmeasured != 1 || s.Month.Unmeasured != 0 || s.Month.Included != 0 {
 		t.Fatalf("mixed financial picture: %+v", s.Month)
 	}

@@ -36,8 +36,3 @@ Format your response in clear, readable markdown. Be concise but thorough.`, she
 func HelpUserPrompt(command string) string {
 	return fmt.Sprintf("Explain this command:\n\n```sh\n%s\n```", command)
 }
-
-// HelpPrompt returns the prompt for generating detailed command help.
-func HelpPrompt(command, shell string) string {
-	return HelpSystemPrompt(shell) + "\n\n" + HelpUserPrompt(command)
-}

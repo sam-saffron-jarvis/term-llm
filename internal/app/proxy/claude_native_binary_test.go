@@ -21,6 +21,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/fileprivacy"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Optional compatibility test against an explicitly selected installed Claude.
@@ -36,13 +37,9 @@ func TestClaudeForwardNativeBinaryUsage(t *testing.T) {
 	}
 	s := testService(t)
 	caDir := t.TempDir()
-	if err := os.Chmod(caDir, 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chmod(caDir, 0700))
 	vendorCA, err := openClaudeForwardCA(caDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var usageCalls, inferenceCalls atomic.Int32
 	vendor := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != claudeAPIHost || r.Header.Get("Authorization") != "Bearer synthetic-native-vendor" || r.Header.Get("Proxy-Authorization") != "" {
@@ -87,9 +84,13 @@ func TestClaudeForwardNativeBinaryUsage(t *testing.T) {
 	home := t.TempDir()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	env, err := proxyclient.PrepareClaudeNativeEnvironment(ctx, server.URL+"/native", token, filepath.Join(home, "claude"), []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "XDG_CONFIG_HOME=" + filepath.Join(home, "config"), "XDG_CACHE_HOME=" + filepath.Join(home, "cache"), "XDG_DATA_HOME=" + filepath.Join(home, "data"), "DISABLE_TELEMETRY=1", "DISABLE_ERROR_REPORTING=1", "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1"})
-	if err != nil {
-		t.Fatal(err)
+	command := exec.CommandContext(ctx, binary, "-p", "--safe-mode", "--setting-sources", "user", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--tools", "", "--no-session-persistence")
+	command.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "XDG_CONFIG_HOME=" + filepath.Join(home, "config"), "XDG_CACHE_HOME=" + filepath.Join(home, "cache"), "XDG_DATA_HOME=" + filepath.Join(home, "data"), "DISABLE_TELEMETRY=1", "DISABLE_ERROR_REPORTING=1", "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1"}
+	command.Dir = home
+	cleanup, err := proxyclient.PrepareClaudeNativeCommand(ctx, command, server.URL+"/native", token, filepath.Join(home, "claude"))
+	must.NoErr(t, err)
+	if cleanup != nil {
+		defer cleanup()
 	}
 	// Seed only a synthetic native login holding opaque vault tokens. No real
 	// credential is copied, and this compatibility check never performs login.
@@ -99,17 +100,9 @@ func TestClaudeForwardNativeBinaryUsage(t *testing.T) {
 		"scopes":           []string{"user:profile", "user:inference"},
 		"subscriptionType": "max", "rateLimitTier": "default_claude_max_5x",
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := fileprivacy.WriteFileAtomic(filepath.Join(home, "claude", ".credentials.json"), credentials); err != nil {
-		t.Fatal(err)
-	}
-	if err := fileprivacy.WriteFileAtomic(filepath.Join(home, "claude", ".claude.json"), []byte(`{"hasCompletedOnboarding":true}`)); err != nil {
-		t.Fatal(err)
-	}
-	command := exec.CommandContext(ctx, binary, "-p", "--safe-mode", "--setting-sources", "user", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--tools", "", "--no-session-persistence")
-	command.Env, command.Dir = env, home
+	must.NoErr(t, err)
+	must.NoErr(t, fileprivacy.WriteFileAtomic(filepath.Join(home, "claude", ".credentials.json"), credentials))
+	must.NoErr(t, fileprivacy.WriteFileAtomic(filepath.Join(home, "claude", ".claude.json"), []byte(`{"hasCompletedOnboarding":true}`)))
 	command.Stdin = strings.NewReader("{\"type\":\"control_request\",\"request_id\":\"fixture-usage\",\"request\":{\"subtype\":\"get_usage\"}}\n")
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr

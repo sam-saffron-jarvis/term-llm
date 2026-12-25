@@ -8,23 +8,19 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func openTestBundle(t *testing.T) (*os.Root, string) {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "b", "sub"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(dir, "b", "sub"), 0o755))
 	for name, data := range map[string]string{"b/M": "manifest", "b/sub/x": "x"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644))
 	}
 	collection, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { collection.Close() })
 	return collection, dir
 }
@@ -32,9 +28,7 @@ func openTestBundle(t *testing.T) (*os.Root, string) {
 func treeRevision(t *testing.T, collection *os.Root) string {
 	t.Helper()
 	b, err := Open(collection, "b")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer b.Close()
 	entries, revision, err := b.Tree()
 	if err != nil || len(entries) != 3 || entries[2].Path != "sub/x" || entries[2].Revision == "" {
@@ -49,17 +43,13 @@ func TestTreeRevisionTracksContentAndMode(t *testing.T) {
 	if again := treeRevision(t, collection); again != first {
 		t.Fatal("revision is not stable")
 	}
-	if err := os.WriteFile(filepath.Join(dir, "b/sub/x"), []byte("y"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "b/sub/x"), []byte("y"), 0o644))
 	second := treeRevision(t, collection)
 	if second == first {
 		t.Fatal("content change kept the revision")
 	}
 	if runtime.GOOS != "windows" {
-		if err := os.Chmod(filepath.Join(dir, "b/sub/x"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.Chmod(filepath.Join(dir, "b/sub/x"), 0o755))
 		if treeRevision(t, collection) == second {
 			t.Fatal("mode change kept the revision")
 		}
@@ -68,18 +58,12 @@ func TestTreeRevisionTracksContentAndMode(t *testing.T) {
 
 func TestRenameAndRemoveDir(t *testing.T) {
 	collection, dir := openTestBundle(t)
-	if err := os.Mkdir(filepath.Join(dir, "taken"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(filepath.Join(dir, "taken"), 0o755))
 	if err := RenameDir(collection, "b", "taken"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("rename onto an existing directory = %v", err)
 	}
-	if err := RenameDir(collection, "b", "c"); err != nil {
-		t.Fatal(err)
-	}
-	if err := RemoveDir(collection, "c", "M"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, RenameDir(collection, "b", "c"))
+	must.NoErr(t, RemoveDir(collection, "c", "M"))
 	entries, err := os.ReadDir(dir)
 	if err != nil || len(entries) != 1 || entries[0].Name() != "taken" {
 		t.Fatalf("collection after removal = %v, %v", entries, err)
@@ -105,9 +89,7 @@ func TestDecodeEdits(t *testing.T) {
 func TestLimitsAreOptIn(t *testing.T) {
 	collection, _ := openTestBundle(t)
 	b, err := Open(collection, "b")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer b.Close()
 	if _, err := b.ReadLimit("M", 4); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("oversized read = %v", err)
@@ -117,9 +99,7 @@ func TestLimitsAreOptIn(t *testing.T) {
 	}
 	// Without the policy, edits and reads keep their unbounded behavior.
 	huge := map[string]*Edit{"M": {Data: make([]byte, MaxFileBytes+1)}}
-	if err := ValidateEdits(huge, "M", true); err != nil {
-		t.Fatalf("default write = %v", err)
-	}
+	must.NoErr(t, ValidateEdits(huge, "M", true), "default write")
 	if err := CheckLimits(nil, huge); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("oversized write = %v", err)
 	}
@@ -131,14 +111,10 @@ func TestLimitsAreOptIn(t *testing.T) {
 func TestCapacityCountsFilesAndNewDirectories(t *testing.T) {
 	collection, _ := openTestBundle(t)
 	b, err := Open(collection, "b")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer b.Close()
 	// b holds M, sub and sub/x; existing paths and deletions add nothing.
-	if err := CheckLimits(b, map[string]*Edit{"M": {}, "sub/x": nil, "sub/y": {}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, CheckLimits(b, map[string]*Edit{"M": {}, "sub/x": nil, "sub/y": {}}))
 	full := map[string]*Edit{"M": {}}
 	for i := range MaxTreeEntries - 1 {
 		full[fmt.Sprintf("d/%d", i)] = &Edit{} // plus the new directory d
@@ -146,13 +122,9 @@ func TestCapacityCountsFilesAndNewDirectories(t *testing.T) {
 	if err := CheckLimits(nil, full); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("create beyond the tree limit = %v", err)
 	}
-	if err := ValidateEdits(full, "M", true); err != nil {
-		t.Fatalf("capacity isn't default policy: %v", err)
-	}
+	must.NoErr(t, ValidateEdits(full, "M", true), "capacity isn't default policy")
 	delete(full, "d/0")
-	if err := CheckLimits(nil, full); err != nil {
-		t.Fatalf("create at the tree limit = %v", err)
-	}
+	must.NoErr(t, CheckLimits(nil, full), "create at the tree limit")
 	if err := CheckLimits(b, full); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("update beyond the tree limit = %v", err)
 	}

@@ -15,6 +15,8 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/uploadstore"
 )
 
@@ -192,9 +194,7 @@ func TestToolContentPartsPayloadOrderPreserved(t *testing.T) {
 func requirePublicToolImageJSON(t *testing.T, srv *serveServer, payload any) {
 	t.Helper()
 	data, err := json.Marshal(payload)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Normalize JSON-escaped Windows separators as well as native paths.
 	body := strings.ReplaceAll(string(data), `\\`, "/")
 	for _, forbidden := range []string{`"image_path"`, `"base64"`, filepath.ToSlash(serveUploadsDir()), filepath.ToSlash(srv.imageOutputDir())} {
@@ -210,8 +210,7 @@ func requireToolImageURL(t *testing.T, srv *serveServer, route string, want []by
 	if err != nil || !strings.HasPrefix(route, srv.cfg.imagesRoute()) {
 		t.Fatalf("expected an image route, got %q", route)
 	}
-	w := httptest.NewRecorder()
-	srv.handleImage(w, httptest.NewRequest(http.MethodGet, u.RequestURI(), nil))
+	w := webtest.Serve(srv.handleImage, httptest.NewRequest(http.MethodGet, u.RequestURI(), nil))
 	if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), want) {
 		t.Fatalf("GET %s: served %d, %d bytes; want original image", route, w.Code, w.Body.Len())
 	}
@@ -221,12 +220,8 @@ func TestToolContentPartsPayloadStoredImage(t *testing.T) {
 	srv := newServeServerForMediaTest(t)
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	path := filepath.Join(serveUploadsDir(), "private#frame.png")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, pngBytes, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	must.NoErr(t, os.WriteFile(path, pngBytes, 0o600))
 	item := core.ToolContentPart{Type: core.ToolContentPartImageData, ImagePath: path}
 	got := srv.toolContentPartsPayload([]core.ToolContentPart{item})
 	if len(got) != 1 || got[0]["type"] != "image" || len(got[0]) != 2 {
@@ -251,9 +246,7 @@ func TestToolContentPartsPayloadStoredImage(t *testing.T) {
 	route, _ = got[1]["url"].(string)
 	requireToolImageURL(t, srv, route, pngBytes)
 
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(path))
 	if got := srv.toolContentPartsPayload(parts); len(got) != 2 || got[0]["text"] != "before" || got[1]["text"] != "after" {
 		t.Fatalf("missing upload should drop only the image: %v", got)
 	}
@@ -265,9 +258,7 @@ func TestToolContentPartsPayloadInlineWithExternalPath(t *testing.T) {
 	// The external path would be serveable as a legacy image, but the bytes
 	// for this ordered part must come from the valid inline image instead.
 	outside := filepath.Join(srv.imageOutputDir(), "outside.png")
-	if err := os.WriteFile(outside, pngBytes, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(outside, pngBytes, 0o600))
 	inline := makeOrientation6JPEG(t, 8, 4)
 	got := srv.toolContentPartsPayload([]core.ToolContentPart{{
 		Type: core.ToolContentPartImageData, ImagePath: outside,
@@ -285,22 +276,16 @@ func TestToolContentPartsPayloadRejectsUnsafeStoredImages(t *testing.T) {
 	srv := newServeServerForMediaTest(t)
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	dir := serveUploadsDir()
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o700))
 	// These directories are allowed for legacy tool images, not stored parts.
 	srv.cfg.writeDirs = []string{t.TempDir()}
 	outside := filepath.Join(srv.imageOutputDir(), "outside.png")
 	granted := filepath.Join(srv.cfg.writeDirs[0], "granted.png")
 	large := filepath.Join(dir, "large.png")
 	for _, file := range []string{outside, granted, large} {
-		if err := os.WriteFile(file, pngBytes, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(file, pngBytes, 0o600))
 	}
-	if err := os.Truncate(large, maxMaterializedSessionImageBytes+1); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Truncate(large, maxMaterializedSessionImageBytes+1))
 	bad := []string{"", dir, outside, granted, large, filepath.Join(dir, "missing.png")}
 	link := filepath.Join(dir, "link.png")
 	if os.Symlink(outside, link) == nil {
@@ -328,9 +313,7 @@ func TestCodeModeImageAliasesReloadAndStream(t *testing.T) {
 	}
 	out := core.ToolOutput{Images: []string{alias}, ContentParts: []core.ToolContentPart{{Type: core.ToolContentPartImageData, ImageData: data}}}
 	msg := core.ToolResultMessageFromOutput("call", "spawn_script", out, nil)
-	if err := store.AddMessage(t.Context(), sess.ID, session.NewMessage(sess.ID, msg, -1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(t.Context(), sess.ID, session.NewMessage(sess.ID, msg, -1)))
 	project := func() (sessionMessagePartEntry, sessionMessagePartEntry) {
 		t.Helper()
 		messages, err := store.GetMessages(t.Context(), sess.ID, 0, 0)
@@ -344,13 +327,9 @@ func TestCodeModeImageAliasesReloadAndStream(t *testing.T) {
 		reload := srv.sessionMessageEntries(messages)[0].Parts[0]
 		run := newResponseRun("resp", sess.ID, "", "mock", 1, func() {})
 		ev := core.Event{Type: core.EventToolExecEnd, ToolName: result.Name, ToolCallID: result.ID, ToolSuccess: true, ToolImages: result.Images, ToolContentParts: result.ContentParts}
-		if err := srv.appendResponseRunEvent(&serveRuntime{}, run, &responseRunStreamState{}, ev); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, srv.appendResponseRunEvent(&serveRuntime{}, run, &responseRunStreamState{}, ev))
 		var stream sessionMessagePartEntry
-		if err := json.Unmarshal(run.events[0].Data, &stream); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(run.events[0].Data, &stream))
 		return reload, stream
 	}
 	reload, stream := project()
@@ -368,12 +347,8 @@ func TestCodeModeImageAliasesReloadAndStream(t *testing.T) {
 	}
 	// The generic resolvers would accept this target, including via /files/.
 	outside := filepath.Join(srv.imageOutputDir(), "outside.png")
-	if err := os.WriteFile(outside, pngBytes, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(alias); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(outside, pngBytes, 0o600))
+	must.NoErr(t, os.Remove(alias))
 	if err := os.Symlink(outside, alias); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
 	}

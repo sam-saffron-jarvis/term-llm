@@ -2,7 +2,6 @@ package chat
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
@@ -10,15 +9,13 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
 func TestNewWithFastProviderAndApprovalPersistsRequestedModeImmediately(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	provider := mockprovider.NewMockProvider("mock")
 	model := NewWithFastProviderAndApproval(
@@ -33,9 +30,7 @@ func TestNewWithFastProviderAndApprovalPersistsRequestedModeImmediately(t *testi
 		t.Fatalf("requested mode = %v, want auto", got)
 	}
 	stored, err := store.Get(context.Background(), model.sess.ID)
-	if err != nil {
-		t.Fatalf("Get initial session: %v", err)
-	}
+	must.NoErr(t, err, "Get initial session")
 	if stored.ApprovalMode != session.ApprovalModeAuto {
 		t.Fatalf("initial session ApprovalMode = %q, want auto", stored.ApprovalMode)
 	}
@@ -50,16 +45,10 @@ func TestNewChatSessionsPersistRequestedApprovalMode(t *testing.T) {
 		{name: "new", run: func(m *Model) { _, _ = m.cmdNew() }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-			if err != nil {
-				t.Fatalf("NewSQLiteStore: %v", err)
-			}
-			defer store.Close()
+			store := sessiontest.New(t)
 
 			old := &session.Session{ID: session.NewID(), Provider: "mock", Model: "mock", Mode: session.ModeChat}
-			if err := store.Create(context.Background(), old); err != nil {
-				t.Fatalf("Create old session: %v", err)
-			}
+			must.NoErr(t, store.Create(context.Background(), old), "Create old session")
 			m := newTestChatModel(false)
 			m.store = store
 			m.sess = old
@@ -69,9 +58,7 @@ func TestNewChatSessionsPersistRequestedApprovalMode(t *testing.T) {
 
 			tc.run(m)
 			stored, err := store.Get(context.Background(), m.sess.ID)
-			if err != nil {
-				t.Fatalf("Get new session: %v", err)
-			}
+			must.NoErr(t, err, "Get new session")
 			if stored.ApprovalMode != session.ApprovalModeAuto {
 				t.Fatalf("new session ApprovalMode = %q, want auto", stored.ApprovalMode)
 			}
@@ -89,16 +76,10 @@ func TestBuildHandoverSessionPersistsRequestedApprovalMode(t *testing.T) {
 }
 
 func TestPersistRequestedApprovalModeSurvivesActualPromptFallback(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	sess := &session.Session{ID: session.NewID(), Provider: "mock", Model: "mock", Mode: session.ModeChat}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "Create")
 	m := newTestChatModel(false)
 	m.store = store
 	m.sess = sess
@@ -117,9 +98,7 @@ func TestPersistRequestedApprovalModeSurvivesActualPromptFallback(t *testing.T) 
 		t.Fatalf("requested mode = %v, want auto", got)
 	}
 	stored, err := store.Get(context.Background(), sess.ID)
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
+	must.NoErr(t, err, "Get")
 	if stored.ApprovalMode != session.ApprovalModeAuto {
 		t.Fatalf("stored ApprovalMode = %q, want auto", stored.ApprovalMode)
 	}
@@ -184,16 +163,10 @@ func TestNewChatLoadsScrollbackForExistingSession(t *testing.T) {
 }
 
 func TestSetApprovalModePersistsToSession(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	sess := &session.Session{ID: session.NewID(), Provider: "mock", Model: "mock", Mode: session.ModeChat}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "Create")
 	m := newTestChatModel(false)
 	m.store = store
 	m.sess = sess
@@ -204,9 +177,7 @@ func TestSetApprovalModePersistsToSession(t *testing.T) {
 		t.Fatal("runtime approval toggle should mark requested mode changed")
 	}
 	got, err := store.Get(context.Background(), sess.ID)
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
+	must.NoErr(t, err, "Get")
 	if got.ApprovalMode != session.ApprovalModeAuto {
 		t.Fatalf("ApprovalMode = %q, want auto", got.ApprovalMode)
 	}

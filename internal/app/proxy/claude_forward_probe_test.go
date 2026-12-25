@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 var claudeForwardProbeTargets = []struct{ host, path string }{
@@ -45,18 +47,12 @@ func claudeForwardProbeAssertNoLogin(t *testing.T, f *claudeForwardFixture) {
 // by an HTTP client before the native handler sees them.
 func claudeForwardProbeCall(t *testing.T, conn net.Conn, reader *bufio.Reader, method, path, host, headers, body string) (*http.Response, string) {
 	t.Helper()
-	if _, err := fmt.Fprintf(conn, "%s %s HTTP/1.1\r\nHost: %s\r\n%s\r\n%s", method, path, host, headers, body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(fmt.Fprintf(conn, "%s %s HTTP/1.1\r\nHost: %s\r\n%s\r\n%s", method, path, host, headers, body)))
 	resp, err := http.ReadResponse(reader, &http.Request{Method: method})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	data, err := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return resp, string(data)
 }
 
@@ -218,9 +214,7 @@ func TestClaudeForwardProbeRequiresCurrentScopedCallerAndGrant(t *testing.T) {
 					}
 				}
 				f.service.mu.Unlock()
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if resp, _ := claudeForwardProbeCall(t, conn, reader, "GET", target.path, target.host, "", ""); resp.StatusCode != 401 {
 					t.Fatal("probe bypassed revocation on existing tunnel", resp.StatusCode)
 				}
@@ -398,9 +392,7 @@ func TestClaudeForwardProbeHonorsRequestTimeout(t *testing.T) {
 	// HTTP server has its own equal WriteTimeout, which may close the client
 	// before a 502 can be written. We are testing the upstream request deadline.
 	forwarder, err := f.service.claudeForwarder()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	req := httptest.NewRequest("GET", "/api/hello", nil).WithContext(ctx)
@@ -454,9 +446,7 @@ func TestClaudeForwardProbeNativeStartupThenLoginAndAPI(t *testing.T) {
 		t.Fatalf("unsafe startup code exchange: %d %s", resp.StatusCode, body)
 	}
 	var reply claudeVaultReply
-	if err := json.Unmarshal([]byte(body), &reply); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(body), &reply))
 	if !strings.HasPrefix(reply.AccessToken, "sk-ant-oat01-tlv2-") {
 		t.Fatal("code exchange did not return an opaque access placeholder")
 	}

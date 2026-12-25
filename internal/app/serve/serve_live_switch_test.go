@@ -19,6 +19,9 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func liveSessionChangedEvents(record *liveSession) []liveSessionEvent {
@@ -67,9 +70,7 @@ func TestLiveBindingEventsNeverNameTheAbandonedSession(t *testing.T) {
 			for attempt := range 60 {
 				srv := &serveServer{}
 				record := newLiveSession("call-binding-race", "race-source")
-				if err := srv.registerLiveSession(record); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, srv.registerLiveSession(record))
 				gate := make(chan struct{})
 				var wg sync.WaitGroup
 				wg.Add(len(targets) + 1)
@@ -133,16 +134,12 @@ func TestLiveBindingEventsNeverNameTheAbandonedSession(t *testing.T) {
 func TestLiveRebindPublishesSessionChangedInBindingOrder(t *testing.T) {
 	srv := &serveServer{}
 	record := newLiveSession("call-order", "order-a")
-	if err := srv.registerLiveSession(record); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.registerLiveSession(record))
 	targets := []string{"order-b", "order-c", "order-d"}
 	bindings := append([]string{"order-a"}, targets...)
 	for i, target := range targets {
 		record.observe(live.Update{Kind: live.UpdateDelegation, DelegationID: "delegation-" + strconv.Itoa(i), State: live.DelegationRunning})
-		if _, err := srv.rebindLiveSession(record, liveSwitchTarget{SessionID: target, Number: int64(i + 2), Title: target}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(srv.rebindLiveSession(record, liveSwitchTarget{SessionID: target, Number: int64(i + 2), Title: target})))
 	}
 	record.observe(live.Update{Kind: live.UpdateDelegation, DelegationID: "delegation-final", State: live.DelegationDone})
 
@@ -175,9 +172,7 @@ func TestLiveRebindSwapsChatIndexAndPublishesOneEvent(t *testing.T) {
 	srv, _ := newStubLiveHarness(t)
 	record := newLiveSession("call-rebind", "chat-a")
 	record.lastActivity = time.Now().Add(-time.Hour)
-	if err := srv.registerLiveSession(record); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.registerLiveSession(record))
 	previous, err := srv.rebindLiveSession(record, liveSwitchTarget{SessionID: "chat-b", Number: 7, Title: "Fix reflow crash"})
 	if err != nil || previous != "chat-a" {
 		t.Fatalf("rebind = %q, %v", previous, err)
@@ -224,9 +219,7 @@ func TestLiveRebindRejectsTargetHostingAnotherCall(t *testing.T) {
 	first := newLiveSession("call-one", "chat-a")
 	second := newLiveSession("call-two", "chat-c")
 	for _, record := range []*liveSession{first, second} {
-		if err := srv.registerLiveSession(record); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, srv.registerLiveSession(record))
 	}
 	if _, err := srv.rebindLiveSession(first, liveSwitchTarget{SessionID: "chat-c", Number: 3, Title: "Busy"}); !errors.Is(err, errLiveTargetBusy) {
 		t.Fatalf("rebind onto a hosted chat = %v", err)
@@ -238,9 +231,7 @@ func TestLiveRebindRejectsTargetHostingAnotherCall(t *testing.T) {
 	srv.liveMu.Lock()
 	delete(srv.liveSessions, second.id)
 	srv.liveMu.Unlock()
-	if _, err := srv.rebindLiveSession(first, liveSwitchTarget{SessionID: "chat-c", Number: 3, Title: "Busy"}); err != nil {
-		t.Fatalf("rebind onto a released chat = %v", err)
-	}
+	must.NoErr(t, must.ErrOf(srv.rebindLiveSession(first, liveSwitchTarget{SessionID: "chat-c", Number: 3, Title: "Busy"})), "rebind onto a released chat")
 	if first.boundSession() != "chat-c" {
 		t.Fatalf("bound session = %q", first.boundSession())
 	}
@@ -249,9 +240,7 @@ func TestLiveRebindRejectsTargetHostingAnotherCall(t *testing.T) {
 func TestLiveRebindRefusesEndedCallAndSuppressesEvent(t *testing.T) {
 	srv, _ := newStubLiveHarness(t)
 	record := newLiveSession("call-ended", "chat-a")
-	if err := srv.registerLiveSession(record); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.registerLiveSession(record))
 	// The call's stream is terminal: no later event may become visible to a
 	// reconnecting browser.
 	record.appendEvent(liveEventEnded, nil)
@@ -264,9 +253,7 @@ func TestLiveRebindRefusesEndedCallAndSuppressesEvent(t *testing.T) {
 
 	stopped, _ := newStubLiveHarness(t)
 	closed := newLiveSession("call-closed", "chat-a")
-	if err := stopped.registerLiveSession(closed); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, stopped.registerLiveSession(closed))
 	stopped.closeLiveSessions(context.Background())
 	if _, err := stopped.rebindLiveSession(closed, liveSwitchTarget{SessionID: "chat-b"}); !errors.Is(err, errLiveCallEnded) {
 		t.Fatalf("rebind during shutdown = %v", err)
@@ -277,9 +264,7 @@ func TestLiveRebindLosesCleanlyToConcurrentStop(t *testing.T) {
 	for range 50 {
 		srv, _ := newStubLiveHarness(t)
 		record := newLiveSession("race-call", "race-a")
-		if err := srv.registerLiveSession(record); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, srv.registerLiveSession(record))
 		gate := make(chan struct{})
 		var wg sync.WaitGroup
 		wg.Add(2)
@@ -310,7 +295,7 @@ func TestLiveRebindLosesCleanlyToConcurrentStop(t *testing.T) {
 }
 
 func TestLiveRebindResolvesSelectorsWithoutFuzzyMatching(t *testing.T) {
-	store := newSessionDirectoryTestStore(t)
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	createDirectorySession(t, store, &session.Session{ID: "20260917-120000-abcdef0123456789", GeneratedShortTitle: "Reflow crash"})
 	createDirectorySession(t, store, &session.Session{ID: "20260917-130000-fedcba9876543210", Summary: "Other work", Archived: true})
@@ -372,7 +357,7 @@ func TestLiveRebindResolvesSelectorsWithoutFuzzyMatching(t *testing.T) {
 }
 
 func TestLiveSwitchSessionEndpoint(t *testing.T) {
-	store := newSessionDirectoryTestStore(t)
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	createDirectorySession(t, store, &session.Session{ID: "switch-target", GeneratedShortTitle: "Fix reflow crash"})
 	createDirectorySession(t, store, &session.Session{ID: "switch-archived", Summary: "Old work", Archived: true})
@@ -390,16 +375,11 @@ func TestLiveSwitchSessionEndpoint(t *testing.T) {
 		t.Fatalf("started session = %q", sessionID)
 	}
 	second := newLiveSession("call-other", "switch-other")
-	if err := srv.registerLiveSession(second); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.registerLiveSession(second))
 
 	post := func(liveID, body string) (int, map[string]any) {
 		t.Helper()
-		request := httptest.NewRequest(http.MethodPost, "/v1/live/sessions/"+liveID+"/session", strings.NewReader(body))
-		request.Header.Set("Content-Type", "application/json")
-		recorder := httptest.NewRecorder()
-		srv.handleLiveSessionByID(recorder, request)
+		recorder := webtest.Serve(srv.handleLiveSessionByID, webtest.JSON(http.MethodPost, "/v1/live/sessions/"+liveID+"/session", body))
 		var decoded map[string]any
 		if recorder.Body.Len() > 0 {
 			_ = json.Unmarshal(recorder.Body.Bytes(), &decoded)
@@ -427,12 +407,8 @@ func TestLiveSwitchSessionEndpoint(t *testing.T) {
 			}
 		})
 	}
-	request := httptest.NewRequest(http.MethodGet, "/v1/live/sessions/"+liveID+"/session", nil)
-	recorder := httptest.NewRecorder()
-	srv.handleLiveSessionByID(recorder, request)
-	if recorder.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("method status = %d", recorder.Code)
-	}
+	recorder := webtest.Serve(srv.handleLiveSessionByID, httptest.NewRequest(http.MethodGet, "/v1/live/sessions/"+liveID+"/session", nil))
+	webtest.Status(t, recorder, http.StatusMethodNotAllowed, "method")
 
 	status, body = post(liveID, `{"session_id":"`+strconv.FormatInt(target.Number, 10)+`"}`)
 	if status != http.StatusOK {
@@ -472,17 +448,10 @@ func TestLiveSwitchSessionEndpoint(t *testing.T) {
 func startStubLiveCall(t *testing.T, srv *serveServer, sessionID string) (liveID, bound string) {
 	t.Helper()
 	payload, _ := json.Marshal(map[string]string{"session_id": sessionID, "sdp": browserOffer})
-	request := httptest.NewRequest(http.MethodPost, "/v1/live/sessions", strings.NewReader(string(payload)))
-	request.Header.Set("Content-Type", "application/json")
-	recorder := httptest.NewRecorder()
-	srv.handleLiveSessions(recorder, request)
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("start call status = %d, body = %s", recorder.Code, recorder.Body.String())
-	}
+	recorder := webtest.Serve(srv.handleLiveSessions, webtest.JSON(http.MethodPost, "/v1/live/sessions", string(payload)))
+	webtest.Status(t, recorder, http.StatusOK, "start call")
 	var decoded map[string]any
-	if err := json.Unmarshal(recorder.Body.Bytes(), &decoded); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(recorder.Body.Bytes(), &decoded))
 	liveID, _ = decoded["live_id"].(string)
 	bound, _ = decoded["session_id"].(string)
 	if liveID == "" {
@@ -492,14 +461,12 @@ func startStubLiveCall(t *testing.T, srv *serveServer, sessionID string) (liveID
 }
 
 func TestLiveSwitchSessionIsRefusedAfterCallEnds(t *testing.T) {
-	store := newSessionDirectoryTestStore(t)
+	store := sessiontest.New(t)
 	createDirectorySession(t, store, &session.Session{ID: "ended-target", Summary: "Target"})
 	srv, _ := newStubLiveHarness(t)
 	srv.store = store
 	record := newLiveSession("call-ended-switch", "ended-source")
-	if err := srv.registerLiveSession(record); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.registerLiveSession(record))
 	srv.stopLiveSession(context.Background(), record.id, "user")
 	if _, err := srv.switchLiveSession(context.Background(), record, "ended-target"); !errors.Is(err, errLiveCallEnded) {
 		t.Fatalf("switch after end = %v", err)
@@ -517,26 +484,16 @@ func TestLiveDelegationAfterRebindUsesTheNewSessionRuntime(t *testing.T) {
 	defer cancel()
 	s := newTestServeServer()
 	first, _, err := s.runtimeForRequest(ctx, "rebind-a")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	second, _, err := s.runtimeForRequest(ctx, "rebind-b")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	second.provider.(*mockprovider.MockProvider).AddTextResponse("answer from b")
 	record := newLiveSession("call-rebind-run", "rebind-a")
 	record.capabilities = live.ConfigCapabilities(config.LiveConfig{})
-	if err := s.registerLiveSession(record); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.registerLiveSession(record))
 	d := &serveLiveDelegator{server: s, live: record}
-	if _, err := s.rebindLiveSession(record, liveSwitchTarget{SessionID: "rebind-b", Number: 2, Title: "B"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := d.Run(ctx, live.DelegationRequest{Input: "do it in b"}, func(live.DelegationChunk) {}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.rebindLiveSession(record, liveSwitchTarget{SessionID: "rebind-b", Number: 2, Title: "B"})))
+	must.NoErr(t, d.Run(ctx, live.DelegationRequest{Input: "do it in b"}, func(live.DelegationChunk) {}))
 	if len(second.provider.(*mockprovider.MockProvider).RecordedRequests()) != 1 {
 		t.Fatal("the rebound session's runtime did not receive the delegation")
 	}
@@ -566,13 +523,9 @@ func startInFlightLiveDelegation(t *testing.T, s *serveServer, sessionID string)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
 	started, _, err := s.runtimeForRequest(ctx, sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	elsewhere, _, err := s.runtimeForRequest(ctx, "inflight-b")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	gate := &liveSteeringGateTool{entered: make(chan struct{}), release: make(chan struct{})}
 	started.engine.RegisterTool(gate)
 	started.provider.(*mockprovider.MockProvider).
@@ -581,9 +534,7 @@ func startInFlightLiveDelegation(t *testing.T, s *serveServer, sessionID string)
 	record := newLiveSession("call-inflight", sessionID)
 	record.capabilities = live.ConfigCapabilities(config.LiveConfig{})
 	record.voiceSession = &liveVoiceControlStub{voice: "cove"}
-	if err := s.registerLiveSession(record); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.registerLiveSession(record))
 	delegator := &serveLiveDelegator{server: s, live: record}
 	done := make(chan error, 1)
 	go func() {
@@ -597,9 +548,7 @@ func startInFlightLiveDelegation(t *testing.T, s *serveServer, sessionID string)
 	// The call moves elsewhere while the delegation is in flight. The rebind must
 	// not detach the run from the session it belongs to or re-register it under the
 	// new one: that is the state the two in-flight requirements are stated over.
-	if _, err := s.rebindLiveSession(record, liveSwitchTarget{SessionID: "inflight-b", Number: 5, Title: "Elsewhere"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.rebindLiveSession(record, liveSwitchTarget{SessionID: "inflight-b", Number: 5, Title: "Elsewhere"})))
 	if run := s.ensureResponseRuns().activeRun(sessionID); run == nil {
 		t.Fatal("the rebind detached the in-flight run from its session")
 	}
@@ -620,9 +569,7 @@ func TestLiveInFlightDelegationKeepsItsBindingAcrossRebind(t *testing.T) {
 	s := newTestServeServer()
 	inFlight := startInFlightLiveDelegation(t, s, "inflight-a")
 	close(inFlight.gate.release)
-	if err := <-inFlight.done; err != nil {
-		t.Fatalf("in-flight delegation failed across a rebind: %v", err)
-	}
+	must.NoErr(t, <-inFlight.done, "in-flight delegation failed across a rebind")
 	if inFlight.record.boundSession() != "inflight-b" {
 		t.Fatalf("binding = %q", inFlight.record.boundSession())
 	}
@@ -662,9 +609,7 @@ func TestLiveSteerSessionTargetsItsArgumentNotTheCurrentBinding(t *testing.T) {
 		t.Fatalf("pending steering = %+v", pending)
 	}
 	close(inFlight.gate.release)
-	if err := <-inFlight.done; err != nil {
-		t.Fatalf("in-flight delegation failed across a rebind: %v", err)
-	}
+	must.NoErr(t, <-inFlight.done, "in-flight delegation failed across a rebind")
 }
 
 // TestLiveRebindResetsAbandonedSessionPlatformContext guards §1a: after the call
@@ -675,35 +620,25 @@ func TestLiveRebindResetsAbandonedSessionPlatformContext(t *testing.T) {
 	defer cancel()
 	s := newTestServeServer()
 	runtime, _, err := s.runtimeForRequest(ctx, "abandoned-a")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	runtime.platform = "web"
 	runtime.platformMessages.Web = "web presentation rules"
 	runtime.provider.(*mockprovider.MockProvider).AddTextResponse("delegated answer")
 	record := newLiveSession("call-abandoned", "abandoned-a")
 	record.capabilities = live.ConfigCapabilities(config.LiveConfig{})
-	if err := s.registerLiveSession(record); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.registerLiveSession(record))
 	delegator := &serveLiveDelegator{server: s, live: record}
-	if err := delegator.Run(ctx, live.DelegationRequest{Input: "do the work"}, func(live.DelegationChunk) {}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, delegator.Run(ctx, live.DelegationRequest{Input: "do the work"}, func(live.DelegationChunk) {}))
 	announced, ok := llm.PlatformContextFrom(runtime.history)
 	if !ok || llm.PlatformContextMode(announced) != "live" {
 		t.Fatalf("delegation did not announce live mode: %+v", announced)
 	}
 
-	if _, err := s.rebindLiveSession(record, liveSwitchTarget{SessionID: "abandoned-b", Number: 2, Title: "Elsewhere"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.rebindLiveSession(record, liveSwitchTarget{SessionID: "abandoned-b", Number: 2, Title: "Elsewhere"})))
 	typed := func() core.Message {
 		t.Helper()
 		runtime.provider.(*mockprovider.MockProvider).AddTextResponse("typed answer")
-		if _, err := runtime.Run(ctx, true, false, []core.Message{core.UserText("typed request")}, core.Request{SessionID: "abandoned-a"}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(runtime.Run(ctx, true, false, []core.Message{core.UserText("typed request")}, core.Request{SessionID: "abandoned-a"})))
 		message, ok := llm.PlatformContextFrom(runtime.history)
 		if !ok {
 			t.Fatal("typed turn injected no platform context")

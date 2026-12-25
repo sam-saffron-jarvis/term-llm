@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestWebSocketUpgradeReturnsNotImplemented(t *testing.T) {
@@ -13,21 +15,15 @@ func TestWebSocketUpgradeReturnsNotImplemented(t *testing.T) {
 	var called atomic.Bool
 	p := newPair(t, pairConfig{handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called.Store(true) })})
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "/socket", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req.Header.Set("Connection", "keep-alive, Upgrade")
 	req.Header.Set("Upgrade", "websocket")
 	req.Header.Set("Sec-WebSocket-Key", "not-forwarded")
 	resp, err := p.httpClient().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if resp.StatusCode != http.StatusNotImplemented {
 		t.Fatalf("status = %d, want 501; body=%q", resp.StatusCode, body)
 	}

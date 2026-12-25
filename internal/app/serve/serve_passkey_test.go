@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/serve/browserauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/widgets"
 )
 
@@ -17,9 +19,7 @@ func TestWebPasskeyAuthenticationBoundary(t *testing.T) {
 	server.widgetEndpoints.Manager = widgets.NewManager(t.TempDir(), "/ui")
 	handler := server.httpHandler()
 	issued, err := runtime.Sessions.Create("credential")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, tc := range []struct {
 		name, path, method, cookie, origin, fetchSite string
 		want                                          int
@@ -60,17 +60,13 @@ func TestWebPasskeyAuthenticationBoundary(t *testing.T) {
 			if tc.cookie != "" {
 				r.AddCookie(&http.Cookie{Name: tc.cookie, Value: issued.Token})
 			}
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, r)
-			if w.Code != tc.want {
-				t.Fatalf("status=%d want=%d body=%s", w.Code, tc.want, w.Body.String())
-			}
+			w := webtest.Serve(handler.ServeHTTP, r)
+			webtest.Status(t, w, tc.want)
 		})
 	}
 	nav := httptest.NewRequest("GET", "http://localhost:8090/ui/", nil)
 	nav.Header.Set("Accept", "text/html")
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, nav)
+	w := webtest.Serve(handler.ServeHTTP, nav)
 	if w.Code != 303 || w.Header().Get("Location") != "/ui/auth/setup" {
 		t.Fatalf("navigation=%d %s", w.Code, w.Header().Get("Location"))
 	}
@@ -129,13 +125,10 @@ func TestWebPasskeyMountAndReturnPaths(t *testing.T) {
 		}
 	}
 	_, credential := hubTestAssertionCredential(t)
-	if _, err := auth.Runtime().Store.CommitFirstCredential(credential, "Local key"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(auth.Runtime().Store.CommitFirstCredential(credential, "Local key")))
 	r := httptest.NewRequest(http.MethodGet, "http://backend/session?x=1", nil)
 	r.Header.Set("Sec-Fetch-Mode", "navigate")
-	w := httptest.NewRecorder()
-	auth.Auth(http.NotFoundHandler()).ServeHTTP(w, r)
+	w := webtest.Serve(auth.Auth(http.NotFoundHandler()).ServeHTTP, r)
 	if got := w.Header().Get("Location"); w.Code != http.StatusSeeOther || got != "/ui/auth/login?return=%2Fui%2Fsession" {
 		t.Errorf("login redirect lost path or retained request query: %d %s", w.Code, got)
 	}
@@ -144,9 +137,7 @@ func TestWebPasskeyMountAndReturnPaths(t *testing.T) {
 func TestWebPasskeyCookieAndLegacyCleanup(t *testing.T) {
 	auth := browserauth.NewWebHandler(newTestPasskeyHub(t, "/ui").passkey)
 	issued, err := auth.Runtime().Sessions.Create("credential")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	w := httptest.NewRecorder()
 	auth.SetSessionCookie(w, issued)
 	c := w.Result().Cookies()[0]
@@ -161,8 +152,7 @@ func TestWebPasskeyCookieAndLegacyCleanup(t *testing.T) {
 	}
 	r := httptest.NewRequest("GET", "http://localhost/ui/", nil)
 	r.AddCookie(&http.Cookie{Name: "term_llm_token", Value: "stale"})
-	w = httptest.NewRecorder()
-	auth.Auth(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("legacy token authenticated") })).ServeHTTP(w, r)
+	w = webtest.Serve(auth.Auth(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("legacy token authenticated") })).ServeHTTP, r)
 	cleared := false
 	for _, c := range w.Result().Cookies() {
 		if c.Name == "term_llm_token" && c.Path == "/ui" && c.MaxAge < 0 {

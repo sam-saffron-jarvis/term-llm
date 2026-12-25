@@ -10,18 +10,16 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func writeDraftSkillsTestSkill(t *testing.T, baseDir, name, description string) {
 	t.Helper()
 	dir := filepath.Join(baseDir, name)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o755))
 	manifest := fmt.Sprintf("---\nname: %s\ndescription: %s\n---\nBody\n", name, description)
-	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(manifest), 0o644))
 }
 
 type draftSkillsPayload struct {
@@ -40,20 +38,15 @@ func draftSkillsRequest(t *testing.T, srv *serveServer, method, target string, f
 	if firstParty {
 		req.Header.Set("X-Term-LLM-UI-Version", "test")
 	}
-	rr := httptest.NewRecorder()
-	srv.handleDraftSkills(rr, req)
+	rr := webtest.Serve(srv.handleDraftSkills, req)
 	return rr
 }
 
 func decodeDraftSkills(t *testing.T, rr *httptest.ResponseRecorder) map[string]string {
 	t.Helper()
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	var payload draftSkillsPayload
-	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &payload))
 	if payload.Runs == nil {
 		t.Fatalf("runs must be an empty list for a draft, body=%s", rr.Body.String())
 	}
@@ -122,9 +115,7 @@ func TestDraftSkillsUsesStartupDirectoryForNoProjectDraft(t *testing.T) {
 func TestDraftSkillsRejectsInvalidRequests(t *testing.T) {
 	srv, _, _ := draftSkillsTestServer(t)
 
-	if rr := draftSkillsRequest(t, srv, http.MethodPost, "/v1/skills", true); rr.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("POST status = %d, want 405", rr.Code)
-	}
+	webtest.Status(t, draftSkillsRequest(t, srv, http.MethodPost, "/v1/skills", true), http.StatusMethodNotAllowed, "POST")
 	srv.projectsEnabled = true
 	if rr := draftSkillsRequest(t, srv, http.MethodGet, "/v1/skills?no_project=true&project_id=p1", true); rr.Code != http.StatusBadRequest {
 		t.Fatalf("conflicting project selection status = %d, want 400; body=%s", rr.Code, rr.Body.String())

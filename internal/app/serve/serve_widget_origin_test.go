@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 // Widget forms/fetches need cookie authentication, unlike ordinary API writes.
@@ -55,8 +57,7 @@ func TestWidgetCookieMutationBoundary(t *testing.T) {
 					r.Header.Set("X-Forwarded-Host", "localhost:8997")
 					r.Header.Set("X-Forwarded-Proto", "http")
 					r.AddCookie(&http.Cookie{Name: "term_llm_token", Value: "synthetic-token"})
-					w := httptest.NewRecorder()
-					h(w, r)
+					w := webtest.Serve(h, r)
 					wantStatus := http.StatusUnauthorized
 					if tc.want {
 						wantStatus = http.StatusNoContent
@@ -79,8 +80,7 @@ func TestWidgetCookieRouteBoundary(t *testing.T) {
 		r.AddCookie(&http.Cookie{Name: "term_llm_token", Value: "synthetic-token"})
 		r.Header.Set("Origin", "http://localhost:8997")
 		r.Header.Set("Sec-Fetch-Site", "same-site")
-		w := httptest.NewRecorder()
-		mux.ServeHTTP(w, r)
+		w := webtest.Serve(mux.ServeHTTP, r)
 		if w.Code != want {
 			t.Fatalf("%s registered widget route status=%d want=%d", method, w.Code, want)
 		}
@@ -88,9 +88,6 @@ func TestWidgetCookieRouteBoundary(t *testing.T) {
 	// Ordinary API writes must never gain cookie authentication.
 	r := httptest.NewRequest(http.MethodPost, "http://localhost:8080/v1/sessions", nil)
 	r.AddCookie(&http.Cookie{Name: "term_llm_token", Value: "synthetic-token"})
-	w := httptest.NewRecorder()
-	srv.auth(func(http.ResponseWriter, *http.Request) { t.Fatal("ordinary API accepted cookie write") })(w, r)
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("API status=%d", w.Code)
-	}
+	w := webtest.Serve(srv.auth(func(http.ResponseWriter, *http.Request) { t.Fatal("ordinary API accepted cookie write") }), r)
+	webtest.Status(t, w, http.StatusUnauthorized, "API")
 }

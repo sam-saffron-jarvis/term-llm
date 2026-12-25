@@ -11,6 +11,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestScopedGeminiLiveUsesHeaderNotQueryCredential(t *testing.T) {
@@ -40,21 +41,15 @@ func TestScopedGeminiLiveUsesHeaderNotQueryCredential(t *testing.T) {
 	}))
 	defer server.Close()
 	root := server.URL + "/gemini-live/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Token: "scoped-live-token"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Token: "scoped-live-token"}}))
 	cfg := config.LiveConfig{Provider: config.LiveProviderGemini}
 	cfg.Gemini.APIKey = "scoped-live-token"
 	cfg.Gemini.BaseURL = "ws://" + strings.TrimPrefix(root, "http://")
 	cfg.Gemini.Headers = map[string]string{"X-Gateway": "$(exit 7)"}
 	session, err := NewGeminiProvider(cfg).Start(context.Background(), "", SessionOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	<-checked
-	if err := session.Close(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, session.Close(context.Background()))
 }
 
 func TestOpenAILiveClearsExtraHeadersAtDelegatedOperations(t *testing.T) {
@@ -89,17 +84,13 @@ func TestOpenAILiveClearsExtraHeadersAtDelegatedOperations(t *testing.T) {
 	root := server.URL + "/nested"
 	// Deliberately register the operation subtree rather than the configured
 	// API base; the call and sideband use HTTP and WebSocket counterparts.
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: root + "/realtime", Kind: "openai", Token: "proxy-key"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root + "/realtime", Kind: "openai", Token: "proxy-key"}}))
 	cfg := config.LiveConfig{Provider: config.LiveProviderOpenAI}
 	cfg.OpenAI.APIKey = "proxy-key"
 	cfg.OpenAI.Model = "my-realtime-model"
 	cfg.OpenAI.BaseURL = root
 	cfg.OpenAI.Headers = map[string]string{"X-Gateway": "$(exit 7)"}
 	session, err := NewOpenAIProvider(cfg, server.Client()).Start(context.Background(), "v=0\r\n", SessionOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer func() { _ = session.Close(context.Background()) }()
 }

@@ -14,6 +14,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestAskUserPersistsAcrossAgentAndContinuation(t *testing.T) {
@@ -26,13 +28,9 @@ func TestAskUserPersistsAcrossAgentAndContinuation(t *testing.T) {
 			t.Chdir(t.TempDir())
 			path := seedAskSessionDB(t, filepath.Join(t.TempDir(), "sessions.db"))
 			configDir := filepath.Join(home, "term-llm")
-			if err := os.MkdirAll(configDir, 0700); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(configDir, 0700))
 			data := fmt.Sprintf("default_provider: mock\nproviders:\n  mock:\n    model: mock-model\nsessions:\n  enabled: true\n  path: %q\nskills:\n  enabled: false\n", path)
-			if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(data), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(data), 0600))
 			provider := mockprovider.NewMockProvider("mock").AddTextResponse("first answer").AddTextResponse("second answer").AddTextResponse("anonymous answer")
 			var output bytes.Buffer
 			deps := testDependencies(&output, &output)
@@ -41,23 +39,15 @@ func TestAskUserPersistsAcrossAgentAndContinuation(t *testing.T) {
 			opts := Options{User: "  canary nick kroll  ", SessionOrigin: "my-bot", Text: true, Porcelain: true, MaxTurns: 5}
 			if agent {
 				dir := filepath.Join(t.TempDir(), "attribution-agent")
-				if err := os.MkdirAll(dir, 0700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: attribution-agent\n"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(dir, 0700))
+				must.NoErr(t, os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: attribution-agent\n"), 0600))
 				opts.Agent = dir
 			}
 			ctx := context.Background()
 			if err := Run(ctx, []string{"first question"}, opts, deps); err != nil {
 				t.Fatalf("first ask: %v\n%s", err, output.String())
 			}
-			store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			store := sessiontest.Open(t, path)
 			listed, err := store.List(ctx, session.ListOptions{Limit: 10})
 			if err != nil || len(listed) != 1 {
 				t.Fatalf("sessions=%+v %v", listed, err)
@@ -80,9 +70,7 @@ func TestAskUserPersistsAcrossAgentAndContinuation(t *testing.T) {
 				t.Fatalf("anonymous resume: %v\n%s", err, output.String())
 			}
 			rows, err := store.GetMessages(ctx, id, 0, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var authors []string
 			for _, row := range rows {
 				if row.Role == core.RoleUser {
@@ -118,9 +106,7 @@ func TestAskUserPersistsAcrossAgentAndContinuation(t *testing.T) {
 			}
 			for _, request := range requests {
 				encoded, err := json.Marshal(request)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if strings.Contains(string(encoded), "canary ") {
 					t.Fatalf("identity leaked to provider: %s", encoded)
 				}

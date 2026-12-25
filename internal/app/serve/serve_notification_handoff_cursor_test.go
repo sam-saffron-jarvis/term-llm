@@ -12,6 +12,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/serve/notification"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestNotificationClientHandoffUsesExactDurableCursor(t *testing.T) {
@@ -19,16 +21,11 @@ func TestNotificationClientHandoffUsesExactDurableCursor(t *testing.T) {
 		AddToolCall("page-call", "webmcp__ping", map[string]any{"message": "hi"}).
 		AddTextResponse("page result incorporated")
 	s, store, _, origin := newNotificationNativeFixture(t, provider, "window_handoff")
-	if w := postNotificationNativePresence(t, s, origin); w.Code != http.StatusOK {
-		t.Fatalf("presence=%d %s", w.Code, w.Body.String())
-	}
+	webtest.Status(t, postNotificationNativePresence(t, s, origin), http.StatusOK, "presence")
 	tools := `"tools":[{"type":"function","name":"webmcp__ping","description":"ping","parameters":{"type":"object"}}]`
 	first := notificationNativeRequest(origin, "/v1/responses", `{"input":"ping the page","stream":true,"client_message_id":"handoff-human",`+tools+`}`)
-	w := httptest.NewRecorder()
-	s.handleResponses(w, first)
-	if w.Code != http.StatusOK {
-		t.Fatalf("handoff=%d %s", w.Code, w.Body.String())
-	}
+	w := webtest.Serve(s.handleResponses, first)
+	webtest.Status(t, w, http.StatusOK, "handoff")
 	run := waitNotificationNativeRun(t, s, w.Header().Get("x-response-id"))
 	snapshot := run.snapshot()
 	cursor, _ := snapshot["continuation_response_id"].(string)
@@ -57,8 +54,7 @@ func TestNotificationClientHandoffUsesExactDurableCursor(t *testing.T) {
 		for _, header := range []string{notification.VersionHeader, notification.WindowHeader, notification.DocumentHeader, notification.SourceHeader, requestPushSubscriptionHeader} {
 			r.Header.Del(header)
 		}
-		result := httptest.NewRecorder()
-		s.handleResponses(result, r)
+		result := webtest.Serve(s.handleResponses, r)
 		return result
 	}
 	// A stable stream ID is not the durable cursor emitted at handoff. Keep the
@@ -73,15 +69,11 @@ func TestNotificationClientHandoffUsesExactDurableCursor(t *testing.T) {
 		t.Fatal("rejected continuation invoked provider")
 	}
 	accepted := post(cursor, "page-call", "exact-result")
-	if accepted.Code != http.StatusOK {
-		t.Fatalf("exact durable continuation=%d %s", accepted.Code, accepted.Body.String())
-	}
+	webtest.Status(t, accepted, http.StatusOK, "exact durable continuation")
 	final := waitNotificationNativeRun(t, s, accepted.Header().Get("x-response-id"))
 	payload := assertNotificationNativeCandidate(t, s, store, origin, final)
 	var completion completionPushPayload
-	if err := json.Unmarshal(payload, &completion); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(payload, &completion))
 	if completion.ResponseID == run.id || completion.WindowID != origin.WindowID || provider.CurrentTurn() != 2 {
 		t.Fatalf("continuation did not finish the captured human turn: %s", payload)
 	}

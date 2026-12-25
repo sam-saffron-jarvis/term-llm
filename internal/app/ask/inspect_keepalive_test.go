@@ -3,7 +3,6 @@ package ask
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -16,6 +15,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -43,18 +44,10 @@ func (i inspectingTool) Execute(context.Context, json.RawMessage) (core.ToolOutp
 
 func TestInspectorShowsTheKeepaliveDuringAndAfterARun(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer store.Close()
+		store := sessiontest.New(t)
 		sess := &session.Session{ID: "chat", Provider: "mock", Model: "mock"}
-		if err := store.Create(t.Context(), sess); err != nil {
-			t.Fatal(err)
-		}
-		if err := store.AddMessage(t.Context(), "chat", session.NewMessage("chat", core.UserText("go"), -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(t.Context(), sess))
+		must.NoErr(t, store.AddMessage(t.Context(), "chat", session.NewMessage("chat", core.UserText("go"), -1)))
 		provider := keepaliveProvider{mockprovider.NewMockProvider("mock")}
 		provider.AddToolCall("1", "slow", map[string]any{}).AddTextResponse("finished")
 		eng := engine.NewEngine(provider, nil)
@@ -77,9 +70,7 @@ func TestInspectorShowsTheKeepaliveDuringAndAfterARun(t *testing.T) {
 		eng.SetSessionRecords(session.EngineRecords(store))
 		eng.SetCacheKeepalive(func(string) cachewarm.Settings { return cachewarm.Settings{} })
 		stream, err := eng.Stream(t.Context(), core.Request{SessionID: "chat", MaxTurns: 5, Tools: []core.ToolSpec{tool.Spec()}, Messages: []core.Message{core.UserText("go")}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer stream.Close()
 		for err == nil {
 			_, err = stream.Recv()

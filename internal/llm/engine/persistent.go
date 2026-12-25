@@ -66,9 +66,6 @@ func persistentClockForCall(ctx context.Context, name string) (persistentClock, 
 	return persistentClock{turn: turn}, turn != nil
 }
 
-func (persistentClock) Spec() core.ToolSpec            { return core.PersistentClockSpec() }
-func (persistentClock) Preview(json.RawMessage) string { return "Read UTC time" }
-
 func (t persistentClock) Execute(ctx context.Context, args json.RawMessage) (core.ToolOutput, error) {
 	if err := ctx.Err(); err != nil {
 		return core.ToolOutput{}, err

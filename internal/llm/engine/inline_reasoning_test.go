@@ -10,6 +10,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/llm/providers/responses"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type reasoningInlineProvider struct {
@@ -92,9 +93,7 @@ func TestInlineReasoningPersistsBurstOrder(t *testing.T) {
 				return nil
 			})
 			stream, err := engine.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("use tools")}, Tools: []core.ToolSpec{{Name: "test_tool"}}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Close()
 			if err := drainStreamErr(t, stream); (err != nil) != fail {
 				t.Fatalf("stream error = %v, fail = %v", err, fail)
@@ -129,13 +128,9 @@ func TestInlineReasoningPersistsBurstOrder(t *testing.T) {
 			}
 			// JSON save/reload must keep the same visible sequence.
 			raw, err := json.Marshal(completed[0])
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var restored core.Message
-			if err := json.Unmarshal(raw, &restored); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(raw, &restored))
 			if got := displayedInlineParts(restored); !reflect.DeepEqual(got, want) {
 				t.Fatalf("reloaded = %v", got)
 			}
@@ -155,12 +150,8 @@ func TestInlineReasoningToolThenThoughtAndLegacy(t *testing.T) {
 			return nil
 		})
 		stream, err := engine.Stream(context.Background(), core.Request{Tools: []core.ToolSpec{{Name: "test_tool"}}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := drainStreamErr(t, stream); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
+		must.NoErr(t, drainStreamErr(t, stream))
 		stream.Close()
 		want := []string{"tool:one", "thought:after"}
 		if !ordered {
@@ -211,7 +202,7 @@ func TestInlineReasoningReplayAndSummarySanitization(t *testing.T) {
 		legacy := buildInterleavedAssistantMessageWithReasoningMetadata(append([]core.Part{tool}, ordered[2:]...), "summary", []string{"summary"}, "rs", "encrypted", core.ReasoningKindSummary)
 		msg := buildInterleavedAssistantMessageWithReasoningMetadata(ordered, "summary", []string{"summary"}, "rs", "encrypted", core.ReasoningKindSummary)
 		result := core.Message{Role: core.RoleTool, Parts: []core.Part{{Type: core.PartToolResult, ToolResult: &core.ToolResult{ID: "one", Name: "test_tool", Content: "ok"}}}}
-		if got, want := responses.BuildResponsesInput([]core.Message{msg, result}), responses.BuildResponsesInput([]core.Message{legacy, result}); !reflect.DeepEqual(got, want) {
+		if got, want := responses.BuildResponsesInputWithFilePolicy([]core.Message{msg, result}, nil), responses.BuildResponsesInputWithFilePolicy([]core.Message{legacy, result}, nil); !reflect.DeepEqual(got, want) {
 			t.Fatalf("replay changed:\ngot %#v\nwant %#v", got, want)
 		}
 		msg.Parts[len(msg.Parts)-1].ReasoningDisplay = nil // Inputs cannot mutate already-built bursts.

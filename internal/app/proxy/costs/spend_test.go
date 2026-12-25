@@ -8,6 +8,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/moneytimeline"
 	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func spendEvidence(amount int64) moneytimeline.MoneyRecord {
@@ -16,9 +17,7 @@ func spendEvidence(amount int64) moneytimeline.MoneyRecord {
 
 func TestSpendPeriodResets(t *testing.T) {
 	loc, err := time.LoadLocation("Australia/Sydney")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, tc := range []struct {
 		period, start, reset string
 	}{
@@ -95,9 +94,7 @@ func TestSpendEvidence(t *testing.T) {
 
 func TestSpendResetAtSkippedMidnight(t *testing.T) {
 	loc, err := time.LoadLocation("America/Sao_Paulo")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	now := time.Date(2018, 11, 3, 23, 30, 0, 0, loc)
 	reset := time.Date(2018, 11, 4, 1, 0, 0, 0, loc)
 	c := NewSpendCounter("day", loc, now)

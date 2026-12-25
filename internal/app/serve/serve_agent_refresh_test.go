@@ -1,13 +1,11 @@
 package serve
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -17,19 +15,16 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
-	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func saveAgentRefreshFixture(t *testing.T, srv *serveServer, op string, files map[string]map[string]any) {
 	t.Helper()
 	body, err := json.Marshal(map[string]any{"op": op, "name": "ada", "files": files})
-	if err != nil {
-		t.Fatal(err)
-	}
-	req := httptest.NewRequest(http.MethodPost, "/chat/admin/agents/files", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	res := httptest.NewRecorder()
-	srv.httpHandler().ServeHTTP(res, req)
+	must.NoErr(t, err)
+	res := webtest.Serve(srv.httpHandler().ServeHTTP, webtest.JSON(http.MethodPost, "/chat/admin/agents/files", string(body)))
 	if res.Code != http.StatusOK {
 		t.Fatalf("%s agent files: status=%d body=%s", op, res.Code, res.Body.String())
 	}
@@ -46,7 +41,7 @@ func TestWebAgentCreateAndEditPromptWindowLifecycle(t *testing.T) {
 	t.Cleanup(SwapProcessSessionInputs(coord))
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	ctx := context.Background()
-	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "sessions.db"))
+	store := sessiontest.New(t)
 	cfg := &config.Config{DefaultProvider: "mock", Providers: map[string]config.ProviderConfig{"mock": {Model: "default-model"}}}
 	var providers []*serveRuntimePersistentProvider
 	factory := func(ctx context.Context, request serveRuntimeRequest) (*serveRuntime, error) {
@@ -76,20 +71,15 @@ func TestWebAgentCreateAndEditPromptWindowLifecycle(t *testing.T) {
 	}
 	srv := newWebServer("")
 	getHTML := func() string {
-		res := httptest.NewRecorder()
-		srv.httpHandler().ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/chat/", nil))
-		if res.Code != http.StatusOK {
-			t.Fatalf("index status=%d body=%s", res.Code, res.Body.String())
-		}
+		res := webtest.Serve(srv.httpHandler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/chat/", nil))
+		webtest.Status(t, res, http.StatusOK, "index")
 		return res.Body.String()
 	}
 	if got := getHTML(); !strings.Contains(got, `TERM_LLM_AGENT_NAMES=[]`) {
 		t.Fatal("initial HTML did not advertise empty choices")
 	}
 	sub, err := srv.ensureEventBroker().Subscribe(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer srv.ensureEventBroker().Unsubscribe(sub.ID)
 	fixture := func(text string) map[string]any { return map[string]any{"data": []byte(text)} }
 	definition := "name: AdaLabel\ndescription: Fixture agent\nmodel: agent-default\ntools:\n  enabled: [read_file]\n"
@@ -210,9 +200,7 @@ func TestWebAgentCreateAndEditPromptWindowLifecycle(t *testing.T) {
 	}
 
 	// A host compaction re-renders and pins the updated prompt for the new window.
-	if _, err := rt.compactSession(ctx, id); err != nil {
-		t.Fatalf("compactSession: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(rt.compactSession(ctx, id)), "compactSession")
 	// Further prompt edits after compaction do not disturb the newly pinned window.
 	saveAgentRefreshFixture(t, srv, "update", map[string]map[string]any{"prompts/voice.md": fixture("POST-COMPACT-VOICE")})
 	postCompactCursor := srv.latestDurableResponseIDForSession(ctx, id)

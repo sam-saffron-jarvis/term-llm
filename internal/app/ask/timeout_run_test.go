@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // A --timeout deadline is not a successful run: scripted consumers of --json
@@ -21,13 +22,9 @@ func TestAskJSONTimeoutReportsError(t *testing.T) {
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir config: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755), "mkdir config")
 	configYAML := "default_provider: mock\nproviders:\n  mock:\n    model: mock-model\nsessions:\n  enabled: false\n"
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o644), "write config")
 
 	provider := mockprovider.NewMockProvider("mock").AddTurn(mockprovider.MockTurn{Delay: time.Hour})
 	var stdout, stderr bytes.Buffer

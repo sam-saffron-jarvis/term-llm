@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func BenchmarkParseSkillMDMetadataOnlyLargeBody(b *testing.B) {
@@ -66,9 +68,7 @@ This is the body of the skill.
 `
 
 	skill, err := ParseSkillMDContent(content, true)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	if skill.Name != "test-skill" {
 		t.Errorf("expected name 'test-skill', got %q", skill.Name)
@@ -124,9 +124,7 @@ description: "Testing metadata-only loading"
 `
 
 	skill, err := ParseSkillMDContent(content, false)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	if skill.Name != "metadata-only" {
 		t.Errorf("expected name 'metadata-only', got %q", skill.Name)
@@ -185,9 +183,7 @@ allowed-tools:
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			skill, err := ParseSkillMDContent(tt.content, false)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			must.NoErr(t, err)
 
 			if len(skill.AllowedTools) != len(tt.expected) {
 				t.Errorf("expected %d tools, got %d: %v", len(tt.expected), len(skill.AllowedTools), skill.AllowedTools)
@@ -220,9 +216,7 @@ func TestParseSkillMDContent_AllowedToolsPresence(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			content := "---\nname: allowed-presence\ndescription: Presence test\n" + tt.field + "---\nBody\n"
 			skill, err := ParseSkillMDContent(content, false)
-			if err != nil {
-				t.Fatalf("ParseSkillMDContent() error = %v", err)
-			}
+			must.NoErr(t, err, "ParseSkillMDContent() error")
 			if skill.AllowedToolsPresent != tt.wantPresent {
 				t.Fatalf("AllowedToolsPresent = %v, want %v", skill.AllowedToolsPresent, tt.wantPresent)
 			}
@@ -246,9 +240,7 @@ hooks:
 `
 
 	skill, err := ParseSkillMDContent(content, false)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	if skill.Extras == nil {
 		t.Fatal("expected extras to be populated")
@@ -434,9 +426,7 @@ func TestLoadFromDir(t *testing.T) {
 	tmpDir := t.TempDir()
 	skillDir := filepath.Join(tmpDir, "test-skill")
 
-	if err := os.MkdirAll(skillDir, 0755); err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(skillDir, 0755), "failed to create temp dir")
 
 	// Create SKILL.md
 	content := `---
@@ -446,24 +436,16 @@ description: "A test skill"
 
 # Test Skill Instructions
 `
-	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0644); err != nil {
-		t.Fatalf("failed to write SKILL.md: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0644), "failed to write SKILL.md")
 
 	// Create references directory with a file
 	refsDir := filepath.Join(skillDir, "references")
-	if err := os.MkdirAll(refsDir, 0755); err != nil {
-		t.Fatalf("failed to create references dir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(refsDir, "guide.md"), []byte("# Guide"), 0644); err != nil {
-		t.Fatalf("failed to write reference file: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(refsDir, 0755), "failed to create references dir")
+	must.NoErr(t, os.WriteFile(filepath.Join(refsDir, "guide.md"), []byte("# Guide"), 0644), "failed to write reference file")
 
 	// Load with full content
 	skill, err := LoadFromDir(skillDir, SourceLocal, true)
-	if err != nil {
-		t.Fatalf("failed to load skill: %v", err)
-	}
+	must.NoErr(t, err, "failed to load skill")
 
 	if skill.Name != "test-skill" {
 		t.Errorf("expected name 'test-skill', got %q", skill.Name)
@@ -486,9 +468,7 @@ func TestLoadFromDir_NameMismatchPreservesFrontmatterName(t *testing.T) {
 	tmpDir := t.TempDir()
 	skillDir := filepath.Join(tmpDir, "actual-name")
 
-	if err := os.MkdirAll(skillDir, 0755); err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(skillDir, 0755), "failed to create temp dir")
 
 	// Validate that explicit frontmatter is allowed to differ from the directory.
 	// This is not ideal per the Agent Skills spec, but keeping it loadable makes
@@ -498,14 +478,10 @@ name: different-name
 description: "Name doesn't match directory"
 ---
 `
-	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0644); err != nil {
-		t.Fatalf("failed to write SKILL.md: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0644), "failed to write SKILL.md")
 
 	skill, err := LoadFromDir(skillDir, SourceLocal, false)
-	if err != nil {
-		t.Fatalf("unexpected error for name mismatch: %v", err)
-	}
+	must.NoErr(t, err, "unexpected error for name mismatch")
 	if skill.Name != "different-name" {
 		t.Errorf("expected frontmatter name to be preserved, got %q", skill.Name)
 	}
@@ -548,9 +524,7 @@ tools:
 `
 
 	skill, err := ParseSkillMDContent(content, true)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	if !skill.HasTools() {
 		t.Fatal("expected skill to have tools")
@@ -599,9 +573,7 @@ description: "A skill with no tools"
 Body here.
 `
 	skill, err := ParseSkillMDContent(content, true)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if skill.HasTools() {
 		t.Error("expected skill to have no tools")
 	}
@@ -612,18 +584,12 @@ func TestIsSkillDir(t *testing.T) {
 
 	// Create a skill directory
 	skillDir := filepath.Join(tmpDir, "my-skill")
-	if err := os.MkdirAll(skillDir, 0755); err != nil {
-		t.Fatalf("failed to create skill dir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("---\n---\n"), 0644); err != nil {
-		t.Fatalf("failed to write SKILL.md: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(skillDir, 0755), "failed to create skill dir")
+	must.NoErr(t, os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("---\n---\n"), 0644), "failed to write SKILL.md")
 
 	// Create an empty directory
 	emptyDir := filepath.Join(tmpDir, "empty")
-	if err := os.MkdirAll(emptyDir, 0755); err != nil {
-		t.Fatalf("failed to create empty dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(emptyDir, 0755), "failed to create empty dir")
 
 	if !IsSkillDir(skillDir) {
 		t.Error("expected IsSkillDir to return true for skill directory")

@@ -8,6 +8,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestShareBundleExcludesDeveloperMessages(t *testing.T) {
@@ -31,9 +32,7 @@ func TestShareBundleExcludesDeveloperMessages(t *testing.T) {
 					IncludeSystem: includeSystem,
 					Images:        mode,
 				})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if len(files) != 2 {
 					t.Fatalf("bundle has %d files, want only HTML and Markdown without developer assets", len(files))
 				}

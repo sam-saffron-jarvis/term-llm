@@ -3,7 +3,6 @@ package usage
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"os"
 	"sort"
 	"strings"
@@ -173,14 +172,6 @@ func modelsDevEndpoint() string {
 		return modelsdev.DefaultURL
 	}
 	return modelsDevURL
-}
-
-func fetchModelsDevPricing(ctx context.Context, client *http.Client) (map[string]ModelPricing, error) {
-	catalog, err := modelsdev.Fetch(ctx, client, modelsDevEndpoint())
-	if err != nil {
-		return nil, err
-	}
-	return projectModelsDevPricing(catalog), nil
 }
 
 // firstPartyProviders claim a bare model name ahead of the dozens of resellers

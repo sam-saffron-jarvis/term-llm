@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // These tests use zbarimg to decode generated QR Codes to ensure they are
@@ -70,15 +72,11 @@ func TestDecodeBasic(t *testing.T) {
 		content := strings.Repeat(test.content, test.numRepetitions)
 
 		q, err := New(content, test.level)
-		if err != nil {
-			t.Fatal(err.Error())
-		}
+		must.NoErr(t, err)
 
 		err = zbarimgCheck(q)
 
-		if err != nil {
-			t.Fatal(err.Error())
-		}
+		must.NoErr(t, err)
 	}
 }
 
@@ -126,15 +124,11 @@ func TestDecodeAllCharacters(t *testing.T) {
 	}
 
 	q, err := New(content, Low)
-	if err != nil {
-		t.Fatal(err.Error())
-	}
+	must.NoErr(t, err)
 
 	err = zbarimgCheck(q)
 
-	if err != nil {
-		t.Fatal(err.Error())
-	}
+	must.NoErr(t, err)
 }
 
 func TestDecodeFuzz(t *testing.T) {
@@ -159,15 +153,11 @@ func TestDecodeFuzz(t *testing.T) {
 
 		for _, level := range []RecoveryLevel{Low, Medium, High, Highest} {
 			q, err := New(content, level)
-			if err != nil {
-				t.Fatal(err.Error())
-			}
+			must.NoErr(t, err)
 
 			err = zbarimgCheck(q)
 
-			if err != nil {
-				t.Fatal(err.Error())
-			}
+			must.NoErr(t, err)
 		}
 	}
 }

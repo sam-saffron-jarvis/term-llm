@@ -45,7 +45,6 @@ const (
 
 var (
 	ErrInvalidGrant    = errors.New("invalid or expired host grant")
-	ErrGrantConsumed   = errors.New("host grant already consumed")
 	ErrCapacity        = errors.New("authentication capacity reached")
 	ErrInvalidCeremony = errors.New("invalid or expired ceremony")
 )

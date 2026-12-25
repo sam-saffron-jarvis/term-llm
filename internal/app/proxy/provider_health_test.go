@@ -16,27 +16,23 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/providercheck"
 	"github.com/term-llm/term-llm/internal/app/proxy/providerhealth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func adminProviderMap(t *testing.T, s *Service) (map[string]adminProviderInfo, map[string]map[string]any) {
 	t.Helper()
 	cookie, csrf := loginAdmin(t, s)
 	w := adminRequest(s, "GET", "state", nil, cookie, csrf)
-	if w.Code != 200 {
-		t.Fatalf("GET state: HTTP %d %s", w.Code, w.Body.String())
-	}
+	webtest.Status(t, w, 200, "GET state")
 	var typed struct {
 		Providers []adminProviderInfo `json:"providers"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &typed); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &typed))
 	var raw struct {
 		Providers []map[string]any `json:"providers"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &raw))
 	byID := make(map[string]adminProviderInfo, len(typed.Providers))
 	for _, p := range typed.Providers {
 		byID[p.ID] = p
@@ -83,8 +79,7 @@ func TestPassiveProviderHealthEndToEndHTTPAndManualTests(t *testing.T) {
 	call := func(method, path string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(`{}`))
 		req.Header.Set("Authorization", "Local "+tok)
-		w := httptest.NewRecorder()
-		s.ServeHTTP(w, req)
+		w := webtest.Serve(s.ServeHTTP, req)
 		return w
 	}
 
@@ -103,19 +98,13 @@ func TestPassiveProviderHealthEndToEndHTTPAndManualTests(t *testing.T) {
 	// 2. Local client denials (401 bad caller token, 403 policy denied) and 4xx invalid input stay neutral grey.
 	badAuth := httptest.NewRequest("POST", "/openai/responses", strings.NewReader(`{}`))
 	s.ServeHTTP(httptest.NewRecorder(), badAuth)
-	if w := call("DELETE", "/openai/responses"); w.Code != 403 {
-		t.Fatalf("expected policy denial 403, got %d", w.Code)
-	}
+	webtest.Status(t, call("DELETE", "/openai/responses"), 403, "expected policy denial 403")
 	upstreamStatus.Store(400)
-	if w := call("POST", "/openai/responses"); w.Code != 400 {
-		t.Fatalf("expected 400, got %d", w.Code)
-	}
+	webtest.Status(t, call("POST", "/openai/responses"), 400)
 	upstreamStatus.Store(200)
 	// Known app-level failure inside 200 Responses payload must NOT turn green.
 	upstreamBody.Store(`{"id":"resp_fail","status":"failed"}`)
-	if w := call("POST", "/openai/responses"); w.Code != 200 {
-		t.Fatalf("expected 200, got %d", w.Code)
-	}
+	webtest.Status(t, call("POST", "/openai/responses"), 200)
 	providers, _ = adminProviderMap(t, s)
 	if providers["openai"].Status != "grey" || providers["openai"].LastSuccessMS != 0 {
 		t.Fatalf("excluded requests should not verify provider: %+v", providers["openai"])
@@ -123,9 +112,7 @@ func TestPassiveProviderHealthEndToEndHTTPAndManualTests(t *testing.T) {
 
 	// 3. Completed 2xx request verifies provider green.
 	upstreamBody.Store(`{"id":"resp_ok","status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`)
-	if w := call("POST", "/openai/responses"); w.Code != 200 {
-		t.Fatalf("expected 200, got %d", w.Code)
-	}
+	webtest.Status(t, call("POST", "/openai/responses"), 200)
 	providers, _ = adminProviderMap(t, s)
 	p = providers["openai"]
 	if p.Status != "green" || p.Reason != "" || p.LastSuccessMS != now.UnixMilli() || p.LastSuccessSource != "request" || p.LastTestMS != 0 || p.LastTestOK != nil {
@@ -216,9 +203,7 @@ func TestPassiveHealthInvalidationAndLabelPreservationAndStaleInFlight(t *testin
 	r.Provider, r.Profile = "openai", "openai"
 	r.Allow = []string{"POST /responses", "GET /models"}
 	body := map[string]any{"revision": s.snap.revision, "routes": []Route{r}, "providers": map[string]Provider{"openai": {Label: "OpenAI"}}, "defaults": map[string]string{}}
-	if w := adminRequest(s, "PUT", "config", body, cookie, csrf); w.Code != 200 {
-		t.Fatalf("save config: %d %s", w.Code, w.Body.String())
-	}
+	webtest.Status(t, adminRequest(s, "PUT", "config", body, cookie, csrf), 200, "save config")
 
 	// Verify via manual test.
 	if res := providerCheck(t, s, "openai", 200); !res.OK {
@@ -284,24 +269,16 @@ func TestPassiveHealthPersistsAcrossRestartAndInvalidatesOnConfigChange(t *testi
 	dir := t.TempDir()
 	stateDir := filepath.Join(dir, "state")
 	adminFile := filepath.Join(dir, "admin")
-	if err := os.WriteFile(adminFile, []byte(strings.Repeat("a", 64)), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(adminFile, []byte(strings.Repeat("a", 64)), 0o600))
 	opts := Options{Auth: "token", StateDir: stateDir, AdminTokenFile: adminFile}
 	s1, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cookie, csrf := loginAdmin(t, s1)
-	if w := adminRequest(s1, "PUT", "secrets", map[string]any{"name": "k", "value": "v1"}, cookie, csrf); w.Code != 200 {
-		t.Fatalf("secret: %d %s", w.Code, w.Body.String())
-	}
+	webtest.Status(t, adminRequest(s1, "PUT", "secrets", map[string]any{"name": "k", "value": "v1"}, cookie, csrf), 200, "secret")
 	r := route("openai", "/openai/", up.URL+"/v1", "Authorization", "k")
 	r.Provider, r.Profile = "openai", "openai"
 	body := map[string]any{"revision": s1.snap.revision, "routes": []Route{r}, "providers": map[string]Provider{"openai": {Label: "OpenAI"}}, "defaults": map[string]string{}}
-	if w := adminRequest(s1, "PUT", "config", body, cookie, csrf); w.Code != 200 {
-		t.Fatalf("config: %d %s", w.Code, w.Body.String())
-	}
+	webtest.Status(t, adminRequest(s1, "PUT", "config", body, cookie, csrf), 200, "config")
 	tok := caller(t, s1, "openai")
 	req := httptest.NewRequest("POST", "/openai/responses", strings.NewReader(`{}`))
 	req.Header.Set("Authorization", "Local "+tok)
@@ -311,15 +288,11 @@ func TestPassiveHealthPersistsAcrossRestartAndInvalidatesOnConfigChange(t *testi
 	if providers["openai"].Status != "green" || savedMS == 0 {
 		t.Fatalf("before restart: %+v", providers["openai"])
 	}
-	if err := s1.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s1.Close())
 
 	// Reopen with same state: provider stays green with preserved timestamp.
 	s2, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer s2.Close()
 	providers, _ = adminProviderMap(t, s2)
 	if providers["openai"].Status != "green" || providers["openai"].LastSuccessMS != savedMS || providers["openai"].LastSuccessSource != "request" {
@@ -363,9 +336,7 @@ func TestPassiveHealthPreservesConfigAndAccountPrecedence(t *testing.T) {
 	ar.Provider, ar.Profile = "chatgpt", "chatgpt"
 	ar.Allow = []string{"POST /responses"}
 	acctTok := configureAccount(t, s2, ar)
-	if w := accountCall(s2, acctTok); w.Code != 200 {
-		t.Fatalf("account call: %d", w.Code)
-	}
+	webtest.Status(t, accountCall(s2, acctTok), 200, "account call")
 	providers, _ = adminProviderMap(t, s2)
 	if providers["chatgpt"].Status != "green" || providers["chatgpt"].LastSuccessMS == 0 {
 		t.Fatalf("account should be green: %+v", providers["chatgpt"])
@@ -383,9 +354,7 @@ func TestPassiveHealthPreservesConfigAndAccountPrecedence(t *testing.T) {
 			"expires_at":    time.Now().Add(time.Hour).Unix(),
 		},
 	}
-	if w := adminRequest(s2, "PUT", "accounts", replaceBody, cookie, csrf); w.Code != 200 {
-		t.Fatalf("replace account: %d %s", w.Code, w.Body.String())
-	}
+	webtest.Status(t, adminRequest(s2, "PUT", "accounts", replaceBody, cookie, csrf), 200, "replace account")
 	providers, _ = adminProviderMap(t, s2)
 	if providers["chatgpt"].Status != "grey" || providers["chatgpt"].Reason != "" || providers["chatgpt"].LastSuccessMS != 0 {
 		t.Fatalf("account replacement did not invalidate health: %+v", providers["chatgpt"])
@@ -437,14 +406,10 @@ func TestPassiveHealthWebSocketTurns(t *testing.T) {
 	dialWS := func() {
 		t.Helper()
 		conn, err := net.DialTimeout("tcp", strings.TrimPrefix(proxySrv.URL, "http://"), 2*time.Second)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer conn.Close()
 		req := "GET /openai/responses HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nAuthorization: Local " + tok + "\r\n\r\n"
-		if _, err := io.WriteString(conn, req); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(io.WriteString(conn, req)))
 		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 		data, err := io.ReadAll(conn)
 		if err != nil || !strings.HasPrefix(string(data), "HTTP/1.1 101 ") {
@@ -562,11 +527,8 @@ func TestOpenRouterPublicCatalogCannotClearRejectedKey(t *testing.T) {
 		}
 		req := httptest.NewRequest("GET", "/openrouter/models", nil)
 		req.Header.Set("Authorization", "Local "+token)
-		w := httptest.NewRecorder()
-		s.ServeHTTP(w, req)
-		if w.Code != 200 {
-			t.Fatalf("catalog HTTP %d", w.Code)
-		}
+		w := webtest.Serve(s.ServeHTTP, req)
+		webtest.Status(t, w, 200, "catalog")
 		providers, _ := adminProviderMap(t, s)
 		if got := providers["openrouter"]; got.Status != want || got.LastSuccessMS != 0 {
 			t.Fatalf("public catalog changed key status: %+v", got)

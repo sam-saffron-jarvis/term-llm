@@ -4,15 +4,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGetHandoverPathUniquePerCall(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
 	first, err := GetHandoverPath(".", "2026-07-02")
-	if err != nil {
-		t.Fatalf("GetHandoverPath: %v", err)
-	}
+	must.NoErr(t, err, "GetHandoverPath")
 	base := filepath.Base(first)
 	if !strings.HasPrefix(base, "2026-07-02-") {
 		t.Fatalf("expected date prefix on %q", base)
@@ -22,9 +22,7 @@ func TestGetHandoverPathUniquePerCall(t *testing.T) {
 	}
 
 	second, err := GetHandoverPath(".", "2026-07-02")
-	if err != nil {
-		t.Fatalf("GetHandoverPath: %v", err)
-	}
+	must.NoErr(t, err, "GetHandoverPath")
 	if second == first {
 		t.Fatal("expected distinct paths per call so concurrent sessions get their own files")
 	}
@@ -62,13 +60,9 @@ func TestResolvePinnedHandoverPathAnchoredAssignmentIgnoresForeignReference(t *t
 	dataDir := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dataDir)
 	rootDir, err := GetHandoverDir(t.TempDir())
-	if err != nil {
-		t.Fatalf("GetHandoverDir root: %v", err)
-	}
+	must.NoErr(t, err, "GetHandoverDir root")
 	worktreeDir, err := GetHandoverDir(t.TempDir())
-	if err != nil {
-		t.Fatalf("GetHandoverDir worktree: %v", err)
-	}
+	must.NoErr(t, err, "GetHandoverDir worktree")
 	foreign := filepath.Join(rootDir, "2026-07-02-foreign-plan-reference.md")
 	assigned := filepath.Join(worktreeDir, "2026-07-02-amber-creek-bloom.md")
 	prompt := "Earlier context mentioned " + foreign + ".\n\n" +

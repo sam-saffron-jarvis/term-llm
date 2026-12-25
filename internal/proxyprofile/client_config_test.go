@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/providerspec"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const sampleDeepSeekLocalYAML = `
@@ -29,9 +30,7 @@ cdck_deepseek:
 
 func TestImportTermLLMProviderYAML(t *testing.T) {
 	parsed, err := ImportTermLLMProviderYAML([]byte(sampleDeepSeekLocalYAML))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if parsed.Name != "cdck_deepseek" {
 		t.Fatalf("Name = %q, want cdck_deepseek", parsed.Name)
 	}
@@ -79,18 +78,14 @@ func TestImportTermLLMProviderYAMLProvidersWrapperAndBare(t *testing.T) {
 		}
 	}
 	parsed, err := ImportTermLLMProviderYAML([]byte(indented.String()))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if parsed.Name != "cdck_deepseek" || parsed.Config.Type != providerspec.TypeVLLM {
 		t.Fatalf("wrapped parse = %+v", parsed)
 	}
 
 	bare := "type: vllm\nbase_url: https://vllm.example.test/v1\nmodel: m1\n"
 	bareParsed, err := ImportTermLLMProviderYAML([]byte(bare))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if bareParsed.Name != "" || bareParsed.Upstream != "https://vllm.example.test/v1" || bareParsed.Config.Model != "m1" {
 		t.Fatalf("bare parse = %+v", bareParsed)
 	}
@@ -105,9 +100,7 @@ func TestImportTermLLMProviderYAMLStripsChatCompletionsEndpoint(t *testing.T) {
 		" srv://_api._tcp.example.test/class/frontier/v1/ ",
 	} {
 		parsed, err := ImportTermLLMProviderYAML([]byte("type: vllm\nbase_url: \"" + base + "\"\nmodel: m1\n"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if want := "srv://_api._tcp.example.test/class/frontier/v1"; parsed.Upstream != want {
 			t.Fatalf("Upstream for %q = %q, want %q", base, parsed.Upstream, want)
 		}
@@ -136,9 +129,7 @@ func TestParseClientProviderYAMLRejectsForbiddenAndUnknownFields(t *testing.T) {
 
 func TestParseClientProviderYAMLHeaders(t *testing.T) {
 	cfg, err := ParseClientProviderYAML([]byte("type: vllm\nheaders:\n  X-Discourse-AI-Site: sam\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cfg.Headers["X-Discourse-AI-Site"] != "sam" {
 		t.Fatalf("headers = %v", cfg.Headers)
 	}
@@ -156,9 +147,7 @@ func TestParseClientProviderYAMLHeaders(t *testing.T) {
 
 func TestImportTermLLMProviderYAMLKeepsPlainHeaders(t *testing.T) {
 	parsed, err := ImportTermLLMProviderYAML([]byte("frontier:\n  type: vllm\n  api_key: k\n  headers:\n    X-Discourse-AI-Site: sam\n    Authorization: Bearer x\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := strings.Join(parsed.Stripped, ","); got != "api_key,headers.Authorization" {
 		t.Fatalf("Stripped = %q", got)
 	}
@@ -204,16 +193,12 @@ func TestClientModelEntryJSONRoundTrip(t *testing.T) {
 		},
 	}
 	b, err := json.Marshal(in)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(b), `"simple-model"`) {
 		t.Fatalf("simple model did not serialize as string: %s", b)
 	}
 	var out ClientProviderConfig
-	if err := json.Unmarshal(b, &out); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(b, &out))
 	if len(out.Models) != 2 || !out.Models[0].IsSimple() || out.Models[1].Alias != "deepseek-v4-flash" {
 		t.Fatalf("JSON round-trip mismatch: %+v", out.Models)
 	}

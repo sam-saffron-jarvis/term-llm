@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Independent wire client: negotiate an older protocol, retain the downstream
@@ -21,9 +23,7 @@ const demoInit = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"proto
 func (c *demoHTTP) request(method, body string) *http.Response {
 	c.t.Helper()
 	req, err := http.NewRequestWithContext(c.t.Context(), method, c.endpoint, strings.NewReader(body))
-	if err != nil {
-		c.t.Fatal("invalid client URL")
-	}
+	must.NoErr(c.t, err, "invalid client URL")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Cookie", "demo=not-for-upstream")
@@ -38,9 +38,7 @@ func (c *demoHTTP) request(method, body string) *http.Response {
 		req.Header.Set("Mcp-Protocol-Version", "2025-06-18")
 	}
 	res, err := c.client.Do(req)
-	if err != nil {
-		c.t.Fatal("client request failed")
-	}
+	must.NoErr(c.t, err, "client request failed")
 	return res
 }
 

@@ -16,6 +16,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/costs"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestVeniceLegacyUsageDefault(t *testing.T) {
@@ -122,19 +124,14 @@ func TestVeniceRoutePersistsUsageAndReportedCharge(t *testing.T) {
 			card := MoneyRate{Provider: r.Name, Model: model, Tier: "default", Currency: "USD", Source: "fixture card", AsOf: "2026-11-16", Input: moneyPtr(1000000), Output: moneyPtr(1000000), CacheRead: moneyPtr(1000000)}
 			secrets := map[string]material{"key": boundMaterial(t, r.Upstream, "synthetic-venice-key")}
 			snap, err := compile(fixtureProviders(Config{Routes: []Route{r}, Money: MoneySettings{Rates: []MoneyRate{card}}}), s.snap.revision+1, secrets)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := s.store.saveConfigAndMoney(snap); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
+			must.NoErr(t, s.store.saveConfigAndMoney(snap))
 			s.snap = snap
 			token := caller(t, s, r.Name)
 			req := httptest.NewRequest("POST", "/venice/chat/completions", strings.NewReader(request))
 			req.Header.Set("X-Client-Key", "Local "+token)
 			req.Header.Set("Content-Type", "application/json")
-			w := httptest.NewRecorder()
-			s.ServeHTTP(w, req)
+			w := webtest.Serve(s.ServeHTTP, req)
 			if w.Code != status || w.Body.String() != body {
 				t.Fatalf("response changed: %d %s", w.Code, w.Body.String())
 			}
@@ -177,9 +174,7 @@ func assertVeniceMoneyHistory(t *testing.T, s *Service, rec Record) {
 	t.Helper()
 	m := rec.Money
 	var raw string
-	if err := s.store.db.QueryRow("SELECT data FROM money_history WHERE request_id=?", rec.ID).Scan(&raw); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.db.QueryRow("SELECT data FROM money_history WHERE request_id=?", rec.ID).Scan(&raw))
 	var history MoneyRecord
 	if err := json.Unmarshal([]byte(raw), &history); err != nil || !reflect.DeepEqual(history.Money, *m) {
 		t.Fatalf("money history differs from ledger: %s (%v)", raw, err)
@@ -189,9 +184,7 @@ func assertVeniceMoneyHistory(t *testing.T, s *Service, rec Record) {
 	now := started.Truncate(24 * time.Hour).Add(24*time.Hour - time.Nanosecond)
 	ctx := context.Background()
 	summary, err := s.moneySummary(ctx, now)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, p := range []costs.MoneyPeriod{summary.Today, summary.Month} {
 		if p.Requests != 1 || (m.Amount == nil && len(p.Totals) != 0) {
 			t.Fatalf("unexpected spending coverage: %+v", p)
@@ -207,9 +200,7 @@ func assertVeniceMoneyHistory(t *testing.T, s *Service, rec Record) {
 		t.Fatalf("wrong reported charge provenance: %+v", m)
 	}
 	timeline, err := s.moneyTimeline(ctx, now, "7d", "total", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	day := timeline.Buckets[len(timeline.Buckets)-1]
 	wantCosts := []timelineCost{{Currency: "USD", Micros: *m.Amount}}
 	if len(day.Series) != 1 || !reflect.DeepEqual(day.Series[0].Costs, wantCosts) || day.Series[0].UnknownCost != 0 {

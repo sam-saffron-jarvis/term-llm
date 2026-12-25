@@ -128,7 +128,6 @@ func normalizeProviderModelEffort(provider, model, effort string) (string, strin
 }
 
 var parseRequestedTools = wire.ParseRequestedTools
-var parseRequestedFunctionTool = core.ParseClientFunctionTool
 var responsesUsagePayload = wire.ResponsesUsagePayload
 
 func responsesFinalResponse(result serveRunResult, model string, respID string, created int64) map[string]any {

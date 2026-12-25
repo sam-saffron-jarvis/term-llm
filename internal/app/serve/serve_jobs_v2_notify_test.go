@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -15,14 +14,18 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
+func (s *serveServer) notifyQueuedAgentWeb(ctx context.Context, runID, sessionID, message string) error {
+	return s.notifyQueuedAgentWebNotice(ctx, runID, sessionID, message, core.JobNotificationProvenance{})
+}
+
 func TestJobsV2CreateJobSanitizesNotifyOriginFromBody(t *testing.T) {
 	mgr, err := newJobsV2Manager(":memory:", 0, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager")
 	defer func() { _ = mgr.Close() }()
 	srv := &serveServer{jobsV2: mgr}
 	body := `{
@@ -40,22 +43,14 @@ func TestJobsV2CreateJobSanitizesNotifyOriginFromBody(t *testing.T) {
 		"trigger_config":{},
 		"timeout_seconds":30
 	}`
-	req := httptest.NewRequest(http.MethodPost, "/v2/jobs", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v2/jobs", body)
 	req.RemoteAddr = "203.0.113.10:54321"
-	rr := httptest.NewRecorder()
-	srv.jobsHTTP().Jobs(rr, req)
-	if rr.Code != http.StatusCreated {
-		t.Fatalf("create status = %d, want 201 body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.jobsHTTP().Jobs, req)
+	webtest.Status(t, rr, http.StatusCreated, "create")
 	var created jobsV2Job
-	if err := json.Unmarshal(rr.Body.Bytes(), &created); err != nil {
-		t.Fatalf("decode created job: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &created), "decode created job")
 	var cfg servejobs.LLMConfig
-	if err := json.Unmarshal(created.RunnerConfig, &cfg); err != nil {
-		t.Fatalf("decode runner config: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(created.RunnerConfig, &cfg), "decode runner config")
 	if !cfg.NotifyWhenDone {
 		t.Fatal("notify_when_done was not preserved")
 	}
@@ -66,9 +61,7 @@ func TestJobsV2CreateJobSanitizesNotifyOriginFromBody(t *testing.T) {
 
 func TestJobsV2CreateJobInjectsLoopbackNotifyOriginHeaders(t *testing.T) {
 	mgr, err := newJobsV2Manager(":memory:", 0, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager")
 	defer func() { _ = mgr.Close() }()
 	srv := &serveServer{jobsV2: mgr}
 	body := `{
@@ -85,24 +78,16 @@ func TestJobsV2CreateJobInjectsLoopbackNotifyOriginHeaders(t *testing.T) {
 		"trigger_config":{},
 		"timeout_seconds":30
 	}`
-	req := httptest.NewRequest(http.MethodPost, "/v2/jobs", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v2/jobs", body)
 	req.Header.Set(tools.QueueAgentNotifyOriginHeader, tools.QueueAgentOriginWeb)
 	req.Header.Set(tools.QueueAgentNotifySessionIDHeader, "sess-from-runtime")
 	req.RemoteAddr = "127.0.0.1:54321"
-	rr := httptest.NewRecorder()
-	srv.jobsHTTP().Jobs(rr, req)
-	if rr.Code != http.StatusCreated {
-		t.Fatalf("create status = %d, want 201 body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.jobsHTTP().Jobs, req)
+	webtest.Status(t, rr, http.StatusCreated, "create")
 	var created jobsV2Job
-	if err := json.Unmarshal(rr.Body.Bytes(), &created); err != nil {
-		t.Fatalf("decode created job: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &created), "decode created job")
 	var cfg servejobs.LLMConfig
-	if err := json.Unmarshal(created.RunnerConfig, &cfg); err != nil {
-		t.Fatalf("decode runner config: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(created.RunnerConfig, &cfg), "decode runner config")
 	if cfg.NotifyOrigin == nil || cfg.NotifyOrigin.Origin != "web" || cfg.NotifyOrigin.SessionID != "sess-from-runtime" {
 		t.Fatalf("notify_origin = %+v, want injected web session", cfg.NotifyOrigin)
 	}
@@ -110,9 +95,7 @@ func TestJobsV2CreateJobInjectsLoopbackNotifyOriginHeaders(t *testing.T) {
 
 func TestJobsV2CreateJobIgnoresNonLoopbackNotifyOriginHeaders(t *testing.T) {
 	mgr, err := newJobsV2Manager(":memory:", 0, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager")
 	defer func() { _ = mgr.Close() }()
 	srv := &serveServer{jobsV2: mgr}
 	body := `{
@@ -129,24 +112,16 @@ func TestJobsV2CreateJobIgnoresNonLoopbackNotifyOriginHeaders(t *testing.T) {
 		"trigger_config":{},
 		"timeout_seconds":30
 	}`
-	req := httptest.NewRequest(http.MethodPost, "/v2/jobs", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v2/jobs", body)
 	req.Header.Set(tools.QueueAgentNotifyOriginHeader, tools.QueueAgentOriginWeb)
 	req.Header.Set(tools.QueueAgentNotifySessionIDHeader, "attacker-session")
 	req.RemoteAddr = "203.0.113.10:54321"
-	rr := httptest.NewRecorder()
-	srv.jobsHTTP().Jobs(rr, req)
-	if rr.Code != http.StatusCreated {
-		t.Fatalf("create status = %d, want 201 body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.jobsHTTP().Jobs, req)
+	webtest.Status(t, rr, http.StatusCreated, "create")
 	var created jobsV2Job
-	if err := json.Unmarshal(rr.Body.Bytes(), &created); err != nil {
-		t.Fatalf("decode created job: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &created), "decode created job")
 	var cfg servejobs.LLMConfig
-	if err := json.Unmarshal(created.RunnerConfig, &cfg); err != nil {
-		t.Fatalf("decode runner config: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(created.RunnerConfig, &cfg), "decode runner config")
 	if !cfg.NotifyWhenDone {
 		t.Fatal("notify_when_done was not preserved")
 	}
@@ -157,9 +132,7 @@ func TestJobsV2CreateJobIgnoresNonLoopbackNotifyOriginHeaders(t *testing.T) {
 
 func TestJobsV2NotifyWhenDoneAppendsWebNotificationToIdleSession(t *testing.T) {
 	store := newServeRuntimeTestStore()
-	if err := store.Create(context.Background(), &session.Session{ID: "sess-origin", Origin: session.OriginWeb, Status: session.StatusActive}); err != nil {
-		t.Fatalf("Create session: %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), &session.Session{ID: "sess-origin", Origin: session.OriginWeb, Status: session.StatusActive}), "Create session")
 	srv := &serveServer{store: store}
 	result := jobsV2RunResult{Response: "STATUS: COMPLETE\nImplemented the feature and verified tests."}
 	completions := make(chan jobsV2Run, 1)
@@ -190,13 +163,9 @@ func TestJobsV2NotifyWhenDoneAppendsWebNotificationToIdleSession(t *testing.T) {
 		TriggerType:   jobsV2TriggerManual,
 		TriggerConfig: json.RawMessage(`{}`),
 	})
-	if err != nil {
-		t.Fatalf("CreateJob: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob")
 	run, err := mgr.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatalf("TriggerJob: %v", err)
-	}
+	must.NoErr(t, err, "TriggerJob")
 	completed := waitJobsV2HostCompletion(t, completions)
 	if completed.ID != run.ID {
 		t.Fatalf("completed run ID = %q, want %q", completed.ID, run.ID)
@@ -249,9 +218,7 @@ func TestJobsV2NotifyHeadlessHostPreservesNoticeWithoutContinuation(t *testing.T
 			if srv.startQueuedAgentNotificationContinuation(ctx, rt, "sess-origin", core.JobNotificationText(message, info)) {
 				t.Fatal("headless host started an automatic web continuation")
 			}
-			if err := srv.notifyQueuedAgentWebNotice(ctx, "run_123", "sess-origin", message, info); err != nil {
-				t.Fatalf("notifyQueuedAgentWebNotice: %v", err)
-			}
+			must.NoErr(t, srv.notifyQueuedAgentWebNotice(ctx, "run_123", "sess-origin", message, info), "notifyQueuedAgentWebNotice")
 			if provider.CurrentTurn() != 0 || srv.responseRuns.activeRunID("sess-origin") != "" {
 				t.Fatal("headless notification invoked inference or acquired an active response")
 			}
@@ -283,9 +250,7 @@ func TestJobsV2NotifyWhenDoneContinuesLoadedIdleWebSession(t *testing.T) {
 		return rt, nil
 	})
 	defer mgr.Close()
-	if _, err := mgr.GetOrCreate(context.Background(), "sess-origin"); err != nil {
-		t.Fatalf("GetOrCreate: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(mgr.GetOrCreate(context.Background(), "sess-origin")), "GetOrCreate")
 	srv := &serveServer{
 		cfg:          serveServerConfig{ui: true},
 		store:        store,
@@ -295,9 +260,7 @@ func TestJobsV2NotifyWhenDoneContinuesLoadedIdleWebSession(t *testing.T) {
 	defer srv.responseRuns.Close()
 
 	message := "Queued job job_123 (developer) succeeded: hello world"
-	if err := srv.notifyQueuedAgentWeb(context.Background(), "run_123", "sess-origin", message); err != nil {
-		t.Fatalf("notifyQueuedAgentWeb: %v", err)
-	}
+	must.NoErr(t, srv.notifyQueuedAgentWeb(context.Background(), "run_123", "sess-origin", message), "notifyQueuedAgentWeb")
 
 	waitForServeCondition(t, 2*time.Second, func() bool {
 		store.mu.Lock()
@@ -324,9 +287,7 @@ func TestJobsV2NotifyWhenDoneContinuesLoadedIdleWebSession(t *testing.T) {
 
 func TestNotifyQueuedAgentWeb_ActiveRunOwnsNotificationExactlyOnce(t *testing.T) {
 	store := newServeRuntimeTestStore()
-	if err := store.Create(context.Background(), &session.Session{ID: "sess-active", Origin: session.OriginWeb, Status: session.StatusActive}); err != nil {
-		t.Fatalf("Create session: %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), &session.Session{ID: "sess-active", Origin: session.OriginWeb, Status: session.StatusActive}), "Create session")
 	mock := mockprovider.NewMockProvider("active").
 		AddTurn(mockprovider.MockTurn{Text: "working"}).
 		AddTextResponse("notification acknowledged")
@@ -344,9 +305,7 @@ func TestNotifyQueuedAgentWeb_ActiveRunOwnsNotificationExactlyOnce(t *testing.T)
 		Tools:    []core.ToolSpec{{Name: "dummy", Schema: map[string]any{"type": "object"}}},
 		MaxTurns: 2,
 	})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 
 	rt := &serveRuntime{engine: engine, provider: provider, providerKey: "active", store: store}
 	state := &runtimeInterruptState{done: make(chan struct{}), cancel: func() {}}
@@ -366,9 +325,7 @@ func TestNotifyQueuedAgentWeb_ActiveRunOwnsNotificationExactlyOnce(t *testing.T)
 		t.Fatal("active run did not reach provider")
 	}
 	message := "Queued job job_123 (developer) succeeded: hello world"
-	if err := srv.notifyQueuedAgentWeb(context.Background(), "run-active", "sess-active", message); err != nil {
-		t.Fatalf("notifyQueuedAgentWeb: %v", err)
-	}
+	must.NoErr(t, srv.notifyQueuedAgentWeb(context.Background(), "run-active", "sess-active", message), "notifyQueuedAgentWeb")
 	close(provider.release)
 	steeringEvents := 0
 	for {
@@ -376,9 +333,7 @@ func TestNotifyQueuedAgentWeb_ActiveRunOwnsNotificationExactlyOnce(t *testing.T)
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatalf("Recv: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "Recv")
 		if event.Type == core.EventSteering && event.SteeringID == "job_notify_run-active" {
 			steeringEvents++
 		}
@@ -414,9 +369,7 @@ func TestNotifyQueuedAgentWeb_ActiveRunOwnsNotificationExactlyOnce(t *testing.T)
 
 func TestNotifyQueuedAgentWeb_RunFinishedTeardownFallsBackWithoutPhantom(t *testing.T) {
 	store := newServeRuntimeTestStore()
-	if err := store.Create(context.Background(), &session.Session{ID: "sess-teardown", Origin: session.OriginWeb, Status: session.StatusActive}); err != nil {
-		t.Fatalf("Create session: %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), &session.Session{ID: "sess-teardown", Origin: session.OriginWeb, Status: session.StatusActive}), "Create session")
 	provider := mockprovider.NewMockProvider("teardown").AddTextResponse("finished")
 	engine := engine.NewEngine(provider, nil)
 	stream, err := engine.Stream(context.Background(), core.Request{
@@ -424,17 +377,13 @@ func TestNotifyQueuedAgentWeb_RunFinishedTeardownFallsBackWithoutPhantom(t *test
 		Tools:    []core.ToolSpec{{Name: "dummy", Schema: map[string]any{"type": "object"}}},
 		MaxTurns: 2,
 	})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	for {
 		_, recvErr := stream.Recv()
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatalf("Recv: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "Recv")
 	}
 
 	rt := &serveRuntime{engine: engine, provider: provider, providerKey: "teardown", store: store}
@@ -451,9 +400,7 @@ func TestNotifyQueuedAgentWeb_RunFinishedTeardownFallsBackWithoutPhantom(t *test
 	}()
 
 	message := "Queued job job_456 (developer) succeeded: complete"
-	if err := srv.notifyQueuedAgentWeb(context.Background(), "run-finished", "sess-teardown", message); err != nil {
-		t.Fatalf("notifyQueuedAgentWeb: %v", err)
-	}
+	must.NoErr(t, srv.notifyQueuedAgentWeb(context.Background(), "run-finished", "sess-teardown", message), "notifyQueuedAgentWeb")
 	if pending := engine.ListPendingSteering(); len(pending) != 0 {
 		t.Fatalf("run-finished fallback retained phantom steering: %#v", pending)
 	}
@@ -483,15 +430,11 @@ func TestJobsV2NotifyContinuationCarriesTools(t *testing.T) {
 		return rt, nil
 	})
 	defer mgr.Close()
-	if _, err := mgr.GetOrCreate(context.Background(), "sess-origin"); err != nil {
-		t.Fatalf("GetOrCreate: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(mgr.GetOrCreate(context.Background(), "sess-origin")), "GetOrCreate")
 	srv := &serveServer{cfg: serveServerConfig{ui: true}, store: store, sessionMgr: mgr, responseRuns: newServeResponseRunManager()}
 	defer srv.responseRuns.Close()
 
-	if err := srv.notifyQueuedAgentWeb(context.Background(), "run_123", "sess-origin", "Queued job job_123 succeeded"); err != nil {
-		t.Fatalf("notifyQueuedAgentWeb: %v", err)
-	}
+	must.NoErr(t, srv.notifyQueuedAgentWeb(context.Background(), "run_123", "sess-origin", "Queued job job_123 succeeded"), "notifyQueuedAgentWeb")
 	waitForServeCondition(t, 2*time.Second, func() bool { return len(provider.RecordedRequests()) >= 1 }, "continuation request")
 
 	req := provider.RecordedRequests()[0]
@@ -509,17 +452,13 @@ func TestJobsV2NotifyContinuationMarksJobNotice(t *testing.T) {
 	rt := &serveRuntime{provider: provider, providerKey: "mock", engine: engine.NewEngine(provider, nil), defaultModel: "mock-model", store: store, platform: "web"}
 	mgr := newServeSessionManager(time.Minute, 10, func(context.Context) (*serveRuntime, error) { return rt, nil })
 	defer mgr.Close()
-	if _, err := mgr.GetOrCreate(context.Background(), "sess-origin"); err != nil {
-		t.Fatalf("GetOrCreate: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(mgr.GetOrCreate(context.Background(), "sess-origin")), "GetOrCreate")
 	srv := &serveServer{cfg: serveServerConfig{ui: true}, store: store, sessionMgr: mgr, responseRuns: newServeResponseRunManager()}
 	defer srv.responseRuns.Close()
 
 	message := "Queued job job_1 (core-researcher) succeeded: hi\nFull result: call wait_for_jobs with run_ids [\"run_1\"]."
 	info := core.JobNotificationProvenance{JobID: "job_1", RunID: "run_1", Agent: "core-researcher", Status: "succeeded"}
-	if err := srv.notifyQueuedAgentWebNotice(context.Background(), "run_1", "sess-origin", message, info); err != nil {
-		t.Fatalf("notifyQueuedAgentWebNotice: %v", err)
-	}
+	must.NoErr(t, srv.notifyQueuedAgentWebNotice(context.Background(), "run_1", "sess-origin", message, info), "notifyQueuedAgentWebNotice")
 	waitForServeCondition(t, 2*time.Second, func() bool {
 		store.mu.Lock()
 		defer store.mu.Unlock()

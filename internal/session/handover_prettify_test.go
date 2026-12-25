@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func staticSlugGen(slug string) HandoverSlugGenerator {
@@ -27,35 +29,27 @@ func TestPrettifyHandoverNameBeforeFileExists(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "2026-07-02-amber-anchor-apple.md")
 
-	if err := PrettifyHandoverName(context.Background(), path, "fix the auth system", staticSlugGen("auth refactor")); err != nil {
-		t.Fatalf("PrettifyHandoverName: %v", err)
-	}
+	must.NoErr(t, PrettifyHandoverName(context.Background(), path, "fix the auth system", staticSlugGen("auth refactor")), "PrettifyHandoverName")
 
 	fi, err := os.Lstat(path)
 	if err != nil || fi.Mode()&os.ModeSymlink == 0 {
 		t.Fatalf("expected symlink at %s (err %v)", path, err)
 	}
 	target, err := os.Readlink(path)
-	if err != nil {
-		t.Fatalf("Readlink: %v", err)
-	}
+	must.NoErr(t, err, "Readlink")
 	if target != "2026-07-02-auth-refactor.md" {
 		t.Fatalf("symlink target = %q", target)
 	}
 
 	// Writing through the original path lands in the descriptive file.
-	if err := os.WriteFile(path, []byte("the plan"), 0o644); err != nil {
-		t.Fatalf("write through symlink: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("the plan"), 0o644), "write through symlink")
 	data, err := os.ReadFile(filepath.Join(dir, "2026-07-02-auth-refactor.md"))
 	if err != nil || string(data) != "the plan" {
 		t.Fatalf("pretty file content = %q, err %v", data, err)
 	}
 
 	// Second call is a no-op (already a symlink).
-	if err := PrettifyHandoverName(context.Background(), path, "fix the auth system", staticSlugGen("other words")); err != nil {
-		t.Fatalf("second PrettifyHandoverName: %v", err)
-	}
+	must.NoErr(t, PrettifyHandoverName(context.Background(), path, "fix the auth system", staticSlugGen("other words")), "second PrettifyHandoverName")
 	if _, err := os.Stat(filepath.Join(dir, "2026-07-02-other-words.md")); err == nil {
 		t.Fatal("second call should not create another file")
 	}
@@ -65,13 +59,9 @@ func TestPrettifyHandoverNameExistingFileCarriesContent(t *testing.T) {
 	requireSymlinks(t)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "2026-07-02-amber-anchor-apple.md")
-	if err := os.WriteFile(path, []byte("already written"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("already written"), 0o644), "WriteFile")
 
-	if err := PrettifyHandoverName(context.Background(), path, "db migration work", staticSlugGen("db migration")); err != nil {
-		t.Fatalf("PrettifyHandoverName: %v", err)
-	}
+	must.NoErr(t, PrettifyHandoverName(context.Background(), path, "db migration work", staticSlugGen("db migration")), "PrettifyHandoverName")
 
 	data, err := os.ReadFile(filepath.Join(dir, "2026-07-02-db-migration.md"))
 	if err != nil || string(data) != "already written" {
@@ -88,19 +78,13 @@ func TestPrettifyHandoverNameCollisionKeepsRandomWord(t *testing.T) {
 	requireSymlinks(t)
 	dir := t.TempDir()
 	occupied := filepath.Join(dir, "2026-07-02-auth-refactor.md")
-	if err := os.WriteFile(occupied, []byte("another session"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(occupied, []byte("another session"), 0o644), "WriteFile")
 
 	path := filepath.Join(dir, "2026-07-02-amber-anchor-apple.md")
-	if err := PrettifyHandoverName(context.Background(), path, "fix auth", staticSlugGen("auth refactor")); err != nil {
-		t.Fatalf("PrettifyHandoverName: %v", err)
-	}
+	must.NoErr(t, PrettifyHandoverName(context.Background(), path, "fix auth", staticSlugGen("auth refactor")), "PrettifyHandoverName")
 
 	target, err := os.Readlink(path)
-	if err != nil {
-		t.Fatalf("Readlink: %v", err)
-	}
+	must.NoErr(t, err, "Readlink")
 	if target != "2026-07-02-auth-refactor-amber.md" {
 		t.Fatalf("symlink target = %q", target)
 	}
@@ -116,13 +100,9 @@ func TestPrettifyHandoverNameCapsSlugAtTwoWords(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "2026-07-02-amber-anchor-apple.md")
 
-	if err := PrettifyHandoverName(context.Background(), path, "task", staticSlugGen("one two three four")); err != nil {
-		t.Fatalf("PrettifyHandoverName: %v", err)
-	}
+	must.NoErr(t, PrettifyHandoverName(context.Background(), path, "task", staticSlugGen("one two three four")), "PrettifyHandoverName")
 	target, err := os.Readlink(path)
-	if err != nil {
-		t.Fatalf("Readlink: %v", err)
-	}
+	must.NoErr(t, err, "Readlink")
 	if target != "2026-07-02-one-two.md" {
 		t.Fatalf("symlink target = %q", target)
 	}
@@ -131,13 +111,9 @@ func TestPrettifyHandoverNameCapsSlugAtTwoWords(t *testing.T) {
 func TestPrettifyHandoverNameSkipsNonRandomNames(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "2026-07-02-my-custom-plan.md")
-	if err := os.WriteFile(path, []byte("content"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("content"), 0o644), "WriteFile")
 
-	if err := PrettifyHandoverName(context.Background(), path, "task", staticSlugGen("nice name")); err != nil {
-		t.Fatalf("PrettifyHandoverName: %v", err)
-	}
+	must.NoErr(t, PrettifyHandoverName(context.Background(), path, "task", staticSlugGen("nice name")), "PrettifyHandoverName")
 	fi, err := os.Lstat(path)
 	if err != nil || fi.Mode()&os.ModeSymlink != 0 {
 		t.Fatalf("descriptively named file must stay a regular file (err %v)", err)
@@ -156,9 +132,7 @@ func TestPrettifyHandoverNameConcurrentSourcesDoNotConverge(t *testing.T) {
 			contents := []string{"first session plan", "second session plan"}
 			if written {
 				for i, path := range paths {
-					if err := os.WriteFile(path, []byte(contents[i]), 0o644); err != nil {
-						t.Fatalf("WriteFile: %v", err)
-					}
+					must.NoErr(t, os.WriteFile(path, []byte(contents[i]), 0o644), "WriteFile")
 				}
 			}
 
@@ -177,9 +151,7 @@ func TestPrettifyHandoverNameConcurrentSourcesDoNotConverge(t *testing.T) {
 			wg.Wait()
 			close(errs)
 			for err := range errs {
-				if err != nil {
-					t.Fatalf("PrettifyHandoverName: %v", err)
-				}
+				must.NoErr(t, err, "PrettifyHandoverName")
 			}
 
 			targets := make(map[string]struct{}, len(paths))
@@ -193,9 +165,7 @@ func TestPrettifyHandoverNameConcurrentSourcesDoNotConverge(t *testing.T) {
 				}
 				targets[target] = struct{}{}
 				if !written {
-					if err := os.WriteFile(path, []byte(contents[i]), 0o644); err != nil {
-						t.Fatalf("write through symlink: %v", err)
-					}
+					must.NoErr(t, os.WriteFile(path, []byte(contents[i]), 0o644), "write through symlink")
 				}
 				data, err := os.ReadFile(path)
 				if err != nil || string(data) != contents[i] {

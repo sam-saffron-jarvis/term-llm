@@ -9,13 +9,12 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/passkeyauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestBrowserPasskeyStartupFailureReleasesLocks(t *testing.T) {
 	endpoint, err := passkeyauth.ParseEndpoint(passkeyauth.EndpointOptions{PublicURL: "http://localhost/ui/"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var stderr bytes.Buffer
 	authFile := filepath.Join(t.TempDir(), "auth", "auth.json")
 	failure := errors.New("bootstrap unavailable")
@@ -30,9 +29,7 @@ func TestBrowserPasskeyStartupFailureReleasesLocks(t *testing.T) {
 
 func TestBrowserPasskeySessionLifetimes(t *testing.T) {
 	endpoint, err := passkeyauth.ParseEndpoint(passkeyauth.EndpointOptions{PublicURL: "http://localhost/ui/"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var stderr bytes.Buffer
 	authFile := filepath.Join(t.TempDir(), "auth", "auth.json")
 	opts := Options{
@@ -49,9 +46,7 @@ func TestBrowserPasskeySessionLifetimes(t *testing.T) {
 	}
 	opts.SessionLifetimes.Absolute = 2160 * time.Hour
 	runtime, _, cleanup, err := Open(&stderr, endpoint, authFile, opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer cleanup()
 	if got := runtime.Sessions.Lifetimes(); got != opts.SessionLifetimes {
 		t.Fatalf("session lifetimes = %+v, want %+v", got, opts.SessionLifetimes)

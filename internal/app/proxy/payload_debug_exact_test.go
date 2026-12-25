@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestPayloadDebugExactRequestLookup(t *testing.T) {
@@ -17,9 +20,7 @@ func TestPayloadDebugExactRequestLookup(t *testing.T) {
 	lookup := func(id string) *httptest.ResponseRecorder {
 		return adminRequest(s, "GET", "debug/captures/"+id, nil, cookie, csrf)
 	}
-	if out := lookup("px_missing"); out.Code != 404 {
-		t.Fatal(out.Code, out.Body.String())
-	}
+	webtest.Status(t, lookup("px_missing"), 404)
 	if _, err := os.Stat(s.payloadDebugDirectory()); !os.IsNotExist(err) {
 		t.Fatal("lookup created archive", err)
 	}
@@ -27,16 +28,12 @@ func TestPayloadDebugExactRequestLookup(t *testing.T) {
 		fmt.Fprint(w, "PRIVATE-RESPONSE")
 	}))
 	defer up.Close()
-	if out := adminRequest(s, "PUT", "secrets", map[string]string{"name": "key", "value": "PRIVATE-HEADER"}, cookie, csrf); out.Code != 200 {
-		t.Fatal(out.Code, out.Body.String())
-	}
+	webtest.Status(t, adminRequest(s, "PUT", "secrets", map[string]string{"name": "key", "value": "PRIVATE-HEADER"}, cookie, csrf), 200)
 	configure(t, s, Config{Routes: []Route{route("r", "/r/", up.URL, "X-Local", "key")}}, map[string]material{"key": boundMaterial(t, up.URL, "PRIVATE-HEADER")})
 	token := caller(t, s, "r")
 	send := func() string {
 		out := call(s, "POST", "/r/anything?value=PRIVATE-QUERY", "X-Local", token, strings.NewReader("PRIVATE-REQUEST"))
-		if out.Code != 200 {
-			t.Fatal(out.Code, out.Body.String())
-		}
+		webtest.Status(t, out, 200)
 		return out.Header().Get("X-Term-LLM-Proxy-Request-ID")
 	}
 	enableDebugAdmin(t, s, cookie, csrf)
@@ -49,13 +46,9 @@ func TestPayloadDebugExactRequestLookup(t *testing.T) {
 	if out := adminRequest(s, "GET", "debug/captures", nil, cookie, csrf); out.Code != 200 || strings.Contains(out.Body.String(), id) {
 		t.Fatal("fixture must fall outside default list window", out.Code, out.Body.String())
 	}
-	if err := s.setPayloadDebugEnabled(false); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.setPayloadDebugEnabled(false))
 	uncaptured := send()
-	if out := lookup(uncaptured); out.Code != 404 {
-		t.Fatal(out.Code, out.Body.String())
-	}
+	webtest.Status(t, lookup(uncaptured), 404)
 	assertExact := func() {
 		t.Helper()
 		out := lookup(id)
@@ -86,20 +79,14 @@ func TestPayloadDebugExactRequestLookup(t *testing.T) {
 		}
 	}
 	assertExact()
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 	s, err := Open(s.opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer s.Close()
 	cookie, csrf = loginAdmin(t, s)
 	// An unrelated non-record entry would fail a capture listing. Exact
 	// reads inspect only this record, even on the first request after restart.
-	if err := os.WriteFile(filepath.Join(s.payloadDebugDirectory(), "unrelated"), nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(s.payloadDebugDirectory(), "unrelated"), nil, 0600))
 	assertExact()
 	if s.payloadDebug != nil {
 		t.Fatal("exact reads initialized capture")
@@ -127,18 +114,12 @@ func TestPayloadDebugExactRequestLookupEdgeCases(t *testing.T) {
 	capture.observe("response.body", []byte("private"), false, false, false)
 	expect(id, 200, `"files":["response.body"],"finished":false`)
 	capture.finish(rec)
-	if err := os.Truncate(filepath.Join(capture.dir, "response.body"), 0); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Truncate(filepath.Join(capture.dir, "response.body"), 0))
 	expect(id, 200, `"files":[],"finished":true`)
 	manifest := filepath.Join(capture.dir, "manifest.json")
-	if err := os.WriteFile(manifest, []byte(`{"id":"px_wrong"}`), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(manifest, []byte(`{"id":"px_wrong"}`), 0600))
 	expect(id, 404, "not found")
 	expect(id+"/response.body", 404, "not found")
-	if err := os.RemoveAll(capture.dir); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.RemoveAll(capture.dir))
 	expect(id, 404, "not found")
 }

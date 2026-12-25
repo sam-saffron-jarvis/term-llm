@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestExtract(t *testing.T) {
@@ -43,20 +44,14 @@ func TestExtract(t *testing.T) {
 		rows = append(rows, session.Message{Role: m.Role, Parts: m.Parts, Sequence: i})
 	}
 	data, err := json.Marshal(map[string]any{"session": session.Session{Provider: "display", ProviderKey: "new", Model: "b"}, "messages": rows})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var out bytes.Buffer
-	if err := Extract(bytes.NewReader(data), &out); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Extract(bytes.NewReader(data), &out))
 	if strings.Contains(out.String(), "private") {
 		t.Fatalf("leaked context: %s", &out)
 	}
 	got, err := readRows[candidate](&out)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := []candidate{
 		{source: source{"old", "a"}, Sequence: 7, NextContinue: true, UserRequest: "Fix it", FinalText: "I'll fix it.", Tools: 2, LastTool: "check", LastError: true, OpenSteps: []string{"test"}},
 		{source: source{"new", "b"}, Sequence: len(rows) - 1, UserRequest: "Finish", FinalText: "Done.", Tools: 1, LastTool: "search", OpenSteps: []string{"test"}},
@@ -80,9 +75,7 @@ func TestScoreRows(t *testing.T) {
 		return 0, classify.Usage{}, "classifier error"
 	}
 	var out bytes.Buffer
-	if err := scoreRows(t.Context(), []candidate{row, row}, &out, fake); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, scoreRows(t.Context(), []candidate{row, row}, &out, fake))
 	if strings.Contains(out.String(), "private") || strings.Contains(out.String(), "next_continue") {
 		t.Fatalf("leaked evidence: %s", &out)
 	}
@@ -101,9 +94,7 @@ func TestReport(t *testing.T) {
 {"provider":"p","model":"a","label":"stall","p_complete":0.6,"latency_ms":3}
 {"provider":"p","model":"a","label":"stall","error":"timeout","latency_ms":8,"usage":{"output_tokens":5}}`
 	var out bytes.Buffer
-	if err := Report(strings.NewReader(scores), &out, .3, 2, 4); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Report(strings.NewReader(scores), &out, .3, 2, 4))
 	got, err := readRows[map[string]any](&out)
 	if err != nil || len(got) != 2 {
 		t.Fatalf("reports: %+v, %v", got, err)

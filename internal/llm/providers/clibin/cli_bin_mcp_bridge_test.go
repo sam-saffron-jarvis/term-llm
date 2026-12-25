@@ -17,6 +17,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/mcphttp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type testBridgeProvider interface {
@@ -44,9 +45,7 @@ func testMCPTool(name string) core.ToolSpec {
 func prepareTestBridge(t *testing.T, p testBridgeProvider, req core.Request) cliMCPEndpoint {
 	t.Helper()
 	endpoint, err := p.prepareMCPBridge(context.Background(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return endpoint
 }
 
@@ -131,9 +130,7 @@ func TestCLIMCPBridgeFailedConfigInstallRevokesBothListeners(t *testing.T) {
 		return mcphttp.ToolResult{}, nil
 	}}
 	old, err := bridge.prepare(ctx, core.Request{Tools: []core.ToolSpec{testMCPTool("alpha")}}, opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var replacement cliMCPEndpoint
 	path := filepath.Join(t.TempDir(), "partial-config.json")
 	wantErr := errors.New("config install failed")
@@ -163,9 +160,7 @@ func TestCLIMCPBridgeIsolatesToolBearingEphemeralTurns(t *testing.T) {
 	prepare := func(req core.Request) cliMCPEndpoint {
 		t.Helper()
 		endpoint, err := bridge.prepare(ctx, req, opts)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return endpoint
 	}
 	parent := core.Request{Tools: []core.ToolSpec{testMCPTool("alpha")}}
@@ -199,9 +194,7 @@ func TestCLIMCPBridgeReplacesDeadListener(t *testing.T) {
 	p := newClaudeBridgeTestProvider(t)
 	req := core.Request{Tools: []core.ToolSpec{testMCPTool("alpha")}}
 	first := prepareTestBridge(t, p, req)
-	if err := p.mcpBridge.active.Load().Stop(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.mcpBridge.active.Load().Stop(t.Context()))
 	second := prepareTestBridge(t, p, req)
 	// The OS may reuse a port after a listener dies, but never its config.
 	if second.token == first.token || second.configPath == first.configPath {
@@ -240,9 +233,7 @@ func assertBridgeCall(t *testing.T, endpoint cliMCPEndpoint, tool string, wantSu
 	session := connectTestBridge(t, ctx, endpoint)
 	defer session.Close()
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: tool})
-	if err != nil {
-		t.Fatalf("call bridge: %v", err)
-	}
+	must.NoErr(t, err, "call bridge")
 	if result.IsError == wantSuccess {
 		t.Fatalf("bridge call IsError=%t, want success=%t", result.IsError, wantSuccess)
 	}
@@ -268,9 +259,7 @@ func connectTestBridge(t *testing.T, ctx context.Context, endpoint cliMCPEndpoin
 		HTTPClient:           &http.Client{Transport: bridgeAuth{header: "Bearer " + endpoint.token, base: transport}},
 		DisableStandaloneSSE: true,
 	}, nil)
-	if err != nil {
-		t.Fatalf("connect to bridge: %v", err)
-	}
+	must.NoErr(t, err, "connect to bridge")
 	return session
 }
 
@@ -281,9 +270,7 @@ func bridgeTools(t *testing.T, endpoint cliMCPEndpoint) map[string]*mcp.Tool {
 	session := connectTestBridge(t, ctx, endpoint)
 	defer session.Close()
 	listed, err := session.ListTools(ctx, nil)
-	if err != nil {
-		t.Fatalf("list bridge tools: %v", err)
-	}
+	must.NoErr(t, err, "list bridge tools")
 	tools := make(map[string]*mcp.Tool, len(listed.Tools))
 	for _, tool := range listed.Tools {
 		tools[tool.Name] = tool

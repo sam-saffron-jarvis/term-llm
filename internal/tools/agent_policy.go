@@ -16,7 +16,6 @@ func agentLifecyclePolicyFor(ctx context.Context, store session.AgentRunStore, r
 	})
 }
 
-var agentWakePolicy = agentpolicy.WakePolicy
 var agentReceiptMetadataMap = agentpolicy.ReceiptMetadataMap
 
 func applyAgentReceiptMetadata(result *SpawnAgentResult, record session.AgentRun) {

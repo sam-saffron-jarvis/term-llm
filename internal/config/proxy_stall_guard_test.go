@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"gopkg.in/yaml.v3"
 )
 
@@ -26,9 +27,7 @@ func loadProxyStallGuardConfig(t *testing.T, catalog *proxyDiscoveryCatalog, pro
 	t.Setenv("XDG_CONFIG_HOME", home)
 	writeTestConfig(t, home, "proxy:\n  url: https://proxy-stall.example.test\n  token: proxy-stall-guard-token-0123456789\n"+proxyExtra+local)
 	cfg, err := LoadWithoutCredentials()
-	if err != nil {
-		t.Fatalf("LoadWithoutCredentials: %v", err)
-	}
+	must.NoErr(t, err, "LoadWithoutCredentials")
 	return cfg
 }
 
@@ -60,7 +59,7 @@ func TestProxyStallGuardWithMixedRouteAndAdvertisedType(t *testing.T) {
 			if pc.Type != ProviderTypeOpenAICompat || pc.BaseURL != root+"/cdck-frontier" || pc.Model != "CDCK/MoM" {
 				t.Fatalf("unexpected inference binding: type=%s url=%s model=%s", pc.Type, pc.BaseURL, pc.Model)
 			}
-			policy := StallGuardForProviderModel(cfg, name, pc.Model)
+			policy := StallGuardForProviderModelWithBase(cfg, name, pc.Model, "")
 			if policy.Enabled != tc.enabled || policy.FromProxy != tc.fromProxy || cfg.StallGuardEnabled() != tc.enabled {
 				t.Fatalf("unexpected guard policy: %+v", policy)
 			}
@@ -68,9 +67,7 @@ func TestProxyStallGuardWithMixedRouteAndAdvertisedType(t *testing.T) {
 				t.Fatal("explicit named classifier was not available")
 			}
 			provider, err := cfg.Classify.ResolveProvider(cfg.StallGuard.Provider)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if endpoint, _, managed, err := provider.ProxyConnection(); err != nil || !managed || endpoint != root+"/cdck_d3" {
 				t.Fatalf("unexpected classifier binding: endpoint=%s managed=%t err=%v", endpoint, managed, err)
 			}
@@ -126,9 +123,7 @@ func TestProxyDiscoverySendsStallGuardCapability(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	if _, err := discoverProxyProviders(srv.URL, "capability-check-token-0123456789"); err != nil {
-		t.Fatalf("discoverProxyProviders: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(discoverProxyProviders(srv.URL, "capability-check-token-0123456789")), "discoverProxyProviders")
 	var tokens []string
 	for _, tok := range strings.Split(gotHeader, ",") {
 		tokens = append(tokens, strings.TrimSpace(tok))
@@ -374,9 +369,9 @@ providers:
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := StallGuardForProviderModel(cfg, tc.provider, tc.model)
+			got := StallGuardForProviderModelWithBase(cfg, tc.provider, tc.model, "")
 			if got != tc.want {
-				t.Fatalf("StallGuardForProviderModel(%q, %q) = %+v, want %+v", tc.provider, tc.model, got, tc.want)
+				t.Fatalf("StallGuardForProviderModelWithBase(%q, %q) = %+v, want %+v", tc.provider, tc.model, got, tc.want)
 			}
 		})
 	}
@@ -425,7 +420,7 @@ providers:
 		t.Fatal("StallGuardEnabled() = true despite hard local opt-out")
 	}
 	for _, model := range []string{"remote-on", "unlisted"} {
-		got := StallGuardForProviderModel(cfg, "optout-only", model)
+		got := StallGuardForProviderModelWithBase(cfg, "optout-only", model, "")
 		want := StallGuardPolicy{Enabled: false, Shadow: false, Threshold: DefaultStallGuardThreshold, MaxNudges: DefaultStallGuardMaxNudges, FromProxy: false}
 		if got != want {
 			t.Fatalf("model %q = %+v, want %+v (discovered fields leaked past hard opt-out)", model, got, want)
@@ -450,7 +445,7 @@ providers:
 	if !cfg2.StallGuardEnabled() {
 		t.Fatal("StallGuardEnabled() = false with explicit local model opt-in")
 	}
-	got := StallGuardForProviderModel(cfg2, "optout-only", "remote-on")
+	got := StallGuardForProviderModelWithBase(cfg2, "optout-only", "remote-on", "")
 	want := StallGuardPolicy{Enabled: true, Shadow: false, Threshold: 0.25, MaxNudges: 1, FromProxy: false}
 	if got != want {
 		t.Fatalf("explicit local model opt-in = %+v, want %+v", got, want)
@@ -693,19 +688,19 @@ func TestProxyStallGuardExcludedProvidersReceiveNothing(t *testing.T) {
 
 	// proxy.direct excludes openai; gemini still receives discovered policy.
 	cfgDirect := loadProxyStallGuardConfig(t, catalog, "  direct: [openai]\n", "")
-	if got := StallGuardForProviderModel(cfgDirect, "openai", "gpt-5.2"); got.Enabled || got.FromProxy || got.MaxNudges != DefaultStallGuardMaxNudges {
+	if got := StallGuardForProviderModelWithBase(cfgDirect, "openai", "gpt-5.2", ""); got.Enabled || got.FromProxy || got.MaxNudges != DefaultStallGuardMaxNudges {
 		t.Fatalf("proxy.direct provider received discovered policy: %+v", got)
 	}
-	if got := StallGuardForProviderModel(cfgDirect, "gemini", "gemini-2.5-pro"); !got.Enabled || !got.FromProxy || got.MaxNudges != 2 {
+	if got := StallGuardForProviderModelWithBase(cfgDirect, "gemini", "gemini-2.5-pro", ""); !got.Enabled || !got.FromProxy || got.MaxNudges != 2 {
 		t.Fatalf("non-direct provider missed discovered policy: %+v", got)
 	}
 
 	// proxy.providers allowlist omits gemini.
 	cfgAllowlist := loadProxyStallGuardConfig(t, catalog, "  providers: [openai]\n", "")
-	if got := StallGuardForProviderModel(cfgAllowlist, "gemini", "gemini-2.5-pro"); got.Enabled || got.FromProxy || got.MaxNudges != DefaultStallGuardMaxNudges {
+	if got := StallGuardForProviderModelWithBase(cfgAllowlist, "gemini", "gemini-2.5-pro", ""); got.Enabled || got.FromProxy || got.MaxNudges != DefaultStallGuardMaxNudges {
 		t.Fatalf("omitted provider received discovered policy: %+v", got)
 	}
-	if got := StallGuardForProviderModel(cfgAllowlist, "openai", "gpt-5.2"); !got.Enabled || !got.FromProxy || got.MaxNudges != 3 {
+	if got := StallGuardForProviderModelWithBase(cfgAllowlist, "openai", "gpt-5.2", ""); !got.Enabled || !got.FromProxy || got.MaxNudges != 3 {
 		t.Fatalf("allowlisted provider missed discovered policy: %+v", got)
 	}
 }
@@ -731,9 +726,7 @@ func TestProxyStallGuardNotPersistedBySave(t *testing.T) {
 	writeTestConfig(t, home, source)
 
 	cfg, err := LoadWithoutCredentials()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if err := Save(cfg); err == nil || !strings.Contains(err.Error(), "materialized proxy") {
 		t.Fatalf("Save must refuse materialized proxy config, got %v", err)
 	}
@@ -744,9 +737,7 @@ func TestProxyStallGuardNotPersistedBySave(t *testing.T) {
 	// Even direct YAML marshaling of the provider's StallGuardOverride must not
 	// emit discovered fields.
 	out, err := yaml.Marshal(cfg.Providers["cdck_deepseek"].StallGuard)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.TrimSpace(string(out)) != "{}" {
 		t.Fatalf("marshaled StallGuardOverride leaked discovered fields: %q", string(out))
 	}

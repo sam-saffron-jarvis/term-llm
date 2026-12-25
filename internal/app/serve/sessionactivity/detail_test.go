@@ -13,6 +13,8 @@ import (
 	"github.com/term-llm/term-llm/internal/linkeddevices"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -35,13 +37,9 @@ func TestActivityRunDetailRevalidatesMembershipAndDeniesDevice(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/v1/sessions/parent/activity/runs/run_exact", nil)
 	recorder := httptest.NewRecorder()
 	handler.ServeRun(recorder, request, "parent", "run_exact")
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("detail status %d: %s", recorder.Code, recorder.Body.String())
-	}
+	webtest.Status(t, recorder, http.StatusOK, "detail")
 	var detail ActivityJobDetail
-	if err := json.Unmarshal(recorder.Body.Bytes(), &detail); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(recorder.Body.Bytes(), &detail))
 	if detail.RunID != "run_exact" || detail.JobID != "job_exact" || detail.SessionID != "" || detail.Response != "Report complete" || !detail.Truncated || len(detail.Stdout) != maxActivityOutputBytes {
 		t.Fatalf("detail metadata/output invalid: %d bytes; %+v", len(detail.Stdout), detail.ActivityJobRun)
 	}
@@ -63,9 +61,7 @@ func TestActivityRunDetailRevalidatesMembershipAndDeniesDevice(t *testing.T) {
 	}
 	// Remove the durable provenance after the first read: a prior snapshot does
 	// not grant continuing access to the run detail.
-	if err := store.ResetMessages(context.Background(), "child", nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.ResetMessages(context.Background(), "child", nil))
 	denied = httptest.NewRecorder()
 	handler.ServeRun(denied, request, "parent", "run_exact")
 	if denied.Code != http.StatusNotFound || calls.Load() != 1 {
@@ -116,13 +112,9 @@ func TestActivityRunDetailUsesTheMatchingJobReference(t *testing.T) {
 	handler := Handler{Store: store, Children: noChildren}
 	recorder := httptest.NewRecorder()
 	handler.ServeRun(recorder, httptest.NewRequest(http.MethodGet, "/activity", nil), "parent", "run_beta")
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("detail status %d: %s", recorder.Code, recorder.Body.String())
-	}
+	webtest.Status(t, recorder, http.StatusOK, "detail")
 	var detail ActivityJobDetail
-	if err := json.Unmarshal(recorder.Body.Bytes(), &detail); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(recorder.Body.Bytes(), &detail))
 	if detail.JobID != "job_beta" || detail.Title != "Beta report" {
 		t.Fatalf("detail reference = %+v", detail.ActivityJobRun)
 	}
@@ -140,13 +132,9 @@ func TestActivityOutputBoundRetainsInteriorInvalidBytes(t *testing.T) {
 		t.Fatalf("bounded output = %d bytes, want %d", len(output), maxActivityOutputBytes)
 	}
 	encoded, err := json.Marshal(output)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var decoded string
-	if err := json.Unmarshal(encoded, &decoded); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(encoded, &decoded))
 	want := strings.Repeat("a", 10) + "\uFFFD" + strings.Repeat("b", maxActivityOutputBytes-11)
 	if decoded != want {
 		t.Fatalf("JSON replacement dropped output: %d bytes", len(decoded))
@@ -183,8 +171,6 @@ func persistLegacyJobLabel(t *testing.T, store session.Store, id, job, label str
 		{Role: core.RoleAssistant, Parts: []core.Part{{Type: core.PartToolCall, ToolCall: &core.ToolCall{ID: callID, Name: tools.QueueAgentToolName, Arguments: arguments}}}},
 		core.ToolResultMessage(callID, tools.QueueAgentToolName, string(output), nil),
 	} {
-		if err := store.AddMessage(context.Background(), id, session.NewMessage(id, message, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(context.Background(), id, session.NewMessage(id, message, -1)))
 	}
 }

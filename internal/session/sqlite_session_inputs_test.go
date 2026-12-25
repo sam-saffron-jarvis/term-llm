@@ -2,38 +2,28 @@ package session
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSessionInputRefreshWrappedSQLite(t *testing.T) {
 	ctx := context.Background()
-	store, err := NewStore(Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := newTestStore(t)
 	wrapped := &LoggingStore{Store: &LoggingStore{Store: store}}
 	refresher, ok := AsSessionInputRefresher(wrapped)
 	if !ok {
 		t.Fatal("wrapped SQLite does not expose refresh")
 	}
 	sess := &Session{ID: NewID(), Tools: "old", Provider: "test", Model: "test", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	for i, msg := range []core.Message{core.SystemText("old prompt"), core.UserText("preserve me"), core.SystemText("later client system")} {
-		if err := store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, msg, i)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, msg, i)))
 	}
 	before, _ := store.GetMessages(ctx, sess.ID, 0, 0)
 	result, err := refresher.RefreshSessionInputs(ctx, sess.ID, "new prompt", "new", func(a, b string) bool { return a == b })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !result.Changed() || result.Tools != "new" || len(result.Messages) != 1 {
 		t.Fatalf("result: %+v", result)
 	}

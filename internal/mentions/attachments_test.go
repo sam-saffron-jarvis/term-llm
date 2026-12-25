@@ -10,17 +10,14 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func writeMentionTestFile(t *testing.T, root, name, content string) string {
 	t.Helper()
 	path := filepath.Join(root, filepath.FromSlash(name))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	must.NoErr(t, os.WriteFile(path, []byte(content), 0o644))
 	return path
 }
 
@@ -44,18 +41,12 @@ func TestGiantOneLine10MBFileIsNeverOpenedOrAttached(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "giant.txt")
 	file, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	block := []byte(strings.Repeat("x", 64<<10))
 	for written := 0; written < 10<<20; written += len(block) {
-		if _, err := file.Write(block); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(file.Write(block)))
 	}
-	if err := file.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, file.Close())
 
 	opens := 0
 	got := loadEagerAttachments(context.Background(), root, "@giant.txt", nil, eagerLoadOptions{
@@ -73,18 +64,10 @@ func TestLineRangeDoesNotBypassTotalSizeGate(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "large.txt")
 	file, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := file.WriteString("wanted\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := file.Truncate(10 << 20); err != nil {
-		t.Fatal(err)
-	}
-	if err := file.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(file.WriteString("wanted\n")))
+	must.NoErr(t, file.Truncate(10<<20))
+	must.NoErr(t, file.Close())
 
 	opens := 0
 	got := loadEagerAttachments(context.Background(), root, "@large.txt#L1", nil, eagerLoadOptions{
@@ -184,13 +167,9 @@ func TestQuotedAttachmentsPrecedeUnquotedAttachments(t *testing.T) {
 func TestDirectoryListingCapsAtOneThousandNames(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "many")
-	if err := os.Mkdir(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(dir, 0o755))
 	for i := 0; i < MaxEagerDirectoryEntries+5; i++ {
-		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("entry-%04d", i)), nil, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, fmt.Sprintf("entry-%04d", i)), nil, 0o644))
 	}
 	got := LoadEagerAttachments(context.Background(), root, "@many/", nil)
 	if len(got) != 1 || got[0].Kind != KindDirectory || got[0].EntryCount != 1005 || !got[0].Truncated {
@@ -205,9 +184,7 @@ func TestDirectoryListingCapsAtOneThousandNames(t *testing.T) {
 func TestDeniedAndRootEscapeMentionsAreOmitted(t *testing.T) {
 	parent := t.TempDir()
 	root := filepath.Join(parent, "project")
-	if err := os.Mkdir(root, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(root, 0o755))
 	writeMentionTestFile(t, root, "denied.txt", "secret")
 	writeMentionTestFile(t, parent, "outside.txt", "outside")
 
@@ -234,9 +211,7 @@ func TestDeniedAndRootEscapeMentionsAreOmitted(t *testing.T) {
 func TestSymlinkSwapAfterApprovalCannotEscapeSecureRoot(t *testing.T) {
 	parent := t.TempDir()
 	root := filepath.Join(parent, "project")
-	if err := os.MkdirAll(filepath.Join(root, "nested"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(root, "nested"), 0o755))
 	writeMentionTestFile(t, root, "note.txt", "approved-final")
 	writeMentionTestFile(t, root, "nested/note.txt", "approved-parent")
 	outside := writeMentionTestFile(t, parent, "outside.txt", "outside-secret")
@@ -244,13 +219,9 @@ func TestSymlinkSwapAfterApprovalCannotEscapeSecureRoot(t *testing.T) {
 	if err := os.Symlink(outside, probeLink); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
 	}
-	if err := os.Remove(probeLink); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(probeLink))
 	outsideDir := filepath.Join(parent, "outside-dir")
-	if err := os.Mkdir(outsideDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(outsideDir, 0o755))
 	writeMentionTestFile(t, outsideDir, "note.txt", "outside-parent-secret")
 
 	tests := []struct {
@@ -262,24 +233,16 @@ func TestSymlinkSwapAfterApprovalCannotEscapeSecureRoot(t *testing.T) {
 			name:    "final component",
 			mention: "@note.txt",
 			swap: func() {
-				if err := os.Rename(filepath.Join(root, "note.txt"), filepath.Join(root, "approved-note.txt")); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(outside, filepath.Join(root, "note.txt")); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Rename(filepath.Join(root, "note.txt"), filepath.Join(root, "approved-note.txt")))
+				must.NoErr(t, os.Symlink(outside, filepath.Join(root, "note.txt")))
 			},
 		},
 		{
 			name:    "parent component",
 			mention: "@nested/note.txt",
 			swap: func() {
-				if err := os.Rename(filepath.Join(root, "nested"), filepath.Join(root, "approved-nested")); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(outsideDir, filepath.Join(root, "nested")); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Rename(filepath.Join(root, "nested"), filepath.Join(root, "approved-nested")))
+				must.NoErr(t, os.Symlink(outsideDir, filepath.Join(root, "nested")))
 			},
 		},
 	}
@@ -298,12 +261,8 @@ func TestSymlinkSwapAfterApprovalCannotEscapeSecureRoot(t *testing.T) {
 			}
 		})
 		if test.name == "final component" {
-			if err := os.Remove(filepath.Join(root, "note.txt")); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Rename(filepath.Join(root, "approved-note.txt"), filepath.Join(root, "note.txt")); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.Remove(filepath.Join(root, "note.txt")))
+			must.NoErr(t, os.Rename(filepath.Join(root, "approved-note.txt"), filepath.Join(root, "note.txt")))
 		}
 	}
 }
@@ -315,12 +274,8 @@ func TestOpenedDescriptorMustMatchApprovedFile(t *testing.T) {
 
 	got := loadEagerAttachments(context.Background(), root, "@note.txt", func(string) bool { return true }, eagerLoadOptions{
 		beforeOpen: func(string) {
-			if err := os.Rename(filepath.Join(root, "note.txt"), filepath.Join(root, "original.txt")); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Rename(filepath.Join(root, "replacement.txt"), filepath.Join(root, "note.txt")); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.Rename(filepath.Join(root, "note.txt"), filepath.Join(root, "original.txt")))
+			must.NoErr(t, os.Rename(filepath.Join(root, "replacement.txt"), filepath.Join(root, "note.txt")))
 		},
 	})
 	if len(got) != 0 {
@@ -331,9 +286,7 @@ func TestOpenedDescriptorMustMatchApprovedFile(t *testing.T) {
 func TestNetworkPathSpellingsCannotEscapeProjectRoot(t *testing.T) {
 	root := t.TempDir()
 	canonical, err := canonicalRoot(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	paths := []string{
 		`//server/share/secret.txt`,
 		`\\server\share\secret.txt`,

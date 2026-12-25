@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func peerRequestExpect(client *http.Client, method, path string, body io.Reader, status int, contentType, contains string) (string, error) {
@@ -63,9 +64,7 @@ func TestWorktreesAcrossPairedTransport(t *testing.T) {
 				s.startupDir = t.TempDir()
 				p := &session.Project{Name: "Paired", CanonicalDir: repo}
 				store, _ := s.projectStore()
-				if err := store.CreateProject(context.Background(), p); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.CreateProject(context.Background(), p))
 				conversation.ProjectID = p.ID
 				path = "/chat/v1/projects/" + p.ID + "/worktrees"
 			}

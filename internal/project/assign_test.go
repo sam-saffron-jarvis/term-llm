@@ -8,31 +8,19 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
-func newAssignmentStore(t *testing.T) *session.SQLiteStore {
-	t.Helper()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	return store
-}
-
 func TestAssignSessionForDirAndReconcileHistory(t *testing.T) {
-	store := newAssignmentStore(t)
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	root := t.TempDir()
 	p := &session.Project{Name: "Automatic", CanonicalDir: root}
-	if err := store.CreateProject(ctx, p); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, p))
 	now := time.Now()
 	legacy := &session.Session{ID: "legacy-auto-project", Provider: "mock", Model: "mock", CWD: root, CreatedAt: now, UpdatedAt: now}
-	if err := store.Create(ctx, legacy); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, legacy))
 	fresh := &session.Session{ID: "fresh-auto-project", CWD: root}
 	matched, err := AssignSessionForDir(ctx, store, fresh, root)
 	if err != nil || matched == nil || fresh.ProjectID != p.ID || fresh.ProjectName != p.Name {
@@ -54,19 +42,13 @@ func TestAssignSessionForDirAndReconcileHistory(t *testing.T) {
 }
 
 func TestReconcileAllSkipsUnavailableProject(t *testing.T) {
-	store := newAssignmentStore(t)
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	root := filepath.Join(t.TempDir(), "project")
-	if err := os.Mkdir(root, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(root, 0o755))
 	p := &session.Project{Name: "Unavailable", CanonicalDir: root}
-	if err := store.CreateProject(ctx, p); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.RemoveAll(root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, p))
+	must.NoErr(t, os.RemoveAll(root))
 	claimed, err := ReconcileAll(ctx, store)
 	if err != nil || claimed != 0 {
 		t.Fatalf("unavailable reconciliation = %d, %v", claimed, err)
@@ -74,17 +56,13 @@ func TestReconcileAllSkipsUnavailableProject(t *testing.T) {
 }
 
 func TestAssignSessionForDirSkipsArchivedProject(t *testing.T) {
-	store := newAssignmentStore(t)
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	root := t.TempDir()
 	p := &session.Project{Name: "Archived", CanonicalDir: root}
-	if err := store.CreateProject(ctx, p); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, p))
 	archived := true
-	if _, err := store.UpdateProject(ctx, p.ID, session.ProjectUpdate{Archived: &archived}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.UpdateProject(ctx, p.ID, session.ProjectUpdate{Archived: &archived})))
 	sess := &session.Session{CWD: root}
 	matched, err := AssignSessionForDir(ctx, store, sess, root)
 	if err != nil || matched != nil || sess.ProjectID != "" {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/ui"
 )
@@ -23,22 +24,16 @@ func captureStreamPlainTextOutput(t *testing.T, events []ui.StreamEvent, suppres
 
 	oldStdout := os.Stdout
 	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("pipe stdout: %v", err)
-	}
+	must.NoErr(t, err, "pipe stdout")
 	os.Stdout = w
 
 	err = StreamPlainText(context.Background(), ch, suppressToolStatus, io.Discard)
 	_ = w.Close()
 	os.Stdout = oldStdout
-	if err != nil {
-		t.Fatalf("StreamPlainText returned error: %v", err)
-	}
+	must.NoErr(t, err, "StreamPlainText returned error")
 
 	out, readErr := io.ReadAll(r)
-	if readErr != nil {
-		t.Fatalf("read stdout: %v", readErr)
-	}
+	must.NoErr(t, readErr, "read stdout")
 	return string(out)
 }
 
@@ -52,9 +47,7 @@ func captureStreamPlainTextStderr(t *testing.T, events []ui.StreamEvent, suppres
 	close(ch)
 
 	var stderr bytes.Buffer
-	if err := StreamPlainText(context.Background(), ch, suppressToolStatus, &stderr); err != nil {
-		t.Fatalf("StreamPlainText returned error: %v", err)
-	}
+	must.NoErr(t, StreamPlainText(context.Background(), ch, suppressToolStatus, &stderr), "StreamPlainText returned error")
 	return stderr.String()
 }
 

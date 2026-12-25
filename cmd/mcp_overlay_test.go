@@ -17,6 +17,7 @@ import (
 	"github.com/term-llm/term-llm/internal/app/runtime/mcpstart"
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMCPConfigFlagsRegistration(t *testing.T) {
@@ -60,26 +61,20 @@ func TestStrictMCPConfigAloneYieldsNoServers(t *testing.T) {
 	})
 
 	overlay, err := mcp.ParseConfigOverlay(nil, true)
-	if err != nil {
-		t.Fatalf("ParseConfigOverlay(nil, true): %v", err)
-	}
+	must.NoErr(t, err, "ParseConfigOverlay(nil, true)")
 	if overlay == nil || !overlay.Strict || len(overlay.Names()) != 0 {
 		t.Fatalf("overlay = %+v, want empty strict overlay", overlay)
 	}
 
 	mgr, err := mcpauth.LoadManager(nil, true)
-	if err != nil {
-		t.Fatalf("LoadManager(nil, true): %v", err)
-	}
+	must.NoErr(t, err, "LoadManager(nil, true)")
 	if !mgr.StrictConfig() || len(mgr.AvailableServers()) != 0 {
 		t.Fatalf("strict manager: strict=%v available=%v", mgr.StrictConfig(), mgr.AvailableServers())
 	}
 
 	var warnings bytes.Buffer
 	prepared, err := mcpstart.PrepareSelection("", "global_srv", false, &warnings, mcpstart.OverlayLoader(overlay, nil), mcpstart.PrepareOptions{Overlay: overlay})
-	if err != nil {
-		t.Fatalf("PrepareSelection: %v", err)
-	}
+	must.NoErr(t, err, "PrepareSelection")
 	if prepared.Active != "" || prepared.CanPersist() {
 		t.Fatalf("prepared = %+v, want Active=\"\" and CanPersist=false", prepared)
 	}
@@ -102,12 +97,8 @@ func TestMCPLoginAndLogoutResolveOverlayServer(t *testing.T) {
 			"ov_remote": {Type: "http", URL: httpSrv.URL + "/mcp"},
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(overlayPath, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.WriteFile(overlayPath, data, 0o600))
 
 	oldLoginConfigs, oldLoginStrict := mcpLoginMCPConfigs, mcpLoginStrictMCPConfig
 	oldLoginNoBrowser := mcpLoginNoBrowser
@@ -156,9 +147,7 @@ func TestMCPLoginAndLogoutResolveOverlayServer(t *testing.T) {
 		c.SetContext(context.Background())
 		var out bytes.Buffer
 		c.SetOut(&out)
-		if err := mcpLogout(c, []string{"ov_remote"}); err != nil {
-			t.Fatalf("mcpLogout overlay server: %v", err)
-		}
+		must.NoErr(t, mcpLogout(c, []string{"ov_remote"}), "mcpLogout overlay server")
 		if !strings.Contains(out.String(), "Signed out of ov_remote") {
 			t.Fatalf("stdout = %q", out.String())
 		}

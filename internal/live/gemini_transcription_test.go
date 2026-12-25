@@ -4,16 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGeminiInterimInputTranscription(t *testing.T) {
-	s := newGeminiSession(nil)
+	s := newGeminiSessionWithDiagnostics(nil, nil)
 	handle := func(wire string) {
 		t.Helper()
 		var message geminiServerMessage
-		if err := json.Unmarshal([]byte(wire), &message); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(wire), &message))
 		s.handleMessage(message)
 	}
 	expect := func(kind EventKind, text string) {

@@ -5,16 +5,14 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func writeProjectSessionFixture(t *testing.T, path string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte("fixture\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	must.NoErr(t, os.WriteFile(path, []byte("fixture\n"), 0o600))
 }
 
 func checkProjectSessionPath(t *testing.T, mgr *ApprovalManager, path string, isWrite bool, want ConfirmOutcome, prompts *int) {
@@ -39,9 +37,7 @@ func TestApprovalProjectUIRepoGrantSessionBoundaries(t *testing.T) {
 	// isolated config directory and each mutable nested checkout is unique.
 	root := t.TempDir()
 	root, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	runGitTestCommand(t, root, "init", "-q")
 	runGitTestCommand(t, root, "commit", "--allow-empty", "-q", "-m", "init")
 	linked := filepath.Join(t.TempDir(), "linked")
@@ -78,15 +74,9 @@ func TestApprovalProjectUIRepoGrantSessionBoundaries(t *testing.T) {
 						// Disk grants must not be promoted into the explicit session
 						// grant. In particular a RepoRead choice must not enable writes.
 						pa, err := LoadProjectApprovals(root)
-						if err != nil {
-							t.Fatal(err)
-						}
-						if err := pa.ApproveRead(); err != nil {
-							t.Fatal(err)
-						}
-						if err := pa.ApproveWrite(); err != nil {
-							t.Fatal(err)
-						}
+						must.NoErr(t, err)
+						must.NoErr(t, pa.ApproveRead())
+						must.NoErr(t, pa.ApproveWrite())
 					}
 					if storage == "load_error" {
 						writeProjectSessionFixture(t, filepath.Join(config, "term-llm"))
@@ -95,14 +85,10 @@ func TestApprovalProjectUIRepoGrantSessionBoundaries(t *testing.T) {
 					owner.IgnoreProjectApprovals = ignore
 					child := NewApprovalManager(NewToolPermissions())
 					child.IgnoreProjectApprovals = ignore
-					if err := child.SetParent(owner); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, child.SetParent(owner))
 					grandchild := NewApprovalManager(NewToolPermissions())
 					grandchild.IgnoreProjectApprovals = ignore
-					if err := grandchild.SetParent(child); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, grandchild.SetParent(child))
 					prompts := 0
 					owner.PromptUIFunc = func(string, bool, bool, string) (ApprovalResult, error) {
 						prompts++

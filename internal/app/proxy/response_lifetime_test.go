@@ -10,6 +10,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const lifetimeEvent = "data: {}\n\n"
@@ -39,14 +41,10 @@ func lifetimeRequest(t *testing.T, upstream http.HandlerFunc) (*Service, *http.R
 	})}
 	t.Cleanup(transport.CloseIdleConnections)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://local/local/responses", strings.NewReader(`{}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req.Header.Set("X-Local", "Local "+caller(t, s, "http"))
 	resp, err := transport.RoundTrip(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = resp.Body.Close() })
 	return s, resp
 }
@@ -153,9 +151,7 @@ func TestNativeTunnelWithoutReaderCloses(t *testing.T) {
 		conn, _ := f.native(t)
 		_ = conn.SetDeadline(time.Time{})
 		opened := time.Now()
-		if _, err := fmt.Fprintf(conn, "POST /v1/messages HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\nContent-Length: 2\r\n\r\n{}", claudeAPIHost, f.access); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(fmt.Fprintf(conn, "POST /v1/messages HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\nContent-Length: 2\r\n\r\n{}", claudeAPIHost, f.access)))
 		f.service.socketWG.Wait()
 		if age := time.Since(opened); age < 15*time.Minute || age > 16*time.Minute {
 			t.Errorf("closed after %v", age)

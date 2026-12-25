@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
 	jobspkg "github.com/term-llm/term-llm/internal/jobs"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -38,16 +39,11 @@ func (h *testHTTPHost) NotifyQueuedAgentTelegram(_ context.Context, chatID int64
 
 func TestJobsHTTPValidatesAgentThroughHost(t *testing.T) {
 	mgr, err := NewManager(":memory:", 0, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer func() { _ = mgr.Close() }()
 	host := &testHTTPHost{err: errors.New("agent unavailable")}
 	h := NewHTTP(mgr, host)
-	r := httptest.NewRequest(http.MethodPost, "/v2/jobs", strings.NewReader(`{"runner_type":"llm","runner_config":{"agent_name":"planner"}}`))
-	r.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	h.Jobs(w, r)
+	w := webtest.Serve(h.Jobs, webtest.JSON(http.MethodPost, "/v2/jobs", `{"runner_type":"llm","runner_config":{"agent_name":"planner"}}`))
 	if host.agent != "planner" || w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "agent unavailable") {
 		t.Fatalf("agent = %q, response = %d %s", host.agent, w.Code, w.Body.String())
 	}
@@ -62,9 +58,7 @@ func TestJobsHTTPNotificationDeliveryUsesHost(t *testing.T) {
 				AgentName: "planner", NotifyWhenDone: true,
 				NotifyOrigin: &NotifyOrigin{Origin: origin, SessionID: "session", TelegramChatID: 42},
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			err = NotifyRunDone(context.Background(), host, Run{ID: "run"}, Job{ID: "job", RunnerType: RunnerLLM, RunnerConfig: cfg}, RunSucceeded, RunResult{Response: "done"}, jobspkg.ExitReasonNatural, false, "")
 			if !errors.Is(err, wantErr) {
 				t.Fatalf("delivery error = %v, want %v", err, wantErr)

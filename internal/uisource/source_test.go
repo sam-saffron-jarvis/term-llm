@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/serveui"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestEmbeddedSourceMatchesBuild(t *testing.T) {
@@ -26,9 +27,7 @@ func TestEmbeddedSourceMatchesBuild(t *testing.T) {
 		t.Skip("run make frontend to build readable source")
 	}
 	r, err := Decode(b)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if r.AssetVersion != serveui.AssetVersion() {
 		t.Fatalf("source %s != assets %s; rebuild source archive", r.AssetVersion, serveui.AssetVersion())
 	}
@@ -53,9 +52,7 @@ func TestArchiveRejectsTraversalAndLinks(t *testing.T) {
 		var buf bytes.Buffer
 		z := gzip.NewWriter(&buf)
 		w := tar.NewWriter(z)
-		if err := w.WriteHeader(&tar.Header{Name: tc.name, Typeflag: tc.kind, Mode: 0644}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, w.WriteHeader(&tar.Header{Name: tc.name, Typeflag: tc.kind, Mode: 0644}))
 		w.Close()
 		z.Close()
 		if _, err := Decode(buf.Bytes()); err == nil {
@@ -99,19 +96,11 @@ func fixtureArchive(t *testing.T) []byte {
 	z := gzip.NewWriter(&buf)
 	w := tar.NewWriter(z)
 	for _, f := range []struct{ name, body string }{{"source-manifest.json", `{"format_version":1,"version":"v1.2.0","asset_version":"fixture"}`}, {"frontend/src/styles/base/tokens.css", ":root { --bg: purple; }"}} {
-		if err := w.WriteHeader(&tar.Header{Name: f.name, Mode: 0644, Size: int64(len(f.body))}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := io.WriteString(w, f.body); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, w.WriteHeader(&tar.Header{Name: f.name, Mode: 0644, Size: int64(len(f.body))}))
+		must.NoErr(t, must.ErrOf(io.WriteString(w, f.body)))
 	}
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := z.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, w.Close())
+	must.NoErr(t, z.Close())
 	return buf.Bytes()
 }
 func TestPublishedCacheAndConditionalLookup(t *testing.T) {
@@ -158,25 +147,17 @@ func TestPublishedCacheAndConditionalLookup(t *testing.T) {
 	}
 	dir, _ := CacheDir()
 	raw, err := os.ReadFile(filepath.Join(dir, "releases.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var c catalog
-	if err = json.Unmarshal(raw, &c); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &c))
 	c.Fetched = time.Now().Add(-48 * time.Hour)
 	raw, _ = json.Marshal(c)
-	if err = os.WriteFile(filepath.Join(dir, "releases.json"), raw, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "releases.json"), raw, 0600))
 	if _, err = published(context.Background(), "dev"); err != nil || !conditional || calls != 4 {
 		t.Fatalf("ETag not used: %t %d %v", conditional, calls, err)
 	}
 	// Corruption never returns unverified cache data; offline lookup degrades.
-	if err = os.WriteFile(filepath.Join(dir, "releases", "v1.2.0", sha, archiveName), []byte("corrupt"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "releases", "v1.2.0", sha, archiveName), []byte("corrupt"), 0600))
 	client = &http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) { return nil, fmt.Errorf("offline") })}
 	if _, err = published(context.Background(), "dev"); err == nil {
 		t.Fatal("corrupt offline cache accepted")

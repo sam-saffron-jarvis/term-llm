@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const stableWritesFixture = `{
@@ -61,13 +63,9 @@ func oneHour(t *testing.T, client *Client, provider, model string) *float64 {
 func TestRefreshAddsPublishedOneHourWrites(t *testing.T) {
 	dir := t.TempDir()
 	client := writesClient(t, dir, func() (int, string) { return http.StatusOK, v2WritesFixture })
-	if err := client.Refresh(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.Refresh(context.Background()))
 	reloaded := NewClient(dir, nil)
-	if err := reloaded.Load(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, reloaded.Load())
 	for _, c := range []*Client{client, reloaded} {
 		if got := oneHour(t, c, "anthropic", "opus"); got == nil || *got != 8 {
 			t.Fatalf("one-hour price = %v", got)
@@ -101,16 +99,12 @@ func TestRefreshSurvivesMissingOneHourFeed(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			status, body := http.StatusOK, v2WritesFixture
 			client := writesClient(t, t.TempDir(), func() (int, string) { return status, body })
-			if err := client.Refresh(context.Background()); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, client.Refresh(context.Background()))
 			body = response
 			if response == "" {
 				status = http.StatusNotFound
 			}
-			if err := client.ForceRefresh(context.Background()); err != nil {
-				t.Fatalf("supplement failure blocked ordinary prices: %v", err)
-			}
+			must.NoErr(t, client.ForceRefresh(context.Background()), "supplement failure blocked ordinary prices")
 			if got := oneHour(t, client, "anthropic", "opus"); got == nil || *got != 8 {
 				t.Fatalf("last known one-hour price lost: %v", got)
 			}
@@ -122,30 +116,22 @@ func TestOlderSnapshotIsUsableButRefreshedForOneHourWrites(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339Nano)
 	old := `{"version":1,"fetched_at":"` + at + `","catalog":` + stableWritesFixture + `}`
-	if err := os.WriteFile(filepath.Join(dir, CacheFile), []byte(old), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, CacheFile), []byte(old), 0o600))
 	// A custom endpoint has no one-hour feed, so an early refresh is pointless.
 	custom := NewClient(dir, &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		t.Errorf("fresh snapshot refetched from %s", req.URL)
 		return nil, http.ErrServerClosed
 	})})
 	custom.Endpoint = "https://catalog.example/api.json"
-	if err := custom.Refresh(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, custom.Refresh(context.Background()))
 	requests := 0
 	client := writesClient(t, dir, func() (int, string) { requests++; return http.StatusOK, v2WritesFixture })
-	if err := client.Load(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.Load())
 	if got := oneHour(t, client, "anthropic", "opus"); got != nil {
 		t.Fatalf("unexpected one-hour price %v", *got)
 	}
 	for range 2 {
-		if err := client.Refresh(context.Background()); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, client.Refresh(context.Background()))
 	}
 	if got := oneHour(t, client, "anthropic", "opus"); got == nil || *got != 8 || requests != 1 {
 		t.Fatalf("one-hour price = %v after %d requests", got, requests)

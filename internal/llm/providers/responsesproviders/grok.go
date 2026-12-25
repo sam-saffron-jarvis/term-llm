@@ -62,10 +62,6 @@ type GrokProviderOptions struct {
 	FileUploadPolicy *FileUploadPolicy
 }
 
-func NewGrokProvider(model string) (*GrokProvider, error) {
-	return NewGrokProviderWithOptions(model, GrokProviderOptions{})
-}
-
 func NewGrokProviderWithOptions(model string, opts GrokProviderOptions) (*GrokProvider, error) {
 	if model == "" {
 		model = grokDefaultModel
@@ -97,10 +93,6 @@ func NewGrokProviderWithOptions(model string, opts GrokProviderOptions) (*GrokPr
 		}
 	}
 	return NewGrokProviderWithCredsAndOptions(creds, model, opts), nil
-}
-
-func NewGrokProviderWithCreds(creds *credentials.GrokCredentials, model string) *GrokProvider {
-	return NewGrokProviderWithCredsAndOptions(creds, model, GrokProviderOptions{})
 }
 
 func NewGrokProviderWithCredsAndOptions(creds *credentials.GrokCredentials, model string, opts GrokProviderOptions) *GrokProvider {

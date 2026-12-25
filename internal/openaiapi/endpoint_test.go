@@ -62,14 +62,6 @@ func TestResolveDoesNotMutateConfiguredHeaders(t *testing.T) {
 	}
 }
 
-func TestPublicIgnoresEnvironment(t *testing.T) {
-	t.Setenv(EnvBaseURL, "https://proxy.example/v1")
-	t.Setenv(EnvOrganization, "org-env")
-	if got := Public(); !reflect.DeepEqual(got, Endpoint{BaseURL: DefaultBaseURL}) {
-		t.Fatalf("Public() = %#v", got)
-	}
-}
-
 func TestEndpointURLAndHeaders(t *testing.T) {
 	e := Endpoint{BaseURL: "https://proxy.example/v1/", Headers: map[string]string{HeaderOrganization: "org-1", HeaderProject: "proj-1"}}
 	if got := e.URL("/models"); got != "https://proxy.example/v1/models" {

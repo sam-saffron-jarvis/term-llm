@@ -2,6 +2,7 @@ package modelpolicy
 
 import (
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"strings"
 	"testing"
 )
@@ -14,9 +15,7 @@ func TestProviderAndAgentAllowedModelsIntersect(t *testing.T) {
 		}
 	}
 	p := Policy(Policy{}).With("agent", []string{"debug:agent-only", "debug:shared"})
-	if err := p.CheckWithConfig(cfg, "agent", "debug", "shared"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.CheckWithConfig(cfg, "agent", "debug", "shared"))
 	for _, model := range []string{"agent-only", "provider-only"} {
 		if err := p.CheckWithConfig(cfg, "agent", "debug", model); err == nil {
 			t.Fatalf("intersection allowed %q", model)

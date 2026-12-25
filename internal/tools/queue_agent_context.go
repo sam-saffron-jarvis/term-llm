@@ -56,9 +56,6 @@ func ContextWithAgentRecoveryNotice(ctx context.Context) context.Context {
 
 var agentRecoveryNotice = agentctx.RecoveryNotice
 
-func ContextWithAgentLifecycleWake(ctx context.Context, wake func(string)) context.Context {
-	return agentctx.ContextWithAgentLifecycleWake(ctx, wake)
-}
 func ContextWithAgentLifecycleRestricted(ctx context.Context) context.Context {
 	return agentctx.ContextWithAgentLifecycleRestricted(ctx)
 }

@@ -12,6 +12,8 @@ import (
 	"os/exec"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // ProxyFromEnvironment caches its environment process-wide. A fresh test process
@@ -135,9 +137,7 @@ func testReadURLToolEnvironmentProxy(t *testing.T, scenario string) {
 	tool.client.Timeout = 5 * time.Second
 	targetURL := scheme + "://" + targetHost + "/article"
 	args, err := json.Marshal(map[string]string{"url": targetURL})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	out, executeErr := tool.Execute(t.Context(), args)
 
 	select {
@@ -173,9 +173,7 @@ func testReadURLToolEnvironmentProxy(t *testing.T, scenario string) {
 			t.Errorf("fetcher called after rejected CONNECT with %q", fetcher.gotURL)
 		}
 	} else {
-		if executeErr != nil {
-			t.Fatalf("Execute: %v", executeErr)
-		}
+		must.NoErr(t, executeErr, "Execute")
 		if fetcher.gotURL != targetURL || out.Content != fetcher.body {
 			t.Fatalf("fetcher got URL %q and output %q, want %q and %q", fetcher.gotURL, out.Content, targetURL, fetcher.body)
 		}

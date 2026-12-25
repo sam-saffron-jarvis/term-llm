@@ -7,7 +7,16 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+// repoReadApprovalModel returns the read prompt for a file inside a repository.
+func repoReadApprovalModel() *ApprovalModel {
+	m := NewEmbeddedApprovalModel("/repo/file.go", false, 80)
+	m.options = BuildFileOptions("/repo/file.go", &GitRepoInfo{IsRepo: true, Root: "/repo", RepoName: "repo"}, false)
+	return m
+}
 
 func TestApprovalUIsFailClosedInCI(t *testing.T) {
 	t.Setenv("CI", "1")
@@ -165,12 +174,7 @@ func TestBuildShellOptions_NotInGitRepo(t *testing.T) {
 
 func TestApprovalModel_Keyboard(t *testing.T) {
 	// Create a model and test keyboard navigation
-	repoInfo := &GitRepoInfo{
-		IsRepo:   true,
-		Root:     "/repo",
-		RepoName: "repo",
-	}
-	m := newApprovalModel("/repo/file.go", repoInfo, false)
+	m := repoReadApprovalModel()
 
 	// Initial cursor should be 0
 	if m.cursor != 0 {
@@ -184,12 +188,7 @@ func TestApprovalModel_Keyboard(t *testing.T) {
 }
 
 func TestApprovalModel_SpaceSelectsCurrentOption(t *testing.T) {
-	repoInfo := &GitRepoInfo{
-		IsRepo:   true,
-		Root:     "/repo",
-		RepoName: "repo",
-	}
-	m := newApprovalModel("/repo/file.go", repoInfo, false)
+	m := repoReadApprovalModel()
 	m.cursor = 1
 
 	model, _ := m.Update(tea.KeyPressMsg{Code: tea.KeySpace})
@@ -204,12 +203,7 @@ func TestApprovalModel_SpaceSelectsCurrentOption(t *testing.T) {
 }
 
 func TestApprovalModel_UpdateEmbeddedSpaceSelectsCurrentOption(t *testing.T) {
-	repoInfo := &GitRepoInfo{
-		IsRepo:   true,
-		Root:     "/repo",
-		RepoName: "repo",
-	}
-	m := newApprovalModel("/repo/file.go", repoInfo, false)
+	m := repoReadApprovalModel()
 	m.cursor = 2
 
 	if !m.UpdateEmbedded(tea.KeyPressMsg{Code: tea.KeySpace}) {
@@ -240,15 +234,11 @@ func TestApprovalResult_DefaultValues(t *testing.T) {
 func TestBuildFileOptions_RelativePaths(t *testing.T) {
 	// Create actual temp directories to test path handling
 	tempDir, err := os.MkdirTemp("", "test-repo-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	srcDir := filepath.Join(tempDir, "src", "internal")
-	if err := os.MkdirAll(srcDir, 0755); err != nil {
-		t.Fatalf("failed to create src dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(srcDir, 0755), "failed to create src dir")
 
 	repoInfo := &GitRepoInfo{
 		IsRepo:   true,

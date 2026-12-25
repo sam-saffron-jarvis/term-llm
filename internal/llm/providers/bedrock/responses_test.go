@@ -13,6 +13,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const lunaProfile = "global.openai.gpt-6-luna"
@@ -85,18 +86,14 @@ func streamBedrock(t *testing.T, p *Provider, req core.Request) []core.Event {
 		req.Messages = []core.Message{core.UserText("hi")}
 	}
 	stream, err := p.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return drainGoldenStream(t, stream)
 }
 
 func newTestProvider(t *testing.T, model string, headers map[string]string) *Provider {
 	t.Helper()
-	p, err := New(model, "us-west-2", "", "AKID", "secret", "", openAIModelMap, headers)
-	if err != nil {
-		t.Fatal(err)
-	}
+	p, err := NewWithBaseURL(model, "us-west-2", "", "AKID", "secret", "", openAIModelMap, headers, "")
+	must.NoErr(t, err)
 	return p
 }
 
@@ -242,13 +239,9 @@ func TestBedrockOpenAIAuthentication(t *testing.T) {
 
 	// The proxy owns the AWS credentials and the project.
 	const root = "https://bedrock-responses-proxy.example/bedrock-work"
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "aws-sigv4", Token: "proxy-token"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "aws-sigv4", Token: "proxy-token"}}))
 	p, err := NewWithBaseURL("luna", "", "", "", "", "", openAIModelMap, map[string]string{"OpenAI-Project": "proj_local"}, root+"/")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	streamBedrock(t, p, core.Request{})
 	if sent.path != "/bedrock-work/openai/v1/responses" || sent.header.Get("Authorization") != "Bearer proxy-token" || sent.header.Get("OpenAI-Project") != "" {
 		t.Errorf("proxy request: path = %q, headers = %v", sent.path, sent.header)

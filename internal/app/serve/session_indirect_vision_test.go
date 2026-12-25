@@ -10,6 +10,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -35,9 +36,7 @@ func TestNewVisionProviderForTargetUsesProviderDefaultModel(t *testing.T) {
 		},
 	}
 	provider, model, err := newVisionProviderForTarget(cfg, "debug")
-	if err != nil {
-		t.Fatalf("newVisionProviderForTarget: %v", err)
-	}
+	must.NoErr(t, err, "newVisionProviderForTarget")
 	if provider == nil {
 		t.Fatal("provider = nil")
 	}
@@ -53,9 +52,7 @@ func TestSetupToolManagerAutoEnablesIndirectVisionViewImage(t *testing.T) {
 	settings := SessionSettings{Provider: "text", Model: "tiny-text"}
 
 	toolMgr, err := settings.SetupToolManager(cfg, engine)
-	if err != nil {
-		t.Fatalf("SetupToolManager: %v", err)
-	}
+	must.NoErr(t, err, "SetupToolManager")
 	if toolMgr == nil {
 		t.Fatal("toolMgr = nil, want auto-enabled view_image manager")
 	}
@@ -77,17 +74,13 @@ func TestIndirectVisionUploadsPermissionScopedToViewImage(t *testing.T) {
 	settings := SessionSettings{Provider: "text", Model: "tiny-text", Tools: tools.ReadFileToolName}
 
 	toolMgr, err := settings.SetupToolManager(cfg, engine)
-	if err != nil {
-		t.Fatalf("SetupToolManager: %v", err)
-	}
+	must.NoErr(t, err, "SetupToolManager")
 	uploadsDir := uploadsReadDir()
 	if uploadsDir == "" {
 		t.Fatal("uploadsReadDir returned empty")
 	}
 	uploadPath := filepath.Join(uploadsDir, "secret.png")
-	if err := os.WriteFile(uploadPath, []byte("not really an image"), 0o600); err != nil {
-		t.Fatalf("write upload fixture: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(uploadPath, []byte("not really an image"), 0o600), "write upload fixture")
 
 	if outcome, err := toolMgr.ApprovalMgr.CheckPathApproval(tools.ViewImageToolName, uploadPath, uploadPath, false); err != nil || outcome == tools.Cancel {
 		t.Fatalf("view_image upload approval = %v, %v; want allowed", outcome, err)
@@ -102,9 +95,7 @@ func TestIndirectVisionUploadsPermissionScopedToViewImage(t *testing.T) {
 	}
 	args, _ := json.Marshal(map[string]string{"path": uploadPath})
 	out, err := readTool.Execute(t.Context(), args)
-	if err != nil {
-		t.Fatalf("read_file Execute error: %v", err)
-	}
+	must.NoErr(t, err, "read_file Execute error")
 	if !strings.Contains(out.Content, "PERMISSION_DENIED") {
 		t.Fatalf("read_file output = %q, want permission error", out.Content)
 	}

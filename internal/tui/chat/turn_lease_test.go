@@ -12,6 +12,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -27,21 +29,13 @@ func newTurnLeaseTestModel(t *testing.T) (*Model, *session.SQLiteStore) {
 func newTurnLeaseTestModelWithHistory(t *testing.T, withHistory bool) (*Model, *session.SQLiteStore, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.Open(t, path)
 	ctx := context.Background()
 	sess := &session.Session{ID: session.NewID(), Provider: "mock", ProviderKey: "mock", Model: "mock-model",
 		Mode: session.ModeChat, Origin: session.OriginTUI, CreatedAt: time.Now(), UpdatedAt: time.Now()}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	if withHistory {
-		if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("earlier"), -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("earlier"), -1)))
 	}
 	m := newTestChatModel(false)
 	m.store = store
@@ -53,31 +47,16 @@ func newTurnLeaseTestModelWithHistory(t *testing.T, withHistory bool) (*Model, *
 	return m, store, path
 }
 
-// otherProcessStore opens the same database the way a web server would.
-func otherProcessStore(t *testing.T, path string) *session.SQLiteStore {
-	t.Helper()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	return store
-}
-
 func admitForeignTurn(t *testing.T, store *session.SQLiteStore, sessionID string) {
 	t.Helper()
-	if _, err := store.AdmitResponseRun(context.Background(), session.ResponseRunAdmission{ResponseID: "web_turn",
-		SessionID: sessionID, RunEpoch: 1, OwnerInstanceID: "web-owner", StartedAt: time.Now(), LeaseDuration: time.Minute}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.AdmitResponseRun(context.Background(), session.ResponseRunAdmission{ResponseID: "web_turn",
+		SessionID: sessionID, RunEpoch: 1, OwnerInstanceID: "web-owner", StartedAt: time.Now(), LeaseDuration: time.Minute})))
 }
 
 func runningTurnOwners(t *testing.T, store *session.SQLiteStore, sessionID string) []string {
 	t.Helper()
 	rows, err := store.ListAttention(context.Background(), session.AttentionListOptions{Kind: session.AttentionKindRunning})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	owners := make([]string, 0, len(rows.Items))
 	for _, item := range rows.Items {
 		if item.SessionID == sessionID {
@@ -112,16 +91,12 @@ func TestSendMessageRefusedWhileAnotherProcessOwnsTheTurn(t *testing.T) {
 
 	ctx := context.Background()
 	messages, err := store.GetMessages(ctx, m.SessionID(), 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(messages) != 1 {
 		t.Fatalf("refused send persisted %d messages", len(messages))
 	}
 	stored, err := store.Get(ctx, m.SessionID())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if stored.UserTurns != 0 {
 		t.Fatalf("refused send counted %d user turns", stored.UserTurns)
 	}
@@ -134,10 +109,8 @@ func TestSendMessageRefusedWhenTranscriptChangedElsewhere(t *testing.T) {
 	m, store, path := newTurnLeaseTestModelWithHistory(t, true)
 	ctx := context.Background()
 	// A web turn appended after this process loaded the conversation.
-	web := otherProcessStore(t, path)
-	if err := web.AddMessage(ctx, m.SessionID(), session.NewMessage(m.SessionID(), core.AssistantText("web answer"), -1)); err != nil {
-		t.Fatal(err)
-	}
+	web := sessiontest.Open(t, path)
+	must.NoErr(t, web.AddMessage(ctx, m.SessionID(), session.NewMessage(m.SessionID(), core.AssistantText("web answer"), -1)))
 	m.setTextareaValue("continue")
 
 	updated, _ := m.sendMessage("continue")
@@ -149,9 +122,7 @@ func TestSendMessageRefusedWhenTranscriptChangedElsewhere(t *testing.T) {
 		t.Fatalf("stale refusal streaming=%v composer=%q", model.streaming, model.textarea.Value())
 	}
 	messages, err := store.GetMessages(ctx, m.SessionID(), 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(messages) != 2 {
 		t.Fatalf("stale refusal persisted %d messages, want 2", len(messages))
 	}
@@ -165,10 +136,8 @@ func TestSendMessageRefusedWhenFreshSessionWasWrittenElsewhere(t *testing.T) {
 	// A brand-new session has revision 0; that is still an observed revision, so
 	// a web turn that lands first must not be silently dropped from the request.
 	m, _, path := newTurnLeaseTestModelWithHistory(t, false)
-	web := otherProcessStore(t, path)
-	if err := web.AddMessage(context.Background(), m.SessionID(), session.NewMessage(m.SessionID(), core.UserText("from the web"), -1)); err != nil {
-		t.Fatal(err)
-	}
+	web := sessiontest.Open(t, path)
+	must.NoErr(t, web.AddMessage(context.Background(), m.SessionID(), session.NewMessage(m.SessionID(), core.UserText("from the web"), -1)))
 	m.setTextareaValue("hello")
 
 	updated, _ := m.sendMessage("hello")
@@ -183,9 +152,7 @@ func TestSendMessageAcceptsThisProcessesOwnWritesBetweenTurns(t *testing.T) {
 	// this process's store. They move the revision but are not another process.
 	m, store := newTurnLeaseTestModel(t)
 	ctx := context.Background()
-	if err := store.AddMessage(ctx, m.SessionID(), session.NewMessage(m.SessionID(), core.AssistantText("skill activated"), -1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, m.SessionID(), session.NewMessage(m.SessionID(), core.AssistantText("skill activated"), -1)))
 	m.setTextareaValue("continue")
 
 	updated, _ := m.sendMessage("continue")
@@ -273,9 +240,7 @@ func TestTurnLeaseRunsAndReleasesForCompletedTurn(t *testing.T) {
 		t.Fatalf("completed turn left running turns %v", owners)
 	}
 	attention, err := store.GetAttention(ctx, m.SessionID())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if attention.Outcome != session.ResponseRunCompleted || attention.FinalRev == 0 {
 		t.Fatalf("terminal lifecycle state = %+v", attention)
 	}
@@ -285,9 +250,7 @@ func TestTurnLeaseRunsAndReleasesForCompletedTurn(t *testing.T) {
 		t.Fatalf("unobserved terminal turn was marked seen: %+v", attention)
 	}
 	messages, err := store.GetMessages(ctx, m.SessionID(), 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var assistant bool
 	for _, message := range messages {
 		if message.Role == core.RoleAssistant && strings.Contains(message.TextContent, "an answer") {
@@ -309,12 +272,10 @@ func TestStartStreamReleasesTurnLeaseWhenRunIsRejected(t *testing.T) {
 	t.Cleanup(func() { manager.Close(time.Second) })
 	m.SetMainRunManager(manager)
 	// The session already owns an active run, so Start rejects the next one.
-	if _, err := manager.Start(m.SessionID(), MainRunExecution{Execute: func(ctx context.Context, _ func(ui.StreamEvent)) error {
+	must.NoErr(t, must.ErrOf(manager.Start(m.SessionID(), MainRunExecution{Execute: func(ctx context.Context, _ func(ui.StreamEvent)) error {
 		<-ctx.Done()
 		return ctx.Err()
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	}})))
 
 	msg := m.startStream("hello")()
 	if _, ok := msg.(streamEventMsg); !ok {

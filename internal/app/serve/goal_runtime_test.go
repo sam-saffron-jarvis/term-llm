@@ -12,12 +12,14 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
 func TestRunnerActiveGoalAutoContinuesUntilUpdateGoalComplete(t *testing.T) {
 	ctx := context.Background()
-	store := newGoalTestStore(t)
+	store := sessiontest.Open(t, ":memory:")
 	goal := session.NewGoal("finish the integration", 0, time.Now())
 	createGoalTestSession(t, store, "sess-goal-loop", goal)
 
@@ -38,14 +40,10 @@ func TestRunnerActiveGoalAutoContinuesUntilUpdateGoalComplete(t *testing.T) {
 		ProviderInstance: provider,
 		Persist:          true,
 	}, eventSinkFunc(nil))
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	must.NoErr(t, err, "Run() error")
 
 	got, err := store.Get(ctx, "sess-goal-loop")
-	if err != nil {
-		t.Fatalf("Get() error = %v", err)
-	}
+	must.NoErr(t, err, "Get() error")
 	if got.Goal == nil || got.Goal.Status != session.GoalStatusComplete {
 		t.Fatalf("goal status = %+v, want complete", got.Goal)
 	}
@@ -66,7 +64,7 @@ func TestRunnerActiveGoalAutoContinuesUntilUpdateGoalComplete(t *testing.T) {
 
 func TestRunnerActiveGoalContinuesAfterMaxTurns(t *testing.T) {
 	ctx := context.Background()
-	store := newGoalTestStore(t)
+	store := sessiontest.Open(t, ":memory:")
 	goal := session.NewGoal("finish across turn boundaries", 0, time.Now())
 	createGoalTestSession(t, store, "sess-goal-max-turns", goal)
 
@@ -92,14 +90,10 @@ func TestRunnerActiveGoalContinuesAfterMaxTurns(t *testing.T) {
 	}, eventSinkFunc(func(ev core.Event) {
 		events = append(events, ev)
 	}))
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	must.NoErr(t, err, "Run() error")
 
 	got, err := store.Get(ctx, "sess-goal-max-turns")
-	if err != nil {
-		t.Fatalf("Get() error = %v", err)
-	}
+	must.NoErr(t, err, "Get() error")
 	if got.Goal == nil || got.Goal.Status != session.GoalStatusComplete {
 		t.Fatalf("goal status = %+v, want complete", got.Goal)
 	}
@@ -118,7 +112,7 @@ func TestRunnerActiveGoalContinuesAfterMaxTurns(t *testing.T) {
 
 func TestRunnerActiveGoalBudgetExhaustionPausesAfterWrapup(t *testing.T) {
 	ctx := context.Background()
-	store := newGoalTestStore(t)
+	store := sessiontest.Open(t, ":memory:")
 	goal := session.NewGoal("use a tiny budget", 10, time.Now())
 	createGoalTestSession(t, store, "sess-goal-budget", goal)
 
@@ -134,13 +128,9 @@ func TestRunnerActiveGoalBudgetExhaustionPausesAfterWrapup(t *testing.T) {
 		ProviderInstance: provider,
 		Persist:          true,
 	}, eventSinkFunc(nil))
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	must.NoErr(t, err, "Run() error")
 	got, err := store.Get(ctx, "sess-goal-budget")
-	if err != nil {
-		t.Fatalf("Get() error = %v", err)
-	}
+	must.NoErr(t, err, "Get() error")
 	if got.Goal == nil || got.Goal.Status != session.GoalStatusBudgetLimited {
 		t.Fatalf("goal status = %+v, want budget_limited", got.Goal)
 	}
@@ -157,7 +147,7 @@ func TestRunnerActiveGoalBudgetExhaustionPausesAfterWrapup(t *testing.T) {
 func TestRunnerActiveGoalCancelPausesGoal(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	store := newGoalTestStore(t)
+	store := sessiontest.Open(t, ":memory:")
 	goal := session.NewGoal("cancel me", 0, time.Now())
 	createGoalTestSession(t, store, "sess-goal-cancel", goal)
 
@@ -191,9 +181,7 @@ func TestRunnerActiveGoalCancelPausesGoal(t *testing.T) {
 	<-done
 
 	got, err := store.Get(context.Background(), "sess-goal-cancel")
-	if err != nil {
-		t.Fatalf("Get() error = %v", err)
-	}
+	must.NoErr(t, err, "Get() error")
 	if got.Goal == nil || got.Goal.Status != session.GoalStatusPaused {
 		t.Fatalf("goal status = %+v, want paused", got.Goal)
 	}
@@ -201,7 +189,7 @@ func TestRunnerActiveGoalCancelPausesGoal(t *testing.T) {
 
 func TestRunnerActiveGoalHonorsExternalPauseBetweenPasses(t *testing.T) {
 	ctx := context.Background()
-	store := newGoalTestStore(t)
+	store := sessiontest.Open(t, ":memory:")
 	goal := session.NewGoal("pause externally", 0, time.Now())
 	createGoalTestSession(t, store, "sess-goal-external-pause", goal)
 
@@ -222,9 +210,7 @@ func TestRunnerActiveGoalHonorsExternalPauseBetweenPasses(t *testing.T) {
 		updated.PausedAt = time.Now()
 		updated.UpdatedAt = updated.PausedAt
 		updated.LastReason = "paused from another client"
-		if err := session.UpdateGoal(ctx, store, "sess-goal-external-pause", updated); err != nil {
-			t.Fatalf("pause goal during event: %v", err)
-		}
+		must.NoErr(t, session.UpdateGoal(ctx, store, "sess-goal-external-pause", updated), "pause goal during event")
 	})
 
 	runner := newCmdRunner(goalTestConfig(), cmdRunnerOptions{Store: store}).(*cmdRunner)
@@ -235,13 +221,9 @@ func TestRunnerActiveGoalHonorsExternalPauseBetweenPasses(t *testing.T) {
 		ProviderInstance: provider,
 		Persist:          true,
 	}, sink)
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	must.NoErr(t, err, "Run() error")
 	got, err := store.Get(ctx, "sess-goal-external-pause")
-	if err != nil {
-		t.Fatalf("Get() error = %v", err)
-	}
+	must.NoErr(t, err, "Get() error")
 	if got.Goal == nil || got.Goal.Status != session.GoalStatusPaused || got.Goal.LastReason != "paused from another client" {
 		t.Fatalf("goal after external pause = %+v, want paused with external reason", got.Goal)
 	}
@@ -255,7 +237,7 @@ func TestRunnerActiveGoalHonorsExternalPauseBetweenPasses(t *testing.T) {
 
 func TestRunnerActiveGoalHonorsExternalClearBetweenPasses(t *testing.T) {
 	ctx := context.Background()
-	store := newGoalTestStore(t)
+	store := sessiontest.Open(t, ":memory:")
 	goal := session.NewGoal("clear externally", 0, time.Now())
 	createGoalTestSession(t, store, "sess-goal-external-clear", goal)
 
@@ -267,9 +249,7 @@ func TestRunnerActiveGoalHonorsExternalClearBetweenPasses(t *testing.T) {
 			return
 		}
 		cleared = true
-		if err := session.UpdateGoal(ctx, store, "sess-goal-external-clear", nil); err != nil {
-			t.Fatalf("clear goal during event: %v", err)
-		}
+		must.NoErr(t, session.UpdateGoal(ctx, store, "sess-goal-external-clear", nil), "clear goal during event")
 	})
 
 	runner := newCmdRunner(goalTestConfig(), cmdRunnerOptions{Store: store}).(*cmdRunner)
@@ -280,13 +260,9 @@ func TestRunnerActiveGoalHonorsExternalClearBetweenPasses(t *testing.T) {
 		ProviderInstance: provider,
 		Persist:          true,
 	}, sink)
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	must.NoErr(t, err, "Run() error")
 	got, err := store.Get(ctx, "sess-goal-external-clear")
-	if err != nil {
-		t.Fatalf("Get() error = %v", err)
-	}
+	must.NoErr(t, err, "Get() error")
 	if got.Goal != nil {
 		t.Fatalf("goal after external clear = %+v, want nil", got.Goal)
 	}
@@ -297,7 +273,7 @@ func TestRunnerActiveGoalHonorsExternalClearBetweenPasses(t *testing.T) {
 
 func TestRunnerActiveGoalHonorsExternalEditBetweenPasses(t *testing.T) {
 	ctx := context.Background()
-	store := newGoalTestStore(t)
+	store := sessiontest.Open(t, ":memory:")
 	goal := session.NewGoal("old objective", 0, time.Now())
 	createGoalTestSession(t, store, "sess-goal-external-edit", goal)
 
@@ -322,9 +298,7 @@ func TestRunnerActiveGoalHonorsExternalEditBetweenPasses(t *testing.T) {
 		updated.Objective = "revised objective"
 		updated.UpdatedNotice = true
 		updated.UpdatedAt = time.Now()
-		if err := session.UpdateGoal(ctx, store, "sess-goal-external-edit", updated); err != nil {
-			t.Fatalf("edit goal during event: %v", err)
-		}
+		must.NoErr(t, session.UpdateGoal(ctx, store, "sess-goal-external-edit", updated), "edit goal during event")
 	})
 
 	runner := newCmdRunner(goalTestConfig(), cmdRunnerOptions{Store: store}).(*cmdRunner)
@@ -335,13 +309,9 @@ func TestRunnerActiveGoalHonorsExternalEditBetweenPasses(t *testing.T) {
 		ProviderInstance: provider,
 		Persist:          true,
 	}, sink)
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	must.NoErr(t, err, "Run() error")
 	got, err := store.Get(ctx, "sess-goal-external-edit")
-	if err != nil {
-		t.Fatalf("Get() error = %v", err)
-	}
+	must.NoErr(t, err, "Get() error")
 	if got.Goal == nil || got.Goal.Objective != "revised objective" || got.Goal.Status != session.GoalStatusComplete {
 		t.Fatalf("goal after external edit = %+v, want revised complete goal", got.Goal)
 	}
@@ -358,7 +328,7 @@ func TestRunnerSyntheticGoalCallbackOnlyWhenRuntimePersistenceDisabled(t *testin
 	runCase := func(t *testing.T, disableRuntimePersistence bool) int {
 		t.Helper()
 		ctx := context.Background()
-		store := newGoalTestStore(t)
+		store := sessiontest.Open(t, ":memory:")
 		goal := session.NewGoal("record synthetic prompt", 0, time.Now())
 		createGoalTestSession(t, store, "sess-goal-synthetic", goal)
 		provider := mockprovider.NewMockProvider("mock").WithCapabilities(core.Capabilities{ToolCalls: true, SupportsToolChoice: true})
@@ -369,7 +339,7 @@ func TestRunnerSyntheticGoalCallbackOnlyWhenRuntimePersistenceDisabled(t *testin
 		provider.AddTurn(mockprovider.MockTurn{Text: "done", Usage: core.Usage{InputTokens: 1, OutputTokens: 1}})
 		calls := 0
 		runner := newCmdRunner(goalTestConfig(), cmdRunnerOptions{Store: store}).(*cmdRunner)
-		_, err := runner.Run(ctx, runpkg.Request{
+		must.NoErr(t, must.ErrOf(runner.Run(ctx, runpkg.Request{
 			Platform:                  runpkg.PlatformConsole,
 			SessionID:                 "sess-goal-synthetic",
 			Messages:                  []core.Message{core.UserText("go")},
@@ -380,10 +350,7 @@ func TestRunnerSyntheticGoalCallbackOnlyWhenRuntimePersistenceDisabled(t *testin
 				calls++
 				return nil
 			},
-		}, eventSinkFunc(nil))
-		if err != nil {
-			t.Fatalf("Run() error = %v", err)
-		}
+		}, eventSinkFunc(nil))), "Run() error")
 		return calls
 	}
 
@@ -397,7 +364,7 @@ func TestRunnerSyntheticGoalCallbackOnlyWhenRuntimePersistenceDisabled(t *testin
 
 func TestRunnerPersistsGoalSteeringMarkerButOmitsItFromWebTranscript(t *testing.T) {
 	ctx := context.Background()
-	store := newGoalTestStore(t)
+	store := sessiontest.Open(t, ":memory:")
 	goal := session.NewGoal("hide internal continuation", 0, time.Now())
 	createGoalTestSession(t, store, "sess-goal-hidden", goal)
 	provider := mockprovider.NewMockProvider("mock").WithCapabilities(core.Capabilities{ToolCalls: true, SupportsToolChoice: true})
@@ -407,20 +374,16 @@ func TestRunnerPersistsGoalSteeringMarkerButOmitsItFromWebTranscript(t *testing.
 	})
 	provider.AddTurn(mockprovider.MockTurn{Text: "done", Usage: core.Usage{InputTokens: 1, OutputTokens: 1}})
 	runner := newCmdRunner(goalTestConfig(), cmdRunnerOptions{Store: store}).(*cmdRunner)
-	if _, err := runner.Run(ctx, runpkg.Request{
+	must.NoErr(t, must.ErrOf(runner.Run(ctx, runpkg.Request{
 		Platform:         runpkg.PlatformConsole,
 		SessionID:        "sess-goal-hidden",
 		Messages:         []core.Message{core.UserText("go")},
 		ProviderInstance: provider,
 		Persist:          true,
-	}, eventSinkFunc(nil)); err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	}, eventSinkFunc(nil))), "Run() error")
 
 	messages, err := store.GetMessages(ctx, "sess-goal-hidden", 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages")
 	marked := 0
 	for i := range messages {
 		if messages[i].IsGoalSteering() {
@@ -444,19 +407,9 @@ func TestRunnerPersistsGoalSteeringMarkerButOmitsItFromWebTranscript(t *testing.
 	}
 }
 
-func newGoalTestStore(t *testing.T) *session.SQLiteStore {
-	t.Helper()
-	store, err := session.NewSQLiteStore(session.Config{Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore() error = %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	return store
-}
-
 func createGoalTestSession(t *testing.T, store session.Store, id string, goal *session.Goal) {
 	t.Helper()
-	if err := store.Create(context.Background(), &session.Session{
+	must.NoErr(t, store.Create(context.Background(), &session.Session{
 		ID:        id,
 		Provider:  "mock",
 		Model:     "mock-model",
@@ -466,9 +419,7 @@ func createGoalTestSession(t *testing.T, store session.Store, id string, goal *s
 		UpdatedAt: time.Now(),
 		Status:    session.StatusActive,
 		Goal:      goal,
-	}); err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
+	}), "Create() error")
 }
 
 func goalTestConfig() *config.Config {

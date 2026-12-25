@@ -7,6 +7,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestApplyProviderOverridesWithAgentResolvesFastModelAlias(t *testing.T) {
@@ -17,9 +18,7 @@ func TestApplyProviderOverridesWithAgentResolvesFastModelAlias(t *testing.T) {
 		},
 	}
 
-	if err := ApplyProviderOverridesWithAgent(cfg, "", "", "", "", "fast"); err != nil {
-		t.Fatalf("applyProviderOverridesWithAgent: %v", err)
-	}
+	must.NoErr(t, ApplyProviderOverridesWithAgent(cfg, "", "", "", "", "fast"), "applyProviderOverridesWithAgent")
 
 	if cfg.DefaultProvider != "openai" {
 		t.Fatalf("DefaultProvider = %q, want openai", cfg.DefaultProvider)
@@ -42,9 +41,7 @@ func TestApplyProviderOverridesWithAgentResolvesFastProvider(t *testing.T) {
 		},
 	}
 
-	if err := ApplyProviderOverridesWithAgent(cfg, "", "", "", "", "fast"); err != nil {
-		t.Fatalf("applyProviderOverridesWithAgent: %v", err)
-	}
+	must.NoErr(t, ApplyProviderOverridesWithAgent(cfg, "", "", "", "", "fast"), "applyProviderOverridesWithAgent")
 
 	if cfg.DefaultProvider != "cheap-openai" {
 		t.Fatalf("DefaultProvider = %q, want cheap-openai", cfg.DefaultProvider)
@@ -62,9 +59,7 @@ func TestApplyProviderOverridesWithAgentCLISkipsAgentFastModel(t *testing.T) {
 		},
 	}
 
-	if err := ApplyProviderOverridesWithAgent(cfg, "", "", "anthropic:claude-sonnet-4-6", "", "fast"); err != nil {
-		t.Fatalf("applyProviderOverridesWithAgent: %v", err)
-	}
+	must.NoErr(t, ApplyProviderOverridesWithAgent(cfg, "", "", "anthropic:claude-sonnet-4-6", "", "fast"), "applyProviderOverridesWithAgent")
 
 	if cfg.DefaultProvider != "anthropic" {
 		t.Fatalf("DefaultProvider = %q, want anthropic", cfg.DefaultProvider)

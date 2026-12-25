@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func hostUnreachableError(ip string) error {
@@ -87,9 +89,7 @@ func TestRegistrationRetriesUnreachableHubInBackground(t *testing.T) {
 	logs := recordedLogs{registered: make(chan struct{})}
 
 	reg, err := Start(ctx, &http.Client{Transport: transport}, ts.URL, "reg-secret", RegisterRequest{ID: "laptop"}, logs.logf)
-	if err != nil {
-		t.Fatalf("unreachable Hub must not fail startup: %v", err)
-	}
+	must.NoErr(t, err, "unreachable Hub must not fail startup")
 	if reg.Registered() {
 		t.Fatal("registration reported before the Hub accepted it")
 	}
@@ -136,9 +136,7 @@ func TestRegistrationStopsRetryingOnShutdown(t *testing.T) {
 	transport := &failingTransport{failures: 1 << 30}
 	ctx, cancel := context.WithCancel(t.Context())
 	reg, err := Start(ctx, &http.Client{Transport: transport}, "https://hub.example", "reg-secret", RegisterRequest{ID: "laptop"}, func(string, ...any) {})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cancel()
 	done := make(chan bool, 1)
 	go func() {

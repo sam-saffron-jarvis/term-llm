@@ -15,6 +15,7 @@ import (
 	"time"
 
 	mcpoauth "github.com/term-llm/term-llm/internal/mcp/oauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestManagerPolicyGettersUseCacheWithoutRevocation(t *testing.T) {
@@ -23,9 +24,7 @@ func TestManagerPolicyGettersUseCacheWithoutRevocation(t *testing.T) {
 	writeManagerPolicy(t, home, "{}")
 	manager := NewManagerWithConfig(&Config{Servers: map[string]ServerConfig{"greeter": {Command: os.Args[0], Env: map[string]string{runMCPManagerTestServerEnv: "1"}}}})
 	defer manager.StopAll()
-	if err := manager.Enable(context.Background(), "greeter"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.Enable(context.Background(), "greeter"))
 	if status, err := waitForServerStatus(t, manager, "greeter", StatusReady, 3*time.Second); status != StatusReady || err != nil {
 		t.Fatalf("ready=%s %v", status, err)
 	}
@@ -43,9 +42,7 @@ func TestManagerPolicyGettersUseCacheWithoutRevocation(t *testing.T) {
 			t.Fatal("hot getter stopped server")
 		}
 	}
-	if err := manager.RefreshPolicy(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.RefreshPolicy())
 	if len(manager.AvailableServers()) != 0 || len(manager.EnabledServers()) != 0 || len(manager.CatalogueSnapshot().Tools) != 0 || len(manager.AllTools()) != 0 {
 		t.Fatal("explicit refresh did not revoke")
 	}
@@ -58,40 +55,24 @@ func TestManagerPolicyRefreshCachesFileMetadata(t *testing.T) {
 	manager := NewManagerWithConfig(&Config{Servers: map[string]ServerConfig{"db": {}}}, WithPolicyIdentity("a"))
 	path := filepath.Join(home, "term-llm", "config.yaml")
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// A same-size edit with its mtime restored is intentionally invisible to
 	// the cheap metadata cache until metadata changes (there is no watcher).
 	writeManagerPolicy(t, home, "mcp: {servers: {db: {agents: [b]}}}")
-	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
-		t.Fatal(err)
-	}
-	if err := manager.CheckAccess("db"); err != nil {
-		t.Fatalf("unchanged metadata reparsed: %v", err)
-	}
+	must.NoErr(t, os.Chtimes(path, info.ModTime(), info.ModTime()))
+	must.NoErr(t, manager.CheckAccess("db"), "unchanged metadata reparsed")
 	changed := info.ModTime().Add(time.Second)
-	if err := os.Chtimes(path, changed, changed); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chtimes(path, changed, changed))
 	var denied *PermissionError
 	if err := manager.CheckAccess("db"); !errors.As(err, &denied) {
 		t.Fatalf("mtime change ignored: %v", err)
 	}
 	// A config path change is significant even with identical size and mtime.
 	other := filepath.Join(home, "term-llm", "config.yml")
-	if err := os.Rename(path, other); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(other, []byte("mcp: {servers: {db: {agents: [a]}}}"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(other, changed, changed); err != nil {
-		t.Fatal(err)
-	}
-	if err := manager.CheckAccess("db"); err != nil {
-		t.Fatalf("path change ignored: %v", err)
-	}
+	must.NoErr(t, os.Rename(path, other))
+	must.NoErr(t, os.WriteFile(other, []byte("mcp: {servers: {db: {agents: [a]}}}"), 0600))
+	must.NoErr(t, os.Chtimes(other, changed, changed))
+	must.NoErr(t, manager.CheckAccess("db"), "path change ignored")
 }
 
 func TestManagerPolicyCorruptReloadDoesNotReenableRevokedWrappers(t *testing.T) {
@@ -100,20 +81,12 @@ func TestManagerPolicyCorruptReloadDoesNotReenableRevokedWrappers(t *testing.T) 
 	writeManagerPolicy(t, home, "{}")
 	connections := &Config{Servers: map[string]ServerConfig{"greeter": {Command: os.Args[0], Env: map[string]string{runMCPManagerTestServerEnv: "1"}}}}
 	path, err := DefaultConfigPath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := connections.SaveToPath(path); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, connections.SaveToPath(path))
 	manager := NewManager()
 	defer manager.StopAll()
-	if err := manager.LoadConfig(); err != nil {
-		t.Fatal(err)
-	}
-	if err := manager.Enable(context.Background(), "greeter"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.LoadConfig())
+	must.NoErr(t, manager.Enable(context.Background(), "greeter"))
 	if status, err := waitForServerStatus(t, manager, "greeter", StatusReady, 3*time.Second); status != StatusReady || err != nil {
 		t.Fatalf("ready=%s %v", status, err)
 	}
@@ -123,14 +96,10 @@ func TestManagerPolicyCorruptReloadDoesNotReenableRevokedWrappers(t *testing.T) 
 	}
 	wrappers := []*MCPTool{NewCatalogMCPTool(manager, catalogue[0]), NewMCPTool(manager, manager.AllTools()[0])}
 	writeManagerPolicy(t, home, "mcp: {servers: {greeter: {agents: []}}}")
-	if err := manager.LoadConfig(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.LoadConfig())
 	writeManagerPolicy(t, home, "mcp: [corrupt")
 	for i := 0; i < 2; i++ {
-		if err := manager.LoadConfig(); err != nil {
-			t.Fatalf("last-good reload: %v", err)
-		}
+		must.NoErr(t, manager.LoadConfig(), "last-good reload")
 		var denied *PermissionError
 		if err := manager.Enable(context.Background(), "greeter"); !errors.As(err, &denied) {
 			t.Fatalf("corrupt reload enabled revoked server: %v", err)
@@ -175,9 +144,7 @@ func TestManagerPolicyOAuthLoginDoesNotRequireAgent(t *testing.T) {
 		t.Fatal("fixture must deny tool access")
 	}
 	flow, err := manager.StartOAuth(t.Context(), "protected", OAuthStartOptions{RedirectURL: "http://127.0.0.1/callback", SkipReconnect: true})
-	if err != nil {
-		t.Fatalf("restricted login failed: %v", err)
-	}
+	must.NoErr(t, err, "restricted login failed")
 	if flow == nil || !strings.HasPrefix(flow.AuthorizationURL, server.URL+"/authorize") {
 		t.Fatalf("flow=%+v", flow)
 	}
@@ -196,9 +163,7 @@ func TestManagerPolicyRetainsRestrictionsDuringEditorSaveWindow(t *testing.T) {
 			manager := NewManagerWithConfig(&Config{Servers: map[string]ServerConfig{"db": {}}})
 			path := filepath.Join(home, "term-llm", "config.yaml")
 			if window == "missing" {
-				if err := os.Remove(path); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Remove(path))
 			} else {
 				body := ""
 				if window == "whitespace" {
@@ -216,9 +181,7 @@ func TestManagerPolicyRetainsRestrictionsDuringEditorSaveWindow(t *testing.T) {
 				}
 			}
 			writeManagerPolicy(t, home, "default_provider: debug\n")
-			if err := manager.CheckAccess("db"); err != nil {
-				t.Fatalf("valid unrestricted file did not loosen: %v", err)
-			}
+			must.NoErr(t, manager.CheckAccess("db"), "valid unrestricted file did not loosen")
 		})
 	}
 }
@@ -236,9 +199,7 @@ func TestManagerPolicyNonMappingEditorDocumentsRetainRestrictions(t *testing.T) 
 				t.Fatalf("non-mapping document removed policy: %v", err)
 			}
 			writeManagerPolicy(t, home, "{}")
-			if err := manager.CheckAccess("db"); err != nil {
-				t.Fatalf("explicit empty mapping did not loosen policy: %v", err)
-			}
+			must.NoErr(t, manager.CheckAccess("db"), "explicit empty mapping did not loosen policy")
 		})
 	}
 }
@@ -259,26 +220,16 @@ func TestManagerPolicyFailedLoadIsRetriedWithUnchangedStamp(t *testing.T) {
 			path := filepath.Join(home, "term-llm", "config.yaml")
 			if priorGood {
 				info, err := os.Stat(path)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				writeManagerPolicy(t, home, strings.Repeat("[", len(allowed)))
 				changed := info.ModTime().Add(time.Second)
-				if err := os.Chtimes(path, changed, changed); err != nil {
-					t.Fatal(err)
-				}
-				if err := manager.CheckAccess("db"); err != nil {
-					t.Fatalf("failed reload should retain old allow policy: %v", err)
-				}
+				must.NoErr(t, os.Chtimes(path, changed, changed))
+				must.NoErr(t, manager.CheckAccess("db"), "failed reload should retain old allow policy")
 			}
 			failed, err := os.Stat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			writeManagerPolicy(t, home, revoked)
-			if err := os.Chtimes(path, failed.ModTime(), failed.ModTime()); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.Chtimes(path, failed.ModTime(), failed.ModTime()))
 			var denied *PermissionError
 			if err := manager.CheckAccess("db"); !errors.As(err, &denied) {
 				t.Fatalf("failed stamp prevented retry: %v", err)

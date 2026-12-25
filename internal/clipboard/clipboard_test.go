@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestOSC52Sequence(t *testing.T) {
@@ -28,9 +30,7 @@ func TestOSC52Sequence(t *testing.T) {
 	}
 	b64 := got[len(prefix) : len(got)-len(suffix)]
 	decoded, err := base64.StdEncoding.DecodeString(b64)
-	if err != nil {
-		t.Fatalf("invalid base64 in sequence: %v", err)
-	}
+	must.NoErr(t, err, "invalid base64 in sequence")
 	if string(decoded) != text {
 		t.Fatalf("round-trip decoded = %q, want %q", string(decoded), text)
 	}

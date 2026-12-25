@@ -23,6 +23,8 @@ import (
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/skills"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/tui/chat"
 )
@@ -36,10 +38,8 @@ func setupChatPromptWindowEnv(t *testing.T) (cfgDir, workspace, dbPath string) {
 	t.Chdir(workspace)
 
 	cfgDir = filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
-	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(cfgDir, "config.yaml"), []byte(`default_provider: debug
+	must.NoErr(t, os.MkdirAll(cfgDir, 0o700))
+	must.NoErr(t, os.WriteFile(filepath.Join(cfgDir, "config.yaml"), []byte(`default_provider: debug
 providers:
   debug:
     model: fast
@@ -49,9 +49,7 @@ skills:
   enabled: true
 chat:
   terminal_title: off
-`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+`), 0o600))
 	dbPath = filepath.Join(t.TempDir(), "sessions.db")
 	return cfgDir, workspace, dbPath
 }
@@ -75,25 +73,17 @@ func TestChatPromptWindowColdResumeBrokenIncludeLiveRevocationAndReload(t *testi
 	memDBPath := filepath.Join(t.TempDir(), "memory.db")
 
 	agentDir := filepath.Join(cfgDir, "agents", "writer")
-	if err := os.MkdirAll(agentDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(agentDir, 0o700))
 	includePath := filepath.Join(agentDir, "snippet.md")
-	if err := os.WriteFile(includePath, []byte("INCLUDE_V1"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(`name: writer
+	must.NoErr(t, os.WriteFile(includePath, []byte("INCLUDE_V1"), 0o600))
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(`name: writer
 provider: debug
 tools:
   enabled:
     - read_file
     - grep
-`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "system.md"), []byte("BASE_V1 {{file:snippet.md}}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+`), 0o600))
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "system.md"), []byte("BASE_V1 {{file:snippet.md}}"), 0o600))
 
 	// 1. Fresh chat launch pins initial prompt.
 	var sessID, initialPrompt string
@@ -143,25 +133,13 @@ tools:
 	// if expansion ran on resume) and add a new skill, WITHOUT changing tools.
 	cycleA := filepath.Join(agentDir, "cycle_a.md")
 	cycleB := filepath.Join(agentDir, "cycle_b.md")
-	if err := os.WriteFile(cycleA, []byte("{{file:cycle_b.md}}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(cycleB, []byte("{{file:cycle_a.md}}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "system.md"), []byte("BASE_V2 {{file:cycle_a.md}}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(includePath); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(cycleA, []byte("{{file:cycle_b.md}}"), 0o600))
+	must.NoErr(t, os.WriteFile(cycleB, []byte("{{file:cycle_a.md}}"), 0o600))
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "system.md"), []byte("BASE_V2 {{file:cycle_a.md}}"), 0o600))
+	must.NoErr(t, os.Remove(includePath))
 	skillDir := filepath.Join(cfgDir, "skills", "extra-skill")
-	if err := os.MkdirAll(skillDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("---\nname: extra-skill\ndescription: Added after pin\n---\nExtra body.\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(skillDir, 0o700))
+	must.NoErr(t, os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("---\nname: extra-skill\ndescription: Added after pin\n---\nExtra body.\n"), 0o600))
 
 	// 3a. No-op cold resume (including generic SIGUSR2 restart with
 	// refreshPrompt=false) must keep exact frozen bytes, skip broken cyclic
@@ -210,14 +188,12 @@ tools:
 	// 3b. Revoke grep from agent.yaml while the broken cyclic include remains:
 	// cold resume must still keep the frozen prompt AND enforce live tool
 	// revocation immediately.
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(`name: writer
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(`name: writer
 provider: debug
 tools:
   enabled:
     - read_file
-`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+`), 0o600))
 	{
 		restore := appserve.SwapProcessSessionInputs(appserve.NewSessionInputCoordinator())
 		r := newTestChatInvocation(dbPath, memDBPath)
@@ -257,12 +233,8 @@ tools:
 
 	// 4. Restore the include with V2 content and perform an intentional idle
 	// /reload (refreshPrompt=true): the prompt MUST re-render and re-pin.
-	if err := os.WriteFile(includePath, []byte("INCLUDE_V2"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "system.md"), []byte("BASE_V2 {{file:snippet.md}}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(includePath, []byte("INCLUDE_V2"), 0o600))
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "system.md"), []byte("BASE_V2 {{file:snippet.md}}"), 0o600))
 	{
 		restore := appserve.SwapProcessSessionInputs(appserve.NewSessionInputCoordinator())
 		r := newTestChatInvocation(dbPath, memDBPath)
@@ -368,25 +340,13 @@ func TestChatCompactionPromptHookRerendersRetainsOnFailureAndRespectsOverride(t 
 	ctx := context.Background()
 	cfgDir, workspace, dbPath := setupChatPromptWindowEnv(t)
 	agentDir := filepath.Join(cfgDir, "agents", "compactor")
-	if err := os.MkdirAll(agentDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(agentDir, 0o700))
 	incPath := filepath.Join(agentDir, "inc.md")
-	if err := os.WriteFile(incPath, []byte("INC_V2"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte("name: compactor\nprovider: debug\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "system.md"), []byte("COMPACT_V2 {{file:inc.md}}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(incPath, []byte("INC_V2"), 0o600))
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte("name: compactor\nprovider: debug\n"), 0o600))
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "system.md"), []byte("COMPACT_V2 {{file:inc.md}}"), 0o600))
 
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.Open(t, dbPath)
 	t.Cleanup(appserve.SwapProcessSessionInputs(appserve.NewSessionInputCoordinator()))
 
 	sess := &session.Session{
@@ -398,28 +358,18 @@ func TestChatCompactionPromptHookRerendersRetainsOnFailureAndRespectsOverride(t 
 		CWD:         workspace,
 		Mode:        session.ModeChat,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	m0 := session.NewMessage(sess.ID, core.SystemText("OLD_PROMPT"), 0)
 	m1 := session.NewMessage(sess.ID, core.UserText("hello"), 1)
-	if err := store.AddMessage(ctx, sess.ID, m0); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AddMessage(ctx, sess.ID, m1); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, m0))
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, m1))
 	pwStore, _ := session.AsPromptWindowStore(store)
 	binding := session.NormalizePromptWindowBinding("compactor", workspace)
-	if _, err := pwStore.PinPromptWindow(ctx, sess.ID, "OLD_PROMPT", binding, true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(pwStore.PinPromptWindow(ctx, sess.ID, "OLD_PROMPT", binding, true)))
 
 	r := newTestChatInvocation(dbPath, filepath.Join(t.TempDir(), "memory.db"))
 	cfg, err := bootstrap.LoadConfigWithSetup()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var warnBuf bytes.Buffer
 	hook, _ := newChatCompactionPromptHook(
 		r,
@@ -443,13 +393,9 @@ func TestChatCompactionPromptHookRerendersRetainsOnFailureAndRespectsOverride(t 
 		Summary:     "summary",
 	}
 	full, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, _, refreshed, nextPrompt, hasPrompt, err := hook(ctx, store, sess, full, result, false, "")
-	if err != nil {
-		t.Fatalf("hook compaction 1: %v", err)
-	}
+	must.NoErr(t, err, "hook compaction 1")
 	if !hasPrompt || !strings.Contains(nextPrompt, "COMPACT_V2 INC_V2") {
 		t.Fatalf("nextPrompt = %q (has=%v), want COMPACT_V2 INC_V2", nextPrompt, hasPrompt)
 	}
@@ -465,22 +411,16 @@ func TestChatCompactionPromptHookRerendersRetainsOnFailureAndRespectsOverride(t 
 	}
 
 	// 2. Break include with a cycle -> compaction warns, retains previous prompt, still commits.
-	if err := os.WriteFile(incPath, []byte("{{file:inc.md}}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(incPath, []byte("{{file:inc.md}}"), 0o600))
 	warnBuf.Reset()
 	full2, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result2 := &engine.CompactionResult{
 		NewMessages: []core.Message{core.SystemText(nextPrompt), core.UserText("summary-2")},
 		Summary:     "summary-2",
 	}
 	_, _, refreshed2, nextPrompt2, hasPrompt2, err := hook(ctx, store, refreshed, full2, result2, false, "")
-	if err != nil {
-		t.Fatalf("hook compaction 2 (render error): %v", err)
-	}
+	must.NoErr(t, err, "hook compaction 2 (render error)")
 	if !hasPrompt2 || nextPrompt2 != nextPrompt {
 		t.Fatalf("render error should retain previous prompt %q, got %q", nextPrompt, nextPrompt2)
 	}
@@ -490,17 +430,13 @@ func TestChatCompactionPromptHookRerendersRetainsOnFailureAndRespectsOverride(t 
 
 	// 3. Explicit /system override (including whitespace-only) is respected verbatim.
 	full3, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result3 := &engine.CompactionResult{
 		NewMessages: []core.Message{core.SystemText(nextPrompt2), core.UserText("summary-3")},
 		Summary:     "summary-3",
 	}
 	_, _, _, nextPrompt3, hasPrompt3, err := hook(ctx, store, refreshed2, full3, result3, true, "   \n")
-	if err != nil {
-		t.Fatalf("hook compaction 3 (override): %v", err)
-	}
+	must.NoErr(t, err, "hook compaction 3 (override)")
 	if !hasPrompt3 || nextPrompt3 != "   \n" {
 		t.Fatalf("override prompt = %q (has=%v), want exact whitespace", nextPrompt3, hasPrompt3)
 	}
@@ -517,13 +453,9 @@ func TestChatCompactionUsesLiveAdmittedSkillsAndFailsClosedOnConfigLoadError(t *
 	// Create a preloaded skill declaring a script tool so unadmitted setup would
 	// falsely claim "Declared script tools are not available in this prompt-only context".
 	skillDir := filepath.Join(cfgDir, "skills", "scripted")
-	if err := os.MkdirAll(filepath.Join(skillDir, "scripts"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(skillDir, "scripts", "ping.sh"), []byte("#!/bin/sh\necho pong\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(`---
+	must.NoErr(t, os.MkdirAll(filepath.Join(skillDir, "scripts"), 0o700))
+	must.NoErr(t, os.WriteFile(filepath.Join(skillDir, "scripts", "ping.sh"), []byte("#!/bin/sh\necho pong\n"), 0o700))
+	must.NoErr(t, os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(`---
 name: scripted
 description: Skill with declared script tool
 tools:
@@ -532,29 +464,21 @@ tools:
     script: scripts/ping.sh
 ---
 Use ping_tool to ping.
-`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+`), 0o600))
 
 	// Create a second skill in a worktree-like dir to simulate worktree replacement.
 	worktreeDir := t.TempDir()
 	wtSkillDir := filepath.Join(worktreeDir, ".skills", "wt-skill")
-	if err := os.MkdirAll(wtSkillDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(wtSkillDir, "SKILL.md"), []byte(`---
+	must.NoErr(t, os.MkdirAll(wtSkillDir, 0o700))
+	must.NoErr(t, os.WriteFile(filepath.Join(wtSkillDir, "SKILL.md"), []byte(`---
 name: wt-skill
 description: Worktree skill
 ---
 Worktree body.
-`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+`), 0o600))
 
 	cfg, err := bootstrap.LoadConfigWithSetup()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cfg.Skills.Enabled = true
 	cfg.Skills.AutoInvoke = true
 	cfg.Skills.MetadataBudgetTokens = 8000
@@ -567,9 +491,7 @@ Worktree body.
 	}
 	eng := engine.NewEngine(mockprovider.NewMockProvider("mock").WithCapabilities(core.Capabilities{ToolCalls: true}), nil)
 	toolMgr, err := tools.NewToolManager(&tools.ToolConfig{Enabled: []string{tools.ReadFileToolName}}, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { toolMgr.ApprovalMgr.Close() })
 	appserve.RegisterSkillToolWithEngine(eng, toolMgr, liveSetup)
 
@@ -578,11 +500,7 @@ Worktree body.
 	launchCfg := *cfg
 	launchCfg.Chat.Instructions = "ALREADY_ASSEMBLED\n\n<available_skills>stale</available_skills>"
 
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.Open(t, dbPath)
 	t.Cleanup(appserve.SwapProcessSessionInputs(appserve.NewSessionInputCoordinator()))
 
 	sess := &session.Session{
@@ -593,19 +511,13 @@ Worktree body.
 		CWD:         workspace,
 		Mode:        session.ModeChat,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	for i, msg := range []core.Message{core.SystemText("OLD_PROMPT"), core.UserText("hi")} {
-		if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, i)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, i)))
 	}
 	pwStore, _ := session.AsPromptWindowStore(store)
 	binding := session.NormalizePromptWindowBinding("", workspace)
-	if _, err := pwStore.PinPromptWindow(ctx, sess.ID, "OLD_PROMPT", binding, true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(pwStore.PinPromptWindow(ctx, sess.ID, "OLD_PROMPT", binding, true)))
 
 	currentSetup := liveSetup
 	loadErr := error(nil)
@@ -639,17 +551,13 @@ Worktree body.
 
 	// 1. Live admitted preload must NOT claim declared script tools are unavailable.
 	full1, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	res1 := &engine.CompactionResult{
 		NewMessages: []core.Message{core.SystemText("OLD_PROMPT"), core.UserText("s1")},
 		Summary:     "s1",
 	}
 	_, _, refreshed1, prompt1, has1, err := hook(ctx, store, sess, full1, res1, false, "")
-	if err != nil {
-		t.Fatalf("compaction 1: %v", err)
-	}
+	must.NoErr(t, err, "compaction 1")
 	if !has1 || !strings.Contains(prompt1, "Use ping_tool to ping.") {
 		t.Fatalf("expected admitted preload body in compacted prompt, got %q", prompt1)
 	}
@@ -665,17 +573,13 @@ Worktree body.
 	currentSetup = replacement
 
 	full2, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	res2 := &engine.CompactionResult{
 		NewMessages: []core.Message{core.SystemText(prompt1), core.UserText("s2")},
 		Summary:     "s2",
 	}
 	_, _, refreshed2, prompt2, _, err := hook(ctx, store, refreshed1, full2, res2, false, "")
-	if err != nil {
-		t.Fatalf("compaction 2: %v", err)
-	}
+	must.NoErr(t, err, "compaction 2")
 	if !strings.Contains(prompt2, "Worktree body.") || strings.Contains(prompt2, "Use ping_tool to ping.") {
 		t.Fatalf("expected replaced worktree skill setup, got %q", prompt2)
 	}
@@ -685,17 +589,13 @@ Worktree body.
 	loadErr = errors.New("config parse failed")
 	warnBuf.Reset()
 	full3, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	res3 := &engine.CompactionResult{
 		NewMessages: []core.Message{core.SystemText(prompt2), core.UserText("s3")},
 		Summary:     "s3",
 	}
 	_, _, _, prompt3, _, err := hook(ctx, store, refreshed2, full3, res3, false, "")
-	if err != nil {
-		t.Fatalf("compaction 3: %v", err)
-	}
+	must.NoErr(t, err, "compaction 3")
 	if prompt3 != prompt2 {
 		t.Fatalf("LoadConfig failure did not retain previous prompt:\ngot:  %q\nwant: %q", prompt3, prompt2)
 	}
@@ -713,15 +613,9 @@ func TestChatNewAndClearFreshPromptBothPathsAndSwitchClearsSystemMessage(t *test
 	memDBPath := filepath.Join(t.TempDir(), "memory.db")
 
 	agentDir := filepath.Join(cfgDir, "agents", "writer")
-	if err := os.MkdirAll(agentDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte("name: writer\nprovider: debug\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "system.md"), []byte("DISK_PROMPT_A"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(agentDir, 0o700))
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte("name: writer\nprovider: debug\n"), 0o600))
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "system.md"), []byte("DISK_PROMPT_A"), 0o600))
 
 	restore := appserve.SwapProcessSessionInputs(appserve.NewSessionInputCoordinator())
 	t.Cleanup(restore)
@@ -731,9 +625,7 @@ func TestChatNewAndClearFreshPromptBothPathsAndSwitchClearsSystemMessage(t *test
 	r.opts.SystemMessage = "CLI_INITIAL_A"
 	r.opts.Changed.System = true
 	rtA, err := r.buildChatSessionRuntime(ctx, chatSessionLaunch{cliAgent: "writer"}, nil)
-	if err != nil {
-		t.Fatalf("initial buildChatSessionRuntime: %v", err)
-	}
+	must.NoErr(t, err, "initial buildChatSessionRuntime")
 	t.Cleanup(rtA.cleanupResources)
 	sessIDA := rtA.model.SessionID()
 	pwStoreA, _ := session.AsPromptWindowStore(rtA.store)
@@ -742,9 +634,7 @@ func TestChatNewAndClearFreshPromptBothPathsAndSwitchClearsSystemMessage(t *test
 	}
 
 	// Edit disk agent prompt to DISK_PROMPT_B while session A is frozen.
-	if err := os.WriteFile(filepath.Join(agentDir, "system.md"), []byte("DISK_PROMPT_B"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "system.md"), []byte("DISK_PROMPT_B"), 0o600))
 
 	// Path 1: Fallback /new and /clear (sessionSwitcher == nil) using the real
 	// resolver installed by buildChatSessionRuntime must resolve DISK_PROMPT_B,
@@ -769,9 +659,7 @@ func TestChatNewAndClearFreshPromptBothPathsAndSwitchClearsSystemMessage(t *test
 	// Changed.System and SystemMessage before buildChatSessionRuntime).
 	r.opts.SystemMessage = "CLI_STALE_VALUE"
 	r.opts.Changed.System = true
-	if err := os.WriteFile(filepath.Join(agentDir, "system.md"), []byte("DISK_PROMPT_C"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "system.md"), []byte("DISK_PROMPT_C"), 0o600))
 	freshSess := &session.Session{
 		ID:          session.NewID(),
 		Provider:    "debug:fast",
@@ -781,9 +669,7 @@ func TestChatNewAndClearFreshPromptBothPathsAndSwitchClearsSystemMessage(t *test
 		Origin:      session.OriginTUI,
 		Agent:       "writer",
 	}
-	if err := rtA.store.Create(ctx, freshSess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rtA.store.Create(ctx, freshSess))
 	// Mirror once.go switcher clearing both Changed.System and SystemMessage.
 	r.opts.Changed.MCP = false
 	r.opts.Changed.System = false
@@ -793,9 +679,7 @@ func TestChatNewAndClearFreshPromptBothPathsAndSwitchClearsSystemMessage(t *test
 		resumeRequested: true,
 		resumeID:        freshSess.ID,
 	}, nil)
-	if err != nil {
-		t.Fatalf("switched buildChatSessionRuntime: %v", err)
-	}
+	must.NoErr(t, err, "switched buildChatSessionRuntime")
 	t.Cleanup(rtC.cleanupResources)
 	pwStoreC, _ := session.AsPromptWindowStore(rtC.store)
 	snapC, err := pwStoreC.LoadPromptWindow(ctx, freshSess.ID)
@@ -813,9 +697,7 @@ func TestChatSIGUSR2ReloadClearsCLISystemMessageAndKeepsFrozenPrompt(t *testing.
 	memDBPath := filepath.Join(t.TempDir(), "memory.db")
 
 	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sess := &session.Session{
 		ID:          session.NewID(),
 		Provider:    "debug:fast",
@@ -824,13 +706,9 @@ func TestChatSIGUSR2ReloadClearsCLISystemMessageAndKeepsFrozenPrompt(t *testing.
 		CWD:         workspace,
 		Mode:        session.ModeChat,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	pwStore, _ := session.AsPromptWindowStore(store)
-	if _, err := pwStore.PinPromptWindow(ctx, sess.ID, "FROZEN_BEFORE_SIGUSR2", session.NormalizePromptWindowBinding("", sess.CWD), true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(pwStore.PinPromptWindow(ctx, sess.ID, "FROZEN_BEFORE_SIGUSR2", session.NormalizePromptWindowBinding("", sess.CWD), true)))
 	_ = store.Close()
 
 	t.Cleanup(appserve.SwapProcessSessionInputs(appserve.NewSessionInputCoordinator()))
@@ -867,9 +745,7 @@ func TestChatSIGUSR2ReloadClearsCLISystemMessageAndKeepsFrozenPrompt(t *testing.
 		resumeID:        sess.ID,
 		refreshPrompt:   false,
 	}, nil)
-	if err != nil {
-		t.Fatalf("resumed runtime after SIGUSR2: %v", err)
-	}
+	must.NoErr(t, err, "resumed runtime after SIGUSR2")
 	t.Cleanup(rt.cleanupResources)
 	pwResumed, _ := session.AsPromptWindowStore(rt.store)
 	snap, err := pwResumed.LoadPromptWindow(ctx, sess.ID)
@@ -914,11 +790,7 @@ func (s *countingPromptWindowStore) RefreshSessionInputs(ctx context.Context, id
 func TestInstallChatSessionInputsObserverSkipsInitialForcedWriteOnPreparedResume(t *testing.T) {
 	ctx := context.Background()
 	_, _, dbPath := setupChatPromptWindowEnv(t)
-	rawStore, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = rawStore.Close() })
+	rawStore := sessiontest.Open(t, dbPath)
 	t.Cleanup(appserve.SwapProcessSessionInputs(appserve.NewSessionInputCoordinator()))
 
 	counting := &countingPromptWindowStore{Store: rawStore}
@@ -930,16 +802,14 @@ func TestInstallChatSessionInputsObserverSkipsInitialForcedWriteOnPreparedResume
 		Model:       "fast",
 		Mode:        session.ModeChat,
 	}
-	if err := rawStore.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rawStore.Create(ctx, sess))
 	cfg := &config.Config{}
 	cfg.Chat.Instructions = "EXISTING_PIN"
 	eng := engine.NewEngine(mockprovider.NewMockProvider("mock"), nil)
 
 	// 1. Existing already-prepared resume: registration must NOT force a SQLite PinPromptWindow write,
 	// while a subsequent explicit /system mutation MUST write.
-	mResumed := chat.New(cfg, mockprovider.NewMockProvider("mock"), eng, "debug", "fast", nil, 10, false, false, false, nil, "", "", false, "", counting, sess, false, nil, false, false, "", "", false)
+	mResumed := chat.NewWithFastProviderAndApproval(cfg, mockprovider.NewMockProvider("mock"), nil, eng, "debug", "fast", nil, 10, false, false, false, nil, "", "", false, "", counting, sess, false, nil, false, false, "", "", false, tools.ModePrompt)
 	var updatedPrompt string
 	installChatSessionInputsObserver(mResumed, counting, true, func(p string) { updatedPrompt = p })
 	if counting.pinCalls != 0 {
@@ -962,12 +832,10 @@ func TestInstallChatSessionInputsObserverSkipsInitialForcedWriteOnPreparedResume
 		Model:       "fast",
 		Mode:        session.ModeChat,
 	}
-	if err := rawStore.Create(ctx, sessFresh); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rawStore.Create(ctx, sessFresh))
 	cfgFresh := &config.Config{}
 	cfgFresh.Chat.Instructions = "FRESH_PIN"
-	mFresh := chat.New(cfgFresh, mockprovider.NewMockProvider("mock"), eng, "debug", "fast", nil, 10, false, false, false, nil, "", "", false, "", counting, sessFresh, false, nil, false, false, "", "", false)
+	mFresh := chat.NewWithFastProviderAndApproval(cfgFresh, mockprovider.NewMockProvider("mock"), nil, eng, "debug", "fast", nil, 10, false, false, false, nil, "", "", false, "", counting, sessFresh, false, nil, false, false, "", "", false, tools.ModePrompt)
 	installChatSessionInputsObserver(mFresh, counting, false, func(string) {})
 	if counting.pinCalls != 1 {
 		t.Fatalf("fresh session initial observer setup triggered %d PinPromptWindow writes, want 1", counting.pinCalls)

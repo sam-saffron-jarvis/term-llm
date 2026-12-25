@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func relayConfig(url string, slots ...string) Config {
@@ -103,22 +104,16 @@ routes:
 	opts := s.opts
 	opts.StateDir = filepath.Join(t.TempDir(), "state")
 	opts.ConfigFile = filepath.Join(t.TempDir(), "operator.yaml")
-	if err := os.WriteFile(opts.ConfigFile, []byte(fixture), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(opts.ConfigFile, []byte(fixture), 0600))
 	if next, err := Open(opts); err == nil {
 		next.Close()
 		t.Fatal("operator file accepted invalid relay")
 	} else if !strings.Contains(err.Error(), "allow entry") {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(opts.ConfigFile, []byte(fixture+"    allow: [GET /*]\n    client_values: [Api-Username]\n    rate_limit_per_minute: 2\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(opts.ConfigFile, []byte(fixture+"    allow: [GET /*]\n    client_values: [Api-Username]\n    rate_limit_per_minute: 2\n"), 0600))
 	next, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer next.Close()
 	if r := next.snap.routes[0]; !r.Relay || len(r.ClientValues) != 1 || *r.RateLimitPerMinute != 2 {
 		t.Fatalf("operator relay not compiled: %+v", r)

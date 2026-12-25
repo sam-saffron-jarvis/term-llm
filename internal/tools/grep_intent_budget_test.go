@@ -17,6 +17,7 @@ import (
 	"github.com/term-llm/term-llm/internal/classify"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/grepsearch"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const reviewedBudget = 50 * time.Millisecond
@@ -58,14 +59,10 @@ func TestIntentBudgetCoversSlowRipgrepExpansion(t *testing.T) {
 		t.Run(fmt.Sprintf("pending=%v", pending), func(t *testing.T) {
 			root := scoredFiles(t, .9, .8, .7)
 			executable, err := os.Executable()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			dir := t.TempDir()
 			script := fmt.Sprintf("#!/bin/sh\nexec '%s' -test.run='^TestIntentSlowRipgrepProcess$' -- \"$@\"\n", executable)
-			if err := os.WriteFile(filepath.Join(dir, "rg"), []byte(script), 0700); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(dir, "rg"), []byte(script), 0700))
 			t.Setenv("PATH", dir)
 			t.Setenv("TERM_LLM_TEST_SLOW_RG", "1")
 			t.Setenv("TERM_LLM_TEST_RG_ROOT", root)

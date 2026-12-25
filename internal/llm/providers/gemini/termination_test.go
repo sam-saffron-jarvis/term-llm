@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGeminiTerminationReason(t *testing.T) {
@@ -27,7 +28,7 @@ func TestGeminiTerminationReason(t *testing.T) {
 		{name: "empty content", reason: "STOP", noContent: true, wantError: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			provider := New("key", "gemini-3-flash-preview")
+			provider := NewWithOptions("key", "gemini-3-flash-preview", Options{})
 			provider.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 				content := `,"content":{"parts":[{"text":"hello"}]}`
 				if tc.noContent {
@@ -38,9 +39,7 @@ func TestGeminiTerminationReason(t *testing.T) {
 				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
 			})}
 			s, err := provider.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hi")}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer s.Close()
 			var done, errorEvents int
 			var text string
@@ -49,9 +48,7 @@ func TestGeminiTerminationReason(t *testing.T) {
 				if err == io.EOF {
 					break
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				switch ev.Type {
 				case core.EventDone:
 					done++

@@ -9,14 +9,13 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func createProxyV10Fixture(t *testing.T) *store {
 	t.Helper()
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
 	st := &store{db: db}
@@ -76,9 +75,7 @@ INSERT INTO requests VALUES(12,'req',10,'caller','grok','GET','/models','ok','{}
 		t.Fatal("failed upgrade did not leave v10 state intact")
 	}
 	execProxySQL(t, st, "DROP TRIGGER reject_label_update")
-	if err := st.initialize(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, st.initialize())
 	if !grantIntact() || proxyCount(t, st, "PRAGMA user_version") != schemaVersion || proxyCount(t, st, "SELECT revision FROM configuration") != 17 || state() != before {
 		t.Fatal("upgrade changed grants, accounts, credentials, history, or revision")
 	}
@@ -86,9 +83,7 @@ INSERT INTO requests VALUES(12,'req',10,'caller','grok','GET','/models','ok','{}
 	ctx := context.Background()
 	fresh := testService(t)
 	want, err := sqliteutil.SchemaSignature(ctx, fresh.store.db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got, err := sqliteutil.SchemaSignature(ctx, st.db)
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("fresh and migrated schemas differ: %v\ngot %v\nwant %v", err, got, want)
@@ -98,21 +93,15 @@ INSERT INTO requests VALUES(12,'req',10,'caller','grok','GET','/models','ok','{}
 func proxyV11ConfigData(t *testing.T, st *store) string {
 	t.Helper()
 	var data string
-	if err := st.db.QueryRow("SELECT data FROM configuration WHERE id=1").Scan(&data); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, st.db.QueryRow("SELECT data FROM configuration WHERE id=1").Scan(&data))
 	return data
 }
 
 func assertV11ConfigLabels(t *testing.T, data string) {
 	t.Helper()
 	var want, got Config
-	if err := json.Unmarshal([]byte(v10ProviderLabels), &want); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal([]byte(data), &got); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(v10ProviderLabels), &want))
+	must.NoErr(t, json.Unmarshal([]byte(data), &got))
 	for id, label := range map[string]string{
 		"personal": "Antigravity", "claude-bin": "Claude Code", "grok": "Grok",
 		"chatgpt-backend": "ChatGPT Usage & Dictation", "jina": "Jina",

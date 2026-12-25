@@ -8,6 +8,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/lifecycle"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCommandSinkAppliesConfiguredContextTimeout(t *testing.T) {
@@ -19,9 +20,7 @@ func TestCommandSinkAppliesConfiguredContextTimeout(t *testing.T) {
 		close(cancelled)
 		return ctx.Err()
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	started := time.Now()
 	err = sink.Send(context.Background(), lifecycle.NewEvent(lifecycle.KindState, 1, time.Now(), lifecycle.Metadata{}, lifecycle.Snapshot{State: lifecycle.Working}))
 	if !errors.Is(err, context.DeadlineExceeded) {

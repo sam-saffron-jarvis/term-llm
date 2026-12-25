@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type ftsRefreshStore struct {
@@ -142,12 +143,8 @@ func TestBrowseDeleteCleansSafeProfileThroughSharedHelper(t *testing.T) {
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
 	path := filepath.Join(state, "term-llm", "agy-safe", "sessions", "synthetic-profile")
-	if err := os.MkdirAll(path, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(path, "term-llm-state.json"), []byte(`{"format":"acp","owner":"selected"}`), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(path, 0700))
+	must.NoErr(t, os.WriteFile(filepath.Join(path, "term-llm-state.json"), []byte(`{"format":"acp","owner":"selected"}`), 0600))
 	store := &deletingStore{}
 	m := New(store, 80, 24, nil)
 	m.doDelete("selected")

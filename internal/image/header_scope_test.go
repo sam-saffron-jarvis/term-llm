@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestXAIImageOutputDoesNotReceiveGatewayCredentials(t *testing.T) {
@@ -34,9 +35,7 @@ func TestXAIImageOutputDoesNotReceiveGatewayCredentials(t *testing.T) {
 	}}}
 	cfg.Image.XAI.APIKey = "key"
 	p, err := NewImageProvider(cfg, "xai")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result, err := p.Generate(context.Background(), GenerateRequest{Prompt: "image"})
 	if err != nil || string(result.Data) != "image" {
 		t.Fatalf("result = %v, error = %v", result, err)

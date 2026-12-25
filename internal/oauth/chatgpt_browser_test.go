@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestChatGPTBrowserHandoffReusesPKCEAndState(t *testing.T) {
@@ -87,9 +89,7 @@ func TestChatGPTBrowserHandoffCleansUpOnCancellationOrEmitError(t *testing.T) {
 func chatGPTTestListener(t *testing.T) net.Listener {
 	t.Helper()
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = listener.Close() })
 	return listener
 }

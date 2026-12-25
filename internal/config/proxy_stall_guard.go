@@ -167,6 +167,9 @@ func matchDiscoveredStallGuardModel(
 	return tryMatch(effectiveModel)
 }
 
+// resolveStallGuardPolicy resolves each field independently: local model, local
+// provider, discovered model, discovered provider, then the shared block (filled
+// with defaults at load). Unlisted models inherit the provider policy.
 func resolveStallGuardPolicy(cfg *Config, provider, model, fallbackModel string) StallGuardPolicy {
 	if cfg == nil {
 		return StallGuardPolicy{}

@@ -76,10 +76,6 @@ func newEventStream(ctx context.Context, run func(context.Context, eventSender) 
 	})
 }
 
-func safeSendEvent(ctx context.Context, ch chan<- core.Event, event core.Event) bool {
-	return stream.SafeSend(ctx, ch, event)
-}
-
 var knownEffortSuffixes = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
 
 // trimKnownEffortSuffix removes a trailing reasoning-effort suffix from model.

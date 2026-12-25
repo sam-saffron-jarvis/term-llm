@@ -3,6 +3,7 @@ package service
 import (
 	"fmt"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,9 +18,7 @@ func TestServiceInstallCredentialsDir(t *testing.T) {
 	serviceHome := t.TempDir()
 	e := serviceEnvironment{home: serviceHome}
 	file := filepath.Join(home, "not-a-directory")
-	if err := os.WriteFile(file, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(file, nil, 0600))
 	missing := filepath.Join(home, "missing", "oauth")
 	for _, tc := range []struct {
 		name, value, want string
@@ -47,9 +46,7 @@ func TestServiceInstallCredentialsDir(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if got := spec.Environment["TERM_LLM_CREDENTIALS_DIR"]; got != tc.want {
 				t.Fatalf("directory = %q, want %q", got, tc.want)
 			}
@@ -66,9 +63,7 @@ func TestServiceInstallCredentialsDir(t *testing.T) {
 func TestServiceReinstallCredentialsDir(t *testing.T) {
 	home := isolatedServiceHome(t)
 	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	e := serviceEnvironment{home: home}
 	const key = "TERM_LLM_CREDENTIALS_DIR"
 	for _, recorded := range []string{"", filepath.Join(home, "recorded")} {
@@ -86,9 +81,7 @@ func TestServiceReinstallCredentialsDir(t *testing.T) {
 					}
 					continue
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				want := recorded
 				if refresh {
 					want = ""
@@ -111,22 +104,14 @@ func TestServiceKeepsYAMLCredentialsDirOutOfEnvironment(t *testing.T) {
 	home := isolatedServiceHome(t)
 	t.Setenv("TERM_LLM_CREDENTIALS_DIR", "")
 	dir, err := config.GetConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(dir, 0o700))
 	path := filepath.Join(dir, "config.yaml")
 	first, second := t.TempDir(), t.TempDir()
 	for _, selected := range []string{first, second} {
-		if err := os.WriteFile(path, []byte(fmt.Sprintf("credentials_dir: %q\n", selected)), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(path, []byte(fmt.Sprintf("credentials_dir: %q\n", selected)), 0o600))
 		spec, err := testApp().buildServiceInstallSpec(serviceEnvironment{home: home}, "web", nil, InstallOptions{}, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if spec.Environment["TERM_LLM_CREDENTIALS_DIR"] != "" {
 			t.Fatal("YAML choice was frozen as an overriding service environment value")
 		}

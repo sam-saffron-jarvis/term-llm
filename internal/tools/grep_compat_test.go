@@ -9,15 +9,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // This digest is captured from the pre-intent grep ToolSpec at fa7aed75.
 // JSON's sorted map keys make this an exact schema AND description contract.
 func TestGrepUnconfiguredSpecBaseline(t *testing.T) {
 	data, err := json.Marshal(NewGrepTool(nil, DefaultOutputLimits()).Spec())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	const want = "a0c05a6290af929ff8f78241d475f396cbbdc98afdb825deec2ab592a8982d57"
 	if got := fmt.Sprintf("%x", sha256.Sum256(data)); got != want {
 		t.Fatalf("grep spec digest = %s; want %s\n%s", got, want, data)
@@ -29,17 +29,13 @@ func TestGrepUnconfiguredIntentBaseline(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sample.txt")
-	if err := os.WriteFile(path, []byte("before\nneedle\nafter\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("before\nneedle\nafter\n"), 0600))
 	tool := NewGrepTool(nil, DefaultOutputLimits())
 	const body = "1 match in 1 file\n\nsample.txt (1 match):\n  1: before\n> 2: needle\n  3: after\n"
 	for _, intent := range []string{"", `,"intent":"find writes"`, `,"intent":42`, `,"intent":{"x":true}`} {
 		raw := json.RawMessage(fmt.Sprintf(`{"pattern":"needle","path":%q,"context_lines":1%s}`, path, intent))
 		got, err := tool.Execute(context.Background(), raw)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		want := body
 		if intent != "" {
 			want = "Unknown parameter 'intent' was ignored\n" + body
@@ -59,22 +55,16 @@ func TestGrepUnconfiguredRipgrepGolden(t *testing.T) {
 	read := func(name string) []byte {
 		t.Helper()
 		b, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return b
 	}
 	var cases []struct {
 		Name string          `json:"name"`
 		Args json.RawMessage `json:"args"`
 	}
-	if err := json.Unmarshal(read("cases.json"), &cases); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(read("cases.json"), &cases))
 	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	stream := strings.ReplaceAll(string(read("rg_stream.jsonl.tmpl")), "{{ROOT}}", root)
 	rg := installFakeRG(t, []byte(stream))
 	tool := NewGrepTool(nil, DefaultOutputLimits())
@@ -82,9 +72,7 @@ func TestGrepUnconfiguredRipgrepGolden(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			in := strings.ReplaceAll(string(c.Args), "{{ROOT}}", root)
 			out, err := tool.Execute(context.Background(), json.RawMessage(in))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			gotArgs := strings.ReplaceAll(strings.Join(rg.argv(t), "\n")+"\n", root, "{{ROOT}}")
 			// Preserve the upstream golden, except for the intentional security
 			// hardening that separates the pattern and path from rg options.

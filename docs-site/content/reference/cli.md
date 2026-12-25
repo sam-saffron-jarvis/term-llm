@@ -1792,10 +1792,10 @@ Transcribe an audio file to text
 | Flag | Type | Description |
 |---|---|---|
 | `--language` | string | Language hint for transcription (e.g. "en", "ja") |
-| `--model` | string | Transcription model override |
+| `--model` | string | Transcription model override (a model file for whisper-cli) |
 | `--porcelain` | bool | Output only the transcript text |
-| `--provider` | string | Transcription provider override: "openai", "chatgpt" (ChatGPT login, experimental), "mistral" (Voxtral), "venice", "elevenlabs", "local" (whisper.cpp server), "whisper-cli". Defaults to transcription.provider in config, or "openai". |
-| `--timestamps` | bool | Request timestamp metadata where supported (ElevenLabs emits JSON with word timestamps) |
+| `--provider` | string | Transcription provider override: "openai", "chatgpt" (ChatGPT login, experimental), "mistral" (Voxtral), "venice", "elevenlabs", "local" (whisper.cpp server), "whisper-cli" (whisper.cpp program, no server). Defaults to transcription.provider in config, or "openai". |
+| `--timestamps` | bool | Request timestamp metadata where supported (ElevenLabs emits JSON with word timestamps, whisper-cli one line per segment) |
 
 ### `term-llm upgrade`
 

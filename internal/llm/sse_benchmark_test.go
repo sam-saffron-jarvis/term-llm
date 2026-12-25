@@ -2,6 +2,7 @@ package llm
 
 import (
 	"bufio"
+	"bytes"
 	"strings"
 	"testing"
 
@@ -17,20 +18,20 @@ func BenchmarkReadSSEEventChatCompletions(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		reader := bufio.NewReader(strings.NewReader(payload))
 		for {
-			_, data, eof, err := stream.ReadEvent(reader)
+			_, data, eof, err := stream.ReadEventBytes(reader)
 			if err != nil {
 				b.Fatalf("readSSEEvent: %v", err)
 			}
-			if eof && data == "" {
+			if eof && len(data) == 0 {
 				break
 			}
-			if data == "" {
+			if len(data) == 0 {
 				if eof {
 					break
 				}
 				continue
 			}
-			if data == "[DONE]" {
+			if bytes.Equal(data, stream.DoneData) {
 				break
 			}
 			if eof {

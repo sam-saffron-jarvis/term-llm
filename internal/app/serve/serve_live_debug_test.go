@@ -10,6 +10,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/live"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestLiveDebugEnvironment(t *testing.T) {
@@ -47,9 +49,7 @@ func TestLiveDebugEnvironment(t *testing.T) {
 			if tc.enabled {
 				want = http.StatusMethodNotAllowed
 			}
-			if rr.Code != want {
-				t.Fatalf("diagnostic gate status=%d want=%d", rr.Code, want)
-			}
+			webtest.Status(t, rr, want, "diagnostic gate")
 		})
 	}
 }
@@ -63,17 +63,12 @@ func TestLiveDebugEnvironmentEnablesBrowserDiagnostics(t *testing.T) {
 	provider := &stubPCMProvider{session: newStubPCMLiveSession(), options: make(chan live.SessionOptions, 1)}
 	s.liveProviderFactory = func(config.LiveConfig) (live.Provider, error) { return provider, nil }
 	t.Cleanup(func() { s.closeLiveSessions(context.Background()) })
-	rr := httptest.NewRecorder()
-	s.handleLiveSessions(rr, httptest.NewRequest(http.MethodPost, "/v1/live/sessions", strings.NewReader(`{"session_id":"env-debug","audio_transport":"http_pcm"}`)))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("start status=%d: %s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(s.handleLiveSessions, httptest.NewRequest(http.MethodPost, "/v1/live/sessions", strings.NewReader(`{"session_id":"env-debug","audio_transport":"http_pcm"}`)))
+	webtest.Status(t, rr, http.StatusOK, "start")
 	var body struct {
 		Diagnostics bool `json:"diagnostics"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body))
 	if !body.Diagnostics {
 		t.Fatal("environment did not enable browser reports")
 	}

@@ -8,14 +8,13 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestDebugSectionsRemainRawAndAtomicInInteractiveDiagnostics(t *testing.T) {
 	dir := t.TempDir()
 	closeLog, err := runtimeoutput.Start(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	const workers = 12
 	var wg sync.WaitGroup
 	for i := 0; i < workers; i++ {
@@ -25,9 +24,7 @@ func TestDebugSectionsRemainRawAndAtomicInInteractiveDiagnostics(t *testing.T) {
 	wg.Wait()
 	closeLog()
 	data, err := os.ReadFile(filepath.Join(dir, "tui.log"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	block := "Raw Request\n{\n  \"private\": \"value\"\n}\n["
 	if got := strings.Count(string(data), block); got != workers {
 		t.Fatalf("raw atomic blocks = %d, want %d: %s", got, workers, data)

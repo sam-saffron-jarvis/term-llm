@@ -8,6 +8,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/uploads"
 	"github.com/term-llm/term-llm/internal/linkeddevices"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestLinkedUploadRequiresConnectedDevice(t *testing.T) {
@@ -38,11 +39,8 @@ func TestLinkedUploadRequiresConnectedDevice(t *testing.T) {
 			} else {
 				r.Header.Set("Authorization", "Bearer "+s.cfg.token)
 			}
-			rec := httptest.NewRecorder()
-			handler.ServeHTTP(rec, r)
-			if rec.Code != tc.status {
-				t.Fatalf("got %d: %s", rec.Code, rec.Body)
-			}
+			rec := webtest.Serve(handler.ServeHTTP, r)
+			webtest.Status(t, rec, tc.status)
 		})
 	}
 }

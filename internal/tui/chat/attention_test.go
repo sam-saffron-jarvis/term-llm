@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tui/inspector"
 	sessionsui "github.com/term-llm/term-llm/internal/tui/sessions"
 	worktreesui "github.com/term-llm/term-llm/internal/tui/worktrees"
@@ -356,7 +357,7 @@ func TestChatViewReportsFocus(t *testing.T) {
 				m.autoSendQueue = []string{"hello"}
 			case "inspector":
 				m.inspectorMode = true
-				m.inspectorModel = inspector.New(nil, 80, 24, m.styles)
+				m.inspectorModel = inspector.NewWithConfig(nil, 80, 24, m.styles, nil, nil)
 			case "sessions":
 				m.resumeBrowserMode = true
 				m.resumeBrowserModel = sessionsui.New(nil, 80, 24, m.styles)
@@ -465,9 +466,7 @@ func TestTurnLeaseAttentionDeliveredToModel(t *testing.T) {
 	if len(store.calls) != 0 || m.activeTurnLease.Load() != nil {
 		t.Fatal("release acknowledged directly or retained the lease")
 	}
-	if _, err := program.Run(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(program.Run()))
 	if !probe.received {
 		t.Fatal("finalization did not reach the model")
 	}

@@ -7,21 +7,17 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestPersistentTurnCannotSurviveARequestCheckpoint(t *testing.T) {
 	req := Request{Persistent: NewPersistentTurn(), Model: "fixture"}
-	if err := ValidatePersistentRequest(req); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ValidatePersistentRequest(req))
 	body, err := json.Marshal(Continuation{Request: req})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var restored Continuation
-	if err := json.Unmarshal(body, &restored); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(body, &restored))
 	if restored.Request.Persistent != nil || restored.Request.Model != req.Model {
 		t.Fatalf("checkpoint inherited persistent activation: %+v", restored.Request)
 	}

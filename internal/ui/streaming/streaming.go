@@ -154,7 +154,7 @@ func NewRendererWithOptions(
 	}
 
 	// Initialize terminal controller only if partial rendering is enabled
-	// AND terminal width was explicitly set (via WithTerminalWidth).
+	// AND terminal width was explicitly set.
 	// Without terminal width, partial rendering uses flowing mode (append-only).
 	if sr.partialEnabled && sr.termWidth > 0 {
 		sr.termCtrl = newTerminalController(w, sr.termWidth)

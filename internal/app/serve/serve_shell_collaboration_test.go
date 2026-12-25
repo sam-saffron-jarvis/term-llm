@@ -18,6 +18,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -69,8 +71,7 @@ func TestServeShellCollaborationEnableRejectsUnavailableRuntimeWithoutProbe(t *t
 
 	manager.Adopt("session", shell)
 	server := &serveServer{shellEndpoints: serveshell.NewEndpoints(manager)}
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/session/shell/collaboration", strings.NewReader(`{"shell_id":"sh_endpoint","enabled":true}`))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/sessions/session/shell/collaboration", `{"shell_id":"sh_endpoint","enabled":true}`)
 	response := httptest.NewRecorder()
 	server.shellEndpoints.HandleCollaboration(server, response, req, "session")
 	if response.Code != http.StatusConflict || process.writes != 0 {
@@ -84,9 +85,7 @@ func TestServeShellCollaborationEnableSucceedsAfterAuthoritativeProbe(t *testing
 	provider := mockprovider.NewMockProvider("mock")
 	approval := tools.NewApprovalManager(tools.NewToolPermissions())
 	registry, err := tools.NewLocalToolRegistry(&tools.ToolConfig{Enabled: []string{tools.ShellToolName}}, nil, approval)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rt := &serveRuntime{
 		store: store, provider: provider, engine: engine.NewEngine(provider, nil),
 		toolMgr: &tools.ToolManager{Registry: registry, ApprovalMgr: approval}, sessionMeta: store.sessions["session"],
@@ -107,8 +106,7 @@ func TestServeShellCollaborationEnableSucceedsAfterAuthoritativeProbe(t *testing
 	registry.SetCollaborativeShellController(&serveCollaborativeShellController{manager: func() (*serveShellManager, error) { return shellManager, nil }}, tools.ShellRoutingControllerRequired)
 	server := &serveServer{store: store, sessionMgr: sessionManager, shellEndpoints: serveshell.NewEndpoints(shellManager)}
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/session/shell/collaboration", strings.NewReader(`{"shell_id":"sh_enable","enabled":true}`))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/sessions/session/shell/collaboration", `{"shell_id":"sh_enable","enabled":true}`)
 	response := httptest.NewRecorder()
 	server.shellEndpoints.HandleCollaboration(server, response, req, "session")
 	if response.Code != http.StatusOK || process.writes != 1 {
@@ -135,8 +133,7 @@ func TestServeShellCollaborationEnableSucceedsAfterAuthoritativeProbe(t *testing
 	shell.ForceCollaborationState(serveshell.CollaborationDesynchronized, "lost prompt")
 	beforeWrites := process.writes
 	requestEnable := func(shellID string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "/v1/sessions/session/shell/collaboration", strings.NewReader(`{"shell_id":"`+shellID+`","enabled":true}`))
-		req.Header.Set("Content-Type", "application/json")
+		req := webtest.JSON(http.MethodPost, "/v1/sessions/session/shell/collaboration", `{"shell_id":"`+shellID+`","enabled":true}`)
 		response := httptest.NewRecorder()
 		server.shellEndpoints.HandleCollaboration(server, response, req, "session")
 		return response
@@ -161,9 +158,7 @@ func TestServeShellCollaborationEnableRejectsActiveRuntimeWithoutProbe(t *testin
 	provider := mockprovider.NewMockProvider("mock")
 	approval := tools.NewApprovalManager(tools.NewToolPermissions())
 	registry, err := tools.NewLocalToolRegistry(&tools.ToolConfig{Enabled: []string{tools.ShellToolName}}, nil, approval)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rt := &serveRuntime{
 		store: store, provider: provider, engine: engine.NewEngine(provider, nil),
 		toolMgr: &tools.ToolManager{Registry: registry, ApprovalMgr: approval}, sessionMeta: store.sessions["session"],
@@ -188,8 +183,7 @@ func TestServeShellCollaborationEnableRejectsActiveRuntimeWithoutProbe(t *testin
 	server := &serveServer{store: store, sessionMgr: sessionManager, shellEndpoints: serveshell.NewEndpoints(shellManager), responseRuns: responseRuns}
 
 	rt.mu.Lock()
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/session/shell/collaboration", strings.NewReader(`{"shell_id":"sh_busy","enabled":true}`))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/sessions/session/shell/collaboration", `{"shell_id":"sh_busy","enabled":true}`)
 	response := httptest.NewRecorder()
 	server.shellEndpoints.HandleCollaboration(server, response, req, "session")
 	if response.Code != http.StatusConflict || process.writes != 0 {
@@ -198,12 +192,10 @@ func TestServeShellCollaborationEnableRejectsActiveRuntimeWithoutProbe(t *testin
 	}
 	// Disable and interrupt remain responsive while runOnce owns rt.mu; neither
 	// endpoint may enter the idle-mutation guard used by enable.
-	disableReq := httptest.NewRequest(http.MethodPost, "/v1/sessions/session/shell/collaboration", strings.NewReader(`{"shell_id":"sh_busy","enabled":false}`))
-	disableReq.Header.Set("Content-Type", "application/json")
+	disableReq := webtest.JSON(http.MethodPost, "/v1/sessions/session/shell/collaboration", `{"shell_id":"sh_busy","enabled":false}`)
 	disableResponse := httptest.NewRecorder()
 	server.shellEndpoints.HandleCollaboration(server, disableResponse, disableReq, "session")
-	interruptReq := httptest.NewRequest(http.MethodPost, "/v1/sessions/session/shell/interrupt", strings.NewReader(`{"shell_id":"sh_busy","command_id":"stale"}`))
-	interruptReq.Header.Set("Content-Type", "application/json")
+	interruptReq := webtest.JSON(http.MethodPost, "/v1/sessions/session/shell/interrupt", `{"shell_id":"sh_busy","command_id":"stale"}`)
 	interruptResponse := httptest.NewRecorder()
 	server.shellEndpoints.HandleInterrupt(server, interruptResponse, interruptReq, "session")
 	rt.mu.Unlock()
@@ -218,9 +210,7 @@ func TestServeRuntimePersistsCollaborativeActivityAsAtomicBoundary(t *testing.T)
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("done")
 	approval := tools.NewApprovalManager(tools.NewToolPermissions())
 	registry, err := tools.NewLocalToolRegistry(&tools.ToolConfig{Enabled: []string{tools.ShellToolName}}, nil, approval)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	manager := serveshell.NewManager(time.Minute, func(string) bool { return true })
 	defer manager.Close()
 	shell := serveshell.NewShell("sh_runtime", "session", "/")
@@ -242,9 +232,7 @@ func TestServeRuntimePersistsCollaborativeActivityAsAtomicBoundary(t *testing.T)
 	_, err = rt.Run(context.Background(), true, false, []core.Message{core.UserText("continue")}, core.Request{
 		SessionID: "session", Model: "mock-model", Tools: registry.GetSpecs(),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	store.mu.Lock()
 	rows := append([]session.Message(nil), store.messages["session"]...)
 	batchCalls := store.batchAppendCalls
@@ -276,9 +264,7 @@ func TestCollaborativeShellInstructionsKeepHistory(t *testing.T) {
 	store.sessions["session"] = &session.Session{ID: "session", Provider: "mock", Model: "mock-model", Mode: session.ModeChat}
 	provider := mockprovider.NewMockProvider("mock")
 	registry, err := tools.NewLocalToolRegistry(&tools.ToolConfig{Enabled: []string{tools.ShellToolName}}, nil, tools.NewApprovalManager(tools.NewToolPermissions()))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	manager := serveshell.NewManager(time.Minute, func(string) bool { return true })
 	defer manager.Close()
 	registry.SetCollaborativeShellController(&serveCollaborativeShellController{manager: func() (*serveShellManager, error) { return manager, nil }}, tools.ShellRoutingControllerRequired)
@@ -293,9 +279,7 @@ func TestCollaborativeShellInstructionsKeepHistory(t *testing.T) {
 	say := func(text string) {
 		t.Helper()
 		provider.AddTextResponse("ok")
-		if _, err := rt.Run(context.Background(), true, false, []core.Message{core.UserText(text)}, core.Request{SessionID: "session", Model: "mock-model", Tools: registry.GetSpecs()}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(rt.Run(context.Background(), true, false, []core.Message{core.UserText(text)}, core.Request{SessionID: "session", Model: "mock-model", Tools: registry.GetSpecs()})))
 	}
 	say("first")
 	shell := serveshell.NewShell("sh_shared", "session", "/")
@@ -325,9 +309,7 @@ func TestCollaborativeShellRuntimePinsSharedAuthorityBeforeSetupCanDisable(t *te
 	approval := tools.NewApprovalManager(tools.NewToolPermissions())
 	approval.SetApprovalMode(tools.ModeYolo)
 	registry, err := tools.NewLocalToolRegistry(&tools.ToolConfig{Enabled: []string{tools.ShellToolName}}, nil, approval)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	manager := serveshell.NewManager(time.Minute, func(string) bool { return true })
 	defer manager.Close()
 	process := &recordingServeShellProcess{done: make(chan serveshell.Exit)}
@@ -350,11 +332,9 @@ func TestCollaborativeShellRuntimePinsSharedAuthorityBeforeSetupCanDisable(t *te
 		shell.DisableCollaborationWithReason("disabled during setup")
 		return nil
 	})
-	if _, err := rt.Run(ctx, true, false, []core.Message{core.UserText("run it")}, core.Request{
+	must.NoErr(t, must.ErrOf(rt.Run(ctx, true, false, []core.Message{core.UserText("run it")}, core.Request{
 		SessionID: "session", Model: "mock-model", Tools: registry.GetSpecs(),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})))
 	if process.writes != 0 {
 		t.Fatalf("shared failure wrote to PTY or local fallback path: writes=%d", process.writes)
 	}
@@ -394,9 +374,7 @@ func TestServeRuntimeCollaborativeActivityPersistenceFailureReleasesCursor(t *te
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("done")
 	approval := tools.NewApprovalManager(tools.NewToolPermissions())
 	registry, err := tools.NewLocalToolRegistry(&tools.ToolConfig{Enabled: []string{tools.ShellToolName}}, nil, approval)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	manager := serveshell.NewManager(time.Minute, func(string) bool { return true })
 	defer manager.Close()
 	shell := serveshell.NewShell("sh_retry", "session", "/")
@@ -446,9 +424,7 @@ func TestServeRuntimeCollaborativeActivityPersistenceFailureReleasesCursor(t *te
 		t.Fatalf("session status after boundary rejection = %q, want %q", status, session.StatusError)
 	}
 	shell.AppendOutput([]byte("new activity\n"))
-	if err := run(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, run(context.Background()))
 	store.mu.Lock()
 	rows := append([]session.Message(nil), store.messages["session"]...)
 	store.mu.Unlock()
@@ -495,9 +471,7 @@ func TestServeShellCollaborationReplyRetainsIdleRuntimeGuard(t *testing.T) {
 	provider := mockprovider.NewMockProvider("mock")
 	approval := tools.NewApprovalManager(tools.NewToolPermissions())
 	registry, err := tools.NewLocalToolRegistry(&tools.ToolConfig{Enabled: []string{tools.ShellToolName}}, nil, approval)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rt := &serveRuntime{
 		store: store, provider: provider, engine: engine.NewEngine(provider, nil),
 		toolMgr: &tools.ToolManager{Registry: registry, ApprovalMgr: approval}, sessionMeta: store.sessions["session"],
@@ -525,8 +499,7 @@ func TestServeShellCollaborationReplyRetainsIdleRuntimeGuard(t *testing.T) {
 			rt.mu.Unlock()
 		}
 	}}
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/session/shell/collaboration", strings.NewReader(`{"shell_id":"sh_guard","enabled":true}`))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/sessions/session/shell/collaboration", `{"shell_id":"sh_guard","enabled":true}`)
 	server.shellEndpoints.HandleCollaboration(server, response, req, "session")
 	if response.Code != http.StatusOK || !observed || !runtimeHeld || !reserved {
 		t.Fatalf("reply status=%d observed=%t runtimeHeld=%t reserved=%t body=%s", response.Code, observed, runtimeHeld, reserved, response.Body.String())

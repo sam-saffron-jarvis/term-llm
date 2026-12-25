@@ -7,6 +7,8 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNormalizePreCommandFlags(t *testing.T) {
@@ -212,9 +214,7 @@ func TestPreCommandNormalizationParsesWithCobra(t *testing.T) {
 		cleanupPreCommandParseState(t)
 		normalized := normalizePreCommandFlags([]string{"-p", "openai", "--yolo", "chat"})
 		cmd, positional, err := parseNormalizedArgsWithCobraForTest(normalized)
-		if err != nil {
-			t.Fatalf("parse normalized args error: %v", err)
-		}
+		must.NoErr(t, err, "parse normalized args error")
 		if cmd.Name() != "chat" {
 			t.Fatalf("command = %q, want chat", cmd.Name())
 		}
@@ -233,9 +233,7 @@ func TestPreCommandNormalizationParsesWithCobra(t *testing.T) {
 		cleanupPreCommandParseState(t)
 		normalized := normalizePreCommandFlags([]string{"--stats", "-p", "openai", "ask", "hello"})
 		cmd, positional, err := parseNormalizedArgsWithCobraForTest(normalized)
-		if err != nil {
-			t.Fatalf("parse normalized args error: %v", err)
-		}
+		must.NoErr(t, err, "parse normalized args error")
 		if cmd.Name() != "ask" {
 			t.Fatalf("command = %q, want ask", cmd.Name())
 		}

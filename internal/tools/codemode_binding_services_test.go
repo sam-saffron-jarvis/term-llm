@@ -9,19 +9,16 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/skills"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCodeModeSearchSkillsBindsConfiguredCatalogueWithoutActivating(t *testing.T) {
 	cfg := DefaultToolConfig()
 	cfg.Enabled = []string{}
 	manager, err := NewToolManager(&cfg, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	catalogue, err := skills.NewRegistry(skills.RegistryConfig{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	manager.Registry.RegisterSkillTool(catalogue)
 	manager.Registry.mu.Lock()
 	manager.Registry.tools[SearchSkillsToolName] = NewSearchSkillsTool(catalogue)
@@ -45,9 +42,7 @@ func TestCodeModeSearchSkillsBindsConfiguredCatalogueWithoutActivating(t *testin
 	// A locally registered search tool keeps its own catalogue rather than the
 	// activation tool's fallback.
 	other, err := skills.NewRegistry(skills.RegistryConfig{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	manager.Registry.mu.Lock()
 	manager.Registry.tools[SearchSkillsToolName] = NewSearchSkillsTool(other)
 	manager.Registry.mu.Unlock()
@@ -63,9 +58,7 @@ func TestCodeModeRunAgentScriptFreezesSourceConfig(t *testing.T) {
 	dirA, dirB := t.TempDir(), t.TempDir()
 	for dir, value := range map[string]string{dirA: "script-a", dirB: "script-b"} {
 		script := "#!/bin/sh\necho " + value + "\n"
-		if err := os.WriteFile(filepath.Join(dir, "probe.sh"), []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "probe.sh"), []byte(script), 0o755))
 	}
 	cfg := DefaultToolConfig()
 	cfg.Enabled = []string{RunAgentScriptToolName}
@@ -73,9 +66,7 @@ func TestCodeModeRunAgentScriptFreezesSourceConfig(t *testing.T) {
 	cfg.BaseDir = dirA
 	cfg.Workspace = "none"
 	manager, err := NewToolManager(&cfg, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	authority := captureBindingAuthority(t, manager.Registry, "script-source", []string{RunAgentScriptToolName})
 	defer authority.Close()
 	bound := bindingTool(t, authority, RunAgentScriptToolName).(*RunAgentScriptTool)
@@ -102,9 +93,7 @@ func TestCodeModeAdmittedNameWithoutLocalToolStaysLive(t *testing.T) {
 	cfg := DefaultToolConfig()
 	cfg.Enabled = []string{ReadFileToolName}
 	manager, err := NewToolManager(&cfg, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	authority := captureBindingAuthority(t, manager.Registry, "collision", []string{SpawnAgentToolName, UpdatePlanToolName, ReadFileToolName})
 	defer authority.Close()
 	for _, name := range []string{SpawnAgentToolName, UpdatePlanToolName} {
@@ -121,9 +110,7 @@ func TestCodeModeAgentToolsDenyUnstartableWorkWithoutRunner(t *testing.T) {
 	cfg := DefaultToolConfig()
 	cfg.Enabled = []string{SpawnAgentToolName}
 	manager, err := NewToolManager(&cfg, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// spawn_agent is registered but the host has not wired a runner. wait/list
 	// remain usable for the shared child registry; start/resume deny per tool.
 	authority := captureBindingAuthority(t, manager.Registry, "runnerless", []string{SpawnAgentToolName, WaitAgentToolName, ContinueAgentToolName, CancelAgentToolName, ListAgentsToolName})

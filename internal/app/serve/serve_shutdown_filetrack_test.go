@@ -15,6 +15,7 @@ import (
 	appruntime "github.com/term-llm/term-llm/internal/app/runtime"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/filetrack"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func installShutdownFileTrackStore(t *testing.T) (*filetrack.Store, string) {
@@ -113,28 +114,16 @@ func TestServeServerStopKeepsFileTrackingOpenForActiveHandler(t *testing.T) {
 	_, usableErr := store.ListSessionChanges(context.Background(), "shutdown-session")
 	close(release)
 
-	if err := <-recordErr; err != nil {
-		t.Fatalf("active handler failed to record during shutdown: %v", err)
-	}
-	if err := <-requestErr; err != nil {
-		t.Fatalf("request failed: %v", err)
-	}
-	if err := <-stopErr; err != nil {
-		t.Fatalf("Stop: %v", err)
-	}
-	if usableErr != nil {
-		t.Fatalf("file tracking closed while handler was active: %v", usableErr)
-	}
+	must.NoErr(t, <-recordErr, "active handler failed to record during shutdown")
+	must.NoErr(t, <-requestErr, "request failed")
+	must.NoErr(t, <-stopErr, "Stop")
+	must.NoErr(t, usableErr, "file tracking closed while handler was active")
 
 	reopened, err := filetrack.Open(path, filetrack.Options{})
-	if err != nil {
-		t.Fatalf("reopen file history: %v", err)
-	}
+	must.NoErr(t, err, "reopen file history")
 	defer reopened.Close()
 	changes, err := reopened.ListSessionChanges(context.Background(), "shutdown-session")
-	if err != nil {
-		t.Fatalf("list persisted changes: %v", err)
-	}
+	must.NoErr(t, err, "list persisted changes")
 	if len(changes) != 1 {
 		t.Fatalf("persisted changes = %d, want 1", len(changes))
 	}
@@ -154,10 +143,6 @@ func TestServeServerStopTimeoutLeavesFileTrackingOpen(t *testing.T) {
 	// Shutdown returned before the active handler exited, so its retained
 	// recorder must still be able to persist the already-applied mutation.
 	close(release)
-	if err := <-recordErr; err != nil {
-		t.Fatalf("handler failed to record after timed-out Stop: %v", err)
-	}
-	if err := <-requestErr; err != nil {
-		t.Fatalf("request failed: %v", err)
-	}
+	must.NoErr(t, <-recordErr, "handler failed to record after timed-out Stop")
+	must.NoErr(t, <-requestErr, "request failed")
 }

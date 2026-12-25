@@ -1,7 +1,6 @@
 package serve
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +17,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/mentions"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestMentionSearchAuthenticatedModelOnlyUsesFullUTF16Span(t *testing.T) {
@@ -34,9 +35,7 @@ func TestMentionSearchAuthenticatedModelOnlyUsesFullUTF16Span(t *testing.T) {
 	text := "😀 pick @m:opustail now"
 	request := mentionsearch.Request{Text: text, CursorUTF16: utf16Len("😀 pick @m:opus"), NoProject: true, WorktreeDir: "/irrelevant"}
 	handler := s.httpHandler()
-	if rr := postMentionSearch(t, handler, request, ""); rr.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated status = %d: %s", rr.Code, rr.Body)
-	}
+	webtest.Status(t, postMentionSearch(t, handler, request, ""), http.StatusUnauthorized, "unauthenticated")
 	got := mentionResponse(t, postMentionSearch(t, handler, request, "test-token"))
 	wantToken := mentionsearch.Token{StartUTF16: utf16Len("😀 pick "), EndUTF16: utf16Len("😀 pick @m:opustail"), Query: "opus"}
 	if !got.Active || !got.ModelOnly || got.Token != nil || len(got.Items) != 0 || got.ModelToken == nil || *got.ModelToken != wantToken {
@@ -63,9 +62,7 @@ func TestMentionSearchAuthenticatedModelOnlyUsesFullUTF16Span(t *testing.T) {
 func TestMentionSearchLooseModelsAreAdditiveAndSurviveFileFailure(t *testing.T) {
 	t.Setenv("TERM_LLM_AT_MENTIONS", "1")
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "corp-notes.txt"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "corp-notes.txt"), nil, 0o644))
 	for _, test := range []struct {
 		name   string
 		rootFn func() (string, error)
@@ -205,28 +202,20 @@ func mentionTestRequest(text string) mentionsearch.Request {
 func postMentionSearch(t *testing.T, handler http.Handler, req mentionsearch.Request, token string) *httptest.ResponseRecorder {
 	t.Helper()
 	body, err := json.Marshal(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := httptest.NewRequest(http.MethodPost, "/v1/mentions/search", bytes.NewReader(body))
-	r.Header.Set("Content-Type", "application/json")
+	must.NoErr(t, err)
+	r := webtest.JSON(http.MethodPost, "/v1/mentions/search", string(body))
 	if token != "" {
 		r.Header.Set("Authorization", "Bearer "+token)
 	}
-	rr := httptest.NewRecorder()
-	handler.ServeHTTP(rr, r)
+	rr := webtest.Serve(handler.ServeHTTP, r)
 	return rr
 }
 
 func mentionResponse(t *testing.T, rr *httptest.ResponseRecorder) mentionsearch.Response {
 	t.Helper()
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d: %s", rr.Code, rr.Body)
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	var got mentionsearch.Response
-	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &got))
 	return got
 }
 

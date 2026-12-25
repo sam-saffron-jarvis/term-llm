@@ -10,6 +10,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 type colabRoundTripFunc func(*http.Request) (*http.Response, error)
@@ -25,38 +28,26 @@ func colabTestTokenJSON(t *testing.T, refreshTok string) string {
 		"client_id":     "764086051850-colab-test.apps.googleusercontent.com",
 		"client_secret": "colab-test-secret",
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(b)
 }
 
 func TestColabTemplateConfigAllowlistAndUserSwitchReapproval(t *testing.T) {
 	rawTemplate, err := os.ReadFile(filepath.Join("..", "..", "..", "examples", "proxy", "colab.yaml"))
-	if err != nil {
-		t.Fatalf("read examples/proxy/colab.yaml: %v", err)
-	}
+	must.NoErr(t, err, "read examples/proxy/colab.yaml")
 	dir := t.TempDir()
 	tokenFile := filepath.Join(dir, "colab-token.json")
-	if err := os.WriteFile(tokenFile, []byte(colabTestTokenJSON(t, "1//user-one")), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(tokenFile, []byte(colabTestTokenJSON(t, "1//user-one")), 0600))
 	cfgYAML := strings.ReplaceAll(string(rawTemplate), "/run/secrets/colab-token.json", tokenFile)
 	cfgPath := filepath.Join(dir, "colab.yaml")
-	if err := os.WriteFile(cfgPath, []byte(cfgYAML), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(cfgPath, []byte(cfgYAML), 0600))
 
 	initial := testService(t)
 	opts := initial.opts
-	if err := initial.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initial.Close())
 	opts.ConfigFile = cfgPath
 	s, err := Open(opts)
-	if err != nil {
-		t.Fatalf("open proxy with examples/proxy/colab.yaml: %v", err)
-	}
+	must.NoErr(t, err, "open proxy with examples/proxy/colab.yaml")
 	defer s.Close()
 
 	var tokenCalls, colabCalls atomic.Int32
@@ -106,8 +97,7 @@ func TestColabTemplateConfigAllowlistAndUserSwitchReapproval(t *testing.T) {
 		for k, v := range headers {
 			req.Header.Set(k, v)
 		}
-		rr := httptest.NewRecorder()
-		s.ServeHTTP(rr, req)
+		rr := webtest.Serve(s.ServeHTTP, req)
 		return rr
 	}
 
@@ -166,23 +156,15 @@ func TestColabTemplateConfigAllowlistAndUserSwitchReapproval(t *testing.T) {
 	}
 
 	// Switching Google users (same client_id, different refresh_token) must revoke existing grant on reload.
-	if err := os.WriteFile(tokenFile, []byte(colabTestTokenJSON(t, "1//user-two")), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(tokenFile, []byte(colabTestTokenJSON(t, "1//user-two")), 0600))
 	cookie, csrf := loginAdmin(t, s)
-	if rr := adminRequest(s, "POST", "reload", nil, cookie, csrf); rr.Code != 200 {
-		t.Fatalf("reload after user switch: %d %s", rr.Code, rr.Body.String())
-	}
-	if rr := send("GET", "/tun/m/ccu-info?authuser=0", nil); rr.Code != 401 {
-		t.Fatalf("old grant survived Google user switch: code=%d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, adminRequest(s, "POST", "reload", nil, cookie, csrf), 200, "reload after user switch")
+	webtest.Status(t, send("GET", "/tun/m/ccu-info?authuser=0", nil), 401, "old grant survived Google user switch")
 }
 
 func TestColabImportMergeWithStoredSecret(t *testing.T) {
 	rawTemplate, err := os.ReadFile(filepath.Join("..", "..", "..", "examples", "proxy", "colab.yaml"))
-	if err != nil {
-		t.Fatalf("read examples/proxy/colab.yaml: %v", err)
-	}
+	must.NoErr(t, err, "read examples/proxy/colab.yaml")
 	storedYAML := strings.ReplaceAll(string(rawTemplate), "file: /run/secrets/colab-token.json", "stored: colab-oauth")
 
 	s := testService(t)
@@ -195,9 +177,7 @@ func TestColabImportMergeWithStoredSecret(t *testing.T) {
 		t.Fatalf("store secret: %d %s", rr.Code, rr.Body.String())
 	}
 	_, apply := previewImport(t, s, cookie, csrf, "merge", storedYAML)
-	if rr := adminRequest(s, "POST", "import", apply, cookie, csrf); rr.Code != 200 {
-		t.Fatalf("merge colab template: %d %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, adminRequest(s, "POST", "import", apply, cookie, csrf), 200, "merge colab template")
 	if s.snap.exchanges["colab"] == nil || len(s.snap.routes) != 1 || s.snap.routes[0].LocalPrefix != "/colab/" {
 		t.Fatalf("unexpected imported colab snapshot: routes=%d exchanges=%d", len(s.snap.routes), len(s.snap.exchanges))
 	}

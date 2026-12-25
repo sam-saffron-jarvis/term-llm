@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/term-llm/term-llm/internal/proxyclient"
 	"io"
 	"net/http"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/openaiapi"
 	"github.com/term-llm/term-llm/internal/providerhttp"
+	"github.com/term-llm/term-llm/internal/proxyclient"
 )
 
 const openaiEmbedTimeout = 2 * time.Minute
@@ -26,12 +26,6 @@ type OpenAIProvider struct {
 	model    string
 	endpoint openaiapi.Endpoint
 	client   *http.Client
-}
-
-// NewOpenAIProvider uses the OPENAI_BASE_URL/OPENAI_ORG_ID/OPENAI_PROJECT_ID
-// environment, falling back to the public API root.
-func NewOpenAIProvider(apiKey string) *OpenAIProvider {
-	return NewOpenAIProviderWithEndpoint(apiKey, openaiapi.Resolve(openaiapi.Endpoint{}))
 }
 
 // NewOpenAIProviderWithEndpoint uses an already-resolved endpoint.

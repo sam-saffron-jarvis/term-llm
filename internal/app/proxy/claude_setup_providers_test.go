@@ -7,6 +7,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestNativeSetupProviderSeparation(t *testing.T) {
@@ -30,11 +33,8 @@ func TestNativeSetupProviderSeparation(t *testing.T) {
 	req := httptest.NewRequest("GET", agy.URL+claudeProxyProvider.discovery, nil)
 	req.URL.Scheme, req.URL.Host = "", ""
 	req.Header.Set("Authorization", "Bearer "+agy.Token)
-	w := httptest.NewRecorder()
-	s.ServeHTTP(w, req)
-	if w.Code != 401 {
-		t.Fatalf("Antigravity grant yielded Claude discovery metadata: %d", w.Code)
-	}
+	w := webtest.Serve(s.ServeHTTP, req)
+	webtest.Status(t, w, 401, "Antigravity grant yielded Claude discovery metadata")
 	for _, tc := range []struct {
 		path   string
 		issued nativeSetupReply
@@ -78,9 +78,7 @@ func TestNativeSetupClearIsProviderScoped(t *testing.T) {
 			routes := [2]activeRoute{s.snap.routes[0], s.snap.routes[1]}
 			providers := [2]*nativeProxyProvider{claudeProxyProvider, agyProxyProvider}
 			mixed, token, err := s.store.createCaller("both providers", []string{routes[0].Name, routes[1].Name}, s.snap)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			for i, ar := range routes {
 				markNativeSetupAccountReady(t, s, ar.Account, [32]byte{byte(i + 1)})
 			}
@@ -95,9 +93,7 @@ func TestNativeSetupClearIsProviderScoped(t *testing.T) {
 				t.Fatalf("clear did not preserve other slot: %+v %v", infos, err)
 			}
 			callers, err := s.store.callers()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			for _, c := range callers {
 				switch c.ID {
 				case mixed.ID:
@@ -114,9 +110,7 @@ func TestNativeSetupClearIsProviderScoped(t *testing.T) {
 					}
 				}
 			}
-			if _, err := s.store.authorize(token, s.snap.routes[0]); err != nil {
-				t.Fatal("mixed token no longer authorizes retained route", err)
-			}
+			must.NoErr(t, must.ErrOf(s.store.authorize(token, s.snap.routes[0])), "mixed token no longer authorizes retained route")
 			for i, ar := range routes {
 				want := 0
 				if i == retained {
@@ -127,9 +121,7 @@ func TestNativeSetupClearIsProviderScoped(t *testing.T) {
 				}
 			}
 			a, err := s.store.account(routes[retained].Account)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			secret, err := claudeSharedSecret([32]byte{byte(retained + 1)}, a)
 			if err != nil || a.State != "ready" || secret.Access != "synthetic-access" {
 				t.Fatalf("other provider's shared account no longer works: %v", err)
@@ -141,15 +133,9 @@ func TestNativeSetupClearIsProviderScoped(t *testing.T) {
 func markNativeSetupAccountReady(t *testing.T, s *Service, name string, key [32]byte) {
 	t.Helper()
 	a, err := s.store.account(name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	next := a
 	next.Generation++
-	if err := sealNativeAccount(key, &next, claudeVaultReply{AccessToken: "synthetic-access", RefreshToken: "synthetic-refresh", Scope: claudeTestScope, ExpiresIn: 3600}, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.store.changeClaudeSharedAccount(context.Background(), a, next); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, sealNativeAccount(key, &next, claudeVaultReply{AccessToken: "synthetic-access", RefreshToken: "synthetic-refresh", Scope: claudeTestScope, ExpiresIn: 3600}, ""))
+	must.NoErr(t, s.store.changeClaudeSharedAccount(context.Background(), a, next))
 }

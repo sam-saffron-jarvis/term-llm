@@ -98,14 +98,6 @@ func latestVisibleMessageID(ctx context.Context, store session.Store, sessionID 
 	return msg.ID, nil
 }
 
-func latestDurableResponseID(messages []session.Message) string {
-	msg, ok := latestVisibleMessage(messages)
-	if !ok {
-		return ""
-	}
-	return durableResponseIDForMessageID(msg.ID)
-}
-
 type durablePreviousResponseResolution struct {
 	sessionID string
 	latestID  string

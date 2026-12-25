@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -41,9 +42,7 @@ func TestConfigCommandsPrivateWrites(t *testing.T) {
 		for _, state := range []string{"new", "public", "symlink", "hardlink"} {
 			t.Run(writer.name+"/"+state, func(t *testing.T) {
 				path, target := seedPrivateCommandConfig(t, state)
-				if err := writer.run(); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, writer.run())
 				assertPrivateCommandConfig(t, path, target, state, writer.want, !writer.reset && state != "new")
 			})
 		}
@@ -57,32 +56,20 @@ func seedPrivateCommandConfig(t *testing.T, state string) (string, string) {
 	root := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", root)
 	path, err := config.GetConfigPath()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	target := path
 	if state == "new" {
 		return path, target
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	if state == "symlink" {
 		target = filepath.Join(root, "dotfile.yaml")
-		if err := os.Symlink("../dotfile.yaml", path); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.Symlink("../dotfile.yaml", path))
 	}
-	if err := os.WriteFile(target, []byte(privateCommandConfig), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(target, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(target, []byte(privateCommandConfig), 0o644))
+	must.NoErr(t, os.Chmod(target, 0o644))
 	if state == "hardlink" {
-		if err := os.Link(target, filepath.Join(root, "unrelated.yaml")); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.Link(target, filepath.Join(root, "unrelated.yaml")))
 	}
 	return path, target
 }
@@ -90,16 +77,12 @@ func seedPrivateCommandConfig(t *testing.T, state string) (string, string) {
 func assertPrivateCommandConfig(t *testing.T, path, target, state, want string, comments bool) {
 	t.Helper()
 	info, err := os.Stat(target)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if info.Mode().Perm() != 0o600 {
 		t.Errorf("config mode = %04o, want 0600", info.Mode().Perm())
 	}
 	data, err := os.ReadFile(target)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(data), want) {
 		t.Errorf("saved config missing %q", want)
 	}
@@ -118,9 +101,7 @@ func assertPrivateCommandConfig(t *testing.T, path, target, state, want string, 
 	if state == "hardlink" {
 		unrelated := filepath.Join(filepath.Dir(filepath.Dir(path)), "unrelated.yaml")
 		info, err := os.Stat(unrelated)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		data, err := os.ReadFile(unrelated)
 		if err != nil || string(data) != privateCommandConfig || info.Mode().Perm() != 0o644 {
 			t.Errorf("unrelated hardlink modified: mode %o, read error %v", info.Mode().Perm(), err)
@@ -135,16 +116,12 @@ func TestConfigEditPrivatePermissions(t *testing.T) {
 			// The editor verifies entry hardening, then simulates an atomic save
 			// that creates a public file. Exit hardening must repair it too.
 			editor := filepath.Join(t.TempDir(), "editor")
-			if err := os.WriteFile(editor, []byte("#!/bin/sh\nexec \"$CONFIG_EDITOR_TEST_BINARY\" -test.run=^TestConfigEditorHelper$ -- \"$1\"\n"), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(editor, []byte("#!/bin/sh\nexec \"$CONFIG_EDITOR_TEST_BINARY\" -test.run=^TestConfigEditorHelper$ -- \"$1\"\n"), 0o700))
 			t.Setenv("EDITOR", editor)
 			t.Setenv("CONFIG_EDITOR_TEST_BINARY", os.Args[0])
 			t.Setenv("CONFIG_EDITOR_TARGET", target)
 			t.Setenv("GO_WANT_CONFIG_EDITOR_HELPER", "1")
-			if err := configEdit(nil, nil); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, configEdit(nil, nil))
 			assertPrivateCommandConfig(t, path, target, state, "# editor saved", state != "new")
 		})
 	}
@@ -180,9 +157,7 @@ func TestConfigEditorHelper(t *testing.T) {
 func TestConfigEditPreservesEditorFailure(t *testing.T) {
 	_, target := seedPrivateCommandConfig(t, "public")
 	editor := filepath.Join(t.TempDir(), "editor")
-	if err := os.WriteFile(editor, []byte("#!/bin/sh\nchmod 644 \"$1\"\nexit 17\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(editor, []byte("#!/bin/sh\nchmod 644 \"$1\"\nexit 17\n"), 0o700))
 	t.Setenv("EDITOR", editor)
 	err := configEdit(nil, nil)
 	var exitErr *exec.ExitError

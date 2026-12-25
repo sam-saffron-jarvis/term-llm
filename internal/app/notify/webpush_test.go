@@ -16,6 +16,7 @@ import (
 	webpush "github.com/SherClockHolmes/webpush-go"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNormalizeWebPushSubject(t *testing.T) {
@@ -43,20 +44,14 @@ func TestNormalizeWebPushSubject(t *testing.T) {
 
 func TestSendWebPushAllDelivery(t *testing.T) {
 	browserKey, err := ecdh.P256().GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatalf("generate browser key: %v", err)
-	}
+	must.NoErr(t, err, "generate browser key")
 	p256dh := base64.RawURLEncoding.EncodeToString(browserKey.PublicKey().Bytes())
 	authSecret := make([]byte, 16)
-	if _, err := rand.Read(authSecret); err != nil {
-		t.Fatalf("generate auth secret: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(rand.Read(authSecret)), "generate auth secret")
 	auth := base64.RawURLEncoding.EncodeToString(authSecret)
 
 	vapidPrivate, vapidPublic, err := webpush.GenerateVAPIDKeys()
-	if err != nil {
-		t.Fatalf("generate VAPID keys: %v", err)
-	}
+	must.NoErr(t, err, "generate VAPID keys")
 
 	tests := []struct {
 		name          string
@@ -97,19 +92,13 @@ func TestSendWebPushAllDelivery(t *testing.T) {
 
 			dbPath := filepath.Join(t.TempDir(), "sessions.db")
 			store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-			if err != nil {
-				t.Fatalf("NewStore: %v", err)
-			}
-			if err := store.SavePushSubscription(context.Background(), &session.PushSubscription{
+			must.NoErr(t, err, "NewStore")
+			must.NoErr(t, store.SavePushSubscription(context.Background(), &session.PushSubscription{
 				Endpoint:  pushServer.URL,
 				KeyP256DH: p256dh,
 				KeyAuth:   auth,
-			}); err != nil {
-				t.Fatalf("SavePushSubscription: %v", err)
-			}
-			if err := store.Close(); err != nil {
-				t.Fatalf("close store: %v", err)
-			}
+			}), "SavePushSubscription")
+			must.NoErr(t, store.Close(), "close store")
 
 			cfg := &config.Config{
 				Sessions: config.SessionsConfig{Enabled: true, Path: dbPath},
@@ -134,14 +123,10 @@ func TestSendWebPushAllDelivery(t *testing.T) {
 			}
 
 			store, err = session.NewStore(session.Config{Enabled: true, Path: dbPath})
-			if err != nil {
-				t.Fatalf("reopen store: %v", err)
-			}
+			must.NoErr(t, err, "reopen store")
 			defer store.Close()
 			subs, err := store.ListPushSubscriptions(context.Background())
-			if err != nil {
-				t.Fatalf("ListPushSubscriptions: %v", err)
-			}
+			must.NoErr(t, err, "ListPushSubscriptions")
 			if len(subs) != tt.wantRemaining {
 				t.Fatalf("remaining subscriptions = %d, want %d", len(subs), tt.wantRemaining)
 			}

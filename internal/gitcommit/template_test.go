@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 var (
@@ -114,9 +116,7 @@ func copyRepoTemplate(t *testing.T, templateDir string) string {
 func copyBareRepoTemplate(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "remote")
-	if err := os.CopyFS(dir, os.DirFS(bareRepoTemplate)); err != nil {
-		t.Fatalf("copy bare git template: %v", err)
-	}
+	must.NoErr(t, os.CopyFS(dir, os.DirFS(bareRepoTemplate)), "copy bare git template")
 	return dir
 }
 
@@ -124,20 +124,12 @@ func copyPublishTemplates(t *testing.T) (string, string) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "repo")
 	remote := filepath.Join(t.TempDir(), "remote")
-	if err := os.CopyFS(dir, os.DirFS(publishRepoTemplate)); err != nil {
-		t.Fatalf("copy publish repo template: %v", err)
-	}
-	if err := os.CopyFS(remote, os.DirFS(publishRemoteTemplate)); err != nil {
-		t.Fatalf("copy publish remote template: %v", err)
-	}
+	must.NoErr(t, os.CopyFS(dir, os.DirFS(publishRepoTemplate)), "copy publish repo template")
+	must.NoErr(t, os.CopyFS(remote, os.DirFS(publishRemoteTemplate)), "copy publish remote template")
 	cfgPath := filepath.Join(dir, ".git", "config")
 	raw, err := os.ReadFile(cfgPath)
-	if err != nil {
-		t.Fatalf("read copied git config: %v", err)
-	}
+	must.NoErr(t, err, "read copied git config")
 	updated := strings.ReplaceAll(string(raw), publishRemoteTemplate, remote)
-	if err := os.WriteFile(cfgPath, []byte(updated), 0o644); err != nil {
-		t.Fatalf("update copied git config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(cfgPath, []byte(updated), 0o644), "update copied git config")
 	return dir, remote
 }

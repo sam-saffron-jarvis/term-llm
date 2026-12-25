@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func hasThinkingDisplay(args []string) bool {
@@ -71,9 +72,7 @@ func TestClaudeBinStreamsThinkingSummariesAsProviderThinking(t *testing.T) {
 		`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"It sets the port."}}}`,
 	}
 	for _, line := range lines {
-		if err := p.handleClaudeLine(context.Background(), line, false, send, &usage, &sawText, &fallback, &handled, &thinking, false); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, p.handleClaudeLine(context.Background(), line, false, send, &usage, &sawText, &fallback, &handled, &thinking, false))
 	}
 	close(events)
 	var got []string
@@ -115,9 +114,7 @@ func TestClaudeBinRetriesWithoutThinkingDisplayWhenClaudeCodeRejectsIt(t *testin
 	}
 	for turn := 0; turn < 2; turn++ {
 		stream, err := p.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hi")}, Ephemeral: true})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for {
 			event, err := stream.Recv()
 			if errors.Is(err, io.EOF) || event.Type == core.EventDone {

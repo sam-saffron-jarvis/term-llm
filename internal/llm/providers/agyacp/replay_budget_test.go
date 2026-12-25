@@ -7,16 +7,13 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestReplayCompactsHistoricalToolsBeforeSpillingAndKeepsCurrentTurnVerbatim(t *testing.T) {
 	p := fixtureProvider(t)
-	if err := prepareRoot(p.root); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.newSessionDir(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, prepareRoot(p.root))
+	must.NoErr(t, p.newSessionDir())
 	req := core.Request{
 		SessionID: "fork-child",
 		Messages: []core.Message{
@@ -30,9 +27,7 @@ func TestReplayCompactsHistoricalToolsBeforeSpillingAndKeepsCurrentTurnVerbatim(
 	}
 
 	blocks, err := p.promptBlocks(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	text, _ := splitTextAndImages(blocks)
 	if len(text) > promptBudget {
 		t.Fatalf("replay text length = %d, exceeds promptBudget %d", len(text), promptBudget)
@@ -50,12 +45,8 @@ func TestReplayCompactsHistoricalToolsBeforeSpillingAndKeepsCurrentTurnVerbatim(
 
 func TestReplaySpillsOlderProseWhilePreservingRecentTailAndCurrentTurn(t *testing.T) {
 	p := fixtureProvider(t)
-	if err := prepareRoot(p.root); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.newSessionDir(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, prepareRoot(p.root))
+	must.NoErr(t, p.newSessionDir())
 	msgs := []core.Message{
 		{Role: core.RoleSystem, Parts: []core.Part{{Type: core.PartText, Text: "system"}}},
 		user("OLDEST_TURN_SPILLED " + strings.Repeat("a", 90_000)),
@@ -65,9 +56,7 @@ func TestReplaySpillsOlderProseWhilePreservingRecentTailAndCurrentTurn(t *testin
 		user("BRAND_NEW_FORK_PROMPT_AT_TAIL"),
 	}
 	blocks, err := p.promptBlocks(core.Request{SessionID: "fork-child", Messages: msgs})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	text, _ := splitTextAndImages(blocks)
 	if len(text) > promptBudget {
 		t.Fatalf("replay text length = %d, exceeds promptBudget %d", len(text), promptBudget)
@@ -89,9 +78,7 @@ func TestReplaySpillsOlderProseWhilePreservingRecentTailAndCurrentTurn(t *testin
 		t.Fatalf("spill count = %d (%v), want 1", len(entries), err)
 	}
 	spilled, err := os.ReadFile(filepath.Join(p.state.SessionDir, "spills", entries[0].Name()))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(spilled), "OLDEST_TURN_SPILLED") {
 		t.Fatal("spilled file missing omitted oldest turn")
 	}
@@ -99,17 +86,11 @@ func TestReplaySpillsOlderProseWhilePreservingRecentTailAndCurrentTurn(t *testin
 
 func TestSingleHugePromptPreservesHeadAndTailAndSpillsFullPrompt(t *testing.T) {
 	p := fixtureProvider(t)
-	if err := prepareRoot(p.root); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.newSessionDir(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, prepareRoot(p.root))
+	must.NoErr(t, p.newSessionDir())
 	huge := "PROMPT_START_MARKER\n" + strings.Repeat("m", 200_000) + "\nPROMPT_END_QUESTION_MARKER"
 	bounded, err := p.budgetPrompt(huge)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(bounded) > promptBudget {
 		t.Fatalf("bounded length = %d > %d", len(bounded), promptBudget)
 	}
@@ -141,12 +122,8 @@ func TestToolFreeForkAndEphemeralStillRefuseOversizedPrompts(t *testing.T) {
 
 func TestReplayStripsThoughtSigCompactsToolArgsPreservesContentPartsAndSpillMetadata(t *testing.T) {
 	p := fixtureProvider(t)
-	if err := prepareRoot(p.root); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.newSessionDir(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, prepareRoot(p.root))
+	must.NoErr(t, p.newSessionDir())
 	req := core.Request{
 		SessionID: "fork-child",
 		Messages: []core.Message{
@@ -175,9 +152,7 @@ func TestReplayStripsThoughtSigCompactsToolArgsPreservesContentPartsAndSpillMeta
 		},
 	}
 	blocks, err := p.promptBlocks(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	text, _ := splitTextAndImages(blocks)
 	if len(text) > promptBudget {
 		t.Fatalf("text length = %d > %d", len(text), promptBudget)
@@ -210,9 +185,7 @@ func TestReplayStripsThoughtSigCompactsToolArgsPreservesContentPartsAndSpillMeta
 	}
 	many = append(many, user("FINAL_QUESTION"))
 	blocks2, err := p.promptBlocks(core.Request{SessionID: "fork-child", Messages: many})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	text2, _ := splitTextAndImages(blocks2)
 	if len(text2) > promptBudget {
 		t.Fatalf("text2 length = %d > %d", len(text2), promptBudget)

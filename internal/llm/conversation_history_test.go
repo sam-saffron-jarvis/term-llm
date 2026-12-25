@@ -18,6 +18,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
 	"github.com/term-llm/term-llm/internal/openaiapi"
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type finishingTool struct{ *testutil.MockTool }
@@ -53,9 +54,7 @@ func TestEnginePromptsAreNotHistory(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := testutil.NewConversation(t, core.Capabilities{ToolCalls: true, InlineToolLoop: tc.inline})
-			if err := c.RegisterTool(tc.tool(c)); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, c.RegisterTool(tc.tool(c)))
 			c.Request.MaxTurns = tc.maxTurns
 			call := core.ToolCall{ID: "call", Name: "work", Arguments: json.RawMessage(`{}`)}
 			c.Provider.AddTurn(mockprovider.MockTurn{ToolCalls: []core.ToolCall{call}, InlineTools: tc.inline}).AddTextResponse("one").AddTextResponse("two")
@@ -231,9 +230,7 @@ func TestResponsesContinuationAfterUnfinishedTurn(t *testing.T) {
 			c.reply = tc.reply
 			c.Request.Messages = append(c.Request.Messages, core.UserText("second"))
 			stream, err := c.Stream(ctx, c.Request)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Close()
 			for err == nil {
 				var event core.Event

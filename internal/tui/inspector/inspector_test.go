@@ -35,7 +35,7 @@ func TestNew(t *testing.T) {
 		},
 	}
 
-	m := New(messages, 80, 24, ui.DefaultStyles())
+	m := NewWithConfig(messages, 80, 24, ui.DefaultStyles(), nil, nil)
 
 	if m == nil {
 		t.Fatal("New returned nil")
@@ -90,7 +90,7 @@ func TestScrolling(t *testing.T) {
 		},
 	}
 
-	m := New(messages, 80, 24, ui.DefaultStyles())
+	m := NewWithConfig(messages, 80, 24, ui.DefaultStyles(), nil, nil)
 
 	// Should start at top
 	if m.scrollY != 0 {
@@ -135,7 +135,7 @@ func TestQuit(t *testing.T) {
 		},
 	}
 
-	m := New(messages, 80, 24, ui.DefaultStyles())
+	m := NewWithConfig(messages, 80, 24, ui.DefaultStyles(), nil, nil)
 
 	// Test q key
 	_, cmd := m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
@@ -163,7 +163,7 @@ func TestView(t *testing.T) {
 		},
 	}
 
-	m := New(messages, 80, 24, ui.DefaultStyles())
+	m := NewWithConfig(messages, 80, 24, ui.DefaultStyles(), nil, nil)
 	view := m.View().Content
 
 	if view == "" {
@@ -355,7 +355,7 @@ func TestViewMarksCompactionBoundaryBeforePlainActiveMessage(t *testing.T) {
 }
 
 func TestView_EnablesMouseModeForWheelScroll(t *testing.T) {
-	m := New(nil, 80, 24, ui.DefaultStyles())
+	m := NewWithConfig(nil, 80, 24, ui.DefaultStyles(), nil, nil)
 	view := m.View()
 
 	if view.MouseMode != tea.MouseModeCellMotion {
@@ -479,7 +479,7 @@ func TestNewWithConfigNil(t *testing.T) {
 		},
 	}
 
-	// Test with nil config - should work like NewWithStore
+	// Test with nil config
 	m := NewWithConfig(messages, 80, 24, ui.DefaultStyles(), nil, nil)
 
 	if m == nil {
@@ -592,7 +592,7 @@ func TestViewWithReasoningSummary(t *testing.T) {
 		Sequence:    0,
 	}}
 
-	m := New(messages, 100, 24, ui.DefaultStyles())
+	m := NewWithConfig(messages, 100, 24, ui.DefaultStyles(), nil, nil)
 	view := ui.StripANSI(m.View().Content)
 	if !contains(view, "Thought: Inspecting files") {
 		t.Fatalf("inspector should include reasoning summary header, got:\n%s", view)
@@ -621,7 +621,7 @@ func TestViewWithReasoningRawVisibleByDefault(t *testing.T) {
 		Sequence:    0,
 	}}
 
-	m := New(messages, 100, 24, ui.DefaultStyles())
+	m := NewWithConfig(messages, 100, 24, ui.DefaultStyles(), nil, nil)
 	view := ui.StripANSI(m.View().Content)
 	if !contains(view, "Thinking...") {
 		t.Fatalf("inspector should include raw reasoning header by default, got:\n%s", view)
@@ -653,7 +653,7 @@ func TestViewWithReasoningUnknownVisibleInInspector(t *testing.T) {
 		Sequence:    0,
 	}}
 
-	m := New(messages, 100, 24, ui.DefaultStyles())
+	m := NewWithConfig(messages, 100, 24, ui.DefaultStyles(), nil, nil)
 	view := ui.StripANSI(m.View().Content)
 	if !contains(view, "Thinking...") || !contains(view, "provider thought without classification") {
 		t.Fatalf("inspector should include non-encrypted reasoning even when kind is unknown, got:\n%s", view)
@@ -676,7 +676,7 @@ func TestViewWithReasoningEncryptedHidden(t *testing.T) {
 		Sequence:    0,
 	}}
 
-	m := New(messages, 100, 24, ui.DefaultStyles())
+	m := NewWithConfig(messages, 100, 24, ui.DefaultStyles(), nil, nil)
 	view := ui.StripANSI(m.View().Content)
 	if contains(view, "encrypted thought plaintext should not appear") || contains(view, "Thinking...") {
 		t.Fatalf("inspector should hide encrypted reasoning, got:\n%s", view)
@@ -703,7 +703,7 @@ func TestViewWithReasoningRawUsesProviderTitle(t *testing.T) {
 		Sequence:    0,
 	}}
 
-	m := New(messages, 100, 24, ui.DefaultStyles())
+	m := NewWithConfig(messages, 100, 24, ui.DefaultStyles(), nil, nil)
 	view := ui.StripANSI(m.View().Content)
 	if !contains(view, "Thought: Exploring options") {
 		t.Fatalf("inspector should include provider raw reasoning title, got:\n%s", view)
@@ -731,7 +731,7 @@ func TestViewWithReasoningSummaryWrapsLongThoughtText(t *testing.T) {
 		Sequence:    0,
 	}}
 
-	m := New(messages, 62, 24, ui.DefaultStyles())
+	m := NewWithConfig(messages, 62, 24, ui.DefaultStyles(), nil, nil)
 	view := ui.StripANSI(m.View().Content)
 	if !contains(view, "right edge") || !contains(view, "terminal viewport") {
 		t.Fatalf("expected wrapped reasoning body to remain visible, got:\n%s", view)

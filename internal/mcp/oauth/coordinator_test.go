@@ -19,6 +19,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"golang.org/x/oauth2"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCoordinatorUsesSDKAuthorizationAndPersistsSession(t *testing.T) {
@@ -91,13 +93,9 @@ func TestCoordinatorUsesSDKAuthorizationAndPersistsSession(t *testing.T) {
 	store := NewFileStore(t.TempDir() + "/mcp_oauth.json")
 	coordinator := NewCoordinator(store)
 	flow, err := coordinator.Start(t.Context(), server.URL+"/resource", Options{HTTPClient: server.Client(), Scopes: []string{"configured"}}, "http://127.0.0.1/callback", false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	authorizeURL, err := url.Parse(flow.AuthorizationURL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	state := authorizeURL.Query().Get("state")
 	challenge := authorizeURL.Query().Get("code_challenge")
 	if state == "" || challenge == "" || authorizeURL.Query().Get("code_challenge_method") != "S256" {
@@ -116,9 +114,7 @@ func TestCoordinatorUsesSDKAuthorizationAndPersistsSession(t *testing.T) {
 		t.Fatalf("callback accepted = %v, id = %q", ok, id)
 	}
 	completed, err := coordinator.Wait(t.Context(), flow.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if completed.State != FlowSucceeded {
 		t.Fatalf("flow state = %s, error = %s", completed.State, completed.Error)
 	}
@@ -134,9 +130,7 @@ func TestCoordinatorUsesSDKAuthorizationAndPersistsSession(t *testing.T) {
 	// InitialTokenSource hook without another registration or browser flow.
 	restarted := NewCoordinator(store)
 	handler, err := restarted.Handler(server.URL+"/resource", Options{HTTPClient: server.Client()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	source, err := handler.TokenSource(t.Context())
 	if err != nil || source == nil {
 		t.Fatalf("restored TokenSource = %v, err = %v", source, err)
@@ -148,9 +142,7 @@ func TestCoordinatorUsesSDKAuthorizationAndPersistsSession(t *testing.T) {
 	if registrations.Load() != 1 {
 		t.Fatalf("registrations after restart = %d, want 1", registrations.Load())
 	}
-	if err := restarted.Logout(t.Context(), server.URL+"/resource", false); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, restarted.Logout(t.Context(), server.URL+"/resource", false))
 	if revocations.Load() != 1 {
 		t.Fatalf("revocations = %d, want 1", revocations.Load())
 	}
@@ -217,14 +209,10 @@ func TestCoordinatorDefaultsToAllAdvertisedScopes(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			coordinator := NewCoordinator(NewFileStore(t.TempDir() + "/oauth.json"))
 			flow, err := coordinator.Start(t.Context(), server.URL+"/resource", test.options, "http://127.0.0.1/callback", false)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer coordinator.Cancel(server.URL+"/resource", flow.ID)
 			authorizeURL, err := url.Parse(flow.AuthorizationURL)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			got := strings.Fields(authorizeURL.Query().Get("scope"))
 			for _, scope := range test.wantScopes {
 				if !containsString(got, scope) {
@@ -261,9 +249,7 @@ func TestConcurrentCoordinatorsAdoptRotatedRefresh(t *testing.T) {
 			Token:  &oauth2.Token{AccessToken: "expired", RefreshToken: "original-refresh", Expiry: time.Now().Add(-time.Hour)},
 		}, nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	coordinators := []*Coordinator{NewCoordinator(store), NewCoordinator(NewFileStore(store.Path()))}
 	var wg sync.WaitGroup
@@ -291,17 +277,13 @@ func TestConcurrentCoordinatorsAdoptRotatedRefresh(t *testing.T) {
 	wg.Wait()
 	close(errs)
 	for err := range errs {
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	if refreshes.Load() != 1 {
 		t.Fatalf("refresh requests = %d, want 1", refreshes.Load())
 	}
 	stored, err := store.Load(endpoint)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if stored.Token.RefreshToken != "rotated-refresh" {
 		t.Fatalf("stored refresh token = %q", stored.Token.RefreshToken)
 	}
@@ -340,21 +322,13 @@ func TestRefreshSendsResourceIndicatorAndKeepsUnrotatedRefreshToken(t *testing.T
 			Token: &oauth2.Token{AccessToken: "expired", RefreshToken: "original-refresh", Expiry: time.Now().Add(-time.Hour)},
 		}, nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	handler, err := NewCoordinator(store).Handler(endpoint, Options{HTTPClient: server.Client()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	source, err := handler.TokenSource(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	token, err := source.Token()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if token.AccessToken != "fresh-access" || token.RefreshToken != "original-refresh" {
 		t.Fatalf("token = %+v, want fresh access with retained refresh token", token)
 	}
@@ -378,9 +352,7 @@ func TestRefreshSendsResourceIndicatorAndKeepsUnrotatedRefreshToken(t *testing.T
 		t.Fatalf("refresh request carried redirect_uri: %v", *sent)
 	}
 	stored, err := store.Load(endpoint)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if stored.Token.AccessToken != "fresh-access" || stored.Token.RefreshToken != "original-refresh" {
 		t.Fatalf("stored token = %+v", stored.Token)
 	}
@@ -466,19 +438,13 @@ func TestInteractiveStartHonorsStoredClientRedirectCompatibility(t *testing.T) {
 					Token: &oauth2.Token{AccessToken: "expired", Expiry: time.Now().Add(-time.Hour)},
 				}, nil
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			coordinator := NewCoordinator(store)
 			flow, err := coordinator.Start(t.Context(), endpoint, Options{HTTPClient: server.Client()}, tt.newRedirect, false)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer coordinator.Cancel(endpoint, flow.ID)
 			authorizeURL, err := url.Parse(flow.AuthorizationURL)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if got := authorizeURL.Query().Get("client_id"); got != tt.wantClientID {
 				t.Fatalf("client_id = %q, want %q", got, tt.wantClientID)
 			}
@@ -546,9 +512,7 @@ func TestBackgroundAuthorizeChallenge(t *testing.T) {
 			defer server.Close()
 			coordinator := NewCoordinator(NewFileStore(t.TempDir() + "/oauth.json"))
 			handler, err := coordinator.Handler(server.URL+"/mcp", Options{HTTPClient: server.Client()})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			body := &closeTrackingBody{}
 			resp := &http.Response{StatusCode: tc.status, Header: http.Header{"Www-Authenticate": []string{tc.challenge}}, Body: body}
 			req := httptest.NewRequest(http.MethodPost, server.URL+"/mcp", nil)
@@ -590,23 +554,15 @@ func TestBackgroundAuthorizeInvalidatesOnlyRejectedStoredToken(t *testing.T) {
 			endpoint := "https://example.test/mcp"
 			store := NewFileStore(t.TempDir() + "/oauth.json")
 			if !tc.noGrant {
-				_, err := store.Update(endpoint, func(*Session) (*Session, error) {
+				must.NoErr(t, must.ErrOf(store.Update(endpoint, func(*Session) (*Session, error) {
 					return &Session{Endpoint: endpoint, Config: OAuth2Config{ClientID: "client"}, Token: &oauth2.Token{AccessToken: "stored", RefreshToken: tc.refresh, Expiry: time.Now().Add(time.Hour)}}, nil
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
+				})))
 			}
 			coordinator := NewCoordinator(store)
 			handler, err := coordinator.Handler(endpoint, Options{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if tc.rotate {
-				_, err := store.Update(endpoint, func(current *Session) (*Session, error) { current.Token.AccessToken = "rotated"; return current, nil })
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(store.Update(endpoint, func(current *Session) (*Session, error) { current.Token.AccessToken = "rotated"; return current, nil })))
 			}
 			before, _ := store.Load(endpoint)
 			req := httptest.NewRequest(http.MethodPost, endpoint, nil)
@@ -632,9 +588,7 @@ func TestBackgroundAuthorizeInvalidatesOnlyRejectedStoredToken(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if tc.wantState == AuthSignedIn {
 				if after.Version != before.Version || !after.Token.Expiry.Equal(before.Token.Expiry) || after.Token.AccessToken != before.Token.AccessToken {
 					t.Error("unrelated grant was changed")
@@ -671,23 +625,17 @@ func TestRejectedStoredTokenAllowsNonForcedStart(t *testing.T) {
 	_, err := store.Update(endpoint, func(*Session) (*Session, error) {
 		return &Session{Endpoint: endpoint, Issuer: server.URL, Config: OAuth2Config{ClientID: "client", RedirectURL: "http://127.0.0.1/callback"}, Token: &oauth2.Token{AccessToken: "stored", Expiry: time.Now().Add(time.Hour)}}, nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	coordinator := NewCoordinator(store)
 	handler, err := coordinator.Handler(endpoint, Options{HTTPClient: server.Client()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req := httptest.NewRequest(http.MethodPost, endpoint, nil)
 	req.Header.Set("Authorization", "Bearer stored")
 	if err := handler.Authorize(t.Context(), req, &http.Response{StatusCode: http.StatusUnauthorized, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(""))}); !errors.Is(err, ErrAuthenticationRequired) {
 		t.Fatal(err)
 	}
 	flow, err := coordinator.Start(t.Context(), endpoint, Options{HTTPClient: server.Client()}, "http://127.0.0.1/callback", false)
-	if err != nil {
-		t.Fatalf("non-forced Start after rejection: %v", err)
-	}
+	must.NoErr(t, err, "non-forced Start after rejection")
 	defer coordinator.Cancel(endpoint, flow.ID)
 	if flow.State != FlowPending || flow.AuthorizationURL == "" {
 		t.Fatal("sign-in did not proceed")
@@ -704,9 +652,7 @@ func TestBackgroundAuthorizeResponseBody(t *testing.T) {
 			}()
 			coordinator := NewCoordinator(NewFileStore(t.TempDir() + "/oauth.json"))
 			handler, err := coordinator.Handler("https://example.test/mcp", Options{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			resp := &http.Response{StatusCode: http.StatusUnauthorized, Header: make(http.Header)}
 			body := &closeTrackingBody{reader: strings.NewReader(strings.Repeat("x", 8192))}
 			if name == "large" {
@@ -726,9 +672,7 @@ func TestAuthStatusGrantRevisionTracksStoreUpdates(t *testing.T) {
 	endpoint := "https://example.test/mcp"
 	store := NewFileStore(t.TempDir() + "/oauth.json")
 	_, err := store.Update(endpoint, func(*Session) (*Session, error) { return testSession(endpoint), nil })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	coordinator := NewCoordinator(store)
 	before := coordinator.Status(endpoint)
 	if before.GrantRevision == "" || before.GrantRevision != coordinator.Status(endpoint).GrantRevision {
@@ -738,17 +682,13 @@ func TestAuthStatusGrantRevisionTracksStoreUpdates(t *testing.T) {
 		current.Config.Scopes = []string{"read", "write"}
 		return current, nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	after := coordinator.Status(endpoint)
 	if before.GrantRevision == after.GrantRevision || !before.ExpiresAt.Equal(after.ExpiresAt) {
 		t.Fatal("grant update with unchanged expiry did not change revision")
 	}
 	data, err := json.Marshal(after)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Contains(string(data), after.GrantRevision) {
 		t.Fatal("internal grant revision was serialized")
 	}

@@ -628,12 +628,6 @@ func responseRunRecoveryEventMatches(ev responseRunRecoveryEvent, event, key, va
 	return stringValue(ev.Payload[key]) == value
 }
 
-func (r *responseRun) resolveRecoveryEvent(event, key, value string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.removeRecoveryEventLocked(event, key, value)
-}
-
 func (r *responseRun) removeRecoveryEventLocked(event, key, value string) {
 	kept := r.recoveryEvents[:0]
 	for _, ev := range r.recoveryEvents {
@@ -647,14 +641,6 @@ func (r *responseRun) removeRecoveryEventLocked(event, key, value string) {
 	}
 	r.recoveryEvents = kept
 	r.foldActiveLocked(r.activeTimeNow())
-}
-
-func (r *responseRun) resolveAskUserRecovery(callID string) {
-	r.resolveRecoveryEvent("response.ask_user.prompt", "call_id", strings.TrimSpace(callID))
-}
-
-func (r *responseRun) resolveApprovalRecovery(approvalID string) {
-	r.resolveRecoveryEvent("response.approval.prompt", "approval_id", strings.TrimSpace(approvalID))
 }
 
 func (r *responseRun) hasPendingInteraction(kind, id string) bool {

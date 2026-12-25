@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // An ask whose user message was never stored must not reach the model: the
@@ -25,31 +26,17 @@ func TestAskStopsWhenUserMessageIsNotPersisted(t *testing.T) {
 	t.Chdir(t.TempDir())
 	path := seedAskSessionDB(t, filepath.Join(t.TempDir(), "sessions.db"))
 	configDir := filepath.Join(home, "term-llm")
-	if err := os.MkdirAll(configDir, 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0700))
 	data := fmt.Sprintf("default_provider: mock\nproviders:\n  mock:\n    model: mock-model\nsessions:\n  enabled: true\n  path: %q\nskills:\n  enabled: false\n", path)
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(data), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(data), 0600))
 
 	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, store.Close())
 	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`CREATE TRIGGER reject_user_rows BEFORE INSERT ON messages WHEN NEW.role = 'user' BEGIN SELECT RAISE(ABORT,'injected user row failure'); END`); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(db.Exec(`CREATE TRIGGER reject_user_rows BEFORE INSERT ON messages WHEN NEW.role = 'user' BEGIN SELECT RAISE(ABORT,'injected user row failure'); END`)))
+	must.NoErr(t, db.Close())
 
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("an answer for a lost turn")
 	var output bytes.Buffer
@@ -65,14 +52,10 @@ func TestAskStopsWhenUserMessageIsNotPersisted(t *testing.T) {
 		t.Errorf("ask reported success although its user message was not stored\n%s", &output)
 	}
 	store, err = session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	listed, err := store.List(context.Background(), session.ListOptions{Limit: 10})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, sess := range listed {
 		if sess.UserTurns != 0 {
 			t.Errorf("session %s user turns = %d, want 0 for an unstored user message", sess.ID, sess.UserTurns)

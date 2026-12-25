@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestProxyClassificationSelectionDoesNotBindSameNamedInferenceAlias(t *testing.T) {
@@ -56,9 +58,7 @@ func TestProxyClassifierDefaultRequiresExplicitSettingAndBoundRoute(t *testing.T
 				t.Fatalf("default classifier = %q, %v; want %q", p.Type, err, tc.want)
 			}
 			p, err = cfg.Classify.ResolveProvider("openai")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			endpoint, token, managed, err := p.ProxyConnection()
 			if err != nil || managed != tc.bound || tc.bound && (endpoint != root+"/decisions" || token != familyProxyToken) {
 				t.Errorf("Decisions binding: endpoint %q, managed = %v, err = %v", endpoint, managed, err)

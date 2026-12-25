@@ -3,25 +3,20 @@ package tools
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func newWatchToolStore(t *testing.T, parent string) *session.SQLiteStore {
 	t.Helper()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { store.Close() })
-	if err := store.Create(context.Background(), &session.Session{ID: parent, Provider: "test", Model: "test", Origin: session.OriginWeb, Status: session.StatusActive, CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	store := sessiontest.New(t)
+	must.NoErr(t, store.Create(context.Background(), &session.Session{ID: parent, Provider: "test", Model: "test", Origin: session.OriginWeb, Status: session.StatusActive, CreatedAt: time.Now(), UpdatedAt: time.Now()}))
 	return store
 }
 
@@ -56,9 +51,7 @@ func TestWaitAgentWatchRegistersExactWatchAndReportsReadiness(t *testing.T) {
 		{ID: "child-a", ParentSessionID: "parent", AgentName: "developer", RunGeneration: 3, Status: "running", OwnerInstanceID: "remote:1:1", UpdatedAt: time.Now()},
 		{ID: "child-b", ParentSessionID: "parent", AgentName: "developer", RunGeneration: 2, Status: "running", OwnerInstanceID: "remote:1:1", UpdatedAt: time.Now()},
 	} {
-		if err := store.PutAgentRun(ctx, row); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.PutAgentRun(ctx, row))
 	}
 	tool := newWatchTool(t, store)
 	wait := &agentControlTool{name: WaitAgentToolName, spawn: tool}
@@ -100,13 +93,9 @@ func TestWaitAgentWatchRegistersExactWatchAndReportsReadiness(t *testing.T) {
 	}
 	// Any resolves on A while unrelated sibling B keeps running.
 	rowA, err := store.GetAgentRun(ctx, "child-a")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rowA.Status, rowA.StopReason, rowA.UpdatedAt = "completed", "completed", time.Now()
-	if err := store.PutAgentRun(ctx, rowA); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(ctx, rowA))
 	wake, err := PendingAgentWake(ctx, store, "parent")
 	if err != nil || len(wake.Events) != 1 || wake.Events[0].ID != "child-a" || wake.Barrier || len(wake.Watches) != 1 || wake.Watches[0].Claim.WatchID != watchID {
 		t.Fatalf("pending watch wake = %+v err=%v", wake, err)
@@ -115,22 +104,16 @@ func TestWaitAgentWatchRegistersExactWatchAndReportsReadiness(t *testing.T) {
 	if !strings.Contains(msg, watchID) || !strings.Contains(msg, "keep this") || !strings.Contains(msg, `"return_when":"any"`) {
 		t.Fatalf("watch lifecycle notice lacks compact metadata: %s", msg)
 	}
-	if err := AcknowledgeAgentWake(ctx, store, "parent", wake.Events, AgentWatchClaims(wake.Watches)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, AcknowledgeAgentWake(ctx, store, "parent", wake.Events, AgentWatchClaims(wake.Watches)))
 	watches, err = store.ListAgentWatches(ctx, "parent")
 	if err != nil || len(watches) != 1 || watches[0].State != session.AgentWatchStateNotified || watches[0].NotifiedAt.IsZero() {
 		t.Fatalf("acknowledged watch = %+v err=%v", watches, err)
 	}
 	// B later completes into the barrier without reviving the satisfied watch.
 	rowB, err := store.GetAgentRun(ctx, "child-b")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rowB.Status, rowB.StopReason, rowB.UpdatedAt = "completed", "completed", time.Now()
-	if err := store.PutAgentRun(ctx, rowB); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(ctx, rowB))
 	wake, err = PendingAgentWake(ctx, store, "parent")
 	if err != nil || !wake.Barrier || len(wake.Events) != 1 || wake.Events[0].ID != "child-b" || len(wake.Watches) != 0 {
 		t.Fatalf("later barrier wake = %+v err=%v", wake, err)
@@ -140,9 +123,7 @@ func TestWaitAgentWatchRegistersExactWatchAndReportsReadiness(t *testing.T) {
 func TestWaitAgentWatchSettledDoesNotInstructYield(t *testing.T) {
 	store := newWatchToolStore(t, "parent")
 	ctx := ContextWithAgentWatchHost(core.ContextWithSessionID(context.Background(), "parent"))
-	if err := store.PutAgentRun(ctx, session.AgentRun{ID: "collected-child", ParentSessionID: "parent", AgentName: "developer", RunGeneration: 1, Status: "completed", StopReason: "completed", CollectedAt: time.Now(), OwnerInstanceID: "remote:1:1", UpdatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(ctx, session.AgentRun{ID: "collected-child", ParentSessionID: "parent", AgentName: "developer", RunGeneration: 1, Status: "completed", StopReason: "completed", CollectedAt: time.Now(), OwnerInstanceID: "remote:1:1", UpdatedAt: time.Now()}))
 	tool := newWatchTool(t, store)
 	wait := &agentControlTool{name: WaitAgentToolName, spawn: tool}
 	result := watchResult(t, lifecycleCall(t, wait, ctx, `{"agent_ids":["collected-child"],"mode":"watch","return_when":"any"}`))
@@ -166,9 +147,7 @@ func TestWaitAgentWatchFailFastCoalescesAndRetiresStaleWatches(t *testing.T) {
 		{ID: "failed-child", ParentSessionID: "parent", AgentName: "developer", RunGeneration: 1, Status: "failed", StopReason: "error", OwnerInstanceID: "remote:1:1", UpdatedAt: time.Now()},
 		{ID: "running-child", ParentSessionID: "parent", AgentName: "developer", RunGeneration: 1, Status: "running", OwnerInstanceID: "remote:1:1", UpdatedAt: time.Now()},
 	} {
-		if err := store.PutAgentRun(ctx, row); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.PutAgentRun(ctx, row))
 	}
 	tool := newWatchTool(t, store)
 	wait := &agentControlTool{name: WaitAgentToolName, spawn: tool}
@@ -181,32 +160,22 @@ func TestWaitAgentWatchFailFastCoalescesAndRetiresStaleWatches(t *testing.T) {
 	if err != nil || wake.Barrier || len(wake.Events) != 1 || wake.Events[0].ID != "failed-child" || len(wake.Watches) != 1 || wake.Watches[0].Claim.WatchID != watchID {
 		t.Fatalf("fail-fast wake = %+v err=%v", wake, err)
 	}
-	if err := AcknowledgeAgentWake(ctx, store, "parent", wake.Events, AgentWatchClaims(wake.Watches)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, AcknowledgeAgentWake(ctx, store, "parent", wake.Events, AgentWatchClaims(wake.Watches)))
 	// A stale target generation retires the whole pending watch instead of
 	// allowing a later completion to wake for an old registration.
 	row := session.AgentRun{ID: "advanced-child", ParentSessionID: "parent", AgentName: "developer", RunGeneration: 1, Status: "running", OwnerInstanceID: "remote:1:1", UpdatedAt: time.Now()}
-	if err := store.PutAgentRun(ctx, row); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(ctx, row))
 	stale := watchResult(t, lifecycleCall(t, wait, ctx, `{"agent_ids":["advanced-child"],"mode":"watch"}`))
 	staleID := stale["watch_id"].(string)
 	row.RunGeneration, row.Status, row.StopReason, row.UpdatedAt = 2, "completed", "completed", time.Now()
-	if err := store.PutAgentRun(ctx, row); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(ctx, row))
 	wake, err = PendingAgentWake(ctx, store, "parent")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(wake.Watches) != 0 {
 		t.Fatalf("stale watch survived generation advance: %+v", wake.Watches)
 	}
 	watches, err := store.ListAgentWatches(ctx, "parent")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, watch := range watches {
 		if watch.ID == staleID {
 			t.Fatalf("stale watch %s was not retired: %+v", staleID, watch)
@@ -214,18 +183,12 @@ func TestWaitAgentWatchFailFastCoalescesAndRetiresStaleWatches(t *testing.T) {
 	}
 	// Collected ready targets retire too: no wake event can ever back the claim.
 	done := session.AgentRun{ID: "collected-child", ParentSessionID: "parent", AgentName: "developer", RunGeneration: 1, Status: "completed", StopReason: "completed", OwnerInstanceID: "remote:1:1", UpdatedAt: time.Now()}
-	if err := store.PutAgentRun(ctx, done); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(ctx, done))
 	collected := watchResult(t, lifecycleCall(t, wait, ctx, `{"agent_ids":["collected-child"],"mode":"watch","return_when":"any"}`))
 	collectedID := collected["watch_id"].(string)
-	if err := store.CollectAgentRunGeneration(ctx, done.ID, 1, time.Now()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CollectAgentRunGeneration(ctx, done.ID, 1, time.Now()))
 	wake, err = PendingAgentWake(ctx, store, "parent")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, match := range wake.Watches {
 		if match.Watch.ID == collectedID {
 			t.Fatalf("watch on collected target was offered: %+v", match)
@@ -241,9 +204,7 @@ func TestPendingAgentWakeCoalescesEagerBarrierAndWatchEvents(t *testing.T) {
 		{ID: "running", ParentSessionID: "parent", AgentName: "developer", RunGeneration: 1, Status: "running", OwnerInstanceID: "remote:1:1", UpdatedAt: time.Now()},
 	}
 	for _, row := range rows {
-		if err := store.PutAgentRun(ctx, row); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.PutAgentRun(ctx, row))
 	}
 	tool := newWatchTool(t, store)
 	wait := &agentControlTool{name: WaitAgentToolName, spawn: tool}
@@ -256,13 +217,9 @@ func TestPendingAgentWakeCoalescesEagerBarrierAndWatchEvents(t *testing.T) {
 	// Once the sibling settles the barrier carries both events, deduped, while
 	// the still-pending watch travels in the same admission.
 	running, err := store.GetAgentRun(ctx, "running")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	running.Status, running.StopReason, running.UpdatedAt = "completed", "completed", time.Now()
-	if err := store.PutAgentRun(ctx, running); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(ctx, running))
 	wake, err = PendingAgentWake(ctx, store, "parent")
 	if err != nil || !wake.Barrier || len(wake.Events) != 2 || len(wake.Watches) != 1 || wake.Watches[0].Claim.WatchID != watchID {
 		t.Fatalf("barrier+eager+watch coalescing = %+v err=%v", wake, err)
@@ -283,9 +240,7 @@ func TestWaitAgentWatchAnySkipsObservedAndProvisionallyCollectedTargets(t *testi
 				a.NotifiedAt = now
 			}
 			for _, row := range []session.AgentRun{a, b} {
-				if err := store.PutAgentRun(ctx, row); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.PutAgentRun(ctx, row))
 			}
 			wait := &agentControlTool{name: WaitAgentToolName, spawn: newWatchTool(t, store)}
 			callCtx := ctx
@@ -305,13 +260,9 @@ func TestWaitAgentWatchAnySkipsObservedAndProvisionallyCollectedTargets(t *testi
 			if result["status"] != "completed" || result["watch_status"] != "pending" {
 				t.Fatalf("any watch must wait for the unobserved sibling: %+v", result)
 			}
-			if err := CommitAgentCollections(callCtx, store); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, CommitAgentCollections(callCtx, store))
 			b.Status = "completed"
-			if err := store.PutAgentRun(ctx, b); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.PutAgentRun(ctx, b))
 			matches, err := PendingAgentWatches(ctx, store, "parent")
 			if err != nil || len(matches) != 1 || len(matches[0].Events) != 1 || matches[0].Events[0].ID != "b" {
 				t.Fatalf("any watch events = %+v, %v", matches, err)

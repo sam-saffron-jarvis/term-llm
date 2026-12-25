@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/mentions"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMentionSnapshotCoalescesConcurrentBuilds(t *testing.T) {
@@ -38,9 +39,7 @@ func TestMentionSnapshotCoalescesConcurrentBuilds(t *testing.T) {
 	<-started
 	close(release)
 	for i := 0; i < 2; i++ {
-		if err := <-errCh; err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, <-errCh)
 	}
 	if got := calls.Load(); got != 1 {
 		t.Fatalf("build calls = %d, want 1", got)
@@ -81,9 +80,7 @@ func TestMentionSnapshotBacksOffAfterFailedRefresh(t *testing.T) {
 		}
 	}
 	for i := 0; i < 20; i++ {
-		if _, err := s.Snapshot(context.Background(), root); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(s.Snapshot(context.Background(), root)))
 	}
 	if got := calls.Load(); got != 1 {
 		t.Fatalf("failed refresh calls = %d, want one backed-off attempt", got)
@@ -114,9 +111,7 @@ func TestMentionSnapshotRejectsNewRootWhenAllCacheEntriesBuild(t *testing.T) {
 	}
 	close(release)
 	for i := 0; i < serveMentionCacheMaxEntries; i++ {
-		if err := <-errCh; err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, <-errCh)
 	}
 	s.mentionsCacheMu.Lock()
 	defer s.mentionsCacheMu.Unlock()

@@ -3,13 +3,13 @@ package hub
 import (
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNodeNormalizeReverseConnection(t *testing.T) {
 	n := Node{ID: "artist", Name: "Artist", Connection: "reverse", BasePath: "/chat"}
-	if err := n.Normalize(); err != nil {
-		t.Fatalf("Normalize reverse: %v", err)
-	}
+	must.NoErr(t, n.Normalize(), "Normalize reverse")
 	if !n.UsesReverseConnection() {
 		t.Fatalf("UsesReverseConnection = false")
 	}
@@ -82,9 +82,7 @@ func TestValidateID(t *testing.T) {
 
 func TestNormalizeDerivesIDAndName(t *testing.T) {
 	n := Node{Name: "My Node!", URL: "http://127.0.0.1:9000/chat"}
-	if err := n.Normalize(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, n.Normalize())
 	if n.ID != "my-node" {
 		t.Errorf("ID = %q, want my-node", n.ID)
 	}
@@ -96,9 +94,7 @@ func TestNormalizeDerivesIDAndName(t *testing.T) {
 	}
 
 	n2 := Node{ID: "n2", URL: "http://127.0.0.1:9000/chat"}
-	if err := n2.Normalize(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, n2.Normalize())
 	if n2.Name != "n2" {
 		t.Errorf("Name = %q, want fallback to ID", n2.Name)
 	}
@@ -117,9 +113,7 @@ func TestNormalizeRejectsRootBasePath(t *testing.T) {
 
 func TestNormalizeExplicitBasePathWins(t *testing.T) {
 	n := Node{ID: "x", URL: "http://127.0.0.1:9000/chat", BasePath: "/other/"}
-	if err := n.Normalize(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, n.Normalize())
 	if n.BasePath != "/other" {
 		t.Errorf("BasePath = %q, want /other", n.BasePath)
 	}

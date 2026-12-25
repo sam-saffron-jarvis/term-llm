@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/ui"
 )
@@ -30,6 +31,32 @@ func defaultTestSessionInfo() SessionInfo {
 	}
 }
 
+// StreamJSON consumes ui.StreamEvent values from events and emits JSONL
+// events through e. It emits session.started first, a stats event and a
+// done event last (in that order) even when the context is cancelled.
+//
+// If a ui.StreamEventError is observed, an error event is emitted and the
+// wrapped error is returned after stats/done are flushed.
+func StreamJSON(ctx context.Context, events <-chan ui.StreamEvent, e *JSONEmitter, stats *ui.SessionStats, info SessionInfo) error {
+	if err := EmitSessionStarted(e, info); err != nil {
+		return err
+	}
+	totalTokens, streamErr, writeErr := StreamJSONEvents(ctx, events, e)
+	if writeErr != nil {
+		return writeErr
+	}
+	if err := EmitFinal(e, stats, totalTokens); err != nil {
+		return err
+	}
+	if streamErr != nil {
+		if errors.Is(streamErr, context.Canceled) || errors.Is(streamErr, context.DeadlineExceeded) {
+			return nil
+		}
+		return &TerminalFlushedError{err: streamErr}
+	}
+	return nil
+}
+
 // captureStreamJSONOutput pipes events into StreamJSON and returns stdout bytes.
 func captureStreamJSONOutput(t *testing.T, events []ui.StreamEvent, info SessionInfo) string {
 	t.Helper()
@@ -44,9 +71,7 @@ func captureStreamJSONOutput(t *testing.T, events []ui.StreamEvent, info Session
 	emitter := NewJSONEmitter(&buf)
 	stats := ui.NewSessionStats()
 
-	if err := StreamJSON(context.Background(), ch, emitter, stats, info); err != nil {
-		t.Fatalf("StreamJSON returned error: %v", err)
-	}
+	must.NoErr(t, StreamJSON(context.Background(), ch, emitter, stats, info), "StreamJSON returned error")
 	return buf.String()
 }
 
@@ -403,9 +428,7 @@ func TestStreamJSON_ContextCanceledStillEmitsStatsAndDone(t *testing.T) {
 
 	select {
 	case err := <-done:
-		if err != nil {
-			t.Fatalf("StreamJSON returned error: %v", err)
-		}
+		must.NoErr(t, err, "StreamJSON returned error")
 	case <-time.After(time.Second):
 		t.Fatal("StreamJSON did not return within 1s after ctx cancel")
 	}
@@ -466,7 +489,7 @@ func TestStreamJSON_ImageAndDiffAndPhaseEvents(t *testing.T) {
 	out := captureStreamJSONOutput(t, []ui.StreamEvent{
 		ui.PhaseEvent("WARNING: truncated"),
 		ui.ImageEvent("/tmp/out.png"),
-		ui.DiffEvent("foo.go", "old", "new", 42),
+		ui.DiffEventWithOperation("foo.go", "old", "new", 42, ""),
 		ui.DoneEvent(0),
 	}, defaultTestSessionInfo())
 
@@ -516,13 +539,10 @@ func TestStreamJSON_DiffEventWithOperation(t *testing.T) {
 func TestEmitProgressiveResult_OmitsEmptyOptionals(t *testing.T) {
 	var buf bytes.Buffer
 	emitter := NewJSONEmitter(&buf)
-	err := EmitProgressiveResult(emitter, ProgressiveResult{
+	must.NoErr(t, EmitProgressiveResult(emitter, ProgressiveResult{
 		ExitReason: "natural",
 		Finalized:  true,
-	})
-	if err != nil {
-		t.Fatalf("EmitProgressiveResult error: %v", err)
-	}
+	}), "EmitProgressiveResult error")
 
 	events := parseJSONL(t, buf.String())
 	if len(events) != 1 {
@@ -550,9 +570,7 @@ func TestEmitOnCompleteOutput_JSONStdoutIncludesDecodedJSON(t *testing.T) {
 	emitter := NewJSONEmitter(&buf)
 	stdout := `{"title":"Set","tracks":[{"spotify_uri":"spotify:track:123"}]}`
 
-	if err := EmitOnCompleteOutput(emitter, stdout); err != nil {
-		t.Fatalf("EmitOnCompleteOutput error: %v", err)
-	}
+	must.NoErr(t, EmitOnCompleteOutput(emitter, stdout), "EmitOnCompleteOutput error")
 
 	events := parseJSONL(t, buf.String())
 	if len(events) != 1 {
@@ -579,9 +597,7 @@ func TestEmitOnCompleteOutput_TextStdoutOmitsDecodedJSON(t *testing.T) {
 	emitter := NewJSONEmitter(&buf)
 	stdout := "plain text\n"
 
-	if err := EmitOnCompleteOutput(emitter, stdout); err != nil {
-		t.Fatalf("EmitOnCompleteOutput error: %v", err)
-	}
+	must.NoErr(t, EmitOnCompleteOutput(emitter, stdout), "EmitOnCompleteOutput error")
 
 	events := parseJSONL(t, buf.String())
 	if len(events) != 1 {
@@ -603,15 +619,9 @@ func TestEmitOnCompleteCompletedAndFailedIncludeStderr(t *testing.T) {
 	var buf bytes.Buffer
 	emitter := NewJSONEmitter(&buf)
 
-	if err := EmitOnCompleteStarted(emitter); err != nil {
-		t.Fatalf("EmitOnCompleteStarted error: %v", err)
-	}
-	if err := EmitOnCompleteCompleted(emitter, "note\n"); err != nil {
-		t.Fatalf("EmitOnCompleteCompleted error: %v", err)
-	}
-	if err := EmitOnCompleteFailed(emitter, "bad\n", errors.New("exit status 7")); err != nil {
-		t.Fatalf("EmitOnCompleteFailed error: %v", err)
-	}
+	must.NoErr(t, EmitOnCompleteStarted(emitter), "EmitOnCompleteStarted error")
+	must.NoErr(t, EmitOnCompleteCompleted(emitter, "note\n"), "EmitOnCompleteCompleted error")
+	must.NoErr(t, EmitOnCompleteFailed(emitter, "bad\n", errors.New("exit status 7")), "EmitOnCompleteFailed error")
 
 	events := parseJSONL(t, buf.String())
 	wantTypes := []string{"on_complete.started", "on_complete.completed", "on_complete.failed"}

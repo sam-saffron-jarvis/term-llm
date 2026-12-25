@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestServeTextMediaDelivery(t *testing.T) {
@@ -20,9 +22,7 @@ func TestServeTextMediaDelivery(t *testing.T) {
 		t.Run(tc.mime, func(t *testing.T) {
 			const body = "# résumé\n<script>never HTML</script>\n"
 			source := filepath.Join(t.TempDir(), tc.name)
-			if err := os.WriteFile(source, []byte(body), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(source, []byte(body), 0600))
 			p := &serveMediaPublisher{dir: t.TempDir()}
 			stored, err := p.PublishMedia(context.Background(), source, tc.mime)
 			if err != nil || filepath.Ext(stored) != tc.ext {
@@ -36,18 +36,13 @@ func TestServeTextMediaDelivery(t *testing.T) {
 				t.Fatalf("media entries: %+v", entries)
 			}
 			encoded, err := json.Marshal(entries)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var value any
-			if err := json.Unmarshal(encoded, &value); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(encoded, &value))
 			if recovered := mediaEntriesFromValue(value); !reflect.DeepEqual(recovered, entries) {
 				t.Fatalf("recovered entries: %+v", recovered)
 			}
-			rec := httptest.NewRecorder()
-			s.handleMedia(rec, httptest.NewRequest("GET", entries[0].URL, nil))
+			rec := webtest.Serve(s.handleMedia, httptest.NewRequest("GET", entries[0].URL, nil))
 			h := rec.Header()
 			if rec.Code != 200 || rec.Body.String() != body || h.Get("Content-Type") != tc.mime+"; charset=utf-8" ||
 				h.Get("Content-Disposition") != `inline; filename="media`+tc.ext+`"` ||
@@ -66,9 +61,7 @@ func TestServeTextMediaRejectsInvalidCopy(t *testing.T) {
 	} {
 		p := &serveMediaPublisher{dir: t.TempDir()}
 		source := filepath.Join(t.TempDir(), "source.any")
-		if err := os.WriteFile(source, []byte(tc.body), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(source, []byte(tc.body), 0600))
 		if stored, err := p.PublishMedia(context.Background(), source, tc.mime); err == nil || stored != "" {
 			t.Errorf("published invalid %s: %q, %v", tc.mime, stored, err)
 		}

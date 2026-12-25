@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLoadRejectsDuplicateCaseFoldedHeaderNames(t *testing.T) {
@@ -41,9 +43,7 @@ reasoning:
 `)
 
 	cfg, err := loadUnresolved()
-	if err != nil {
-		t.Fatalf("loadUnresolved: %v", err)
-	}
+	must.NoErr(t, err, "loadUnresolved")
 	if cfg.DefaultProvider != "openai" {
 		t.Fatalf("DefaultProvider = %q", cfg.DefaultProvider)
 	}
@@ -75,26 +75,18 @@ func TestLoadConfigFileLookup(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	cwd := t.TempDir()
 	t.Chdir(cwd)
-	if err := os.WriteFile(filepath.Join(cwd, "config.yaml"), []byte("default_provider: from-cwd\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(cwd, "config.yaml"), []byte("default_provider: from-cwd\n"), 0o600))
 
 	cfg, err := loadUnresolved()
-	if err != nil {
-		t.Fatalf("loadUnresolved: %v", err)
-	}
+	must.NoErr(t, err, "loadUnresolved")
 	if cfg.DefaultProvider == "from-cwd" {
 		t.Fatal("config.yaml in the working directory must not be read")
 	}
 
 	dir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o755))
 	ymlPath := filepath.Join(dir, "config.yml")
-	if err := os.WriteFile(ymlPath, []byte("default_provider: from-yml\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(ymlPath, []byte("default_provider: from-yml\n"), 0o600))
 	if got, err := FindConfigFile(); err != nil || got != ymlPath {
 		t.Fatalf("FindConfigFile = %q, %v; want %q", got, err, ymlPath)
 	}
@@ -132,24 +124,16 @@ serve:
 agents: {}
 `)
 
-	if err := SetServeTelegramConfig(TelegramServeConfig{Token: "new", AllowedUserIDs: []int64{42}, IdleTimeout: 5}); err != nil {
-		t.Fatalf("SetServeTelegramConfig: %v", err)
-	}
-	if err := SetServeWebPushConfig(WebPushConfig{VAPIDPublicKey: "pub", VAPIDPrivateKey: "priv"}); err != nil {
-		t.Fatalf("SetServeWebPushConfig: %v", err)
-	}
+	must.NoErr(t, SetServeTelegramConfig(TelegramServeConfig{Token: "new", AllowedUserIDs: []int64{42}, IdleTimeout: 5}), "SetServeTelegramConfig")
+	must.NoErr(t, SetServeWebPushConfig(WebPushConfig{VAPIDPublicKey: "pub", VAPIDPrivateKey: "priv"}), "SetServeWebPushConfig")
 	keys, err := SetAgentPreference("coder", "provider", "chatgpt:gpt-5")
 	if err != nil || !reflect.DeepEqual(keys, []string{"provider", "model"}) {
 		t.Fatalf("SetAgentPreference provider = %v, %v", keys, err)
 	}
-	if _, err := SetAgentPreference("coder", "tools_enabled", "read, write"); err != nil {
-		t.Fatalf("SetAgentPreference tools: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(SetAgentPreference("coder", "tools_enabled", "read, write")), "SetAgentPreference tools")
 
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got := string(data)
 	for _, want := range []string{
 		"# my config",
@@ -169,9 +153,7 @@ agents: {}
 	}
 
 	cfg, err := loadUnresolved()
-	if err != nil {
-		t.Fatalf("loadUnresolved: %v", err)
-	}
+	must.NoErr(t, err, "loadUnresolved")
 	if !reflect.DeepEqual(cfg.Serve.Telegram.AllowedUserIDs, []int64{42}) || cfg.Serve.WebPush.VAPIDPublicKey != "pub" {
 		t.Fatalf("serve config = %+v", cfg.Serve)
 	}
@@ -180,9 +162,7 @@ agents: {}
 		t.Fatalf("agent preference = %+v", pref)
 	}
 
-	if err := ClearAgentPreferences("coder"); err != nil {
-		t.Fatalf("ClearAgentPreferences: %v", err)
-	}
+	must.NoErr(t, ClearAgentPreferences("coder"), "ClearAgentPreferences")
 	data, _ = os.ReadFile(path)
 	if strings.Contains(string(data), "preferences") || !strings.Contains(string(data), "# my config") {
 		t.Fatalf("after clear:\n%s", data)
@@ -192,9 +172,7 @@ agents: {}
 func TestClearAgentPreferencesWithoutConfigFile(t *testing.T) {
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
-	if err := ClearAgentPreferences("coder"); err != nil {
-		t.Fatalf("ClearAgentPreferences: %v", err)
-	}
+	must.NoErr(t, ClearAgentPreferences("coder"), "ClearAgentPreferences")
 	if _, err := os.Stat(filepath.Join(configHome, "term-llm", "config.yaml")); !os.IsNotExist(err) {
 		t.Fatalf("config file created: %v", err)
 	}

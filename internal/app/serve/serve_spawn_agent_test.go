@@ -9,6 +9,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -38,9 +39,7 @@ func TestSessionMessageEntriesProjectsSuccessfulSpawnAgentResult(t *testing.T) {
 	content, err := json.Marshal(tools.SpawnAgentResult{
 		AgentName: "reviewer", Output: "durable review", Duration: 42, SessionID: "child-1",
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	messages := []session.Message{
 		*session.NewMessage("parent", core.Message{Role: core.RoleAssistant, Parts: []core.Part{{
 			Type: core.PartToolCall, ToolCall: &core.ToolCall{ID: "spawn-1", Name: tools.SpawnAgentToolName},

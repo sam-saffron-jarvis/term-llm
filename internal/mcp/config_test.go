@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestConfigServerNamesSortedAlphabetically(t *testing.T) {
@@ -41,13 +43,9 @@ func TestManagerAvailableServersSortedAlphabetically(t *testing.T) {
 
 func TestLoadConfigAlwaysLoad(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "mcp.json")
-	if err := os.WriteFile(path, []byte(`{"servers":{"github":{"command":"demo","always_load":["search_issues","get_pull_request"]}}}`), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(`{"servers":{"github":{"command":"demo","always_load":["search_issues","get_pull_request"]}}}`), 0600))
 	cfg, err := LoadConfigFromPath(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got := cfg.Servers["github"].AlwaysLoad
 	if !reflect.DeepEqual(got, []string{"search_issues", "get_pull_request"}) {
 		t.Fatalf("always_load = %#v", got)
@@ -63,20 +61,14 @@ func TestConfigOAuthRoundTrip(t *testing.T) {
 	cfg := &Config{Servers: map[string]ServerConfig{
 		"remote": {Type: "http", URL: "https://mcp.example/mcp", OAuth: want},
 	}}
-	if err := cfg.SaveToPath(path); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cfg.SaveToPath(path))
 	loaded, err := LoadConfigFromPath(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := loaded.Servers["remote"].OAuth; !reflect.DeepEqual(got, want) {
 		t.Fatalf("OAuth after round trip = %#v, want %#v", got, want)
 	}
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if stringsContainsTest(string(data), "client_secret\"") || stringsContainsTest(string(data), "access_token") {
 		t.Fatalf("mcp.json contains credential material: %s", data)
 	}
@@ -103,35 +95,25 @@ func TestOAuthScopesRoundTrip(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "mcp.json")
 			cfg := &Config{Servers: map[string]ServerConfig{"remote": {URL: "https://example.test/mcp", OAuth: &OAuthConfig{Scopes: tc.scopes}}}}
-			if err := cfg.SaveToPath(path); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, cfg.SaveToPath(path))
 			data, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var saved struct {
 				Servers map[string]struct {
 					OAuth map[string]json.RawMessage `json:"oauth"`
 				} `json:"servers"`
 			}
-			if err := json.Unmarshal(data, &saved); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(data, &saved))
 			if _, present := saved.Servers["remote"].OAuth["scopes"]; present != (tc.scopes != nil) {
 				t.Fatalf("saved scopes present = %v, want %v", present, tc.scopes != nil)
 			}
 			loaded, err := LoadConfigFromPath(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if got := loaded.Servers["remote"].OAuth.Scopes; !reflect.DeepEqual(got, tc.scopes) {
 				t.Fatalf("round-trip scopes = %#v, want %#v", got, tc.scopes)
 			}
 			options, err := oauthOptionsForServer(loaded.Servers["remote"])
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if options.ScopesConfigured != (tc.scopes != nil) || !reflect.DeepEqual(options.Scopes, tc.scopes) {
 				t.Fatalf("OAuth options = %#v, want scopes %#v", options, tc.scopes)
 			}
@@ -141,19 +123,13 @@ func TestOAuthScopesRoundTrip(t *testing.T) {
 
 func TestUpdateConfigPreservesEmptyOAuthScopes(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "mcp.json")
-	if err := os.WriteFile(path, []byte(`{"servers":{"remote":{"url":"https://example.test/mcp","oauth":{"scopes":[]}}}}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := UpdateConfigAtPath(path, func(cfg *Config) error {
+	must.NoErr(t, os.WriteFile(path, []byte(`{"servers":{"remote":{"url":"https://example.test/mcp","oauth":{"scopes":[]}}}}`), 0600))
+	must.NoErr(t, UpdateConfigAtPath(path, func(cfg *Config) error {
 		cfg.Servers["other"] = ServerConfig{Command: "example"}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	loaded, err := LoadConfigFromPath(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := loaded.Servers["remote"].OAuth.Scopes; got == nil || len(got) != 0 {
 		t.Fatalf("scopes after unrelated update = %#v, want []", got)
 	}

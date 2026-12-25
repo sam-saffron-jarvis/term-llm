@@ -5,24 +5,22 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Check the whole static graph: moving a workflow from app.js into an eagerly
 // imported shared chunk must not masquerade as an initial-payload reduction.
 func TestDeferredFeaturesRemainLazy(t *testing.T) {
 	body, err := StaticAsset("dist/asset-manifest.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var manifest map[string]struct {
 		File           string   `json:"file"`
 		Imports        []string `json:"imports"`
 		IsEntry        bool     `json:"isEntry"`
 		IsDynamicEntry bool     `json:"isDynamicEntry"`
 	}
-	if err := json.Unmarshal(body, &manifest); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(body, &manifest))
 	eager := make(map[string]bool)
 	var visit func(string)
 	visit = func(key string) {
@@ -85,9 +83,7 @@ func TestDeferredFeaturesRemainLazy(t *testing.T) {
 					continue
 				}
 				code, err := StaticAsset("dist/" + asset.File)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				for _, marker := range feature.markers {
 					if !bytes.Contains(code, []byte(marker)) {
 						continue

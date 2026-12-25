@@ -17,6 +17,8 @@ import (
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/llm/providers/opencompat"
 	rp "github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
+	"github.com/term-llm/term-llm/internal/providerhttp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRateLimitErrorPreservesTypeAcrossProviderBoundary(t *testing.T) {
@@ -157,15 +159,11 @@ func TestRetryProvider_ZeroConfigDoesNotRetry(t *testing.T) {
 	provider := WrapWithRetry(inner, RetryConfig{})
 
 	stream, err := provider.Stream(context.Background(), core.Request{})
-	if err != nil {
-		t.Fatalf("Stream returned error: %v", err)
-	}
+	must.NoErr(t, err, "Stream returned error")
 	defer stream.Close()
 
 	event, err := stream.Recv()
-	if err != nil {
-		t.Fatalf("Recv returned error: %v", err)
-	}
+	must.NoErr(t, err, "Recv returned error")
 	if event.Type != core.EventError || event.Err == nil {
 		t.Fatalf("got event %+v, want error event", event)
 	}
@@ -270,9 +268,7 @@ func TestRetryProvider_UnsafeStartupIsNotReplayed(t *testing.T) {
 	inner := &retryFailNTimesProvider{failures: 1, err: fmt.Errorf("provider: %w", cause)}
 	p := WrapWithRetry(inner, RetryConfig{MaxAttempts: 2, BaseBackoff: time.Millisecond})
 	s, err := p.Stream(t.Context(), core.Request{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer s.Close()
 	event, err := s.Recv()
 	if err != nil || event.Type != core.EventError || !errors.Is(event.Err, cause) {
@@ -293,9 +289,7 @@ func TestRetryProvider_TimeBudgetRetriesBeyondFiveAttempts(t *testing.T) {
 	})
 
 	stream, err := provider.Stream(context.Background(), core.Request{})
-	if err != nil {
-		t.Fatalf("Stream returned error: %v", err)
-	}
+	must.NoErr(t, err, "Stream returned error")
 	defer stream.Close()
 
 	retryEvents := 0
@@ -304,9 +298,7 @@ func TestRetryProvider_TimeBudgetRetriesBeyondFiveAttempts(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv returned error: %v", err)
-		}
+		must.NoErr(t, err, "Recv returned error")
 		if event.Type == core.EventError {
 			t.Fatalf("unexpected error event: %v", event.Err)
 		}
@@ -339,15 +331,11 @@ func TestRetryProvider_StopsWhenRetryAfterExceedsElapsedBudget(t *testing.T) {
 	})
 
 	stream, err := provider.Stream(context.Background(), core.Request{})
-	if err != nil {
-		t.Fatalf("Stream returned error: %v", err)
-	}
+	must.NoErr(t, err, "Stream returned error")
 	defer stream.Close()
 
 	event, err := stream.Recv()
-	if err != nil {
-		t.Fatalf("Recv returned error: %v", err)
-	}
+	must.NoErr(t, err, "Recv returned error")
 	if event.Type != core.EventError || event.Err == nil {
 		t.Fatalf("got event %+v, want error event", event)
 	}
@@ -361,39 +349,39 @@ func TestRetryProvider_StopsWhenRetryAfterExceedsElapsedBudget(t *testing.T) {
 
 func TestIsRetryable_HTTPStatusError(t *testing.T) {
 	for _, status := range []int{http.StatusInternalServerError, http.StatusNotImplemented, http.StatusServiceUnavailable, 525} {
-		if !isRetryable(newHTTPStatusErrorString("test", status, http.StatusText(status), nil, "transient")) {
+		if !isRetryable(providerhttp.NewStatusErrorString("test", status, http.StatusText(status), nil, "transient")) {
 			t.Fatalf("%d HTTPStatusError should be retryable", status)
 		}
 	}
-	if isRetryable(newHTTPStatusErrorString("test", http.StatusNotFound, "404 Not Found", nil, "not found")) {
+	if isRetryable(providerhttp.NewStatusErrorString("test", http.StatusNotFound, "404 Not Found", nil, "not found")) {
 		t.Fatal("404 HTTPStatusError should not be retryable")
 	}
-	if isRetryable(newHTTPStatusErrorString("test", http.StatusConflict, "409 Conflict", nil, "conflict")) {
+	if isRetryable(providerhttp.NewStatusErrorString("test", http.StatusConflict, "409 Conflict", nil, "conflict")) {
 		t.Fatal("409 HTTPStatusError should not be retryable by default")
 	}
 }
 
 func TestRetryProvider_BackoffUsesStructuredRetryAfterWithoutMaxBackoffCap(t *testing.T) {
-	provider := &RetryProvider{config: RetryConfig{
+	cfg := RetryConfig{
 		BaseBackoff: time.Second,
 		MaxBackoff:  30 * time.Second,
-	}}
+	}
 
 	err := &core.RateLimitError{Message: "rate limit", RetryAfter: 2 * time.Minute}
-	if got := provider.calculateBackoff(1, err); got != 2*time.Minute {
+	if got := calculateRetryBackoff(cfg, 1, err); got != 2*time.Minute {
 		t.Fatalf("backoff = %s, want uncapped Retry-After 2m", got)
 	}
 }
 
 func TestRetryProvider_BackoffParsesRetryAfterMsFromHTTPStatusError(t *testing.T) {
-	provider := &RetryProvider{config: RetryConfig{
+	cfg := RetryConfig{
 		BaseBackoff: time.Second,
 		MaxBackoff:  30 * time.Second,
-	}}
+	}
 	header := http.Header{"Retry-After-Ms": {"250"}}
-	err := newHTTPStatusErrorString("test", http.StatusTooManyRequests, "429 Too Many Requests", header, "slow down")
+	err := providerhttp.NewStatusErrorString("test", http.StatusTooManyRequests, "429 Too Many Requests", header, "slow down")
 
-	if got := provider.calculateBackoff(1, err); got != 250*time.Millisecond {
+	if got := calculateRetryBackoff(cfg, 1, err); got != 250*time.Millisecond {
 		t.Fatalf("backoff = %s, want Retry-After-Ms 250ms", got)
 	}
 }
@@ -407,9 +395,7 @@ func TestRetryProvider_DoesNotRetryAfterCommittedToolCall(t *testing.T) {
 	})
 
 	stream, err := provider.Stream(context.Background(), core.Request{})
-	if err != nil {
-		t.Fatalf("Stream returned error: %v", err)
-	}
+	must.NoErr(t, err, "Stream returned error")
 	defer stream.Close()
 
 	for {
@@ -435,9 +421,7 @@ func TestRetryProvider_RetriesBeforeVisibleTextIsCommitted(t *testing.T) {
 	})
 
 	stream, err := provider.Stream(context.Background(), core.Request{})
-	if err != nil {
-		t.Fatalf("Stream returned error: %v", err)
-	}
+	must.NoErr(t, err, "Stream returned error")
 	defer stream.Close()
 
 	var text string
@@ -447,9 +431,7 @@ func TestRetryProvider_RetriesBeforeVisibleTextIsCommitted(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv returned error: %v", err)
-		}
+		must.NoErr(t, err, "Recv returned error")
 		switch event.Type {
 		case core.EventTextDelta:
 			text += event.Text
@@ -477,9 +459,7 @@ func TestRetryProvider_RetriesAfterTransientPhaseBeforeCommit(t *testing.T) {
 	})
 
 	stream, err := provider.Stream(context.Background(), core.Request{})
-	if err != nil {
-		t.Fatalf("Stream returned error: %v", err)
-	}
+	must.NoErr(t, err, "Stream returned error")
 	defer stream.Close()
 
 	var text string
@@ -490,9 +470,7 @@ func TestRetryProvider_RetriesAfterTransientPhaseBeforeCommit(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv returned error: %v", err)
-		}
+		must.NoErr(t, err, "Recv returned error")
 		switch event.Type {
 		case core.EventTextDelta:
 			text += event.Text
@@ -528,9 +506,7 @@ func TestRetryProvider_DoesNotRetryAfterVisibleWarningPhaseCommit(t *testing.T) 
 	})
 
 	stream, err := provider.Stream(context.Background(), core.Request{})
-	if err != nil {
-		t.Fatalf("Stream returned error: %v", err)
-	}
+	must.NoErr(t, err, "Stream returned error")
 	defer stream.Close()
 
 	firstEvent := make(chan core.Event, 1)
@@ -557,9 +533,7 @@ func TestRetryProvider_DoesNotRetryAfterVisibleWarningPhaseCommit(t *testing.T) 
 	}
 
 	event, err := stream.Recv()
-	if err != nil {
-		t.Fatalf("expected committed error event, got recv error: %v", err)
-	}
+	must.NoErr(t, err, "expected committed error event, got recv error")
 	if event.Type != core.EventError || event.Err == nil {
 		t.Fatalf("expected committed error event after warning phase, got %+v", event)
 	}
@@ -577,9 +551,7 @@ func TestRetryProvider_ForwardsVisibleTextImmediatelyAndDoesNotRetryAfterCommit(
 	})
 
 	stream, err := provider.Stream(context.Background(), core.Request{})
-	if err != nil {
-		t.Fatalf("Stream returned error: %v", err)
-	}
+	must.NoErr(t, err, "Stream returned error")
 	defer stream.Close()
 
 	firstEvent := make(chan core.Event, 1)
@@ -605,9 +577,7 @@ func TestRetryProvider_ForwardsVisibleTextImmediatelyAndDoesNotRetryAfterCommit(
 	}
 
 	event, err := stream.Recv()
-	if err != nil {
-		t.Fatalf("expected committed error event, got recv error: %v", err)
-	}
+	must.NoErr(t, err, "expected committed error event, got recv error")
 	if event.Type != core.EventError || event.Err == nil {
 		t.Fatalf("expected committed error event after visible text, got %+v", event)
 	}
@@ -624,9 +594,7 @@ func TestRetryProvider_ForwardsSyncToolCallsImmediately(t *testing.T) {
 	})
 
 	stream, err := provider.Stream(context.Background(), core.Request{})
-	if err != nil {
-		t.Fatalf("Stream returned error: %v", err)
-	}
+	must.NoErr(t, err, "Stream returned error")
 	defer stream.Close()
 
 	gotTool := make(chan core.Event, 1)
@@ -656,9 +624,7 @@ func TestRetryProvider_ForwardsSyncToolCallsImmediately(t *testing.T) {
 	}
 
 	event, err := stream.Recv()
-	if err != nil {
-		t.Fatalf("Recv after tool response returned error: %v", err)
-	}
+	must.NoErr(t, err, "Recv after tool response returned error")
 	if event.Type != core.EventTextDelta || event.Text != "alpha" {
 		t.Fatalf("got event %+v, want text_delta alpha", event)
 	}
@@ -691,59 +657,59 @@ func (p *noListModelsProvider) Stream(ctx context.Context, req core.Request) (co
 }
 
 func TestRetryProvider_BackoffIsExponentialWithJitter(t *testing.T) {
-	provider := &RetryProvider{config: RetryConfig{
+	cfg := RetryConfig{
 		BaseBackoff: time.Second,
 		MaxBackoff:  time.Minute,
-	}}
+	}
 
 	// attempt 6 => base * 2^(6-1) = 32s, jittered into [16s, 48s].
 	// The old linear formula would be capped to [3s, 9s], so this range
 	// catches regressions without depending on a fixed random seed.
-	got := provider.calculateBackoff(6, errors.New("502 bad gateway"))
+	got := calculateRetryBackoff(cfg, 6, errors.New("502 bad gateway"))
 	if got < 16*time.Second || got > 48*time.Second {
 		t.Fatalf("backoff = %s, want exponential jitter range [16s, 48s]", got)
 	}
 }
 
 func TestRetryProvider_BackoffParsesRetryAfterNumericText(t *testing.T) {
-	provider := &RetryProvider{config: RetryConfig{
+	cfg := RetryConfig{
 		BaseBackoff: time.Second,
 		MaxBackoff:  time.Minute,
-	}}
+	}
 
 	for _, message := range []string{
 		"upstream 429: Retry-After: 7",
 		"upstream 429: retry after 7 seconds",
 	} {
-		if got := provider.calculateBackoff(2, errors.New(message)); got != 7*time.Second {
+		if got := calculateRetryBackoff(cfg, 2, errors.New(message)); got != 7*time.Second {
 			t.Fatalf("backoff for %q = %s, want 7s", message, got)
 		}
 	}
 }
 
 func TestRetryProvider_BackoffParsesRetryAfterHTTPDate(t *testing.T) {
-	provider := &RetryProvider{config: RetryConfig{
+	cfg := RetryConfig{
 		BaseBackoff: time.Second,
 		MaxBackoff:  2 * time.Hour,
-	}}
+	}
 	retryAt := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
 	err := errors.New("upstream 429: Retry-After: " + retryAt.Format(http.TimeFormat))
 
-	got := provider.calculateBackoff(3, err)
+	got := calculateRetryBackoff(cfg, 3, err)
 	if got < 59*time.Minute || got > 61*time.Minute {
 		t.Fatalf("backoff = %s, want about 1h from Retry-After HTTP-date", got)
 	}
 }
 
 func TestRetryProvider_BackoffDoesNotCapRetryAfterHTTPDate(t *testing.T) {
-	provider := &RetryProvider{config: RetryConfig{
+	cfg := RetryConfig{
 		BaseBackoff: time.Second,
 		MaxBackoff:  30 * time.Second,
-	}}
+	}
 	retryAt := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
 	err := errors.New("upstream 429: Retry-After: " + retryAt.Format(http.TimeFormat))
 
-	got := provider.calculateBackoff(1, err)
+	got := calculateRetryBackoff(cfg, 1, err)
 	if got < 59*time.Minute || got > 61*time.Minute {
 		t.Fatalf("backoff = %s, want uncapped Retry-After HTTP-date of about 1h", got)
 	}
@@ -760,9 +726,7 @@ func TestRetryProviderForwardsListModels(t *testing.T) {
 		t.Fatal("wrapped provider does not satisfy ListModels interface")
 	}
 	got, err := lister.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels returned error: %v", err)
-	}
+	must.NoErr(t, err, "ListModels returned error")
 	if len(got) != 2 || got[0].ID != "a" || got[1].ID != "b" {
 		t.Fatalf("ListModels returned %+v, want [{a} {b}]", got)
 	}
@@ -784,7 +748,7 @@ func (p *retryingListModelsProvider) Stream(ctx context.Context, req core.Reques
 func (p *retryingListModelsProvider) ListModels(ctx context.Context) ([]core.ModelInfo, error) {
 	p.calls++
 	if p.calls == 1 {
-		return nil, newHTTPStatusErrorString("test", http.StatusServiceUnavailable, "503 Service Unavailable", nil, "try again")
+		return nil, providerhttp.NewStatusErrorString("test", http.StatusServiceUnavailable, "503 Service Unavailable", nil, "try again")
 	}
 	return []core.ModelInfo{{ID: "ok"}}, nil
 }
@@ -800,9 +764,7 @@ func TestRetryProviderRetriesListModelsTransientError(t *testing.T) {
 		ListModels(context.Context) ([]core.ModelInfo, error)
 	})
 	models, err := lister.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels returned error: %v", err)
-	}
+	must.NoErr(t, err, "ListModels returned error")
 	if inner.calls != 2 {
 		t.Fatalf("ListModels calls = %d, want 2", inner.calls)
 	}
@@ -853,9 +815,7 @@ func TestRetryProvider_ResponseHeaderTimeout(t *testing.T) {
 		MaxAttempts: 2, BaseBackoff: time.Millisecond, MaxBackoff: time.Millisecond,
 	})
 	stream, err := provider.Stream(ctx, core.Request{Messages: []core.Message{core.UserText("hello")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	var text strings.Builder
 	var retries int
@@ -864,9 +824,7 @@ func TestRetryProvider_ResponseHeaderTimeout(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventError {
 			t.Fatalf("stream failed after %d requests (parent error: %v): %v", requests.Load(), ctx.Err(), event.Err)
 		}
@@ -929,9 +887,7 @@ func TestRetryCall_DeadlineErrors(t *testing.T) {
 				t.Fatalf("attempts=%d retries=%d; want %d, %d", attempts, retries, tc.wantAttempts, tc.wantAttempts-1)
 			}
 			if tc.wantAttempts == 2 {
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			} else if err == nil {
 				t.Fatal("expected error")
 			}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLiveSwitchSessionRequiresOriginatingTurnAuthority(t *testing.T) {
@@ -159,9 +160,7 @@ func TestLiveSwitchSessionNotesCoverBusyArchivedAndNoOpTargets(t *testing.T) {
 			ctx := core.ContextWithSessionID(ContextWithLiveSwitchSession(context.Background(), "chat",
 				func(context.Context, string) (LiveSessionSwitchResult, error) { return tc.result, nil }), "chat")
 			out, err := tool.Execute(ctx, json.RawMessage(`{"session":"t"}`))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			for _, want := range tc.want {
 				if !strings.Contains(out.Content, want) {
 					t.Fatalf("output %s missing %q", out.Content, want)
@@ -188,15 +187,11 @@ func TestLiveSwitchSessionBoundsTheRunningTaskDescription(t *testing.T) {
 			return LiveSessionSwitchResult{SessionID: "t", Running: true, RunningTask: long}, nil
 		}), "chat")
 	out, err := (&LiveSwitchSessionTool{}).Execute(ctx, json.RawMessage(`{"session":"t"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var decoded struct {
 		RunningTask string `json:"running_task"`
 	}
-	if err := json.Unmarshal([]byte(out.Content), &decoded); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(out.Content), &decoded))
 	if decoded.RunningTask == "" || len([]rune(decoded.RunningTask)) > sessionDirectoryMaxSnippetRunes+1 {
 		t.Fatalf("running task = %q", decoded.RunningTask)
 	}

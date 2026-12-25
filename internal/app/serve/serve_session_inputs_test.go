@@ -5,17 +5,20 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"testing"
 	"time"
 
+	appmemory "github.com/term-llm/term-llm/internal/app/memory"
+	appruntime "github.com/term-llm/term-llm/internal/app/runtime"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
-	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/tools"
 )
 
 // Regression for the saved-prompt/retired-local-tools shape seen in 7835,
@@ -26,23 +29,16 @@ func TestSessionInputUIWrappedSQLiteRealRegistry(t *testing.T) {
 	t.Cleanup(SwapProcessSessionInputs(NewSessionInputCoordinator()))
 	ctx := context.Background()
 	dir := t.TempDir()
-	raw := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "sessions.db"))
+	raw := sessiontest.New(t)
 	store := &session.LoggingStore{Store: raw}
 	cfg := &config.Config{DefaultProvider: "mock", Providers: map[string]config.ProviderConfig{"mock": {Model: "mock-model"}}}
 	sess := &session.Session{ID: session.NewID(), Provider: "mock", ProviderKey: "mock", Model: "mock-model", Mode: session.ModeChat, CWD: dir, Tools: "read_file", Search: true, LastTotalTokens: 321, LastMessageCount: 2}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	for i, msg := range []core.Message{core.SystemText("old prompt"), core.UserText("history"), core.AssistantText("preserve answer")} {
-		if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, i)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, i)))
 	}
-	stateStore, _ := raw.(session.ProviderStateStore)
 	for _, key := range []string{"mock", "other"} {
-		if err := stateStore.SaveProviderState(ctx, sess.ID, key, []byte("old state")); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, raw.SaveProviderState(ctx, sess.ID, key, []byte("old state")))
 	}
 	prompt, toolSetting := "current prompt", "shell,view_image,spawn_agent"
 	failFactory := false
@@ -51,7 +47,11 @@ func TestSessionInputUIWrappedSQLiteRealRegistry(t *testing.T) {
 		if failFactory {
 			return nil, errors.New("construction failed")
 		}
-		runner := newCmdRunner(cfg, cmdRunnerOptions{Store: store, Inputs: request.Inputs, RestoreSettings: request.settings, RestoreAgentSkills: request.agentSkills, Tools: toolSetting, ToolsSet: true, SystemMessage: prompt, SystemMessageSet: true, WireSpawn: WireSpawnAgentRunner}).(*cmdRunner)
+		wireSpawn := func(cfg *config.Config, toolMgr *tools.ToolManager, yolo bool) error {
+			_, err := WireSpawnAgentRunnerWithInputs(cfg, toolMgr, yolo, nil, "", 0, appruntime.SessionStoreOverrides{}, appmemory.Paths{})
+			return err
+		}
+		runner := newCmdRunner(cfg, cmdRunnerOptions{Store: store, Inputs: request.Inputs, RestoreSettings: request.settings, RestoreAgentSkills: request.agentSkills, Tools: toolSetting, ToolsSet: true, SystemMessage: prompt, SystemMessageSet: true, WireSpawn: wireSpawn}).(*cmdRunner)
 		env, err := runner.prepare(ctx, runpkg.Request{SessionID: request.SessionID, Platform: runpkg.PlatformWeb, Cwd: request.RuntimeDir, DeferSession: true, ProviderInstance: mockprovider.NewMockProvider("mock")}, nil)
 		if err != nil {
 			return nil, err
@@ -65,9 +65,7 @@ func TestSessionInputUIWrappedSQLiteRealRegistry(t *testing.T) {
 	// A compatibility request may warm the runtime but must not repair durable
 	// prompt rows or establish once-per-process readiness.
 	compat, _, err := srv.runtimeForRequest(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if ProcessSessionInputs().Ready(store, sess.ID) != nil {
 		t.Fatal("compat initiated refresh")
 	}
@@ -89,9 +87,7 @@ func TestSessionInputUIWrappedSQLiteRealRegistry(t *testing.T) {
 	}
 	failFactory = false
 	prepared, err := srv.prepareUIRuntime(ctx, request, binding)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if total, _ := prepared.engine.ContextEstimateBaseline(); total != 321 {
 		t.Fatalf("candidate lost context estimate: %d", total)
 	}
@@ -118,7 +114,7 @@ func TestSessionInputUIWrappedSQLiteRealRegistry(t *testing.T) {
 		t.Fatalf("unrelated settings changed: %+v", persisted)
 	}
 	for _, key := range []string{"mock", "other"} {
-		blob, err := stateStore.LoadProviderState(ctx, sess.ID, key)
+		blob, err := raw.LoadProviderState(ctx, sess.ID, key)
 		if err != nil || len(blob) > 0 {
 			t.Fatalf("old continuation survived: %q %v", blob, err)
 		}
@@ -142,9 +138,7 @@ func TestSessionInputUIWrappedSQLiteRealRegistry(t *testing.T) {
 		t.Fatal("metadata save reverted Tools")
 	}
 	exec, swapErr := srv.beginResponseModelSwap(ctx, sess.ID, responseModelSwapPlan{enabled: true, previousProvider: "mock", previousModel: "mock-model", requestedProvider: "mock", requestedModel: "next-model"}, nil)
-	if swapErr != nil {
-		t.Fatal(swapErr)
-	}
+	must.NoErr(t, swapErr)
 	if exec.candidate.inputs.Load() != prepared.inputs.Load() || exec.candidate.systemPrompt != prepared.systemPrompt {
 		t.Fatal("model swap reselected prompt")
 	}
@@ -157,15 +151,11 @@ func TestSessionInputUIWrappedSQLiteRealRegistry(t *testing.T) {
 	if persisted.Tools != prepared.toolsSetting {
 		t.Fatal("model-swap rollback reverted tools")
 	}
-	if err := stateStore.SaveProviderState(ctx, sess.ID, "mock", []byte("valid fresh state")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, raw.SaveProviderState(ctx, sess.ID, "mock", []byte("valid fresh state")))
 	// Eviction/model-only recreation keeps the frozen prompt while resolving
 	// current live tool permissions fresh (tools are never snapshotted).
 	replacement, err := srv.createRequestRuntime(ctx, serveRuntimeRequest{SessionID: sess.ID, RuntimeDir: dir})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer replacement.Close()
 	if replacement.systemPrompt != "old prompt" {
 		t.Fatalf("recreated prompt: %q, want frozen %q", replacement.systemPrompt, "old prompt")
@@ -176,7 +166,7 @@ func TestSessionInputUIWrappedSQLiteRealRegistry(t *testing.T) {
 	if _, ok := replacement.engine.Tools().Get("spawn_agent"); ok {
 		t.Fatal("recreated registry kept revoked tool from stale snapshot")
 	}
-	valid, err := stateStore.LoadProviderState(ctx, sess.ID, "mock")
+	valid, err := raw.LoadProviderState(ctx, sess.ID, "mock")
 	if err != nil || string(valid) != "valid fresh state" {
 		t.Fatal("recreation invalidated fresh continuation")
 	}
@@ -193,26 +183,18 @@ func (s inputRefreshHistoryFailure) GetMessages(context.Context, string, int, in
 func TestSessionInputPostCommitFailureRetiresOldRuntime(t *testing.T) {
 	t.Cleanup(SwapProcessSessionInputs(NewSessionInputCoordinator()))
 	ctx := context.Background()
-	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "test.db"))
+	store := sessiontest.New(t)
 	sess := &session.Session{ID: session.NewID(), Tools: "", Provider: "mock", ProviderKey: "mock", Model: "mock"}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.SystemText("obsolete"), 0)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.SystemText("obsolete"), 0)))
 	// Explicitly invalidate the prompt window (as a rebind/reset does) so the
 	// next preparation performs a real durable commit before hydration fails.
-	if err := session.InvalidatePromptWindow(ctx, store, sess.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, session.InvalidatePromptWindow(ctx, store, sess.ID))
 	srv := newTestServeServer()
 	srv.store = store
 	t.Cleanup(srv.sessionMgr.Close)
 	old, _, err := srv.runtimeForRequest(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	broken := true
 	srv.agentRuntimeFactory = func(ctx context.Context, req serveRuntimeRequest) (*serveRuntime, error) {
 		provider := mockprovider.NewMockProvider("mock")
@@ -249,18 +231,14 @@ func TestSessionInputPostCommitFailureRetiresOldRuntime(t *testing.T) {
 func TestSessionInputBusyAndCancelledPreparationDoesNotDisplaceRuntime(t *testing.T) {
 	t.Cleanup(SwapProcessSessionInputs(NewSessionInputCoordinator()))
 	ctx := context.Background()
-	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "test.db"))
+	store := sessiontest.New(t)
 	sess := &session.Session{ID: session.NewID(), Provider: "mock", Model: "mock"}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	srv := newTestServeServer()
 	srv.store = store
 	t.Cleanup(srv.sessionMgr.Close)
 	old, _, err := srv.runtimeForRequest(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req := serveRuntimeRequest{SessionID: sess.ID, RefreshInputs: true}
 	for _, busy := range []string{"admission", "compaction", "runtime", "side"} {
 		t.Run(busy, func(t *testing.T) {
@@ -269,9 +247,7 @@ func TestSessionInputBusyAndCancelledPreparationDoesNotDisplaceRuntime(t *testin
 			case "admission":
 				var err error
 				release, err = srv.sessionMgr.pinCurrentRuntime(sess.ID, old)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			case "compaction":
 				old.compacting.Store(true)
 				release = func() { old.compacting.Store(false) }
@@ -303,24 +279,18 @@ func TestSessionInputBusyAndCancelledPreparationDoesNotDisplaceRuntime(t *testin
 func TestSessionInputNoopKeepsLiveProviderAndEstimate(t *testing.T) {
 	t.Cleanup(SwapProcessSessionInputs(NewSessionInputCoordinator()))
 	ctx := context.Background()
-	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "test.db"))
+	store := sessiontest.New(t)
 	sess := &session.Session{ID: session.NewID(), Provider: "mock", Model: "mock"}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	srv := newTestServeServer()
 	srv.store = store
 	t.Cleanup(srv.sessionMgr.Close)
 	old, _, err := srv.runtimeForRequest(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	old.store = store
 	old.engine.SetContextEstimateBaseline(12345, 2)
 	rt, err := srv.prepareUIRuntime(ctx, serveRuntimeRequest{SessionID: sess.ID, RefreshInputs: true}, serveWorkspaceBinding{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if rt != old || rt.inputs.Load() == nil {
 		t.Fatal("no-op reset a correctly configured live runtime")
 	}
@@ -334,11 +304,9 @@ func TestSessionInputEditedDuringActivityKeepsFollowUpOwner(t *testing.T) {
 	coord := NewSessionInputCoordinator()
 	t.Cleanup(SwapProcessSessionInputs(coord))
 	ctx := context.Background()
-	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "test.db"))
+	store := sessiontest.New(t)
 	sess := &session.Session{ID: session.NewID(), Agent: "ada", Provider: "mock", Model: "mock-model"}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	srv := newTestServeServer()
 	srv.store = store
 	t.Cleanup(srv.sessionMgr.Close)
@@ -360,9 +328,7 @@ func TestSessionInputEditedDuringActivityKeepsFollowUpOwner(t *testing.T) {
 	req := serveRuntimeRequest{SessionID: sess.ID, RefreshInputs: true}
 	prepare := func() (*serveRuntime, error) { return srv.prepareUIRuntime(ctx, req, serveWorkspaceBinding{}) }
 	old, err := prepare()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	before := old.inputs.Load()
 	runs := srv.ensureResponseRuns()
 	if !runs.trySetActiveRun(sess.ID, "running") {
@@ -399,7 +365,7 @@ func TestSessionInputEditedDuringActivityKeepsFollowUpOwner(t *testing.T) {
 func TestSessionInputResponsesEditDuringPreparation(t *testing.T) {
 	coord := NewSessionInputCoordinator()
 	t.Cleanup(SwapProcessSessionInputs(coord))
-	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "test.db"))
+	store := sessiontest.New(t)
 	srv := newTestServeServer("answer")
 	srv.store, srv.cfg.agentNames = store, []string{"ada"}
 	t.Cleanup(srv.sessionMgr.Close)

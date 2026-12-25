@@ -8,14 +8,13 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func streamError(t *testing.T, p *ClaudeBinProvider, req core.Request) error {
 	t.Helper()
 	stream, err := p.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	for {
 		event, err := stream.Recv()

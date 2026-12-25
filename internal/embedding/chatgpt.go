@@ -18,16 +18,6 @@ type ChatGPTProvider struct {
 	embed           func(context.Context, string, string, EmbedRequest) (*EmbeddingResult, error)
 }
 
-func NewChatGPTProvider() *ChatGPTProvider {
-	return NewChatGPTProviderWithBaseURL(openaiapi.DefaultBaseURL)
-}
-
-// NewChatGPTProviderWithBaseURL uses a dedicated embeddings API root. It does
-// not apply OpenAI Platform environment settings to the OAuth token.
-func NewChatGPTProviderWithBaseURL(baseURL string) *ChatGPTProvider {
-	return newChatGPTProviderWithEndpoint(openaiapi.Endpoint{BaseURL: baseURL})
-}
-
 func newChatGPTProviderWithEndpoint(endpoint openaiapi.Endpoint) *ChatGPTProvider {
 	return &ChatGPTProvider{
 		model: openaiDefaultModel,

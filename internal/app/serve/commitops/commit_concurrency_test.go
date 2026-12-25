@@ -13,6 +13,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/gitcommit"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestActiveCommitBlocksNewSessionWork(t *testing.T) {
@@ -34,23 +36,18 @@ func TestActiveCommitBlocksNewSessionWork(t *testing.T) {
 func TestCommitOperationConcurrentSameKeyCoalesces(t *testing.T) {
 	t.Parallel()
 	srv, _, dir := commitAPIServer(t)
-	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0644))
 	repo, _ := gitcommit.Open(context.Background(), dir)
 	state, _ := repo.Inspect(context.Background())
 	staged, err := repo.Stage(context.Background(), gitcommit.StageRequest{Mode: gitcommit.StageAll, StatusToken: state.StatusToken}, state.Fingerprint)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	body := fmt.Sprintf(`{"message":"Concurrent","expected_fingerprint":%s}`, commitTestJSON(staged.Fingerprint))
 	start := make(chan struct{})
 	results := make(chan *httptest.ResponseRecorder, 2)
 	for range 2 {
 		go func() {
 			<-start
-			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
-			req.Header.Set("Content-Type", "application/json")
+			req := webtest.JSON(http.MethodPost, "/", body)
 			req.Header.Set("Idempotency-Key", "concurrent-key")
 			rr := httptest.NewRecorder()
 			srv.HandleCreateCommitOperation(rr, req, "commit-session")
@@ -110,12 +107,9 @@ func TestCommitStatusIdentifiesBlockingSession(t *testing.T) {
 					if owner == "different checkout" {
 						dir = newEmptyGitRepoForTest(t)
 					}
-					err := store.Create(context.Background(), &session.Session{
+					must.NoErr(t, store.Create(context.Background(), &session.Session{
 						ID: id, Name: "Other work", CWD: dir, CreatedAt: time.Now(), UpdatedAt: time.Now(),
-					})
-					if err != nil {
-						t.Fatal(err)
-					}
+					}))
 				}
 				finish := activity.set(srv, id, CanonicalCheckout(dir))
 				status := func() *httptest.ResponseRecorder {
@@ -125,9 +119,7 @@ func TestCommitStatusIdentifiesBlockingSession(t *testing.T) {
 				}
 				rr := status()
 				if owner == "different checkout" {
-					if rr.Code != http.StatusOK {
-						t.Fatalf("unrelated checkout blocked: %d %s", rr.Code, rr.Body.String())
-					}
+					webtest.Status(t, rr, http.StatusOK, "unrelated checkout blocked")
 				} else {
 					if rr.Code != http.StatusConflict {
 						t.Fatalf("status = %d, want conflict: %s", rr.Code, rr.Body.String())

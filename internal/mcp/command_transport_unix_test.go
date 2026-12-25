@@ -15,6 +15,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/term-llm/term-llm/internal/procutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/testutil/processinfo"
 )
 
@@ -32,12 +33,8 @@ func TestOwnedCommandConnSendsSIGTERMAfterEOF(t *testing.T) {
 	script := `trap 'printf term > "$1"; exit 0' TERM; printf '%s' $$ > "$2"; while :; do sleep 10; done`
 	cmd := exec.Command("sh", "-c", script, "sh", signalPath, pidPath)
 	owned, err := procutil.PrepareCommand(cmd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := owned.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, owned.Start())
 	pid := waitMCPPID(t, pidPath)
 	conn := &ownedCommandConn{Connection: fakeMCPConnection{}, cmd: owned, terminate: 100 * time.Millisecond}
 	done := make(chan error, 1)
@@ -61,12 +58,8 @@ func TestOwnedCommandConnEscalatesStubbornServer(t *testing.T) {
 	script := `trap '' TERM; printf '%s' $$ > "$1"; while :; do sleep 10; done`
 	cmd := exec.Command("sh", "-c", script, "sh", pidPath)
 	owned, err := procutil.PrepareCommand(cmd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := owned.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, owned.Start())
 	pid := waitMCPPID(t, pidPath)
 	conn := &ownedCommandConn{Connection: fakeMCPConnection{}, cmd: owned, terminate: 100 * time.Millisecond}
 	start := time.Now()

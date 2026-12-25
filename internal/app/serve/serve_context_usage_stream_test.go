@@ -19,6 +19,9 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 // Providers that manage their own context (claude-bin) report occupancy while
@@ -40,13 +43,8 @@ func TestStreamResponses_ForwardsProviderReportedContextMidRun(t *testing.T) {
 	srv := &serveServer{sessionMgr: newServeSessionManager(time.Minute, 100, factory)}
 	defer srv.sessionMgr.Close()
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"input":"hi","stream":true}`))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleResponses(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rr.Code)
-	}
+	rr := webtest.Serve(srv.handleResponses, webtest.JSON(http.MethodPost, "/v1/responses", `{"input":"hi","stream":true}`))
+	webtest.Status(t, rr, http.StatusOK)
 
 	var (
 		order     []string
@@ -118,22 +116,14 @@ func TestContextUsageSnapshotReportsAutoCompactPointOnlyWhenTermLLMCompacts(t *t
 // meter flickers between the reading and "no snapshot".
 func TestSelectedWebSessionPrefersLiveProviderReportedContext(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.New(t)
 	sessionID := session.NewID()
-	if err := store.Create(ctx, &session.Session{ID: sessionID, Provider: "claude-bin", Model: "opus", CachedInputTokens: 900, CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: sessionID, Provider: "claude-bin", Model: "opus", CachedInputTokens: 900, CreatedAt: time.Now(), UpdatedAt: time.Now()}))
 	provider := mockprovider.NewMockProvider("mock").WithCapabilities(core.Capabilities{ManagesOwnContext: true})
 	provider.AddTurn(mockprovider.MockTurn{Text: "working", Context: &core.ContextUsage{UsedTokens: 25670, Window: 1_000_000}})
 	eng := engine.NewEngine(provider, nil)
 	stream, err := eng.Stream(ctx, core.Request{Messages: []core.Message{core.UserText("hi")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for {
 		if _, err := stream.Recv(); err != nil {
 			break
@@ -143,9 +133,7 @@ func TestSelectedWebSessionPrefersLiveProviderReportedContext(t *testing.T) {
 		return &serveRuntime{provider: provider, engine: eng, defaultModel: "opus"}, nil
 	})
 	defer mgr.Close()
-	if _, err := mgr.GetOrCreate(ctx, sessionID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(mgr.GetOrCreate(ctx, sessionID)))
 
 	srv := &serveServer{store: store, sessionMgr: mgr}
 	selected, err := srv.selectedWebSession(ctx, sessionID, nil)
@@ -169,24 +157,18 @@ func TestClaudeContextWindowSurvivesColdSessionReopen(t *testing.T) {
 	open := func() *session.SQLiteStore {
 		t.Helper()
 		s, err := session.NewSQLiteStore(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return s
 	}
 	s := open()
 	meta := &session.Session{ID: session.NewID(), Provider: "claude-bin", Model: "opus", CreatedAt: time.Now(), UpdatedAt: time.Now()}
-	if err := s.Create(ctx, meta); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Create(ctx, meta))
 	p := mockprovider.NewMockProvider("claude-bin").WithCapabilities(core.Capabilities{ManagesOwnContext: true})
 	p.AddTurn(mockprovider.MockTurn{Text: "done", Context: &core.ContextUsage{UsedTokens: 634800, Window: 1000000}})
 	e := engine.NewEngine(p, nil)
 	e.ConfigureContextManagement(p, "claude-bin", "opus", true)
 	stream, err := e.Stream(ctx, core.Request{Messages: []core.Message{core.UserText("hi")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for {
 		if _, err := stream.Recv(); err == io.EOF {
 			break
@@ -196,16 +178,12 @@ func TestClaudeContextWindowSurvivesColdSessionReopen(t *testing.T) {
 	}
 	rt := &serveRuntime{provider: p, engine: e, store: s, sessionMeta: meta, defaultModel: "opus"}
 	rt.persistTurnAccounting(ctx, true, meta.ID, []core.Message{core.AssistantText("done")}, core.TurnMetrics{})
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 	reopened := open()
 	defer reopened.Close()
 	srv := &serveServer{store: reopened}
 	selected, err := srv.selectedWebSession(ctx, meta.ID, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if selected == nil || selected.ContextUsage == nil {
 		t.Fatal("missing selected context")
 	}
@@ -214,9 +192,7 @@ func TestClaudeContextWindowSurvivesColdSessionReopen(t *testing.T) {
 		t.Fatalf("after cold reopen: %+v", got)
 	}
 	saved, err := reopened.Get(ctx, meta.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	hydrated := engine.NewEngine(p, nil)
 	hydrated.ConfigureContextManagement(p, "claude-bin", "opus", true)
 	applyPersistedContextEstimate(hydrated, saved)
@@ -268,9 +244,7 @@ func TestChatGPTContextWindowSurvivesColdSessionReopen(t *testing.T) {
 	}
 	rt.configureContextManagementForRequest(req)
 	stream, err := e.Stream(ctx, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	var usage core.Usage
 	for {
@@ -278,9 +252,7 @@ func TestChatGPTContextWindowSurvivesColdSessionReopen(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventUsage && event.Use != nil {
 			usage.Add(*event.Use)
 		}
@@ -290,23 +262,17 @@ func TestChatGPTContextWindowSurvivesColdSessionReopen(t *testing.T) {
 	open := func() *session.SQLiteStore {
 		t.Helper()
 		s, err := session.NewSQLiteStore(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		t.Cleanup(func() { _ = s.Close() })
 		return s
 	}
 	store := open()
 	meta := &session.Session{ID: session.NewID(), Provider: p.Name(), ProviderKey: providerName, Model: model, CreatedAt: time.Now(), UpdatedAt: time.Now()}
-	if err := store.Create(ctx, meta); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, meta))
 	rt.store, rt.sessionMeta = store, meta
 	mgr := newServeSessionManager(time.Minute, 100, func(context.Context) (*serveRuntime, error) { return rt, nil })
 	defer mgr.Close()
-	if _, err := mgr.GetOrCreate(ctx, meta.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(mgr.GetOrCreate(ctx, meta.ID)))
 	selectionUsage := func(srv *serveServer) serveContextUsage {
 		t.Helper()
 		selected, err := srv.selectedWebSession(ctx, meta.ID, nil)
@@ -323,9 +289,7 @@ func TestChatGPTContextWindowSurvivesColdSessionReopen(t *testing.T) {
 		InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens, CachedInputTokens: usage.CachedInputTokens,
 	})
 	mgr.Close()
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Close())
 
 	// Custom endpoint metadata must not make the cold lookup pass without the saved window.
 	if fallback := llm.SessionDisplayInputLimit(providerName, model, 0); fallback == window {

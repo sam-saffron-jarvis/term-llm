@@ -20,18 +20,16 @@ import (
 	"github.com/term-llm/term-llm/internal/app/proxy/moneytimeline"
 	"github.com/term-llm/term-llm/internal/app/proxy/secretbox"
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func testRSAPEM(t *testing.T) string {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	der, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
 }
 
@@ -44,16 +42,12 @@ func testJSONSigningSecret(t *testing.T, email, kid, extra string) string {
 		"unrelated":      extra,
 	}
 	b, err := json.Marshal(payload)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(b)
 }
 
 func TestProxyV14StructuredSecretsMigration(t *testing.T) {
-	if err := sqliteutil.ValidateMigrations(migrations, 2, schemaVersion, true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, sqliteutil.ValidateMigrations(migrations, 2, schemaVersion, true))
 	st := createProxyV10Fixture(t)
 	// Released v13 extends v10 with the v12 rollup objects and v13 grants.client_values.
 	const token = "synthetic-v13-grant-token"
@@ -65,9 +59,7 @@ func TestProxyV14StructuredSecretsMigration(t *testing.T) {
 		INSERT INTO grants(caller,route,authority,client_values) VALUES('legacy','api','unchanged','{"X-User":"alice"}');`, hashToken(token))
 	ctx := t.Context()
 	before, err := sqliteutil.SchemaSignature(ctx, st.db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	reject := errors.New("synthetic fault after v14 migration and marker write")
 	if err := sqliteutil.WithImmediateMigrationTx(ctx, st.db, func(tx sqliteutil.Executor) error {
 		if err := migrateStructuredSecretsV14(tx); err != nil {
@@ -84,24 +76,18 @@ func TestProxyV14StructuredSecretsMigration(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(before, after) || proxyCount(t, st, "PRAGMA user_version") != 13 {
 		t.Fatalf("rollback did not restore v13: %v", err)
 	}
-	if err := st.initialize(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, st.initialize())
 	if proxyCount(t, st, "PRAGMA user_version") != schemaVersion {
 		t.Fatalf("user_version = %d, want %d", proxyCount(t, st, "PRAGMA user_version"), schemaVersion)
 	}
 	got, err := sqliteutil.SchemaSignature(ctx, st.db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want, err := sqliteutil.SchemaSignature(ctx, testService(t).store.db)
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("fresh and migrated v14 schemas differ: %v", err)
 	}
 	stored, err := st.materials()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if stored["legacy-api"] != (material{Value: "legacy-text-secret"}) {
 		t.Fatalf("legacy text secret altered: %+v", stored["legacy-api"])
 	}
@@ -143,9 +129,7 @@ func TestStructuredSecretsEncryptedAtRestRestartAndKeyProtection(t *testing.T) {
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for _, needle := range []string{"BEGIN PRIVATE KEY", email, "kid-1", marker} {
 			if bytes.Contains(raw, []byte(needle)) {
 				t.Fatalf("%s leaked structured secret plaintext %q", fname, needle)
@@ -156,9 +140,7 @@ func TestStructuredSecretsEncryptedAtRestRestartAndKeyProtection(t *testing.T) {
 	// Dedicated key file must exist, be private, and be forbidden via auth_secrets.go.
 	keyPath := secretbox.KeyPath(s.opts.StateDir)
 	info, err := os.Stat(keyPath)
-	if err != nil {
-		t.Fatalf("missing secret custody key: %v", err)
-	}
+	must.NoErr(t, err, "missing secret custody key")
 	if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 		t.Fatalf("secret custody key mode = %v, want 0600", info.Mode().Perm())
 	}
@@ -181,9 +163,7 @@ func TestStructuredSecretsEncryptedAtRestRestartAndKeyProtection(t *testing.T) {
 
 	// Inspect GET /state secret metadata.
 	rr := adminRequest(s, "GET", "state", nil, cookie, csrf)
-	if rr.Code != 200 {
-		t.Fatal(rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, 200)
 	if strings.Contains(rr.Body.String(), "PRIVATE KEY") || strings.Contains(rr.Body.String(), marker) || strings.Contains(rr.Body.String(), email) {
 		t.Fatalf("state response leaked structured secret material: %s", rr.Body.String())
 	}
@@ -197,9 +177,7 @@ func TestStructuredSecretsEncryptedAtRestRestartAndKeyProtection(t *testing.T) {
 			Exchanges    []string `json:"exchanges"`
 		} `json:"secrets"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &state); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &state))
 	byName := map[string]int{}
 	for i, sec := range state.Secrets {
 		byName[sec.Name] = i
@@ -216,31 +194,21 @@ func TestStructuredSecretsEncryptedAtRestRestartAndKeyProtection(t *testing.T) {
 
 	// Restart preserves decrypted structured secrets and legacy text secrets.
 	opts := s.opts
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 	reopened, err := Open(opts)
-	if err != nil {
-		t.Fatalf("reopen with custody key failed: %v", err)
-	}
+	must.NoErr(t, err, "reopen with custody key failed")
 	if reopened.snap.secrets["static-key"] != (material{Value: "plain-api-token"}) ||
 		reopened.snap.secrets["sa-json"] != (material{Value: jsonVal, Format: "json"}) ||
 		reopened.snap.secrets["sa-pem"] != (material{Value: pemVal, Format: "pem"}) {
 		reopened.Close()
 		t.Fatal("reopened secrets did not match stored values/formats")
 	}
-	if err := reopened.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, reopened.Close())
 
 	// Deleting the custody key must fail closed on startup and never synthesize a new key.
 	savedKey, err := os.ReadFile(keyPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(keyPath); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.Remove(keyPath))
 	if failed, err := Open(opts); err == nil {
 		failed.Close()
 		t.Fatal("startup succeeded despite missing secret custody key")
@@ -250,25 +218,17 @@ func TestStructuredSecretsEncryptedAtRestRestartAndKeyProtection(t *testing.T) {
 	}
 
 	// World-readable key must also fail closed on startup.
-	if err := os.WriteFile(keyPath, savedKey, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(keyPath, savedKey, 0600))
 	if runtime.GOOS != "windows" {
-		if err := os.Chmod(keyPath, 0644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.Chmod(keyPath, 0644))
 		if failed, err := Open(opts); err == nil {
 			failed.Close()
 			t.Fatal("startup accepted world-readable secret custody key")
 		}
-		if err := os.Chmod(keyPath, 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.Chmod(keyPath, 0600))
 	}
 	recovered, err := Open(opts)
-	if err != nil {
-		t.Fatalf("startup failed after restoring custody key: %v", err)
-	}
+	must.NoErr(t, err, "startup failed after restoring custody key")
 	recovered.Close()
 }
 
@@ -323,9 +283,7 @@ func TestStructuredSecretsRejectDowngradeAndFormatMutations(t *testing.T) {
 
 	// resolveSecrets rejects declared format mismatches against stored secrets.
 	stored, err := s.store.materials()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, tc := range []struct {
 		name string
 		ref  SecretRef
@@ -348,9 +306,7 @@ func TestStructuredSecretAtomicGrantRebindRollbackAndFileMode(t *testing.T) {
 	jsonA := testJSONSigningSecret(t, "identity-a@example.iam", "k1", "extra-a")
 	jsonB := testJSONSigningSecret(t, "identity-b@example.iam", "k2", "extra-b")
 
-	if rr := adminRequest(s, "PUT", "secrets", map[string]any{"name": "sa", "value": jsonA, "format": "json"}, cookie, csrf); rr.Code != 200 {
-		t.Fatal(rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, adminRequest(s, "PUT", "secrets", map[string]any{"name": "sa", "value": jsonA, "format": "json"}, cookie, csrf), 200)
 	ex := exchange.Config{
 		Type: "oauth2_jwt_bearer", Secret: "sa",
 		TokenURL: "https://issuer.example/token", AllowedOrigin: "https://api.example",
@@ -386,9 +342,7 @@ func TestStructuredSecretAtomicGrantRebindRollbackAndFileMode(t *testing.T) {
 	if s.snap.revision != revBefore || s.snap.secrets["sa"].Value != jsonA {
 		t.Fatal("failed atomic rotation mutated active snapshot")
 	}
-	if _, err := s.store.authorize(tok, s.snap.routes[0]); err != nil {
-		t.Fatalf("failed atomic rotation lost original grant: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.authorize(tok, s.snap.routes[0])), "failed atomic rotation lost original grant")
 	storedAfterFail, err := s.store.materials()
 	if err != nil || storedAfterFail["sa"].Value != jsonA {
 		t.Fatalf("failed atomic rotation persisted new secret without its grants: %v", err)
@@ -402,21 +356,15 @@ func TestStructuredSecretAtomicGrantRebindRollbackAndFileMode(t *testing.T) {
 	if s.snap.exchanges["ex"].Status().Issuer != "identity-b@example.iam" {
 		t.Fatal("rotation did not change the exchange identity; test is not exercising rebinding")
 	}
-	if _, err := s.store.authorize(tok, s.snap.routes[0]); err != nil {
-		t.Fatalf("identity-changing rotation dropped the client's grant: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.authorize(tok, s.snap.routes[0])), "identity-changing rotation dropped the client's grant")
 
 	// File-mode structured secret validation and non-reload on stored rotation.
 	t.Run("file mode structured secrets", func(t *testing.T) {
 		dir := t.TempDir()
 		fileSA := filepath.Join(dir, "file-sa.json")
-		if err := os.WriteFile(fileSA, []byte(jsonA), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(fileSA, []byte(jsonA), 0600))
 		badFile := filepath.Join(dir, "bad-sa.json")
-		if err := os.WriteFile(badFile, []byte(`{"client_email":"missing-key"}`), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(badFile, []byte(`{"client_email":"missing-key"}`), 0600))
 		fs := testService(t)
 		fCookie, fCSRF := loginAdmin(t, fs)
 		if rr := adminRequest(fs, "PUT", "secrets", map[string]any{"name": "stored-sa", "value": jsonA, "format": "json"}, fCookie, fCSRF); rr.Code != 200 {
@@ -433,22 +381,16 @@ func TestStructuredSecretAtomicGrantRebindRollbackAndFileMode(t *testing.T) {
 			},
 		}
 		stored, err := fs.store.materials()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		mats, err := fs.resolveSecrets(fileCfg, stored, true)
 		if err != nil || mats["file-sa"].Format != "json" || mats["stored-sa"].Format != "json" {
 			t.Fatalf("resolveSecrets file mode: %v", err)
 		}
 		snap, err := compile(fileCfg, fs.snap.revision+1, mats)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		fs.snap = snap
 		// Overwrite file on disk; rotating stored-sa must NOT reload file-sa or lose its format.
-		if err := os.WriteFile(fileSA, []byte(jsonB), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(fileSA, []byte(jsonB), 0600))
 		if rr := adminRequest(fs, "PUT", "secrets", map[string]any{"name": "file-sa", "value": jsonB, "format": "json", "replace": true}, fCookie, fCSRF); rr.Code != 409 {
 			t.Fatalf("allowed API edit of file secret: %d %s", rr.Code, rr.Body.String())
 		}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestProviderConversationExcludesTransientRosterAcrossTurns(t *testing.T) {
@@ -16,9 +17,7 @@ func TestProviderConversationExcludesTransientRosterAcrossTurns(t *testing.T) {
 	t.Cleanup(e.CloseCodeMode)
 	ctx := asyncCodeContext("stable-roster", "spawn")
 	cell, err := e.ExecCodeMode(ctx, `return 'receipt'`, time.Second, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	awaitCodeModeTerminal(t, e, ctx, cell)
 	waitCodeModeSlotIdle(t, e)
 	firstHistory := []core.Message{core.SystemText("policy"), core.UserText("first review")}
@@ -87,9 +86,7 @@ func TestProviderConversationUsesProviderSafeTransforms(t *testing.T) {
 				t.Fatal("provider projection mutated source history")
 			}
 			wire, err := json.Marshal(prepared)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if strings.Contains(string(wire), "ProviderConversation") {
 				t.Fatal("internal continuation metadata escaped into request JSON")
 			}

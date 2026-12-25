@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestOpenCodeGoHaikuUsesCatalogAndNativeMessages(t *testing.T) {
@@ -73,12 +74,10 @@ func serveOpenCodeGoHaikuFixture(t *testing.T, scoped, catalogMissing bool, requ
 	root := server.URL + prefix
 	var provider *OpenCodeGoProvider
 	if scoped {
-		if err := proxyclient.Register([]proxyclient.Binding{
+		must.NoErr(t, proxyclient.Register([]proxyclient.Binding{
 			{Root: root, Token: "test-key", RelatedRoots: map[string]string{"opencode-go-messages": root + "/messages", "opencode-go-gemini": root + "/gemini"}},
 			{Root: root + "/messages", Token: "test-key"}, {Root: root + "/gemini", Token: "test-key"},
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		t.Setenv("OPENCODE_CATALOG_BASE_URL", server.URL)
 		provider = NewOpenCodeGoProviderWithBaseURL("test-key", "", root)
 	} else {
@@ -111,9 +110,7 @@ func serveOpenCodeGoHaikuFixture(t *testing.T, scoped, catalogMissing bool, requ
 			Effort string `json:"effort"`
 		} `json:"output_config"`
 	}
-	if err := json.Unmarshal(wire.Body, &body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(wire.Body, &body))
 	if body.Model != opencodeGoHaiku55 || body.MaxTokens != want {
 		t.Fatalf("unexpected request: %s", wire.Body)
 	}

@@ -9,6 +9,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/sidequestion"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAppendMissingSideContextRebuildsCanonicalPrefix(t *testing.T) {
@@ -126,9 +127,7 @@ func TestSideActionTeardown(t *testing.T) {
 				return &sidequestion.Receipt{Action: "notify", Status: "queued", Text: "test"}, nil
 			}}
 			stream, _, err := sq.Start(input, host)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			for range stream {
 			}
 			view := sq.View()

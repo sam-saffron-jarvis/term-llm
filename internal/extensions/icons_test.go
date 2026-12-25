@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func iconFixture(t *testing.T, dir, id, manifest string, files map[string]string) {
@@ -12,12 +14,8 @@ func iconFixture(t *testing.T, dir, id, manifest string, files map[string]string
 	files["extension.yaml"] = "title: " + id + "\nformat_version: 1\n" + manifest
 	for name, body := range files {
 		p := filepath.Join(dir, id, name)
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(filepath.Dir(p), 0o755))
+		must.NoErr(t, os.WriteFile(p, []byte(body), 0o644))
 	}
 }
 
@@ -67,9 +65,7 @@ func TestIconSpriteEntries(t *testing.T) {
 func reloadStatus(t *testing.T, dir string, ids []string) Snapshot {
 	t.Helper()
 	m := NewManager()
-	if err := m.Reload(dir, ids, "config", false, "r", "config.yaml"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, m.Reload(dir, ids, "config", false, "r", "config.yaml"))
 	return m.Status()
 }
 
@@ -80,9 +76,7 @@ func TestIconMetaFollowsEnabledOrderAndSkipsBrokenOrDisabled(t *testing.T) {
 	iconFixture(t, dir, "broken", "icons: icons.svg\n", map[string]string{"icons.svg": `<svg>`})
 	iconFixture(t, dir, "plain", "css: style.css\n", map[string]string{"style.css": "x"})
 	m := NewManager()
-	if err := m.Reload(dir, []string{"second", "broken", "plain", "first"}, "config", false, "r", "config.yaml"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, m.Reload(dir, []string{"second", "broken", "plain", "first"}, "config", false, "r", "config.yaml"))
 	g := m.Status().Generation
 	want := `<meta name="term-llm-extension-icons" data-extension="second" data-symbols="send" content="extensions/` + g + `/second/icons.svg">` +
 		`<meta name="term-llm-extension-icons" data-extension="first" data-symbols="send copy" content="extensions/` + g + `/first/icons.svg">`
@@ -92,9 +86,7 @@ func TestIconMetaFollowsEnabledOrderAndSkipsBrokenOrDisabled(t *testing.T) {
 	if _, ok := m.Asset(g, "first/icons.svg"); !ok {
 		t.Fatal("enabled sprite must be served from the snapshot")
 	}
-	if err := m.Reload(dir, []string{"first"}, "config", true, "r", "config.yaml"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, m.Reload(dir, []string{"first"}, "config", true, "r", "config.yaml"))
 	if got := m.IconMeta(); got != "" {
 		t.Fatalf("kill switch must render no icons, got %s", got)
 	}

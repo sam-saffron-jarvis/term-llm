@@ -9,6 +9,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -53,13 +54,9 @@ func TestAgentReviewWakeRevalidatesStopOrCollection(t *testing.T) {
 			srv.wakeAgentParent("wake-parent")
 			<-blocked.read
 			if operation == "stop" {
-				if err := store.SuppressPendingAgentWakes(context.Background(), "wake-parent"); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.SuppressPendingAgentWakes(context.Background(), "wake-parent"))
 			} else {
-				if err := store.CollectAgentRun(context.Background(), row.ID, time.Now()); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.CollectAgentRun(context.Background(), row.ID, time.Now()))
 			}
 			close(blocked.release)
 			srv.agentWakeWG.Wait()
@@ -78,9 +75,7 @@ func TestAgentReviewRestartRetriesWakeAfterOldParentLeaseExpires(t *testing.T) {
 	srv.responseLifecycleOnce.Do(func() {})
 	ctx := context.Background()
 	_, err := store.AdmitResponseRun(ctx, session.ResponseRunAdmission{ResponseID: "dead-parent-response", SessionID: "wake-parent", OwnerInstanceID: "dead-server", RunEpoch: 1, LeaseDuration: 30 * time.Second})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	putWakeRun(t, store, "running")
 	srv.sweepAndRenewResponseLifecycle(ctx, store, srv.responseOwnerID())
 	srv.reconcileAgentWakes(ctx)
@@ -89,17 +84,11 @@ func TestAgentReviewRestartRetriesWakeAfterOldParentLeaseExpires(t *testing.T) {
 		t.Fatal("fixture failed: old lease should block startup wake")
 	}
 	path, err := session.SessionInputStoreIdentity(store)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
-	if _, err := db.Exec(`UPDATE serve_response_lifecycle SET lease_expires_at=? WHERE response_id='dead-parent-response'`, time.Now().Add(-time.Minute).UnixMilli()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(`UPDATE serve_response_lifecycle SET lease_expires_at=? WHERE response_id='dead-parent-response'`, time.Now().Add(-time.Minute).UnixMilli())))
 	srv.sweepAndRenewResponseLifecycle(ctx, store, srv.responseOwnerID())
 	srv.agentWakeWG.Wait()
 	owner, err := store.ForeignTurnOwner(ctx, "wake-parent", srv.responseOwnerID())
@@ -107,9 +96,7 @@ func TestAgentReviewRestartRetriesWakeAfterOldParentLeaseExpires(t *testing.T) {
 		t.Fatalf("old owner not cleared: %s %v", owner, err)
 	}
 	row, err := store.GetAgentRun(ctx, "wake-child")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if provider.CurrentTurn() != 1 || row.NotifiedAt.IsZero() {
 		t.Fatalf("periodic recovery removed expired lease but stranded wake: turns=%d notified=%v", provider.CurrentTurn(), row.NotifiedAt)
 	}
@@ -119,9 +106,7 @@ func TestAgentWakeDoesNotRecreateDeletedParentSession(t *testing.T) {
 	provider := mockprovider.NewMockProvider("debug").AddTextResponse("spontaneous reply")
 	srv, store, rt := newAgentWakeFixture(t, provider)
 	putWakeRun(t, store, "completed")
-	if err := store.Delete(context.Background(), "wake-parent"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Delete(context.Background(), "wake-parent"))
 	rt.sessionMeta = nil // runtime built for a missing session
 	rt.history = nil
 	srv.reconcileAgentWakes(context.Background())
@@ -184,9 +169,7 @@ func TestAgentHostShutdownIsNotExplicitStop(t *testing.T) {
 	mgr := newServeResponseRunManager()
 	cancelled := make(chan struct{})
 	run := newResponseRun("host-shutdown", "parent", "", "fast", time.Now().Unix(), func() { close(cancelled) })
-	if err := mgr.create(run); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.create(run))
 	mgr.CloseContext(context.Background())
 	<-cancelled
 	if explicitParentStop(withResponseRunContext(context.Background(), run)) {
@@ -212,9 +195,7 @@ func TestAgentWakeReloadCarriesDeliveryAndProvenance(t *testing.T) {
 	run := restoreWebRun(&saved, func() {})
 	events := []session.AgentRun{{ID: "child", RunGeneration: 3}}
 	next, err := snapshotWebRun(run, saved.streamState(), saved.Engine, rt, true, startResponseRunOptions{agentCompletion: true, agentEvents: events})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !next.AgentCompletion || len(next.AgentEvents) != 1 || next.AgentEvents[0].RunGeneration != 3 {
 		t.Fatalf("reload lost wake ownership: %+v", next)
 	}
@@ -225,9 +206,7 @@ func TestStoppingHostWakeSuppressesItsOfferedGenerations(t *testing.T) {
 	_, store, rt := newAgentWakeFixture(t, provider)
 	event := putWakeRun(t, store, "completed")
 	event.ParentResponseID = "older-user-turn"
-	if err := store.PutAgentRun(context.Background(), event); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(context.Background(), event))
 	run := newResponseRun("host-wake", "wake-parent", "", "fast", time.Now().Unix(), func() {})
 	run.cancelRequested = true
 	run.agentEvents = []session.AgentRun{event}

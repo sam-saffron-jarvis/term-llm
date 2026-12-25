@@ -9,6 +9,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	memorydb "github.com/term-llm/term-llm/internal/memory"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -43,9 +44,7 @@ func TestWireImageRecorderIsLazyAndRecordsWithAttribution(t *testing.T) {
 		ImageProvider: "debug",
 	}
 	registry, err := tools.NewLocalToolRegistry(toolConfig, cfg, nil)
-	if err != nil {
-		t.Fatalf("NewLocalToolRegistry: %v", err)
-	}
+	must.NoErr(t, err, "NewLocalToolRegistry")
 
 	dir := t.TempDir()
 	memoryDBPath := filepath.Join(dir, "override", "memory.db")
@@ -73,12 +72,8 @@ func TestWireImageRecorderIsLazyAndRecordsWithAttribution(t *testing.T) {
 		Prompt:    "a reliable robot",
 		ShowImage: boolPointer(false),
 	})
-	if err != nil {
-		t.Fatalf("marshal arguments: %v", err)
-	}
-	if _, err := tool.Execute(context.Background(), args); err != nil {
-		t.Fatalf("Execute: %v", err)
-	}
+	must.NoErr(t, err, "marshal arguments")
+	must.NoErr(t, must.ErrOf(tool.Execute(context.Background(), args)), "Execute")
 
 	if opens != 1 {
 		t.Fatalf("memory store opens = %d, want 1", opens)

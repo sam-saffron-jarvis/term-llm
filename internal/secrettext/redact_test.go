@@ -3,6 +3,8 @@ package secrettext
 import (
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRedactRecognizableCredentials(t *testing.T) {
@@ -51,30 +53,22 @@ func TestRedactPreservesOrdinaryTextAndPointers(t *testing.T) {
 func TestOwnerControlAndSpanUnion(t *testing.T) {
 	key := "sk-synthetic_credential_1234567890"
 	defaults, err := New(nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if out, hits := defaults.Redact(key); out == key || len(hits) == 0 {
 		t.Fatal("defaults ineffective")
 	}
 	off, err := New([]string{"all"}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if out, hits := off.Redact(key); out != key || len(hits) != 0 {
 		t.Fatal("owner optout ignored")
 	}
 	replace, err := New([]string{"all"}, []string{`private-[0-9]+`})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if out, hits := replace.Redact(key + " private-123"); !strings.Contains(out, key) || strings.Contains(out, "private-123") || len(hits) != 1 || hits[0] != "pattern #1" {
 		t.Fatal("replacement policy not applied")
 	}
 	custom, err := New(nil, []string{`private-id=example; password=example`})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	text := "Unrelated fact.\nprivate-id=example; password=example\nAnother retained fact."
 	if out, hits := custom.Redact(text); !strings.Contains(out, "Unrelated fact") || !strings.Contains(out, "Another retained fact") || strings.Contains(out, "example") || len(hits) < 2 {
 		t.Fatal("original overlapping spans were not unioned")
@@ -107,9 +101,7 @@ func TestDefaultHeuristicSurfaceAndOwnerRemedy(t *testing.T) {
 				t.Fatal("unexpected default heuristic result")
 			}
 			r, err := New([]string{tc.detector}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			out, _ := r.Redact(tc.text)
 			if out != tc.text {
 				t.Fatal("owner cannot disable noisy detector")

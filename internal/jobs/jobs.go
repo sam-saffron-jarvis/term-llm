@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/procutil"
 	"github.com/term-llm/term-llm/internal/session"
@@ -55,20 +54,6 @@ const (
 	ExitReasonWorkerLost = "worker_lost"
 )
 
-type RetryPolicy struct {
-	MaxAttempts  int    `json:"max_attempts,omitempty"`
-	Backoff      string `json:"backoff,omitempty"`
-	InitialDelay string `json:"initial_delay,omitempty"`
-	MaxDelay     string `json:"max_delay,omitempty"`
-	JitterPct    int    `json:"jitter_pct,omitempty"`
-}
-
-type TriggerConfig struct {
-	RunAt      string `json:"run_at,omitempty"`
-	Expression string `json:"expression,omitempty"`
-	Timezone   string `json:"timezone,omitempty"`
-}
-
 type Job struct {
 	ID                string          `json:"id"`
 	Name              string          `json:"name"`
@@ -88,44 +73,6 @@ type Job struct {
 	LastRun           *Run            `json:"last_run,omitempty"`
 	CreatedAt         time.Time       `json:"created_at"`
 	UpdatedAt         time.Time       `json:"updated_at"`
-}
-
-type JobRequest struct {
-	Name              string          `json:"name"`
-	Enabled           *bool           `json:"enabled,omitempty"`
-	RunnerType        RunnerType      `json:"runner_type"`
-	RunnerConfig      json.RawMessage `json:"runner_config"`
-	TriggerType       TriggerType     `json:"trigger_type"`
-	TriggerConfig     json.RawMessage `json:"trigger_config"`
-	ScheduleTimezone  string          `json:"schedule_timezone,omitempty"`
-	ConcurrencyPolicy string          `json:"concurrency_policy,omitempty"`
-	MaxConcurrentRuns int             `json:"max_concurrent_runs,omitempty"`
-	RetryPolicy       json.RawMessage `json:"retry_policy,omitempty"`
-	TimeoutSeconds    int             `json:"timeout_seconds,omitempty"`
-	MisfirePolicy     string          `json:"misfire_policy,omitempty"`
-	Labels            json.RawMessage `json:"labels,omitempty"`
-}
-
-func (req JobRequest) ToJob(defaultEnabled bool) Job {
-	enabled := defaultEnabled
-	if req.Enabled != nil {
-		enabled = *req.Enabled
-	}
-	return Job{
-		Name:              req.Name,
-		Enabled:           enabled,
-		RunnerType:        req.RunnerType,
-		RunnerConfig:      req.RunnerConfig,
-		TriggerType:       req.TriggerType,
-		TriggerConfig:     req.TriggerConfig,
-		ScheduleTimezone:  req.ScheduleTimezone,
-		ConcurrencyPolicy: req.ConcurrencyPolicy,
-		MaxConcurrentRuns: req.MaxConcurrentRuns,
-		RetryPolicy:       req.RetryPolicy,
-		TimeoutSeconds:    req.TimeoutSeconds,
-		MisfirePolicy:     req.MisfirePolicy,
-		Labels:            req.Labels,
-	}
 }
 
 type Run struct {
@@ -154,15 +101,6 @@ type Run struct {
 	UpdatedAt    time.Time  `json:"updated_at"`
 }
 
-type RunEvent struct {
-	ID        int64           `json:"id"`
-	RunID     string          `json:"run_id"`
-	EventType string          `json:"event_type"`
-	Message   string          `json:"message,omitempty"`
-	Data      json.RawMessage `json:"data,omitempty"`
-	CreatedAt time.Time       `json:"created_at"`
-}
-
 type RunResult struct {
 	ExitCode     int
 	Stdout       string
@@ -178,18 +116,6 @@ type RunResult struct {
 }
 
 type ProgressWriter func(eventType, message string, data any)
-
-type Runner interface {
-	Run(ctx context.Context, job Job, pw ProgressWriter) (RunResult, error)
-}
-
-type RunDoneNotifier func(ctx context.Context, run Run, job Job, status RunStatus, result RunResult, exitReason string, truncated bool, errText string) error
-
-type ExecResult struct {
-	Progressive any
-}
-
-type Executor func(ctx context.Context, cfg LLMConfig, onEvent func(core.Event)) (ExecResult, error)
 
 type NotifyOrigin struct {
 	Origin         string `json:"origin,omitempty"`

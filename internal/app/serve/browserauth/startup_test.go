@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestHubPasskeyGlobalRateLimiter(t *testing.T) {
@@ -45,25 +47,15 @@ func TestHubPasskeyRateLimiter(t *testing.T) {
 
 func TestLockHubPasskeyStateExcludesOverlappingHub(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "auth")
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(dir, 0o700))
 	authFile := filepath.Join(dir, "auth.json")
 	unlock, err := lockHubPasskeyState(authFile)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := lockHubPasskeyState(authFile); err == nil {
 		t.Fatal("overlapping Hub acquired passkey state lock")
 	}
-	if err := unlock(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, unlock())
 	unlock, err = lockHubPasskeyState(authFile)
-	if err != nil {
-		t.Fatalf("passkey state remained locked: %v", err)
-	}
-	if err := unlock(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err, "passkey state remained locked")
+	must.NoErr(t, unlock())
 }

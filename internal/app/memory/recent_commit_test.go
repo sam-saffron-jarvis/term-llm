@@ -18,6 +18,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	memorydb "github.com/term-llm/term-llm/internal/memory"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type recentFixture struct {
@@ -39,18 +40,12 @@ func newRecentFixture(t *testing.T) *recentFixture {
 	f := &recentFixture{t: t, env: opts.Env, sessions: sessions, provider: provider, dbPath: opts.DBPath, wrapped: provider}
 	f.agent = filepath.Join(t.TempDir(), "agent")
 	f.path = filepath.Join(f.agent, "memory", "recent.md")
-	if err := os.MkdirAll(filepath.Dir(f.path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(f.agent, "agent.yaml"), []byte("name: fixture\ndescription: fixture\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(f.path), 0o700))
+	must.NoErr(t, os.WriteFile(filepath.Join(f.agent, "agent.yaml"), []byte("name: fixture\ndescription: fixture\n"), 0o600))
 	f.env.Agent = f.agent
 	f.env.NewEngine = func(core.Provider, *config.Config) *engine.Engine { return engine.NewEngine(f.wrapped, nil) }
 	store, err := f.env.OpenStore()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { store.Close() })
 	f.store = store
 	return f
@@ -58,9 +53,7 @@ func newRecentFixture(t *testing.T) *recentFixture {
 
 func (f *recentFixture) must(err error) {
 	f.t.Helper()
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must.NoErr(f.t, err)
 }
 
 func (f *recentFixture) write(content string) {
@@ -771,18 +764,14 @@ func TestRecentStateNeverStoresMemoryText(t *testing.T) {
 func captureMemoryStdout(t *testing.T, run func()) string {
 	t.Helper()
 	out, err := os.Create(filepath.Join(t.TempDir(), "stdout"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer out.Close()
 	old := os.Stdout
 	os.Stdout = out
 	defer func() { os.Stdout = old }()
 	run()
 	data, err := os.ReadFile(out.Name())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(data)
 }
 

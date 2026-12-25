@@ -7,6 +7,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/routeconfig"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMoneySettingsStrictYAML(t *testing.T) {
@@ -29,9 +30,7 @@ rates:
 	var s routeconfig.MoneySettings
 	decoder := yaml.NewDecoder(strings.NewReader(source))
 	decoder.KnownFields(true)
-	if err := decoder.Decode(&s); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, decoder.Decode(&s))
 	if loc, err := ValidateMoneySettings(s); err != nil || loc.String() != "Australia/Sydney" {
 		t.Fatalf("billing location: %v, %v", loc, err)
 	}
@@ -39,9 +38,7 @@ rates:
 		t.Fatalf("YAML prices lost: %+v", s)
 	}
 	encoded, err := yaml.Marshal(s)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(encoded), "limit_micros:") || !strings.Contains(string(encoded), "input_micros_per_million:") {
 		t.Fatal(string(encoded))
 	}

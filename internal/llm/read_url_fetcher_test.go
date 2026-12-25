@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type stubURLFetcher struct {
@@ -42,9 +44,7 @@ func TestReadURLToolWithFetcherUsesResolvedURL(t *testing.T) {
 
 	args, _ := json.Marshal(map[string]string{"url": "example.com/path"})
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 	if out.Content != "fetched via custom provider" {
 		t.Fatalf("got output %q", out.Content)
 	}

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func demoSDKServer(t *testing.T, asJSON bool, reads *atomic.Int32) http.Handler {
@@ -33,9 +35,7 @@ func demoSDKRead(t *testing.T, client *http.Client, endpoint string) {
 	defer cancel()
 	c := mcp.NewClient(&mcp.Implementation{Name: "reader", Version: "1"}, nil)
 	session, err := c.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: endpoint, HTTPClient: client}, nil)
-	if err != nil {
-		t.Fatalf("SDK initialize: %v", err)
-	}
+	must.NoErr(t, err, "SDK initialize")
 	defer session.Close()
 	if session.ID() == "" {
 		t.Fatal("missing SDK session")
@@ -117,9 +117,7 @@ func TestMCPDemoStatelessResources(t *testing.T) {
 	wire := &mcp.StreamableClientTransport{Endpoint: d.state().ClientURL, HTTPClient: client}
 	sdk := mcp.NewClient(&mcp.Implementation{Name: "shelf", Version: "1"}, nil)
 	cs, err := sdk.Connect(t.Context(), wire, &mcp.ClientSessionOptions{ProtocolVersion: demoProtocol})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer cs.Close()
 	result, err := cs.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: "sample://one"})
 	if err != nil || cs.ID() != "" || len(result.Contents) != 1 || result.Contents[0].Text != "resource value" {

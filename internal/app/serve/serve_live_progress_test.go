@@ -8,18 +8,17 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/serve/liveprogress"
 	"github.com/term-llm/term-llm/internal/live"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
-// streamRun folds a replayed backlog before announcing anything: an approval
+// streamRunProgress folds a replayed backlog before announcing anything: an approval
 // answered within the backlog is never spoken as pending, while one still
 // pending when the backlog ends is spoken exactly once. The resolution comes
 // from the production path that answers an approval.
 func TestServeLiveStreamRunAnnouncesOnlyPendingInputAfterReplay(t *testing.T) {
 	appendEvent := func(t *testing.T, run *responseRun, name string, payload map[string]any) {
 		t.Helper()
-		if err := run.appendEvent(name, payload); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, run.appendEvent(name, payload))
 	}
 	spokenWaits := func(chunks []live.DelegationChunk) int {
 		n := 0
@@ -41,7 +40,8 @@ func TestServeLiveStreamRunAnnouncesOnlyPendingInputAfterReplay(t *testing.T) {
 		chunks := make(chan live.DelegationChunk, 16)
 		done := make(chan error, 1)
 		go func() {
-			done <- (&serveLiveDelegator{}).streamRun(t.Context(), run, func(chunk live.DelegationChunk) { chunks <- chunk })
+			emit := func(chunk live.DelegationChunk) { chunks <- chunk }
+			done <- (&serveLiveDelegator{}).streamRunProgress(t.Context(), run, emit, liveprogress.New(emit, time.Now))
 		}()
 		var got []live.DelegationChunk
 		select {
@@ -51,9 +51,7 @@ func TestServeLiveStreamRunAnnouncesOnlyPendingInputAfterReplay(t *testing.T) {
 			t.Fatal("no status after the replayed backlog")
 		}
 		appendEvent(t, run, "response.completed", map[string]any{})
-		if err := <-done; err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, <-done)
 		close(chunks)
 		for chunk := range chunks {
 			got = append(got, chunk)
@@ -72,7 +70,8 @@ func TestServeLiveStreamRunAnnouncesOnlyPendingInputAfterReplay(t *testing.T) {
 		chunks := make(chan live.DelegationChunk, 16)
 		done := make(chan error, 1)
 		go func() {
-			done <- (&serveLiveDelegator{}).streamRun(t.Context(), run, func(chunk live.DelegationChunk) { chunks <- chunk })
+			emit := func(chunk live.DelegationChunk) { chunks <- chunk }
+			done <- (&serveLiveDelegator{}).streamRunProgress(t.Context(), run, emit, liveprogress.New(emit, time.Now))
 		}()
 		var got []live.DelegationChunk
 		for spokenWaits(got) == 0 {
@@ -84,9 +83,7 @@ func TestServeLiveStreamRunAnnouncesOnlyPendingInputAfterReplay(t *testing.T) {
 			}
 		}
 		appendEvent(t, run, "response.completed", map[string]any{})
-		if err := <-done; err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, <-done)
 		close(chunks)
 		for chunk := range chunks {
 			got = append(got, chunk)
@@ -103,13 +100,11 @@ func TestServeLiveStreamRunAnnouncesOnlyPendingInputAfterReplay(t *testing.T) {
 func TestServeLiveAppliesQueuedRunEventsBeforeTicking(t *testing.T) {
 	event := func(t *testing.T, sequence int64, name string, payload map[string]any) responseRunEvent {
 		data, err := json.Marshal(payload)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return responseRunEvent{Sequence: sequence, Event: name, Data: data}
 	}
-	// streamRun passes a replayed backlog, or a single received event, as the
-	// batch in hand; both then fold what the subscription already holds.
+	// streamRunProgress passes a replayed backlog, or a single received event,
+	// as the batch in hand; both then fold what the subscription already holds.
 	var chunks []live.DelegationChunk
 	emit := func(chunk live.DelegationChunk) { chunks = append(chunks, chunk) }
 	now := time.Date(2026, 9, 25, 12, 0, 0, 0, time.UTC)

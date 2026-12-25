@@ -1,7 +1,6 @@
 package hubhost
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"log"
@@ -16,6 +15,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/serve/browserauth"
 	"github.com/term-llm/term-llm/internal/hub"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 // orderTestNodes are config nodes on a closed port (probes fail at once):
@@ -53,8 +54,7 @@ func newBearerOrderHub(t *testing.T, nodes ...hub.Node) *hubServer {
 
 func orderRequest(path string, ids ...string) *http.Request {
 	body, _ := json.Marshal(map[string]any{"node_ids": ids})
-	req := httptest.NewRequest(http.MethodPatch, "http://backend"+path, bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPatch, "http://backend"+path, string(body))
 	return req
 }
 
@@ -72,16 +72,13 @@ func asNode(req *http.Request, id, token string) *http.Request {
 }
 
 func serveHub(h http.Handler, req *http.Request) *httptest.ResponseRecorder {
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
+	rec := webtest.Serve(h.ServeHTTP, req)
 	return rec
 }
 
 func committedOrder(t *testing.T, rec *httptest.ResponseRecorder) []string {
 	t.Helper()
-	if rec.Code != http.StatusOK {
-		t.Fatalf("reorder status = %d body=%s", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusOK, "reorder")
 	var body struct {
 		NodeIDs []string `json:"node_ids"`
 	}
@@ -105,9 +102,7 @@ func listedOrder(t *testing.T, h http.Handler, path string, authorize func(*http
 	var body struct {
 		Nodes []hubNodeView `json:"nodes"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	ids := make([]string, 0, len(body.Nodes))
 	for _, node := range body.Nodes {
 		ids = append(ids, node.ID)
@@ -132,9 +127,7 @@ func TestHubSidebarNodesNeverWaitForNodeProbes(t *testing.T) {
 	s.prober = nil
 	s.nodeAPIClient = nil
 	nodes, err := s.registry.Nodes()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s.healthCache.retain(nodes)
 	wantStatuses := map[string]hub.Status{
 		"alpha":  {State: "ok", Reachable: true},
@@ -147,20 +140,14 @@ func TestHubSidebarNodesNeverWaitForNodeProbes(t *testing.T) {
 			s.healthCache.publish(context.Background(), n, time.Now(), wantStatuses[n.ID])
 		}
 	}
-	if _, err := s.nodeOrder.Reorder(orderTestNodes(), []string{"gamma", "beta", "alpha", "silent"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.nodeOrder.Reorder(orderTestNodes(), []string{"gamma", "beta", "alpha", "silent"})))
 	rec := serveHub(s.handler(), withBearer(httptest.NewRequest(http.MethodGet, "/hub/api/nodes?view=sidebar", nil), "hub-secret"))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("sidebar status = %d, body = %s", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusOK, "sidebar")
 	assertNoNodeTokens(t, rec)
 	var body struct {
 		Nodes []hubNodeView `json:"nodes"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	var ids []string
 	for _, node := range body.Nodes {
 		ids = append(ids, node.ID)
@@ -208,9 +195,7 @@ func TestHubNodeOrderOperatorSavesAnOrderThatSurvivesRestart(t *testing.T) {
 		t.Fatalf("order after restart = %v", got)
 	}
 	data, err := os.ReadFile(s.nodeOrder.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, secret := range []string{"alpha-token", "hub-secret", "127.0.0.1"} {
 		if strings.Contains(string(data), secret) {
 			t.Fatalf("order file holds %q: %s", secret, data)
@@ -243,23 +228,17 @@ func TestHubNodeOrderBasePathAndRoutes(t *testing.T) {
 
 func TestHubNodeOrderKeepsRemovingALocalNodeNamedOrder(t *testing.T) {
 	s := newBearerOrderHub(t)
-	if _, err := s.store.Add(hub.Node{ID: "order", URL: "http://127.0.0.1:1/chat", Token: "order-token"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.Add(hub.Node{ID: "order", URL: "http://127.0.0.1:1/chat", Token: "order-token"})))
 	h := s.handler()
 	// DELETE is not the order endpoint's method, so node credentials never
 	// skip Hub authentication for it.
 	rec := serveHub(h, asNode(httptest.NewRequest(http.MethodDelete, "http://backend/api/nodes/order", nil), "order", "order-token"))
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("node DELETE status = %d, want 401", rec.Code)
-	}
+	webtest.Status(t, rec, http.StatusUnauthorized, "node DELETE")
 	if _, ok := s.registry.Lookup("order"); !ok {
 		t.Fatal("node credentials removed a node")
 	}
 	rec = serveHub(h, withBearer(httptest.NewRequest(http.MethodDelete, "http://backend/api/nodes/order", nil), "hub-secret"))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("operator DELETE status = %d body=%s", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusOK, "operator DELETE")
 	if _, ok := s.registry.Lookup("order"); ok {
 		t.Fatal("a local node named order was not removed")
 	}
@@ -288,9 +267,7 @@ func orderAuthModes() []orderAuthMode {
 			},
 			operator: func(t *testing.T, s *hubServer, req *http.Request) {
 				issued, err := s.passkey.Sessions.Create("credential")
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				req.AddCookie(&http.Cookie{Name: browserauth.SessionCookieName, Value: issued.Token})
 				req.Header.Set("Origin", "http://localhost:8090")
 			},
@@ -326,9 +303,7 @@ func TestHubNodeOrderNodeAuthentication(t *testing.T) {
 					}
 					rec := serveHub(h, req)
 					assertNoNodeTokens(t, rec)
-					if rec.Code != tc.want {
-						t.Fatalf("status = %d, want %d (body %s)", rec.Code, tc.want, rec.Body.String())
-					}
+					webtest.Status(t, rec, tc.want)
 					if tc.want == http.StatusUnauthorized && !strings.Contains(rec.Body.String(), "node authentication failed") {
 						t.Fatalf("failure body = %s, want the uniform node failure", rec.Body.String())
 					}
@@ -345,8 +320,7 @@ func TestHubNodeOrderNodeAuthentication(t *testing.T) {
 
 func TestHubNodeCredentialsReachOnlyTheOrderEndpoint(t *testing.T) {
 	jsonBody := func(method, path, body string) *http.Request {
-		req := httptest.NewRequest(method, "http://backend"+path, strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
+		req := webtest.JSON(method, "http://backend"+path, body)
 		return req
 	}
 	for _, mode := range orderAuthModes() {
@@ -372,9 +346,7 @@ func TestHubNodeCredentialsReachOnlyTheOrderEndpoint(t *testing.T) {
 						asNode(req, "alpha", "alpha-token")
 					}
 					rec := serveHub(h, req)
-					if rec.Code != http.StatusUnauthorized {
-						t.Fatalf("status = %d, want 401 (body %s)", rec.Code, rec.Body.String())
-					}
+					webtest.Status(t, rec, http.StatusUnauthorized)
 					assertNoNodeTokens(t, rec)
 				})
 			}
@@ -399,18 +371,12 @@ func TestHubNodeOrderRejectsUnauthenticatedAndCrossSiteRequests(t *testing.T) {
 		t.Run(mode.name, func(t *testing.T) {
 			s := mode.hub(t)
 			h := s.handler()
-			if rec := serveHub(h, orderRequest("/api/nodes/order", "beta", "alpha")); rec.Code != http.StatusUnauthorized {
-				t.Fatalf("unauthenticated status = %d, want 401", rec.Code)
-			}
+			webtest.Status(t, serveHub(h, orderRequest("/api/nodes/order", "beta", "alpha")), http.StatusUnauthorized, "unauthenticated")
 			operator := orderRequest("/api/nodes/order", "beta", "alpha")
 			mode.operator(t, s, operator)
-			if rec := serveHub(h, crossSite(operator)); rec.Code != http.StatusForbidden {
-				t.Fatalf("cross-site operator status = %d, want 403 (body %s)", rec.Code, rec.Body.String())
-			}
+			webtest.Status(t, serveHub(h, crossSite(operator)), http.StatusForbidden, "cross-site operator")
 			node := asNode(orderRequest("/api/nodes/order", "beta", "alpha"), "alpha", "alpha-token")
-			if rec := serveHub(h, crossSite(node)); rec.Code != http.StatusForbidden {
-				t.Fatalf("cross-site node status = %d, want 403 (body %s)", rec.Code, rec.Body.String())
-			}
+			webtest.Status(t, serveHub(h, crossSite(node)), http.StatusForbidden, "cross-site node")
 			if got := listedOrder(t, h, "/api/nodes", func(req *http.Request) { mode.operator(t, s, req) }); !slices.Equal(got, []string{"alpha", "beta", "gamma", "silent"}) {
 				t.Fatalf("rejected requests changed the order: %v", got)
 			}
@@ -426,9 +392,7 @@ func TestHubNodeOrderRejectsUnauthenticatedAndCrossSiteRequests(t *testing.T) {
 		if rec := serveHub(h, asNode(orderRequest("/api/nodes/order", "alpha", "beta"), "alpha", "beta-token")); rec.Code != http.StatusUnauthorized {
 			t.Fatalf("forged node status = %d, want 401", rec.Code)
 		}
-		if rec := serveHub(h, crossSite(orderRequest("/api/nodes/order", "alpha", "beta"))); rec.Code != http.StatusForbidden {
-			t.Fatalf("cross-site status = %d, want 403", rec.Code)
-		}
+		webtest.Status(t, serveHub(h, crossSite(orderRequest("/api/nodes/order", "alpha", "beta"))), http.StatusForbidden, "cross-site")
 	})
 }
 
@@ -484,9 +448,7 @@ func TestHubNodesListingLogsAnUnreadableOrderOnce(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(previous) })
 
 	path := filepath.Join(t.TempDir(), "node-order.json")
-	if err := os.WriteFile(path, []byte(`{"version":1,`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(`{"version":1,`), 0o600))
 	s := newOrderHub(t, path, orderTestNodes())
 	h := s.handler()
 	for i := 0; i < 3; i++ {

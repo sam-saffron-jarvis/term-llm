@@ -13,14 +13,13 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestServerAsyncServeFailure(t *testing.T) {
 	dir := t.TempDir()
 	stop, err := runtimeoutput.Start(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	s := NewServer(func(context.Context, string, json.RawMessage) (ToolResult, error) {
 		return ToolResult{}, nil
@@ -38,9 +37,7 @@ func TestServerAsyncServeFailure(t *testing.T) {
 		token := start()
 		// Break Accept outside Stop, simulating a fatal Serve failure.
 		done := s.serveDone
-		if err := s.listener.Close(); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, s.listener.Close())
 		select {
 		case <-done:
 		case <-time.After(3 * time.Second):
@@ -75,22 +72,14 @@ func TestServerMilestoneObserver(t *testing.T) {
 		return ToolResult{Content: "ok"}, nil
 	})
 	url, token, err := s.Start(t.Context(), []ToolSpec{{Name: "alpha", Schema: map[string]any{"type": "object"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = s.Stop(context.Background()) })
 	s.SetMilestoneObserver(record)
 	client := connectTestMCPClient(t, url, token, nil)
-	if _, err := client.ListTools(t.Context(), nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "alpha"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(client.ListTools(t.Context(), nil)))
+	must.NoErr(t, must.ErrOf(client.CallTool(t.Context(), &mcp.CallToolParams{Name: "alpha"})))
 	s.SetMilestoneObserver(nil)
-	if _, err := client.ListTools(t.Context(), nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(client.ListTools(t.Context(), nil)))
 	mu.Lock()
 	defer mu.Unlock()
 	want := []Milestone{MilestoneInitialize, MilestoneToolsList, MilestoneToolsCall, "executor"}

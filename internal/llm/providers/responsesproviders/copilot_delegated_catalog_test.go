@@ -17,6 +17,7 @@ import (
 	"github.com/term-llm/term-llm/internal/credentials"
 	"github.com/term-llm/term-llm/internal/providerhttp"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestDelegatedCopilotCatalog(t *testing.T) {
@@ -29,15 +30,13 @@ func TestDelegatedCopilotCatalog(t *testing.T) {
 	const root = "https://copilot-catalog.example.test/route"
 	caller := "sk-tlp-" + strings.Repeat("a", 64)
 	binding := proxyclient.Binding{Root: root, Kind: "copilot", Token: caller + ".work"}
-	if err := proxyclient.Register([]proxyclient.Binding{
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{
 		binding,
 		{Root: root + "-other", Kind: "copilot", Token: binding.Token},
 		{Root: root + "-wrong-kind", Kind: "grok", Token: binding.Token},
 		{Root: root + "-shadowed", Kind: "copilot", Token: binding.Token},
 		{Root: root + "-shadowed/models", Kind: "copilot", Token: "another-token"},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	RefreshCopilotCacheSync([]ModelInfo{{ID: "direct"}})
 
 	calls := 0
@@ -70,9 +69,7 @@ func TestDelegatedCopilotCatalog(t *testing.T) {
 		t.Fatalf("cache reads or invalid refreshes made %d requests", calls)
 	}
 	for range 2 {
-		if err := RefreshDelegatedCopilotModelsIfStale(ctx, " https://COPILOT-CATALOG.example.test:443/route/// "); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, RefreshDelegatedCopilotModelsIfStale(ctx, " https://COPILOT-CATALOG.example.test:443/route/// "))
 	}
 	if calls != 1 {
 		t.Fatalf("refresh made %d requests, want 1", calls)
@@ -83,9 +80,7 @@ func TestDelegatedCopilotCatalog(t *testing.T) {
 	// An explicit live list must bypass the fresh cache and use the registered
 	// caller even when the configured root needs normalization.
 	provider, err := NewCopilotProviderWithBaseURL("", " "+root+"/ ")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	models, err := provider.ListModels(ctx)
 	if err != nil || len(models) != 1 || models[0].ID != "model-2" {
 		t.Fatalf("live models = %v, %v", models, err)
@@ -116,14 +111,10 @@ func TestDelegatedCopilotCatalog(t *testing.T) {
 		t.Fatalf("unauthorized refresh made more than one request: %d total", calls)
 	}
 	status = http.StatusOK
-	if err := RefreshDelegatedCopilotModelsIfStale(ctx, root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, RefreshDelegatedCopilotModelsIfStale(ctx, root))
 	assertCopilotDelegatedCache(t, root, "model-4", true)
 	empty = true
-	if _, err := provider.ListModels(ctx); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(provider.ListModels(ctx)))
 	assertCopilotDelegatedCache(t, root, "", true)
 	if err := RefreshDelegatedCopilotModelsIfStale(ctx, root); err != nil || calls != 5 {
 		t.Fatalf("fresh empty catalog should not refresh: %d requests, %v", calls, err)
@@ -148,24 +139,16 @@ func makeCopilotCatalogStale(t *testing.T, cacheHome, key, caller string) {
 	t.Helper()
 	path := filepath.Join(cacheHome, "term-llm", key+"-models.json")
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Contains(path, caller) || strings.Contains(string(data), caller) {
 		t.Fatal("catalog persisted the raw caller secret")
 	}
 	var cached cache.ModelCache
-	if err := json.Unmarshal(data, &cached); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(data, &cached))
 	cached.FetchedAt = time.Now().Add(-cache.ModelCacheTTL - time.Minute)
 	data, err = json.Marshal(cached)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, data, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.WriteFile(path, data, 0600))
 }
 
 func TestCopilotNativeAndCustomCatalogs(t *testing.T) {
@@ -173,9 +156,7 @@ func TestCopilotNativeAndCustomCatalogs(t *testing.T) {
 		return
 	}
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	if err := cache.WriteModelCache("copilot", []string{"legacy-mixed"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cache.WriteModelCache("copilot", []string{"legacy-mixed"}))
 	if got := GetCachedCopilotModels(); len(got) != 0 {
 		t.Fatalf("read legacy mixed catalog: %v", got)
 	}
@@ -225,9 +206,7 @@ func TestCopilotNativeAndCustomCatalogs(t *testing.T) {
 func TestCopilotPrivateCatalogDoesNotHideCancellationOrAuthFailures(t *testing.T) {
 	p := NewCopilotProviderWithCreds(&credentials.CopilotCredentials{AccessToken: "test"}, "")
 	p.SetBaseURL("https://custom-copilot.example.test/v1")
-	if _, err := p.rememberCatalog([]copilotCatalogModel{{ModelInfo: ModelInfo{ID: "fixture"}}}, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(p.rememberCatalog([]copilotCatalogModel{{ModelInfo: ModelInfo{ID: "fixture"}}}, nil)))
 	for _, failure := range []error{
 		context.Canceled,
 		context.DeadlineExceeded,

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func forgetChatGPTProxyCatalog(scope delegatedChatGPTCatalogScope) {
@@ -42,29 +43,21 @@ func TestDelegatedChatGPTCatalogShell(t *testing.T) {
 	}))
 	defer server.Close()
 	root := server.URL + "/route"
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "chatgpt", Token: secret + ".first"}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := saveChatGPTModelsCache(chatGPTModelsCache{
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "chatgpt", Token: secret + ".first"}}))
+	must.NoErr(t, saveChatGPTModelsCache(chatGPTModelsCache{
 		AccountID: "direct-account", ClientVersion: chatGPTModelsClientVersion,
 		FetchedAt: time.Now(), Models: []ModelInfo{{ID: "direct-only"}},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if models, _, err := CachedChatGPTModels(); !errors.Is(err, os.ErrNotExist) || len(models) != 0 {
 		t.Fatalf("unscoped catalog exposed direct account data with delegation active: %v, %v", models, err)
 	}
 	scope, binding, err := delegatedChatGPTCatalog(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer forgetChatGPTProxyCatalog(scope)
 	if models, fresh, err := CachedDelegatedChatGPTModels(root); models != nil || fresh || err != nil || calls.Load() != 0 {
 		t.Fatalf("cold cache = %v, %v, %v; calls = %d", models, fresh, err, calls.Load())
 	}
-	if err := RefreshDelegatedChatGPTModelsIfStale(context.Background(), root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, RefreshDelegatedChatGPTModelsIfStale(context.Background(), root))
 	forgetChatGPTProxyCatalog(scope)
 	want := []ModelInfo{{ID: "private-model", DisplayName: "Private", InputLimit: 1234, BackendContext: 1234, MaxContext: 5678, InputPrice: -1, OutputPrice: -1,
 		ServiceTiers: []ModelServiceTier{{ID: "priority", Description: "Fast service"}}, AdditionalSpeedTiers: []string{"fast"}, ReasoningEfforts: []string{"low", "high"}, DefaultReasoningEffort: "high"}}
@@ -76,9 +69,7 @@ func TestDelegatedChatGPTCatalogShell(t *testing.T) {
 	}
 	assertCache(true)
 	binding.Token = secret + ".second"
-	if err := proxyclient.Register([]proxyclient.Binding{binding}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{binding}))
 	assertCache(true) // Attribution tags do not change the caller's scope.
 	// Registration is immutable across callers within a process. Compute the
 	// scope a second invocation with a different token would use.
@@ -91,35 +82,23 @@ func TestDelegatedChatGPTCatalogShell(t *testing.T) {
 		t.Fatalf("fresh refresh = %v; calls = %d", err, calls.Load())
 	}
 	binding.Token = secret + ".first"
-	if err := proxyclient.Register([]proxyclient.Binding{binding}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{binding}))
 	entry, err := scope.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	entry.FetchedAt = time.Now().Add(-chatGPTModelsCacheTTL - time.Second)
-	if err := scope.save(entry); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, scope.save(entry))
 	status.Store(http.StatusUnauthorized)
 	if err := RefreshDelegatedChatGPTModelsIfStale(context.Background(), root); err == nil || calls.Load() != 2 {
 		t.Fatalf("unauthorized refresh = %v; calls = %d", err, calls.Load())
 	}
 	assertCache(false)
 	status.Store(0)
-	if err := RefreshDelegatedChatGPTModelsIfStale(context.Background(), root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, RefreshDelegatedChatGPTModelsIfStale(context.Background(), root))
 	assertCache(true)
 	path, err := scope.path()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Contains(path, secret) || strings.Contains(string(data), secret) || strings.Contains(string(data), root) {
 		t.Fatal("cache leaked binding information")
 	}
@@ -130,14 +109,12 @@ func TestDelegatedChatGPTCatalogRejectsNonExactBindings(t *testing.T) {
 		return
 	}
 	const host = "https://chatgpt-cache-binding.example.test"
-	if err := proxyclient.Register([]proxyclient.Binding{
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{
 		{Root: host + "/valid", Kind: "chatgpt", Token: "one"},
 		{Root: host + "/wrong", Kind: "not-chatgpt", Token: "one"},
 		{Root: host + "/shadowed", Kind: "chatgpt", Token: "one"},
 		{Root: host + "/shadowed/models", Kind: "chatgpt", Token: "two"},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	for _, path := range []string{"/missing", "/valid/child", "/valid?other=true", "/wrong", "/shadowed"} {
 		if _, _, err := CachedDelegatedChatGPTModels(host + path); !errors.Is(err, errChatGPTCatalogBinding) {
 			t.Errorf("cache for %s: %v", path, err)
@@ -160,9 +137,7 @@ func TestDelegatedChatGPTCatalogRefreshHonorsCancellation(t *testing.T) {
 		close(canceled)
 	}))
 	defer srv.Close()
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: srv.URL, Kind: "chatgpt", Token: "token"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: srv.URL, Kind: "chatgpt", Token: "token"}}))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	result := make(chan error, 1)

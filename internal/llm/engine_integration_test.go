@@ -24,6 +24,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/providers/opencompat"
 	"github.com/term-llm/term-llm/internal/llm/providers/responses"
 	rp "github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestEngineStripsConversationStartMarkersAcrossRequest(t *testing.T) {
@@ -33,18 +34,14 @@ func TestEngineStripsConversationStartMarkersAcrossRequest(t *testing.T) {
 	second := ConversationStartMessage(time.Date(2026, time.January, 2, 3, 5, 0, 0, time.UTC))
 	messages := []core.Message{first, core.UserText("hello"), second, core.UserText("again")}
 	stream, err := engine.Stream(context.Background(), core.Request{Messages: messages})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	for {
 		_, recvErr := stream.Recv()
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatal(recvErr)
-		}
+		must.NoErr(t, recvErr)
 	}
 
 	requests := provider.RecordedRequests()
@@ -97,9 +94,7 @@ func TestRunLoopPersistsDeduplicatedCumulativeReasoningSummary(t *testing.T) {
 		Messages: []core.Message{core.UserText("test")},
 		Tools:    []core.ToolSpec{tool.Spec()},
 	})
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 	drainStream(t, stream)
 
@@ -123,9 +118,7 @@ func TestRunLoopPersistsDeduplicatedCumulativeReasoningSummary(t *testing.T) {
 			continue
 		}
 		var item responsesOutputItem
-		if err := json.Unmarshal(part.ProviderReplay.Raw, &item); err != nil {
-			t.Fatalf("decode replay item: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal(part.ProviderReplay.Raw, &item), "decode replay item")
 		replayItems = append(replayItems, fmt.Sprintf("%s:%s:%d", item.ID, item.EncryptedContent, len(item.Summary)))
 	}
 	if got, want := strings.Join(replayItems, "|"), "rs_0:enc_0:2|rs_1:enc_1:2|rs_2:enc_2:3|rs_3:enc_3:4"; got != want {
@@ -164,9 +157,7 @@ func TestEngineRecoversToolCallAfterRetryWrappedStreamError(t *testing.T) {
 		MaxTurns:   4,
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceAuto},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var text strings.Builder
@@ -175,9 +166,7 @@ func TestEngineRecoversToolCallAfterRetryWrappedStreamError(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv() error = %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 		if event.Type == core.EventError && event.Err != nil {
 			t.Fatalf("unexpected stream error event: %v", event.Err)
 		}
@@ -210,9 +199,7 @@ func TestConfigureContextManagementUsesOllamaRuntimeWindow(t *testing.T) {
 		var req struct {
 			Model string `json:"model"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&req))
 		showRequests = append(showRequests, req.Model)
 		if req.Model == "qwen3.8:27b-thinking-low" {
 			http.Error(w, "model not found", http.StatusNotFound)
@@ -314,9 +301,7 @@ func drainStream(t *testing.T, stream core.Stream) {
 		if err == io.EOF {
 			return
 		}
-		if err != nil {
-			t.Fatalf("Recv() error: %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 		if event.Type == core.EventError && event.Err != nil {
 			t.Fatalf("stream error event: %v", event.Err)
 		}
@@ -459,9 +444,7 @@ func providerProjection(t *testing.T, messages []core.Message) []core.Message {
 	t.Helper()
 	provider := mockprovider.NewMockProvider("projection").AddTextResponse("ok")
 	stream, err := engine.NewEngine(provider, nil).Stream(context.Background(), core.Request{Messages: messages})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 	drainStream(t, stream)
 	requests := provider.RecordedRequests()

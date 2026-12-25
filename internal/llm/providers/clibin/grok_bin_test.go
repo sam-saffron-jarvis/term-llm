@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"io"
 	"os"
 	"path/filepath"
@@ -23,9 +24,7 @@ func TestGrokBinProviderPrepareCommandUsesWorkingDir(t *testing.T) {
 	workingDir := filepath.Clean(t.TempDir())
 
 	cmd, owned, err := provider.prepareGrokCommand(context.Background(), []string{"--version"}, workingDir)
-	if err != nil {
-		t.Fatalf("prepareGrokCommand: %v", err)
-	}
+	must.NoErr(t, err, "prepareGrokCommand")
 	defer owned.Close()
 
 	if cmd.Dir != workingDir {
@@ -41,9 +40,7 @@ func TestGrokBinProviderPrepareCommandUsesWorkingDir(t *testing.T) {
 
 func TestGrokBinProviderStreamSeparatesProcessAndCLICWD(t *testing.T) {
 	binDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(binDir, "grok"), []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatalf("write fake grok: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(binDir, "grok"), []byte("#!/bin/sh\n"), 0o755), "write fake grok")
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	// Production code cleans paths; TMPDIR may end in "/" (macOS).
@@ -51,13 +48,9 @@ func TestGrokBinProviderStreamSeparatesProcessAndCLICWD(t *testing.T) {
 	provider := NewGrokBinProvider("grok-4.5", nil)
 	provider.grokHome = t.TempDir()
 	args, _, err := provider.buildArgs(core.Request{Messages: []core.Message{core.UserText("hello")}}, filepath.Join(provider.grokHome, "prompt.json"))
-	if err != nil {
-		t.Fatalf("buildArgs: %v", err)
-	}
+	must.NoErr(t, err, "buildArgs")
 	cmd, owned, err := provider.prepareGrokCommand(context.Background(), args, workingDir)
-	if err != nil {
-		t.Fatalf("prepareGrokCommand: %v", err)
-	}
+	must.NoErr(t, err, "prepareGrokCommand")
 	defer owned.Close()
 	if cmd.Dir != workingDir {
 		t.Fatalf("process cwd = %q, want %q", cmd.Dir, workingDir)
@@ -120,9 +113,7 @@ func TestGrokBinProviderBuildArgsDisablesNativeTools(t *testing.T) {
 	p.grokHome = t.TempDir()
 
 	args, _, err := p.buildArgs(core.Request{}, filepath.Join(p.grokHome, "prompt.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := argValue(args, "--disallowed-tools"); got != grokDisallowedNativeTools {
 		t.Fatalf("--disallowed-tools = %q, want %q", got, grokDisallowedNativeTools)
 	}
@@ -136,9 +127,7 @@ func TestGrokBinProviderBuildArgsEnablesNativeWebAndXSearch(t *testing.T) {
 	p.grokHome = t.TempDir()
 
 	args, _, err := p.buildArgs(core.Request{Search: true}, filepath.Join(p.grokHome, "prompt.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := argValue(args, "--tools"); got != "search_tool,use_tool,web_search,web_fetch,x_search" {
 		t.Fatalf("--tools = %q", got)
 	}
@@ -162,9 +151,7 @@ func TestGrokBinProviderBuildArgsUsesPrivatePromptFileAndNeutralCWD(t *testing.T
 	args, effort, err := p.buildArgs(core.Request{
 		Messages: []core.Message{core.SystemText("system instruction"), core.UserText("private user prompt")},
 	}, promptPath)
-	if err != nil {
-		t.Fatalf("buildArgs: %v", err)
-	}
+	must.NoErr(t, err, "buildArgs")
 	if effort != "high" {
 		t.Fatalf("effort = %q, want high", effort)
 	}
@@ -205,9 +192,7 @@ func TestGrokBinProviderRequestEffortOverridesModelSuffix(t *testing.T) {
 	p := NewGrokBinProvider("grok-4.5-low", nil)
 	p.grokHome = t.TempDir()
 	args, effort, err := p.buildArgs(core.Request{ReasoningEffort: "xhigh"}, filepath.Join(p.grokHome, "prompt.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if effort != "xhigh" || argValue(args, "--reasoning-effort") != "xhigh" {
 		t.Fatalf("effort = %q args=%v, want xhigh", effort, args)
 	}
@@ -273,9 +258,7 @@ func TestGrokBinProviderResumeMessageBoundaries(t *testing.T) {
 
 	p.messagesSent = 3
 	got, err := p.messagesForRequest(core.Request{Messages: messages})
-	if err != nil {
-		t.Fatalf("truncated resume boundary: %v", err)
-	}
+	must.NoErr(t, err, "truncated resume boundary")
 	if len(got) != len(messages) || p.sessionID != "" || p.messagesSent != 0 {
 		t.Fatalf("truncated boundary = %d messages, state (%q, %d)", len(got), p.sessionID, p.messagesSent)
 	}
@@ -301,9 +284,7 @@ func TestGrokPromptsAccumulateConsecutiveDeveloperMessages(t *testing.T) {
 		core.UserText("continue"),
 	}
 	acp, err := buildGrokACPPrompt(messages)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if text := string(acp); !strings.Contains(text, "web mode context") || !strings.Contains(text, "fixed time context") {
 		t.Fatalf("ACP prompt lost developer context: %s", text)
 	}
@@ -336,9 +317,7 @@ func TestGrokRecoveryMessagesBoundsReplayAndKeepsLatestUser(t *testing.T) {
 		}
 	}
 	data, err := buildGrokACPPrompt(got)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Contains(string(data), "huge tool output") || !strings.Contains(string(data), "latest request: launch both reviewers now") {
 		t.Fatalf("recovery ACP prompt = %s", data)
 	}
@@ -379,13 +358,9 @@ func TestGrokBinProviderBuildACPPromptWithImage(t *testing.T) {
 			{Type: core.PartImage, ImageData: &core.ToolImageData{MediaType: "image/png", Base64: image}},
 		},
 	}})
-	if err != nil {
-		t.Fatalf("buildGrokACPPrompt: %v", err)
-	}
+	must.NoErr(t, err, "buildGrokACPPrompt")
 	var prompt grokACPPrompt
-	if err := json.Unmarshal(data, &prompt); err != nil {
-		t.Fatalf("unmarshal ACP prompt: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(data, &prompt), "unmarshal ACP prompt")
 	if prompt.Type != "acp" || len(prompt.Content) != 2 {
 		t.Fatalf("prompt = %+v, want acp with text and image", prompt)
 	}
@@ -434,9 +409,7 @@ func TestGrokBinCommandErrorDistinguishesProcessAndCLICWD(t *testing.T) {
 	p := NewGrokBinProvider("grok-4.5", nil)
 	p.grokHome = t.TempDir()
 	args, _, err := p.buildArgs(core.Request{}, filepath.Join(p.grokHome, "prompt.json"))
-	if err != nil {
-		t.Fatalf("buildArgs: %v", err)
-	}
+	must.NoErr(t, err, "buildArgs")
 	processCWD := t.TempDir()
 
 	commandErr := p.newGrokCommandError(io.ErrUnexpectedEOF, 1, args, "", []byte("prompt"), processCWD, false, nil, nil)
@@ -497,9 +470,7 @@ func TestGrokBinProviderMaxTurnsIsWarningNotError(t *testing.T) {
 	p := NewGrokBinProvider("", nil)
 	events := make(chan core.Event, 1)
 	state := grokStreamState{}
-	if err := p.handleGrokLine(`{"type":"max_turns_reached"}`, false, eventSender{ctx: context.Background(), ch: events}, false, &state); err != nil {
-		t.Fatalf("handleGrokLine: %v", err)
-	}
+	must.NoErr(t, p.handleGrokLine(`{"type":"max_turns_reached"}`, false, eventSender{ctx: context.Background(), ch: events}, false, &state), "handleGrokLine")
 	event := <-events
 	if !state.maxTurnsReached || event.Type != core.EventPhase || !strings.HasPrefix(event.Text, core.WarningPhasePrefix) {
 		t.Fatalf("state=%+v event=%+v", state, event)
@@ -603,17 +574,11 @@ func TestRenderGrokConfig(t *testing.T) {
 func TestGrokBinProviderWritesConfigInsideDurableHome(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	p := NewGrokBinProvider("", nil)
-	if err := p.ensureGrokHome(); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.writeConfig("http://127.0.0.1:4321/mcp", "secret-token"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.ensureGrokHome())
+	must.NoErr(t, p.writeConfig("http://127.0.0.1:4321/mcp", "secret-token"))
 	path := filepath.Join(p.grokHome, "config.toml")
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got := string(data)
 	if !strings.Contains(got, "http://127.0.0.1:4321/mcp") || !strings.Contains(got, "Bearer secret-token") {
 		t.Fatalf("config.toml contents:\n%s", data)
@@ -622,9 +587,7 @@ func TestGrokBinProviderWritesConfigInsideDurableHome(t *testing.T) {
 		t.Fatalf("config.toml missing bundled skill ignore:\n%s", data)
 	}
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if info.Mode().Perm()&0o077 != 0 {
 		t.Fatalf("config.toml mode = %o, want private", info.Mode().Perm())
 	}
@@ -633,16 +596,10 @@ func TestGrokBinProviderWritesConfigInsideDurableHome(t *testing.T) {
 func TestGrokBinProviderToolsWithoutExecutorStillWritesIsolationConfig(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	p := NewGrokBinProvider("grok-4.5", nil)
-	if err := p.ensureGrokHome(); err != nil {
-		t.Fatalf("ensure Grok home: %v", err)
-	}
-	if err := p.writeConfig("", ""); err != nil {
-		t.Fatalf("write isolation config: %v", err)
-	}
+	must.NoErr(t, p.ensureGrokHome(), "ensure Grok home")
+	must.NoErr(t, p.writeConfig("", ""), "write isolation config")
 	data, err := os.ReadFile(filepath.Join(p.grokHome, "config.toml"))
-	if err != nil {
-		t.Fatalf("read isolation config: %v", err)
-	}
+	must.NoErr(t, err, "read isolation config")
 	configText := string(data)
 	if !strings.Contains(configText, "[compat.claude]") || !strings.Contains(configText, "[compat.cursor]") {
 		t.Fatalf("isolation config missing compatibility guards:\n%s", configText)
@@ -658,9 +615,7 @@ func TestGrokBinProviderToolsWithoutExecutorStillWritesIsolationConfig(t *testin
 func TestGrokBinProviderStateRoundTripAndRejectsEscapes(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	p := NewGrokBinProvider("", nil)
-	if err := p.ensureGrokHome(); err != nil {
-		t.Fatalf("ensureGrokHome: %v", err)
-	}
+	must.NoErr(t, p.ensureGrokHome(), "ensureGrokHome")
 	p.sessionID = "session-1"
 	p.messagesSent = 3
 	state, ok := p.ExportProviderState()
@@ -669,24 +624,18 @@ func TestGrokBinProviderStateRoundTripAndRejectsEscapes(t *testing.T) {
 	}
 
 	restored := NewGrokBinProvider("", nil)
-	if err := restored.ImportProviderState(state); err != nil {
-		t.Fatalf("ImportProviderState: %v", err)
-	}
+	must.NoErr(t, restored.ImportProviderState(state), "ImportProviderState")
 	if restored.grokHome != p.grokHome || restored.sessionID != "session-1" || restored.messagesSent != 3 {
 		t.Fatalf("restored = home %q session %q sent %d", restored.grokHome, restored.sessionID, restored.messagesSent)
 	}
 	args, _, err := restored.buildArgs(core.Request{}, filepath.Join(restored.grokHome, "prompt.json"))
-	if err != nil {
-		t.Fatalf("buildArgs after restore: %v", err)
-	}
+	must.NoErr(t, err, "buildArgs after restore")
 	if argValue(args, "--resume") != "session-1" {
 		t.Fatalf("restored args missing resume session: %v", args)
 	}
 
 	base, err := grokBinCacheBase()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	malicious, _ := json.Marshal(grokBinProviderState{
 		GrokHome:     filepath.Join(base, "..", "outside"),
 		SessionID:    "attacker",
@@ -700,9 +649,7 @@ func TestGrokBinProviderStateRoundTripAndRejectsEscapes(t *testing.T) {
 func TestGrokBinProviderImportMissingHomeResetsResumeState(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	p := NewGrokBinProvider("", nil)
-	if err := p.ensureGrokHome(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.ensureGrokHome())
 	p.sessionID = "stale-session"
 	p.messagesSent = 4
 	state, ok := p.ExportProviderState()
@@ -710,14 +657,10 @@ func TestGrokBinProviderImportMissingHomeResetsResumeState(t *testing.T) {
 		t.Fatal("ExportProviderState returned false")
 	}
 	missingHome := p.grokHome
-	if err := os.RemoveAll(missingHome); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.RemoveAll(missingHome))
 
 	restored := NewGrokBinProvider("", nil)
-	if err := restored.ImportProviderState(state); err != nil {
-		t.Fatalf("ImportProviderState: %v", err)
-	}
+	must.NoErr(t, restored.ImportProviderState(state), "ImportProviderState")
 	if restored.grokHome != missingHome {
 		t.Fatalf("restored home = %q, want %q", restored.grokHome, missingHome)
 	}
@@ -727,25 +670,17 @@ func TestGrokBinProviderImportMissingHomeResetsResumeState(t *testing.T) {
 	if _, ok := restored.ExportProviderState(); ok {
 		t.Fatal("missing home recovery exported stale resume state")
 	}
-	if _, err := os.Stat(filepath.Join(missingHome, "cwd")); err != nil {
-		t.Fatalf("missing home layout was not recreated: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(filepath.Join(missingHome, "cwd"))), "missing home layout was not recreated")
 }
 
 func TestGrokBinProviderImportRejectsSymlinkEscape(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	base, err := grokBinCacheBase()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(base, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(base, 0o700))
 	outside := t.TempDir()
 	link := filepath.Join(base, "00000000-0000-4000-8000-000000000001")
-	if err := os.Symlink(outside, link); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Symlink(outside, link))
 	data, _ := json.Marshal(grokBinProviderState{GrokHome: link, SessionID: "session", MessagesSent: 1})
 	if err := NewGrokBinProvider("", nil).ImportProviderState(data); err == nil {
 		t.Fatal("ImportProviderState accepted symlink outside cache base")
@@ -755,30 +690,20 @@ func TestGrokBinProviderImportRejectsSymlinkEscape(t *testing.T) {
 func TestGrokBinProviderGCRemovesOnlyStaleHomes(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	p := NewGrokBinProvider("", nil)
-	if err := p.ensureGrokHome(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.ensureGrokHome())
 	base, err := grokBinCacheBase()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	stale := filepath.Join(base, "00000000-0000-4000-8000-000000000001")
 	fresh := filepath.Join(base, "00000000-0000-4000-8000-000000000002")
 	unmanaged := filepath.Join(base, "not-a-grok-home")
 	for _, home := range []string{stale, fresh, unmanaged} {
-		if err := os.MkdirAll(home, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(home, ".last_used"), []byte("test"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(home, 0o700))
+		must.NoErr(t, os.WriteFile(filepath.Join(home, ".last_used"), []byte("test"), 0o600))
 	}
 	old := time.Now().Add(-grokHomeMaxAge - time.Hour)
 	for _, home := range []string{stale, unmanaged} {
 		marker := filepath.Join(home, ".last_used")
-		if err := os.Chtimes(marker, old, old); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.Chtimes(marker, old, old))
 	}
 
 	p.gcStaleGrokHomes(p.grokHome)
@@ -795,19 +720,13 @@ func TestGrokBinProviderGCRemovesOnlyStaleHomes(t *testing.T) {
 func TestGrokBinProviderCleanupKeepsDurableHome(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	p := NewGrokBinProvider("", nil)
-	if err := p.ensureGrokHome(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.ensureGrokHome())
 	prompt := filepath.Join(p.grokHome, "prompt-test.json")
-	if err := os.WriteFile(prompt, []byte(`{"type":"acp","content":[]}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(prompt, []byte(`{"type":"acp","content":[]}`), 0o600))
 	p.trackTempFile(prompt)
 	p.CleanupMCP()
 	p.CleanupMCP()
-	if _, err := os.Stat(p.grokHome); err != nil {
-		t.Fatalf("durable GROK_HOME was removed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(p.grokHome)), "durable GROK_HOME was removed")
 	if _, err := os.Stat(prompt); !os.IsNotExist(err) {
 		t.Fatalf("prompt file was not removed: %v", err)
 	}
@@ -838,9 +757,7 @@ func writeFakeGrok(t *testing.T, dir, output string) {
 	t.Setenv(grokLegacyTransportEnv, "1")
 	path := filepath.Join(dir, "grok")
 	script := "#!/bin/sh\ncat <<'EOF'\n" + output + "\nEOF\n"
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		t.Fatalf("write fake grok: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(script), 0o755), "write fake grok")
 }
 
 func TestGrokBinProviderRebuildsMCPForDynamicToolSurface(t *testing.T) {
@@ -858,9 +775,7 @@ func TestGrokBinProviderRebuildsMCPForDynamicToolSurface(t *testing.T) {
 		t.Fatalf("unchanged tool surface did not reuse the bridge: %v", err)
 	}
 	lateTool := core.ToolSpec{Name: "late_dynamic", Schema: map[string]any{"type": "object"}}
-	if err := provider.PublishDynamicTools([]core.ToolSpec{lateTool}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, provider.PublishDynamicTools([]core.ToolSpec{lateTool}))
 	if !provider.inlineFlushRequested() {
 		t.Fatal("dynamic publication did not mark provider refresh boundary")
 	}

@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -55,9 +56,7 @@ func TestChatCtrlETogglesScriptSourceAndObservedOutput(t *testing.T) {
 			m.toolExpandHintShown = true
 			const source = "const marker = 'source-only';\ntext(marker);"
 			args, err := json.Marshal(map[string]string{"code": source})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			updated, _ = m.Update(streamEventMsg{event: ui.ToolStartEvent("toggle-script", "spawn_script", "fresh async JavaScript cell", args)})
 			m = updated.(*Model)
 			const envelope = `{"cell_id":"cell-toggle","label":"Check toggle","status":"yielded","elapsed_ms":15000,"max_wait":60}`

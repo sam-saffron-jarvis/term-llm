@@ -165,9 +165,3 @@ func (l *responsesWebSocketLease) diagnosticSnapshot() (admitted, active bool, c
 	defer l.pool.mu.Unlock()
 	return l.admitted, l.active, len(l.pool.byKey[l.key])
 }
-
-func (p *responsesWebSocketPool) count(key string) int {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return len(p.byKey[key])
-}

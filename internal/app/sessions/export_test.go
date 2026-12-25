@@ -8,6 +8,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/session/export"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGistPreviewURL(t *testing.T) {
@@ -25,9 +26,7 @@ func TestBuildSessionGistFiles(t *testing.T) {
 	sess := &session.Session{ID: "abcdef", Name: "Export", Provider: "test", Model: "model", CreatedAt: time.Now()}
 	messages := []session.Message{{Role: core.RoleUser, TextContent: "hello", Parts: []core.Part{{Type: core.PartText, Text: "hello"}}}}
 	files, err := export.GistFiles(sess, messages, export.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(files) != 2 {
 		t.Fatalf("got %d files, want 2", len(files))
 	}

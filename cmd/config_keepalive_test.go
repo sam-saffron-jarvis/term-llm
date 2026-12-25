@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"gopkg.in/yaml.v3"
 )
 
@@ -20,14 +21,10 @@ func TestConfigSetKeepsThePromptCacheKeepaliveShorthand(t *testing.T) {
 			{"providers.chatgpt.prompt_cache_keepalive", shorthand},
 			{"providers.chatgpt.prompt_cache_keepalive.max_requests", "4"},
 		} {
-			if err := configSet(nil, args); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, configSet(nil, args))
 		}
 		cfg, err := config.LoadWithoutCredentials()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		global, chatgpt := cfg.PromptCacheKeepalive, cfg.Providers["chatgpt"].PromptCacheKeepalive
 		if global == nil || global.Enabled == nil || *global.Enabled != (shorthand == "true") || global.Interval.String() != "2m0s" ||
 			chatgpt == nil || chatgpt.Enabled == nil || *chatgpt.Enabled != (shorthand == "true") || chatgpt.MaxRequests != 4 {
@@ -40,9 +37,7 @@ func TestConfigSetKeepsThePromptCacheKeepaliveShorthand(t *testing.T) {
 
 func TestConfigShowsThePromptCacheKeepaliveShorthand(t *testing.T) {
 	var root yaml.Node
-	if err := yaml.Unmarshal([]byte("prompt_cache_keepalive: false\nproviders:\n  chatgpt:\n    prompt_cache_keepalive: true\nexec:\n"), &root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, yaml.Unmarshal([]byte("prompt_cache_keepalive: false\nproviders:\n  chatgpt:\n    prompt_cache_keepalive: true\nexec:\n"), &root))
 	keys, unknown := map[string]bool{}, map[string]bool{}
 	extractConfigKeys(&root, "", keys, unknown)
 	if len(unknown) != 0 {
@@ -62,17 +57,11 @@ func editKeepalive(t *testing.T, yaml, key, value string) (string, error) {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	path, err := config.GetConfigPath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := config.WritePrivateConfigFile(path, []byte(yaml)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, config.WritePrivateConfigFile(path, []byte(yaml)))
 	setErr := configSet(nil, []string{key, value})
 	saved, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(saved), setErr
 }
 
@@ -86,13 +75,9 @@ func TestConfigSetKeepaliveBooleanKeepsItsTuning(t *testing.T) {
 			for _, old := range []string{"", "enabled: true, ", "enabled: false, "} {
 				yaml := scope.before + "prompt_cache_keepalive: {" + old + "interval: 1h, max_requests: 1}\n"
 				saved, err := editKeepalive(t, yaml, scope.key, enabled)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				cfg, err := config.LoadWithoutCredentials()
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				got := cfg.PromptCacheKeepalivePolicy()("chatgpt")
 				if got.Enabled == nil || *got.Enabled != (enabled == "true") || got.Interval != time.Hour || got.MaxRequests != 1 {
 					t.Errorf("set %s %s on\n%s\nsaved\n%s", scope.key, enabled, yaml, saved)
@@ -154,9 +139,7 @@ func TestConfigGetReadsEitherKeepaliveForm(t *testing.T) {
 		{"prompt_cache_keepalive: false\n", global + ".interval", ""},
 		{"prompt_cache_keepalive:\n", global + ".enabled", ""},
 	} {
-		if _, err := editKeepalive(t, tc.yaml, "exec.suggestions", "3"); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(editKeepalive(t, tc.yaml, "exec.suggestions", "3")))
 		var err error
 		got := captureStdout(t, func() { err = configGet(nil, []string{tc.key}) })
 		if got != tc.want || (err == nil) != (tc.want != "") {

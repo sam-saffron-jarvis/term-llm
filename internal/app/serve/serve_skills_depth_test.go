@@ -14,6 +14,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -34,28 +36,21 @@ func TestServeIsolatedSkillAtExhaustedParentBudget(t *testing.T) {
 			srv := &serveServer{store: store, skillsSetup: setup, serveSkillRuns: serveSkillRuns{skillChildRunnerFactory: func(_ string, _ *serveRuntime) (runpkg.ChildRunner, error) { return child, nil }}}
 			if tc.live {
 				mgr, err := tools.NewToolManager(&tools.ToolConfig{Enabled: []string{tools.SpawnAgentToolName}}, &config.Config{})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				spawn := mgr.GetSpawnAgentTool()
 				spawn.SetDepth(3)
 				spawn.SetRemainingDepth(0)
 				rt := &serveRuntime{engine: engine.NewEngine(mockprovider.NewMockProvider("mock"), nil), toolMgr: mgr, store: store}
 				manager := newServeSessionManager(time.Minute, 4, func(context.Context) (*serveRuntime, error) { return rt, nil })
 				t.Cleanup(manager.Close)
-				if _, err := manager.GetOrCreate(context.Background(), "parent"); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(manager.GetOrCreate(context.Background(), "parent")))
 				srv.sessionMgr = manager
 			}
 			req := httptest.NewRequest(http.MethodPost, "/v1/sessions/parent/skills/invoke", strings.NewReader(`{"name":"forked"}`))
 			req.Header.Set("session_id", "parent")
 			req.Header.Set("Content-Type", "application/json")
-			rr := httptest.NewRecorder()
-			srv.handleSessionByID(rr, req)
-			if rr.Code != http.StatusAccepted {
-				t.Fatalf("skill child not started: status=%d body=%s", rr.Code, rr.Body.String())
-			}
+			rr := webtest.Serve(srv.handleSessionByID, req)
+			webtest.Status(t, rr, http.StatusAccepted, "skill child not started")
 			waitForServeCondition(t, time.Second, func() bool {
 				return child.requestSnapshot().RunID != ""
 			}, "skill child request was not recorded")

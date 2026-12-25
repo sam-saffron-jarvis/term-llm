@@ -195,23 +195,3 @@ func ColumnExists(exec Executor, table, column string) (bool, error) {
 	}
 	return false, rows.Err()
 }
-
-// IndexExists reports whether a named index exists.
-func IndexExists(exec Executor, index string) (bool, error) {
-	if _, err := quoteIdentifier(index); err != nil {
-		return false, err
-	}
-	var exists int
-	err := exec.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?)`, index).Scan(&exists)
-	return exists != 0, err
-}
-
-// TriggerExists reports whether a named trigger exists.
-func TriggerExists(exec Executor, trigger string) (bool, error) {
-	if _, err := quoteIdentifier(trigger); err != nil {
-		return false, err
-	}
-	var exists int
-	err := exec.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = ?)`, trigger).Scan(&exists)
-	return exists != 0, err
-}

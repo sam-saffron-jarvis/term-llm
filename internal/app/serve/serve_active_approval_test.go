@@ -9,6 +9,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -17,9 +18,7 @@ import (
 func TestHostedChildApprovalLandsOnParentRun(t *testing.T) {
 	outside := t.TempDir()
 	file := filepath.Join(outside, "outside.txt")
-	if err := os.WriteFile(file, []byte("hello"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(file, []byte("hello"), 0600))
 	for _, tc := range []struct {
 		name, tool string
 		args       map[string]any
@@ -79,15 +78,11 @@ func TestHostedChildApprovalLandsOnParentRun(t *testing.T) {
 			clock.advance(time.Minute)
 			checkActiveRun(t, parent, 2*time.Second, true)
 			checkActiveRun(t, child, 0, true)
-			if err := f.env.runtime.submitApproval("", approval, 0, true, false); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, f.env.runtime.submitApproval("", approval, 0, true, false))
 			parent.recordResolvedInteraction("approval", approval, "cancelled-by-user")
 			select {
 			case err := <-done:
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			case <-ctx.Done():
 				t.Fatal("child did not unblock")
 			}
@@ -132,9 +127,7 @@ func TestHostedGrandchildApprovalPausesAndResumesLineage(t *testing.T) {
 	configureServeRuntimeTools(f.env.runtime, serveAgentRuntimeOptions{hasWeb: true})
 	f.env.runtime.toolMgr.ApprovalMgr.SetApprovalMode(tools.ModePrompt)
 	file := filepath.Join(t.TempDir(), "outside.txt")
-	if err := os.WriteFile(file, []byte("hello"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(file, []byte("hello"), 0600))
 	intermediate := &approvalResumeProvider{MockProvider: mockprovider.NewMockProvider("debug").AddToolCall("spawn-grandchild", tools.SpawnAgentToolName, map[string]any{"agent_name": "drill-child", "prompt": "grandchild", "wait": 10}).AddTextResponse("intermediate done").AddTextResponse("notice done"), resumed: make(chan struct{}), release: make(chan struct{})}
 	grandchild := mockprovider.NewMockProvider("debug").AddToolCall("read-outside", "read_file", map[string]any{"path": file}).AddTextResponse("grandchild done")
 	f.env.runtime.spawnRunner.SetChildRunObserver(approvalLineageObserver{host: f.srv.ensureChildRuns(), providers: map[string]core.Provider{"intermediate": intermediate, "grandchild": grandchild}})
@@ -183,9 +176,7 @@ func TestHostedGrandchildApprovalPausesAndResumesLineage(t *testing.T) {
 	if err != nil || len(projection.Items) != 1 || projection.Items[0].SessionID != midID || !projection.Items[0].Attention {
 		t.Errorf("background child needs approval in projection: %+v, %v", projection, err)
 	}
-	if err := f.env.runtime.submitApproval("", approval, 0, true, false); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, f.env.runtime.submitApproval("", approval, 0, true, false))
 	parent.recordResolvedInteraction("approval", approval, "cancelled-by-user")
 	select {
 	case <-intermediate.resumed:
@@ -201,9 +192,7 @@ func TestHostedGrandchildApprovalPausesAndResumesLineage(t *testing.T) {
 	close(intermediate.release)
 	select {
 	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	case <-ctx.Done():
 		t.Fatal("nested run did not settle")
 	}

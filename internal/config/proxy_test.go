@@ -9,14 +9,13 @@ import (
 
 	"github.com/term-llm/term-llm/internal/proxyclient"
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestProxyMaterializationSkipsLocalSecretsAndUsesAllValidBindings(t *testing.T) {
 	stubEmptyProxyDiscovery(t)
 	cfg := Config{Proxy: ProxyConfig{URL: "https://proxy-materialize.example.test", Token: strings.Repeat("t", 40)}, Providers: map[string]ProviderConfig{"openai": {APIKey: "$(touch should-not-run)", Headers: map[string]string{"Authorization": "$(touch also-not-run)"}}, "grok": {Type: ProviderTypeGrok, APIKey: "$(false)"}}}
-	if err := cfg.materializeProxy(&fileSettings{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cfg.materializeProxy(&fileSettings{}))
 	for _, p := range proxyprofile.All() {
 		for _, b := range p.Bindings {
 			if strings.HasPrefix(b.Root, "providers.") {
@@ -38,13 +37,9 @@ func TestProxyMaterializationSkipsLocalSecretsAndUsesAllValidBindings(t *testing
 	if pc.APIKey != cfg.Proxy.Token || pc.ProxyBinding == "" || len(pc.Headers) > 0 {
 		t.Fatal("did not replace unused local credentials")
 	}
-	if err := pc.ResolveForInference(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, pc.ResolveForInference())
 	grok := cfg.Providers["grok"]
-	if err := ValidateProviderCompatibility("grok", &grok); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ValidateProviderCompatibility("grok", &grok))
 	if b, ok := proxyclient.Lookup(cfg.Providers["chatgpt"].BaseURL + "/responses"); !ok || b.Kind != "chatgpt" {
 		t.Fatal("no endpoint-scoped account binding")
 	}
@@ -61,9 +56,7 @@ func TestProxyExplicitRootsCannotSilentlyBypassCustody(t *testing.T) {
 	stubEmptyProxyDiscovery(t)
 	cfg := Config{Proxy: ProxyConfig{URL: "https://proxy-explicit.example.test", Token: strings.Repeat("t", 40), Direct: []string{"gemini"}}, Providers: map[string]ProviderConfig{"openai": {BaseURL: "https://direct.example.test/v1", APIKey: "local-key"}, "gemini": {APIKey: "gemini-local"}}}
 	file := &fileSettings{values: map[string]any{"providers": map[string]any{"openai": map[string]any{"base_url": "https://direct.example.test/v1"}}}}
-	if err := cfg.materializeProxy(file); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cfg.materializeProxy(file))
 	if cfg.Providers["openai"].APIKey != cfg.Proxy.Token || cfg.Providers["openai"].BaseURL != unavailableProxyEndpoint(cfg.Proxy.URL, "openai") || cfg.Providers["openai"].ProxyBinding == "" {
 		t.Fatal("explicit base URL silently bypassed proxy custody")
 	}
@@ -86,30 +79,20 @@ func TestProxyURLAndMissingTokenReject(t *testing.T) {
 		}
 	}
 	for _, u := range []string{"http://127.0.0.1:123", "http://localhost:123", "https://remote.test"} {
-		if _, err := proxyRoot(u); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(proxyRoot(u)))
 	}
 }
 func TestProxyScopedTokenFileAndNoVendorCommandExecution(t *testing.T) {
 	stubEmptyProxyDiscovery(t)
 	dir := t.TempDir()
 	tokenFile := filepath.Join(dir, "token")
-	if err := os.WriteFile(tokenFile, []byte(strings.Repeat("s", 40)), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(tokenFile, []byte(strings.Repeat("s", 40)), 0600))
 	marker := filepath.Join(dir, "should-not-exist")
 	cfg := Config{Proxy: ProxyConfig{URL: "https://proxy-file.example.test", Token: "file://" + tokenFile}, Providers: map[string]ProviderConfig{"openai": {APIKey: "$(touch " + marker + ")"}}}
-	if err := cfg.materializeProxy(&fileSettings{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cfg.materializeProxy(&fileSettings{}))
 	p := cfg.Providers["openai"]
-	if err := p.ResolveCredentials("openai"); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.ResolveForInference(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.ResolveCredentials("openai"))
+	must.NoErr(t, p.ResolveForInference())
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatal("vendor credential command executed")
 	}
@@ -119,9 +102,7 @@ func TestProxyCustomAndAncillaryRootsRequireExplicitDirectException(t *testing.T
 	stubEmptyProxyDiscovery(t)
 	cfg := Config{Proxy: ProxyConfig{URL: "https://proxy-custom-required.example.test", Token: strings.Repeat("r", 40)}, Providers: map[string]ProviderConfig{"household": {Type: ProviderTypeOpenAICompat, BaseURL: "https://custom.example.test/v1", APIKey: "$(must-not-run)"}}}
 	cfg.Image.OpenAI.BaseURL = "https://api.openai.com/v1"
-	if err := cfg.materializeProxy(nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cfg.materializeProxy(nil))
 	if got := cfg.Providers["household"]; got.BaseURL != unavailableProxyEndpoint(cfg.Proxy.URL, "openai-compatible") || got.APIKey != cfg.Proxy.Token || got.ProxyBinding == "" {
 		t.Fatalf("custom root escaped custody: %+v", got)
 	}
@@ -135,9 +116,7 @@ func TestProxyExactChatURLIsBlockedRatherThanSilentlyChangingOperation(t *testin
 	for _, kind := range []ProviderType{ProviderTypeOpenAICompat, ProviderTypeVLLM} {
 		t.Run(string(kind), func(t *testing.T) {
 			cfg := Config{Proxy: ProxyConfig{URL: "https://proxy-exact-" + strings.ReplaceAll(string(kind), "_", "-") + ".example.test", Token: strings.Repeat("x", 40)}, Providers: map[string]ProviderConfig{"exact-service": {Type: kind, URL: "https://vendor.example.test/custom/generate", APIKey: "$(must-not-execute)"}}}
-			if err := cfg.materializeProxy(nil); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, cfg.materializeProxy(nil))
 			pc := cfg.Providers["exact-service"]
 			if err := pc.ResolveForInference(); err == nil || !strings.Contains(err.Error(), "exact url endpoints") {
 				t.Fatalf("exact operation silently changed: %v", err)
@@ -167,9 +146,7 @@ func TestProxyOpenCodeGoUsesConsolidatedProviderNamespaces(t *testing.T) {
 			"work":      {Type: ProviderTypeOpenCodeGo, APIKey: "local-work"},
 		},
 	}
-	if err := cfg.materializeProxy(nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cfg.materializeProxy(nil))
 	for _, name := range []string{"opencode-go", "household", "work"} {
 		root := unavailableProxyEndpoint(cfg.Proxy.URL, "opencode-go")
 		pc := cfg.Providers[name]
@@ -206,9 +183,7 @@ func TestProxyOpenCodeGoWholeFamilyDirectException(t *testing.T) {
 	for name, pc := range cfg.Providers {
 		want[name] = pc
 	}
-	if err := cfg.materializeProxy(nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cfg.materializeProxy(nil))
 	for name, original := range want {
 		if !reflect.DeepEqual(cfg.Providers[name], original) {
 			t.Errorf("%s did not retain its local configuration", name)
@@ -229,9 +204,7 @@ func TestProxyOpenCodeGoNamedDirectExceptionIsIsolated(t *testing.T) {
 			"household": {Type: ProviderTypeOpenCodeGo, BaseURL: "https://vendor.example.test/custom", APIKey: "local-household"},
 		},
 	}
-	if err := cfg.materializeProxy(nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cfg.materializeProxy(nil))
 	if pc := cfg.Providers["household"]; pc.ProxyBinding != "" || pc.APIKey != "local-household" || pc.BaseURL != "https://vendor.example.test/custom" {
 		t.Fatal("named direct exception lost local configuration")
 	}

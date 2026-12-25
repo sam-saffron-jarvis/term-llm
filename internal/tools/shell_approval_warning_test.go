@@ -53,12 +53,18 @@ func TestBuildShellOptionsCodeExecutionWarning(t *testing.T) {
 	}
 }
 
+// repoShellApprovalModel returns the prompt for a command run inside a repository.
+func repoShellApprovalModel(command, dir string) *ApprovalModel {
+	m := NewEmbeddedShellApprovalModel(command, dir, 100)
+	m.options = BuildShellOptions(command, &GitRepoInfo{IsRepo: true, Root: dir, RepoName: "project"})
+	return m
+}
+
 func TestShellApprovalEnterDefaultsToOnce(t *testing.T) {
 	dir := t.TempDir()
-	repo := &GitRepoInfo{IsRepo: true, Root: dir, RepoName: "project"}
 	for name, model := range map[string]*ApprovalModel{
-		"standalone": newShellApprovalModel("python build.py", dir, repo),
-		"embedded":   NewEmbeddedShellApprovalModel("python build.py", dir, 100),
+		"repository":    repoShellApprovalModel("python build.py", dir),
+		"no repository": NewEmbeddedShellApprovalModel("python build.py", dir, 100),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if !model.UpdateEmbedded(tea.KeyPressMsg{Code: tea.KeyEnter}) {
@@ -128,8 +134,7 @@ func TestShellApprovalAdvancedPatternRequiresExplicitChoice(t *testing.T) {
 }
 
 func TestShellApprovalPatternNumberRequiresConfirmation(t *testing.T) {
-	dir := t.TempDir()
-	model := newShellApprovalModel("python build.py", dir, &GitRepoInfo{IsRepo: true, Root: dir, RepoName: "project"})
+	model := repoShellApprovalModel("python build.py", t.TempDir())
 	for range 2 {
 		if model.UpdateEmbedded(tea.KeyPressMsg{Code: '3', Text: "3"}) || model.IsDone() {
 			t.Fatal("number shortcut immediately confirmed a persistent broad grant")

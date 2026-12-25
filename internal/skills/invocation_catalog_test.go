@@ -3,6 +3,8 @@ package skills
 import (
 	"reflect"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRegistryInvocationCatalogs(t *testing.T) {
@@ -53,9 +55,7 @@ Body
 	registry.neverAutoSet["never"] = true
 
 	userSkills, diagnostics, err := registry.ListUserInvocable()
-	if err != nil {
-		t.Fatalf("ListUserInvocable() error = %v", err)
-	}
+	must.NoErr(t, err, "ListUserInvocable() error")
 	if got, want := skillNames(userSkills), []string{"default", "manual-only", "never"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("ListUserInvocable() = %#v, want %#v", got, want)
 	}
@@ -64,9 +64,7 @@ Body
 	}
 
 	modelSkills, diagnostics, err := registry.ListModelInvocable()
-	if err != nil {
-		t.Fatalf("ListModelInvocable() error = %v", err)
-	}
+	must.NoErr(t, err, "ListModelInvocable() error")
 	if got, want := skillNames(modelSkills), []string{"default", "model-only"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("ListModelInvocable() = %#v, want %#v", got, want)
 	}
@@ -75,16 +73,12 @@ Body
 	}
 
 	results, err := registry.Search("only", 10)
-	if err != nil {
-		t.Fatalf("Search() error = %v", err)
-	}
+	must.NoErr(t, err, "Search() error")
 	if got, want := skillNames(results), []string{"model-only"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("Search() = %#v, want %#v", got, want)
 	}
 	results, err = registry.Search("manual", 10)
-	if err != nil {
-		t.Fatalf("Search(manual) error = %v", err)
-	}
+	must.NoErr(t, err, "Search(manual) error")
 	if len(results) != 0 {
 		t.Fatalf("Search(manual) = %#v, want hidden manual-only skill", skillNames(results))
 	}
@@ -102,16 +96,12 @@ Body
 	registry.config.AutoInvoke = false
 
 	modelSkills, _, err := registry.ListModelInvocable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(modelSkills) != 0 {
 		t.Fatalf("ListModelInvocable() = %#v, want empty when auto_invoke is false", skillNames(modelSkills))
 	}
 	userSkills, _, err := registry.ListUserInvocable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := skillNames(userSkills); !reflect.DeepEqual(got, []string{"default"}) {
 		t.Fatalf("ListUserInvocable() = %#v, want explicit user skill", got)
 	}

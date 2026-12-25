@@ -2,7 +2,6 @@ package serve
 
 import (
 	"context"
-	"path/filepath"
 	"slices"
 	"testing"
 
@@ -10,7 +9,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
-	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestServeTurnSystemPromptPersistenceAcrossCompactionAndReload(t *testing.T) {
@@ -25,7 +25,7 @@ func TestServeTurnSystemPromptPersistenceAcrossCompactionAndReload(t *testing.T)
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
-			store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "test.db"))
+			store := sessiontest.New(t)
 			id := session.NewID()
 			assertTurn := func(prompt, user, wantPrompt string) {
 				t.Helper()
@@ -35,9 +35,7 @@ func TestServeTurnSystemPromptPersistenceAcrossCompactionAndReload(t *testing.T)
 				if tc.selected {
 					rt.inputs.Store(&SessionInputSelection{Prompt: prompt})
 				}
-				if _, err := rt.Run(ctx, true, false, []core.Message{core.UserText(user)}, core.Request{SessionID: id}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(rt.Run(ctx, true, false, []core.Message{core.UserText(user)}, core.Request{SessionID: id})))
 				var prompts []string
 				for _, message := range provider.Requests[0].Messages {
 					if message.Role == core.RoleSystem {
@@ -51,13 +49,9 @@ func TestServeTurnSystemPromptPersistenceAcrossCompactionAndReload(t *testing.T)
 			activeSystemRows := func() (*session.Session, []string) {
 				t.Helper()
 				sess, err := store.Get(ctx, id)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				rows, err := session.LoadActiveMessages(ctx, store, sess)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				var prompts []string
 				for _, row := range rows {
 					if row.Role == core.RoleSystem {

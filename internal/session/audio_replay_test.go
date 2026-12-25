@@ -14,6 +14,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/providers/responses"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/uploadstore"
 )
 
@@ -22,24 +23,16 @@ func TestSQLiteRecordingStorageAndResume(t *testing.T) {
 	dataHome := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dataHome)
 	raw, err := base64.StdEncoding.DecodeString(b64)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctx := context.Background()
 	ref, err := uploadstore.StoreReference(ctx, "sample.wav", core.WAVMediaType, bytes.NewReader(raw), func(_, mt string, _ []byte) string { return mt })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cfg := Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")}
 	store, err := NewSQLiteStore(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer func() { store.Close() }()
 	sess := &Session{ID: "sess_audio", Provider: "mock", Model: "mock"}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	data := &core.ToolAudioData{MediaType: core.WAVMediaType, Base64: b64, DurationMS: 999}
 	messages := []core.Message{
 		{Role: core.RoleUser, Parts: []core.Part{
@@ -53,9 +46,7 @@ func TestSQLiteRecordingStorageAndResume(t *testing.T) {
 		}}}}},
 	}
 	for _, msg := range messages {
-		if err := store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, msg, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, msg, -1)))
 	}
 	// Repeated snapshots must not make a second blob or mutate active data.
 	storage := NewMessage(sess.ID, messages[2], -1)
@@ -67,17 +58,11 @@ func TestSQLiteRecordingStorageAndResume(t *testing.T) {
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("private blob count = %d, err = %v", len(entries), err)
 	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Close())
 	store, err = NewSQLiteStore(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	resumed, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	file := resumed[0].Parts[0].FileData
 	result := resumed[2].Parts[0].ToolResult
 	audio := result.ContentParts[1].AudioData
@@ -101,9 +86,7 @@ func TestSQLiteRecordingStorageAndResume(t *testing.T) {
 	}
 	client := &responses.ResponsesClient{BaseURL: server.URL, HTTPClient: server.Client()}
 	s, err := client.Stream(ctx, responses.ResponsesRequest{Stream: true, Messages: replay, AudioInput: true}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer s.Close()
 	wire := <-payloads
 	if bytes.Count(wire, []byte("data:audio/wav;base64,"+b64)) != 2 || !bytes.Contains(wire, []byte(`"text":"before"},{"type":"input_audio"`)) || !bytes.Contains(wire, []byte(`{"type":"input_text","text":"after"}`)) {

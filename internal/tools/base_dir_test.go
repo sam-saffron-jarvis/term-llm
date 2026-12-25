@@ -7,14 +7,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func mustToolArgs(t *testing.T, v any) json.RawMessage {
 	t.Helper()
 	data, err := json.Marshal(v)
-	if err != nil {
-		t.Fatalf("Marshal args: %v", err)
-	}
+	must.NoErr(t, err, "Marshal args")
 	return data
 }
 
@@ -26,9 +26,7 @@ func TestToolsResolveRelativePathsAgainstBaseDir(t *testing.T) {
 	ctx := context.Background()
 
 	writeOut, err := NewWriteFileTool(nil, cfg).Execute(ctx, mustToolArgs(t, WriteFileArgs{Path: "notes/todo.txt", Content: "alpha\nneedle\n"}))
-	if err != nil {
-		t.Fatalf("write Execute: %v", err)
-	}
+	must.NoErr(t, err, "write Execute")
 	if writeOut.IsError {
 		t.Fatalf("write returned tool error: %s", writeOut.Content)
 	}
@@ -37,31 +35,23 @@ func TestToolsResolveRelativePathsAgainstBaseDir(t *testing.T) {
 	}
 
 	readOut, err := NewReadFileTool(nil, DefaultOutputLimits(), cfg).Execute(ctx, mustToolArgs(t, ReadFileArgs{Path: "notes/todo.txt"}))
-	if err != nil {
-		t.Fatalf("read Execute: %v", err)
-	}
+	must.NoErr(t, err, "read Execute")
 	if !strings.Contains(readOut.Content, "2: needle") {
 		t.Fatalf("read output = %q, want line from BaseDir file", readOut.Content)
 	}
 
 	globOut, err := NewGlobTool(nil, cfg).Execute(ctx, mustToolArgs(t, GlobArgs{Pattern: "notes/*.txt"}))
-	if err != nil {
-		t.Fatalf("glob Execute: %v", err)
-	}
+	must.NoErr(t, err, "glob Execute")
 	if !strings.Contains(globOut.Content, filepath.Join(base, "notes", "todo.txt")) {
 		t.Fatalf("glob output = %q, want BaseDir path", globOut.Content)
 	}
 
 	grepOut, err := NewGrepTool(nil, DefaultOutputLimits(), cfg).Execute(ctx, mustToolArgs(t, GrepArgs{Pattern: "needle", Path: "notes"}))
-	if err != nil {
-		t.Fatalf("grep Execute: %v", err)
-	}
+	must.NoErr(t, err, "grep Execute")
 	// Grep shows paths relative to BaseDir; they must round-trip into read_file.
 	relPath := filepath.Join("notes", "todo.txt")
 	canonicalBase, err := filepath.EvalSymlinks(base)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.HasPrefix(grepOut.Content, "[paths relative to: "+canonicalBase+"]\n") ||
 		!strings.Contains(grepOut.Content, "\n"+relPath+" (1 match):") ||
 		strings.Contains(grepOut.Content, filepath.Join(canonicalBase, relPath)) {
@@ -73,9 +63,7 @@ func TestToolsResolveRelativePathsAgainstBaseDir(t *testing.T) {
 	}
 
 	shellOut, err := NewShellTool(nil, cfg, DefaultOutputLimits()).Execute(ctx, mustToolArgs(t, ShellArgs{Command: "pwd"}))
-	if err != nil {
-		t.Fatalf("shell Execute: %v", err)
-	}
+	must.NoErr(t, err, "shell Execute")
 	if !strings.Contains(shellOut.Content, base) {
 		t.Fatalf("shell output = %q, want pwd in BaseDir %q", shellOut.Content, base)
 	}
@@ -83,50 +71,36 @@ func TestToolsResolveRelativePathsAgainstBaseDir(t *testing.T) {
 
 func TestUnboundDaemonToolsRejectAmbientCWD(t *testing.T) {
 	base := t.TempDir()
-	if err := os.WriteFile(filepath.Join(base, "marker.txt"), []byte("bound marker\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(base, "marker.txt"), []byte("bound marker\n"), 0o644))
 	cfg := &ToolConfig{RequireExplicitWorkingDir: true}
 	ctx := context.Background()
 	if errs := (&ToolConfig{RequireExplicitWorkingDir: true, ReadDirs: []string{"relative-read"}, WriteDirs: []string{"relative-write"}}).Validate(); len(errs) != 2 {
 		t.Fatalf("relative unbound allowlist validation = %v", errs)
 	}
 	mgr, err := NewToolManager(&ToolConfig{Enabled: []string{ReadFileToolName}, RequireExplicitWorkingDir: true}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if err := mgr.SetBaseDir("relative-binding"); err == nil || !strings.Contains(err.Error(), "absolute path") {
 		t.Fatalf("relative unbound binding = %v", err)
 	}
-	if err := mgr.SetBaseDir(base); err != nil {
-		t.Fatalf("absolute binding = %v", err)
-	}
+	must.NoErr(t, mgr.SetBaseDir(base), "absolute binding")
 
 	readOut, err := NewReadFileTool(nil, DefaultOutputLimits(), cfg).Execute(ctx, mustToolArgs(t, ReadFileArgs{Path: "marker.txt"}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(readOut.Content, "relative path requires") {
 		t.Fatalf("unbound relative read = %#v", readOut)
 	}
 	globOut, err := NewGlobTool(nil, cfg).Execute(ctx, mustToolArgs(t, GlobArgs{Pattern: "*.go"}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(globOut.Content, "relative path requires") {
 		t.Fatalf("unbound default glob = %#v", globOut)
 	}
 	shellOut, err := NewShellTool(nil, cfg, DefaultOutputLimits()).Execute(ctx, mustToolArgs(t, ShellArgs{Command: "pwd"}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !shellOut.IsError || !strings.Contains(shellOut.Content, "working_dir is required") {
 		t.Fatalf("unbound default shell = %#v", shellOut)
 	}
 	shellOut, err = NewShellTool(nil, cfg, DefaultOutputLimits()).Execute(ctx, mustToolArgs(t, ShellArgs{Command: "pwd", WorkingDir: "relative"}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !shellOut.IsError || !strings.Contains(shellOut.Content, "relative working_dir requires") {
 		t.Fatalf("unbound relative shell dir = %#v", shellOut)
 	}
@@ -158,15 +132,9 @@ func TestToolManagerSetBaseDirUpdatesRegisteredTools(t *testing.T) {
 	second := t.TempDir()
 	cfg := &ToolConfig{Enabled: []string{ReadFileToolName}, BaseDir: first}
 	mgr, err := NewToolManager(cfg, nil)
-	if err != nil {
-		t.Fatalf("NewToolManager: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(second, "marker.txt"), []byte("from second\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile marker: %v", err)
-	}
-	if err := mgr.SetBaseDir(second); err != nil {
-		t.Fatalf("SetBaseDir: %v", err)
-	}
+	must.NoErr(t, err, "NewToolManager")
+	must.NoErr(t, os.WriteFile(filepath.Join(second, "marker.txt"), []byte("from second\n"), 0o644), "WriteFile marker")
+	must.NoErr(t, mgr.SetBaseDir(second), "SetBaseDir")
 	mgr.ApprovalMgr.WorkspacePromptFunc = func(workspace string) (WorkspaceApprovalResult, error) {
 		if workspace != second {
 			t.Fatalf("workspace = %q, want %q", workspace, second)
@@ -178,9 +146,7 @@ func TestToolManagerSetBaseDirUpdatesRegisteredTools(t *testing.T) {
 		t.Fatalf("read_file tool missing from registry")
 	}
 	out, err := tool.Execute(context.Background(), mustToolArgs(t, ReadFileArgs{Path: "marker.txt"}))
-	if err != nil {
-		t.Fatalf("read Execute: %v", err)
-	}
+	must.NoErr(t, err, "read Execute")
 	if !strings.Contains(out.Content, "from second") {
 		t.Fatalf("read output = %q, want file from updated BaseDir", out.Content)
 	}

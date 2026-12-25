@@ -9,16 +9,14 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func writeFixture(t *testing.T, path, content string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0755))
+	must.NoErr(t, os.WriteFile(path, []byte(content), 0644))
 }
 
 func TestExpandPatternsPreservesLiteralEvidenceAndHidesGit(t *testing.T) {

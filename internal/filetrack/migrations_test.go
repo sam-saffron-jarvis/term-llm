@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 
 	_ "modernc.org/sqlite"
 )
@@ -19,9 +20,7 @@ func TestFiletrackMigrationListInvariants(t *testing.T) {
 	for i, migration := range filetrackMigrations {
 		list[i] = sqliteutil.Migration{Version: migration.version, Description: migration.description, Up: migration.up}
 	}
-	if err := sqliteutil.ValidateMigrations(list, 2, schemaVersion, true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, sqliteutil.ValidateMigrations(list, 2, schemaVersion, true))
 }
 
 func TestFiletrackFreshAndCurrentPathsRunZeroMigrationCallbacks(t *testing.T) {
@@ -37,16 +36,10 @@ func TestFiletrackFreshAndCurrentPathsRunZeroMigrationCallbacks(t *testing.T) {
 	}
 	defer func() { filetrackMigrations = original }()
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "fast.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
-	if err := initSchema(db); err != nil {
-		t.Fatal(err)
-	}
-	if err := initSchema(db); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(db))
+	must.NoErr(t, initSchema(db))
 	if callbacks != 0 {
 		t.Fatalf("fresh/current paths ran %d migration callbacks", callbacks)
 	}
@@ -54,16 +47,10 @@ func TestFiletrackFreshAndCurrentPathsRunZeroMigrationCallbacks(t *testing.T) {
 
 func TestFiletrackMigrationRejectsFutureVersionBeforeWrites(t *testing.T) {
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "history.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
-	if err := initSchema(db); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`UPDATE schema_version SET version = ?`, schemaVersion+1); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(db))
+	must.NoErr(t, must.ErrOf(db.Exec(`UPDATE schema_version SET version = ?`, schemaVersion+1)))
 	err = initSchema(db)
 	if err == nil || !strings.Contains(err.Error(), "newer than supported") {
 		t.Fatalf("future version error = %v", err)
@@ -80,13 +67,9 @@ func TestFiletrackConcurrentBootstrapPublishesOneMarker(t *testing.T) {
 	for i := range dbs {
 		var err error
 		dbs[i], err = sql.Open("sqlite", path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer dbs[i].Close()
-		if _, err := dbs[i].Exec(`PRAGMA busy_timeout=5000`); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(dbs[i].Exec(`PRAGMA busy_timeout=5000`)))
 	}
 	start := make(chan struct{})
 	errs := make(chan error, len(dbs))
@@ -102,14 +85,10 @@ func TestFiletrackConcurrentBootstrapPublishesOneMarker(t *testing.T) {
 	ready.Wait()
 	close(start)
 	for range dbs {
-		if err := <-errs; err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, <-errs)
 	}
 	var rows, version int
-	if err := dbs[0].QueryRow(`SELECT COUNT(*),MAX(version) FROM schema_version`).Scan(&rows, &version); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, dbs[0].QueryRow(`SELECT COUNT(*),MAX(version) FROM schema_version`).Scan(&rows, &version))
 	if rows != 1 || version != schemaVersion {
 		t.Fatalf("marker rows=%d version=%d", rows, version)
 	}
@@ -117,9 +96,7 @@ func TestFiletrackConcurrentBootstrapPublishesOneMarker(t *testing.T) {
 
 func TestFiletrackMigrationNormalizesDuplicateMarkerAndPreservesData(t *testing.T) {
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "legacy.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
 	seed := `
 	CREATE TABLE schema_version(version INTEGER NOT NULL);
@@ -135,44 +112,28 @@ func TestFiletrackMigrationNormalizesDuplicateMarkerAndPreservesData(t *testing.
 		created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(session_id,seq)
 	);
 	INSERT INTO file_changes(session_id,seq,path,kind) VALUES('s',1,'a.txt','create');`
-	if _, err := db.Exec(seed); err != nil {
-		t.Fatal(err)
-	}
-	if err := initSchema(db); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(seed)))
+	must.NoErr(t, initSchema(db))
 	var rows, version int
-	if err := db.QueryRow(`SELECT COUNT(*), MAX(version) FROM schema_version`).Scan(&rows, &version); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, db.QueryRow(`SELECT COUNT(*), MAX(version) FROM schema_version`).Scan(&rows, &version))
 	if rows != 1 || version != schemaVersion {
 		t.Fatalf("marker rows=%d version=%d", rows, version)
 	}
 	var path string
 	var runID sql.NullString
-	if err := db.QueryRow(`SELECT path,run_id FROM file_changes WHERE session_id='s'`).Scan(&path, &runID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, db.QueryRow(`SELECT path,run_id FROM file_changes WHERE session_id='s'`).Scan(&path, &runID))
 	if path != "a.txt" || runID.Valid {
 		t.Fatalf("preserved row path=%q run_id=%v", path, runID)
 	}
 
 	fresh, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "fresh.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer fresh.Close()
-	if err := initSchema(fresh); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(fresh))
 	freshSignature, err := sqliteutil.SchemaSignature(context.Background(), fresh)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	migratedSignature, err := sqliteutil.SchemaSignature(context.Background(), db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !reflect.DeepEqual(freshSignature, migratedSignature) {
 		t.Fatalf("fresh and v1-migrated file history schemas differ")
 	}

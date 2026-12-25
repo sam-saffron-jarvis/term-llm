@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type cancelledSwapProvider struct {
@@ -34,13 +35,9 @@ func TestCancelledModelSwapReloadsRetainedRuntime(t *testing.T) {
 	srv.projectsEnabled = false
 	srv.cfgRef = &config.Config{DefaultProvider: "old"}
 	sess := &session.Session{ID: session.NewID(), Provider: "old", ProviderKey: "old", Model: "old-model", Mode: session.ModeChat, CompactionSeq: -1}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	for _, msg := range []core.Message{core.UserText("original question"), core.AssistantText("original answer")} {
-		if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)))
 	}
 	source := mockprovider.NewMockProvider("old").AddTextResponse("resumed")
 	previous := &serveRuntime{provider: source, providerKey: "old", defaultModel: "old-model", engine: engine.NewEngine(source, nil), store: store}
@@ -56,14 +53,10 @@ func TestCancelledModelSwapReloadsRetainedRuntime(t *testing.T) {
 	input := []core.Message{core.UserText("cancelled swap question")}
 	input[0].ClientMessageID = "cancelled-question"
 	exec, err := srv.beginResponseModelSwap(ctx, sess.ID, responseModelSwapPlan{enabled: true, previousProvider: "old", previousModel: "old-model", requestedProvider: "new", requestedModel: "new-model"}, input)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(exec.markRolledBack)
 	run, err := srv.startResponseRun(candidate, true, false, input, core.Request{SessionID: sess.ID, Model: "new-model"}, sess.ID, startResponseRunOptions{uiSession: true, modelSwap: exec})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { srv.responseRuns.Close() })
 	select {
 	case <-target.started:
@@ -183,13 +176,9 @@ func newSwapFixture(t *testing.T, rejects int32, helper func() core.Provider) *s
 	srv.cfgRef = &config.Config{DefaultProvider: "old"}
 	srv.shutdownCh = make(chan struct{}) // admit runs with a lifecycle lease, as in production
 	sess := &session.Session{ID: session.NewID(), Provider: "old", ProviderKey: "old", Model: "old-model", Mode: session.ModeChat, CompactionSeq: -1}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	for _, msg := range []core.Message{core.UserText("original question"), core.AssistantText("original answer")} {
-		if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)))
 	}
 	f := &stoppedSwapFixture{srv: srv, store: store, sessionID: sess.ID, source: mockprovider.NewMockProvider("old")}
 	f.previous = &serveRuntime{provider: f.source, providerKey: "old", defaultModel: "old-model", engine: engine.NewEngine(f.source, nil), store: store}
@@ -230,14 +219,10 @@ func (f *stoppedSwapFixture) start(t *testing.T) {
 	input := []core.Message{core.UserText("switch and start")}
 	input[0].ClientMessageID = "stopped-question"
 	exec, err := f.srv.beginResponseModelSwap(context.Background(), f.sessionID, responseModelSwapPlan{enabled: true, fallbackHandover: true, previousProvider: "old", previousModel: "old-model", requestedProvider: "new", requestedModel: "new-model"}, input)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(exec.markRolledBack)
 	f.run, err = f.srv.startResponseRun(f.candidate, true, false, input, core.Request{SessionID: f.sessionID, Model: "new-model"}, f.sessionID, startResponseRunOptions{uiSession: true, modelSwap: exec})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { f.srv.responseRuns.Close() })
 }
 
@@ -308,9 +293,7 @@ func (f *stoppedSwapFixture) requireKeptTarget(t *testing.T, strategy string) []
 		t.Fatalf("session = %s/%s %s, want new/new-model and the stopped turn interrupted", persisted.ProviderKey, persisted.Model, persisted.Status)
 	}
 	stored, err := f.store.GetMessages(context.Background(), f.sessionID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	markers := 0
 	for _, msg := range stored {
 		if marker, ok := core.ParseModelSwapMarker(msg.ToLLMMessage()); ok {
@@ -419,17 +402,11 @@ func TestStoppedModelSwapAfterLeaseLossRollsBack(t *testing.T) {
 		t.Fatal("fixture failed: run has no lifecycle lease")
 	}
 	path, err := session.SessionInputStoreIdentity(f.store)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
-	if _, err := db.Exec(`UPDATE serve_response_lifecycle SET lease_expires_at=? WHERE response_id=?`, time.Now().Add(-time.Minute).UnixMilli(), f.run.id); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(`UPDATE serve_response_lifecycle SET lease_expires_at=? WHERE response_id=?`, time.Now().Add(-time.Minute).UnixMilli(), f.run.id)))
 	// A failed lease checkpoint may already have cancelled the run.
 	f.run.cancelRun()
 	f.waitSettled(t)
@@ -462,9 +439,7 @@ func TestCompletedModelSwapKeepsStoredRows(t *testing.T) {
 		row.CompactionTail = true
 		compacted = append(compacted, row)
 	}
-	if err := f.store.CompactMessages(ctx, f.sessionID, compacted); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, f.store.CompactMessages(ctx, f.sessionID, compacted))
 	note := session.NewPathNoteMessage(f.sessionID, "explored the branch", core.PathNoteProvenance{SourceSessionID: "branch"}, -1)
 	note.TurnIndex = 3
 	question := session.NewMessage(f.sessionID, core.UserText("later question"), -1)
@@ -472,18 +447,12 @@ func TestCompletedModelSwapKeepsStoredRows(t *testing.T) {
 	answer := session.NewMessage(f.sessionID, core.AssistantText("later answer"), -1)
 	answer.TurnIndex, answer.DurationMs = 3, 1234
 	for _, row := range []*session.Message{note, question, answer} {
-		if err := f.store.AddMessage(ctx, f.sessionID, row); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, f.store.AddMessage(ctx, f.sessionID, row))
 	}
 	before, err := f.store.GetMessages(ctx, f.sessionID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sessBefore, err := f.store.Get(ctx, f.sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	f.start(t)
 	f.waitSettled(t)
@@ -492,9 +461,7 @@ func TestCompletedModelSwapKeepsStoredRows(t *testing.T) {
 	}
 
 	after, err := f.store.GetMessages(ctx, f.sessionID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(after) != len(before)+3 {
 		t.Fatalf("rows = %d, want the %d prior rows plus trigger, marker and reply", len(after), len(before))
 	}
@@ -510,9 +477,7 @@ func TestCompletedModelSwapKeepsStoredRows(t *testing.T) {
 		t.Fatalf("want trigger, marker, reply after the prior rows; got %+v", tail)
 	}
 	sessAfter, err := f.store.Get(ctx, f.sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if sessAfter.UserTurns != sessBefore.UserTurns+1 || sessAfter.CompactionSeq != sessBefore.CompactionSeq {
 		t.Fatalf("user turns/boundary %d/%d -> %d/%d, want one new turn and the same boundary",
 			sessBefore.UserTurns, sessBefore.CompactionSeq, sessAfter.UserTurns, sessAfter.CompactionSeq)

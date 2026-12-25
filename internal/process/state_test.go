@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestStateHandoffPrivateSingleUseAndRollback(t *testing.T) {
@@ -16,9 +18,7 @@ func TestStateHandoffPrivateSingleUseAndRollback(t *testing.T) {
 	p := Start("test", "")
 	defer p.Stop()
 	undo, err := SaveState("chat", map[string]string{"draft": "private draft"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer undo(context.Background())
 	hint := HandoffEnviron()
 	if len(hint) != 1 {
@@ -41,21 +41,13 @@ func TestStateHandoffPrivateSingleUseAndRollback(t *testing.T) {
 		t.Fatal("same exec consumed its outgoing state")
 	}
 	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var envelope stateEnvelope
-	if err := json.Unmarshal(raw, &envelope); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &envelope))
 	envelope.Instance = "previous-exec"
 	raw, err = json.Marshal(envelope)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, raw, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.WriteFile(path, raw, 0600))
 	if ok, err := RestoreState("telegram", &restored); err != nil || ok {
 		t.Fatal("another component's valid handoff must remain unconsumed", ok, err)
 	}
@@ -81,14 +73,10 @@ func TestStateHandoffSupportsCombinedModeSections(t *testing.T) {
 	publisher := Start("bundle-test", "")
 	defer publisher.Stop()
 	first, err := SaveState("web-runs", map[string]int{"response": 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer first(context.Background())
 	second, err := SaveState("telegram:42", map[string]int{"offset": 2})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer second(context.Background())
 	hint := strings.TrimPrefix(HandoffEnviron()[0], stateEnv+"=")
 	var paths map[string]string
@@ -97,21 +85,13 @@ func TestStateHandoffSupportsCombinedModeSections(t *testing.T) {
 	}
 	for _, path := range paths {
 		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var envelope stateEnvelope
-		if err := json.Unmarshal(raw, &envelope); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(raw, &envelope))
 		envelope.Instance = "previous-image"
 		raw, err = json.Marshal(envelope)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, raw, 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
+		must.NoErr(t, os.WriteFile(path, raw, 0600))
 	}
 	incomingState = hint
 	defer func() { incomingState = "" }()

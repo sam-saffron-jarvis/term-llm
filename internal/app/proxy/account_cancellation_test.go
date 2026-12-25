@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAccountCallerCancellationDoesNotAbortConnectedTrustedRefresh(t *testing.T) {
@@ -68,15 +70,11 @@ func TestAccountCanceledCallerDoesNotCancelRejectedGenerationWrite(t *testing.T)
 	defer up.Close()
 	a := testAccount(t, s, "chatgpt", up, false)
 	a.refresh.LastSuccess = time.Now().UnixMilli()
-	if err := s.store.replaceAccount(context.Background(), a, a.Generation); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.replaceAccount(context.Background(), a, a.Generation))
 	// Hold the sole DB connection to stop the acquired account flight before its
 	// first read/write, then cancel its worker. No sleeps or issuer calls needed.
 	conn, err := s.store.db.Conn(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer conn.Close()
 	gate := make(chan struct{}, 1)
 	s.accountLocks.Store("account", gate)
@@ -116,12 +114,8 @@ func TestAccountRejectedLatchStorageFailureDoesNotSignOut(t *testing.T) {
 	defer up.Close()
 	a := testAccount(t, s, "chatgpt", up, false)
 	a.refresh.LastSuccess = time.Now().UnixMilli()
-	if err := s.store.replaceAccount(context.Background(), a, a.Generation); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.store.db.Exec("CREATE TRIGGER reject_latch_write BEFORE UPDATE ON accounts BEGIN SELECT RAISE(FAIL,'synthetic transient latch failure'); END"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.replaceAccount(context.Background(), a, a.Generation))
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("CREATE TRIGGER reject_latch_write BEFORE UPDATE ON accounts BEGIN SELECT RAISE(FAIL,'synthetic transient latch failure'); END")))
 	if _, err := s.ensureAccount(context.Background(), "account", 1); err != errAccountRefreshLimited {
 		t.Fatal("latch failure was not retry-limited", err)
 	}
@@ -129,9 +123,7 @@ func TestAccountRejectedLatchStorageFailureDoesNotSignOut(t *testing.T) {
 	if err != nil || a.State != "ready" || !s.accountGenerationRejected(a) {
 		t.Fatal("latch failure signed out account or lost rejection", a.AccountInfo, err)
 	}
-	if _, err = s.store.db.Exec("DROP TRIGGER reject_latch_write"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("DROP TRIGGER reject_latch_write")))
 	if _, err = s.ensureAccount(context.Background(), "account", 0); err != errAccountRefreshLimited {
 		t.Fatal("failed durable latch allowed rejected-token fallback", err)
 	}

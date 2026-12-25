@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestImageFactoryConfiguredRoots(t *testing.T) {
@@ -48,9 +49,7 @@ func TestImageFactoryConfiguredRoots(t *testing.T) {
 				cfg.Image.OpenRouter.Headers = headers
 			}
 			p, err := NewImageProvider(cfg, name+":test-model")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, _ = p.Generate(context.Background(), GenerateRequest{Prompt: "test"})
 			want := map[string]string{"gemini": "/nested/v1/models/test-model:generateContent", "xai": "/nested/v1/images/generations", "venice": "/nested/v1/image/generate", "openrouter": "/nested/v1/chat/completions"}[name]
 			found := false
@@ -82,13 +81,9 @@ func TestOpenAIImageFactoryFeatureRootSkipsSharedDeferredRoot(t *testing.T) {
 	cfg.Image.OpenAI.BaseURL = server.URL + "/feature/"
 	cfg.Image.OpenAI.Headers = map[string]string{"OpenAI-Project": "project"}
 	p, err := NewImageProvider(cfg, "openai")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result, err := p.Generate(context.Background(), GenerateRequest{Prompt: "hello"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if string(result.Data) != "png" {
 		t.Fatalf("data = %q", result.Data)
 	}
@@ -120,9 +115,7 @@ func TestImageFactoryEscapesModelSegment(t *testing.T) {
 				cfg.Image.Flux.BaseURL = server.URL + "/nested/v1"
 			}
 			p, err := NewImageProvider(cfg, name+":"+model)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if _, err = p.Generate(context.Background(), GenerateRequest{Prompt: "hello"}); err == nil {
 				t.Fatal("expected HTTP error")
 			}

@@ -13,31 +13,21 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/serve/sessionactivity"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
-
-func newActiveTestStore(t *testing.T) *session.SQLiteStore {
-	t.Helper()
-	store, _ := openActiveTestStore(t)
-	return store
-}
 
 func openActiveTestStore(t *testing.T) (*session.SQLiteStore, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "active.db")
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.Open(t, path)
 	return store, path
 }
 
 func createActiveTestSession(t *testing.T, store session.Store, id, parent string) {
 	t.Helper()
-	if err := store.Create(t.Context(), &session.Session{ID: id, ParentID: parent, Provider: "mock", Model: "mock-model", Mode: session.ModeChat}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(t.Context(), &session.Session{ID: id, ParentID: parent, Provider: "mock", Model: "mock-model", Mode: session.ModeChat}))
 }
 
 func createTimedActivityRun(t *testing.T, srv *serveServer, store *session.SQLiteStore, id, sid string, c *fakeActiveClock) *responseRun {
@@ -45,14 +35,10 @@ func createTimedActivityRun(t *testing.T, srv *serveServer, store *session.SQLit
 	r := newResponseRun(id, sid, "", "mock", c.now().Unix(), nil)
 	owner := srv.responseOwnerID()
 	lease, err := store.AdmitResponseRun(t.Context(), session.ResponseRunAdmission{Timed: true, ResponseID: id, SessionID: sid, OwnerInstanceID: owner, StartedAt: c.now()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	timeTestRun(r, c)
 	srv.configureResponseRunLifecycle(r, store, owner, lease)
-	if err := srv.responseRuns.create(r); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.responseRuns.create(r))
 	srv.responseRuns.setActiveRun(sid, id)
 	return r
 }
@@ -67,9 +53,7 @@ func getActiveActivity(t *testing.T, srv *serveServer, etag string) (*httptest.R
 	switch rr.Code {
 	case http.StatusNotModified:
 	case http.StatusOK:
-		if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &got))
 	default:
 		t.Fatalf("activity status %d: %s", rr.Code, rr.Body)
 	}
@@ -99,7 +83,7 @@ func (s activitySessionReadHook) List(ctx context.Context, opts session.ListOpti
 func TestActivityActiveSnapshotDoesNotDoubleCount(t *testing.T) {
 	for _, sid := range []string{"parent", "child"} {
 		t.Run(sid, func(t *testing.T) {
-			store := newActiveTestStore(t)
+			store := sessiontest.New(t)
 			createActiveTestSession(t, store, "parent", "")
 			createActiveTestSession(t, store, "child", "parent")
 			srv := &serveServer{store: store, responseRuns: newServeResponseRunManager()}
@@ -120,9 +104,7 @@ func TestActivityActiveSnapshotDoesNotDoubleCount(t *testing.T) {
 			}
 			clock := newFakeActiveClock()
 			first := createTimedActivityRun(t, srv, store, "first", sid, clock)
-			if _, err := first.fail(nil, "fixture", "end"); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(first.fail(nil, "fixture", "end")))
 			_, zero := getActiveActivity(t, srv, "")
 			if active := read(zero); active == nil || active.TotalMs != 0 || active.Live != nil {
 				t.Fatalf("missing credited zero: %+v", active)
@@ -135,9 +117,7 @@ func TestActivityActiveSnapshotDoesNotDoubleCount(t *testing.T) {
 				t.Fatalf("missing live sample: %+v", active)
 			}
 			finalize := func() {
-				if _, err := r.fail(nil, "fixture", "end"); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(r.fail(nil, "fixture", "end")))
 			}
 			hook := activitySessionReadHook{Store: store}
 			if sid == "parent" {
@@ -160,7 +140,7 @@ func TestActivityActiveSnapshotDoesNotDoubleCount(t *testing.T) {
 }
 
 func TestActivityActiveETagStableAcrossLeaseRenewal(t *testing.T) {
-	store := newActiveTestStore(t)
+	store := sessiontest.New(t)
 	createActiveTestSession(t, store, "parent", "")
 	srv := &serveServer{store: store, responseRuns: newServeResponseRunManager()}
 	defer srv.responseRuns.Close()
@@ -194,13 +174,9 @@ func expireActivityTestLease(t *testing.T, path, responseID string) {
 	// Appending a prompt projects the interaction to SQLite asynchronously.
 	// Let this separate writer wait for that transaction to finish.
 	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
-	if _, err := db.ExecContext(t.Context(), `UPDATE serve_response_lifecycle SET lease_expires_at=0 WHERE response_id=?`, responseID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.ExecContext(t.Context(), `UPDATE serve_response_lifecycle SET lease_expires_at=0 WHERE response_id=?`, responseID)))
 }
 
 func TestActivitySuppressesOldOwnerAfterOrphanCredit(t *testing.T) {
@@ -209,11 +185,7 @@ func TestActivitySuppressesOldOwnerAfterOrphanCredit(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "shared.db")
 			open := func() *session.SQLiteStore {
 				t.Helper()
-				s, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { _ = s.Close() })
+				s := sessiontest.Open(t, path)
 				return s
 			}
 			oldStore, newStore := open(), open()
@@ -250,7 +222,7 @@ func TestActivitySuppressesOldOwnerAfterOrphanCredit(t *testing.T) {
 }
 
 func TestActivityActiveETagStableWithoutPauseTransition(t *testing.T) {
-	store := newActiveTestStore(t)
+	store := sessiontest.New(t)
 	createActiveTestSession(t, store, "parent", "")
 	srv := &serveServer{store: store, responseRuns: newServeResponseRunManager()}
 	defer srv.responseRuns.Close()
@@ -285,14 +257,12 @@ func TestActivityActiveETagStableWithoutPauseTransition(t *testing.T) {
 }
 
 func TestActivityShowsDirectReplyInChildSessionAsLive(t *testing.T) {
-	store := newActiveTestStore(t)
+	store := sessiontest.New(t)
 	createActiveTestSession(t, store, "parent", "")
 	createActiveTestSession(t, store, "child", "parent")
 	// A finished subagent has no delegated handle when its user starts an
 	// ordinary reply. Durable session status can still describe the old run.
-	if err := store.UpdateStatus(t.Context(), "child", session.StatusError); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.UpdateStatus(t.Context(), "child", session.StatusError))
 	srv := &serveServer{store: store, responseRuns: newServeResponseRunManager()}
 	defer srv.responseRuns.Close()
 	clock := newFakeActiveClock()
@@ -313,9 +283,7 @@ func TestActivityShowsDirectReplyInChildSessionAsLive(t *testing.T) {
 	if !child.Live || child.State != session.StatusActive || child.EndedAt != 0 || child.Attention || child.Active != nil {
 		t.Errorf("frozen reply should remain live without an uncredited sample: %+v", child)
 	}
-	if _, err := r.fail(nil, "fixture", "failed"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(r.fail(nil, "fixture", "failed")))
 	_, activity = getActiveActivity(t, srv, "")
 	child = activity.Agents[0]
 	if child.Live || child.EndedAt == 0 || child.Active == nil || child.Active.Live != nil || child.Active.TotalMs != 1000 {
@@ -337,9 +305,7 @@ func TestActivityPreAnchorLiveRunDoesNotCountTowardTurn(t *testing.T) {
 	// prior run is the newest remaining running fence, and may still be polled.
 	expireActivityTestLease(t, path, old.id)
 	lease, err := store.AdmitResponseRun(t.Context(), session.ResponseRunAdmission{Timed: true, StartsTurn: true, ResponseID: "new-turn", SessionID: "parent", OwnerInstanceID: "new-owner", StartedAt: clock.now()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	fresh := session.ResponseRunTerminal{ResponseID: lease.ResponseID, OwnerInstanceID: "new-owner", FencingToken: lease.FencingToken, Outcome: session.ResponseRunCompleted, Active: &session.ResponseRunActiveCheckpoint{ActiveMs: 500, ActiveSeq: 1}}
 	// The anchor run itself must not carry before_turn, even when polled live.
 	successor := &serveServer{store: store, responseRuns: newServeResponseRunManager()}
@@ -347,17 +313,13 @@ func TestActivityPreAnchorLiveRunDoesNotCountTowardTurn(t *testing.T) {
 	current := newResponseRun(lease.ResponseID, "parent", "", "mock", clock.now().Unix(), nil)
 	timeTestRun(current, clock)
 	successor.configureResponseRunLifecycle(current, store, "new-owner", lease)
-	if err := successor.responseRuns.create(current); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, successor.responseRuns.create(current))
 	successor.responseRuns.setActiveRun("parent", current.id)
 	anchor, _ := getActiveActivity(t, successor, "")
 	if _, exists := readLiveBeforeTurn(t, anchor); exists {
 		t.Fatal("anchor run should omit before_turn")
 	}
-	if _, err := store.FinalizeResponseRun(t.Context(), fresh); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.FinalizeResponseRun(t.Context(), fresh)))
 
 	rr, before := getActiveActivity(t, srv, "")
 	beforeTurn, present := readLiveBeforeTurn(t, rr)
@@ -368,9 +330,7 @@ func TestActivityPreAnchorLiveRunDoesNotCountTowardTurn(t *testing.T) {
 	if !beforeTurn {
 		turnMs += before.Active.Live.ActiveMs
 	}
-	if _, err := old.fail(nil, "fixture", "settle previous run"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(old.fail(nil, "fixture", "settle previous run")))
 	_, after := getActiveActivity(t, srv, "")
 	if after.Active == nil || after.Active.Live != nil || after.Active.TotalMs != 2500 || after.Active.TurnBaseMs != 2000 || after.Active.TotalMs-after.Active.TurnBaseMs != turnMs || turnMs != 500 {
 		t.Fatalf("turn changed after late credit: before=%+v after=%+v", before.Active, after.Active)
@@ -384,23 +344,19 @@ func readLiveBeforeTurn(t *testing.T, rr *httptest.ResponseRecorder) (before, pr
 			Live map[string]json.RawMessage `json:"live"`
 		} `json:"active"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &data); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &data))
 	if data.Active.Live == nil {
 		t.Fatalf("wanted live sample: %s", rr.Body)
 	}
 	if raw, ok := data.Active.Live["before_turn"]; ok {
-		if err := json.Unmarshal(raw, &before); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(raw, &before))
 		return before, true
 	}
 	return false, false
 }
 
 func TestActivityDirectReplyIgnoresFinishedHandleStart(t *testing.T) {
-	store := newActiveTestStore(t)
+	store := sessiontest.New(t)
 	createActiveTestSession(t, store, "parent", "")
 	createActiveTestSession(t, store, "child", "parent")
 	srv := &serveServer{store: store, responseRuns: newServeResponseRunManager()}
@@ -421,7 +377,7 @@ func TestActivityDirectReplyIgnoresFinishedHandleStart(t *testing.T) {
 func TestActivityProjectsDirectChildQuestions(t *testing.T) {
 	for _, delegated := range []int{0, 1, 2} {
 		t.Run(fmt.Sprint(delegated), func(t *testing.T) {
-			store := newActiveTestStore(t)
+			store := sessiontest.New(t)
 			createActiveTestSession(t, store, "parent", "")
 			createActiveTestSession(t, store, "child", "parent")
 			mgr := newServeSessionManager(time.Minute, 4, nil)

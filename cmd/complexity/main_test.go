@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/complexity"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCheckComplexityWarnsOnlyAboveThirty(t *testing.T) {
@@ -21,13 +22,9 @@ func TestCheckComplexityWarnsOnlyAboveThirty(t *testing.T) {
 		{Key: complexity.Key(high), Complexity: 40, Owner: "cmd", Rationale: "existing", Removal: "M7", Origin: "existing"},
 	}}
 	data, err := json.Marshal(b)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	path := filepath.Join(t.TempDir(), "baseline.json")
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, data, 0o600))
 	for _, tc := range []struct {
 		name string
 		fns  []complexity.Function
@@ -41,9 +38,7 @@ func TestCheckComplexityWarnsOnlyAboveThirty(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			warnings, err := check(path, complexity.Report{Functions: tc.fns})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if tc.want == "" && len(warnings) != 0 {
 				t.Fatalf("unexpected warnings: %v", warnings)
 			}
@@ -56,9 +51,7 @@ func TestCheckComplexityWarnsOnlyAboveThirty(t *testing.T) {
 
 func TestCheckComplexityRejectsIncompleteBaseline(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "baseline.json")
-	if err := os.WriteFile(path, []byte(`{"exceptions":[{"key":"missing-metadata","complexity":50}]}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(`{"exceptions":[{"key":"missing-metadata","complexity":50}]}`), 0o600))
 	if _, err := check(path, complexity.Report{}); err == nil || !strings.Contains(err.Error(), "lacks ownership") {
 		t.Fatalf("check error = %v, want missing metadata", err)
 	}

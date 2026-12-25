@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/restart"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const testRecallRead = core.SessionReadToolName
@@ -41,9 +42,7 @@ func (t codeRecallTestTool) RecallSpec(ctx context.Context, id string) (core.Too
 func registerCodeRecallTools(t *testing.T, e *Engine, execute func(context.Context) (core.ToolOutput, error), denyScope func() bool) {
 	t.Helper()
 	for _, name := range []string{testRecallRead, testRecallSearch} {
-		if err := e.RegisterTool(codeRecallTestTool{recallTestTool{name: name, execute: execute}, denyScope}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, e.RegisterTool(codeRecallTestTool{recallTestTool{name: name, execute: execute}, denyScope}))
 	}
 }
 
@@ -64,9 +63,7 @@ func prepareTestCodeRecall(e *Engine, ctx context.Context, caller string) contex
 func admitTestCodeRecall(t *testing.T, e *Engine, ctx context.Context) *nestedCell {
 	t.Helper()
 	cell, err := e.admitCodeCellFor(ctx, "script", corestream.Sender{}, codemode.ExecToolName, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(cell.Close)
 	return cell
 }
@@ -133,9 +130,7 @@ func TestCodeModeRecallAdmissionUsesOfferedScope(t *testing.T) {
 				newRun.offered.Store(uint32(recallBoth))
 				ctx = context.WithValue(ctx, recallRunKey{}, newRun)
 			case "registry replaced after preflight":
-				if err := e.RegisterTool(codeRecallTestTool{recallTestTool: recallTestTool{name: testRecallRead}}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, e.RegisterTool(codeRecallTestTool{recallTestTool: recallTestTool{name: testRecallRead}}))
 			case "disallowed after preflight":
 				e.SetAllowedToolsFilter([]string{codemode.ExecToolName, testRecallSearch})
 			case "host direct-only":
@@ -147,9 +142,7 @@ func TestCodeModeRecallAdmissionUsesOfferedScope(t *testing.T) {
 			if tc.name == "legacy" {
 				var err error
 				cell, err = e.admitCodeCell(ctx, "legacy", corestream.Sender{})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				t.Cleanup(cell.Close)
 			} else {
 				cell = admitTestCodeRecall(t, e, ctx)
@@ -284,9 +277,7 @@ func TestCodeModeRecallCallCapSharedByBothTools(t *testing.T) {
 	}, nil)
 	ctx := codeRecallTestContext(t, e, &recallTestBinding{id: "chat", current: true}, core.Request{Tools: e.Tools().AllSpecs()})
 	cell := admitTestCodeRecall(t, e, prepareTestCodeRecall(e, ctx, ""))
-	if _, err := cell.Call(ctx, testRecallSearch, testRecallArgs); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(cell.Call(ctx, testRecallSearch, testRecallArgs)))
 	var wg sync.WaitGroup
 	results := make(chan error, 20)
 	for range 20 {
@@ -331,9 +322,7 @@ func TestCodeModeRecallExpiresAtStreamWorkerExit(t *testing.T) {
 			registerCodeRecallTools(t, e, nil, nil)
 			ctx := (&recallTestBinding{id: chat, current: true}).context(t)
 			stream, err := e.Stream(ctx, core.Request{SessionID: chat, Tools: e.Tools().AllSpecs(), Messages: []core.Message{core.UserText("check recall scope")}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Close()
 			run := <-runs
 			if run == nil || recallTools(run.offered.Load()) != recallBoth {
@@ -343,9 +332,7 @@ func TestCodeModeRecallExpiresAtStreamWorkerExit(t *testing.T) {
 				if run.ended.Load() {
 					t.Fatal("recall expired while provider was still live")
 				}
-				if err := stream.Close(); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, stream.Close())
 			} else {
 				err := drainStreamErr(t, stream)
 				if path == "success" && err != nil || path == "provider error" && !errors.Is(err, providerErr) {
@@ -362,16 +349,12 @@ func TestCodeModeRecallExpiresAtStreamWorkerExit(t *testing.T) {
 func TestCodeModeRecallExpiresOnSuspension(t *testing.T) {
 	reloader := &restart.Coordinator{}
 	ctx, release, err := reloader.Root(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer release()
 	ctx, closeTask := reloader.NewTask(ctx)
 	defer closeTask()
 	unbind, err := reloader.Bind(ctx, func(context.Context) error { return errors.New("fixture replacement") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer unbind()
 
 	const chat = "chat"
@@ -391,9 +374,7 @@ func TestCodeModeRecallExpiresOnSuspension(t *testing.T) {
 	})
 	ctx = context.WithValue(ctx, recallTestBindingKey{}, &recallTestBinding{id: chat, current: true})
 	stream, err := e.Stream(ctx, core.Request{SessionID: chat, Tools: e.Tools().AllSpecs(), Messages: []core.Message{core.UserText("look back")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	continuation := readSuspension(t, stream)
 	if !slices.Equal(continuation.PendingRecallTools, []string{testRecallRead}) {
 		t.Errorf("pending recall = %v", continuation.PendingRecallTools)
@@ -433,9 +414,7 @@ func TestCodeModeRecallTaintNarrowsPreviouslyReboundEvents(t *testing.T) {
 	if cell.currentSender().Chan() == nil {
 		t.Fatal("untainted events cannot rebind")
 	}
-	if _, err := cell.Call(ctx, testRecallRead, testRecallArgs); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(cell.Call(ctx, testRecallRead, testRecallArgs)))
 	if cell.currentSender().Chan() != nil {
 		t.Fatal("events would reach a different run after taint")
 	}

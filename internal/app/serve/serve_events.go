@@ -931,16 +931,3 @@ func (s *serveServer) stopEventWatcher() {
 	s.eventWatcherCancel = nil
 	s.eventWatcherWG.Wait()
 }
-
-// waitForServeEvent is a test helper that avoids timing sleeps in publication tests.
-func waitForServeEvent(ctx context.Context, ch <-chan serveEvent) (serveEvent, error) {
-	select {
-	case event, ok := <-ch:
-		if !ok {
-			return serveEvent{}, io.EOF
-		}
-		return event, nil
-	case <-ctx.Done():
-		return serveEvent{}, ctx.Err()
-	}
-}

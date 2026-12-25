@@ -21,6 +21,8 @@ import (
 	"github.com/term-llm/term-llm/internal/modelpolicy"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -30,12 +32,10 @@ func TestCheckAgentModelResolvesFastAlias(t *testing.T) {
 		"small":   {Model: "quick"},
 	}}
 	agent := &agents.Agent{Name: "reviewer", AllowedModels: []string{"small:quick"}}
-	if err := func() error {
+	must.NoErr(t, func() error {
 		_, _, err := appruntime.SelectRunModel(t.Context(), cfg, appruntime.ModelSelectionInput{Agent: agent, Fast: true})
 		return err
-	}(); err != nil {
-		t.Fatalf("fast model should be allowed: %v", err)
-	}
+	}(), "fast model should be allowed")
 	if err := func() error {
 		_, _, err := appruntime.SelectRunModel(t.Context(), cfg, appruntime.ModelSelectionInput{Agent: agent})
 		return err
@@ -48,13 +48,9 @@ func modelAllowlistFixture(t *testing.T, allowed string) (*config.Config, string
 	t.Helper()
 	root := t.TempDir()
 	agentDir := filepath.Join(root, "reviewer")
-	if err := os.MkdirAll(agentDir, 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(agentDir, 0700))
 	definition := "name: reviewer\nprovider: debug\nmodel: allowed\nallowed_models: [" + allowed + "]\n"
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(definition), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(definition), 0600))
 	cfg := &config.Config{DefaultProvider: "debug", Providers: map[string]config.ProviderConfig{
 		"debug": {Model: "allowed"}, "other": {Model: "denied"},
 	}, Agents: config.AgentsConfig{SearchPaths: []string{root}}}
@@ -66,9 +62,7 @@ func TestAgentModelPolicyRejectsCLIOverrides(t *testing.T) {
 		t.Run(selection, func(t *testing.T) {
 			cfg, agentDir := modelAllowlistFixture(t, "debug:allowed")
 			agent, err := appruntime.LoadAgent(agentDir, cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if err := func() error {
 				_, _, err := appruntime.SelectRunModel(t.Context(), cfg, appruntime.ModelSelectionInput{Agent: agent, ProviderFlag: selection})
 				return err
@@ -84,9 +78,7 @@ func TestSpawnAgentRejectsOverridesOutsideProviderWildcard(t *testing.T) {
 		t.Run(source, func(t *testing.T) {
 			cfg, _ := modelAllowlistFixture(t, "debug:*")
 			runner, err := NewSpawnAgentRunner(cfg, false, tools.NewApprovalManager(nil))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer runner.Wait()
 			spawnCfg := tools.DefaultSpawnConfig()
 			args := tools.SpawnAgentArgs{AgentName: "reviewer", Prompt: "hello"}
@@ -98,9 +90,7 @@ func TestSpawnAgentRejectsOverridesOutsideProviderWildcard(t *testing.T) {
 			tool := tools.NewSpawnAgentTool(spawnCfg, 0)
 			tool.SetRunner(runner)
 			payload, err := json.Marshal(args)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			out, err := tool.Execute(ctx, payload)
@@ -150,12 +140,8 @@ func TestWebModelSwapRejectsDisallowedModelAndKeepsRuntime(t *testing.T) {
 func TestCmdRunnerRejectsDisallowedAgentModelBeforeProviderCreation(t *testing.T) {
 	root := t.TempDir()
 	agentDir := filepath.Join(root, "reviewer")
-	if err := os.MkdirAll(agentDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte("name: reviewer\nallowed_models: [debug:allowed]\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(agentDir, 0700))
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte("name: reviewer\nallowed_models: [debug:allowed]\n"), 0600))
 	cfg := &config.Config{DefaultProvider: "debug", Providers: map[string]config.ProviderConfig{"debug": {Model: "allowed"}}}
 	for _, platform := range []string{runpkg.PlatformConsole, runpkg.PlatformWeb, runpkg.PlatformJob} {
 		t.Run(platform, func(t *testing.T) {
@@ -201,9 +187,7 @@ func TestSelectRunModelInheritedPolicyAndLiveParent(t *testing.T) {
 func TestSpawnAdmissionDenialPrecedesStartedEvent(t *testing.T) {
 	cfg, _ := modelAllowlistFixture(t, "debug:allowed")
 	runner, err := NewSpawnAgentRunner(cfg, false, tools.NewApprovalManager(nil))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	runner.SetModelPolicySource(func() ParentModelState {
 		return ParentModelState{Policy: modelpolicy.Policy{}.With("boss", []string{"debug:*"}), Provider: "debug", Model: "allowed"}
 	})
@@ -234,19 +218,11 @@ func TestRunnerFastSelectionUsesCheckedTarget(t *testing.T) {
 
 func TestContinueAdmissionDenialPreservesCompletedChild(t *testing.T) {
 	cfg, _ := modelAllowlistFixture(t, "debug:allowed")
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	child := &session.Session{ID: session.NewID(), Provider: "debug", ProviderKey: "debug", Model: "allowed", Agent: "reviewer", Status: session.StatusComplete}
-	if err := store.Create(context.Background(), child); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), child))
 	runner, err := NewSpawnAgentRunnerWithStore(cfg, false, tools.NewApprovalManager(nil), store, "parent")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	runner.SetModelPolicySource(func() ParentModelState {
 		return ParentModelState{Policy: modelpolicy.Policy{}.With("boss", []string{"debug:*"}), Provider: "debug", Model: "allowed"}
 	})
@@ -267,9 +243,7 @@ func TestResolveRunModelKeepsInheritedRuleIdenticalToOwnRule(t *testing.T) {
 	parent := modelpolicy.Policy{}.With("reviewer", []string{"debug:allowed"})
 	runner := &cmdRunner{baseCfg: cfg}
 	_, _, _, policies, err := runner.resolveRunModel(context.Background(), runpkg.Request{AgentName: agentDir, ModelPolicy: parent})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(policies.Inherited.Rules) != 1 || policies.Inherited.Rules[0].Agent != "reviewer" {
 		t.Fatalf("inherited rules = %+v, want the parent's rule preserved", policies.Inherited.Rules)
 	}
@@ -277,19 +251,11 @@ func TestResolveRunModelKeepsInheritedRuleIdenticalToOwnRule(t *testing.T) {
 
 func TestSpawnedChildPersistsInheritedPolicy(t *testing.T) {
 	cfg, _ := modelAllowlistFixture(t, "debug:allowed")
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	parentSess := &session.Session{ID: session.NewID(), Provider: "debug", ProviderKey: "debug", Model: "allowed", Agent: "boss"}
-	if err := store.Create(context.Background(), parentSess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), parentSess))
 	runner, err := NewSpawnAgentRunnerWithStore(cfg, false, tools.NewApprovalManager(nil), store, parentSess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runner.Wait()
 	boss := modelpolicy.Policy{}.With("boss", []string{"debug:*"})
 	runner.SetModelPolicySource(func() ParentModelState {
@@ -298,9 +264,7 @@ func TestSpawnedChildPersistsInheritedPolicy(t *testing.T) {
 	childID := session.NewID()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if _, err := runner.runChildInternal(ctx, runpkg.ChildRunRequest{AgentName: "reviewer", ChildSessionID: childID, Prompt: shortDebugChildPrompt}, nil); err != nil {
-		t.Fatalf("child run: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(runner.runChildInternal(ctx, runpkg.ChildRunRequest{AgentName: "reviewer", ChildSessionID: childID, Prompt: shortDebugChildPrompt}, nil)), "child run")
 	saved, err := store.Get(context.Background(), childID)
 	if err != nil || saved == nil {
 		t.Fatalf("child session = %+v, err = %v", saved, err)
@@ -313,12 +277,8 @@ func TestSpawnedChildPersistsInheritedPolicy(t *testing.T) {
 func TestSpawnAgentAppliesAllowedModelsPreference(t *testing.T) {
 	root := t.TempDir()
 	agentDir := filepath.Join(root, "reviewer")
-	if err := os.MkdirAll(agentDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte("name: reviewer\nprovider: debug\nmodel: allowed\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(agentDir, 0700))
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte("name: reviewer\nprovider: debug\nmodel: allowed\n"), 0600))
 	cfg := &config.Config{DefaultProvider: "debug", Providers: map[string]config.ProviderConfig{
 		"debug": {Model: "allowed"}, "other": {Model: "denied"},
 	}, Agents: config.AgentsConfig{
@@ -326,16 +286,12 @@ func TestSpawnAgentAppliesAllowedModelsPreference(t *testing.T) {
 		Preferences: map[string]config.AgentPreference{"reviewer": {AllowedModels: []string{"debug:*"}}},
 	}}
 	runner, err := NewSpawnAgentRunner(cfg, false, tools.NewApprovalManager(nil))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runner.Wait()
 	tool := tools.NewSpawnAgentTool(tools.DefaultSpawnConfig(), 0)
 	tool.SetRunner(runner)
 	payload, err := json.Marshal(tools.SpawnAgentArgs{AgentName: "reviewer", Prompt: "hello", Model: "other:denied"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	out, err := tool.Execute(ctx, payload)

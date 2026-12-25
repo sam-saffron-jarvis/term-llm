@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"golang.org/x/oauth2"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func testMetadata(authMethod string) Metadata {
@@ -33,13 +35,9 @@ func TestAuthorizationURLValidationAndParameters(t *testing.T) {
 	callback := "https://bridge.example.test:8443/_proxy/mcp/reg_123/callback"
 
 	raw, err := AuthorizationURL(m, "client-1", callback, "state-xyz", verifier)
-	if err != nil {
-		t.Fatalf("AuthorizationURL failed: %v", err)
-	}
+	must.NoErr(t, err, "AuthorizationURL failed")
 	u, err := url.Parse(raw)
-	if err != nil {
-		t.Fatalf("parse AuthorizationURL: %v", err)
-	}
+	must.NoErr(t, err, "parse AuthorizationURL")
 	if u.Scheme != "https" || u.Host != "auth.example.test" || u.Path != "/authorize" {
 		t.Fatalf("unexpected base URL: %s", raw)
 	}
@@ -64,9 +62,7 @@ func TestAuthorizationURLValidationAndParameters(t *testing.T) {
 	// Empty scope must be omitted, not sent as empty parameter.
 	m.Scope = ""
 	rawNoScope, err := AuthorizationURL(m, "client-1", callback, "state-xyz", verifier)
-	if err != nil {
-		t.Fatalf("AuthorizationURL without scope failed: %v", err)
-	}
+	must.NoErr(t, err, "AuthorizationURL without scope failed")
 	uNoScope, _ := url.Parse(rawNoScope)
 	if uNoScope.Query().Has("scope") {
 		t.Fatalf("expected scope to be omitted, got %q", rawNoScope)
@@ -124,9 +120,7 @@ func TestExchangeAuthMethodsAndValidation(t *testing.T) {
 			if authHeader != wantBasic {
 				t.Errorf("Authorization = %q, want %q", authHeader, wantBasic)
 			}
-			if err := r.ParseForm(); err != nil {
-				t.Fatalf("ParseForm: %v", err)
-			}
+			must.NoErr(t, r.ParseForm(), "ParseForm")
 			if r.PostForm.Has("client_id") || r.PostForm.Has("client_secret") {
 				t.Errorf("client_secret_basic must not include client credentials in form body")
 			}
@@ -148,9 +142,7 @@ func TestExchangeAuthMethodsAndValidation(t *testing.T) {
 		client := newHermeticHostClient(t, map[string]http.Handler{"auth.example.test": authMux})
 		before := time.Now().UTC()
 		tok, err := Exchange(context.Background(), client, testMetadata("client_secret_basic"), creds, callback, "code-1", verifier)
-		if err != nil {
-			t.Fatalf("Exchange failed: %v", err)
-		}
+		must.NoErr(t, err, "Exchange failed")
 		if calls.Load() != 1 {
 			t.Fatalf("calls = %d, want 1", calls.Load())
 		}
@@ -169,9 +161,7 @@ func TestExchangeAuthMethodsAndValidation(t *testing.T) {
 			if r.Header.Get("Authorization") != "" {
 				t.Errorf("client_secret_post must not send Authorization header")
 			}
-			if err := r.ParseForm(); err != nil {
-				t.Fatalf("ParseForm: %v", err)
-			}
+			must.NoErr(t, r.ParseForm(), "ParseForm")
 			if r.PostForm.Get("client_id") != creds.ClientID || r.PostForm.Get("client_secret") != creds.ClientSecret {
 				t.Errorf("unexpected form client creds: %v", r.PostForm)
 			}
@@ -186,9 +176,7 @@ func TestExchangeAuthMethodsAndValidation(t *testing.T) {
 
 		client := newHermeticHostClient(t, map[string]http.Handler{"auth.example.test": authMux})
 		tok, err := Exchange(context.Background(), client, testMetadata("client_secret_post"), creds, callback, "code-2", verifier)
-		if err != nil {
-			t.Fatalf("Exchange failed: %v", err)
-		}
+		must.NoErr(t, err, "Exchange failed")
 		if tok.Scope != "read write" {
 			t.Fatalf("Scope = %q, want %q", tok.Scope, "read write")
 		}
@@ -288,9 +276,7 @@ func TestRefreshPreservationRotationAndErrorClassification(t *testing.T) {
 	t.Run("preserves unrotated refresh token and omitted scope", func(t *testing.T) {
 		authMux := http.NewServeMux()
 		authMux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
-			if err := r.ParseForm(); err != nil {
-				t.Fatalf("ParseForm: %v", err)
-			}
+			must.NoErr(t, r.ParseForm(), "ParseForm")
 			if r.PostForm.Get("grant_type") != "refresh_token" ||
 				r.PostForm.Get("refresh_token") != "old-rt" ||
 				r.PostForm.Get("resource") != "https://mcp.example.test/v1/mcp" {
@@ -304,9 +290,7 @@ func TestRefreshPreservationRotationAndErrorClassification(t *testing.T) {
 		})
 		client := newHermeticHostClient(t, map[string]http.Handler{"auth.example.test": authMux})
 		got, err := Refresh(context.Background(), client, testMetadata("client_secret_basic"), creds, prev)
-		if err != nil {
-			t.Fatalf("Refresh failed: %v", err)
-		}
+		must.NoErr(t, err, "Refresh failed")
 		if got.AccessToken != "new-at" || got.RefreshToken != "old-rt" || got.Scope != "mcp:read" {
 			t.Fatalf("unexpected refreshed token: %+v", got)
 		}
@@ -325,9 +309,7 @@ func TestRefreshPreservationRotationAndErrorClassification(t *testing.T) {
 		})
 		client := newHermeticHostClient(t, map[string]http.Handler{"auth.example.test": authMux})
 		got, err := Refresh(context.Background(), client, testMetadata("client_secret_post"), creds, prev)
-		if err != nil {
-			t.Fatalf("Refresh failed: %v", err)
-		}
+		must.NoErr(t, err, "Refresh failed")
 		if got.AccessToken != "new-at-2" || got.RefreshToken != "rotated-rt" || got.Scope != "mcp:read mcp:write" {
 			t.Fatalf("unexpected rotated token: %+v", got)
 		}

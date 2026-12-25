@@ -1,17 +1,8 @@
 package debuglog
 
 import (
-	"encoding/json"
 	"time"
 )
-
-// Entry is the base type for all log entries
-type Entry struct {
-	Timestamp time.Time
-	SessionID string
-	Type      string // "request" or "event"
-	Raw       json.RawMessage
-}
 
 // RequestEntry represents a logged LLM request
 type RequestEntry struct {
@@ -50,34 +41,7 @@ type ToolChoice struct {
 // Message is a simplified message for logging
 type Message struct {
 	Role    string `json:"role"`
-	Content any    `json:"content"` // string or []Part
-}
-
-// Part represents a message part
-type Part struct {
-	Type                          string      `json:"type"`
-	Text                          string      `json:"text,omitempty"`
-	ReasoningContent              string      `json:"reasoning_content,omitempty"`
-	ReasoningItemID               string      `json:"reasoning_item_id,omitempty"`
-	ReasoningEncryptedContentLen  int         `json:"reasoning_encrypted_content_len,omitempty"`
-	ReasoningEncryptedContentHash string      `json:"reasoning_encrypted_content_hash,omitempty"`
-	ToolCall                      *ToolCall   `json:"tool_call,omitempty"`
-	ToolResult                    *ToolResult `json:"tool_result,omitempty"`
-}
-
-// ToolCall is a simplified tool call for logging
-type ToolCall struct {
-	ID        string          `json:"id"`
-	Name      string          `json:"name"`
-	Arguments json.RawMessage `json:"arguments"`
-}
-
-// ToolResult is a simplified tool result for logging
-type ToolResult struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Content string `json:"content"`
-	IsError bool   `json:"is_error,omitempty"`
+	Content any    `json:"content"` // string or message parts
 }
 
 // Tool is a simplified tool spec for logging

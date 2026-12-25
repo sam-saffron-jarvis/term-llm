@@ -15,28 +15,23 @@ import (
 	"github.com/term-llm/term-llm/internal/session/export"
 	"github.com/term-llm/term-llm/internal/share"
 	"github.com/term-llm/term-llm/internal/testutil/mediafixture"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func addShareAudioFixture(t *testing.T, store session.Store, id string) int64 {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "private-recording.mp3")
-	if err := os.WriteFile(path, mediafixture.MP3(), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, mediafixture.MP3(), 0o600))
 	item := core.MediaArtifact{Reference: "0123456789abcdef0123456789abcdef", SourcePath: path, Name: "narration.mp3", MediaType: "audio/mpeg"}
 	messages := []core.Message{
 		{Role: core.RoleTool, Parts: []core.Part{{Type: core.PartToolResult, ToolResult: &core.ToolResult{Name: "show_media", Media: []core.MediaArtifact{item}}}}},
 		core.AssistantText("![Listen](term-llm-media://" + item.Reference + ")"),
 	}
 	for _, message := range messages {
-		if err := store.AddMessage(context.Background(), id, session.NewMessage(id, message, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(context.Background(), id, session.NewMessage(id, message, -1)))
 	}
 	rows, err := store.GetMessages(context.Background(), id, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return rows[len(rows)-1].ID
 }
 
@@ -72,17 +67,11 @@ func TestSessionsAudioFlagForwarding(t *testing.T) {
 	sessionsShareIncludeRawReasoning = false
 	sessionsExportIncludeSystem, sessionsExportIncludeReasoning, sessionsExportIncludeRawReasoning = false, false, false
 	store, err := session.NewStore(session.Config{Enabled: true, Path: sessionDBPath})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sess := &session.Session{ID: "audio-cli", Name: "Audio", Provider: "mock", Model: "mock"}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess))
 	addShareAudioFixture(t, store, sess.ID)
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Close())
 	publisher := &sessionsSharePublisherMock{}
 	newSessionSharePublisher = func(config.ShareConfig) (share.Publisher, error) { return publisher, nil }
 	for _, tc := range []struct {
@@ -98,9 +87,7 @@ func TestSessionsAudioFlagForwarding(t *testing.T) {
 		{"next update needs fresh consent", "false", false, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := sessionsShareCmd.Flags().Set("include-audio", tc.flag); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, sessionsShareCmd.Flags().Set("include-audio", tc.flag))
 			sessionsShareNew = tc.newShare
 			command := &cobra.Command{}
 			var output, notices bytes.Buffer
@@ -113,16 +100,12 @@ func TestSessionsAudioFlagForwarding(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if tc.name == "next update needs fresh consent" && !strings.Contains(notices.String(), "audio recordings were removed") {
 				t.Fatalf("missing removal note: %s", notices.String())
 			}
 			checkStore, err := session.NewStore(session.Config{Enabled: true, Path: sessionDBPath})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			saved, err := checkStore.Get(context.Background(), sess.ID)
 			checkStore.Close()
 			if err != nil || saved.Share == nil || saved.Share.IncludedAudio != tc.include {
@@ -137,31 +120,19 @@ func TestSessionsAudioFlagForwarding(t *testing.T) {
 			if strings.Contains(html, "<audio controls") != tc.include {
 				t.Fatal("CLI share consent forwarding failed")
 			}
-			if err := sessionsExportCmd.Flags().Set("include-audio", tc.flag); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, sessionsExportCmd.Flags().Set("include-audio", tc.flag))
 			path := filepath.Join(t.TempDir(), "export.html")
 			// Existing world-readable files must also be made private when audio is embedded.
-			if err := os.WriteFile(path, []byte("old export"), 0644); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Chmod(path, 0644); err != nil {
-				t.Fatal(err)
-			}
-			if err := runSessionsExport(command, []string{sess.ID, path}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, []byte("old export"), 0644))
+			must.NoErr(t, os.Chmod(path, 0644))
+			must.NoErr(t, runSessionsExport(command, []string{sess.ID, path}))
 			data, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if strings.Contains(string(data), "<audio controls") != tc.include {
 				t.Fatal("CLI export consent forwarding failed")
 			}
 			info, err := os.Stat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			wantMode := os.FileMode(0644)
 			if tc.include {
 				wantMode = 0600
@@ -171,13 +142,9 @@ func TestSessionsAudioFlagForwarding(t *testing.T) {
 			}
 			notices.Reset()
 			path = filepath.Join(t.TempDir(), "export.md")
-			if err := runSessionsExport(command, []string{sess.ID, path}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, runSessionsExport(command, []string{sess.ID, path}))
 			data, err = os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !strings.Contains(string(data), "Audio: narration.mp3") || strings.Contains(string(data), "base64,") {
 				t.Fatal("CLI Markdown did not use audio placeholder")
 			}
@@ -195,14 +162,10 @@ func TestSessionsAudioFlagForwarding(t *testing.T) {
 func testSessionsAudioOmissions(t *testing.T, sessionID string) {
 	t.Helper()
 	store, err := session.NewStore(session.Config{Enabled: true, Path: sessionDBPath})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	messages, err := store.GetMessages(context.Background(), sessionID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	path := messages[0].Parts[0].ToolResult.Media[0].Path()
 	for _, tc := range []struct {
 		name string
@@ -216,13 +179,9 @@ func testSessionsAudioOmissions(t *testing.T, sessionID string) {
 	} {
 		t.Run(tc.name+" recordings reported", func(t *testing.T) {
 			messages[0].Parts[0].ToolResult.Media[0].MediaType = tc.mime
-			if err := store.UpdateMessage(context.Background(), sessionID, &messages[0]); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.UpdateMessage(context.Background(), sessionID, &messages[0]))
 			if tc.data == nil {
-				if err := os.Remove(path); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Remove(path))
 			} else if err := os.WriteFile(path, tc.data, 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -232,9 +191,7 @@ func testSessionsAudioOmissions(t *testing.T, sessionID string) {
 			var output, notices bytes.Buffer
 			command.SetOut(&output)
 			command.SetErr(&notices)
-			if err := runSessionsShare(command, []string{sessionID}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, runSessionsShare(command, []string{sessionID}))
 			if !strings.Contains(notices.String(), "1 audio recording(s) omitted") {
 				t.Fatalf("share omission note: %s", notices.String())
 			}
@@ -244,15 +201,9 @@ func testSessionsAudioOmissions(t *testing.T, sessionID string) {
 			}
 			notices.Reset()
 			outputPath := filepath.Join(t.TempDir(), "export.html")
-			if err := os.WriteFile(outputPath, []byte("old"), 0644); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Chmod(outputPath, 0644); err != nil {
-				t.Fatal(err)
-			}
-			if err := runSessionsExport(command, []string{sessionID, outputPath}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(outputPath, []byte("old"), 0644))
+			must.NoErr(t, os.Chmod(outputPath, 0644))
+			must.NoErr(t, runSessionsExport(command, []string{sessionID, outputPath}))
 			if !strings.Contains(notices.String(), "1 audio recording(s) omitted") {
 				t.Fatalf("export omission note: %s", notices.String())
 			}
@@ -268,20 +219,12 @@ func TestWriteSessionExportAudioPermissions(t *testing.T) {
 	for _, existing := range []bool{false, true} {
 		path := filepath.Join(t.TempDir(), "recording.html")
 		if existing {
-			if err := os.WriteFile(path, []byte("old"), 0644); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Chmod(path, 0644); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, []byte("old"), 0644))
+			must.NoErr(t, os.Chmod(path, 0644))
 		}
-		if err := writeSessionExport(path, "private recording", true); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, writeSessionExport(path, "private recording", true))
 		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if info.Mode().Perm() != 0600 {
 			t.Fatalf("existing=%v mode=%o", existing, info.Mode().Perm())
 		}
@@ -290,9 +233,7 @@ func TestWriteSessionExportAudioPermissions(t *testing.T) {
 
 func TestSessionExportAudioFilenameSelection(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "recording.mp3")
-	if err := os.WriteFile(path, mediafixture.MP3(), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, mediafixture.MP3(), 0600))
 	item := core.MediaArtifact{Reference: "0123456789abcdef0123456789abcdef", SourcePath: path, Name: "recording.mp3", MediaType: "audio/mpeg"}
 	value := "![Listen](term-llm-media://" + item.Reference + ")"
 	messages := []session.Message{*session.NewMessage("s", core.AssistantText(value), -1)}
@@ -304,9 +245,7 @@ func TestSessionExportAudioFilenameSelection(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			content, result, err := renderSessionExport(&session.Session{ID: "s"}, messages, export.Options{IncludeAudio: true, Media: []core.MediaArtifact{item}}, tc.name)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if strings.Contains(content, "<audio controls") != tc.html || (result.AudioEmbedded > 0) != tc.html {
 				t.Fatalf("filename selection mismatch: %+v", result)
 			}

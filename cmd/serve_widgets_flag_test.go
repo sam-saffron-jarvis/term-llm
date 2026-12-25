@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestServeWidgetsAreOptOut(t *testing.T) {
@@ -37,9 +39,7 @@ func TestDeprecatedEnableWidgetsWarning(t *testing.T) {
 		t.Fatalf("stderr without flag = %q, want empty", stderr.String())
 	}
 
-	if err := cmd.Flags().Set("enable-widgets", "true"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cmd.Flags().Set("enable-widgets", "true"))
 	warnDeprecatedEnableWidgets(cmd.Flags().Changed("enable-widgets"), &stderr)
 
 	warning := stderr.String()

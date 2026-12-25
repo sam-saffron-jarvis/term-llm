@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -19,9 +20,7 @@ func TestEnsureOutputToolCapturedCoaxesModelWithoutAssistantText(t *testing.T) {
 	provider.AddToolCall("call_1", "submit_result", map[string]string{"result_json": `{"ok":true}`})
 	outputTool := tools.NewSetOutputTool("submit_result", "result_json", "Submit the result", nil)
 
-	if err := EnsureOutputToolCaptured(context.Background(), provider, nil, core.Request{}, outputTool, ""); err != nil {
-		t.Fatalf("EnsureOutputToolCaptured() error = %v", err)
-	}
+	must.NoErr(t, EnsureOutputToolCaptured(context.Background(), provider, nil, core.Request{}, outputTool, ""), "EnsureOutputToolCaptured() error")
 	if got := outputTool.Value(); got != `{"ok":true}` {
 		t.Fatalf("outputTool.Value() = %q", got)
 	}
@@ -39,13 +38,9 @@ func TestEnsureOutputToolCapturedNoopsAfterToolCapturesValue(t *testing.T) {
 	outputTool := tools.NewSetOutputTool("submit_result", "result_json", "Submit the result", nil)
 
 	args, _ := json.Marshal(map[string]string{"result_json": `{"ok":true}`})
-	if _, err := outputTool.Execute(context.Background(), args); err != nil {
-		t.Fatalf("Execute() error = %v", err)
-	}
+	must.NoErr(t, must.ErrOf(outputTool.Execute(context.Background(), args)), "Execute() error")
 
-	if err := EnsureOutputToolCaptured(context.Background(), provider, nil, core.Request{}, outputTool, ""); err != nil {
-		t.Fatalf("EnsureOutputToolCaptured() error = %v", err)
-	}
+	must.NoErr(t, EnsureOutputToolCaptured(context.Background(), provider, nil, core.Request{}, outputTool, ""), "EnsureOutputToolCaptured() error")
 	if len(provider.Requests) != 0 {
 		t.Fatalf("provider saw %d requests, want 0", len(provider.Requests))
 	}
@@ -56,13 +51,9 @@ func TestEnsureOutputToolCapturedAllowsEmptyStringValue(t *testing.T) {
 	outputTool := tools.NewSetOutputTool("submit_result", "result_json", "Submit the result", nil)
 
 	args, _ := json.Marshal(map[string]string{"result_json": ""})
-	if _, err := outputTool.Execute(context.Background(), args); err != nil {
-		t.Fatalf("Execute() error = %v", err)
-	}
+	must.NoErr(t, must.ErrOf(outputTool.Execute(context.Background(), args)), "Execute() error")
 
-	if err := EnsureOutputToolCaptured(context.Background(), provider, nil, core.Request{}, outputTool, ""); err != nil {
-		t.Fatalf("EnsureOutputToolCaptured() error = %v", err)
-	}
+	must.NoErr(t, EnsureOutputToolCaptured(context.Background(), provider, nil, core.Request{}, outputTool, ""), "EnsureOutputToolCaptured() error")
 	if got := outputTool.Value(); got != "" {
 		t.Fatalf("outputTool.Value() = %q, want empty string", got)
 	}
@@ -98,9 +89,7 @@ func TestRunOutputToolFinalizationUsesOnlyOutputToolAndForcesIt(t *testing.T) {
 
 	registry := engine.NewToolRegistry()
 	registry.Register(outputTool)
-	if err := runOutputToolFinalization(context.Background(), provider, registry, baseReq, outputTool, "The review is complete."); err != nil {
-		t.Fatalf("runOutputToolFinalization() error = %v", err)
-	}
+	must.NoErr(t, runOutputToolFinalization(context.Background(), provider, registry, baseReq, outputTool, "The review is complete."), "runOutputToolFinalization() error")
 	if got := outputTool.Value(); got != `{"status":"ok"}` {
 		t.Fatalf("outputTool.Value() = %q", got)
 	}
@@ -156,25 +145,17 @@ func TestOutputToolFinalizerTracksOnlyAppliedCompaction(t *testing.T) {
 			output := newOutputToolContext(core.Request{SessionID: "session", CacheRoutingID: "original-route", Messages: []core.Message{original}})
 			callbacks := PersistenceCallbacks{Compaction: func(context.Context, *engine.CompactionResult) error { return tc.compactionErr }}
 			callbacks.WrapOutputTool(output)
-			if err := callbacks.ResponseCompleted(ctx, 0, priorResponse, core.TurnMetrics{}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, callbacks.ResponseCompleted(ctx, 0, priorResponse, core.TurnMetrics{}))
 			if err := callbacks.Compaction(ctx, compacted); !errors.Is(err, tc.compactionErr) {
 				t.Fatalf("compaction callback = %v, want %v", err, tc.compactionErr)
 			}
-			if err := callbacks.ResponseCompleted(ctx, 1, newResponse, core.TurnMetrics{}); err != nil {
-				t.Fatal(err)
-			}
-			if err := callbacks.TurnCompleted(ctx, 1, []core.Message{newTurn}, core.TurnMetrics{}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, callbacks.ResponseCompleted(ctx, 1, newResponse, core.TurnMetrics{}))
+			must.NoErr(t, callbacks.TurnCompleted(ctx, 1, []core.Message{newTurn}, core.TurnMetrics{}))
 
 			provider := mockprovider.NewMockProvider("mock").WithCapabilities(core.Capabilities{ToolCalls: true, SupportsToolChoice: true})
 			provider.AddToolCall("call_1", "submit_result", map[string]string{"result_json": `{"ok":true}`})
 			tool := tools.NewSetOutputTool("submit_result", "result_json", "Submit the result", nil)
-			if err := EnsureOutputToolCaptured(ctx, provider, nil, output.request(), tool, ""); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, EnsureOutputToolCaptured(ctx, provider, nil, output.request(), tool, ""))
 			requests := provider.RecordedRequests()
 			if len(requests) != 1 {
 				t.Fatalf("finalizer sent %d requests, want 1", len(requests))
@@ -196,9 +177,7 @@ func TestRunOutputToolFinalizationFallsBackToAutoWhenToolChoiceUnsupported(t *te
 	provider.AddToolCall("call_1", "submit_result", map[string]string{"result_json": `{"status":"ok"}`})
 	outputTool := tools.NewSetOutputTool("submit_result", "result_json", "Submit the result", nil)
 
-	if err := runOutputToolFinalization(context.Background(), provider, nil, core.Request{}, outputTool, "Done."); err != nil {
-		t.Fatalf("runOutputToolFinalization() error = %v", err)
-	}
+	must.NoErr(t, runOutputToolFinalization(context.Background(), provider, nil, core.Request{}, outputTool, "Done."), "runOutputToolFinalization() error")
 	if len(provider.Requests) != 1 {
 		t.Fatalf("provider saw %d requests, want 1", len(provider.Requests))
 	}
@@ -215,9 +194,7 @@ func TestRunOutputToolFinalizationRetriesWhenModelRespondsWithText(t *testing.T)
 	provider.AddToolCall("call_4", "submit_result", map[string]string{"result_json": `{"status":"ok"}`})
 	outputTool := tools.NewSetOutputTool("submit_result", "result_json", "Submit the result", nil)
 
-	if err := runOutputToolFinalization(context.Background(), provider, nil, core.Request{}, outputTool, "Done."); err != nil {
-		t.Fatalf("runOutputToolFinalization() error = %v", err)
-	}
+	must.NoErr(t, runOutputToolFinalization(context.Background(), provider, nil, core.Request{}, outputTool, "Done."), "runOutputToolFinalization() error")
 	if got := outputTool.Value(); got != `{"status":"ok"}` {
 		t.Fatalf("outputTool.Value() = %q", got)
 	}

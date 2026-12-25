@@ -10,6 +10,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/providerplan"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestUsageObserverVeniceChargeGate(t *testing.T) {
@@ -57,9 +58,7 @@ func TestUsageObserverVeniceChargeGate(t *testing.T) {
 				resp.Request = nil
 			} else {
 				u, err := url.Parse(tc.responseURL)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				resp.Request.URL, resp.Request.Host = u, u.Host
 			}
 			if tc.change != nil {
@@ -71,9 +70,7 @@ func TestUsageObserverVeniceChargeGate(t *testing.T) {
 			if err != nil || !strings.Contains(string(out), payload) {
 				t.Fatalf("response changed: %q (%v)", out, err)
 			}
-			if err := resp.Body.Close(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, resp.Body.Close())
 			if c := got.Usage.VeniceCostMicros; (c != nil) != tc.charge || (c != nil && *c != 250) {
 				t.Fatalf("usage = %+v; want Venice charge: %t", got.Usage, tc.charge)
 			}
@@ -90,19 +87,13 @@ func TestUsageObserverVeniceChargeDiscardsCanceledStream(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, root+"/chat/completions", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	resp.Request = req
 	var got usagetap.ObservedUsage
 	NewUsageObserver(providerplan.Route{Usage: "auto", Upstream: root}, resp, func(u usagetap.ObservedUsage) { got = u })
-	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(io.Copy(io.Discard, resp.Body)))
 	cancel()
-	if err := resp.Body.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, resp.Body.Close())
 	if got.Usage.VeniceCostMicros != nil || got.Usage.Input != 1 || got.Usage.Source != usagetap.Partial {
 		t.Fatalf("canceled stream must not report a charge: %+v", got)
 	}

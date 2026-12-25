@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestTavilySearcherSearch(t *testing.T) {
@@ -27,9 +29,7 @@ func TestTavilySearcherSearch(t *testing.T) {
 	searcher.client.Transport = rewriteTransport{base: ts.Client().Transport, target: ts.URL}
 
 	results, err := searcher.Search(context.Background(), "hello", 2)
-	if err != nil {
-		t.Fatalf("Search error = %v", err)
-	}
+	must.NoErr(t, err, "Search error")
 	if len(results) != 2 {
 		t.Fatalf("len(results) = %d, want 2", len(results))
 	}

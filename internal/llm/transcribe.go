@@ -46,10 +46,9 @@ func transcribeChatGPTAndTruncate(ctx context.Context, filePath, language string
 // TranscribeWithConfig transcribes an audio file using the provider configured in cfg.
 // providerOverride, if non-empty, overrides cfg.Transcription.Provider.
 //
-// Supported provider names: "openai" (default), "chatgpt" (ChatGPT OAuth), "mistral" (Voxtral), "venice", "elevenlabs", "local" (whisper.cpp server),
-// "whisper-cli" (whisper.cpp CLI binary). The whisper-cli case is delegated back to cmd via
-// the transcribeWhisperCLI function — callers that don't support it (e.g. Telegram) will get
-// an unsupported-provider error, which is intentional.
+// Supported provider names: "openai" (default), "chatgpt" (ChatGPT OAuth), "mistral" (Voxtral), "venice", "elevenlabs", "local" (whisper.cpp server).
+// "whisper-cli" runs a local program, which only the transcribe command does; it
+// handles that provider itself, and other callers (web microphone, Telegram) get an error.
 func TranscribeWithConfig(ctx context.Context, cfg *config.Config, filePath, language, providerOverride string) (string, error) {
 	providerName := providerOverride
 	if providerName == "" {
@@ -227,6 +226,9 @@ func TranscribeWithConfig(ctx context.Context, cfg *config.Config, filePath, lan
 			Model:    modelOverride,
 			Language: language,
 		})
+
+	case "whisper-cli":
+		return "", fmt.Errorf("transcription is not configured — whisper-cli only works with the transcribe command; configure another transcription provider")
 
 	default:
 		// Try looking up by name in providers map (allows any openai_compatible provider)

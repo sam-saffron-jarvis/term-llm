@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/tools/spawnmodel"
 )
@@ -18,9 +19,7 @@ func TestSpawnAgentRejectsGuessedProviderBeforeStartingChild(t *testing.T) {
 	// Config discovery keeps local login probes out of the expected list.
 	cfg.ProviderDiscovery = config.ProviderDiscoveryConfig
 	runner, err := NewSpawnAgentRunner(cfg, false, tools.NewApprovalManager(nil))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tool := tools.NewSpawnAgentTool(tools.SpawnConfig{MaxDepth: 2, DefaultTimeout: 5}, 0)
 	tool.SetRunner(runner)
 
@@ -33,13 +32,9 @@ func TestSpawnAgentRejectsGuessedProviderBeforeStartingChild(t *testing.T) {
 	for _, model := range []string{"codex:gpt-5.4", "expensive:default"} {
 		args, _ := json.Marshal(tools.SpawnAgentArgs{AgentName: "reviewer", Prompt: "inspect", Model: model})
 		output, err := tool.Execute(context.Background(), args)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		result, err := tools.ParseSpawnAgentResult(output.Content)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		// INVALID_PARAMS is returned before the child run is registered.
 		if !output.IsError || result.Type != string(tools.ErrInvalidParams) ||
 			!strings.Contains(result.Error, "unknown provider") || !strings.Contains(result.Error, "use one of debug, other") ||

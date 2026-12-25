@@ -4,6 +4,7 @@ import (
 	"context"
 	. "github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"io"
 	"strings"
 	"testing"
@@ -19,9 +20,7 @@ func TestDebugThinkingSequence(t *testing.T) {
 		provider.preset.Delay = 0
 		provider.preset.ChunkSize = 5
 		stream, err := provider.Stream(context.Background(), Request{Messages: []Message{{Role: RoleUser, Parts: []Part{{Type: PartText, Text: prompt}}}}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var text strings.Builder
 		ids := map[string]bool{}
 		kinds := map[ReasoningKind]bool{}
@@ -31,9 +30,7 @@ func TestDebugThinkingSequence(t *testing.T) {
 			if err == io.EOF {
 				break
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if ev.Type != EventReasoningDelta {
 				continue
 			}
@@ -72,17 +69,13 @@ func TestDebugThinkingEnginePersistence(t *testing.T) {
 			return nil
 		})
 		stream, err := runner.Stream(context.Background(), Request{Messages: []Message{UserText(prompt)}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for {
 			_, err := stream.Recv()
 			if err == io.EOF {
 				break
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 		}
 		stream.Close()
 		if len(persisted.Parts) != 1 || persisted.Parts[0].ReasoningContent == "" || persisted.Parts[0].ReasoningItemID == "" {

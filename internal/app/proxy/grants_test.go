@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/exchange"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 // An administrator fixing a route's upstream must not silently revoke the
@@ -18,9 +20,7 @@ func TestAdminRouteEditKeepsGrants(t *testing.T) {
 		t.Fatal(w.Body.String())
 	}
 	_, token, err := s.store.createCaller("dev", []string{"frontier"}, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	before := s.snap.routes[0].authority
 
 	r.Upstream = "https://upstream.example/v1"
@@ -30,13 +30,9 @@ func TestAdminRouteEditKeepsGrants(t *testing.T) {
 	if s.snap.routes[0].authority == before {
 		t.Fatal("upstream edit did not change the route authority; test is not exercising rebinding")
 	}
-	if _, err := s.store.authorize(token, s.snap.routes[0]); err != nil {
-		t.Fatal("route edit dropped the client's grant:", err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.authorize(token, s.snap.routes[0])), "route edit dropped the client's grant")
 
-	if w := adminRequest(s, "PUT", "config", map[string]any{"revision": s.snap.revision, "routes": []Route{}}, cookie, csrf); w.Code != 200 {
-		t.Fatal(w.Body.String())
-	}
+	webtest.Status(t, adminRequest(s, "PUT", "config", map[string]any{"revision": s.snap.revision, "routes": []Route{}}, cookie, csrf), 200)
 	if n := proxyCount(t, s.store, "SELECT count(*) FROM grants"); n != 0 {
 		t.Fatalf("deleted route kept %d grants", n)
 	}
@@ -98,9 +94,7 @@ func TestAdminEditsKeepRelayGrants(t *testing.T) {
 			if s.snap.routes[0].authority == before {
 				t.Fatal("edit did not change the relay authority; test is not exercising rebinding")
 			}
-			if _, err := s.store.authorize(client.Token, s.snap.routes[0]); err != nil {
-				t.Fatal("edit dropped the client's grant:", err)
-			}
+			must.NoErr(t, must.ErrOf(s.store.authorize(client.Token, s.snap.routes[0])), "edit dropped the client's grant")
 		})
 	}
 }

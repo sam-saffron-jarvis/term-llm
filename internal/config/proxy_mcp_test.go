@@ -11,6 +11,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/proxyclient"
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"gopkg.in/yaml.v3"
 )
 
@@ -81,9 +82,7 @@ func TestProxyMCPServersSelectionAndRuntimeBinding(t *testing.T) {
 			}
 			for _, raw := range []any{cfg.ProxyMCPServers()["library"], cfg.Proxy, cfg} {
 				data, err := json.Marshal(raw)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				for _, secret := range []string{"/mcp/library/", "bridge.example.com", "mcpServers", "mcp_servers"} {
 					if strings.Contains(string(data), secret) {
 						t.Errorf("serialized %T leaked %q: %s", raw, secret, data)
@@ -103,9 +102,7 @@ func TestProxyMCPServersSelectionAndRuntimeBinding(t *testing.T) {
 func TestProxyMCPHostOnlyForLoopbackHTTPRoots(t *testing.T) {
 	payload := proxyDiscoveryPayload{MCPServers: []proxyprofile.MCPDiscoveryServer{{ID: "library", Host: "bridge.example.com"}}}
 	cat, err := validateDiscoveryPayload(payload)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, tc := range []struct{ root, wantHost string }{
 		{"http://127.0.0.1:9080", "bridge.example.com"},
 		{"http://localhost:9080", "bridge.example.com"},
@@ -156,9 +153,7 @@ func TestProxyMCPDiscoveryValidatesMalformedMetadata(t *testing.T) {
 		{ID: "library", Host: "bridge.example.com:8443"},
 		{ID: "docs"},
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cat.MCPServers["library"].Host != "bridge.example.com:8443" || cat.MCPServers["docs"].Host != "" {
 		t.Fatalf("unexpected normalized MCP hosts: %+v", cat.MCPServers)
 	}
@@ -205,9 +200,7 @@ func TestProxyMCPDiscoverySendsCapabilityAndTagsToken(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", home)
 	writeTestConfig(t, home, "proxy:\n  url: "+srv.URL+"\n  token: "+secret+"\n  tag: laptop\n  providers: [library]\n")
 	cfg, err := LoadWithoutCredentials()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got := cfg.ProxyMCPServers()
 	want := map[string]ProxyMCPServer{"library": {URL: srv.URL + "/mcp/library/", Token: secret + ".laptop"}}
 	if !reflect.DeepEqual(got, want) {

@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestElevenLabsModelsIncludeDocumentedTTSModels(t *testing.T) {
@@ -41,9 +43,7 @@ func TestElevenLabsProviderGenerateWithVoiceID(t *testing.T) {
 			t.Fatalf("optimize_streaming_latency = %q", got)
 		}
 		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Fatalf("decode body: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&body), "decode body")
 		if body["text"] != "hello" || body["model_id"] != "eleven_flash_v2_5" || body["language_code"] != "en" {
 			t.Fatalf("unexpected body: %#v", body)
 		}
@@ -78,9 +78,7 @@ func TestElevenLabsProviderGenerateWithVoiceID(t *testing.T) {
 		OptimizeStreamingLatency:  1,
 		EnableLogging:             true,
 	})
-	if err != nil {
-		t.Fatalf("Generate error: %v", err)
-	}
+	must.NoErr(t, err, "Generate error")
 	if result.MimeType != "audio/mpeg" {
 		t.Fatalf("MimeType = %q, want audio/mpeg", result.MimeType)
 	}
@@ -106,27 +104,20 @@ func TestElevenLabsProviderResolvesVoiceName(t *testing.T) {
 	provider := NewElevenLabsProvider("test-key")
 	provider.baseURL = server.URL
 	provider.client = server.Client()
-	_, err := provider.Generate(context.Background(), Request{
+	must.NoErr(t, must.ErrOf(provider.Generate(context.Background(), Request{
 		Input:          "hello",
 		Voice:          "Rachel",
 		ResponseFormat: "mp3_44100_128",
 		EnableLogging:  true,
-	})
-	if err != nil {
-		t.Fatalf("Generate error: %v", err)
-	}
+	})), "Generate error")
 }
 
 func TestElevenLabsValidation(t *testing.T) {
-	if err := ValidateElevenLabsFormat("wav_44100"); err != nil {
-		t.Fatalf("ValidateElevenLabsFormat(wav_44100): %v", err)
-	}
+	must.NoErr(t, ValidateElevenLabsFormat("wav_44100"), "ValidateElevenLabsFormat(wav_44100)")
 	if err := ValidateElevenLabsFormat("wav"); err == nil {
 		t.Fatal("expected invalid ElevenLabs format")
 	}
-	if err := ValidateElevenLabsTextNormalization("auto"); err != nil {
-		t.Fatalf("ValidateElevenLabsTextNormalization(auto): %v", err)
-	}
+	must.NoErr(t, ValidateElevenLabsTextNormalization("auto"), "ValidateElevenLabsTextNormalization(auto)")
 	if err := ValidateElevenLabsTextNormalization("maybe"); err == nil {
 		t.Fatal("expected invalid text normalization")
 	}

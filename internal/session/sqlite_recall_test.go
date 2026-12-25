@@ -5,16 +5,15 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/session/recall"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRecallLegacyStoreKeepsCurrentChatOnly(t *testing.T) {
 	db := authorV68Fixture(t)
-	if _, err := db.Exec(`UPDATE sessions SET agent='operator', mode='chat', origin='tui', compaction_seq=1, compaction_count=1 WHERE id='legacy';
+	must.NoErr(t, must.ErrOf(db.Exec(`UPDATE sessions SET agent='operator', mode='chat', origin='tui', compaction_seq=1, compaction_count=1 WHERE id='legacy';
 UPDATE messages SET parts='[{"type":"text","text":"preserve me"}]' WHERE session_id='legacy';
 INSERT INTO messages(session_id,role,parts,text_content,sequence) VALUES('legacy','assistant','[{"type":"text","text":"after"}]','after',1);
-PRAGMA query_only=ON`); err != nil {
-		t.Fatal(err)
-	}
+PRAGMA query_only=ON`)))
 	store := &SQLiteStore{db: db, cfg: Config{Path: ":memory:", ReadOnly: true}}
 	store.probeSessionColumns()
 	store.probeMessageColumns()

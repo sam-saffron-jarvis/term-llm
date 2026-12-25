@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCredentialsRegionOracle(t *testing.T) {
@@ -18,25 +20,17 @@ func TestCredentialsRegionOracle(t *testing.T) {
 		ExpectedRegion, ExpectedAccessKeyID                               string
 	}
 	b, err := os.ReadFile("testdata/credentials.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = json.Unmarshal(b, &cases); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, json.Unmarshal(b, &cases))
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
 			o := testOptions(t, c.Env, c.Config, c.SharedCredentials)
 			o.Profile, o.Region = c.Profile, c.Region
 			o.AccessKeyID, o.SecretAccessKey, o.SessionToken = c.AccessKeyID, c.SecretAccessKey, c.SessionToken
 			resolved, err := Resolve(context.Background(), o)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			value, err := resolved.Credentials.Retrieve(context.Background())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if resolved.Region != c.ExpectedRegion || value.AccessKeyID != c.ExpectedAccessKeyID {
 				t.Errorf("region/key = %q/%q want %q/%q", resolved.Region, value.AccessKeyID, c.ExpectedRegion, c.ExpectedAccessKeyID)
 			}

@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestLyriaInteractionAccountingAndCapture(t *testing.T) {
@@ -38,8 +40,7 @@ func TestLyriaInteractionAccountingAndCapture(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/gemini-paid/interactions", strings.NewReader(request))
 			req.Header.Set("X-Local", "Local "+token)
 			req.Header.Set("Content-Type", "application/json")
-			w := httptest.NewRecorder()
-			s.ServeHTTP(w, req)
+			w := webtest.Serve(s.ServeHTTP, req)
 			if w.Code != http.StatusOK || w.Body.String() != response {
 				t.Fatalf("forwarded reply changed: status=%d, size=%d, want %d", w.Code, w.Body.Len(), len(response))
 			}
@@ -64,9 +65,7 @@ func TestLyriaInteractionAccountingAndCapture(t *testing.T) {
 				t.Fatalf("per-song estimate missing: %+v", m)
 			}
 			var raw string
-			if err := s.store.db.QueryRow("SELECT data FROM money_history WHERE request_id=?", id).Scan(&raw); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.store.db.QueryRow("SELECT data FROM money_history WHERE request_id=?", id).Scan(&raw))
 			var saved MoneyRecord
 			if err := json.Unmarshal([]byte(raw), &saved); err != nil || saved.Money.UnitPrice == nil || saved.Usage == nil || !saved.Usage.Usage.LyriaCompleted {
 				t.Fatalf("missing persisted price evidence: %v", err)
@@ -86,9 +85,7 @@ func TestLyriaInteractionAccountingAndCapture(t *testing.T) {
 	}
 	day := time.Now().UTC().Truncate(24 * time.Hour).Add(24*time.Hour - time.Nanosecond)
 	summary, err := s.moneySummary(context.Background(), day)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if totals := summary.Month.Totals; len(totals) != 1 || totals[0].Estimated != 160000 || totals[0].Charged != 0 {
 		t.Fatalf("expected two per-song estimates and no charges: %+v", totals)
 	}
@@ -108,9 +105,7 @@ func stubLyriaUpstream(t *testing.T, s *Service, request, response string) {
 	t.Cleanup(up.Close)
 	fixtureAddr := up.Listener.Addr().String()
 	fixtureHost, _, err := net.SplitHostPort(fixtureAddr)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	trust := up.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
 	trust.ServerName = fixtureHost
 	s.transport.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {

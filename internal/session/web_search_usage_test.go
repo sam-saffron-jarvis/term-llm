@@ -9,28 +9,21 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session/modelusagedb"
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestWebSearchMigrationV84(t *testing.T) {
 	store, path := newPromptCacheStore(t, "chat")
 	ctx := context.Background()
 	fresh, err := sqliteutil.SchemaSignature(ctx, store.db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	usage := NewModelUsage("claude-opus-5-6", ModelUsageMain, core.Usage{InputTokens: 1, CacheWriteTokens: 40, CacheWrite1hTokens: 30}, 1, 0)
-	if err := store.RecordModelUsage(ctx, "chat", usage); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.db.Exec(`ALTER TABLE session_model_usage DROP COLUMN web_search_requests; UPDATE schema_version SET version = 83`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.RecordModelUsage(ctx, "chat", usage))
+	must.NoErr(t, must.ErrOf(store.db.Exec(`ALTER TABLE session_model_usage DROP COLUMN web_search_requests; UPDATE schema_version SET version = 83`)))
 
 	// A read-only connection can't migrate, and must still list usage.
 	readOnly, err := NewSQLiteStore(Config{Enabled: true, Path: path, ReadOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rows, err := readOnly.ListModelUsage(ctx, "chat")
 	if err != nil || len(rows) != 1 || rows[0].CacheWrite1hTokens != 30 || rows[0].WebSearchRequests != 0 {
 		t.Fatalf("read-only v83 usage=%+v err=%v", rows, err)
@@ -62,22 +55,16 @@ func TestWebSearchMigrationV84(t *testing.T) {
 		t.Fatalf("v84 column survived rollback: %v %v", exists, err)
 	}
 	migrations = original
-	if err := initSchema(store.db); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(store.db))
 	upgraded, err := sqliteutil.SchemaSignature(ctx, store.db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !reflect.DeepEqual(fresh, upgraded) {
 		t.Fatalf("upgraded schema differs:\n%v\n%v", fresh, upgraded)
 	}
 
 	usage.WebSearchRequests = 2
 	for range 2 {
-		if err := store.RecordModelUsage(ctx, "chat", usage); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.RecordModelUsage(ctx, "chat", usage))
 	}
 	rows, err = store.ListModelUsage(ctx, "chat")
 	if err != nil || len(rows) != 1 || rows[0].WebSearchRequests != 4 || rows[0].CacheWrite1hTokens != 90 {
@@ -89,15 +76,11 @@ func TestChildWebSearches(t *testing.T) {
 	store, _ := newPromptCacheStore(t, "parent")
 	ctx := context.Background()
 	for id, parent := range map[string]string{"searched": "parent", "quiet": "parent", "other": ""} {
-		if err := store.Create(ctx, &Session{ID: id, ParentID: parent, Provider: "mock", Model: "mock"}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(ctx, &Session{ID: id, ParentID: parent, Provider: "mock", Model: "mock"}))
 	}
 	for id, searches := range map[string]int{"parent": 1, "searched": 2, "quiet": 0, "other": 5} {
 		for _, kind := range []ModelUsageKind{ModelUsageMain, ModelUsageSubagent} {
-			if err := store.RecordModelUsage(ctx, id, NewModelUsage("m", kind, core.Usage{InputTokens: 1, WebSearchRequests: searches}, 1, 0)); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.RecordModelUsage(ctx, id, NewModelUsage("m", kind, core.Usage{InputTokens: 1, WebSearchRequests: searches}, 1, 0)))
 		}
 	}
 	got, err := ChildWebSearches(ctx, NewLoggingStore(store, nil), "parent")

@@ -92,21 +92,6 @@ func waitServePlatformRetry(ctx context.Context, delay time.Duration) bool {
 	}
 }
 
-// newServeEngineWithTools creates a new engine with tools wired up for serving.
-// skillsSetup must be pre-initialized by the caller (e.g. via SetupSkills); this
-// function registers the activate_skill tool on the engine but does NOT inject
-// <available_skills> metadata into the system prompt — the caller must do that
-// before constructing serveRuntime/serveSettings so the mutation is not lost.
-func newServeEngineWithTools(cfg *config.Config, settings SessionSettings, provider core.Provider, providerName, modelName string, yoloMode bool, autoMode bool, wireSpawn func(*config.Config, *tools.ToolManager, bool) error, skillsSetup *skills.Setup) (*engine.Engine, *tools.ToolManager, error) {
-	mode := tools.ModePrompt
-	if yoloMode {
-		mode = tools.ModeYolo
-	} else if autoMode {
-		mode = tools.ModeAuto
-	}
-	return newServeEngineWithToolsMode(cfg, settings, provider, providerName, modelName, runapproval.ResolvedMode{Mode: mode, Source: runapproval.ModeSourceCLI}, runapproval.RuntimeOptions{Headless: true}, wireSpawn, skillsSetup)
-}
-
 func newServeEngineWithToolsMode(cfg *config.Config, settings SessionSettings, provider core.Provider, providerName, modelName string, resolved runapproval.ResolvedMode, runtimeOpts runapproval.RuntimeOptions, wireSpawn func(*config.Config, *tools.ToolManager, bool) error, skillsSetup *skills.Setup) (*engine.Engine, *tools.ToolManager, error) {
 	engine := appruntime.NewEngine(provider, cfg)
 	settings.Provider = providerName

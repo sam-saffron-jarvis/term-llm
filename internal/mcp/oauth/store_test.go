@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"golang.org/x/oauth2"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func testSession(endpoint string) *Session {
@@ -24,9 +26,7 @@ func testSession(endpoint string) *Session {
 
 func TestCanonicalEndpoint(t *testing.T) {
 	got, err := CanonicalEndpoint("HTTPS://EXAMPLE.COM:443/mcp?tenant=one#fragment")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if want := "https://example.com/mcp?tenant=one"; got != want {
 		t.Fatalf("CanonicalEndpoint = %q, want %q", got, want)
 	}
@@ -37,24 +37,18 @@ func TestFileStorePermissionsAndStaleWrite(t *testing.T) {
 	store := NewFileStore(path)
 	endpoint := "https://mcp.example/mcp"
 	saved, err := store.Update(endpoint, func(*Session) (*Session, error) { return testSession(endpoint), nil })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if saved.Version != 1 {
 		t.Fatalf("version = %d, want 1", saved.Version)
 	}
 	if runtime.GOOS != "windows" {
 		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if got := info.Mode().Perm(); got != 0o600 {
 			t.Fatalf("mode = %o, want 600", got)
 		}
 		dirInfo, err := os.Stat(filepath.Dir(path))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if got := dirInfo.Mode().Perm(); got != 0o700 {
 			t.Fatalf("directory mode = %o, want 700", got)
 		}
@@ -67,9 +61,7 @@ func TestFileStorePermissionsAndStaleWrite(t *testing.T) {
 		t.Fatalf("stale update error = %v, want ErrStaleVersion", err)
 	}
 	loaded, err := store.Load(endpoint)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if loaded.Version != 1 || loaded.Token.RefreshToken != "refresh" {
 		t.Fatalf("stale write changed stored session: %+v", loaded)
 	}
@@ -78,9 +70,7 @@ func TestFileStorePermissionsAndStaleWrite(t *testing.T) {
 func TestFileStoreRejectsSymlinkAndCorruption(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target")
-	if err := os.WriteFile(target, []byte(`{"version":1,"entries":{}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(target, []byte(`{"version":1,"entries":{}}`), 0o600))
 	link := filepath.Join(dir, "mcp_oauth.json")
 	if err := os.Symlink(target, link); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
@@ -91,9 +81,7 @@ func TestFileStoreRejectsSymlinkAndCorruption(t *testing.T) {
 	}
 
 	corrupt := filepath.Join(dir, "corrupt.json")
-	if err := os.WriteFile(corrupt, []byte(`{"version":1,"entries":`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(corrupt, []byte(`{"version":1,"entries":`), 0o600))
 	if _, err := NewFileStore(corrupt).Load("https://mcp.example/mcp"); err == nil || !stringsContains(err.Error(), "parse MCP OAuth store") {
 		t.Fatalf("corrupt Load error = %v", err)
 	}

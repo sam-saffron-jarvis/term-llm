@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestToolImageStorage(t *testing.T) {
@@ -48,9 +49,7 @@ func TestToolImageStorage(t *testing.T) {
 		t.Fatalf("saved image: %q, %v", data, err)
 	}
 	var replay []core.Part
-	if err := json.Unmarshal([]byte(stored), &replay); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(stored), &replay))
 	if again, err := PartsJSONForStorage(replay, true); err != nil || again != stored {
 		t.Fatalf("resaving stripped parts changed the transcript: %s, %v", again, err)
 	}
@@ -82,17 +81,13 @@ func TestToolImageStorageFallback(t *testing.T) {
 		home := t.TempDir()
 		t.Setenv("XDG_DATA_HOME", home)
 		if tc.blockWrites {
-			if err := os.WriteFile(filepath.Join(home, "term-llm"), []byte("not a directory"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(home, "term-llm"), []byte("not a directory"), 0o600))
 		}
 		parts := core.ToolResultMessageFromOutput("call", "view_image", core.ToolOutput{ContentParts: []core.ToolContentPart{
 			{Type: core.ToolContentPartImageData, ImageData: &core.ToolImageData{Base64: tc.b64}},
 		}}, nil).Parts
 		want, err := PartsJSONForStorage(parts, false)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		got, err := PartsJSONForStorage(parts, true)
 		if err != nil || got != want {
 			t.Errorf("fallback %q: %s, %v", tc.b64, got, err)
@@ -104,20 +99,14 @@ func TestToolImageStorageExistingPath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", home)
 	dir := filepath.Join(home, "term-llm", "uploads")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o700))
 	path := filepath.Join(dir, "upload.png")
 	outside := filepath.Join(home, "outside.png")
 	for _, file := range []string{path, outside} {
-		if err := os.WriteFile(file, []byte("hello"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(file, []byte("hello"), 0o600))
 	}
 	mismatch := filepath.Join(dir, "mismatch.png")
-	if err := os.WriteFile(mismatch, []byte("other"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(mismatch, []byte("other"), 0o600))
 	const valid = "aGVsbG8="
 	cases := []struct {
 		path, encoded string
@@ -134,9 +123,7 @@ func TestToolImageStorageExistingPath(t *testing.T) {
 		item := core.ToolContentPart{Type: core.ToolContentPartImageData, ImagePath: tc.path, ImageData: &core.ToolImageData{Base64: tc.encoded}}
 		parts := core.ToolResultMessageFromOutput("call", "view_image", core.ToolOutput{ContentParts: []core.ToolContentPart{item}}, nil).Parts
 		encodedJSON, err := json.Marshal(tc.encoded)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		got, err := PartsJSONForStorage(parts, true)
 		if err != nil || strings.Contains(got, string(encodedJSON)) == tc.strip {
 			t.Errorf("path %q strip=%v: %s (%v)", tc.path, tc.strip, got, err)
@@ -158,17 +145,13 @@ func TestUploadImagePathBoundary(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", home)
 	dir := filepath.Join(home, "term-llm", "uploads")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o700))
 	path := filepath.Join(dir, "frame.jpg")
 	outside := filepath.Join(home, "secret.jpg")
 	empty := filepath.Join(dir, "empty.jpg")
 	large := filepath.Join(dir, "large.jpg")
 	for file, data := range map[string]string{path: "frame", outside: "secret", empty: "", large: "x"} {
-		if err := os.WriteFile(file, []byte(data), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(file, []byte(data), 0o600))
 	}
 	if n, ok := StatUploadImage(path); !ok || n != 5 || !IsUploadPath(path) {
 		t.Fatalf("stat = %d, %t", n, ok)
@@ -176,15 +159,11 @@ func TestUploadImagePathBoundary(t *testing.T) {
 	if data, ok := ReadUploadImage(path); !ok || string(data) != "frame" {
 		t.Fatalf("read = %q, %t", data, ok)
 	}
-	if err := os.Truncate(large, MaxAttachmentBytes); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Truncate(large, MaxAttachmentBytes))
 	if n, ok := StatUploadImage(large); !ok || n != MaxAttachmentBytes {
 		t.Fatalf("limit stat = %d, %t", n, ok)
 	}
-	if err := os.Truncate(large, MaxAttachmentBytes+1); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Truncate(large, MaxAttachmentBytes+1))
 	traversal := dir + filepath.FromSlash("/../uploads/frame.jpg")
 	for _, bad := range []string{"", "frame.jpg", dir, outside, empty, large, traversal, path + ".gone"} {
 		requireRejectedImage(t, bad)
@@ -217,16 +196,12 @@ func TestUploadImageRejectsSymlinkDirectories(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", home)
 	dir := filepath.Join(home, "term-llm", "uploads")
-	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(dir), 0o700))
 	if err := os.Symlink(t.TempDir(), dir); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
 	}
 	path := filepath.Join(dir, "secret.png")
-	if err := os.WriteFile(path, []byte("secret"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("secret"), 0o600))
 	requireRejectedImage(t, path)
 	if p, ok := SaveImageDataToUploads(&core.ToolImageData{Base64: "aGVsbG8="}); ok || p != "" {
 		t.Fatalf("saved via symlink: %q", p)
@@ -244,9 +219,7 @@ func TestUploadImageSwapAfterOpen(t *testing.T) {
 		t.Fatal("save failed")
 	}
 	outside := filepath.Join(home, "secret.png")
-	if err := os.WriteFile(outside, []byte("other"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(outside, []byte("other"), 0o600))
 	// Force a swap precisely between validation and read, without racing a goroutine.
 	f, info := openUploadImage(path)
 	if f == nil {
@@ -316,9 +289,7 @@ func TestToolImageStorageConcurrentPublication(t *testing.T) {
 	}
 	for path, perm := range map[string]os.FileMode{dir: 0o700, want: 0o600} {
 		info, err := os.Lstat(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if runtime.GOOS != "windows" && info.Mode().Perm() != perm {
 			t.Errorf("%q mode = %o, want %o", path, info.Mode().Perm(), perm)
 		}
@@ -333,9 +304,7 @@ func TestToolImageStorageDigestConflicts(t *testing.T) {
 		{Type: core.ToolContentPartImageData, ImageData: image},
 	}}, nil).Parts
 	inline, err := PartsJSONForStorage(parts, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	requireInline := func() {
 		t.Helper()
 		if got, err := PartsJSONForStorage(parts, true); err != nil || got != inline {
@@ -347,28 +316,20 @@ func TestToolImageStorageDigestConflicts(t *testing.T) {
 		t.Fatal("save failed")
 	}
 	for _, conflict := range []string{"", "he", "wrong"} {
-		if err := os.WriteFile(path, []byte(conflict), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(path, []byte(conflict), 0o600))
 		requireInline()
 		if got, err := os.ReadFile(path); err != nil || string(got) != conflict {
 			t.Fatalf("overwrote conflict: %q, %v", got, err)
 		}
 	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(path))
 	target := filepath.Join(filepath.Dir(path), "other.png")
-	if err := os.WriteFile(target, []byte("hello"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(target, []byte("hello"), 0o600))
 	if err := os.Symlink(filepath.Base(target), path); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
 	}
 	requireInline()
-	if _, err := os.Readlink(path); err != nil {
-		t.Fatalf("replaced symlink: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Readlink(path)), "replaced symlink")
 }
 
 func TestUploadImageRejectsOversizeInline(t *testing.T) {

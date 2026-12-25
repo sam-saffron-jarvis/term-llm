@@ -7,22 +7,20 @@ import (
 	"testing"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSimulatedToolReturnsOracleInStructuredAndTextOutput(t *testing.T) {
 	root := t.TempDir()
-	if err := InitializeWorkspace(root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, InitializeWorkspace(root))
 	state := &fixtureState{root: root, server: "source_control"}
 	definition, ok := FindDomain("source_control")
 	if !ok {
 		t.Fatal("source_control domain missing")
 	}
 	result, err := state.call(context.Background(), definition.Tools[4], json.RawMessage(`{"id":"42"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := OracleValue("source_control", "get_pull_request")
 	structured, ok := result.StructuredContent.(map[string]any)
 	if !ok || structured["oracle"] != want {

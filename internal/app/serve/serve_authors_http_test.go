@@ -15,6 +15,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 const authorHTTPSession = "wake-parent"
@@ -50,8 +52,7 @@ func configureAuthorHTTPFixture(s *serveServer, store *session.SQLiteStore, p *m
 }
 
 func authorHTTPRequest(method, path, body, author string, firstParty bool) *http.Request {
-	r := httptest.NewRequest(method, path, strings.NewReader(body))
-	r.Header.Set("Content-Type", "application/json")
+	r := webtest.JSON(method, path, body)
 	r.Header.Set("X-Term-LLM-Steering-Protocol", "1")
 	r.Header.Set(requestSessionIDHeader, authorHTTPSession)
 	if firstParty {
@@ -66,8 +67,7 @@ func authorHTTPRequest(method, path, body, author string, firstParty bool) *http
 }
 func authorHTTPJSON(t *testing.T, s *serveServer, method, path, body, author string, firstParty bool) (*httptest.ResponseRecorder, map[string]any) {
 	t.Helper()
-	w := httptest.NewRecorder()
-	s.httpHandler().ServeHTTP(w, authorHTTPRequest(method, path, body, author, firstParty))
+	w := webtest.Serve(s.httpHandler().ServeHTTP, authorHTTPRequest(method, path, body, author, firstParty))
 	var data map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &data); err != nil {
 		t.Fatalf("HTTP %s %s: %d %s (%v)", method, path, w.Code, w.Body.String(), err)
@@ -77,9 +77,7 @@ func authorHTTPJSON(t *testing.T, s *serveServer, method, path, body, author str
 func authorRows(t *testing.T, store *session.SQLiteStore) []session.Message {
 	t.Helper()
 	rows, err := store.GetMessages(context.Background(), authorHTTPSession, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return rows
 }
 func assertStoredAuthors(t *testing.T, store *session.SQLiteStore, want []string, starter string) {
@@ -108,9 +106,7 @@ func assertStoredAuthors(t *testing.T, store *session.SQLiteStore, want []string
 func assertMessageAuthorsAPI(t *testing.T, s *serveServer, want []string) {
 	t.Helper()
 	w, data := authorHTTPJSON(t, s, http.MethodGet, "/v1/sessions/"+authorHTTPSession+"/messages", "", "", false)
-	if w.Code != 200 {
-		t.Fatalf("transcript=%d %s", w.Code, w.Body.String())
-	}
+	webtest.Status(t, w, 200, "transcript")
 	var users []map[string]any
 	for _, raw := range data["messages"].([]any) {
 		row := raw.(map[string]any)
@@ -157,9 +153,7 @@ func TestAuthorHTTPResponsesStampingAndProjection(t *testing.T) {
 			}
 			body := fmt.Sprintf(`{"input":%s,"client_message_id":%q,"stream":false}`, tc.input, tc.id)
 			w, _ := authorHTTPJSON(t, s, http.MethodPost, "/v1/responses", body, tc.viewer, !tc.external)
-			if w.Code != 200 {
-				t.Fatalf("send=%d %s", w.Code, w.Body.String())
-			}
+			webtest.Status(t, w, 200, "send")
 			assertStoredAuthors(t, store, tc.want, tc.starter)
 			assertMessageAuthorsAPI(t, s, tc.want)
 			_, page := authorHTTPJSON(t, s, http.MethodGet, "/v1/sessions?scope=all", "", "", false)
@@ -206,9 +200,7 @@ func TestAuthorHTTPResponsesStampingAndProjection(t *testing.T) {
 func TestAuthorHTTPPersonalResponsesArePrivate(t *testing.T) {
 	s, _ := newAuthorHTTPFixture(t, mockprovider.NewMockProvider("debug").AddTextResponse("answer"), nil)
 	w, _ := authorHTTPJSON(t, s, http.MethodPost, "/v1/responses", `{"input":"attribution search","client_message_id":"personal","stream":false}`, "alice", true)
-	if w.Code != 200 {
-		t.Fatal(w.Body.String())
-	}
+	webtest.Status(t, w, 200)
 	s.projectsEnabled = true
 	for _, path := range []string{"/v1/capabilities", "/v1/sessions?created_by=me", "/v1/sidebar?created_by=me", "/v1/sessions/search?q=attribution&created_by=me"} {
 		w, _ := authorHTTPJSON(t, s, http.MethodGet, path, "", "alice", false)
@@ -243,9 +235,7 @@ func assertSteeringEventAuthor(t *testing.T, run *responseRun, event, id string)
 			continue
 		}
 		var payload map[string]any
-		if err := json.Unmarshal(ev.Data, &payload); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(ev.Data, &payload))
 		author, ok := payload["author"].(map[string]any)
 		if !ok || author["id"] != id || author["name"] != "Bob Example" || author["email"] != "bob@example.com" {
 			t.Fatalf("%s author=%v", event, payload)
@@ -264,9 +254,7 @@ func TestAuthorHTTPInterruptCommitAndRush(t *testing.T) {
 			provider := mockprovider.NewMockProvider("debug").AddTextResponse("bootstrap answer").AddToolCall("gate", gate.Spec().Name, map[string]any{}).AddTextResponse("after steering")
 			s, store := newAuthorHTTPFixture(t, provider, gate)
 			boot, bootstrap := authorHTTPJSON(t, s, http.MethodPost, "/v1/responses", `{"input":"bootstrap attribution","client_message_id":"bootstrap","stream":false}`, "alice", true)
-			if boot.Code != 200 {
-				t.Fatal(boot.Body.String())
-			}
+			webtest.Status(t, boot, 200)
 			handler := s.httpHandler()
 			done := make(chan struct{})
 			w := httptest.NewRecorder()
@@ -283,9 +271,7 @@ func TestAuthorHTTPInterruptCommitAndRush(t *testing.T) {
 			t.Cleanup(func() { run.cancelRun(); release(); waitAuthorSignal(t, done, "source HTTP cleanup") })
 			body := fmt.Sprintf(`{"message":"steering attribution","client_message_id":"guidance","delivery":"steer","expected_response_id":%q,"expected_run_epoch":%d}`, run.id, run.runEpoch)
 			receipt, _ := authorHTTPJSON(t, s, http.MethodPost, "/v1/sessions/"+authorHTTPSession+"/steering", body, "bob", true)
-			if receipt.Code != 200 {
-				t.Fatalf("steering=%d %s", receipt.Code, receipt.Body.String())
-			}
+			webtest.Status(t, receipt, 200, "steering")
 			pending, err := store.ListPendingSteering(context.Background(), authorHTTPSession)
 			if err != nil || len(pending) != 1 || pending[0].Message.AuthorID != "bob" {
 				t.Fatalf("durable steering=%+v %v", pending, err)
@@ -294,18 +280,14 @@ func TestAuthorHTTPInterruptCommitAndRush(t *testing.T) {
 			if rush {
 				body := fmt.Sprintf(`{"request_id":"author-rush","expected_response_id":%q,"expected_run_epoch":%d}`, run.id, run.runEpoch)
 				accepted, _ := authorHTTPJSON(t, s, http.MethodPost, "/v1/sessions/"+authorHTTPSession+"/steering/rush", body, "alice", true)
-				if accepted.Code != 202 {
-					t.Fatalf("rush=%d %s", accepted.Code, accepted.Body.String())
-				}
+				webtest.Status(t, accepted, 202, "rush")
 				waitAuthorSignal(t, done, "source settled")
 				waitForServeCondition(t, 5*time.Second, func() bool {
 					op, err := store.GetRush(context.Background(), authorHTTPSession, "author-rush")
 					return err == nil && op.Status == session.RushStarted
 				}, "rush committed")
 				op, err := store.GetRush(context.Background(), authorHTTPSession, "author-rush")
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				waitNotificationNativeRun(t, s, op.ReplacementResponseID)
 			} else {
 				release()
@@ -336,17 +318,11 @@ func TestAuthorHTTPMainSkillStamping(t *testing.T) {
 	s.cfgRef.Skills.Enabled = true
 	s.cfgRef.Skills.IncludeProjectSkills = true
 	sess, err := store.Get(context.Background(), authorHTTPSession)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sess.CWD = root
-	if err := store.Update(context.Background(), sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(context.Background(), sess))
 	w, payload := authorHTTPJSON(t, s, http.MethodPost, "/v1/sessions/"+authorHTTPSession+"/skills/invoke", `{"name":"default","arguments":"review attribution","client_message_id":"skill-intent"}`, "alice", true)
-	if w.Code != 202 {
-		t.Fatalf("skill=%d %s", w.Code, w.Body.String())
-	}
+	webtest.Status(t, w, 202, "skill")
 	waitNotificationNativeRun(t, s, payload["response_id"].(string))
 	assertStoredAuthors(t, store, []string{"alice"}, "alice")
 	assertMessageAuthorsAPI(t, s, []string{"alice"})

@@ -27,6 +27,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const usageProxyTestToken = "sk-tlp-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -60,9 +61,7 @@ printf '%s\n' "$FAKE_USAGE_RESPONSE"
 func usageProxyTestCIDR(t *testing.T, raw string) *net.IPNet {
 	t.Helper()
 	_, network, err := net.ParseCIDR(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return network
 }
 
@@ -76,13 +75,9 @@ func usageProxyTestCA(t *testing.T, hosts ...string) []byte {
 		subdomains = append(subdomains, "."+host)
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	now := time.Now()
 	template := &x509.Certificate{
 		SerialNumber: serial, Subject: pkix.Name{CommonName: "term-llm usage proxy test CA"},
@@ -96,9 +91,7 @@ func usageProxyTestCA(t *testing.T, hosts ...string) []byte {
 		ExcludedIPRanges:            []*net.IPNet{usageProxyTestCIDR(t, "0.0.0.0/0"), usageProxyTestCIDR(t, "::/0")},
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
 
@@ -133,9 +126,7 @@ func isolateClaudeUsage(t *testing.T) string {
 
 func bindClaudeUsageTestProxy(t *testing.T, root string) {
 	t.Helper()
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "claude-bin", Token: usageProxyTestToken}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "claude-bin", Token: usageProxyTestToken}}))
 	loadProviderUsageConfig = func() (*config.Config, error) {
 		return &config.Config{Providers: map[string]config.ProviderConfig{"claude-bin": {ProxyBinding: root}}}, nil
 	}
@@ -147,9 +138,7 @@ func installFakeClaude(t *testing.T, script string) {
 		t.Skip("shell CLI fixture")
 	}
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o700))
 	// Keep shell utilities available to the fixture while the fake CLI stays
 	// first in PATH; no test reaches a real Claude installation.
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -184,9 +173,7 @@ func produceFakeUsageResponse(t *testing.T) {
 func fakeUsageEnv(t *testing.T, path string) map[string]string {
 	t.Helper()
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	values := make(map[string]string)
 	for _, line := range strings.Split(string(data), "\n") {
 		if key, value, ok := strings.Cut(line, "="); ok {
@@ -212,9 +199,7 @@ func TestClaudeBinProxyUsageUsesScopedNativeGetUsage(t *testing.T) {
 			t.Setenv("ANTHROPIC_API_KEY", "secret-local-vendor-key")
 			t.Setenv("ANTHROPIC_UNIX_SOCKET", "/secret/local.sock")
 			var out bytes.Buffer
-			if err := runClaudeBinUsage(context.Background(), &out, jsonOutput); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, runClaudeBinUsage(context.Background(), &out, jsonOutput))
 			if strings.Contains(out.String(), usageProxyTestToken) || strings.Contains(out.String(), "secret-local") {
 				t.Fatalf("output leaked a credential: %s", &out)
 			}
@@ -237,9 +222,7 @@ func TestClaudeBinProxyUsageUsesScopedNativeGetUsage(t *testing.T) {
 				t.Fatal("native proxy variables differ")
 			}
 			proxy, err := url.Parse(values["HTTPS_PROXY"])
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			password, _ := proxy.User.Password()
 			if proxy.User.Username() != route || password != usageProxyTestToken || proxy.Path != "" || proxy.RawQuery != "" || proxy.Fragment != "" {
 				t.Fatal("native proxy URL is not the scoped origin")
@@ -250,9 +233,7 @@ func TestClaudeBinProxyUsageUsesScopedNativeGetUsage(t *testing.T) {
 				}
 			}
 			expectedState, err := proxyclient.ClaudeNativeStateDir(root, usageProxyTestToken)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if values["CLAUDE_CONFIG_DIR"] != expectedState || values["ANTHROPIC_CONFIG_DIR"] != expectedState {
 				t.Fatalf("native config dirs = %q/%q, want private isolated state", values["CLAUDE_CONFIG_DIR"], values["ANTHROPIC_CONFIG_DIR"])
 			}
@@ -420,9 +401,7 @@ func TestClaudeBinProxyUsageInvalidBindingNoFallback(t *testing.T) {
 				if kind == "vendor-token" {
 					binding.Token = "sk-ant-secret-local-vendor-token"
 				}
-				if err := proxyclient.Register([]proxyclient.Binding{binding}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, proxyclient.Register([]proxyclient.Binding{binding}))
 				if kind == "child-path" {
 					root += "/unregistered-operation"
 				}
@@ -463,19 +442,13 @@ printf '%s\n' '{"type":"control_response","response":{"subtype":"success","reque
 `
 	installFakeClaude(t, cli)
 	// With no owned receipt, this file must not change the established native path.
-	if err := os.Mkdir(filepath.Join(home, ".claude"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(home, ".claude", "settings.json"), []byte(`{"apiKeyHelper":"never execute here"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(filepath.Join(home, ".claude"), 0o700))
+	must.NoErr(t, os.WriteFile(filepath.Join(home, ".claude", "settings.json"), []byte(`{"apiKeyHelper":"never execute here"}`), 0o600))
 	var out bytes.Buffer
 	if err := runClaudeBinUsage(context.Background(), &out, false); err != nil || !strings.Contains(out.String(), "Live from Claude Code") || !strings.Contains(out.String(), "25% used") {
 		t.Fatalf("native output=%s err=%v", &out, err)
 	}
-	if _, err := os.Stat(marker); err != nil {
-		t.Fatal("direct native path did not execute the CLI")
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(marker)), "direct native path did not execute the CLI")
 }
 
 func TestClaudeBinDirectNativeErrorsRemainDetailed(t *testing.T) {
@@ -502,9 +475,7 @@ func TestClaudeBinProxyUsageNullWindows(t *testing.T) {
 		t.Fatalf("null-window output=%s err=%v", &out, err)
 	}
 	out.Reset()
-	if err := runClaudeBinUsage(context.Background(), &out, true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runClaudeBinUsage(context.Background(), &out, true))
 	var report claudeBinUsageReport
 	if err := json.Unmarshal(out.Bytes(), &report); err != nil || !report.RateLimitsAvailable || report.RateLimits == nil || report.RateLimits.FiveHour != nil || report.RateLimits.SevenDay != nil {
 		t.Fatalf("null-window JSON=%s err=%v", &out, err)
@@ -525,9 +496,7 @@ func TestClaudeBinProxyUsageCustomDefaultTransport(t *testing.T) {
 	t.Cleanup(func() { http.DefaultTransport = old })
 	server := usageProxyMetadataServer(t, usageProxyTestCA(t), "claude-bin")
 	bindClaudeUsageTestProxy(t, server.URL+"/claude-bin")
-	if err := runClaudeBinUsage(context.Background(), io.Discard, true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runClaudeBinUsage(context.Background(), io.Discard, true))
 }
 
 func TestClaudeBinProxyUsageDoesNotConsultInstalledVendorCredentials(t *testing.T) {
@@ -535,12 +504,8 @@ func TestClaudeBinProxyUsageDoesNotConsultInstalledVendorCredentials(t *testing.
 	marker := filepath.Join(t.TempDir(), "native-executed")
 	t.Setenv("FAKE_USAGE_MARKER", marker)
 	installFakeClaude(t, "#!/bin/sh\nprintf ran > \"$FAKE_USAGE_MARKER\"\nexit 99\n")
-	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(home, ".claude", ".credentials.json"), []byte(`{"accessToken":"secret-local-vendor-token"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(home, ".claude"), 0o700))
+	must.NoErr(t, os.WriteFile(filepath.Join(home, ".claude", ".credentials.json"), []byte(`{"accessToken":"secret-local-vendor-token"}`), 0o600))
 	loadProviderUsageConfig = func() (*config.Config, error) {
 		return &config.Config{Providers: map[string]config.ProviderConfig{"claude-bin": {
 			ProxyBinding: "https://missing-usage-binding.example.test/claude-bin",

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	apphub "github.com/term-llm/term-llm/internal/app/serve/hub"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestResolveHubBootstrapSecretNonInteractiveAndEnvScrub(t *testing.T) {
@@ -34,9 +35,7 @@ func TestResolveHubBootstrapSecretNonInteractiveAndEnvScrub(t *testing.T) {
 		t.Fatalf("environment not scrubbed: %q", value)
 	}
 	secretFile := filepath.Join(t.TempDir(), "bootstrap")
-	if err := os.WriteFile(secretFile, []byte("file-secret-abcdefghijklmnop"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(secretFile, []byte("file-secret-abcdefghijklmnop"), 0o600))
 	opts.BootstrapTokenFile = secretFile
 	t.Setenv("TERM_LLM_HUB_BOOTSTRAP_TOKEN", "environment-secret-abcdef")
 	secret, display, err = resolveHubBootstrapSecret(deps, opts, true)

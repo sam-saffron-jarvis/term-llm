@@ -675,12 +675,6 @@ func isInspectorCompactionSummaryMessage(msg session.Message) bool {
 	return inspect.IsCompactionSummary(msg)
 }
 
-// renderMessage renders a single message with its parts (backward compat, no item tracking)
-func (r *ContentRenderer) renderMessage(msg session.Message) string {
-	content, _, _ := r.renderMessageWithItems(msg, "", 0)
-	return content
-}
-
 // renderMessageWithItems renders a single message and tracks content items for truncation.
 // Returns the rendered content, content items, and the number of lines rendered.
 func (r *ContentRenderer) renderMessageWithItems(msg session.Message, msgID string, startLine int) (string, []ContentItem, int) {
@@ -752,12 +746,6 @@ func (r *ContentRenderer) renderMessageWithItems(msg session.Message, msgID stri
 	}
 
 	return b.String(), items, lineCount
-}
-
-// renderBox creates a box around content with a header
-func (r *ContentRenderer) renderBox(header string, headerStyle lipgloss.Style, content string) string {
-	boxContent, _ := r.renderBoxWithItem(header, headerStyle, content, "", "", 0)
-	return boxContent
 }
 
 // renderBoxWithItem creates a box with truncation tracking
@@ -934,12 +922,6 @@ func formatSkillActivationProvenance(provenance *core.SkillActivationProvenance)
 	return inspect.FormatSkillActivationProvenance(provenance)
 }
 
-// renderAssistantContent renders assistant message content including tool calls
-func (r *ContentRenderer) renderAssistantContent(msg session.Message) string {
-	content, _ := r.renderAssistantContentWithItems(msg, "", 0)
-	return content
-}
-
 // renderAssistantContentWithItems renders assistant content and tracks tool call items
 func (r *ContentRenderer) renderAssistantContentWithItems(msg session.Message, msgID string, startLine int) (string, []ContentItem) {
 	var b strings.Builder
@@ -1000,12 +982,6 @@ func (r *ContentRenderer) renderAssistantContentWithItems(msg session.Message, m
 		return "(empty)", items
 	}
 	return b.String(), items
-}
-
-// renderToolCall renders a tool call with its arguments
-func (r *ContentRenderer) renderToolCall(tc *core.ToolCall) string {
-	content, _ := r.renderToolCallWithItem(tc, "", 0)
-	return content
 }
 
 // renderToolCallWithItem renders a tool call with truncation tracking
@@ -1096,12 +1072,6 @@ func (r *ContentRenderer) renderToolCallWithLabel(tc *core.ToolCall, itemID stri
 	}
 
 	return b.String(), item
-}
-
-// renderToolResults renders tool result messages
-func (r *ContentRenderer) renderToolResults(msg session.Message) string {
-	content, _ := r.renderToolResultsWithItems(msg, "", 0)
-	return content
 }
 
 // renderToolResultsWithItems renders tool results with truncation tracking

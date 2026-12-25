@@ -13,14 +13,14 @@ import (
 	"github.com/term-llm/term-llm/internal/app/proxy/providerplan"
 	"github.com/term-llm/term-llm/internal/providerspec"
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func loadCDCKMoMFixture(t *testing.T) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join("..", "..", "proxyprofile", "testdata", "cdck_mom.yml"))
-	if err != nil {
-		t.Fatalf("read acceptance fixture: %v", err)
-	}
+	must.NoErr(t, err, "read acceptance fixture")
 	return strings.TrimRight(string(b), "\n")
 }
 
@@ -34,8 +34,7 @@ func rawAdminRequest(s *Service, method, path, body string, cookie *http.Cookie,
 	if cookie != nil {
 		req.AddCookie(cookie)
 	}
-	rr := httptest.NewRecorder()
-	s.ServeHTTP(rr, req)
+	rr := webtest.Serve(s.ServeHTTP, req)
 	return rr
 }
 
@@ -44,9 +43,7 @@ func TestProviderConfigSchemaEndpoint(t *testing.T) {
 	cookie, csrf := loginAdmin(t, s)
 
 	rr := adminRequest(s, http.MethodGet, "provider-config/schema", nil, cookie, csrf)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("schema status = %d: %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK, "schema")
 
 	var catalog struct {
 		Fields []struct {
@@ -70,9 +67,7 @@ func TestProviderConfigSchemaEndpoint(t *testing.T) {
 		ProviderTypes     []string `json:"provider_types"`
 		OwnLoopTypes      []string `json:"own_loop_types"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &catalog); err != nil {
-		t.Fatalf("decode schema: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &catalog), "decode schema")
 	if len(catalog.Fields) == 0 {
 		t.Fatal("schema returned no fields")
 	}
@@ -130,9 +125,7 @@ func TestProviderConfigSchemaEndpoint(t *testing.T) {
 
 	// Read-only file mode still serves schema.
 	s.opts.ConfigFile = "operator-managed"
-	if ro := adminRequest(s, http.MethodGet, "provider-config/schema", nil, cookie, csrf); ro.Code != http.StatusOK {
-		t.Fatalf("file-mode schema = %d: %s", ro.Code, ro.Body.String())
-	}
+	webtest.Status(t, adminRequest(s, http.MethodGet, "provider-config/schema", nil, cookie, csrf), http.StatusOK, "file-mode schema")
 }
 
 func TestProviderConfigValidateEndpoint(t *testing.T) {
@@ -144,9 +137,7 @@ func TestProviderConfigValidateEndpoint(t *testing.T) {
 	assertAllResponseKeys := func(t *testing.T, body []byte) map[string]json.RawMessage {
 		t.Helper()
 		var raw map[string]json.RawMessage
-		if err := json.Unmarshal(body, &raw); err != nil {
-			t.Fatalf("decode raw response: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal(body, &raw), "decode raw response")
 		for _, k := range []string{"config", "config_yaml", "advertised", "advertised_yaml"} {
 			if _, ok := raw[k]; !ok {
 				t.Fatalf("response missing required key %q: %s", k, string(body))
@@ -157,14 +148,10 @@ func TestProviderConfigValidateEndpoint(t *testing.T) {
 
 	// 1. Validate fixture via {yaml}.
 	yamlRec := adminRequest(s, http.MethodPost, "provider-config/validate", map[string]any{"yaml": fixture}, cookie, csrf)
-	if yamlRec.Code != http.StatusOK {
-		t.Fatalf("validate yaml = %d: %s", yamlRec.Code, yamlRec.Body.String())
-	}
+	webtest.Status(t, yamlRec, http.StatusOK, "validate yaml")
 	assertAllResponseKeys(t, yamlRec.Body.Bytes())
 	var yamlRes providerplan.ClientConfigValidation
-	if err := json.Unmarshal(yamlRec.Body.Bytes(), &yamlRes); err != nil {
-		t.Fatalf("decode validate yaml response: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(yamlRec.Body.Bytes(), &yamlRes), "decode validate yaml response")
 	if yamlRes.ConfigYAML != fixture {
 		t.Fatalf("canonical config_yaml mismatch:\ngot:\n%s\nwant:\n%s", yamlRes.ConfigYAML, fixture)
 	}
@@ -177,14 +164,10 @@ func TestProviderConfigValidateEndpoint(t *testing.T) {
 
 	// 2. Validate same fixture via {config} -> identical canonical YAML and advertised projection.
 	cfgRec := adminRequest(s, http.MethodPost, "provider-config/validate", map[string]any{"config": yamlRes.Config}, cookie, csrf)
-	if cfgRec.Code != http.StatusOK {
-		t.Fatalf("validate config = %d: %s", cfgRec.Code, cfgRec.Body.String())
-	}
+	webtest.Status(t, cfgRec, http.StatusOK, "validate config")
 	assertAllResponseKeys(t, cfgRec.Body.Bytes())
 	var cfgRes providerplan.ClientConfigValidation
-	if err := json.Unmarshal(cfgRec.Body.Bytes(), &cfgRes); err != nil {
-		t.Fatalf("decode validate config response: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(cfgRec.Body.Bytes(), &cfgRes), "decode validate config response")
 	if cfgRes.ConfigYAML != fixture {
 		t.Fatalf("JSON->YAML canonical mismatch:\ngot:\n%s\nwant:\n%s", cfgRes.ConfigYAML, fixture)
 	}
@@ -196,9 +179,7 @@ func TestProviderConfigValidateEndpoint(t *testing.T) {
 	hdrRec := adminRequest(s, http.MethodPost, "provider-config/validate", map[string]any{
 		"yaml": "headers:\n  X-Discourse-AI-Site: sam\n",
 	}, cookie, csrf)
-	if hdrRec.Code != http.StatusOK {
-		t.Fatalf("headers-only validate = %d: %s", hdrRec.Code, hdrRec.Body.String())
-	}
+	webtest.Status(t, hdrRec, http.StatusOK, "headers-only validate")
 	hdrRaw := assertAllResponseKeys(t, hdrRec.Body.Bytes())
 	if string(bytes.TrimSpace(hdrRaw["advertised"])) != "null" {
 		t.Fatalf("headers-only advertised = %s, want null", hdrRaw["advertised"])
@@ -225,13 +206,9 @@ func TestProviderConfigValidateEndpoint(t *testing.T) {
 	// 5. Preview uses AdvertisedFor with stall-guard enabled: stall_guard stays, headers drop.
 	sgYAML := fixture + "\nstall_guard:\n  enabled: true\n  shadow: true\n  threshold: 0.25\n  max_nudges: 2\n"
 	sgRec := adminRequest(s, http.MethodPost, "provider-config/validate", map[string]any{"yaml": sgYAML}, cookie, csrf)
-	if sgRec.Code != http.StatusOK {
-		t.Fatalf("stall_guard validate = %d: %s", sgRec.Code, sgRec.Body.String())
-	}
+	webtest.Status(t, sgRec, http.StatusOK, "stall_guard validate")
 	var sgRes providerplan.ClientConfigValidation
-	if err := json.Unmarshal(sgRec.Body.Bytes(), &sgRes); err != nil {
-		t.Fatalf("decode stall_guard response: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(sgRec.Body.Bytes(), &sgRes), "decode stall_guard response")
 	if sgRes.Advertised == nil || sgRes.Advertised.StallGuard == nil ||
 		sgRes.Advertised.StallGuard.Enabled == nil || !*sgRes.Advertised.StallGuard.Enabled ||
 		sgRes.Advertised.StallGuard.Shadow == nil || !*sgRes.Advertised.StallGuard.Shadow {
@@ -273,9 +250,7 @@ func TestProviderConfigValidateEndpoint(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := rawAdminRequest(s, http.MethodPost, "provider-config/validate", tc.body, cookie, csrf)
-			if rec.Code != http.StatusBadRequest {
-				t.Fatalf("got %d, want 400: %s", rec.Code, rec.Body.String())
-			}
+			webtest.Status(t, rec, http.StatusBadRequest)
 			var errResp struct {
 				Error string `json:"error"`
 				Path  string `json:"path"`
@@ -304,11 +279,8 @@ func TestProviderConfigValidateEndpoint(t *testing.T) {
 	req.Header.Set("Content-Type", "text/plain")
 	req.Header.Set("X-CSRF-Token", csrf)
 	req.AddCookie(cookie)
-	rr := httptest.NewRecorder()
-	s.ServeHTTP(rr, req)
-	if rr.Code != http.StatusUnsupportedMediaType {
-		t.Fatalf("non-JSON Content-Type = %d, want 415", rr.Code)
-	}
+	rr := webtest.Serve(s.ServeHTTP, req)
+	webtest.Status(t, rr, http.StatusUnsupportedMediaType, "non-JSON Content-Type")
 
 	// 8. 64 KiB YAML cap enforced on input YAML and canonical marshalled YAML, not JSON whitespace overhead.
 	oversizeYAML := "model: " + strings.Repeat("a", proxyprofile.MaxClientProviderYAMLBytes+1)
@@ -333,9 +305,7 @@ func TestProviderConfigValidateEndpoint(t *testing.T) {
 	}
 
 	// 9. Wrong method rejected.
-	if badMethod := adminRequest(s, http.MethodGet, "provider-config/validate", nil, cookie, csrf); badMethod.Code != http.StatusNotFound {
-		t.Fatalf("GET validate = %d, want 404", badMethod.Code)
-	}
+	webtest.Status(t, adminRequest(s, http.MethodGet, "provider-config/validate", nil, cookie, csrf), http.StatusNotFound, "GET validate")
 
 	// 10. Read-only file mode still allows stateless validation.
 	s.opts.ConfigFile = "operator-managed"
@@ -361,8 +331,7 @@ func TestProviderConfigAdminSecurityAndAuth(t *testing.T) {
 	operatorToken := strings.Repeat("a", 64)
 
 	runReq := func(r *http.Request) *httptest.ResponseRecorder {
-		rr := httptest.NewRecorder()
-		s.ServeHTTP(rr, r)
+		rr := webtest.Serve(s.ServeHTTP, r)
 		return rr
 	}
 
@@ -390,8 +359,7 @@ func TestProviderConfigAdminSecurityAndAuth(t *testing.T) {
 		}
 
 		// Scoped admin key (ak_...) is rejected on session-gated admin endpoints.
-		reqScoped := httptest.NewRequest(tc.method, "http://localhost/_proxy/api/"+tc.path, strings.NewReader(`{"config":{}}`))
-		reqScoped.Header.Set("Content-Type", "application/json")
+		reqScoped := webtest.JSON(tc.method, "http://localhost/_proxy/api/"+tc.path, `{"config":{}}`)
 		reqScoped.Header.Set("Authorization", "Bearer "+scopedAdminKey.Token)
 		if rr := runReq(reqScoped); rr.Code != http.StatusUnauthorized {
 			t.Fatalf("scoped admin key %s %s = %d, want 401", tc.method, tc.path, rr.Code)
@@ -408,8 +376,7 @@ func TestProviderConfigAdminSecurityAndAuth(t *testing.T) {
 		}
 
 		// Disallowed Host rejected with 403.
-		reqHost := httptest.NewRequest(tc.method, "http://evil.example.test/_proxy/api/"+tc.path, strings.NewReader(`{"config":{}}`))
-		reqHost.Header.Set("Content-Type", "application/json")
+		reqHost := webtest.JSON(tc.method, "http://evil.example.test/_proxy/api/"+tc.path, `{"config":{}}`)
 		reqHost.AddCookie(cookie)
 		if rr := runReq(reqHost); rr.Code != http.StatusForbidden {
 			t.Fatalf("bad host %s %s = %d, want 403", tc.method, tc.path, rr.Code)
@@ -417,13 +384,10 @@ func TestProviderConfigAdminSecurityAndAuth(t *testing.T) {
 	}
 
 	// Missing Origin on cookie-authenticated POST validate -> 403.
-	reqNoOrigin := httptest.NewRequest(http.MethodPost, "http://localhost/_proxy/api/provider-config/validate", strings.NewReader(`{"config":{}}`))
-	reqNoOrigin.Header.Set("Content-Type", "application/json")
+	reqNoOrigin := webtest.JSON(http.MethodPost, "http://localhost/_proxy/api/provider-config/validate", `{"config":{}}`)
 	reqNoOrigin.Header.Set("X-CSRF-Token", csrf)
 	reqNoOrigin.AddCookie(cookie)
-	if rr := runReq(reqNoOrigin); rr.Code != http.StatusForbidden {
-		t.Fatalf("missing origin validate = %d, want 403", rr.Code)
-	}
+	webtest.Status(t, runReq(reqNoOrigin), http.StatusForbidden, "missing origin validate")
 
 	// Missing and wrong CSRF on cookie-authenticated POST validate -> 403.
 	for _, badCSRF := range []string{"", "wrong-csrf"} {
@@ -435,15 +399,11 @@ func TestProviderConfigAdminSecurityAndAuth(t *testing.T) {
 	// Non-browser operator bearer token works on GET schema and POST validate without Origin/CSRF.
 	reqSchemaBearer := httptest.NewRequest(http.MethodGet, "http://localhost/_proxy/api/provider-config/schema", nil)
 	reqSchemaBearer.Header.Set("Authorization", "Bearer "+operatorToken)
-	if rr := runReq(reqSchemaBearer); rr.Code != http.StatusOK {
-		t.Fatalf("operator bearer GET schema = %d: %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, runReq(reqSchemaBearer), http.StatusOK, "operator bearer GET schema")
 	reqValBearer := httptest.NewRequest(http.MethodPost, "http://localhost/_proxy/api/provider-config/validate", strings.NewReader(`{"config":{}}`))
 	reqValBearer.Header.Set("Authorization", "Bearer "+operatorToken)
 	reqValBearer.Header.Set("Content-Type", "application/json")
-	if rr := runReq(reqValBearer); rr.Code != http.StatusOK {
-		t.Fatalf("operator bearer POST validate = %d: %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, runReq(reqValBearer), http.StatusOK, "operator bearer POST validate")
 }
 
 func TestProviderConfigSaveCanonicalRelayAndReadOnly(t *testing.T) {
@@ -464,9 +424,7 @@ func TestProviderConfigSaveCanonicalRelayAndReadOnly(t *testing.T) {
 
 	// Validate JSON config -> save returned canonical config_yaml through existing revisioned PUT.
 	parsedFixture, err := proxyprofile.ParseClientProviderYAML([]byte(fixture))
-	if err != nil {
-		t.Fatalf("parse fixture: %v", err)
-	}
+	must.NoErr(t, err, "parse fixture")
 	val := proxyResponse[providerplan.ClientConfigValidation](t, adminRequest(s, http.MethodPost, "provider-config/validate", map[string]any{
 		"config": parsedFixture,
 	}, cookie, csrf), http.StatusOK)

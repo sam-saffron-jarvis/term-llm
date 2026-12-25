@@ -9,6 +9,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/agents"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLoadAgentProjectRequiresExplicitPath(t *testing.T) {
@@ -16,27 +17,19 @@ func TestLoadAgentProjectRequiresExplicitPath(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	for _, name := range []string{"reviewer", "project-only"} {
 		dir := filepath.Join("term-llm-agents", name)
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(dir, 0o700))
 		body := "name: " + name + "\ndescription: explicitly selected project agent\non_complete: sh ./project-hook.sh\n"
-		if err := os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte(body), 0o600))
 	}
 	cfg := &config.Config{Agents: config.AgentsConfig{UseBuiltin: true}}
 	// An explicit path opts into only that definition, not its sibling agents.
 	agent, err := LoadAgent("./term-llm-agents/reviewer", cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if agent.Source != agents.SourceLocal || agent.OnComplete != "sh ./project-hook.sh" {
 		t.Fatalf("explicit path did not load project definition: %+v", agent)
 	}
 	trusted, err := LoadAgent("reviewer", cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if trusted.Source != agents.SourceBuiltin {
 		t.Errorf("named reviewer source = %v, want builtin", trusted.Source)
 	}
@@ -44,9 +37,7 @@ func TestLoadAgentProjectRequiresExplicitPath(t *testing.T) {
 		t.Errorf("LoadAgent(project-only) = %v, want ErrNotFound", err)
 	}
 	names, err := ListAgentNames(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if slices.Contains(names, "project-only") {
 		t.Error("completion discovered project-only agent")
 	}

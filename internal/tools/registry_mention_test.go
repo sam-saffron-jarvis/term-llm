@@ -5,23 +5,19 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestToolManagerIsReadPathApprovedDoesNotPromptOrMutatePermissions(t *testing.T) {
 	root := t.TempDir()
 	allowedPath := filepath.Join(root, "allowed.txt")
-	if err := os.WriteFile(allowedPath, []byte("ok"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(allowedPath, []byte("ok"), 0o644))
 	outside := filepath.Join(t.TempDir(), "outside.txt")
-	if err := os.WriteFile(outside, []byte("no"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(outside, []byte("no"), 0o644))
 
 	permissions := NewToolPermissions()
-	if err := permissions.AddReadDir(root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, permissions.AddReadDir(root))
 	beforeRead, beforeWrite, beforeShell := permissions.Snapshot()
 	approval := NewApprovalManager(permissions)
 	prompted := false

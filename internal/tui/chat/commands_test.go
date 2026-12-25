@@ -8,6 +8,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/llm/providers/ollama"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -57,20 +59,12 @@ func TestAllCommandsIncludesUndoRedo(t *testing.T) {
 
 func TestCmdUndoRedoShrinksRestoresAndManagesComposer(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	sess := &session.Session{ID: session.NewID(), Provider: "mock", Model: "mock", Mode: session.ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	persist := func(msg core.Message) session.Message {
 		stored := session.NewMessage(sess.ID, msg, -1)
-		if err := store.AddMessage(ctx, sess.ID, stored); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, stored))
 		return *stored
 	}
 	first := persist(core.UserText("first"))
@@ -127,20 +121,12 @@ func TestCmdUndoRedoShrinksRestoresAndManagesComposer(t *testing.T) {
 
 func TestCmdUndoRedoSequentialCommandsRestoreTurnsInLIFOOrder(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	sess := &session.Session{ID: session.NewID(), Provider: "mock", Model: "mock", Mode: session.ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	persist := func(msg core.Message) session.Message {
 		stored := session.NewMessage(sess.ID, msg, -1)
-		if err := store.AddMessage(ctx, sess.ID, stored); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, stored))
 		return *stored
 	}
 	turnB := persist(core.UserText("turn B"))
@@ -1313,9 +1299,7 @@ func TestCycleEffortShortcutUsesCachedOllamaCapabilities(t *testing.T) {
 	defer server.Close()
 
 	provider := ollama.New(server.URL, "qwen3.8:27b-thinking", ollama.Options{})
-	if _, err := provider.ListModels(context.Background()); err != nil {
-		t.Fatalf("ListModels: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(provider.ListModels(context.Background())), "ListModels")
 
 	m, _ := newEffortCmdTestModel("ollama", "qwen3.8:27b-thinking-high")
 	m.config.Providers["ollama"] = config.ProviderConfig{
@@ -2130,9 +2114,8 @@ func TestResolveProviderModelArg_PrefersRecentModels(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", tmp)
 
-	if err := config.RecordModelUse("openai:gpt-5.4"); err != nil {
-		t.Fatalf("RecordModelUse: %v", err)
-	}
+	config.RecordModelUseAsync("openai:gpt-5.4")
+	config.FlushModelHistoryAsync()
 
 	resolved, ok := resolveProviderModelArg("gpt-5.4", &config.Config{DefaultProvider: "chatgpt", Providers: map[string]config.ProviderConfig{"openai": {}}}, "")
 	if !ok {
@@ -2147,9 +2130,8 @@ func TestProviderModelCompletionItems_PrefersRecentModels(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", tmp)
 
-	if err := config.RecordModelUse("openai:gpt-5.4"); err != nil {
-		t.Fatalf("RecordModelUse: %v", err)
-	}
+	config.RecordModelUseAsync("openai:gpt-5.4")
+	config.FlushModelHistoryAsync()
 
 	items := providerModelCompletionItems("model ", "gpt-5.4", &config.Config{DefaultProvider: "chatgpt", Providers: map[string]config.ProviderConfig{"openai": {}}})
 	if len(items) == 0 {
@@ -2172,9 +2154,7 @@ func TestSendMessage_RecordsCurrentModelUse(t *testing.T) {
 	config.FlushModelHistoryAsync()
 
 	history, err := config.LoadModelHistory()
-	if err != nil {
-		t.Fatalf("LoadModelHistory: %v", err)
-	}
+	must.NoErr(t, err, "LoadModelHistory")
 	if len(history) == 0 || history[0].Model != "claude-bin:opus" {
 		t.Fatalf("expected claude-bin:opus in model history, got %v", history)
 	}
@@ -2346,9 +2326,7 @@ func TestCmdCompressSoftDefaultUsesBriefPrompt(t *testing.T) {
 	if !ok {
 		t.Fatalf("first command returned %T, want compactDoneMsg", msg)
 	}
-	if done.err != nil {
-		t.Fatalf("soft compact command error = %v", done.err)
-	}
+	must.NoErr(t, done.err, "soft compact command error")
 	if len(provider.Requests) != 1 {
 		t.Fatalf("provider requests = %d, want 1", len(provider.Requests))
 	}
@@ -2388,9 +2366,7 @@ func TestCmdCompressHardUsesFullCompactionPrompt(t *testing.T) {
 	if !ok {
 		t.Fatalf("first command returned %T, want compactDoneMsg", msg)
 	}
-	if done.err != nil {
-		t.Fatalf("hard compact command error = %v", done.err)
-	}
+	must.NoErr(t, done.err, "hard compact command error")
 	if len(provider.Requests) != 1 {
 		t.Fatalf("provider requests = %d, want 1", len(provider.Requests))
 	}
@@ -3439,36 +3415,11 @@ func TestSwitchModel_WithExistingHistoryPersistsModelSwapEventMarker(t *testing.
 	}
 }
 
-func TestResumeFormatAge(t *testing.T) {
-	now := time.Now()
-	tests := []struct {
-		name string
-		t    time.Time
-		want string
-	}{
-		{"just now", now.Add(-30 * time.Second), "just now"},
-		{"minutes", now.Add(-5 * time.Minute), "5m ago"},
-		{"hours", now.Add(-2 * time.Hour), "2h ago"},
-		{"days", now.Add(-2 * 24 * time.Hour), "2d ago"},
-		{"old date", time.Date(2024, 1, 2, 0, 0, 0, 0, time.UTC), "Jan 2"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := resumeFormatAge(tt.t)
-			if got != tt.want {
-				t.Errorf("resumeFormatAge() = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestCmdHandover_TargetScriptIsDeferredUntilConfirmation(t *testing.T) {
 	agentDir := t.TempDir()
 	scriptPath := filepath.Join(agentDir, "handover.sh")
 	markerPath := filepath.Join(agentDir, "marker")
-	if err := os.WriteFile(scriptPath, []byte("#!/bin/sh\nprintf 'generated handover'\nprintf 'script warning' >&2\ntouch marker\n"), 0755); err != nil {
-		t.Fatalf("write script: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(scriptPath, []byte("#!/bin/sh\nprintf 'generated handover'\nprintf 'script warning' >&2\ntouch marker\n"), 0755), "write script")
 
 	targetAgent := &agents.Agent{
 		Name:           "target",
@@ -3615,9 +3566,7 @@ func TestHandoverScriptCmd_UsesAgentSourcePathAndPersistsResult(t *testing.T) {
 func TestRunHandoverScriptGuardianDenialIsHumanFacing(t *testing.T) {
 	agentDir := t.TempDir()
 	scriptPath := filepath.Join(agentDir, "handover.sh")
-	if err := os.WriteFile(scriptPath, []byte("#!/bin/sh\necho should-not-run\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(scriptPath, []byte("#!/bin/sh\necho should-not-run\n"), 0o755))
 	agent := &agents.Agent{Name: "target", Source: agents.SourceLocal, SourcePath: agentDir}
 	mgr := tools.NewApprovalManager(tools.NewToolPermissions())
 	mgr.SetApprovalMode(tools.ModeAuto)
@@ -3650,9 +3599,7 @@ func TestRunHandoverScript_CancelKillsProcessGroup(t *testing.T) {
 	scriptPath := filepath.Join(agentDir, "handover.sh")
 	childPIDPath := filepath.Join(agentDir, "child.pid")
 	script := "#!/bin/sh\nchild_pid_file=\"$1\"\n(while :; do sleep 1; done) &\necho $! > \"$child_pid_file\"\nwhile :; do sleep 1; done\n"
-	if err := os.WriteFile(scriptPath, []byte(script), 0755); err != nil {
-		t.Fatalf("write script: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(scriptPath, []byte(script), 0755), "write script")
 
 	agent := &agents.Agent{
 		Name:       "target",
@@ -3990,9 +3937,7 @@ func TestUpdateCompletions_WorktreeTargetCommandsUseManagedNames(t *testing.T) {
 
 	repo := newGitRepoForChatWorktreeTest(t)
 	wt, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "alpha-feature"})
-	if err != nil {
-		t.Fatalf("Create worktree: %v", err)
-	}
+	must.NoErr(t, err, "Create worktree")
 	t.Cleanup(func() { _ = worktree.Remove(context.Background(), wt.Dir, worktree.RemoveOptions{Force: true}) })
 
 	tests := []struct {
@@ -4055,9 +4000,7 @@ func TestCmdWorktreePromoteBranchUsesBoundWorktreeName(t *testing.T) {
 
 	repo := newGitRepoForChatWorktreeTest(t)
 	wt, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "promote-selected"})
-	if err != nil {
-		t.Fatalf("Create worktree: %v", err)
-	}
+	must.NoErr(t, err, "Create worktree")
 	t.Cleanup(func() { _ = worktree.Remove(context.Background(), wt.Dir, worktree.RemoveOptions{Force: true}) })
 
 	m := newTestChatModel(false)
@@ -4070,9 +4013,7 @@ func TestCmdWorktreePromoteBranchUsesBoundWorktreeName(t *testing.T) {
 		t.Fatalf("expected promote command, footer=%q", m.footerMessage)
 	}
 	msg := runWorktreeOperationTestCmd(t, cmd)
-	if msg.err != nil {
-		t.Fatalf("promote command error: %v", msg.err)
-	}
+	must.NoErr(t, msg.err, "promote command error")
 	if msg.branch != "promote-selected" || msg.promote.Branch != "promote-selected" {
 		t.Fatalf("promote branch = msg:%q result:%q, want promote-selected", msg.branch, msg.promote.Branch)
 	}
@@ -4146,12 +4087,8 @@ func TestCmdWorktreeNewRejectsInvalidArguments(t *testing.T) {
 func TestCmdWorktreeNewCleanLeavesChangesInRoot(t *testing.T) {
 	requireFullTestSuite(t)
 	repo := newGitRepoForChatWorktreeTest(t)
-	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root work in progress\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile README: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "untracked.txt"), []byte("root untracked work\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile untracked: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "README.md"), []byte("root work in progress\n"), 0o644), "WriteFile README")
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "untracked.txt"), []byte("root untracked work\n"), 0o644), "WriteFile untracked")
 
 	m := newTestChatModel(false)
 	m.sess = &session.Session{ID: "sess-worktree-new-clean", CWD: repo}
@@ -4161,28 +4098,20 @@ func TestCmdWorktreeNewCleanLeavesChangesInRoot(t *testing.T) {
 		t.Fatalf("expected create command, footer=%q", m.footerMessage)
 	}
 	msg := runWorktreeOperationTestCmd(t, cmd)
-	if msg.err != nil {
-		t.Fatalf("clean worktree create: %v", msg.err)
-	}
+	must.NoErr(t, msg.err, "clean worktree create")
 	if msg.wt == nil {
 		t.Fatal("clean worktree create returned no worktree")
 	}
 	t.Cleanup(func() { _ = worktree.Remove(context.Background(), msg.wt.Dir, worktree.RemoveOptions{Force: true}) })
 
 	rootREADME, err := os.ReadFile(filepath.Join(repo, "README.md"))
-	if err != nil {
-		t.Fatalf("ReadFile root README: %v", err)
-	}
+	must.NoErr(t, err, "ReadFile root README")
 	if got := string(rootREADME); got != "root work in progress\n" {
 		t.Fatalf("root README = %q, want work in progress retained", got)
 	}
-	if _, err := os.Stat(filepath.Join(repo, "untracked.txt")); err != nil {
-		t.Fatalf("root untracked file was not retained: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(filepath.Join(repo, "untracked.txt"))), "root untracked file was not retained")
 	worktreeREADME, err := os.ReadFile(filepath.Join(msg.wt.Dir, "README.md"))
-	if err != nil {
-		t.Fatalf("ReadFile worktree README: %v", err)
-	}
+	must.NoErr(t, err, "ReadFile worktree README")
 	if got := string(worktreeREADME); got != "hello\n" {
 		t.Fatalf("worktree README = %q, want clean HEAD content", got)
 	}
@@ -4267,9 +4196,7 @@ func TestUpdateCompletions_WorktreeOptionCommands(t *testing.T) {
 func TestUpdateCompletions_WorktreePromotePinsCurrentWorktree(t *testing.T) {
 	repo := newGitRepoForChatWorktreeTest(t)
 	wt, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "current-feature"})
-	if err != nil {
-		t.Fatalf("Create worktree: %v", err)
-	}
+	must.NoErr(t, err, "Create worktree")
 	t.Cleanup(func() { _ = worktree.Remove(context.Background(), wt.Dir, worktree.RemoveOptions{Force: true}) })
 
 	m := newTestChatModel(false)
@@ -4350,13 +4277,9 @@ func TestShellCommandRunsCommandThroughConfiguredShell(t *testing.T) {
 	m.sess = &session.Session{CWD: dir}
 
 	opts, err := parseShellArgs(`git gui --title "My repo"`)
-	if err != nil {
-		t.Fatalf("parseShellArgs: %v", err)
-	}
+	must.NoErr(t, err, "parseShellArgs")
 	cmd, gotDir, err := m.interactiveShellCommand(opts)
-	if err != nil {
-		t.Fatalf("interactiveShellCommand: %v", err)
-	}
+	must.NoErr(t, err, "interactiveShellCommand")
 	if gotDir != dir || cmd.Dir != dir {
 		t.Fatalf("shell dir = %q cmd.Dir = %q, want %q", gotDir, cmd.Dir, dir)
 	}
@@ -4374,13 +4297,9 @@ func TestShellCommandRunsCommandWithoutRCFiles(t *testing.T) {
 	m.sess = &session.Session{CWD: dir}
 
 	opts, err := parseShellArgs(`--no-rc git gui --title "My repo"`)
-	if err != nil {
-		t.Fatalf("parseShellArgs: %v", err)
-	}
+	must.NoErr(t, err, "parseShellArgs")
 	cmd, _, err := m.interactiveShellCommand(opts)
-	if err != nil {
-		t.Fatalf("interactiveShellCommand: %v", err)
-	}
+	must.NoErr(t, err, "interactiveShellCommand")
 	wantArgs := []string{"/bin/zsh", "-f", "-c", `git gui --title "My repo"`}
 	if !slices.Equal(cmd.Args, wantArgs) {
 		t.Fatalf("shell args = %v, want %v", cmd.Args, wantArgs)
@@ -4406,9 +4325,7 @@ func TestInteractiveShellCommandUsesBoundWorktreeDir(t *testing.T) {
 	m.sess = &session.Session{WorktreeDir: dir, CWD: otherDir}
 
 	cmd, gotDir, err := m.interactiveShellCommand(shellOptions{})
-	if err != nil {
-		t.Fatalf("interactiveShellCommand: %v", err)
-	}
+	must.NoErr(t, err, "interactiveShellCommand")
 	if gotDir != dir || cmd.Dir != dir {
 		t.Fatalf("shell dir = %q cmd.Dir = %q, want %q", gotDir, cmd.Dir, dir)
 	}
@@ -4507,9 +4424,7 @@ func TestInteractiveShellCommandNoRCUsesZshFastFlag(t *testing.T) {
 	m.sess = &session.Session{CWD: dir}
 
 	cmd, gotDir, err := m.interactiveShellCommand(shellOptions{NoRC: true})
-	if err != nil {
-		t.Fatalf("interactiveShellCommand(no-rc): %v", err)
-	}
+	must.NoErr(t, err, "interactiveShellCommand(no-rc)")
 	if gotDir != dir || cmd.Dir != dir {
 		t.Fatalf("shell dir = %q cmd.Dir = %q, want %q", gotDir, cmd.Dir, dir)
 	}
@@ -4596,45 +4511,6 @@ func TestCmdWorktreePromoteBlockedWhileStreaming(t *testing.T) {
 	}
 }
 
-func TestWorktreeMergeConflictMessageGuidesRecovery(t *testing.T) {
-	msg := formatWorktreeMergeConflictMessage(worktree.MergeResult{
-		WorktreeName:   "goal",
-		WorktreeDir:    "/tmp/wt/goal",
-		RootDir:        "/repo/root",
-		Base:           "1111111111111111111111111111111111111111",
-		RootHead:       "2222222222222222222222222222222222222222",
-		WorktreeHead:   "3333333333333333333333333333333333333333",
-		SnapshotCommit: "4444444444444444444444444444444444444444",
-		Conflicts:      []string{"file.txt"},
-		ChangedFiles:   []string{"M\tfile.txt"},
-		ConflictReset:  true,
-	})
-	for _, want := range []string{"root checkout was reset cleanly", "/tmp/wt/goal", "/repo/root", "file.txt", "Yes/No prompt", "Select Yes", "/worktree promote --branch", "LLM-assisted recovery prompt", "git cherry-pick -n"} {
-		if !strings.Contains(msg, want) {
-			t.Fatalf("merge conflict message missing %q:\n%s", want, msg)
-		}
-	}
-}
-
-func TestWorktreeMergeConflictMessageWarnsWhenCleanupFailed(t *testing.T) {
-	msg := formatWorktreeMergeConflictMessage(worktree.MergeResult{
-		WorktreeName:         "goal",
-		WorktreeDir:          "/tmp/wt/goal",
-		RootDir:              "/repo/root",
-		Conflicts:            []string{"file.txt"},
-		ConflictCleanupError: "git reset --merge: failed",
-		RootStatus:           "UU file.txt",
-	})
-	for _, want := range []string{"may still need cleanup", "Cleanup error", "git status", "UU file.txt"} {
-		if !strings.Contains(msg, want) {
-			t.Fatalf("merge conflict cleanup-failed message missing %q:\n%s", want, msg)
-		}
-	}
-	if strings.Contains(msg, "was reset cleanly") {
-		t.Fatalf("cleanup-failed message should not claim clean reset:\n%s", msg)
-	}
-}
-
 func TestWorktreeRichOutputUsesDialogsWithoutPrintCommands(t *testing.T) {
 	tests := []struct {
 		name string
@@ -4643,6 +4519,7 @@ func TestWorktreeRichOutputUsesDialogsWithoutPrintCommands(t *testing.T) {
 	}{
 		{name: "diff", msg: worktreeOperationDoneMsg{op: "diff", diff: "diff --git a/file b/file\n+changed"}, want: "diff --git"},
 		{name: "promote current branch", msg: worktreeOperationDoneMsg{op: "merge", merge: worktree.MergeResult{WorktreeName: "goal", WorktreeDir: "/tmp/goal", RootDir: "/repo"}}, want: "Promoted worktree"},
+		{name: "promote to new branch", msg: worktreeOperationDoneMsg{op: "promote", promote: worktree.PromoteResult{WorktreeName: "goal", WorktreeDir: "/tmp/goal", RootDir: "/repo", Branch: "goal"}}, want: "Root status: clean"},
 		{name: "promote dirty root", msg: worktreeOperationDoneMsg{op: "promote", promote: worktree.PromoteResult{WorktreeName: "goal", WorktreeDir: "/tmp/goal", RootDir: "/repo", Branch: "goal", RootStatus: " M file"}, err: worktree.ErrRootDirty}, want: "root checkout has uncommitted changes"},
 	}
 	for _, tt := range tests {
@@ -4687,23 +4564,17 @@ func TestCmdWorktreePromoteDefaultsToActiveSessionCWD(t *testing.T) {
 	requireFullTestSuite(t)
 	repo := newGitRepoForChatWorktreeTest(t)
 	wtA, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "merge-active-a"})
-	if err != nil {
-		t.Fatalf("Create A: %v", err)
-	}
+	must.NoErr(t, err, "Create A")
 	t.Cleanup(func() {
 		_ = worktree.Remove(context.Background(), wtA.Dir, worktree.RemoveOptions{Force: true})
 	})
-	if err := os.WriteFile(filepath.Join(wtA.Dir, "active.txt"), []byte("active\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(wtA.Dir, "active.txt"), []byte("active\n"), 0o644))
 
 	m := newTestChatModel(false)
 	m.sess = &session.Session{ID: "merge-active", CWD: wtA.Dir, WorktreeDir: filepath.Join(repo, "stale-worktree")}
 	_, cmd := m.ExecuteCommand("/worktree promote")
 	msg := runWorktreeOperationTestCmd(t, cmd)
-	if msg.err != nil {
-		t.Fatalf("merge: %v", msg.err)
-	}
+	must.NoErr(t, msg.err, "merge")
 	if !sameWorktreePath(msg.dir, wtA.Dir) {
 		t.Fatalf("merged worktree = %q, want active session worktree %q", msg.dir, wtA.Dir)
 	}
@@ -4713,12 +4584,8 @@ func TestCmdWorktreePromoteDefaultAppliesRemovesAndRebinds(t *testing.T) {
 	requireFullTestSuite(t)
 	repo := newGitRepoForChatWorktreeTest(t)
 	wt, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "merge-cleanup-tui"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(wt.Dir, "merged.txt"), []byte("merged\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err, "Create")
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "merged.txt"), []byte("merged\n"), 0o644))
 
 	m := newTestChatModel(false)
 	m.sess = &session.Session{ID: "merge-cleanup", WorktreeDir: wt.Dir, CWD: wt.Dir}
@@ -4744,19 +4611,13 @@ func TestCmdWorktreePromoteConflictOpensAssistedRecovery(t *testing.T) {
 	requireFullTestSuite(t)
 	repo := newGitRepoForChatWorktreeTest(t)
 	wt, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "promote-conflict"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	t.Cleanup(func() { _ = worktree.Remove(context.Background(), wt.Dir, worktree.RemoveOptions{Force: true}) })
 
-	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("root change\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "file.txt"), []byte("root change\n"), 0o644))
 	runGitForChatWorktreeTest(t, repo, "add", "file.txt")
 	runGitForChatWorktreeTest(t, repo, "commit", "-m", "root change")
-	if err := os.WriteFile(filepath.Join(wt.Dir, "file.txt"), []byte("worktree change\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "file.txt"), []byte("worktree change\n"), 0o644))
 
 	m := newTestChatModel(false)
 	m.sess = &session.Session{ID: "promote-conflict", WorktreeDir: wt.Dir, CWD: wt.Dir}
@@ -4771,9 +4632,7 @@ func TestCmdWorktreePromoteConflictOpensAssistedRecovery(t *testing.T) {
 	if m.pendingWorktreeRecovery == nil || !m.dialog.IsOpen() || m.dialog.Type() != DialogWorktreeRecovery {
 		t.Fatal("promote conflict did not open assisted recovery")
 	}
-	if _, err := os.Stat(wt.Dir); err != nil {
-		t.Fatalf("source worktree was not preserved: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(wt.Dir)), "source worktree was not preserved")
 }
 
 func TestWorktreePromoteInUsePromptNoKeepsWorktree(t *testing.T) {
@@ -4804,9 +4663,7 @@ func TestPendingWorktreePromoteInUseYesRemoves(t *testing.T) {
 	requireFullTestSuite(t)
 	repo := newGitRepoForChatWorktreeTest(t)
 	wt, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "merge-in-use-yes"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	m := newTestChatModel(false)
 	m.sess = &session.Session{ID: "current", WorktreeDir: wt.Dir, CWD: wt.Dir}
 	pending := pendingWorktreeRecovery{kind: "remove-in-use", bound: true, merge: worktree.MergeResult{WorktreeName: wt.Name, WorktreeDir: wt.Dir, RootDir: repo}}
@@ -4819,9 +4676,7 @@ func TestPendingWorktreePromoteInUseYesRemoves(t *testing.T) {
 		t.Fatalf("yes did not start removal: cmd=%v op=%q", cmd != nil, m.worktreeOperation)
 	}
 	msg := runWorktreeOperationTestCmd(t, cmd)
-	if msg.err != nil {
-		t.Fatalf("remove: %v", msg.err)
-	}
+	must.NoErr(t, msg.err, "remove")
 	model, _ = m.handleWorktreeOperationDone(msg)
 	m = model.(*Model)
 	rootInfo, rootErr := os.Stat(repo)
@@ -5013,19 +4868,13 @@ func TestAssistedRecoverySnapshotsChangesMadeAfterConflictPrompt(t *testing.T) {
 	requireFullTestSuite(t)
 	repo := newGitRepoForChatWorktreeTest(t)
 	wt, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "assist-fresh-snapshot"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	t.Cleanup(func() { _ = os.RemoveAll(wt.Dir) })
 
-	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("root change\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "file.txt"), []byte("root change\n"), 0o644))
 	runGitForChatWorktreeTest(t, repo, "add", "file.txt")
 	runGitForChatWorktreeTest(t, repo, "commit", "-m", "root change")
-	if err := os.WriteFile(filepath.Join(wt.Dir, "file.txt"), []byte("worktree change\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "file.txt"), []byte("worktree change\n"), 0o644))
 
 	m := newTestChatModel(false)
 	m.sess = &session.Session{ID: "assist-fresh-snapshot", CWD: wt.Dir, WorktreeDir: wt.Dir}
@@ -5038,27 +4887,21 @@ func TestAssistedRecoverySnapshotsChangesMadeAfterConflictPrompt(t *testing.T) {
 	model, _ = m.handleWorktreeOperationDone(promoteMsg)
 	m = model.(*Model)
 
-	if err := os.WriteFile(filepath.Join(wt.Dir, "after-prompt.txt"), []byte("newer change\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "after-prompt.txt"), []byte("newer change\n"), 0o644))
 	model, assistCmd := m.handleKeyMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = model.(*Model)
 	if assistCmd == nil {
 		t.Fatal("expected assisted merge command")
 	}
 	assistMsg := runWorktreeOperationTestCmd(t, assistCmd)
-	if assistMsg.err != nil {
-		t.Fatalf("assisted merge: %v", assistMsg.err)
-	}
+	must.NoErr(t, assistMsg.err, "assisted merge")
 	if !assistMsg.assist.NeedsResolution {
 		t.Fatalf("assisted result = %+v, want conflict", assistMsg.assist)
 	}
 	statusCmd := exec.Command("git", "status", "--porcelain")
 	statusCmd.Dir = repo
 	statusOut, err := statusCmd.Output()
-	if err != nil {
-		t.Fatalf("git status: %v", err)
-	}
+	must.NoErr(t, err, "git status")
 	status := string(statusOut)
 	if !strings.Contains(status, "A  after-prompt.txt") {
 		t.Fatalf("root status = %q, want newer worktree change included", status)
@@ -5214,9 +5057,7 @@ func TestApplyRuntimeDirectoryRefreshesExistingSystemMessage(t *testing.T) {
 		return RuntimeSystemContext{SystemPrompt: "cwd=" + dir}, nil
 	}
 
-	if err := m.applyRuntimeDirectory("/new", "/new"); err != nil {
-		t.Fatalf("applyRuntimeDirectory: %v", err)
-	}
+	must.NoErr(t, m.applyRuntimeDirectory("/new", "/new"), "applyRuntimeDirectory")
 	if resolvedDir != "/new" {
 		t.Fatalf("resolver dir = %q, want /new", resolvedDir)
 	}
@@ -5248,9 +5089,7 @@ func TestApplyRuntimeDirectoryClearsStaleSystemMessageWhenPromptResolvesEmpty(t 
 		return RuntimeSystemContext{}, nil
 	}
 
-	if err := m.applyRuntimeDirectory("/new", "/new"); err != nil {
-		t.Fatalf("applyRuntimeDirectory: %v", err)
-	}
+	must.NoErr(t, m.applyRuntimeDirectory("/new", "/new"), "applyRuntimeDirectory")
 	if len(m.messages) != 1 || m.messages[0].ID != 6 || m.messages[0].TextContent != "" {
 		t.Fatalf("messages = %#v, want existing system row cleared", m.messages)
 	}
@@ -5270,9 +5109,7 @@ func TestRuntimeRollbackBaseUsesEffectivePriorDirectory(t *testing.T) {
 		t.Fatalf("session rollback base = %q", got)
 	}
 	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := runtimeRollbackBase("", ""); got != cwd {
 		t.Fatalf("process rollback base = %q, want %q", got, cwd)
 	}
@@ -5290,9 +5127,7 @@ func TestApplyRuntimeDirectoryPreservesExplicitSystemOverride(t *testing.T) {
 		return RuntimeSystemContext{SystemPrompt: "agent default"}, nil
 	}
 
-	if err := m.applyRuntimeDirectory("/new", "/new"); err != nil {
-		t.Fatalf("applyRuntimeDirectory: %v", err)
-	}
+	must.NoErr(t, m.applyRuntimeDirectory("/new", "/new"), "applyRuntimeDirectory")
 	if got := m.messages[0].TextContent; got != "custom" {
 		t.Fatalf("system prompt = %q, want explicit override", got)
 	}
@@ -5594,9 +5429,7 @@ func TestShareRawReasoningRequiresExplicitRawArgument(t *testing.T) {
 			m.config = &config.Config{Reasoning: config.ReasoningConfig{Raw: true, Source: config.ReasoningSourceAll, Export: config.ReasoningExportRaw}}
 			_, cmd := m.startShare(shareRequest{publisher: publisher, capabilities: caps, visibility: sharepkg.VisibilityUnlisted, includeRaw: test.includeRaw}, false)
 			result := shareWorkResult(t, cmd)
-			if result.err != nil {
-				t.Fatal(result.err)
-			}
+			must.NoErr(t, result.err)
 			containsRaw := false
 			for _, file := range publisher.lastRequest.Files {
 				containsRaw = containsRaw || strings.Contains(string(file.Content), "private raw chain")
@@ -5643,9 +5476,7 @@ func TestStartShareCopiesLinkExactlyOnceForCreateAndUpdate(t *testing.T) {
 
 			_, cmd := m.startShare(shareRequest{publisher: publisher, capabilities: caps, visibility: sharepkg.VisibilityUnlisted}, tt.update)
 			result := shareWorkResult(t, cmd)
-			if result.err != nil {
-				t.Fatalf("share result error = %v", result.err)
-			}
+			must.NoErr(t, result.err, "share result error")
 			if copyCalls != 1 || copied != "https://example.test/share" {
 				t.Fatalf("copy calls=%d value=%q", copyCalls, copied)
 			}
@@ -5775,9 +5606,7 @@ func TestEffortPolicyRejectsBeforeIdleOrStreamSwitch(t *testing.T) {
 			// A rejected streaming request must also leave the engine queue empty.
 			if streaming {
 				stream, err := got.engine.Stream(context.Background(), core.Request{Model: "opus-high", Messages: []core.Message{core.UserText("hi")}})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer stream.Close()
 				for {
 					if _, recvErr := stream.Recv(); recvErr != nil {

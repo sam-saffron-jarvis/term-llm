@@ -57,12 +57,6 @@ type ChatGPTProviderOptions struct {
 	Responses        ResponsesOptions
 }
 
-// NewChatGPTProvider creates a new ChatGPT provider.
-// If credentials are not available or expired, it will prompt the user to authenticate.
-func NewChatGPTProvider(model string) (*ChatGPTProvider, error) {
-	return NewChatGPTProviderWithOptions(model, ChatGPTProviderOptions{})
-}
-
 // NewChatGPTProviderWithOptions creates a new ChatGPT provider with optional transport settings.
 // If credentials are not available or expired, it will prompt the user to authenticate.
 func NewChatGPTProviderWithOptions(model string, opts ChatGPTProviderOptions) (*ChatGPTProvider, error) {
@@ -93,12 +87,6 @@ func NewChatGPTProviderWithOptions(model string, opts ChatGPTProviderOptions) (*
 	}
 
 	return NewChatGPTProviderWithCredsAndOptions(creds, model, opts), nil
-}
-
-// NewChatGPTProviderWithCreds creates a ChatGPT provider with pre-loaded credentials.
-// This is used by the factory when credentials are already resolved.
-func NewChatGPTProviderWithCreds(creds *credentials.ChatGPTCredentials, model string) *ChatGPTProvider {
-	return NewChatGPTProviderWithCredsAndOptions(creds, model, ChatGPTProviderOptions{})
 }
 
 func NewChatGPTProviderWithCredsAndOptions(creds *credentials.ChatGPTCredentials, model string, opts ChatGPTProviderOptions) *ChatGPTProvider {
@@ -622,13 +610,6 @@ type chatGPTRateLimitResponse struct {
 		ResetsAt     int64  `json:"resets_at"`
 		ResetsInSecs int    `json:"resets_in_seconds"`
 	} `json:"error"`
-}
-
-// parseChatGPTRateLimitError parses a 429 response and returns a RateLimitError.
-// The retry loop uses RetryAfter with its configured elapsed-time budget to
-// decide whether to wait and retry.
-func parseChatGPTRateLimitError(body []byte, headers http.Header) error {
-	return parseChatGPTRateLimitResponse(&http.Response{StatusCode: http.StatusTooManyRequests, Header: headers}, body)
 }
 
 func parseChatGPTRateLimitResponse(httpResp *http.Response, body []byte) error {

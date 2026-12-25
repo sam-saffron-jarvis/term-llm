@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Optional cost fields must not turn unpublished prices into free prices. Zen
@@ -38,9 +40,7 @@ func TestZenListModelsSharedCatalogOptionalRates(t *testing.T) {
 
 	provider := &ZenProvider{OpenAICompatProvider: NewOpenAICompatProvider(modelsServer.URL, "", "", zenDisplayName)}
 	models, err := provider.ListModels(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(models) != 3 {
 		t.Fatalf("models = %+v", models)
 	}

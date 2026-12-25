@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/term-llm/term-llm/internal/termhost"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLifecycleStatusJSONExplainsDetectionWithoutPublishing(t *testing.T) {
@@ -25,9 +26,7 @@ func TestLifecycleStatusJSONExplainsDetectionWithoutPublishing(t *testing.T) {
 	var output bytes.Buffer
 	command := &cobra.Command{}
 	command.SetOut(&output)
-	if err := runLifecycleStatus(command, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runLifecycleStatus(command, nil))
 	var report termhost.StatusReport
 	if err := json.Unmarshal(output.Bytes(), &report); err != nil {
 		t.Fatalf("decode status: %v\n%s", err, output.String())
@@ -58,9 +57,7 @@ func TestLifecycleStatusTextIncludesReasons(t *testing.T) {
 	var output bytes.Buffer
 	command := &cobra.Command{}
 	command.SetOut(&output)
-	if err := runLifecycleStatus(command, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runLifecycleStatus(command, nil))
 	if got := output.String(); !strings.Contains(got, "TERM_LLM_LIFECYCLE=0") || !strings.Contains(got, "osc [terminal]") {
 		t.Fatalf("status output = %q", got)
 	}

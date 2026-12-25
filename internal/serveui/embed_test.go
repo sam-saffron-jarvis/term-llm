@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGeneratedBundleAssets(t *testing.T) {
@@ -49,9 +51,7 @@ func TestGeneratedImportsPreloadsAndCSSURLsResolveToEmbeddedAssets(t *testing.T)
 		}
 		assetName := strings.TrimPrefix(name, "static/")
 		body, err := StaticAsset(assetName)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for _, match := range assetReference.FindAllSubmatch(body, -1) {
 			resolved := pathpkg.Clean(pathpkg.Join(pathpkg.Dir(assetName), string(match[1])))
 			if _, err := StaticAsset(resolved); err != nil {
@@ -399,9 +399,7 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 	}
 	for name, budget := range budgets {
 		body, err := testBuildAsset(name)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var compressed bytes.Buffer
 		writer, _ := gzip.NewWriterLevel(&compressed, 6)
 		_, _ = writer.Write(body)
@@ -414,9 +412,7 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 
 func TestBundlePolicy(t *testing.T) {
 	js, err := testBuildAsset("dist/app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, forbidden := range []string{"window.TermLLMApp", "preact/compat", "legacy-bridge", "./assets/highlight.css", "./assets/katex.css", "@xterm/xterm", "xterm-rows"} {
 		if bytes.Contains(js, []byte(forbidden)) {
 			t.Errorf("production bundle contains forbidden compatibility path %q", forbidden)
@@ -429,17 +425,13 @@ func TestBundlePolicy(t *testing.T) {
 
 func TestExtensionChunksRemainLazy(t *testing.T) {
 	body, err := StaticAsset("dist/asset-manifest.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var graph map[string]struct {
 		File    string   `json:"file"`
 		Imports []string `json:"imports"`
 		IsEntry bool     `json:"isEntry"`
 	}
-	if err := json.Unmarshal(body, &graph); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(body, &graph))
 	// Walk static imports only: the on-demand host may preload its policy and
 	// skills chunks.
 	var eager []string
@@ -463,14 +455,10 @@ func TestExtensionChunksRemainLazy(t *testing.T) {
 		eager = append(eager, chunk.Imports...)
 	}
 	lazy, err := testBuildAsset("dist/chunks/extension-skills.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, other := range []string{"dist/app.js", "dist/chunks/extension-host.js", "dist/chunks/extension-tools.js"} {
 		body, err := testBuildAsset(other)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for _, marker := range []string{"/admin/skills/files", "/admin/ai/generate"} {
 			if bytes.Contains(body, []byte(marker)) || !bytes.Contains(lazy, []byte(marker)) {
 				t.Errorf("%s must appear only in the extension-skills chunk, not %s", marker, other)
@@ -487,13 +475,9 @@ func TestPathNotesAssetsRemainLazy(t *testing.T) {
 		{"dist/app.css", "dist/assets/path-notes.css", ".path-notes-draft"},
 	} {
 		eager, err := testBuildAsset(asset.eager)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		lazy, err := testBuildAsset(asset.lazy)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if bytes.Contains(eager, []byte(asset.marker)) || !bytes.Contains(lazy, []byte(asset.marker)) {
 			t.Errorf("%s must appear only in %s, not %s", asset.marker, asset.lazy, asset.eager)
 		}
@@ -511,13 +495,9 @@ func TestLazyFeatureStylesStayOutOfAppCSS(t *testing.T) {
 		{"dist/assets/FilePreviewModal.css", ".file-preview-gutter"},
 	} {
 		eager, err := testBuildAsset("dist/app.css")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		lazy, err := testBuildAsset(asset.lazy)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if bytes.Contains(eager, []byte(asset.marker)) || !bytes.Contains(lazy, []byte(asset.marker)) {
 			t.Errorf("%s must appear only in %s, not dist/app.css", asset.marker, asset.lazy)
 		}
@@ -530,13 +510,9 @@ func TestFilePreviewAssetsRemainLazy(t *testing.T) {
 		{"dist/app.css", "dist/assets/FilePreviewModal.css", ".file-preview-gutter"},
 	} {
 		eager, err := testBuildAsset(asset.eager)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		lazy, err := testBuildAsset(asset.lazy)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if bytes.Contains(eager, []byte(asset.marker)) || !bytes.Contains(lazy, []byte(asset.marker)) {
 			t.Errorf("%s must appear only in %s, not %s", asset.marker, asset.lazy, asset.eager)
 		}
@@ -551,13 +527,9 @@ func TestLightboxAssetsRemainLazy(t *testing.T) {
 		{"dist/app.css", "dist/assets/Lightbox.css", ".lightbox-toolbar"},
 	} {
 		eager, err := testBuildAsset(asset.eager)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		lazy, err := testBuildAsset(asset.lazy)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if bytes.Contains(eager, []byte(asset.marker)) {
 			t.Errorf("%s unexpectedly contains image viewer code/styles", asset.eager)
 		}
@@ -569,13 +541,9 @@ func TestLightboxAssetsRemainLazy(t *testing.T) {
 
 func TestCommitDialogRemainsLazy(t *testing.T) {
 	eager, err := testBuildAsset("dist/app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	lazy, err := testBuildAsset("dist/chunks/CommitModal.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	marker := []byte("Commit is disabled until repository status and staged files are reviewed again.")
 	if bytes.Contains(eager, marker) {
 		t.Error("dist/app.js unexpectedly contains commit dialog code")
@@ -595,13 +563,9 @@ func TestComposerActionAssetsRemainLazy(t *testing.T) {
 		{"dist/app.css", "dist/assets/MCPModal.css", ".mcp-row-menu"},
 	} {
 		eager, err := testBuildAsset(asset.eager)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		lazy, err := testBuildAsset(asset.lazy)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if bytes.Contains(eager, []byte(asset.marker)) {
 			t.Errorf("%s unexpectedly contains %q", asset.eager, asset.marker)
 		}
@@ -615,9 +579,7 @@ func TestComposerActionAssetsRemainLazy(t *testing.T) {
 // fold one back into the entry. Agent approval/ask-user prompts stay eager.
 func TestUserOpenedModalsRemainLazy(t *testing.T) {
 	eager, err := testBuildAsset("dist/app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, modal := range []struct{ chunk, marker string }{
 		{"dist/chunks/SettingsModal.js", "Show archived sessions"},
 		{"dist/chunks/RenameModal.js", "Improve title with AI"},
@@ -644,13 +606,9 @@ func TestUserOpenedModalsRemainLazy(t *testing.T) {
 
 func TestCompanionPanelViewersRemainLazy(t *testing.T) {
 	eager, err := testBuildAsset("dist/app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	lazy, err := testBuildAsset("dist/chunks/Panels.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, marker := range []string{"diff-scope-chevron", "current-plan-checklist"} {
 		if bytes.Contains(eager, []byte(marker)) {
 			t.Errorf("dist/app.js unexpectedly contains panel viewer code (%q)", marker)
@@ -663,13 +621,9 @@ func TestCompanionPanelViewersRemainLazy(t *testing.T) {
 
 func TestLiveVoiceCallRemainsLazy(t *testing.T) {
 	eager, err := testBuildAsset("dist/app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	lazy, err := testBuildAsset("dist/chunks/live.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// The WebRTC peer for live voice is only needed once a call starts, so it
 	// must stay out of the eager shell every browser downloads.
 	const marker = "oai-events"
@@ -680,9 +634,7 @@ func TestLiveVoiceCallRemainsLazy(t *testing.T) {
 		t.Error("dist/chunks/live.js is missing the live voice WebRTC peer")
 	}
 	endpoints, err := testBuildAsset("dist/chunks/live-endpoints.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	const audioMarker = "X-Term-LLM-Live-Audio-Capability"
 	if bytes.Contains(eager, []byte(audioMarker)) {
 		t.Error("dist/app.js unexpectedly contains live audio endpoint configuration")
@@ -694,9 +646,7 @@ func TestLiveVoiceCallRemainsLazy(t *testing.T) {
 
 func TestHubBundlePolicy(t *testing.T) {
 	js, err := testBuildAsset("dist/hub.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, forbidden := range []string{
 		"marked", "DOMPurify", "KaTeX", "highlight.js", "@xterm", "WebRTC",
 		"TERM_LLM_TEST", "mcp-store", "app-store", "chunks/",
@@ -721,9 +671,7 @@ func TestChatAndHubAssetVersionScopes(t *testing.T) {
 		hash := sha256.New()
 		for _, path := range entries {
 			body, _, err := readStored(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, _ = hash.Write([]byte(path))
 			_, _ = hash.Write([]byte{0})
 			_, _ = hash.Write(body)
@@ -762,9 +710,7 @@ func TestLazyChunksReuseCanonicalEntryModuleURL(t *testing.T) {
 		"dist/chunks/file-text.js",
 	} {
 		body, err := testBuildAsset(name)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		importsEntry = importsEntry || bytes.Contains(body, []byte(`../`+strings.TrimPrefix(ChatAssetManifest().EntryJS, "dist/")))
 	}
 	if !importsEntry {
@@ -847,13 +793,9 @@ func TestRenderServiceWorkerVersionsOnlyDirectShellAssets(t *testing.T) {
 
 func TestNotificationBadgeIsMonochromeAlphaPNG(t *testing.T) {
 	data, err := StaticAsset("badge-96.png")
-	if err != nil {
-		t.Fatalf("StaticAsset(badge-96.png): %v", err)
-	}
+	must.NoErr(t, err, "StaticAsset(badge-96.png)")
 	img, err := png.Decode(bytes.NewReader(data))
-	if err != nil {
-		t.Fatalf("decode badge-96.png: %v", err)
-	}
+	must.NoErr(t, err, "decode badge-96.png")
 	bounds := img.Bounds()
 	if bounds.Dx() != 96 || bounds.Dy() != 96 {
 		t.Fatalf("badge-96.png dimensions = %dx%d, want 96x96", bounds.Dx(), bounds.Dy())
@@ -897,9 +839,7 @@ func TestNotificationBadgeIsMonochromeAlphaPNG(t *testing.T) {
 
 func TestStaticAssetReturnsCopy(t *testing.T) {
 	first, err := testBuildAsset("dist/app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	second, _ := testBuildAsset("dist/app.js")
 	first[0] ^= 0xff
 	if bytes.Equal(first, second) {
@@ -914,9 +854,7 @@ func TestRenderedAssetsAreGzipReadable(t *testing.T) {
 	_, _ = writer.Write(body)
 	_ = writer.Close()
 	reader, err := gzip.NewReader(&compressed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	decoded, err := io.ReadAll(reader)
 	if err != nil || !bytes.Equal(decoded, body) {
 		t.Fatalf("gzip round trip failed: %v", err)
@@ -1009,9 +947,7 @@ func TestProxyAssetsStayStandalone(t *testing.T) {
 		}
 	}
 	js, err := StaticAsset("dist/proxy.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, marker := range []string{"preact", "DOMPurify", "KaTeX", "@xterm", "chunks/", "sourceMappingURL"} {
 		if bytes.Contains(js, []byte(marker)) {
 			t.Errorf("proxy contains dependency marker %q", marker)

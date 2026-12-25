@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/cache"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestEffectiveOpenCodeGoInputLimitPrefersExplicitInput(t *testing.T) {
@@ -69,7 +70,7 @@ func TestOpenCodeGoGeminiBaseURLTranslation(t *testing.T) {
 	if got := openCodeGoGeminiBaseURL("https://gateway.example.com/v1/"); got != "https://gateway.example.com/v1" {
 		t.Fatalf("custom base = %q, want unchanged", got)
 	}
-	provider := NewOpenCodeGoProvider("test-key", "gemini-model")
+	provider := NewOpenCodeGoProviderWithBaseURL("test-key", "gemini-model", "")
 	if want := opencodeGoInferenceBaseURL + "/models"; provider.gemini.BaseURL() != want {
 		t.Fatalf("default Gemini baseURL = %q, want %q", provider.gemini.BaseURL(), want)
 	}
@@ -88,9 +89,7 @@ func TestOpenCodeGoGeminiThinkingWithTools(t *testing.T) {
 	}))
 	request := recorder.lastInferenceRequest(t)
 	var body map[string]any
-	if err := json.Unmarshal(request.Body, &body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(request.Body, &body))
 	generation, _ := body["generationConfig"].(map[string]any)
 	thinking, _ := generation["thinkingConfig"].(map[string]any)
 	if thinking["thinkingLevel"] != "HIGH" {
@@ -118,9 +117,7 @@ func TestOpenCodeGoGeminiSendsThinkingBudgetForBudgetModels(t *testing.T) {
 	drainOpenCodeGoStream(t, mustOpenCodeGoStream(t, provider, Request{Messages: []Message{UserText("hello")}}))
 	request := recorder.lastRequestForPath(t, "/models/gemini-budget:streamGenerateContent")
 	var body map[string]any
-	if err := json.Unmarshal(request.Body, &body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(request.Body, &body))
 	generation, _ := body["generationConfig"].(map[string]any)
 	thinking, _ := generation["thinkingConfig"].(map[string]any)
 	if thinking["thinkingBudget"] != float64(1234) {
@@ -161,9 +158,7 @@ func TestOpenCodeGoGeminiRefusesRedirects(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == EventError {
 			sawError = true
 		}
@@ -238,9 +233,7 @@ func TestOpenCodeGoFreshEmptyCacheTriggersRefresh(t *testing.T) {
 	server, recorder := newOpenCodeGoTestServer(t)
 	defer server.Close()
 	provider := newOpenCodeGoProvider("test-key", "chat-model", server.URL, server.URL+"/catalog", server.Client())
-	if err := cache.WriteModelCache(provider.catalog.cacheKey, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cache.WriteModelCache(provider.catalog.cacheKey, nil))
 	models, err := provider.ListModels(context.Background())
 	if err != nil || len(models) == 0 {
 		t.Fatalf("ListModels = %d, %v; want refreshed models", len(models), err)
@@ -276,9 +269,7 @@ func TestOpenCodeGoCatalogFailureUsesAvailabilityThenStaleMetadata(t *testing.T)
 	drainOpenCodeGoStream(t, mustOpenCodeGoStream(t, qwenFallback, Request{Messages: []Message{UserText("hello")}}))
 	qwenRequest := recorder.lastInferenceRequest(t)
 	var qwenBody map[string]any
-	if err := json.Unmarshal(qwenRequest.Body, &qwenBody); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(qwenRequest.Body, &qwenBody))
 	if qwenBody["model"] != "qwen3.8-max" {
 		t.Fatalf("availability-only natural model ID = %#v, want qwen3.8-max", qwenBody["model"])
 	}
@@ -290,26 +281,18 @@ func TestOpenCodeGoCatalogFailureUsesAvailabilityThenStaleMetadata(t *testing.T)
 	fallbackProvider.catalog.lastAttempt = time.Now().Add(-time.Hour)
 	fallbackProvider.catalog.mu.Unlock()
 	completeProvider := newOpenCodeGoProvider("test-key", "messages-model", server.URL, server.URL+"/catalog", server.Client())
-	if _, err := completeProvider.ListModels(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(completeProvider.ListModels(context.Background())))
 	completeProvider.catalog.mu.Lock()
 	completeProvider.catalog.fetchedAt = time.Now().Add(-time.Hour)
 	completeProvider.catalog.mu.Unlock()
 	cachePath := filepath.Join(cacheHome, "term-llm", completeProvider.catalog.cacheKey+"-models.json")
 	data, err := os.ReadFile(cachePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var disk map[string]any
-	if err := json.Unmarshal(data, &disk); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(data, &disk))
 	disk["fetched_at"] = time.Now().Add(-time.Hour).Format(time.RFC3339Nano)
 	data, _ = json.Marshal(disk)
-	if err := os.WriteFile(cachePath, data, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(cachePath, data, 0o644))
 	recorder.setCatalogFailure(true)
 	drainOpenCodeGoStream(t, mustOpenCodeGoStream(t, completeProvider, Request{Messages: []Message{UserText("hello")}}))
 	if got := recorder.lastInferenceRequest(t).Path; got != "/v1/messages" {
@@ -330,9 +313,7 @@ func TestOpenCodeGoCatalogFailureStripsEffortSuffix(t *testing.T) {
 		t.Fatalf("fallback path = %q, want chat completions", request.Path)
 	}
 	var body map[string]any
-	if err := json.Unmarshal(request.Body, &body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(request.Body, &body))
 	if body["model"] != "responses-model" {
 		t.Fatalf("fallback model = %#v, want responses-model", body["model"])
 	}
@@ -354,18 +335,14 @@ func TestOpenCodeGoListModelsReturnsDefensiveCopies(t *testing.T) {
 	defer server.Close()
 	provider := newOpenCodeGoProvider("test-key", "qwen3.8-max", server.URL, server.URL+"/catalog", server.Client())
 	models, err := provider.ListModels(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for i := range models {
 		if models[i].ID == "qwen3.8-max" {
 			models[i].ReasoningEfforts[0] = "mutated"
 		}
 	}
 	models, err = provider.ListModels(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, model := range models {
 		if model.ID == "qwen3.8-max" && strings.Join(model.ReasoningEfforts, ",") != "high,max" {
 			t.Fatalf("cached reasoning efforts were mutated: %v", model.ReasoningEfforts)
@@ -416,9 +393,7 @@ func TestOpenCodeGoRoutesProtocolsAuthLimitsAndDeprecatedModel(t *testing.T) {
 				t.Fatalf("%s = %q, want %q", tc.wantHeader, request.Header.Get(tc.wantHeader), tc.wantValue)
 			}
 			var body map[string]any
-			if err := json.Unmarshal(request.Body, &body); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(request.Body, &body))
 			if tc.maxOutput == 0 {
 				if _, exists := body["max_output_tokens"]; tc.wantPath == "/responses" && exists {
 					t.Fatalf("unset max_output_tokens was expanded: %#v", body)
@@ -491,9 +466,7 @@ func TestOpenCodeGoToolCallsAllProtocols(t *testing.T) {
 				if err == io.EOF {
 					break
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if event.Type == EventToolCall && event.Tool != nil {
 					call = event.Tool
 				}
@@ -559,9 +532,7 @@ func TestOpenCodeGoCatalogSendsAttributionHeadersToLiveEndpointOnly(t *testing.T
 	server, recorder := newOpenCodeGoTestServer(t)
 	defer server.Close()
 	provider := newOpenCodeGoProvider("test-key", "chat-model", server.URL, server.URL+"/catalog", server.Client())
-	if _, err := provider.ListModels(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(provider.ListModels(context.Background())))
 	live := recorder.lastRequestForPath(t, "/models")
 	if got := live.Header.Get(openCodeGoClientHeader); got != openCodeGoClientID {
 		t.Fatalf("live catalog %s = %q, want %q", openCodeGoClientHeader, got, openCodeGoClientID)
@@ -579,9 +550,7 @@ func TestOpenCodeGoCatalogSendsAttributionHeadersToLiveEndpointOnly(t *testing.T
 
 	// Model listing is public, but the live endpoint is still OpenCode's API.
 	unauthenticated := newOpenCodeGoProvider("", "chat-model", server.URL, server.URL+"/catalog", server.Client())
-	if _, err := unauthenticated.ListModels(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(unauthenticated.ListModels(context.Background())))
 	publicLive := recorder.lastRequestForPath(t, "/models")
 	if got := publicLive.Header.Get("Authorization"); got != "" {
 		t.Fatalf("unauthenticated live catalog Authorization = %q, want unset", got)
@@ -597,9 +566,7 @@ func TestOpenCodeGoCatalogSendsAttributionHeadersToLiveEndpointOnly(t *testing.T
 func mustOpenCodeGoStream(t *testing.T, provider *OpenCodeGoProvider, req Request) Stream {
 	t.Helper()
 	stream, err := provider.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	return stream
 }
 
@@ -611,9 +578,7 @@ func drainOpenCodeGoStream(t *testing.T, stream Stream) {
 		if err == io.EOF {
 			return
 		}
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 	}
 }
 
@@ -750,9 +715,7 @@ func TestOpenCodeGoConfiguredHeadersAreScopedToDataPlaneAndCatalogIdentity(t *te
 	defer server.Close()
 	newProvider := func(tenant string) *OpenCodeGoProvider {
 		p := newOpenCodeGoProvider("test-key", "chat-model", server.URL, server.URL+"/catalog", server.Client())
-		if err := p.SetConfiguredHeaders(map[string]string{"X-Gateway": tenant, "X-Opencode-Client": "fake", "X-Opencode-Session": "fake", "Authorization": "fake", "X-Api-Key": "fake", "X-Goog-Api-Key": "fake"}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, p.SetConfiguredHeaders(map[string]string{"X-Gateway": tenant, "X-Opencode-Client": "fake", "X-Opencode-Session": "fake", "Authorization": "fake", "X-Api-Key": "fake", "X-Goog-Api-Key": "fake"}))
 		return p
 	}
 	p := newProvider("first")
@@ -773,9 +736,7 @@ func TestOpenCodeGoConfiguredHeadersAreScopedToDataPlaneAndCatalogIdentity(t *te
 	if other.catalog.cacheKey == p.catalog.cacheKey {
 		t.Fatal("two gateway tenants shared a catalog key")
 	}
-	if _, err := other.ListModels(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(other.ListModels(context.Background())))
 	if r := recorder.lastRequestForPath(t, "/models"); r.Header.Get("X-Gateway") != "second" {
 		t.Error("second tenant reused the first tenant's catalog")
 	}
@@ -790,15 +751,11 @@ func TestOpenCodeGoDoesNotPublishUnscopedCatalogOnConstruction(t *testing.T) {
 		openCodeGoCatalogs.Unlock()
 	})
 	const publicKey = "public-fixture"
-	if err := writeCachedOpenCodeGoModels(openCodeGoCatalogScope(publicKey, opencodeGoBaseURL), []opencodeGoModel{{ModelInfo: ModelInfo{ID: "public-model"}}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, writeCachedOpenCodeGoModels(openCodeGoCatalogScope(publicKey, opencodeGoBaseURL), []opencodeGoModel{{ModelInfo: ModelInfo{ID: "public-model"}}}))
 	public := primeOpenCodeGoCatalogScope(publicKey, opencodeGoBaseURL)
-	p := NewOpenCodeGoProvider("fresh-private-key", "chat-model")
-	if err := p.SetConfiguredHeaders(map[string]string{"X-Gateway": "private"}); err != nil {
-		t.Fatal(err)
-	}
-	NewOpenCodeGoProvider("no-headers-but-empty", "chat-model")
+	p := NewOpenCodeGoProviderWithBaseURL("fresh-private-key", "chat-model", "")
+	must.NoErr(t, p.SetConfiguredHeaders(map[string]string{"X-Gateway": "private"}))
+	NewOpenCodeGoProviderWithBaseURL("no-headers-but-empty", "chat-model", "")
 	p.catalog.publishPublic(p.baseURL) // Even successful configured loads cannot publish.
 	if latestOpenCodeGoCatalog() != public {
 		t.Fatal("an empty or configured scope displaced the native catalog")

@@ -11,6 +11,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/testutil/mediafixture"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func assertTelegramRejectsFIFO(t *testing.T, fifo string, p *telegramPresentation, media core.MediaArtifact) {
@@ -48,9 +49,7 @@ func TestTelegramRejectsFIFOBeforeOpen(t *testing.T) {
 
 func TestTelegramFallbackRejectsFIFO(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "recording.mp3")
-	if err := os.WriteFile(path, mediafixture.MP3(), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, mediafixture.MP3(), 0600))
 	var replaceErr error
 	bot := &mediaBotSender{
 		fakeBotSender: &fakeBotSender{}, failNative: true,
@@ -63,9 +62,7 @@ func TestTelegramFallbackRejectsFIFO(t *testing.T) {
 	}
 	p := &telegramPresentation{bot: bot}
 	assertTelegramRejectsFIFO(t, path, p, core.MediaArtifact{SourcePath: path, MediaType: "audio/mpeg"})
-	if replaceErr != nil {
-		t.Fatal(replaceErr)
-	}
+	must.NoErr(t, replaceErr)
 	if len(bot.uploads) != 1 {
 		t.Fatalf("uploads=%d want only native attempt", len(bot.uploads))
 	}

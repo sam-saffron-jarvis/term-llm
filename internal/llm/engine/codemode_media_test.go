@@ -15,19 +15,16 @@ import (
 	"github.com/term-llm/term-llm/internal/codemode"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCodeModeImagesExplicitBoundedAndCellScoped(t *testing.T) {
 	var buffer bytes.Buffer
-	if err := png.Encode(&buffer, image.NewRGBA(image.Rect(0, 0, 2, 3))); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, png.Encode(&buffer, image.NewRGBA(image.Rect(0, 0, 2, 3))))
 	e := newCodeEngine()
 	cell := admitTestCell(t, e)
 	handle, err := cell.saveImage(base64.StdEncoding.EncodeToString(buffer.Bytes()), "image/png")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	value, _ := json.Marshal(map[string]any{"type": "image", "handle": handle})
 	part, err := cell.Image(value)
 	if err != nil || part.ImageData.Width != 2 || part.ImageData.Height != 3 {
@@ -41,9 +38,7 @@ func TestCodeModeImagesExplicitBoundedAndCellScoped(t *testing.T) {
 	}
 	cell.Close()
 	second, err := e.admitCodeCell(context.Background(), "second", corestream.Sender{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer second.Close()
 	if _, err = second.Image(value); err == nil {
 		t.Fatal("cross-cell handle accepted")
@@ -81,11 +76,9 @@ func TestCodeModeMediaEmissionsAndPrivacy(t *testing.T) {
 			t.Cleanup(e.CloseCodeMode)
 			artifact := testCodeMedia()
 			url := core.CodeModeMediaURLPrefix + artifact.Reference
-			if err := e.RegisterTool(codeTestTool{name: "show_media", run: func(context.Context, json.RawMessage) (core.ToolOutput, error) {
+			must.NoErr(t, e.RegisterTool(codeTestTool{name: "show_media", run: func(context.Context, json.RawMessage) (core.ToolOutput, error) {
 				return core.ToolOutput{Content: "ready\n" + url, Media: []core.MediaArtifact{artifact}}, nil
-			}}); err != nil {
-				t.Fatal(err)
-			}
+			}}))
 			ctx := asyncCodeContext("media", "outer")
 			ch := make(chan core.Event, 64)
 			result, err := e.codeModeSessions.exec(ctx, `const r = await tools.show_media({}); `+tc.code, "", 3*time.Second, 0, corestream.NewSender(ctx, ch))
@@ -130,15 +123,11 @@ func TestCodeModeMediaWaitPagination(t *testing.T) {
 	t.Cleanup(e.CloseCodeMode)
 	artifact := testCodeMedia()
 	url := core.CodeModeMediaURLPrefix + artifact.Reference
-	if err := e.RegisterTool(codeTestTool{name: "show_media", run: func(context.Context, json.RawMessage) (core.ToolOutput, error) {
+	must.NoErr(t, e.RegisterTool(codeTestTool{name: "show_media", run: func(context.Context, json.RawMessage) (core.ToolOutput, error) {
 		return core.ToolOutput{Content: url, Media: []core.MediaArtifact{artifact}}, nil
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	}}))
 	started, release := make(chan struct{}, 1), make(chan struct{})
-	if err := e.RegisterTool(codeModeBlockingTool(started, release)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.RegisterTool(codeModeBlockingTool(started, release)))
 	ctx := asyncCodeContext("tiny-pages", "spawn")
 	first, err := e.ExecCodeMode(ctx, `const r = await tools.show_media({}); text('abc ' + r.text); await tools.hold({}); return 'done';`, 3*time.Second, 5)
 	if err != nil || first.Status != "running" || partsText(first) != "abc " || len(first.Media) != 0 || !first.HasMoreOutput || !first.OutputLimited {

@@ -15,6 +15,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/extensions"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestExtensionDatabaseLifecycle(t *testing.T) {
@@ -26,12 +28,8 @@ func TestExtensionDatabaseLifecycle(t *testing.T) {
 	write := func(name, body string) {
 		t.Helper()
 		p := filepath.Join(root, "dracula", name)
-		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(body), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(filepath.Dir(p), 0700))
+		must.NoErr(t, os.WriteFile(p, []byte(body), 0600))
 	}
 	write("extension.yaml", "title: Dracula\nformat_version: 1\njs: main.js\ndatabase: true\n")
 	write("database/migrations/001_create.sql", `CREATE TABLE data(k TEXT PRIMARY KEY,v TEXT NOT NULL)`)
@@ -46,9 +44,7 @@ func TestExtensionDatabaseLifecycle(t *testing.T) {
 	write("database/queries.sql", program)
 	reload := func() string {
 		t.Helper()
-		if err := e.reload(); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, e.reload())
 		return e.manager.Status().Generation
 	}
 	approve := func() string {
@@ -63,9 +59,7 @@ func TestExtensionDatabaseLifecycle(t *testing.T) {
 		t.Fatalf("approval/rescan created a database: %v", err)
 	}
 	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	s := &serveServer{extensions: e, cfg: serveServerConfig{requireAuth: true, token: "test"}}
 	mux := http.NewServeMux()
@@ -75,8 +69,7 @@ func TestExtensionDatabaseLifecycle(t *testing.T) {
 		r := httptest.NewRequestWithContext(ctx, "POST", "/admin/extensions/db", strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Authorization", "Bearer test")
-		w := httptest.NewRecorder()
-		mux.ServeHTTP(w, r)
+		w := webtest.Serve(mux.ServeHTTP, r)
 		if w.Code != want || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
 			t.Fatalf("want %d got %d %s headers=%v", want, w.Code, w.Body, w.Header())
 		}
@@ -121,9 +114,7 @@ func TestExtensionDatabaseLifecycle(t *testing.T) {
 	broker := s.ensureEventBroker()
 	defer broker.Close()
 	sub, err := broker.Subscribe(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	put := fmt.Sprintf(`{"id":"dracula","generation":%q,"kind":"execute","name":"put","params":{"key":"book","value":"review"}}`, generation)
 	got := call(put, 200)
 	written := stamp(got)
@@ -174,21 +165,15 @@ func TestExtensionDatabaseLifecycle(t *testing.T) {
 	call(list(), 409)
 	generation = next
 	check()
-	if err := e.save([]string{}, e.manager.Status().ConfigRevision); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.save([]string{}, e.manager.Status().ConfigRevision))
 	call(list(), 409)
-	if err := e.save([]string{"dracula"}, e.manager.Status().ConfigRevision); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.save([]string{"dracula"}, e.manager.Status().ConfigRevision))
 	check()
 
 	// Same extension, directory and data home; a different session store must
 	// see a new database. Reopening the original store restores its own rows.
 	other, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer other.Close()
 	e.closeDatabases()
 	s.store = other

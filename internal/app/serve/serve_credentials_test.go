@@ -13,21 +13,18 @@ import (
 	appnotify "github.com/term-llm/term-llm/internal/app/notify"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestCompletionPushCredentialFailureDoesNotMarkStale(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	sub, err := store.UpsertPushSubscription(ctx, &session.PushSubscription{
 		Endpoint: "https://push.example.test/one", KeyP256DH: "key", KeyAuth: "auth", VAPIDKeyID: appnotify.WebPushKeyID("public-key"),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	path := filepath.Join(t.TempDir(), "public-key")
 	cfg := &config.Config{}
 	cfg.Serve.WebPush.VAPIDPublicKey = "file://" + path
@@ -35,18 +32,13 @@ func TestCompletionPushCredentialFailureDoesNotMarkStale(t *testing.T) {
 	if _, err := srv.validateCompletionPushTarget(ctx, sub.ID); err == nil {
 		t.Fatal("expected missing key error")
 	}
-	rec := httptest.NewRecorder()
-	srv.handlePushSubscribe(rec, httptest.NewRequest(http.MethodPost, "/v1/push/subscribe", strings.NewReader(`{}`)))
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("subscribe with unavailable key = %d", rec.Code)
-	}
+	rec := webtest.Serve(srv.handlePushSubscribe, httptest.NewRequest(http.MethodPost, "/v1/push/subscribe", strings.NewReader(`{}`)))
+	webtest.Status(t, rec, http.StatusServiceUnavailable, "subscribe with unavailable key")
 	stored, err := store.GetPushSubscription(ctx, sub.ID)
 	if err != nil || stored.Status != "active" {
 		t.Fatalf("resolution failure mutated subscription: %#v, %v", stored, err)
 	}
-	if err := os.WriteFile(path, []byte("public-key"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("public-key"), 0o600))
 	if id, err := srv.validateCompletionPushTarget(ctx, sub.ID); err != nil || id != sub.ID {
 		t.Fatalf("retry = %q, %v", id, err)
 	}
@@ -68,9 +60,7 @@ func TestRenderIndexHTMLRetriesCredentialFailure(t *testing.T) {
 	if html := string(srv.renderIndexHTML()); strings.Contains(html, "TERM_LLM_VAPID_PUBLIC_KEY") {
 		t.Fatal("failed resolution injected a VAPID key")
 	}
-	if err := os.WriteFile(path, []byte("public-key"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("public-key"), 0o600))
 	html := srv.renderIndexHTML()
 	if !strings.Contains(string(html), `TERM_LLM_VAPID_PUBLIC_KEY="public-key"`) {
 		t.Fatal("successful retry did not inject VAPID key")
@@ -84,22 +74,14 @@ func TestRenderIndexHTMLRetriesCredentialFailure(t *testing.T) {
 func TestCompletionPushEmptyKeysLeaveOutboxPending(t *testing.T) {
 	for _, emptyKey := range []string{"public", "private"} {
 		t.Run(emptyKey, func(t *testing.T) {
-			store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			store := sessiontest.New(t)
 			ctx := context.Background()
 			sub, err := store.UpsertPushSubscription(ctx, &session.PushSubscription{
 				Endpoint: "https://push.example.test/one", KeyP256DH: "key", KeyAuth: "auth", VAPIDKeyID: appnotify.WebPushKeyID("public-key"),
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			path := filepath.Join(t.TempDir(), "empty")
-			if err := os.WriteFile(path, nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, nil, 0o600))
 			cfg := &config.Config{}
 			cfg.Serve.WebPush.VAPIDPublicKey = "public-key"
 			cfg.Serve.WebPush.VAPIDPrivateKey = "private-key"

@@ -5,20 +5,18 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestPorcelainRenameAndPartialStaging(t *testing.T) {
 	t.Parallel()
 	r := repoTest(t)
 	newPath := "renamed file.txt"
-	if err := os.Rename(filepath.Join(r.root, "base.txt"), filepath.Join(r.root, newPath)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Rename(filepath.Join(r.root, "base.txt"), filepath.Join(r.root, newPath)))
 	gitTest(t, r.root, "add", "-A")
 	state, err := r.Inspect(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(state.Staged) != 1 || state.Staged[0].Kind != ChangeRenamed || state.Staged[0].OldPath != "base.txt" || state.Staged[0].Path != newPath {
 		t.Fatalf("rename state = %+v", state.Staged)
 	}
@@ -26,9 +24,7 @@ func TestPorcelainRenameAndPartialStaging(t *testing.T) {
 	gitTest(t, r.root, "add", "--", newPath)
 	writeTest(t, r.root, newPath, "working\n")
 	state, err = r.Inspect(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	partialStaged := false
 	for _, change := range state.Staged {
 		if change.Path == newPath && change.PartiallyStaged {
@@ -46,9 +42,7 @@ func TestLinkedWorktreeIdentityAndOperationState(t *testing.T) {
 	linked := filepath.Join(t.TempDir(), "linked")
 	gitTest(t, main.root, "worktree", "add", "-q", "-b", "linked-test", linked)
 	linkedRepo, err := Open(context.Background(), linked)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if linkedRepo.CheckoutRoot() == main.CheckoutRoot() || linkedRepo.CheckoutID() == main.CheckoutID() {
 		t.Fatalf("linked checkout identity collapsed to main: main=%s linked=%s", main.CheckoutRoot(), linkedRepo.CheckoutRoot())
 	}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestDelegatedSearchDoesNotFollowRedirects(t *testing.T) {
@@ -34,9 +35,7 @@ func TestDelegatedSearchDoesNotFollowRedirects(t *testing.T) {
 				w.WriteHeader(http.StatusTemporaryRedirect)
 			}))
 			defer server.Close()
-			if err := proxyclient.Register([]proxyclient.Binding{{Root: server.URL + "/search", Token: token}}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: server.URL + "/search", Token: token}}))
 			cfg := &config.Config{Search: config.SearchConfig{
 				Provider: tc.provider,
 				Brave:    config.SearchBraveConfig{APIKey: token, BaseURL: server.URL + "/search"},
@@ -44,9 +43,7 @@ func TestDelegatedSearchDoesNotFollowRedirects(t *testing.T) {
 				Sofya:    config.SearchSofyaConfig{APIKey: token, BaseURL: server.URL + "/search"},
 			}}
 			backend, err := NewSearcher(cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if _, err := backend.Search(context.Background(), "search term", 2); err == nil || first.Load() == 0 {
 				t.Fatalf("expected a rejected redirect: err=%v, requests=%d", err, first.Load())
 			}

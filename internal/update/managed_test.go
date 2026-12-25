@@ -5,21 +5,19 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func writeManagedMarker(t *testing.T, executable, content string) {
 	t.Helper()
-	if err := os.WriteFile(executable+ManagedMarkerSuffix, []byte(content), 0o644); err != nil {
-		t.Fatalf("write marker: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(executable+ManagedMarkerSuffix, []byte(content), 0o644), "write marker")
 }
 
 func TestManagedUpgradeRefusalBlocksMarkerOwner(t *testing.T) {
 	dir := t.TempDir()
 	executable := filepath.Join(dir, "term-llm")
-	if err := os.WriteFile(executable, []byte("binary"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(executable, []byte("binary"), 0o755))
 	writeManagedMarker(t, executable,
 		`{"schema_version":1,"owner":"term-llm macOS companion","update_hint":"Update it from the app."}`)
 
@@ -39,14 +37,10 @@ func TestManagedUpgradeRefusalBlocksMarkerOwner(t *testing.T) {
 func TestManagedUpgradeRefusalResolvesSymlink(t *testing.T) {
 	dir := t.TempDir()
 	executable := filepath.Join(dir, "term-llm")
-	if err := os.WriteFile(executable, []byte("binary"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(executable, []byte("binary"), 0o755))
 	writeManagedMarker(t, executable, `{"schema_version":1,"owner":"app installer"}`)
 	link := filepath.Join(dir, "link")
-	if err := os.Symlink(executable, link); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Symlink(executable, link))
 	if err := managedUpgradeRefusal(link); err == nil {
 		t.Fatal("a symlink to a managed binary must still refuse self-upgrade")
 	}
@@ -55,20 +49,14 @@ func TestManagedUpgradeRefusalResolvesSymlink(t *testing.T) {
 func TestManagedUpgradeRefusalAllowsUnmanagedBinary(t *testing.T) {
 	dir := t.TempDir()
 	executable := filepath.Join(dir, "term-llm")
-	if err := os.WriteFile(executable, []byte("binary"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := managedUpgradeRefusal(executable); err != nil {
-		t.Fatalf("unmanaged binary should be upgradable: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(executable, []byte("binary"), 0o755))
+	must.NoErr(t, managedUpgradeRefusal(executable), "unmanaged binary should be upgradable")
 }
 
 func TestManagedUpgradeRefusalStillBlocksUnreadableMarker(t *testing.T) {
 	dir := t.TempDir()
 	executable := filepath.Join(dir, "term-llm")
-	if err := os.WriteFile(executable, []byte("binary"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(executable, []byte("binary"), 0o755))
 	writeManagedMarker(t, executable, "not json")
 	err := managedUpgradeRefusal(executable)
 	if err == nil {

@@ -1,7 +1,6 @@
 package peerbroker
 
 import (
-	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,7 +8,6 @@ import (
 )
 
 const (
-	APIVersion    = "v2"
 	WSSubprotocol = "peerbroker.v2"
 )
 
@@ -285,11 +283,4 @@ type invitationRequest struct {
 type errorResponse struct {
 	Error   string `json:"error"`
 	Message string `json:"message,omitempty"`
-}
-
-func validatePublicKey(key ed25519.PublicKey) error {
-	if len(key) != ed25519.PublicKeySize {
-		return errors.New("peerbroker: Ed25519 public key must be 32 bytes")
-	}
-	return nil
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -35,9 +36,7 @@ func TestChatOverlayLaunchAutoSelectAndSessionSwitchCatalogue(t *testing.T) {
 
 	mcptest.WriteConfig(t, map[string]mcp.ServerConfig{"global_srv": {URL: endpoint.URL}})
 	root := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
-	if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte("default_provider: debug\nproviders: {debug: {model: fast}}\nsessions: {enabled: true}\nskills: {enabled: false}\nchat: {terminal_title: off}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "config.yaml"), []byte("default_provider: debug\nproviders: {debug: {model: fast}}\nsessions: {enabled: true}\nskills: {enabled: false}\nchat: {terminal_title: off}\n"), 0o600))
 
 	overlayPath := filepath.Join(t.TempDir(), ".mcp.json")
 	data, err := json.Marshal(map[string]any{
@@ -45,18 +44,12 @@ func TestChatOverlayLaunchAutoSelectAndSessionSwitchCatalogue(t *testing.T) {
 			"ov_srv": {URL: endpoint.URL},
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(overlayPath, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.WriteFile(overlayPath, data, 0o600))
 
 	dbPath := filepath.Join(t.TempDir(), "sessions.db")
 	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	otherSess := &session.Session{
 		ID:          session.NewID(),
 		Provider:    "debug",
@@ -65,9 +58,7 @@ func TestChatOverlayLaunchAutoSelectAndSessionSwitchCatalogue(t *testing.T) {
 		Mode:        session.ModeChat,
 		MCP:         "global_srv",
 	}
-	if err := store.Create(context.Background(), otherSess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), otherSess))
 	store.Close()
 
 	r := testInvocation()
@@ -90,9 +81,7 @@ func TestChatOverlayLaunchAutoSelectAndSessionSwitchCatalogue(t *testing.T) {
 
 	// Launch session: overlay server is auto-selected, but not persisted to session.
 	rt1, err := r.buildChatSessionRuntime(context.Background(), chatSessionLaunch{}, nil)
-	if err != nil {
-		t.Fatalf("launch buildChatSessionRuntime: %v", err)
-	}
+	must.NoErr(t, err, "launch buildChatSessionRuntime")
 	defer rt1.cleanupResources()
 	if got := loadedManager.EnabledServers(); !reflect.DeepEqual(got, []string{"ov_srv"}) {
 		t.Fatalf("launch EnabledServers = %v, want [ov_srv]", got)
@@ -104,9 +93,7 @@ func TestChatOverlayLaunchAutoSelectAndSessionSwitchCatalogue(t *testing.T) {
 		resumeID:              otherSess.ID,
 		skipOverlayAutoSelect: true,
 	}, nil)
-	if err != nil {
-		t.Fatalf("switch buildChatSessionRuntime: %v", err)
-	}
+	must.NoErr(t, err, "switch buildChatSessionRuntime")
 	defer rt2.cleanupResources()
 	if got := loadedManager.AvailableServers(); !reflect.DeepEqual(got, []string{"global_srv", "ov_srv"}) {
 		t.Fatalf("switched AvailableServers = %v, want [global_srv ov_srv]", got)
@@ -118,13 +105,9 @@ func TestChatOverlayLaunchAutoSelectAndSessionSwitchCatalogue(t *testing.T) {
 	// Fresh /new or /clear switch: the TUI stores the session without overlay
 	// names and carries the active overlay servers, which start again.
 	store, err = session.NewSQLiteStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	freshSess := &session.Session{ID: session.NewID(), Provider: "debug", ProviderKey: "debug", Model: "fast", Mode: session.ModeChat}
-	if err := store.Create(context.Background(), freshSess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), freshSess))
 	store.Close()
 	rt3, err := r.buildChatSessionRuntime(context.Background(), chatSessionLaunch{
 		resumeRequested:       true,
@@ -132,17 +115,13 @@ func TestChatOverlayLaunchAutoSelectAndSessionSwitchCatalogue(t *testing.T) {
 		skipOverlayAutoSelect: true,
 		carryOverlayMCP:       []string{"ov_srv"},
 	}, nil)
-	if err != nil {
-		t.Fatalf("fresh switch buildChatSessionRuntime: %v", err)
-	}
+	must.NoErr(t, err, "fresh switch buildChatSessionRuntime")
 	defer rt3.cleanupResources()
 	if got := loadedManager.EnabledServers(); !reflect.DeepEqual(got, []string{"ov_srv"}) {
 		t.Fatalf("fresh switch EnabledServers = %v, want [ov_srv]", got)
 	}
 	stored, err := rt3.store.Get(context.Background(), freshSess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if stored.MCP != "" {
 		t.Fatalf("fresh switch stored MCP = %q, want empty (overlay never persisted)", stored.MCP)
 	}

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const familyProxyToken = "test-token-for-proxy-families"
@@ -48,9 +49,7 @@ func loadFamilyProxy(t *testing.T, payload proxyDiscoveryPayload, proxyExtra, lo
 	t.Setenv("XDG_CONFIG_HOME", home)
 	writeTestConfig(t, home, "proxy:\n  url: "+srv.URL+"\n  token: "+familyProxyToken+"\n"+proxyExtra+local)
 	cfg, err := LoadWithoutCredentials()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return cfg, srv.URL
 }
 
@@ -97,14 +96,10 @@ func TestProxyExaParentBindsBothProfilesAndFailsClosed(t *testing.T) {
 			}
 			for _, endpoint := range []string{cfg.Search.Exa.BaseURL + "/search", cfg.Search.ExaMCP.URL} {
 				req, err := http.NewRequestWithContext(context.Background(), "POST", endpoint, nil)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				req.Header.Set("x-api-key", cfg.Search.Exa.APIKey)
 				resp, err := proxyclient.Do(nil, req)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				resp.Body.Close()
 				if resp.StatusCode != http.StatusForbidden {
 					t.Fatalf("status = %d", resp.StatusCode)

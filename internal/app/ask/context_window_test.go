@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Run the actual Ask writer. For restore cases seed a known-good row directly
@@ -39,30 +40,20 @@ func TestAskReportedContextAcrossReopen(t *testing.T) {
 			t.Setenv("XDG_DATA_HOME", t.TempDir())
 			t.Chdir(t.TempDir())
 			dir := filepath.Join(home, "term-llm")
-			if err := os.MkdirAll(dir, 0700); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(dir, 0700))
 			db := session.Config{Enabled: true, Path: seedAskSessionDB(t, filepath.Join(t.TempDir(), "sessions.db"))}
 			yaml := fmt.Sprintf("default_provider: %s\nproviders: {%s: {model: %q}}\nsessions: {enabled: true, path: %q}\nskills: {enabled: false}\n", tc.provider, tc.provider, tc.model, db.Path)
-			if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yaml), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yaml), 0600))
 			opts := Options{Text: true, Porcelain: true, MaxTurns: 5}
 			if tc.resume {
 				store, err := session.NewSQLiteStore(db)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				meta := &session.Session{ID: session.NewID(), Mode: session.ModeAsk, Provider: "mock (" + tc.savedModel + ")", Model: tc.savedModel, LastTotalTokens: oldUsed, LastContextWindow: oldWindow}
 				if tc.provider == "claude-bin" {
 					meta.Provider, meta.ProviderKey = "Claude CLI (sonnet)", tc.provider
 				}
-				if err := store.Create(t.Context(), meta); err != nil {
-					t.Fatal(err)
-				}
-				if err := store.Close(); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.Create(t.Context(), meta))
+				must.NoErr(t, store.Close())
 				opts.Resume = meta.ID
 				opts.Changed.Resume = true
 			}
@@ -79,9 +70,7 @@ func TestAskReportedContextAcrossReopen(t *testing.T) {
 				t.Fatalf("Ask: %v\n%s", err, &output)
 			}
 			store, err := session.NewSQLiteStore(db)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer store.Close()
 			got, err := store.GetCurrent(t.Context())
 			if err != nil || got == nil {

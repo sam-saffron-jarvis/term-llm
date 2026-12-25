@@ -45,7 +45,7 @@ func TestShowsCacheKeepalive(t *testing.T) {
 			t.Errorf("item %s starts at %q", item.ID, first)
 		}
 	}
-	if m := New([]session.Message{system}, 60, 12, ui.DefaultStyles()); strings.Contains(strings.Join(m.contentLines, ""), keepaliveTitle) {
+	if m := NewWithConfig([]session.Message{system}, 60, 12, ui.DefaultStyles(), nil, nil); strings.Contains(strings.Join(m.contentLines, ""), keepaliveTitle) {
 		t.Error("shows an empty section")
 	}
 }

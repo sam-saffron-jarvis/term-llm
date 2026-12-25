@@ -8,6 +8,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAuthorCanaryNeverReachesProvider(t *testing.T) {
@@ -25,9 +26,7 @@ func TestAuthorCanaryNeverReachesProvider(t *testing.T) {
 			}
 			if compaction {
 				result, err := (CompactionEnv{}).Compact(context.Background(), p, "mock", "", messages, DefaultCompactionConfig())
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				messages = result.NewMessages
 			}
 			guidance := core.UserText("additional guidance")
@@ -37,9 +36,7 @@ func TestAuthorCanaryNeverReachesProvider(t *testing.T) {
 			registry.Register(&steeringTool{name: "inject", fn: func() { e.QueueSteering(QueuedSteering{ID: "steer", Message: guidance}) }})
 			e.tools = registry
 			stream, err := e.Stream(context.Background(), core.Request{Messages: messages, Tools: []core.ToolSpec{{Name: "inject"}}, MaxTurns: 3})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			drainStream(t, stream)
 			_ = stream.Close()
 			requests := p.RecordedRequests()
@@ -59,9 +56,7 @@ func TestAuthorCanaryNeverReachesProvider(t *testing.T) {
 			}
 			for _, req := range requests {
 				b, err := json.Marshal(req)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if strings.Contains(string(b), canary) {
 					t.Fatalf("identity leaked: %s", b)
 				}

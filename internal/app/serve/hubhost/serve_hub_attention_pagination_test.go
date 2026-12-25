@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/hub"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 // Use compact protocol JSON so the count tests remain below the per-page byte
@@ -136,15 +138,11 @@ func TestHubAttentionCollectorResourceLimitsAreNodeScoped(t *testing.T) {
 			store := openProjection(t)
 			srv.attentionStore = store
 			ctx := context.Background()
-			if err := store.ReplaceNode(ctx, "bad", "store-old", "old-etag", []hub.SessionActivity{
+			must.NoErr(t, store.ReplaceNode(ctx, "bad", "store-old", "old-etag", []hub.SessionActivity{
 				{SessionID: "cached", Kind: "running", ShortTitle: "previous snapshot"},
-			}); err != nil {
-				t.Fatal(err)
-			}
+			}))
 			previous, err := store.GetSync(ctx, "bad")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if failures := srv.collectAttention(ctx); failures != 1 {
 				t.Fatalf("failures = %d, want 1", failures)
 			}
@@ -152,9 +150,7 @@ func TestHubAttentionCollectorResourceLimitsAreNodeScoped(t *testing.T) {
 				t.Fatalf("bad requests = %d, want %d", got, tt.wantRequests)
 			}
 			state, err := store.GetSync(ctx, "bad")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if state.LastError != "node attention collection exceeded resource limits" || state.LastErrorAt.IsZero() {
 				t.Fatalf("bad node sync = %+v", state)
 			}
@@ -166,9 +162,7 @@ func TestHubAttentionCollectorResourceLimitsAreNodeScoped(t *testing.T) {
 				t.Fatalf("healthy node sync = %+v, %v", goodState, err)
 			}
 			activities, _, err := store.List(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if len(activities) != 2 {
 				t.Fatalf("partial snapshot installed: %d activities", len(activities))
 			}
@@ -184,18 +178,13 @@ func TestHubAttentionCollectorResourceLimitsAreNodeScoped(t *testing.T) {
 
 func assertAttentionBudgetHealthyAPI(t *testing.T, srv *hubServer) {
 	t.Helper()
-	recorder := httptest.NewRecorder()
-	srv.handleHubAttention(recorder, httptest.NewRequest(http.MethodGet, "/api/attention", nil))
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("attention API status = %d, body=%s", recorder.Code, recorder.Body.String())
-	}
+	recorder := webtest.Serve(srv.handleHubAttention, httptest.NewRequest(http.MethodGet, "/api/attention", nil))
+	webtest.Status(t, recorder, http.StatusOK, "attention API")
 	var response struct {
 		Nodes []hubAttentionNodeView  `json:"nodes"`
 		Inbox []hubAttentionInboxItem `json:"inbox"`
 	}
-	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(recorder.Body.Bytes(), &response))
 	if len(response.Nodes) != 2 || len(response.Inbox) != 1 || response.Inbox[0].NodeID != "good" {
 		t.Fatalf("healthy node unavailable in API: %+v", response)
 	}
@@ -227,18 +216,12 @@ func TestHubAttentionCollectorAllowsPaginationAtResourceBounds(t *testing.T) {
 	}))
 	defer server.Close()
 	node := hub.Node{ID: "alpha", Name: "Alpha", URL: server.URL + "/chat"}
-	if err := node.Normalize(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, node.Normalize())
 	srv := newHubServer(nil, nil)
 	srv.attentionStore = openProjection(t)
-	if err := srv.collectNodeAttention(context.Background(), node); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.collectNodeAttention(context.Background(), node))
 	activities, _, err := srv.attentionStore.List(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if requests.Load() != hubAttentionMaxPages || len(activities) != hubAttentionMaxItems {
 		t.Fatalf("requests=%d activities=%d", requests.Load(), len(activities))
 	}

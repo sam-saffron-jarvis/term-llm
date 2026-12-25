@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func prepareAction(t *testing.T, p core.Provider, action Action) *Turn {
@@ -23,9 +24,7 @@ func prepareAction(t *testing.T, p core.Provider, action Action) *Turn {
 		NewProvider: func(string, string) (core.Provider, error) { return p, nil },
 	}
 	turn, err := lane.PrepareTurn(r)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return turn
 }
 
@@ -78,12 +77,8 @@ func TestActionIsolatedFromBranch(t *testing.T) {
 	replay := mockprovider.NewMockProvider("inline").WithCapabilities(core.Capabilities{ToolCalls: true, SupportsToolChoice: true, InlineToolLoop: true}).AddTextResponse(`{"message":"Verify widget loading."}`)
 	r := laneTurnRequest(live, replay, "What changed?")
 	first, err := lane.PrepareTurn(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := first.Run(t.Context(), nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(first.Run(t.Context(), nil)))
 	before := lane.RequestPrefix()
 	r.Action = ActionNotify
 	r.Question = "Tell main to verify that."
@@ -92,9 +87,7 @@ func TestActionIsolatedFromBranch(t *testing.T) {
 		r.History = append(r.History, Entry{Question: "history", Response: "answer"})
 	}
 	turn, err := lane.PrepareTurn(r)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result, err := runSilent(t, turn)
 	if err != nil || result.Proposal == nil || result.Proposal.Text != "Verify widget loading." || turn.Mode() != TurnReplay {
 		t.Fatalf("unexpected result: %+v %v", result, err)
@@ -113,9 +106,7 @@ func TestActionIsolatedFromBranch(t *testing.T) {
 	r.Action = ""
 	r.Question = "Next?"
 	next, err := lane.PrepareTurn(r)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if next.Mode() != TurnResume || !reflect.DeepEqual(next.Request().Messages, append(before, core.UserText(r.Question))) {
 		t.Fatal("action leaked into resume")
 	}
@@ -205,13 +196,9 @@ func TestActionReceiptJSON(t *testing.T) {
 	receipt := &Receipt{Action: ActionNotify, Status: "queued", Text: "Verify loading.", SteeringID: "steer"}
 	for _, v := range []any{Entry{Receipt: receipt}, Result{Receipt: receipt, Proposal: &Proposal{Text: "private"}}} {
 		raw, err := json.Marshal(v)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var fields map[string]any
-		if err := json.Unmarshal(raw, &fields); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(raw, &fields))
 		want := map[string]any{"action": "notify", "status": "queued", "text": "Verify loading.", "steering_id": "steer"}
 		if !reflect.DeepEqual(fields["receipt"], want) || strings.Contains(string(raw), "private") {
 			t.Fatalf("unexpected receipt JSON: %s", raw)

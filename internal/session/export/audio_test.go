@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/share"
 	"github.com/term-llm/term-llm/internal/testutil/mediafixture"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"golang.org/x/net/html"
 )
 
@@ -21,9 +22,7 @@ const exportAudioReference = "0123456789abcdef0123456789abcdef"
 func exportAudioFixture(t *testing.T, data []byte, mime string) core.MediaArtifact {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "private-recording")
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, data, 0o600))
 	return core.MediaArtifact{Reference: exportAudioReference, SourcePath: path, MediaType: mime, Name: "narration.mp3", Caption: "Narrated summary"}
 }
 
@@ -39,9 +38,7 @@ func TestExportAudioConsentAndFormats(t *testing.T) {
 				opts := Options{IncludeAudio: include, Media: []core.MediaArtifact{item}}
 				messages := exportAudioMessages("Before\n\n![Listen](term-llm-media://" + item.Reference + ")\n\nAfter")
 				html, err := ToHTML(&session.Session{ID: "audio"}, messages, opts)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if strings.Contains(html, "<audio controls") != include || strings.Contains(html, "media-src data:") != include {
 					t.Fatalf("player/CSP consent mismatch: include=%v", include)
 				}
@@ -92,22 +89,16 @@ func TestExportAudioUnavailable(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			item := exportAudioFixture(t, tc.data, tc.mime)
 			if tc.missing {
-				if err := os.Remove(item.SourcePath); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Remove(item.SourcePath))
 			}
 			if tc.directory {
 				item.SourcePath = t.TempDir()
 			}
 			if tc.name == "above cap" {
-				if err := os.Truncate(item.SourcePath, maxHTMLExportInlineAudioBytes+1); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Truncate(item.SourcePath, maxHTMLExportInlineAudioBytes+1))
 			}
 			html, err := ToHTML(&session.Session{ID: "s"}, exportAudioMessages("![Listen](term-llm-media://"+item.Reference+")"), Options{IncludeAudio: true, Media: []core.MediaArtifact{item}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !strings.Contains(html, tc.reason) || strings.Contains(html, "<audio controls") || strings.Contains(html, "media-src data:") || strings.Contains(html, item.SourcePath) || strings.Contains(html, "term-llm-media://") {
 				t.Fatalf("invalid omission for %s", tc.name)
 			}
@@ -153,9 +144,7 @@ func TestExportAudioCodeAndEscaping(t *testing.T) {
 	literal := "```markdown\n" + reference + "\n```\n\n`" + reference + "`\n\n    " + reference
 	for _, text := range []string{literal, "Before " + reference + " after\n\n" + literal} {
 		html, err := ToHTML(&session.Session{ID: "s"}, exportAudioMessages(text), Options{IncludeAudio: true, Media: []core.MediaArtifact{item}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		wantPlayers := 0
 		if strings.HasPrefix(text, "Before") {
 			wantPlayers = 1
@@ -186,9 +175,7 @@ func TestExportAudioPrivateMetadataAndDurablePath(t *testing.T) {
 	item.Name = "/private/narration.mp3"
 	item.Caption = item.StoredPath + " https://private.example/media/secret.mp3"
 	html, err := ToHTML(&session.Session{ID: "s"}, exportAudioMessages("![](term-llm-media://"+item.Reference+")"), Options{IncludeAudio: true, Media: []core.MediaArtifact{item}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(html, "<audio controls") || !strings.Contains(html, "narration.mp3") {
 		t.Fatal("durable audio not resolved")
 	}
@@ -205,20 +192,14 @@ func TestAudioShareBundleAndFiles(t *testing.T) {
 	for _, include := range []bool{false, true} {
 		opts := Options{IncludeAudio: include, Images: ImagesAssets, AssetMediaTypes: share.AssetImageMediaTypes, Media: []core.MediaArtifact{item}}
 		files, err := ShareBundle(&session.Session{ID: "s"}, messages, opts)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if len(files) != 2 {
 			t.Fatalf("audio sidecar created: %d files", len(files))
 		}
 		request := share.Request{RequestID: "audio", Visibility: share.VisibilityUnlisted, Entrypoint: "index.html", Files: files}
-		if err := share.ValidateRequest(request); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, share.ValidateRequest(request))
 		inline, err := ShareFiles(&session.Session{ID: "s"}, messages, opts)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if strings.Contains(inline["index.html"], "<audio controls") != include {
 			t.Fatal("ShareFiles consent mismatch")
 		}
@@ -234,13 +215,9 @@ func TestAudioShareFinalSizeLimits(t *testing.T) {
 	// payload in the download link; the bounded export now fits the provider.
 	messages := exportAudioMessages(strings.Repeat("![Listen](term-llm-media://"+item.Reference+")\n\n", 4))
 	files, err := ShareBundle(&session.Session{ID: "s"}, messages, Options{IncludeAudio: true, Media: []core.MediaArtifact{item}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	request := share.Request{RequestID: "large", Visibility: share.VisibilityUnlisted, Entrypoint: "index.html", Files: files}
-	if err := share.ValidateRequest(request); err != nil {
-		t.Fatalf("bounded audio share failed: %v", err)
-	}
+	must.NoErr(t, share.ValidateRequest(request), "bounded audio share failed")
 	for _, file := range files {
 		if file.Name != "index.html" {
 			continue
@@ -266,9 +243,7 @@ func TestAudioShareSelectionsRetainMedia(t *testing.T) {
 	for _, scope := range []session.ShareScope{session.ShareScopeResponse, session.ShareScopeConversation} {
 		for _, noTools := range []bool{false, true} {
 			selection, err := SelectShare(messages, 3, scope)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if noTools {
 				var media []core.MediaArtifact
 				selection.Messages, media = StripToolActivity(selection.Messages)
@@ -276,9 +251,7 @@ func TestAudioShareSelectionsRetainMedia(t *testing.T) {
 			}
 			for _, include := range []bool{false, true} {
 				html, err := ToHTML(&session.Session{ID: "s"}, selection.Messages, Options{Media: selection.Media, IncludeAudio: include})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if strings.Contains(html, "<audio controls") != include || strings.Contains(html, ">later<") {
 					t.Fatalf("scope %s noTools=%v include=%v lost media or expanded prefix", scope, noTools, include)
 				}
@@ -302,9 +275,7 @@ func TestExportAudioRequiresParsedRegisteredReference(t *testing.T) {
 				media.MediaType = "video/mp4"
 			}
 			html, err := ToHTML(&session.Session{ID: "s"}, exportAudioMessages(tc.text), Options{IncludeAudio: true, Media: []core.MediaArtifact{media}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if strings.Contains(html, "<audio controls") || strings.Contains(html, "media-src data:") || strings.Contains(html, "https://private.example") || strings.Contains(html, "term-llm-media://") || !strings.Contains(html, tc.want) {
 				t.Fatal("nonregistered audio escaped the safe rendering boundary")
 			}
@@ -316,16 +287,12 @@ func TestExportAudioLinkedImage(t *testing.T) {
 	item := exportAudioFixture(t, mediafixture.MP3(), "audio/mpeg")
 	value := "Before [![Listen](term-llm-media://" + item.Reference + ")](https://example.com) after"
 	content, result, err := ToHTMLWithResult(&session.Session{ID: "s"}, exportAudioMessages(value), Options{IncludeAudio: true, Media: []core.MediaArtifact{item}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if result.AudioEmbedded != 1 || !strings.Contains(content, "Before") || !strings.Contains(content, "after") {
 		t.Fatal("linked recording or surrounding prose lost")
 	}
 	doc, err := html.Parse(strings.NewReader(content))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var walk func(*html.Node, bool)
 	walk = func(node *html.Node, inAnchor bool) {
 		if node.Type == html.ElementNode && (node.Data == "audio" || node.Data == "a") && inAnchor {
@@ -342,14 +309,10 @@ func TestExportAudioResultCounts(t *testing.T) {
 	good := exportAudioFixture(t, mediafixture.MP3(), "audio/mpeg")
 	duplicate := exportAudioFixture(t, mediafixture.MP3(), "audio/mpeg")
 	missing := exportAudioFixture(t, mediafixture.MP3(), "audio/mpeg")
-	if err := os.Remove(missing.SourcePath); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(missing.SourcePath))
 	invalid := exportAudioFixture(t, []byte("not audio"), "audio/mpeg")
 	oversize := exportAudioFixture(t, mediafixture.MP3(), "audio/mpeg")
-	if err := os.Truncate(oversize.SourcePath, maxHTMLExportInlineAudioBytes+1); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Truncate(oversize.SourcePath, maxHTMLExportInlineAudioBytes+1))
 	items := []core.MediaArtifact{good, duplicate, missing, invalid, oversize}
 	var value strings.Builder
 	for i := range items {
@@ -357,9 +320,7 @@ func TestExportAudioResultCounts(t *testing.T) {
 		value.WriteString(strings.Repeat("![Listen](term-llm-media://"+items[i].Reference+")\n\n", 2))
 	}
 	files, result, err := ShareBundleWithResult(&session.Session{ID: "s"}, exportAudioMessages(value.String()), Options{IncludeAudio: true, Media: items})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if result != (Result{AudioEmbedded: 1, AudioOmitted: 3}) {
 		t.Fatalf("result = %+v", result)
 	}

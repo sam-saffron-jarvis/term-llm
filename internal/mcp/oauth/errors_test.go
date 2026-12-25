@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCallbackErrorCodesRemainSafe(t *testing.T) {
@@ -41,9 +43,7 @@ func TestCallbackErrorFlowDoesNotExchangeCode(t *testing.T) {
 	s := newIdentityTestServer(t, nil, false)
 	coordinator := NewCoordinator(NewFileStore(t.TempDir() + "/oauth.json"))
 	flow, err := coordinator.Start(t.Context(), s.URL+"/resource", Options{HTTPClient: s.Client()}, "http://127.0.0.1:4321/callback", true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	u, _ := url.Parse(flow.AuthorizationURL)
 	if _, ok := coordinator.CompleteCallback(u.Query().Get("state"), "unused-code", s.URL, "invalid_client"); !ok {
 		t.Fatal("callback rejected")

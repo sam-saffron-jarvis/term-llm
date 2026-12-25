@@ -34,14 +34,6 @@ func refuseLocalProxyAllowanceFor(cfg *config.Config, provider string) error {
 	return nil
 }
 
-func fetchConfiguredDirectProviderUsage(ctx context.Context, provider, apiKey string) (*providerusage.Report, error) {
-	cfg, err := loadProviderUsageConfig()
-	if err != nil {
-		return nil, fmt.Errorf("load endpoint for %s usage: %w", provider, err)
-	}
-	return fetchDirectProviderUsageWithConfig(ctx, cfg, provider, config.InferProviderType(provider, ""), apiKey)
-}
-
 func fetchDirectProviderUsageWithConfig(ctx context.Context, cfg *config.Config, providerKey string, providerType config.ProviderType, apiKey string) (*providerusage.Report, error) {
 	base, err := resolvedDirectProviderUsageBaseURL(cfg, providerKey, providerType)
 	if err != nil {

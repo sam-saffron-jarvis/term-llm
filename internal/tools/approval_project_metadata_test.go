@@ -4,15 +4,15 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestApprovalProjectDoesNotAuthorizeGitMetadata(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	root := t.TempDir()
 	root, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	runGitTestCommand(t, root, "init", "-q")
 	runGitTestCommand(t, root, "commit", "--allow-empty", "-q", "-m", "init")
 	linked := filepath.Join(t.TempDir(), "linked")
@@ -22,23 +22,13 @@ func TestApprovalProjectDoesNotAuthorizeGitMetadata(t *testing.T) {
 	separate := filepath.Join(root, "admin-store")
 	runGitTestCommand(t, root, "init", "-q", "--separate-git-dir", separate, filepath.Join(t.TempDir(), "checkout"))
 	for _, path := range []string{filepath.Join(root, "src", "main.go"), filepath.Join(root, ".git", "hooks", "pre-commit")} {
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte("fixture\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		must.NoErr(t, os.WriteFile(path, []byte("fixture\n"), 0o600))
 	}
 	pa, err := LoadProjectApprovals(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := pa.ApproveRead(); err != nil {
-		t.Fatal(err)
-	}
-	if err := pa.ApproveWrite(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, pa.ApproveRead())
+	must.NoErr(t, pa.ApproveWrite())
 	paths := []struct{ name, path string }{
 		{"git_entry", filepath.Join(root, ".git")},
 		{"config", filepath.Join(root, ".git", "config")},

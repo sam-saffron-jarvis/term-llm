@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestExplicitReadFileGrant(t *testing.T) {
@@ -11,21 +13,15 @@ func TestExplicitReadFileGrant(t *testing.T) {
 	uploaded := filepath.Join(dir, "upload.bin")
 	sibling := filepath.Join(dir, "other.bin")
 	for _, path := range []string{uploaded, sibling} {
-		if err := os.WriteFile(path, []byte("data"), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(path, []byte("data"), 0600))
 	}
 	parent := NewApprovalManager(NewToolPermissions())
-	if err := parent.AddReadFile(uploaded); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, parent.AddReadFile(uploaded))
 	if err := parent.AddReadFile(dir); err == nil {
 		t.Fatal("granted a directory")
 	}
 	child := NewApprovalManager(NewToolPermissions())
-	if err := child.SetParent(parent); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, child.SetParent(parent))
 	for _, mgr := range []*ApprovalManager{parent, child, NewApprovalManager(NewToolPermissions())} {
 		for _, tc := range []struct {
 			path        string
@@ -41,9 +37,7 @@ func TestExplicitReadFileGrant(t *testing.T) {
 		}
 	}
 	// Replacing an upload with a symlink must not authorize its new target.
-	if err := os.Remove(uploaded); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(uploaded))
 	if err := os.Symlink(sibling, uploaded); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}

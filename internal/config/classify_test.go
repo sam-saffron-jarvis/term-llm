@@ -7,15 +7,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestClassifyProviderConfigDefaultsAndSensitiveKey(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cfg.Classify.Providers["typesafe"].Model != DefaultTypeSafeModel || cfg.Classify.Providers["typesafe"].BaseURL != DefaultTypeSafeBaseURL || cfg.Classify.Providers["typesafe"].TimeoutSeconds != DefaultTypeSafeTimeoutSeconds {
 		t.Fatalf("unexpected TypeSafe defaults: %#v", cfg.Classify.Providers["typesafe"])
 	}
@@ -95,21 +95,15 @@ func TestLoadConfigDoesNotResolveTypeSafeCredential(t *testing.T) {
 
 	configHome := t.TempDir()
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755))
 	marker := filepath.Join(configHome, "resolved")
 	contents := "classify:\n  providers:\n    typesafe:\n      api_key: '$(touch " + shellPath(marker) + "; printf typesafe-key)'\n"
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(contents), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(contents), 0o600))
 
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.HasPrefix(cfg.Classify.Providers["typesafe"].APIKey, "$(") {
 		t.Fatalf("test config was not loaded: classify.providers.typesafe.api_key = %q", cfg.Classify.Providers["typesafe"].APIKey)
 	}
@@ -121,9 +115,7 @@ func TestLoadConfigDoesNotResolveTypeSafeCredential(t *testing.T) {
 	if err != nil || got != "typesafe-key" {
 		t.Fatalf("TypeSafe key = %q (err %v)", got, err)
 	}
-	if _, err := os.Stat(marker); err != nil {
-		t.Fatalf("TypeSafe key resolution should have run the command: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(marker)), "TypeSafe key resolution should have run the command")
 }
 
 func TestClassifyProviderSelection(t *testing.T) {
@@ -133,9 +125,7 @@ func TestClassifyProviderSelection(t *testing.T) {
 	}}
 	for _, name := range []string{"", "local", "typesafe"} {
 		p, err := c.ResolveProvider(name)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if p.Type != "typesafe" || p.BaseURL != DefaultTypeSafeBaseURL || p.TimeoutSeconds != 10 {
 			t.Fatalf("provider: %#v", p)
 		}
@@ -165,9 +155,7 @@ func TestClassifyOpenAIProviderResolutionAndKey(t *testing.T) {
 		{"proxy", DefaultOpenAIDecisionsModel, "https://proxy.example/v1", ""},
 	} {
 		p, err := c.ResolveProvider(tc.name)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if p.Type != ClassifyProviderOpenAI || p.Model != tc.model || p.BaseURL != tc.baseURL || p.TimeoutSeconds != DefaultOpenAIDecisionsTimeoutSeconds {
 			t.Fatalf("%s: %#v", tc.name, p)
 		}
@@ -207,9 +195,7 @@ func TestGuardianClassifyConfig(t *testing.T) {
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cfg.Guardian.Backend != "llm" || cfg.Guardian.Classify.MinConfidence != 0.15 {
 		t.Fatalf("defaults: %+v", cfg.Guardian)
 	}
@@ -222,9 +208,7 @@ func TestGuardianClassifyConfig(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if cfg.Guardian.Classify.MinConfidence != value || cfg.Guardian.Classify.Provider != "alias" {
 			t.Fatalf("%+v", cfg.Guardian)
 		}
@@ -250,9 +234,7 @@ func TestClassifyProviderImagesDefault(t *testing.T) {
 		ClassifyProviderTypeSafe: ClassifyImagesAssets, ClassifyProviderOpenAI: "", ClassifyProviderCloudflare: "",
 	} {
 		provider, err := cfg.ResolveProvider(name)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if provider.Images != want {
 			t.Errorf("%s images = %q, want %q", name, provider.Images, want)
 		}

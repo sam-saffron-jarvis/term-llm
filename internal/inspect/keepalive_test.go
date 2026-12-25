@@ -3,7 +3,6 @@ package inspect
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -14,6 +13,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func rowText(rows []StatRow) string {
@@ -131,14 +132,8 @@ func (s slowTool) Execute(context.Context, json.RawMessage) (core.ToolOutput, er
 // The statistics follow a run and outlive its engine.
 func TestCacheKeepaliveOfARun(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer store.Close()
-		if err := store.Create(t.Context(), &session.Session{ID: "chat", Provider: "mock", Model: "mock"}); err != nil {
-			t.Fatal(err)
-		}
+		store := sessiontest.New(t)
+		must.NoErr(t, store.Create(t.Context(), &session.Session{ID: "chat", Provider: "mock", Model: "mock"}))
 		provider := keepaliveProvider{mockprovider.NewMockProvider("mock")}
 		provider.AddToolCall("1", "slow", map[string]any{}).AddTextResponse("finished")
 		eng := engine.NewEngine(provider, nil)
@@ -164,9 +159,7 @@ func TestCacheKeepaliveOfARun(t *testing.T) {
 		eng.SetCacheKeepalive(func(string) cachewarm.Settings { return cachewarm.Settings{} })
 		check("before", "chat", eng, "No keepalives recorded")
 		stream, err := eng.Stream(t.Context(), core.Request{SessionID: "chat", MaxTurns: 5, Tools: []core.ToolSpec{tool.Spec()}, Messages: []core.Message{core.UserText("go")}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer stream.Close()
 		for err == nil {
 			_, err = stream.Recv()
@@ -178,17 +171,9 @@ func TestCacheKeepaliveOfARun(t *testing.T) {
 
 // What can't be read must not look like nothing happened.
 func TestCacheKeepaliveUnreadable(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	if err := store.Create(t.Context(), &session.Session{ID: "chat", Provider: "mock", Model: "mock"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := session.EngineRecords(store).SaveSessionRecord(t.Context(), "chat", "prompt_cache_keepalive", []byte("{")); err != nil {
-		t.Fatal(err)
-	}
+	store := sessiontest.New(t)
+	must.NoErr(t, store.Create(t.Context(), &session.Session{ID: "chat", Provider: "mock", Model: "mock"}))
+	must.NoErr(t, session.EngineRecords(store).SaveSessionRecord(t.Context(), "chat", "prompt_cache_keepalive", []byte("{")))
 	for name, store := range map[string]session.Store{"not stored": nil, "corrupt": store} {
 		if got := rowText(CacheKeepalive(store, nil, "chat")); got != "Now: No active timer here\nEarlier: Saved keepalives are unavailable\n" {
 			t.Errorf("%s:\n%s", name, got)

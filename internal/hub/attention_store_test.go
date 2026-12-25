@@ -8,13 +8,13 @@ import (
 	"sort"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAttentionProjectionAtomicallyReplacesAndRetainsErrors(t *testing.T) {
 	store, err := OpenAttentionProjectionStore(filepath.Join(t.TempDir(), "attention.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	ctx := context.Background()
 	now := time.Now().UTC()
@@ -24,29 +24,19 @@ func TestAttentionProjectionAtomicallyReplacesAndRetainsErrors(t *testing.T) {
 		{SessionID: "s3", SessionNumber: 103, Kind: "input_required", PendingInteractionCount: 2,
 			PendingInteractionKinds: []string{"approval.workspace", "ask_user"}, InteractionRequiredSince: now},
 	}
-	if err := store.ReplaceNode(ctx, "node-a", "store-a", `"etag-1"`, first); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.MarkError(ctx, "node-a", "offline"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.ReplaceNode(ctx, "node-a", "store-a", `"etag-1"`, first))
+	must.NoErr(t, store.MarkError(ctx, "node-a", "offline"))
 	activities, syncs, err := store.List(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(activities) != 3 || len(syncs) != 1 || syncs[0].LastError != "offline" {
 		t.Fatalf("stale projection not retained: %+v %+v", activities, syncs)
 	}
 	if activities[0].Kind != "input_required" || activities[0].SessionNumber != 103 || activities[0].PendingInteractionCount != 2 || len(activities[0].PendingInteractionKinds) != 2 {
 		t.Fatalf("input-required projection did not round trip: %+v", activities)
 	}
-	if err := store.ReplaceNode(ctx, "node-a", "store-b", `"etag-2"`, []SessionActivity{{SessionID: "s9", Kind: "terminal_unseen", AttentionSeq: 7}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.ReplaceNode(ctx, "node-a", "store-b", `"etag-2"`, []SessionActivity{{SessionID: "s9", Kind: "terminal_unseen", AttentionSeq: 7}}))
 	activities, syncs, err = store.List(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(activities) != 1 || activities[0].StoreInstanceID != "store-b" || activities[0].SessionID != "s9" || syncs[0].LastError != "node session store was replaced" {
 		t.Fatalf("store replacement mixed projections or omitted diagnostic: %+v %+v", activities, syncs)
 	}
@@ -55,9 +45,7 @@ func TestAttentionProjectionAtomicallyReplacesAndRetainsErrors(t *testing.T) {
 func TestAttentionProjectionRebuildInvalidatesCachedETag(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "attention.db")
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = db.Exec(`
 CREATE TABLE node_attention_sync (
  node_id TEXT PRIMARY KEY, store_instance_id TEXT NOT NULL DEFAULT '', etag TEXT NOT NULL DEFAULT '',
@@ -77,22 +65,14 @@ INSERT INTO node_attention_sync(node_id, store_instance_id, etag, capability_sta
  VALUES('node-a', 'store-a', '"old-etag"', 'supported', 1);
 INSERT INTO hub_session_activity(node_id, store_instance_id, session_id, kind, observed_at)
  VALUES('node-a', 'store-a', 's1', 'running', 1);`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, db.Close())
 
 	store, err := OpenAttentionProjectionStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	syncState, err := store.GetSync(context.Background(), "node-a")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if syncState.ETag != "" {
 		t.Fatalf("rebuilt projection retained stale validator %q", syncState.ETag)
 	}
@@ -104,21 +84,13 @@ INSERT INTO hub_session_activity(node_id, store_instance_id, session_id, kind, o
 
 func TestAttentionProjectionCapabilityLostKeepsRows(t *testing.T) {
 	store, err := OpenAttentionProjectionStore(filepath.Join(t.TempDir(), "attention.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	ctx := context.Background()
-	if err := store.ReplaceNode(ctx, "node-a", "store-a", "etag", []SessionActivity{{SessionID: "s1", Kind: "terminal_unseen"}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.MarkUnavailable(ctx, "node-a", true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.ReplaceNode(ctx, "node-a", "store-a", "etag", []SessionActivity{{SessionID: "s1", Kind: "terminal_unseen"}}))
+	must.NoErr(t, store.MarkUnavailable(ctx, "node-a", true))
 	activities, syncs, err := store.List(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(activities) != 1 || len(syncs) != 1 || syncs[0].Capability != AttentionLost {
 		t.Fatalf("lost capability state = %+v %+v", activities, syncs)
 	}
@@ -130,36 +102,22 @@ func TestAttentionProjectionCapabilityLostKeepsRows(t *testing.T) {
 // sessions, other kinds, and other stores survive.
 func TestAttentionProjectionRemoveSeenScopesByStoreSequenceAndKind(t *testing.T) {
 	store, err := OpenAttentionProjectionStore(filepath.Join(t.TempDir(), "attention.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	ctx := context.Background()
-	if err := store.ReplaceNode(ctx, "node-a", "store-a", "", []SessionActivity{
+	must.NoErr(t, store.ReplaceNode(ctx, "node-a", "store-a", "", []SessionActivity{
 		{SessionID: "sess", Kind: "terminal_unseen", AttentionSeq: 5},
 		{SessionID: "sess", Kind: "input_required", PendingInteractionCount: 1},
 		{SessionID: "other", Kind: "terminal_unseen", AttentionSeq: 5},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	// A second registration cached the same sequence; a third cached a newer
 	// completion of the same session; a fourth watches another store.
-	if err := store.ReplaceNode(ctx, "node-b", "store-a", "", []SessionActivity{{SessionID: "sess", Kind: "terminal_unseen", AttentionSeq: 5}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.ReplaceNode(ctx, "node-c", "store-a", "", []SessionActivity{{SessionID: "sess", Kind: "terminal_unseen", AttentionSeq: 9}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.ReplaceNode(ctx, "node-d", "store-b", "", []SessionActivity{{SessionID: "sess", Kind: "terminal_unseen", AttentionSeq: 5}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.RemoveSeen(ctx, "store-a", "sess", 5); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.ReplaceNode(ctx, "node-b", "store-a", "", []SessionActivity{{SessionID: "sess", Kind: "terminal_unseen", AttentionSeq: 5}}))
+	must.NoErr(t, store.ReplaceNode(ctx, "node-c", "store-a", "", []SessionActivity{{SessionID: "sess", Kind: "terminal_unseen", AttentionSeq: 9}}))
+	must.NoErr(t, store.ReplaceNode(ctx, "node-d", "store-b", "", []SessionActivity{{SessionID: "sess", Kind: "terminal_unseen", AttentionSeq: 5}}))
+	must.NoErr(t, store.RemoveSeen(ctx, "store-a", "sess", 5))
 	activities, _, err := store.List(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got := make([]string, 0, len(activities))
 	for _, activity := range activities {
 		got = append(got, fmt.Sprintf("%s/%s/%s@%d", activity.NodeID, activity.SessionID, activity.Kind, activity.AttentionSeq))

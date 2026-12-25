@@ -11,52 +11,37 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/term-llm/term-llm/internal/credentials"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAuthCredentialDirectory(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("TERM_LLM_CREDENTIALS_DIR", "")
-	if err := credentials.SaveChatGPTCredentials(&credentials.ChatGPTCredentials{AccessToken: "default-fixture"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, credentials.SaveChatGPTCredentials(&credentials.ChatGPTCredentials{AccessToken: "default-fixture"}))
 	defaultPath, err := credentials.ChatGPTCredentialsPath()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	custom := filepath.Join(t.TempDir(), "oauth")
 	configPath := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm", "config.yaml")
-	if err := os.WriteFile(configPath, []byte(fmt.Sprintf("credentials_dir: %q\n", custom)), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(configPath, []byte(fmt.Sprintf("credentials_dir: %q\n", custom)), 0o600))
 	var output bytes.Buffer
 	cmd := &cobra.Command{}
 	cmd.SetOut(&output)
 	cmd.SetErr(&output)
-	if err := RunStatus(cmd, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, RunStatus(cmd, nil))
 	if strings.Contains(output.String(), "signed in;") {
 		t.Fatalf("status fell back to default credentials: %s", output.String())
 	}
-	if err := credentials.SaveChatGPTCredentials(&credentials.ChatGPTCredentials{
+	must.NoErr(t, credentials.SaveChatGPTCredentials(&credentials.ChatGPTCredentials{
 		AccessToken: "custom-fixture", AccountID: "custom-account", ExpiresAt: time.Now().Add(time.Hour).Unix(),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	output.Reset()
-	if err := RunStatus(cmd, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, RunStatus(cmd, nil))
 	if !strings.Contains(output.String(), "custom-account") || !strings.Contains(output.String(), "signed in;") {
 		t.Fatalf("status missed custom credentials: %s", output.String())
 	}
-	if err := RunLogout(cmd, []string{"chatgpt"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, RunLogout(cmd, []string{"chatgpt"}))
 	if credentials.ChatGPTCredentialsExist() {
 		t.Fatal("logout left custom credentials")
 	}
-	if _, err := os.Stat(defaultPath); err != nil {
-		t.Fatalf("logout changed default credentials: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(defaultPath)), "logout changed default credentials")
 }

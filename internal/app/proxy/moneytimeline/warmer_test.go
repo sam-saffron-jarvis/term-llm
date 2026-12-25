@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/filelock"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestTimelineWarmerHandoffAfterOwnerStops(t *testing.T) {
@@ -50,9 +51,7 @@ func TestTimelineWarmerHandoffAfterOwnerStops(t *testing.T) {
 		time.Sleep(time.Second)
 		synctest.Wait()
 		var dirty, rollups int
-		if err := db.QueryRow(`SELECT (SELECT count(*) FROM money_rollup_dirty), (SELECT count(*) FROM money_rollup)`).Scan(&dirty, &rollups); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, db.QueryRow(`SELECT (SELECT count(*) FROM money_rollup_dirty), (SELECT count(*) FROM money_rollup)`).Scan(&dirty, &rollups))
 		if dirty != 0 || rollups == 0 {
 			t.Fatalf("survivor did not clean newly dirty slot: %d dirty, %d rollups", dirty, rollups)
 		}
@@ -67,9 +66,7 @@ func TestTimelineWarmerLockFailureAndCancellation(t *testing.T) {
 		t.Fatalf("unexpected real lock error: %v", err)
 	}
 	unlock, err := filelock.TryLock(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer unlock()
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())

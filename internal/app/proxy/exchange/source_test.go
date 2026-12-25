@@ -19,23 +19,19 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func signingFixture(t *testing.T) (Config, *rsa.PrivateKey, string) {
 	t.Helper()
 	k, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	der, err := x509.MarshalPKCS8PrivateKey(k)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	p := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
 	data, err := json.Marshal(map[string]string{"signer": string(p), "issuer": "test-app", "kid": "test-id", "unrelated": "not-projectable"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return Config{Type: "oauth2_jwt_bearer", Secret: "key", TokenURL: "https://issuer.example/token", AllowedOrigin: "https://api.example", Signing: Signing{Algorithm: "RS256", KeyField: "signer", Kid: &Field{Field: "kid"}}, Claims: Claims{IssuerField: "issuer", Audience: "https://aud.example", Subject: "tester", Scope: "reports.read"}}, k, string(data)
 }
 
@@ -84,9 +80,7 @@ func TestJWTBearerRoundTrip(t *testing.T) {
 	defer server.Close()
 	c.TokenURL = server.URL
 	s, err := Compile(c, "json", secret)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s.client.Transport = server.Client().Transport
 	if err := s.Test(t.Context()); err != nil || s.Status().Cached {
 		t.Fatalf("draft test: %v", err)
@@ -133,9 +127,7 @@ func TestExchangeRefusesRedirectAndPreservesSafeErrors(t *testing.T) {
 	for _, p := range []string{"/redirect", "/reject"} {
 		c.TokenURL = server.URL + p
 		s, err := Compile(c, "json", secret)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		s.client.Transport = server.Client().Transport
 		for range 2 {
 			if _, err = s.Token(t.Context()); err == nil || strings.Contains(err.Error(), "do-not-print") {
@@ -164,9 +156,7 @@ func TestSigningFieldBoundaries(t *testing.T) {
 		}
 	}
 	s, err := Compile(c, "json", secret)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if _, err := s.Token(ctx); err == nil {
@@ -195,15 +185,11 @@ func TestRepeatedRejectionsLimitMintRate(t *testing.T) {
 	defer server.Close()
 	c.TokenURL = server.URL
 	s, err := Compile(c, "json", secret)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s.client.Transport = server.Client().Transport
 	for range 2 {
 		v, err := s.Token(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		s.Invalidate(v)
 	}
 	if v, err := s.Token(t.Context()); err == nil || v != "" || calls.Load() != 2 {
@@ -217,9 +203,7 @@ func TestEarlyRefreshFailureUsesUnexpiredTokenOnly(t *testing.T) {
 	defer server.Close()
 	c.TokenURL = server.URL
 	s, err := Compile(c, "json", secret)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s.client.Transport = server.Client().Transport
 	s.cached = token{value: "old", refresh: time.Now().Add(-time.Second), expiry: time.Now().Add(time.Minute)}
 	if v, err := s.Token(t.Context()); err != nil || v != "old" || s.Status().LastError == "" {

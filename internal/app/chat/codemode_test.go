@@ -11,23 +11,20 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 	tuichat "github.com/term-llm/term-llm/internal/tui/chat"
 )
 
 func TestCodeModeTerminalPromptsSerializeAndCancelWithTheirCells(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "file"), []byte("not preapproved"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "file"), []byte("not preapproved"), 0600))
 	cfg := tools.DefaultToolConfig()
 	cfg.Enabled = []string{"spawn_script", "read_file"}
 	cfg.BaseDir = dir
 	cfg.Workspace = "none"
 	manager, err := tools.NewToolManager(&cfg, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(manager.ApprovalMgr.Close)
 	e := engine.NewEngine(mockprovider.NewMockProvider("terminal-cell"), nil)
 	defer e.CloseCodeMode()

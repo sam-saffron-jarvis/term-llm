@@ -49,7 +49,6 @@ type Controller struct {
 	forward  *Forwarder
 	present  atomic.Bool
 	attempts map[string]*attempt
-	ended    map[[32]byte]ended
 	flights  map[string]chan struct{}
 	capacity chan struct{}
 	ctx      context.Context

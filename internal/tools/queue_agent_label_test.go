@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/term-llm/term-llm/internal/formatutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // The optional label is presentation metadata for the conversation activity
@@ -77,9 +78,7 @@ func TestQueueAgentRejectsUnusableLabelBeforeQueueing(t *testing.T) {
 	tool := NewQueueAgentToolWithClient(&jobsBackedAgentClient{baseURL: server.URL, httpClient: server.Client()}, nil)
 	for _, label := range []string{strings.Repeat("x", formatutil.MaxDisplayLabelRunes+1), "@worker private"} {
 		args, err := json.Marshal(QueueAgentArgs{AgentName: "developer", Prompt: "work", Label: label})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		output, err := tool.Execute(context.Background(), args)
 		if err != nil || !output.IsError || !strings.Contains(output.Content, string(ErrInvalidParams)) || !strings.Contains(output.Content, "label") {
 			t.Fatalf("label %q accepted: %+v %v", label, output, err)
@@ -95,9 +94,7 @@ func TestQueueAgentLabelNeverChangesJobIdentity(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v2/jobs":
-			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.NewDecoder(r.Body).Decode(&payload))
 			writeJSON(t, w, jobsV2AgentJobResponse{ID: "job_123"})
 		case "/v2/jobs/job_123/trigger":
 			writeJSON(t, w, jobsV2AgentRunResponse{ID: "run_123", JobID: "job_123", Status: "queued"})
@@ -112,9 +109,7 @@ func TestQueueAgentLabelNeverChangesJobIdentity(t *testing.T) {
 		t.Fatalf("labelled queue_agent: %+v %v", output, err)
 	}
 	var result QueueAgentResult
-	if err := json.Unmarshal([]byte(output.Content), &result); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(output.Content), &result))
 	if result.JobID != "job_123" || result.RunID != "run_123" || result.AgentName != "developer" {
 		t.Fatalf("result = %+v", result)
 	}
@@ -147,9 +142,7 @@ func TestWaitForJobsByJobIDsRecordsPinnedRun(t *testing.T) {
 		t.Fatalf("wait_for_jobs: %+v %v", output, err)
 	}
 	var results []QueuedJobResult
-	if err := json.Unmarshal([]byte(output.Content), &results); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(output.Content), &results))
 	if len(results) != 1 || results[0].JobID != "job_1" || results[0].RunID != "run_first" || results[0].Status != "succeeded" {
 		t.Fatalf("job_ids result = %+v", results)
 	}

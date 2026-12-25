@@ -790,14 +790,6 @@ func findRepoRoot(start string) string {
 	}
 }
 
-// expandPath expands ~ in paths.
-func expandPath(path, home string) string {
-	if strings.HasPrefix(path, "~/") && home != "" {
-		return filepath.Join(home, path[2:])
-	}
-	return path
-}
-
 // CreateSkillDir creates a skill directory with template files.
 func CreateSkillDir(baseDir, name string) error {
 	skillDir := filepath.Join(baseDir, name)

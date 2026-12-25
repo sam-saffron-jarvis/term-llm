@@ -8,10 +8,12 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type (
 	EventType       = core.EventType
+	Provider        = core.Provider
 	ReasoningKind   = core.ReasoningKind
 	ToolResult      = core.ToolResult
 	ToolContentPart = core.ToolContentPart
@@ -42,10 +44,17 @@ func equalSlice(a, b []string) bool {
 }
 
 func readSSEEvent(reader *bufio.Reader) (string, string, bool, error) {
-	return stream.ReadEvent(reader)
+	eventType, data, eof, err := stream.ReadEventBytes(reader)
+	return eventType, string(data), eof, err
 }
 
-func readSSELine(reader *bufio.Reader) (string, bool, error) { return stream.ReadLine(reader) }
+func readSSELine(reader *bufio.Reader) (string, bool, error) {
+	line, eof, err := stream.ReadLineBytes(reader)
+	if err != nil {
+		return "", false, err
+	}
+	return string(line), eof, nil
+}
 
 func drainStreamToDone(t *testing.T, stream Stream) {
 	t.Helper()
@@ -54,9 +63,7 @@ func drainStreamToDone(t *testing.T, stream Stream) {
 		if recvErr == io.EOF {
 			return
 		}
-		if recvErr != nil {
-			t.Fatalf("stream recv failed: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "stream recv failed")
 		if event.Type == EventError {
 			t.Fatalf("stream returned error event: %v", event.Err)
 		}

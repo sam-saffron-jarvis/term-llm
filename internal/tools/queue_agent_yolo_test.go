@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/modelpolicy"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestQueueAgentFilesystemPathsUseCurrentYoloMode(t *testing.T) {
@@ -48,15 +49,11 @@ func TestQueueAgentFilesystemPathsUseCurrentYoloMode(t *testing.T) {
 			modeOwner := approval
 			if inherited {
 				modeOwner = NewApprovalManager(NewToolPermissions())
-				if err := approval.SetParent(modeOwner); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, approval.SetParent(modeOwner))
 			}
 			baseDir := t.TempDir()
 			registry, err := NewLocalToolRegistry(&ToolConfig{Enabled: []string{QueueAgentToolName}, BaseDir: baseDir}, nil, approval)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			registered, ok := registry.Get(QueueAgentToolName)
 			if !ok {
 				t.Fatal("queue_agent was not registered")
@@ -71,9 +68,7 @@ func TestQueueAgentFilesystemPathsUseCurrentYoloMode(t *testing.T) {
 				modeOwner.SetApprovalMode(mode)
 				for _, agentName := range []string{"reviewer", "./term-llm-agents/reviewer", filepath.Join(baseDir, "reviewer"), `C:\repo\reviewer`, "", "   "} {
 					args, err := json.Marshal(QueueAgentArgs{AgentName: agentName, Prompt: "review"})
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					beforeJobs, beforeAdmission, beforeTriggers := len(queuedNames), len(admittedNames), triggers
 					out, err := tool.Execute(context.Background(), args)
 					allowed := strings.TrimSpace(agentName) != "" && (mode == ModeYolo || agentName == "reviewer")

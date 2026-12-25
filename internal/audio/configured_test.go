@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestConfiguredProvidersRequests(t *testing.T) {
@@ -39,25 +40,19 @@ func TestConfiguredProvidersRequests(t *testing.T) {
 				cfg.Audio.Venice.BaseURL = root
 				cfg.Audio.Venice.Headers = headers
 				p, err := NewConfiguredVeniceProvider(cfg, "key")
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				_, _ = p.Generate(context.Background(), Request{Input: "hi"})
 			case "gemini":
 				cfg.Audio.Gemini.BaseURL = root
 				cfg.Audio.Gemini.Headers = headers
 				p, err := NewConfiguredGeminiProvider(cfg, "key")
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				_, _ = p.Generate(context.Background(), Request{Input: "hi", Model: "model"})
 			case "elevenlabs":
 				cfg.Audio.ElevenLabs.BaseURL = root
 				cfg.Audio.ElevenLabs.Headers = headers
 				p, err := NewConfiguredElevenLabsProvider(cfg, "key")
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				_, _ = p.Generate(context.Background(), Request{Input: "hi", Voice: "Alice"})
 			}
 			want := map[string][]string{"venice": {"/proxy/audio/speech"}, "gemini": {"/proxy/models/model:generateContent"}, "elevenlabs": {"/proxy/v2/voices", "/proxy/v1/text-to-speech/12345678901234567890"}}[name]
@@ -82,9 +77,7 @@ func TestConfiguredGeminiEscapesModelSegment(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Audio.Gemini.BaseURL = server.URL + "/nested/"
 	p, err := NewConfiguredGeminiProvider(cfg, "key")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err = p.Generate(context.Background(), Request{Input: "hello", Model: model}); err == nil {
 		t.Fatal("expected HTTP error")
 	}

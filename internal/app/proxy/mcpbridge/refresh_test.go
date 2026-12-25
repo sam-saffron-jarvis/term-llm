@@ -14,28 +14,21 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/routeconfig"
 	"github.com/term-llm/term-llm/internal/app/proxy/secretbox"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	_ "modernc.org/sqlite"
 )
 
 func connectedFixture(t *testing.T, handler http.HandlerFunc) (*Controller, Binding) {
 	t.Helper()
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { db.Close() })
-	if _, err := db.Exec(`CREATE TABLE callers(id TEXT PRIMARY KEY, revoked INTEGER); INSERT INTO callers VALUES ('first',0),('second',0);` + SchemaV15); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(`CREATE TABLE callers(id TEXT PRIMARY KEY, revoked INTEGER); INSERT INTO callers VALUES ('first',0),('second',0);`+SchemaV15)))
 	dir, err := os.MkdirTemp(t.TempDir(), "state-")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	lease, err := OpenLease(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { lease.Close() })
 	h := Host{DB: db, Mu: &sync.RWMutex{}, Origin: "https://bridge.example.test", Box: secretbox.New(dir), Lease: lease, Slots: make(chan struct{}, 64), Config: func() routeconfig.Config { return routeconfig.Config{} }, Write: func(ctx context.Context, fn func(*sql.Tx) error) error {
 		tx, err := db.BeginTx(ctx, nil)
@@ -49,37 +42,21 @@ func connectedFixture(t *testing.T, handler http.HandlerFunc) (*Controller, Bind
 		return tx.Commit()
 	}}
 	c, err := Open(h, 0, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(c.Close)
 	c.Client.Transport = newHermeticHostClient(t, map[string]http.Handler{"auth.example.test": handler}).Transport
 	view, err := c.draft(t.Context(), input{ID: "test", Label: "Test"}, testMetadata("client_secret_basic"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	v, err := c.load(view.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := c.edit(t.Context(), "register", v, input{ClientID: "application", ClientSecret: "old-secret"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, c.edit(t.Context(), "register", v, input{ClientID: "application", ClientSecret: "old-secret"}))
 	v, err = c.load(view.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	v.Epoch = newID()
-	if err := c.setToken(&v, Token{AccessToken: "old", RefreshToken: "single-use", Scope: "read write", Expiry: time.Now().Add(-time.Hour)}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := c.access(t.Context(), "approve", v, input{Caller: "first"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, c.setToken(&v, Token{AccessToken: "old", RefreshToken: "single-use", Scope: "read write", Expiry: time.Now().Add(-time.Hour)}))
+	must.NoErr(t, must.ErrOf(c.access(t.Context(), "approve", v, input{Caller: "first"})))
 	b, err := c.binding(v, "first")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return c, b
 }
 
@@ -108,9 +85,7 @@ func TestRefreshSingleFlightAndStaleRejection(t *testing.T) {
 		t.Fatalf("stale rejection or concurrent calls caused another refresh: %v, calls=%d", err, calls.Load())
 	}
 	v, err := c.load(b.Server)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	token, err := c.token(v)
 	if err != nil || token.RefreshToken != "rotated" || v.Epoch != b.Epoch {
 		t.Fatal("rotation not persisted against current grant")
@@ -153,15 +128,11 @@ func TestRefreshFailuresFenceConsumption(t *testing.T) {
 			if tc.want != "repair" {
 				return
 			}
-			if err := c.edit(t.Context(), "rotate", v, input{ClientSecret: "replacement"}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, c.edit(t.Context(), "rotate", v, input{ClientSecret: "replacement"}))
 			if c.valid(b) {
 				t.Fatal("repair automatically re-enabled approval")
 			}
-			if _, err := c.acquire(t.Context(), Binding{Server: b.Server, Epoch: b.Epoch, Registration: b.Registration}, true); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(c.acquire(t.Context(), Binding{Server: b.Server, Epoch: b.Epoch, Registration: b.Registration}, true)))
 			if !c.valid(b) || calls.Load() != 2 {
 				t.Fatal("verified repair lost same-scope approval")
 			}
@@ -202,18 +173,14 @@ func TestRefreshDoesNotWaitForOrResurrectCaller(t *testing.T) {
 	}
 	done := c.flights[b.Epoch]
 	c.Mu.Unlock()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	unblock()
 	<-done
 	if c.valid(b) {
 		t.Fatal("revoked caller regained access")
 	}
 	v, err = c.load(b.Server)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	token, err := c.token(v)
 	if err != nil || token.RefreshToken != "rotated" {
 		t.Fatal("client cancellation lost rotation")
@@ -262,9 +229,7 @@ func TestRefreshRepeatedRejectionAndFailedCommit(t *testing.T) {
 				t.Fatal("uncommitted token was dispatched")
 			}
 			if !failWrite {
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				c.reject(target)
 			}
 			if _, err := c.acquire(t.Context(), b, false); err == nil || calls.Load() != 1 || c.valid(b) {

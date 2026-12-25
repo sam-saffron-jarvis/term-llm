@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/hub"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Return exact chunks, so we can see how far the connector reads ahead of a
@@ -73,9 +74,7 @@ func TestHubReverseDownloadFlow(t *testing.T) {
 			defer cancel()
 			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "http://reverse.local/chat/file", nil)
 			resp, err := s.reverse.do(ctx, node, req)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer resp.Body.Close()
 			select {
 			case <-file.paused:
@@ -87,9 +86,7 @@ func TestHubReverseDownloadFlow(t *testing.T) {
 				t.Helper()
 				r := httptest.NewRequestWithContext(ctx, http.MethodGet, "http://reverse.local/chat/healthz", nil)
 				health, err := s.reverse.do(ctx, node, r)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer health.Body.Close()
 				out, err := io.ReadAll(health.Body)
 				if err != nil || string(out) != "ready" {
@@ -159,9 +156,7 @@ func TestHubReverseCumulativeCredit(t *testing.T) {
 			t.Fatalf("after acknowledgement: %d", len(results))
 		}
 		for range reverseWindow + reverseAckBatch {
-			if err := <-results; err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, <-results)
 		}
 		cancel()
 		if err := <-results; !errors.Is(err, context.Canceled) {
@@ -178,9 +173,7 @@ func TestHubReverseDownloadIdleReader(t *testing.T) {
 		p.slot.Hold(func() { close(released) })
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/file", nil)
 		resp, err := c.buildHTTPResponseFromReverseFrame(t.Context(), req, "file", p, hubReverseResponse{Type: hubReverseFrameResponseStart, Status: 200})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer resp.Body.Close()
 		send := func() {
 			c.dispatchResponse(hubReverseResponse{Type: hubReverseFrameResponseBody, ID: "file", Body: []byte("a")})
@@ -190,9 +183,7 @@ func TestHubReverseDownloadIdleReader(t *testing.T) {
 		time.Sleep(2 * reverseDrainTimeout)
 		send()
 		time.Sleep(reverseDrainTimeout - time.Second)
-		if _, err := io.ReadFull(resp.Body, make([]byte, 1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(io.ReadFull(resp.Body, make([]byte, 1))))
 		synctest.Wait()
 		time.Sleep(2 * reverseDrainTimeout)
 		send()
@@ -238,9 +229,7 @@ func TestHubReverseBrokenDownloadIsNotCleanEOF(t *testing.T) {
 	client := ts.Client()
 	client.Timeout = 5 * time.Second
 	resp, err := client.Get(ts.URL + "/node/" + node.ID + "/file")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer resp.Body.Close()
 	got, err := io.ReadAll(resp.Body)
 	if string(got) != "partial" || !errors.Is(err, io.ErrUnexpectedEOF) {

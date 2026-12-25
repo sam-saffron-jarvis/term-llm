@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestUseResponsesAPI(t *testing.T) {
@@ -103,9 +105,7 @@ func TestOpenAIProviderStream_OmitsPromptCacheKeyButKeepsSessionHeader(t *testin
 			{Role: RoleUser, Parts: []Part{{Type: PartText, Text: "hello"}}},
 		},
 	})
-	if err != nil {
-		t.Fatalf("openai stream failed: %v", err)
-	}
+	must.NoErr(t, err, "openai stream failed")
 	defer stream.Close()
 	drainStreamToDone(t, stream)
 
@@ -175,9 +175,7 @@ func TestCopilotStreamResponses_UsesSessionIDForResponsesCaching(t *testing.T) {
 			{Role: RoleUser, Parts: []Part{{Type: PartText, Text: "hello"}}},
 		},
 	}, "gpt-5.2")
-	if err != nil {
-		t.Fatalf("copilot stream failed: %v", err)
-	}
+	must.NoErr(t, err, "copilot stream failed")
 	defer stream.Close()
 	drainStreamToDone(t, stream)
 

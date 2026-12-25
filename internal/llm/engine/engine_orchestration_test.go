@@ -8,6 +8,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"io"
 	"strings"
 	"sync"
@@ -212,9 +213,7 @@ func TestEngineOrchestration_InlineDynamicToolPublishesBeforeResume(t *testing.T
 		Tools:    []core.ToolSpec{activation.Spec()},
 		MaxTurns: 2,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	var text strings.Builder
 	for {
@@ -222,9 +221,7 @@ func TestEngineOrchestration_InlineDynamicToolPublishesBeforeResume(t *testing.T
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventError {
 			t.Fatal(event.Err)
 		}
@@ -251,9 +248,7 @@ func TestEngineOrchestration_InlineDynamicToolContinuationCarriesSteering(t *tes
 		Tools:    []core.ToolSpec{activation.Spec()},
 		MaxTurns: 2,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	var sawSteering bool
 	for {
@@ -261,9 +256,7 @@ func TestEngineOrchestration_InlineDynamicToolContinuationCarriesSteering(t *tes
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventError {
 			t.Fatal(event.Err)
 		}
@@ -283,9 +276,7 @@ func TestEngineOrchestration_InlineProviderPureTextCompletesOnce(t *testing.T) {
 	provider := &inlineSyncToolProvider{inline: true}
 	engine := NewEngine(provider, nil)
 	stream, err := engine.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hello")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	done := 0
 	for {
@@ -293,9 +284,7 @@ func TestEngineOrchestration_InlineProviderPureTextCompletesOnce(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventDone {
 			done++
 		}
@@ -315,9 +304,7 @@ func TestEngineOrchestration_InlineSyncToolLoopDoesNotReinvokeProvider(t *testin
 		Messages: []core.Message{core.UserText("use tool")},
 		Tools:    []core.ToolSpec{{Name: "test_tool"}},
 	})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 
 	var text strings.Builder
@@ -327,9 +314,7 @@ func TestEngineOrchestration_InlineSyncToolLoopDoesNotReinvokeProvider(t *testin
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 		if event.Type == core.EventError {
 			t.Fatalf("unexpected error: %v", event.Err)
 		}
@@ -373,18 +358,14 @@ func TestEngineOrchestration_InlineSyncToolLoopPersistsGuardianReviews(t *testin
 			stream, err := engine.Stream(context.Background(), core.Request{
 				Messages: []core.Message{core.UserText("use tool")}, Tools: []core.ToolSpec{{Name: "test_tool"}},
 			})
-			if err != nil {
-				t.Fatalf("Stream: %v", err)
-			}
+			must.NoErr(t, err, "Stream")
 			defer stream.Close()
 			for {
 				event, recvErr := stream.Recv()
 				if recvErr == io.EOF {
 					break
 				}
-				if recvErr != nil {
-					t.Fatalf("Recv: %v", recvErr)
-				}
+				must.NoErr(t, recvErr, "Recv")
 				if event.Type == core.EventError {
 					t.Fatalf("unexpected stream error: %v", event.Err)
 				}
@@ -423,18 +404,14 @@ func TestEngineOrchestration_InlineSyncToolLoopPersistsEventOrder(t *testing.T) 
 		Messages: []core.Message{core.UserText("use tool")},
 		Tools:    []core.ToolSpec{{Name: "test_tool"}},
 	})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 	for {
 		event, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 		if event.Type == core.EventError {
 			t.Fatalf("unexpected error: %v", event.Err)
 		}
@@ -474,18 +451,14 @@ func TestEngineOrchestration_InlineSyncToolLoopOrderedEventsPreservesToolThenFin
 		Messages: []core.Message{core.UserText("use tool")},
 		Tools:    []core.ToolSpec{{Name: "test_tool"}},
 	})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 	for {
 		event, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 		if event.Type == core.EventError {
 			t.Fatalf("unexpected error: %v", event.Err)
 		}
@@ -518,18 +491,14 @@ func TestEngineOrchestration_InlineSyncToolLoopWithoutOrderedEventsKeepsLegacyPe
 		Messages: []core.Message{core.UserText("use tool")},
 		Tools:    []core.ToolSpec{{Name: "test_tool"}},
 	})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 	for {
 		event, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 		if event.Type == core.EventError {
 			t.Fatalf("unexpected error: %v", event.Err)
 		}
@@ -563,9 +532,7 @@ func TestEngineOrchestration_InlineSyncToolLoopLeavesSteeringForFollowUp(t *test
 		Messages: []core.Message{core.UserText("use tool")},
 		Tools:    []core.ToolSpec{{Name: "test_tool"}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	steeringIndex, doneIndex, index := -1, -1, 0
 	var lateStatus SteeringQueueStatus
@@ -574,9 +541,7 @@ func TestEngineOrchestration_InlineSyncToolLoopLeavesSteeringForFollowUp(t *test
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventSteering {
 			steeringIndex = index
 		}
@@ -632,9 +597,7 @@ func TestEngineOrchestration_InlineFlushDeliversSteering(t *testing.T) {
 		Tools:    []core.ToolSpec{{Name: "test_tool"}},
 		MaxTurns: 3,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 
 	var text strings.Builder
@@ -644,9 +607,7 @@ func TestEngineOrchestration_InlineFlushDeliversSteering(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		switch event.Type {
 		case core.EventTextDelta:
 			text.WriteString(event.Text)
@@ -692,18 +653,14 @@ func TestEngineOrchestration_InlineLoopLeavesModelSwitchForNextStream(t *testing
 	req := core.Request{Model: "grok-4.5-high", Messages: []core.Message{core.UserText("use tool")}, Tools: []core.ToolSpec{{Name: "test_tool"}}}
 
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sawSwitch := false
 	for {
 		event, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventToolExecStart {
 			engine.QueueRequestModelSwitch("grok-4.5-xhigh")
 		}
@@ -717,17 +674,13 @@ func TestEngineOrchestration_InlineLoopLeavesModelSwitchForNextStream(t *testing
 	}
 
 	stream, err = engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for {
 		_, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	stream.Close()
 	if len(provider.models) < 2 || provider.models[1] != "grok-4.5-xhigh" {
@@ -745,18 +698,14 @@ func TestEngineOrchestration_NonInlineSyncToolLoopContinues(t *testing.T) {
 		Messages: []core.Message{core.UserText("use tool")},
 		Tools:    []core.ToolSpec{{Name: "test_tool"}},
 	})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 	for {
 		event, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 		if event.Type == core.EventError {
 			t.Fatalf("unexpected error: %v", event.Err)
 		}
@@ -784,9 +733,7 @@ func TestEngineOrchestration_BasicToolLoop(t *testing.T) {
 	}
 
 	stream, err := engine.Stream(ctx, req)
-	if err != nil {
-		t.Fatalf("Stream failed: %v", err)
-	}
+	must.NoErr(t, err, "Stream failed")
 	defer stream.Close()
 
 	var events []core.Event
@@ -870,9 +817,7 @@ func TestEngineOrchestration_ExternalSearch(t *testing.T) {
 	}
 
 	stream, err := engine.Stream(ctx, req)
-	if err != nil {
-		t.Fatalf("Stream failed: %v", err)
-	}
+	must.NoErr(t, err, "Stream failed")
 	defer stream.Close()
 
 	for {
@@ -922,9 +867,7 @@ func TestEngineOrchestration_MaxTurns(t *testing.T) {
 	}
 
 	stream, err := engine.Stream(ctx, req)
-	if err != nil {
-		t.Fatalf("Stream failed: %v", err)
-	}
+	must.NoErr(t, err, "Stream failed")
 	defer stream.Close()
 
 	var gotErr error
@@ -991,9 +934,7 @@ func TestEngineOrchestration_UnregisteredToolPassthrough(t *testing.T) {
 	}
 
 	stream, err := engine.Stream(ctx, req)
-	if err != nil {
-		t.Fatalf("Stream failed: %v", err)
-	}
+	must.NoErr(t, err, "Stream failed")
 	defer stream.Close()
 
 	var toolCalls []core.ToolCall
@@ -1041,9 +982,7 @@ func TestEngineOrchestration_ExternalSearchMixedCalls(t *testing.T) {
 	}
 
 	stream, err := engine.Stream(ctx, req)
-	if err != nil {
-		t.Fatalf("Stream failed: %v", err)
-	}
+	must.NoErr(t, err, "Stream failed")
 	defer stream.Close()
 
 	var gotErr error
@@ -1126,9 +1065,7 @@ func TestImmediateInterruptionEnablesSteeringWithoutTools(t *testing.T) {
 	provider := &immediateInterruptionProvider{interrupted: make(chan struct{})}
 	engine := NewEngine(provider, nil)
 	stream, err := engine.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("start")}, MaxTurns: 3})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 
 	var text strings.Builder
@@ -1139,9 +1076,7 @@ func TestImmediateInterruptionEnablesSteeringWithoutTools(t *testing.T) {
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatal(recvErr)
-		}
+		must.NoErr(t, recvErr)
 		if event.Type == core.EventTextDelta {
 			text.WriteString(event.Text)
 			if !queued {
@@ -1254,9 +1189,7 @@ func TestInlineFlushCommitsSteeringExactlyOnce(t *testing.T) {
 		Messages: []core.Message{core.UserText("use tool")},
 		Tools:    []core.ToolSpec{{Name: "test_tool"}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 
 	commits := map[string]int{}
@@ -1265,9 +1198,7 @@ func TestInlineFlushCommitsSteeringExactlyOnce(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventSteering {
 			commits[event.SteeringID]++
 		}

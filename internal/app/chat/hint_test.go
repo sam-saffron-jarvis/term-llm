@@ -3,11 +3,12 @@ package chat
 import (
 	"bytes"
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestChatResumeCommandPrefersSessionNumber(t *testing.T) {
@@ -32,11 +33,7 @@ func TestChatResumeCommandPreservesNonTimestampIDsWithoutNumber(t *testing.T) {
 }
 
 func TestChatResumeHintUsesPersistedFinalSession(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	for _, tc := range []struct {
 		name         string
 		users, turns int
@@ -46,9 +43,7 @@ func TestChatResumeHintUsesPersistedFinalSession(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sess := &session.Session{ID: session.NewID(), Provider: "test", Model: "test", Mode: session.ModeChat, UserTurns: tc.users, LLMTurns: tc.turns}
-			if err := store.Create(context.Background(), sess); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(context.Background(), sess))
 			var output bytes.Buffer
 			printChatResumeHint(&output, store, sess.ID)
 			if got := strings.Contains(output.String(), "Resume: term-llm chat --resume="); got != tc.want {
@@ -56,9 +51,7 @@ func TestChatResumeHintUsesPersistedFinalSession(t *testing.T) {
 			}
 			if tc.want {
 				saved, err := store.Get(context.Background(), sess.ID)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if !strings.Contains(output.String(), chatResumeCommand(saved)) {
 					t.Fatal("hint did not use persisted session number", output.String())
 				}

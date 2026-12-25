@@ -16,17 +16,15 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	memorydb "github.com/term-llm/term-llm/internal/memory"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func nativeMineFixture(t *testing.T, provider *mockprovider.MockProvider) (MineOptions, session.Store) {
 	t.Helper()
 	dir := t.TempDir()
 	sessionPath := filepath.Join(dir, "sessions.db")
-	writer, err := session.NewStore(session.Config{Enabled: true, Path: sessionPath})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { writer.Close() })
+	writer := sessiontest.Open(t, sessionPath)
 	env := testEnv(filepath.Join(dir, "memory.db"), "assistant")
 	env.LoadConfig = func() (*config.Config, error) {
 		return &config.Config{DefaultProvider: "offline", Providers: map[string]config.ProviderConfig{"offline": {Type: "ollama", Model: "fixture"}}}, nil
@@ -52,22 +50,14 @@ func TestNativeMineRejectionPreservesCursorAndAcceptedSources(t *testing.T) {
 			}
 			opts, writer := nativeMineFixture(t, provider)
 			sess := &session.Session{ID: "native-fixture", Agent: "assistant", Status: session.StatusComplete}
-			if err := writer.Create(ctx, sess); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, writer.Create(ctx, sess))
 			for _, msg := range []core.Message{core.SystemText("privileged context"), core.UserText("durable fact"), core.AssistantText("confirmed")} {
-				if err := writer.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, writer.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)))
 			}
 			store, err := opts.OpenStore()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer store.Close()
-			if err := store.UpsertState(ctx, &memorydb.MiningState{SessionID: sess.ID, Agent: "assistant", LastMinedOffset: 1}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.UpsertState(ctx, &memorydb.MiningState{SessionID: sess.ID, Agent: "assistant", LastMinedOffset: 1}))
 			if err := Mine(opts); !errors.Is(err, errMemorySafety) || strings.Contains(err.Error(), nativeSyntheticSecret) {
 				t.Fatal("native rejection masked or disclosed")
 			}
@@ -123,14 +113,10 @@ func TestNativeEmbeddingSanitizesWithoutDisablingFeature(t *testing.T) {
 	opts, _ := nativeMineFixture(t, mockprovider.NewMockProvider("native"))
 	cfg := &config.Config{Memory: config.MemoryConfig{Secrets: config.MemorySecretsConfig{Patterns: []string{`private-local-[0-9]+`}}, ExcludePaths: []string{"fragments/credentials/**"}}, Embed: config.EmbedConfig{Provider: "ollama:fixture", Ollama: config.EmbedOllamaConfig{BaseURL: server.URL}}}
 	store, err := opts.OpenStore()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	for _, path := range []string{"fragments/notes/legacy.md", "fragments/credentials/excluded.md"} {
-		if err := store.CreateFragment(context.Background(), &memorydb.Fragment{Agent: "assistant", Path: path, Content: "api_key: " + nativeSyntheticSecret + "\nprivate-local-123456"}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.CreateFragment(context.Background(), &memorydb.Fragment{Agent: "assistant", Path: path, Content: "api_key: " + nativeSyntheticSecret + "\nprivate-local-123456"}))
 	}
 	count, err := opts.runMemoryEmbedPhase(context.Background(), cfg, store)
 	if err != nil || count != 1 {
@@ -148,17 +134,13 @@ func TestNativeImagesRedactAndStillMineSafeImages(t *testing.T) {
 			opts, _ := nativeMineFixture(t, mockprovider.NewMockProvider("native"))
 			ctx := context.Background()
 			store, err := opts.OpenStore()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer store.Close()
 			prompt := "A safe landscape"
 			if secret {
 				prompt = "A landscape " + nativeSyntheticSecret
 			}
-			if err := store.RecordImage(ctx, &memorydb.ImageRecord{Agent: "assistant", Prompt: prompt, OutputPath: "/synthetic/image.png", Provider: "fixture"}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.RecordImage(ctx, &memorydb.ImageRecord{Agent: "assistant", Prompt: prompt, OutputPath: "/synthetic/image.png", Provider: "fixture"}))
 			count, err := opts.Env.mineGeneratedImages(ctx, store)
 			meta, _ := store.GetMeta(ctx, opts.Env.memoryImageMineMetaKey("assistant"))
 			if err != nil || count != 1 || meta == "" {
@@ -191,27 +173,17 @@ func TestNativeFragmentRawAndStoredFormsBothChecked(t *testing.T) {
 			}
 			ctx := context.Background()
 			sess := &session.Session{ID: "padded-fragment", Agent: "assistant", Status: session.StatusComplete}
-			if err := writer.Create(ctx, sess); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, writer.Create(ctx, sess))
 			for _, msg := range []core.Message{core.SystemText("boot"), core.UserText("durable fact"), core.AssistantText("confirmed")} {
-				if err := writer.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, writer.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)))
 			}
 			store, err := opts.OpenStore()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer store.Close()
 			if update {
-				if err := store.CreateFragment(ctx, &memorydb.Fragment{Agent: "assistant", Path: "fragments/notes/padded.md", Content: "known good"}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.CreateFragment(ctx, &memorydb.Fragment{Agent: "assistant", Path: "fragments/notes/padded.md", Content: "known good"}))
 			}
-			if err := store.UpsertState(ctx, &memorydb.MiningState{SessionID: sess.ID, Agent: "assistant", LastMinedOffset: 1}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.UpsertState(ctx, &memorydb.MiningState{SessionID: sess.ID, Agent: "assistant", LastMinedOffset: 1}))
 			if err := Mine(opts); !errors.Is(err, errMemorySafety) {
 				t.Fatal("raw model field normalized before validation")
 			}

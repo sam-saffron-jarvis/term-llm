@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCredentialsCacheRefreshAndConcurrency(t *testing.T) {
@@ -68,12 +70,8 @@ func TestCredentialsCacheDoesNotCacheErrors(t *testing.T) {
 	if _, err := c.Retrieve(context.Background()); !errors.Is(err, fail) {
 		t.Fatal(err)
 	}
-	if _, err := c.Retrieve(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := c.Retrieve(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(c.Retrieve(context.Background())))
+	must.NoErr(t, must.ErrOf(c.Retrieve(context.Background())))
 	if calls != 2 {
 		t.Fatal(calls)
 	}
@@ -92,9 +90,7 @@ func TestCredentialsCacheStaticNeverExpires(t *testing.T) {
 	calls := 0
 	c := &credentialsCache{now: func() time.Time { t.Fatal("static should not check expiry"); return time.Time{} }, provider: retrieveFunc(func(context.Context) (Credentials, error) { calls++; return Credentials{AccessKeyID: "id"}, nil })}
 	for i := 0; i < 3; i++ {
-		if _, err := c.Retrieve(context.Background()); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(c.Retrieve(context.Background())))
 	}
 	if calls != 1 {
 		t.Error(calls)
@@ -224,7 +220,5 @@ func TestCredentialsCacheLeaderCancellationDoesNotFailWaiters(t *testing.T) {
 		t.Fatalf("leader error = %v, want context.Canceled", err)
 	}
 	close(release)
-	if err := <-waiter; err != nil {
-		t.Fatalf("waiter inherited leader cancellation: %v", err)
-	}
+	must.NoErr(t, <-waiter, "waiter inherited leader cancellation")
 }

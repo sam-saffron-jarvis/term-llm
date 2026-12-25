@@ -11,13 +11,12 @@ import (
 
 	"github.com/term-llm/term-llm/internal/credentials"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestChatGPTDedicatedUsageRoot(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if err := credentials.SaveChatGPTCredentials(&credentials.ChatGPTCredentials{AccessToken: "fake", ExpiresAt: time.Now().Add(time.Hour).Unix()}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, credentials.SaveChatGPTCredentials(&credentials.ChatGPTCredentials{AccessToken: "fake", ExpiresAt: time.Now().Add(time.Hour).Unix()}))
 	called := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		called = true
@@ -49,14 +48,12 @@ func TestChatGPTUsageOnlyUsesItsGrantedCompanion(t *testing.T) {
 	binding := func(path string, related map[string]string) proxyclient.Binding {
 		return proxyclient.Binding{Root: srv.URL + path, Kind: "chatgpt", Token: token, RelatedRoots: related}
 	}
-	if err := proxyclient.Register([]proxyclient.Binding{
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{
 		binding("/inference/codex", map[string]string{"chatgpt-backend": srv.URL + "/usage/mounted"}),
 		binding("/usage/mounted", nil),
 		binding("/work/codex", nil),
 		binding("/work/chatgpt-backend", nil), // unrelated binding with a tempting literal path
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	report, err := FetchWithBaseURL(context.Background(), "chatgpt", "", srv.URL+"/inference/codex")
 	if err != nil || report.Plan != "pro" {
 		t.Fatalf("scoped usage report: %v (%v)", report, err)

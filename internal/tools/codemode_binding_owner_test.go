@@ -9,6 +9,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type foreignNamedScriptTool struct{ name string }
@@ -37,21 +38,15 @@ func TestCodeModeAuthorityCannotReplaceForeignSameNamedTools(t *testing.T) {
 					cfg.Enabled = append(cfg.Enabled, name)
 				}
 				manager, err := NewToolManager(&cfg, nil)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				t.Cleanup(manager.ApprovalMgr.Close)
 				h := testutil.NewEngineHarness()
 				t.Cleanup(h.Engine.CloseCodeMode)
 				manager.Registry.RegisterWithEngine(h.Engine)
-				if err := h.Engine.RegisterToolOverride(foreignNamedScriptTool{name: name}, "foreign-origin regression fixture"); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, h.Engine.RegisterToolOverride(foreignNamedScriptTool{name: name}, "foreign-origin regression fixture"))
 				h.Provider.AddToolCall("foreign-script", CodeExecToolName, map[string]any{"code": fmt.Sprintf("text((await tools[%q]({})).text)", name), "max_wait": 5}).AddTextResponse("done")
 				_, err = h.Run(context.Background(), core.Request{SessionID: "foreign-origin", Messages: []core.Message{core.UserText("call the admitted foreign tool")}, Tools: h.Registry.AllSpecs(), MaxTurns: 3})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				found := false
 				for _, request := range h.Provider.RecordedRequests() {
 					for _, message := range request.Messages {

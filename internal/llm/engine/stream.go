@@ -4,14 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/term-llm/term-llm/internal/llm/core"
-	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
-	"io"
-	"strings"
 	"sync"
 
+	"github.com/term-llm/term-llm/internal/llm/core"
+	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
+
 	"github.com/term-llm/term-llm/internal/llm/usagelog"
-	internalreasoning "github.com/term-llm/term-llm/internal/reasoning"
 	"github.com/term-llm/term-llm/internal/restart"
 )
 
@@ -232,151 +230,6 @@ func (s *fileTrackingRunStream) Close() error {
 	err := s.inner.Close()
 	s.finish()
 	return err
-}
-
-// wrapCallbackStream wraps a stream to call the turn callback on completion.
-// Used for simple (non-agentic) streams to enable incremental session saving.
-func wrapCallbackStream(ctx context.Context, inner core.Stream, cb TurnCompletedCallback) core.Stream {
-	return &callbackStream{
-		inner:              inner,
-		ctx:                ctx,
-		text:               &strings.Builder{},
-		reasoning:          &strings.Builder{},
-		metrics:            core.TurnMetrics{},
-		callback:           cb,
-		reasoningItemID:    "",
-		reasoningEncrypted: "",
-		reasoningKind:      "",
-	}
-}
-
-// callbackStream wraps a stream to accumulate text/usage and call callback on EOF.
-type callbackStream struct {
-	inner     core.Stream
-	ctx       context.Context
-	mu        sync.Mutex
-	text      *strings.Builder
-	reasoning *strings.Builder
-	// reasoningTextItemID tracks only text-bearing items for display boundaries;
-	// reasoningItemID also tracks metadata-only events for provider replay.
-	reasoningTextItemID   string
-	reasoningItemID       string
-	reasoningEncrypted    string
-	reasoningKind         core.ReasoningKind
-	reasoningSummaryParts []string
-	metrics               core.TurnMetrics
-	callback              TurnCompletedCallback
-	done                  bool
-}
-
-func (s *callbackStream) Recv() (core.Event, error) {
-	event, err := s.inner.Recv()
-	if err == io.EOF {
-		// Call callback with accumulated content on normal completion
-		s.fireCallback()
-		return event, err
-	}
-	if err != nil {
-		// Call callback on error too (best-effort save of partial output)
-		s.fireCallback()
-		return event, err
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	// Accumulate text and usage
-	if event.Type == core.EventAttemptDiscard {
-		s.text.Reset()
-		s.reasoning.Reset()
-		s.reasoningTextItemID = ""
-		s.reasoningItemID = ""
-		s.reasoningEncrypted = ""
-		s.reasoningKind = ""
-		s.reasoningSummaryParts = nil
-		s.metrics = core.TurnMetrics{}
-		return event, nil
-	}
-	if event.Type == core.EventTextDelta && event.Text != "" {
-		s.text.WriteString(event.Text)
-	}
-	if event.Type == core.EventUsage && event.Use != nil {
-		s.metrics.AddUsage(*event.Use)
-	}
-	if event.Type == core.EventReasoningDelta {
-		internalreasoning.AppendStreamItemText(s.reasoning, &s.reasoningTextItemID, event.Text, event.ReasoningItemID)
-		if event.Text != "" {
-			s.reasoningKind = core.MergeReasoningKind(s.reasoningKind, event.ReasoningKind)
-		}
-		if len(event.ReasoningSummaryParts) > 0 {
-			// Last-write-wins: Responses emits the full summary parts array on each delta.
-			s.reasoningSummaryParts = append([]string(nil), event.ReasoningSummaryParts...)
-			s.reasoningKind = core.MergeReasoningKind(s.reasoningKind, core.ReasoningKindSummary)
-		}
-		if event.ReasoningItemID != "" {
-			s.reasoningItemID = event.ReasoningItemID
-		}
-		if event.ReasoningEncryptedContent != "" {
-			s.reasoningEncrypted = event.ReasoningEncryptedContent
-			s.reasoningKind = core.MergeReasoningKind(s.reasoningKind, event.ReasoningKind)
-		}
-	}
-
-	return event, nil
-}
-
-// fireCallback invokes the callback once if there's accumulated content.
-func (s *callbackStream) fireCallback() {
-	var (
-		cb      TurnCompletedCallback
-		msg     core.Message
-		metrics core.TurnMetrics
-	)
-
-	s.mu.Lock()
-	if s.callback != nil && !s.done && (s.text.Len() > 0 || s.reasoning.Len() > 0 || len(s.reasoningSummaryParts) > 0 || s.reasoningItemID != "" || s.reasoningEncrypted != "") {
-		reasoningText := s.reasoning.String()
-		reasoningKind := core.ReasoningKind("")
-		if reasoningText != "" || len(s.reasoningSummaryParts) > 0 || s.reasoningItemID != "" || s.reasoningEncrypted != "" {
-			reasoningKind = core.NormalizeReasoningKind(s.reasoningKind)
-		}
-		if reasoningText == "" && len(s.reasoningSummaryParts) > 0 {
-			reasoningText = strings.Join(s.reasoningSummaryParts, "\n\n")
-		}
-		reasoningTitle := ""
-		if reasoningKind == core.ReasoningKindSummary {
-			reasoningTitle = internalreasoning.ParseReasoningSummary(reasoningText).Title
-		}
-		s.done = true
-		cb = s.callback
-		msg = core.Message{
-			Role: core.RoleAssistant,
-			Parts: []core.Part{{
-				Type:                      core.PartText,
-				Text:                      s.text.String(),
-				ReasoningContent:          reasoningText,
-				ReasoningSummaryParts:     append([]string(nil), s.reasoningSummaryParts...),
-				ReasoningItemID:           s.reasoningItemID,
-				ReasoningEncryptedContent: s.reasoningEncrypted,
-				ReasoningKind:             reasoningKind,
-				ReasoningSummaryTitle:     reasoningTitle,
-			}},
-		}
-		metrics = s.metrics
-	}
-	s.mu.Unlock()
-
-	if cb != nil {
-		cbCtx, cancel := callbackContext(s.ctx)
-		defer cancel()
-		_ = cb(cbCtx, 0, []core.Message{msg}, metrics)
-	}
-}
-
-func (s *callbackStream) Close() error {
-	// Best-effort: fire callback if stream closed without EOF/error
-	s.fireCallback()
-	return s.inner.Close()
 }
 
 func filterExternalSearchTools(tools []core.ToolSpec, keepSearch, keepFetch bool) []core.ToolSpec {

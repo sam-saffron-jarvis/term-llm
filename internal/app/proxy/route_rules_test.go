@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func rulesRoute(t *testing.T, upstream string) Route {
@@ -27,8 +29,7 @@ func rulesRoute(t *testing.T, upstream string) Route {
 func rulesRequest(s *Service, method, path string, auth Auth, token string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, nil)
 	req.Header.Set(auth.Header, auth.Prefix+token)
-	w := httptest.NewRecorder()
-	s.ServeHTTP(w, req)
+	w := webtest.Serve(s.ServeHTTP, req)
 	return w
 }
 
@@ -95,8 +96,7 @@ func TestRouteRulesThreeProtocolsOneGrant(t *testing.T) {
 		req.Header.Set("X-Opencode-Client", "native")
 		req.Header.Set("X-Opencode-Session", "session")
 		req.Trailer = http.Header{"X-Api-Key": {token}, "X-Goog-Api-Key": {token}}
-		w := httptest.NewRecorder()
-		s.ServeHTTP(w, req)
+		w := webtest.Serve(s.ServeHTTP, req)
 		if w.Code != 200 || w.Body.String() != tc.body || w.Header().Get("Set-Cookie") != "" {
 			t.Fatalf("%s: %d %s", tc.local, w.Code, w.Body.String())
 		}
@@ -124,8 +124,7 @@ func TestRouteRulesThreeProtocolsOneGrant(t *testing.T) {
 	}
 	req := httptest.NewRequest("GET", "/_proxy/client/v1/whoami", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
-	w := httptest.NewRecorder()
-	s.ServeHTTP(w, req)
+	w := webtest.Serve(s.ServeHTTP, req)
 	var identity struct {
 		Routes []struct{ Name, LocalPrefix string }
 	}
@@ -246,9 +245,7 @@ func TestRouteRulesAuthorityAndGrant(t *testing.T) {
 			}
 			token = caller(t, s, r.Name)
 			for _, rule := range s.snap.routes[0].rules {
-				if _, err := s.store.authorize(token, rule); err != nil {
-					t.Fatal("one regrant did not authorize every rule", err)
-				}
+				must.NoErr(t, must.ErrOf(s.store.authorize(token, rule)), "one regrant did not authorize every rule")
 			}
 		})
 	}
@@ -270,9 +267,7 @@ func TestRouteRulesRotationAndLocalChangesKeepGrant(t *testing.T) {
 		t.Fatal("local or cosmetic changes invalidated scope")
 	}
 	for _, rule := range s.snap.routes[0].rules {
-		if _, err := s.store.authorize(token, rule); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(s.store.authorize(token, rule)))
 	}
 }
 
@@ -296,15 +291,11 @@ func TestRouteRulesSecretDeletionAndLegacyPreservation(t *testing.T) {
 func TestRouteRulesConfigRoundTrip(t *testing.T) {
 	r := rulesRoute(t, "https://opencode.ai")
 	data, err := json.Marshal(Config{Routes: []Route{r}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// JSON is valid YAML; exercise strict operator decoding as well as state JSON.
 	config, err := decodeConfig(data)
 	if err != nil || !reflect.DeepEqual(config.Routes[0], r) {
 		t.Fatalf("rules schema roundtrip: %s: %v", data, err)
 	}
-	if _, err := compile(fixtureProviders(config), 1, map[string]material{"key": boundMaterial(t, "https://opencode.ai", "vendor")}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(compile(fixtureProviders(config), 1, map[string]material{"key": boundMaterial(t, "https://opencode.ai", "vendor")})))
 }

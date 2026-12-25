@@ -11,6 +11,14 @@ import (
 	"github.com/term-llm/term-llm/internal/testutil/mediafixture"
 )
 
+func detect(data []byte) string {
+	f, err := mediatype.Inspect(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return ""
+	}
+	return f.MIME
+}
+
 func TestFormatsAndInspection(t *testing.T) {
 	fixtures := mediafixture.Audio()
 	fixtures["image/png"] = []byte("\x89PNG\r\n\x1a\n")
@@ -23,8 +31,8 @@ func TestFormatsAndInspection(t *testing.T) {
 	for mime, data := range fixtures {
 		t.Run(mime, func(t *testing.T) {
 			f, err := mediatype.Inspect(bytes.NewReader(data), int64(len(data)))
-			if err != nil || f.MIME != mime || mediatype.Detect(data) != mime {
-				t.Fatalf("Inspect=%+v,%v Detect=%q", f, err, mediatype.Detect(data))
+			if err != nil || f.MIME != mime || detect(data) != mime {
+				t.Fatalf("Inspect=%+v,%v Detect=%q", f, err, detect(data))
 			}
 			lookup, ok := mediatype.Lookup(" " + mime + " ")
 			if !ok || lookup != f {
@@ -122,7 +130,7 @@ func TestMP3StructuralVariants(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := mediatype.Detect(c.data); (got == "audio/mpeg") != c.ok {
+			if got := detect(c.data); (got == "audio/mpeg") != c.ok {
 				t.Fatalf("Detect=%q want audio=%v", got, c.ok)
 			}
 		})
@@ -168,7 +176,7 @@ func TestWAVFLACOggValidation(t *testing.T) {
 	}{"mixed Ogg", mixed, ""})
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := mediatype.Detect(c.data); got != c.mime {
+			if got := detect(c.data); got != c.mime {
 				t.Fatalf("Detect=%q want=%q", got, c.mime)
 			}
 		})
@@ -227,7 +235,7 @@ func TestContainerClassification(t *testing.T) {
 	}{"unknown segment", unknown, "audio/webm"})
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := mediatype.Detect(c.data); got != c.mime {
+			if got := detect(c.data); got != c.mime {
 				t.Fatalf("Detect=%q want=%q", got, c.mime)
 			}
 		})
@@ -262,7 +270,7 @@ func FuzzInspect(f *testing.F) {
 				t.Fatal("unregistered format")
 			}
 		}
-		mediatype.Detect(b)
+		detect(b)
 		mediatype.IsOggOpus(bytes.NewReader(b), int64(len(b)))
 	})
 }
@@ -279,24 +287,24 @@ func TestWAVExtensibleAndIdentificationBounds(t *testing.T) {
 	ext = append(ext, extra...)
 	ext = append(ext, pcm[36:]...)
 	binary.LittleEndian.PutUint32(ext[4:], uint32(len(ext)-8))
-	if got := mediatype.Detect(ext); got != "audio/wav" {
+	if got := detect(ext); got != "audio/wav" {
 		t.Fatalf("extensible PCM=%q", got)
 	}
 	for _, index := range []int{36, 38, 46} {
 		b := append([]byte{}, ext...)
 		b[index] = 255
-		if got := mediatype.Detect(b); got != "" {
+		if got := detect(b); got != "" {
 			t.Fatalf("invalid extensible field %d=%q", index, got)
 		}
 	}
 	flac := mediafixture.FLAC()
 	flac[7] = 33
-	if mediatype.Detect(flac) != "" {
+	if detect(flac) != "" {
 		t.Fatal("invalid STREAMINFO length accepted")
 	}
 	ogg := mediafixture.Ogg(true)
 	ogg[27] = 255
-	if mediatype.Detect(ogg) != "" {
+	if detect(ogg) != "" {
 		t.Fatal("truncated lacing accepted")
 	}
 	tag := make([]byte, 10)
@@ -306,7 +314,7 @@ func TestWAVExtensibleAndIdentificationBounds(t *testing.T) {
 	tag[7] = 127
 	tag[8] = 127
 	tag[9] = 127
-	if mediatype.Detect(append(tag, mediafixture.MP3()...)) != "" {
+	if detect(append(tag, mediafixture.MP3()...)) != "" {
 		t.Fatal("out of bounds ID3 accepted")
 	}
 }
@@ -359,7 +367,7 @@ func TestMP4SkipsPayloadAndBudgetFallback(t *testing.T) {
 	binary.BigEndian.PutUint32(huge, 1)
 	copy(huge[4:], "mdat")
 	binary.BigEndian.PutUint64(huge[8:], ^uint64(0))
-	if mediatype.Detect(append(ftyp, huge...)) != "" {
+	if detect(append(ftyp, huge...)) != "" {
 		t.Fatal("overflowing box accepted")
 	}
 }
@@ -367,18 +375,18 @@ func TestMP4SkipsPayloadAndBudgetFallback(t *testing.T) {
 func TestCompatibleBrandsAndWebMCodecFallback(t *testing.T) {
 	compatible := mediafixture.Box("ftyp", []byte("unknown!"), []byte("M4B "))
 	// Major brand is unknown, compatible M4B still identifies an audio container.
-	if got := mediatype.Detect(compatible); got != "audio/mp4" {
+	if got := detect(compatible); got != "audio/mp4" {
 		t.Fatalf("compatible brand=%q", got)
 	}
 	webm := mediafixture.WebM(2)
 	unknownCodec := bytes.ReplaceAll(webm, []byte("A_OPUS"), []byte("A_FAKE"))
-	if got := mediatype.Detect(unknownCodec); got != "video/webm" {
+	if got := detect(unknownCodec); got != "video/webm" {
 		t.Fatalf("unsupported codec guessed audio=%q", got)
 	}
 	// Unknown-sized Tracks cannot establish a complete audio list.
 	tracksAt := bytes.Index(webm, []byte{0x16, 0x54, 0xae, 0x6b})
 	webm[tracksAt+4] = 255
-	if got := mediatype.Detect(webm); got != "" {
+	if got := detect(webm); got != "" {
 		t.Fatalf("unknown Tracks=%q", got)
 	}
 }
@@ -387,7 +395,7 @@ func TestOggRejectsMixedAudioCodecs(t *testing.T) {
 	vorbis := mediafixture.Ogg(false)
 	binary.LittleEndian.PutUint32(vorbis[14:], 2)
 	mixed := append(mediafixture.Ogg(true), vorbis...)
-	if mediatype.Detect(mixed) != "" {
+	if detect(mixed) != "" {
 		t.Fatal("mixed Opus/Vorbis streams accepted")
 	}
 }
@@ -396,7 +404,7 @@ func TestWebMDoesNotIgnoreMalformedOrDuplicateSegments(t *testing.T) {
 	webm := mediafixture.WebM(2)
 	for _, suffix := range [][]byte{{0}, {0x18, 0x53, 0x80, 0x67, 0x80}} {
 		data := append(append([]byte{}, webm...), suffix...)
-		if got := mediatype.Detect(data); got != "" {
+		if got := detect(data); got != "" {
 			t.Fatalf("uninspected trailing segment/structure accepted as %q", got)
 		}
 	}
@@ -429,11 +437,11 @@ func TestOggIdentificationContinuation(t *testing.T) {
 	second[27] = 21
 	second = append(second, packet[255:]...)
 	data := append(append([]byte{}, first...), second...)
-	if got := mediatype.Detect(data); got != "audio/ogg" {
+	if got := detect(data); got != "audio/ogg" {
 		t.Fatalf("continued OpusHead=%q", got)
 	}
 	second[18] = 2
-	if mediatype.Detect(append(first, second...)) != "" {
+	if detect(append(first, second...)) != "" {
 		t.Fatal("invalid page sequence accepted")
 	}
 }

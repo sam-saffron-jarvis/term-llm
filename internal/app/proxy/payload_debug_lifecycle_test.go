@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestPayloadDebugZeroOptionsUsesDefaultArchiveLimit(t *testing.T) {
@@ -29,16 +31,12 @@ func TestPayloadDebugTogglePreservesQuotaAndCLIOptions(t *testing.T) {
 	s := testService(t)
 	s.opts.DebugPayloadMaxBytes = 8
 	s.opts.DebugPayloadMaxTotalBytes = debugMetadataLimit + 8
-	if err := s.setPayloadDebugEnabled(true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.setPayloadDebugEnabled(true))
 	d := s.payloadDebug
 	rec, req := debugRequest("px_first")
 	c := s.beginPayloadCapture(rec, req)
 	c.observe("request.body", []byte("12345678"), false, false, false)
-	if err := s.setPayloadDebugEnabled(false); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.setPayloadDebugEnabled(false))
 	m := debugManifest(t, c)
 	if !m.Finished || m.Outcome != "debug_capture_disabled" {
 		t.Fatal(m)
@@ -46,9 +44,7 @@ func TestPayloadDebugTogglePreservesQuotaAndCLIOptions(t *testing.T) {
 	if s.beginPayloadCapture(rec, req) != nil {
 		t.Fatal("disabled capture started")
 	}
-	if err := s.setPayloadDebugEnabled(true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.setPayloadDebugEnabled(true))
 	if s.payloadDebug != d {
 		t.Fatal("toggle replaced the archive manager")
 	}
@@ -56,13 +52,9 @@ func TestPayloadDebugTogglePreservesQuotaAndCLIOptions(t *testing.T) {
 	if err != nil || status.RecordCount != 1 || status.RemainingBytes != 0 {
 		t.Fatal(status, err)
 	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 	restarted, err := Open(s.opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer restarted.Close()
 	status, err = restarted.payloadDebugStatus()
 	if err != nil || !status.Enabled || status.RecordCount != 1 || restarted.opts.DebugPayloadDir != "" {
@@ -73,9 +65,7 @@ func TestPayloadDebugTogglePreservesQuotaAndCLIOptions(t *testing.T) {
 func TestPayloadDebugCustomDirectoryAndOffLimits(t *testing.T) {
 	s := testService(t)
 	opts := s.opts
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 	for _, tt := range []Options{
 		{DebugPayloadMaxBytes: -1}, {DebugPayloadMaxBytes: 64<<20 + 1},
 		{DebugPayloadMaxTotalBytes: -1}, {DebugPayloadMaxTotalBytes: 1}, {DebugPayloadMaxTotalBytes: 4<<30 + 1},
@@ -90,20 +80,14 @@ func TestPayloadDebugCustomDirectoryAndOffLimits(t *testing.T) {
 	}
 	opts.DebugPayloadDir = filepath.Join(t.TempDir(), "custom")
 	custom, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer custom.Close()
 	status, err := custom.payloadDebugStatus()
 	if err != nil || !status.Enabled || status.Directory != opts.DebugPayloadDir {
 		t.Fatal(status, err)
 	}
-	if err := custom.setPayloadDebugEnabled(false); err != nil {
-		t.Fatal(err)
-	}
-	if err := custom.setPayloadDebugEnabled(true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, custom.setPayloadDebugEnabled(false))
+	must.NoErr(t, custom.setPayloadDebugEnabled(true))
 	status, err = custom.payloadDebugStatus()
 	if err != nil || status.Directory != opts.DebugPayloadDir {
 		t.Fatal(status, err)
@@ -126,9 +110,7 @@ func TestPayloadDebugDisableDoesNotInterruptSSE(t *testing.T) {
 	s := testService(t)
 	configure(t, s, Config{Routes: []Route{route("r", "/r/", up.URL, "X-Local", "key")}}, map[string]material{"key": boundMaterial(t, up.URL, "private")})
 	token := caller(t, s, "r")
-	if err := s.setPayloadDebugEnabled(true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.setPayloadDebugEnabled(true))
 	done := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.ServeHTTP(w, r); close(done) }))
 	defer func() { unblock(); srv.Close() }()
@@ -137,23 +119,15 @@ func TestPayloadDebugDisableDoesNotInterruptSSE(t *testing.T) {
 	client := srv.Client()
 	client.Timeout = 5 * time.Second
 	response, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer response.Body.Close()
 	prefix := make([]byte, len("data: before\n\n"))
-	if _, err := io.ReadFull(response.Body, prefix); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.setPayloadDebugEnabled(false); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(io.ReadFull(response.Body, prefix)))
+	must.NoErr(t, s.setPayloadDebugEnabled(false))
 	id := response.Header.Get("X-Term-LLM-Proxy-Request-ID")
 	path := filepath.Join(s.payloadDebug.root, id, "response.body")
 	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	unblock()
 	after, err := io.ReadAll(response.Body)
 	if err != nil || string(after) != "data: after\n\n" {
@@ -188,16 +162,12 @@ func TestPayloadDebugDisableDoesNotInterruptWebSocket(t *testing.T) {
 	route.WebSocket = true
 	configure(t, s, Config{Routes: []Route{route}}, map[string]material{"key": boundMaterial(t, up.URL, "private")})
 	token := caller(t, s, "ws")
-	if err := s.setPayloadDebugEnabled(true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.setPayloadDebugEnabled(true))
 	done := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.ServeHTTP(w, r); close(done) }))
 	defer srv.Close()
 	conn, err := net.Dial("tcp", strings.TrimPrefix(srv.URL, "http://"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 	fmt.Fprintf(conn, "GET /ws/responses HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nX-Local: Local %s\r\n\r\n", token)
@@ -209,9 +179,7 @@ func TestPayloadDebugDisableDoesNotInterruptWebSocket(t *testing.T) {
 	wire := []byte{0x82, 0x82, 1, 2, 3, 4, 5, 6}
 	echo := func() {
 		t.Helper()
-		if _, err := conn.Write(wire); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(conn.Write(wire)))
 		got := make([]byte, len(wire))
 		if _, err := io.ReadFull(reader, got); err != nil || !bytes.Equal(got, wire) {
 			t.Fatal("changed frames", got, err)
@@ -237,9 +205,7 @@ func TestPayloadDebugDisableDoesNotInterruptWebSocket(t *testing.T) {
 			t.Fatal("timed out waiting for client frames to be captured")
 		}
 	}
-	if err := s.setPayloadDebugEnabled(false); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.setPayloadDebugEnabled(false))
 	for _, name := range []string{"websocket-client.frames", "websocket-server.frames"} {
 		data, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil || !bytes.Equal(data, wire) {
@@ -247,9 +213,7 @@ func TestPayloadDebugDisableDoesNotInterruptWebSocket(t *testing.T) {
 		}
 	}
 	echo()
-	if err := s.setPayloadDebugEnabled(true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.setPayloadDebugEnabled(true))
 	echo() // Re-enabling must not resume capture of this already-finalized socket.
 	conn.Close()
 	<-done
@@ -289,9 +253,7 @@ func TestPayloadDebugConcurrentToggleCaptureAndClose(t *testing.T) {
 	if err := s.setPayloadDebugEnabled(true); err == nil {
 		t.Fatal("enabled after close")
 	}
-	if err := s.Close(); err != nil {
-		t.Fatal("repeated close", err)
-	}
+	must.NoErr(t, s.Close(), "repeated close")
 }
 
 func TestPayloadDebugConcurrentLazyInitialization(t *testing.T) {
@@ -331,19 +293,11 @@ func TestPayloadDebugConcurrentLazyInitialization(t *testing.T) {
 
 func TestPayloadDebugRejectsArchiveReplacementAcrossToggles(t *testing.T) {
 	s := testService(t)
-	if err := s.setPayloadDebugEnabled(true); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.setPayloadDebugEnabled(false); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.setPayloadDebugEnabled(true))
+	must.NoErr(t, s.setPayloadDebugEnabled(false))
 	root := s.payloadDebug.root
-	if err := os.Rename(root, root+"-original"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(root, 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Rename(root, root+"-original"))
+	must.NoErr(t, os.Mkdir(root, 0700))
 	if err := s.setPayloadDebugEnabled(true); err == nil {
 		t.Fatal("archive replacement silently accepted")
 	}

@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func micros(n int64) *int64 { return &n }
@@ -33,9 +35,7 @@ func renameFixture(t *testing.T, s *Service, upstream string) (cookie *http.Cook
 			Provider: "tei", Model: "m", Currency: "USD", Source: "manual", AsOf: "2026-01-01", Input: micros(1), Output: micros(0),
 		}}},
 	}
-	if w := adminRequest(s, "PUT", "config", body, cookie, csrf); w.Code != 200 {
-		t.Fatalf("save config: %d %s", w.Code, w.Body.String())
-	}
+	webtest.Status(t, adminRequest(s, "PUT", "config", body, cookie, csrf), 200, "save config")
 	return cookie, csrf
 }
 
@@ -45,25 +45,17 @@ func TestRenameProviderKeepsApprovalsAndSettings(t *testing.T) {
 	s := testService(t)
 	cookie, csrf := renameFixture(t, s, up.URL)
 	_, token, err := s.store.createCaller("approved", []string{"tei"}, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, other, err := s.store.createCaller("other", []string{"chat"}, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// A leftover approval for a route that no longer exists must not come alive.
-	if _, err := s.store.db.Exec("INSERT INTO grants(caller,route,authority) SELECT caller,'cdck-embedding',(SELECT authority FROM grants WHERE route='tei') FROM grants WHERE route='chat'"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("INSERT INTO grants(caller,route,authority) SELECT caller,'cdck-embedding',(SELECT authority FROM grants WHERE route='tei') FROM grants WHERE route='chat'")))
 
 	if w := adminRequest(s, "PUT", "providers/tei", map[string]any{"revision": s.snap.revision, "name": "cdck-embedding"}, cookie, csrf); w.Code != 200 {
 		t.Fatalf("rename: %d %s", w.Code, w.Body.String())
 	}
 	c, _, _, err := s.store.load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	p, ok := c.Providers["cdck-embedding"]
 	if _, old := c.Providers["tei"]; !ok || old || p.Label != "cdck-embedding" || p.Client == nil || p.Client.Model != "m" {
 		t.Fatalf("providers = %+v", c.Providers)
@@ -84,8 +76,7 @@ func TestRenameProviderKeepsApprovalsAndSettings(t *testing.T) {
 	}{"approved": {token, 200}, "other": {other, 401}} {
 		r := httptest.NewRequest("POST", "/tei/embeddings", strings.NewReader("{}"))
 		r.Header.Set("Authorization", "Local "+tc.token)
-		w := httptest.NewRecorder()
-		s.ServeHTTP(w, r)
+		w := webtest.Serve(s.ServeHTTP, r)
 		if w.Code != tc.code {
 			t.Errorf("%s client got %d %s, want %d", name, w.Code, w.Body.String(), tc.code)
 		}

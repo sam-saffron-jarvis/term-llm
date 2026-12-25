@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"strings"
 	"testing"
 	"time"
@@ -33,9 +34,7 @@ func TestMessageWindowPaginationAndBounds(t *testing.T) {
 			opts := MineOptions{MessageSince: at, MessageBefore: at.Add(time.Hour), BatchSize: 2, PromptMaxTokens: 4000}
 			source := &trackingMemoryMineStore{messages: map[string][]session.Message{"window": messages}}
 			r, err := opts.loadMessagesForMining(context.Background(), source, candidate, offset, "empty")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if offset < 6 && r.NextOffset != 6 {
 				t.Fatalf("offset %d advanced to %d", offset, r.NextOffset)
 			}
@@ -105,9 +104,7 @@ func TestMessageWindowNativeMiningProvenanceAndEmptyBatch(t *testing.T) {
 			opts.BatchSize = 1
 			ctx := context.Background()
 			id := "window-source"
-			if err := writer.Create(ctx, &session.Session{ID: id, Agent: "assistant", Status: session.StatusComplete}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, writer.Create(ctx, &session.Session{ID: id, Agent: "assistant", Status: session.StatusComplete}))
 			msgs := []*session.Message{session.NewMessage(id, core.UserText("OLD OMITTED"), 0)}
 			msgs[0].CreatedAt = at.Add(-time.Hour)
 			if !empty {
@@ -122,22 +119,14 @@ func TestMessageWindowNativeMiningProvenanceAndEmptyBatch(t *testing.T) {
 				msgs = append(msgs, m)
 			}
 			for _, m := range msgs {
-				if err := writer.AddMessage(ctx, id, m); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, writer.AddMessage(ctx, id, m))
 			}
-			if err := Mine(opts); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, Mine(opts))
 			store, err := opts.OpenStore()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer store.Close()
 			state, err := store.GetState(ctx, id)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if empty {
 				if state != nil {
 					t.Fatal("old-only session checkpoint consumed without evidence")
@@ -151,9 +140,7 @@ func TestMessageWindowNativeMiningProvenanceAndEmptyBatch(t *testing.T) {
 					t.Fatal("model invoked for out-of-scope-only session")
 				}
 				opts.MessageSince = at.Add(-2 * time.Hour)
-				if err := Mine(opts); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, Mine(opts))
 				state, err = store.GetState(ctx, id)
 				if err != nil || state == nil || state.LastMinedOffset != 1 || len(provider.RecordedRequests()) != 2 {
 					t.Fatal("widening did not mine old evidence without a reset")
@@ -164,9 +151,7 @@ func TestMessageWindowNativeMiningProvenanceAndEmptyBatch(t *testing.T) {
 				t.Fatal("old evidence reached provider")
 			}
 			links, err := store.GetFragmentSources(ctx, "assistant", "fragments/window.md")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			data, _ := json.Marshal(links)
 			if len(links) != 2 || links[0].TurnStart != 1 || links[0].TurnEnd != 2 || links[1].TurnStart != 3 || links[1].TurnEnd != 4 {
 				t.Fatalf("expected exact separate evidence spans: %s", data)
@@ -206,27 +191,19 @@ func TestMessageWindowBlockedSessionDoesNotAbortMine(t *testing.T) {
 			opts.EmbedProvider = "invalid-owner-test-provider"
 			ctx := context.Background()
 			for _, id := range []string{"older-good", "newer-blocked"} {
-				if err := writer.Create(ctx, &session.Session{ID: id, Agent: "assistant", Status: session.StatusComplete}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, writer.Create(ctx, &session.Session{ID: id, Agent: "assistant", Status: session.StatusComplete}))
 				text := "good evidence"
 				if id == "newer-blocked" {
 					text = strings.Repeat("oversized evidence ", 10000)
 				}
-				if err := writer.AddMessage(ctx, id, session.NewMessage(id, core.UserText(text), -1)); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, writer.AddMessage(ctx, id, session.NewMessage(id, core.UserText(text), -1)))
 			}
 			if missing {
 				cfg := opts.SessionStoreConfig(&config.Config{})
 				db, err := sql.Open("sqlite", cfg.Path)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer db.Close()
-				if _, err := db.Exec("UPDATE messages SET created_at='0001-01-01T00:00:00Z' WHERE session_id='newer-blocked'"); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(db.Exec("UPDATE messages SET created_at='0001-01-01T00:00:00Z' WHERE session_id='newer-blocked'")))
 			}
 			err := Mine(opts)
 			reason := "exceeds lossless prompt budget"
@@ -237,9 +214,7 @@ func TestMessageWindowBlockedSessionDoesNotAbortMine(t *testing.T) {
 				t.Fatalf("blocked session aborted walk/phases or was hidden: %v", err)
 			}
 			store, err := opts.OpenStore()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer store.Close()
 			blocked, _ := store.GetState(ctx, "newer-blocked")
 			good, _ := store.GetState(ctx, "older-good")

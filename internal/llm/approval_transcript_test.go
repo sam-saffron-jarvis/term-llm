@@ -10,6 +10,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // approvalTranscriptTool records the policy-review transcript visible to a tool
@@ -104,9 +105,7 @@ func drainStreamToEOF(t *testing.T, stream core.Stream) {
 		if err == io.EOF {
 			return
 		}
-		if err != nil {
-			t.Fatalf("stream recv: %v", err)
-		}
+		must.NoErr(t, err, "stream recv")
 	}
 }
 
@@ -182,9 +181,7 @@ func TestSyncBridgeToolExecutionCarriesApprovalTranscript(t *testing.T) {
 		}},
 		Tools: []core.ToolSpec{tool.Spec()},
 	})
-	if err != nil {
-		t.Fatalf("engine stream: %v", err)
-	}
+	must.NoErr(t, err, "engine stream")
 	drainStreamToEOF(t, stream)
 
 	transcripts := tool.snapshot()
@@ -272,9 +269,7 @@ func TestSyncBridgeSequentialToolCallsSeePriorResults(t *testing.T) {
 				Messages: []core.Message{core.UserText("inspect then act")},
 				Tools:    []core.ToolSpec{tool.Spec()},
 			})
-			if err != nil {
-				t.Fatalf("engine stream: %v", err)
-			}
+			must.NoErr(t, err, "engine stream")
 			drainStreamToEOF(t, stream)
 
 			transcripts := tool.snapshot()
@@ -383,9 +378,7 @@ func TestApprovalTranscriptExcludesProviderReplayButSnapshotKeepsIt(t *testing.T
 				}},
 				Tools: []core.ToolSpec{tool.Spec()},
 			})
-			if err != nil {
-				t.Fatalf("engine stream: %v", err)
-			}
+			must.NoErr(t, err, "engine stream")
 			drainStreamToEOF(t, stream)
 
 			transcripts := tool.snapshot()

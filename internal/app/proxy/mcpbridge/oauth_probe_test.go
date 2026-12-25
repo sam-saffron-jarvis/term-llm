@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestProbeSDKServerWithTools(t *testing.T) {
@@ -69,9 +71,7 @@ func TestProbeSDKServerWithTools(t *testing.T) {
 
 			client := newHermeticHostClient(t, map[string]http.Handler{"mcp.example.test": mcpMux})
 			got, err := Probe(context.Background(), client, resource, token)
-			if err != nil {
-				t.Fatalf("Probe failed: %v", err)
-			}
+			must.NoErr(t, err, "Probe failed")
 			if getSeen.Load() {
 				t.Fatal("Probe must disable standalone GET SSE streams")
 			}
@@ -151,9 +151,7 @@ func TestProbeServerWithoutToolsDoesNotCallToolsList(t *testing.T) {
 
 	client := newHermeticHostClient(t, map[string]http.Handler{"mcp.example.test": mcpMux})
 	got, err := Probe(context.Background(), client, resource, token)
-	if err != nil {
-		t.Fatalf("Probe failed on no-tools server: %v", err)
-	}
+	must.NoErr(t, err, "Probe failed on no-tools server")
 	if toolsListCalled.Load() {
 		t.Fatal("Probe must not request tools/list when tools capability is absent")
 	}
@@ -231,9 +229,7 @@ func TestProbeBoundedPaginationAndPartialFlag(t *testing.T) {
 
 	client := newHermeticHostClient(t, map[string]http.Handler{"mcp.example.test": mcpMux})
 	got, err := Probe(context.Background(), client, resource, token)
-	if err != nil {
-		t.Fatalf("Probe failed: %v", err)
-	}
+	must.NoErr(t, err, "Probe failed")
 	if !got.Partial {
 		t.Fatal("expected Partial = true when tool count exceeds bound")
 	}
@@ -290,9 +286,7 @@ func TestProbeRejectsRepeatedCursorLoop(t *testing.T) {
 
 	client := newHermeticHostClient(t, map[string]http.Handler{"mcp.example.test": mcpMux})
 	got, err := Probe(context.Background(), client, resource, token)
-	if err != nil {
-		t.Fatalf("Probe failed: %v", err)
-	}
+	must.NoErr(t, err, "Probe failed")
 	if !got.Partial {
 		t.Fatal("expected Partial = true on repeated cursor")
 	}

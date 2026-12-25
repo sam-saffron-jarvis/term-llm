@@ -16,6 +16,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	memorydb "github.com/term-llm/term-llm/internal/memory"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const nativeSyntheticSecret = "sk-synthetic_credential_1234567890"
@@ -23,9 +24,7 @@ const nativeSyntheticSecret = "sk-synthetic_credential_1234567890"
 func TestNativeMemoryRejectsFragmentAndImageSecrets(t *testing.T) {
 	ctx := context.Background()
 	store, err := memorydb.NewStore(memorydb.Config{Path: filepath.Join(t.TempDir(), "memory.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	for _, update := range []bool{false, true} {
 		collector := newMemoryExtractionCollector()
@@ -50,9 +49,7 @@ func TestNativeMemorySanitizesProviderInputAndDisablesRawDebug(t *testing.T) {
 	provider := mockprovider.NewMockProvider("native").AddTextResponse("done")
 	eng := engine.NewEngine(provider, engine.NewToolRegistry())
 	opts := MineOptions{Env: Env{Deps: Deps{DebugRaw: func() bool { return true }}}, ToolMaxTurns: 2}
-	if _, err := opts.runExtractionRequestWithSystem(context.Background(), eng, "extract", defaultProtection.sanitize("api_key: "+nativeSyntheticSecret), nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(opts.runExtractionRequestWithSystem(context.Background(), eng, "extract", defaultProtection.sanitize("api_key: "+nativeSyntheticSecret), nil)))
 	reqs := provider.RecordedRequests()
 	if len(reqs) != 1 || strings.Contains(reqs[0].Messages[1].Parts[0].Text, nativeSyntheticSecret) {
 		t.Fatal("provider received detected secret")
@@ -68,28 +65,16 @@ func TestNativePromotionRejectsInvalidOutputBeforeMutation(t *testing.T) {
 			ctx := context.Background()
 			dir := t.TempDir()
 			agent := filepath.Join(dir, "agent")
-			if err := os.MkdirAll(filepath.Join(agent, "memory"), 0700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(agent, "agent.yaml"), []byte("name: fixture\ndescription: fixture\n"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(filepath.Join(agent, "memory"), 0700))
+			must.NoErr(t, os.WriteFile(filepath.Join(agent, "agent.yaml"), []byte("name: fixture\ndescription: fixture\n"), 0600))
 			recent := filepath.Join(agent, "memory", "recent.md")
-			if err := os.WriteFile(recent, []byte("known good"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(recent, []byte("known good"), 0600))
 			store, err := memorydb.NewStore(memorydb.Config{Path: filepath.Join(dir, "memory.db")})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer store.Close()
-			if err := store.CreateFragment(ctx, &memorydb.Fragment{Agent: agent, Path: "fragments/notes/safe.md", Content: "safe fact"}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.CreateFragment(ctx, &memorydb.Fragment{Agent: agent, Path: "fragments/notes/safe.md", Content: "safe fact"}))
 			watermark := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
-			if err := store.SetMeta(ctx, memoryPromoteMetaKey(agent), watermark); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.SetMeta(ctx, memoryPromoteMetaKey(agent), watermark))
 			provider := mockprovider.NewMockProvider("native").AddTextResponse(output)
 			_, err = runMemoryPromoteFlow(ctx, testEnv("", ""), &config.Config{}, engine.NewEngine(provider, nil), store, memoryPromoteOptions{Agent: agent, RecentMaxBytes: 200})
 			if err == nil {
@@ -132,9 +117,7 @@ func TestNativeProviderDiagnosticsCannotEchoUncheckedOutput(t *testing.T) {
 	logger := &nativeRecordingDebugLogger{}
 	eng.SetDebugLogger(logger)
 	opts := MineOptions{Env: Env{Deps: Deps{DebugRaw: func() bool { return true }}}}
-	if _, err := opts.runExtractionRequestWithSystem(context.Background(), eng, "extract", "safe input", nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(opts.runExtractionRequestWithSystem(context.Background(), eng, "extract", "safe input", nil)))
 	if logger.calls.Load() != 0 || provider.RecordedRequests()[0].DebugRaw {
 		t.Fatal("unchecked output reached raw or structured debug logger")
 	}
@@ -146,17 +129,13 @@ func TestNativeProviderDiagnosticsCannotEchoUncheckedOutput(t *testing.T) {
 
 func TestFableOwnerOptoutPermitsExplicitRawDebug(t *testing.T) {
 	p, err := newMemoryProtection(config.MemoryConfig{Secrets: config.MemorySecretsConfig{Disable: []string{"all"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	provider := mockprovider.NewMockProvider("owner-optout").AddTextResponse("safe diagnostic output")
 	eng := engine.NewEngine(provider, nil)
 	logger := &nativeRecordingDebugLogger{}
 	eng.SetDebugLogger(logger)
 	opts := MineOptions{Env: Env{protection: p, Deps: Deps{DebugRaw: func() bool { return true }}}}
-	if _, err := opts.runExtractionRequestWithSystem(context.Background(), eng, "extract", "safe input", nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(opts.runExtractionRequestWithSystem(context.Background(), eng, "extract", "safe input", nil)))
 	if !provider.RecordedRequests()[0].DebugRaw || logger.calls.Load() == 0 {
 		t.Fatal("explicit owner optout did not restore raw diagnostics")
 	}

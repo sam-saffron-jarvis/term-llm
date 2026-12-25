@@ -7,6 +7,7 @@ import (
 	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
 	"github.com/term-llm/term-llm/internal/app/proxy/providerplan"
 	"github.com/term-llm/term-llm/internal/app/proxy/routeconfig"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func config(routes ...string) routeconfig.Config {
@@ -22,9 +23,7 @@ func config(routes ...string) routeconfig.Config {
 func TestApplyRenamesOnlyRoutesNamedAfterTheProvider(t *testing.T) {
 	before := config("a/a", "a/a-usage", "a/ab", "a/other", "b/a-b")
 	c := before
-	if _, err := Apply(&c, "a", "new"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(Apply(&c, "a", "new")))
 	var got []string
 	for _, r := range c.Routes {
 		got = append(got, r.Provider+"/"+r.Name)

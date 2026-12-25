@@ -13,6 +13,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/classify"
 	"github.com/term-llm/term-llm/internal/classify/transport"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const redPNG = "data:image/png;base64,iVBORw0KGgo="
@@ -22,9 +23,7 @@ func newTestClient(t *testing.T, handler http.HandlerFunc) *Client {
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	c, err := NewClient(Options{APIKey: "sk-test\n", BaseURL: srv.URL + "/v1/"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return c
 }
 
@@ -38,9 +37,7 @@ func TestClassifyMapsRequestAndResponse(t *testing.T) {
 			t.Errorf("Authorization = %q", auth)
 		}
 		body, _ := io.ReadAll(r.Body)
-		if err := json.Unmarshal(body, &got); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(body, &got))
 		io.WriteString(w, `{"model":"gpt-6-luna","answers":[
 			{"type":"predicate","name":"red","probability":0.92},
 			{"type":"choice","name":"dept","choice":"billing","probabilities":[{"value":"tech","probability":0.1},{"value":"billing","probability":0.9}],"confidence":0.8},
@@ -57,9 +54,7 @@ func TestClassifyMapsRequestAndResponse(t *testing.T) {
 		},
 	}
 	resp, err := c.Classify(context.Background(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	if got["input"] != "I was charged twice" {
 		t.Fatalf("text-only input should be a string, got %#v", got["input"])
@@ -111,13 +106,10 @@ func TestClassifySendsImagesAsMessageParts(t *testing.T) {
 				input = body.Input
 				io.WriteString(w, `{"model":"gpt-6-luna","answers":[{"type":"predicate","name":"red","probability":1}]}`)
 			})
-			_, err := c.Classify(context.Background(), classify.Request{
+			must.NoErr(t, must.ErrOf(c.Classify(context.Background(), classify.Request{
 				State: tc.state, Model: "gpt-6-luna", Images: []string{redPNG},
 				Questions: map[string]classify.Question{"red": {Type: "noul", Instructions: json.RawMessage(`"Is it red?"`)}},
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			})))
 			if got := mustCompactSorted(t, input); got != tc.want {
 				t.Fatalf("input =\n%s\nwant\n%s", got, tc.want)
 			}
@@ -128,9 +120,7 @@ func TestClassifySendsImagesAsMessageParts(t *testing.T) {
 func mustCompactSorted(t *testing.T, raw json.RawMessage) string {
 	t.Helper()
 	var v any
-	if err := json.Unmarshal(raw, &v); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &v))
 	out, _ := json.Marshal(v)
 	return string(out)
 }
@@ -242,9 +232,7 @@ func TestErrorsRedactStateEchoesAndWholeKey(t *testing.T) {
 func TestScoreLevelsAndProbabilityValues(t *testing.T) {
 	q, err := buildQuestion("sev", classify.Question{Type: "score", Instructions: json.RawMessage(`"?"`),
 		Criteria: json.RawMessage(`["low",{"label":"high","description":{"text":"blocked"}}]`)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if q.Levels[1] != (wireLevel{Label: "high", Description: `{"text":"blocked"}`}) {
 		t.Fatalf("levels = %+v", q.Levels)
 	}

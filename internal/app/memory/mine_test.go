@@ -14,6 +14,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	memorydb "github.com/term-llm/term-llm/internal/memory"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 type fakeMemoryAgentFragmentStore struct {
@@ -252,9 +254,7 @@ func TestWalkMineCandidatesSkipsFullyMinedSessionsBeforePointReads(t *testing.T)
 		visited++
 		return memoryMineCandidateVisitResult{Attempted: true, Successful: true}, nil
 	})
-	if err != nil {
-		t.Fatalf("walkMineCandidates: %v", err)
-	}
+	must.NoErr(t, err, "walkMineCandidates")
 	if result.Eligible != 0 || visited != 0 {
 		t.Fatalf("walk result = %+v, visited = %d; want no eligible candidates", result, visited)
 	}
@@ -288,9 +288,7 @@ func TestWalkMineCandidatesDoesNotSpendLimitBeforeAttempt(t *testing.T) {
 		attempted := candidate.Session.ID == "session-1"
 		return memoryMineCandidateVisitResult{Attempted: attempted, Successful: attempted}, nil
 	})
-	if err != nil {
-		t.Fatalf("walkMineCandidates: %v", err)
-	}
+	must.NoErr(t, err, "walkMineCandidates")
 	if visited != 51 || result.Eligible != 51 || result.Attempts != 1 {
 		t.Fatalf("walk result = %+v, visited = %d; want 51 eligible visits and 1 attempt", result, visited)
 	}
@@ -320,9 +318,7 @@ func TestWalkMineCandidatesFallbackPreservesLimitSemantics(t *testing.T) {
 		attempted := candidate.Session.ID == "older-pending"
 		return memoryMineCandidateVisitResult{Attempted: attempted, Successful: attempted}, nil
 	})
-	if err != nil {
-		t.Fatalf("walkMineCandidates: %v", err)
-	}
+	must.NoErr(t, err, "walkMineCandidates")
 	if visited != 2 || result.Attempts != 1 {
 		t.Fatalf("walk result = %+v, visited = %d; want both candidates checked and one attempt", result, visited)
 	}
@@ -346,13 +342,10 @@ func TestWalkMineCandidatesDefersRecentlyUpdatedActiveSessions(t *testing.T) {
 		{ID: "done", Status: session.StatusComplete, UpdatedAt: now.Add(-time.Minute)},
 	}
 	var visited []string
-	_, err := opts.walkMineCandidates(context.Background(), sessStore, &candidateDiscoveryStateStore{}, sources, "", func(_ int, _ int, candidate memoryMineCandidate) (memoryMineCandidateVisitResult, error) {
+	must.NoErr(t, must.ErrOf(opts.walkMineCandidates(context.Background(), sessStore, &candidateDiscoveryStateStore{}, sources, "", func(_ int, _ int, candidate memoryMineCandidate) (memoryMineCandidateVisitResult, error) {
 		visited = append(visited, candidate.Session.ID)
 		return memoryMineCandidateVisitResult{}, nil
-	})
-	if err != nil {
-		t.Fatalf("walkMineCandidates: %v", err)
-	}
+	})), "walkMineCandidates")
 	if strings.Join(visited, ",") != "quiet,done" {
 		t.Fatalf("visited = %v, want [quiet done] with the recently updated active session deferred", visited)
 	}
@@ -378,9 +371,7 @@ func TestWalkMineCandidatesStopsDiscoveryAtAttemptLimit(t *testing.T) {
 			Successful: candidate.Session.ID == "session-1",
 		}, nil
 	})
-	if err != nil {
-		t.Fatalf("walkMineCandidates: %v", err)
-	}
+	must.NoErr(t, err, "walkMineCandidates")
 	if sessStore.getCalls != 2 || result.Eligible != 2 || result.Attempts != 2 {
 		t.Fatalf("walk result = %+v, Get calls = %d; want discovery bounded at 2 attempts", result, sessStore.getCalls)
 	}
@@ -403,9 +394,7 @@ func TestWalkMineCandidatesKeepsCursorAtMaximumSequence(t *testing.T) {
 		visited++
 		return memoryMineCandidateVisitResult{Attempted: true, Successful: true}, nil
 	})
-	if err != nil {
-		t.Fatalf("walkMineCandidates: %v", err)
-	}
+	must.NoErr(t, err, "walkMineCandidates")
 	if visited != 1 || result.Attempts != 1 {
 		t.Fatalf("walk result = %+v, visited = %d; want sequence 9 to remain pending", result, visited)
 	}
@@ -428,16 +417,10 @@ func TestMinePromoteAgentsUsesSuccessfulCandidatesForImplicitAgents(t *testing.T
 func TestCollectInsightCandidatesAppliesLimitAfterSkippingMinedSessions(t *testing.T) {
 	opts := MineOptions{Env: testEnv("", "jarvis"), Limit: 2, Since: 0, IncludeSubagents: false}
 	ctx := context.Background()
-	sessStore, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer sessStore.Close()
+	sessStore := sessiontest.New(t)
 
 	memStore, err := memorydb.NewStore(memorydb.Config{Path: filepath.Join(t.TempDir(), "memory.db")})
-	if err != nil {
-		t.Fatalf("NewStore(memory): %v", err)
-	}
+	must.NoErr(t, err, "NewStore(memory)")
 	defer memStore.Close()
 
 	var complete []session.SessionSummary
@@ -473,9 +456,7 @@ func TestCollectInsightCandidatesAppliesLimitAfterSkippingMinedSessions(t *testi
 	}
 
 	got, err := opts.collectInsightCandidates(ctx, sessStore, memStore, complete, "")
-	if err != nil {
-		t.Fatalf("collectInsightCandidates: %v", err)
-	}
+	must.NoErr(t, err, "collectInsightCandidates")
 	if len(got) != 2 {
 		t.Fatalf("len(got) = %d, want 2", len(got))
 	}
@@ -488,21 +469,15 @@ func TestMemoryExtractionCollectorAndTools(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "memory.db")
 	store, err := memorydb.NewStore(memorydb.Config{Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore() error = %v", err)
-	}
+	must.NoErr(t, err, "NewStore() error")
 	defer store.Close()
 
 	collector := newMemoryExtractionCollector()
 	createTool := &memoryCreateFragmentTool{store: store, agent: "jarvis", collector: collector}
 	updateTool := &memoryUpdateFragmentTool{store: store, agent: "jarvis", collector: collector}
 
-	if _, err := createTool.Execute(ctx, json.RawMessage(`{"path":"fragments/new.md","content":"new content"}`)); err != nil {
-		t.Fatalf("create tool error = %v", err)
-	}
-	if _, err := updateTool.Execute(ctx, json.RawMessage(`{"path":"fragments/new.md","content":"updated content"}`)); err != nil {
-		t.Fatalf("update tool error = %v", err)
-	}
+	must.NoErr(t, must.ErrOf(createTool.Execute(ctx, json.RawMessage(`{"path":"fragments/new.md","content":"new content"}`))), "create tool error")
+	must.NoErr(t, must.ErrOf(updateTool.Execute(ctx, json.RawMessage(`{"path":"fragments/new.md","content":"updated content"}`))), "update tool error")
 
 	res := collector.result("done")
 	if res.Created != 1 || res.Updated != 1 || res.Skipped != 0 {
@@ -547,9 +522,7 @@ func TestMemoryAgentFragmentCache_ReusesLoadedCorpusAndAppliesIncrementalChanges
 
 	cache := newMemoryAgentFragmentCache(200)
 	fragments, taxonomy, err := cache.get(ctx, store, "jarvis")
-	if err != nil {
-		t.Fatalf("cache.get(initial): %v", err)
-	}
+	must.NoErr(t, err, "cache.get(initial)")
 	if store.listCalls != 1 {
 		t.Fatalf("listCalls after first get = %d, want 1", store.listCalls)
 	}
@@ -562,14 +535,10 @@ func TestMemoryAgentFragmentCache_ReusesLoadedCorpusAndAppliesIncrementalChanges
 
 	store.getByKey["jarvis"][updated.Path] = updated
 	store.getByKey["jarvis"][created.Path] = created
-	if err := cache.applyChanges(ctx, store, "jarvis", []string{updated.Path, created.Path}); err != nil {
-		t.Fatalf("cache.applyChanges: %v", err)
-	}
+	must.NoErr(t, cache.applyChanges(ctx, store, "jarvis", []string{updated.Path, created.Path}), "cache.applyChanges")
 
 	fragments, taxonomy, err = cache.get(ctx, store, "jarvis")
-	if err != nil {
-		t.Fatalf("cache.get(updated): %v", err)
-	}
+	must.NoErr(t, err, "cache.get(updated)")
 	if store.listCalls != 1 {
 		t.Fatalf("listCalls after cache reuse = %d, want 1", store.listCalls)
 	}
@@ -615,11 +584,7 @@ func TestBuildTaxonomyMap_RespectsBudget(t *testing.T) {
 func TestLoadMessagesForMining_RespectsPromptBudget(t *testing.T) {
 	opts := MineOptions{Env: testEnv("", ""), PromptMaxTokens: 500, BatchSize: 10, MaxMessages: 0}
 	ctx := context.Background()
-	sessStore, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer sessStore.Close()
+	sessStore := sessiontest.New(t)
 
 	sess := &session.Session{
 		ID:        session.NewID(),
@@ -629,9 +594,7 @@ func TestLoadMessagesForMining_RespectsPromptBudget(t *testing.T) {
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
 	}
-	if err := sessStore.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, sessStore.Create(ctx, sess), "Create")
 	for i := 0; i < 6; i++ {
 		msg := session.NewMessage(sess.ID, core.UserText(strings.Repeat("long durable text ", 80)), -1)
 		if err := sessStore.AddMessage(ctx, sess.ID, msg); err != nil {
@@ -645,9 +608,7 @@ func TestLoadMessagesForMining_RespectsPromptBudget(t *testing.T) {
 		Agent:   "jarvis",
 	}
 	loadResult, err := opts.loadMessagesForMining(ctx, sessStore, candidate, 0, "Memory fragment map:\n- total_fragments: 0")
-	if err != nil {
-		t.Fatalf("loadMessagesForMining: %v", err)
-	}
+	must.NoErr(t, err, "loadMessagesForMining")
 	if len(loadResult.Messages) == 0 {
 		t.Fatal("expected at least one message")
 	}
@@ -680,9 +641,7 @@ func TestLoadMessagesForMining_UsesSequencePagination(t *testing.T) {
 	}
 
 	loadResult, err := opts.loadMessagesForMining(ctx, store, candidate, 1, "Memory fragment map:\n- total_fragments: 0")
-	if err != nil {
-		t.Fatalf("loadMessagesForMining: %v", err)
-	}
+	must.NoErr(t, err, "loadMessagesForMining")
 	if store.getMessagesCalls != 0 {
 		t.Fatalf("GetMessages calls = %d, want 0", store.getMessagesCalls)
 	}
@@ -727,9 +686,7 @@ func TestLoadMessagesForMiningPersistsNextSequenceWithGaps(t *testing.T) {
 	}
 
 	loadResult, err := opts.loadMessagesForMining(ctx, store, candidate, 10, "Memory fragment map:\n- total_fragments: 0")
-	if err != nil {
-		t.Fatalf("loadMessagesForMining: %v", err)
-	}
+	must.NoErr(t, err, "loadMessagesForMining")
 	if loadResult.NextOffset != 21 {
 		t.Fatalf("NextOffset = %d, want next sequence 21", loadResult.NextOffset)
 	}
@@ -760,9 +717,7 @@ func TestLoadMessagesForMiningIgnoresMessageCountWhenUsingSequenceCursor(t *test
 	}
 
 	loadResult, err := opts.loadMessagesForMining(ctx, store, candidate, 21, "Memory fragment map:\n- total_fragments: 0")
-	if err != nil {
-		t.Fatalf("loadMessagesForMining: %v", err)
-	}
+	must.NoErr(t, err, "loadMessagesForMining")
 	if len(loadResult.Messages) != 1 {
 		t.Fatalf("len(Messages) = %d, want 1", len(loadResult.Messages))
 	}

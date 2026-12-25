@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type toolHistoryWire struct {
@@ -28,9 +29,7 @@ func (w toolHistoryWire) toolNames(t *testing.T) string {
 	var names []string
 	for _, raw := range w.Tools {
 		var tool struct{ Name, Description string }
-		if err := json.Unmarshal(raw, &tool); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(raw, &tool))
 		names = append(names, tool.Name+"="+tool.Description)
 	}
 	return strings.Join(names, " ")
@@ -103,10 +102,8 @@ func newToolHistoryChat(t *testing.T, baseURL string) *toolHistoryChat {
 		{ID: "claude-opus-5-6", OutputLimit: 1000, ReasoningModes: []string{"adaptive"}},
 		{ID: "claude-sonnet-4-6", OutputLimit: 1000, ReasoningModes: []string{"adaptive"}},
 	})
-	provider, err := NewAnthropicProviderWithBaseURL("key", "claude-opus-5-6", AnthropicCredAPIKey, baseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	provider, err := NewAnthropicProviderWithOptions("key", "claude-opus-5-6", AnthropicCredAPIKey, AnthropicProviderOptions{BaseURL: baseURL})
+	must.NoErr(t, err)
 	rt := &toolHistoryTransport{t: t}
 	provider.client.httpClient = &http.Client{Transport: rt}
 	return &toolHistoryChat{t: t, provider: provider, rt: rt}
@@ -118,18 +115,12 @@ func (c *toolHistoryChat) send(response string, req core.Request) toolHistoryWir
 	c.history = append(c.history, core.UserText("next"))
 	req.Messages = c.history
 	stream, err := c.provider.Stream(context.Background(), req)
-	if err != nil {
-		c.t.Fatal(err)
-	}
+	must.NoErr(c.t, err)
 	reply, _ := goldenAssistantFromEvents(drainGoldenStream(c.t, stream))
 	data, err := json.Marshal(append(c.history, reply))
-	if err != nil {
-		c.t.Fatal(err)
-	}
+	must.NoErr(c.t, err)
 	c.history = nil
-	if err := json.Unmarshal(data, &c.history); err != nil {
-		c.t.Fatal(err)
-	}
+	must.NoErr(c.t, json.Unmarshal(data, &c.history))
 	return c.rt.requests[len(c.rt.requests)-1]
 }
 

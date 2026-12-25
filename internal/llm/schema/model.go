@@ -405,8 +405,3 @@ func (s *JSONSchema) ToMap() map[string]interface{} {
 	}
 	return result
 }
-
-// MarshalJSON keeps the typed model easy to inspect in debug output and tests.
-func (s *JSONSchema) MarshalJSON() ([]byte, error) {
-	return json.Marshal(s.ToMap())
-}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestChatMCPAddRefusedInStrictMode(t *testing.T) {
@@ -16,14 +17,10 @@ func TestChatMCPAddRefusedInStrictMode(t *testing.T) {
 	mcpJSONPath := filepath.Join(xdg, "term-llm", "mcp.json")
 
 	overlay, err := mcp.ParseConfigOverlay(nil, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	mgr := mcp.NewUnloadedManager()
 	mgr.SetConfigOverlay(overlay)
-	if err := mgr.LoadConfig(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.LoadConfig())
 
 	m := newCmdTestModel(&mockStore{})
 	m.mcpManager = mgr
@@ -46,14 +43,10 @@ func TestChatMCPAddRefusesOverlayServerName(t *testing.T) {
 	mcpJSONPath := filepath.Join(xdg, "term-llm", "mcp.json")
 
 	overlay, err := mcp.ParseConfigOverlay([]string{`{"mcpServers":{"filesystem":{"command":"echo"}}}`}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	mgr := mcp.NewUnloadedManager()
 	mgr.SetConfigOverlay(overlay)
-	if err := mgr.LoadConfig(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.LoadConfig())
 
 	m := newCmdTestModel(&mockStore{})
 	m.mcpManager = mgr
@@ -65,9 +58,7 @@ func TestChatMCPAddRefusesOverlayServerName(t *testing.T) {
 	if _, err := os.Stat(mcpJSONPath); !os.IsNotExist(err) {
 		t.Fatalf("/mcp add of an overlay name wrote %s", mcpJSONPath)
 	}
-	if err := mgr.LoadConfig(); err != nil {
-		t.Fatalf("reload after refused add: %v", err)
-	}
+	must.NoErr(t, mgr.LoadConfig(), "reload after refused add")
 }
 
 func TestChatOverlaySelectionNeverPersistedToSession(t *testing.T) {
@@ -75,21 +66,13 @@ func TestChatOverlaySelectionNeverPersistedToSession(t *testing.T) {
 		xdg := t.TempDir()
 		t.Setenv("XDG_CONFIG_HOME", xdg)
 		cfgDir := filepath.Join(xdg, "term-llm")
-		if err := os.MkdirAll(cfgDir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(cfgDir, "mcp.json"), []byte(`{"servers":{"global_a":{"command":"echo"}}}`), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(cfgDir, 0o755))
+		must.NoErr(t, os.WriteFile(filepath.Join(cfgDir, "mcp.json"), []byte(`{"servers":{"global_a":{"command":"echo"}}}`), 0o600))
 		overlay, err := mcp.ParseConfigOverlay([]string{`{"mcpServers":{"ov_a":{"command":"echo"}}}`}, false)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		mgr := mcp.NewUnloadedManager()
 		mgr.SetConfigOverlay(overlay)
-		if err := mgr.LoadConfig(); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, mgr.LoadConfig())
 
 		store := &mockStore{}
 		m := newCmdTestModel(store)
@@ -108,14 +91,10 @@ func TestChatOverlaySelectionNeverPersistedToSession(t *testing.T) {
 
 	t.Run("strict never rewrites stored session MCP", func(t *testing.T) {
 		overlay, err := mcp.ParseConfigOverlay([]string{`{"mcpServers":{"ov_a":{"command":"echo"}}}`}, true)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		mgr := mcp.NewUnloadedManager()
 		mgr.SetConfigOverlay(overlay)
-		if err := mgr.LoadConfig(); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, mgr.LoadConfig())
 
 		store := &mockStore{}
 		m := newCmdTestModel(store)
@@ -139,22 +118,14 @@ func newOverlayTestManager(t *testing.T, globalJSON string, overlayDoc string, s
 	t.Setenv("XDG_CONFIG_HOME", xdg)
 	if globalJSON != "" {
 		cfgDir := filepath.Join(xdg, "term-llm")
-		if err := os.MkdirAll(cfgDir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(cfgDir, "mcp.json"), []byte(globalJSON), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(cfgDir, 0o755))
+		must.NoErr(t, os.WriteFile(filepath.Join(cfgDir, "mcp.json"), []byte(globalJSON), 0o600))
 	}
 	overlay, err := mcp.ParseConfigOverlay([]string{overlayDoc}, strict)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	mgr := mcp.NewUnloadedManager()
 	mgr.SetConfigOverlay(overlay)
-	if err := mgr.LoadConfig(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.LoadConfig())
 	return mgr
 }
 

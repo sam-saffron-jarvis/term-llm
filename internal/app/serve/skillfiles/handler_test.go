@@ -11,17 +11,17 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/linkeddevices"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func postSkillFiles(t *testing.T, cfg *config.Config, body string, linked bool, want int) map[string]any {
 	t.Helper()
-	r := httptest.NewRequest(http.MethodPost, "/admin/skills/files", strings.NewReader(body))
-	r.Header.Set("Content-Type", "application/json")
+	r := webtest.JSON(http.MethodPost, "/admin/skills/files", body)
 	if linked {
 		r = linkeddevices.WithDevicePrincipal(r, linkeddevices.DevicePrincipal{DeviceID: "phone", Scope: linkeddevices.ScopeWebV1})
 	}
-	w := httptest.NewRecorder()
-	Handler(cfg)(w, r)
+	w := webtest.Serve(Handler(cfg), r)
 	if w.Code != want || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
 		t.Fatalf("%s: status %d %q, want %d", body, w.Code, w.Body, want)
 	}
@@ -104,12 +104,8 @@ func TestHandlerRejectsMalformedRequests(t *testing.T) {
 	} {
 		postSkillFiles(t, cfg, body, false, http.StatusBadRequest)
 	}
-	r := httptest.NewRequest(http.MethodPost, "/admin/skills/files", strings.NewReader(`{"op":"catalog"}`))
-	w := httptest.NewRecorder()
-	Handler(cfg)(w, r)
-	if w.Code != http.StatusUnsupportedMediaType {
-		t.Fatalf("form-style post = %d", w.Code)
-	}
+	w := webtest.Serve(Handler(cfg), httptest.NewRequest(http.MethodPost, "/admin/skills/files", strings.NewReader(`{"op":"catalog"}`)))
+	webtest.Status(t, w, http.StatusUnsupportedMediaType, "form-style post")
 }
 
 // A read-only source is a 409: the Web client treats 403 as an expired login.
@@ -118,16 +114,10 @@ func TestHandlerReadOnlyIsAConflict(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
 	dir := filepath.Join(home, ".skills", "shared")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: shared\ndescription: Shared\n---\nBody\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: shared\ndescription: Shared\n---\nBody\n"), 0o644))
 	cfg := &config.Config{}
 	tree := postSkillFiles(t, cfg, `{"op":"files","name":"shared"}`, false, http.StatusOK)
 	postSkillFiles(t, cfg, `{"op":"remove","name":"shared","revision":"`+tree["revision"].(string)+`"}`, false, http.StatusConflict)
-	if _, err := os.Stat(dir); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(dir)))
 }

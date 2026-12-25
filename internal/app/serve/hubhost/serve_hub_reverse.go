@@ -31,7 +31,6 @@ import (
 
 const (
 	hubReversePingInterval = appserver.ReversePingInterval
-	hubReversePongWait     = appserver.ReversePongWait
 	hubReverseWriteWait    = wire.JSONChunkWriteWait
 	hubReverseChunkSize    = appserver.ReverseChunkSize
 	// Bound each request by both frames and decoded body bytes. This absorbs an
@@ -110,18 +109,6 @@ func newHubReversePending() *hubReversePending {
 }
 
 func (p *hubReversePending) finish() { p.slot.Release() }
-
-func (p *hubReversePending) doneClosed() bool {
-	if p == nil {
-		return true
-	}
-	select {
-	case <-p.done:
-		return true
-	default:
-		return false
-	}
-}
 
 func (p *hubReversePending) errValue() error {
 	if p == nil {

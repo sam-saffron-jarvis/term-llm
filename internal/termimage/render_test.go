@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSelectProtocolByModeAndEnvironment(t *testing.T) {
@@ -96,9 +98,7 @@ func TestRenderKittyViewportSplitsUploadAndDisplay(t *testing.T) {
 		CellWidthPx:  10,
 		CellHeightPx: 10,
 	}, Environment{KittyWindowID: "1"})
-	if err != nil {
-		t.Fatalf("RenderWithEnvironment() error = %v", err)
-	}
+	must.NoErr(t, err, "RenderWithEnvironment() error")
 	if result.Protocol != ProtocolKitty {
 		t.Fatalf("protocol = %s, want kitty", result.Protocol)
 	}
@@ -158,13 +158,9 @@ func TestRenderKittyViewportDoesNotReuseCachedPlacementState(t *testing.T) {
 	})
 	req := Request{Path: path, Mode: ModeViewport, Protocol: ProtocolKitty, MaxCols: 2, MaxRows: 2, CellWidthPx: 10, CellHeightPx: 10}
 	first, err := RenderWithEnvironment(req, Environment{})
-	if err != nil {
-		t.Fatalf("first render: %v", err)
-	}
+	must.NoErr(t, err, "first render")
 	second, err := RenderWithEnvironment(req, Environment{})
-	if err != nil {
-		t.Fatalf("second render: %v", err)
-	}
+	must.NoErr(t, err, "second render")
 	if first.CacheKey == second.CacheKey || first.Upload == second.Upload || first.Display == second.Display {
 		t.Fatalf("Kitty viewport renders should generate fresh placement state; first=%q second=%q", first.CacheKey, second.CacheKey)
 	}
@@ -185,9 +181,7 @@ func TestRenderKittyOneShotUsesDirectPlacement(t *testing.T) {
 		CellWidthPx:  10,
 		CellHeightPx: 10,
 	}, Environment{})
-	if err != nil {
-		t.Fatalf("RenderWithEnvironment() error = %v", err)
-	}
+	must.NoErr(t, err, "RenderWithEnvironment() error")
 	if result.Protocol != ProtocolKitty || result.Full == "" {
 		t.Fatalf("expected Kitty one-shot output, got protocol=%s full=%q", result.Protocol, result.Full)
 	}
@@ -209,13 +203,9 @@ func TestRenderKittyDoesNotReuseCachedOneShotState(t *testing.T) {
 	})
 	req := Request{Path: path, Mode: ModeOneShot, Protocol: ProtocolKitty, MaxCols: 2, MaxRows: 2, CellWidthPx: 10, CellHeightPx: 10}
 	first, err := RenderWithEnvironment(req, Environment{})
-	if err != nil {
-		t.Fatalf("first render: %v", err)
-	}
+	must.NoErr(t, err, "first render")
 	second, err := RenderWithEnvironment(req, Environment{})
-	if err != nil {
-		t.Fatalf("second render: %v", err)
-	}
+	must.NoErr(t, err, "second render")
 	if first.ImageID == 0 || second.ImageID == 0 {
 		t.Fatalf("expected non-zero Kitty image ids, got %d and %d", first.ImageID, second.ImageID)
 	}
@@ -287,9 +277,7 @@ func TestRenderANSIHalfBlockCompositesTransparency(t *testing.T) {
 		CellWidthPx:  1,
 		CellHeightPx: 2,
 	}, Environment{})
-	if err != nil {
-		t.Fatalf("RenderWithEnvironment() error = %v", err)
-	}
+	must.NoErr(t, err, "RenderWithEnvironment() error")
 	if result.Protocol != ProtocolANSI {
 		t.Fatalf("protocol = %s, want ansi", result.Protocol)
 	}
@@ -332,12 +320,8 @@ func writeTestPNG(t *testing.T, rect image.Rectangle, pixel func(x, y int) color
 	}
 
 	f, err := os.CreateTemp(t.TempDir(), "image-*.png")
-	if err != nil {
-		t.Fatalf("create temp image: %v", err)
-	}
+	must.NoErr(t, err, "create temp image")
 	defer f.Close()
-	if err := png.Encode(f, img); err != nil {
-		t.Fatalf("encode temp image: %v", err)
-	}
+	must.NoErr(t, png.Encode(f, img), "encode temp image")
 	return f.Name()
 }

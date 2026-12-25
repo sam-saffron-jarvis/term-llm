@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/deviceflow"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestGrokSetupIsolationAndReconnect(t *testing.T) {
@@ -45,9 +47,7 @@ func TestGrokSetupIsolationAndReconnect(t *testing.T) {
 		s.deviceSetup.workers.Wait()
 		return readChatGPTSetupReply[deviceSetupStatus](t, adminRequest(s, "GET", path+id, nil, admin, ""), 200)
 	}
-	if w := adminRequest(s, "POST", path, deviceSetupInput{}, admin, ""); w.Code != 403 {
-		t.Fatalf("start without CSRF: %d", w.Code)
-	}
+	webtest.Status(t, adminRequest(s, "POST", path, deviceSetupInput{}, admin, ""), 403, "start without CSRF")
 	id := start(deviceSetupInput{})
 	deviceSetupStatusTest(t, s, admin, path+id, deviceSetupStatus{Status: "pending"})
 	for _, method := range []string{"GET", "DELETE"} {
@@ -58,9 +58,7 @@ func TestGrokSetupIsolationAndReconnect(t *testing.T) {
 			t.Fatalf("cross-session %s: %d", method, w.Code)
 		}
 	}
-	if w := adminRequest(s, "DELETE", path+id, nil, admin, csrf); w.Code != 204 {
-		t.Fatalf("cancel: %d", w.Code)
-	}
+	webtest.Status(t, adminRequest(s, "DELETE", path+id, nil, admin, csrf), 204, "cancel")
 	s.deviceSetup.workers.Wait()
 	if _, err := s.store.account("grok"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("canceled attempt created account")
@@ -78,8 +76,7 @@ func TestGrokSetupIsolationAndReconnect(t *testing.T) {
 	}, admin, csrf), http.StatusCreated)
 	req := httptest.NewRequest("GET", "/_proxy/client/v2/providers", nil)
 	req.Header.Set("Authorization", "Bearer "+issued.Token)
-	w := httptest.NewRecorder()
-	s.ServeHTTP(w, req)
+	w := webtest.Serve(s.ServeHTTP, req)
 	discovery := proxyResponse[struct{ Providers []clientProviderInfo }](t, w, http.StatusOK)
 	if len(discovery.Providers) != 1 || discovery.Providers[0].ID != "grok" || len(discovery.Providers[0].Routes) != 1 || discovery.Providers[0].Routes[0].Profile != "grok" {
 		t.Fatalf("new Grok client received unexpected routes: %+v", discovery.Providers)
@@ -90,9 +87,7 @@ func TestGrokSetupIsolationAndReconnect(t *testing.T) {
 	prev := s.snap
 	reconnect := deviceSetupInput{Account: "grok"}
 	id = start(reconnect)
-	if w := adminRequest(s, "DELETE", "accounts", accountInput{Name: "grok"}, admin, csrf); w.Code != 200 {
-		t.Fatalf("signout: %d", w.Code)
-	}
+	webtest.Status(t, adminRequest(s, "DELETE", "accounts", accountInput{Name: "grok"}, admin, csrf), 200, "signout")
 	if got := finish(id, creds); got.Status != "failed" {
 		t.Fatalf("stale approval: %+v", got)
 	}
@@ -110,24 +105,16 @@ func TestGrokSetupIsolationAndReconnect(t *testing.T) {
 	if got := finish(start(reconnect), creds); got.Status != "connected" || s.snap != prev {
 		t.Fatalf("original identity reconnect: %+v", got)
 	}
-	if _, err := s.store.authorize(issued.Token, s.snap.routes[0]); err != nil {
-		t.Fatalf("file-managed reconnect lost the existing grant: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.authorize(issued.Token, s.snap.routes[0])), "file-managed reconnect lost the existing grant")
 	// Custom OAuth authority must never receive production credentials, even if
 	// the override appeared after the device challenge was returned.
 	id = start(reconnect)
 	a, err = s.store.account("grok")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	a.operator.Origins = []string{"https://custom.invalid:443"}
-	if err := s.store.replaceAccount(context.Background(), a, a.Generation); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.replaceAccount(context.Background(), a, a.Generation))
 	if got := finish(id, creds); got.Status != "failed" {
 		t.Fatalf("late origin override: %+v", got)
 	}
-	if w := adminRequest(s, "POST", path, reconnect, admin, csrf); w.Code != 409 {
-		t.Fatalf("custom-origin reconnect: %d", w.Code)
-	}
+	webtest.Status(t, adminRequest(s, "POST", path, reconnect, admin, csrf), 409, "custom-origin reconnect")
 }

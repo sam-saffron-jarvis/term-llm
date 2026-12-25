@@ -1,7 +1,6 @@
 package serve
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -22,6 +21,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 type notificationNativeIdentityVector struct {
@@ -32,18 +33,14 @@ type notificationNativeIdentityVector struct {
 func notificationNativeIdentityVectors(t *testing.T) []notificationNativeIdentityVector {
 	t.Helper()
 	body, err := os.ReadFile("testdata/notification_native_identity.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var contract struct {
 		Version         int                                `json:"version"`
 		Algorithm       string                             `json:"algorithm"`
 		AcceptedPattern string                             `json:"accepted_pattern"`
 		Vectors         []notificationNativeIdentityVector `json:"vectors"`
 	}
-	if err := json.Unmarshal(body, &contract); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(body, &contract))
 	if contract.Version != 1 || contract.Algorithm != "native_ + unpadded base64url(SHA256(UTF8(persistent_identifier)))" || contract.AcceptedPattern != "^[A-Za-z0-9_-]{8,100}$" || len(contract.Vectors) != 3 {
 		t.Fatalf("unexpected synthetic native identity contract: %+v", contract)
 	}
@@ -62,15 +59,10 @@ func TestNotificationNativeIdentityHTTPBoundary(t *testing.T) {
 			}
 			provider := mockprovider.NewMockProvider("debug").AddTextResponse("Synthetic native response")
 			s, store, _, origin := newNotificationNativeFixture(t, provider, vector.WindowID)
-			if w := postNotificationNativePresence(t, s, origin); w.Code != http.StatusOK {
-				t.Fatalf("presence=%d %s", w.Code, w.Body.String())
-			}
+			webtest.Status(t, postNotificationNativePresence(t, s, origin), http.StatusOK, "presence")
 			r := notificationNativeRequest(origin, "/v1/responses", `{"input":"Synthetic native human turn","stream":true,"client_message_id":"native-human-1"}`)
-			w := httptest.NewRecorder()
-			s.handleResponses(w, r)
-			if w.Code != http.StatusOK {
-				t.Fatalf("human response=%d %s", w.Code, w.Body.String())
-			}
+			w := webtest.Serve(s.handleResponses, r)
+			webtest.Status(t, w, http.StatusOK, "human")
 			run := waitNotificationNativeRun(t, s, w.Header().Get("x-response-id"))
 			payload := assertNotificationNativeCandidate(t, s, store, origin, run)
 			t.Run("managed_producer_to_worker", func(t *testing.T) {
@@ -79,9 +71,7 @@ func TestNotificationNativeIdentityHTTPBoundary(t *testing.T) {
 					t.Skip("node required for actual worker contract")
 				}
 				fixture := filepath.Join(t.TempDir(), "managed-completion.json")
-				if err := os.WriteFile(fixture, payload, 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(fixture, payload, 0600))
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
 				// Mount the real worker at this synthetic producer's public scope.
@@ -100,15 +90,10 @@ func TestNotificationNativeIdentityHTTPBoundary(t *testing.T) {
 func TestNotificationNativeColonIdentityFailsClosed(t *testing.T) {
 	provider := mockprovider.NewMockProvider("debug").AddTextResponse("Still a human response, without OS authority")
 	s, store, _, origin := newNotificationNativeFixture(t, provider, "native:synthetic-scene")
-	if w := postNotificationNativePresence(t, s, origin); w.Code != http.StatusBadRequest {
-		t.Fatalf("colon-bearing presence=%d %s, want 400", w.Code, w.Body.String())
-	}
+	webtest.Status(t, postNotificationNativePresence(t, s, origin), http.StatusBadRequest, "colon-bearing presence")
 	r := notificationNativeRequest(origin, "/v1/responses", `{"input":"Synthetic invalid-owner human turn","stream":true,"client_message_id":"native-invalid-1"}`)
-	w := httptest.NewRecorder()
-	s.handleResponses(w, r)
-	if w.Code != http.StatusOK {
-		t.Fatalf("human response=%d %s", w.Code, w.Body.String())
-	}
+	w := webtest.Serve(s.handleResponses, r)
+	webtest.Status(t, w, http.StatusOK, "human")
 	waitNotificationNativeRun(t, s, w.Header().Get("x-response-id"))
 	rows, err := store.ClaimCompletionNotifications(context.Background(), "native-contract", time.Now().Add(4*time.Second), time.Minute, 10)
 	if err != nil || len(rows) != 0 {
@@ -134,9 +119,7 @@ func newNotificationNativeFixture(t *testing.T, provider *mockprovider.MockProvi
 	sub, err := store.UpsertPushSubscription(context.Background(), &session.PushSubscription{
 		Endpoint: "https://example.invalid/native-contract", KeyP256DH: "key", KeyAuth: "auth", VAPIDKeyID: appnotify.WebPushKeyID("test-key"),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return s, store, rt, session.NotificationOrigin{SubscriptionID: sub.ID, WindowID: windowID, DocumentID: "document_native_contract", Source: "/node/Synthetic"}
 }
 
@@ -146,19 +129,15 @@ func postNotificationNativePresence(t *testing.T, s *serveServer, origin session
 		Version: 2, WindowID: origin.WindowID, DocumentID: origin.DocumentID, SubscriptionID: origin.SubscriptionID,
 		Source: origin.Source, Sequence: 1, Active: false, ExpiresAt: time.Now().Add(time.Minute),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := httptest.NewRequest(http.MethodPost, "/v1/push/presence", bytes.NewReader(body))
-	r.Header.Set("Content-Type", "application/json")
+	must.NoErr(t, err)
+	r := webtest.JSON(http.MethodPost, "/v1/push/presence", string(body))
 	w := httptest.NewRecorder()
 	s.notifications.HandlePresence(s, w, r)
 	return w
 }
 
 func notificationNativeRequest(origin session.NotificationOrigin, path, body string) *http.Request {
-	r := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString(body))
-	r.Header.Set("Content-Type", "application/json")
+	r := webtest.JSON(http.MethodPost, path, body)
 	r.Header.Set(requestSessionIDHeader, "wake-parent")
 	r.Header.Set("X-Term-LLM-UI-Version", "test")
 	r.Header.Set(notification.VersionHeader, "2")
@@ -210,13 +189,9 @@ func assertNotificationNativeCandidate(t *testing.T, s *serveServer, store *sess
 		t.Fatalf("managed completion lost admitted owner/epoch: candidate=%+v origin=%+v epoch=%d", candidate, origin, epoch)
 	}
 	body, err := s.completionNotificationPayload(context.Background(), candidate)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var envelope completionPushPayload
-	if err := json.Unmarshal(body, &envelope); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(body, &envelope))
 	// The positive epoch comes from actual managed admission/finalization, not a
 	// manually seeded lifecycle row. It must survive the real JSON producer.
 	if envelope.Version != 2 || envelope.Kind != "completion" || envelope.RunEpoch <= 0 || envelope.RunEpoch != epoch || envelope.WindowID != origin.WindowID || envelope.Source != origin.Source || envelope.ResponseID != run.id || envelope.TurnID == "" || envelope.TurnID != candidate.TurnID || envelope.EventID != candidate.EventID || envelope.StoreInstanceID == "" || envelope.StoreInstanceID != candidate.StoreInstanceID || envelope.SessionID != candidate.SessionID || envelope.AttentionSeq <= 0 || envelope.AttentionSeq != candidate.AttentionSeq || envelope.Outcome != "completed" || envelope.URL != origin.Source+"/chat/wake-parent" {

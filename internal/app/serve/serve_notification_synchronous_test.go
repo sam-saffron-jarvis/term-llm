@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +13,9 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestSynchronousHumanAdmissionSupersedesHeldCompletion(t *testing.T) {
@@ -32,11 +34,7 @@ func TestSynchronousHumanAdmissionSupersedesHeldCompletion(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
-			store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			store := sessiontest.New(t)
 			provider := mockprovider.NewMockProvider("test")
 			if tc.name == "accepted provider failure" {
 				provider.AddError(errors.New("synthetic provider failure"))
@@ -50,9 +48,7 @@ func TestSynchronousHumanAdmissionSupersedesHeldCompletion(t *testing.T) {
 			s := &serveServer{sessionMgr: mgr, store: store, responseRuns: newServeResponseRunManager()}
 			defer s.responseRuns.Close()
 			sub, err := store.UpsertPushSubscription(ctx, &session.PushSubscription{Endpoint: "https://example.invalid/never-sent", KeyP256DH: "key", KeyAuth: "auth"})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			seedCompletionCandidate(t, s, store, "old", "human-session", sub.ID)
 			claimed, err := store.ClaimCompletionNotifications(ctx, "test", time.Now().Add(4*time.Second), time.Minute, 1)
 			if err != nil || len(claimed) != 1 {
@@ -71,11 +67,8 @@ func TestSynchronousHumanAdmissionSupersedesHeldCompletion(t *testing.T) {
 			}
 			r.Header.Set("Content-Type", "application/json")
 			r.Header.Set(requestSessionIDHeader, "human-session")
-			w := httptest.NewRecorder()
-			s.handleResponses(w, r)
-			if w.Code != tc.wantStatus {
-				t.Fatalf("response=%d %s", w.Code, w.Body.String())
-			}
+			w := webtest.Serve(s.handleResponses, r)
+			webtest.Status(t, w, tc.wantStatus)
 			eligible, err := store.RecheckCompletionNotification(ctx, candidate.ID, candidate.ClaimOwner, candidate.ClaimToken, time.Now())
 			if err != nil && !(errors.Is(err, session.ErrNotificationClaimLost) && !tc.wantEligible) {
 				t.Fatalf("recheck old candidate: %v", err)

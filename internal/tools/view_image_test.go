@@ -17,6 +17,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func writeTestPNG(t *testing.T, path string) {
@@ -29,14 +30,10 @@ func writeTestPNG(t *testing.T, path string) {
 	img.Set(1, 1, color.RGBA{R: 255, G: 255, B: 255, A: 255})
 
 	f, err := os.Create(path)
-	if err != nil {
-		t.Fatalf("create test png: %v", err)
-	}
+	must.NoErr(t, err, "create test png")
 	defer f.Close()
 
-	if err := png.Encode(f, img); err != nil {
-		t.Fatalf("encode test png: %v", err)
-	}
+	must.NoErr(t, png.Encode(f, img), "encode test png")
 }
 
 func TestViewImageToolExecute_ReturnsStructuredImageData(t *testing.T) {
@@ -46,14 +43,10 @@ func TestViewImageToolExecute_ReturnsStructuredImageData(t *testing.T) {
 
 	tool := NewViewImageTool(nil)
 	args, err := json.Marshal(ViewImageArgs{FilePath: filePath, Detail: "high"})
-	if err != nil {
-		t.Fatalf("marshal args: %v", err)
-	}
+	must.NoErr(t, err, "marshal args")
 
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 
 	if strings.Contains(out.Content, "[IMAGE_DATA:") {
 		t.Fatalf("expected text output without IMAGE_DATA marker, got: %q", out.Content)
@@ -83,9 +76,7 @@ func TestViewImageToolExecute_ReturnsStructuredImageData(t *testing.T) {
 	if imagePart.ImageData.Detail != "high" {
 		t.Fatalf("expected detail high, got %q", imagePart.ImageData.Detail)
 	}
-	if _, err := base64.StdEncoding.DecodeString(imagePart.ImageData.Base64); err != nil {
-		t.Fatalf("image_data base64 should be valid: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(base64.StdEncoding.DecodeString(imagePart.ImageData.Base64)), "image_data base64 should be valid")
 }
 
 func TestViewImageToolExecute_RoutedVisionReturnsTextOnly(t *testing.T) {
@@ -96,14 +87,10 @@ func TestViewImageToolExecute_RoutedVisionReturnsTextOnly(t *testing.T) {
 	vision := mockprovider.NewMockProvider("vision").AddTextResponse("The image contains colored pixels.")
 	tool := NewViewImageToolWithVision(nil, vision, "vision-model")
 	args, err := json.Marshal(ViewImageArgs{FilePath: filePath, Detail: "high", Question: "What is shown?"})
-	if err != nil {
-		t.Fatalf("marshal args: %v", err)
-	}
+	must.NoErr(t, err, "marshal args")
 
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 	if !strings.Contains(out.Content, "Vision analysis:") || !strings.Contains(out.Content, "colored pixels") {
 		t.Fatalf("expected routed vision analysis in content, got %q", out.Content)
 	}
@@ -132,14 +119,10 @@ func TestViewImageToolExecute_CropsRegionAndScales(t *testing.T) {
 
 	tool := NewViewImageTool(nil)
 	args, err := json.Marshal(ViewImageArgs{FilePath: filePath, Region: "left_half", Scale: 2})
-	if err != nil {
-		t.Fatalf("marshal args: %v", err)
-	}
+	must.NoErr(t, err, "marshal args")
 
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 	if !strings.Contains(out.Content, "region left_half") || !strings.Contains(out.Content, "scaled 2x") {
 		t.Fatalf("expected transform summary in content, got %q", out.Content)
 	}
@@ -147,13 +130,9 @@ func TestViewImageToolExecute_CropsRegionAndScales(t *testing.T) {
 		t.Fatalf("expected image content part in output")
 	}
 	decoded, err := base64.StdEncoding.DecodeString(out.ContentParts[1].ImageData.Base64)
-	if err != nil {
-		t.Fatalf("decode image_data: %v", err)
-	}
+	must.NoErr(t, err, "decode image_data")
 	img, _, err := image.Decode(bytes.NewReader(decoded))
-	if err != nil {
-		t.Fatalf("decode output image: %v", err)
-	}
+	must.NoErr(t, err, "decode output image")
 	bounds := img.Bounds()
 	if bounds.Dx() != 2 || bounds.Dy() != 4 {
 		t.Fatalf("decoded bounds = %dx%d, want 2x4", bounds.Dx(), bounds.Dy())
@@ -181,9 +160,7 @@ func TestViewImageToolExecute_IgnoresStaleCropArgument(t *testing.T) {
 	args := []byte(fmt.Sprintf(`{"file_path":%q,"crop":{"x":0,"y":0,"width":1,"height":1}}`, filePath))
 
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 	if strings.Contains(out.Content, "crop") {
 		t.Fatalf("stale crop argument should not affect transform summary, got %q", out.Content)
 	}
@@ -191,13 +168,9 @@ func TestViewImageToolExecute_IgnoresStaleCropArgument(t *testing.T) {
 		t.Fatalf("expected image content part in output")
 	}
 	decoded, err := base64.StdEncoding.DecodeString(out.ContentParts[1].ImageData.Base64)
-	if err != nil {
-		t.Fatalf("decode image_data: %v", err)
-	}
+	must.NoErr(t, err, "decode image_data")
 	img, _, err := image.Decode(bytes.NewReader(decoded))
-	if err != nil {
-		t.Fatalf("decode output image: %v", err)
-	}
+	must.NoErr(t, err, "decode output image")
 	bounds := img.Bounds()
 	if bounds.Dx() != 2 || bounds.Dy() != 2 {
 		t.Fatalf("decoded bounds = %dx%d, want full image 2x2", bounds.Dx(), bounds.Dy())
@@ -211,14 +184,10 @@ func TestViewImageToolExecute_DetectsMimeWhenExtensionMismatched(t *testing.T) {
 
 	tool := NewViewImageTool(nil)
 	args, err := json.Marshal(ViewImageArgs{FilePath: filePath})
-	if err != nil {
-		t.Fatalf("marshal args: %v", err)
-	}
+	must.NoErr(t, err, "marshal args")
 
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 	if len(out.ContentParts) < 2 || out.ContentParts[1].ImageData == nil {
 		t.Fatalf("expected image content part in output")
 	}
@@ -229,9 +198,7 @@ func TestViewImageToolExecute_DetectsMimeWhenExtensionMismatched(t *testing.T) {
 	}
 
 	decoded, err := base64.StdEncoding.DecodeString(imagePart.ImageData.Base64)
-	if err != nil {
-		t.Fatalf("image_data base64 should be valid: %v", err)
-	}
+	must.NoErr(t, err, "image_data base64 should be valid")
 	if got := http.DetectContentType(decoded); got != "image/png" {
 		t.Fatalf("expected decoded bytes to be image/png, got %q", got)
 	}

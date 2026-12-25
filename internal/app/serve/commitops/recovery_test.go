@@ -15,6 +15,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/gitcommit"
 	runpkg "github.com/term-llm/term-llm/internal/run"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 type recoveryHost struct {
@@ -74,9 +76,7 @@ func recoverySetup(t *testing.T, conflict bool) *recoveryFixture {
 		file = "base.txt"
 	}
 	for _, change := range []struct{ dir, path, text string }{{dir, "base.txt", "local"}, {other, file, "incoming"}} {
-		if err := os.WriteFile(filepath.Join(change.dir, change.path), []byte(change.text+"\n"), 0644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(change.dir, change.path), []byte(change.text+"\n"), 0644))
 		commitAPIGit(t, change.dir, "add", "-A")
 		commitAPIGit(t, change.dir, "commit", "-qm", change.text)
 	}
@@ -98,8 +98,7 @@ func (f *recoveryFixture) expect(op serveCommitOperation, state string) *gitcomm
 }
 func (f *recoveryFixture) post(key string, body commitOperationBody, want int) string {
 	f.t.Helper()
-	req := httptest.NewRequest("POST", "/", strings.NewReader(commitTestJSON(body)))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON("POST", "/", commitTestJSON(body))
 	req.Header.Set("Idempotency-Key", key)
 	w := httptest.NewRecorder()
 	f.HandleCreateCommitOperation(w, req, "commit-session")
@@ -125,9 +124,7 @@ func (f *recoveryFixture) recover(key string, req recoveryRequest) serveCommitOp
 func (f *recoveryFixture) tip(dir string) string {
 	f.t.Helper()
 	out, err := exec.Command("git", "-C", dir, "rev-parse", "refs/heads/main").Output()
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must.NoErr(f.t, err)
 	return strings.TrimSpace(string(out))
 }
 
@@ -210,18 +207,14 @@ func TestPushRecoveryCancelOnlyDuringPreparation(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	f.HandleCancelRecovery(w, "commit-session", id)
-	if w.Code != http.StatusAccepted {
-		t.Fatal(w.Body.String())
-	}
+	webtest.Status(t, w, http.StatusAccepted)
 	end := f.finish(id)
 	if end.Status != "failed" || !strings.Contains(end.Error, "cancelled") || f.tip(f.dir) != f.initial.PublishResult.Recovery.HeadOID || f.tip(f.remote) != f.initial.PublishResult.Recovery.RemoteOID {
 		t.Fatal(commitTestJSON(end))
 	}
 	w = httptest.NewRecorder()
 	f.HandleCancelRecovery(w, "commit-session", id)
-	if w.Code != http.StatusConflict {
-		t.Fatal("accepted cancel after preparation")
-	}
+	webtest.Status(t, w, http.StatusConflict, "accepted cancel after preparation")
 }
 
 func TestRecoveryRequestAcceptsLargeManualRevision(t *testing.T) {

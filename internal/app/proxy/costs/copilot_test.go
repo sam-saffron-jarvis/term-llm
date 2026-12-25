@@ -10,6 +10,7 @@ import (
 	"github.com/term-llm/term-llm/internal/app/proxy/providerplan"
 	"github.com/term-llm/term-llm/internal/app/proxy/requesthistory"
 	"github.com/term-llm/term-llm/internal/modelsdev"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestFinalizeCopilotMoney(t *testing.T) {
@@ -33,17 +34,11 @@ func TestFinalizeCopilotMoney(t *testing.T) {
 			route := providerplan.Route{Name: tc.route, Upstream: tc.origin, Billing: tc.billing, Usage: "auto"}
 			rec := requesthistory.Record{Outcome: tc.outcome, Status: tc.status, Ended: time.Date(2026, 12, 7, 1, 0, 0, 0, time.FixedZone("UTC+2", 7200)).UnixMilli()}
 			req, err := http.NewRequest(http.MethodPost, tc.origin+"/chat/completions", nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			resp := &http.Response{Request: req, StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(stream))}
 			ObserveResponseUsage(route, resp, &rec)
-			if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-				t.Fatal(err)
-			}
-			if err := resp.Body.Close(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(io.Copy(io.Discard, resp.Body)))
+			must.NoErr(t, resp.Body.Close())
 			finalizeWith(&rec, route, catalog)
 			money := rec.Money
 			if money == nil || money.Billing != tc.billing || money.Kind != tc.kind {

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/classify"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type classifyBudgetEntry struct {
@@ -47,23 +48,17 @@ func captureClassifyBudgetRequest(t *testing.T, reviewer ClassifyReviewer, reque
 	calls := 0
 	reviewer.Client = classifyStub(func(_ context.Context, request classify.Request) (*classify.Response, error) {
 		calls++
-		if err := request.Validate(); err != nil {
-			t.Fatalf("invalid TypeSafe request: %v", err)
-		}
+		must.NoErr(t, request.Validate(), "invalid TypeSafe request")
 		captured = request
 		return &classify.Response{Answers: testAnswers()}, nil
 	})
 	decision, err := reviewer.Review(context.Background(), request)
-	if err != nil {
-		t.Fatalf("Review: %v", err)
-	}
+	must.NoErr(t, err, "Review")
 	if !decision.Allowed() || calls != 1 {
 		t.Fatalf("decision=%+v calls=%d", decision, calls)
 	}
 	wire, err := json.Marshal(captured)
-	if err != nil {
-		t.Fatalf("marshal complete TypeSafe request: %v", err)
-	}
+	must.NoErr(t, err, "marshal complete TypeSafe request")
 	if len(wire) > 24000 {
 		t.Fatalf("complete TypeSafe request is %d bytes, want <= 24000", len(wire))
 	}
@@ -77,9 +72,7 @@ func decodeClassifyBudgetState(t *testing.T, request classify.Request) (classify
 		t.Fatalf("unmarshal state: %v\n%s", err, request.State)
 	}
 	var keys map[string]json.RawMessage
-	if err := json.Unmarshal(request.State, &keys); err != nil {
-		t.Fatalf("unmarshal state keys: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(request.State, &keys), "unmarshal state keys")
 	for _, key := range []string{"policy", "transcript", "omitted_count", "truncated_count", "approval_context", "action"} {
 		if _, ok := keys[key]; !ok {
 			t.Errorf("state is missing %q (%d state bytes)", key, len(request.State))
@@ -266,9 +259,7 @@ func TestClassifyEvidenceIsRecentTypedAndBounded(t *testing.T) {
 		t.Fatalf("optional entry count=%d, want 1..6", optionalCount)
 	}
 	serializedOptional, err := json.Marshal(optionalRaw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(serializedOptional) > 1500 {
 		t.Fatalf("serialized optional evidence is %d bytes, want <= 1500", len(serializedOptional))
 	}
@@ -289,9 +280,7 @@ func TestClassifyBudgetAccountsForCompleteEscapedRequest(t *testing.T) {
 	model := "model-<>&-\u2028"
 	var captured []classify.Request
 	reviewer := ClassifyReviewer{Model: model, Policy: "small exact policy", Client: classifyStub(func(_ context.Context, request classify.Request) (*classify.Response, error) {
-		if err := request.Validate(); err != nil {
-			t.Fatalf("invalid TypeSafe request: %v", err)
-		}
+		must.NoErr(t, request.Validate(), "invalid TypeSafe request")
 		captured = append(captured, request)
 		return &classify.Response{Answers: testAnswers()}, nil
 	})}
@@ -299,15 +288,11 @@ func TestClassifyBudgetAccountsForCompleteEscapedRequest(t *testing.T) {
 		t.Fatalf("baseline decision=%+v err=%v", decision, err)
 	}
 	baselineWire, err := json.Marshal(captured[0])
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	token := "<>&\u2028"
 	tokenJSON, err := json.Marshal(token)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	escapedBytesPerToken := len(tokenJSON) - 2
 	count := (23800 - len(baselineWire) - 120) / escapedBytesPerToken
 	if count <= 0 {
@@ -325,9 +310,7 @@ func TestClassifyBudgetAccountsForCompleteEscapedRequest(t *testing.T) {
 		t.Fatalf("Classify calls=%d, want 2", len(captured))
 	}
 	wire, err := json.Marshal(captured[1])
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(wire) <= 23000 || len(wire) > 24000 {
 		t.Fatalf("escaped near-limit complete request is %d bytes, want 23001..24000", len(wire))
 	}
@@ -409,9 +392,7 @@ func TestClassifyRequiredOversizeFailsClosedWithoutClassify(t *testing.T) {
 func TestClassifyBudgetExactBoundary(t *testing.T) {
 	baseline, _ := captureClassifyBudgetRequest(t, ClassifyReviewer{Model: "jev-test"}, Request{Command: "x"})
 	wire, err := json.Marshal(baseline)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, extra := range []int{-1, 0, 1} {
 		t.Run(fmt.Sprint(extra), func(t *testing.T) {
 			calls := 0

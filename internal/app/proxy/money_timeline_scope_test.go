@@ -11,6 +11,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/moneytimeline"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestTimelineAPIScopeIntersection(t *testing.T) {
@@ -135,22 +137,16 @@ func TestTimelineAPIScopeRejectsMalformedQuery(t *testing.T) {
 	} {
 		t.Run(query, func(t *testing.T) {
 			w := adminRequest(s, http.MethodGet, "timeline?"+query, nil, cookie, csrf)
-			if w.Code != http.StatusBadRequest {
-				t.Fatalf("status %d, want 400: %s", w.Code, w.Body.String())
-			}
+			webtest.Status(t, w, http.StatusBadRequest)
 		})
 	}
 }
 
 func decodeTimelineScopeResponse(t *testing.T, w *httptest.ResponseRecorder) moneytimeline.Response {
 	t.Helper()
-	if w.Code != http.StatusOK {
-		t.Fatalf("timeline status %d: %s", w.Code, w.Body.String())
-	}
+	webtest.Status(t, w, http.StatusOK, "timeline")
 	var got moneytimeline.Response
-	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &got))
 	return got
 }
 

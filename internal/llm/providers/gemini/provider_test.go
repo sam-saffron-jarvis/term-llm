@@ -14,6 +14,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	llmstream "github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/providerhttp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLyriaIsNotAChatModel(t *testing.T) {
@@ -128,7 +129,7 @@ func TestEmitGeminiParts_StreamsTextAndToolCallsInOrder(t *testing.T) {
 	events := make(chan core.Event, 4)
 	var lastThoughtSig []byte
 
-	err := emitGeminiParts(llmstream.NewSender(context.Background(), events), []*geminiPart{
+	must.NoErr(t, emitGeminiParts(llmstream.NewSender(context.Background(), events), []*geminiPart{
 		{Thought: true, ThoughtSignature: thoughtSig},
 		{Text: "Working"},
 		{Text: "..."},
@@ -138,10 +139,7 @@ func TestEmitGeminiParts_StreamsTextAndToolCallsInOrder(t *testing.T) {
 			Args: map[string]any{"q": "weather"},
 		}},
 		{Text: "done"},
-	}, &lastThoughtSig)
-	if err != nil {
-		t.Fatalf("emitGeminiParts() error = %v", err)
-	}
+	}, &lastThoughtSig), "emitGeminiParts() error")
 	close(events)
 
 	var got []core.Event
@@ -204,7 +202,7 @@ func TestEmitGeminiUsage_DoesNotBlockAfterCancellation(t *testing.T) {
 
 func TestGeminiStreamUsesMinimalRESTClient(t *testing.T) {
 	var gotRequest geminiGenerateContentRequest
-	provider := New("test-key", "gemini-3-flash-preview")
+	provider := NewWithOptions("test-key", "gemini-3-flash-preview", Options{})
 	provider.baseURL = "https://gemini.test/v1beta/models"
 	provider.client = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if req.URL.String() != "https://gemini.test/v1beta/models/gemini-3-flash-preview:streamGenerateContent?alt=sse" {
@@ -213,9 +211,7 @@ func TestGeminiStreamUsesMinimalRESTClient(t *testing.T) {
 		if got := req.Header.Get("x-goog-api-key"); got != "test-key" {
 			t.Fatalf("x-goog-api-key = %q", got)
 		}
-		if err := json.NewDecoder(req.Body).Decode(&gotRequest); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(req.Body).Decode(&gotRequest), "decode request")
 		body := strings.Join([]string{
 			`data: {"candidates":[{"content":{"role":"model","parts":[{"text":"hello "}]}}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":2,"thoughtsTokenCount":1,"totalTokenCount":6}}`,
 			``,
@@ -233,9 +229,7 @@ func TestGeminiStreamUsesMinimalRESTClient(t *testing.T) {
 		TopP:            0.75,
 		TopPSet:         true,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var text string
 	var usage *core.Usage
 	sawDone := false
@@ -244,9 +238,7 @@ func TestGeminiStreamUsesMinimalRESTClient(t *testing.T) {
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatal(recvErr)
-		}
+		must.NoErr(t, recvErr)
 		if event.Type == core.EventError {
 			t.Fatal(event.Err)
 		}
@@ -288,13 +280,11 @@ func TestGeminiStreamRejectsTruncatedResponse(t *testing.T) {
 	}))
 	defer server.Close()
 
-	provider := New("test-key", "gemini-test")
+	provider := NewWithOptions("test-key", "gemini-test", Options{})
 	provider.baseURL = server.URL
 	provider.client = server.Client()
 	stream, err := provider.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hi")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	var sawText, sawError bool
 	for {
@@ -302,9 +292,7 @@ func TestGeminiStreamRejectsTruncatedResponse(t *testing.T) {
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatal(recvErr)
-		}
+		must.NoErr(t, recvErr)
 		switch event.Type {
 		case core.EventTextDelta:
 			sawText = event.Text == "partial"
@@ -340,24 +328,20 @@ func TestGeminiNativeProviderOmitsImplicitThinkingWithToolsAndBearerAuth(t *test
 	}))
 	defer server.Close()
 
-	provider := New("test-key", "gemini-3-flash-preview")
+	provider := NewWithOptions("test-key", "gemini-3-flash-preview", Options{})
 	provider.baseURL = server.URL
 	provider.client = server.Client()
 	stream, err := provider.Stream(context.Background(), core.Request{
 		Messages: []core.Message{core.UserText("hi")},
 		Tools:    []core.ToolSpec{{Name: "probe", Description: "probe", Schema: map[string]any{"type": "object", "properties": map[string]any{}}}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for {
 		_, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	_ = stream.Close()
 	// Bare native tool requests leave the thinking level to the API.
@@ -398,13 +382,10 @@ func TestReadGeminiSSEAcceptsMaxTokensAndIgnoresSecondaryCandidates(t *testing.T
 		`{"finishReason":"RECITATION","finishMessage":"secondary candidate"}` +
 		`]}`
 	called := false
-	err := readGeminiSSE(strings.NewReader("data: "+payload+"\n\n"), func(*geminiGenerateContentResponse) error {
+	must.NoErr(t, readGeminiSSE(strings.NewReader("data: "+payload+"\n\n"), func(*geminiGenerateContentResponse) error {
 		called = true
 		return nil
-	})
-	if err != nil {
-		t.Fatalf("readGeminiSSE() error = %v", err)
-	}
+	}), "readGeminiSSE() error")
 	if !called {
 		t.Fatal("response handler was not called")
 	}
@@ -415,13 +396,10 @@ func TestReadGeminiSSEHandlesMultilineAndLargeEvents(t *testing.T) {
 	payload := "data: {\"candidates\":[{\"content\":{\"parts\":[\n" +
 		"data: {\"text\":" + string(mustJSONMarshal(t, largeText)) + "}]},\"finishReason\":\"STOP\"}]}\n\n"
 	var got string
-	err := readGeminiSSE(strings.NewReader(payload), func(resp *geminiGenerateContentResponse) error {
+	must.NoErr(t, readGeminiSSE(strings.NewReader(payload), func(resp *geminiGenerateContentResponse) error {
 		got = resp.Candidates[0].Content.Parts[0].Text
 		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if got != largeText {
 		t.Fatalf("decoded text length = %d, want %d", len(got), len(largeText))
 	}
@@ -434,17 +412,13 @@ func TestGeminiStreamReturnsTypedHTTPError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	provider := New("test-key", "gemini-test")
+	provider := NewWithOptions("test-key", "gemini-test", Options{})
 	provider.baseURL = server.URL
 	provider.client = server.Client()
 	stream, err := provider.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hi")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	event, err := stream.Recv()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var statusErr *providerhttp.StatusError
 	if event.Type != core.EventError || !errors.As(event.Err, &statusErr) || statusErr.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("event = %+v, want typed status 503", event)
@@ -458,17 +432,13 @@ func TestGeminiStreamReturnsTypedSSEError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	provider := New("test-key", "gemini-test")
+	provider := NewWithOptions("test-key", "gemini-test", Options{})
 	provider.baseURL = server.URL
 	provider.client = server.Client()
 	stream, err := provider.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hi")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	event, err := stream.Recv()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var statusErr *providerhttp.StatusError
 	if event.Type != core.EventError || !errors.As(event.Err, &statusErr) || statusErr.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("event = %+v, want typed status 429", event)
@@ -482,17 +452,13 @@ func TestGeminiStreamRejectsEmptyCandidateResponse(t *testing.T) {
 	}))
 	defer server.Close()
 
-	provider := New("test-key", "gemini-test")
+	provider := NewWithOptions("test-key", "gemini-test", Options{})
 	provider.baseURL = server.URL
 	provider.client = server.Client()
 	stream, err := provider.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hi")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	event, err := stream.Recv()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if event.Type != core.EventError || event.Err == nil || !strings.Contains(event.Err.Error(), "no candidate content") {
 		t.Fatalf("event = %+v, want empty-candidate error", event)
 	}
@@ -509,15 +475,13 @@ func TestGeminiStreamCancellationInterruptsRead(t *testing.T) {
 	}))
 	defer server.Close()
 
-	provider := New("test-key", "gemini-test")
+	provider := NewWithOptions("test-key", "gemini-test", Options{})
 	provider.baseURL = server.URL
 	provider.client = server.Client()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	stream, err := provider.Stream(ctx, core.Request{Messages: []core.Message{core.UserText("hi")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	type recvResult struct {
 		event core.Event
 		err   error
@@ -548,26 +512,20 @@ func TestGeminiStreamCancellationInterruptsRead(t *testing.T) {
 func mustJSONMarshal(t *testing.T, value any) []byte {
 	t.Helper()
 	data, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return data
 }
 
 func TestGeminiStreamEnablesServerSideToolInvocationsWithSearchAndTools(t *testing.T) {
 	var gotRequest geminiGenerateContentRequest
 	var rawRequestBody []byte
-	provider := New("test-key", "gemini-3-flash-preview")
+	provider := NewWithOptions("test-key", "gemini-3-flash-preview", Options{})
 	provider.baseURL = "https://gemini.test/v1beta/models"
 	provider.client = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		body, err := io.ReadAll(req.Body)
-		if err != nil {
-			t.Fatalf("read request body: %v", err)
-		}
+		must.NoErr(t, err, "read request body")
 		rawRequestBody = body
-		if err := json.Unmarshal(body, &gotRequest); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal(body, &gotRequest), "decode request")
 		respBody := `data: {"candidates":[{"content":{"role":"model","parts":[{"text":"done"}]},"finishReason":"STOP"}]}` + "\n\n"
 		return &http.Response{
 			StatusCode: http.StatusOK,
@@ -588,17 +546,13 @@ func TestGeminiStreamEnablesServerSideToolInvocationsWithSearchAndTools(t *testi
 			},
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for {
 		_, recvErr := stream.Recv()
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatal(recvErr)
-		}
+		must.NoErr(t, recvErr)
 	}
 
 	if gotRequest.ToolConfig == nil {
@@ -629,17 +583,13 @@ func TestGeminiStreamEnablesServerSideToolInvocationsWithSearchAndTools(t *testi
 func TestGeminiStreamOmitsServerSideToolInvocationsWithoutSearch(t *testing.T) {
 	var gotRequest geminiGenerateContentRequest
 	var rawRequestBody []byte
-	provider := New("test-key", "gemini-3-flash-preview")
+	provider := NewWithOptions("test-key", "gemini-3-flash-preview", Options{})
 	provider.baseURL = "https://gemini.test/v1beta/models"
 	provider.client = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		body, err := io.ReadAll(req.Body)
-		if err != nil {
-			t.Fatalf("read request body: %v", err)
-		}
+		must.NoErr(t, err, "read request body")
 		rawRequestBody = body
-		if err := json.Unmarshal(body, &gotRequest); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal(body, &gotRequest), "decode request")
 		respBody := `data: {"candidates":[{"content":{"role":"model","parts":[{"text":"done"}]},"finishReason":"STOP"}]}` + "\n\n"
 		return &http.Response{
 			StatusCode: http.StatusOK,
@@ -660,17 +610,13 @@ func TestGeminiStreamOmitsServerSideToolInvocationsWithoutSearch(t *testing.T) {
 			},
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for {
 		_, recvErr := stream.Recv()
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatal(recvErr)
-		}
+		must.NoErr(t, recvErr)
 	}
 
 	if gotRequest.ToolConfig == nil {
@@ -686,16 +632,12 @@ func TestGeminiStreamOmitsServerSideToolInvocationsWithoutSearch(t *testing.T) {
 
 func TestGeminiStreamOmitsServerSideToolInvocationsWithSearchOnly(t *testing.T) {
 	var gotRequest geminiGenerateContentRequest
-	provider := New("test-key", "gemini-3-flash-preview")
+	provider := NewWithOptions("test-key", "gemini-3-flash-preview", Options{})
 	provider.baseURL = "https://gemini.test/v1beta/models"
 	provider.client = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		body, err := io.ReadAll(req.Body)
-		if err != nil {
-			t.Fatalf("read request body: %v", err)
-		}
-		if err := json.Unmarshal(body, &gotRequest); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, err, "read request body")
+		must.NoErr(t, json.Unmarshal(body, &gotRequest), "decode request")
 		respBody := `data: {"candidates":[{"content":{"role":"model","parts":[{"text":"done"}]},"finishReason":"STOP"}]}` + "\n\n"
 		return &http.Response{
 			StatusCode: http.StatusOK,
@@ -709,17 +651,13 @@ func TestGeminiStreamOmitsServerSideToolInvocationsWithSearchOnly(t *testing.T) 
 		Messages: []core.Message{core.UserText("search only")},
 		Search:   true,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for {
 		_, recvErr := stream.Recv()
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatal(recvErr)
-		}
+		must.NoErr(t, recvErr)
 	}
 
 	if gotRequest.ToolConfig != nil {
@@ -754,10 +692,7 @@ func TestGeminiStreamIgnoresServerSideToolCallAndResponse(t *testing.T) {
 		},
 	}
 
-	err := emitGeminiParts(llmstream.NewSender(context.Background(), events), parts, &lastThoughtSig)
-	if err != nil {
-		t.Fatalf("emitGeminiParts() error = %v", err)
-	}
+	must.NoErr(t, emitGeminiParts(llmstream.NewSender(context.Background(), events), parts, &lastThoughtSig), "emitGeminiParts() error")
 	close(events)
 
 	var gotEvents []core.Event
@@ -799,20 +734,14 @@ func TestConfiguredHeadersOnGeminiStream(t *testing.T) {
 	}))
 	defer server.Close()
 	p := NewWithOptions("native", "gemini-test", Options{BaseURL: server.URL + "/v1/models", Client: server.Client()})
-	if err := p.SetConfiguredHeaders(map[string]string{"X-Extra": "gateway", "X-Session": "fake", "X-Goog-Api-Key": "fake"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.SetConfiguredHeaders(map[string]string{"X-Extra": "gateway", "X-Session": "fake", "X-Goog-Api-Key": "fake"}))
 	clone := p.WithRequestConfig("gemini-test", "", nil, func(context.Context) map[string]string { return map[string]string{"X-Session": "request"} })
 	s, err := clone.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hi")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer s.Close()
 	for {
 		event, err := s.Recv()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventDone {
 			break
 		}

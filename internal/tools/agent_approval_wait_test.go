@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestDetachedAgentReportsAwaitingApproval(t *testing.T) {
@@ -29,9 +30,7 @@ func TestDetachedAgentReportsAwaitingApproval(t *testing.T) {
 		t.Fatalf("approval status = %s", listed.Content)
 	}
 	close(release)
-	if err := tool.Drain(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tool.Drain(context.Background()))
 	done := lifecycleCall(t, &agentControlTool{name: WaitAgentToolName, spawn: tool}, ctx, `{"agent_ids":["`+spawned.AgentID+`"]}`)
 	if !strings.Contains(done.Content, `"status":"completed"`) {
 		t.Fatalf("approved child = %s", done.Content)

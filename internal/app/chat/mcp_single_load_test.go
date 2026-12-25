@@ -19,6 +19,7 @@ import (
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -36,14 +37,10 @@ func TestMCPPolicyChatLoadsSelectionOnce(t *testing.T) {
 			defer endpoint.Close()
 			mcptest.WriteConfig(t, map[string]mcp.ServerConfig{"selected": {URL: endpoint.URL}})
 			root := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
-			if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte("default_provider: debug\nproviders: {debug: {model: fast}}\nsessions: {enabled: true}\nskills: {enabled: false}\nchat: {terminal_title: off}\n"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(root, "config.yaml"), []byte("default_provider: debug\nproviders: {debug: {model: fast}}\nsessions: {enabled: true}\nskills: {enabled: false}\nchat: {terminal_title: off}\n"), 0600))
 			connections := filepath.Join(root, "mcp.json")
 			if mode == "failed" || mode == "empty-failed" {
-				if err := os.WriteFile(connections, []byte("{temporary"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(connections, []byte("{temporary"), 0600))
 			}
 			r := testInvocation()
 			var warnings bytes.Buffer
@@ -71,9 +68,7 @@ func TestMCPPolicyChatLoadsSelectionOnce(t *testing.T) {
 				return os.Remove(connections)
 			}
 			rt, err := r.buildChatSessionRuntime(context.Background(), chatSessionLaunch{}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer rt.cleanupResources()
 			want := 1
 			if loads != want {

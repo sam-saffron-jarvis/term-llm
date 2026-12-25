@@ -11,14 +11,13 @@ import (
 	"github.com/term-llm/term-llm/internal/agents"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/skills"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func writeProbeScript(t *testing.T, dir, output string) {
 	t.Helper()
 	script := "#!/bin/sh\necho " + output + "\npwd\n"
-	if err := os.WriteFile(filepath.Join(dir, "probe.sh"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "probe.sh"), []byte(script), 0o755))
 }
 
 func TestCodeModeScriptAuthorityFreezesSourceAndWorkingDir(t *testing.T) {
@@ -31,14 +30,10 @@ func TestCodeModeScriptAuthorityFreezesSourceAndWorkingDir(t *testing.T) {
 	cfg.WriteDirs = []string{dirA, dirB}
 	cfg.Workspace = "none"
 	manager, err := NewToolManager(&cfg, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	registry := manager.Registry
 	def := agents.CustomToolDef{Name: "probe_script", Description: "probe", Script: "probe.sh", Call: "json"}
-	if err := registry.RegisterCustomTools([]agents.CustomToolDef{def}, dirA); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, registry.RegisterCustomTools([]agents.CustomToolDef{def}, dirA))
 	authority := captureBindingAuthority(t, registry, "script-session", []string{"probe_script"})
 	defer authority.Close()
 	bound, ok := authority.Tool("probe_script")
@@ -52,12 +47,8 @@ func TestCodeModeScriptAuthorityFreezesSourceAndWorkingDir(t *testing.T) {
 
 	// Replace the live registration with a different source directory and
 	// retarget the registry working directory after admission.
-	if err := registry.RegisterCustomTools([]agents.CustomToolDef{def}, dirB); err != nil {
-		t.Fatal(err)
-	}
-	if err := registry.SetBaseDir(dirB); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, registry.RegisterCustomTools([]agents.CustomToolDef{def}, dirB))
+	must.NoErr(t, registry.SetBaseDir(dirB))
 	ctx := core.ContextWithSessionID(context.Background(), "script-session")
 	out := lifecycleCall(t, bound, ctx, `{}`)
 	if out.IsError || !strings.Contains(out.Content, "source-a") {
@@ -79,9 +70,7 @@ func TestCodeModeGatedSkillScriptKeepsTrustGateAndExposure(t *testing.T) {
 	cfg.ReadDirs = []string{dir}
 	cfg.Workspace = "none"
 	manager, err := NewToolManager(&cfg, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	registry := manager.Registry
 	root := manager.ApprovalMgr
 	root.SetApprovalMode(ModeYolo)
@@ -122,9 +111,7 @@ func TestCodeModeGatedSkillScriptKeepsTrustGateAndExposure(t *testing.T) {
 func TestCodeModeScriptBindingRejectsUnknownLocalAdapter(t *testing.T) {
 	cfg := DefaultToolConfig()
 	manager, err := NewToolManager(&cfg, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	registry := manager.Registry
 	registry.mu.Lock()
 	registry.tools["future_script"] = &futureScriptAdapter{name: "future_script"}

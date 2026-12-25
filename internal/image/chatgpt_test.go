@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 
 	"github.com/term-llm/term-llm/internal/credentials"
 )
@@ -65,9 +66,7 @@ func TestChatGPTProviderGenerateUsesCodexImagesEndpoint(t *testing.T) {
 		Quality:     "low",
 		Background:  "transparent",
 	})
-	if err != nil {
-		t.Fatalf("Generate returned error: %v", err)
-	}
+	must.NoErr(t, err, "Generate returned error")
 	if string(result.Data) != "mock-png-bytes" || result.MimeType != "image/png" {
 		t.Fatalf("unexpected result: %+v", result)
 	}
@@ -89,9 +88,7 @@ func TestChatGPTProviderGenerateUsesCodexImagesEndpoint(t *testing.T) {
 	}
 
 	var payload chatGPTImageGenerationRequest
-	if err := json.Unmarshal(capturedBody, &payload); err != nil {
-		t.Fatalf("decode request: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(capturedBody, &payload), "decode request")
 	if payload.Model != "gpt-image-2.5-flare" || payload.Prompt != "a blue square" {
 		t.Fatalf("unexpected payload: %+v", payload)
 	}
@@ -117,17 +114,13 @@ func TestChatGPTProviderEditUsesJSONImageURLs(t *testing.T) {
 		Quality:     "high",
 		Background:  "opaque",
 	})
-	if err != nil {
-		t.Fatalf("Edit returned error: %v", err)
-	}
+	must.NoErr(t, err, "Edit returned error")
 	if string(result.Data) != "edited" {
 		t.Fatalf("result = %q", result.Data)
 	}
 
 	var payload chatGPTImageEditRequest
-	if err := json.Unmarshal(capturedBody, &payload); err != nil {
-		t.Fatalf("decode request: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(capturedBody, &payload), "decode request")
 	if len(payload.Images) != 1 {
 		t.Fatalf("images = %d, want 1", len(payload.Images))
 	}
@@ -207,9 +200,7 @@ func TestChatGPTImageSize(t *testing.T) {
 func TestConfiguredChatGPTImageHeadersStayBelowOAuthIdentity(t *testing.T) {
 	t.Setenv("TERM_LLM_CREDENTIALS_DIR", t.TempDir())
 	creds := &credentials.ChatGPTCredentials{AccessToken: "oauth-token", ExpiresAt: time.Now().Add(time.Hour).Unix()}
-	if err := credentials.SaveChatGPTCredentials(creds); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, credentials.SaveChatGPTCredentials(creds))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Gateway") != "shared" || r.Header.Get("Authorization") != "Bearer oauth-token" || r.Header.Get("Originator") != "term-llm" || r.Header.Get("ChatGPT-Account-ID") != "" {
 			t.Error("gateway extras missing or replaced OAuth identity")
@@ -224,14 +215,8 @@ func TestConfiguredChatGPTImageHeadersStayBelowOAuthIdentity(t *testing.T) {
 		BaseURL: server.URL + "/codex", Headers: map[string]string{"X-Gateway": "shared", "ChatGPT-Account-ID": "spoof", "originator": "spoof"},
 	}}}
 	p, err := NewImageProvider(cfg, "chatgpt")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctx := context.Background()
-	if _, err := p.Generate(ctx, GenerateRequest{Prompt: "generate"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.Edit(ctx, EditRequest{Prompt: "edit", InputImages: []InputImage{{Path: "original.png", Data: []byte("original")}}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(p.Generate(ctx, GenerateRequest{Prompt: "generate"})))
+	must.NoErr(t, must.ErrOf(p.Edit(ctx, EditRequest{Prompt: "edit", InputImages: []InputImage{{Path: "original.png", Data: []byte("original")}}})))
 }

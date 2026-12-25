@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -27,13 +28,9 @@ func TestAnthropicProviderSendsConfiguredHeaders(t *testing.T) {
 			"X-Empty":                "  ",
 		},
 	})
-	if err != nil {
-		t.Fatalf("NewAnthropicProviderWithOptions: %v", err)
-	}
+	must.NoErr(t, err, "NewAnthropicProviderWithOptions")
 	stream, err := p.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hi")}})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	drainGoldenStream(t, stream)
 
 	if v := got.Get("Anthropic-Workspace-Id"); v != "wrkspc_test" {
@@ -81,13 +78,9 @@ func TestAnthropicClientRefusesRedirects(t *testing.T) {
 	defer ts.Close()
 
 	p, err := NewAnthropicProviderWithOptions("secret-key", "claude-sonnet-4-6", AnthropicCredAPIKey, AnthropicProviderOptions{BaseURL: ts.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	stream, err := p.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hi")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	events := drainGoldenStream(t, stream)
 	var status interface{ HTTPStatusCode() int }
 	if last := events[len(events)-1]; last.Type != core.EventError || !errors.As(last.Err, &status) || status.HTTPStatusCode() != http.StatusTemporaryRedirect {
@@ -101,9 +94,7 @@ func TestAnthropicClientRefusesRedirects(t *testing.T) {
 func TestOpenCodeInvalidBaseURLNeverFallsBackToAnthropic(t *testing.T) {
 	p := newOpenCodeGoAnthropicProvider("opencode-key", "not a url", "m", nil)
 	stream, err := p.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hi")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	events := drainGoldenStream(t, stream)
 	if last := events[len(events)-1]; last.Type != core.EventError || !strings.Contains(last.Err.Error(), "invalid OpenCode Go base URL") {
 		t.Fatalf("events = %+v, want invalid base URL error", events)

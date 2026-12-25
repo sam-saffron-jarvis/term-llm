@@ -9,6 +9,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestChatGPTModelSpeedOutput(t *testing.T) {
@@ -21,9 +22,7 @@ func TestChatGPTModelSpeedOutput(t *testing.T) {
 	}
 	for _, jsonOutput := range []bool{false, true} {
 		reader, writer, err := os.Pipe()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer reader.Close()
 		old := os.Stdout
 		os.Stdout = writer
@@ -31,13 +30,9 @@ func TestChatGPTModelSpeedOutput(t *testing.T) {
 		err = opts.writeModels(&config.Config{}, "chatgpt", config.ProviderTypeChatGPT, models)
 		os.Stdout = old
 		_ = writer.Close()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		output, err := io.ReadAll(reader)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if jsonOutput {
 			var parsed []core.ModelInfo
 			if err := json.Unmarshal(output, &parsed); err != nil || len(parsed) != 3 || len(parsed[0].ServiceTiers) != 2 || parsed[0].ServiceTiers[0].Description != "Lowest latency" {
@@ -73,9 +68,7 @@ func TestChatGPTModelSpeedOmitsEmptySanitizedDescriptions(t *testing.T) {
 
 func TestChatGPTFastOnlySpeedHintDoesNotAdvertiseUltrafast(t *testing.T) {
 	reader, writer, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer reader.Close()
 	old := os.Stdout
 	os.Stdout = writer
@@ -83,9 +76,7 @@ func TestChatGPTFastOnlySpeedHintDoesNotAdvertiseUltrafast(t *testing.T) {
 	os.Stdout = old
 	_ = writer.Close()
 	output, err := io.ReadAll(reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Contains(string(output), "ultrafast") || !strings.Contains(string(output), "chatgpt:astra-fast") {
 		t.Errorf("unexpected Fast-only hint: %s", output)
 	}

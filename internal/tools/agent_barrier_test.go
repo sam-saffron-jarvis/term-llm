@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,18 +13,10 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools/agentrun"
 )
-
-func barrierStore(t *testing.T) *session.SQLiteStore {
-	t.Helper()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	return store
-}
 
 func TestPendingAgentBarrier(t *testing.T) {
 	host, _ := os.Hostname()
@@ -45,12 +36,10 @@ func TestPendingAgentBarrier(t *testing.T) {
 		{"same_process_orphan", func(r *session.AgentRun) { r.Status = "queued"; r.OwnerInstanceID = agentrun.CurrentOwner() }, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store := barrierStore(t)
+			store := sessiontest.New(t)
 			r := session.AgentRun{ID: session.NewID(), ParentSessionID: "barrier-parent", Status: "completed", RunGeneration: 2, UpdatedAt: time.Now()}
 			tc.change(&r)
-			if err := store.PutAgentRun(context.Background(), r); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.PutAgentRun(context.Background(), r))
 			events, err := PendingAgentBarrier(context.Background(), store, r.ParentSessionID)
 			if err != nil || len(events) != tc.want {
 				t.Fatalf("events=%+v err=%v, want %d", events, err, tc.want)
@@ -65,12 +54,10 @@ func TestPendingAgentBarrier(t *testing.T) {
 func TestPendingAgentBarrierCountsObservedOutstandingSiblings(t *testing.T) {
 	for _, local := range []bool{false, true} {
 		t.Run(fmt.Sprint("local=", local), func(t *testing.T) {
-			store := barrierStore(t)
+			store := sessiontest.New(t)
 			parent := session.NewID()
 			done := session.AgentRun{ID: session.NewID(), ParentSessionID: parent, Status: "completed", UpdatedAt: time.Now()}
-			if err := store.PutAgentRun(context.Background(), done); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.PutAgentRun(context.Background(), done))
 			active := done
 			active.ID, active.Status, active.OwnerInstanceID = session.NewID(), "awaiting_approval", "unknown-owner"
 			// Observation/suppression must not remove an outstanding sibling from
@@ -94,14 +81,14 @@ func TestPendingAgentBarrierCountsObservedOutstandingSiblings(t *testing.T) {
 }
 
 func TestUnconditionalFinishSignalsAfterDoneAndWaitDoesNotDrain(t *testing.T) {
-	store := barrierStore(t)
+	store := sessiontest.New(t)
 	runner := &lifecycleRunner{entered: make(chan string, 2), release: make(chan struct{})}
 	tool := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2}, 0)
 	tool.SetRunner(&persistentLifecycleRunner{lifecycleRunner: runner, store: store})
 	parent := session.NewID()
 	ctx := core.ContextWithSessionID(context.Background(), parent)
 	woke := make(chan error, 2)
-	ctx = ContextWithAgentLifecycleWake(ctx, func(got string) {
+	ctx = ContextWithAgentCompletionWake(ctx, func(got string) {
 		var wakeErr error
 		processAgentEntries.Range(func(_, value any) bool {
 			e := value.(*agentEntry)
@@ -122,12 +109,8 @@ func TestUnconditionalFinishSignalsAfterDoneAndWaitDoesNotDrain(t *testing.T) {
 	first := lifecycleResult(t, lifecycleCall(t, tool, ctx, `{"agent_name":"developer","prompt":"first","wait":0}`))
 	<-runner.entered
 	close(runner.release)
-	if err := tool.WaitForChildren(ctx, parent); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-woke; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tool.WaitForChildren(ctx, parent))
+	must.NoErr(t, <-woke)
 	pending, err := PendingAgentBarrier(ctx, store, parent)
 	if err != nil || len(pending) != 1 || pending[0].ID != first.AgentID {
 		t.Fatalf("unconditional pending=%+v %v", pending, err)
@@ -137,12 +120,8 @@ func TestUnconditionalFinishSignalsAfterDoneAndWaitDoesNotDrain(t *testing.T) {
 	if second.IsError {
 		t.Fatal(second.Content)
 	}
-	if err := tool.WaitForChildren(ctx, parent); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-woke; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tool.WaitForChildren(ctx, parent))
+	must.NoErr(t, <-woke)
 }
 
 type flakyTerminalStore struct {
@@ -158,7 +137,7 @@ func (s *flakyTerminalStore) PutAgentRun(ctx context.Context, r session.AgentRun
 }
 
 func TestAgentBarrierRetriesFailedTerminalPersistence(t *testing.T) {
-	store := &flakyTerminalStore{SQLiteStore: barrierStore(t)}
+	store := &flakyTerminalStore{SQLiteStore: sessiontest.New(t)}
 	store.fail.Store(true)
 	runner := &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}
 	tool := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2}, 0)
@@ -166,7 +145,7 @@ func TestAgentBarrierRetriesFailedTerminalPersistence(t *testing.T) {
 	parent := session.NewID()
 	ctx := core.ContextWithSessionID(context.Background(), parent)
 	wake := make(chan struct{}, 1)
-	ctx = ContextWithAgentLifecycleWake(ctx, func(string) { wake <- struct{}{} })
+	ctx = ContextWithAgentCompletionWake(ctx, func(string) { wake <- struct{}{} })
 	result := lifecycleResult(t, lifecycleCall(t, tool, ctx, `{"agent_name":"developer","prompt":"work","wait":0}`))
 	<-runner.entered
 	close(runner.release)
@@ -205,11 +184,9 @@ func TestAgentLifecycleMessageMetadataAndRestrictions(t *testing.T) {
 func TestHostLifecycleContinuationPolicy(t *testing.T) {
 	for _, status := range []string{"completed", "turn_limit", "cancelled", "interrupted"} {
 		t.Run(status, func(t *testing.T) {
-			store := barrierStore(t)
+			store := sessiontest.New(t)
 			r := session.AgentRun{ID: session.NewID(), ParentSessionID: "parent", Status: status, Started: true, UpdatedAt: time.Now()}
-			if err := store.PutAgentRun(context.Background(), r); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.PutAgentRun(context.Background(), r))
 			tool := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2}, 0)
 			tool.SetRunner(&persistentLifecycleRunner{lifecycleRunner: &lifecycleRunner{}, store: store})
 			ctx := ContextWithAgentRecoveryNotice(core.ContextWithSessionID(context.Background(), "parent"))
@@ -218,9 +195,7 @@ func TestHostLifecycleContinuationPolicy(t *testing.T) {
 			if out.IsError == allowed {
 				t.Fatalf("status=%s output=%+v", status, out)
 			}
-			if err := tool.WaitForChildren(ctx, "parent"); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, tool.WaitForChildren(ctx, "parent"))
 		})
 	}
 }
@@ -238,16 +213,12 @@ func TestAgentBarrierWithoutStoreAcknowledgesOnlyOfferedGeneration(t *testing.T)
 		t.Fatalf("active local barrier=%+v %v", events, err)
 	}
 	close(runner.release)
-	if err := tool.WaitForChildren(ctx, parent); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tool.WaitForChildren(ctx, parent))
 	events, err := PendingAgentBarrier(ctx, nil, parent)
 	if err != nil || len(events) != 1 || events[0].ID != first.AgentID {
 		t.Fatalf("local barrier=%+v %v", events, err)
 	}
-	if err := AcknowledgeAgentEvents(ctx, nil, events); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, AcknowledgeAgentWake(ctx, nil, parent, events, nil))
 	if pending, err := PendingAgentBarrier(ctx, nil, parent); err != nil || pending != nil {
 		t.Fatalf("local ACK ineffective: %+v %v", pending, err)
 	}
@@ -258,13 +229,9 @@ func TestAgentBarrierWithoutStoreAcknowledgesOnlyOfferedGeneration(t *testing.T)
 		t.Fatalf("ACK discarded result: %+v %v", record, err)
 	}
 	entry, err := tool.manager.start(ctx, record.AgentName, record.Prompt, "", "", nil, nil, runner, 1, true, "follow up", record, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	<-entry.done
-	if err := AcknowledgeAgentEvents(ctx, nil, events); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, AcknowledgeAgentWake(ctx, nil, parent, events, nil))
 	next, err := PendingAgentBarrier(ctx, nil, parent)
 	if err != nil || len(next) != 1 || next[0].RunGeneration == events[0].RunGeneration {
 		t.Fatalf("stale ACK stole generation: %+v %v", next, err)
@@ -278,7 +245,7 @@ func TestModelCancelAgentDoesNotSuppressLifecycleEvent(t *testing.T) {
 	tool.SetRunner(runner)
 	ctx := core.ContextWithSessionID(context.Background(), parent)
 	wake := make(chan string, 1)
-	ctx = ContextWithAgentLifecycleWake(ctx, func(parent string) { wake <- parent })
+	ctx = ContextWithAgentCompletionWake(ctx, func(parent string) { wake <- parent })
 	first := lifecycleResult(t, lifecycleCall(t, tool, ctx, `{"agent_name":"developer","prompt":"local work","wait":0}`))
 	t.Cleanup(func() { processAgentEntries.Delete(first.AgentID) })
 	<-runner.entered
@@ -313,12 +280,10 @@ func TestWaitForChildrenWaitsForRemoteOwnersAndHonorsCancellation(t *testing.T) 
 	for _, cancelWait := range []bool{false, true} {
 		t.Run(fmt.Sprint("cancel=", cancelWait), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				store := &observedAgentStore{SQLiteStore: barrierStore(t), read: make(chan struct{}, 1)}
+				store := &observedAgentStore{SQLiteStore: sessiontest.New(t), read: make(chan struct{}, 1)}
 				parent := session.NewID()
 				record := session.AgentRun{ID: session.NewID(), ParentSessionID: parent, Status: "running", OwnerInstanceID: "unknown-remote-owner", UpdatedAt: time.Now()}
-				if err := store.PutAgentRun(context.Background(), record); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.PutAgentRun(context.Background(), record))
 				tool := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2}, 0)
 				tool.SetRunner(&persistentLifecycleRunner{lifecycleRunner: &lifecycleRunner{}, store: store})
 				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -338,12 +303,8 @@ func TestWaitForChildrenWaitsForRemoteOwnersAndHonorsCancellation(t *testing.T) 
 					}
 				} else {
 					record.Status = "completed"
-					if err := store.PutAgentRun(ctx, record); err != nil {
-						t.Fatal(err)
-					}
-					if err := <-result; err != nil {
-						t.Fatalf("terminal remote wait=%v", err)
-					}
+					must.NoErr(t, store.PutAgentRun(ctx, record))
+					must.NoErr(t, <-result, "terminal remote wait")
 				}
 			})
 		})
@@ -371,7 +332,7 @@ func TestHumanStopSuppressesAlreadyTerminalLocalEventWithoutDiscardingOutput(t *
 func TestSpawnBindsTrustedParentResponseAcrossHostOrigins(t *testing.T) {
 	for _, origin := range []string{"web", "tui", "agent"} {
 		t.Run(origin, func(t *testing.T) {
-			store := barrierStore(t)
+			store := sessiontest.New(t)
 			parent := session.NewID()
 			runner := &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}
 			tool := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2}, 0)
@@ -382,17 +343,13 @@ func TestSpawnBindsTrustedParentResponseAcrossHostOrigins(t *testing.T) {
 			<-runner.entered
 			record, err := store.GetAgentRun(ctx, first.AgentID)
 			close(runner.release)
-			if err := tool.WaitForChildren(ctx, parent); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, tool.WaitForChildren(ctx, parent))
 			if err != nil || record.ParentResponseID != "human-parent-turn" {
 				t.Fatalf("host origin=%s binding=%+v %v", origin, record, err)
 			}
 			// A completion racing a human stop can now be suppressed by the
 			// same turn-scoped storage operation used by every host surface.
-			if err := store.SuppressAgentWakesForTurn(ctx, parent, "human-parent-turn"); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.SuppressAgentWakesForTurn(ctx, parent, "human-parent-turn"))
 			pending, err := PendingAgentBarrier(ctx, store, parent)
 			if err != nil || pending != nil {
 				t.Fatalf("stopped originating turn still pending: %+v %v", pending, err)
@@ -405,15 +362,13 @@ func TestPendingAgentBarrierDoesNotImportOtherStoreChildrenWithReusedParent(t *t
 	for _, otherDurable := range []bool{false, true} {
 		for _, status := range []string{"running", "interrupted"} {
 			t.Run(fmt.Sprintf("otherDurable=%v/%s", otherDurable, status), func(t *testing.T) {
-				store := barrierStore(t)
+				store := sessiontest.New(t)
 				parent := "reused-parent"
 				own := session.AgentRun{ID: session.NewID(), ParentSessionID: parent, Status: "completed", RunGeneration: 1, UpdatedAt: time.Now()}
-				if err := store.PutAgentRun(context.Background(), own); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.PutAgentRun(context.Background(), own))
 				m := newAgentManager(SpawnConfig{MaxParallel: 1})
 				if otherDurable {
-					m.store = barrierStore(t)
+					m.store = sessiontest.New(t)
 				}
 				foreign := own
 				foreign.ID, foreign.Status, foreign.StopReason = session.NewID(), status, "host_restarted"

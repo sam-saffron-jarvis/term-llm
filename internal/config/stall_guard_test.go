@@ -3,15 +3,15 @@ package config
 import (
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestStallGuardConfigDefaultsAndResolution(t *testing.T) {
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	defaults, err := loadUnresolved()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if defaults.StallGuard != (StallGuardConfig{TimeoutMS: 2000, Threshold: 0.2, MaxNudges: 1}) || defaults.StallGuardEnabled() {
 		t.Fatalf("defaults = %+v, enabled = %v", defaults.StallGuard, defaults.StallGuardEnabled())
 	}
@@ -50,9 +50,7 @@ providers:
       enabled: true
 `)
 	cfg, err := loadUnresolved()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !cfg.StallGuardEnabled() || cfg.StallGuard.Provider != "unconfigured-classifier" || cfg.StallGuard.TimeoutMS != 2000 {
 		t.Fatalf("shared config = %+v, enabled=%v", cfg.StallGuard, cfg.StallGuardEnabled())
 	}
@@ -70,7 +68,7 @@ providers:
 		{"gemini", "unknown", StallGuardPolicy{Threshold: 0.9, MaxNudges: 3}},
 		{"unknown", "opt-in", StallGuardPolicy{Threshold: 0.1, MaxNudges: 3}},
 	} {
-		if got := StallGuardForProviderModel(cfg, tc.provider, tc.model); got != tc.want {
+		if got := StallGuardForProviderModelWithBase(cfg, tc.provider, tc.model, ""); got != tc.want {
 			t.Errorf("%s:%s = %+v, want %+v", tc.provider, tc.model, got, tc.want)
 		}
 	}
@@ -113,9 +111,7 @@ providers:
     stall_guard: {enabled: true}
 `)
 	cfg, err := loadUnresolved()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, tc := range []struct {
 		provider, model string
 		enabled, shadow bool
@@ -125,7 +121,7 @@ providers:
 		{"gemini", "other", true, true},
 		{"missing", "other", false, true},
 	} {
-		got := StallGuardForProviderModel(cfg, tc.provider, tc.model)
+		got := StallGuardForProviderModelWithBase(cfg, tc.provider, tc.model, "")
 		if got.Enabled != tc.enabled || got.Shadow != tc.shadow {
 			t.Errorf("%s:%s = %+v, want enabled=%v shadow=%v", tc.provider, tc.model, got, tc.enabled, tc.shadow)
 		}

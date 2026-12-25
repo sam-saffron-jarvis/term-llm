@@ -8,6 +8,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestWebReasoningTextSegmentsMatchRecoveryAndReload(t *testing.T) {
@@ -18,9 +19,7 @@ func TestWebReasoningTextSegmentsMatchRecoveryAndReload(t *testing.T) {
 			state := newResponseRunStreamState("debug", "")
 			send := func(ev core.Event) {
 				t.Helper()
-				if err := s.appendResponseRunEvent(nil, run, state, ev); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, s.appendResponseRunEvent(nil, run, state, ev))
 			}
 			reload := func(at string) {
 				t.Helper()
@@ -28,17 +27,11 @@ func TestWebReasoningTextSegmentsMatchRecoveryAndReload(t *testing.T) {
 					return
 				}
 				saved, err := snapshotWebRun(run, state, &core.Continuation{Turn: 1}, &serveRuntime{providerKey: "debug"}, true, startResponseRunOptions{})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				raw, err := json.Marshal(saved)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				var restored webRunContinuation
-				if err := json.Unmarshal(raw, &restored); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, json.Unmarshal(raw, &restored))
 				run, state = restoreWebRun(&restored, func() {}), restored.streamState()
 			}
 			send(core.Event{Type: core.EventReasoningDelta, ReasoningKind: core.ReasoningKindSummary, Text: "first"})
@@ -62,9 +55,7 @@ func TestWebReasoningTextSegmentsMatchRecoveryAndReload(t *testing.T) {
 			sub := run.subscribe(0)
 			defer run.unsubscribe(sub.ch)
 			folded, err := foldResponseEventStream(sub.replay)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !reflect.DeepEqual(folded, want) {
 				t.Fatalf("replay = %#v, want %#v", folded, want)
 			}
@@ -72,9 +63,7 @@ func TestWebReasoningTextSegmentsMatchRecoveryAndReload(t *testing.T) {
 			for _, ev := range sub.replay {
 				if ev.Event == "response.output_text.new_segment" {
 					var payload map[string]any
-					if err := json.Unmarshal(ev.Data, &payload); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, json.Unmarshal(ev.Data, &payload))
 					boundaries = append(boundaries, responseRunIntValue(payload["assistant_segment_ordinal"], -1))
 				}
 			}
@@ -119,13 +108,9 @@ func TestWebHistoryReasoningProjectionUsesResolvedPolicy(t *testing.T) {
 		})
 	}
 	data, err := json.Marshal(msg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var restored session.Message
-	if err := json.Unmarshal(data, &restored); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(data, &restored))
 	entries := s.sessionMessageEntries([]session.Message{restored})
 	var got []string
 	for _, part := range entries[0].Parts {
@@ -149,9 +134,7 @@ func TestWebFilteredReasoningDoesNotSplitText(t *testing.T) {
 				{Type: core.EventReasoningDelta, ReasoningKind: kind, Text: "hidden"},
 				{Type: core.EventTextDelta, Text: "B"},
 			} {
-				if err := s.appendResponseRunEvent(nil, run, state, ev); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, s.appendResponseRunEvent(nil, run, state, ev))
 			}
 			if len(run.recoveryMessages) != 1 || string(run.recoveryMessages[0].Content) != "AB" || state.assistantSegmentOrdinal != 0 {
 				t.Fatalf("filtered thought split text: %#v", run.recoveryMessages)

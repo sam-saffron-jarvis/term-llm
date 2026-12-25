@@ -15,6 +15,8 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // These fixtures intentionally name synthetic models: no live-provider evidence.
@@ -25,13 +27,9 @@ func mediaConfig(t *testing.T, root string) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("VENICE_API_KEY", "")
 	path := filepath.Join(dir, "term-llm", "config.yaml")
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0700))
 	content := fmt.Sprintf("default_provider: venice\nproviders:\n  venice:\n    api_key: inference-must-not-be-used\n    base_url: http://127.0.0.1:1/not-used\nimage:\n  provider: venice\n  venice:\n    api_key: test-only-media\n    base_url: %s/relay/v1\n    edit_model: configured-editor\n", root)
-	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(content), 0600))
 }
 func resetMediaFlags(t *testing.T, cmd *cobra.Command) {
 	t.Helper()
@@ -48,9 +46,7 @@ func resetMediaFlags(t *testing.T, cmd *cobra.Command) {
 			s.slice = v.GetSlice()
 			v.Replace(nil)
 		} else {
-			if err := f.Value.Set(f.DefValue); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, f.Value.Set(f.DefValue))
 		}
 		f.Changed = false
 		old = append(old, s)
@@ -114,9 +110,7 @@ func TestImageCLIWireContracts(t *testing.T) {
 					if r.URL.Path != "/relay/v1/image/"+kind {
 						t.Error(r.URL.Path)
 					}
-					if err := r.ParseMultipartForm(1 << 20); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, r.ParseMultipartForm(1<<20))
 					defer r.MultipartForm.RemoveAll()
 					if kind == "upscale" {
 						for k, v := range map[string]string{"scale": "2", "enhance": "false", "enhancePrompt": "detail", "enhanceCreativity": "0", "replication": "0"} {
@@ -174,9 +168,7 @@ func TestImageCLIWireContracts(t *testing.T) {
 				args = append(args, "--size=native")
 			}
 			out, _, err := runMediaCommand(t, imageCmd, args...)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !bytes.Equal([]byte(out), png) || calls != 1 {
 				t.Fatalf("calls %d output %q", calls, out)
 			}
@@ -248,9 +240,7 @@ func TestVideoCLIQuoteQueueRetrieve(t *testing.T) {
 				args = append(args, "--queue-id=job-123", "--no-wait")
 			}
 			out, stderr, err := runMediaCommand(t, videoCmd, args...)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var result map[string]any
 			if err := json.Unmarshal([]byte(out), &result); err != nil {
 				t.Fatal(out, err)
@@ -294,9 +284,7 @@ func TestTypedMediaCatalogCLI(t *testing.T) {
 			defer s.Close()
 			mediaConfig(t, s.URL)
 			out, _, err := runMediaCommand(t, modelsCmd, "--provider=venice", "--type="+kind, "--json")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var models []map[string]any
 			if err := json.Unmarshal([]byte(out), &models); err != nil || len(models) != 1 || models[0]["type"] != kind {
 				t.Fatal(out, err)

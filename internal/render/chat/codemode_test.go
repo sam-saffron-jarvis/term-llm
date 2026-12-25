@@ -84,10 +84,9 @@ func TestRenderEventScriptReceiptReachesStreamingBlock(t *testing.T) {
 	parts := []core.ToolContentPart{{Type: core.ToolContentPartText, Text: "render event output"}, {Type: core.ToolContentPartText, Text: "\n" + envelope}}
 	renderer := NewRenderer(100, 30)
 	renderer.SetToolsExpanded(true)
-	renderer.HandleEvent(NewStreamStartEvent())
-	renderer.HandleEvent(NewStreamToolStartEvent("call-1", "spawn_script", "", json.RawMessage(`{"code":"text(42);"}`)))
-	end := FromStreamEvent(ui.StreamEvent{Type: ui.StreamEventToolEnd, ToolCallID: "call-1", ToolName: "spawn_script", ToolSuccess: true, ToolOutput: envelope, ToolContentParts: parts})
-	renderer.HandleEvent(end)
+	renderer.HandleEvent(RenderEvent{Type: RenderEventStreamStart})
+	renderer.HandleEvent(RenderEvent{Type: RenderEventStreamToolStart, ToolCallID: "call-1", ToolName: "spawn_script", ToolArgs: json.RawMessage(`{"code":"text(42);"}`)})
+	renderer.HandleEvent(RenderEvent{Type: RenderEventStreamToolEnd, ToolCallID: "call-1", ToolName: "spawn_script", ToolSuccess: true, ToolOutput: envelope, ToolContentParts: parts})
 	got := ui.StripANSI(renderer.streaming.Render(-1, false, false))
 	for _, want := range []string{"text(42);", "render event output", "completed", "cell-1"} {
 		if !strings.Contains(got, want) {

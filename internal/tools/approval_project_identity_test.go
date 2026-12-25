@@ -4,17 +4,15 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func persistMakeApproval(t *testing.T, root string) {
 	t.Helper()
 	pa, err := LoadProjectApprovals(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := pa.ApproveShellPattern("make *"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, pa.ApproveShellPattern("make *"))
 }
 
 func requireMakeApproval(t *testing.T, mgr *ApprovalManager, path string, want ConfirmOutcome) {
@@ -38,9 +36,7 @@ func TestApprovalProjectCoreWorktreeCannotRedirectTrust(t *testing.T) {
 			persistMakeApproval(t, trusted)
 			if forged {
 				runGitTestCommand(t, trusted, "config", "core.worktree", trusted)
-				if err := os.WriteFile(filepath.Join(hostile, ".git"), []byte("gitdir: "+filepath.Join(trusted, ".git")+"\n"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(filepath.Join(hostile, ".git"), []byte("gitdir: "+filepath.Join(trusted, ".git")+"\n"), 0o600))
 			} else {
 				runGitTestCommand(t, hostile, "init", "-q")
 				runGitTestCommand(t, hostile, "config", "core.worktree", trusted)
@@ -70,9 +66,7 @@ func TestApprovalProjectRevalidatesMembership(t *testing.T) {
 			persistMakeApproval(t, trusted)
 			path := filepath.Join(trusted, "nested")
 			if change != "populated_missing_path" {
-				if err := os.Mkdir(path, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Mkdir(path, 0o700))
 			}
 			var admin string
 			if change == "symlink_retargeted" {
@@ -91,26 +85,16 @@ func TestApprovalProjectRevalidatesMembership(t *testing.T) {
 			requireMakeApproval(t, mgr, path, ProceedAlways)
 			switch change {
 			case "introduced_gitfile", "replaced_worktree_gitfile":
-				if err := os.WriteFile(filepath.Join(path, ".git"), []byte("gitdir: "+filepath.Join(other, ".git")+"\n"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(filepath.Join(path, ".git"), []byte("gitdir: "+filepath.Join(other, ".git")+"\n"), 0o600))
 			case "introduced_repo", "populated_missing_path":
 				runGitTestCommand(t, trusted, "init", "-q", path)
 			case "symlink_retargeted":
-				if err := os.Remove(path); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(other, path); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Remove(path))
+				must.NoErr(t, os.Symlink(other, path))
 			case "changed_backlink":
-				if err := os.WriteFile(filepath.Join(admin, "gitdir"), []byte(filepath.Join(other, ".git")+"\n"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(filepath.Join(admin, "gitdir"), []byte(filepath.Join(other, ".git")+"\n"), 0o600))
 			case "changed_commondir":
-				if err := os.WriteFile(filepath.Join(admin, "commondir"), []byte(filepath.Join(other, ".git")+"\n"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(filepath.Join(admin, "commondir"), []byte(filepath.Join(other, ".git")+"\n"), 0o600))
 			}
 			requireMakeApproval(t, mgr, path, Cancel)
 		})
@@ -124,9 +108,7 @@ func TestGitIdentityWorktreeCRLFBacklink(t *testing.T) {
 	linked := filepath.Join(t.TempDir(), "linked")
 	runGitTestCommand(t, trusted, "worktree", "add", "--detach", linked, "HEAD")
 	admin := filepath.Join(trusted, ".git", "worktrees", "linked")
-	if err := os.WriteFile(filepath.Join(admin, "gitdir"), []byte(filepath.Join(linked, ".git")+"\r\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(admin, "gitdir"), []byte(filepath.Join(linked, ".git")+"\r\n"), 0o600))
 	runGitTestCommand(t, linked, "rev-parse", "--show-toplevel")
 	if got, want := GetGitRepoID(linked), GetGitRepoID(trusted); got != want {
 		t.Fatalf("CRLF registered worktree identity = %s, want %s", got, want)

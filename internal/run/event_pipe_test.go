@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestEventPipeRecvAfterCloseIsStable(t *testing.T) {
@@ -15,9 +16,7 @@ func TestEventPipeRecvAfterCloseIsStable(t *testing.T) {
 	pipe.CloseWithError(nil)
 
 	ev, err := pipe.Recv()
-	if err != nil {
-		t.Fatalf("first Recv err = %v", err)
-	}
+	must.NoErr(t, err, "first Recv err")
 	if ev.Text != "hello" {
 		t.Fatalf("first Recv text = %q, want hello", ev.Text)
 	}

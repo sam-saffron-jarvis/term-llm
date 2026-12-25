@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestProviderFastModelsCoverBuiltIns(t *testing.T) {
@@ -31,9 +32,7 @@ func TestNewFastProvider(t *testing.T) {
 	}
 
 	fast, err := NewFastProvider(cfg, "claude-bin")
-	if err != nil {
-		t.Fatalf("NewFastProvider(claude-bin) returned error: %v", err)
-	}
+	must.NoErr(t, err, "NewFastProvider(claude-bin) returned error")
 	if fast == nil {
 		t.Fatalf("expected non-nil fast provider for claude-bin")
 	}
@@ -42,9 +41,7 @@ func TestNewFastProvider(t *testing.T) {
 	}
 
 	fast, err = NewFastProvider(cfg, "my-openai")
-	if err != nil {
-		t.Fatalf("NewFastProvider(my-openai) returned error: %v", err)
-	}
+	must.NoErr(t, err, "NewFastProvider(my-openai) returned error")
 	if fast == nil {
 		t.Fatalf("expected non-nil fast provider for my-openai")
 	}
@@ -146,9 +143,7 @@ func TestNewFastProviderMissing(t *testing.T) {
 		},
 	}}
 	fast, err := NewFastProvider(cfg, "custom")
-	if err != nil {
-		t.Fatalf("NewFastProvider(custom) returned error: %v", err)
-	}
+	must.NoErr(t, err, "NewFastProvider(custom) returned error")
 	if fast != nil {
 		t.Fatalf("expected nil fast provider for custom provider with no fast model")
 	}

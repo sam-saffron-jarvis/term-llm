@@ -21,6 +21,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/uploadstore"
 )
 
@@ -56,9 +57,7 @@ func audioFixtures(t *testing.T) ([]Message, string) {
 	encoded := base64.StdEncoding.EncodeToString(wav)
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	ref, err := uploadstore.StoreReference(context.Background(), "beeps.wav", core.WAVMediaType, bytes.NewReader(wav), func(_, mt string, _ []byte) string { return mt })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var mixed []core.ToolContentPart
 	colors := []color.RGBA{{B: 255, A: 255}, {R: 255, G: 255, A: 255}, {R: 255, A: 255}}
 	for i, c := range colors {
@@ -69,9 +68,7 @@ func audioFixtures(t *testing.T) ([]Message, string) {
 			}
 		}
 		var jpg bytes.Buffer
-		if err := jpeg.Encode(&jpg, frame, nil); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, jpeg.Encode(&jpg, frame, nil))
 		mixed = append(mixed,
 			core.ToolContentPart{Type: core.ToolContentPartText, Text: fmt.Sprintf("Frame at %ds", i)},
 			core.ToolContentPart{Type: core.ToolContentPartImageData, ImageData: &core.ToolImageData{MediaType: "image/jpeg", Base64: base64.StdEncoding.EncodeToString(jpg.Bytes())}},
@@ -106,9 +103,7 @@ func (r capturedAudioRequest) audioAttachment(t *testing.T, want string) {
 			continue
 		}
 		var content []ResponsesContentPart
-		if err := json.Unmarshal(item.Content, &content); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(item.Content, &content))
 		for _, part := range content {
 			if part.Type == "input_audio" {
 				if part.AudioURL != "data:audio/wav;base64,"+want {
@@ -128,9 +123,7 @@ func (r capturedAudioRequest) orderedOutput(t *testing.T, want string) {
 			continue
 		}
 		var parts []ResponsesToolOutputPart
-		if err := json.Unmarshal(item.Output, &parts); err != nil {
-			t.Fatalf("tool output must be an array: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal(item.Output, &parts), "tool output must be an array")
 		var types []string
 		for _, part := range parts {
 			types = append(types, part.Type)
@@ -191,9 +184,7 @@ func TestResponsesAudioWebSocketContinuationAndFreshReplay(t *testing.T) {
 	call := func(transcript []Message) capturedAudioRequest {
 		t.Helper()
 		s, err := client.Stream(ctx, ResponsesRequest{Model: "gpt-test", SessionID: "audio", Stream: true, AudioInput: true, Messages: transcript, ForceWebSocket: true}, false)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer s.Close()
 		drainStreamToDone(t, s)
 		select {
@@ -241,9 +232,7 @@ func TestResponsesAudioSSEAndUnsupportedReplay(t *testing.T) {
 	t.Cleanup(func() { ParentHooks.DebugRawSection = oldHook })
 	for _, audio := range []bool{true, false} {
 		s, err := client.Stream(context.Background(), ResponsesRequest{Model: "gpt-test", SessionID: "audio", Stream: true, AudioInput: audio, Messages: messages}, true)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if !audio {
 			notice, err := s.Recv()
 			if err != nil || notice.Type != core.EventPhase || !strings.Contains(notice.Text, core.AudioUnsupportedNotice) {
@@ -290,9 +279,7 @@ func TestResponsesAudioPreflightDegradesUnusableRecording(t *testing.T) {
 			tc.data.MediaType = core.WAVMediaType
 			tc.data.Filename = "voice.wav"
 			req := ResponsesRequest{AudioInput: true, Messages: []Message{{Role: RoleUser, Parts: []Part{{Type: PartFile, FilePath: "/ignored.wav", FileData: tc.data}}}}}
-			if _, err := prepareResponsesAudio(context.Background(), &req); err != nil {
-				t.Fatalf("unusable recording failed the turn: %v", err)
-			}
+			must.NoErr(t, must.ErrOf(prepareResponsesAudio(context.Background(), &req)), "unusable recording failed the turn")
 			got := req.Messages[0].Parts[0]
 			if got.Type != PartText || !strings.Contains(got.Text, `"voice.wav"`) || !strings.Contains(got.Text, tc.want) || strings.Contains(got.Text, "/ignored.wav") || !req.withoutAudioContinuation {
 				t.Fatalf("notice = %#v", got)
@@ -304,9 +291,7 @@ func TestResponsesAudioPreflightDegradesUnusableRecording(t *testing.T) {
 func TestResponsesAudioAggregateIncludesEarlierAttachmentsAndToolOutput(t *testing.T) {
 	messages, encoded := audioFixtures(t)
 	wav, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	limit := int64(2*len(wav) - 1)
 	req := ResponsesRequest{Messages: messages}
 	if _, err := prepareBudgetedAudio(t.Context(), &req, limit); err == nil || !strings.Contains(err.Error(), "64 MiB") {
@@ -318,9 +303,7 @@ func TestResponsesAudioAggregateIncludesEarlierAttachmentsAndToolOutput(t *testi
 	history := append(messages, messages[0])
 	for _, msgs := range [][]Message{history, append(history, core.UserText("follow up"))} {
 		req := ResponsesRequest{Messages: msgs}
-		if _, err := prepareBudgetedAudio(t.Context(), &req, limit); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(prepareBudgetedAudio(t.Context(), &req, limit)))
 		if !req.withoutAudioContinuation || !strings.Contains(req.Messages[0].Parts[1].Text, core.AudioUnavailableNotice) || req.Messages[3].Parts[1].FileData.Base64 != encoded {
 			t.Fatal("new recording did not take priority")
 		}
@@ -336,9 +319,7 @@ func TestResponsesAudioMissingHistoricalAttachmentIsNotInventedTranscript(t *tes
 	messages[0].Parts[1].FileData.UploadID = "missing"
 	messages = append(messages, core.UserText("Continue the conversation"))
 	req := ResponsesRequest{AudioInput: true, Messages: messages}
-	if _, err := prepareResponsesAudio(context.Background(), &req); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(prepareResponsesAudio(context.Background(), &req)))
 	if notice := req.Messages[0].Parts[1].Text; !req.withoutAudioContinuation || !strings.Contains(notice, `"beeps.wav"`) || !strings.Contains(notice, "No transcript was provided") || strings.Contains(notice, "saved at") {
 		t.Fatalf("missing archived recording should become an explicit notice on fresh playback, got %q", notice)
 	}
@@ -351,18 +332,12 @@ func TestResponsesAudioUndecodableUploadKeepsVerifiedReference(t *testing.T) {
 	t.Setenv("PATH", t.TempDir()) // no ffmpeg
 	raw := []byte("ID3 not really an mp3")
 	ref, err := uploadstore.StoreReference(context.Background(), "voice.mp3", "audio/mpeg", bytes.NewReader(raw), func(_, mt string, _ []byte) string { return mt })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, saved, _, err := uploadstore.ResolveReference(ref.UploadID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	part := Part{Type: PartFile, FilePath: "/etc/forged.mp3", FileData: &core.ToolFileData{MediaType: "audio/mpeg", Filename: "voice.mp3", UploadID: ref.UploadID}}
 	req := ResponsesRequest{AudioInput: true, Messages: []Message{{Role: RoleUser, Parts: []Part{part}}}}
-	if _, err := prepareResponsesAudio(context.Background(), &req); err != nil {
-		t.Fatalf("undecodable current recording failed the turn: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(prepareResponsesAudio(context.Background(), &req)), "undecodable current recording failed the turn")
 	if notice := req.Messages[0].Parts[0].Text; !strings.Contains(notice, saved) || strings.Contains(notice, "forged") || !strings.Contains(notice, "ffmpeg") {
 		t.Fatalf("notice = %q", notice)
 	}
@@ -379,9 +354,7 @@ func TestResponsesFunctionOutputStringOrArrayRoundTrip(t *testing.T) {
 	for _, output := range []string{`""`, `"text"`, `[{"type":"input_text","text":"start"},{"type":"input_audio","audio_url":"data:audio/wav;base64,AA=="}]`} {
 		wire := `{"type":"function_call_output","call_id":"call","output":` + output + `}`
 		var parsed ResponsesInputItem
-		if err := json.Unmarshal([]byte(wire), &parsed); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(wire), &parsed))
 		if roundTrip, err := json.Marshal(parsed); err != nil || string(roundTrip) != wire {
 			t.Fatalf("round trip = %s, %v; want %s", roundTrip, err, wire)
 		}

@@ -3,6 +3,7 @@ package serve
 import (
 	"context"
 	"github.com/term-llm/term-llm/internal/app/runtime"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"testing"
 )
 
@@ -10,11 +11,7 @@ import (
 // shut down cleanly.
 func TestAgentHostOwnerNilShutdown(t *testing.T) {
 	var owner *runtime.AgentHostOwner
-	if err := owner.Shutdown(context.Background()); err != nil {
-		t.Fatalf("nil owner Shutdown() = %v", err)
-	}
+	must.NoErr(t, owner.Shutdown(context.Background()), "nil owner Shutdown()")
 	s := &serveServer{}
-	if err := s.agentOwner.Shutdown(context.Background()); err != nil {
-		t.Fatalf("ownerless server Shutdown() = %v", err)
-	}
+	must.NoErr(t, s.agentOwner.Shutdown(context.Background()), "ownerless server Shutdown()")
 }

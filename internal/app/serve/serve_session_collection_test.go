@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestSessionCollectionWithoutStore(t *testing.T) {
@@ -26,11 +28,8 @@ func TestSessionCollectionWithoutStore(t *testing.T) {
 						r.Header.Set("Authorization", "Bearer test-token")
 						wantStatus = http.StatusServiceUnavailable
 					}
-					w := httptest.NewRecorder()
-					s.httpHandler().ServeHTTP(w, r)
-					if w.Code != wantStatus {
-						t.Fatalf("status = %d, want %d; body: %s", w.Code, wantStatus, w.Body.String())
-					}
+					w := webtest.Serve(s.httpHandler().ServeHTTP, r)
+					webtest.Status(t, w, wantStatus)
 					if location := w.Header().Get("Location"); location != "" {
 						t.Fatalf("unexpected redirect to %q", location)
 					}

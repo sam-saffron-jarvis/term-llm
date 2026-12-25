@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // TestCmdHandoverFileModeUsesSessionPromptPath ensures /handover reads the
@@ -23,35 +24,21 @@ import (
 func TestCmdHandoverFileModeUsesSessionPromptPath(t *testing.T) {
 	tmp := t.TempDir()
 	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("Getwd: %v", err)
-	}
-	if err := os.Chdir(tmp); err != nil {
-		t.Fatalf("Chdir: %v", err)
-	}
+	must.NoErr(t, err, "Getwd")
+	must.NoErr(t, os.Chdir(tmp), "Chdir")
 	t.Cleanup(func() { _ = os.Chdir(oldWD) })
 	t.Setenv("XDG_DATA_HOME", filepath.Join(tmp, "xdg-data"))
 
 	planPath, err := session.GetHandoverPath(".", time.Now().Format("2006-01-02"))
-	if err != nil {
-		t.Fatalf("GetHandoverPath: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Dir(planPath), 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	if err := os.WriteFile(planPath, []byte("the session plan"), 0o644); err != nil {
-		t.Fatalf("WriteFile plan: %v", err)
-	}
+	must.NoErr(t, err, "GetHandoverPath")
+	must.NoErr(t, os.MkdirAll(filepath.Dir(planPath), 0o755), "MkdirAll")
+	must.NoErr(t, os.WriteFile(planPath, []byte("the session plan"), 0o644), "WriteFile plan")
 
 	// A concurrent session's document with a newer mtime must not shadow it.
 	decoy := filepath.Join(filepath.Dir(planPath), "2026-01-01-other-session-plan.md")
-	if err := os.WriteFile(decoy, []byte("someone else's plan"), 0o644); err != nil {
-		t.Fatalf("WriteFile decoy: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(decoy, []byte("someone else's plan"), 0o644), "WriteFile decoy")
 	future := time.Now().Add(time.Hour)
-	if err := os.Chtimes(decoy, future, future); err != nil {
-		t.Fatalf("Chtimes: %v", err)
-	}
+	must.NoErr(t, os.Chtimes(decoy, future, future), "Chtimes")
 
 	m := newFileHandoverTestModel(planPath, "prompt-path-handover")
 	_, cmd := m.cmdHandover([]string{"@developer"})
@@ -64,26 +51,16 @@ func TestCmdHandoverFileModeUsesSessionPromptPath(t *testing.T) {
 func TestCmdHandoverFileModeIgnoresDecoyWhenPinnedUnwritten(t *testing.T) {
 	tmp := t.TempDir()
 	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("Getwd: %v", err)
-	}
-	if err := os.Chdir(tmp); err != nil {
-		t.Fatalf("Chdir: %v", err)
-	}
+	must.NoErr(t, err, "Getwd")
+	must.NoErr(t, os.Chdir(tmp), "Chdir")
 	t.Cleanup(func() { _ = os.Chdir(oldWD) })
 	t.Setenv("XDG_DATA_HOME", filepath.Join(tmp, "xdg-data"))
 
 	planPath, err := session.GetHandoverPath(".", time.Now().Format("2006-01-02"))
-	if err != nil {
-		t.Fatalf("GetHandoverPath: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Dir(planPath), 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
+	must.NoErr(t, err, "GetHandoverPath")
+	must.NoErr(t, os.MkdirAll(filepath.Dir(planPath), 0o755), "MkdirAll")
 	decoy := filepath.Join(filepath.Dir(planPath), "2026-01-01-other-session-plan.md")
-	if err := os.WriteFile(decoy, []byte("someone else's plan"), 0o644); err != nil {
-		t.Fatalf("WriteFile decoy: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(decoy, []byte("someone else's plan"), 0o644), "WriteFile decoy")
 
 	m := newFileHandoverTestModel(planPath, "unwritten-pinned")
 	assertHandoverDoesNotComplete(t, m)
@@ -93,41 +70,23 @@ func TestCmdHandoverFileModeUsesBoundWorktreePath(t *testing.T) {
 	processDir := t.TempDir()
 	worktreeDir := t.TempDir()
 	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("Getwd: %v", err)
-	}
-	if err := os.Chdir(processDir); err != nil {
-		t.Fatalf("Chdir: %v", err)
-	}
+	must.NoErr(t, err, "Getwd")
+	must.NoErr(t, os.Chdir(processDir), "Chdir")
 	t.Cleanup(func() { _ = os.Chdir(oldWD) })
 	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), "xdg-data"))
 
 	planPath, err := session.GetHandoverPath(worktreeDir, time.Now().Format("2006-01-02"))
-	if err != nil {
-		t.Fatalf("GetHandoverPath: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Dir(planPath), 0o755); err != nil {
-		t.Fatalf("MkdirAll plan: %v", err)
-	}
+	must.NoErr(t, err, "GetHandoverPath")
+	must.NoErr(t, os.MkdirAll(filepath.Dir(planPath), 0o755), "MkdirAll plan")
 	prettyPath := filepath.Join(filepath.Dir(planPath), "2026-07-10-worktree-plan.md")
-	if err := os.WriteFile(prettyPath, []byte("the worktree plan"), 0o644); err != nil {
-		t.Fatalf("WriteFile plan: %v", err)
-	}
-	if err := os.Symlink(filepath.Base(prettyPath), planPath); err != nil {
-		t.Fatalf("Symlink plan: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(prettyPath, []byte("the worktree plan"), 0o644), "WriteFile plan")
+	must.NoErr(t, os.Symlink(filepath.Base(prettyPath), planPath), "Symlink plan")
 
 	processHandoverDir, err := session.GetHandoverDir(processDir)
-	if err != nil {
-		t.Fatalf("GetHandoverDir process: %v", err)
-	}
-	if err := os.MkdirAll(processHandoverDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll decoy: %v", err)
-	}
+	must.NoErr(t, err, "GetHandoverDir process")
+	must.NoErr(t, os.MkdirAll(processHandoverDir, 0o755), "MkdirAll decoy")
 	decoy := filepath.Join(processHandoverDir, "2026-07-10-other-session-plan.md")
-	if err := os.WriteFile(decoy, []byte("the process decoy"), 0o644); err != nil {
-		t.Fatalf("WriteFile decoy: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(decoy, []byte("the process decoy"), 0o644), "WriteFile decoy")
 
 	m := newFileHandoverTestModel(planPath, "worktree-pinned")
 	m.sess.CWD = worktreeDir
@@ -139,23 +98,15 @@ func TestCmdHandoverFileModeBoundWorktreeUnwrittenNeverUsesProcessDecoy(t *testi
 	processDir := t.TempDir()
 	worktreeDir := t.TempDir()
 	oldWD, _ := os.Getwd()
-	if err := os.Chdir(processDir); err != nil {
-		t.Fatalf("Chdir: %v", err)
-	}
+	must.NoErr(t, os.Chdir(processDir), "Chdir")
 	t.Cleanup(func() { _ = os.Chdir(oldWD) })
 	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), "xdg-data"))
 
 	planPath, err := session.GetHandoverPath(worktreeDir, time.Now().Format("2006-01-02"))
-	if err != nil {
-		t.Fatalf("GetHandoverPath: %v", err)
-	}
+	must.NoErr(t, err, "GetHandoverPath")
 	processHandoverDir, _ := session.GetHandoverDir(processDir)
-	if err := os.MkdirAll(processHandoverDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(processHandoverDir, "2026-07-10-other-session-plan.md"), []byte("the process decoy"), 0o644); err != nil {
-		t.Fatalf("WriteFile decoy: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(processHandoverDir, 0o755), "MkdirAll")
+	must.NoErr(t, os.WriteFile(filepath.Join(processHandoverDir, "2026-07-10-other-session-plan.md"), []byte("the process decoy"), 0o644), "WriteFile decoy")
 
 	m := newFileHandoverTestModel(planPath, "worktree-unwritten")
 	m.sess.CWD = worktreeDir
@@ -167,9 +118,7 @@ func TestResolveHandoverPathAfterWorktreeSwitchUsesOriginalProcessPath(t *testin
 	processDir := t.TempDir()
 	worktreeDir := t.TempDir()
 	oldWD, _ := os.Getwd()
-	if err := os.Chdir(processDir); err != nil {
-		t.Fatalf("Chdir: %v", err)
-	}
+	must.NoErr(t, os.Chdir(processDir), "Chdir")
 	t.Cleanup(func() { _ = os.Chdir(oldWD) })
 	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), "xdg-data"))
 
@@ -190,19 +139,11 @@ func TestApplyRuntimeDirectoryPreservesPinnedHandoverDocument(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), "xdg-data"))
 
 	originalPath, err := session.GetHandoverPath(originalDir, "2026-07-11")
-	if err != nil {
-		t.Fatalf("GetHandoverPath original: %v", err)
-	}
+	must.NoErr(t, err, "GetHandoverPath original")
 	worktreePath, err := session.GetHandoverPath(worktreeDir, "2026-07-11")
-	if err != nil {
-		t.Fatalf("GetHandoverPath worktree: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Dir(originalPath), 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	if err := os.WriteFile(originalPath, []byte("the original planner document"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	must.NoErr(t, err, "GetHandoverPath worktree")
+	must.NoErr(t, os.MkdirAll(filepath.Dir(originalPath), 0o755), "MkdirAll")
+	must.NoErr(t, os.WriteFile(originalPath, []byte("the original planner document"), 0o644), "WriteFile")
 
 	m := newFileHandoverTestModel(originalPath, "runtime-switch-pinned")
 	m.sess.CWD = originalDir
@@ -211,9 +152,7 @@ func TestApplyRuntimeDirectoryPreservesPinnedHandoverDocument(t *testing.T) {
 		return RuntimeSystemContext{SystemPrompt: handoverAssignment(worktreePath) + "\n\nrefreshed cwd=" + dir}, nil
 	}
 
-	if err := m.applyRuntimeDirectory(worktreeDir, worktreeDir); err != nil {
-		t.Fatalf("applyRuntimeDirectory: %v", err)
-	}
+	must.NoErr(t, m.applyRuntimeDirectory(worktreeDir, worktreeDir), "applyRuntimeDirectory")
 	prompt := m.currentSystemPromptText()
 	if !strings.Contains(prompt, originalPath) {
 		t.Fatalf("refreshed prompt lost original handover path: %q", prompt)
@@ -230,17 +169,11 @@ func TestApplyRuntimeDirectoryPreservesPinnedHandoverDocument(t *testing.T) {
 func TestCarryPinnedHandoverPath(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), "xdg-data"))
 	oldPath, err := session.GetHandoverPath(t.TempDir(), "2026-07-11")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	newPath, err := session.GetHandoverPath(t.TempDir(), "2026-07-11")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	otherPath, err := session.GetHandoverPath(t.TempDir(), "2026-07-11")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	tests := []struct {
 		name      string
@@ -272,9 +205,7 @@ func TestMaybeNameHandoverUsesBoundWorktreePath(t *testing.T) {
 	processDir := t.TempDir()
 	worktreeDir := t.TempDir()
 	oldWD, _ := os.Getwd()
-	if err := os.Chdir(processDir); err != nil {
-		t.Fatalf("Chdir: %v", err)
-	}
+	must.NoErr(t, os.Chdir(processDir), "Chdir")
 	t.Cleanup(func() { _ = os.Chdir(oldWD) })
 	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), "xdg-data"))
 
@@ -301,28 +232,18 @@ func TestMaybeRenameHandoverUsesBoundWorktreePath(t *testing.T) {
 	processDir := t.TempDir()
 	worktreeDir := t.TempDir()
 	oldWD, _ := os.Getwd()
-	if err := os.Chdir(processDir); err != nil {
-		t.Fatalf("Chdir: %v", err)
-	}
+	must.NoErr(t, os.Chdir(processDir), "Chdir")
 	t.Cleanup(func() { _ = os.Chdir(oldWD) })
 	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), "xdg-data"))
 
 	worktreeHandoverDir, _ := session.GetHandoverDir(worktreeDir)
 	processHandoverDir, _ := session.GetHandoverDir(processDir)
-	if err := os.MkdirAll(worktreeHandoverDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll worktree: %v", err)
-	}
-	if err := os.MkdirAll(processHandoverDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll process: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(worktreeHandoverDir, 0o755), "MkdirAll worktree")
+	must.NoErr(t, os.MkdirAll(processHandoverDir, 0o755), "MkdirAll process")
 	planPath := filepath.Join(worktreeHandoverDir, "2026-07-10-amber-creek-bloom.md")
-	if err := os.WriteFile(planPath, []byte(string(make([]byte, 1200))), 0o644); err != nil {
-		t.Fatalf("WriteFile plan: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(planPath, []byte(string(make([]byte, 1200))), 0o644), "WriteFile plan")
 	decoy := filepath.Join(processHandoverDir, "2026-07-10-frost-cedar-oak.md")
-	if err := os.WriteFile(decoy, []byte(string(make([]byte, 1200))), 0o644); err != nil {
-		t.Fatalf("WriteFile decoy: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(decoy, []byte(string(make([]byte, 1200))), 0o644), "WriteFile decoy")
 
 	m := newFileHandoverTestModel(planPath, "rename-worktree")
 	m.sess.CWD = worktreeDir
@@ -349,16 +270,10 @@ func TestCmdHandoverFileModeLegacyPromptScansEffectiveDirectory(t *testing.T) {
 	worktreeDir := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), "xdg-data"))
 	handoverDir, err := session.GetHandoverDir(worktreeDir)
-	if err != nil {
-		t.Fatalf("GetHandoverDir: %v", err)
-	}
-	if err := os.MkdirAll(handoverDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
+	must.NoErr(t, err, "GetHandoverDir")
+	must.NoErr(t, os.MkdirAll(handoverDir, 0o755), "MkdirAll")
 	legacyPath := filepath.Join(handoverDir, "2026-07-10-legacy-plan.md")
-	if err := os.WriteFile(legacyPath, []byte("legacy session plan"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(legacyPath, []byte("legacy session plan"), 0o644), "WriteFile")
 
 	m := newFileHandoverTestModel("", "legacy-prompt")
 	m.sess.CWD = worktreeDir

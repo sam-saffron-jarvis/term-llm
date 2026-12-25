@@ -277,12 +277,6 @@ func ExportSessionByID(dir, identifier string, w io.Writer, opts ExportOptions) 
 	return Export(w, session, opts)
 }
 
-// ExportRawByID exports metadata-only JSONL by session ID or number.
-// Use ExportSessionByID with IncludeSensitive for unredacted local diagnostics.
-func ExportRawByID(dir, identifier string, w io.Writer) error {
-	return ExportSessionByID(dir, identifier, w, ExportOptions{Format: FormatRaw})
-}
-
 // GetSessionFilePath returns the file path for a session
 func GetSessionFilePath(dir, identifier string) (string, error) {
 	summary, err := ResolveSession(dir, identifier)

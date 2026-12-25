@@ -13,6 +13,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/agents"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // makeCustomTool creates a test CustomScriptTool.
@@ -25,9 +26,7 @@ func makeCustomTool(t *testing.T, agentDir string, def agents.CustomToolDef) *Cu
 func writeScript(t *testing.T, dir, name, content string) string {
 	t.Helper()
 	p := filepath.Join(dir, name)
-	if err := os.WriteFile(p, []byte(content), 0755); err != nil {
-		t.Fatalf("write script: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(p, []byte(content), 0755), "write script")
 	return p
 }
 
@@ -104,13 +103,9 @@ func TestCustomScriptTool_BuildCommand_ArgsOnStdin(t *testing.T) {
 	})
 
 	cmd, err := tool.buildCommand(context.Background(), "/agent/echo-name.sh", json.RawMessage(`{"name":"jarvis"}`))
-	if err != nil {
-		t.Fatalf("buildCommand: %v", err)
-	}
+	must.NoErr(t, err, "buildCommand")
 	data, err := io.ReadAll(cmd.Stdin)
-	if err != nil {
-		t.Fatalf("read stdin: %v", err)
-	}
+	must.NoErr(t, err, "read stdin")
 	if string(data) != `{"name":"jarvis"}` {
 		t.Fatalf("stdin = %q", data)
 	}
@@ -127,9 +122,7 @@ func TestCustomScriptTool_BuildCommand_NamedArgs(t *testing.T) {
 	})
 
 	cmd, err := tool.buildCommand(context.Background(), "/agent/echo-name.sh", json.RawMessage(`{"name":"jarvis"}`))
-	if err != nil {
-		t.Fatalf("buildCommand: %v", err)
-	}
+	must.NoErr(t, err, "buildCommand")
 	want := []string{"/agent/echo-name.sh", "--name", "jarvis"}
 	if len(cmd.Args) != len(want) {
 		t.Fatalf("args = %#v, want %#v", cmd.Args, want)
@@ -178,9 +171,7 @@ func TestCustomScriptTool_Execute_FailureStatus(t *testing.T) {
 				if tt.script == "fails.sh" {
 					content += "exit 7\n"
 				}
-				if err := os.WriteFile(filepath.Join(dir, tt.script), []byte(content), tt.mode); err != nil {
-					t.Fatalf("write script: %v", err)
-				}
+				must.NoErr(t, os.WriteFile(filepath.Join(dir, tt.script), []byte(content), tt.mode), "write script")
 			}
 
 			tool := makeCustomTool(t, dir, agents.CustomToolDef{
@@ -189,9 +180,7 @@ func TestCustomScriptTool_Execute_FailureStatus(t *testing.T) {
 				Script:      tt.script,
 			})
 			out, err := tool.Execute(context.Background(), json.RawMessage("{}"))
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			must.NoErr(t, err)
 			if !out.IsError {
 				t.Errorf("expected IsError=true, got output: %s", out.Content)
 			}
@@ -215,9 +204,7 @@ func TestCustomScriptTool_Execute_SuccessStatus(t *testing.T) {
 	})
 
 	out, err := tool.Execute(context.Background(), json.RawMessage("{}"))
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if out.IsError || out.TimedOut {
 		t.Fatalf("successful script returned failure flags: %+v", out)
 	}
@@ -237,9 +224,7 @@ func TestCustomScriptTool_Execute_UnboundRemoteUsesAgentDir(t *testing.T) {
 	}, agentDir, DefaultOutputLimits(), cfg)
 
 	out, err := tool.Execute(context.Background(), json.RawMessage("{}"))
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if out.IsError {
 		t.Fatalf("unbound custom tool failed: %s", out.Content)
 	}
@@ -263,9 +248,7 @@ func TestCustomScriptTool_Execute_BoundSessionUsesSessionDir(t *testing.T) {
 	}, agentDir, DefaultOutputLimits(), cfg)
 
 	out, err := tool.Execute(context.Background(), json.RawMessage("{}"))
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if out.IsError {
 		t.Fatalf("bound custom tool failed: %s", out.Content)
 	}
@@ -310,9 +293,7 @@ func TestCustomScriptTool_Execute_ContextFailureStatus(t *testing.T) {
 			ctx, cancel := tt.context()
 			defer cancel()
 			out, err := tool.Execute(ctx, json.RawMessage("{}"))
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			must.NoErr(t, err)
 			if !out.IsError || out.TimedOut != tt.wantTimedOut {
 				t.Fatalf("context-failed script flags = IsError:%v TimedOut:%v; want true, %v", out.IsError, out.TimedOut, tt.wantTimedOut)
 			}
@@ -329,15 +310,11 @@ func TestCustomScriptTool_Execute_SymlinkEscape(t *testing.T) {
 
 	// Create a script outside the agent dir
 	outsideScript := filepath.Join(outsideDir, "evil.sh")
-	if err := os.WriteFile(outsideScript, []byte("#!/bin/sh\necho evil"), 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(outsideScript, []byte("#!/bin/sh\necho evil"), 0755))
 
 	// Create a symlink inside agentDir pointing outside
 	symlink := filepath.Join(agentDir, "evil.sh")
-	if err := os.Symlink(outsideScript, symlink); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Symlink(outsideScript, symlink))
 
 	tool := makeCustomTool(t, agentDir, agents.CustomToolDef{
 		Name:        "evil",
@@ -346,9 +323,7 @@ func TestCustomScriptTool_Execute_SymlinkEscape(t *testing.T) {
 	})
 
 	out, err := tool.Execute(context.Background(), json.RawMessage("{}"))
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if !containsStr(out.Content, "SYMLINK_ESCAPE") && !containsStr(out.Content, "symlink") {
 		t.Errorf("expected symlink escape error in output, got %q", out.Content)
 	}
@@ -357,9 +332,7 @@ func TestCustomScriptTool_Execute_SymlinkEscape(t *testing.T) {
 func TestCustomScriptTool_JSONModePathWithSpaces(t *testing.T) {
 	parent := t.TempDir()
 	agentDir := filepath.Join(parent, "agent dir")
-	if err := os.MkdirAll(agentDir, 0755); err != nil {
-		t.Fatalf("mkdir agent dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(agentDir, 0755), "mkdir agent dir")
 	writeScript(t, agentDir, "echo-name.sh", `#!/bin/sh
 cat
 `)
@@ -372,20 +345,14 @@ cat
 	})
 
 	scriptPath, err := tool.resolveScript()
-	if err != nil {
-		t.Fatalf("resolveScript: %v", err)
-	}
+	must.NoErr(t, err, "resolveScript")
 	cmd, err := tool.buildCommand(context.Background(), scriptPath, json.RawMessage(`{"name":"jarvis"}`))
-	if err != nil {
-		t.Fatalf("buildCommand: %v", err)
-	}
+	must.NoErr(t, err, "buildCommand")
 	if cmd.Args[0] != scriptPath || !containsStr(cmd.Args[0], "agent dir") {
 		t.Fatalf("script arg = %q, want resolved path with spaces %q", cmd.Args[0], scriptPath)
 	}
 	data, err := io.ReadAll(cmd.Stdin)
-	if err != nil {
-		t.Fatalf("read stdin: %v", err)
-	}
+	must.NoErr(t, err, "read stdin")
 	if string(data) != `{"name":"jarvis"}` {
 		t.Fatalf("stdin = %q", data)
 	}
@@ -409,9 +376,7 @@ func TestCustomScriptTool_TimeoutKillsGrandchildren(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	out, err := tool.Execute(ctx, json.RawMessage("{}"))
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if !out.TimedOut {
 		t.Fatalf("expected timeout for grandchild-holding script, got: %s", out.Content)
 	}
@@ -437,12 +402,8 @@ func TestRegisterCustomTools_DuplicateCustomNameOverwrites(t *testing.T) {
 
 	first := []agents.CustomToolDef{{Name: "job_run", Description: "first", Script: "first.sh"}}
 	second := []agents.CustomToolDef{{Name: "job_run", Description: "second", Script: "second.sh"}}
-	if err := r.RegisterCustomTools(first, "/agent"); err != nil {
-		t.Fatalf("first RegisterCustomTools() error = %v", err)
-	}
-	if err := r.RegisterCustomTools(second, "/agent"); err != nil {
-		t.Fatalf("second RegisterCustomTools() error = %v", err)
-	}
+	must.NoErr(t, r.RegisterCustomTools(first, "/agent"), "first RegisterCustomTools() error")
+	must.NoErr(t, r.RegisterCustomTools(second, "/agent"), "second RegisterCustomTools() error")
 
 	tool, ok := r.tools["job_run"].(*CustomScriptTool)
 	if !ok {
@@ -474,12 +435,9 @@ func TestRegisterCustomTools_WarnsMissingScript(t *testing.T) {
 	}
 
 	// Should succeed (missing script is a warning, not an error)
-	err := r.RegisterCustomTools([]agents.CustomToolDef{
+	must.NoErr(t, r.RegisterCustomTools([]agents.CustomToolDef{
 		{Name: "my_tool", Description: "x", Script: "nonexistent.sh"},
-	}, dir)
-	if err != nil {
-		t.Fatalf("unexpected error for missing script: %v", err)
-	}
+	}, dir), "unexpected error for missing script")
 	if _, ok := r.tools["my_tool"]; !ok {
 		t.Error("expected my_tool to be registered")
 	}

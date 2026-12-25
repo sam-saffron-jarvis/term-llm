@@ -14,6 +14,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/mcphttp"
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestClaudeStartupStalledCommand(t *testing.T) {
@@ -26,7 +27,7 @@ func TestClaudeStartupStalledCommand(t *testing.T) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	attempts := filepath.Join(dir, "attempts")
 	t.Setenv("CLAUDE_TEST_STARTS", attempts)
-	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(`#!/bin/sh
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "claude"), []byte(`#!/bin/sh
 read -r prompt
 if test -e "$CLAUDE_TEST_STARTS"; then
   echo second >> "$CLAUDE_TEST_STARTS"
@@ -38,23 +39,17 @@ echo first > "$CLAUDE_TEST_STARTS"
 echo '{"type":"system","subtype":"init","session_id":"abandoned"}'
 echo 'private diagnostic' >&2
 read -r next
-`), 0755); err != nil {
-		t.Fatal(err)
-	}
+`), 0755))
 	p := newClaudeBridgeTestProvider(t)
 	req := core.Request{Messages: []core.Message{core.UserText("hello")}, Tools: []core.ToolSpec{testMCPTool("alpha")}}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	turn := func() core.Event {
 		stream, err := p.Stream(ctx, req)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer stream.Close()
 		event, err := stream.Recv()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return event
 	}
 	first := turn()
@@ -141,9 +136,7 @@ func TestClaudeStartupMCPProgress(t *testing.T) {
 func TestClaudeStartupCancellationDiagnostics(t *testing.T) {
 	dir := t.TempDir()
 	stop, err := runtimeoutput.Start(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	ctx, cancel := context.WithCancelCause(t.Context())
 	w := newClaudeStartup(true)
@@ -156,9 +149,7 @@ func TestClaudeStartupCancellationDiagnostics(t *testing.T) {
 		t.Fatalf("caller cancellation lost: %v", err)
 	}
 	log, err := os.ReadFile(filepath.Join(dir, "tui.log"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, want := range []string{"cancelled", "pid=123", "elapsed_ms=", "prompt_written=true", "mcp=pending", "initialized=true", "last_event=other", "stdout_lines=2", "stderr_lines=3"} {
 		if !strings.Contains(string(log), want) {
 			t.Errorf("missing %q in %s", want, log)
@@ -177,9 +168,7 @@ func TestClaudeAPIRetryNotice(t *testing.T) {
 	close(lines)
 	events := make(chan core.Event, 1)
 	_, _, _, err := p.dispatchClaudeEvents(t.Context(), lines, nil, false, eventSender{ctx: t.Context(), ch: events}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	close(events)
 	e := <-events
 	if e.Type != core.EventPhase || !strings.Contains(e.Text, "retrying") || strings.Contains(e.Text, "sensitive") || p.sessionID != "original" {

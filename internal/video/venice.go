@@ -34,20 +34,14 @@ const (
 	veniceDefaultTextModel      = "longcat-distilled-text-to-video"
 	veniceDefaultImageModel     = "longcat-distilled-image-to-video"
 	veniceDefaultDuration       = "5s"
-	veniceDefaultResolution     = ""
-	veniceDefaultAspectRatio    = "16:9"
-	veniceDefaultNegativePrompt = ""
 	veniceDefaultPollInterval   = 5 * time.Second
 	veniceDefaultTimeout        = mediautil.DefaultMediaTimeout
 )
 
 const (
-	DefaultDuration       = veniceDefaultDuration
-	DefaultResolution     = veniceDefaultResolution
-	DefaultAspectRatio    = veniceDefaultAspectRatio
-	DefaultNegativePrompt = veniceDefaultNegativePrompt
-	DefaultPollInterval   = veniceDefaultPollInterval
-	DefaultTimeout        = veniceDefaultTimeout
+	DefaultDuration     = veniceDefaultDuration
+	DefaultPollInterval = veniceDefaultPollInterval
+	DefaultTimeout      = veniceDefaultTimeout
 )
 
 type InputImage struct {
@@ -348,22 +342,6 @@ func LoadInputImage(path string) ([]byte, error) {
 		return nil, fmt.Errorf("read input image %s: %w", path, err)
 	}
 	return data, nil
-}
-
-func SaveVideo(data []byte, outputDir, prompt string) (string, error) {
-	return mediautil.SaveFile(data, outputDir, "", generateVideoFilename(prompt), "video")
-}
-
-func generateVideoFilename(prompt string) string {
-	timestamp := time.Now().Format("20060102-150405")
-	safe := mediautil.SanitizeFilename(prompt)
-	if len(safe) > 30 {
-		safe = safe[:30]
-	}
-	if safe == "" {
-		safe = "video"
-	}
-	return fmt.Sprintf("%s-%s.mp4", timestamp, safe)
 }
 
 func dataURL(path string, data []byte) string {

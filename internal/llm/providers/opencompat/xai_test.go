@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestXAIStreamStandard_AllowsLargeSSEDataLines(t *testing.T) {
@@ -30,27 +32,17 @@ func TestXAIStreamStandard_AllowsLargeSSEDataLines(t *testing.T) {
 				Delta: &oaiMessage{Content: largeText},
 			}},
 		})
-		if err != nil {
-			t.Fatalf("marshal chunk: %v", err)
-		}
+		must.NoErr(t, err, "marshal chunk")
 
 		w.Header().Set("Content-Type", "text/event-stream")
-		if _, err := w.Write([]byte("data: ")); err != nil {
-			t.Fatalf("write prefix: %v", err)
-		}
-		if _, err := w.Write(chunk); err != nil {
-			t.Fatalf("write chunk: %v", err)
-		}
-		if _, err := w.Write([]byte("\n\ndata: [DONE]\n\n")); err != nil {
-			t.Fatalf("write done: %v", err)
-		}
+		must.NoErr(t, must.ErrOf(w.Write([]byte("data: "))), "write prefix")
+		must.NoErr(t, must.ErrOf(w.Write(chunk)), "write chunk")
+		must.NoErr(t, must.ErrOf(w.Write([]byte("\n\ndata: [DONE]\n\n"))), "write done")
 	}))
 	defer server.Close()
 
 	serverURL, err := url.Parse(server.URL)
-	if err != nil {
-		t.Fatalf("parse server URL: %v", err)
-	}
+	must.NoErr(t, err, "parse server URL")
 
 	defaultHTTPClient = &http.Client{
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -67,9 +59,7 @@ func TestXAIStreamStandard_AllowsLargeSSEDataLines(t *testing.T) {
 	stream, err := provider.Stream(context.Background(), Request{
 		Messages: []Message{UserText("hello")},
 	})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	var got strings.Builder
@@ -79,9 +69,7 @@ func TestXAIStreamStandard_AllowsLargeSSEDataLines(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		switch event.Type {
 		case EventTextDelta:
 			got.WriteString(event.Text)
@@ -121,9 +109,7 @@ func TestXAIStreamStandard_SuppressesReasoningWhitespaceAfterBufferedTag(t *test
 	defer server.Close()
 
 	serverURL, err := url.Parse(server.URL)
-	if err != nil {
-		t.Fatalf("parse server URL: %v", err)
-	}
+	must.NoErr(t, err, "parse server URL")
 	defaultHTTPClient = &http.Client{
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			cloned := req.Clone(req.Context())
@@ -137,9 +123,7 @@ func TestXAIStreamStandard_SuppressesReasoningWhitespaceAfterBufferedTag(t *test
 
 	provider := NewXAIProvider("test-key", "test-model")
 	stream, err := provider.Stream(context.Background(), Request{Messages: []Message{UserText("hello")}})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	var gotText, gotReasoning strings.Builder
@@ -148,9 +132,7 @@ func TestXAIStreamStandard_SuppressesReasoningWhitespaceAfterBufferedTag(t *test
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		switch event.Type {
 		case EventTextDelta:
 			gotText.WriteString(event.Text)
@@ -186,9 +168,7 @@ func TestXAIStreamWithSearch_AllowsLargeSSEDataLines(t *testing.T) {
 			Type:  "response.output_text.delta",
 			Delta: largeText,
 		})
-		if err != nil {
-			t.Fatalf("marshal delta: %v", err)
-		}
+		must.NoErr(t, err, "marshal delta")
 
 		completed, err := json.Marshal(xaiResponsesEvent{
 			Type: "response.completed",
@@ -196,33 +176,19 @@ func TestXAIStreamWithSearch_AllowsLargeSSEDataLines(t *testing.T) {
 				Usage: &xaiResponsesUsage{InputTokens: 10, OutputTokens: 20},
 			},
 		})
-		if err != nil {
-			t.Fatalf("marshal completed: %v", err)
-		}
+		must.NoErr(t, err, "marshal completed")
 
 		w.Header().Set("Content-Type", "text/event-stream")
-		if _, err := w.Write([]byte("data: ")); err != nil {
-			t.Fatalf("write prefix: %v", err)
-		}
-		if _, err := w.Write(delta); err != nil {
-			t.Fatalf("write delta: %v", err)
-		}
-		if _, err := w.Write([]byte("\n\ndata: ")); err != nil {
-			t.Fatalf("write separator: %v", err)
-		}
-		if _, err := w.Write(completed); err != nil {
-			t.Fatalf("write completed: %v", err)
-		}
-		if _, err := w.Write([]byte("\n\ndata: [DONE]\n\n")); err != nil {
-			t.Fatalf("write done: %v", err)
-		}
+		must.NoErr(t, must.ErrOf(w.Write([]byte("data: "))), "write prefix")
+		must.NoErr(t, must.ErrOf(w.Write(delta)), "write delta")
+		must.NoErr(t, must.ErrOf(w.Write([]byte("\n\ndata: "))), "write separator")
+		must.NoErr(t, must.ErrOf(w.Write(completed)), "write completed")
+		must.NoErr(t, must.ErrOf(w.Write([]byte("\n\ndata: [DONE]\n\n"))), "write done")
 	}))
 	defer server.Close()
 
 	serverURL, err := url.Parse(server.URL)
-	if err != nil {
-		t.Fatalf("parse server URL: %v", err)
-	}
+	must.NoErr(t, err, "parse server URL")
 
 	defaultHTTPClient = &http.Client{
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -240,9 +206,7 @@ func TestXAIStreamWithSearch_AllowsLargeSSEDataLines(t *testing.T) {
 		Messages: []Message{UserText("hello")},
 		Search:   true,
 	})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	var got strings.Builder
@@ -253,9 +217,7 @@ func TestXAIStreamWithSearch_AllowsLargeSSEDataLines(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		switch event.Type {
 		case EventTextDelta:
 			got.WriteString(event.Text)
@@ -295,18 +257,14 @@ func TestXAIProviderStreamSendsExplicitParallelToolCallsFalse(t *testing.T) {
 		if r.URL.Path != "/v1/chat/completions" {
 			t.Fatalf("unexpected path %q", r.URL.Path)
 		}
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte("data: [DONE]\n\n"))
 	}))
 	defer server.Close()
 
 	serverURL, err := url.Parse(server.URL)
-	if err != nil {
-		t.Fatalf("parse server URL: %v", err)
-	}
+	must.NoErr(t, err, "parse server URL")
 
 	defaultHTTPClient = &http.Client{
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -334,9 +292,7 @@ func TestXAIProviderStreamSendsExplicitParallelToolCallsFalse(t *testing.T) {
 		}},
 		ParallelToolCalls: false,
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	drainStreamToDone(t, stream)
@@ -385,9 +341,7 @@ func TestXAIStream_FinishReasonLengthWithToolCallsReturnsOutputLimitError(t *tes
 	stream, err := provider.Stream(context.Background(), Request{
 		Messages: []Message{UserText("hello")},
 	})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	var sawToolCall, sawError bool
@@ -396,9 +350,7 @@ func TestXAIStream_FinishReasonLengthWithToolCallsReturnsOutputLimitError(t *tes
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		switch event.Type {
 		case EventToolCall:
 			sawToolCall = true
@@ -434,18 +386,14 @@ func TestXAIProviderStreamSendsExplicitZeroTemperatureAndTopP(t *testing.T) {
 		if r.URL.Path != "/v1/chat/completions" {
 			t.Fatalf("unexpected path %q", r.URL.Path)
 		}
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte("data: [DONE]\n\n"))
 	}))
 	defer server.Close()
 
 	serverURL, err := url.Parse(server.URL)
-	if err != nil {
-		t.Fatalf("parse server URL: %v", err)
-	}
+	must.NoErr(t, err, "parse server URL")
 
 	defaultHTTPClient = &http.Client{
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -466,9 +414,7 @@ func TestXAIProviderStreamSendsExplicitZeroTemperatureAndTopP(t *testing.T) {
 		TopP:           0,
 		TopPSet:        true,
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	drainStreamToDone(t, stream)

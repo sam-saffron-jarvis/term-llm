@@ -9,6 +9,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func widgetState(t *testing.T, m *Manager, mount string) string {
@@ -24,9 +27,7 @@ func widgetState(t *testing.T, m *Manager, mount string) string {
 
 func writeSettingsFile(t *testing.T, dir, content string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, SettingsFile), []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, SettingsFile), []byte(content), 0o600))
 }
 
 func proxyGet(m *Manager, mount string) *httptest.ResponseRecorder {
@@ -68,26 +69,20 @@ func TestSetDisabledStopsWidgetAndKeepsItOffUntilEnabled(t *testing.T) {
 	m := NewManager(dir, "/ui")
 	defer m.Close()
 
-	if rec := proxyGet(m, "live"); rec.Code != http.StatusOK {
-		t.Fatalf("first request = %d %q, want 200", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, proxyGet(m, "live"), http.StatusOK, "first request")
 	e := m.entries["live"]
 	if e.process() == nil {
 		t.Fatal("widget process did not start")
 	}
 
-	if err := m.SetDisabled("live", true); err != nil {
-		t.Fatalf("SetDisabled(true): %v", err)
-	}
+	must.NoErr(t, m.SetDisabled("live", true), "SetDisabled(true)")
 	if e.process() != nil {
 		t.Fatal("disabling left the widget process running")
 	}
 	if got := widgetState(t, m, "live"); got != "disabled" {
 		t.Fatalf("state after disable = %q, want disabled", got)
 	}
-	if rec := proxyGet(m, "live"); rec.Code != http.StatusNotFound {
-		t.Fatalf("request while disabled = %d %q, want 404", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, proxyGet(m, "live"), http.StatusNotFound, "request while disabled")
 	if e.process() != nil {
 		t.Fatal("a request started the disabled widget")
 	}
@@ -103,19 +98,13 @@ func TestSetDisabledStopsWidgetAndKeepsItOffUntilEnabled(t *testing.T) {
 		t.Fatalf("state after reload = %q, want disabled", got)
 	}
 
-	if err := m.SetDisabled("live", false); err != nil {
-		t.Fatalf("SetDisabled(false): %v", err)
-	}
+	must.NoErr(t, m.SetDisabled("live", false), "SetDisabled(false)")
 	if got := widgetState(t, m, "live"); got != "stopped" {
 		t.Fatalf("state after enable = %q, want stopped", got)
 	}
-	if rec := proxyGet(m, "live"); rec.Code != http.StatusOK {
-		t.Fatalf("request after enable = %d %q, want 200", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, proxyGet(m, "live"), http.StatusOK, "request after enable")
 	settings, err := readSettings(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(settings.Disabled) != 0 {
 		t.Fatalf("disabled after enable = %v, want none", settings.Disabled)
 	}
@@ -138,9 +127,7 @@ func TestSetDisabledWritesSortedNamesUnderAHeader(t *testing.T) {
 		}
 	}
 	data, err := os.ReadFile(filepath.Join(dir, SettingsFile))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got := string(data)
 	if !strings.HasPrefix(got, settingsHeader) {
 		t.Errorf("settings file lost its header:\n%s", got)
@@ -174,12 +161,8 @@ func TestUnreadableSettingsDisableNothingAndAreNotOverwritten(t *testing.T) {
 				t.Skip("symlinks need extra privileges on Windows")
 			}
 			target := filepath.Join(t.TempDir(), "elsewhere.yaml")
-			if err := os.WriteFile(target, []byte("disabled: [alpha]\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(target, filepath.Join(dir, SettingsFile)); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(target, []byte("disabled: [alpha]\n"), 0o600))
+			must.NoErr(t, os.Symlink(target, filepath.Join(dir, SettingsFile)))
 		},
 	}
 	for name, setup := range cases {
@@ -188,9 +171,7 @@ func TestUnreadableSettingsDisableNothingAndAreNotOverwritten(t *testing.T) {
 			writeWidget(t, dir, "alpha", "title: Alpha\ncommand: [\"echo\", \"$PORT\"]\n")
 			setup(t, dir)
 			before, err := os.Lstat(filepath.Join(dir, SettingsFile))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 
 			m := NewManager(dir, "/ui")
 			defer m.Close()
@@ -205,9 +186,7 @@ func TestUnreadableSettingsDisableNothingAndAreNotOverwritten(t *testing.T) {
 				t.Error("SetDisabled succeeded over an unreadable settings file")
 			}
 			after, err := os.Lstat(filepath.Join(dir, SettingsFile))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !os.SameFile(before, after) || before.ModTime() != after.ModTime() {
 				t.Error("an unreadable settings file was replaced")
 			}

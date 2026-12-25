@@ -11,20 +11,18 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestReadFileToolLineRange(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sample.txt")
-	if err := os.WriteFile(path, []byte("alpha\nbeta\ngamma\ndelta\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("alpha\nbeta\ngamma\ndelta\n"), 0o644))
 
 	tool := NewReadFileTool(nil, DefaultOutputLimits())
 	args, _ := json.Marshal(ReadFileArgs{Path: path, StartLine: 2, EndLine: 3})
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 
 	want := "2: beta\n3: gamma"
 	if out.Content != want {
@@ -34,16 +32,12 @@ func TestReadFileToolLineRange(t *testing.T) {
 
 func TestReadFileToolPreservesTrailingEmptyLine(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sample.txt")
-	if err := os.WriteFile(path, []byte("alpha\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("alpha\n"), 0o644))
 
 	tool := NewReadFileTool(nil, DefaultOutputLimits())
 	args, _ := json.Marshal(ReadFileArgs{Path: path})
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 
 	want := "1: alpha\n2: "
 	if out.Content != want {
@@ -53,16 +47,12 @@ func TestReadFileToolPreservesTrailingEmptyLine(t *testing.T) {
 
 func TestReadFileToolStartLineBeyondEOF(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sample.txt")
-	if err := os.WriteFile(path, []byte("alpha\nbeta"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("alpha\nbeta"), 0o644))
 
 	tool := NewReadFileTool(nil, DefaultOutputLimits())
 	args, _ := json.Marshal(ReadFileArgs{Path: path, StartLine: 4})
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 
 	want := "Error [INVALID_PARAMS]: start_line 4 exceeds file length 2"
 	if out.Content != want {
@@ -72,18 +62,14 @@ func TestReadFileToolStartLineBeyondEOF(t *testing.T) {
 
 func TestReadFileToolTruncatesWithoutScanningToEOF(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sample.txt")
-	if err := os.WriteFile(path, []byte("one\ntwo\nthree\nfour"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("one\ntwo\nthree\nfour"), 0o644))
 
 	limits := DefaultOutputLimits()
 	limits.MaxLines = 2
 	tool := NewReadFileTool(nil, limits)
 	args, _ := json.Marshal(ReadFileArgs{Path: path})
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 
 	want := "1: one\n2: two\n\n[Output truncated. Use start_line/end_line for pagination.]"
 	if out.Content != want {
@@ -99,9 +85,7 @@ func TestStreamLineNumberedRangeStopsReadingAfterTruncation(t *testing.T) {
 		chunks: []string{"one\n", "two\n", "three\n"},
 		err:    errors.New("read past truncation point"),
 	}), 1, 0, limits)
-	if err != nil {
-		t.Fatalf("streamLineNumberedRange returned error: %v", err)
-	}
+	must.NoErr(t, err, "streamLineNumberedRange returned error")
 
 	want := "1: one\n2: two\n\n[Output truncated. Use start_line/end_line for pagination.]"
 	if got != want {
@@ -121,9 +105,7 @@ func TestStreamLineNumberedRangeStopsReadingLongLineAfterByteCap(t *testing.T) {
 		},
 	}
 	got, err := streamLineNumberedRange(context.Background(), bufio.NewReaderSize(reader, 16), 1, 0, limits)
-	if err != nil {
-		t.Fatalf("streamLineNumberedRange returned error: %v", err)
-	}
+	must.NoErr(t, err, "streamLineNumberedRange returned error")
 	if reader.index != 1 {
 		t.Fatalf("expected byte cap to stop within first chunk, read %d chunks", reader.index)
 	}
@@ -141,9 +123,7 @@ func TestStreamLineNumberedRangeReassemblesBufferedLongLine(t *testing.T) {
 	content := strings.Repeat("x", 128)
 
 	got, err := streamLineNumberedRange(context.Background(), bufio.NewReaderSize(strings.NewReader(content), 16), 1, 0, limits)
-	if err != nil {
-		t.Fatalf("streamLineNumberedRange returned error: %v", err)
-	}
+	must.NoErr(t, err, "streamLineNumberedRange returned error")
 
 	want := "1: " + content
 	if got != want {

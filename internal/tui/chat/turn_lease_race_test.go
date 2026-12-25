@@ -7,6 +7,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestTurnLeaseReleaseDuringSessionRefresh(t *testing.T) {
@@ -16,9 +17,7 @@ func TestTurnLeaseReleaseDuringSessionRefresh(t *testing.T) {
 	if err != nil || lease == nil {
 		t.Fatalf("acquire turn: lease=%v err=%v", lease, err)
 	}
-	if err := store.AddMessage(lease.context(ctx), m.SessionID(), session.NewMessage(m.SessionID(), core.AssistantText("finished"), -1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(lease.context(ctx), m.SessionID(), session.NewMessage(m.SessionID(), core.AssistantText("finished"), -1)))
 
 	// StreamDone can reach Update before the manager finishes releasing the
 	// lease. Pause just before the revision callback, then let it run alongside
@@ -33,9 +32,7 @@ func TestTurnLeaseReleaseDuringSessionRefresh(t *testing.T) {
 	// Load the replacement before unblocking finalization so SQLite's internal
 	// locks cannot accidentally order the callback and the UI's pointer write.
 	refreshed, err := store.Get(ctx, m.SessionID())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	go func() {
 		defer close(done)
 		m.releaseTurnLease(lease, session.ResponseRunCompleted)
@@ -46,9 +43,7 @@ func TestTurnLeaseReleaseDuringSessionRefresh(t *testing.T) {
 	<-done
 
 	rev, err := store.TranscriptRev(ctx, m.SessionID())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	assertReloadTranscriptRev(t, m, rev)
 }
 
@@ -60,9 +55,7 @@ func TestTurnLeaseReleaseAfterSessionSwitch(t *testing.T) {
 	if err != nil || lease == nil {
 		t.Fatalf("acquire turn: lease=%v err=%v", lease, err)
 	}
-	if err := store.AddMessage(lease.context(ctx), oldID, session.NewMessage(oldID, core.AssistantText("old answer"), -1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(lease.context(ctx), oldID, session.NewMessage(oldID, core.AssistantText("old answer"), -1)))
 	m.cmdNew()
 	if m.SessionID() == oldID {
 		t.Fatal("new session did not replace the old session")
@@ -83,9 +76,7 @@ func assertReloadTranscriptRev(t *testing.T, m *Model, want int64) {
 	reply := make(chan ReloadInspection, 1)
 	m.inspectReload(ReloadInspectMsg{Context: context.Background(), Reply: reply})
 	result := <-reply
-	if result.Err != nil {
-		t.Fatal(result.Err)
-	}
+	must.NoErr(t, result.Err)
 	if result.State.TranscriptRev != want {
 		t.Fatalf("reload transcript revision = %d, want %d", result.State.TranscriptRev, want)
 	}

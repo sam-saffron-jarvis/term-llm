@@ -38,12 +38,6 @@ func RunContext(ctx context.Context, sessionID string, stopped *atomic.Bool, bar
 	return ctx
 }
 
-// Pending excludes deleted/archived parents before reconciling child state.
-func Pending(ctx context.Context, store session.Store, parentID string) ([]session.AgentRun, error) {
-	events, _, err := PendingWake(ctx, store, parentID)
-	return events, err
-}
-
 // PendingWakeState coalesces the barrier, eager notify_when_done events and
 // durable agent watches for one TUI lifecycle admission.
 func PendingWakeState(ctx context.Context, store session.Store, parentID string) (tools.PendingAgentWakeResult, error) {
@@ -57,15 +51,6 @@ func PendingWakeState(ctx context.Context, store session.Store, parentID string)
 	}
 	delivery := session.AsAgentRunDeliveryStore(store)
 	return tools.PendingAgentWake(ctx, delivery, parentID)
-}
-
-// PendingWake preserves the barrier/eager summary for existing callers.
-func PendingWake(ctx context.Context, store session.Store, parentID string) ([]session.AgentRun, bool, error) {
-	result, err := PendingWakeState(ctx, store, parentID)
-	if err != nil {
-		return nil, false, err
-	}
-	return result.Events, result.Barrier, nil
 }
 
 // ProviderSettings restores durable selection, falling back for older sessions.

@@ -13,6 +13,7 @@ import (
 
 	mcpoauth "github.com/term-llm/term-llm/internal/mcp/oauth"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/testutil/procenv"
 )
 
@@ -84,9 +85,7 @@ func ensureBindingTestRepoTemplate(t testing.TB) string {
 		}
 		bindingTestRepoTemplate = dir
 	})
-	if bindingRepoTemplateErr != nil {
-		t.Fatal(bindingRepoTemplateErr)
-	}
+	must.NoErr(t, bindingRepoTemplateErr)
 	return bindingTestRepoTemplate
 }
 
@@ -118,18 +117,14 @@ func ensureCommitTestRepoTemplate(t testing.TB) string {
 		}
 		commitTestRepoTemplate = dir
 	})
-	if commitRepoTemplateErr != nil {
-		t.Fatal(commitRepoTemplateErr)
-	}
+	must.NoErr(t, commitRepoTemplateErr)
 	return commitTestRepoTemplate
 }
 
 func newCommitRepoForTest(t testing.TB) string {
 	t.Helper()
 	repo := filepath.Join(t.TempDir(), "repo")
-	if err := os.CopyFS(repo, os.DirFS(ensureCommitTestRepoTemplate(t))); err != nil {
-		t.Fatalf("copy commit git template: %v", err)
-	}
+	must.NoErr(t, os.CopyFS(repo, os.DirFS(ensureCommitTestRepoTemplate(t))), "copy commit git template")
 	return repo
 }
 
@@ -151,13 +146,9 @@ func newEmptyGitRepoForTest(t testing.TB) string {
 	if errors.Is(emptyGitRepoTemplateErr, exec.ErrNotFound) {
 		t.Skipf("git unavailable: %v", emptyGitRepoTemplateErr)
 	}
-	if emptyGitRepoTemplateErr != nil {
-		t.Fatal(emptyGitRepoTemplateErr)
-	}
+	must.NoErr(t, emptyGitRepoTemplateErr)
 	repo := filepath.Join(t.TempDir(), "repo")
-	if err := os.CopyFS(repo, os.DirFS(emptyGitTestRepoTemplate)); err != nil {
-		t.Fatalf("copy empty git template: %v", err)
-	}
+	must.NoErr(t, os.CopyFS(repo, os.DirFS(emptyGitTestRepoTemplate)), "copy empty git template")
 	return repo
 }
 

@@ -2,7 +2,6 @@ package serve
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -11,36 +10,26 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestResumeAgentRepairsDanglingCallsBeforeMockProvider(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	const id = "child-session"
-	if err := store.Create(ctx, &session.Session{ID: "parent", Provider: "mock", Model: "mock-model"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Create(ctx, &session.Session{ID: id, ParentID: "parent", Provider: "mock", Model: "mock-model", IsSubagent: true}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: "parent", Provider: "mock", Model: "mock-model"}))
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: id, ParentID: "parent", Provider: "mock", Model: "mock-model", IsSubagent: true}))
 	call := core.Message{Role: core.RoleAssistant, Parts: []core.Part{
 		{Type: core.PartToolCall, ToolCall: &core.ToolCall{ID: "finished", Name: "read_file"}},
 		{Type: core.PartToolCall, ToolCall: &core.ToolCall{ID: "dangling", Name: "shell"}},
 	}}
 	for _, msg := range []core.Message{core.UserText("task"), call, core.ToolResultMessage("finished", "read_file", "existing result", nil)} {
-		if err := store.AddMessage(ctx, id, session.NewMessage(id, msg, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, id, session.NewMessage(id, msg, -1)))
 	}
 	child := &SpawnAgentRunner{store: store}
 	history, err := child.loadChildResumeHistory(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(history) != 4 {
 		t.Fatalf("repaired history = %+v", history)
 	}
@@ -56,9 +45,7 @@ func TestResumeAgentRepairsDanglingCallsBeforeMockProvider(t *testing.T) {
 	runner := newCmdRunner(cfg, cmdRunnerOptions{Store: store})
 	includeTools := false
 	_, err = runner.Run(ctx, runpkg.Request{Platform: runpkg.PlatformConsole, SessionID: id, ParentSessionID: "parent", IsSubagent: true, Persist: true, Stateful: true, Resume: true, Cwd: t.TempDir(), Messages: []core.Message{core.UserText("please continue")}, IncludeConfiguredTools: &includeTools, ProviderInstance: mock}, eventSinkFunc(func(core.Event) {}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	requests := mock.RecordedRequests()
 	if len(requests) == 0 {
 		t.Fatal("no provider request")

@@ -7,6 +7,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/excerpt"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/uploadstore"
 )
 
@@ -53,9 +54,7 @@ func TestCompactionAndHandoverReserveTextBeforeToolImages(t *testing.T) {
 			} else {
 				_, err = env.Compact(t.Context(), provider, "mock", system, history, cfg)
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if len(provider.Requests) != 1 {
 				t.Fatalf("got %d helper requests, want one", len(provider.Requests))
 			}

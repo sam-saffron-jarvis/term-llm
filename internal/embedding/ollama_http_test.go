@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestOllamaEmbedGatewayHeaders(t *testing.T) {
@@ -47,9 +48,7 @@ func TestOllamaEmbedGatewayHeaders(t *testing.T) {
 
 			root := srv.URL + "/gateway/"
 			if delegated {
-				if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "ollama", Token: "caller-token"}}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "ollama", Token: "caller-token"}}))
 			}
 			headers := map[string]string{
 				"x-tenant": "gateway-tenant", "authorization": "forged", "content-type": "forged",
@@ -58,9 +57,7 @@ func TestOllamaEmbedGatewayHeaders(t *testing.T) {
 			p := NewOllamaProvider(root, OllamaOptions{APIKey: tc.key, Headers: headers})
 			headers["x-tenant"] = "changed"
 			result, err := p.Embed(context.Background(), EmbedRequest{Texts: []string{"hello", "world"}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if result.Dimensions != 2 || len(result.Embeddings) != 2 || result.Embeddings[1].Text != "world" {
 				t.Fatalf("unexpected embeddings: %#v", result)
 			}

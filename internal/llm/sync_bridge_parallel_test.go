@@ -11,6 +11,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type bridgeBarrierTool struct {
@@ -99,9 +100,7 @@ func TestEngineRunsConcurrentSyncBridgeCallsThroughSharedExecutor(t *testing.T) 
 		Messages: []core.Message{core.UserText("run both")}, Tools: []core.ToolSpec{tool.Spec()},
 		ParallelToolCalls: true, MaxTurns: 2,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	drained := make(chan error, 1)
 	go func() {
@@ -131,9 +130,7 @@ func TestEngineRunsConcurrentSyncBridgeCallsThroughSharedExecutor(t *testing.T) 
 		t.Fatalf("started = %v", started)
 	}
 	close(tool.release)
-	if err := <-drained; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, <-drained)
 	provider.mu.Lock()
 	defer provider.mu.Unlock()
 	if len(provider.results) != 2 || provider.results[0].Result.Content != "done:toolu_1" || provider.results[1].Result.Content != "done:toolu_2" {

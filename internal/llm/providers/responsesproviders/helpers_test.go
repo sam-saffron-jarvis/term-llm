@@ -5,8 +5,10 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/term-llm/term-llm/internal/credentials"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/providers/responses"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type (
@@ -15,6 +17,7 @@ type (
 	PromptCacheOptions             = core.PromptCacheOptions
 	ProgrammaticToolCallingOptions = core.ProgrammaticToolCallingOptions
 	ResponsesInputItem             = responses.ResponsesInputItem
+	ToolCall                       = core.ToolCall
 	ToolImageData                  = core.ToolImageData
 )
 
@@ -22,6 +25,7 @@ const (
 	EventError                   = core.EventError
 	EventProviderReplay          = core.EventProviderReplay
 	PartImage                    = core.PartImage
+	PartText                     = core.PartText
 	ReasoningKindSummary         = core.ReasoningKindSummary
 	RoleAssistant                = core.RoleAssistant
 	ToolChoiceAuto               = core.ToolChoiceAuto
@@ -53,6 +57,14 @@ func equalSlice(a, b []string) bool {
 	return true
 }
 
+func NewChatGPTProviderWithCreds(creds *credentials.ChatGPTCredentials, model string) *ChatGPTProvider {
+	return NewChatGPTProviderWithCredsAndOptions(creds, model, ChatGPTProviderOptions{})
+}
+
+func NewGrokProviderWithCreds(creds *credentials.GrokCredentials, model string) *GrokProvider {
+	return NewGrokProviderWithCredsAndOptions(creds, model, GrokProviderOptions{})
+}
+
 func drainStreamToDone(t *testing.T, stream Stream) {
 	t.Helper()
 	for {
@@ -60,9 +72,7 @@ func drainStreamToDone(t *testing.T, stream Stream) {
 		if recvErr == io.EOF {
 			return
 		}
-		if recvErr != nil {
-			t.Fatalf("stream recv failed: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "stream recv failed")
 		if event.Type == EventError {
 			t.Fatalf("stream returned error event: %v", event.Err)
 		}

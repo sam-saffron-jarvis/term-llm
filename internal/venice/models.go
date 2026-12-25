@@ -38,15 +38,6 @@ func CatalogScope(endpoint providerhttp.Endpoint, key string) string {
 	return providerhttp.ScopeFingerprint([]string{"venice-media-v1", endpoint.BaseURL, config.NormalizeVeniceAPIKey(key)}, endpoint.Headers)
 }
 
-// FetchImageModels keeps the existing discovery API without writing any cache.
-func FetchImageModels(ctx context.Context, client *http.Client, key string) ([]cache.CachedModel, error) {
-	return FetchImageModelsAt(ctx, client, key, BaseURL)
-}
-func FetchImageModelsAt(ctx context.Context, client *http.Client, key, root string) ([]cache.CachedModel, error) {
-	models, err := FetchMediaModels(ctx, client, key, root, "all")
-	return slices.DeleteFunc(models, func(m cache.CachedModel) bool { return m.Type != "image" && m.Type != "inpaint" }), err
-}
-
 // FetchMediaModels is used only by explicit model listing, never media execution.
 func FetchMediaModels(ctx context.Context, client *http.Client, key, root, kind string) ([]cache.CachedModel, error) {
 	if kind != "image" && kind != "inpaint" && kind != "video" && kind != "all" {
@@ -171,10 +162,6 @@ func CachedMediaModels(root string) []cache.CachedModel {
 		}
 	}
 	return models
-}
-
-func CachedImageModels(root string) []cache.CachedModel {
-	return slices.DeleteFunc(CachedMediaModels(root), func(m cache.CachedModel) bool { return m.Type != "image" && m.Type != "inpaint" })
 }
 
 // ValidateVideoOptions uses only fresh cached evidence; absence is not rejection.

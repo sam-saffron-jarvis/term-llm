@@ -281,12 +281,6 @@ func (l scopedEndpointLister) ListModels(ctx context.Context) ([]core.ModelInfo,
 
 var endpointCatalogRefresh singleflight.Group
 
-// RefreshEndpointModelsIfStale refreshes the endpoint-specific model cache
-// when it is missing or stale. A failed refresh leaves stale entries usable.
-func RefreshEndpointModelsIfStale(ctx context.Context, pc config.ProviderConfig) error {
-	return RefreshProviderEndpointModelsIfStale(ctx, endpointModelProviderName(pc), pc)
-}
-
 // RefreshProviderEndpointModelsIfStale retains the selected profile name when
 // deriving provider-specific environment fallbacks.
 func RefreshProviderEndpointModelsIfStale(ctx context.Context, provider string, pc config.ProviderConfig) error {
@@ -329,27 +323,6 @@ func CachedEndpointModelInfos(provider string, pc config.ProviderConfig) []core.
 		return nil
 	}
 	return opencompat.ModelInfosFromCache(cached)
-}
-
-// GetCachedEndpointModels is the ID-only form for already typed configs.
-func GetCachedEndpointModels(pc config.ProviderConfig) []string {
-	return delegatedModelIDs(CachedEndpointModelInfos(endpointModelProviderName(pc), pc), "")
-}
-
-func endpointModelProviderName(pc config.ProviderConfig) string {
-	if pc.Type == "" {
-		return "openai"
-	}
-	return string(pc.Type)
-}
-
-// RefreshEndpointCacheSync stores models fetched with the supplied connection.
-// Callers making the request should prefer NewEndpointModelLister, which
-// captures the key before making the request rather than resolving it twice.
-func RefreshEndpointCacheSync(pc config.ProviderConfig, models []core.ModelInfo) {
-	if pc, err := ResolveModelDiscoveryConfig(endpointModelProviderName(pc), pc); err == nil {
-		writeEndpointCatalog(endpointModelCacheKey(pc), models)
-	}
 }
 
 func catalogFactoryConfig(pc config.ProviderConfig) config.ProviderConfig {

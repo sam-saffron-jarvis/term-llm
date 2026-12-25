@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestOversizedRequestDoesNotPoisonHealthyChannel(t *testing.T) {
@@ -41,9 +43,7 @@ func TestOversizedRequestDoesNotPoisonHealthyChannel(t *testing.T) {
 
 	small, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://peer/small", strings.NewReader("ok"))
 	response, err := client.Do(small)
-	if err != nil {
-		t.Fatalf("small request after rejection: %v", err)
-	}
+	must.NoErr(t, err, "small request after rejection")
 	body, readErr := io.ReadAll(response.Body)
 	response.Body.Close()
 	if readErr != nil || string(body) != "xx" || dispatches.Load() != 1 {
@@ -71,9 +71,7 @@ func TestChannelLossTerminatesRequestsWithoutCompletingTruncatedResponses(t *tes
 			result <- err
 		}()
 		waitFailureSignal(t, started, "handler start")
-		if err := p.cliEP.Close(); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, p.cliEP.Close())
 		if err := waitFailureResult(t, result, "request before headers"); !errors.Is(err, ErrClosed) {
 			t.Fatalf("request error = %v, want ErrClosed", err)
 		}
@@ -109,18 +107,14 @@ func TestChannelLossTerminatesRequestsWithoutCompletingTruncatedResponses(t *tes
 			p := newPair(t, pairConfig{handler: handler, onClose: func() { close(channelDone) }})
 			request, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://peer/stream", nil)
 			response, err := p.httpClient().Do(request)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer response.Body.Close()
 			first := make([]byte, len(test.first))
 			if _, err := io.ReadFull(response.Body, first); err != nil || string(first) != test.first {
 				t.Fatalf("first payload = %q, %v", first, err)
 			}
 			waitFailureSignal(t, firstSent, "first response chunk")
-			if err := p.cliEP.Close(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, p.cliEP.Close())
 			if remainder, err := io.ReadAll(response.Body); !errors.Is(err, ErrClosed) {
 				t.Fatalf("truncated response completed: remainder=%q err=%v", remainder, err)
 			}
@@ -168,9 +162,7 @@ func TestCancellationUnparksBackpressuredSenderAndKeepsChannelUsable(t *testing.
 	ctx, cancel := context.WithCancel(context.Background())
 	request, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://peer/backpressure", nil)
 	response, err := p.httpClient().Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer response.Body.Close()
 	waitFailureSignal(t, backpressured, "real DataChannel backpressure")
 	cancel()
@@ -188,9 +180,7 @@ func TestCancellationUnparksBackpressuredSenderAndKeepsChannelUsable(t *testing.
 
 	small, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://peer/small", nil)
 	smallResponse, err := p.httpClient().Do(small)
-	if err != nil {
-		t.Fatalf("small request after backpressure cancellation: %v", err)
-	}
+	must.NoErr(t, err, "small request after backpressure cancellation")
 	body, readErr := io.ReadAll(smallResponse.Body)
 	smallResponse.Body.Close()
 	if readErr != nil || string(body) != "ok" || calls.Load() != 2 {

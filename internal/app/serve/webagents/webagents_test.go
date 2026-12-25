@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -27,12 +28,8 @@ func testConfig(t *testing.T) *config.Config {
 func writeTestAgent(t *testing.T, cfg *config.Config, name, body string) {
 	t.Helper()
 	dir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm", "agents", name)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: "+name+"\ndescription: test\n"+body), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: "+name+"\ndescription: test\n"+body), 0o600))
 	cfg.Agents.SearchPaths = append(cfg.Agents.SearchPaths, filepath.Dir(dir))
 }
 
@@ -48,12 +45,8 @@ func TestResolveRequiresAvailableProjectDefault(t *testing.T) {
 	if _, err := Resolve(cfg, "", []string{"developer"}, true, true, nil); err == nil {
 		t.Fatal("an empty project default must fail while projects are enabled")
 	}
-	if _, err := Resolve(cfg, "", []string{"developer"}, false, true, nil); err != nil {
-		t.Fatalf("projects disabled should allow an empty default: %v", err)
-	}
-	if _, err := Resolve(cfg, "", nil, true, false, nil); err != nil {
-		t.Fatalf("non-web serve must not validate web defaults: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(Resolve(cfg, "", []string{"developer"}, false, true, nil)), "projects disabled should allow an empty default")
+	must.NoErr(t, must.ErrOf(Resolve(cfg, "", nil, true, false, nil)), "non-web serve must not validate web defaults")
 }
 
 func TestResolvePreservesExplicitEmptyCommonThroughGlobals(t *testing.T) {
@@ -61,9 +54,7 @@ func TestResolvePreservesExplicitEmptyCommonThroughGlobals(t *testing.T) {
 	empty := []string{}
 	cfg.Web.AgentPicker.Common = &empty
 	settings, err := Resolve(cfg, "", []string{"developer", "reviewer"}, false, true, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if settings.PickerCommon == nil || len(settings.PickerCommon) != 0 {
 		t.Fatalf("explicit empty common = %#v, want a non-nil empty list", settings.PickerCommon)
 	}
@@ -101,9 +92,7 @@ func TestResolveHonorsPinnedAgent(t *testing.T) {
 	cfg := testConfig(t)
 	cfg.Web.ProjectDefaultAgent = "missing-agent"
 	settings, err := Resolve(cfg, "pinned", nil, true, true, nil)
-	if err != nil {
-		t.Fatalf("pinned serve must not validate a picker default: %v", err)
-	}
+	must.NoErr(t, err, "pinned serve must not validate a picker default")
 	if settings.ProjectDefaultAgent != "" || settings.DefaultAgent != "" {
 		t.Fatalf("pinned settings = %#v", settings)
 	}
@@ -149,12 +138,8 @@ func TestDraftApprovalActionsExcludeMCPTools(t *testing.T) {
 	cfg := testConfig(t)
 	writeTestAgent(t, cfg, "mcp-agent", "mcp:\n  - name: github\n")
 	mcpDir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
-	if err := os.MkdirAll(mcpDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(mcpDir, "mcp.json"), []byte(`{"servers":{"github":{"command":"true"}}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(mcpDir, 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(mcpDir, "mcp.json"), []byte(`{"servers":{"github":{"command":"true"}}}`), 0o600))
 	actions := DraftApprovalActions(cfg, "", false)
 	if governed, ok := actions["mcp-agent"]; !ok || governed {
 		t.Fatalf("MCP-only agent capability = %v (known %v), want no local approvals", governed, ok)

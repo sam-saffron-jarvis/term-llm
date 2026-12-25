@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func setGitCeiling(t *testing.T, ceiling string) {
@@ -20,9 +22,7 @@ func setGitCeiling(t *testing.T, ceiling string) {
 func TestDetectGitRepo(t *testing.T) {
 	// Test with the actual term-llm repo (we know we're in one)
 	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("failed to get cwd: %v", err)
-	}
+	must.NoErr(t, err, "failed to get cwd")
 
 	info := DetectGitRepo(cwd)
 
@@ -48,17 +48,13 @@ func TestDetectGitRepo(t *testing.T) {
 func TestDetectGitRepo_NotInRepo(t *testing.T) {
 	// Create a temp directory that's not a git repo
 	tempDir, err := os.MkdirTemp("", "not-a-repo-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	// Resolve symlinks (macOS /var -> /private/var) so the git ceiling matches
 	// the path git sees when walking parent directories.
 	tempDir, err = filepath.EvalSymlinks(tempDir)
-	if err != nil {
-		t.Fatalf("failed to resolve symlinks: %v", err)
-	}
+	must.NoErr(t, err, "failed to resolve symlinks")
 	setGitCeiling(t, filepath.Dir(tempDir))
 
 	info := DetectGitRepo(tempDir)
@@ -75,16 +71,12 @@ func TestDetectGitRepo_NotInRepo(t *testing.T) {
 func TestDetectGitRepo_NewRepo(t *testing.T) {
 	// Create a new git repo in temp directory
 	tempDir, err := os.MkdirTemp("", "new-repo-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	// Resolve symlinks (macOS /var -> /private/var)
 	tempDir, err = filepath.EvalSymlinks(tempDir)
-	if err != nil {
-		t.Fatalf("failed to resolve symlinks: %v", err)
-	}
+	must.NoErr(t, err, "failed to resolve symlinks")
 
 	// Initialize git repo
 	cmd := exec.Command("git", "init")
@@ -111,16 +103,12 @@ func TestDetectGitRepo_NewRepo(t *testing.T) {
 func TestDetectGitRepo_Subdirectory(t *testing.T) {
 	// Create a new git repo with subdirectory
 	tempDir, err := os.MkdirTemp("", "repo-subdir-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	// Resolve symlinks (macOS /var -> /private/var)
 	tempDir, err = filepath.EvalSymlinks(tempDir)
-	if err != nil {
-		t.Fatalf("failed to resolve symlinks: %v", err)
-	}
+	must.NoErr(t, err, "failed to resolve symlinks")
 
 	// Initialize git repo
 	cmd := exec.Command("git", "init")
@@ -131,9 +119,7 @@ func TestDetectGitRepo_Subdirectory(t *testing.T) {
 
 	// Create subdirectory
 	subDir := filepath.Join(tempDir, "src", "internal")
-	if err := os.MkdirAll(subDir, 0755); err != nil {
-		t.Fatalf("failed to create subdir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(subDir, 0755), "failed to create subdir")
 
 	info := DetectGitRepo(subDir)
 
@@ -149,16 +135,12 @@ func TestDetectGitRepo_Subdirectory(t *testing.T) {
 func TestDetectGitRepo_NonexistentPathInRepo(t *testing.T) {
 	// Create a new git repo in temp directory
 	tempDir, err := os.MkdirTemp("", "repo-missing-path-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	// Resolve symlinks (macOS /var -> /private/var)
 	tempDir, err = filepath.EvalSymlinks(tempDir)
-	if err != nil {
-		t.Fatalf("failed to resolve symlinks: %v", err)
-	}
+	must.NoErr(t, err, "failed to resolve symlinks")
 
 	// Initialize git repo
 	cmd := exec.Command("git", "init")
@@ -182,17 +164,13 @@ func TestDetectGitRepo_NonexistentPathInRepo(t *testing.T) {
 func TestDetectGitRepo_NonexistentPathNotInRepo(t *testing.T) {
 	// Create a temp directory that's not a git repo
 	tempDir, err := os.MkdirTemp("", "not-a-repo-missing-path-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	// Resolve symlinks (macOS /var -> /private/var) so the git ceiling matches
 	// the path git sees when walking parent directories.
 	tempDir, err = filepath.EvalSymlinks(tempDir)
-	if err != nil {
-		t.Fatalf("failed to resolve symlinks: %v", err)
-	}
+	must.NoErr(t, err, "failed to resolve symlinks")
 	setGitCeiling(t, filepath.Dir(tempDir))
 
 	target := filepath.Join(tempDir, "missing", "deep", "file.go")
@@ -232,9 +210,7 @@ func TestGetGitRepoID(t *testing.T) {
 func TestGetGitRepoIDCanonicalizesLinkedWorktree(t *testing.T) {
 	repo := t.TempDir()
 	runGitTestCommand(t, repo, "init", "-q")
-	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("hello\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "README.md"), []byte("hello\n"), 0o644), "WriteFile")
 	runGitTestCommand(t, repo, "add", "README.md")
 	runGitTestCommand(t, repo, "commit", "-q", "-m", "init")
 
@@ -269,61 +245,6 @@ func runGitTestCommandAllowError(dir string, args ...string) ([]byte, error) {
 		"GIT_COMMITTER_EMAIL=test@example.com",
 	)
 	return cmd.CombinedOutput()
-}
-
-func TestIsPathInRepo(t *testing.T) {
-	tests := []struct {
-		name     string
-		path     string
-		repoRoot string
-		want     bool
-	}{
-		{
-			name:     "exact match",
-			path:     "/repo",
-			repoRoot: "/repo",
-			want:     true,
-		},
-		{
-			name:     "file in repo",
-			path:     "/repo/src/main.go",
-			repoRoot: "/repo",
-			want:     true,
-		},
-		{
-			name:     "nested directory",
-			path:     "/repo/src/internal/tools",
-			repoRoot: "/repo",
-			want:     true,
-		},
-		{
-			name:     "outside repo",
-			path:     "/other/file.go",
-			repoRoot: "/repo",
-			want:     false,
-		},
-		{
-			name:     "parent of repo",
-			path:     "/",
-			repoRoot: "/repo",
-			want:     false,
-		},
-		{
-			name:     "similar prefix but different",
-			path:     "/repo-other/file.go",
-			repoRoot: "/repo",
-			want:     false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := IsPathInRepo(tt.path, tt.repoRoot)
-			if got != tt.want {
-				t.Errorf("IsPathInRepo(%q, %q) = %v, want %v", tt.path, tt.repoRoot, got, tt.want)
-			}
-		})
-	}
 }
 
 func TestGetRelativePath(t *testing.T) {

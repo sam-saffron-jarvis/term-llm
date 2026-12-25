@@ -655,31 +655,6 @@ func ExpandWithEffortVariantsForProvider(provider string, models []string) []str
 	})
 }
 
-// ExpandWithEffortVariants expands a model list by appending legacy
-// provider-agnostic GPT-5 effort variants. Prefer
-// ExpandWithEffortVariantsForProvider when provider context is available.
-func ExpandWithEffortVariants(models []string) []string {
-	var expanded []string
-	for _, m := range models {
-		expanded = append(expanded, m)
-		if hasEffortSuffix(m) {
-			continue
-		}
-		if variants := EffortVariantsFor(m); len(variants) > 0 {
-			for _, v := range variants {
-				expanded = append(expanded, m+"-"+v)
-			}
-		}
-	}
-	return expanded
-}
-
-// hasEffortSuffix reports whether model already ends with a known effort suffix.
-func hasEffortSuffix(model string) bool {
-	_, ok := trimKnownEffortSuffix(model)
-	return ok
-}
-
 // trimKnownEffortSuffix removes a trailing reasoning-effort suffix from model.
 func trimKnownEffortSuffix(model string) (string, bool) {
 	for _, suffix := range knownEffortSuffixes {
@@ -695,32 +670,6 @@ func trimKnownEffortSuffix(model string) (string, bool) {
 // for every model. Provider-aware callers should use
 // BaseModelAndEffortForProvider / ReasoningEffortsForProviderModel instead.
 var knownEffortSuffixes = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
-
-// DedupeEffortVariants removes effort-suffixed aliases (e.g. "opus-high",
-// "gpt-5.4-medium") when the base model is also present in the list.
-// Used by UIs that expose reasoning effort through a dedicated selector,
-// where "<base>-<effort>" entries just duplicate what the selector covers.
-// Order is preserved; entries without a matching base are kept as-is.
-func DedupeEffortVariants(ids []string) []string {
-	have := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		have[id] = true
-	}
-	out := make([]string, 0, len(ids))
-	for _, id := range ids {
-		drop := false
-		for _, suffix := range knownEffortSuffixes {
-			if strings.HasSuffix(id, "-"+suffix) && have[strings.TrimSuffix(id, "-"+suffix)] {
-				drop = true
-				break
-			}
-		}
-		if !drop {
-			out = append(out, id)
-		}
-	}
-	return out
-}
 
 // DedupeEffortVariantsForProvider removes effort-suffixed aliases only when
 // the suffix is an explicitly supported reasoning effort for the provider/model

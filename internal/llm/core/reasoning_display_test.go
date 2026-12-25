@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestReasoningForDisplay(t *testing.T) {
@@ -34,13 +36,9 @@ func TestReasoningDisplayRoundTripAndClone(t *testing.T) {
 		Content: "burst", SummaryParts: []string{"burst"}, Kind: ReasoningKindSummary, SummaryTitle: "title",
 	}, ReasoningReplayOnly: true, ReasoningContent: "aggregate", ReasoningEncryptedContent: "secret"}
 	raw, err := json.Marshal(original)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var restored Part
-	if err := json.Unmarshal(raw, &restored); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &restored))
 	if !reflect.DeepEqual(restored, original) {
 		t.Fatalf("round trip = %#v, want %#v", restored, original)
 	}

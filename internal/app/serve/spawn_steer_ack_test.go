@@ -6,6 +6,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -42,9 +43,7 @@ func TestSteerAgentAcknowledgedFiresOnCommit(t *testing.T) {
 			})
 			mu.Lock()
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		mu.Lock()
 		if !steered || acked != 1 || (disposition != tools.InterventionQueued && disposition != tools.InterventionConsumed) {
 			t.Fatalf("observer=%v: steered=%v acked=%d disposition=%q result=%+v", observer, steered, acked, disposition, result)

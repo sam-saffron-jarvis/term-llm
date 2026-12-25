@@ -71,10 +71,6 @@ func validateAgyBinUsageFlags(cmd interface{ Flags() *pflag.FlagSet }) error {
 	return nil
 }
 
-func runAgyBinUsage(parent context.Context, out io.Writer, jsonOutput bool) error {
-	return runAgyBinUsageFor(parent, nil, proxyclient.AgyNativeKind, out, jsonOutput)
-}
-
 func runAgyBinUsageFor(parent context.Context, cfg *config.Config, providerName string, out io.Writer, jsonOutput bool) error {
 	handle := func(raw json.RawMessage, report agyBinUsageReport, source string) error {
 		if jsonOutput {
@@ -91,12 +87,6 @@ func runAgyBinUsageFor(parent context.Context, cfg *config.Config, providerName 
 		return withAgyBinUsageWithConfig(parent, cfg, providerName, handle)
 	}
 	return withAgyBinUsageFor(parent, providerName, handle)
-}
-
-// withAgyBinUsage fetches agy's quota data and passes it to handle. One
-// redaction scope keeps the proxy token out of every error, including handle's.
-func withAgyBinUsage(parent context.Context, handle func(raw json.RawMessage, report agyBinUsageReport, source string) error) error {
-	return withAgyBinUsageFor(parent, proxyclient.AgyNativeKind, handle)
 }
 
 func withAgyBinUsageFor(parent context.Context, providerName string, handle func(raw json.RawMessage, report agyBinUsageReport, source string) error) error {
@@ -184,10 +174,6 @@ func parseAgyBinUsageOutput(output []byte) (json.RawMessage, agyBinUsageReport, 
 	}
 	raw := append(json.RawMessage(nil), envelope.Command.Data...)
 	return raw, report, nil
-}
-
-func writeAgyBinUsageWithOptions(out io.Writer, report agyBinUsageReport, now time.Time, opts providerusage.FormatOptions) error {
-	return writeAgyBinUsageWithSource(out, report, now, opts, "Live from agy")
 }
 
 func writeAgyBinUsageWithSource(out io.Writer, report agyBinUsageReport, now time.Time, opts providerusage.FormatOptions, source string) error {

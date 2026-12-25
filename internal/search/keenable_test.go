@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func newKeenableTestServer(t *testing.T, check func(r *http.Request, body keenableRequest)) *httptest.Server {
@@ -24,9 +25,7 @@ func newKeenableTestServer(t *testing.T, check func(r *http.Request, body keenab
 			t.Fatalf("Content-Type = %q, want application/json", got)
 		}
 		var body keenableRequest
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Fatalf("decode body: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&body), "decode body")
 		check(r, body)
 		fmt.Fprint(w, `{"query":"hello","mode":"pro","results":[{"title":"Result 1","url":"https://example.com/1","snippet":"Snippet 1"},{"title":"No URL","url":"","snippet":"dropped"},{"title":"Result 2","url":"https://example.com/2","snippet":"Snippet 2"}]}`)
 	}))
@@ -51,9 +50,7 @@ func TestKeenableSearcherKeyless(t *testing.T) {
 	searcher.client.Transport = recordingRewriteTransport{base: ts.Client().Transport, target: ts.URL, gotURL: &gotURL}
 
 	results, err := searcher.Search(context.Background(), "hello", 2)
-	if err != nil {
-		t.Fatalf("Search error = %v", err)
-	}
+	must.NoErr(t, err, "Search error")
 	if gotURL != keenablePublicURL {
 		t.Fatalf("url = %q, want %q", gotURL, keenablePublicURL)
 	}
@@ -83,9 +80,7 @@ func TestKeenableSearcherKeyed(t *testing.T) {
 	searcher := NewKeenableSearcher(" test-key ", ts.Client())
 	searcher.client.Transport = recordingRewriteTransport{base: ts.Client().Transport, target: ts.URL, gotURL: &gotURL}
 
-	if _, err := searcher.Search(context.Background(), "hello", 50); err != nil {
-		t.Fatalf("Search error = %v", err)
-	}
+	must.NoErr(t, must.ErrOf(searcher.Search(context.Background(), "hello", 50)), "Search error")
 	if gotURL != keenableKeyedURL {
 		t.Fatalf("url = %q, want %q", gotURL, keenableKeyedURL)
 	}
@@ -117,13 +112,9 @@ func TestKeenableFactoryNeedsNoKey(t *testing.T) {
 	t.Setenv("KEENABLE_API_KEY", "")
 	cfg := &config.Config{}
 	cfg.Search.Provider = "keenable"
-	if err := Available(cfg); err != nil {
-		t.Fatalf("Available() = %v, want nil", err)
-	}
+	must.NoErr(t, Available(cfg), "Available()")
 	s, err := NewSearcher(cfg)
-	if err != nil {
-		t.Fatalf("NewSearcher() = %v", err)
-	}
+	must.NoErr(t, err, "NewSearcher()")
 	if _, ok := s.(*KeenableSearcher); !ok {
 		t.Fatalf("NewSearcher() = %T, want *KeenableSearcher", s)
 	}
@@ -142,9 +133,7 @@ func TestKeenableFactoryCredentials(t *testing.T) {
 			cfg.Search.Provider = "keenable"
 			cfg.Search.Keenable.APIKey = tc.configured
 			s, err := NewSearcher(cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if got := s.(*KeenableSearcher).apiKey; got != tc.want {
 				t.Fatalf("apiKey = %q, want %q", got, tc.want)
 			}
@@ -156,9 +145,7 @@ func TestKeenableFactoryCredentialError(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Search.Provider = "keenable"
 	cfg.Search.Keenable.APIKey = "file://" + t.TempDir() + "/missing-key"
-	if err := Available(cfg); err != nil {
-		t.Fatalf("Available must not resolve credentials: %v", err)
-	}
+	must.NoErr(t, Available(cfg), "Available must not resolve credentials")
 	if _, err := NewSearcher(cfg); err == nil || !strings.Contains(err.Error(), "search.keenable.api_key") {
 		t.Fatalf("NewSearcher error = %v, want credential resolution error", err)
 	}
@@ -175,9 +162,7 @@ func TestKeenableSearcherLive(t *testing.T) {
 	if errors.As(err, &statusErr) {
 		t.Fatalf("status error: %v", err)
 	}
-	if err != nil {
-		t.Fatalf("Search error = %v", err)
-	}
+	must.NoErr(t, err, "Search error")
 	if len(results) == 0 || !strings.HasPrefix(results[0].URL, "http") {
 		t.Fatalf("results = %+v", results)
 	}

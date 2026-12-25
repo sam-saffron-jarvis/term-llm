@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSearchTextQueryFiltersByDaysAndReturnsMatches(t *testing.T) {
@@ -21,9 +23,7 @@ func TestSearchTextQueryFiltersByDaysAndReturnsMatches(t *testing.T) {
 	})
 
 	results, err := Search(dir, SearchOptions{Query: "needle", Days: 1})
-	if err != nil {
-		t.Fatalf("Search: %v", err)
-	}
+	must.NoErr(t, err, "Search")
 	if len(results) != 1 {
 		t.Fatalf("got %d results, want 1: %#v", len(results), results)
 	}
@@ -49,9 +49,7 @@ func TestSearchTextQueryHandlesLargeLogLine(t *testing.T) {
 	})
 
 	results, err := Search(dir, SearchOptions{Query: "needle", Days: 1})
-	if err != nil {
-		t.Fatalf("Search: %v", err)
-	}
+	must.NoErr(t, err, "Search")
 	if len(results) != 1 {
 		t.Fatalf("got %d results, want 1: %#v", len(results), results)
 	}
@@ -97,9 +95,7 @@ func writeDebugSearchFixture(tb testing.TB, dir, sessionID string, start time.Ti
 	tb.Helper()
 	path := filepath.Join(dir, sessionID+".jsonl")
 	f, err := os.Create(path)
-	if err != nil {
-		tb.Fatalf("create fixture: %v", err)
-	}
+	must.NoErr(tb, err, "create fixture")
 	defer f.Close()
 
 	fmt.Fprintf(f, `{"timestamp":%q,"session_id":%q,"type":"session_start","command":"term-llm","args":[],"cwd":"/tmp"}`+"\n", start.Format(time.RFC3339Nano), sessionID)

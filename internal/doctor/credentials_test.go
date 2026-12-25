@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCredentialsCheckMissing(t *testing.T) {
@@ -75,14 +76,10 @@ func TestCredentialsCheckPermissionFix(t *testing.T) {
 	if finding.Fix == nil {
 		t.Fatal("permission finding has no fix")
 	}
-	if err := finding.Fix(context.Background()); err != nil {
-		t.Fatalf("fix permissions: %v", err)
-	}
+	must.NoErr(t, finding.Fix(context.Background()), "fix permissions")
 
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatalf("stat credential file: %v", err)
-	}
+	must.NoErr(t, err, "stat credential file")
 	if got := info.Mode().Perm(); got != 0o600 {
 		t.Fatalf("credential mode = %04o, want 0600", got)
 	}
@@ -161,21 +158,13 @@ func TestCredentialsCheckExpiry(t *testing.T) {
 func writeCredFile(t *testing.T, root, name string, contents any, mode os.FileMode) string {
 	t.Helper()
 	dir := filepath.Join(root, "term-llm")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatalf("create credential directory: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o700), "create credential directory")
 	data, err := json.Marshal(contents)
-	if err != nil {
-		t.Fatalf("marshal credentials: %v", err)
-	}
+	must.NoErr(t, err, "marshal credentials")
 	path := filepath.Join(dir, name)
-	if err := os.WriteFile(path, data, mode); err != nil {
-		t.Fatalf("write credential file: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(path, data, mode), "write credential file")
 	// A restrictive umask may alter creation permissions, so set the test mode explicitly.
-	if err := os.Chmod(path, mode); err != nil {
-		t.Fatalf("chmod credential file: %v", err)
-	}
+	must.NoErr(t, os.Chmod(path, mode), "chmod credential file")
 	return path
 }
 

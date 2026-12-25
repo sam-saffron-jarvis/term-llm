@@ -9,21 +9,18 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCreateBranchSupportsPreProjectSchema(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db.SetMaxOpenConns(1)
 	preProjectSchema := strings.Replace(schema, "    project_id TEXT,\n", "", 1)
 	if preProjectSchema == schema {
 		t.Fatal("project_id column not found in schema fixture")
 	}
-	if _, err := db.Exec(preProjectSchema); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(preProjectSchema)))
 	store := &SQLiteStore{db: db, cfg: Config{Enabled: true}}
 	store.probeSessionColumns()
 	store.probeMessageColumns()
@@ -33,14 +30,10 @@ func TestCreateBranchSupportsPreProjectSchema(t *testing.T) {
 		t.Fatalf("pre-project capabilities: project=%v branches=%v", store.hasProjectID, store.hasSessionBranches)
 	}
 	source := &Session{ID: "pre-project-branch", Provider: "mock", Model: "mock", Status: StatusComplete}
-	if err := store.Create(context.Background(), source); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), source))
 	anchor := addBranchTestMessage(t, store, source.ID, core.UserText("branch before projects"))
 	result, err := store.CreateBranch(context.Background(), source.ID, CreateBranchOptions{AnchorMessageID: anchor.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if result.Session == nil || result.Session.ID == "" || result.Session.ProjectID != "" {
 		t.Fatalf("pre-project branch = %#v", result)
 	}
@@ -48,11 +41,7 @@ func TestCreateBranchSupportsPreProjectSchema(t *testing.T) {
 
 func newBranchTestStore(t *testing.T) (*SQLiteStore, *Session) {
 	t.Helper()
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := openTestStore(t, ":memory:")
 	sess := &Session{
 		ID: "branch-source", Provider: "Mock", ProviderKey: "mock", Model: "model-a",
 		ReasoningEffort: "high", ReasoningMode: "pro", Mode: ModeChat,
@@ -60,18 +49,14 @@ func newBranchTestStore(t *testing.T) (*SQLiteStore, *Session) {
 		CWD: "/tmp/project", WorktreeDir: "/tmp/project-wt", ProjectID: "prj_branch", Search: true,
 		Tools: "read_file,shell", MCP: "playwright",
 	}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess))
 	return store, sess
 }
 
 func addBranchTestMessage(t *testing.T, store *SQLiteStore, sessionID string, msg core.Message) Message {
 	t.Helper()
 	stored := NewMessage(sessionID, msg, -1)
-	if err := store.AddMessage(context.Background(), sessionID, stored); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(context.Background(), sessionID, stored))
 	return *stored
 }
 
@@ -110,17 +95,13 @@ func TestCreateBranchCopiesPrefixAndClearsStreamIdentity(t *testing.T) {
 	_ = addBranchTestMessage(t, store, source.ID, core.UserText("uncopied suffix"))
 
 	state, err := store.TranscriptMutationState(ctx, source.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result, err := store.CreateBranch(ctx, source.ID, CreateBranchOptions{
 		AnchorMessageID: second.ID,
 		ExpectedState:   &state,
 		IdempotencyKey:  "copy-prefix",
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if result.Session == nil || result.Session.ID == source.ID {
 		t.Fatalf("unexpected branch result: %#v", result)
 	}
@@ -136,9 +117,7 @@ func TestCreateBranchCopiesPrefixAndClearsStreamIdentity(t *testing.T) {
 	}
 
 	messages, err := store.GetMessages(ctx, child.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(messages) != 2 || messages[0].TextContent != "original prompt" || messages[1].TextContent != "answer" {
 		t.Fatalf("copied messages = %#v", messages)
 	}
@@ -165,13 +144,9 @@ func TestCreateBranchEmptyIdempotentAndRevisionConflict(t *testing.T) {
 	}
 	sourceMessage := addBranchTestMessage(t, store, source.ID, core.UserText("source"))
 	state, err := store.TranscriptMutationState(ctx, source.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result, err := store.CreateBranch(ctx, source.ID, CreateBranchOptions{ExpectedState: &state, IdempotencyKey: "empty"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	messages, _ := store.GetMessages(ctx, result.Session.ID, 0, 0)
 	if len(messages) != 0 || result.AnchorMessageID != 0 {
 		t.Fatalf("empty branch copied messages: %#v", messages)
@@ -203,13 +178,9 @@ func TestCreateBranchIdempotentReplayPrecedesOptimisticRevisionChecks(t *testing
 	store, source := newBranchTestStore(t)
 	anchor := addBranchTestMessage(t, store, source.ID, core.UserText("anchor"))
 	state, err := store.TranscriptMutationState(ctx, source.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	created, err := store.CreateBranch(ctx, source.ID, CreateBranchOptions{AnchorMessageID: anchor.ID, ExpectedState: &state, IdempotencyKey: "stable-replay"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_ = addBranchTestMessage(t, store, source.ID, core.AssistantText("later mutation"))
 
 	replay, err := store.CreateBranch(ctx, source.ID, CreateBranchOptions{AnchorMessageID: anchor.ID, ExpectedState: &state, IdempotencyKey: "stable-replay"})
@@ -223,18 +194,10 @@ func TestCreateBranchCompactionProviderRedoAndOrphanTree(t *testing.T) {
 	store, source := newBranchTestStore(t)
 	pre := addBranchTestMessage(t, store, source.ID, core.UserText("before compaction"))
 	post := addBranchTestMessage(t, store, source.ID, core.AssistantText("after compaction"))
-	if _, err := store.db.Exec(`UPDATE sessions SET compaction_seq = ?, compaction_count = 2 WHERE id = ?`, post.Sequence, source.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.db.Exec(`UPDATE messages SET compaction_tail = TRUE WHERE id = ?`, pre.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SaveProviderState(ctx, source.ID, "mock", []byte(`{"opaque":true}`)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.db.Exec(`INSERT INTO session_redo(session_id, stack_pos, suffix, metadata) VALUES (?, 0, '[]', '{}')`, source.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.Exec(`UPDATE sessions SET compaction_seq = ?, compaction_count = 2 WHERE id = ?`, post.Sequence, source.ID)))
+	must.NoErr(t, must.ErrOf(store.db.Exec(`UPDATE messages SET compaction_tail = TRUE WHERE id = ?`, pre.ID)))
+	must.NoErr(t, store.SaveProviderState(ctx, source.ID, "mock", []byte(`{"opaque":true}`)))
+	must.NoErr(t, must.ErrOf(store.db.Exec(`INSERT INTO session_redo(session_id, stack_pos, suffix, metadata) VALUES (?, 0, '[]', '{}')`, source.ID)))
 
 	_, err := store.CreateBranch(ctx, source.ID, CreateBranchOptions{AnchorMessageID: pre.ID, IdempotencyKey: "pre"})
 	if !errors.Is(err, ErrNotFound) {
@@ -242,9 +205,7 @@ func TestCreateBranchCompactionProviderRedoAndOrphanTree(t *testing.T) {
 	}
 
 	after, err := store.CreateBranch(ctx, source.ID, CreateBranchOptions{AnchorMessageID: post.ID, IdempotencyKey: "post"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if after.Session.CompactionSeq != post.Sequence || after.Session.CompactionCount != 2 {
 		t.Fatalf("post-boundary branch compaction = %d/%d", after.Session.CompactionSeq, after.Session.CompactionCount)
 	}
@@ -261,9 +222,7 @@ func TestCreateBranchCompactionProviderRedoAndOrphanTree(t *testing.T) {
 	if err != nil || len(tree.Nodes) != 2 || tree.PathCount != 2 || tree.RootSessionID != source.ID {
 		t.Fatalf("tree before parent delete = %#v, %v", tree, err)
 	}
-	if err := store.Delete(ctx, source.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Delete(ctx, source.ID))
 	orphan, err := store.GetBranchTree(ctx, after.Session.ID)
 	if err != nil || len(orphan.Nodes) != 1 || orphan.RootSessionID != after.Session.ID {
 		t.Fatalf("orphan tree = %#v, %v", orphan, err)
@@ -283,9 +242,7 @@ func TestCreateBranchAfterTwoCompactionsCopiesVisiblePreBoundaryPrefixOnce(t *te
 	firstRetainedUser.CompactionTail = true
 	firstRetainedAssistant := *NewMessage(source.ID, core.AssistantText("original answer"), -1)
 	firstRetainedAssistant.CompactionTail = true
-	if err := store.CompactMessages(ctx, source.ID, []Message{firstSummary, firstAck, firstRetainedUser, firstRetainedAssistant}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CompactMessages(ctx, source.ID, []Message{firstSummary, firstAck, firstRetainedUser, firstRetainedAssistant}))
 
 	laterUser := addBranchTestMessage(t, store, source.ID, core.UserText("later question"))
 	laterAssistant := addBranchTestMessage(t, store, source.ID, core.AssistantText("later answer"))
@@ -296,29 +253,21 @@ func TestCreateBranchAfterTwoCompactionsCopiesVisiblePreBoundaryPrefixOnce(t *te
 	secondRetainedUser.CompactionTail = true
 	secondRetainedAssistant := *NewMessage(source.ID, core.AssistantText("later answer"), -1)
 	secondRetainedAssistant.CompactionTail = true
-	if err := store.CompactMessages(ctx, source.ID, []Message{secondSummary, secondAck, secondRetainedUser, secondRetainedAssistant}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CompactMessages(ctx, source.ID, []Message{secondSummary, secondAck, secondRetainedUser, secondRetainedAssistant}))
 
 	refreshed, err := store.Get(ctx, source.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if refreshed.CompactionCount != 2 || laterAssistant.Sequence >= refreshed.CompactionSeq {
 		t.Fatalf("fixture compaction boundary/count = %d/%d, anchor sequence=%d", refreshed.CompactionSeq, refreshed.CompactionCount, laterAssistant.Sequence)
 	}
 
 	result, err := store.CreateBranch(ctx, source.ID, CreateBranchOptions{AnchorMessageID: laterAssistant.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if result.Session.CompactionSeq != -1 || result.Session.CompactionCount != 0 {
 		t.Fatalf("pre-boundary child compaction = %d/%d", result.Session.CompactionSeq, result.Session.CompactionCount)
 	}
 	messages, err := store.GetMessages(ctx, result.Session.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := []string{"original question", "original answer", "later question", "later answer"}
 	if len(messages) != len(want) {
 		t.Fatalf("copied messages = %#v, want one visible prefix", messages)
@@ -375,13 +324,9 @@ func TestCreateBranchAtomicallyAppendsPathNoteAfterCopiedAnchor(t *testing.T) {
 			},
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	messages, err := store.GetMessages(ctx, result.Session.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(messages) != 2 || result.AnchorMessageID != messages[0].ID || messages[1].Sequence <= messages[0].Sequence {
 		t.Fatalf("child messages/anchor = %#v / %d", messages, result.AnchorMessageID)
 	}
@@ -430,9 +375,7 @@ func TestMessagesAfterBranchAnchorFiltersPersistenceArtifactsButRetainsPathNotes
 		{ID: 7, Role: core.RoleTool, Sequence: 6, Parts: []core.Part{{Type: core.PartToolResult, ToolResult: &core.ToolResult{ID: "t", Content: "ok"}}}},
 	}
 	got, err := MessagesAfterBranchAnchor(messages, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(got) != 3 || got[0].Role != core.RoleDeveloper || got[1].Role != core.RoleAssistant || got[2].Role != core.RoleTool {
 		t.Fatalf("suffix = %#v", got)
 	}
@@ -455,13 +398,9 @@ func TestCreateBranchToolAnchorReturnsPriorVisibleAnchorWithoutOrphaning(t *test
 	visible := addBranchTestMessage(t, store, source.ID, core.AssistantText("working"))
 	tool := addBranchTestMessage(t, store, source.ID, core.ToolResultMessage("call-1", "shell", "ok", nil))
 	result, err := store.CreateBranch(ctx, source.ID, CreateBranchOptions{AnchorMessageID: tool.ID, IdempotencyKey: "tool-anchor"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	messages, err := store.GetMessages(ctx, result.Session.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(messages) != 2 || messages[1].Role != core.RoleTool || result.AnchorMessageID != messages[0].ID || result.AnchorMessageID == visible.ID {
 		t.Fatalf("tool-anchor branch = result:%#v messages:%#v", result, messages)
 	}

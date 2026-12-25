@@ -3,7 +3,6 @@ package chat
 import (
 	"testing"
 
-	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/session"
@@ -40,7 +39,7 @@ func TestInsertHandoverMarker(t *testing.T) {
 			if got[index].Role != core.RoleEvent || got[index+1].Role != core.RoleUser || len(got) != len(messages)+1 {
 				t.Fatalf("handover messages = %+v", got)
 			}
-			if len(llm.FilterConversationMessages(got)) != len(messages) {
+			if len(core.FilterConversationMessages(got)) != len(messages) {
 				t.Fatal("event entered provider history")
 			}
 		})

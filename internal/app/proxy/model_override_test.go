@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func modelRoute(upstream, model string) Route {
@@ -33,8 +35,7 @@ func TestRouteModelReplacesOrFillsInTheClientModel(t *testing.T) {
 		if encoding != "" {
 			req.Header.Set("Content-Encoding", encoding)
 		}
-		w := httptest.NewRecorder()
-		s.ServeHTTP(w, req)
+		w := webtest.Serve(s.ServeHTTP, req)
 		return w.Code
 	}
 
@@ -74,8 +75,7 @@ func TestRouteModelReplacesOrFillsInTheClientModel(t *testing.T) {
 	req.ContentLength = -1
 	req.Header.Set(r.CallerAuth.Header, r.CallerAuth.Prefix+token)
 	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	s.ServeHTTP(w, req)
+	w := webtest.Serve(s.ServeHTTP, req)
 	if w.Code != http.StatusRequestEntityTooLarge {
 		t.Errorf("oversized chunked body: got %d", w.Code)
 	}
@@ -108,8 +108,7 @@ func TestRouteModelChangeKeepsClientApproval(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/typesafe/v1/systemone", strings.NewReader(`{"model":"mine"}`))
 		req.Header.Set(r.CallerAuth.Header, r.CallerAuth.Prefix+token)
 		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		s.ServeHTTP(w, req)
+		w := webtest.Serve(s.ServeHTTP, req)
 		if w.Code != 200 || body != tc.want {
 			t.Fatalf("model %q: status %d, upstream got %q", tc.model, w.Code, body)
 		}

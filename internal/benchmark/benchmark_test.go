@@ -15,6 +15,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type fakeClock struct {
@@ -360,9 +361,7 @@ func TestRunnerManagedQuickTargetsGeneratedPayloadNotProviderTotal(t *testing.T)
 	opts := baseOptions()
 	opts.Scenarios = []Scenario{{InputTokens: 2_000, OutputTokens: 8, Workload: "decode"}}
 	records, err := (Runner{Clock: clock}).RunTarget(context.Background(), target, opts)
-	if err != nil {
-		t.Fatalf("managed quick benchmark failed on provider overhead: %v", err)
-	}
+	must.NoErr(t, err, "managed quick benchmark failed on provider overhead")
 	if len(records) != 1 || len(provider.requests) != 1 {
 		t.Fatalf("managed quick performed calibration requests: records=%d requests=%d", len(records), len(provider.requests))
 	}
@@ -485,9 +484,7 @@ func TestRunnerRetriesCacheContaminationOnceWithFreshPayload(t *testing.T) {
 	opts := baseOptions()
 	opts.Scenarios = []Scenario{{InputTokens: 100, OutputTokens: 3, Workload: "prefill"}}
 	records, err := (Runner{Clock: clock}).RunTarget(context.Background(), targetFor(provider, true), opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(records) != 4 || records[2].Attempt != 1 || records[3].Attempt != 2 {
 		t.Fatalf("records = %#v", records)
 	}
@@ -505,9 +502,7 @@ func TestRunnerRetriesCacheContaminationOnceWithFreshPayload(t *testing.T) {
 
 func TestDefaultBalancedProfileSupportsPrefillEstimate(t *testing.T) {
 	scenarios, runs, warmups, err := DefaultProfile("balanced")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if runs != 3 || warmups != 1 || len(scenarios) != 4 {
 		t.Fatalf("balanced profile = scenarios=%v runs=%d warmups=%d", scenarios, runs, warmups)
 	}
@@ -610,9 +605,7 @@ func TestWarmupsExcludedAndJSONHasNullMetricsWithoutPayload(t *testing.T) {
 	}
 	records[1].PayloadSHA256 = strings.Repeat("a", 64)
 	encoded, err := json.Marshal(records[1])
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	text := string(encoded)
 	if strings.Contains(text, "benchmark-id") || strings.Contains(text, "authorization") {
 		t.Fatalf("JSON leaked prompt or secret-shaped field: %s", text)
@@ -845,9 +838,7 @@ func TestReportRecordsAssumedContextLimitAndProminentWarning(t *testing.T) {
 		t.Fatalf("limitations = %v", report.Limitations)
 	}
 	encoded, err := json.Marshal(report)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Count(string(encoded), `"assumed_context_limit":128000`) < 2 {
 		t.Fatalf("JSON does not record benchmark and target assumed limits: %s", encoded)
 	}

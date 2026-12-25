@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestVeniceStreamUsageRequest(t *testing.T) {
@@ -65,9 +67,7 @@ func TestVeniceStreamUsageRequest(t *testing.T) {
 				provider.SetNoStreamOptions(true)
 			}
 			stream, err := provider.Stream(context.Background(), Request{Messages: []Message{UserText("hello")}})
-			if err != nil {
-				t.Fatalf("Stream: %v", err)
-			}
+			must.NoErr(t, err, "Stream")
 			defer stream.Close()
 
 			var gotUsage *Usage
@@ -78,9 +78,7 @@ func TestVeniceStreamUsageRequest(t *testing.T) {
 				if err == io.EOF {
 					break
 				}
-				if err != nil {
-					t.Fatalf("Recv: %v", err)
-				}
+				must.NoErr(t, err, "Recv")
 				switch event.Type {
 				case EventTextDelta:
 					text += event.Text

@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/term-llm/term-llm/internal/contain"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type containFakeRunner struct {
@@ -45,9 +46,7 @@ func executeRootForContainTestWithInput(t *testing.T, input string, args ...stri
 
 func TestContainCommandExists(t *testing.T) {
 	cmd, _, err := rootCmd.Find([]string{"contain"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cmd == nil || cmd.Name() != "contain" {
 		t.Fatalf("contain command not found: %#v", cmd)
 	}
@@ -66,9 +65,7 @@ func TestContainNewMissingNameError(t *testing.T) {
 func TestContainNewCreatesFiles(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	containNewTemplate = "basic"
-	if err := containNewCmd.Flags().Set("template", "basic"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, containNewCmd.Flags().Set("template", "basic"))
 	stdout, stderr, err := executeRootForContainTest(t, "contain", "new", "cmdbox")
 	if err != nil {
 		t.Fatalf("contain new error = %v stderr=%s", err, stderr)
@@ -77,20 +74,14 @@ func TestContainNewCreatesFiles(t *testing.T) {
 		t.Fatalf("stdout = %q", stdout)
 	}
 	path, err := contain.ComposePath("cmdbox")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(path); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(os.Stat(path)))
 }
 
 func TestContainNewDefaultTemplateIsAgent(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	containNewTemplate = "agent"
-	if err := containNewCmd.Flags().Set("template", "agent"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, containNewCmd.Flags().Set("template", "agent"))
 	stdout, stderr, err := executeRootForContainTest(t, "contain", "new", "defaultagent", "--no-input", "--set", "provider=skip", "--set", "web_port=8282")
 	if err != nil {
 		t.Fatalf("contain new default agent error = %v stderr=%s", err, stderr)
@@ -99,17 +90,11 @@ func TestContainNewDefaultTemplateIsAgent(t *testing.T) {
 		t.Fatalf("stdout missing default agent web UI info/token: %q", stdout)
 	}
 	composePath, err := contain.ComposePath("defaultagent")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	compose, err := os.ReadFile(composePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	hash, err := contain.AgentImageHash()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(compose), "term-llm-agent:${AGENT_DISTRO:-arch}-defaultagent-"+hash) {
 		t.Fatalf("default template did not render agent compose with image hash %q: %s", hash, compose)
 	}
@@ -117,9 +102,7 @@ func TestContainNewDefaultTemplateIsAgent(t *testing.T) {
 
 func TestContainNewStartPromptDefaultYesStartsWorkspace(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if _, err := contain.CreateWorkspace("promptbox", contain.CreateOptions{Template: "basic", CWD: t.TempDir()}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(contain.CreateWorkspace("promptbox", contain.CreateOptions{Template: "basic", CWD: t.TempDir()})))
 
 	oldRunner := containRunner
 	oldIsTerminal := containInputIsTerminal
@@ -175,9 +158,7 @@ func TestContainNewStartPromptNoSkipsStart(t *testing.T) {
 	cmd.SetOut(&stdout)
 
 	started, err := promptAndMaybeStartContainWorkspace(cmd, "promptbox")
-	if err != nil {
-		t.Fatalf("promptAndMaybeStartContainWorkspace error = %v", err)
-	}
+	must.NoErr(t, err, "promptAndMaybeStartContainWorkspace error")
 	if started {
 		t.Fatal("expected n answer to skip start")
 	}
@@ -191,12 +172,8 @@ func TestContainNewStartPromptNoSkipsStart(t *testing.T) {
 
 func TestContainWorkspaceNameCompletion(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if _, err := contain.CreateWorkspace("alpha", contain.CreateOptions{Template: "basic", CWD: t.TempDir()}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := contain.CreateWorkspace("beta", contain.CreateOptions{Template: "basic", CWD: t.TempDir()}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(contain.CreateWorkspace("alpha", contain.CreateOptions{Template: "basic", CWD: t.TempDir()})))
+	must.NoErr(t, must.ErrOf(contain.CreateWorkspace("beta", contain.CreateOptions{Template: "basic", CWD: t.TempDir()})))
 	comps, directive := containWorkspaceNameCompletion(containStartCmd, nil, "a")
 	if directive != cobra.ShellCompDirectiveNoFileComp {
 		t.Fatalf("directive = %v", directive)
@@ -227,9 +204,7 @@ func TestContainTemplateFlagCompletion(t *testing.T) {
 func TestContainShellUserFlag(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	clearContainShellUserFlagForTest(t)
-	if _, err := contain.CreateWorkspace("userbox", contain.CreateOptions{Template: "basic", CWD: t.TempDir()}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(contain.CreateWorkspace("userbox", contain.CreateOptions{Template: "basic", CWD: t.TempDir()})))
 
 	oldRunner := containRunner
 	r := &containFakeRunner{}
@@ -253,9 +228,7 @@ func clearContainShellUserFlagForTest(t *testing.T) {
 	t.Helper()
 	reset := func() {
 		containShellUser = ""
-		if err := containShellCmd.Flags().Set("user", ""); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, containShellCmd.Flags().Set("user", ""))
 	}
 	reset()
 	t.Cleanup(reset)
@@ -274,9 +247,7 @@ func TestContainTemplatesCommand(t *testing.T) {
 func TestContainNewAgentTemplate(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	containNewTemplate = "basic"
-	if err := containNewCmd.Flags().Set("template", "basic"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, containNewCmd.Flags().Set("template", "basic"))
 	stdout, stderr, err := executeRootForContainTest(t, "contain", "new", "agentbox", "--template", "agent", "--no-input", "--set", "provider=skip", "--set", "web_port=8181")
 	if err != nil {
 		t.Fatalf("contain new --template agent error = %v stderr=%s", err, stderr)
@@ -285,34 +256,23 @@ func TestContainNewAgentTemplate(t *testing.T) {
 		t.Fatalf("stdout missing web UI info/token: %q", stdout)
 	}
 	composePath, err := contain.ComposePath("agentbox")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	compose, err := os.ReadFile(composePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	hash, err := contain.AgentImageHash()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(compose), "term-llm-agent:${AGENT_DISTRO:-arch}-agentbox-"+hash) {
 		t.Fatalf("compose missing agent image tag with hash %q:\n%s", hash, compose)
 	}
 	envData, err := os.ReadFile(filepath.Join(filepath.Dir(composePath), ".env"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(envData), "WEB_PORT=8181") || strings.Contains(string(envData), "{{") {
 		t.Fatalf("env = %s", envData)
 	}
-	imageDockerfile, err := contain.AgentImageDockerfilePath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(imageDockerfile); err != nil {
-		t.Fatalf("agent image was not synced: %v", err)
-	}
+	agentDir, err := contain.ImageDir("agent")
+	must.NoErr(t, err)
+	imageDockerfile := filepath.Join(agentDir, "Dockerfile")
+	must.NoErr(t, must.ErrOf(os.Stat(imageDockerfile)), "agent image was not synced")
 }
 
 func TestContainNewExternalFileAndDir(t *testing.T) {
@@ -325,9 +285,7 @@ func TestContainNewExternalFileAndDir(t *testing.T) {
 			name: "file",
 			makeTmpl: func(t *testing.T) string {
 				path := filepath.Join(t.TempDir(), "compose-template.yaml")
-				if err := os.WriteFile(path, []byte("services:\n  app:\n    image: alpine\n"), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(path, []byte("services:\n  app:\n    image: alpine\n"), 0o644))
 				return path
 			},
 			workspace: "filebox",
@@ -336,9 +294,7 @@ func TestContainNewExternalFileAndDir(t *testing.T) {
 			name: "dir",
 			makeTmpl: func(t *testing.T) string {
 				dir := t.TempDir()
-				if err := os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte("services:\n  app:\n    image: alpine\n"), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte("services:\n  app:\n    image: alpine\n"), 0o644))
 				return dir
 			},
 			workspace: "dirbox",
@@ -348,20 +304,14 @@ func TestContainNewExternalFileAndDir(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			tmpl := tc.makeTmpl(t)
 			containNewTemplate = "basic"
-			if err := containNewCmd.Flags().Set("template", "basic"); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, containNewCmd.Flags().Set("template", "basic"))
 			_, stderr, err := executeRootForContainTest(t, "contain", "new", tc.workspace, "--template", tmpl)
 			if err != nil {
 				t.Fatalf("contain new error = %v stderr=%s", err, stderr)
 			}
 			path, err := contain.ComposePath(tc.workspace)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := os.Stat(path); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
+			must.NoErr(t, must.ErrOf(os.Stat(path)))
 		})
 	}
 }
@@ -369,12 +319,8 @@ func TestContainNewExternalFileAndDir(t *testing.T) {
 func TestContainExecResolvesRecipeAndAllowsRawOverride(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	dir, err := contain.ContainerDir("recipebox")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(dir, 0o755))
 	composePath := filepath.Join(dir, "compose.yaml")
 	compose := `x-term-llm:
   default_service: app
@@ -393,9 +339,7 @@ services:
     labels:
       org.term-llm.contain.user: agent
 `
-	if err := os.WriteFile(composePath, []byte(compose), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(composePath, []byte(compose), 0o644))
 
 	old := containRunner
 	r := &containFakeRunner{output: []byte("\n")}
@@ -422,12 +366,8 @@ services:
 func TestContainExecRecipeCompletion(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	dir, err := contain.ContainerDir("anton")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(dir, 0o755))
 	compose := `x-term-llm:
   default_service: app
   exec_recipes:
@@ -440,9 +380,7 @@ services:
   app:
     image: alpine
 `
-	if err := os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte(compose), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte(compose), 0o644))
 
 	comps, directive := containExecArgCompletion(containExecCmd, []string{"anton"}, "a")
 	if directive != cobra.ShellCompDirectiveNoFileComp {
@@ -456,9 +394,7 @@ services:
 
 func TestContainExecFirstArgCompletesWorkspaces(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if _, err := contain.CreateWorkspace("anton", contain.CreateOptions{Template: "basic", CWD: t.TempDir()}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(contain.CreateWorkspace("anton", contain.CreateOptions{Template: "basic", CWD: t.TempDir()})))
 	comps, directive := containExecArgCompletion(containExecCmd, nil, "an")
 	if directive != cobra.ShellCompDirectiveNoFileComp {
 		t.Fatalf("directive = %v", directive)
@@ -481,9 +417,7 @@ func TestContainExecRecipeCompletionStopsAfterRecipe(t *testing.T) {
 func TestContainNewAgentPrintsNextStepsLastWithWebUI(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	containNewTemplate = "agent"
-	if err := containNewCmd.Flags().Set("template", "agent"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, containNewCmd.Flags().Set("template", "agent"))
 	stdout, stderr, err := executeRootForContainTest(t, "contain", "new", "tipbox", "--no-input", "--set", "provider=skip", "--set", "web_port=8383")
 	if err != nil {
 		t.Fatalf("contain new error = %v stderr=%s", err, stderr)
@@ -509,9 +443,7 @@ func TestContainNewAgentPrintsNextStepsLastWithWebUI(t *testing.T) {
 func TestContainNewChatGPTWithoutHostAuthAdvertisesSeedRecipe(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	containNewTemplate = "agent"
-	if err := containNewCmd.Flags().Set("template", "agent"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, containNewCmd.Flags().Set("template", "agent"))
 	stdout, stderr, err := executeRootForContainTest(t, "contain", "new", "noauthbox", "--no-input", "--set", "provider=chatgpt", "--set", "web_port=8484")
 	if err != nil {
 		t.Fatalf("contain new error = %v stderr=%s", err, stderr)
@@ -527,9 +459,7 @@ func TestContainNewChatGPTWithoutHostAuthAdvertisesSeedRecipe(t *testing.T) {
 func TestContainNewCopilotAdvertisesSeedRecipe(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	containNewTemplate = "agent"
-	if err := containNewCmd.Flags().Set("template", "agent"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, containNewCmd.Flags().Set("template", "agent"))
 	stdout, stderr, err := executeRootForContainTest(t, "contain", "new", "copilotbox", "--no-input", "--set", "provider=copilot", "--set", "web_port=8485")
 	if err != nil {
 		t.Fatalf("contain new error = %v stderr=%s", err, stderr)
@@ -542,9 +472,7 @@ func TestContainNewCopilotAdvertisesSeedRecipe(t *testing.T) {
 func TestContainImageSyncCommand(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	containImageSyncForce = false
-	if err := containImageSyncCmd.Flags().Set("force", "false"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, containImageSyncCmd.Flags().Set("force", "false"))
 	stdout, stderr, err := executeRootForContainTest(t, "contain", "image", "sync")
 	if err != nil {
 		t.Fatalf("contain image sync error = %v stderr=%s", err, stderr)
@@ -552,27 +480,18 @@ func TestContainImageSyncCommand(t *testing.T) {
 	if !strings.Contains(stdout, "Synced contain image \"agent\"") {
 		t.Fatalf("stdout = %q", stdout)
 	}
-	path, err := contain.AgentImageDockerfilePath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(path); err != nil {
-		t.Fatal(err)
-	}
+	agentDir, err := contain.ImageDir("agent")
+	must.NoErr(t, err)
+	path := filepath.Join(agentDir, "Dockerfile")
+	must.NoErr(t, must.ErrOf(os.Stat(path)))
 }
 
 func TestContainRmRequiresExactYES(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	dir, err := contain.ContainerDir("box")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte("services:\n  app:\n    image: alpine\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(dir, 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte("services:\n  app:\n    image: alpine\n"), 0o644))
 
 	old := containRunner
 	r := &containFakeRunner{output: []byte("\n")}
@@ -592,24 +511,16 @@ func TestContainRmRequiresExactYES(t *testing.T) {
 	if len(r.calls) != 0 {
 		t.Fatalf("runner was called despite failed confirmation: %#v", r.calls)
 	}
-	if _, err := os.Stat(dir); err != nil {
-		t.Fatalf("workspace dir should remain after failed confirmation: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(dir)), "workspace dir should remain after failed confirmation")
 }
 
 func TestContainRmRunsComposeDownAndDeletesWorkspace(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	dir, err := contain.ContainerDir("box")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(dir, 0o755))
 	composePath := filepath.Join(dir, "compose.yaml")
-	if err := os.WriteFile(composePath, []byte("services:\n  app:\n    image: alpine\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(composePath, []byte("services:\n  app:\n    image: alpine\n"), 0o644))
 
 	old := containRunner
 	r := &containFakeRunner{output: []byte("\n")}
@@ -637,15 +548,9 @@ func TestContainRmRunsComposeDownAndDeletesWorkspace(t *testing.T) {
 func TestContainDockerCommandsUseFakeRunner(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	dir, err := contain.ContainerDir("box")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte("services:\n  app:\n    image: alpine\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(dir, 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte("services:\n  app:\n    image: alpine\n"), 0o644))
 
 	old := containRunner
 	r := &containFakeRunner{output: []byte("\n")}

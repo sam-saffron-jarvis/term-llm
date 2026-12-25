@@ -1,11 +1,26 @@
 package chat
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/uploadstore"
 )
+
+const maxAttachmentSize = uploadstore.MaxAttachmentBytes
+
+// AttachFile reads a local attachment after the caller's approval checks.
+func AttachFile(path string) (*FileAttachment, error) {
+	path, err := ExpandUserPath(path)
+	if err != nil {
+		return nil, err
+	}
+	return uploadstore.ReadApprovedLocalAttachment(context.Background(), path)
+}
 
 func TestAttachFileExpandsTilde(t *testing.T) {
 	home := t.TempDir()
@@ -13,17 +28,11 @@ func TestAttachFileExpandsTilde(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 
 	path := filepath.Join(home, "tmp", "test.txt")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("mkdir fixture: %v", err)
-	}
-	if err := os.WriteFile(path, []byte("hello"), 0o600); err != nil {
-		t.Fatalf("write fixture: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o755), "mkdir fixture")
+	must.NoErr(t, os.WriteFile(path, []byte("hello"), 0o600), "write fixture")
 
 	att, err := AttachFile("~/tmp/test.txt")
-	if err != nil {
-		t.Fatalf("AttachFile() error = %v", err)
-	}
+	must.NoErr(t, err, "AttachFile() error")
 	if att.Path != path {
 		t.Fatalf("attachment path = %q, want %q", att.Path, path)
 	}
@@ -38,19 +47,13 @@ func TestExpandGlobExpandsTilde(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 
 	dir := filepath.Join(home, "tmp")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatalf("mkdir fixture: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o755), "mkdir fixture")
 	for _, name := range []string{"a.txt", "b.txt"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(name), 0o600); err != nil {
-			t.Fatalf("write fixture: %v", err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, name), []byte(name), 0o600), "write fixture")
 	}
 
 	paths, err := ExpandGlob("~/tmp/*.txt")
-	if err != nil {
-		t.Fatalf("ExpandGlob() error = %v", err)
-	}
+	must.NoErr(t, err, "ExpandGlob() error")
 	want := []string{filepath.Join(dir, "a.txt"), filepath.Join(dir, "b.txt")}
 	if strings.Join(paths, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("ExpandGlob() = %#v, want %#v", paths, want)
@@ -72,13 +75,9 @@ func TestApprovedDirsAddDirectoryCanonicalizesSymlink(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
 	realDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(realDir, "test.txt"), []byte("hi"), 0o600); err != nil {
-		t.Fatalf("write fixture: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(realDir, "test.txt"), []byte("hi"), 0o600), "write fixture")
 	otherDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(otherDir, "other.txt"), []byte("hi"), 0o600); err != nil {
-		t.Fatalf("write other fixture: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(otherDir, "other.txt"), []byte("hi"), 0o600), "write other fixture")
 
 	linkDir := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(realDir, linkDir); err != nil {
@@ -86,9 +85,7 @@ func TestApprovedDirsAddDirectoryCanonicalizesSymlink(t *testing.T) {
 	}
 
 	dirs := &ApprovedDirs{}
-	if err := dirs.AddDirectory(linkDir); err != nil {
-		t.Fatalf("AddDirectory() error = %v", err)
-	}
+	must.NoErr(t, dirs.AddDirectory(linkDir), "AddDirectory() error")
 	if len(dirs.Directories) != 1 {
 		t.Fatalf("approved dirs = %#v, want one entry", dirs.Directories)
 	}
@@ -107,12 +104,8 @@ func TestApprovedDirsAddDirectoryCanonicalizesSymlink(t *testing.T) {
 		t.Fatal("file accessed through approved symlink should be approved")
 	}
 
-	if err := os.Remove(linkDir); err != nil {
-		t.Fatalf("remove symlink: %v", err)
-	}
-	if err := os.Symlink(otherDir, linkDir); err != nil {
-		t.Fatalf("retarget symlink: %v", err)
-	}
+	must.NoErr(t, os.Remove(linkDir), "remove symlink")
+	must.NoErr(t, os.Symlink(otherDir, linkDir), "retarget symlink")
 	if dirs.IsPathApproved(filepath.Join(otherDir, "other.txt")) {
 		t.Fatal("retargeted symlink destination should not become approved")
 	}
@@ -126,9 +119,7 @@ func TestApprovedDirsAddDirectoryMigratesLegacySymlink(t *testing.T) {
 
 	realDir := t.TempDir()
 	filePath := filepath.Join(realDir, "test.txt")
-	if err := os.WriteFile(filePath, []byte("hi"), 0o600); err != nil {
-		t.Fatalf("write fixture: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filePath, []byte("hi"), 0o600), "write fixture")
 	linkDir := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(realDir, linkDir); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
@@ -138,9 +129,7 @@ func TestApprovedDirsAddDirectoryMigratesLegacySymlink(t *testing.T) {
 	if dirs.IsPathApproved(filePath) {
 		t.Fatal("legacy symlink entry should not approve canonical file before migration")
 	}
-	if err := dirs.AddDirectory(linkDir); err != nil {
-		t.Fatalf("AddDirectory() error = %v", err)
-	}
+	must.NoErr(t, dirs.AddDirectory(linkDir), "AddDirectory() error")
 	wantDir, err := filepath.EvalSymlinks(realDir)
 	if err != nil {
 		wantDir = realDir
@@ -172,15 +161,11 @@ func TestCmdFileClearsComposerAfterAttach(t *testing.T) {
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.txt")
-	if err := os.WriteFile(path, []byte("hello"), 0o600); err != nil {
-		t.Fatalf("write fixture: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("hello"), 0o600), "write fixture")
 
 	m := newTestChatModel(false)
 	m.approvedDirs = &ApprovedDirs{}
-	if err := m.approvedDirs.AddDirectory(dir); err != nil {
-		t.Fatalf("AddDirectory() error = %v", err)
-	}
+	must.NoErr(t, m.approvedDirs.AddDirectory(dir), "AddDirectory() error")
 	m.setTextareaValue("/file " + path)
 
 	result, read := m.cmdFile([]string{path})
@@ -213,14 +198,10 @@ func TestAttachFileAllowsTwentyMegabyteTextFiles(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "large.txt")
 	content := strings.Repeat("a", 3*1024*1024)
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatalf("write fixture: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(content), 0o600), "write fixture")
 
 	att, err := AttachFile(path)
-	if err != nil {
-		t.Fatalf("AttachFile() error = %v", err)
-	}
+	must.NoErr(t, err, "AttachFile() error")
 	if att.Size != int64(len(content)) || att.Content != content {
 		t.Fatalf("attachment size/content mismatch")
 	}
@@ -229,9 +210,7 @@ func TestAttachFileAllowsTwentyMegabyteTextFiles(t *testing.T) {
 func TestAttachFileRejectsOverTwentyMegabytes(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "too-large.txt")
-	if err := os.WriteFile(path, []byte(strings.Repeat("a", maxAttachmentSize+1)), 0o600); err != nil {
-		t.Fatalf("write fixture: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(strings.Repeat("a", maxAttachmentSize+1)), 0o600), "write fixture")
 
 	_, err := AttachFile(path)
 	if err == nil {

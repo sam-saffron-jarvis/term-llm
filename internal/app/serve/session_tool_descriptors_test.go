@@ -6,15 +6,14 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/agents"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
 func TestAgentLegacyToolDisableUsesDescriptor(t *testing.T) {
 	agent := &agents.Agent{Tools: agents.ToolsConfig{Disabled: []string{tools.ShowImageToolName}}}
-	_, enabled, err := ResolveSessionPromptTools(nil, agent, CLIFlags{}, "", t.TempDir(), "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(ResolveSessionPrompt(nil, agent, CLIFlags{}, "", t.TempDir(), "", "")))
+	enabled := ResolveSessionTools(agent, CLIFlags{})
 	names := strings.Split(enabled, ",")
 	if slices.Contains(names, tools.ShowMediaToolName) {
 		t.Fatalf("legacy disable left show_media enabled: %v", names)

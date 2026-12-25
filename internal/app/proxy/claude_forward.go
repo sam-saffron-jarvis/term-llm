@@ -37,13 +37,6 @@ type claudeForwarder struct {
 	certificates claudeForwardCertificates
 }
 
-// claudeForwarder lazily initializes service-private trust material. Callers
-// authenticate and take a short-lived request slot before invoking it. There is
-// no process-global cache or installation into the operating system trust store.
-func (s *Service) claudeForwarder() (*claudeForwarder, error) {
-	return s.nativeForwarder(claudeProxyProvider)
-}
-
 func (s *Service) nativeForwarder(provider *nativeProxyProvider) (*claudeForwarder, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -91,13 +84,6 @@ func (s *Service) requestSlot(w http.ResponseWriter) bool {
 		http.Error(w, "proxy concurrency limit", http.StatusServiceUnavailable)
 		return false
 	}
-}
-
-// claudeForwardRouteLocked performs no inference, token refresh or vendor I/O.
-// The service lock must cover authorization and socket registration, matching
-// the lifecycle fence in websocket.go and ordinary forwarding.
-func (s *Service) claudeForwardRouteLocked(name, token string) (activeRoute, Caller, error) {
-	return s.nativeForwardRouteLocked(name, token, claudeProxyProvider)
 }
 
 func (s *Service) nativeForwardRouteLocked(name, token string, provider *nativeProxyProvider) (activeRoute, Caller, error) {
@@ -422,10 +408,6 @@ type claudeForwardScope struct {
 
 func nativeForwardScope(ar activeRoute, caller Caller, account accountRecord, provider *nativeProxyProvider) claudeForwardScope {
 	return claudeForwardScope{route: ar.Name, authority: ar.authority, caller: caller.ID, account: ar.Account, identity: account.identityVersion, provider: provider}
-}
-
-func claudeForwardAuthority(authority string) bool {
-	return nativeProviderForAuthority(authority) == claudeProxyProvider
 }
 
 type claudeForwardBufferedConn struct {

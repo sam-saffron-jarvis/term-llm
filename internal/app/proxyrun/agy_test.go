@@ -17,6 +17,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/mitmca"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 var (
@@ -47,9 +48,7 @@ func TestRunAgyScopedLogin(t *testing.T) {
 	}))
 	defer server.Close()
 	root := server.URL + "/personal"
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Token: testToken, Kind: "agy-bin"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Token: testToken, Kind: "agy-bin"}}))
 	loadConfig := func() (*config.Config, error) {
 		return &config.Config{Providers: map[string]config.ProviderConfig{"agy-bin": {ProxyBinding: root}}}, nil
 	}
@@ -91,9 +90,7 @@ echo logged-in
 		t.Fatal("operator login did not re-fetch discovery")
 	}
 	state, err := proxyclient.AgyNativeStateDir(root, testToken)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	bundle, err := os.ReadFile(filepath.Join(state, "agy-launcher-trust.pem"))
 	if err != nil || !bytes.Equal(bundle, mitmca.SystemRootsBundle(ca)) {
 		t.Fatal("launcher trust did not combine the scoped CA and system bundle", err)
@@ -140,9 +137,7 @@ printf '%s\n' "$HOME"
 	var first string
 	for range 2 {
 		out.Reset()
-		if err := RunAgy(context.Background(), opts); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, RunAgy(context.Background(), opts))
 		childHome := strings.TrimSpace(out.String())
 		if childHome == "" || childHome == first || childHome == home {
 			t.Fatal("worker launcher did not receive a distinct private profile")

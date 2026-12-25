@@ -32,6 +32,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/providers/agyacp/agybound"
 	"github.com/term-llm/term-llm/internal/mitmca"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Use a subprocess for the test-only TLS roots: crypto/x509 caches them for
@@ -91,17 +92,11 @@ func TestBoundACPLaunches(t *testing.T) {
 		t.Setenv(key, "ambient-canary")
 	}
 	binding := server.URL + "/team"
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: binding, Kind: proxyclient.AgyNativeKind, Token: token}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: binding, Kind: proxyclient.AgyNativeKind, Token: token}}))
 	route, err := agybound.New(binding)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	p, err := NewWithRoute("", map[string]string{"TERM_LLM_AGY_PROXY_ROOT": binding}, route)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer p.Close()
 	stateDir, err := proxyclient.AgyNativeStateDir(binding, token)
 	if err != nil || p.root != filepath.Join(stateDir, "acp") {
@@ -120,32 +115,22 @@ func TestBoundACPLaunches(t *testing.T) {
 	enrolled.Store(true)
 	oldDir := oldOwnerlessProfile(t, p, "old-profile")
 	req := request("bound turn")
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	if _, err := os.Stat(oldDir); !os.IsNotExist(err) {
 		t.Fatal("ownerless bound profile not collected")
 	}
 	identity := filepath.Join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token")
 	stale := func() {
 		t.Helper()
-		if err := os.WriteFile(identity, []byte("stale alias"), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(identity, []byte("stale alias"), 0600))
 	}
 	stale()
 	helper := request("ephemeral")
 	helper.Ephemeral = true
-	if _, err := drain(t, p, helper, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, helper, "")))
 	stale()
-	if _, err := p.ReadUsage(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := cache.WriteModelInfoCache(ModelCacheKey, []cache.CachedModel{{ID: "personal-only"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(p.ReadUsage(ctx)))
+	must.NoErr(t, cache.WriteModelInfoCache(ModelCacheKey, []cache.CachedModel{{ID: "personal-only"}}))
 	stale()
 	if models, err := p.ListModels(ctx); err != nil || len(models) == 0 {
 		t.Fatal("bound models:", err)
@@ -165,12 +150,8 @@ func TestBoundACPLaunches(t *testing.T) {
 		t.Fatal("no state")
 	}
 	personal, err := New("", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := personal.ImportProviderState(state); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, personal.ImportProviderState(state))
 	if _, ok := personal.ExportProviderState(); ok || !personal.skipManifest {
 		t.Fatal("personal provider resumed bound conversation")
 	}
@@ -179,21 +160,15 @@ func TestBoundACPLaunches(t *testing.T) {
 	}
 	// A fresh tool-free clone also uses the route, including operator-only auth guidance.
 	clone := p.IsolateHelperConversation().(*Provider)
-	if err := os.WriteFile(filepath.Join(home, "require-auth"), nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(home, "require-auth"), nil, 0600))
 	_, err = drain(t, clone, request("clone"), "")
 	_ = clone.Close()
 	if err == nil || !strings.Contains(err.Error(), "proxy operator") || strings.Contains(err.Error(), "term-llm agy-login") {
 		t.Fatalf("bound auth guidance: %v", err)
 	}
-	if err := os.Remove(filepath.Join(home, "require-auth")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(filepath.Join(home, "require-auth")))
 	// Simulate an ACP error that quotes the credential-bearing proxy URL.
-	if err := os.WriteFile(filepath.Join(home, "echo-proxy-error"), nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(home, "echo-proxy-error"), nil, 0600))
 	clone = p.IsolateHelperConversation().(*Provider)
 	_, err = drain(t, clone, request("proxy failure"), "")
 	_ = clone.Close()
@@ -201,12 +176,8 @@ func TestBoundACPLaunches(t *testing.T) {
 		t.Fatal("bound ACP error did not preserve the diagnostic while removing proxy credentials")
 	}
 	dir := p.state.SessionDir
-	if err := p.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.deleteSession(ctx, req.SessionID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.Close())
+	must.NoErr(t, p.deleteSession(ctx, req.SessionID))
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatal("bound profile not removed")
 	}
@@ -219,9 +190,7 @@ func TestBoundACPLaunches(t *testing.T) {
 		t.Fatal("wrong worker trust bundle", err)
 	}
 	log, err := os.ReadFile(filepath.Join(home, "starts"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	starts := strings.Fields(string(log))
 	// One alias-free bootstrap launched nothing; --version ran once with its own
 	// bootstrap, and every subsequent launch (including cleanup) did its own.
@@ -258,18 +227,14 @@ fi
 exec %q -test.run=^TestACPHelper$ -- --agy-fixture "$@"
 `, home, "https://"+url.UserPassword("team", token).String()+"@"+host, sshCheck, probeAccess, access, os.Args[0])
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "agy"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(bin, "agy"), []byte(script), 0700))
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 func boundTestCA(t *testing.T, hosts []string) []byte {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cert := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(48 * time.Hour), IsCA: true, BasicConstraintsValid: true, MaxPathLenZero: true, KeyUsage: x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, PermittedDNSDomainsCritical: true, PermittedDNSDomains: hosts}
 	for _, host := range hosts {
 		cert.ExcludedDNSDomains = append(cert.ExcludedDNSDomains, "."+host)
@@ -279,9 +244,7 @@ func boundTestCA(t *testing.T, hosts []string) []byte {
 		cert.ExcludedIPRanges = append(cert.ExcludedIPRanges, block)
 	}
 	der, err := x509.CreateCertificate(rand.Reader, cert, cert, key.Public(), key)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
 
@@ -349,15 +312,9 @@ func TestBoundProcessErrorRedactsAllFormsAndPreservesSentinels(t *testing.T) {
 func TestBoundImportsRejectPersonalAndForeignState(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	personal, err := New("", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := prepareRoot(personal.root); err != nil {
-		t.Fatal(err)
-	}
-	if err := personal.newSessionDir(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, prepareRoot(personal.root))
+	must.NoErr(t, personal.newSessionDir())
 	personal.state.Format = "acp"
 	personal.state.SessionID = "personal-session"
 	raw, ok := personal.ExportProviderState()
@@ -366,12 +323,8 @@ func TestBoundImportsRejectPersonalAndForeignState(t *testing.T) {
 	}
 
 	bound, err := NewWithRoute("", nil, fakeBoundRoute{root: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := bound.ImportProviderState(raw); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, bound.ImportProviderState(raw))
 	if _, ok := bound.ExportProviderState(); ok || !bound.skipManifest {
 		t.Fatal("bound provider resumed personal conversation state")
 	}
@@ -382,9 +335,7 @@ func TestBoundOwnerlessGCKeepsManifestOnCleanErrorAndRetries(t *testing.T) {
 	now := time.Now()
 	clock := &manualClock{now: now}
 	p := &Provider{root: root, route: fakeBoundRoute{root: root}, timers: clock}
-	if err := prepareRoot(root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, prepareRoot(root))
 	dir := oldOwnerlessProfile(t, p, "bound-orphan")
 
 	// Simulate transient proxy/clean failure.
@@ -392,9 +343,7 @@ func TestBoundOwnerlessGCKeepsManifestOnCleanErrorAndRetries(t *testing.T) {
 		return exec.CommandContext(ctx, "definitely-not-an-installed-agy")
 	}
 	p.gcOwnerless(context.Background())
-	if _, err := os.Stat(dir); err != nil {
-		t.Fatalf("bound GC removed manifest after transient clean failure: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(dir)), "bound GC removed manifest after transient clean failure")
 
 	// After recovery and retention/GC interval, retry succeeds and removes the profile.
 	// Creating owner.lock during the failed attempt updates dir mtime to now.

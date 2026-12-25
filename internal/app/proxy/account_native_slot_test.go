@@ -3,6 +3,9 @@ package proxy
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestClaudeNativeSlotCredentials(t *testing.T) {
@@ -35,15 +38,11 @@ func TestClaudeNativeSlotAdminRequiresNoProviderSecrets(t *testing.T) {
 	s := testService(t)
 	cookie, csrf := loginAdmin(t, s)
 	rr := adminRequest(s, "POST", "accounts", accountInput{Name: "native", Kind: "claude-bin", Credentials: accountCredentials{Mode: claudeSharedMode}}, cookie, csrf)
-	if rr.Code != 201 {
-		t.Fatalf("create: %d %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, 201, "create")
 	var result struct {
 		Account AccountInfo `json:"account"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &result))
 	if result.Account.AuthMode != claudeSharedMode || result.Account.State != "needs_login" {
 		t.Fatalf("misleading slot metadata: %+v", result.Account)
 	}
@@ -51,17 +50,11 @@ func TestClaudeNativeSlotAdminRequiresNoProviderSecrets(t *testing.T) {
 	configure(t, s, Config{Routes: []Route{route}}, nil)
 	operator := nativeSetupPost(t, s, "claude/setup", cookie, csrf, "connect", route.Name)
 	before, err := s.store.account("native")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rr = adminRequest(s, "DELETE", "accounts", accountInput{Name: "native"}, cookie, csrf)
-	if rr.Code != 200 {
-		t.Fatalf("signout: %d %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, 200, "signout")
 	after, err := s.store.account("native")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if after.identityVersion != before.identityVersion+1 || after.credentials.Mode != claudeSharedMode || after.State != "needs_login" || after.claudeSharedID != before.claudeSharedID {
 		t.Fatalf("signout must invalidate sessions but preserve native slot: %+v", after.AccountInfo)
 	}

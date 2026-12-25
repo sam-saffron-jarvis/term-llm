@@ -119,13 +119,6 @@ func resolveBedrockAuth(region, profile, accessKey, secretKey, sessionToken, bea
 	return resolvedRegion, credentials, nil
 }
 
-// New creates a new AWS Bedrock provider for Claude and OpenAI models.
-// headers are extra HTTP headers; anthropic-beta values are moved into the
-// request body as Bedrock requires, and the rest are SigV4-signed.
-func New(model, region, profile, accessKey, secretKey, sessionToken string, modelMap, headers map[string]string) (*Provider, error) {
-	return NewWithBaseURL(model, region, profile, accessKey, secretKey, sessionToken, modelMap, headers, "")
-}
-
 // NewWithBaseURL configures a custom Bedrock runtime API root.
 func NewWithBaseURL(model, region, profile, accessKey, secretKey, sessionToken string, modelMap, headers map[string]string, baseURL string) (*Provider, error) {
 	extraHeaders, err := anthropic.NewExtraHeaders(headers)

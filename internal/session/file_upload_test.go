@@ -14,6 +14,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/uploadstore"
 )
 
@@ -21,9 +22,7 @@ import (
 func testPNG(t *testing.T) []byte {
 	t.Helper()
 	var out bytes.Buffer
-	if err := png.Encode(&out, image.NewNRGBA(image.Rect(0, 0, 3, 4))); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, png.Encode(&out, image.NewNRGBA(image.Rect(0, 0, 3, 4))))
 	return out.Bytes()
 }
 
@@ -51,17 +50,13 @@ func TestMessagePreservesFileDataForStorageReplay(t *testing.T) {
 	}
 
 	partsJSON, err := msg.PartsJSON()
-	if err != nil {
-		t.Fatalf("PartsJSON: %v", err)
-	}
+	must.NoErr(t, err, "PartsJSON")
 	if !strings.Contains(partsJSON, b64) {
 		t.Fatalf("parts json did not preserve base64 data: %s", partsJSON)
 	}
 
 	var roundTrip Message
-	if err := roundTrip.SetPartsFromJSON(partsJSON); err != nil {
-		t.Fatalf("SetPartsFromJSON: %v", err)
-	}
+	must.NoErr(t, roundTrip.SetPartsFromJSON(partsJSON), "SetPartsFromJSON")
 	encoded, _ := json.Marshal(roundTrip.Parts)
 	if !strings.Contains(string(encoded), b64) {
 		t.Fatalf("round-trip parts did not preserve base64: %s", encoded)
@@ -77,9 +72,7 @@ func TestMessagePreservesImageBase64ByDefault(t *testing.T) {
 	}}}, 0)
 
 	partsJSON, err := msg.PartsJSON()
-	if err != nil {
-		t.Fatalf("PartsJSON: %v", err)
-	}
+	must.NoErr(t, err, "PartsJSON")
 	if !strings.Contains(partsJSON, b64) {
 		t.Fatalf("parts json did not preserve image base64 by default: %s", partsJSON)
 	}
@@ -89,12 +82,8 @@ func TestMessageStripsImageBase64WhenStorageOptionEnabled(t *testing.T) {
 	dataHome := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dataHome)
 	uploadPath := filepath.Join(dataHome, "term-llm", "uploads", "upload.png")
-	if err := os.MkdirAll(filepath.Dir(uploadPath), 0o700); err != nil {
-		t.Fatalf("mkdir uploads: %v", err)
-	}
-	if err := os.WriteFile(uploadPath, []byte("image-bytes"), 0o600); err != nil {
-		t.Fatalf("write upload: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(uploadPath), 0o700), "mkdir uploads")
+	must.NoErr(t, os.WriteFile(uploadPath, []byte("image-bytes"), 0o600), "write upload")
 	const b64 = "aW1hZ2UtYnl0ZXM="
 	msg := NewMessage("sess_test", core.Message{Role: core.RoleUser, Parts: []core.Part{{
 		Type:      core.PartImage,
@@ -106,17 +95,13 @@ func TestMessageStripsImageBase64WhenStorageOptionEnabled(t *testing.T) {
 		t.Fatal("in-memory message should preserve image base64 for the active request")
 	}
 	partsJSON, err := msg.PartsJSONForStorage(true)
-	if err != nil {
-		t.Fatalf("PartsJSONForStorage: %v", err)
-	}
+	must.NoErr(t, err, "PartsJSONForStorage")
 	if strings.Contains(partsJSON, b64) {
 		t.Fatalf("storage parts json retained image base64 despite strip option: %s", partsJSON)
 	}
 
 	var roundTrip Message
-	if err := roundTrip.SetPartsFromJSON(partsJSON); err != nil {
-		t.Fatalf("SetPartsFromJSON: %v", err)
-	}
+	must.NoErr(t, roundTrip.SetPartsFromJSON(partsJSON), "SetPartsFromJSON")
 	part := roundTrip.Parts[0]
 	if part.ImagePath != uploadPath {
 		t.Fatalf("ImagePath = %q, want preserved path", part.ImagePath)
@@ -137,37 +122,25 @@ func TestSQLiteStoreStripImageBase64Config(t *testing.T) {
 	dataHome := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dataHome)
 	uploadPath := filepath.Join(dataHome, "term-llm", "uploads", "upload.png")
-	if err := os.MkdirAll(filepath.Dir(uploadPath), 0o700); err != nil {
-		t.Fatalf("mkdir uploads: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(uploadPath), 0o700), "mkdir uploads")
 	png := testPNG(t)
-	if err := os.WriteFile(uploadPath, png, 0o600); err != nil {
-		t.Fatalf("write upload: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(uploadPath, png, 0o600), "write upload")
 	store, err := NewSQLiteStore(Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db"), StripImageBase64: true})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
+	must.NoErr(t, err, "NewSQLiteStore")
 	defer store.Close()
 
 	sess := &Session{ID: "sess_strip", Provider: "mock", Model: "mock"}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 	b64 := base64.StdEncoding.EncodeToString(png)
 	msg := NewMessage(sess.ID, core.Message{Role: core.RoleUser, Parts: []core.Part{{
 		Type:      core.PartImage,
 		ImagePath: uploadPath,
 		ImageData: &core.ToolImageData{MediaType: "image/png", Base64: b64},
 	}}}, -1)
-	if err := store.AddMessage(ctx, sess.ID, msg); err != nil {
-		t.Fatalf("AddMessage: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, msg), "AddMessage")
 
 	got, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages")
 	if len(got) != 1 || len(got[0].Parts) != 1 {
 		t.Fatalf("expected one user image, got %+v", got)
 	}
@@ -198,21 +171,15 @@ func TestSQLiteStoreToolImageBase64Config(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("XDG_DATA_HOME", home)
 			store, err := NewSQLiteStore(Config{Enabled: true, Path: filepath.Join(home, "sessions.db"), StripImageBase64: tc.strip})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer store.Close()
 			sess := &Session{ID: "sess_tool", Provider: "mock", Model: "mock"}
-			if err := store.Create(ctx, sess); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(ctx, sess))
 			inline := image
 			tool := NewMessage(sess.ID, core.ToolResultMessageFromOutput("call", "view_image", core.ToolOutput{
 				ContentParts: []core.ToolContentPart{{Type: core.ToolContentPartImageData, ImageData: &inline}},
 			}, nil), -1)
-			if err := store.AddMessage(ctx, sess.ID, tool); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.AddMessage(ctx, sess.ID, tool))
 			if len(tool.Parts) != 1 || tool.Parts[0].ToolResult == nil || len(tool.Parts[0].ToolResult.ContentParts) != 1 {
 				t.Fatal("missing active tool image after save")
 			}
@@ -221,9 +188,7 @@ func TestSQLiteStoreToolImageBase64Config(t *testing.T) {
 				t.Fatalf("saving mutated the active request: %+v", active)
 			}
 			var raw string
-			if err := store.db.QueryRowContext(ctx, "SELECT parts FROM messages WHERE id = ?", tool.ID).Scan(&raw); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.db.QueryRowContext(ctx, "SELECT parts FROM messages WHERE id = ?", tool.ID).Scan(&raw))
 			if strings.Contains(raw, image.Base64) == tc.strip {
 				t.Fatalf("unexpected inline data in stored parts: %s", raw)
 			}
@@ -256,9 +221,7 @@ func TestMessageDoesNotStripImageBase64ForNonUploadPath(t *testing.T) {
 	dataHome := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dataHome)
 	outsidePath := filepath.Join(t.TempDir(), "upload.png")
-	if err := os.WriteFile(outsidePath, []byte("image-bytes"), 0o600); err != nil {
-		t.Fatalf("write outside path: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(outsidePath, []byte("image-bytes"), 0o600), "write outside path")
 	const b64 = "aW1hZ2UtYnl0ZXM="
 	msg := NewMessage("sess_test", core.Message{Role: core.RoleUser, Parts: []core.Part{{
 		Type:      core.PartImage,
@@ -267,9 +230,7 @@ func TestMessageDoesNotStripImageBase64ForNonUploadPath(t *testing.T) {
 	}}}, 0)
 
 	partsJSON, err := msg.PartsJSONForStorage(true)
-	if err != nil {
-		t.Fatalf("PartsJSONForStorage: %v", err)
-	}
+	must.NoErr(t, err, "PartsJSONForStorage")
 	if !strings.Contains(partsJSON, b64) {
 		t.Fatalf("storage parts json stripped non-upload image base64: %s", partsJSON)
 	}

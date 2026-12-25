@@ -82,12 +82,6 @@ func RecoveryNotice(ctx context.Context) bool {
 	return notice
 }
 
-// ContextWithAgentLifecycleWake installs the unconditional lifecycle signal.
-// The callback must only schedule host reconciliation, never run a turn inline.
-func ContextWithAgentLifecycleWake(ctx context.Context, wake func(string)) context.Context {
-	return ContextWithAgentCompletionWake(ctx, wake)
-}
-
 type agentLifecycleRestrictedKey struct{}
 
 // ContextWithAgentLifecycleRestricted prevents lifecycle reserve turns from

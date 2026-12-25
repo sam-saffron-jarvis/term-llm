@@ -9,6 +9,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/serve/browserauth"
 	"github.com/term-llm/term-llm/internal/linkeddevices"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestPeerBootstrapAndHealthExposeScopedReadOnlyIdentity(t *testing.T) {
@@ -25,21 +27,18 @@ func TestPeerBootstrapAndHealthExposeScopedReadOnlyIdentity(t *testing.T) {
 		peerRequest := request.Clone(request.Context())
 		peerRequest.URL.Path = path
 		// Exercise both explicit index and SPA fallback through the shared shell handler.
-		recorder := httptest.NewRecorder()
-		server.handleUI(recorder, peerRequest)
+		recorder := webtest.Serve(server.handleUI, peerRequest)
 		body := recorder.Body.String()
 		if recorder.Code != http.StatusOK || !strings.Contains(body, `TERM_LLM_AUTH_MODE="linked-devices"`) || !strings.Contains(body, `TERM_LLM_LINKED_DEVICES_SCOPE="web-v1"`) {
 			t.Fatalf("%s: peer bootstrap marker missing: %d %s", path, recorder.Code, body)
 		}
 	}
-	owner := httptest.NewRecorder()
-	server.handleUI(owner, httptest.NewRequest(http.MethodGet, "/", nil))
+	owner := webtest.Serve(server.handleUI, httptest.NewRequest(http.MethodGet, "/", nil))
 	ownerBody := owner.Body.String()
 	if strings.Contains(ownerBody, `TERM_LLM_LINKED_DEVICES_SCOPE`) {
 		t.Fatal("cached owner shell inherited peer bootstrap marker")
 	}
-	recorder := httptest.NewRecorder()
-	server.handleHealth(recorder, request)
+	recorder := webtest.Serve(server.handleHealth, request)
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"agent":"agent"`) {
 		t.Fatalf("peer health = %d %s", recorder.Code, recorder.Body.String())
 	}
@@ -55,15 +54,13 @@ func TestPasskeyHealthIdentityRejectsBearerButTrustsLinkedDevice(t *testing.T) {
 
 	bearer := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	bearer.Header.Set("Authorization", "Bearer legacy-owner-token")
-	recorder := httptest.NewRecorder()
-	server.handleHealth(recorder, bearer)
+	recorder := webtest.Serve(server.handleHealth, bearer)
 	if strings.Contains(recorder.Body.String(), `"agent"`) {
 		t.Fatalf("passkey-mode bearer exposed identity: %s", recorder.Body.String())
 	}
 
 	device := linkeddevices.WithDevicePrincipal(bearer, linkeddevices.DevicePrincipal{DeviceID: "device", Scope: linkeddevices.ScopeWebV1})
-	recorder = httptest.NewRecorder()
-	server.handleHealth(recorder, device)
+	recorder = webtest.Serve(server.handleHealth, device)
 	if !strings.Contains(recorder.Body.String(), `"agent":"agent"`) {
 		t.Fatalf("linked-device health omitted identity in passkey mode: %s", recorder.Body.String())
 	}
@@ -76,15 +73,10 @@ func TestPeerCapabilitiesAdvertiseDeviceToolsButNotOwnerControls(t *testing.T) {
 	server.startupDir = t.TempDir() // non-Git host
 	request := httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil)
 	request = linkeddevices.WithDevicePrincipal(request, linkeddevices.DevicePrincipal{DeviceID: "device", Scope: linkeddevices.ScopeWebV1})
-	recorder := httptest.NewRecorder()
-	server.handleCapabilities(recorder, request)
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
-	}
+	recorder := webtest.Serve(server.handleCapabilities, request)
+	webtest.Status(t, recorder, http.StatusOK)
 	var payload map[string]any
-	if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(recorder.Body.Bytes(), &payload))
 	linked := payload["linked_devices"].(map[string]any)
 	if linked["active"] != true || linked["scope"] != linkeddevices.ScopeWebV1 || linked["owner_controls"] != false ||
 		linked["uploads"] != true || linked["mcp"] != true || linked["goals"] != true ||
@@ -108,23 +100,14 @@ func TestServeAuthAdmitsOnlyVerifiedMobilePrincipal(t *testing.T) {
 	handler := server.auth(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 
 	ordinary := httptest.NewRequest(http.MethodGet, "/v1/sessions", nil)
-	recorder := httptest.NewRecorder()
-	handler(recorder, ordinary)
-	if recorder.Code != http.StatusUnauthorized {
-		t.Fatalf("ordinary unauthenticated request = %d", recorder.Code)
-	}
+	recorder := webtest.Serve(handler, ordinary)
+	webtest.Status(t, recorder, http.StatusUnauthorized, "ordinary unauthenticated request")
 
 	device := linkeddevices.WithDevicePrincipal(ordinary, linkeddevices.DevicePrincipal{DeviceID: "device", Scope: linkeddevices.ScopeWebV1})
-	recorder = httptest.NewRecorder()
-	handler(recorder, device)
-	if recorder.Code != http.StatusNoContent {
-		t.Fatalf("verified mobile principal = %d", recorder.Code)
-	}
+	recorder = webtest.Serve(handler, device)
+	webtest.Status(t, recorder, http.StatusNoContent, "verified mobile principal")
 
 	wrongScope := linkeddevices.WithDevicePrincipal(ordinary, linkeddevices.DevicePrincipal{DeviceID: "device", Scope: "owner"})
-	recorder = httptest.NewRecorder()
-	handler(recorder, wrongScope)
-	if recorder.Code != http.StatusUnauthorized {
-		t.Fatalf("wrong-scope principal = %d", recorder.Code)
-	}
+	recorder = webtest.Serve(handler, wrongScope)
+	webtest.Status(t, recorder, http.StatusUnauthorized, "wrong-scope principal")
 }

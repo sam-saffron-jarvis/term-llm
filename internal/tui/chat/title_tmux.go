@@ -188,14 +188,6 @@ func tmuxWindowTitleSequence(title string) string {
 	return "\x1bk" + title + "\x1b\\"
 }
 
-func tmuxPassthroughSequence(seq string) string {
-	if seq == "" {
-		return ""
-	}
-	escaped := strings.ReplaceAll(seq, "\x1b", "\x1b\x1b")
-	return "\x1bPtmux;" + escaped + "\x1b\\"
-}
-
 type tmuxWindowState struct {
 	target          string
 	automaticRename string

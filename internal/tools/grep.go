@@ -145,10 +145,6 @@ func (l ripgrepCaptureLimits) normalize() ripgrepCaptureLimits {
 
 type ripgrepLineConsumer func(line []byte) (stop bool, err error)
 
-func captureRipgrepOutput(stdout io.Reader, limits ripgrepCaptureLimits) ([]byte, bool, error) {
-	return captureRipgrepOutputWithConsumer(stdout, limits, nil)
-}
-
 func captureRipgrepOutputWithConsumer(stdout io.Reader, limits ripgrepCaptureLimits, consumeLine ripgrepLineConsumer) ([]byte, bool, error) {
 	limits = limits.normalize()
 	var out bytes.Buffer
@@ -1015,25 +1011,9 @@ func groupMatchesByFile(matches []GrepMatch) []fileGroup {
 	return groups
 }
 
-// formatGrepResults formats grep results grouped by file for the LLM.
-//
-// Output shape:
-//
-//	N matches in M files
-//
-//	path/to/file.go (K matches):
-//	  3: context line
-//	> 4: matching line
-//	  5: context line
-//
-//	path/to/other.go (1 match):
-//	...
-func formatGrepResults(matches []GrepMatch, truncated bool) string {
-	return formatGrepResultsWithBudget(matches, truncated, maxOutputBytes)
-}
-
-// formatGrepResultsWithBudget is formatGrepResults with an explicit byte
-// budget, so callers that add a header can keep the total within the cap.
+// formatGrepResultsWithBudget formats grep matches grouped by file within an
+// explicit byte budget, so callers that add a header can keep the total within
+// the cap.
 func formatGrepResultsWithBudget(matches []GrepMatch, truncated bool, budget int) string {
 	if len(matches) == 0 {
 		return ""

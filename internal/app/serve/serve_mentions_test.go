@@ -1,7 +1,6 @@
 package serve
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -21,6 +20,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -30,32 +31,19 @@ func utf16Len(value string) int {
 
 func TestMentionSearchUsesSharedParserMatcherAndInsertion(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "types.go"), []byte("package example\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(root, "typed"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "typed", "inside.txt"), []byte("inside\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "types.go"), []byte("package example\n"), 0o644))
+	must.NoErr(t, os.Mkdir(filepath.Join(root, "typed"), 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "typed", "inside.txt"), []byte("inside\n"), 0o644))
 	s := &serveServer{worktreeRootFn: func() (string, error) { return root, nil }}
 	text := "😀 inspect @typ"
 	body, err := json.Marshal(mentionsearch.Request{Text: text, CursorUTF16: utf16Len(text)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	req := httptest.NewRequest(http.MethodPost, "/v1/mentions/search", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	must.NoErr(t, err)
+	req := webtest.JSON(http.MethodPost, "/v1/mentions/search", string(body))
 	rr := httptest.NewRecorder()
 	s.mentionSearch.Handle(s, resolveRequestSessionID(req), isFirstPartyUIResponseRequest(req), rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	var got mentionsearch.Response
-	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &got))
 	if !got.Active || got.Token == nil || got.Token.Query != "typ" || got.Token.StartUTF16 != utf16Len("😀 inspect ") {
 		t.Fatalf("token = %#v, active=%v", got.Token, got.Active)
 	}
@@ -94,18 +82,13 @@ func TestMentionSearchRejectsInvalidCursorAndIgnoresEmail(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body, _ := json.Marshal(tc.request)
-			req := httptest.NewRequest(http.MethodPost, "/v1/mentions/search", bytes.NewReader(body))
-			req.Header.Set("Content-Type", "application/json")
+			req := webtest.JSON(http.MethodPost, "/v1/mentions/search", string(body))
 			rr := httptest.NewRecorder()
 			s.mentionSearch.Handle(s, resolveRequestSessionID(req), isFirstPartyUIResponseRequest(req), rr, req)
-			if rr.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d: %s", rr.Code, tc.wantStatus, rr.Body.String())
-			}
+			webtest.Status(t, rr, tc.wantStatus)
 			if rr.Code == http.StatusOK {
 				var got mentionsearch.Response
-				if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &got))
 				if got.Active != tc.wantActive {
 					t.Fatalf("active = %v, want %v", got.Active, tc.wantActive)
 				}
@@ -118,23 +101,16 @@ func TestMentionSearchCapsResultsAtTen(t *testing.T) {
 	root := t.TempDir()
 	for i := 0; i < 15; i++ {
 		name := fmt.Sprintf("file-%02d.txt", i)
-		if err := os.WriteFile(filepath.Join(root, name), []byte(name), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(root, name), []byte(name), 0o644))
 	}
 	s := &serveServer{worktreeRootFn: func() (string, error) { return root, nil }}
 	body, _ := json.Marshal(mentionsearch.Request{Text: "@file", CursorUTF16: len("@file"), Limit: 999})
-	req := httptest.NewRequest(http.MethodPost, "/v1/mentions/search", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/mentions/search", string(body))
 	rr := httptest.NewRecorder()
 	s.mentionSearch.Handle(s, resolveRequestSessionID(req), isFirstPartyUIResponseRequest(req), rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d: %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	var got mentionsearch.Response
-	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &got))
 	if len(got.Items) != 10 {
 		t.Fatalf("items = %d, want 10", len(got.Items))
 	}
@@ -150,9 +126,7 @@ func TestMentionSearchRejectsUntrustedDraftWorktree(t *testing.T) {
 
 func TestHandleResponsesExpandsMentionsServerSide(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("web mention body\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "note.txt"), []byte("web mention body\n"), 0o644))
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("ok").AddTextResponse("ok again")
 	manager := newServeSessionManager(time.Minute, 2, func(context.Context) (*serveRuntime, error) {
 		runtime := &serveRuntime{
@@ -165,14 +139,10 @@ func TestHandleResponsesExpandsMentionsServerSide(t *testing.T) {
 	})
 	defer manager.Close()
 	s := &serveServer{sessionMgr: manager, worktreeRootFn: func() (string, error) { return root, nil }}
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"input":"inspect @note.txt","client_message_id":"mention-message"}`))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/responses", `{"input":"inspect @note.txt","client_message_id":"mention-message"}`)
 	req.Header.Set("X-Term-LLM-UI-Version", "test")
-	rr := httptest.NewRecorder()
-	s.handleResponses(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d: %s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(s.handleResponses, req)
+	webtest.Status(t, rr, http.StatusOK)
 	if len(provider.Requests) != 1 {
 		t.Fatalf("provider requests = %d, want 1", len(provider.Requests))
 	}
@@ -181,13 +151,8 @@ func TestHandleResponsesExpandsMentionsServerSide(t *testing.T) {
 		t.Fatalf("provider text missing server-expanded mention: %q", providerText)
 	}
 
-	externalReq := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"input":"inspect @note.txt"}`))
-	externalReq.Header.Set("Content-Type", "application/json")
-	externalRR := httptest.NewRecorder()
-	s.handleResponses(externalRR, externalReq)
-	if externalRR.Code != http.StatusOK {
-		t.Fatalf("external status = %d: %s", externalRR.Code, externalRR.Body.String())
-	}
+	externalRR := webtest.Serve(s.handleResponses, webtest.JSON(http.MethodPost, "/v1/responses", `{"input":"inspect @note.txt"}`))
+	webtest.Status(t, externalRR, http.StatusOK, "external")
 	if len(provider.Requests) != 2 {
 		t.Fatalf("provider requests = %d, want 2", len(provider.Requests))
 	}
@@ -199,17 +164,13 @@ func TestHandleResponsesExpandsMentionsServerSide(t *testing.T) {
 
 func TestAugmentMessagesWithMentionsKeepsDisplayClean(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("mention body\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "note.txt"), []byte("mention body\n"), 0o644))
 	toolCfg := tools.DefaultToolConfig()
 	toolCfg.Enabled = []string{tools.ReadFileToolName}
 	toolCfg.BaseDir = root
 	toolCfg.ReadDirs = []string{root}
 	toolMgr, err := tools.NewToolManager(&toolCfg, &config.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	runtime := &serveRuntime{toolMgr: toolMgr}
 	messages := []core.Message{core.UserText("inspect @note.txt")}
 	(&serveServer{}).augmentMessagesWithMentions(context.Background(), runtime, "", "", messages)

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // These raw helpers exist only in tests. Production shell matching must flow
@@ -24,9 +26,7 @@ func unfilteredProjectShellAllowedForTest(approvals *ProjectApprovals, command s
 func TestConfiguredShellPatternsUseShellAwareMatching(t *testing.T) {
 	perms := NewToolPermissions()
 	perms.ShellAllow = []string{"git *", "go test *"}
-	if err := perms.CompileShellPatterns(); err != nil {
-		t.Fatalf("CompileShellPatterns() error = %v", err)
-	}
+	must.NoErr(t, perms.CompileShellPatterns(), "CompileShellPatterns() error")
 
 	tests := []struct {
 		name    string
@@ -54,9 +54,7 @@ func TestConfiguredShellPatternsCombineAcrossCompoundCommands(t *testing.T) {
 	patterns := []string{"gh *", "echo *", "python *"}
 	perms := NewToolPermissions()
 	perms.ShellAllow = append([]string(nil), patterns...)
-	if err := perms.CompileShellPatterns(); err != nil {
-		t.Fatalf("CompileShellPatterns() error = %v", err)
-	}
+	must.NoErr(t, perms.CompileShellPatterns(), "CompileShellPatterns() error")
 
 	tests := []struct {
 		command string
@@ -164,12 +162,8 @@ func TestShellApprovalCacheStoresExactCommandsSeparately(t *testing.T) {
 	command := `echo '['`
 	workDir := t.TempDir()
 
-	if err := cache.AddCommand(command, workDir); err != nil {
-		t.Fatalf("AddCommand() error = %v", err)
-	}
-	if err := cache.AddCommand(command, workDir); err != nil {
-		t.Fatalf("duplicate AddCommand() error = %v", err)
-	}
+	must.NoErr(t, cache.AddCommand(command, workDir), "AddCommand() error")
+	must.NoErr(t, cache.AddCommand(command, workDir), "duplicate AddCommand() error")
 	if !cache.IsCommandApproved(command, workDir) {
 		t.Fatalf("exact command %q was not retained", command)
 	}
@@ -214,9 +208,7 @@ func TestHandleShellApprovalResultStoresExactCommand(t *testing.T) {
 	result := ApprovalResult{Choice: ApprovalChoiceCommand}
 
 	outcome, err := mgr.handleShellApprovalResult(result, command, workDir, nil)
-	if err != nil {
-		t.Fatalf("handleShellApprovalResult() error = %v", err)
-	}
+	must.NoErr(t, err, "handleShellApprovalResult() error")
 	if outcome != ProceedAlways {
 		t.Fatalf("handleShellApprovalResult() outcome = %v, want ProceedAlways", outcome)
 	}
@@ -225,9 +217,7 @@ func TestHandleShellApprovalResultStoresExactCommand(t *testing.T) {
 	}
 
 	cachedOutcome, err := mgr.CheckShellApproval(command, workDir)
-	if err != nil {
-		t.Fatalf("cached CheckShellApproval() error = %v", err)
-	}
+	must.NoErr(t, err, "cached CheckShellApproval() error")
 	if cachedOutcome != ProceedAlways {
 		t.Fatalf("cached CheckShellApproval() outcome = %v, want ProceedAlways", cachedOutcome)
 	}
@@ -259,9 +249,7 @@ func TestHandleShellApprovalResultFallsBackToSessionOnPersistenceError(t *testin
 
 func TestConfiguredShellPatternsTrimCommandWhitespace(t *testing.T) {
 	perms := NewToolPermissions()
-	if err := perms.AddShellPattern("git status && git diff"); err != nil {
-		t.Fatalf("AddShellPattern() error = %v", err)
-	}
+	must.NoErr(t, perms.AddShellPattern("git status && git diff"), "AddShellPattern() error")
 	if !unfilteredConfiguredShellAllowedForTest(perms, "  git status && git diff  ") {
 		t.Fatal("surrounding whitespace prevented exact configured approval")
 	}
@@ -270,15 +258,11 @@ func TestConfiguredShellPatternsTrimCommandWhitespace(t *testing.T) {
 func TestExactCommandApprovalInheritedOnlyInSameWorkDir(t *testing.T) {
 	parent := NewApprovalManager(NewToolPermissions())
 	child := NewApprovalManager(NewToolPermissions())
-	if err := child.SetParent(parent); err != nil {
-		t.Fatalf("SetParent() error = %v", err)
-	}
+	must.NoErr(t, child.SetParent(parent), "SetParent() error")
 	child.IgnoreProjectApprovals = true
 	workDir := t.TempDir()
 	command := "make clean"
-	if err := parent.shellCache.AddCommand(command, workDir); err != nil {
-		t.Fatalf("AddCommand() error = %v", err)
-	}
+	must.NoErr(t, parent.shellCache.AddCommand(command, workDir), "AddCommand() error")
 
 	if outcome, ok := child.checkShellApprovalNoPrompt(command, workDir); !ok || outcome != ProceedAlways {
 		t.Fatalf("same-workdir inherited approval = (%v, %v), want (%v, true)", outcome, ok, ProceedAlways)
@@ -292,11 +276,9 @@ func TestExactCommandApprovalIncludedInGuardianContext(t *testing.T) {
 	mgr := NewApprovalManager(NewToolPermissions())
 	workDir := t.TempDir()
 	command := "make clean"
-	if err := mgr.shellCache.AddCommand(command, workDir); err != nil {
-		t.Fatalf("AddCommand() error = %v", err)
-	}
+	must.NoErr(t, mgr.shellCache.AddCommand(command, workDir), "AddCommand() error")
 
-	context := mgr.guardianApprovalContext("unmatched command", workDir)
+	context := mgr.guardianApprovalContextScoped("unmatched command", workDir, "local")
 	if !strings.Contains(context, `session_shell_command="make clean"`) {
 		t.Fatalf("guardian context missing exact command: %q", context)
 	}
@@ -350,9 +332,7 @@ func TestLegacyShellPromptInvalidPatternProceedsOnce(t *testing.T) {
 
 func TestConfiguredShellPatternRecursivePathEndToEnd(t *testing.T) {
 	perms := NewToolPermissions()
-	if err := perms.AddShellPattern("cat src/**/*.go"); err != nil {
-		t.Fatalf("AddShellPattern() error = %v", err)
-	}
+	must.NoErr(t, perms.AddShellPattern("cat src/**/*.go"), "AddShellPattern() error")
 	if !unfilteredConfiguredShellAllowedForTest(perms, "cat src/pkg/main.go") {
 		t.Fatal("recursive path pattern did not match nested path")
 	}
@@ -366,21 +346,13 @@ func TestLoadedProjectApprovalsSkipInvalidPatterns(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", configDir)
 	repoRoot := t.TempDir()
 	filePath, err := projectApprovalsFilePath(repoRoot)
-	if err != nil {
-		t.Fatalf("projectApprovalsFilePath() error = %v", err)
-	}
-	if err := os.MkdirAll(filepath.Dir(filePath), 0o755); err != nil {
-		t.Fatalf("MkdirAll() error = %v", err)
-	}
+	must.NoErr(t, err, "projectApprovalsFilePath() error")
+	must.NoErr(t, os.MkdirAll(filepath.Dir(filePath), 0o755), "MkdirAll() error")
 	data := []byte("repo_root: " + repoRoot + "\nshell_patterns:\n  - 'git ['\n  - 'go test *'\n")
-	if err := os.WriteFile(filePath, data, 0o600); err != nil {
-		t.Fatalf("WriteFile() error = %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filePath, data, 0o600), "WriteFile() error")
 
 	project, err := LoadProjectApprovals(repoRoot)
-	if err != nil {
-		t.Fatalf("LoadProjectApprovals() error = %v", err)
-	}
+	must.NoErr(t, err, "LoadProjectApprovals() error")
 	if unfilteredProjectShellAllowedForTest(project, "git [") {
 		t.Fatal("loaded invalid pattern matched by exact equality")
 	}

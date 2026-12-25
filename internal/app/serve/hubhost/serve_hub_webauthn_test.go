@@ -23,27 +23,23 @@ import (
 	"github.com/term-llm/term-llm/internal/app/serve/browserauth"
 	"github.com/term-llm/term-llm/internal/app/serve/mcpweb"
 	"github.com/term-llm/term-llm/internal/passkeyauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func hubTestAssertionCredential(t *testing.T) (*ecdsa.PrivateKey, webauthn.Credential) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	publicKey, err := cbor.Marshal(map[int]any{1: 2, 3: -7, -1: 1, -2: key.X.FillBytes(make([]byte, 32)), -3: key.Y.FillBytes(make([]byte, 32))})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return key, webauthn.Credential{ID: []byte("cmd-local-credential"), PublicKey: publicKey, Flags: webauthn.CredentialFlags{UserPresent: true, UserVerified: true}}
 }
 
 func hubTestAssertionBody(t *testing.T, key *ecdsa.PrivateKey, credential webauthn.Credential, challenge, origin, rpID string) string {
 	t.Helper()
 	clientData, err := json.Marshal(map[string]any{"type": "webauthn.get", "challenge": challenge, "origin": origin})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rpHash := sha256.Sum256([]byte(rpID))
 	authData := make([]byte, 37)
 	copy(authData, rpHash[:])
@@ -53,40 +49,29 @@ func hubTestAssertionBody(t *testing.T, key *ecdsa.PrivateKey, credential webaut
 	signed := append(append([]byte(nil), authData...), clientHash[:]...)
 	digest := sha256.Sum256(signed)
 	signature, err := ecdsa.SignASN1(rand.Reader, key, digest[:])
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	encode := base64.RawURLEncoding.EncodeToString
 	body, err := json.Marshal(map[string]any{"id": encode(credential.ID), "rawId": encode(credential.ID), "type": "public-key", "response": map[string]any{"clientDataJSON": encode(clientData), "authenticatorData": encode(authData), "signature": encode(signature), "userHandle": nil}, "clientExtensionResults": map[string]any{}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(body)
 }
 
 func beginHubTestLogin(t *testing.T, s *hubServer, remote, returnPath string) (string, *http.Cookie) {
 	t.Helper()
 	body, err := json.Marshal(map[string]string{"return_path": returnPath})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	request := httptest.NewRequest(http.MethodPost, s.publicPath("/api/auth/login/begin"), bytes.NewReader(body))
 	request.RemoteAddr = remote
 	request.Header.Set("Origin", s.passkey.Endpoint.Origin)
 	request.Header.Set("Content-Type", "application/json")
-	response := httptest.NewRecorder()
-	s.handler().ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("begin=%d %s", response.Code, response.Body.String())
-	}
+	response := webtest.Serve(s.handler().ServeHTTP, request)
+	webtest.Status(t, response, http.StatusOK, "begin")
 	var options struct {
 		PublicKey struct {
 			Challenge string `json:"challenge"`
 		} `json:"publicKey"`
 	}
-	if err := json.Unmarshal(response.Body.Bytes(), &options); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(response.Body.Bytes(), &options))
 	var ceremony *http.Cookie
 	for _, cookie := range response.Result().Cookies() {
 		if cookie.Name == browserauth.LoginCeremonyCookieName {
@@ -102,9 +87,7 @@ func beginHubTestLogin(t *testing.T, s *hubServer, remote, returnPath string) (s
 func hubTestRegistrationBody(t *testing.T, credential webauthn.Credential, challenge, origin, rpID string) string {
 	t.Helper()
 	clientData, err := json.Marshal(map[string]any{"type": "webauthn.create", "challenge": challenge, "origin": origin})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rpHash := sha256.Sum256([]byte(rpID))
 	authData := make([]byte, 0, 37+16+2+len(credential.ID)+len(credential.PublicKey))
 	authData = append(authData, rpHash[:]...)
@@ -116,14 +99,10 @@ func hubTestRegistrationBody(t *testing.T, credential webauthn.Credential, chall
 	authData = append(authData, credential.ID...)
 	authData = append(authData, credential.PublicKey...)
 	attestation, err := cbor.Marshal(map[string]any{"fmt": "none", "authData": authData, "attStmt": map[string]any{}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	encode := base64.RawURLEncoding.EncodeToString
 	body, err := json.Marshal(map[string]any{"id": encode(credential.ID), "rawId": encode(credential.ID), "type": "public-key", "response": map[string]any{"clientDataJSON": encode(clientData), "attestationObject": encode(attestation), "transports": []string{"internal"}}, "clientExtensionResults": map[string]any{}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(body)
 }
 
@@ -134,19 +113,14 @@ func beginHubTestBootstrapRegistration(t *testing.T, s *hubServer, grant *http.C
 	request.Header.Set("Origin", s.passkey.Endpoint.Origin)
 	request.Header.Set("Content-Type", "application/json")
 	request.AddCookie(grant)
-	response := httptest.NewRecorder()
-	s.handler().ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("registration begin=%d %s", response.Code, response.Body.String())
-	}
+	response := webtest.Serve(s.handler().ServeHTTP, request)
+	webtest.Status(t, response, http.StatusOK, "registration begin")
 	var options struct {
 		PublicKey struct {
 			Challenge string `json:"challenge"`
 		} `json:"publicKey"`
 	}
-	if err := json.Unmarshal(response.Body.Bytes(), &options); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(response.Body.Bytes(), &options))
 	var ceremony *http.Cookie
 	for _, cookie := range response.Result().Cookies() {
 		if cookie.Name == browserauth.LoginCeremonyCookieName {
@@ -165,11 +139,8 @@ func TestHubPasskeyConcurrentBootstrapFinishHasOneWinner(t *testing.T) {
 	verify.RemoteAddr = "192.0.2.9:1"
 	verify.Header.Set("Origin", s.passkey.Endpoint.Origin)
 	verify.Header.Set("Content-Type", "application/json")
-	verified := httptest.NewRecorder()
-	s.handler().ServeHTTP(verified, verify)
-	if verified.Code != http.StatusOK {
-		t.Fatalf("verify=%d %s", verified.Code, verified.Body.String())
-	}
+	verified := webtest.Serve(s.handler().ServeHTTP, verify)
+	webtest.Status(t, verified, http.StatusOK, "verify")
 	grant := verified.Result().Cookies()[0]
 	challengeA, ceremonyA := beginHubTestBootstrapRegistration(t, s, grant, "A", "192.0.2.9:1")
 	challengeB, ceremonyB := beginHubTestBootstrapRegistration(t, s, grant, "B", "192.0.2.9:1")
@@ -188,8 +159,7 @@ func TestHubPasskeyConcurrentBootstrapFinishHasOneWinner(t *testing.T) {
 			request.Header.Set("Content-Type", "application/json")
 			request.AddCookie(grant)
 			request.AddCookie(cookies[i])
-			response := httptest.NewRecorder()
-			s.handler().ServeHTTP(response, request)
+			response := webtest.Serve(s.handler().ServeHTTP, request)
 			statuses <- response.Code
 		}(i)
 	}
@@ -210,9 +180,7 @@ func TestHubPasskeySignedLoginReplayOriginAndBinding(t *testing.T) {
 	s := newTestPasskeyHub(t, "")
 	key, credential := hubTestAssertionCredential(t)
 	saved, err := s.passkey.Store.CommitFirstCredential(credential, "Local key")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	challenge, ceremony := beginHubTestLogin(t, s, "192.0.2.1:1", "/")
 	body := hubTestAssertionBody(t, key, credential, challenge, s.passkey.Endpoint.Origin, s.passkey.Endpoint.RPID)
 	wrongOrigin := httptest.NewRequest(http.MethodPost, "http://backend/api/auth/login/finish", strings.NewReader(body))
@@ -220,21 +188,15 @@ func TestHubPasskeySignedLoginReplayOriginAndBinding(t *testing.T) {
 	wrongOrigin.Header.Set("Origin", "https://evil.example.com")
 	wrongOrigin.Header.Set("Content-Type", "application/json")
 	wrongOrigin.AddCookie(ceremony)
-	wrongResponse := httptest.NewRecorder()
-	s.handler().ServeHTTP(wrongResponse, wrongOrigin)
-	if wrongResponse.Code != http.StatusForbidden {
-		t.Fatalf("wrong origin=%d", wrongResponse.Code)
-	}
+	wrongResponse := webtest.Serve(s.handler().ServeHTTP, wrongOrigin)
+	webtest.Status(t, wrongResponse, http.StatusForbidden, "wrong origin")
 	finish := httptest.NewRequest(http.MethodPost, "http://backend/api/auth/login/finish", strings.NewReader(body))
 	finish.RemoteAddr = "192.0.2.1:1"
 	finish.Header.Set("Origin", s.passkey.Endpoint.Origin)
 	finish.Header.Set("Content-Type", "application/json")
 	finish.AddCookie(ceremony)
-	response := httptest.NewRecorder()
-	s.handler().ServeHTTP(response, finish)
-	if response.Code != http.StatusOK {
-		t.Fatalf("finish=%d %s", response.Code, response.Body.String())
-	}
+	response := webtest.Serve(s.handler().ServeHTTP, finish)
+	webtest.Status(t, response, http.StatusOK, "finish")
 	var session *http.Cookie
 	for _, cookie := range response.Result().Cookies() {
 		if cookie.Name == browserauth.SessionCookieName {
@@ -257,11 +219,8 @@ func TestHubPasskeySignedLoginReplayOriginAndBinding(t *testing.T) {
 	replay.Header.Set("Origin", s.passkey.Endpoint.Origin)
 	replay.Header.Set("Content-Type", "application/json")
 	replay.AddCookie(ceremony)
-	replayResponse := httptest.NewRecorder()
-	s.handler().ServeHTTP(replayResponse, replay)
-	if replayResponse.Code != http.StatusUnauthorized {
-		t.Fatalf("replay=%d %s", replayResponse.Code, replayResponse.Body.String())
-	}
+	replayResponse := webtest.Serve(s.handler().ServeHTTP, replay)
+	webtest.Status(t, replayResponse, http.StatusUnauthorized, "replay")
 	s.passkey.Limiter = browserauth.NewAuthLimiter(nil)
 	challenge, ceremony = beginHubTestLogin(t, s, "198.51.100.1:1", "/")
 	body = hubTestAssertionBody(t, key, credential, challenge, s.passkey.Endpoint.Origin, s.passkey.Endpoint.RPID)
@@ -270,19 +229,14 @@ func TestHubPasskeySignedLoginReplayOriginAndBinding(t *testing.T) {
 	wrongCookie.Header.Set("Origin", s.passkey.Endpoint.Origin)
 	wrongCookie.Header.Set("Content-Type", "application/json")
 	wrongCookie.AddCookie(&http.Cookie{Name: browserauth.LoginCeremonyCookieName, Value: "different-cookie"})
-	wrongCookieResponse := httptest.NewRecorder()
-	s.handler().ServeHTTP(wrongCookieResponse, wrongCookie)
-	if wrongCookieResponse.Code != http.StatusUnauthorized {
-		t.Fatalf("wrong binding=%d", wrongCookieResponse.Code)
-	}
+	wrongCookieResponse := webtest.Serve(s.handler().ServeHTTP, wrongCookie)
+	webtest.Status(t, wrongCookieResponse, http.StatusUnauthorized, "wrong binding")
 }
 
 func TestHubPasskeyExpiredCeremony(t *testing.T) {
 	s := newTestPasskeyHub(t, "")
 	_, credential := hubTestAssertionCredential(t)
-	if _, err := s.passkey.Store.CommitFirstCredential(credential, "Local key"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.passkey.Store.CommitFirstCredential(credential, "Local key")))
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	s.passkey.Ceremonies = passkeyauth.NewCeremonies(func() time.Time { return now }, nil)
 	_, ceremony := beginHubTestLogin(t, s, "203.0.113.1:1", "/")
@@ -292,11 +246,8 @@ func TestHubPasskeyExpiredCeremony(t *testing.T) {
 	request.Header.Set("Origin", s.passkey.Endpoint.Origin)
 	request.Header.Set("Content-Type", "application/json")
 	request.AddCookie(ceremony)
-	response := httptest.NewRecorder()
-	s.handler().ServeHTTP(response, request)
-	if response.Code != http.StatusUnauthorized {
-		t.Fatalf("expired ceremony=%d %s", response.Code, response.Body.String())
-	}
+	response := webtest.Serve(s.handler().ServeHTTP, request)
+	webtest.Status(t, response, http.StatusUnauthorized, "expired ceremony")
 }
 
 func TestHubPasskeyLoginReturnsToMCPOAuthCallback(t *testing.T) {
@@ -313,16 +264,13 @@ func TestHubPasskeyLoginReturnsToMCPOAuthCallback(t *testing.T) {
 	})
 	configureTestPasskeyHub(t, s, "/hub")
 	key, credential := hubTestAssertionCredential(t)
-	if _, err := s.passkey.Store.CommitFirstCredential(credential, "Local key"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.passkey.Store.CommitFirstCredential(credential, "Local key")))
 	handler := s.handler()
 
 	request := httptest.NewRequest(http.MethodGet, callback+"?"+query+"&extra=discard", nil)
 	request.Header.Set("Sec-Fetch-Site", "cross-site")
 	request.Header.Set("Sec-Fetch-Mode", "navigate")
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
+	response := webtest.Serve(handler.ServeHTTP, request)
 	login, err := response.Result().Location()
 	if err != nil || response.Code != http.StatusSeeOther || login.Path != "/hub/auth/login" {
 		t.Fatalf("callback redirect = %d %q, want Hub login", response.Code, response.Header().Get("Location"))
@@ -356,17 +304,12 @@ func TestHubPasskeyLoginReturnsToMCPOAuthCallback(t *testing.T) {
 	finish.Header.Set("Origin", s.passkey.Endpoint.Origin)
 	finish.Header.Set("Content-Type", "application/json")
 	finish.AddCookie(ceremony)
-	response = httptest.NewRecorder()
-	handler.ServeHTTP(response, finish)
-	if response.Code != http.StatusOK {
-		t.Fatalf("login finish = %d %s", response.Code, response.Body.String())
-	}
+	response = webtest.Serve(handler.ServeHTTP, finish)
+	webtest.Status(t, response, http.StatusOK, "login finish")
 	var result struct {
 		Redirect string `json:"redirect"`
 	}
-	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if result.Redirect != resume {
 		t.Fatalf("login finish did not return the original opaque continuation: %q", result.Redirect)
 	}
@@ -386,11 +329,8 @@ func TestHubPasskeyLoginReturnsToMCPOAuthCallback(t *testing.T) {
 		for _, cookie := range cookies {
 			r.AddCookie(cookie)
 		}
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		if w.Code != want {
-			t.Fatalf("resumed callback = %d %s, want %d", w.Code, w.Body, want)
-		}
+		w := webtest.Serve(handler.ServeHTTP, r)
+		webtest.Status(t, w, want, "resumed callback")
 	}
 	checkResume(resume, "same-origin", http.StatusBadRequest, binding)
 	checkResume(resume, "same-origin", http.StatusBadRequest, session)
@@ -404,41 +344,34 @@ func TestHubMCPOAuthCallbackValidationAndExpiry(t *testing.T) {
 	const callback = "/node/alpha/v1/mcp/oauth/callback"
 	s := newTestPasskeyHub(t, "")
 	_, credential := hubTestAssertionCredential(t)
-	if _, err := s.passkey.Store.CommitFirstCredential(credential, "Local key"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.passkey.Store.CommitFirstCredential(credential, "Local key")))
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	s.passkey.MCPOAuthReturns = passkeyauth.NewCeremonies(func() time.Time { return now }, nil)
 	handler := s.handler()
 	for _, query := range []string{"code=test&state=test&iss=one&iss=two", "code=test&state=test&error=%ZZ"} {
 		r := httptest.NewRequest(http.MethodGet, callback+"?"+query, nil)
 		r.Header.Set("Sec-Fetch-Mode", "navigate")
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
+		w := webtest.Serve(handler.ServeHTTP, r)
 		if w.Code != http.StatusBadRequest || w.Header().Get("Location") != "" || w.Header().Get("Set-Cookie") != "" {
 			t.Fatalf("invalid callback created a continuation: %d %v", w.Code, w.Header())
 		}
 	}
 	r := httptest.NewRequest(http.MethodGet, callback+"?state=test&error=access_denied", nil)
 	r.Header.Set("Sec-Fetch-Mode", "navigate")
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, r)
+	w := webtest.Serve(handler.ServeHTTP, r)
 	login, err := w.Result().Location()
 	if err != nil || w.Code != http.StatusSeeOther || login.Path != "/auth/login" {
 		t.Fatalf("valid denial redirect = %d %v", w.Code, err)
 	}
 	session, err := s.passkey.Sessions.Create(s.passkey.Store.Credentials()[0].RecordID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	now = now.Add(passkeyauth.CeremonyLifetime)
 	r = httptest.NewRequest(http.MethodGet, login.Query().Get("return"), nil)
 	for _, cookie := range w.Result().Cookies() {
 		r.AddCookie(cookie)
 	}
 	r.AddCookie(&http.Cookie{Name: browserauth.SessionCookieName, Value: session.Token})
-	w = httptest.NewRecorder()
-	handler.ServeHTTP(w, r)
+	w = webtest.Serve(handler.ServeHTTP, r)
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "expired OAuth continuation") {
 		t.Fatalf("expired OAuth continuation = %d %s", w.Code, w.Body)
 	}

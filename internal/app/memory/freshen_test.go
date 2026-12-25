@@ -19,6 +19,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	memorydb "github.com/term-llm/term-llm/internal/memory"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // -- truncateUpdateRecentText --
@@ -126,9 +127,7 @@ func updateRecentBlock(t *testing.T, sess memoryUpdateRecentSession, messages []
 	var evidence recentEvidence
 	headerWritten := false
 	for _, msg := range messages {
-		if _, err := appendUpdateRecentMessage(&evidence, 1<<20, sess, &headerWritten, msg); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(appendUpdateRecentMessage(&evidence, 1<<20, sess, &headerWritten, msg)))
 	}
 	return evidence.String()
 }
@@ -188,28 +187,20 @@ func TestReadWriteUpdateRecentOffset(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "memory.db")
 	store, err := memorydb.NewStore(memorydb.Config{Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	must.NoErr(t, err, "NewStore")
 	defer store.Close()
 
 	// Missing key → 0
 	offset, err := readUpdateRecentOffset(ctx, store, "sess-abc")
-	if err != nil {
-		t.Fatalf("readUpdateRecentOffset: %v", err)
-	}
+	must.NoErr(t, err, "readUpdateRecentOffset")
 	if offset != 0 {
 		t.Errorf("expected 0 for missing key, got %d", offset)
 	}
 
 	// Write and read back
-	if err := store.SetMeta(ctx, updateRecentOffsetMetaKey("sess-abc"), "42"); err != nil {
-		t.Fatalf("SetMeta: %v", err)
-	}
+	must.NoErr(t, store.SetMeta(ctx, updateRecentOffsetMetaKey("sess-abc"), "42"), "SetMeta")
 	offset, err = readUpdateRecentOffset(ctx, store, "sess-abc")
-	if err != nil {
-		t.Fatalf("readUpdateRecentOffset: %v", err)
-	}
+	must.NoErr(t, err, "readUpdateRecentOffset")
 	if offset != 42 {
 		t.Errorf("expected 42, got %d", offset)
 	}
@@ -219,15 +210,11 @@ func TestReadLastUpdatedRecentAt_Missing(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "memory.db")
 	store, err := memorydb.NewStore(memorydb.Config{Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	must.NoErr(t, err, "NewStore")
 	defer store.Close()
 
 	ts, err := readLastUpdatedRecentAt(ctx, store, "jarvis")
-	if err != nil {
-		t.Fatalf("readLastUpdatedRecentAt: %v", err)
-	}
+	must.NoErr(t, err, "readLastUpdatedRecentAt")
 	if !ts.IsZero() {
 		t.Errorf("expected zero time for missing key, got %v", ts)
 	}
@@ -236,21 +223,15 @@ func TestReadLastUpdatedRecentAt_Missing(t *testing.T) {
 func TestReadLastUpdatedRecentAtIgnoresLegacyCheckpoint(t *testing.T) {
 	ctx := context.Background()
 	store, err := memorydb.NewStore(memorydb.Config{Path: filepath.Join(t.TempDir(), "memory.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	must.NoErr(t, err, "NewStore")
 	defer store.Close()
 
 	// Older versions advanced this key even when the input cap left sessions
 	// unprocessed. Ignoring it on upgrade lets per-session offsets safely drain
 	// that backlog before the new exhausted-run checkpoint is established.
-	if err := store.SetMeta(ctx, "last_update_recent_at_jarvis", time.Now().UTC().Format(time.RFC3339)); err != nil {
-		t.Fatalf("SetMeta: %v", err)
-	}
+	must.NoErr(t, store.SetMeta(ctx, "last_update_recent_at_jarvis", time.Now().UTC().Format(time.RFC3339)), "SetMeta")
 	ts, err := readLastUpdatedRecentAt(ctx, store, "jarvis")
-	if err != nil {
-		t.Fatalf("readLastUpdatedRecentAt: %v", err)
-	}
+	must.NoErr(t, err, "readLastUpdatedRecentAt")
 	if !ts.IsZero() {
 		t.Fatalf("legacy checkpoint returned %v, want zero", ts)
 	}
@@ -260,19 +241,13 @@ func TestReadLastUpdatedRecentAt_RoundTrip(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "memory.db")
 	store, err := memorydb.NewStore(memorydb.Config{Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	must.NoErr(t, err, "NewStore")
 	defer store.Close()
 
 	now := time.Now().UTC().Truncate(time.Second)
-	if err := store.SetMeta(ctx, memoryUpdateRecentMetaKey("jarvis"), now.Format(time.RFC3339)); err != nil {
-		t.Fatalf("SetMeta: %v", err)
-	}
+	must.NoErr(t, store.SetMeta(ctx, memoryUpdateRecentMetaKey("jarvis"), now.Format(time.RFC3339)), "SetMeta")
 	ts, err := readLastUpdatedRecentAt(ctx, store, "jarvis")
-	if err != nil {
-		t.Fatalf("readLastUpdatedRecentAt: %v", err)
-	}
+	must.NoErr(t, err, "readLastUpdatedRecentAt")
 	if !ts.Equal(now) {
 		t.Errorf("got %v, want %v", ts, now)
 	}
@@ -309,15 +284,11 @@ func TestCollectMemoryUpdateRecentInputOnlyLoadsUpdatedAgentSessions(t *testing.
 		messageCalls: map[string]int{},
 	}
 	memStore, err := memorydb.NewStore(memorydb.Config{Path: filepath.Join(t.TempDir(), "memory.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	must.NoErr(t, err, "NewStore")
 	defer memStore.Close()
 
 	input, err := collectMemoryUpdateRecentInput(ctx, memStore, sessStore, "jarvis", checkpoint, maxInputChars, defaultProtection)
-	if err != nil {
-		t.Fatalf("collectMemoryUpdateRecentInput: %v", err)
-	}
+	must.NoErr(t, err, "collectMemoryUpdateRecentInput")
 	if !strings.Contains(input.Text, "new activity") || strings.Contains(input.Text, "other activity") {
 		t.Fatalf("input text = %q, want only recent jarvis activity", input.Text)
 	}
@@ -357,15 +328,11 @@ func TestCollectMemoryUpdateRecentInputIncludesActiveSessions(t *testing.T) {
 		messageCalls: map[string]int{},
 	}
 	memStore, err := memorydb.NewStore(memorydb.Config{Path: filepath.Join(t.TempDir(), "memory.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	must.NoErr(t, err, "NewStore")
 	defer memStore.Close()
 
 	input, err := collectMemoryUpdateRecentInput(ctx, memStore, sessStore, "jarvis", checkpoint, DefaultUpdateRecentMaxInputChars, defaultProtection)
-	if err != nil {
-		t.Fatalf("collectMemoryUpdateRecentInput: %v", err)
-	}
+	must.NoErr(t, err, "collectMemoryUpdateRecentInput")
 	if !strings.Contains(input.Text, "web activity") {
 		t.Fatalf("input text = %q, want active web session activity", input.Text)
 	}
@@ -398,15 +365,11 @@ func TestCollectMemoryUpdateRecentInputDefersRecentlyUpdatedActiveSessions(t *te
 		messageCalls: map[string]int{},
 	}
 	memStore, err := memorydb.NewStore(memorydb.Config{Path: filepath.Join(t.TempDir(), "memory.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	must.NoErr(t, err, "NewStore")
 	defer memStore.Close()
 
 	input, err := collectMemoryUpdateRecentInput(ctx, memStore, sessStore, "jarvis", checkpoint, DefaultUpdateRecentMaxInputChars, defaultProtection)
-	if err != nil {
-		t.Fatalf("collectMemoryUpdateRecentInput: %v", err)
-	}
+	must.NoErr(t, err, "collectMemoryUpdateRecentInput")
 	if strings.Contains(input.Text, "partial reply") {
 		t.Fatalf("input text = %q, want recently updated active session deferred", input.Text)
 	}
@@ -428,9 +391,7 @@ func TestCollectMemoryUpdateRecentInputDefersRecentlyUpdatedActiveSessions(t *te
 		t.Fatalf("next checkpoint = %v, want deferred session time %v", next, writingAt)
 	}
 	persisted, err := time.Parse(time.RFC3339, next.Format(time.RFC3339Nano))
-	if err != nil {
-		t.Fatalf("parse persisted checkpoint: %v", err)
-	}
+	must.NoErr(t, err, "parse persisted checkpoint")
 	if writingAt.Before(persisted) {
 		t.Fatalf("persisted checkpoint %v is after deferred session %v", persisted, writingAt)
 	}
@@ -462,9 +423,7 @@ func TestListMemorySourceSessionsMergesStatusesNewestFirst(t *testing.T) {
 	sessStore := &updateRecentCountingStore{summaries: summaries, messageCalls: map[string]int{}}
 
 	got, err := listMemorySourceSessions(ctx, sessStore, "jarvis")
-	if err != nil {
-		t.Fatalf("listMemorySourceSessions: %v", err)
-	}
+	must.NoErr(t, err, "listMemorySourceSessions")
 	if len(got) != 400 {
 		t.Fatalf("got %d sessions, want 400 complete and active jarvis sessions", len(got))
 	}
@@ -479,9 +438,7 @@ func TestListMemorySourceSessionsMergesStatusesNewestFirst(t *testing.T) {
 	}
 
 	all, err := listMemorySourceSessions(ctx, sessStore, "")
-	if err != nil {
-		t.Fatalf("listMemorySourceSessions (all agents): %v", err)
-	}
+	must.NoErr(t, err, "listMemorySourceSessions (all agents)")
 	if len(all) != 401 || all[0].ID != "other-agent" {
 		t.Fatalf("all agents = %d sessions starting %q, want 401 starting other-agent", len(all), all[0].ID)
 	}
@@ -506,15 +463,11 @@ func TestCollectMemoryUpdateRecentInputNoOpDoesNotLoadHistoricalSessions(t *test
 		messageCalls: map[string]int{},
 	}
 	memStore, err := memorydb.NewStore(memorydb.Config{Path: filepath.Join(t.TempDir(), "memory.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	must.NoErr(t, err, "NewStore")
 	defer memStore.Close()
 
 	input, err := collectMemoryUpdateRecentInput(ctx, memStore, sessStore, "jarvis", checkpoint, maxInputChars, defaultProtection)
-	if err != nil {
-		t.Fatalf("collectMemoryUpdateRecentInput: %v", err)
-	}
+	must.NoErr(t, err, "collectMemoryUpdateRecentInput")
 	if input.Text != "" || !input.Exhausted {
 		t.Fatalf("input = %#v, want an exhausted no-op", input)
 	}
@@ -551,15 +504,11 @@ func TestCollectMemoryUpdateRecentInputExhaustedAtInputCap(t *testing.T) {
 				summaries: summaries, messages: messages, messageCalls: map[string]int{},
 			}
 			memStore, err := memorydb.NewStore(memorydb.Config{Path: filepath.Join(t.TempDir(), "memory.db")})
-			if err != nil {
-				t.Fatalf("NewStore: %v", err)
-			}
+			must.NoErr(t, err, "NewStore")
 			defer memStore.Close()
 
 			input, err := collectMemoryUpdateRecentInput(context.Background(), memStore, sessStore, "jarvis", time.Time{}, maxInputChars, defaultProtection)
-			if err != nil {
-				t.Fatalf("collectMemoryUpdateRecentInput: %v", err)
-			}
+			must.NoErr(t, err, "collectMemoryUpdateRecentInput")
 			if input.Exhausted != tc.exhausted {
 				t.Fatalf("Exhausted = %v, want %v", input.Exhausted, tc.exhausted)
 			}
@@ -574,9 +523,7 @@ func TestCollectMemoryUpdateRecentInputPagesOversizedSession(t *testing.T) {
 	maxInputChars := 12000
 	ctx := context.Background()
 	memStore, err := memorydb.NewStore(memorydb.Config{Path: filepath.Join(t.TempDir(), "memory.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer memStore.Close()
 	messages := make([]session.Message, 1000)
 	for i := range messages {
@@ -597,9 +544,7 @@ func TestCollectMemoryUpdateRecentInputPagesOversizedSession(t *testing.T) {
 	for batch := 0; batch < len(messages); batch++ {
 		calls := sessStore.messageCalls["long"]
 		input, err := collectMemoryUpdateRecentInput(ctx, memStore, sessStore, "jarvis", time.Time{}, maxInputChars, defaultProtection)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for _, limit := range sessStore.messageLimits {
 			if limit <= 0 || limit > 100 {
 				t.Fatalf("unbounded page read: limit %d", limit)
@@ -625,9 +570,7 @@ func TestCollectMemoryUpdateRecentInputPagesOversizedSession(t *testing.T) {
 				t.Fatalf("batch %d: incorrect inclusion of %s (offsets %d..%d)", batch, marker, offset, next)
 			}
 		}
-		if err := memStore.SetMeta(ctx, updateRecentOffsetMetaKey("long"), strconv.Itoa(next)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, memStore.SetMeta(ctx, updateRecentOffsetMetaKey("long"), strconv.Itoa(next)))
 		offset = next
 		if input.Exhausted {
 			if offset != messages[len(messages)-1].Sequence+1 {
@@ -652,9 +595,7 @@ func TestCollectMemoryUpdateRecentInputSingleMessageBudget(t *testing.T) {
 			maxInputChars := tc.budget
 			ctx := context.Background()
 			memStore, err := memorydb.NewStore(memorydb.Config{Path: filepath.Join(t.TempDir(), "memory.db")})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer memStore.Close()
 			sessStore := &updateRecentCountingStore{
 				summaries:    []session.SessionSummary{{ID: "long", Number: 1, Agent: "jarvis", Status: session.StatusComplete}},
@@ -668,9 +609,7 @@ func TestCollectMemoryUpdateRecentInputSingleMessageBudget(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if len(input.Text) > tc.budget || !utf8.ValidString(input.Text) || !strings.Contains(input.Text, "Assistant: 界") {
 				t.Fatalf("invalid bounded input: %q", input.Text)
 			}
@@ -689,9 +628,7 @@ func TestCollectMemoryUpdateRecentInputAcrossMessagePages(t *testing.T) {
 	maxInputChars := DefaultUpdateRecentMaxInputChars
 	ctx := context.Background()
 	memStore, err := memorydb.NewStore(memorydb.Config{Path: filepath.Join(t.TempDir(), "memory.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer memStore.Close()
 	messages := make([]session.Message, 301)
 	for i := range messages {
@@ -706,9 +643,7 @@ func TestCollectMemoryUpdateRecentInputAcrossMessagePages(t *testing.T) {
 		messages:  map[string][]session.Message{"paged": messages}, messageCalls: map[string]int{},
 	}
 	input, err := collectMemoryUpdateRecentInput(ctx, memStore, sessStore, "jarvis", time.Time{}, maxInputChars, defaultProtection)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := updateRecentBlock(t, memoryUpdateRecentSession{Number: 1, Status: session.StatusComplete}, messages)
 	if input.Text != want || len(input.Sources) != 2 || !input.Exhausted || input.Offsets["paged"] != 301 {
 		t.Fatalf("incorrect paged input: %#v", input)
@@ -832,14 +767,10 @@ func TestMemoryUpdateRecentRejectsEmptyOutputWithoutConsumingActivity(t *testing
 				defer server.Close()
 
 				configDir := filepath.Join(dir, "term-llm")
-				if err := os.MkdirAll(configDir, 0o755); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(configDir, 0o755))
 				sessionPath := filepath.Join(dir, "sessions.db")
 				cfg := fmt.Sprintf("default_provider: memory-test\nproviders:\n  memory-test:\n    type: openai_compatible\n    base_url: %s/v1\n    model: test-model\nsessions:\n  enabled: true\n  path: %s\n", server.URL, sessionPath)
-				if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(cfg), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(cfg), 0o600))
 
 				memoryDBPath := filepath.Join(dir, "memory.db")
 				updateOpts := UpdateRecentOptions{
@@ -854,36 +785,24 @@ func TestMemoryUpdateRecentRejectsEmptyOutputWithoutConsumingActivity(t *testing
 				if managed {
 					original = "## Current state\n\n### Rules and preferences\n\n- Keep this working memory\n"
 				}
-				if err := os.WriteFile(updateOpts.File, []byte(original), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(updateOpts.File, []byte(original), 0o600))
 				sessStore, err := session.NewStore(session.Config{Enabled: true, Path: sessionPath})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer sessStore.Close()
 				sess := &session.Session{ID: session.NewID(), Agent: "jarvis", Status: session.StatusComplete, CreatedAt: time.Now(), UpdatedAt: time.Now()}
-				if err := sessStore.Create(ctx, sess); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, sessStore.Create(ctx, sess))
 				for _, text := range []string{"already consumed", "new activity to remember"} {
-					if err := sessStore.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText(text), -1)); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, sessStore.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText(text), -1)))
 				}
 				store, err := updateOpts.OpenStore()
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer store.Close()
 				metadata := map[string]string{
 					updateRecentOffsetMetaKey(sess.ID):  "1",
 					memoryUpdateRecentMetaKey("jarvis"): time.Now().Add(-time.Hour).UTC().Format(time.RFC3339),
 				}
 				for key, value := range metadata {
-					if err := store.SetMeta(ctx, key, value); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, store.SetMeta(ctx, key, value))
 				}
 				err = UpdateRecent(updateOpts)
 				if err == nil || !strings.Contains(err.Error(), "want one edit_recent_memory call") {
@@ -893,9 +812,7 @@ func TestMemoryUpdateRecentRejectsEmptyOutputWithoutConsumingActivity(t *testing
 					t.Errorf("provider calls = %d, want 1", calls)
 				}
 				data, err := os.ReadFile(updateOpts.File)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if string(data) != original {
 					t.Errorf("recent.md changed: got %q, want %q", data, original)
 				}

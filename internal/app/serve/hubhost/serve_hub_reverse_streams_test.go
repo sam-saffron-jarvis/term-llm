@@ -12,6 +12,7 @@ import (
 	"time"
 
 	appserver "github.com/term-llm/term-llm/internal/app/serve/server"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const (
@@ -70,18 +71,14 @@ func TestHubReverseEventStreamsUseOwnPool(t *testing.T) {
 		t.Helper()
 		for range count {
 			resp, err := do(t.Context(), "/events")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			streams = append(streams, resp)
 		}
 	}
 	get := func() {
 		t.Helper()
 		resp, err := do(t.Context(), "/api")
-		if err != nil {
-			t.Fatalf("request beside open event streams: %v", err)
-		}
+		must.NoErr(t, err, "request beside open event streams")
 		_ = resp.Body.Close()
 	}
 
@@ -108,9 +105,7 @@ func TestHubReverseEventStreamsUseOwnPool(t *testing.T) {
 	last := len(streams) - 1
 	_ = streams[last].Body.Close() // a fallback stream frees its request slot
 	streams = streams[:last]
-	if err := containmentAwait(t, done); err != nil {
-		t.Fatalf("waiter after a fallback stream closed: %v", err)
-	}
+	must.NoErr(t, containmentAwait(t, done), "waiter after a fallback stream closed")
 
 	// Closing a pooled stream frees room for the next one.
 	_ = streams[0].Body.Close()
@@ -175,13 +170,9 @@ func TestHubReverseEventStreamWindow(t *testing.T) {
 			}()
 			req := httptest.NewRequest(http.MethodGet, "http://reverse.local/stream", nil).WithContext(t.Context())
 			stream, err := s.reverse.do(t.Context(), node, req)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Body.Close()
-			if err := containmentAwait(t, containmentDo(s, t.Context(), node, "/barrier", nil)); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, containmentAwait(t, containmentDo(s, t.Context(), node, "/barrier", nil)))
 			body, err := io.ReadAll(stream.Body)
 			if tc.cutOff {
 				if !errors.Is(err, errHubReverseSlowConsumer) {

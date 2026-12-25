@@ -6,12 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/term-llm/term-llm/internal/providerhttp"
-	"github.com/term-llm/term-llm/internal/proxyclient"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/term-llm/term-llm/internal/providerhttp"
+	"github.com/term-llm/term-llm/internal/proxyclient"
 )
 
 // ErrUnauthorized reports a stale or invalid token, so the caller may refresh
@@ -73,11 +74,6 @@ type CallResponse struct {
 }
 
 const callErrorBodyLimit = 4 << 10
-
-// CreateCall exchanges an SDP offer for the provider's answer and call id.
-func CreateCall(ctx context.Context, client *http.Client, baseURL string, auth Auth, sessionID string, request CallRequest) (CallResponse, error) {
-	return createChatGPTCall(ctx, client, baseURL, auth, nil, sessionID, request)
-}
 
 func createChatGPTCall(ctx context.Context, client *http.Client, baseURL string, auth Auth, headers map[string]string, sessionID string, request CallRequest) (CallResponse, error) {
 	endpoint, err := callURL(baseURL)

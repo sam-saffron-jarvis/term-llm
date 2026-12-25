@@ -8,10 +8,6 @@ import (
 	"github.com/term-llm/term-llm/internal/venice"
 )
 
-const (
-	veniceImageCacheKey = venice.ImageCacheKey
-)
-
 // GetVeniceImageModelIDs offers cached/configured media IDs without resolving
 // credentials or fetching catalogs. Explicit models --type refreshes the cache.
 func GetVeniceImageModelIDs(cfg *config.Config, modelType string) []string {

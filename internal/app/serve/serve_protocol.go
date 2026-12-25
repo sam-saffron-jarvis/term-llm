@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 
@@ -43,26 +42,10 @@ func writeChatStreamChunk(w io.Writer, payload any) error {
 
 func setSSEHeaders(w http.ResponseWriter) { wire.SetSSEHeaders(w) }
 
-func writeSSEEvent(w io.Writer, event string, payload any) error {
-	return wire.WriteSSEEvent(w, event, payload)
-}
-
 var extractMessageText = wire.ExtractMessageText
 
 func extractItemContent(content json.RawMessage) string {
 	return extractMessageText(content)
-}
-
-// abbreviatePath replaces the user's home directory prefix with ~ for privacy.
-func abbreviatePath(path string) string {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return path
-	}
-	if strings.HasPrefix(path, home) {
-		return "~" + path[len(home):]
-	}
-	return path
 }
 
 const (
@@ -219,12 +202,6 @@ func writeOpenAIError(w http.ResponseWriter, status int, errorType, message stri
 
 func writeJSON(w http.ResponseWriter, status int, payload any) { wire.WriteJSON(w, status, payload) }
 
-const jsonGzipMinBytes = wire.JSONGzipMinBytes
-
-func writeJSONGzip(w http.ResponseWriter, r *http.Request, status int, payload any) {
-	wire.WriteJSONGzip(w, r, status, payload)
-}
-
 func writeJSONGzipBody(w http.ResponseWriter, r *http.Request, status int, body []byte) {
 	wire.WriteJSONGzipBody(w, r, status, body)
 }
@@ -286,7 +263,3 @@ func sanitizeID(s string) string {
 }
 
 func randomSuffix() string { return wire.RandomSuffix() }
-
-func parseUploadedFilePart(filename, mediaType, b64 string) (core.Part, error) {
-	return uploads.ParseUploadedFilePart(filename, mediaType, b64)
-}

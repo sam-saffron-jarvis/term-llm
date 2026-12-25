@@ -1,7 +1,6 @@
 package llm
 
 import (
-	"github.com/term-llm/term-llm/internal/llm/providers/responses"
 	rp "github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
 )
 
@@ -24,22 +23,10 @@ func init() {
 			}
 			return out
 		},
-		BaseModelAndEffortForProvider:       BaseModelAndEffortForProvider,
 		ConfigBaseModelAndEffortForProvider: configBaseModelAndEffortForProvider,
 	}
 }
 
-func cloneFileUploadPolicy(policy *responses.FileUploadPolicy) *responses.FileUploadPolicy {
-	if policy == nil {
-		return nil
-	}
-	clone := *policy
-	clone.NativeMimeTypes = cloneStrings(policy.NativeMimeTypes)
-	clone.TextEmbedMimeTypes = cloneStrings(policy.TextEmbedMimeTypes)
-	return &clone
-}
-
 var (
 	grok46ReasoningEfforts = rp.Grok46ReasoningEfforts()
-	chatGPTHTTPClient      = rp.ChatGPTHTTPClient()
 )

@@ -13,6 +13,7 @@ import (
 	webpush "github.com/SherClockHolmes/webpush-go"
 	appnotify "github.com/term-llm/term-llm/internal/app/notify"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSendCompletionPushFallback(t *testing.T) {
@@ -41,9 +42,7 @@ func TestSendCompletionPushFallback(t *testing.T) {
 				original.URL += strings.Repeat("x", appnotify.WebPushRecordSize)
 			}
 			payload, err := json.Marshal(original)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			opts := appnotify.NewWebPushOptions("public", "private", "test@example.com", 300)
 			originalOpts := *opts
 			sub := &session.PushSubscription{ID: "subscription"}
@@ -57,9 +56,7 @@ func TestSendCompletionPushFallback(t *testing.T) {
 					return tt.firstStatus, 0, tt.firstErr
 				}
 				var compact completionPushPayload
-				if err := json.Unmarshal(body, &compact); err != nil {
-					t.Fatalf("fallback is not valid JSON: %v", err)
-				}
+				must.NoErr(t, json.Unmarshal(body, &compact), "fallback is not valid JSON")
 				wantTitle, wantBody := "Response ready", ""
 				if tt.outcome == "failed" {
 					wantTitle = "Response failed"

@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/providers/anthropic"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type thinkingReplayTool struct{}
@@ -72,14 +73,10 @@ func TestAnthropicInterleavedThinkingReplaysExactly(t *testing.T) {
 	}))
 	defer server.Close()
 
-	provider, err := anthropic.NewAnthropicProviderWithBaseURL("key", "claude-opus-5-6", anthropic.AnthropicCredAPIKey, server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	provider, err := anthropic.NewAnthropicProviderWithOptions("key", "claude-opus-5-6", anthropic.AnthropicCredAPIKey, anthropic.AnthropicProviderOptions{BaseURL: server.URL})
+	must.NoErr(t, err)
 	e := engine.NewEngine(provider, nil)
-	if err := e.RegisterTool(thinkingReplayTool{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.RegisterTool(thinkingReplayTool{}))
 	history := []core.Message{core.UserText("question")}
 	e.SetTurnCompletedCallback(func(_ context.Context, _ int, messages []core.Message, _ core.TurnMetrics) error {
 		history = append(history, messages...)
@@ -88,18 +85,14 @@ func TestAnthropicInterleavedThinkingReplaysExactly(t *testing.T) {
 	run := func() {
 		t.Helper()
 		stream, err := e.Stream(context.Background(), core.Request{Messages: history, Tools: []core.ToolSpec{thinkingReplayTool{}.Spec()}, MaxTurns: 3})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer stream.Close()
 		for {
 			ev, err := stream.Recv()
 			if err == io.EOF {
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if ev.Type == core.EventError {
 				t.Fatal(ev.Err)
 			}
@@ -111,13 +104,9 @@ func TestAnthropicInterleavedThinkingReplaysExactly(t *testing.T) {
 	}
 	// Persisted sessions store parts as JSON.
 	data, err := json.Marshal(append(history, core.UserText("follow up")))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	history = nil
-	if err := json.Unmarshal(data, &history); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(data, &history))
 	run()
 
 	if len(requests) != 3 {
@@ -130,9 +119,7 @@ func TestAnthropicInterleavedThinkingReplaysExactly(t *testing.T) {
 		}
 		got, _ := json.Marshal(requests[request].Messages[message].Content)
 		var value any
-		if err := json.Unmarshal([]byte(want), &value); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(want), &value))
 		if wantJSON, _ := json.Marshal(value); string(got) != string(wantJSON) {
 			t.Fatalf("request %d message %d:\n got %s\nwant %s", request, message, got, wantJSON)
 		}
@@ -154,8 +141,6 @@ func TestAnthropicInterleavedThinkingReplaysExactly(t *testing.T) {
 func compactJSON(t *testing.T, raw json.RawMessage) string {
 	t.Helper()
 	data, err := json.Marshal(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(data)
 }

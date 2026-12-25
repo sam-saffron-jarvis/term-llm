@@ -21,6 +21,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/factory"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Opt-in installed-binary check with synthetic credentials and no external
@@ -48,9 +49,7 @@ func TestAntigravityNativeBinary(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
 	binDir := t.TempDir()
-	if err := os.Symlink(binary, filepath.Join(binDir, "agy")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Symlink(binary, filepath.Join(binDir, "agy")))
 	t.Setenv("PATH", binDir+string(filepath.ListSeparator)+os.Getenv("PATH"))
 	proxy, root, operator := agyTestProxy(t, http.HandlerFunc(agyNativeBinaryUpstream))
 	launchRoot := root + "/agy"
@@ -83,22 +82,16 @@ func TestAntigravityNativeBinary(t *testing.T) {
 	t.Setenv("HOME", workerHome)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(workerHome, "cache"))
 	token := caller(t, proxy, "agy")
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: launchRoot, Token: token, Kind: "agy-bin"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: launchRoot, Token: token, Kind: "agy-bin"}}))
 	provider, err := factory.NewAgyProvider(&config.ProviderConfig{Model: "gemini-2.5-pro", ProxyBinding: launchRoot})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer provider.Close()
 	models, err := provider.ListModels(ctx)
 	if err != nil || len(models) != 1 || models[0].ID != "gemini-2.5-pro" {
 		t.Fatalf("proxied model listing: %+v, %v", models, err)
 	}
 	stream, err := provider.Stream(ctx, core.Request{Messages: []core.Message{core.UserText("Return the synthetic fixture marker.")}, Ephemeral: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	var reply strings.Builder
 	for {
@@ -106,9 +99,7 @@ func TestAntigravityNativeBinary(t *testing.T) {
 		if errors.Is(err, io.EOF) {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventTextDelta {
 			reply.WriteString(event.Text)
 		}

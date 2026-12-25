@@ -3,6 +3,7 @@ package typesafe
 import (
 	"github.com/term-llm/term-llm/internal/classify"
 	"github.com/term-llm/term-llm/internal/classify/transport"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 
 	"bytes"
 	"context"
@@ -36,9 +37,7 @@ func TestClassifySendsAuthAndParsesPrimitives(t *testing.T) {
 			t.Fatalf("Content-Type = %q", got)
 		}
 		var req classify.Request
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&req), "decode request")
 		if string(req.State) != `{"ticket":"Help!"}` {
 			t.Fatalf("state = %s", req.State)
 		}
@@ -60,13 +59,9 @@ func TestClassifySendsAuthAndParsesPrimitives(t *testing.T) {
 	defer server.Close()
 
 	client, err := NewClient(Options{APIKey: "secret-key", BaseURL: server.URL})
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
-	}
+	must.NoErr(t, err, "NewClient")
 	resp, err := client.Classify(context.Background(), validRequest())
-	if err != nil {
-		t.Fatalf("Classify: %v", err)
-	}
+	must.NoErr(t, err, "Classify")
 	if !sawRequest {
 		t.Fatal("server did not see request")
 	}
@@ -95,9 +90,7 @@ func TestClassifySendsAuthAndParsesPrimitives(t *testing.T) {
 // The 24 KB Guardian packet budget must not leak into ordinary classify calls.
 func TestClassifyClientDoesNotApplyGuardianBudget(t *testing.T) {
 	state, err := json.Marshal(strings.Repeat("large standalone input ", 3000))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request classify.Request
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
@@ -113,12 +106,8 @@ func TestClassifyClientDoesNotApplyGuardianBudget(t *testing.T) {
 	}))
 	defer server.Close()
 	client, err := NewClient(Options{APIKey: "test-key", BaseURL: server.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := client.Classify(context.Background(), classify.Request{Model: "jev-latest", State: state, Questions: validQuestions()}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(client.Classify(context.Background(), classify.Request{Model: "jev-latest", State: state, Questions: validQuestions()})))
 }
 
 func TestListModelsSendsAuthAndParsesModelsObject(t *testing.T) {
@@ -134,13 +123,9 @@ func TestListModelsSendsAuthAndParsesModelsObject(t *testing.T) {
 	defer server.Close()
 
 	client, err := NewClient(Options{APIKey: "secret-key", BaseURL: server.URL})
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
-	}
+	must.NoErr(t, err, "NewClient")
 	models, err := client.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels: %v", err)
-	}
+	must.NoErr(t, err, "ListModels")
 	if len(models.Models) != 1 || models.Models[0].Name != "jev-latest" || len(models.Raw) == 0 {
 		t.Fatalf("models = %#v", models)
 	}
@@ -153,13 +138,9 @@ func TestListModelsAllowsMissingMetadata(t *testing.T) {
 	defer server.Close()
 
 	client, err := NewClient(Options{APIKey: "secret-key", BaseURL: server.URL})
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
-	}
+	must.NoErr(t, err, "NewClient")
 	models, err := client.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels: %v", err)
-	}
+	must.NoErr(t, err, "ListModels")
 	if len(models.Models) != 1 || models.Models[0].Name != "jev-latest" {
 		t.Fatalf("models = %#v", models)
 	}
@@ -173,9 +154,7 @@ func TestNewClientValidationAndDefaults(t *testing.T) {
 		t.Fatal("malformed base URL succeeded")
 	}
 	client, err := NewClient(Options{APIKey: "k"})
-	if err != nil {
-		t.Fatalf("NewClient defaults: %v", err)
-	}
+	must.NoErr(t, err, "NewClient defaults")
 	if client.http.BaseURL() != DefaultBaseURL || client.http.Timeout() != DefaultTimeout {
 		t.Fatalf("defaults = %s timeout %s", client.http.BaseURL(), client.http.Timeout())
 	}
@@ -202,12 +181,8 @@ func TestRetries429And529WithRetryAfterMS(t *testing.T) {
 	defer server.Close()
 
 	client, err := NewClient(Options{APIKey: "secret-key", BaseURL: server.URL})
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
-	}
-	if _, err := client.Classify(context.Background(), classify.Request{State: json.RawMessage(`"hello"`), Model: "jev-latest", Questions: map[string]classify.Question{"q": {Type: "noul", Instructions: json.RawMessage(`"?"`)}}}); err != nil {
-		t.Fatalf("Classify: %v", err)
-	}
+	must.NoErr(t, err, "NewClient")
+	must.NoErr(t, must.ErrOf(client.Classify(context.Background(), classify.Request{State: json.RawMessage(`"hello"`), Model: "jev-latest", Questions: map[string]classify.Question{"q": {Type: "noul", Instructions: json.RawMessage(`"?"`)}}})), "Classify")
 	if got := attempts.Load(); got != 3 {
 		t.Fatalf("attempts = %d, want 3", got)
 	}
@@ -224,9 +199,7 @@ func TestRetryExhaustionReturnsLastError(t *testing.T) {
 	defer server.Close()
 
 	client, err := NewClient(Options{APIKey: "secret-key", BaseURL: server.URL})
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
-	}
+	must.NoErr(t, err, "NewClient")
 	_, err = client.Classify(context.Background(), classify.Request{State: json.RawMessage(`"hello"`), Model: "jev-latest", Questions: validQuestions()})
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusTooManyRequests {
@@ -256,9 +229,7 @@ func TestRetryCancellation(t *testing.T) {
 	defer server.Close()
 
 	client, err := NewClient(Options{APIKey: "secret-key", BaseURL: server.URL})
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
-	}
+	must.NoErr(t, err, "NewClient")
 	start := time.Now()
 	_, err = client.Classify(ctx, classify.Request{State: json.RawMessage(`"hello"`), Model: "jev-latest", Questions: map[string]classify.Question{"q": {Type: "noul", Instructions: json.RawMessage(`"?"`)}}})
 	if !errors.Is(err, context.Canceled) {
@@ -277,9 +248,7 @@ func TestErrorsAreUsefulAndRedacted(t *testing.T) {
 	defer server.Close()
 
 	client, err := NewClient(Options{APIKey: "secret-key", BaseURL: server.URL})
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
-	}
+	must.NoErr(t, err, "NewClient")
 	state := `"private customer text"`
 	_, err = client.Classify(context.Background(), classify.Request{State: json.RawMessage(state), Model: "jev-latest", Questions: map[string]classify.Question{"q": {Type: "noul", Instructions: json.RawMessage(`"?"`)}}})
 	if err == nil {
@@ -301,9 +270,7 @@ func TestErrorsRedactStructuredStateEcho(t *testing.T) {
 	}))
 	defer server.Close()
 	client, err := NewClient(Options{APIKey: "secret-key", BaseURL: server.URL})
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
-	}
+	must.NoErr(t, err, "NewClient")
 	_, err = client.Classify(context.Background(), classify.Request{State: json.RawMessage(`{"account":12345,"customer":"Ada"}`), Model: "jev-latest", Questions: validQuestions()})
 	if err == nil {
 		t.Fatal("Classify succeeded unexpectedly")
@@ -328,9 +295,7 @@ func TestMalformedResponseFields(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(tt.body)) }))
 			defer server.Close()
 			client, err := NewClient(Options{APIKey: "secret-key", BaseURL: server.URL})
-			if err != nil {
-				t.Fatalf("NewClient: %v", err)
-			}
+			must.NoErr(t, err, "NewClient")
 			_, err = client.Classify(context.Background(), classify.Request{State: json.RawMessage(`"hello"`), Model: "jev-latest", Questions: map[string]classify.Question{"q": tt.q}})
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("error = %v, want %q", err, tt.want)
@@ -360,14 +325,10 @@ func TestResponseValidationAgainstRequest(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(tt.body)) }))
 			defer server.Close()
 			client, err := NewClient(Options{APIKey: "secret-key", BaseURL: server.URL})
-			if err != nil {
-				t.Fatalf("NewClient: %v", err)
-			}
+			must.NoErr(t, err, "NewClient")
 			_, err = client.Classify(context.Background(), classify.Request{State: json.RawMessage(`"hello"`), Model: "jev-latest", Questions: map[string]classify.Question{"q": tt.q}})
 			if tt.want == "" {
-				if err != nil {
-					t.Fatalf("Classify error = %v, want nil", err)
-				}
+				must.NoErr(t, err, "Classify error")
 				return
 			}
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
@@ -398,9 +359,7 @@ func TestRejectsRedirectsAndUnsafeBaseURL(t *testing.T) {
 	}))
 	defer server.Close()
 	client, err := NewClient(Options{APIKey: "secret-key", BaseURL: server.URL})
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
-	}
+	must.NoErr(t, err, "NewClient")
 	_, err = client.Classify(context.Background(), classify.Request{State: json.RawMessage(`"private"`), Model: "jev-latest", Questions: validQuestions()})
 	if err == nil || !strings.Contains(err.Error(), "302") {
 		t.Fatalf("redirect error = %v", err)
@@ -419,9 +378,7 @@ func TestOverallTimeoutBoundsRetries(t *testing.T) {
 	}))
 	defer server.Close()
 	client, err := NewClient(Options{APIKey: "secret-key", BaseURL: server.URL, Timeout: 20 * time.Millisecond})
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
-	}
+	must.NoErr(t, err, "NewClient")
 	start := time.Now()
 	_, err = client.Classify(context.Background(), classify.Request{State: json.RawMessage(`"hello"`), Model: "jev-latest", Questions: validQuestions()})
 	var status *providerhttp.StatusError
@@ -447,9 +404,7 @@ func TestRequestCancellationDuringActualRequest(t *testing.T) {
 	}))
 	defer server.Close()
 	client, err := NewClient(Options{APIKey: "secret-key", BaseURL: server.URL, Timeout: time.Second})
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
-	}
+	must.NoErr(t, err, "NewClient")
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
@@ -474,9 +429,7 @@ func TestResponseBodyLimit(t *testing.T) {
 	}))
 	defer server.Close()
 	client, err := NewClient(Options{APIKey: "secret-key", BaseURL: server.URL})
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
-	}
+	must.NoErr(t, err, "NewClient")
 	_, err = client.Classify(context.Background(), classify.Request{State: json.RawMessage(`"hello"`), Model: "jev-latest", Questions: validQuestions()})
 	if err == nil || !strings.Contains(err.Error(), "too large") {
 		t.Fatalf("Classify error = %v, want body limit", err)
@@ -495,12 +448,8 @@ func TestNewClientTrimsAPIKey(t *testing.T) {
 	defer server.Close()
 
 	client, err := NewClient(Options{APIKey: "secret-key\n", BaseURL: server.URL})
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
-	}
-	if _, err := client.Classify(context.Background(), validRequest()); err != nil {
-		t.Fatalf("Classify with newline-terminated key: %v", err)
-	}
+	must.NoErr(t, err, "NewClient")
+	must.NoErr(t, must.ErrOf(client.Classify(context.Background(), validRequest())), "Classify with newline-terminated key")
 	if authorization != "Bearer secret-key" {
 		t.Fatalf("Authorization = %q, want the trimmed key", authorization)
 	}
@@ -562,9 +511,7 @@ func TestResponseEvolution(t *testing.T) {
 		client, _ := NewClient(Options{APIKey: "test-key", BaseURL: server.URL})
 		resp, err := client.Classify(context.Background(), classify.Request{State: json.RawMessage(`"hello"`), Model: "jev-latest", Questions: map[string]classify.Question{"q": {Type: "score", Instructions: json.RawMessage(`"?"`), Criteria: json.RawMessage(`["no","yes"]`)}}})
 		server.Close()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if string(resp.Raw) != body || resp.Answers["q"].Score == nil {
 			t.Fatalf("response lost fidelity: %#v", resp)
 		}
@@ -616,10 +563,7 @@ func TestTransientStatusRetriesRespectDelay(t *testing.T) {
 			}))
 			defer server.Close()
 			client, _ := NewClient(Options{APIKey: "test-key", BaseURL: server.URL})
-			_, err := client.Classify(context.Background(), classify.Request{State: json.RawMessage(`"hello"`), Model: "jev-latest", Questions: validQuestions()})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(client.Classify(context.Background(), classify.Request{State: json.RawMessage(`"hello"`), Model: "jev-latest", Questions: validQuestions()})))
 		})
 	}
 }
@@ -649,17 +593,13 @@ func TestClassifySendsInlineImages(t *testing.T) {
 			}))
 			defer srv.Close()
 			c, err := NewClient(Options{APIKey: "k", BaseURL: srv.URL, ImageFormat: ImageFormatInline})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			req := classify.Request{Model: "d3", Images: []string{image},
 				Questions: map[string]classify.Question{"q": {Type: "noul", Instructions: json.RawMessage(`"?"`)}}}
 			if tc.state != "" {
 				req.State = json.RawMessage(tc.state)
 			}
-			if _, err := c.Classify(context.Background(), req); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(c.Classify(context.Background(), req)))
 			if string(got["state"]) != tc.wantState {
 				t.Errorf("state = %s, want %s", got["state"], tc.wantState)
 			}
@@ -702,17 +642,13 @@ func TestClassifySendsAssetImagesWithOptInHeader(t *testing.T) {
 			defer srv.Close()
 			// The default image format is assets.
 			c, err := NewClient(Options{APIKey: "k", BaseURL: srv.URL})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			req := classify.Request{Model: "jev-latest", Images: tc.images,
 				Questions: map[string]classify.Question{"q": {Type: "noul", Instructions: json.RawMessage(`"?"`)}}}
 			if tc.state != "" {
 				req.State = json.RawMessage(tc.state)
 			}
-			if _, err := c.Classify(context.Background(), req); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(c.Classify(context.Background(), req)))
 			if header != "true" {
 				t.Errorf("images header = %q, want true", header)
 			}
@@ -735,9 +671,7 @@ func TestClassifyAssetFormatRejectsUnsupportedImagesWithoutRequest(t *testing.T)
 	}))
 	defer srv.Close()
 	c, err := NewClient(Options{APIKey: "k", BaseURL: srv.URL, ImageFormat: ImageFormatAssets})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = c.Classify(context.Background(), classify.Request{State: json.RawMessage(`"s"`), Model: "m", Images: []string{"data:image/webp;base64,UklGRg=="},
 		Questions: map[string]classify.Question{"q": {Type: "noul", Instructions: json.RawMessage(`"?"`)}}})
 	if err == nil || !strings.Contains(err.Error(), "PNG or JPEG") {
@@ -759,12 +693,8 @@ func TestClassifyWithoutImagesIsUnchangedWhenImagesEnabled(t *testing.T) {
 			}))
 			defer srv.Close()
 			c, err := NewClient(Options{APIKey: "k", BaseURL: srv.URL, ImageFormat: format})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := c.Classify(context.Background(), classify.Request{State: json.RawMessage(`"s"`), Model: "jev-latest", Questions: validQuestions()}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
+			must.NoErr(t, must.ErrOf(c.Classify(context.Background(), classify.Request{State: json.RawMessage(`"s"`), Model: "jev-latest", Questions: validQuestions()})))
 			if header != "" {
 				t.Errorf("text-only request sent images header %q", header)
 			}
@@ -789,9 +719,7 @@ func TestOutOfRangeScoreLiteralIsRejected(t *testing.T) {
 	}))
 	defer server.Close()
 	client, err := NewClient(Options{APIKey: "secret-key", BaseURL: server.URL})
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
-	}
+	must.NoErr(t, err, "NewClient")
 	if _, err := client.Classify(context.Background(), validRequest()); err == nil {
 		t.Fatal("out-of-range score literal was accepted")
 	}

@@ -13,6 +13,7 @@ import (
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/skills"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -20,29 +21,19 @@ func TestSkillMCPFromEmptySelection(t *testing.T) {
 	server := mcp.ServerConfig{Command: os.Args[0], Env: map[string]string{mcptest.ChildEnv: "1"}}
 	mcptest.WriteConfig(t, map[string]mcp.ServerConfig{"greeter": server, "other": server, "restricted": server})
 	root := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
-	if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte("mcp: {servers: {restricted: {agents: [admin]}}}"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "config.yaml"), []byte("mcp: {servers: {restricted: {agents: [admin]}}}"), 0600))
 	dir := filepath.Join(root, "skills", "welcome")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: welcome\ndescription: Welcome someone\nmcp: [greeter, restricted, absent]\n---\nGive a greeting."), 0600); err != nil {
-		t.Fatal(err)
-	}
-	setup, err := skills.NewSetup(&config.SkillsConfig{Enabled: true, AutoInvoke: true})
+	must.NoErr(t, os.MkdirAll(dir, 0700))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: welcome\ndescription: Welcome someone\nmcp: [greeter, restricted, absent]\n---\nGive a greeting."), 0600))
+	setup, err := skills.NewSetupWithOptions(&config.SkillsConfig{Enabled: true, AutoInvoke: true}, skills.SetupOptions{})
 	if err != nil || setup == nil {
 		t.Fatalf("setup: %v", err)
 	}
 	eng := engine.NewEngine(nil, engine.NewToolRegistry())
 	tool := tools.NewActivateSkillTool(setup.Registry, nil)
-	if err := eng.Tools().Register(tool); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, eng.Tools().Register(tool))
 	mgr, err := SkillManager("reader", nil, MCPOptions{}, eng)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer mgr.StopAll()
 	runpkg.BindSkillMCP(t.Context(), eng, setup, mcp.SkillMCPFor(mgr))
 	if mgr.Config() != nil || len(mgr.EnabledServers()) != 0 {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/codemode"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type describedCodeTool struct {
@@ -29,18 +30,14 @@ func TestCodeModeDiscoveryPurposeAndCeiling(t *testing.T) {
 	e.RegisterTool(policyCodeTestTool{codeTestTool: codeTestTool{name: "ask_user"}, exposure: core.CodeModeExposure{Reason: "foreground_interaction"}})
 	c := admitTestCell(t, e)
 	raw, err := c.Describe(context.Background(), []string{tool.name})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var entries []struct {
 		Name, Description string
 		Hash              string         `json:"schema_hash"`
 		OutputSchema      any            `json:"outputSchema"`
 		InputSchema       map[string]any `json:"inputSchema"`
 	}
-	if err := json.Unmarshal(raw, &entries); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &entries))
 	if len(entries) != 1 || entries[0].Name != tool.name || entries[0].Description != strings.Repeat("é", 512) || !utf8.ValidString(entries[0].Description) || entries[0].Hash == "" || entries[0].OutputSchema != nil || entries[0].InputSchema["type"] != "object" {
 		t.Fatalf("%s", raw)
 	}

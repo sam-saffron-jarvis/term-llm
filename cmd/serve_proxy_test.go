@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestProxyCommandIsolationAndHealth(t *testing.T) {
@@ -99,9 +101,7 @@ func TestProxyPayloadDebugFlagDefaults(t *testing.T) {
 			t.Errorf("%s default=%q, want %q", name, flag.DefValue, want)
 		}
 	}
-	if err := c.ParseFlags([]string{"--debug-payload-dir", "./tmp/captures", "--debug-payload-max-bytes", "1024", "--debug-payload-max-total-bytes", "65536"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, c.ParseFlags([]string{"--debug-payload-dir", "./tmp/captures", "--debug-payload-max-bytes", "1024", "--debug-payload-max-total-bytes", "65536"}))
 	if got, _ := c.Flags().GetString("debug-payload-dir"); got != "./tmp/captures" {
 		t.Fatal(got)
 	}

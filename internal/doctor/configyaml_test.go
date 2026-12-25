@@ -5,14 +5,14 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func parseYAMLFixture(t *testing.T, source string) *yaml.Node {
 	t.Helper()
 	var root yaml.Node
-	if err := yaml.Unmarshal([]byte(source), &root); err != nil {
-		t.Fatalf("parse yaml: %v", err)
-	}
+	must.NoErr(t, yaml.Unmarshal([]byte(source), &root), "parse yaml")
 	return &root
 }
 
@@ -95,9 +95,7 @@ sessions:
 `
 
 	updated, err := commentOutYAMLKey([]byte(source), "mystery")
-	if err != nil {
-		t.Fatalf("comment out: %v", err)
-	}
+	must.NoErr(t, err, "comment out")
 
 	text := string(updated)
 	for _, want := range []string{
@@ -135,9 +133,7 @@ func TestCommentOutYAMLKeyHandlesNestedAndTrailingKeys(t *testing.T) {
 `
 
 	updated, err := commentOutYAMLKey([]byte(source), "sessions.bogus")
-	if err != nil {
-		t.Fatalf("comment out: %v", err)
-	}
+	must.NoErr(t, err, "comment out")
 
 	var parsed map[string]map[string]any
 	if err := yaml.Unmarshal(updated, &parsed); err != nil {
@@ -156,9 +152,7 @@ func TestCommentOutYAMLKeyHandlesNestedAndTrailingKeys(t *testing.T) {
 
 func TestCommentOutYAMLKeyIgnoresMissingKey(t *testing.T) {
 	updated, err := commentOutYAMLKey([]byte("default_provider: openai\n"), "absent")
-	if err != nil {
-		t.Fatalf("comment out: %v", err)
-	}
+	must.NoErr(t, err, "comment out")
 	if updated != nil {
 		t.Fatalf("expected no rewrite for a missing key, got %q", updated)
 	}

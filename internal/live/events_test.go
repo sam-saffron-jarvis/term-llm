@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestParseEventNormalisesProtocolFrames(t *testing.T) {
@@ -80,9 +82,7 @@ func TestParseEventNormalisesProtocolFrames(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			event, err := ParseEvent([]byte(tc.payload))
-			if err != nil {
-				t.Fatalf("ParseEvent: %v", err)
-			}
+			must.NoErr(t, err, "ParseEvent")
 			if event.Kind != tc.wantKind {
 				t.Fatalf("kind = %q, want %q", event.Kind, tc.wantKind)
 			}
@@ -107,27 +107,21 @@ func TestParseEventReportsMalformedJSON(t *testing.T) {
 
 func TestOutboundMessagesMatchProtocol(t *testing.T) {
 	encoded, err := json.Marshal(DelegationContextAppend("item_1", ChannelQuiet, "hi"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := `{"type":"delegation.context.append","delegation_item_id":"item_1","channel":"commentary","content":[{"type":"input_text","text":"hi"}]}`
 	if string(encoded) != want {
 		t.Fatalf("delegation append = %s, want %s", encoded, want)
 	}
 
 	encoded, err = json.Marshal(SessionContextAppend("bogus", "[USER] hi"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want = `{"type":"session.context.append","channel":"speakable","content":[{"type":"input_text","text":"[USER] hi"}]}`
 	if string(encoded) != want {
 		t.Fatalf("session append = %s, want %s", encoded, want)
 	}
 
 	encoded, err = json.Marshal(SessionClose())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if string(encoded) != `{"type":"session.close"}` {
 		t.Fatalf("session close = %s", encoded)
 	}

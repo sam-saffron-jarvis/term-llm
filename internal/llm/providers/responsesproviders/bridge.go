@@ -39,7 +39,6 @@ type (
 	Request                     = core.Request
 	Role                        = core.Role
 	Stream                      = core.Stream
-	ToolCall                    = core.ToolCall
 	ToolChoice                  = core.ToolChoice
 	ToolDiscoveryCall           = core.ToolDiscoveryCall
 	ToolDiscoveryOutput         = core.ToolDiscoveryOutput
@@ -78,7 +77,6 @@ const (
 	ReasoningKindRaw    = core.ReasoningKindRaw
 	RoleSystem          = core.RoleSystem
 	RoleUser            = core.RoleUser
-	PartText            = core.PartText
 	PartProviderReplay  = core.PartProviderReplay
 	PartDiscoveryCall   = core.PartDiscoveryCall
 	PartDiscoveryOutput = core.PartDiscoveryOutput
@@ -106,8 +104,6 @@ type StaticModelEntry struct {
 type Hooks struct {
 	// StaticModelEntries returns llm.ProviderModels[providerType].
 	StaticModelEntries func(providerType string) []StaticModelEntry
-	// BaseModelAndEffortForProvider is llm.BaseModelAndEffortForProvider.
-	BaseModelAndEffortForProvider func(provider, model string) (base, effort string)
 	// ConfigBaseModelAndEffortForProvider resolves config-declared effort suffixes.
 	ConfigBaseModelAndEffortForProvider func(provider, model string) (base, effort string, efforts []string)
 }
@@ -120,14 +116,6 @@ func staticModelEntries(providerType string) []StaticModelEntry {
 		return ParentHooks.StaticModelEntries(providerType)
 	}
 	return nil
-}
-
-// BaseModelAndEffortForProvider returns the hooked base model and effort.
-func BaseModelAndEffortForProvider(provider, model string) (string, string) {
-	if ParentHooks.BaseModelAndEffortForProvider != nil {
-		return ParentHooks.BaseModelAndEffortForProvider(provider, model)
-	}
-	return model, ""
 }
 
 func configBaseModelAndEffortForProvider(provider, model string) (string, string, []string) {
@@ -156,11 +144,6 @@ func newStreamingHTTPClient() *http.Client {
 
 // NormalizeServiceTier maps user-facing aliases to API values, preserving unknown values.
 func NormalizeServiceTier(value string) string { return core.NormalizeServiceTier(value) }
-
-// ModelSupportsFast reports whether model metadata advertises fast mode.
-func ModelSupportsFast(model ModelInfo) bool {
-	return core.ModelSupportsSpeedTier(model, ServiceTierFast)
-}
 
 // knownEffortSuffixes mirrors the root parser/legacy-dedup suffix list.
 var knownEffortSuffixes = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}

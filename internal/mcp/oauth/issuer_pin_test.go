@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"golang.org/x/oauth2"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestStoredBuiltinIdentityRetainsIssuerPin(t *testing.T) {
@@ -50,9 +52,7 @@ func TestStoredBuiltinIdentityRetainsIssuerPin(t *testing.T) {
 					Config: OAuth2Config{ClientID: builtinClientIDMetadataURL, RedirectURL: "http://127.0.0.1:1234/callback"},
 				}, nil
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			redirect := tc.redirect
 			if redirect == "" {
 				redirect = "http://127.0.0.1:4321/callback"
@@ -76,9 +76,7 @@ func TestStoredBuiltinIdentityRetainsIssuerPin(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer coordinator.Cancel(s.URL+"/resource", flow.ID)
 			u, _ := url.Parse(flow.AuthorizationURL)
 			if got := u.Query().Get("client_id"); got != tc.wantID {
@@ -103,9 +101,7 @@ func TestStoredBuiltinIssuerCannotBypassPinWithLegacyDiscovery(t *testing.T) {
 	_, err := store.Update(server.URL+"/resource", func(*Session) (*Session, error) {
 		return &Session{Endpoint: server.URL + "/resource", Issuer: "https://previous-as.example", Token: &oauth2.Token{}, Config: OAuth2Config{ClientID: builtinClientIDMetadataURL, RedirectURL: "http://127.0.0.1:1234/callback"}}, nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	coordinator := NewCoordinator(store)
 	flow, err := coordinator.Start(t.Context(), server.URL+"/resource", Options{HTTPClient: server.Client()}, "http://127.0.0.1:4321/callback", true)
 	if flow != nil {

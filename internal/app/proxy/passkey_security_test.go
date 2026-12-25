@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/passkeyauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestProxyPasskeyStartupPolicy(t *testing.T) {
@@ -48,9 +50,7 @@ func TestProxyPasskeyStartupPolicy(t *testing.T) {
 		candidate.StateDir = filepath.Join(t.TempDir(), "state")
 		candidate.PublicURL = "http://localhost:8082"
 		s, err := Open(candidate)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer s.Close()
 		if s.passkey.endpoint.Secure || s.opts.PublicURL != candidate.PublicURL {
 			t.Fatal("localhost endpoint policy changed")
@@ -65,9 +65,7 @@ func TestProxyPasskeyPrivateFilesAndExclusiveState(t *testing.T) {
 		t.Fatal("two live passkey adapters share state")
 	}
 	info, err := os.Stat(s.passkey.store.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 		t.Fatal("credential state not private")
 	}
@@ -82,16 +80,12 @@ func TestProxyPasskeyPrivateFilesAndExclusiveState(t *testing.T) {
 			if kind == "short" {
 				body = "short"
 			}
-			if err := os.WriteFile(path, []byte(body), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, []byte(body), 0600))
 			if kind == "public" {
 				if runtime.GOOS == "windows" {
 					t.Skip("Windows privacy policy uses ACLs")
 				}
-				if err := os.Chmod(path, 0644); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Chmod(path, 0644))
 			}
 			if kind == "symlink" {
 				link := path + "-link"
@@ -121,9 +115,7 @@ func TestProxyPasskeyRejectsInvalidAssertions(t *testing.T) {
 			// Use a fresh credential, so the test owns its signing key.
 			key, raw := localAssertionCredential(t)
 			raw.ID = []byte("assertion-key")
-			if _, err := s.passkey.store.AddCredential(raw, "Assertion test"); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(s.passkey.store.AddCredential(raw, "Assertion test")))
 			b.send("POST", "logout", struct{}{}, 200)
 			b.status()
 			data := b.begin("login", struct{}{})
@@ -161,9 +153,7 @@ func TestProxyPasskeyFileSecretsCannotReadAuthMaterial(t *testing.T) {
 	s, opts := passkeyFixture(t)
 	dir := t.TempDir()
 	upstream := filepath.Join(dir, "upstream")
-	if err := os.WriteFile(upstream, []byte("upstream-secret"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(upstream, []byte("upstream-secret"), 0600))
 	paths := []string{opts.PasskeyBootstrapTokenFile, s.passkey.store.Path(), filepath.Join(opts.StateDir, "admin-auth", "auth.lock")}
 	for _, target := range paths {
 		alias := filepath.Join(t.TempDir(), "alias")
@@ -190,9 +180,7 @@ func TestProxyPasskeyReauthCeremonyBoundToOriginalSession(t *testing.T) {
 	data := b.begin("reauth", struct{}{})
 	raw := s.passkey.store.Credentials()[0]
 	issued, err := s.passkey.sessions.Create(raw.RecordID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	b.cookies["tlp_admin"] = &http.Cookie{Name: "tlp_admin", Value: issued.Token}
 	b.status()
 	// Even malformed credentials must fail on binding, before protocol parsing.
@@ -241,9 +229,7 @@ func TestProxyPasskeyMachineCallersIndependentOfBrowserSessions(t *testing.T) {
 	token := caller(t, s, "service")
 	forward := func() {
 		t.Helper()
-		if w := call(s, "POST", "/service/action", "X-Caller", token, nil); w.Code != 204 {
-			t.Fatalf("machine token failed: %d %s", w.Code, w.Body)
-		}
+		webtest.Status(t, call(s, "POST", "/service/action", "X-Caller", token, nil), 204, "machine token failed")
 	}
 	// Machine callers work before browser enrollment and after browser logout.
 	forward()
@@ -253,9 +239,7 @@ func TestProxyPasskeyMachineCallersIndependentOfBrowserSessions(t *testing.T) {
 	b.send("POST", "logout", struct{}{}, 200)
 	forward()
 	// Neither a bootstrap secret nor a browser session can serve as a caller token.
-	if w := call(s, "POST", "/service/action", "X-Caller", hostSecret, nil); w.Code != 401 {
-		t.Fatalf("host secret forwarded: %d", w.Code)
-	}
+	webtest.Status(t, call(s, "POST", "/service/action", "X-Caller", hostSecret, nil), 401, "host secret forwarded")
 }
 
 func TestProxyPasskeySharedLifetimesEnforcedAtHTTPBoundary(t *testing.T) {
@@ -287,9 +271,7 @@ func TestProxyPasskeySharedLifetimesEnforcedAtHTTPBoundary(t *testing.T) {
 		now := time.Now()
 		var err error
 		s.passkey.bootstrap, err = passkeyauth.NewGrants(passkeyauth.GrantBootstrap, []byte(hostSecret), func() time.Time { return now }, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		b := newPasskeyBrowser(t, s)
 		now = now.Add(passkeyauth.HostGrantLifetime + time.Second)
 		if strings.Contains(b.status().Body.String(), `"bootstrap_available":true`) {
@@ -317,9 +299,7 @@ func TestProxyPasskeySelfRevocationClearsCookie(t *testing.T) {
 	primary := s.passkey.store.Credentials()[0].RecordID
 	_, spare := localAssertionCredential(t)
 	spare.ID = []byte("self-revoke-spare")
-	if _, err := s.passkey.store.AddCredential(spare, "Spare"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.passkey.store.AddCredential(spare, "Spare")))
 	reauth("reauth", 1)
 	browser.send("DELETE", "auth/credentials", map[string]string{"id": primary}, 200)
 	if _, ok := browser.cookies["tlp_admin"]; ok {

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestChatGPTSessionSetVoiceWaitsForMatchingAckAndPreservesEvents(t *testing.T) {
@@ -62,9 +64,7 @@ func TestChatGPTSessionSetVoiceWaitsForMatchingAckAndPreservesEvents(t *testing.
 	}
 
 	close(allowAck)
-	if err := <-result; err != nil {
-		t.Fatalf("SetVoice: %v", err)
-	}
+	must.NoErr(t, <-result, "SetVoice")
 	ack := receiveEvent(t, channel.Events())
 	if ack.Kind != EventSessionUpdated || ack.Voice != "maple" {
 		t.Fatalf("matching ACK was stolen from normal events: %+v", ack)
@@ -157,9 +157,7 @@ func TestChatGPTSessionSetVoiceSerializesAfterCanceledUpdateUntilLateAck(t *test
 	if !voiceMessageHas(t, second, "spruce") {
 		t.Fatalf("second update = %s", second)
 	}
-	if err := <-secondResult; err != nil {
-		t.Fatalf("second SetVoice: %v", err)
-	}
+	must.NoErr(t, <-secondResult, "second SetVoice")
 	if session.CurrentVoice() != "spruce" {
 		t.Fatalf("voice after late ACK = %q", session.CurrentVoice())
 	}
@@ -204,9 +202,7 @@ func dialTestSideband(t *testing.T, server *httptest.Server) *sideband {
 		BaseURL: wsURL(t, server), CallID: "rtc_voice", SessionID: "sess_voice",
 		Auth: func(context.Context, bool) (Auth, error) { return testAuth(), nil },
 	})
-	if err != nil {
-		t.Fatalf("dialSideband: %v", err)
-	}
+	must.NoErr(t, err, "dialSideband")
 	return channel
 }
 
@@ -222,8 +218,6 @@ func voiceMessageHas(t *testing.T, payload []byte, voice string) bool {
 			} `json:"audio"`
 		} `json:"session"`
 	}
-	if err := json.Unmarshal(payload, &message); err != nil {
-		t.Fatalf("decode voice update: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(payload, &message), "decode voice update")
 	return message.Type == "session.update" && message.Session.Audio.Output.Voice == voice
 }

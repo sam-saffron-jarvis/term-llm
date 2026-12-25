@@ -1,7 +1,6 @@
 package serve
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -23,6 +22,9 @@ import (
 	internalmcp "github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 const runServeMCPHandlerTestServerEnv = mcptest.ChildEnv
@@ -52,16 +54,6 @@ func newServeMCPHTTPTestServer(t *testing.T) internalmcp.ServerConfig {
 func writeServeMCPConfig(t *testing.T, servers map[string]internalmcp.ServerConfig) {
 	t.Helper()
 	mcptest.WriteConfig(t, servers)
-}
-
-func newServeMCPTestStore(t *testing.T) session.Store {
-	t.Helper()
-	store, err := session.NewStore(session.Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	return store
 }
 
 type serveMCPFakeTool struct {
@@ -111,7 +103,7 @@ func decodeServeMCPResponse(t *testing.T, rr *httptest.ResponseRecorder) mcpweb.
 
 func TestPromoteDraftMCPSelectionToReservedSession(t *testing.T) {
 	ctx := context.Background()
-	store := newServeMCPTestStore(t)
+	store := sessiontest.Open(t, ":memory:")
 	now := time.Now()
 	draft := &session.Session{
 		ID:        "draft_client_one",
@@ -125,26 +117,18 @@ func TestPromoteDraftMCPSelectionToReservedSession(t *testing.T) {
 		Archived:  true,
 		Status:    session.StatusActive,
 	}
-	if err := store.Create(ctx, draft); err != nil {
-		t.Fatalf("Create draft: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, draft), "Create draft")
 	srv, _ := newServeMCPHandlerTestServer(t, store)
 
-	if err := srv.promoteDraftMCPSelection(ctx, draft.ID, "session_reserved"); err != nil {
-		t.Fatalf("promoteDraftMCPSelection: %v", err)
-	}
+	must.NoErr(t, srv.promoteDraftMCPSelection(ctx, draft.ID, "session_reserved"), "promoteDraftMCPSelection")
 
 	promoted, err := store.Get(ctx, "session_reserved")
-	if err != nil {
-		t.Fatalf("Get promoted session: %v", err)
-	}
+	must.NoErr(t, err, "Get promoted session")
 	if promoted == nil || promoted.MCP != draft.MCP || promoted.Archived {
 		t.Fatalf("promoted session = %#v, want visible MCP %q", promoted, draft.MCP)
 	}
 	remaining, err := store.Get(ctx, draft.ID)
-	if err != nil {
-		t.Fatalf("Get draft after promotion: %v", err)
-	}
+	must.NoErr(t, err, "Get draft after promotion")
 	if remaining != nil {
 		t.Fatalf("draft session still exists after promotion: %#v", remaining)
 	}
@@ -156,13 +140,9 @@ func TestHandleSessionMCPGetListsConfiguredServers(t *testing.T) {
 	})
 	srv, _ := newServeMCPHandlerTestServer(t, nil)
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess_get/mcp", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
+	rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/sess_get/mcp", nil))
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	resp := decodeServeMCPResponse(t, rr)
 	if len(resp.Servers) != 1 {
 		t.Fatalf("servers = %#v, want one", resp.Servers)
@@ -182,9 +162,7 @@ func TestHandleSessionMCPGetListsConfiguredServersWhenRuntimeBusy(t *testing.T) 
 	})
 	srv, _ := newServeMCPHandlerTestServer(t, nil)
 	rt, err := srv.sessionMgr.GetOrCreate(context.Background(), "sess_busy_get")
-	if err != nil {
-		t.Fatalf("GetOrCreate: %v", err)
-	}
+	must.NoErr(t, err, "GetOrCreate")
 
 	// Runtime setup and metadata operations can hold this lock even before a new
 	// conversation has started. A read-only config listing must not claim that a
@@ -192,13 +170,9 @@ func TestHandleSessionMCPGetListsConfiguredServersWhenRuntimeBusy(t *testing.T) 
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess_busy_get/mcp", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
+	rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/sess_busy_get/mcp", nil))
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	resp := decodeServeMCPResponse(t, rr)
 	if len(resp.Servers) != 1 || resp.Servers[0].Name != "filesystem" || !resp.Servers[0].Configured {
 		t.Fatalf("servers = %#v, want configured filesystem", resp.Servers)
@@ -211,16 +185,12 @@ func TestHandleSessionMCPPatchStillRejectsBusyRuntime(t *testing.T) {
 	})
 	srv, _ := newServeMCPHandlerTestServer(t, nil)
 	rt, err := srv.sessionMgr.GetOrCreate(context.Background(), "sess_busy_patch")
-	if err != nil {
-		t.Fatalf("GetOrCreate: %v", err)
-	}
+	must.NoErr(t, err, "GetOrCreate")
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 
-	req := httptest.NewRequest(http.MethodPatch, "/v1/sessions/sess_busy_patch/mcp", strings.NewReader(`{"enabled":["filesystem"]}`))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
+	req := webtest.JSON(http.MethodPatch, "/v1/sessions/sess_busy_patch/mcp", `{"enabled":["filesystem"]}`)
+	rr := webtest.Serve(srv.handleSessionByID, req)
 
 	if rr.Code != http.StatusConflict {
 		t.Fatalf("status = %d body=%s, want conflict", rr.Code, rr.Body.String())
@@ -233,14 +203,9 @@ func TestHandleSessionMCPPatchUnknownServerReturnsBadRequest(t *testing.T) {
 	})
 	srv, _ := newServeMCPHandlerTestServer(t, nil)
 
-	req := httptest.NewRequest(http.MethodPatch, "/v1/sessions/sess_unknown/mcp", strings.NewReader(`{"enabled":["missing"]}`))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
+	rr := webtest.Serve(srv.handleSessionByID, webtest.JSON(http.MethodPatch, "/v1/sessions/sess_unknown/mcp", `{"enabled":["missing"]}`))
 
-	if rr.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusBadRequest)
 	if !strings.Contains(rr.Body.String(), "missing") || !strings.Contains(rr.Body.String(), "not configured") {
 		t.Fatalf("body = %s, want clear missing-server error", rr.Body.String())
 	}
@@ -255,17 +220,12 @@ func TestHandleSessionMCPPatchEnablesServerAndRegistersTools(t *testing.T) {
 			},
 		},
 	})
-	store := newServeMCPTestStore(t)
+	store := sessiontest.Open(t, ":memory:")
 	srv, createdPtr := newServeMCPHandlerTestServer(t, store)
 
-	req := httptest.NewRequest(http.MethodPatch, "/v1/sessions/sess_enable/mcp", strings.NewReader(`{"enabled":["greeter"]}`))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
+	rr := webtest.Serve(srv.handleSessionByID, webtest.JSON(http.MethodPatch, "/v1/sessions/sess_enable/mcp", `{"enabled":["greeter"]}`))
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	resp := decodeServeMCPResponse(t, rr)
 	if len(resp.Enabled) != 1 || resp.Enabled[0] != "greeter" {
 		t.Fatalf("enabled = %#v, want greeter", resp.Enabled)
@@ -284,9 +244,7 @@ func TestHandleSessionMCPPatchEnablesServerAndRegistersTools(t *testing.T) {
 		t.Fatalf("mcpSetting = %q, want greeter", rt.mcpSetting)
 	}
 	stored, err := store.Get(context.Background(), "sess_enable")
-	if err != nil {
-		t.Fatalf("store Get: %v", err)
-	}
+	must.NoErr(t, err, "store Get")
 	if stored == nil || stored.MCP != "greeter" {
 		t.Fatalf("stored MCP = %#v, want greeter", stored)
 	}
@@ -296,8 +254,8 @@ func TestRuntimeForRequestRestoresPersistedMCPSelection(t *testing.T) {
 	writeServeMCPConfig(t, map[string]internalmcp.ServerConfig{
 		"greeter": newServeMCPHTTPTestServer(t),
 	})
-	store := newServeMCPTestStore(t)
-	if err := store.Create(context.Background(), &session.Session{
+	store := sessiontest.Open(t, ":memory:")
+	must.NoErr(t, store.Create(context.Background(), &session.Session{
 		ID:        "sess_resume_mcp",
 		Provider:  "mock",
 		Model:     "mock-model",
@@ -305,15 +263,11 @@ func TestRuntimeForRequestRestoresPersistedMCPSelection(t *testing.T) {
 		UpdatedAt: time.Now(),
 		MCP:       "greeter",
 		Status:    session.StatusActive,
-	}); err != nil {
-		t.Fatalf("Create session: %v", err)
-	}
+	}), "Create session")
 	srv, _ := newServeMCPHandlerTestServer(t, store)
 
 	rt, stateful, err := srv.runtimeForRequest(context.Background(), "sess_resume_mcp")
-	if err != nil {
-		t.Fatalf("runtimeForRequest: %v", err)
-	}
+	must.NoErr(t, err, "runtimeForRequest")
 	if !stateful {
 		t.Fatal("runtimeForRequest stateful = false, want true")
 	}
@@ -329,8 +283,8 @@ func TestRuntimeForRequestContinuesWhenPersistedMCPFailsToStart(t *testing.T) {
 	writeServeMCPConfig(t, map[string]internalmcp.ServerConfig{
 		"broken": {Command: "term-llm-test-missing-mcp-command"},
 	})
-	store := newServeMCPTestStore(t)
-	if err := store.Create(context.Background(), &session.Session{
+	store := sessiontest.Open(t, ":memory:")
+	must.NoErr(t, store.Create(context.Background(), &session.Session{
 		ID:        "sess_broken_mcp_run",
 		Provider:  "mock",
 		Model:     "mock-model",
@@ -338,15 +292,11 @@ func TestRuntimeForRequestContinuesWhenPersistedMCPFailsToStart(t *testing.T) {
 		UpdatedAt: time.Now(),
 		MCP:       "broken",
 		Status:    session.StatusActive,
-	}); err != nil {
-		t.Fatalf("Create session: %v", err)
-	}
+	}), "Create session")
 	srv, _ := newServeMCPHandlerTestServer(t, store)
 
 	rt, stateful, err := srv.runtimeForRequest(context.Background(), "sess_broken_mcp_run")
-	if err != nil {
-		t.Fatalf("runtimeForRequest returned error for failed MCP restore: %v", err)
-	}
+	must.NoErr(t, err, "runtimeForRequest returned error for failed MCP restore")
 	if !stateful {
 		t.Fatal("runtimeForRequest stateful = false, want true")
 	}
@@ -359,8 +309,8 @@ func TestHandleSessionMCPGetReturnsStateWhenPersistedServerFails(t *testing.T) {
 	writeServeMCPConfig(t, map[string]internalmcp.ServerConfig{
 		"broken": {Command: "term-llm-test-missing-mcp-command"},
 	})
-	store := newServeMCPTestStore(t)
-	if err := store.Create(context.Background(), &session.Session{
+	store := sessiontest.Open(t, ":memory:")
+	must.NoErr(t, store.Create(context.Background(), &session.Session{
 		ID:        "sess_broken_mcp_modal",
 		Provider:  "mock",
 		Model:     "mock-model",
@@ -368,18 +318,12 @@ func TestHandleSessionMCPGetReturnsStateWhenPersistedServerFails(t *testing.T) {
 		UpdatedAt: time.Now(),
 		MCP:       "broken",
 		Status:    session.StatusActive,
-	}); err != nil {
-		t.Fatalf("Create session: %v", err)
-	}
+	}), "Create session")
 	srv, _ := newServeMCPHandlerTestServer(t, store)
 
-	getReq := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess_broken_mcp_modal/mcp", nil)
-	getRR := httptest.NewRecorder()
-	srv.handleSessionByID(getRR, getReq)
+	getRR := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/sess_broken_mcp_modal/mcp", nil))
 
-	if getRR.Code != http.StatusOK {
-		t.Fatalf("GET status = %d body=%s", getRR.Code, getRR.Body.String())
-	}
+	webtest.Status(t, getRR, http.StatusOK, "GET")
 	resp := decodeServeMCPResponse(t, getRR)
 	if len(resp.Enabled) != 1 || resp.Enabled[0] != "broken" {
 		t.Fatalf("enabled = %#v, want persisted broken server", resp.Enabled)
@@ -388,25 +332,19 @@ func TestHandleSessionMCPGetReturnsStateWhenPersistedServerFails(t *testing.T) {
 		t.Fatalf("servers = %#v, want enabled failed broken server", resp.Servers)
 	}
 
-	patchReq := httptest.NewRequest(http.MethodPatch, "/v1/sessions/sess_broken_mcp_modal/mcp", strings.NewReader(`{"enabled":[]}`))
-	patchReq.Header.Set("Content-Type", "application/json")
-	patchRR := httptest.NewRecorder()
-	srv.handleSessionByID(patchRR, patchReq)
-	if patchRR.Code != http.StatusOK {
-		t.Fatalf("PATCH status = %d body=%s", patchRR.Code, patchRR.Body.String())
-	}
+	patchReq := webtest.JSON(http.MethodPatch, "/v1/sessions/sess_broken_mcp_modal/mcp", `{"enabled":[]}`)
+	patchRR := webtest.Serve(srv.handleSessionByID, patchReq)
+	webtest.Status(t, patchRR, http.StatusOK, "PATCH")
 	stored, err := store.Get(context.Background(), "sess_broken_mcp_modal")
-	if err != nil {
-		t.Fatalf("store Get: %v", err)
-	}
+	must.NoErr(t, err, "store Get")
 	if stored == nil || stored.MCP != "" {
 		t.Fatalf("stored MCP = %#v, want empty after disabling failed server", stored)
 	}
 }
 
 func TestHandleSessionStateReturnsPersistedMCPWhenRuntimeMissing(t *testing.T) {
-	store := newServeMCPTestStore(t)
-	if err := store.Create(context.Background(), &session.Session{
+	store := sessiontest.Open(t, ":memory:")
+	must.NoErr(t, store.Create(context.Background(), &session.Session{
 		ID:        "sess_state_mcp",
 		Provider:  "mock",
 		Model:     "mock-model",
@@ -414,22 +352,14 @@ func TestHandleSessionStateReturnsPersistedMCPWhenRuntimeMissing(t *testing.T) {
 		UpdatedAt: time.Now(),
 		MCP:       "greeter,filesystem",
 		Status:    session.StatusActive,
-	}); err != nil {
-		t.Fatalf("Create session: %v", err)
-	}
+	}), "Create session")
 	srv := &serveServer{store: store}
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess_state_mcp/state", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
+	rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/sess_state_mcp/state", nil))
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	var resp map[string]any
-	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &resp), "decode response")
 	enabled, ok := resp["mcp_enabled"].([]any)
 	if !ok || len(enabled) != 2 || enabled[0] != "greeter" || enabled[1] != "filesystem" {
 		t.Fatalf("mcp_enabled = %#v, want persisted servers", resp["mcp_enabled"])
@@ -440,8 +370,8 @@ func TestHandleSessionMCPPatchDisablesAndPersists(t *testing.T) {
 	writeServeMCPConfig(t, map[string]internalmcp.ServerConfig{
 		"filesystem": {Command: "term-llm-test-filesystem"},
 	})
-	store := newServeMCPTestStore(t)
-	if err := store.Create(context.Background(), &session.Session{
+	store := sessiontest.Open(t, ":memory:")
+	must.NoErr(t, store.Create(context.Background(), &session.Session{
 		ID:        "sess_disable",
 		Provider:  "mock",
 		Model:     "mock-model",
@@ -449,26 +379,17 @@ func TestHandleSessionMCPPatchDisablesAndPersists(t *testing.T) {
 		UpdatedAt: time.Now(),
 		MCP:       "filesystem",
 		Status:    session.StatusActive,
-	}); err != nil {
-		t.Fatalf("Create session: %v", err)
-	}
+	}), "Create session")
 	srv, createdPtr := newServeMCPHandlerTestServer(t, store)
 
 	rt, err := srv.sessionMgr.GetOrCreate(context.Background(), "sess_disable")
-	if err != nil {
-		t.Fatalf("GetOrCreate: %v", err)
-	}
+	must.NoErr(t, err, "GetOrCreate")
 	rt.engine.Tools().Register(internalmcp.NewCatalogMCPTool(rt.mcpManager, internalmcp.CatalogTool{Server: "filesystem", OriginalName: "read", Name: "filesystem__read"}))
 	rt.mcpSetting = "filesystem"
 
-	req := httptest.NewRequest(http.MethodPatch, "/v1/sessions/sess_disable/mcp", strings.NewReader(`{"enabled":[]}`))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
+	rr := webtest.Serve(srv.handleSessionByID, webtest.JSON(http.MethodPatch, "/v1/sessions/sess_disable/mcp", `{"enabled":[]}`))
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	rt = *createdPtr
 	if _, ok := rt.engine.Tools().Get("filesystem__read"); ok {
 		t.Fatal("filesystem__read tool remained registered after disabling filesystem")
@@ -477,9 +398,7 @@ func TestHandleSessionMCPPatchDisablesAndPersists(t *testing.T) {
 		t.Fatalf("mcpSetting = %q, want empty", rt.mcpSetting)
 	}
 	stored, err := store.Get(context.Background(), "sess_disable")
-	if err != nil {
-		t.Fatalf("store Get: %v", err)
-	}
+	must.NoErr(t, err, "store Get")
 	if stored == nil || stored.MCP != "" {
 		t.Fatalf("stored MCP = %#v, want empty", stored)
 	}
@@ -487,9 +406,9 @@ func TestHandleSessionMCPPatchDisablesAndPersists(t *testing.T) {
 
 func TestHandleSessionMCPPatchDoesNotSkipPersistedHistoryLoad(t *testing.T) {
 	writeServeMCPConfig(t, map[string]internalmcp.ServerConfig{})
-	store := newServeMCPTestStore(t)
+	store := sessiontest.Open(t, ":memory:")
 	const sessionID = "sess_mcp_patch_history"
-	if err := store.Create(context.Background(), &session.Session{
+	must.NoErr(t, store.Create(context.Background(), &session.Session{
 		ID:        sessionID,
 		Provider:  "mock",
 		Model:     "mock-model",
@@ -497,15 +416,11 @@ func TestHandleSessionMCPPatchDoesNotSkipPersistedHistoryLoad(t *testing.T) {
 		UpdatedAt: time.Now(),
 		MCP:       "filesystem",
 		Status:    session.StatusActive,
-	}); err != nil {
-		t.Fatalf("Create session: %v", err)
-	}
-	if err := store.ReplaceMessages(context.Background(), sessionID, []session.Message{
+	}), "Create session")
+	must.NoErr(t, store.ReplaceMessages(context.Background(), sessionID, []session.Message{
 		*session.NewMessage(sessionID, core.UserText("old question"), -1),
 		*session.NewMessage(sessionID, core.AssistantText("old answer"), -1),
-	}); err != nil {
-		t.Fatalf("seed ReplaceMessages: %v", err)
-	}
+	}), "seed ReplaceMessages")
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("new answer")
 	mgr := newServeSessionManager(time.Minute, 10, func(ctx context.Context) (*serveRuntime, error) {
 		rt := &serveRuntime{
@@ -521,33 +436,21 @@ func TestHandleSessionMCPPatchDoesNotSkipPersistedHistoryLoad(t *testing.T) {
 	defer mgr.Close()
 	srv := &serveServer{sessionMgr: mgr, store: store}
 
-	patchReq := httptest.NewRequest(http.MethodPatch, "/v1/sessions/"+sessionID+"/mcp", strings.NewReader(`{"enabled":[]}`))
-	patchReq.Header.Set("Content-Type", "application/json")
-	patchRR := httptest.NewRecorder()
-	srv.handleSessionByID(patchRR, patchReq)
-	if patchRR.Code != http.StatusOK {
-		t.Fatalf("PATCH status = %d body=%s", patchRR.Code, patchRR.Body.String())
-	}
+	patchRR := webtest.Serve(srv.handleSessionByID, webtest.JSON(http.MethodPatch, "/v1/sessions/"+sessionID+"/mcp", `{"enabled":[]}`))
+	webtest.Status(t, patchRR, http.StatusOK, "PATCH")
 
 	seed, err := store.GetMessages(context.Background(), sessionID, 0, 0)
-	if err != nil {
-		t.Fatalf("seed GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "seed GetMessages")
 	previousID := durableResponseIDForMessageID(seed[len(seed)-1].ID)
 	body := `{"input":"new question","previous_response_id":"` + previousID + `"}`
 	respReq := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
 	respReq.Header.Set("session_id", sessionID)
 	respReq.Header.Set("Content-Type", "application/json")
-	respRR := httptest.NewRecorder()
-	srv.handleResponses(respRR, respReq)
-	if respRR.Code != http.StatusOK {
-		t.Fatalf("response status = %d body=%s", respRR.Code, respRR.Body.String())
-	}
+	respRR := webtest.Serve(srv.handleResponses, respReq)
+	webtest.Status(t, respRR, http.StatusOK)
 
 	msgs, err := store.GetMessages(context.Background(), sessionID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages")
 	if len(msgs) != 4 {
 		t.Fatalf("stored message count = %d, want 4 appended messages", len(msgs))
 	}
@@ -594,9 +497,7 @@ func TestEnsureMCPManagerRetriesPlannerSetupAfterFailure(t *testing.T) {
 	rt.mu.Lock()
 	err = rt.ensureMCPManagerLocked()
 	rt.mu.Unlock()
-	if err != nil {
-		t.Fatalf("retry setup failed: %v", err)
-	}
+	must.NoErr(t, err, "retry setup failed")
 	if rt.mcpManager == nil {
 		t.Fatal("successful retry did not publish MCP manager")
 	}
@@ -622,19 +523,12 @@ func TestHandleSessionMCPPatchKeepsAuthRequiredSelection(t *testing.T) {
 				selection = []string{"greeter", "protected"}
 			}
 			writeServeMCPConfig(t, servers)
-			store := newServeMCPTestStore(t)
+			store := sessiontest.Open(t, ":memory:")
 			srv, created := newServeMCPHandlerTestServer(t, store)
 			body, err := json.Marshal(serveMCPSelectionRequest{Enabled: selection})
-			if err != nil {
-				t.Fatal(err)
-			}
-			req := httptest.NewRequest(http.MethodPatch, "/v1/sessions/sess_auth_required/mcp", bytes.NewReader(body))
-			req.Header.Set("Content-Type", "application/json")
-			rr := httptest.NewRecorder()
-			srv.handleSessionByID(rr, req)
-			if rr.Code != http.StatusOK {
-				t.Fatalf("status = %d body=%s", rr.Code, rr.Body.String())
-			}
+			must.NoErr(t, err)
+			rr := webtest.Serve(srv.handleSessionByID, webtest.JSON(http.MethodPatch, "/v1/sessions/sess_auth_required/mcp", string(body)))
+			webtest.Status(t, rr, http.StatusOK)
 			resp := decodeServeMCPResponse(t, rr)
 			if !reflect.DeepEqual(resp.Enabled, selection) {
 				t.Fatalf("enabled = %v, want %v", resp.Enabled, selection)
@@ -653,9 +547,7 @@ func TestHandleSessionMCPPatchKeepsAuthRequiredSelection(t *testing.T) {
 				t.Fatalf("runtime selection = %#v", rt)
 			}
 			persisted, err := store.Get(t.Context(), "sess_auth_required")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if persisted == nil || persisted.MCP != rt.mcpSetting {
 				t.Fatalf("persisted selection = %#v", persisted)
 			}
@@ -663,9 +555,7 @@ func TestHandleSessionMCPPatchKeepsAuthRequiredSelection(t *testing.T) {
 				t.Fatal("auth-required selection is not settled")
 			}
 			before := requests.Load()
-			if err := srv.ensureRuntimeMCPForSession(t.Context(), "sess_auth_required", rt); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, srv.ensureRuntimeMCPForSession(t.Context(), "sess_auth_required", rt))
 			if got := requests.Load(); got != before {
 				t.Fatalf("settled selection retried connection: requests %d -> %d", before, got)
 			}
@@ -674,9 +564,7 @@ func TestHandleSessionMCPPatchKeepsAuthRequiredSelection(t *testing.T) {
 				if !ok {
 					t.Fatal("ready server's tool is not registered")
 				}
-				if _, err := tool.Execute(t.Context(), json.RawMessage(`{"name":"test"}`)); err != nil {
-					t.Fatalf("ready server tool call: %v", err)
-				}
+				must.NoErr(t, must.ErrOf(tool.Execute(t.Context(), json.RawMessage(`{"name":"test"}`))), "ready server tool call")
 			}
 			// An old registry entry must not survive re-registering a server
 			// whose connection settled without a usable grant.

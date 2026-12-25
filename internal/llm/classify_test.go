@@ -7,6 +7,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestClassify(t *testing.T) {
@@ -14,9 +15,7 @@ func TestClassify(t *testing.T) {
 
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("Steer please")
 	got, err := engine.Classify(context.Background(), provider, "classify", 2*time.Second)
-	if err != nil {
-		t.Fatalf("Classify returned error: %v", err)
-	}
+	must.NoErr(t, err, "Classify returned error")
 	if got != "steer" {
 		t.Fatalf("Classify = %q, want steer", got)
 	}

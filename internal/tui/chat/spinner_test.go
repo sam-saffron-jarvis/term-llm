@@ -99,7 +99,7 @@ func TestChatSpinnerTickContinuesWhileInspectorModeActive(t *testing.T) {
 	m := newTestChatModel(true)
 	m.streaming = true
 	m.inspectorMode = true
-	m.inspectorModel = inspector.New(nil, m.width, m.height, m.styles)
+	m.inspectorModel = inspector.NewWithConfig(nil, m.width, m.height, m.styles, nil, nil)
 
 	before := m.spinner.View()
 	_, cmd := m.Update(spinner.TickMsg{ID: m.spinner.ID()})

@@ -9,6 +9,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/providers/anthropic"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestClaudeNativeModelCatalogUsesScopedTunnel(t *testing.T) {
@@ -33,13 +34,9 @@ func TestClaudeNativeModelCatalogUsesScopedTunnel(t *testing.T) {
 	})
 	device, _ := claudeSharedEnrolledWorkers(t, f)
 	route, err := url.Parse(device.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	client, err := proxyclient.NewClaudeNativeModelClient(t.Context(), f.server.URL+route.EscapedPath(), device.Token)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer client.CloseIdleConnections()
 	models, err := anthropic.ListModelsWithScopedClient(t.Context(), client)
 	if err != nil || len(models) != 2 || models[1].ID != "claude-mythos-fixture" || !slices.Equal(models[1].ReasoningEfforts, []string{"high"}) {
@@ -47,9 +44,7 @@ func TestClaudeNativeModelCatalogUsesScopedTunnel(t *testing.T) {
 	}
 	for _, target := range []string{"https://other.example/v1/models", "https://" + claudeAPIHost + "/v1/messages"} {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if resp, err := client.Transport.RoundTrip(req); err == nil {
 			resp.Body.Close()
 			t.Fatalf("scoped model client accepted %s", target)

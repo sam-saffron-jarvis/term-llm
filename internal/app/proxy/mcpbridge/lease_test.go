@@ -7,14 +7,13 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/filelock"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func openTestLease(t *testing.T, dir string) *Lease {
 	t.Helper()
 	l, err := OpenLease(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() {
 		if err := l.Close(); err != nil {
 			t.Error(err)
@@ -26,35 +25,25 @@ func openTestLease(t *testing.T, dir string) *Lease {
 func TestLeaseWriterLifetime(t *testing.T) {
 	dir := t.TempDir()
 	a, b := openTestLease(t, dir), openTestLease(t, dir)
-	if err := a.Startup(func() (bool, error) { return false, nil }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, a.Startup(func() (bool, error) { return false, nil }))
 	if err := a.Startup(func() (bool, error) { return true, nil }); !errors.Is(err, filelock.ErrContended) {
 		t.Fatalf("startup with peer: %v", err)
 	}
 	if err := b.Exclusive(); !errors.Is(err, filelock.ErrContended) {
 		t.Fatalf("lost shared lease on failed upgrade: %v", err)
 	}
-	if err := b.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, b.Close())
 	if err := b.Exclusive(); !errors.Is(err, os.ErrClosed) {
 		t.Fatalf("closed lease: %v", err)
 	}
 	for range 2 {
-		if err := a.Exclusive(); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, a.Exclusive())
 	}
 	if _, err := OpenLease(dir); !errors.Is(err, filelock.ErrContended) {
 		t.Fatalf("shared open under exclusive owner: %v", err)
 	}
-	if err := a.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := openTestLease(t, dir).Startup(func() (bool, error) { return true, nil }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, a.Close())
+	must.NoErr(t, openTestLease(t, dir).Startup(func() (bool, error) { return true, nil }))
 }
 
 func TestLeaseConcurrentUpgrade(t *testing.T) {
@@ -103,12 +92,8 @@ func TestLeaseFailedRestoreKeepsGate(t *testing.T) {
 		if err := release(); err != nil {
 			return err
 		}
-		if err := os.Remove(l.path); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Mkdir(l.path, 0700); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.Remove(l.path))
+		must.NoErr(t, os.Mkdir(l.path, 0700))
 		return nil
 	}
 	for range 2 {
@@ -122,16 +107,10 @@ func TestLeaseFailedRestoreKeepsGate(t *testing.T) {
 		}
 		t.Fatalf("gate not retained: %v", err)
 	}
-	if err := l.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, l.Close())
 	unlock, err := filelock.TryLock(l.path + ".gate")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := unlock(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, unlock())
 }
 
 func TestLeaseOpenRacingActivation(t *testing.T) {

@@ -73,18 +73,6 @@ func SetSSEHeaders(w http.ResponseWriter) {
 	w.Header().Set("X-Accel-Buffering", "no")
 }
 
-func WriteSSEEvent(w io.Writer, event string, payload any) error {
-	b, err := SteeringJSON(w, payload)
-	if err != nil {
-		return err
-	}
-	if _, err := fmt.Fprintf(w, "event: %s\n", SteeringEvent(w, event)); err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(w, "data: %s\n\n", b)
-	return err
-}
-
 func WriteChatStreamChunk(w io.Writer, payload any) error {
 	b, err := SteeringJSON(w, payload)
 	if err != nil {

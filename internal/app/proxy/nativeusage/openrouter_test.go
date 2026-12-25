@@ -1,6 +1,10 @@
 package nativeusage
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+)
 
 func TestOpenRouterKeyLimits(t *testing.T) {
 	for _, tt := range []struct {
@@ -37,9 +41,7 @@ func TestOpenRouterDisplay(t *testing.T) {
 		{`{"data":{"is_management_key":false,"usage":0,"limit_reset":"monthly"}}`, "Monthly", "$0 used · No key limit", 0},
 	} {
 		r, err := DecodeOpenRouter([]byte(tt.body))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		w := r.Groups[0].Windows[0]
 		if w.Label != tt.label || w.DurationMinutes != tt.minutes || w.Detail != tt.detail {
 			t.Errorf("%s: %+v", tt.body, w)

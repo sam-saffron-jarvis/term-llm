@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/cliwire"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestStartCLIWireAuditForcesChildProxyEnvironment(t *testing.T) {
@@ -19,9 +20,7 @@ func TestStartCLIWireAuditForcesChildProxyEnvironment(t *testing.T) {
 		"PRESERVED=value",
 	}
 	audited, server, err := startCLIWireAudit("claude-bin", env)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if server == nil {
 		t.Fatal("wire audit was not started")
 	}
@@ -50,9 +49,7 @@ func TestStartCLIWireAuditForcesChildProxyEnvironment(t *testing.T) {
 func TestStartCLIWireAuditDisabled(t *testing.T) {
 	env := []string{"PRESERVED=value"}
 	got, server, err := startCLIWireAudit("claude-bin", env)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if server != nil {
 		t.Fatal("wire audit unexpectedly started")
 	}

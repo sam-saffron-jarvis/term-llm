@@ -12,18 +12,17 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func expireAccountBackoff(t *testing.T, s *Service) {
 	t.Helper()
 	a, e := s.store.account("account")
-	if e != nil {
-		t.Fatal(e)
-	}
+	must.NoErr(t, e)
 	a.refresh.RetryAfter = 0
-	if e = s.store.replaceAccount(context.Background(), a, a.Generation); e != nil {
-		t.Fatal(e)
-	}
+	must.NoErr(t, s.store.replaceAccount(context.Background(), a, a.Generation))
 }
 
 func TestAccountSafeDialFailureRetriesWithoutConsumingRefresh(t *testing.T) {
@@ -45,9 +44,7 @@ func TestAccountSafeDialFailureRetriesWithoutConsumingRefresh(t *testing.T) {
 	s.transport.DialContext = func(context.Context, string, string) (net.Conn, error) {
 		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
 	}
-	if rr := accountCall(s, token); rr.Code != 502 {
-		t.Fatal(rr.Code)
-	}
+	webtest.Status(t, accountCall(s, token), 502)
 	a, e := s.store.account("account")
 	if e != nil || a.State != "ready" || a.Generation != 1 || a.credentials.RefreshToken != "synthetic-old-refresh" || a.refresh.RetryAfter <= time.Now().UnixMilli() {
 		t.Fatal("safe dial failure destroyed custody", a.AccountInfo, e)
@@ -79,9 +76,7 @@ func TestAccountSentRefreshWithoutReplyRemainsNeedsLogin(t *testing.T) {
 	testAccount(t, s, "chatgpt", up, true)
 	token := configureAccount(t, s, accountRoute(up.URL))
 	for range 2 {
-		if rr := accountCall(s, token); rr.Code != 502 {
-			t.Fatal(rr.Code)
-		}
+		webtest.Status(t, accountCall(s, token), 502)
 	}
 	a, e := s.store.account("account")
 	if e != nil || a.State != "needs_login" || sent.Load() != 1 {
@@ -103,9 +98,7 @@ func TestAccountCopilotFailuresBackOffWithoutDestroyingCredential(t *testing.T) 
 			testAccount(t, s, "copilot", up, true)
 			token := configureAccount(t, s, accountRoute(up.URL))
 			for range 2 {
-				if rr := accountCall(s, token); rr.Code != 502 {
-					t.Fatal(rr.Code)
-				}
+				webtest.Status(t, accountCall(s, token), 502)
 			}
 			a, e := s.store.account("account")
 			if e != nil || a.State != "ready" || a.credentials.GitHubToken != "synthetic-github-token" || a.refresh.Failures != 1 || calls.Load() != 1 {
@@ -115,9 +108,7 @@ func TestAccountCopilotFailuresBackOffWithoutDestroyingCredential(t *testing.T) 
 			opts := s.opts
 			s.Close()
 			next, e := Open(opts)
-			if e != nil {
-				t.Fatal(e)
-			}
+			must.NoErr(t, e)
 			defer next.Close()
 			if _, e = next.ensureAccount(context.Background(), "account", 0); e == nil || calls.Load() != 1 {
 				t.Fatal("restart lost issuer backoff")
@@ -150,9 +141,7 @@ func TestAccountAWS401PreservesStaticKeys(t *testing.T) {
 	a.ExpiresAt = 0
 	a.operator.Region = "us-west-2"
 	a.credentials = accountCredentials{AccessKeyID: "synthetic-key", SecretAccessKey: "synthetic-secret"}
-	if e := s.store.replaceAccount(context.Background(), a, 1); e != nil {
-		t.Fatal(e)
-	}
+	must.NoErr(t, s.store.replaceAccount(context.Background(), a, 1))
 	r := accountRoute(up.URL)
 	r.Upstream = up.URL
 	r.Allow = []string{"POST /model/"}
@@ -160,8 +149,7 @@ func TestAccountAWS401PreservesStaticKeys(t *testing.T) {
 	for range 2 {
 		req := httptest.NewRequest("POST", "/account/model/test/invoke", nil)
 		req.Header.Set("Authorization", "Bearer "+token)
-		rr := httptest.NewRecorder()
-		s.ServeHTTP(rr, req)
+		rr := webtest.Serve(s.ServeHTTP, req)
 		if rr.Code != 401 || rr.Header().Get("X-Term-LLM-Proxy-Upstream-Auth") != "refresh-limited" {
 			t.Fatal(rr.Code)
 		}
@@ -202,9 +190,7 @@ func TestAccountSequential401RefreshIntervalAndNoReplay(t *testing.T) {
 		}
 	}
 	for range 2 {
-		if rr := accountCall(s, token); rr.Code != 502 {
-			t.Fatal("known rejected token reused during cooldown", rr.Code)
-		}
+		webtest.Status(t, accountCall(s, token), 502, "known rejected token reused during cooldown")
 	}
 	if issuer.Load() != 1 || inference.Load() != 2 {
 		t.Fatal("sequential 401 consumed rotating tokens", issuer.Load(), inference.Load())
@@ -214,9 +200,7 @@ func TestAccountSequential401RefreshIntervalAndNoReplay(t *testing.T) {
 		t.Fatal(a.AccountInfo, e)
 	}
 	a.refresh.LastSuccess = time.Now().Add(-accountRefreshInterval - time.Second).UnixMilli()
-	if e = s.store.replaceAccount(context.Background(), a, a.Generation); e != nil {
-		t.Fatal(e)
-	}
+	must.NoErr(t, s.store.replaceAccount(context.Background(), a, a.Generation))
 	rr := accountCall(s, token)
 	if rr.Code != 401 || issuer.Load() != 2 || inference.Load() != 3 {
 		t.Fatal("rotation did not resume after interval", rr.Code, issuer.Load(), inference.Load())
@@ -242,14 +226,10 @@ func TestAccountPredispatchEvidenceNeverMarksAttemptedInferenceFree(t *testing.T
 			token := configureAccount(t, s, accountRoute(up.URL))
 			if !attempted {
 				a.State = "needs_login"
-				if e := s.store.replaceAccount(context.Background(), a, a.Generation); e != nil {
-					t.Fatal(e)
-				}
+				must.NoErr(t, s.store.replaceAccount(context.Background(), a, a.Generation))
 			}
 			rr := accountCall(s, token)
-			if rr.Code != 502 {
-				t.Fatal(rr.Code)
-			}
+			webtest.Status(t, rr, 502)
 			records, _, e := s.store.records(nil, 5)
 			if e != nil || len(records) != 1 {
 				t.Fatal(e)
@@ -292,14 +272,10 @@ func TestAccountSSERevocationReleasesLiveUse(t *testing.T) {
 			req, _ := http.NewRequest("POST", server.URL+"/account/responses", nil)
 			req.Header.Set("Authorization", "Bearer "+token)
 			resp, e := server.Client().Do(req)
-			if e != nil {
-				t.Fatal(e)
-			}
+			must.NoErr(t, e)
 			defer resp.Body.Close()
 			reader := bufio.NewReader(resp.Body)
-			if _, e = reader.ReadString('\n'); e != nil {
-				t.Fatal(e)
-			}
+			must.NoErr(t, must.ErrOf(reader.ReadString('\n')))
 			callers, e := s.store.callers()
 			if e != nil || len(callers) != 1 {
 				t.Fatal(e)
@@ -317,9 +293,7 @@ func TestAccountSSERevocationReleasesLiveUse(t *testing.T) {
 				r.Enabled = false
 				rr = adminRequest(s, "PUT", "config", map[string]any{"revision": s.snap.revision, "routes": []Route{r}}, cookie, csrf)
 			}
-			if rr.Code != 200 {
-				t.Fatal(rr.Code, rr.Body.String())
-			}
+			webtest.Status(t, rr, 200)
 			select {
 			case <-done:
 			case <-time.After(3 * time.Second):
@@ -353,9 +327,7 @@ func TestAccountHTTP2SentRefreshFailureIsUncertain(t *testing.T) {
 	testAccount(t, s, "chatgpt", up, true)
 	token := configureAccount(t, s, accountRoute(up.URL))
 	for range 2 {
-		if rr := accountCall(s, token); rr.Code != 502 {
-			t.Fatal(rr.Code)
-		}
+		webtest.Status(t, accountCall(s, token), 502)
 	}
 	a, e := s.store.account("account")
 	if e != nil || a.State != "needs_login" || calls.Load() != 1 {
@@ -372,15 +344,11 @@ func TestAccountCopilotInterruptedFenceCanExchangeAgain(t *testing.T) {
 	defer up.Close()
 	s := testService(t)
 	testAccount(t, s, "copilot", up, true)
-	if e := s.store.fenceAccount(context.Background(), "account", 1); e != nil {
-		t.Fatal(e)
-	}
+	must.NoErr(t, s.store.fenceAccount(context.Background(), "account", 1))
 	opts := s.opts
 	s.Close()
 	next, e := Open(opts)
-	if e != nil {
-		t.Fatal(e)
-	}
+	must.NoErr(t, e)
 	defer next.Close()
 	next.transport.TLSClientConfig = up.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
 	a, e := next.ensureAccount(context.Background(), "account", 0)
@@ -465,19 +433,13 @@ func TestAccountCopilotFailedResultAndRecoveryCommitDoesNotRequireLogin(t *testi
 	s := testService(t)
 	testAccount(t, s, "copilot", up, true)
 	token := configureAccount(t, s, accountRoute(up.URL))
-	if _, e := s.store.db.Exec("CREATE TRIGGER fail_copilot_ready BEFORE UPDATE ON accounts WHEN NEW.state='ready' BEGIN SELECT RAISE(FAIL,'synthetic state commit failure'); END"); e != nil {
-		t.Fatal(e)
-	}
-	if rr := accountCall(s, token); rr.Code != 502 {
-		t.Fatal(rr.Code)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("CREATE TRIGGER fail_copilot_ready BEFORE UPDATE ON accounts WHEN NEW.state='ready' BEGIN SELECT RAISE(FAIL,'synthetic state commit failure'); END")))
+	webtest.Status(t, accountCall(s, token), 502)
 	a, e := s.store.account("account")
 	if e != nil || a.State != "refreshing" || issuer.Load() != 1 {
 		t.Fatal("storage fault destroyed nonrotating credential", a.State, e, issuer.Load())
 	}
-	if _, e = s.store.db.Exec("DROP TRIGGER fail_copilot_ready"); e != nil {
-		t.Fatal(e)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("DROP TRIGGER fail_copilot_ready")))
 	if rr := accountCall(s, token); rr.Code != 502 || issuer.Load() != 1 {
 		t.Fatal("restoration bypassed cooldown", rr.Code, issuer.Load())
 	}
@@ -509,9 +471,7 @@ func TestAccountProactiveDialFailureUsesStillValidTokenDuringBackoff(t *testing.
 			a := testAccount(t, s, kind, up, false)
 			a.ExpiresAt = time.Now().Add(3 * time.Minute).Unix()
 			a.credentials.ExpiresAt = a.ExpiresAt
-			if e := s.store.replaceAccount(context.Background(), a, a.Generation); e != nil {
-				t.Fatal(e)
-			}
+			must.NoErr(t, s.store.replaceAccount(context.Background(), a, a.Generation))
 			token := configureAccount(t, s, accountRoute(up.URL))
 			dial := s.transport.DialContext
 			s.transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
@@ -523,9 +483,7 @@ func TestAccountProactiveDialFailureUsesStillValidTokenDuringBackoff(t *testing.
 			// The first proactive refresh fails before connection acquisition; both that
 			// request and the second one inside RetryAfter can use the unexpired token.
 			for range 2 {
-				if rr := accountCall(s, token); rr.Code != 200 {
-					t.Fatal("valid token blocked by proactive retry policy", rr.Code, rr.Body.String())
-				}
+				webtest.Status(t, accountCall(s, token), 200, "valid token blocked by proactive retry policy")
 			}
 			a, e := s.store.account("account")
 			if e != nil || a.State != "ready" || a.refresh.RetryAfter <= time.Now().UnixMilli() || a.Generation != 1 || issuer.Load() != 0 || inference.Load() != 2 {
@@ -550,9 +508,7 @@ func TestAccountProactiveRefreshIntervalStillAllowsUnexpiredToken(t *testing.T) 
 	a.ExpiresAt = time.Now().Add(3 * time.Minute).Unix()
 	a.credentials.ExpiresAt = a.ExpiresAt
 	a.refresh.LastSuccess = time.Now().UnixMilli()
-	if e := s.store.replaceAccount(context.Background(), a, a.Generation); e != nil {
-		t.Fatal(e)
-	}
+	must.NoErr(t, s.store.replaceAccount(context.Background(), a, a.Generation))
 	token := configureAccount(t, s, accountRoute(up.URL))
 	if rr := accountCall(s, token); rr.Code != 200 || calls.Load() != 1 {
 		t.Fatal("refresh interval blocked valid token", rr.Code, calls.Load())
@@ -572,9 +528,7 @@ func TestAccountRejectedTokenNeverFallsBackDuringSafeDialBackoff(t *testing.T) {
 	a.ExpiresAt = time.Now().Add(3 * time.Minute).Unix()
 	a.credentials.ExpiresAt = a.ExpiresAt
 	a.refresh.LastSuccess = time.Now().Add(-accountRefreshInterval - time.Second).UnixMilli()
-	if e := s.store.replaceAccount(context.Background(), a, a.Generation); e != nil {
-		t.Fatal(e)
-	}
+	must.NoErr(t, s.store.replaceAccount(context.Background(), a, a.Generation))
 	token := configureAccount(t, s, accountRoute(up.URL))
 	dial := s.transport.DialContext
 	s.transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
@@ -583,18 +537,14 @@ func TestAccountRejectedTokenNeverFallsBackDuringSafeDialBackoff(t *testing.T) {
 		}
 		return dial(ctx, network, address)
 	}
-	if rr := accountCall(s, token); rr.Code != 401 {
-		t.Fatal("original 401 not passed through", rr.Code)
-	}
+	webtest.Status(t, accountCall(s, token), 401, "original 401 not passed through")
 	if rr := accountCall(s, token); rr.Code != 502 || inference.Load() != 1 {
 		t.Fatal("known rejected token reused during backoff", rr.Code, inference.Load())
 	}
 	opts := s.opts
 	s.Close()
 	next, e := Open(opts)
-	if e != nil {
-		t.Fatal(e)
-	}
+	must.NoErr(t, e)
 	defer next.Close()
 	next.transport.TLSClientConfig = up.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
 	if rr := accountCall(next, token); rr.Code != 502 || inference.Load() != 1 {

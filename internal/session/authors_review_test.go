@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAuthorImmutableOnMessageUpdate(t *testing.T) {
@@ -18,9 +19,7 @@ func TestAuthorImmutableOnMessageUpdate(t *testing.T) {
 		update := NewMessage(sess.ID, core.UserText("updated"), 0)
 		update.ID = stored.ID
 		update.AuthorID = id
-		if err := store.UpdateMessage(ctx, sess.ID, update); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.UpdateMessage(ctx, sess.ID, update))
 		got, err := store.GetMessageByID(ctx, stored.ID)
 		if err != nil || got.AuthorID != "alice" || got.TextContent != "updated" {
 			t.Fatalf("update changed author: %+v %v", got, err)
@@ -44,9 +43,7 @@ func TestStarterAfterAnonymousFirstTurnUndone(t *testing.T) {
 
 func TestStarterDoesNotDependOnUserTurnIncrementOrder(t *testing.T) {
 	store, sess := newBranchTestStore(t)
-	if _, err := store.db.Exec(`UPDATE sessions SET user_turns=7 WHERE id=?`, sess.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.Exec(`UPDATE sessions SET user_turns=7 WHERE id=?`, sess.ID)))
 	user := core.UserText("first row, count already incremented")
 	user.AuthorID = "alice"
 	addBranchTestMessage(t, store, sess.ID, user)
@@ -66,9 +63,7 @@ func TestAnonymousStarterRemainsUnknownAcrossRewrites(t *testing.T) {
 			user.AuthorID = "alice"
 			addBranchTestMessage(t, store, sess.ID, user)
 			rows, err := store.GetMessages(ctx, sess.ID, 0, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			switch writer {
 			case "replace":
 				err = store.ReplaceMessages(ctx, sess.ID, rows)
@@ -81,9 +76,7 @@ func TestAnonymousStarterRemainsUnknownAcrossRewrites(t *testing.T) {
 					err = store.ReplaceMessages(ctx, sess.ID, tail)
 				}
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			got, err := store.Get(ctx, sess.ID)
 			if err != nil || got.CreatedBy != "" {
 				t.Fatalf("rewrite assigned anonymous starter: %+v %v", got, err)
@@ -95,13 +88,9 @@ func TestAnonymousStarterRemainsUnknownAcrossRewrites(t *testing.T) {
 func TestStoreStarterJSONUsesRawIDKey(t *testing.T) {
 	for _, value := range []any{Session{CreatedBy: "alice"}, SessionSummary{CreatedBy: "alice"}, SearchResult{CreatedBy: "alice"}} {
 		data, err := json.Marshal(value)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var fields map[string]any
-		if err := json.Unmarshal(data, &fields); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(data, &fields))
 		if _, exists := fields["created_by"]; exists {
 			t.Fatalf("raw ID collides with web author object: %s", data)
 		}

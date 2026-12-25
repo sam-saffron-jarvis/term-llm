@@ -267,14 +267,6 @@ func (m *Model) streamPersistenceCallbacks(streamStart time.Time) (engine.Assist
 	return assistantSnapshot, responseCompleted, turnCompleted
 }
 
-// setupStreamPersistenceCallbacks wires snapshot/response/turn callbacks on the engine.
-func (m *Model) setupStreamPersistenceCallbacks(streamStart time.Time) {
-	assistantSnapshot, responseCompleted, turnCompleted := m.streamPersistenceCallbacks(streamStart)
-	m.engine.SetAssistantSnapshotCallback(assistantSnapshot)
-	m.engine.SetResponseCompletedCallback(responseCompleted)
-	m.engine.SetTurnCompletedCallback(turnCompleted)
-}
-
 func (m *Model) applyCompactionWithPrompt(ctx context.Context, sess *session.Session, full []session.Message, result *engine.CompactionResult) ([]session.Message, int, *session.Session, string, bool, error) {
 	if m.compactionPromptHook != nil {
 		return m.compactionPromptHook(ctx, m.store, sess, full, result, m.systemPromptOverridden, m.systemPromptOverride)
@@ -1500,17 +1492,6 @@ func (m *Model) buildMessages() []core.Message {
 }
 
 func (m *Model) buildMessagesForStream() []core.Message {
-	return m.buildMessages()
-}
-
-func (m *Model) buildMessagesForContextEstimate() []core.Message {
-	m.contextEstimateMu.Lock()
-	if m.streaming && len(m.streamingContextMessages) > 0 {
-		messages := copyLLMMessages(m.streamingContextMessages)
-		m.contextEstimateMu.Unlock()
-		return messages
-	}
-	m.contextEstimateMu.Unlock()
 	return m.buildMessages()
 }
 

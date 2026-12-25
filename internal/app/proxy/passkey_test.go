@@ -13,6 +13,8 @@ import (
 
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/term-llm/term-llm/internal/passkeyauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 const passkeyOrigin = "https://proxy.example.test"
@@ -29,14 +31,10 @@ func passkeyFixture(t *testing.T) (*Service, Options) {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "bootstrap")
-	if err := os.WriteFile(path, []byte(hostSecret), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(hostSecret), 0600))
 	opts := Options{StateDir: filepath.Join(dir, "state"), PublicURL: passkeyOrigin, PasskeyBootstrapTokenFile: path}
 	s, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 	return s, opts
 }
@@ -60,8 +58,7 @@ func (b *passkeyBrowser) request(method, path string, body io.Reader) *http.Requ
 }
 func (b *passkeyBrowser) execute(r *http.Request, want int) *httptest.ResponseRecorder {
 	b.t.Helper()
-	w := httptest.NewRecorder()
-	b.s.ServeHTTP(w, r)
+	w := webtest.Serve(b.s.ServeHTTP, r)
 	if w.Code != want {
 		b.t.Fatalf("%s %s: got %d, want %d: %s", r.Method, r.URL.Path, w.Code, want, w.Body.String())
 	}
@@ -84,9 +81,7 @@ func (b *passkeyBrowser) execute(r *http.Request, want int) *httptest.ResponseRe
 func (b *passkeyBrowser) send(method, path string, value any, want int) *httptest.ResponseRecorder {
 	b.t.Helper()
 	body, err := json.Marshal(value)
-	if err != nil {
-		b.t.Fatal(err)
-	}
+	must.NoErr(b.t, err)
 	return b.execute(b.request(method, path, bytes.NewReader(body)), want)
 }
 func (b *passkeyBrowser) status() *httptest.ResponseRecorder {
@@ -206,9 +201,7 @@ func TestProxyPasskeyCredentialAndSessionRevocation(t *testing.T) {
 	// A second browser for each credential: revocation is scoped to that key.
 	second := newPasskeyBrowser(t, s)
 	spareSession, err := s.passkey.sessions.Create(s.passkey.store.Credentials()[1].RecordID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	second.cookies["tlp_admin"] = &http.Cookie{Name: "tlp_admin", Value: spareSession.Token}
 	second.status()
 	second.send("GET", "state", nil, 200)
@@ -216,9 +209,7 @@ func TestProxyPasskeyCredentialAndSessionRevocation(t *testing.T) {
 	b.send("DELETE", "auth/credentials", map[string]string{"id": spareSession.Info.CredentialRecordID}, 200)
 	second.send("GET", "state", nil, 401)
 	thirdSession, err := s.passkey.sessions.Create(primary)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	third := newPasskeyBrowser(t, s)
 	third.cookies["tlp_admin"] = &http.Cookie{Name: "tlp_admin", Value: thirdSession.Token}
 	third.status()
@@ -226,13 +217,9 @@ func TestProxyPasskeyCredentialAndSessionRevocation(t *testing.T) {
 	b.send("POST", "auth/sessions/revoke", struct{}{}, 200)
 	third.send("GET", "state", nil, 401)
 	b.send("GET", "state", nil, 200)
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 	restarted, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer restarted.Close()
 	b.s, second.s, third.s = restarted, restarted, restarted
 	second.send("GET", "state", nil, 401)
@@ -245,20 +232,14 @@ func TestProxyPasskeyRestartAndRecovery(t *testing.T) {
 	b := newPasskeyBrowser(t, s)
 	_, _ = bootstrapPasskey(t, b)
 	oldCookie := b.cookies["tlp_admin"]
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 	// Open a new adapter over persisted credentials and browser sessions.
 	opts.PasskeyBootstrapTokenFile = ""
 	recovery := filepath.Join(filepath.Dir(opts.StateDir), "recovery")
-	if err := os.WriteFile(recovery, []byte(hostSecret+"recovery"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(recovery, []byte(hostSecret+"recovery"), 0600))
 	opts.PasskeyRecoveryTokenFile = recovery
 	restarted, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer restarted.Close()
 	b.s = restarted
 	b.cookies["tlp_admin"] = oldCookie
@@ -270,9 +251,7 @@ func TestProxyPasskeyRestartAndRecovery(t *testing.T) {
 	data := b.begin("recovery", map[string]string{"name": "Replacement"})
 	// An already admitted new session must also be invalidated on recovery.
 	admitted, err := restarted.passkey.sessions.Create(restarted.passkey.store.Credentials()[0].RecordID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	b.finish("recovery", registrationHTTPRequest(t, replacement.PublicKey, replacement.ID, data, passkeyOrigin, "proxy.example.test", true), 200)
 	if restarted.passkey.sessions.Count() != 0 {
 		t.Fatal("recovery retained sessions")
@@ -285,14 +264,10 @@ func TestProxyPasskeyRestartAndRecovery(t *testing.T) {
 		t.Fatal("recovery must add key without deleting existing key")
 	}
 	b.send("POST", "auth/recovery/verify", map[string]string{"token": hostSecret + "recovery"}, 401)
-	if err := restarted.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, restarted.Close())
 	opts.PasskeyRecoveryTokenFile = ""
 	afterRecovery, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer afterRecovery.Close()
 	b.s = afterRecovery
 	b.cookies["tlp_admin"] = oldCookie

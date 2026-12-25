@@ -13,6 +13,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/providerhttp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAuthenticatedSearchRefusesRedirects(t *testing.T) {
@@ -50,9 +51,7 @@ func TestAuthenticatedSearchRefusesRedirects(t *testing.T) {
 				YouCom:     config.SearchYouComConfig{APIKey: key, BaseURL: source.URL},
 			}}
 			backend, err := NewSearcher(cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			before := received.Load()
 			_, err = backend.Search(t.Context(), "search term", 2)
 			if err == nil || received.Load() != before {

@@ -9,28 +9,20 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestPrivateConfigSavePreservesSymlink(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", root)
 	path, err := GetConfigPath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	target := filepath.Join(root, "dotfile.yaml")
-	if err := os.WriteFile(target, []byte("default_provider: old\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink("../dotfile.yaml", path); err != nil {
-		t.Fatal(err)
-	}
-	if err := Save(&Config{DefaultProvider: "new"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(target, []byte("default_provider: old\n"), 0o644))
+	must.NoErr(t, os.Symlink("../dotfile.yaml", path))
+	must.NoErr(t, Save(&Config{DefaultProvider: "new"}))
 	if link, err := os.Readlink(path); err != nil || link != "../dotfile.yaml" {
 		t.Fatalf("config link changed: %q, %v", link, err)
 	}
@@ -46,18 +38,10 @@ func TestWritePrivateConfigFileFailurePreservesConfig(t *testing.T) {
 	target := filepath.Join(root, "dotfile.yaml")
 	path := filepath.Join(root, "config.yaml")
 	const original = "# keep comment\nvalue: original\n"
-	if err := os.WriteFile(target, []byte(original), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(target, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink("dotfile.yaml", path); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(root, 0o500); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(target, []byte(original), 0o644))
+	must.NoErr(t, os.Chmod(target, 0o644))
+	must.NoErr(t, os.Symlink("dotfile.yaml", path))
+	must.NoErr(t, os.Chmod(root, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(root, 0o700) })
 	err := WritePrivateConfigFile(path, []byte("replacement\n"))
 	if err == nil {
@@ -89,42 +73,26 @@ func TestEditPrivateConfigFilePathScope(t *testing.T) {
 				target := path
 				if action == "retarget symlink" {
 					target = filepath.Join(root, "dotfile.yaml")
-					if err := os.Symlink(target, path); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, os.Symlink(target, path))
 				}
-				if err := os.WriteFile(target, []byte("# original\n"), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(target, []byte("# original\n"), 0o644))
 				unrelated := filepath.Join(root, "unrelated.yaml")
-				if err := os.WriteFile(unrelated, []byte("# unrelated\n"), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Chmod(unrelated, 0o644); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(unrelated, []byte("# unrelated\n"), 0o644))
+				must.NoErr(t, os.Chmod(unrelated, 0o644))
 				sentinel := errors.New("editor failed")
 				err := EditPrivateConfigFile(path, nil, func(got string) error {
 					if got != path {
 						t.Fatalf("editor path = %s, want logical path %s", got, path)
 					}
 					assertConfigMode(t, target, 0o600)
-					if err := os.Remove(path); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, os.Remove(path))
 					switch action {
 					case "retarget symlink", "replace with symlink":
-						if err := os.Symlink(unrelated, path); err != nil {
-							t.Fatal(err)
-						}
+						must.NoErr(t, os.Symlink(unrelated, path))
 					case "replace with hardlink":
-						if err := os.Link(unrelated, path); err != nil {
-							t.Fatal(err)
-						}
+						must.NoErr(t, os.Link(unrelated, path))
 					case "replace with directory":
-						if err := os.Mkdir(path, 0o755); err != nil {
-							t.Fatal(err)
-						}
+						must.NoErr(t, os.Mkdir(path, 0o755))
 					}
 					if editorFails {
 						return sentinel
@@ -168,23 +136,15 @@ func TestPrivateConfigRejectsUnsupportedTargets(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "config.yaml")
 			switch state {
 			case "directory":
-				if err := os.Mkdir(path, 0o755); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Mkdir(path, 0o755))
 			case "fifo":
 				// A non-regular target must be rejected before attempting a read.
-				if err := syscall.Mkfifo(path, 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, syscall.Mkfifo(path, 0o600))
 			case "dangling symlink":
-				if err := os.Symlink("missing.yaml", path); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Symlink("missing.yaml", path))
 			}
 			before, err := os.Lstat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if err := WritePrivateConfigFile(path, nil); err == nil {
 				t.Fatal("write accepted unsupported config target")
 			}

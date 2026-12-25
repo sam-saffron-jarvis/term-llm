@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"github.com/term-llm/term-llm/internal/proxyclient"
 	"io"
 	"math"
 	"mime/multipart"
@@ -20,6 +19,7 @@ import (
 	"github.com/term-llm/term-llm/internal/mediautil"
 	"github.com/term-llm/term-llm/internal/openaiapi"
 	"github.com/term-llm/term-llm/internal/providerhttp"
+	"github.com/term-llm/term-llm/internal/proxyclient"
 )
 
 const (
@@ -50,12 +50,6 @@ type OpenAIProvider struct {
 	apiKey   string
 	model    string
 	endpoint openaiapi.Endpoint
-}
-
-// NewOpenAIProvider uses the OPENAI_BASE_URL/OPENAI_ORG_ID/OPENAI_PROJECT_ID
-// environment, falling back to the public API root.
-func NewOpenAIProvider(apiKey, model string) *OpenAIProvider {
-	return NewOpenAIProviderWithEndpoint(apiKey, model, openaiapi.Resolve(openaiapi.Endpoint{}))
 }
 
 // NewOpenAIProviderWithEndpoint uses an already-resolved endpoint.

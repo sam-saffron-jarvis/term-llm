@@ -168,12 +168,6 @@ func (p *ChatGPTProvider) sidebandBaseURL() string {
 	return config.DefaultLiveChatGPTSidebandBaseURL
 }
 
-// ChatGPTAuth resolves the stored OAuth session, refreshing when the token is
-// expired or the provider rejected it.
-func ChatGPTAuth(ctx context.Context, refresh bool) (Auth, error) {
-	return chatGPTAuthForEndpoint(ctx, refresh, "")
-}
-
 func chatGPTAuthForEndpoint(_ context.Context, refresh bool, endpoint string) (Auth, error) {
 	creds, err := credentials.GetChatGPTCredentialsForEndpoint(endpoint)
 	if err != nil {

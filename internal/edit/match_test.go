@@ -2,6 +2,8 @@ package edit
 
 import (
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestFindMatch_Exact(t *testing.T) {
@@ -12,9 +14,7 @@ func TestFindMatch_Exact(t *testing.T) {
 	search := `fmt.Println("hello")`
 
 	result, err := FindMatch(content, search)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	if result.Level != MatchExact {
 		t.Errorf("expected MatchExact, got %v", result.Level)
@@ -36,9 +36,7 @@ fmt.Println("hello")
 }`
 
 	result, err := FindMatch(content, search)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	if result.Level != MatchStripped {
 		t.Errorf("expected MatchStripped, got %v", result.Level)
@@ -60,9 +58,7 @@ func TestFindMatch_NonContiguous(t *testing.T) {
 }`
 
 	result, err := FindMatch(content, search)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	if result.Level != MatchNonContiguous {
 		t.Errorf("expected MatchNonContiguous, got %v", result.Level)
@@ -91,9 +87,7 @@ func TestFindMatch_Fuzzy(t *testing.T) {
 }`
 
 	result, err := FindMatch(content, search)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	if result.Level != MatchFuzzy {
 		t.Errorf("expected MatchFuzzy, got %v", result.Level)
@@ -126,9 +120,7 @@ line 5
 
 	// Guard includes target line (line 3)
 	result, err := FindMatchWithGuard(content, search, 2, 4)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	if result.Level != MatchExact {
 		t.Errorf("expected MatchExact, got %v", result.Level)
@@ -146,9 +138,7 @@ func TestApplyMatch(t *testing.T) {
 	search := "world"
 
 	result, err := FindMatch(content, search)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	newContent := ApplyMatch(content, result, "universe")
 	expected := "hello universe"
@@ -186,26 +176,6 @@ func TestLineRangeToByteRange(t *testing.T) {
 	}
 }
 
-func TestLevenshteinDistance(t *testing.T) {
-	tests := []struct {
-		a, b string
-		want int
-	}{
-		{"", "", 0},
-		{"hello", "hello", 0},
-		{"hello", "helo", 1},
-		{"hello", "world", 4},
-		{"kitten", "sitting", 3},
-	}
-
-	for _, tt := range tests {
-		got := levenshteinDistance(tt.a, tt.b)
-		if got != tt.want {
-			t.Errorf("levenshteinDistance(%q, %q) = %d, want %d", tt.a, tt.b, got, tt.want)
-		}
-	}
-}
-
 // Regression tests for the trailing-newline offset bug:
 // When a match is not at the end of the file, the end byte offset must NOT
 // include the newline after the last matched line. If it did, ApplyMatch would
@@ -218,9 +188,7 @@ func TestApplyMatch_Stripped_MidFile(t *testing.T) {
 	search := "line A\nline B"
 
 	result, err := FindMatch(content, search)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if result.Level != MatchStripped {
 		t.Errorf("expected MatchStripped, got %v", result.Level)
 	}
@@ -239,9 +207,7 @@ func TestApplyMatch_Fuzzy_MidFile(t *testing.T) {
 	search := "line A\n\tfmt.Prinltn(\"hello world\")"
 
 	result, err := FindMatch(content, search)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if result.Level != MatchFuzzy {
 		t.Errorf("expected MatchFuzzy, got %v", result.Level)
 	}

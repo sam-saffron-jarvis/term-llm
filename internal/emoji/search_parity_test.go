@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 var updateParity = flag.Bool("update-emoji-parity", false, "rewrite testdata/search_parity.json from Search")
@@ -36,19 +38,13 @@ func TestSearchParityFixture(t *testing.T) {
 		got = append(got, c)
 	}
 	if *updateParity {
-		if err := os.WriteFile(path, encodeParity(t, got), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(path, encodeParity(t, got), 0o644))
 		return
 	}
 	body, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var want []parityCase
-	if err := json.Unmarshal(body, &want); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(body, &want))
 	if !slices.EqualFunc(got, want, func(a, b parityCase) bool {
 		return a.Query == b.Query && slices.Equal(a.Results, b.Results)
 	}) {
@@ -65,9 +61,7 @@ func encodeParity(t *testing.T, cases []parityCase) []byte {
 		var line bytes.Buffer
 		enc := json.NewEncoder(&line)
 		enc.SetEscapeHTML(false)
-		if err := enc.Encode(c); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, enc.Encode(c))
 		out.Write(bytes.TrimSuffix(line.Bytes(), []byte("\n")))
 		if i < len(cases)-1 {
 			out.WriteByte(',')

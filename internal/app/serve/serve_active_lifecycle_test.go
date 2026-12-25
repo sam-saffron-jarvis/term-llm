@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +16,9 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func waitActiveRunSettled(t *testing.T, run *responseRun) {
@@ -55,9 +56,7 @@ func TestResponseActiveWakeAddsTimeNotTurn(t *testing.T) {
 	srv.responseActiveNow = clock.now
 	srv.shutdownCh = make(chan struct{})
 	run, err := srv.startResponseRun(rt, true, false, []core.Message{core.UserText("first")}, core.Request{SessionID: "wake-parent", Model: "fast"}, "wake-parent", startResponseRunOptions{uiSession: true, startsActiveTurn: true, notificationTurn: &session.NotificationTurnAdmission{Human: true}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	waitActiveRunSettled(t, run)
 	assertActiveTurn(t, store, "wake-parent", 2000, started)
 	clock.advance(time.Hour) // Idle time must not affect the turn or total.
@@ -70,7 +69,7 @@ func TestResponseActiveWakeAddsTimeNotTurn(t *testing.T) {
 func TestResponseActiveWebReloadSuccessor(t *testing.T) {
 	for _, mode := range []string{"clean", "old continuation", "failed restore"} {
 		t.Run(mode, func(t *testing.T) {
-			store := newActiveTestStore(t)
+			store := sessiontest.New(t)
 			clock := newFakeActiveClock()
 			started := clock.now().UnixMilli()
 			srv := newWebReloadTestServer(t)
@@ -91,12 +90,8 @@ func TestResponseActiveWebReloadSuccessor(t *testing.T) {
 			createActiveTestSession(t, store, saved.View.SessionID, "")
 			owner := "original-owner"
 			lease, err := store.AdmitResponseRun(t.Context(), session.ResponseRunAdmission{Timed: true, StartsTurn: true, ResponseID: saved.View.Id, SessionID: saved.View.SessionID, RunEpoch: saved.View.RunEpoch, OwnerInstanceID: owner, StartedAt: clock.now()})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := store.RenewTimedResponseRunLease(t.Context(), saved.View.Id, owner, lease.FencingToken, &session.ResponseRunActiveCheckpoint{ActiveMs: 1000, ActiveSeq: 3}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
+			must.NoErr(t, must.ErrOf(store.RenewTimedResponseRunLease(t.Context(), saved.View.Id, owner, lease.FencingToken, &session.ResponseRunActiveCheckpoint{ActiveMs: 1000, ActiveSeq: 3})))
 			saved.View.OwnerInstanceID = owner
 			saved.View.FencingToken = lease.FencingToken
 			saved.Active = &webRunActive{Timed: true, ActiveMs: 5000, ActiveSeq: 5}
@@ -130,9 +125,7 @@ func TestResponseActiveWebReloadSuccessor(t *testing.T) {
 					t.Fatalf("finalized lease remained renewable: %v", err)
 				}
 			}
-			if _, err := store.RecoverExpiredResponseRuns(t.Context(), 100); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(store.RecoverExpiredResponseRuns(t.Context(), 100)))
 			assertActiveTurn(t, store, saved.View.SessionID, want, started)
 		})
 	}
@@ -140,11 +133,9 @@ func TestResponseActiveWebReloadSuccessor(t *testing.T) {
 
 func TestResponseActiveMainSkillStartsTurn(t *testing.T) {
 	setup, root := serveSkillTestSetup(t)
-	store := newActiveTestStore(t)
+	store := sessiontest.New(t)
 	const id = "skill-session"
-	if err := store.Create(t.Context(), &session.Session{ID: id, CWD: root, Provider: "mock", Model: "mock-model"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(t.Context(), &session.Session{ID: id, CWD: root, Provider: "mock", Model: "mock-model"}))
 	clock := newFakeActiveClock()
 	started := clock.now().UnixMilli()
 	provider := activeClockProvider{Provider: mockprovider.NewMockProvider("mock").AddTextResponse("completed"), clock: clock}
@@ -154,11 +145,9 @@ func TestResponseActiveMainSkillStartsTurn(t *testing.T) {
 	srv := &serveServer{store: store, sessionMgr: mgr, skillsSetup: setup, shutdownCh: make(chan struct{}), responseActiveNow: clock.now}
 	srv.responseLifecycleOnce.Do(func() {})
 	defer srv.ensureResponseRuns().Close()
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+id+"/skills/invoke", strings.NewReader(`{"name":"default","client_message_id":"timed-skill"}`))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/sessions/"+id+"/skills/invoke", `{"name":"default","client_message_id":"timed-skill"}`)
 	req.Header.Set("session_id", id)
-	recorder := httptest.NewRecorder()
-	srv.handleSessionByID(recorder, req)
+	recorder := webtest.Serve(srv.handleSessionByID, req)
 	var response struct {
 		ResponseID string `json:"response_id"`
 	}
@@ -185,19 +174,13 @@ func TestResponseActiveUIMessageStartsTurn(t *testing.T) {
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("new answer")
 	rt := &serveRuntime{provider: provider, providerKey: "mock", defaultModel: "mock-model", engine: engine.NewEngine(provider, nil), store: store}
 	sess := &session.Session{ID: session.NewID(), Provider: "mock", ProviderKey: "mock", Model: "mock-model", Mode: session.ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	for _, msg := range []core.Message{core.UserText("old question"), core.AssistantText("old answer")} {
-		if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)))
 	}
 	t.Cleanup(SwapProcessSessionInputs(NewSessionInputCoordinator()))
 	ticket, err := ProcessSessionInputs().Acquire(ctx, store, sess.ID, InputBinding("", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rt.inputs.Store(ticket.Finish(SessionInputSelection{}))
 	manager := newServeSessionManager(time.Minute, 10, nil)
 	t.Cleanup(manager.Close)
@@ -205,12 +188,10 @@ func TestResponseActiveUIMessageStartsTurn(t *testing.T) {
 	putTestSession(manager, sess.ID, rt)
 	t.Cleanup(func() { srv.ensureResponseRuns().Close() })
 	body := fmt.Sprintf(`{"input":"new question","client_message_id":"new-turn","previous_response_id":%q,"stream":true}`, srv.latestDurableResponseIDForSession(ctx, sess.ID))
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/responses", body)
 	req.Header.Set("X-Term-LLM-UI-Version", "test")
 	req.Header.Set("session_id", sess.ID)
-	rr := httptest.NewRecorder()
-	srv.handleResponses(rr, req)
+	rr := webtest.Serve(srv.handleResponses, req)
 	run, ok := srv.responseRuns.get(rr.Header().Get("x-response-id"))
 	if !ok {
 		t.Fatalf("no admitted response: %d %s", rr.Code, rr.Body.String())
@@ -266,17 +247,13 @@ func TestResponseActiveLegacyLifecycleStoreStillFencesRuns(t *testing.T) {
 		t.Fatal("store implementing the original lifecycle API lost lifecycle support")
 	}
 	run, err := srv.startResponseRun(rt, true, false, []core.Message{core.UserText("first")}, core.Request{SessionID: "wake-parent", Model: "fast"}, "wake-parent", startResponseRunOptions{uiSession: true, startsActiveTurn: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	select {
 	case <-provider.entered:
 	case <-time.After(3 * time.Second):
 		t.Fatal("response did not start")
 	}
-	if err := sqlite.ValidateResponseRunLease(t.Context(), run.id, srv.responseOwnerID(), run.fencingToken); err != nil {
-		t.Fatalf("response didn't get a durable fence: %v", err)
-	}
+	must.NoErr(t, sqlite.ValidateResponseRunLease(t.Context(), run.id, srv.responseOwnerID(), run.fencingToken), "response didn't get a durable fence")
 	srv.sweepAndRenewResponseLifecycle(t.Context(), lifecycle, srv.responseOwnerID())
 	select {
 	case id := <-legacy.renewed:
@@ -310,7 +287,7 @@ func TestResponseActiveRestoreCheckpointsBeforeProviderWork(t *testing.T) {
 		want     int64
 	}{{"newer handoff", true, 5, 5000}, {"older handoff", true, 2, 1000}, {"untimed row", false, 5, 0}} {
 		t.Run(tc.name, func(t *testing.T) {
-			store := newActiveTestStore(t)
+			store := sessiontest.New(t)
 			srv := newWebReloadTestServer(t)
 			srv.store = store
 			srv.shutdownCh = make(chan struct{})
@@ -323,12 +300,8 @@ func TestResponseActiveRestoreCheckpointsBeforeProviderWork(t *testing.T) {
 			createActiveTestSession(t, store, saved.View.SessionID, "")
 			const owner = "original-owner"
 			lease, err := store.AdmitResponseRun(t.Context(), session.ResponseRunAdmission{Timed: tc.timed, ResponseID: saved.View.Id, SessionID: saved.View.SessionID, RunEpoch: saved.View.RunEpoch, OwnerInstanceID: owner})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := store.RenewTimedResponseRunLease(t.Context(), saved.View.Id, owner, lease.FencingToken, &session.ResponseRunActiveCheckpoint{ActiveMs: 1000, ActiveSeq: 3}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
+			must.NoErr(t, must.ErrOf(store.RenewTimedResponseRunLease(t.Context(), saved.View.Id, owner, lease.FencingToken, &session.ResponseRunActiveCheckpoint{ActiveMs: 1000, ActiveSeq: 3})))
 			saved.View.OwnerInstanceID = owner
 			saved.View.FencingToken = lease.FencingToken
 			saved.Active = &webRunActive{Timed: true, ActiveMs: 5000, ActiveSeq: tc.savedSeq}
@@ -340,9 +313,7 @@ func TestResponseActiveRestoreCheckpointsBeforeProviderWork(t *testing.T) {
 			}
 			persisted, err := store.RenewResponseRunLease(t.Context(), saved.View.Id, owner, lease.FencingToken)
 			close(provider.release)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if active := persisted.Active; (active != nil) != tc.timed || active != nil && active.ActiveMs != tc.want {
 				t.Fatalf("checkpoint before first provider work = %+v, want %d/timed=%v", active, tc.want, tc.timed)
 			}
@@ -352,15 +323,9 @@ func TestResponseActiveRestoreCheckpointsBeforeProviderWork(t *testing.T) {
 
 func TestResponseActiveFailedRestoreSettlesWithoutSweepingIncomingRuns(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "restore.db")
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.Open(t, path)
 	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	srv := newWebReloadTestServer(t)
 	srv.store = store
@@ -376,24 +341,16 @@ func TestResponseActiveFailedRestoreSettlesWithoutSweepingIncomingRuns(t *testin
 	for _, saved := range []*webRunContinuation{&bad, &good} {
 		createActiveTestSession(t, store, saved.View.SessionID, "")
 		lease, err := store.AdmitResponseRun(t.Context(), session.ResponseRunAdmission{Timed: true, StartsTurn: true, Turn: &session.NotificationTurnAdmission{Human: true}, ResponseID: saved.View.Id, SessionID: saved.View.SessionID, RunEpoch: saved.View.RunEpoch, OwnerInstanceID: owner})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		saved.View.OwnerInstanceID, saved.View.FencingToken = owner, lease.FencingToken
 		saved.Active = &webRunActive{Timed: true, ActiveMs: 5000, ActiveSeq: 5}
 	}
 	bad.Ledger.MaxRev = 19
 	bad.Ledger.OutputKeys = map[string]struct{}{"first": {}, "second": {}}
-	if _, err := store.RenewTimedResponseRunLease(t.Context(), bad.View.Id, owner, bad.View.FencingToken, &session.ResponseRunActiveCheckpoint{ActiveMs: 1000, ActiveSeq: 3}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.RenewTimedResponseRunLease(t.Context(), bad.View.Id, owner, bad.View.FencingToken, &session.ResponseRunActiveCheckpoint{ActiveMs: 1000, ActiveSeq: 3})))
 	createActiveTestSession(t, store, "unrelated", "")
-	if _, err := store.AdmitResponseRun(t.Context(), session.ResponseRunAdmission{ResponseID: "unrelated", SessionID: "unrelated", OwnerInstanceID: "other-owner"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`UPDATE serve_response_lifecycle SET lease_expires_at=0 WHERE response_id='unrelated'`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.AdmitResponseRun(t.Context(), session.ResponseRunAdmission{ResponseID: "unrelated", SessionID: "unrelated", OwnerInstanceID: "other-owner"})))
+	must.NoErr(t, must.ErrOf(db.Exec(`UPDATE serve_response_lifecycle SET lease_expires_at=0 WHERE response_id='unrelated'`)))
 	factory := srv.runtimeFactory
 	srv.runtimeFactory = func(ctx context.Context, req serveRuntimeRequest) (*serveRuntime, error) {
 		if req.SessionID == good.View.SessionID {
@@ -429,9 +386,7 @@ func TestResponseActiveFailedRestoreSettlesWithoutSweepingIncomingRuns(t *testin
 	if err != nil || attention.Outcome != session.ResponseRunFailed || attention.ResponseID != bad.View.Id {
 		t.Fatalf("failed restore attention: %+v %v", attention, err)
 	}
-	if _, err := store.FinalizeResponseRun(t.Context(), session.ResponseRunTerminal{ResponseID: bad.View.Id, OwnerInstanceID: owner, FencingToken: bad.View.FencingToken, Outcome: session.ResponseRunFailed}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.FinalizeResponseRun(t.Context(), session.ResponseRunTerminal{ResponseID: bad.View.Id, OwnerInstanceID: owner, FencingToken: bad.View.FencingToken, Outcome: session.ResponseRunFailed})))
 	row, err := store.Get(t.Context(), bad.View.SessionID)
 	if err != nil || row == nil || row.ActiveMs != 1000 || row.ActiveTurns != 1 {
 		t.Fatalf("failed restore must credit the durable sample exactly once: %+v %v", row, err)

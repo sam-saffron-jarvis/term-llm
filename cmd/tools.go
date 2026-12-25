@@ -9,10 +9,6 @@ import (
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
-func defaultToolRegistry(cfg *config.Config) *engine.ToolRegistry {
-	return runtime.DefaultToolRegistry(cfg)
-}
-
 func newEngine(provider core.Provider, cfg *config.Config) *engine.Engine {
 	return runtime.NewEngine(provider, cfg)
 }

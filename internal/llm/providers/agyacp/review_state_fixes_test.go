@@ -12,41 +12,28 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func readManifest(t *testing.T, p *Provider) providerState {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(p.state.SessionDir, "term-llm-state.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var state providerState
-	if err := json.Unmarshal(data, &state); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(data, &state))
 	return state
 }
 
 func TestDeleteEmptyOwnerPreservesOwnerlessProfiles(t *testing.T) {
 	p := fixtureProvider(t)
-	if err := prepareRoot(p.root); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.newSessionDir(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, prepareRoot(p.root))
+	must.NoErr(t, p.newSessionDir())
 	p.state.SessionID = "ownerless-native"
-	if err := p.saveManifest(""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.saveManifest(""))
 	p.auxiliary = func(context.Context, string, ...string) *exec.Cmd { t.Fatal("empty owner invoked cleanup"); return nil }
 	for _, delete := range []func(context.Context, string) error{p.deleteSession, DeleteSession} {
-		if err := delete(context.Background(), ""); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := os.Stat(p.state.SessionDir); err != nil {
-			t.Fatalf("ownerless profile removed: %v", err)
-		}
+		must.NoErr(t, delete(context.Background(), ""))
+		must.NoErr(t, must.ErrOf(os.Stat(p.state.SessionDir)), "ownerless profile removed")
 	}
 }
 
@@ -60,18 +47,14 @@ func TestConversationCleanupAlwaysHasBoundedContext(t *testing.T) {
 			}
 			return exec.CommandContext(ctx, os.Args[0], append([]string{"-test.run=^TestACPHelper$", "--", "--agy-fixture"}, args...)...)
 		}
-		if err := p.cleanConversations(parent, []string{"native"}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, p.cleanConversations(parent, []string{"native"}))
 	}
 	// The shorter caller deadline remains authoritative and kills a blocked CLI.
 	parent, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	deadline, _ := parent.Deadline()
 	reader, writer, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer reader.Close()
 	defer writer.Close()
 	p.auxiliary = func(ctx context.Context, _ string, _ ...string) *exec.Cmd {
@@ -91,15 +74,11 @@ func TestConversationCleanupAlwaysHasBoundedContext(t *testing.T) {
 func TestMissingForkParentReplaysFreshSession(t *testing.T) {
 	p := fixtureProvider(t)
 	req := request("original first turn")
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	req.SessionID = "branch"
 	req.Messages = append(req.Messages, user("branch turn"))
 	scripted(t, map[string]any{"session/fork": []any{map[string]any{"error": map[string]any{"code": -32000, "message": "Conversation not found: deleted-parent"}}}})
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	log := logText(t)
 	if strings.Count(log, `"method":"session/new"`) != 2 || p.state.ForkFrom != "" {
 		t.Fatalf("missing fork did not recover: %s", log)
@@ -119,18 +98,12 @@ func TestMissingForkParentReplaysFreshSession(t *testing.T) {
 func TestRetriedForkRejectsChangedTranscript(t *testing.T) {
 	p := fixtureProvider(t)
 	req := request("original")
-	if err := prepareRoot(p.root); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.newSessionDir(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, prepareRoot(p.root))
+	must.NoErr(t, p.newSessionDir())
 	oldDir := p.state.SessionDir
 	p.state = providerState{Format: "acp", Owner: req.SessionID, SessionDir: oldDir, ForkFrom: "parent-native", MessagesSent: len(req.Messages), TranscriptID: transcriptID(req.Messages)}
 	req.Messages[1] = user("replacement")
-	if err := p.prepareState(req); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.prepareState(req))
 	if p.state.ForkFrom != "" || p.state.MessagesSent != 0 || p.state.SessionDir == oldDir {
 		t.Fatalf("changed transcript retained pending fork: %+v", p.state)
 	}
@@ -143,20 +116,14 @@ func TestSessionThatCountedContextResumes(t *testing.T) {
 		t.Run(owner, func(t *testing.T) {
 			p := fixtureProvider(t)
 			req := request("turn one")
-			if _, err := drain(t, p, req, ""); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 			counted := []core.Message{req.Messages[0], core.RequestOnlyText(core.RoleDeveloper, "guidance"), req.Messages[1]}
 			p.state.MessagesSent, p.state.TranscriptID = len(counted), transcriptID(counted)
-			if err := p.saveManifest("owner"); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, p.saveManifest("owner"))
 			req.SessionID = owner
 			req.Messages = append(req.Messages, core.AssistantText("answer one"), user("turn two"))
 			req.ProviderConversation = &core.ProviderConversation{Messages: req.Messages, Earlier: func(int) [][]core.Message { return [][]core.Message{counted} }}
-			if _, err := drain(t, p, req, ""); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 			prompts := loggedMethodParams(t, "session/prompt")
 			if last := prompts[len(prompts)-1]; strings.Contains(last, "turn one") || !strings.Contains(last, "turn two") {
 				t.Fatalf("sent %s, want only the new message", last)
@@ -171,9 +138,7 @@ func TestSessionThatCountedContextResumes(t *testing.T) {
 func TestForkOpensSessionWithoutListOrResume(t *testing.T) {
 	p := fixtureProvider(t)
 	req := request("first")
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	req.SessionID = "branch"
 	req.Messages = append(req.Messages, user("fork"))
 	scripted(t, map[string]any{
@@ -181,9 +146,7 @@ func TestForkOpensSessionWithoutListOrResume(t *testing.T) {
 		"session/resume": []any{map[string]any{"error": map[string]any{"code": -32000, "message": "Authentication required"}}},
 		"session/fork":   []any{map[string]any{"result": map[string]any{"sessionId": "fork-session", "configOptions": json.RawMessage(fixtureOptions)}}},
 	})
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	log := logText(t)
 	if p.state.SessionID != "fork-session" || strings.Contains(log, `"method":"session/list"`) || strings.Contains(log, `"method":"session/resume"`) || strings.Count(log, `"method":"session/new"`) != 1 {
 		t.Fatalf("fork reopened or abandoned: %s", log)
@@ -195,9 +158,7 @@ func TestForkOpensSessionWithoutListOrResume(t *testing.T) {
 		t.Fatal("fork ownership missing")
 	}
 	// A later process restart really does require resume; failure retains ownership.
-	if err := p.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.Close())
 	scripted(t, map[string]any{
 		"session/list":   []any{map[string]any{"result": map[string]any{"sessions": []map[string]string{{"sessionId": "fork-session"}}}}},
 		"session/resume": []any{map[string]any{"error": map[string]any{"code": -32000, "message": "Authentication required"}}},
@@ -222,7 +183,5 @@ func TestPromptAuthenticationRejectionIsRetryable(t *testing.T) {
 	if p.state.InFlight || state.InFlight || state.PendingTranscriptID != "" {
 		t.Fatalf("auth rejection wedged manifest: %+v", state)
 	}
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatalf("retry after auth rejection refused: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")), "retry after auth rejection refused")
 }

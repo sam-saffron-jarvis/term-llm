@@ -1,6 +1,10 @@
 package input
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+)
 
 func TestParseFileSpec(t *testing.T) {
 	tests := []struct {
@@ -28,9 +32,7 @@ func TestParseFileSpec(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			must.NoErr(t, err)
 			if spec.Path != tc.wantPath {
 				t.Fatalf("path=%q, want %q", spec.Path, tc.wantPath)
 			}

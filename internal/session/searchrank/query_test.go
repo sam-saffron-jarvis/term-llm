@@ -7,20 +7,18 @@ import (
 	"testing"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Compare the token stream, including order and repetitions, with the actual
 // tokenizer used by messages_fts. This catches drift on SQLite/Unicode upgrades.
 func TestTitleTokensMatchFTS5(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(`CREATE VIRTUAL TABLE ft USING fts5(body); CREATE VIRTUAL TABLE vocab USING fts5vocab(ft,instance)`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(`CREATE VIRTUAL TABLE ft USING fts5(body); CREATE VIRTUAL TABLE vocab USING fts5vocab(ft,instance)`)))
 	for _, input := range []string{
 		"CAFÉ café cafe\u0301 • RÉSUMÉ coöperate Straße STRASSE",
 		"ấ Ấ a\u0302\u0301 Ł Ø Æ ǽ ß ẞ İ ı ſ ﬆ ﬁ", // not wholesale ASCII folding or NFKD
@@ -29,28 +27,18 @@ func TestTitleTokensMatchFTS5(t *testing.T) {
 		" \u0301!src/MAIN.go\"\x00OR * - (x) abc123!!!",
 	} {
 		res, err := db.Exec(`INSERT INTO ft VALUES(?)`, input)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		id, err := res.LastInsertId()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		rows, err := db.Query(`SELECT term FROM vocab WHERE doc=? ORDER BY offset`, id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var want []string
 		for rows.Next() {
 			var word string
-			if err := rows.Scan(&word); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, rows.Scan(&word))
 			want = append(want, word)
 		}
-		if err := rows.Err(); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, rows.Err())
 		rows.Close()
 		if got := searchTitleTokens(input); !slices.Equal(got, want) {
 			t.Errorf("tokens for %q = %q; FTS5 = %q", input, got, want)

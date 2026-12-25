@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func handleSequence(values ...string) func() (string, error) {
@@ -55,9 +56,7 @@ func TestAgentHandleFormatAndRandomness(t *testing.T) {
 func TestAgentHandleReservationLifecycle(t *testing.T) {
 	ctx := context.Background()
 	store := newWatchSessionStore(t, "parent")
-	if err := store.Create(ctx, &Session{ID: "other", Provider: "test", Model: "test", CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &Session{ID: "other", Provider: "test", Model: "test", CreatedAt: time.Now(), UpdatedAt: time.Now()}))
 	run := watchFixtureRun("child-a", "parent", "queued")
 	run.Label = "Review races"
 	handle, err := store.CreateAgentRunWithHandle(ctx, run, handleSequence("ak7m4"))
@@ -112,15 +111,9 @@ func TestAgentHandleReservationLifecycle(t *testing.T) {
 	}
 	// Upserts, later generations, collection and child deletion never rebind.
 	got.Status, got.RunGeneration, got.Handle = "completed", 2, "azzzz"
-	if err := store.PutAgentRun(ctx, got); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.CollectAgentRun(ctx, "child-a", time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.db.ExecContext(ctx, `DELETE FROM session_agent_runs WHERE child_session_id='child-a'`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(ctx, got))
+	must.NoErr(t, store.CollectAgentRun(ctx, "child-a", time.Now()))
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `DELETE FROM session_agent_runs WHERE child_session_id='child-a'`)))
 	if child, err := store.ResolveAgentHandle(ctx, "parent", "ak7m4"); err != nil || child != "child-a" {
 		t.Fatalf("handle released after deletion: %q, %v", child, err)
 	}
@@ -129,9 +122,7 @@ func TestAgentHandleReservationLifecycle(t *testing.T) {
 		t.Fatalf("deleted child's handle was reused: %q", handle)
 	}
 	list, err := store.ListAgentRuns(ctx, "parent")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	handles := map[string]string{}
 	for _, r := range list {
 		handles[r.ID] = r.Handle
@@ -144,19 +135,9 @@ func TestAgentHandleReservationLifecycle(t *testing.T) {
 func TestAgentHandleConcurrentManagersRetryOnlyCollisions(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sessions.db")
-	first, err := NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer first.Close()
-	if err := first.Create(ctx, &Session{ID: "parent", Provider: "test", Model: "test", CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	second, err := NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer second.Close()
+	first := openTestStore(t, path)
+	must.NoErr(t, first.Create(ctx, &Session{ID: "parent", Provider: "test", Model: "test", CreatedAt: time.Now(), UpdatedAt: time.Now()}))
+	second := openTestStore(t, path)
 	candidates := []string{"a0001", "a0002", "a0003", "a0004", "a0005"}
 	var wg sync.WaitGroup
 	results := make([]string, 4)
@@ -200,9 +181,7 @@ func TestAgentHandleBranchExclusions(t *testing.T) {
 		t.Fatalf("seed = %q, %v", handle, err)
 	}
 	branch, err := store.CreateBranch(ctx, source.ID, CreateBranchOptions{IdempotencyKey: "fork-1"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	child := branch.Session.ID
 	// The inherited spelling is excluded but never addressable in the branch.
 	if _, err := store.ResolveAgentHandle(ctx, child, "ak7m4"); !errors.Is(err, sql.ErrNoRows) {
@@ -217,16 +196,12 @@ func TestAgentHandleBranchExclusions(t *testing.T) {
 		t.Fatalf("replay = %+v, %v", again, err)
 	}
 	nested, err := store.CreateBranch(ctx, child, CreateBranchOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if handle, err := store.CreateAgentRunWithHandle(ctx, watchFixtureRun("child-c", nested.Session.ID, "queued"), handleSequence("ak7m4", "ap9x2", "a0000")); err != nil || handle != "a0000" {
 		t.Fatalf("nested branch = %q, %v", handle, err)
 	}
 	// Deleting the source does not release the branch's exclusions.
-	if err := store.Delete(ctx, source.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Delete(ctx, source.ID))
 	if handle, _ := store.CreateAgentRunWithHandle(ctx, watchFixtureRun("child-d", child, "queued"), handleSequence("ak7m4", "a1111")); handle != "a1111" {
 		t.Fatalf("source deletion released exclusion: %q", handle)
 	}
@@ -241,28 +216,18 @@ func TestAgentRunLabelSurvivesStaleSnapshots(t *testing.T) {
 	store := newWatchSessionStore(t, "parent")
 	run := watchFixtureRun("child", "parent", "running")
 	run.Label = "Old"
-	if err := store.PutAgentRun(ctx, run); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SetAgentRunLabel(ctx, "child", 1, "New"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(ctx, run))
+	must.NoErr(t, store.SetAgentRunLabel(ctx, "child", 1, "New"))
 	stale := run
 	stale.TurnsUsed = 3
-	if err := store.PutAgentRun(ctx, stale); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(ctx, stale))
 	if got, _ := store.GetAgentRun(ctx, "child"); got.Label != "New" || got.TurnsUsed != 3 {
 		t.Fatalf("stale snapshot reverted label: %+v", got)
 	}
-	if err := store.SetAgentRunLabel(ctx, "child", 0, "Wrong generation"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.SetAgentRunLabel(ctx, "child", 0, "Wrong generation"))
 	next := run
 	next.RunGeneration, next.Label = 2, "Next"
-	if err := store.PutAgentRun(ctx, next); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(ctx, next))
 	if got, _ := store.GetAgentRun(ctx, "child"); got.Label != "Next" {
 		t.Fatalf("new generation label = %q", got.Label)
 	}
@@ -271,33 +236,19 @@ func TestAgentRunLabelSurvivesStaleSnapshots(t *testing.T) {
 func TestAgentHandleMigrationV81(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	if err := store.Create(ctx, &Session{ID: "parent", Provider: "test", Model: "test", CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	store := openTestStore(t, path)
+	must.NoErr(t, store.Create(ctx, &Session{ID: "parent", Provider: "test", Model: "test", CreatedAt: time.Now(), UpdatedAt: time.Now()}))
 	fresh, err := sqliteutil.SchemaSignature(ctx, store.db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Synthetic v80 fixture: v81 only adds the reservation table.
-	if _, err := store.db.Exec(`DROP TABLE session_agent_handles;
+	must.NoErr(t, must.ErrOf(store.db.Exec(`DROP TABLE session_agent_handles;
 		UPDATE schema_version SET version = 80;
 		CREATE TRIGGER fail_v81 BEFORE UPDATE OF version ON schema_version WHEN NEW.version = 81
-		BEGIN SELECT RAISE(ABORT, 'injected v81 marker failure'); END`); err != nil {
-		t.Fatal(err)
-	}
+		BEGIN SELECT RAISE(ABORT, 'injected v81 marker failure'); END`)))
 	legacy := watchFixtureRun("legacy", "parent", "completed")
-	if err := store.PutAgentRun(ctx, legacy); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(ctx, legacy))
 	ro, err := NewSQLiteStore(Config{Path: path, ReadOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got, err := ro.GetAgentRun(ctx, "legacy"); err != nil || got.Handle != "" {
 		t.Fatalf("read-only v80 run = %+v, %v", got, err)
 	}
@@ -311,12 +262,8 @@ func TestAgentHandleMigrationV81(t *testing.T) {
 	if exists, err := sqliteutil.TableExists(store.db, "session_agent_handles"); err != nil || exists {
 		t.Fatalf("rollback left table = %v: %v", exists, err)
 	}
-	if _, err := store.db.Exec(`DROP TRIGGER fail_v81`); err != nil {
-		t.Fatal(err)
-	}
-	if err := initSchema(store.db); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.Exec(`DROP TRIGGER fail_v81`)))
+	must.NoErr(t, initSchema(store.db))
 	upgraded, err := sqliteutil.SchemaSignature(ctx, store.db)
 	if err != nil || !reflect.DeepEqual(fresh, upgraded) {
 		t.Fatalf("fresh and upgraded schema differ: %v", err)

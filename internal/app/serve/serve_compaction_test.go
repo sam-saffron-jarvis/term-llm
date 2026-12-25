@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -20,7 +18,21 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
+
+func (rt *serveRuntime) compactSession(ctx context.Context, sessionID string) (*engine.CompactionResult, error) {
+	prepared, err := rt.prepareCompaction(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	rt.beginCompactionActivity()
+	result, err := prepared.execute(ctx)
+	rt.finishCompactionActivityWithRelease(err, prepared.release)
+	return result, err
+}
 
 type serveCompactionContextTool struct{}
 
@@ -39,20 +51,14 @@ func (*serveCompactionContextTool) PrepareRequestContext(_ context.Context, req 
 func newServeCompactionTestRuntime(t *testing.T, provider core.Provider) (*serveRuntime, []core.Message) {
 	t.Helper()
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.New(t)
 
 	sess := &session.Session{
 		ID: "compact-session", Provider: "mock", ProviderKey: "mock", Model: "mock-model",
 		Mode: session.ModeChat, Origin: session.OriginWeb, Status: session.StatusActive,
 		CreatedAt: time.Now(), UpdatedAt: time.Now(),
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	history := []core.Message{
 		core.UserText("first question"), core.AssistantText("first answer"),
 		core.UserText("second question"), core.AssistantText("second answer"),
@@ -61,9 +67,7 @@ func newServeCompactionTestRuntime(t *testing.T, provider core.Provider) (*serve
 	for i, message := range history {
 		stored = append(stored, *session.NewMessage(sess.ID, message, i/2))
 	}
-	if err := store.ReplaceMessages(ctx, sess.ID, stored); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, stored))
 	engine := engine.NewEngine(provider, nil)
 	engine.RegisterTool(&serveCompactionContextTool{})
 	return &serveRuntime{
@@ -83,9 +87,7 @@ func TestServeRuntimeCompactSessionPersistsAndReplacesActiveHistory(t *testing.T
 	store, sess := rt.store, rt.sessionMeta
 
 	result, err := rt.compactSession(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("compactSession: %v", err)
-	}
+	must.NoErr(t, err, "compactSession")
 	if result == nil || result.OriginalCount != len(history) {
 		t.Fatalf("result = %+v, want original count %d", result, len(history))
 	}
@@ -98,9 +100,7 @@ func TestServeRuntimeCompactSessionPersistsAndReplacesActiveHistory(t *testing.T
 		t.Fatalf("runtime history was not replaced: persisted=%v history=%+v", rt.historyPersisted, rt.history)
 	}
 	active, err := session.LoadActiveMessages(ctx, store, rt.sessionMeta)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(active) != len(rt.history) {
 		t.Fatalf("persisted active messages = %d, runtime history = %d", len(active), len(rt.history))
 	}
@@ -124,12 +124,8 @@ func TestServeRuntimeManualCompactionReusesLastTurn(t *testing.T) {
 	input := core.UserText("third question")
 	input.ClientMessageID = "client-third"
 	tools := []core.ToolSpec{(&serveCompactionContextTool{}).Spec()}
-	if _, err := rt.Run(ctx, true, false, []core.Message{input}, core.Request{SessionID: rt.sessionMeta.ID, Tools: tools}); err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	if _, err := rt.compactSession(ctx, rt.sessionMeta.ID); err != nil {
-		t.Fatalf("compactSession: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(rt.Run(ctx, true, false, []core.Message{input}, core.Request{SessionID: rt.sessionMeta.ID, Tools: tools})), "Run")
+	must.NoErr(t, must.ErrOf(rt.compactSession(ctx, rt.sessionMeta.ID)), "compactSession")
 	requests := provider.RecordedRequests()
 	if len(requests) != 2 {
 		t.Fatalf("provider requests = %d, want the turn and its summary", len(requests))
@@ -184,14 +180,10 @@ func TestServeRuntimeCompactSessionPrefersNativeCompaction(t *testing.T) {
 	sessionID := rt.sessionMeta.ID
 	stateStore := rt.store.(session.ProviderStateStore)
 	const checkpoint = `{"session_id":"provider-session"}`
-	if err := stateStore.SaveProviderState(ctx, sessionID, "mock", []byte(checkpoint)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, stateStore.SaveProviderState(ctx, sessionID, "mock", []byte(checkpoint)))
 	rt.beginCompactionActivity()
 	prepared, err := rt.prepareCompaction(ctx, sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result, err := prepared.execute(ctx)
 	rt.finishCompactionActivityWithRelease(err, prepared.release)
 	if err != nil || result != nil || provider.calls != 1 {
@@ -221,17 +213,11 @@ func TestServeRuntimeCompactSessionFallsBackWhenNativeCompactionFails(t *testing
 	sessionID := rt.sessionMeta.ID
 	stateStore := rt.store.(session.ProviderStateStore)
 	const checkpoint = `{"session_id":"provider-session"}`
-	if err := stateStore.SaveProviderState(ctx, sessionID, "mock", []byte(checkpoint)); err != nil {
-		t.Fatal(err)
-	}
-	if err := stateStore.SaveProviderState(ctx, sessionID, "other-provider", []byte(checkpoint)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, stateStore.SaveProviderState(ctx, sessionID, "mock", []byte(checkpoint)))
+	must.NoErr(t, stateStore.SaveProviderState(ctx, sessionID, "other-provider", []byte(checkpoint)))
 	rt.beginCompactionActivity()
 	prepared, err := rt.prepareCompaction(ctx, sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result, err := prepared.execute(ctx)
 	rt.finishCompactionActivityWithRelease(err, prepared.release)
 	if err != nil || provider.calls != 1 {
@@ -249,9 +235,7 @@ func TestServeRuntimeCompactSessionFallsBackWhenNativeCompactionFails(t *testing
 	if state, err := stateStore.LoadProviderState(ctx, sessionID, "other-provider"); err != nil || len(state) != 0 {
 		t.Fatalf("another provider's stale checkpoint: state=%q, error=%v", state, err)
 	}
-	if _, err := rt.Run(ctx, true, false, []core.Message{core.UserText("next question")}, core.Request{SessionID: sessionID}); err != nil {
-		t.Fatalf("Run: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(rt.Run(ctx, true, false, []core.Message{core.UserText("next question")}, core.Request{SessionID: sessionID})), "Run")
 	if provider.imported != "" {
 		t.Fatalf("next run restored stale continuation %q", provider.imported)
 	}
@@ -271,9 +255,7 @@ func TestServeRuntimeCompactSessionReturnsNativeCancellation(t *testing.T) {
 			provider := &nativeCompactProvider{MockProvider: mockprovider.NewMockProvider("mock"), err: tc.err}
 			rt, history := newServeCompactionTestRuntime(t, provider)
 			prepared, err := rt.prepareCompaction(context.Background(), rt.sessionMeta.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			if tc.cancelParent {
@@ -297,13 +279,9 @@ func TestServeRuntimeCompactSessionRestoresProviderStateBeforeAnyTurn(t *testing
 	ctx := context.Background()
 	provider := &nativeCompactProvider{MockProvider: mockprovider.NewMockProvider("mock")}
 	rt, _ := newServeCompactionTestRuntime(t, provider)
-	if err := rt.store.(session.ProviderStateStore).SaveProviderState(ctx, rt.sessionMeta.ID, "mock", []byte(`{"session_id":"claude-1"}`)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rt.store.(session.ProviderStateStore).SaveProviderState(ctx, rt.sessionMeta.ID, "mock", []byte(`{"session_id":"claude-1"}`)))
 	prepared, err := rt.prepareCompaction(ctx, rt.sessionMeta.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer prepared.release()
 	if provider.imported != `{"session_id":"claude-1"}` {
 		t.Fatalf("provider state not restored before compaction: %q", provider.imported)
@@ -321,23 +299,15 @@ func TestServeRuntimeCompactSessionRejectsBusyRuntime(t *testing.T) {
 
 func TestServeSessionRuntimeCompactEndpoint(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.New(t)
 	sess := &session.Session{
 		ID: "web-compact", Provider: "mock", ProviderKey: "mock", Model: "mock-model",
 		Mode: session.ModeChat, Origin: session.OriginWeb, Status: session.StatusActive,
 		CreatedAt: time.Now(), UpdatedAt: time.Now(),
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	for _, message := range []core.Message{core.UserText("question"), core.AssistantText("answer")} {
-		if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, message, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, message, -1)))
 	}
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("Continue from the answer.")
 	manager := newServeSessionManager(time.Minute, 4, func(context.Context) (*serveRuntime, error) {
@@ -349,13 +319,8 @@ func TestServeSessionRuntimeCompactEndpoint(t *testing.T) {
 	t.Cleanup(manager.Close)
 	server := &serveServer{sessionMgr: manager, store: store}
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/web-compact/runtime/compact", strings.NewReader("{}"))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	server.handleSessionByID(rr, req)
-	if rr.Code != http.StatusAccepted {
-		t.Fatalf("status/body = %d %q", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(server.handleSessionByID, webtest.JSON(http.MethodPost, "/v1/sessions/web-compact/runtime/compact", "{}"))
+	webtest.Status(t, rr, http.StatusAccepted)
 	if !strings.Contains(rr.Body.String(), `"activity":`) {
 		t.Fatalf("response = %q", rr.Body.String())
 	}
@@ -363,9 +328,7 @@ func TestServeSessionRuntimeCompactEndpoint(t *testing.T) {
 		t.Fatalf("compaction failed: %+v", activity)
 	}
 	stored, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if stored.CompactionCount != 1 {
 		t.Fatalf("compaction count = %d, want 1", stored.CompactionCount)
 	}
@@ -394,20 +357,14 @@ func TestServeRunAfterCompactionPreservesArchivedTranscript(t *testing.T) {
 	for i, message := range rt.history {
 		seeded = append(seeded, *session.NewMessage(sess.ID, message, i/2))
 	}
-	if err := store.ReplaceMessages(ctx, sess.ID, seeded); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := rt.compactSession(ctx, sess.ID); err != nil {
-		t.Fatalf("compactSession: %v", err)
-	}
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, seeded))
+	must.NoErr(t, must.ErrOf(rt.compactSession(ctx, sess.ID)), "compactSession")
 	compacted, err := store.Get(ctx, sess.ID)
 	if err != nil || !session.HasCompactionBoundary(compacted) {
 		t.Fatalf("no compaction boundary after compaction: %+v, %v", compacted, err)
 	}
 	before, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	// Rehydrate as a fresh runtime would after the idle TTL.
 	rt.history, rt.historyPersisted, rt.sessionMeta = nil, false, compacted
@@ -416,21 +373,15 @@ func TestServeRunAfterCompactionPreservesArchivedTranscript(t *testing.T) {
 	}
 	input := core.UserText("next question")
 	input.ClientMessageID = "client-next"
-	if _, err := rt.Run(ctx, true, false, []core.Message{input}, core.Request{SessionID: sess.ID}); err != nil {
-		t.Fatalf("Run: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(rt.Run(ctx, true, false, []core.Message{input}, core.Request{SessionID: sess.ID})), "Run")
 
 	after, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if after.CompactionSeq != compacted.CompactionSeq || after.CompactionCount != compacted.CompactionCount {
 		t.Fatalf("compaction boundary changed from %d/%d to %d/%d", compacted.CompactionSeq, compacted.CompactionCount, after.CompactionSeq, after.CompactionCount)
 	}
 	stored, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for i := 0; i < compacted.CompactionSeq; i++ {
 		if i >= len(stored) || stored[i].ID != before[i].ID || stored[i].TextContent != before[i].TextContent {
 			t.Fatalf("archived row %d was rewritten or deleted: %d rows before, %d after", i, len(before), len(stored))
@@ -466,15 +417,11 @@ func TestServeCompactionKeepsInstructions(t *testing.T) {
 			for _, message := range []core.Message{core.UserText("/review"), core.AssistantText(filler), core.UserText("question"), core.AssistantText("answer")} {
 				rows = append(rows, *session.NewMessage(id, message, -1))
 			}
-			if err := rt.store.ReplaceMessages(ctx, id, rows); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, rt.store.ReplaceMessages(ctx, id, rows))
 			restart := func() {
 				t.Helper()
 				sess, err := rt.store.Get(ctx, id)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				rt = &serveRuntime{provider: provider, providerKey: "mock", defaultModel: "mock-model", engine: engine.NewEngine(provider, nil), store: rt.store, sessionMeta: sess, autoCompact: automatic}
 				rt.engine.RegisterTool(&serveCompactionContextTool{})
 				rt.engine.SetSessionRecords(session.EngineRecords(rt.store))
@@ -485,18 +432,14 @@ func TestServeCompactionKeepsInstructions(t *testing.T) {
 			run := func(text string) []string {
 				t.Helper()
 				req := core.Request{SessionID: id, Tools: []core.ToolSpec{(&serveCompactionContextTool{}).Spec()}}
-				if _, err := rt.Run(ctx, true, false, []core.Message{core.UserText(text)}, req); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(rt.Run(ctx, true, false, []core.Message{core.UserText(text)}, req)))
 				requests := provider.RecordedRequests()
 				return testutil.MessageTexts(requests[len(requests)-1].Messages)
 			}
 
 			restart()
 			if !automatic {
-				if _, err := rt.compactSession(ctx, id); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(rt.compactSession(ctx, id)))
 			}
 			sent := run("next question")
 			if count := rt.sessionMeta.CompactionCount; count != 1 {
@@ -523,27 +466,19 @@ func TestServeReplaceHistoryRunResetsCompactedTranscript(t *testing.T) {
 		AddTextResponse("fresh answer")
 	rt, _ := newServeCompactionTestRuntime(t, provider)
 	store, sess := rt.store, rt.sessionMeta
-	if _, err := rt.compactSession(ctx, sess.ID); err != nil {
-		t.Fatalf("compactSession: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(rt.compactSession(ctx, sess.ID)), "compactSession")
 	if compacted, err := store.Get(ctx, sess.ID); err != nil || !session.HasCompactionBoundary(compacted) {
 		t.Fatalf("no compaction boundary: %+v, %v", compacted, err)
 	}
 
-	if _, err := rt.Run(ctx, true, true, []core.Message{core.UserText("brand new conversation")}, core.Request{SessionID: sess.ID}); err != nil {
-		t.Fatalf("Run: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(rt.Run(ctx, true, true, []core.Message{core.UserText("brand new conversation")}, core.Request{SessionID: sess.ID})), "Run")
 	after, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if session.HasCompactionBoundary(after) {
 		t.Fatalf("boundary survived a whole-history replacement: %d/%d", after.CompactionSeq, after.CompactionCount)
 	}
 	stored, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, msg := range stored {
 		if strings.Contains(msg.TextContent, "first question") || strings.Contains(msg.TextContent, "Continue from the second answer") {
 			t.Fatalf("old transcript survived reset: %+v", stored)

@@ -18,6 +18,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/share"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func testImage(width, height int, opaque bool) *image.NRGBA {
@@ -37,9 +38,7 @@ func testImage(width, height int, opaque bool) *image.NRGBA {
 func testPNG(t *testing.T, width, height int, opaque bool) []byte {
 	t.Helper()
 	var out bytes.Buffer
-	if err := png.Encode(&out, testImage(width, height, opaque)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, png.Encode(&out, testImage(width, height, opaque)))
 	return out.Bytes()
 }
 
@@ -48,9 +47,7 @@ func testPNG(t *testing.T, width, height int, opaque bool) []byte {
 func testJPEGWithEXIF(t *testing.T, width, height, orientation int) []byte {
 	t.Helper()
 	var encoded bytes.Buffer
-	if err := jpeg.Encode(&encoded, testImage(width, height, true), &jpeg.Options{Quality: 95}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, jpeg.Encode(&encoded, testImage(width, height, true), &jpeg.Options{Quality: 95}))
 	var tiff bytes.Buffer
 	tiff.WriteString("MM")
 	_ = binary.Write(&tiff, binary.BigEndian, uint16(42))
@@ -81,16 +78,12 @@ func TestNormalizeExportImageAppliesOrientationAndStripsEXIF(t *testing.T) {
 		t.Fatalf("orientation = %d, want 6", got)
 	}
 	data, mediaType, err := normalizeExportImage(raw, 2048, allImageTypes)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if bytes.Contains(data, []byte("Exif")) || bytes.Contains(data, []byte("SECRET-GPS-MARKER")) {
 		t.Fatal("normalized image retained EXIF metadata")
 	}
 	config, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if "image/"+format != mediaType {
 		t.Fatalf("declared %s but encoded %s", mediaType, format)
 	}
@@ -115,9 +108,7 @@ func TestApplyEXIFOrientationMapsCorners(t *testing.T) {
 
 func TestNormalizeExportImageDownscalesAndRejectsNonImages(t *testing.T) {
 	data, _, err := normalizeExportImage(testPNG(t, 3000, 30, true), 2048, allImageTypes)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	config, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || config.Width != 2048 || config.Height != 20 {
 		t.Fatalf("downscaled config = %+v, err %v", config, err)
@@ -146,15 +137,9 @@ func imageShareFixture(t *testing.T) (*session.Session, []session.Message, strin
 	generated := filepath.Join(dir, "generated.png")
 	shown := filepath.Join(dir, "shown.png")
 	notImage := filepath.Join(dir, "secret.png")
-	if err := os.WriteFile(generated, testPNG(t, 6, 6, true), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(shown, testPNG(t, 5, 7, true), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(notImage, []byte("TOP-SECRET-TEXT"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(generated, testPNG(t, 6, 6, true), 0o600))
+	must.NoErr(t, os.WriteFile(shown, testPNG(t, 5, 7, true), 0o600))
+	must.NoErr(t, os.WriteFile(notImage, []byte("TOP-SECRET-TEXT"), 0o600))
 	const reference = "0123456789abcdef0123456789abcdef"
 	upload := base64.StdEncoding.EncodeToString(testPNG(t, 3, 3, true))
 	sess := &session.Session{ID: "sess", Provider: "p", Model: "m", CreatedAt: time.Now()}
@@ -188,12 +173,8 @@ func bundleByName(files []share.File) map[string]share.File {
 func TestShareBundleAssetsMode(t *testing.T) {
 	sess, messages, dir := imageShareFixture(t)
 	files, err := ShareBundle(sess, messages, Options{Images: ImagesAssets, AssetMediaTypes: []string{"image/png", "image/jpeg"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := share.ValidateRequest(share.Request{RequestID: "r", Visibility: share.VisibilityUnlisted, Entrypoint: "index.html", Files: files}); err != nil {
-		t.Fatalf("bundle fails protocol validation: %v", err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, share.ValidateRequest(share.Request{RequestID: "r", Visibility: share.VisibilityUnlisted, Entrypoint: "index.html", Files: files}), "bundle fails protocol validation")
 	byName := bundleByName(files)
 	var assets []share.File
 	for _, file := range files {
@@ -245,9 +226,7 @@ func TestShareBundleDeduplicatesAssets(t *testing.T) {
 	duplicate.ID, duplicate.Sequence = 7, 7
 	messages = append(messages, duplicate)
 	files, err := ShareBundle(sess, messages, Options{Images: ImagesAssets, AssetMediaTypes: []string{"image/png"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	count := 0
 	for _, file := range files {
 		if strings.HasPrefix(file.Name, "assets/") {
@@ -262,9 +241,7 @@ func TestShareBundleDeduplicatesAssets(t *testing.T) {
 func TestShareBundleInlineAndNoneModes(t *testing.T) {
 	sess, messages, _ := imageShareFixture(t)
 	files, err := ShareBundle(sess, messages, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(files) != 2 {
 		t.Fatalf("inline mode produced %d files", len(files))
 	}
@@ -277,9 +254,7 @@ func TestShareBundleInlineAndNoneModes(t *testing.T) {
 	}
 
 	files, err = ShareBundle(sess, messages, Options{Images: ImagesNone})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	html = string(bundleByName(files)["index.html"].Content)
 	if len(files) != 2 || strings.Contains(html, "data:image/") || strings.Contains(html, "<img") {
 		t.Fatal("none mode included images")
@@ -289,9 +264,7 @@ func TestShareBundleInlineAndNoneModes(t *testing.T) {
 func TestAssetModeFallsBackToInlineWithoutUsableTypes(t *testing.T) {
 	sess, messages, _ := imageShareFixture(t)
 	files, err := ShareBundle(sess, messages, Options{Images: ImagesAssets, AssetMediaTypes: []string{"image/gif"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(files) != 2 || !strings.Contains(string(bundleByName(files)["index.html"].Content), "data:image/png") {
 		t.Fatal("expected inline fallback")
 	}
@@ -300,9 +273,7 @@ func TestAssetModeFallsBackToInlineWithoutUsableTypes(t *testing.T) {
 func TestSelectShareResponseKeepsDisplayedImages(t *testing.T) {
 	_, messages, _ := imageShareFixture(t)
 	selection, err := SelectShare(messages, 6, session.ShareScopeResponse)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(selection.Messages) != 1 || len(selection.Media) != 1 {
 		t.Fatalf("selection = %+v", selection)
 	}
@@ -322,9 +293,7 @@ func TestSelectShareResponseKeepsDisplayedImages(t *testing.T) {
 	}
 	sess := &session.Session{ID: "sess", CreatedAt: time.Now()}
 	files, err := ShareBundle(sess, selection.Messages, Options{ResponseOnly: true, Images: ImagesAssets, AssetMediaTypes: []string{"image/png"}, Media: selection.Media})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := len(files); got != 4 { // index.html, session.md, generated, shown
 		t.Fatalf("response bundle has %d files", got)
 	}
@@ -386,18 +355,14 @@ func TestShareIncludesToolResultsPersistedAfterAnchor(t *testing.T) {
 	sess := &session.Session{ID: "sess", CreatedAt: time.Now()}
 	for _, scope := range []session.ShareScope{session.ShareScopeResponse, session.ShareScopeConversation} {
 		selection, err := SelectShare(messages, 2, scope)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for _, msg := range selection.Messages {
 			if msg.ID == 5 {
 				t.Fatalf("%s share included a later prompt", scope)
 			}
 		}
 		files, err := ShareBundle(sess, selection.Messages, Options{ResponseOnly: scope == session.ShareScopeResponse, Images: ImagesAssets, AssetMediaTypes: []string{"image/png"}, Media: selection.Media})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		html := string(bundleByName(files)["index.html"].Content)
 		if strings.Contains(html, "unavailable in exported transcript") || !strings.Contains(html, `alt="A chart"`) {
 			t.Fatalf("%s share did not resolve the shown image", scope)
@@ -454,9 +419,7 @@ func TestStripToolActivityKeepsConversationAndDisplayedImages(t *testing.T) {
 
 	sess := &session.Session{ID: "sess", CreatedAt: time.Now()}
 	files, err := ShareBundle(sess, stripped, Options{Partial: true, Images: ImagesAssets, AssetMediaTypes: []string{"image/png"}, Media: media})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	byName := bundleByName(files)
 	for _, name := range []string{"index.html", "session.md"} {
 		content := string(byName[name].Content)
@@ -485,9 +448,7 @@ func TestNormalizeExportImageReencodesGIFWithoutMetadata(t *testing.T) {
 	frames := []*image.Paletted{image.NewPaletted(image.Rect(0, 0, 4, 4), palette), image.NewPaletted(image.Rect(0, 0, 4, 4), palette)}
 	frames[1].SetColorIndex(1, 1, 1)
 	var encoded bytes.Buffer
-	if err := gif.EncodeAll(&encoded, &gif.GIF{Image: frames, Delay: []int{10, 10}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, gif.EncodeAll(&encoded, &gif.GIF{Image: frames, Delay: []int{10, 10}}))
 	// Insert a comment extension (0x21 0xFE) after the global colour table.
 	raw := encoded.Bytes()
 	header := 13
@@ -497,9 +458,7 @@ func TestNormalizeExportImageReencodesGIFWithoutMetadata(t *testing.T) {
 	comment := append([]byte{0x21, 0xFE, 17}, []byte("SECRET-GIF-NOTE!!")...)
 	comment = append(comment, 0x00)
 	withComment := append(append(append([]byte{}, raw[:header]...), comment...), raw[header:]...)
-	if _, err := gif.DecodeAll(bytes.NewReader(withComment)); err != nil {
-		t.Fatalf("fixture is not a valid GIF: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(gif.DecodeAll(bytes.NewReader(withComment))), "fixture is not a valid GIF")
 	data, mediaType, err := normalizeExportImage(withComment, 2048, allImageTypes)
 	if err != nil || mediaType != "image/gif" {
 		t.Fatalf("mediaType = %q, err %v", mediaType, err)
@@ -516,9 +475,7 @@ func TestNormalizeExportImageReencodesGIFWithoutMetadata(t *testing.T) {
 func TestInlineShareMarkdownHasNoPrivateMediaURLs(t *testing.T) {
 	sess, messages, _ := imageShareFixture(t)
 	files, err := ShareBundle(sess, messages, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	markdown := string(bundleByName(files)["session.md"].Content)
 	if strings.Contains(markdown, "term-llm-media://") || !strings.Contains(markdown, "Image: A chart — not embedded in exported transcript") {
 		t.Fatalf("inline Markdown kept a private media URL: %s", markdown)
@@ -528,9 +485,7 @@ func TestInlineShareMarkdownHasNoPrivateMediaURLs(t *testing.T) {
 func responseShareText(t *testing.T, messages []session.Message, anchor int64) (ShareSelection, string) {
 	t.Helper()
 	selection, err := SelectShare(messages, anchor, session.ShareScopeResponse)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(selection.Messages) != 1 {
 		t.Fatalf("messages = %d", len(selection.Messages))
 	}

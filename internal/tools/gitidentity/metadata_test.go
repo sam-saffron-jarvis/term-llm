@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestIsAdministrativePath(t *testing.T) {
@@ -12,21 +14,13 @@ func TestIsAdministrativePath(t *testing.T) {
 	root := t.TempDir()
 	for _, dir := range []string{filepath.Join(root, ".git"), filepath.Join(root, "arbitrary-store")} {
 		for _, component := range []string{"objects", "refs"} {
-			if err := os.MkdirAll(filepath.Join(dir, component), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(filepath.Join(dir, component), 0o700))
 		}
-		if err := os.WriteFile(filepath.Join(dir, "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "HEAD"), []byte("ref: refs/heads/main\n"), 0o600))
 	}
 	gitfile := filepath.Join(root, "linked", ".git")
-	if err := os.MkdirAll(filepath.Dir(gitfile), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(gitfile, []byte("gitdir: ../.git/worktrees/linked\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(gitfile), 0o700))
+	must.NoErr(t, os.WriteFile(gitfile, []byte("gitdir: ../.git/worktrees/linked\n"), 0o600))
 	for _, tc := range []struct {
 		path string
 		want bool
@@ -52,16 +46,12 @@ func TestIsAdministrativePath(t *testing.T) {
 func TestIsAdministrativePathPhysicalAliases(t *testing.T) {
 	root := t.TempDir()
 	gitdir := filepath.Join(root, ".git")
-	if err := os.MkdirAll(gitdir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(gitdir, 0o700))
 	config := filepath.Join(gitdir, "config")
 	ordinary := filepath.Join(root, "source.txt")
 	head := filepath.Join(root, "HEAD")
 	for _, path := range []string{config, ordinary, head} {
-		if err := os.WriteFile(path, []byte("# fixture\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(path, []byte("# fixture\n"), 0o600))
 	}
 	for _, tc := range []struct {
 		name, target, suffix string

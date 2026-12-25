@@ -1,12 +1,14 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+)
 
 func TestBuildConfigAggregateUsesOneServerWithExactlyTwoHundredProfile(t *testing.T) {
 	cfg, err := buildConfig("/fixture", "/bin/eval", 200, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(cfg.Servers) != 1 {
 		t.Fatalf("aggregate servers = %d, want 1", len(cfg.Servers))
 	}
@@ -24,9 +26,7 @@ func TestBuildConfigAggregateUsesOneServerWithExactlyTwoHundredProfile(t *testin
 
 func TestBuildConfigRetainsTenServerMode(t *testing.T) {
 	cfg, err := buildConfig("/fixture", "/bin/eval", 200, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(cfg.Servers) != 10 {
 		t.Fatalf("federation servers = %d, want 10", len(cfg.Servers))
 	}

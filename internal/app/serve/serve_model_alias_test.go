@@ -8,6 +8,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestHandleModelsMarksMovingAliases(t *testing.T) {
@@ -26,20 +28,15 @@ func TestHandleModelsMarksMovingAliases(t *testing.T) {
 		{ID: "claude-opus-4-8", DisplayName: "Opus 4.8"},
 	})
 
-	rr := httptest.NewRecorder()
-	srv.handleModels(rr, httptest.NewRequest(http.MethodGet, "/v1/models?provider=claude-bin", nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleModels, httptest.NewRequest(http.MethodGet, "/v1/models?provider=claude-bin", nil))
+	webtest.Status(t, rr, http.StatusOK)
 	var resp struct {
 		Data []struct {
 			ID    string `json:"id"`
 			Alias bool   `json:"alias"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode /v1/models: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &resp), "decode /v1/models")
 	got := map[string]bool{}
 	for _, item := range resp.Data {
 		got[item.ID] = item.Alias

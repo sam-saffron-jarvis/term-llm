@@ -10,6 +10,7 @@ import (
 
 	appserve "github.com/term-llm/term-llm/internal/app/serve"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestProjectSkillToolsCobraConfigPrecedence(t *testing.T) {
@@ -24,9 +25,7 @@ func TestProjectSkillToolsCobraConfigPrecedence(t *testing.T) {
 						t.Cleanup(func() { serveFlags = oldServe })
 						writeServeContractConfig(t, fmt.Sprintf("default_provider: debug\nskills:\n  allow_project_script_tools: %t\n  include_project_skills: false\n", configured))
 						command, _, err := rootCmd.Find([]string{name})
-						if err != nil {
-							t.Fatal(err)
-						}
+						must.NoErr(t, err)
 						bound := command.Flags().Lookup(flagName)
 						if bound == nil || bound.DefValue != "false" || !strings.Contains(bound.Usage, "without approval") || !strings.Contains(bound.Usage, "yolo") {
 							t.Fatalf("missing or incorrect project skill flag: %#v", bound)
@@ -43,9 +42,7 @@ func TestProjectSkillToolsCobraConfigPrecedence(t *testing.T) {
 							}
 						}
 						command, _, err = parseNormalizedArgsWithCobraForTest(normalizePreCommandFlags(args))
-						if err != nil {
-							t.Fatal(err)
-						}
+						must.NoErr(t, err)
 						if command.Name() != name || bound.Changed != (flag != "") {
 							t.Fatalf("command=%s changed=%t, want %s changed=%t", command.Name(), bound.Changed, name, flag != "")
 						}
@@ -80,14 +77,10 @@ func TestProjectSkillToolsCobraConfigPrecedence(t *testing.T) {
 						}
 						// A captured invocation, including later rebuilds, must not read
 						// mutated Cobra state or mistake an absent flag for false.
-						if err := command.Flags().Set(flagName, strconv.FormatBool(!want)); err != nil {
-							t.Fatal(err)
-						}
+						must.NoErr(t, command.Flags().Set(flagName, strconv.FormatBool(!want)))
 						for range 2 {
 							cfg, err := load()
-							if err != nil {
-								t.Fatal(err)
-							}
+							must.NoErr(t, err)
 							if cfg.Skills.AllowProjectScriptTools != want || cfg.Skills.IncludeProjectSkills {
 								t.Fatalf("effective skills config = %+v, want script tools %t and project discovery false", cfg.Skills, want)
 							}
@@ -106,13 +99,9 @@ func TestProjectSkillToolsCobraConfigPrecedence(t *testing.T) {
 func TestProjectSkillToolsConfigSetRoundTrip(t *testing.T) {
 	writeServeContractConfig(t, "default_provider: debug\n")
 	for _, value := range []string{"true", "false", "true"} {
-		if err := configSet(configCmd, []string{"skills.allow_project_script_tools", value}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, configSet(configCmd, []string{"skills.allow_project_script_tools", value}))
 		cfg, err := config.Load()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if strconv.FormatBool(cfg.Skills.AllowProjectScriptTools) != value {
 			t.Fatalf("config set %s round-trip = %t", value, cfg.Skills.AllowProjectScriptTools)
 		}

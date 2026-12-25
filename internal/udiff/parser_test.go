@@ -2,6 +2,8 @@ package udiff
 
 import (
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestParseBasic(t *testing.T) {
@@ -14,9 +16,7 @@ func TestParseBasic(t *testing.T) {
  }
 `
 	files, err := Parse(diff)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	must.NoErr(t, err, "Parse failed")
 
 	if len(files) != 1 {
 		t.Fatalf("expected 1 file, got %d", len(files))
@@ -75,9 +75,7 @@ func TestParseMultipleFiles(t *testing.T) {
 +new2
 `
 	files, err := Parse(diff)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	must.NoErr(t, err, "Parse failed")
 
 	if len(files) != 2 {
 		t.Fatalf("expected 2 files, got %d", len(files))
@@ -109,9 +107,7 @@ func TestParseMultipleHunks(t *testing.T) {
 +new2
 `
 	files, err := Parse(diff)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	must.NoErr(t, err, "Parse failed")
 
 	if len(files) != 1 {
 		t.Fatalf("expected 1 file, got %d", len(files))
@@ -141,9 +137,7 @@ func TestParseElision(t *testing.T) {
 +}
 `
 	files, err := Parse(diff)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	must.NoErr(t, err, "Parse failed")
 
 	if len(files) != 1 {
 		t.Fatalf("expected 1 file, got %d", len(files))
@@ -181,9 +175,7 @@ func TestParseElisionWithWhitespace(t *testing.T) {
 +replaced
 `
 	files, err := Parse(diff)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	must.NoErr(t, err, "Parse failed")
 
 	hunk := files[0].Hunks[0]
 	if hunk.Lines[1].Type != Elision {
@@ -193,9 +185,7 @@ func TestParseElisionWithWhitespace(t *testing.T) {
 
 func TestParseEmptyDiff(t *testing.T) {
 	files, err := Parse("")
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	must.NoErr(t, err, "Parse failed")
 
 	if len(files) != 0 {
 		t.Errorf("expected 0 files for empty diff, got %d", len(files))
@@ -210,9 +200,7 @@ func TestParseNoHunkHeader(t *testing.T) {
 +new line
 `
 	files, err := Parse(diff)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	must.NoErr(t, err, "Parse failed")
 
 	if len(files) != 1 {
 		t.Fatalf("expected 1 file, got %d", len(files))
@@ -237,9 +225,7 @@ func TestParseGitPrefixes(t *testing.T) {
 +new
 `
 	files, err := Parse(diff)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	must.NoErr(t, err, "Parse failed")
 
 	if files[0].Path != "path/to/file.go" {
 		t.Errorf("expected path without git prefix, got %q", files[0].Path)
@@ -279,9 +265,7 @@ func TestParseEmptyLines(t *testing.T) {
  line3
 `
 	files, err := Parse(diff)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	must.NoErr(t, err, "Parse failed")
 
 	hunk := files[0].Hunks[0]
 	if len(hunk.Lines) != 3 {
@@ -323,9 +307,7 @@ func TestParseDiffLineTypes(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			must.NoErr(t, err)
 			if result.Type != tc.expectType {
 				t.Errorf("expected type %v, got %v", tc.expectType, result.Type)
 			}
@@ -373,9 +355,7 @@ func TestParseComplexDiff(t *testing.T) {
 +func Helper() error { return nil }
 `
 	files, err := Parse(diff)
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	must.NoErr(t, err, "Parse failed")
 
 	if len(files) != 2 {
 		t.Fatalf("expected 2 files, got %d", len(files))

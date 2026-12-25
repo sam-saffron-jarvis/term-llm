@@ -8,6 +8,9 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestHTTPDrainWaitsForTransportFlush(t *testing.T) {
@@ -20,9 +23,7 @@ func TestHTTPDrainWaitsForTransportFlush(t *testing.T) {
 	c.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("result")) })).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/", nil))
 	called := make(chan struct{}, 1)
 	stop, err := c.Bind(context.Background(), func(context.Context) error { called <- struct{}{}; return errors.New("fixture exec") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	c.Request()
 	select {
@@ -30,11 +31,8 @@ func TestHTTPDrainWaitsForTransportFlush(t *testing.T) {
 		t.Fatal("handler return was mistaken for response flush")
 	default:
 	}
-	rejected := httptest.NewRecorder()
-	c.Handler(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("admitted while draining") })).ServeHTTP(rejected, httptest.NewRequest("POST", "/", nil))
-	if rejected.Code != http.StatusServiceUnavailable {
-		t.Fatal(rejected.Code)
-	}
+	rejected := webtest.Serve(c.Handler(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("admitted while draining") })).ServeHTTP, httptest.NewRequest("POST", "/", nil))
+	webtest.Status(t, rejected, http.StatusServiceUnavailable)
 	state(conn, http.StateIdle)
 	select {
 	case <-called:
@@ -45,11 +43,8 @@ func TestHTTPDrainWaitsForTransportFlush(t *testing.T) {
 	state(conn, http.StateActive)
 	state(conn, http.StateClosed)
 	// Failed exec reopened both operation and connection admission.
-	response := httptest.NewRecorder()
-	c.Handler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })).ServeHTTP(response, httptest.NewRequest("POST", "/", nil))
-	if response.Code != http.StatusNoContent {
-		t.Fatal(response.Code)
-	}
+	response := webtest.Serve(c.Handler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })).ServeHTTP, httptest.NewRequest("POST", "/", nil))
+	webtest.Status(t, response, http.StatusNoContent)
 }
 
 func TestHTTPConnectionsRefuseNewWorkWhileDraining(t *testing.T) {
@@ -57,9 +52,7 @@ func TestHTTPConnectionsRefuseNewWorkWhileDraining(t *testing.T) {
 	_, release, _ := c.Enter(context.Background())
 	defer release()
 	stop, err := c.Bind(context.Background(), func(context.Context) error { return nil })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	c.Request()
 	conn, peer := net.Pipe()

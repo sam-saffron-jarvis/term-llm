@@ -3,11 +3,12 @@ package transcript
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 // rowStore has no batch capability and rejects the row at failAt.
@@ -48,9 +49,7 @@ func TestAppendTurnInputWithoutBatchStopsAtTheFirstUnstoredRow(t *testing.T) {
 	}
 
 	store = &rowStore{failAt: -1}
-	if err := AppendTurnInput(context.Background(), store, "s", turnRows("s")...); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, AppendTurnInput(context.Background(), store, "s", turnRows("s")...))
 	if store.userTurns != 1 || len(store.added) != 2 {
 		t.Fatalf("added %v with %d user turns, want both rows and one turn", store.added, store.userTurns)
 	}
@@ -59,54 +58,34 @@ func TestAppendTurnInputWithoutBatchStopsAtTheFirstUnstoredRow(t *testing.T) {
 // A store with batch capability commits a turn's rows together and counts the
 // user turn in the same transaction.
 func TestAppendTurnInputCommitsBatchesTogether(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	sess := &session.Session{ID: session.NewID(), Provider: "mock", Model: "mock"}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	rows := turnRows(sess.ID)
-	if err := AppendTurnInput(ctx, store, sess.ID, rows...); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, AppendTurnInput(ctx, store, sess.ID, rows...))
 	if rows[0].ID == 0 || rows[1].ID <= rows[0].ID {
 		t.Fatalf("row IDs = %d, %d, want both assigned in order", rows[0].ID, rows[1].ID)
 	}
 	stored, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if stored.UserTurns != 1 {
 		t.Fatalf("user turns = %d, want 1", stored.UserTurns)
 	}
 }
 
 func TestDiscardPendingAssistantPreservesDurableMetadataAndSkipsNonAssistant(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	sess := &session.Session{ID: session.NewID(), Provider: "mock", Model: "mock", CompactionSeq: -1}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	_ = store.ReplaceMessages(ctx, sess.ID, []session.Message{*session.NewMessage(sess.ID, core.UserText("archived"), 0)})
 	retained := *session.NewMessage(sess.ID, core.UserText("retained"), -1)
 	retained.CompactionTail, retained.AuthorID = true, "author-1"
-	if err := store.CompactMessages(ctx, sess.ID, []session.Message{*session.NewMessage(sess.ID, core.UserText("[Context Compaction]\nsummary"), -1), retained}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CompactMessages(ctx, sess.ID, []session.Message{*session.NewMessage(sess.ID, core.UserText("[Context Compaction]\nsummary"), -1), retained}))
 	user := session.NewMessage(sess.ID, core.UserText("new user"), -1)
 	partial := session.NewMessage(sess.ID, core.AssistantText("partial"), -1)
-	if err := AppendTurnInput(ctx, store, sess.ID, user, partial); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, AppendTurnInput(ctx, store, sess.ID, user, partial))
 
 	if removed, err := DiscardPendingAssistant(ctx, store, sess.ID, user.ID, nil); err != nil || removed {
 		t.Fatalf("non-assistant row discarded: removed=%t err=%v", removed, err)

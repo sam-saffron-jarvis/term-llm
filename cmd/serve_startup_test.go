@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 	appserve "github.com/term-llm/term-llm/internal/app/serve"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestServeFlagBindingIsolated(t *testing.T) {
@@ -28,9 +29,7 @@ func TestServeFlagBindingIsolated(t *testing.T) {
 			var opts ServeOptions
 			cmd := &cobra.Command{}
 			bindServeFlags(cmd, &opts)
-			if err := cmd.ParseFlags(tc.args); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, cmd.ParseFlags(tc.args))
 			if opts.Host != tc.wantHost || opts.Port != tc.wantPort || opts.SessionTTL != 30*time.Minute {
 				t.Fatalf("flags: host=%q port=%d TTL=%s", opts.Host, opts.Port, opts.SessionTTL)
 			}
@@ -47,12 +46,8 @@ func writeServeContractConfig(t *testing.T, content string) {
 	t.Setenv("TERM_LLM_SERVE_TOKEN", "")
 	t.Setenv("TERM_LLM_SERVE_PUBLIC_URL", "")
 	dir := filepath.Join(home, "config", "term-llm")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o700))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(content), 0o600))
 }
 
 func TestServeStartupErrorOrderContract(t *testing.T) {

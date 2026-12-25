@@ -32,6 +32,9 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -68,16 +71,12 @@ func TestResponsesStreamCanResumeAfterClientDisconnect(t *testing.T) {
 	defer cancelReq()
 
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, ts.URL+"/v1/responses", strings.NewReader(`{"input":"hi","stream":true}`))
-	if err != nil {
-		t.Fatalf("new request: %v", err)
-	}
+	must.NoErr(t, err, "new request")
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("session_id", "resume-session")
 
 	resp, err := ts.Client().Do(req)
-	if err != nil {
-		t.Fatalf("stream request failed: %v", err)
-	}
+	must.NoErr(t, err, "stream request failed")
 	defer resp.Body.Close()
 
 	scanner := bufio.NewScanner(resp.Body)
@@ -92,9 +91,7 @@ func TestResponsesStreamCanResumeAfterClientDisconnect(t *testing.T) {
 			t.Fatal("stream completed before disconnect")
 		}
 		var payload map[string]any
-		if err := json.Unmarshal([]byte(data), &payload); err != nil {
-			t.Fatalf("unmarshal SSE payload: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(data), &payload), "unmarshal SSE payload")
 		if seq, ok := payload["sequence_number"].(float64); ok {
 			lastSeq = int64(seq)
 		}
@@ -121,25 +118,19 @@ disconnected:
 	close(provider.releaseSecond)
 
 	statusResp, err := ts.Client().Get(ts.URL + "/v1/responses/" + responseID)
-	if err != nil {
-		t.Fatalf("get response status failed: %v", err)
-	}
+	must.NoErr(t, err, "get response status failed")
 	defer statusResp.Body.Close()
 	if statusResp.StatusCode != http.StatusOK {
 		t.Fatalf("status code = %d, want 200", statusResp.StatusCode)
 	}
 	var statusPayload map[string]any
-	if err := json.NewDecoder(statusResp.Body).Decode(&statusPayload); err != nil {
-		t.Fatalf("decode response status: %v", err)
-	}
+	must.NoErr(t, json.NewDecoder(statusResp.Body).Decode(&statusPayload), "decode response status")
 	if got := statusPayload["status"]; got != "in_progress" && got != "completed" {
 		t.Fatalf("status = %v, want in_progress or completed", got)
 	}
 
 	resumeResp, err := ts.Client().Get(ts.URL + "/v1/responses/" + responseID + "/events?after=" + strconv.FormatInt(lastSeq, 10))
-	if err != nil {
-		t.Fatalf("resume request failed: %v", err)
-	}
+	must.NoErr(t, err, "resume request failed")
 	defer resumeResp.Body.Close()
 	if resumeResp.StatusCode != http.StatusOK {
 		t.Fatalf("resume status = %d, want 200", resumeResp.StatusCode)
@@ -157,9 +148,7 @@ disconnected:
 			break
 		}
 		var payload map[string]any
-		if err := json.Unmarshal([]byte(data), &payload); err != nil {
-			t.Fatalf("unmarshal resumed SSE payload: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(data), &payload), "unmarshal resumed SSE payload")
 		switch eventName {
 		case "response.output_text.delta":
 			resumed = append(resumed, fmt.Sprint(payload["delta"]))
@@ -210,16 +199,12 @@ func TestResponsesCompletedRunExpiresAfterRetention(t *testing.T) {
 	defer ts.Close()
 
 	req, err := http.NewRequest(http.MethodPost, ts.URL+"/v1/responses", strings.NewReader(`{"input":"hi","stream":true}`))
-	if err != nil {
-		t.Fatalf("new request: %v", err)
-	}
+	must.NoErr(t, err, "new request")
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("session_id", "retention-session")
 
 	resp, err := ts.Client().Do(req)
-	if err != nil {
-		t.Fatalf("stream request failed: %v", err)
-	}
+	must.NoErr(t, err, "stream request failed")
 	defer resp.Body.Close()
 
 	scanner := bufio.NewScanner(resp.Body)
@@ -234,9 +219,7 @@ func TestResponsesCompletedRunExpiresAfterRetention(t *testing.T) {
 			break
 		}
 		var payload map[string]any
-		if err := json.Unmarshal([]byte(data), &payload); err != nil {
-			t.Fatalf("unmarshal SSE payload: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(data), &payload), "unmarshal SSE payload")
 		switch eventName {
 		case "response.created":
 			response, _ := payload["response"].(map[string]any)
@@ -254,9 +237,7 @@ func TestResponsesCompletedRunExpiresAfterRetention(t *testing.T) {
 	}
 
 	statusResp, err := ts.Client().Get(ts.URL + "/v1/responses/" + responseID)
-	if err != nil {
-		t.Fatalf("get completed response failed: %v", err)
-	}
+	must.NoErr(t, err, "get completed response failed")
 	statusBody, _ := io.ReadAll(statusResp.Body)
 	statusResp.Body.Close()
 	if statusResp.StatusCode != http.StatusOK {
@@ -265,9 +246,7 @@ func TestResponsesCompletedRunExpiresAfterRetention(t *testing.T) {
 
 	waitForServeCondition(t, 2*time.Second, func() bool {
 		expireResp, err := ts.Client().Get(ts.URL + "/v1/responses/" + responseID)
-		if err != nil {
-			t.Fatalf("get expired response failed: %v", err)
-		}
+		must.NoErr(t, err, "get expired response failed")
 		_, _ = io.Copy(io.Discard, expireResp.Body)
 		expireResp.Body.Close()
 		return expireResp.StatusCode == http.StatusNotFound
@@ -286,16 +265,10 @@ func TestHandleResponseCancelDiscardsPendingSteering(t *testing.T) {
 	runCancel := func() {}
 	run := newResponseRun("resp_cancel_steer", "sess-cancel-steer", "", "mock-model", time.Now().Unix(), runCancel)
 	srv := &serveServer{sessionMgr: mgr, responseRuns: newServeResponseRunManager()}
-	if err := srv.responseRuns.create(run); err != nil {
-		t.Fatalf("create run: %v", err)
-	}
+	must.NoErr(t, srv.responseRuns.create(run), "create run")
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses/resp_cancel_steer/cancel", nil)
-	rr := httptest.NewRecorder()
-	srv.handleResponseByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("cancel status = %d, want 200 body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleResponseByID, httptest.NewRequest(http.MethodPost, "/v1/responses/resp_cancel_steer/cancel", nil))
+	webtest.Status(t, rr, http.StatusOK, "cancel")
 	waitForServeCondition(t, time.Second, func() bool {
 		return len(eng.ListPendingSteering()) == 0
 	}, "pending steering to be discarded after explicit cancel")
@@ -309,9 +282,7 @@ func TestHandleResponseCancelAcknowledgesBeforeCleanupFinishes(t *testing.T) {
 		<-releaseCleanup
 	})
 	mgr := newServeResponseRunManagerWithRetention(time.Minute)
-	if err := mgr.create(run); err != nil {
-		t.Fatalf("create run: %v", err)
-	}
+	must.NoErr(t, mgr.create(run), "create run")
 	srv := &serveServer{responseRuns: mgr}
 	req := httptest.NewRequest(http.MethodPost, "/v1/responses/resp_cancel_prompt/cancel", nil)
 	rr := httptest.NewRecorder()
@@ -323,9 +294,7 @@ func TestHandleResponseCancelAcknowledgesBeforeCleanupFinishes(t *testing.T) {
 
 	select {
 	case <-handlerDone:
-		if rr.Code != http.StatusOK {
-			t.Fatalf("cancel status = %d, want 200 body=%s", rr.Code, rr.Body.String())
-		}
+		webtest.Status(t, rr, http.StatusOK, "cancel")
 	case <-time.After(250 * time.Millisecond):
 		close(releaseCleanup)
 		t.Fatal("cancel acknowledgement waited for cleanup")
@@ -345,27 +314,17 @@ func TestHandleResponseCancelIsIdempotentWhileRunIsFinishing(t *testing.T) {
 
 	run := newResponseRun("resp_cancel_once", "cancel-session", "", "mock-model", time.Now().Unix(), cancel)
 	mgr := newServeResponseRunManagerWithRetention(time.Minute)
-	if err := mgr.create(run); err != nil {
-		t.Fatalf("create run: %v", err)
-	}
+	must.NoErr(t, mgr.create(run), "create run")
 
 	srv := &serveServer{
 		responseRuns: mgr,
 	}
 
-	firstReq := httptest.NewRequest(http.MethodPost, "/v1/responses/resp_cancel_once/cancel", nil)
-	firstRR := httptest.NewRecorder()
-	srv.handleResponseByID(firstRR, firstReq)
-	if firstRR.Code != http.StatusOK {
-		t.Fatalf("first cancel status = %d, want 200", firstRR.Code)
-	}
+	firstRR := webtest.Serve(srv.handleResponseByID, httptest.NewRequest(http.MethodPost, "/v1/responses/resp_cancel_once/cancel", nil))
+	webtest.Status(t, firstRR, http.StatusOK, "first cancel")
 
-	secondReq := httptest.NewRequest(http.MethodPost, "/v1/responses/resp_cancel_once/cancel", nil)
-	secondRR := httptest.NewRecorder()
-	srv.handleResponseByID(secondRR, secondReq)
-	if secondRR.Code != http.StatusOK {
-		t.Fatalf("second cancel status = %d, want 200", secondRR.Code)
-	}
+	secondRR := webtest.Serve(srv.handleResponseByID, httptest.NewRequest(http.MethodPost, "/v1/responses/resp_cancel_once/cancel", nil))
+	webtest.Status(t, secondRR, http.StatusOK, "second cancel")
 }
 
 func TestHandleResponseByID_CancelStopsActiveToolRun(t *testing.T) {
@@ -397,9 +356,7 @@ func TestHandleResponseByID_CancelStopsActiveToolRun(t *testing.T) {
 		Tools:      []core.ToolSpec{(&testServeDelayTool{}).Spec()},
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceAuto},
 	}, "sess_cancel_tool", startResponseRunOptions{})
-	if err != nil {
-		t.Fatalf("startResponseRun failed: %v", err)
-	}
+	must.NoErr(t, err, "startResponseRun failed")
 
 	waitForServeCondition(t, time.Second, func() bool {
 		snapshot := run.snapshot()
@@ -428,12 +385,8 @@ func TestHandleResponseByID_CancelStopsActiveToolRun(t *testing.T) {
 		return false
 	}, "slow tool running in response recovery state")
 
-	firstReq := httptest.NewRequest(http.MethodPost, "/v1/responses/"+run.id+"/cancel", nil)
-	firstRR := httptest.NewRecorder()
-	srv.handleResponseByID(firstRR, firstReq)
-	if firstRR.Code != http.StatusOK {
-		t.Fatalf("first cancel status = %d, want 200 body=%s", firstRR.Code, firstRR.Body.String())
-	}
+	firstRR := webtest.Serve(srv.handleResponseByID, httptest.NewRequest(http.MethodPost, "/v1/responses/"+run.id+"/cancel", nil))
+	webtest.Status(t, firstRR, http.StatusOK, "first cancel")
 
 	waitForServeCondition(t, time.Second, func() bool {
 		if rt.hasActiveRun() {
@@ -468,9 +421,7 @@ func TestHandleResponseByID_CancelStopsActiveToolRun(t *testing.T) {
 		if event.Event == "response.cancelled" {
 			sawCancelled = true
 			var payload map[string]any
-			if err := json.Unmarshal(event.Data, &payload); err != nil {
-				t.Fatalf("unmarshal response.cancelled payload: %v", err)
-			}
+			must.NoErr(t, json.Unmarshal(event.Data, &payload), "unmarshal response.cancelled payload")
 			response, _ := payload["response"].(map[string]any)
 			if got := response["status"]; got != "cancelled" {
 				t.Fatalf("response.cancelled status = %v, want cancelled", got)
@@ -533,9 +484,7 @@ func TestResolveServeResponseTimeout(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			must.NoErr(t, err)
 			if got != tt.want {
 				t.Fatalf("timeout = %s, want %s", got, tt.want)
 			}
@@ -578,9 +527,7 @@ func TestStartResponseRunProviderDeadlineDoesNotClaimRunTimeout(t *testing.T) {
 	run, err := srv.startResponseRun(rt, true, false, []core.Message{
 		core.UserText("take too long"),
 	}, core.Request{SessionID: "sess_timeout"}, "sess_timeout", startResponseRunOptions{})
-	if err != nil {
-		t.Fatalf("startResponseRun failed: %v", err)
-	}
+	must.NoErr(t, err, "startResponseRun failed")
 
 	waitForServeCondition(t, time.Second, func() bool {
 		snapshot := run.snapshot()
@@ -618,9 +565,7 @@ func TestStartResponseRunProviderDeadlineDoesNotClaimRunTimeout(t *testing.T) {
 		}
 		sawFailed = true
 		var payload map[string]any
-		if err := json.Unmarshal(event.Data, &payload); err != nil {
-			t.Fatalf("unmarshal response.failed payload: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal(event.Data, &payload), "unmarshal response.failed payload")
 		eventErr, _ := payload["error"].(map[string]any)
 		if got := eventErr["message"]; got != message {
 			t.Fatalf("response.failed message = %v, want %q", got, message)
@@ -650,9 +595,7 @@ func TestStartResponseRunTimeoutPreservesDeferredUIError(t *testing.T) {
 	run, err := srv.startResponseRun(rt, true, false, []core.Message{core.UserText("wait")}, core.Request{
 		SessionID: "sess_ui_timeout",
 	}, "sess_ui_timeout", startResponseRunOptions{uiSession: true})
-	if err != nil {
-		t.Fatalf("startResponseRun: %v", err)
-	}
+	must.NoErr(t, err, "startResponseRun")
 	waitForServeCondition(t, 2*time.Second, func() bool {
 		return stringValue(run.snapshot()["status"]) == "failed"
 	}, "UI response run timeout")
@@ -681,9 +624,7 @@ func TestStartResponseRunExplicitCancelClearsDeferredUIError(t *testing.T) {
 	run, err := srv.startResponseRun(rt, true, false, []core.Message{core.UserText("wait")}, core.Request{
 		SessionID: "sess_ui_cancel",
 	}, "sess_ui_cancel", startResponseRunOptions{uiSession: true})
-	if err != nil {
-		t.Fatalf("startResponseRun: %v", err)
-	}
+	must.NoErr(t, err, "startResponseRun")
 	rt.setLastUIRunError("stale error")
 	if !run.cancelRun() {
 		t.Fatal("explicit response cancellation was not accepted")
@@ -722,11 +663,7 @@ func TestResponseOwnerIDIsStableAcrossConcurrentInitialization(t *testing.T) {
 
 func TestClassifiedCancelPreservesCompletedToolContextForFollowUp(t *testing.T) {
 	const sessionID = "sess-cancel-preserves-tools"
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	provider := &cancelPreserveProvider{secondStarted: make(chan struct{})}
 	registry := engine.NewToolRegistry()
@@ -756,9 +693,7 @@ func TestClassifiedCancelPreservesCompletedToolContextForFollowUp(t *testing.T) 
 		Tools:      []core.ToolSpec{tool.Spec()},
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceAuto},
 	}, sessionID, startResponseRunOptions{uiSession: true})
-	if err != nil {
-		t.Fatalf("startResponseRun: %v", err)
-	}
+	must.NoErr(t, err, "startResponseRun")
 
 	select {
 	case <-provider.secondStarted:
@@ -767,9 +702,7 @@ func TestClassifiedCancelPreservesCompletedToolContextForFollowUp(t *testing.T) 
 	}
 
 	action, _, err := runtime.InterruptMessage(context.Background(), core.UserText("/stop"), "/stop", "msg-stop-now", nil, interruptDeliveryAuto)
-	if err != nil {
-		t.Fatalf("InterruptMessage: %v", err)
-	}
+	must.NoErr(t, err, "InterruptMessage")
 	if action != engine.InterruptCancel {
 		t.Fatalf("action = %v, want cancel", action)
 	}
@@ -785,9 +718,7 @@ func TestClassifiedCancelPreservesCompletedToolContextForFollowUp(t *testing.T) 
 	}
 
 	stored, err := store.GetMessages(context.Background(), sessionID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages")
 	foundToolResult := false
 	for _, message := range stored {
 		for _, part := range message.Parts {
@@ -853,9 +784,7 @@ func TestHandleResponseByID_CancelStopsShellToolRun(t *testing.T) {
 		Tools:      []core.ToolSpec{shellTool.Spec()},
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceAuto},
 	}, "sess_cancel_shell_tool", startResponseRunOptions{})
-	if err != nil {
-		t.Fatalf("startResponseRun failed: %v", err)
-	}
+	must.NoErr(t, err, "startResponseRun failed")
 
 	waitForServeCondition(t, time.Second, func() bool {
 		snapshot := run.snapshot()
@@ -885,12 +814,8 @@ func TestHandleResponseByID_CancelStopsShellToolRun(t *testing.T) {
 	}, "shell tool running in response recovery state")
 
 	start := time.Now()
-	cancelReq := httptest.NewRequest(http.MethodPost, "/v1/responses/"+run.id+"/cancel", nil)
-	cancelRR := httptest.NewRecorder()
-	srv.handleResponseByID(cancelRR, cancelReq)
-	if cancelRR.Code != http.StatusOK {
-		t.Fatalf("cancel status = %d, want 200 body=%s", cancelRR.Code, cancelRR.Body.String())
-	}
+	cancelRR := webtest.Serve(srv.handleResponseByID, httptest.NewRequest(http.MethodPost, "/v1/responses/"+run.id+"/cancel", nil))
+	webtest.Status(t, cancelRR, http.StatusOK, "cancel")
 
 	waitForServeCondition(t, 2*time.Second, func() bool {
 		if rt.hasActiveRun() {
@@ -946,16 +871,12 @@ func TestResponsesCompactedRunRequiresSnapshotRecovery(t *testing.T) {
 	defer ts.Close()
 
 	req, err := http.NewRequest(http.MethodPost, ts.URL+"/v1/responses", strings.NewReader(`{"input":"hi","stream":true}`))
-	if err != nil {
-		t.Fatalf("new request: %v", err)
-	}
+	must.NoErr(t, err, "new request")
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("session_id", "compaction-session")
 
 	resp, err := ts.Client().Do(req)
-	if err != nil {
-		t.Fatalf("stream request failed: %v", err)
-	}
+	must.NoErr(t, err, "stream request failed")
 
 	scanner := bufio.NewScanner(resp.Body)
 	var responseID string
@@ -971,9 +892,7 @@ func TestResponsesCompactedRunRequiresSnapshotRecovery(t *testing.T) {
 			continue
 		}
 		var payload map[string]any
-		if err := json.Unmarshal([]byte(data), &payload); err != nil {
-			t.Fatalf("unmarshal response.created payload: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(data), &payload), "unmarshal response.created payload")
 		response, _ := payload["response"].(map[string]any)
 		responseID, _ = response["id"].(string)
 		break
@@ -986,9 +905,7 @@ func TestResponsesCompactedRunRequiresSnapshotRecovery(t *testing.T) {
 
 	waitForServeCondition(t, 5*time.Second, func() bool {
 		statusResp, err := ts.Client().Get(ts.URL + "/v1/responses/" + responseID)
-		if err != nil {
-			t.Fatalf("get response status failed: %v", err)
-		}
+		must.NoErr(t, err, "get response status failed")
 		var statusPayload map[string]any
 		if err := json.NewDecoder(statusResp.Body).Decode(&statusPayload); err != nil {
 			statusResp.Body.Close()
@@ -999,9 +916,7 @@ func TestResponsesCompactedRunRequiresSnapshotRecovery(t *testing.T) {
 	}, "response to complete")
 
 	replayResp, err := ts.Client().Get(ts.URL + "/v1/responses/" + responseID + "/events?after=0")
-	if err != nil {
-		t.Fatalf("replay request failed: %v", err)
-	}
+	must.NoErr(t, err, "replay request failed")
 	defer replayResp.Body.Close()
 	if replayResp.StatusCode != http.StatusConflict {
 		body, _ := io.ReadAll(replayResp.Body)
@@ -1009,26 +924,20 @@ func TestResponsesCompactedRunRequiresSnapshotRecovery(t *testing.T) {
 	}
 
 	var replayErr map[string]any
-	if err := json.NewDecoder(replayResp.Body).Decode(&replayErr); err != nil {
-		t.Fatalf("decode replay error: %v", err)
-	}
+	must.NoErr(t, json.NewDecoder(replayResp.Body).Decode(&replayErr), "decode replay error")
 	if got := replayErr["snapshot_required"]; got != true {
 		t.Fatalf("snapshot_required = %v, want true", got)
 	}
 
 	snapshotResp, err := ts.Client().Get(ts.URL + "/v1/responses/" + responseID)
-	if err != nil {
-		t.Fatalf("snapshot request failed: %v", err)
-	}
+	must.NoErr(t, err, "snapshot request failed")
 	defer snapshotResp.Body.Close()
 	if snapshotResp.StatusCode != http.StatusOK {
 		t.Fatalf("snapshot status = %d, want 200", snapshotResp.StatusCode)
 	}
 
 	var snapshotPayload map[string]any
-	if err := json.NewDecoder(snapshotResp.Body).Decode(&snapshotPayload); err != nil {
-		t.Fatalf("decode snapshot payload: %v", err)
-	}
+	must.NoErr(t, json.NewDecoder(snapshotResp.Body).Decode(&snapshotPayload), "decode snapshot payload")
 	recovery, _ := snapshotPayload["recovery"].(map[string]any)
 	if recovery == nil {
 		t.Fatal("missing recovery payload")
@@ -1119,17 +1028,12 @@ func TestStreamResponses_EmitsSteeringEvent(t *testing.T) {
 
 	srv := &serveServer{sessionMgr: mgr}
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses",
-		strings.NewReader(`{"input":"hi","stream":true}`))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/responses",
+		`{"input":"hi","stream":true}`)
 	req.Header.Set("session_id", "sess_steer")
-	rr := httptest.NewRecorder()
+	rr := webtest.Serve(srv.handleResponses, req)
 
-	srv.handleResponses(rr, req)
-
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	body := rr.Body.String()
 	if !strings.Contains(body, "event: response.steering") {
 		t.Fatalf("expected response.steering event in stream, got:\n%s", body)
@@ -1142,9 +1046,7 @@ func TestStreamResponses_EmitsSteeringEvent(t *testing.T) {
 func TestParsePreviousResponseID(t *testing.T) {
 	var req responsesCreateRequest
 	body := `{"input":"hello","previous_response_id":"resp_abc123"}`
-	if err := json.Unmarshal([]byte(body), &req); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(body), &req), "unmarshal")
 	if req.PreviousResponseID != "resp_abc123" {
 		t.Fatalf("previous_response_id = %q, want resp_abc123", req.PreviousResponseID)
 	}
@@ -1169,14 +1071,9 @@ func TestResponsesHandler_ReasoningEffortFlowsToProvider(t *testing.T) {
 	srv := &serveServer{sessionMgr: mgr}
 
 	body := `{"input":"hello","reasoning_effort":"high","reasoning":{"mode":"pro","context":"all_turns"}}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleResponses(rr, req)
+	rr := webtest.Serve(srv.handleResponses, webtest.JSON(http.MethodPost, "/v1/responses", body))
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	if capturedProvider == nil {
 		t.Fatal("expected runtime factory to have been called")
 	}
@@ -1217,14 +1114,9 @@ func TestResponsesHandler_NormalizesSuffixedModelAndExplicitEffort(t *testing.T)
 	}
 
 	body := `{"provider":"chatgpt","model":"gpt-5.5-medium","reasoning_effort":"xhigh","input":"hello"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleResponses(rr, req)
+	rr := webtest.Serve(srv.handleResponses, webtest.JSON(http.MethodPost, "/v1/responses", body))
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	if capturedProvider == nil || len(capturedProvider.Requests) != 1 {
 		t.Fatalf("expected one provider request, got provider=%v", capturedProvider)
 	}
@@ -1243,12 +1135,7 @@ func TestResponsesHandler_NormalizesSuffixedModelAndExplicitEffort(t *testing.T)
 // effort/model are disallowed — the first message of a conversation is the
 // only place where client values are honored.
 func TestHandleResponses_ModelAndEffortLockedAfterFirstMessage(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	providers := make([]*mockprovider.MockProvider, 0, 4)
 	newRuntime := func() *serveRuntime {
@@ -1320,12 +1207,7 @@ func TestHandleResponses_ModelAndEffortLockedAfterFirstMessage(t *testing.T) {
 }
 
 func TestHandleResponses_FreshConversationReusedSessionIDUpdatesPersistedModelAndEffort(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	providers := make([]*mockprovider.MockProvider, 0, 4)
 	var createNum atomic.Int32
@@ -1428,14 +1310,9 @@ func TestResponsesHandler_ReasoningEffortDefaultNormalizedToEmpty(t *testing.T) 
 	srv := &serveServer{sessionMgr: mgr}
 
 	body := `{"input":"hello","reasoning_effort":"default"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleResponses(rr, req)
+	rr := webtest.Serve(srv.handleResponses, webtest.JSON(http.MethodPost, "/v1/responses", body))
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	if len(capturedProvider.Requests) != 1 {
 		t.Fatalf("request count = %d, want 1", len(capturedProvider.Requests))
 	}
@@ -1462,9 +1339,7 @@ func TestServeRuntime_CumulativeUsageAccumulates(t *testing.T) {
 	result1, err := rt.Run(context.Background(), true, false, []core.Message{
 		core.UserText("first"),
 	}, req)
-	if err != nil {
-		t.Fatalf("Run 1: %v", err)
-	}
+	must.NoErr(t, err, "Run 1")
 	if result1.SessionUsage.InputTokens != 10 {
 		t.Fatalf("session input tokens after 1st run = %d, want 10", result1.SessionUsage.InputTokens)
 	}
@@ -1475,9 +1350,7 @@ func TestServeRuntime_CumulativeUsageAccumulates(t *testing.T) {
 	result2, err := rt.Run(context.Background(), true, false, []core.Message{
 		core.UserText("second"),
 	}, req)
-	if err != nil {
-		t.Fatalf("Run 2: %v", err)
-	}
+	must.NoErr(t, err, "Run 2")
 	if result2.SessionUsage.InputTokens != 30 {
 		t.Fatalf("session input tokens after 2nd run = %d, want 30", result2.SessionUsage.InputTokens)
 	}
@@ -1505,9 +1378,7 @@ func TestServeRuntime_CumulativeUsageResetsOnFreshConversation(t *testing.T) {
 	result1, err := rt.Run(context.Background(), true, false, []core.Message{
 		core.UserText("first"),
 	}, req)
-	if err != nil {
-		t.Fatalf("Run 1: %v", err)
-	}
+	must.NoErr(t, err, "Run 1")
 	if result1.SessionUsage.InputTokens != 100 {
 		t.Fatalf("after run 1: session input = %d, want 100", result1.SessionUsage.InputTokens)
 	}
@@ -1516,9 +1387,7 @@ func TestServeRuntime_CumulativeUsageResetsOnFreshConversation(t *testing.T) {
 	result2, err := rt.Run(context.Background(), true, true, []core.Message{
 		core.UserText("fresh start"),
 	}, req)
-	if err != nil {
-		t.Fatalf("Run 2: %v", err)
-	}
+	must.NoErr(t, err, "Run 2")
 	// Should only reflect this run's usage, not accumulated
 	if result2.SessionUsage.InputTokens != 10 {
 		t.Fatalf("after fresh run: session input = %d, want 10 (reset)", result2.SessionUsage.InputTokens)
@@ -1578,11 +1447,9 @@ func TestResponseRunManagerCloseWaitsForDetachedRunShutdown(t *testing.T) {
 
 		srv := &serveServer{responseRuns: newServeResponseRunManager()}
 
-		if _, err := srv.startResponseRun(rt, false, true, []core.Message{
+		must.NoErr(t, must.ErrOf(srv.startResponseRun(rt, false, true, []core.Message{
 			core.UserText("hi"),
-		}, core.Request{Model: "mock-model"}, "", startResponseRunOptions{}); err != nil {
-			t.Fatalf("startResponseRun: %v", err)
-		}
+		}, core.Request{Model: "mock-model"}, "", startResponseRunOptions{})), "startResponseRun")
 
 		select {
 		case <-provider.started:
@@ -1648,9 +1515,7 @@ func TestStartResponseRun_StatelessCleanupRemovesResponseIDMapping(t *testing.T)
 	run, err := srv.startResponseRun(rt, false, true, []core.Message{
 		core.UserText("hi"),
 	}, core.Request{Model: "mock-model"}, "", startResponseRunOptions{})
-	if err != nil {
-		t.Fatalf("startResponseRun: %v", err)
-	}
+	must.NoErr(t, err, "startResponseRun")
 
 	waitForServeCondition(t, time.Second, func() bool {
 		run.mu.Lock()
@@ -1681,9 +1546,7 @@ func TestStartResponseRun_BusyConcurrentRunKeepsActiveSessionTracking(t *testing
 	run1, err := srv.startResponseRun(rt, true, false, []core.Message{
 		core.UserText("first"),
 	}, core.Request{SessionID: sessionID}, sessionID, startResponseRunOptions{})
-	if err != nil {
-		t.Fatalf("startResponseRun first: %v", err)
-	}
+	must.NoErr(t, err, "startResponseRun first")
 
 	waitForServeCondition(t, time.Second, func() bool {
 		return rt.hasActiveRun() && srv.responseRuns.activeRunID(sessionID) == run1.id
@@ -1714,21 +1577,13 @@ func TestStartResponseRun_BusyConcurrentRunKeepsActiveSessionTracking(t *testing
 }
 
 func TestStreamResponseRunConflictsWhenAnotherProcessOwnsTheTurn(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	sess := &session.Session{ID: session.NewID(), Provider: "mock", ProviderKey: "mock", Model: "mock-model", Mode: session.ModeChat, Origin: session.OriginTUI}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	// A terminal process already owns this session's turn.
-	if _, err := store.AdmitResponseRun(ctx, session.ResponseRunAdmission{ResponseID: "tui_turn", SessionID: sess.ID,
-		RunEpoch: 1, OwnerInstanceID: "tui-owner", StartedAt: time.Now(), LeaseDuration: time.Minute}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.AdmitResponseRun(ctx, session.ResponseRunAdmission{ResponseID: "tui_turn", SessionID: sess.ID,
+		RunEpoch: 1, OwnerInstanceID: "tui-owner", StartedAt: time.Now(), LeaseDuration: time.Minute})))
 
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("must not run")
 	rt := &serveRuntime{provider: provider, providerKey: "mock", engine: engine.NewEngine(provider, nil), defaultModel: "mock-model", store: store}
@@ -1754,9 +1609,7 @@ func TestStreamResponseRunConflictsWhenAnotherProcessOwnsTheTurn(t *testing.T) {
 		t.Fatalf("rejected start retained active run %q", active)
 	}
 	page, err := store.ListAttention(ctx, session.AttentionListOptions{Kind: session.AttentionKindRunning})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(page.Items) != 1 || page.Items[0].ResponseID != "tui_turn" {
 		t.Fatalf("durable running rows = %+v", page.Items)
 	}
@@ -1773,9 +1626,7 @@ func TestServeSessionManager_Get_ExistingSession(t *testing.T) {
 
 	// Create a session first.
 	created, err := mgr.GetOrCreate(context.Background(), "sess-1")
-	if err != nil {
-		t.Fatalf("GetOrCreate: %v", err)
-	}
+	must.NoErr(t, err, "GetOrCreate")
 
 	// Get should find it.
 	got, ok := mgr.Get("sess-1")
@@ -1935,9 +1786,7 @@ func TestServeSessionManager_EvictionCallbackCleansResponseIDs(t *testing.T) {
 	defer mgr.Close()
 
 	rt, err := mgr.GetOrCreate(context.Background(), "evict-sess")
-	if err != nil {
-		t.Fatalf("GetOrCreate: %v", err)
-	}
+	must.NoErr(t, err, "GetOrCreate")
 
 	// Simulate registering response IDs.
 	srv.registerResponseID(rt, "resp_a", "evict-sess")
@@ -2027,29 +1876,17 @@ func TestServeSessionManager_GetOrCreate_ConcurrentDedup(t *testing.T) {
 }
 
 func TestHandlePushSubscribe(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	t.Run("POST saves subscription", func(t *testing.T) {
 		srv := &serveServer{store: store}
 		body := `{"endpoint":"https://push.example.com/sub1","keys":{"p256dh":"keydata","auth":"authdata"}}`
-		req := httptest.NewRequest(http.MethodPost, "/v1/push/subscribe", strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		rr := httptest.NewRecorder()
-		srv.handlePushSubscribe(rr, req)
-		if rr.Code != http.StatusCreated {
-			t.Fatalf("status = %d, want 201; body: %s", rr.Code, rr.Body.String())
-		}
+		rr := webtest.Serve(srv.handlePushSubscribe, webtest.JSON(http.MethodPost, "/v1/push/subscribe", body))
+		webtest.Status(t, rr, http.StatusCreated)
 
 		// Verify subscription was persisted
 		subs, err := store.ListPushSubscriptions(context.Background())
-		if err != nil {
-			t.Fatalf("ListPushSubscriptions: %v", err)
-		}
+		must.NoErr(t, err, "ListPushSubscriptions")
 		if len(subs) != 1 {
 			t.Fatalf("subscription count = %d, want 1", len(subs))
 		}
@@ -2061,18 +1898,11 @@ func TestHandlePushSubscribe(t *testing.T) {
 	t.Run("DELETE removes subscription", func(t *testing.T) {
 		srv := &serveServer{store: store}
 		body := `{"endpoint":"https://push.example.com/sub1"}`
-		req := httptest.NewRequest(http.MethodDelete, "/v1/push/subscribe", strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		rr := httptest.NewRecorder()
-		srv.handlePushSubscribe(rr, req)
-		if rr.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200; body: %s", rr.Code, rr.Body.String())
-		}
+		rr := webtest.Serve(srv.handlePushSubscribe, webtest.JSON(http.MethodDelete, "/v1/push/subscribe", body))
+		webtest.Status(t, rr, http.StatusOK)
 
 		subs, err := store.ListPushSubscriptions(context.Background())
-		if err != nil {
-			t.Fatalf("ListPushSubscriptions: %v", err)
-		}
+		must.NoErr(t, err, "ListPushSubscriptions")
 		if len(subs) != 0 {
 			t.Fatalf("subscription count = %d, want 0", len(subs))
 		}
@@ -2081,25 +1911,15 @@ func TestHandlePushSubscribe(t *testing.T) {
 	t.Run("POST missing fields returns 400", func(t *testing.T) {
 		srv := &serveServer{store: store}
 		body := `{"endpoint":"https://push.example.com/sub2"}`
-		req := httptest.NewRequest(http.MethodPost, "/v1/push/subscribe", strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		rr := httptest.NewRecorder()
-		srv.handlePushSubscribe(rr, req)
-		if rr.Code != http.StatusBadRequest {
-			t.Fatalf("status = %d, want 400; body: %s", rr.Code, rr.Body.String())
-		}
+		rr := webtest.Serve(srv.handlePushSubscribe, webtest.JSON(http.MethodPost, "/v1/push/subscribe", body))
+		webtest.Status(t, rr, http.StatusBadRequest)
 	})
 
 	t.Run("no store returns 503", func(t *testing.T) {
 		srv := &serveServer{}
 		body := `{"endpoint":"https://push.example.com/sub3","keys":{"p256dh":"k","auth":"a"}}`
-		req := httptest.NewRequest(http.MethodPost, "/v1/push/subscribe", strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		rr := httptest.NewRecorder()
-		srv.handlePushSubscribe(rr, req)
-		if rr.Code != http.StatusServiceUnavailable {
-			t.Fatalf("status = %d, want 503; body: %s", rr.Code, rr.Body.String())
-		}
+		rr := webtest.Serve(srv.handlePushSubscribe, webtest.JSON(http.MethodPost, "/v1/push/subscribe", body))
+		webtest.Status(t, rr, http.StatusServiceUnavailable)
 	})
 
 	t.Run("auth required returns 401 without token", func(t *testing.T) {
@@ -2108,23 +1928,14 @@ func TestHandlePushSubscribe(t *testing.T) {
 			cfg:   serveServerConfig{requireAuth: true, token: "secret"},
 		}
 		body := `{"endpoint":"https://push.example.com/sub4","keys":{"p256dh":"k","auth":"a"}}`
-		req := httptest.NewRequest(http.MethodPost, "/v1/push/subscribe", strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		rr := httptest.NewRecorder()
-		srv.auth(srv.handlePushSubscribe)(rr, req)
-		if rr.Code != http.StatusUnauthorized {
-			t.Fatalf("status = %d, want 401; body: %s", rr.Code, rr.Body.String())
-		}
+		rr := webtest.Serve(srv.auth(srv.handlePushSubscribe), webtest.JSON(http.MethodPost, "/v1/push/subscribe", body))
+		webtest.Status(t, rr, http.StatusUnauthorized)
 	})
 
 	t.Run("GET not allowed", func(t *testing.T) {
 		srv := &serveServer{store: store}
-		req := httptest.NewRequest(http.MethodGet, "/v1/push/subscribe", nil)
-		rr := httptest.NewRecorder()
-		srv.handlePushSubscribe(rr, req)
-		if rr.Code != http.StatusMethodNotAllowed {
-			t.Fatalf("status = %d, want 405; body: %s", rr.Code, rr.Body.String())
-		}
+		rr := webtest.Serve(srv.handlePushSubscribe, httptest.NewRequest(http.MethodGet, "/v1/push/subscribe", nil))
+		webtest.Status(t, rr, http.StatusMethodNotAllowed)
 	})
 }
 
@@ -2135,15 +1946,11 @@ func TestHandlePushSubscribe(t *testing.T) {
 func TestPushSubscribe_EndToEnd(t *testing.T) {
 	// Generate a real P-256 ECDH key pair (simulates the browser's key).
 	browserKey, err := ecdh.P256().GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatalf("generate browser key: %v", err)
-	}
+	must.NoErr(t, err, "generate browser key")
 	p256dh := base64.RawURLEncoding.EncodeToString(browserKey.PublicKey().Bytes())
 
 	authSecret := make([]byte, 16)
-	if _, err := rand.Read(authSecret); err != nil {
-		t.Fatalf("generate auth secret: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(rand.Read(authSecret)), "generate auth secret")
 	auth := base64.RawURLEncoding.EncodeToString(authSecret)
 
 	// Mock push service that records whether it received a request.
@@ -2157,27 +1964,18 @@ func TestPushSubscribe_EndToEnd(t *testing.T) {
 	// Store via handler (same JSON shape as subscription.toJSON()).
 	dbPath := filepath.Join(t.TempDir(), "sessions.db")
 	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	must.NoErr(t, err, "NewStore")
 	defer store.Close()
 
 	srv := &serveServer{store: store}
 	subBody := fmt.Sprintf(`{"endpoint":%q,"keys":{"p256dh":%q,"auth":%q}}`,
 		pushServer.URL, p256dh, auth)
-	req := httptest.NewRequest(http.MethodPost, "/v1/push/subscribe", strings.NewReader(subBody))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handlePushSubscribe(rr, req)
-	if rr.Code != http.StatusCreated {
-		t.Fatalf("subscribe status = %d, want 201; body: %s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handlePushSubscribe, webtest.JSON(http.MethodPost, "/v1/push/subscribe", subBody))
+	webtest.Status(t, rr, http.StatusCreated, "subscribe")
 
 	// Read the stored subscription back
 	subs, err := store.ListPushSubscriptions(context.Background())
-	if err != nil {
-		t.Fatalf("ListPushSubscriptions: %v", err)
-	}
+	must.NoErr(t, err, "ListPushSubscriptions")
 	if len(subs) != 1 {
 		t.Fatalf("subscription count = %d, want 1", len(subs))
 	}
@@ -2191,9 +1989,7 @@ func TestPushSubscribe_EndToEnd(t *testing.T) {
 
 	// Generate VAPID keys and send a push notification via sendWebPush.
 	vapidPriv, vapidPub, err := webpush.GenerateVAPIDKeys()
-	if err != nil {
-		t.Fatalf("generate VAPID keys: %v", err)
-	}
+	must.NoErr(t, err, "generate VAPID keys")
 
 	payload, _ := json.Marshal(map[string]string{"title": "test", "body": "hello"})
 	opts := &webpush.Options{
@@ -2204,9 +2000,7 @@ func TestPushSubscribe_EndToEnd(t *testing.T) {
 	}
 
 	status, err := appnotify.SendWebPush(context.Background(), &subs[0], payload, opts)
-	if err != nil {
-		t.Fatalf("sendWebPush error: %v", err)
-	}
+	must.NoErr(t, err, "sendWebPush error")
 	if status != http.StatusCreated {
 		t.Fatalf("push status = %d, want 201", status)
 	}
@@ -2224,20 +2018,14 @@ func TestHandleProviders_ReturnsList(t *testing.T) {
 		},
 	}
 	srv := &serveServer{cfgRef: cfg}
-	req := httptest.NewRequest(http.MethodGet, "/v1/providers", nil)
-	rr := httptest.NewRecorder()
-	srv.handleProviders(rr, req)
+	rr := webtest.Serve(srv.handleProviders, httptest.NewRequest(http.MethodGet, "/v1/providers", nil))
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rr.Code)
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	var result struct {
 		Object string           `json:"object"`
 		Data   []map[string]any `json:"data"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil {
-		t.Fatalf("json decode: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &result), "json decode")
 	if result.Object != "list" {
 		t.Fatalf("object = %q, want list", result.Object)
 	}
@@ -2271,12 +2059,8 @@ func TestHandleProviders_ReturnsList(t *testing.T) {
 
 func TestHandleProviders_MethodNotAllowed(t *testing.T) {
 	srv := &serveServer{cfgRef: &config.Config{}}
-	req := httptest.NewRequest(http.MethodPost, "/v1/providers", nil)
-	rr := httptest.NewRecorder()
-	srv.handleProviders(rr, req)
-	if rr.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("status = %d, want 405", rr.Code)
-	}
+	rr := webtest.Serve(srv.handleProviders, httptest.NewRequest(http.MethodPost, "/v1/providers", nil))
+	webtest.Status(t, rr, http.StatusMethodNotAllowed)
 }
 
 func TestHandleModels_WithProviderParam(t *testing.T) {
@@ -2296,25 +2080,19 @@ func TestHandleModels_WithProviderParam(t *testing.T) {
 
 	// Without provider param — uses default
 	req := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
-	rr := httptest.NewRecorder()
-	srv.handleModels(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body: %s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleModels, req)
+	webtest.Status(t, rr, http.StatusOK)
 	var result struct {
 		Data []map[string]any `json:"data"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil {
-		t.Fatalf("json decode: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &result), "json decode")
 	if len(result.Data) == 0 {
 		t.Fatal("expected at least one model for default provider")
 	}
 
 	// With unknown provider param — returns error
 	req = httptest.NewRequest(http.MethodGet, "/v1/models?provider=nonexistent", nil)
-	rr = httptest.NewRecorder()
-	srv.handleModels(rr, req)
+	rr = webtest.Serve(srv.handleModels, req)
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400 for unknown provider", rr.Code)
 	}
@@ -2340,12 +2118,8 @@ func TestHandleModels_PrefersUpstreamListOverLocalFallback(t *testing.T) {
 		modelsProviders: map[string]core.Provider{"acme": provider},
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
-	rr := httptest.NewRecorder()
-	srv.handleModels(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body: %s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleModels, httptest.NewRequest(http.MethodGet, "/v1/models", nil))
+	webtest.Status(t, rr, http.StatusOK)
 	if calls := provider.CallCount(); calls != 1 {
 		t.Fatalf("ListModels call count = %d, want 1", calls)
 	}
@@ -2357,9 +2131,7 @@ func TestHandleModels_PrefersUpstreamListOverLocalFallback(t *testing.T) {
 			OutputPrice float64 `json:"output_price"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil {
-		t.Fatalf("json decode: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &result), "json decode")
 	got := make([]string, 0, len(result.Data))
 	for _, item := range result.Data {
 		got = append(got, item.ID)
@@ -2394,9 +2166,7 @@ func TestHandleModels_CachesUpstreamListResults(t *testing.T) {
 	}
 
 	for i := 0; i < 2; i++ {
-		req := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
-		rr := httptest.NewRecorder()
-		srv.handleModels(rr, req)
+		rr := webtest.Serve(srv.handleModels, httptest.NewRequest(http.MethodGet, "/v1/models", nil))
 		if rr.Code != http.StatusOK {
 			t.Fatalf("request %d status = %d, want 200; body: %s", i+1, rr.Code, rr.Body.String())
 		}
@@ -2423,11 +2193,8 @@ func TestHandleModels_ReportsFastModeMetadata(t *testing.T) {
 		modelsProviders: map[string]core.Provider{"chatgpt": provider},
 	}
 
-	rr := httptest.NewRecorder()
-	srv.handleModels(rr, httptest.NewRequest(http.MethodGet, "/v1/models?provider=chatgpt", nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body: %s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleModels, httptest.NewRequest(http.MethodGet, "/v1/models?provider=chatgpt", nil))
+	webtest.Status(t, rr, http.StatusOK)
 	var result struct {
 		Data []struct {
 			ID                   string                  `json:"id"`
@@ -2435,9 +2202,7 @@ func TestHandleModels_ReportsFastModeMetadata(t *testing.T) {
 			AdditionalSpeedTiers []string                `json:"additional_speed_tiers"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil {
-		t.Fatalf("json decode: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &result), "json decode")
 	if len(result.Data) != 1 || result.Data[0].ID != "gpt-fast" {
 		t.Fatalf("models = %#v", result.Data)
 	}
@@ -2462,18 +2227,12 @@ func TestHandleModels_DropsEffortSuffixDuplicates(t *testing.T) {
 		modelsProviders: map[string]core.Provider{"claude-bin": mock},
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/models?provider=claude-bin", nil)
-	rr := httptest.NewRecorder()
-	srv.handleModels(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body: %s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleModels, httptest.NewRequest(http.MethodGet, "/v1/models?provider=claude-bin", nil))
+	webtest.Status(t, rr, http.StatusOK)
 	var result struct {
 		Data []map[string]any `json:"data"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil {
-		t.Fatalf("json decode: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &result), "json decode")
 	got := make(map[string]map[string]any, len(result.Data))
 	for _, m := range result.Data {
 		id, _ := m["id"].(string)
@@ -2523,18 +2282,12 @@ func TestHandleModels_ReportsConfiguredReasoningDefault(t *testing.T) {
 		modelsProviders: map[string]core.Provider{"cdck_deepseek": mockprovider.NewMockProvider("cdck_deepseek")},
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/models?provider=cdck_deepseek", nil)
-	rr := httptest.NewRecorder()
-	srv.handleModels(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body: %s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleModels, httptest.NewRequest(http.MethodGet, "/v1/models?provider=cdck_deepseek", nil))
+	webtest.Status(t, rr, http.StatusOK)
 	var result struct {
 		Data []map[string]any `json:"data"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil {
-		t.Fatalf("json decode: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &result), "json decode")
 	for _, model := range result.Data {
 		if model["id"] != "deepseek-ai/DeepSeek-V4-Flash" {
 			continue
@@ -2567,18 +2320,12 @@ func TestHandleModels_ReportsGPT5EffortsWithoutMax(t *testing.T) {
 		modelsProviders: map[string]core.Provider{"chatgpt": mock},
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/models?provider=chatgpt", nil)
-	rr := httptest.NewRecorder()
-	srv.handleModels(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body: %s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleModels, httptest.NewRequest(http.MethodGet, "/v1/models?provider=chatgpt", nil))
+	webtest.Status(t, rr, http.StatusOK)
 	var result struct {
 		Data []map[string]any `json:"data"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil {
-		t.Fatalf("json decode: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &result), "json decode")
 	var efforts []any
 	for _, m := range result.Data {
 		if m["id"] == "gpt-5.5" {
@@ -2643,15 +2390,9 @@ func TestHandleResponses_WithProviderField(t *testing.T) {
 
 	// Request with non-default provider creates session with that provider
 	body := `{"input":"hello","provider":"other"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
+	rr := webtest.Serve(srv.handleResponses, webtest.JSON(http.MethodPost, "/v1/responses", body))
 
-	srv.handleResponses(rr, req)
-
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body: %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 }
 
 func TestHandleResponses_PreservesClientDefinedPassthroughTools(t *testing.T) {
@@ -2802,9 +2543,7 @@ func TestParseAnthropicMessages_SimpleText(t *testing.T) {
 	msgs, err := parseAnthropicMessages([]anthropicMessage{
 		{Role: "user", Content: json.RawMessage(`"Hello"`)},
 	})
-	if err != nil {
-		t.Fatalf("parseAnthropicMessages: %v", err)
-	}
+	must.NoErr(t, err, "parseAnthropicMessages")
 	if len(msgs) != 1 {
 		t.Fatalf("len = %d, want 1", len(msgs))
 	}
@@ -2820,9 +2559,7 @@ func TestParseAnthropicMessages_ContentBlocks(t *testing.T) {
 	msgs, err := parseAnthropicMessages([]anthropicMessage{
 		{Role: "user", Content: json.RawMessage(`[{"type":"text","text":"Hi"},{"type":"text","text":" there"}]`)},
 	})
-	if err != nil {
-		t.Fatalf("parseAnthropicMessages: %v", err)
-	}
+	must.NoErr(t, err, "parseAnthropicMessages")
 	if len(msgs) != 1 {
 		t.Fatalf("len = %d, want 1", len(msgs))
 	}
@@ -2844,9 +2581,7 @@ func TestParseAnthropicMessages_ImageContentSavesPath(t *testing.T) {
 	}]`, b64))
 
 	msgs, err := parseAnthropicMessages([]anthropicMessage{{Role: "user", Content: content}})
-	if err != nil {
-		t.Fatalf("parseAnthropicMessages: %v", err)
-	}
+	must.NoErr(t, err, "parseAnthropicMessages")
 	if len(msgs) != 1 || len(msgs[0].Parts) != 1 || msgs[0].Parts[0].Type != core.PartImage {
 		t.Fatalf("messages = %#v, want one image part", msgs)
 	}
@@ -2880,9 +2615,7 @@ func TestParseAnthropicMessages_ToolUseRoundTrip(t *testing.T) {
 		{Role: "assistant", Content: json.RawMessage(`[{"type":"tool_use","id":"call_1","name":"read_file","input":{"path":"a.txt"}}]`)},
 		{Role: "user", Content: json.RawMessage(`[{"type":"tool_result","tool_use_id":"call_1","content":"file contents"}]`)},
 	})
-	if err != nil {
-		t.Fatalf("parseAnthropicMessages: %v", err)
-	}
+	must.NoErr(t, err, "parseAnthropicMessages")
 	if len(msgs) != 2 {
 		t.Fatalf("len = %d, want 2", len(msgs))
 	}
@@ -2933,18 +2666,11 @@ func TestParseAnthropicToolChoice(t *testing.T) {
 func TestHandleAnthropicMessages_NonStreaming(t *testing.T) {
 	srv := newTestServeServer("Hello from Anthropic!")
 	body := `{"model":"test","max_tokens":1024,"messages":[{"role":"user","content":"Hi"}]}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleAnthropicMessages(rr, req)
+	rr := webtest.Serve(srv.handleAnthropicMessages, webtest.JSON(http.MethodPost, "/v1/messages", body))
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body: %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	var result map[string]any
-	if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &result), "unmarshal")
 	if result["type"] != "message" {
 		t.Fatalf("type = %v, want message", result["type"])
 	}
@@ -2998,14 +2724,9 @@ func TestHandleAnthropicMessages_DoesNotExposeUnrequestedServerTools(t *testing.
 			}
 		}]
 	}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleAnthropicMessages(rr, req)
+	rr := webtest.Serve(srv.handleAnthropicMessages, webtest.JSON(http.MethodPost, "/v1/messages", body))
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body: %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	if len(provider.Requests) != 1 {
 		t.Fatalf("expected 1 provider request, got %d", len(provider.Requests))
 	}
@@ -3044,14 +2765,9 @@ func TestHandleAnthropicMessages_NoToolsDoesNotExposeServerTools(t *testing.T) {
 		"max_tokens": 1024,
 		"messages": [{"role": "user", "content": "Hi"}]
 	}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleAnthropicMessages(rr, req)
+	rr := webtest.Serve(srv.handleAnthropicMessages, webtest.JSON(http.MethodPost, "/v1/messages", body))
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body: %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	if len(provider.Requests) != 1 {
 		t.Fatalf("expected 1 provider request, got %d", len(provider.Requests))
 	}
@@ -3063,14 +2779,9 @@ func TestHandleAnthropicMessages_NoToolsDoesNotExposeServerTools(t *testing.T) {
 func TestHandleAnthropicMessages_StreamText(t *testing.T) {
 	srv := newTestServeServer("streamed text")
 	body := `{"model":"test","max_tokens":1024,"stream":true,"messages":[{"role":"user","content":"Hi"}]}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleAnthropicMessages(rr, req)
+	rr := webtest.Serve(srv.handleAnthropicMessages, webtest.JSON(http.MethodPost, "/v1/messages", body))
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rr.Code)
-	}
+	webtest.Status(t, rr, http.StatusOK)
 
 	output := rr.Body.String()
 
@@ -3110,42 +2821,114 @@ func TestHandleAnthropicMessages_Auth_XApiKey(t *testing.T) {
 	body := `{"model":"test","max_tokens":1024,"messages":[{"role":"user","content":"Hi"}]}`
 
 	// No auth → 401
-	req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.auth(srv.handleAnthropicMessages)(rr, req)
-	if rr.Code != http.StatusUnauthorized {
-		t.Fatalf("no auth: status = %d, want 401", rr.Code)
-	}
+	req := webtest.JSON(http.MethodPost, "/v1/messages", body)
+	rr := webtest.Serve(srv.auth(srv.handleAnthropicMessages), req)
+	webtest.Status(t, rr, http.StatusUnauthorized, "no auth")
 
 	// x-api-key → 200
-	req = httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	req = webtest.JSON(http.MethodPost, "/v1/messages", body)
 	req.Header.Set("x-api-key", "secret-token")
-	rr = httptest.NewRecorder()
-	srv.auth(srv.handleAnthropicMessages)(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("x-api-key: status = %d, want 200; body: %s", rr.Code, rr.Body.String())
-	}
+	rr = webtest.Serve(srv.auth(srv.handleAnthropicMessages), req)
+	webtest.Status(t, rr, http.StatusOK, "x-api-key")
 
 	// Bearer token also still works
-	req = httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	req = webtest.JSON(http.MethodPost, "/v1/messages", body)
 	req.Header.Set("Authorization", "Bearer secret-token")
-	rr = httptest.NewRecorder()
-	srv.auth(srv.handleAnthropicMessages)(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("bearer: status = %d, want 200; body: %s", rr.Code, rr.Body.String())
-	}
+	rr = webtest.Serve(srv.auth(srv.handleAnthropicMessages), req)
+	webtest.Status(t, rr, http.StatusOK, "bearer")
 }
 
 func TestHandleAnthropicMessages_MethodNotAllowed(t *testing.T) {
 	srv := newTestServeServer("ok")
-	req := httptest.NewRequest(http.MethodGet, "/v1/messages", nil)
-	rr := httptest.NewRecorder()
-	srv.handleAnthropicMessages(rr, req)
-	if rr.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("status = %d, want 405", rr.Code)
+	rr := webtest.Serve(srv.handleAnthropicMessages, httptest.NewRequest(http.MethodGet, "/v1/messages", nil))
+	webtest.Status(t, rr, http.StatusMethodNotAllowed)
+}
+
+func TestHandleAnthropicMessages_RespectsRuntimeMaxTurns(t *testing.T) {
+	cases := []struct {
+		name           string
+		maxTurns       int
+		toolCalls      int
+		stream         bool
+		wantStatus     int
+		wantRequests   int
+		wantBodySubstr string
+	}{
+		{
+			name:           "below default non-streaming stops at configured limit",
+			maxTurns:       2,
+			toolCalls:      3,
+			stream:         false,
+			wantStatus:     http.StatusBadRequest,
+			wantRequests:   2,
+			wantBodySubstr: "exceeded max turns (2)",
+		},
+		{
+			name:           "below default streaming stops at configured limit",
+			maxTurns:       2,
+			toolCalls:      3,
+			stream:         true,
+			wantStatus:     http.StatusOK,
+			wantRequests:   2,
+			wantBodySubstr: "exceeded max turns (2)",
+		},
+		{
+			name:           "above default runs past engine fallback of 50",
+			maxTurns:       52,
+			toolCalls:      51,
+			stream:         false,
+			wantStatus:     http.StatusOK,
+			wantRequests:   52,
+			wantBodySubstr: "completed after limit",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := mockprovider.NewMockProvider("mock")
+			for i := 0; i < tc.toolCalls; i++ {
+				provider.AddToolCall(fmt.Sprintf("call-%d", i), "echo", map[string]any{})
+			}
+			provider.AddTextResponse("completed after limit")
+
+			registry := engine.NewToolRegistry()
+			registry.Register(&echoTool{})
+			eng := engine.NewEngine(provider, registry)
+
+			factory := func(_ context.Context) (*serveRuntime, error) {
+				rt := &serveRuntime{
+					provider:     provider,
+					engine:       eng,
+					defaultModel: "mock-model",
+					maxTurns:     tc.maxTurns,
+				}
+				rt.Touch()
+				return rt, nil
+			}
+			mgr := newServeSessionManager(time.Minute, 100, factory)
+			defer mgr.Close()
+			srv := &serveServer{sessionMgr: mgr}
+
+			body := fmt.Sprintf(`{
+				"model": "test",
+				"max_tokens": 1024,
+				"stream": %t,
+				"messages": [{"role": "user", "content": "Hi"}],
+				"tools": [{"name": "echo", "description": "Echo", "input_schema": {"type": "object"}}]
+			}`, tc.stream)
+			rr := webtest.Serve(srv.handleAnthropicMessages, webtest.JSON(http.MethodPost, "/v1/messages", body))
+
+			webtest.Status(t, rr, tc.wantStatus)
+			if len(provider.Requests) != tc.wantRequests {
+				t.Fatalf("provider requests = %d, want %d", len(provider.Requests), tc.wantRequests)
+			}
+			if provider.Requests[0].MaxTurns != tc.maxTurns {
+				t.Fatalf("provider.Requests[0].MaxTurns = %d, want %d", provider.Requests[0].MaxTurns, tc.maxTurns)
+			}
+			if !strings.Contains(rr.Body.String(), tc.wantBodySubstr) {
+				t.Fatalf("body = %q, want substring %q", rr.Body.String(), tc.wantBodySubstr)
+			}
+		})
 	}
 }
 
@@ -3270,19 +3053,12 @@ func TestToolMap_ChatCompletions(t *testing.T) {
 		"messages": [{"role": "user", "content": "Hi"}],
 		"tools": [{"type": "function", "function": {"name": "MyEcho"}}]
 	}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleChatCompletions(rr, req)
+	rr := webtest.Serve(srv.handleChatCompletions, webtest.JSON(http.MethodPost, "/v1/chat/completions", body))
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body: %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 
 	var result map[string]any
-	if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &result), "unmarshal")
 	choices, ok := result["choices"].([]any)
 	if !ok || len(choices) == 0 {
 		t.Fatalf("expected choices in response")
@@ -3327,14 +3103,9 @@ func TestChatCompletions_PreservesClientPassthroughTools(t *testing.T) {
 			}
 		}]
 	}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleChatCompletions(rr, req)
+	rr := webtest.Serve(srv.handleChatCompletions, webtest.JSON(http.MethodPost, "/v1/chat/completions", body))
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body: %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	if len(provider.Requests) != 1 {
 		t.Fatalf("expected 1 provider request, got %d", len(provider.Requests))
 	}
@@ -3383,27 +3154,19 @@ func TestChatCompletions_ToolResultWithoutReplayedToolCallKeepsNameFromSessionHi
 		"messages": [{"role": "user", "content": "Hi"}],
 		"tools": [{"type": "function", "function": {"name": "client_tool"}}]
 	}`
-	firstReq := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(firstBody))
-	firstReq.Header.Set("Content-Type", "application/json")
+	firstReq := webtest.JSON(http.MethodPost, "/v1/chat/completions", firstBody)
 	firstReq.Header.Set("session_id", "tool-history-session")
-	firstResp := httptest.NewRecorder()
-	srv.handleChatCompletions(firstResp, firstReq)
-	if firstResp.Code != http.StatusOK {
-		t.Fatalf("first status = %d, want 200; body: %s", firstResp.Code, firstResp.Body.String())
-	}
+	firstResp := webtest.Serve(srv.handleChatCompletions, firstReq)
+	webtest.Status(t, firstResp, http.StatusOK, "first")
 
 	secondBody := `{
 		"model": "test",
 		"messages": [{"role": "tool", "tool_call_id": "call-1", "content": "done"}]
 	}`
-	secondReq := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(secondBody))
-	secondReq.Header.Set("Content-Type", "application/json")
+	secondReq := webtest.JSON(http.MethodPost, "/v1/chat/completions", secondBody)
 	secondReq.Header.Set("session_id", "tool-history-session")
-	secondResp := httptest.NewRecorder()
-	srv.handleChatCompletions(secondResp, secondReq)
-	if secondResp.Code != http.StatusOK {
-		t.Fatalf("second status = %d, want 200; body: %s", secondResp.Code, secondResp.Body.String())
-	}
+	secondResp := webtest.Serve(srv.handleChatCompletions, secondReq)
+	webtest.Status(t, secondResp, http.StatusOK, "second")
 
 	if len(provider.Requests) != 2 {
 		t.Fatalf("provider request count = %d, want 2", len(provider.Requests))
@@ -3446,19 +3209,12 @@ func TestToolMap_Responses(t *testing.T) {
 		"input": "Hi",
 		"tools": [{"type": "function", "name": "MyEcho"}]
 	}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleResponses(rr, req)
+	rr := webtest.Serve(srv.handleResponses, webtest.JSON(http.MethodPost, "/v1/responses", body))
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body: %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 
 	var result map[string]any
-	if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &result), "unmarshal")
 	output, ok := result["output"].([]any)
 	if !ok || len(output) == 0 {
 		t.Fatalf("expected output in response")
@@ -3472,9 +3228,7 @@ func TestToolMap_Responses(t *testing.T) {
 
 func TestResolvePlatforms_API(t *testing.T) {
 	got, err := resolvePlatforms([]string{"api"}, nil)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if len(got) != 1 || got[0] != "api" {
 		t.Fatalf("got %v, want [api]", got)
 	}
@@ -3497,9 +3251,7 @@ func TestServeHTTPHandler_MountsAPIOnlyUnderBasePath(t *testing.T) {
 
 	// API routes should be reachable under basePath
 	resp, err := http.Get(ts.URL + "/ui/healthz")
-	if err != nil {
-		t.Fatalf("healthz request failed: %v", err)
-	}
+	must.NoErr(t, err, "healthz request failed")
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("healthz status = %d, want 200", resp.StatusCode)
@@ -3507,9 +3259,7 @@ func TestServeHTTPHandler_MountsAPIOnlyUnderBasePath(t *testing.T) {
 
 	// Root should not redirect (no UI)
 	resp, err = http.Get(ts.URL + "/")
-	if err != nil {
-		t.Fatalf("root request failed: %v", err)
-	}
+	must.NoErr(t, err, "root request failed")
 	resp.Body.Close()
 	if resp.StatusCode == http.StatusTemporaryRedirect {
 		t.Fatalf("api-only should not redirect root to basePath")
@@ -3541,19 +3291,12 @@ func TestNonStreamingChat_ShowsServerExecutedToolCalls(t *testing.T) {
 	srv := &serveServer{sessionMgr: mgr}
 
 	body := `{"model":"test","messages":[{"role":"user","content":"call echo"}]}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleChatCompletions(rr, req)
+	rr := webtest.Serve(srv.handleChatCompletions, webtest.JSON(http.MethodPost, "/v1/chat/completions", body))
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d; body: %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 
 	var result map[string]any
-	if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &result), "unmarshal")
 	choices := result["choices"].([]any)
 	msg := choices[0].(map[string]any)["message"].(map[string]any)
 	// "echo" is server-executed but the chat completions handler must pass tool
@@ -3628,14 +3371,9 @@ func TestStreamingChatIncludeUsage_UsageIncludesCachedPromptTokens(t *testing.T)
 		"stream_options": {"include_usage": true},
 		"messages": [{"role": "user", "content": "Hi"}]
 	}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleChatCompletions(rr, req)
+	rr := webtest.Serve(srv.handleChatCompletions, webtest.JSON(http.MethodPost, "/v1/chat/completions", body))
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d; body: %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 
 	scanner := bufio.NewScanner(bytes.NewReader(rr.Body.Bytes()))
 	for {
@@ -3648,9 +3386,7 @@ func TestStreamingChatIncludeUsage_UsageIncludesCachedPromptTokens(t *testing.T)
 		}
 
 		var payload map[string]any
-		if err := json.Unmarshal([]byte(data), &payload); err != nil {
-			t.Fatalf("unmarshal stream chunk: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(data), &payload), "unmarshal stream chunk")
 
 		usageVal, ok := payload["usage"]
 		if !ok {
@@ -3701,19 +3437,12 @@ func TestNonStreamingResponses_FiltersServerExecutedToolCalls(t *testing.T) {
 	srv := &serveServer{sessionMgr: mgr, cfg: serveServerConfig{suppressServerTools: true}}
 
 	body := `{"model":"test","input":"call echo"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleResponses(rr, req)
+	rr := webtest.Serve(srv.handleResponses, webtest.JSON(http.MethodPost, "/v1/responses", body))
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d; body: %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 
 	var result map[string]any
-	if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &result), "unmarshal")
 	output := result["output"].([]any)
 	// Should have only the text message, no function_call items
 	for _, item := range output {
@@ -3733,9 +3462,7 @@ func TestWriteJSONConditional_SetsETagAndCacheControl(t *testing.T) {
 	rr := httptest.NewRecorder()
 	writeJSONConditional(rr, req, http.StatusOK, payload)
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rr.Code)
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	if ct := rr.Header().Get("Content-Type"); ct != "application/json" {
 		t.Fatalf("Content-Type = %q, want application/json", ct)
 	}
@@ -3765,9 +3492,7 @@ func TestWriteJSONConditional_Returns304OnMatch(t *testing.T) {
 	rr2 := httptest.NewRecorder()
 	writeJSONConditional(rr2, req2, http.StatusOK, payload)
 
-	if rr2.Code != http.StatusNotModified {
-		t.Fatalf("status = %d, want 304", rr2.Code)
-	}
+	webtest.Status(t, rr2, http.StatusNotModified)
 	if rr2.Body.Len() != 0 {
 		t.Fatalf("body should be empty on 304, got %d bytes", rr2.Body.Len())
 	}
@@ -3780,9 +3505,7 @@ func TestWriteJSONConditional_Returns200OnMismatch(t *testing.T) {
 	rr := httptest.NewRecorder()
 	writeJSONConditional(rr, req, http.StatusOK, payload)
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rr.Code)
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	if rr.Body.Len() == 0 {
 		t.Fatal("body should be non-empty on cache miss")
 	}
@@ -3798,12 +3521,8 @@ func TestHandleModels_ETagConditional(t *testing.T) {
 		modelsProviders: map[string]core.Provider{"anthropic": mock},
 	}
 
-	req1 := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
-	rr1 := httptest.NewRecorder()
-	srv.handleModels(rr1, req1)
-	if rr1.Code != http.StatusOK {
-		t.Fatalf("first request status = %d, want 200; body: %s", rr1.Code, rr1.Body.String())
-	}
+	rr1 := webtest.Serve(srv.handleModels, httptest.NewRequest(http.MethodGet, "/v1/models", nil))
+	webtest.Status(t, rr1, http.StatusOK, "first request")
 	etag := rr1.Header().Get("ETag")
 	if etag == "" {
 		t.Fatal("handleModels: no ETag on first response")
@@ -3814,11 +3533,8 @@ func TestHandleModels_ETagConditional(t *testing.T) {
 
 	req2 := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
 	req2.Header.Set("If-None-Match", etag)
-	rr2 := httptest.NewRecorder()
-	srv.handleModels(rr2, req2)
-	if rr2.Code != http.StatusNotModified {
-		t.Fatalf("second request (same etag) status = %d, want 304", rr2.Code)
-	}
+	rr2 := webtest.Serve(srv.handleModels, req2)
+	webtest.Status(t, rr2, http.StatusNotModified, "second request (same etag)")
 }
 
 func TestHandleProviders_ETagConditional(t *testing.T) {
@@ -3826,12 +3542,8 @@ func TestHandleProviders_ETagConditional(t *testing.T) {
 		cfgRef: &config.Config{},
 	}
 
-	req1 := httptest.NewRequest(http.MethodGet, "/v1/providers", nil)
-	rr1 := httptest.NewRecorder()
-	srv.handleProviders(rr1, req1)
-	if rr1.Code != http.StatusOK {
-		t.Fatalf("first request status = %d, want 200", rr1.Code)
-	}
+	rr1 := webtest.Serve(srv.handleProviders, httptest.NewRequest(http.MethodGet, "/v1/providers", nil))
+	webtest.Status(t, rr1, http.StatusOK, "first request")
 	etag := rr1.Header().Get("ETag")
 	if etag == "" {
 		t.Fatal("handleProviders: no ETag on first response")
@@ -3839,20 +3551,12 @@ func TestHandleProviders_ETagConditional(t *testing.T) {
 
 	req2 := httptest.NewRequest(http.MethodGet, "/v1/providers", nil)
 	req2.Header.Set("If-None-Match", etag)
-	rr2 := httptest.NewRecorder()
-	srv.handleProviders(rr2, req2)
-	if rr2.Code != http.StatusNotModified {
-		t.Fatalf("second request (same etag) status = %d, want 304", rr2.Code)
-	}
+	rr2 := webtest.Serve(srv.handleProviders, req2)
+	webtest.Status(t, rr2, http.StatusNotModified, "second request (same etag)")
 }
 
 func TestHandleSessions_ETagConditional(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	for i := 0; i < 3; i++ {
 		sess := &session.Session{
@@ -3867,12 +3571,8 @@ func TestHandleSessions_ETagConditional(t *testing.T) {
 
 	srv := &serveServer{store: store, cfgRef: &config.Config{}}
 
-	req1 := httptest.NewRequest(http.MethodGet, "/v1/sessions", nil)
-	rr1 := httptest.NewRecorder()
-	srv.handleSessions(rr1, req1)
-	if rr1.Code != http.StatusOK {
-		t.Fatalf("first request status = %d, want 200; body: %s", rr1.Code, rr1.Body.String())
-	}
+	rr1 := webtest.Serve(srv.handleSessions, httptest.NewRequest(http.MethodGet, "/v1/sessions", nil))
+	webtest.Status(t, rr1, http.StatusOK, "first request")
 	etag := rr1.Header().Get("ETag")
 	if etag == "" {
 		t.Fatal("handleSessions: no ETag on first response")
@@ -3883,11 +3583,8 @@ func TestHandleSessions_ETagConditional(t *testing.T) {
 
 	req2 := httptest.NewRequest(http.MethodGet, "/v1/sessions", nil)
 	req2.Header.Set("If-None-Match", etag)
-	rr2 := httptest.NewRecorder()
-	srv.handleSessions(rr2, req2)
-	if rr2.Code != http.StatusNotModified {
-		t.Fatalf("second request (same etag) status = %d, want 304", rr2.Code)
-	}
+	rr2 := webtest.Serve(srv.handleSessions, req2)
+	webtest.Status(t, rr2, http.StatusNotModified, "second request (same etag)")
 }
 
 func TestResolveServeToken(t *testing.T) {
@@ -3977,9 +3674,7 @@ func TestResolveServeToken(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			must.NoErr(t, err)
 			if tok != tc.wantToken {
 				t.Errorf("token = %q, want %q", tok, tc.wantToken)
 			}
@@ -3996,9 +3691,7 @@ func TestNewServeEngineWithTools_AutoModeInstallsGuardian(t *testing.T) {
 	provider := mockprovider.NewMockProvider("mock")
 
 	_, toolMgr, err := newServeEngineWithTools(cfg, settings, provider, "mock", "mock-model", false, true, nil, nil)
-	if err != nil {
-		t.Fatalf("newServeEngineWithTools failed: %v", err)
-	}
+	must.NoErr(t, err, "newServeEngineWithTools failed")
 	if toolMgr == nil {
 		t.Fatal("toolMgr = nil")
 	}
@@ -4072,9 +3765,7 @@ func TestServeSessionMetadataMutationDoesNotBlockOtherSessionAdmission(t *testin
 	manager.mu.Unlock()
 
 	_, release, err := manager.lockIdleMetadataMutation("session-a")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer release()
 
 	if got, err := manager.GetOrCreate(context.Background(), "session-a"); err != nil || got != runtimeA {
@@ -4088,9 +3779,7 @@ func TestServeSessionMetadataMutationDoesNotBlockOtherSessionAdmission(t *testin
 	}()
 	select {
 	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	case <-time.After(time.Second):
 		t.Fatal("session B admission waited for session A metadata mutation")
 	}

@@ -3,7 +3,6 @@ package tools
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -12,6 +11,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/restart"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 // mediaRunner emits one media-bearing tool result, then blocks until released.
@@ -54,11 +55,7 @@ func TestWaitAgentDeliversDetachedChildMedia(t *testing.T) {
 
 func TestSpawnAgentCompletedWithinBudgetIsCollectedAndReleased(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer store.Close()
+		store := sessiontest.New(t)
 		child := &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}
 		close(child.release)
 		spawn := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2, DefaultTimeout: 300}, 0)
@@ -103,7 +100,7 @@ func TestInterruptAgentsForParentStopsOnlyThatParentsChildren(t *testing.T) {
 
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		ids := InterruptAgentsForParent(ctx, "stopped-parent")
+		ids := InterruptAgentsForParentAsync("stopped-parent")(ctx)
 		if len(ids) != 1 || ids[0] != victim.AgentID {
 			t.Fatalf("interrupted = %v, want only %s", ids, victim.AgentID)
 		}
@@ -166,21 +163,15 @@ func TestBackgroundSpawnSurvivesReleaseOfSpawningCallAndReloadInterruptsIt(t *te
 	spawn := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2, DefaultTimeout: 300}, 0)
 	spawn.SetRunner(runner)
 	callCtx, releaseCall, err := c.Root(core.ContextWithSessionID(context.Background(), "reload-parent"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	spawned := lifecycleResult(t, lifecycleCall(t, spawn, callCtx, `{"agent_name":"developer","prompt":"work","wait":0}`))
 	releaseCall() // the tool call's operation ends before the child is admitted
 	close(runner.gate)
-	if err := <-runner.admitErr; err != nil {
-		t.Fatalf("background child rejected: %v", err)
-	}
+	must.NoErr(t, <-runner.admitErr, "background child rejected")
 	<-runner.entered
 
 	stop, err := c.Bind(context.Background(), func(context.Context) error { return errors.New("fixture exec") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	c.Request()
 	wait := &agentControlTool{name: WaitAgentToolName, spawn: spawn}
@@ -215,15 +206,11 @@ func TestSpawnDuringReloadInterruptionIsRefused(t *testing.T) {
 	spawn := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2, DefaultTimeout: 300}, 0)
 	spawn.SetRunner(runner)
 	callCtx, releaseCall, err := c.Root(core.ContextWithSessionID(context.Background(), "reload-parent"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Hold an interruptible step so the drain reaches its interrupting phase.
 	holder, closeHolder := c.Cancellable(callCtx)
 	stopBind, err := c.Bind(context.Background(), func(context.Context) error { return errors.New("fixture exec") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stopBind()
 	c.Request()
 	select {
@@ -240,11 +227,7 @@ func TestSpawnDuringReloadInterruptionIsRefused(t *testing.T) {
 }
 
 func TestWaitAgentUnknownIDDoesNotConsumeOtherResults(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	child := &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}
 	runner := &persistentMediaRunner{mediaRunner: &mediaRunner{lifecycleRunner: child, path: "/tmp/batch-child.png"}, store: store}
 	spawn := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2, DefaultTimeout: 300}, 0)

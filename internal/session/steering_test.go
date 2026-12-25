@@ -8,6 +8,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSteeringFIFOIdentityAndRushTransaction(t *testing.T) {
@@ -18,15 +19,11 @@ func TestSteeringFIFOIdentityAndRushTransaction(t *testing.T) {
 		msg := core.UserText("guidance " + id)
 		msg.ClientMessageID = id
 		entry := PendingSteering{SessionID: sess.ID, ID: id, Message: msg, DisplayText: core.MessageText(msg), CreatedAt: time.Unix(1, 0), Origin: engine.SteeringOriginUser}
-		if err := store.SavePendingSteering(ctx, entry); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.SavePendingSteering(ctx, entry))
 		entries = append(entries, entry)
 	}
 	pending, err := store.ListPendingSteering(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(pending) != 2 || pending[0].ID != "z" || pending[1].ID != "a" {
 		t.Fatalf("FIFO lost: %+v", pending)
 	}
@@ -36,9 +33,7 @@ func TestSteeringFIFOIdentityAndRushTransaction(t *testing.T) {
 		t.Fatalf("conflict: %v", err)
 	}
 	op, err := store.AdmitRush(ctx, RushOperation{SessionID: sess.ID, RequestID: "rush", SourceResponseID: "source", SourceEpoch: 1, Fence: 1, ReplacementResponseID: "replacement"}, entries)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	replay, err := store.AdmitRush(ctx, RushOperation{SessionID: sess.ID, RequestID: "rush", SourceResponseID: "source", SourceEpoch: 1, Fence: 1}, nil)
 	if err != nil || len(replay.Entries) != 2 {
 		t.Fatalf("retry changed batch: %+v %v", replay, err)
@@ -51,13 +46,9 @@ func TestSteeringFIFOIdentityAndRushTransaction(t *testing.T) {
 		t.Fatalf("delete stole rush entry: %+v %v", pending, err)
 	}
 	op, err = store.AdvanceRush(ctx, op, RushStarting, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rows := []*Message{NewMessage(sess.ID, entries[0].Message, -1), NewMessage(sess.ID, entries[1].Message, -1)}
-	if _, err := store.CommitRushInitialInput(ctx, op, rows); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.CommitRushInitialInput(ctx, op, rows)))
 	if rows[0].ID == 0 || rows[1].Sequence != rows[0].Sequence+1 {
 		t.Fatalf("nonconsecutive rows: %+v", rows)
 	}
@@ -80,20 +71,12 @@ func TestRushStopCASPreventsInitialInput(t *testing.T) {
 	msg := core.UserText("keep me")
 	msg.ClientMessageID = "one"
 	entry := PendingSteering{SessionID: sess.ID, ID: "one", Message: msg, DisplayText: "keep me", Origin: engine.SteeringOriginUser}
-	if err := store.SavePendingSteering(ctx, entry); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.SavePendingSteering(ctx, entry))
 	op, err := store.AdmitRush(ctx, RushOperation{SessionID: sess.ID, RequestID: "rush", SourceResponseID: "source", SourceEpoch: 1, Fence: 1, ReplacementResponseID: "replacement"}, []PendingSteering{entry})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	op, err = store.AdvanceRush(ctx, op, RushStarting, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.AdvanceRush(ctx, op, RushCancelled, "stop"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(store.AdvanceRush(ctx, op, RushCancelled, "stop")))
 	if _, err := store.CommitRushInitialInput(ctx, op, []*Message{NewMessage(sess.ID, msg, -1)}); !errors.Is(err, ErrSteeringConflict) {
 		t.Fatalf("stopped input committed: %v", err)
 	}
@@ -120,13 +103,9 @@ func TestStoppedGuidanceIsUnsentUntilExplicitlyRemoved(t *testing.T) {
 		if id == "job" {
 			origin = engine.SteeringOriginJobNotification
 		}
-		if err := store.SavePendingSteering(ctx, PendingSteering{SessionID: sess.ID, ID: id, Message: msg, Origin: origin}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.SavePendingSteering(ctx, PendingSteering{SessionID: sess.ID, ID: id, Message: msg, Origin: origin}))
 	}
-	if err := store.ParkPendingSteering(ctx, sess.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.ParkPendingSteering(ctx, sess.ID))
 	if queued, err := store.ListPendingSteering(ctx, sess.ID); err != nil || len(queued) != 0 {
 		t.Fatalf("still executable: %v %v", queued, err)
 	}
@@ -140,9 +119,7 @@ func TestStoppedGuidanceIsUnsentUntilExplicitlyRemoved(t *testing.T) {
 	if _, err := store.AppendMessagesWithTranscriptRev(ctx, sess.ID, []*Message{NewMessage(sess.ID, rows[0].Message, -1)}); err == nil {
 		t.Fatal("delayed follow-up committed unsent input")
 	}
-	if err := store.DeleteUnsentSteering(ctx, sess.ID, "z"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.DeleteUnsentSteering(ctx, sess.ID, "z"))
 	if rows, err := store.ListUnsentSteering(ctx, sess.ID); err != nil || len(rows) != 1 || rows[0].ID != "a" {
 		t.Fatalf("discard changed other rows: %v %v", rows, err)
 	}
@@ -151,9 +128,7 @@ func TestStoppedGuidanceIsUnsentUntilExplicitlyRemoved(t *testing.T) {
 	if _, err := store.AppendMessagesWithTranscriptRev(recoverCtx, sess.ID, []*Message{input, input}); err == nil {
 		t.Fatal("duplicate recovery was committed")
 	}
-	if _, err := store.AppendMessagesWithTranscriptRev(recoverCtx, sess.ID, []*Message{input}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.AppendMessagesWithTranscriptRev(recoverCtx, sess.ID, []*Message{input})))
 	if left, err := store.ListUnsentSteering(ctx, sess.ID); err != nil || len(left) != 0 {
 		t.Fatalf("still recoverable: %v %v", left, err)
 	}

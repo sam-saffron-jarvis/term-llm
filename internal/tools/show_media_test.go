@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/testutil/mediafixture"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type testMediaPublisher struct {
@@ -27,9 +28,7 @@ func TestShowMediaToolPublishesTypedMedia(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "clip.mp4")
 	data := mediafixture.MP4("isom")
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, data, 0o600))
 	tool := NewShowMediaTool(nil, &ToolConfig{BaseDir: dir})
 	tool.SetPublisher(testMediaPublisher{path: filepath.Join(dir, "stored.mp4")})
 	args, _ := json.Marshal(ShowMediaArgs{Path: "clip.mp4", Caption: "  Demo\nclip  "})
@@ -58,9 +57,7 @@ func TestShowMediaToolPublishesTypedMedia(t *testing.T) {
 func TestShowMediaToolRejectsUnsafeTypeAndPublisherFailure(t *testing.T) {
 	dir := t.TempDir()
 	htmlPath := filepath.Join(dir, "page.png")
-	if err := os.WriteFile(htmlPath, []byte("<html>\x00"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(htmlPath, []byte("<html>\x00"), 0o600))
 	tool := NewShowMediaTool(nil, &ToolConfig{BaseDir: dir})
 	args, _ := json.Marshal(ShowMediaArgs{Path: htmlPath})
 	out, err := tool.Execute(context.Background(), args)
@@ -69,9 +66,7 @@ func TestShowMediaToolRejectsUnsafeTypeAndPublisherFailure(t *testing.T) {
 	}
 
 	pngPath := filepath.Join(dir, "ok.png")
-	if err := os.WriteFile(pngPath, []byte("\x89PNG\r\n\x1a\nfixture"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(pngPath, []byte("\x89PNG\r\n\x1a\nfixture"), 0o600))
 	tool.SetPublisher(testMediaPublisher{err: errors.New("disk full")})
 	args, _ = json.Marshal(ShowMediaArgs{Path: pngPath})
 	out, err = tool.Execute(context.Background(), args)
@@ -82,9 +77,7 @@ func TestShowMediaToolRejectsUnsafeTypeAndPublisherFailure(t *testing.T) {
 
 func TestRegistryRetainsMediaPublisherWithoutShowMedia(t *testing.T) {
 	registry, err := NewLocalToolRegistry(&ToolConfig{Enabled: []string{SpawnAgentToolName}}, &config.Config{}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	publisher := testMediaPublisher{path: "stored.png"}
 	registry.SetMediaPublisher(publisher)
 	if registry.MediaPublisher() == nil {
@@ -120,9 +113,7 @@ func TestShowMediaAudioFormatsAndLimit(t *testing.T) {
 		t.Run(mime, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "misleading.png")
-			if err := os.WriteFile(path, data, 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, data, 0600))
 			tool := NewShowMediaTool(nil, &ToolConfig{BaseDir: dir})
 			args, _ := json.Marshal(ShowMediaArgs{Path: path, Caption: "Listen\nnow\x1b"})
 			out, err := tool.Execute(context.Background(), args)
@@ -139,12 +130,8 @@ func TestShowMediaAudioFormatsAndLimit(t *testing.T) {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "large.mp3")
-			if err := os.WriteFile(path, mediafixture.MP3(), 0600); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Truncate(path, size); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, mediafixture.MP3(), 0600))
+			must.NoErr(t, os.Truncate(path, size))
 			tool := NewShowMediaTool(nil, &ToolConfig{BaseDir: dir})
 			args, _ := json.Marshal(ShowMediaArgs{Path: path})
 			out, err := tool.Execute(context.Background(), args)
@@ -161,9 +148,7 @@ func TestShowMediaAudioFormatsAndLimit(t *testing.T) {
 func TestShowMediaAudioFailurePaths(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "speech.mp3")
-	if err := os.WriteFile(path, mediafixture.MP3(), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, mediafixture.MP3(), 0600))
 	args, _ := json.Marshal(ShowMediaArgs{Path: path})
 	mgr := newApprovalAutoTestManager(NewToolPermissions())
 	mgr.SetApprovalMode(ModeAuto)
@@ -207,9 +192,7 @@ func TestShowMediaHTML(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, tc.name)
-			if err := os.WriteFile(path, []byte(tc.data), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, []byte(tc.data), 0600))
 			tool := NewShowMediaTool(nil, &ToolConfig{BaseDir: dir})
 			stored := filepath.Join(dir, "stored.html")
 			tool.SetPublisher(testMediaPublisher{path: stored})
@@ -253,9 +236,7 @@ func TestShowMediaTextDocuments(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, tc.name), []byte(tc.body), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(dir, tc.name), []byte(tc.body), 0600))
 			tool := NewShowMediaTool(nil, &ToolConfig{BaseDir: dir})
 			args, _ := json.Marshal(ShowMediaArgs{Path: tc.name})
 			out, err := tool.Execute(context.Background(), args)

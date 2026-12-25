@@ -19,7 +19,17 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
+
+func latestDurableResponseID(messages []session.Message) string {
+	msg, ok := latestVisibleMessage(messages)
+	if !ok {
+		return ""
+	}
+	return durableResponseIDForMessageID(msg.ID)
+}
 
 const testIdlePolicy = `{"idle_hours":5,"retain_turns":2,"retain_tokens":120}`
 
@@ -82,18 +92,14 @@ func sendIdleTestResponse(t *testing.T, s *serveServer, sid, previous, client, u
 		body["context_policy"] = json.RawMessage(policy)
 	}
 	raw, err := json.Marshal(body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(string(raw)))
-	r.Header.Set("Content-Type", "application/json")
+	must.NoErr(t, err)
+	r := webtest.JSON(http.MethodPost, "/v1/responses", string(raw))
 	r.Header.Set("X-Term-LLM-UI-Version", "test")
 	r.Header.Set("Sec-Fetch-Site", "same-origin")
 	if sid != "" {
 		r.Header.Set("session_id", sid)
 	}
-	w := httptest.NewRecorder()
-	s.handleResponses(w, r)
+	w := webtest.Serve(s.handleResponses, r)
 	if w.Code != http.StatusOK {
 		return w, nil
 	}
@@ -124,13 +130,9 @@ func completeIdleTestResponse(t *testing.T, s *serveServer, sid, previous, clien
 func idleTestSQL(t *testing.T, path, query string, args ...any) {
 	t.Helper()
 	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
-	if _, err := db.ExecContext(t.Context(), query, args...); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.ExecContext(t.Context(), query, args...)))
 }
 
 func ageIdleTestTip(t *testing.T, path, sid string, age time.Duration) {
@@ -166,13 +168,9 @@ func TestIdleContextOwnerSendWarmAndCold(t *testing.T) {
 			completeIdleTestResponse(t, s, sid, idleTestPrevious(t, store, sid), "recent", "recent question", "")
 			ageIdleTestTip(t, path, sid, 6*time.Hour)
 			before, err := store.Get(t.Context(), sid)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			archived, err := store.GetMessages(t.Context(), sid, 0, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			oldState, err := store.LoadProviderState(t.Context(), sid, "mock")
 			if err != nil || len(oldState) == 0 {
 				t.Fatalf("missing prior checkpoint: %q, %v", oldState, err)
@@ -183,9 +181,7 @@ func TestIdleContextOwnerSendWarmAndCold(t *testing.T) {
 				s = newIdleTestServer(t, wrapped, p)
 			}
 			imports, resets, calls := p.imports, p.resets, len(p.RecordedRequests())
-			if err := store.UpdateContextEstimate(t.Context(), sid, 20500, 7, 120000); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.UpdateContextEstimate(t.Context(), sid, 20500, 7, 120000))
 			p.onStream = func(req core.Request, continuing bool) {
 				if continuing || req.CacheRoutingID == before.CacheRoutingID || req.SessionID != sid {
 					t.Errorf("old routing or continuation survived: continuing=%v route=%q session=%q", continuing, req.CacheRoutingID, req.SessionID)
@@ -267,9 +263,7 @@ func TestIdleContextIneligibleSendKeepsHistory(t *testing.T) {
 		{name: "invalid policy", age: 6 * time.Hour, policy: `{"idle_hours":5,"retain_turns":1}`},
 		{name: "provider owned", age: 6 * time.Hour, policy: testIdlePolicy, owned: true},
 		{name: "pending steering", age: 6 * time.Hour, policy: testIdlePolicy, state: func(t *testing.T, store *session.SQLiteStore, path, sid string) {
-			if err := store.SavePendingSteering(t.Context(), session.PendingSteering{ID: "unsent", SessionID: sid, Message: core.UserText("queued guidance")}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.SavePendingSteering(t.Context(), session.PendingSteering{ID: "unsent", SessionID: sid, Message: core.UserText("queued guidance")}))
 		}},
 		{name: "tool call at tip", age: 6 * time.Hour, policy: testIdlePolicy, state: func(t *testing.T, _ *session.SQLiteStore, path, sid string) {
 			idleTestSQL(t, path, `UPDATE messages SET parts = json_insert(parts, '$[#]', json_object('Type','tool_call')) WHERE session_id=? AND sequence=(SELECT MAX(sequence) FROM messages WHERE session_id=?)`, sid, sid)
@@ -326,9 +320,7 @@ func TestIdleContextFailureKeepsInputAndOldTranscript(t *testing.T) {
 			ageIdleTestTip(t, path, sid, 6*time.Hour)
 			prev := idleTestPrevious(t, store, sid)
 			before, err := store.Get(t.Context(), sid)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if writeFails {
 				idleTestSQL(t, path, `CREATE TRIGGER refuse_idle_opening BEFORE INSERT ON messages WHEN NEW.client_message_id='next' BEGIN SELECT RAISE(ABORT,'injected opening failure'); END`)
 			} else {
@@ -339,9 +331,7 @@ func TestIdleContextFailureKeepsInputAndOldTranscript(t *testing.T) {
 				t.Fatalf("expected failed admitted run: %d %s", w.Code, w.Body)
 			}
 			after, err := store.Get(t.Context(), sid)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			rows, err := store.GetMessages(t.Context(), sid, 0, 0)
 			if err != nil || !slices.ContainsFunc(rows, func(row session.Message) bool { return row.TextContent == "prior question" }) {
 				t.Fatalf("failure lost archive: %v", err)
@@ -469,9 +459,7 @@ func TestIdleContextRecheckOnlyFallsBackForSafeEligibilityLoss(t *testing.T) {
 			s.configureResponseRunRevision(run, sid)
 			owner := s.responseOwnerID()
 			lease, err := store.AdmitResponseRun(t.Context(), session.ResponseRunAdmission{SessionID: sid, ResponseID: run.id, OwnerInstanceID: owner, StartedRev: run.startedRev})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			s.configureResponseRunLifecycle(run, store, owner, lease)
 			validate := run.validateLifecycle
 			changed := false
@@ -489,18 +477,14 @@ func TestIdleContextRecheckOnlyFallsBackForSafeEligibilityLoss(t *testing.T) {
 				case "branch":
 					idleTestSQL(t, path, `INSERT INTO session_branches(child_session_id,parent_session_id,fork_after_sequence) VALUES (?,'fork-source',0)`, sid)
 				case "pending", "lost lease":
-					if err := store.SavePendingSteering(t.Context(), session.PendingSteering{ID: "other", SessionID: sid, Message: core.UserText("queued guidance")}); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, store.SavePendingSteering(t.Context(), session.PendingSteering{ID: "other", SessionID: sid, Message: core.UserText("queued guidance")}))
 					if reason == "lost lease" {
 						idleTestSQL(t, path, `UPDATE serve_response_lifecycle SET fencing_token=fencing_token+1 WHERE response_id=?`, run.id)
 					}
 				case "goal":
 					idleTestSQL(t, path, `UPDATE sessions SET goal='{"status":"active","objective":"work"}' WHERE id=?`, sid)
 				case "changed transcript":
-					if err := store.AddMessage(t.Context(), sid, session.NewMessage(sid, core.UserText("intervening input"), -1)); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, store.AddMessage(t.Context(), sid, session.NewMessage(sid, core.UserText("intervening input"), -1)))
 				case "SQL error":
 					idleTestSQL(t, path, `UPDATE sessions SET goal='invalid-json' WHERE id=?`, sid)
 				}
@@ -521,9 +505,7 @@ func TestIdleContextRecheckOnlyFallsBackForSafeEligibilityLoss(t *testing.T) {
 				t.Fatalf("unexpected fallback provider requests: %d", len(calls))
 			}
 			rows, err := store.GetMessages(t.Context(), sid, 0, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var openings int
 			for _, row := range rows {
 				if session.IsInternalCompactionSummaryMessage(row) {

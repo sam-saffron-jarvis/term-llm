@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCompatTerminationReason(t *testing.T) {
@@ -81,9 +83,7 @@ func TestCompatTerminationReason(t *testing.T) {
 					return w.Result(), nil
 				})}
 				s, err := provider.newProvider("https://example.test/v1").Stream(context.Background(), Request{Messages: []Message{UserText("hi")}})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer s.Close()
 				var done, errorEvents, tools int
 				var text string
@@ -92,9 +92,7 @@ func TestCompatTerminationReason(t *testing.T) {
 					if err == io.EOF {
 						break
 					}
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					switch ev.Type {
 					case EventDone:
 						done++

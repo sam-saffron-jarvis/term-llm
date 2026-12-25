@@ -21,10 +21,6 @@ type hubNodeOrderRequest = apphub.NodeOrderRequest
 // hubNodeIDPresented reports whether a request claims a node identity.
 func hubNodeIDPresented(r *http.Request) bool { return apphub.NodeIDPresented(r) }
 
-// hubNodeOrderNodeRequest reports a node saving the dashboard order with its
-// own credentials; see apphub.NodeOrderNodeRequest.
-func hubNodeOrderNodeRequest(r *http.Request) bool { return apphub.NodeOrderNodeRequest(r) }
-
 // handleNodesOrder serves PATCH /api/nodes/order for the Hub operator and
 // for individual nodes authenticated with their own token. The listed nodes
 // move, in the given order, into the dashboard positions they already

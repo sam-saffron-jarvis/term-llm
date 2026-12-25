@@ -13,6 +13,8 @@ import (
 	"github.com/term-llm/term-llm/internal/modelpolicy"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -27,14 +29,8 @@ func TestJobsExecutorParentSelectionAndPolicyPersistence(t *testing.T) {
 	id := session.NewID()
 	// Keep the real debug provider/model selection, but not its full demo response.
 	request := appserve.JobsV2LLMConfig{Instructions: "markdown*30,markdown*10", Cwd: t.TempDir(), ParentModel: &parent, ModelPolicy: &policy, SessionID: id}
-	if _, err := executor(context.Background(), request, nil); err != nil {
-		t.Fatalf("parent selection was overridden by serve flag: %v", err)
-	}
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: cfg.Sessions.Path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	must.NoErr(t, must.ErrOf(executor(context.Background(), request, nil)), "parent selection was overridden by serve flag")
+	store := sessiontest.Open(t, cfg.Sessions.Path)
 	saved, err := store.Get(context.Background(), id)
 	if err != nil || saved == nil || saved.ProviderKey != "debug" || saved.Model != "allowed" || len(saved.ModelPolicy.Rules) != 1 {
 		t.Fatalf("job session = %+v, %v", saved, err)

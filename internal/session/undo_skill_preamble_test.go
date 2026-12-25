@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func skillActivationRow(text string, provenance core.SkillActivationProvenance) core.Message {
@@ -24,9 +25,7 @@ func TestSQLiteUndoRedoMovesDirectSkillActivationWithItsTurn(t *testing.T) {
 	store, _ := newUndoRedoSQLiteStore(t)
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 	base := time.Date(2026, 10, 31, 9, 0, 0, 0, time.UTC)
 	add := func(msg core.Message) {
 		base = base.Add(time.Second)

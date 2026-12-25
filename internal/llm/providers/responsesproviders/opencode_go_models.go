@@ -650,26 +650,6 @@ func GetCachedOpenCodeGoModels() []string {
 	return activeOpenCodeGoModelIDs(cachedOpenCodeGoModelMap())
 }
 
-// GetCachedOpenCodeGoModelsForAPIKey returns active model IDs from the on-disk
-// OpenCode Go catalog cache for the given API key. Unlike GetCachedOpenCodeGoModels,
-// it does not require an in-memory catalog instance, so shell completion (which
-// runs in a fresh process where no provider has been constructed) can read the
-// cache directly.
-func GetCachedOpenCodeGoModelsForAPIKey(apiKey string) []string {
-	return getCachedOpenCodeGoModelsForScope(apiKey, "")
-}
-
-func getCachedOpenCodeGoModelsForScope(apiKey, baseURL string) []string {
-	if strings.TrimSpace(baseURL) == "" {
-		baseURL = opencodeGoBaseURL
-	}
-	cached, err := readCachedOpenCodeGoModels(openCodeGoCatalogScope(apiKey, baseURL))
-	if err != nil || len(cached.models) == 0 {
-		return nil
-	}
-	return activeOpenCodeGoModelIDs(cached.models)
-}
-
 // primeOpenCodeGoCatalogScope registers the shared catalog for a credential
 // scope without network access and loads its on-disk cache into memory once.
 // Only a populated native catalog may be shared by the legacy unscoped helpers.

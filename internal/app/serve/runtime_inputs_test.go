@@ -17,6 +17,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	memorydb "github.com/term-llm/term-llm/internal/memory"
 	runpkg "github.com/term-llm/term-llm/internal/run"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -56,9 +57,7 @@ func TestSessionSettingsImageRecorderWritesMemoryOverrideOnly(t *testing.T) {
 		MemoryPaths: appmemory.Paths{DBPath: overridePath, DefaultDBPath: defaultPath},
 	}
 	mgr, err := settings.SetupToolManager(cfg, engine.NewEngine(nil, nil))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if mgr == nil {
 		t.Fatal("SetupToolManager returned nil")
 	}
@@ -69,24 +68,14 @@ func TestSessionSettingsImageRecorderWritesMemoryOverrideOnly(t *testing.T) {
 	}
 	showImage := false
 	args, err := json.Marshal(tools.ImageGenerateArgs{Prompt: "runtime path guard", ShowImage: &showImage})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tool.Execute(context.Background(), args); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(overridePath); err != nil {
-		t.Fatalf("override memory DB was not written: %v", err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(tool.Execute(context.Background(), args)))
+	must.NoErr(t, must.ErrOf(os.Stat(overridePath)), "override memory DB was not written")
 	store, err := memorydb.NewStore(memorydb.Config{Path: overridePath})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	rows, err := store.ListImages(context.Background(), memorydb.ImageListOptions{Agent: "jarvis", Limit: 10})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(rows) != 1 || rows[0].SessionID != "session-123" || rows[0].Prompt != "runtime path guard" {
 		t.Fatalf("recorded images = %#v", rows)
 	}
@@ -110,9 +99,7 @@ func TestRunnerRestoreSettingsKeepsFreshMemoryPaths(t *testing.T) {
 		Platform: runpkg.PlatformWeb, ProviderInstance: mockprovider.NewMockProvider("mock"),
 		Cwd: t.TempDir(), DeferSession: true,
 	}, eventSinkFunc(nil))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer env.Close()
 	if env.settings.MemoryPaths != fresh {
 		t.Fatalf("restored MemoryPaths = %#v, want fresh %#v", env.settings.MemoryPaths, fresh)
@@ -131,13 +118,9 @@ func TestRunnerSessionStoreOverridesOnlyPersistenceFallback(t *testing.T) {
 			Platform: runpkg.PlatformJob, ProviderInstance: mockprovider.NewMockProvider("mock"),
 			Cwd: t.TempDir(), Persist: true, DeferSession: true,
 		}, eventSinkFunc(nil))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		env.Close()
-		if _, err := os.Stat(path); err != nil {
-			t.Fatalf("explicit session DB was not opened: %v", err)
-		}
+		must.NoErr(t, must.ErrOf(os.Stat(path)), "explicit session DB was not opened")
 	})
 
 	t.Run("no session", func(t *testing.T) {
@@ -151,9 +134,7 @@ func TestRunnerSessionStoreOverridesOnlyPersistenceFallback(t *testing.T) {
 			Platform: runpkg.PlatformJob, ProviderInstance: mockprovider.NewMockProvider("mock"),
 			Cwd: t.TempDir(), Persist: true, DeferSession: true,
 		}, eventSinkFunc(nil))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer env.Close()
 		if env.store != nil {
 			t.Fatal("NoSession fallback created a store")
@@ -173,9 +154,7 @@ func TestRunnerSessionStoreOverridesOnlyPersistenceFallback(t *testing.T) {
 			Platform: runpkg.PlatformJob, ProviderInstance: mockprovider.NewMockProvider("mock"),
 			Cwd: t.TempDir(), Persist: true, DeferSession: true,
 		}, eventSinkFunc(nil))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer env.Close()
 		if env.store != store {
 			t.Fatal("runner replaced its injected store")
@@ -202,9 +181,7 @@ func TestServeSkillChildRunnerCarriesServerRuntimeInputs(t *testing.T) {
 	paths := appmemory.Paths{DBPath: "memory.db", DefaultDBPath: "default.db"}
 	srv := &serveServer{cfgRef: &config.Config{}, sessionStore: sessionStore, memoryPaths: paths}
 	child, err := srv.serveSkillChildRunner(context.Background(), "parent", &serveRuntime{providerKey: "debug", defaultModel: "mock"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	runner, ok := child.(*SpawnAgentRunner)
 	if !ok {
 		t.Fatalf("child runner type = %T", child)
@@ -216,10 +193,8 @@ func TestServeSkillChildRunnerCarriesServerRuntimeInputs(t *testing.T) {
 
 func TestResolveJobLLMSettingsCarriesMemoryPaths(t *testing.T) {
 	paths := appmemory.Paths{DBPath: "job-memory.db", DefaultDBPath: "default.db"}
-	settings, _, err := resolveJobLLMSettings(&config.Config{}, nil, servejobs.LLMConfig{Instructions: "run"}, jobLLMServeDefaults{MemoryPaths: paths})
-	if err != nil {
-		t.Fatal(err)
-	}
+	settings, _, err := resolveJobSettingsForTest(&config.Config{}, servejobs.LLMConfig{Instructions: "run"}, Options{}, paths)
+	must.NoErr(t, err)
 	if settings.MemoryPaths != paths {
 		t.Fatalf("job MemoryPaths = %#v, want %#v", settings.MemoryPaths, paths)
 	}
@@ -229,9 +204,7 @@ func TestRunnerResolveSettingsCarriesMemoryPaths(t *testing.T) {
 	paths := appmemory.Paths{DBPath: "memory.db", DefaultDBPath: "default.db"}
 	runner := newCmdRunner(runtimeInputsTestConfig(), cmdRunnerOptions{MemoryPaths: paths}).(*cmdRunner)
 	settings, err := runner.resolveSettings(runtimeInputsTestConfig(), nil, runpkg.Request{Platform: runpkg.PlatformConsole}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if settings.MemoryPaths != paths {
 		t.Fatalf("MemoryPaths = %#v, want %#v", settings.MemoryPaths, paths)
 	}

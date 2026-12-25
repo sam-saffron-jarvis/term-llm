@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type progressWaitStart struct {
@@ -69,9 +70,7 @@ func TestWaitAgentAllForwardsProgressWhileBlocked(t *testing.T) {
 		})
 		wait := &agentControlTool{name: WaitAgentToolName, spawn: spawn}
 		waitArgs, err := json.Marshal(map[string]any{"agent_ids": []string{spawned.AgentID}, "max_wait": 30})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		type waitResult struct {
 			out core.ToolOutput
 			err error
@@ -101,9 +100,7 @@ func TestWaitAgentAllForwardsProgressWhileBlocked(t *testing.T) {
 		close(runner.release)
 		released = true
 		result := <-waitDone
-		if result.err != nil {
-			t.Fatal(result.err)
-		}
+		must.NoErr(t, result.err)
 		var results []SpawnAgentResult
 		if err := json.Unmarshal([]byte(result.out.Content), &results); err != nil || len(results) != 1 || results[0].Status != "completed" || results[0].Output != "done" {
 			t.Fatalf("wait_agent all result = %s err=%v", result.out.Content, err)

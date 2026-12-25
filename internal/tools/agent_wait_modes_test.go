@@ -11,15 +11,13 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/schema"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools/agentwait"
 )
 
 func TestWaitAgentReturnWhenAnyReturnsFirstTerminalWithoutConsumingSiblings(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "session.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	childA := &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}
 	childB := &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}
 	toolA := NewSpawnAgentTool(SpawnConfig{MaxParallel: 2, MaxDepth: 2}, 0)
@@ -71,11 +69,7 @@ func TestWaitAgentReturnWhenAnyReturnsFirstTerminalWithoutConsumingSiblings(t *t
 }
 
 func TestWaitAgentReturnWhenAnySkipsCollectedFastChildAndSnapshotsAllCollected(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "session.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	childA := &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}
 	childB := &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}
 	toolA := NewSpawnAgentTool(SpawnConfig{MaxParallel: 2, MaxDepth: 2}, 0)
@@ -151,11 +145,7 @@ func TestWaitAgentReturnWhenAnySkipsCollectedFastChildAndSnapshotsAllCollected(t
 }
 
 func TestWaitAgentReturnWhenAnySkipsProvisionallyCollectedFastChild(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "session.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	childA := &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}
 	childB := &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}
 	toolA := NewSpawnAgentTool(SpawnConfig{MaxParallel: 2, MaxDepth: 2}, 0)
@@ -199,9 +189,7 @@ func TestWaitAgentReturnWhenAnySkipsProvisionallyCollectedFastChild(t *testing.T
 	if provisional := scope.Provisional(); len(provisional) != 2 {
 		t.Fatalf("provisional observations after both = %+v", provisional)
 	}
-	if err := scope.Commit(context.Background(), store); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, scope.Commit(context.Background(), store))
 	for _, id := range []string{a.AgentID, b.AgentID} {
 		row, err := store.GetAgentRun(ctx, id)
 		if err != nil || row.CollectedAt.IsZero() {
@@ -211,19 +199,13 @@ func TestWaitAgentReturnWhenAnySkipsProvisionallyCollectedFastChild(t *testing.T
 }
 
 func TestWaitAgentReturnWhenAnySnapshotAndPeekAreNonDestructive(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "session.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	ctx := core.ContextWithSessionID(context.Background(), "snapshot-parent")
 	media := core.MediaArtifact{Reference: "0123456789abcdef0123456789abcdef", SourcePath: filepath.Join(t.TempDir(), "shot.png"), MediaType: "image/png"}
 	running := session.AgentRun{ID: "running-child", ParentSessionID: "snapshot-parent", AgentName: "developer", RunGeneration: 1, Status: "running", OwnerInstanceID: "remote-host:1:1", UpdatedAt: time.Now()}
 	done := session.AgentRun{ID: "done-child", ParentSessionID: "snapshot-parent", AgentName: "developer", RunGeneration: 1, Status: "completed", StopReason: "completed", Output: "done output", Media: []core.MediaArtifact{media}, OwnerInstanceID: "finished", UpdatedAt: time.Now()}
 	for _, row := range []session.AgentRun{running, done} {
-		if err := store.PutAgentRun(ctx, row); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.PutAgentRun(ctx, row))
 	}
 	tool := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2}, 0)
 	tool.SetRunner(&persistentLifecycleRunner{lifecycleRunner: &lifecycleRunner{}, store: store})
@@ -268,9 +250,7 @@ func TestWaitAgentValidationLeavesResultsUncollected(t *testing.T) {
 	store := newWatchToolStore(t, "parent")
 	ctx := ContextWithAgentWatchHost(core.ContextWithSessionID(context.Background(), "parent"))
 	row := session.AgentRun{ID: "done", ParentSessionID: "parent", RunGeneration: 1, Status: "completed", Output: "result", UpdatedAt: time.Now()}
-	if err := store.PutAgentRun(ctx, row); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(ctx, row))
 	wait := &agentControlTool{name: WaitAgentToolName, spawn: newWatchTool(t, store)}
 	for _, tc := range []struct{ extra, want string }{
 		{`"peek":true`, "peek"},

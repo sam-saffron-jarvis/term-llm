@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/exchange"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"gopkg.in/yaml.v3"
 )
 
@@ -21,9 +23,7 @@ func customRefreshSecret(t *testing.T, refreshTok, tokenURL, allowedOrigin strin
 		"client_id": "custom-app", "client_secret": "custom-secret", "refresh_token": refreshTok,
 		"token_url": tokenURL, "allowed_origin": allowedOrigin,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(b)
 }
 
@@ -187,16 +187,12 @@ func TestCustomRefreshExchangeFileReload(t *testing.T) {
 	// File-mode reload: mismatched secret pin fails closed and preserves active grant; matching rotation revokes grant.
 	initial := testService(t)
 	opts := initial.opts
-	if err := initial.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initial.Close())
 	dir := t.TempDir()
 	secPath := filepath.Join(dir, "custom-refresh.json")
 	const tokenURL = "https://idp.example.test/token"
 	const origin = "https://api.example.test"
-	if err := os.WriteFile(secPath, []byte(customRefreshSecret(t, "rt-file-1", tokenURL, origin)), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(secPath, []byte(customRefreshSecret(t, "rt-file-1", tokenURL, origin)), 0600))
 	cfg := relayConfig(origin)
 	cfg.Secrets = map[string]SecretRef{"custom": {Format: "json", File: secPath}}
 	cfg.Exchanges = map[string]exchange.Config{"custom": {
@@ -204,40 +200,24 @@ func TestCustomRefreshExchangeFileReload(t *testing.T) {
 	}}
 	cfg.Routes[0].SetHeaders = map[string]HeaderRule{"Authorization": {Exchange: "custom", Prefix: "Bearer "}}
 	data, err := yaml.Marshal(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	opts.ConfigFile = filepath.Join(dir, "proxy.yaml")
-	if err := os.WriteFile(opts.ConfigFile, data, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(opts.ConfigFile, data, 0600))
 	s, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer s.Close()
 
 	tok := caller(t, s, "relay-route")
 	cookie, csrf := loginAdmin(t, s)
 
 	// Corrupt secret pin on disk: reload must fail and keep existing grant authorized.
-	if err := os.WriteFile(secPath, []byte(customRefreshSecret(t, "rt-file-2", "https://evil.example.test/token", origin)), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if rr := adminRequest(s, "POST", "reload", nil, cookie, csrf); rr.Code != 400 {
-		t.Fatalf("reload accepted mismatched pin: %d %s", rr.Code, rr.Body)
-	}
-	if _, err := s.store.authorize(tok, s.snap.routes[0]); err != nil {
-		t.Fatalf("failed reload dropped active grant: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(secPath, []byte(customRefreshSecret(t, "rt-file-2", "https://evil.example.test/token", origin)), 0600))
+	webtest.Status(t, adminRequest(s, "POST", "reload", nil, cookie, csrf), 400, "reload accepted mismatched pin")
+	must.NoErr(t, must.ErrOf(s.store.authorize(tok, s.snap.routes[0])), "failed reload dropped active grant")
 
 	// Rotate refresh_token with matching pins: reload succeeds and revokes old grant.
-	if err := os.WriteFile(secPath, []byte(customRefreshSecret(t, "rt-file-2", tokenURL, origin)), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if rr := adminRequest(s, "POST", "reload", nil, cookie, csrf); rr.Code != 200 {
-		t.Fatalf("valid reload failed: %d %s", rr.Code, rr.Body)
-	}
+	must.NoErr(t, os.WriteFile(secPath, []byte(customRefreshSecret(t, "rt-file-2", tokenURL, origin)), 0600))
+	webtest.Status(t, adminRequest(s, "POST", "reload", nil, cookie, csrf), 200, "valid reload failed")
 	if _, err := s.store.authorize(tok, s.snap.routes[0]); err == nil {
 		t.Fatal("reload after refresh_token rotation preserved old grant")
 	}

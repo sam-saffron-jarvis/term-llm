@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestValidateDurableContinuationInput(t *testing.T) {
@@ -40,9 +41,7 @@ func TestValidateDurableContinuationInput_AllowsExplicitIdentifiedUserBatch(t *t
 		{Role: core.RoleUser, ClientMessageID: "msg-first"},
 		{Role: core.RoleUser, ClientMessageID: "msg-second"},
 	}
-	if err := validateDurableContinuationInput(messages, true); err != nil {
-		t.Fatalf("identified batch rejected: %v", err)
-	}
+	must.NoErr(t, validateDurableContinuationInput(messages, true), "identified batch rejected")
 	if err := validateDurableContinuationInput(messages, false); err == nil {
 		t.Fatal("unflagged multiple-user continuation must remain rejected")
 	}

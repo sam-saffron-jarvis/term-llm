@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/userservice"
 )
 
@@ -37,9 +38,7 @@ func TestServiceInstallDryRunAndReinstall(t *testing.T) {
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
-	if err := a.installUserService(cmd, "web", nil, InstallOptions{DryRun: true}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, a.installUserService(cmd, "web", nil, InstallOptions{DryRun: true}))
 	if _, err := os.Stat(filepath.Join(home, "config")); !os.IsNotExist(err) {
 		t.Fatal("dry-run wrote configuration")
 	}
@@ -47,33 +46,19 @@ func TestServiceInstallDryRunAndReinstall(t *testing.T) {
 		t.Fatal(out.String())
 	}
 	opts := InstallOptions{NoStart: true, Yes: true, Custom: true}
-	if err := a.installUserService(cmd, "web", []string{"--auth", "bearer", "--port", "18181"}, opts); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, a.installUserService(cmd, "web", []string{"--auth", "bearer", "--port", "18181"}, opts))
 	e, err := newServiceEnvironment()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	first, err := userservice.Load(e.specPath("web"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	token, err := e.credentials("web").Get(cmd.Context(), serviceTokenName("web"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	opts.Custom = false
-	if err := a.installUserService(cmd, "web", nil, opts); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, a.installUserService(cmd, "web", nil, opts))
 	second, err := userservice.Load(e.specPath("web"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	nextToken, err := e.credentials("web").Get(cmd.Context(), serviceTokenName("web"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if first.Port != second.Port || second.Auth != "bearer" || token != nextToken {
 		t.Fatal("reinstall reset custom setup or rotated token")
 	}
@@ -96,9 +81,7 @@ func TestServiceKindsAreIndependent(t *testing.T) {
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
 	for _, kind := range []string{"web", "hub"} {
-		if err := a.installUserService(cmd, kind, nil, InstallOptions{NoStart: true}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, a.installUserService(cmd, kind, nil, InstallOptions{NoStart: true}))
 	}
 	e, _ := newServiceEnvironment()
 	web, _ := userservice.Load(e.specPath("web"))
@@ -127,9 +110,7 @@ func TestServiceReadinessRequiresNativeProcess(t *testing.T) {
 		t.Fatal("foreign HTTP responder was mistaken for a running managed service")
 	}
 	native.Run = func(context.Context, string, ...string) ([]byte, error) { return []byte("MainPID=123\n"), nil }
-	if err := waitUserService(context.Background(), spec, native); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, waitUserService(context.Background(), spec, native))
 }
 
 func TestServiceSelection(t *testing.T) {
@@ -137,12 +118,8 @@ func TestServiceSelection(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			e := serviceEnvironment{native: userservice.Native{OS: "darwin", Home: t.TempDir()}}
 			path := e.native.Path(kind)
-			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, nil, 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0700))
+			must.NoErr(t, os.WriteFile(path, nil, 0600))
 			for _, args := range [][]string{nil, {kind}} {
 				got, err := e.selectKind(args)
 				if err != nil || got != kind {
@@ -220,26 +197,20 @@ func testApp() App {
 func TestServiceReinstallRefreshEnv(t *testing.T) {
 	home := isolatedServiceHome(t)
 	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Setenv("PATH", "/fresh/mise/shims:/usr/bin")
 	e := serviceEnvironment{root: filepath.Join(home, "config", "term-llm", "services"), home: home}
 	old := &userservice.Spec{Kind: "web", Binary: self, Directory: home, Environment: map[string]string{"HOME": home, "PATH": "/stale/bin"}}
 	a := testApp()
 
 	spec, err := a.buildServiceInstallSpec(e, "web", nil, InstallOptions{}, old)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := spec.Environment["PATH"]; got != "/stale/bin" {
 		t.Fatalf("bare reinstall PATH = %q, want recorded /stale/bin", got)
 	}
 
 	spec, err = a.buildServiceInstallSpec(e, "web", nil, InstallOptions{RefreshEnv: true}, old)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := spec.Environment["PATH"]; got != "/fresh/mise/shims:/usr/bin" {
 		t.Fatalf("--refresh-env PATH = %q, want invoking shell PATH", got)
 	}
@@ -254,28 +225,20 @@ func TestServiceReinstallRefreshEnv(t *testing.T) {
 func TestServiceReinstallKeepsRecordedBinary(t *testing.T) {
 	home := isolatedServiceHome(t)
 	recorded := filepath.Join(home, "stable", "term-llm")
-	if err := os.MkdirAll(filepath.Dir(recorded), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(recorded, []byte("#!/bin/sh\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(recorded), 0o700))
+	must.NoErr(t, os.WriteFile(recorded, []byte("#!/bin/sh\n"), 0o700))
 	e := serviceEnvironment{root: filepath.Join(home, "config", "term-llm", "services"), home: home}
 	old := &userservice.Spec{Kind: "web", Binary: recorded, Directory: home}
 	a := testApp()
 
 	spec, err := a.buildServiceInstallSpec(e, "web", nil, InstallOptions{}, old)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if spec.Binary != recorded {
 		t.Fatalf("bare reinstall replaced recorded binary %s with %s", recorded, spec.Binary)
 	}
 
 	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	spec, err = a.buildServiceInstallSpec(e, "web", nil, InstallOptions{Binary: self}, old)
 	if err != nil || spec.Binary != self {
 		t.Fatalf("explicit --binary = (%q, %v), want %q", spec.Binary, err, self)
@@ -286,9 +249,7 @@ func TestServiceReinstallKeepsRecordedBinary(t *testing.T) {
 		t.Fatalf("first install binary = (%q, %v), want running executable %q", spec.Binary, err, self)
 	}
 
-	if err := os.Remove(recorded); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(recorded))
 	if _, err = a.buildServiceInstallSpec(e, "web", nil, InstallOptions{}, old); err == nil || !strings.Contains(err.Error(), "--binary") {
 		t.Fatalf("missing recorded binary must ask for --binary: %v", err)
 	}

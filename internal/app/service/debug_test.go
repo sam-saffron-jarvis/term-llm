@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/userservice"
 )
 
@@ -73,9 +74,7 @@ func TestServiceReadinessTimeoutReportsCrashLoop(t *testing.T) {
 	serviceReadyTimeout = 50 * time.Millisecond
 	t.Cleanup(func() { serviceReadyTimeout = prev })
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	port := listener.Addr().(*net.TCPAddr).Port
 	_ = listener.Close()
 	spec := userservice.Spec{Kind: "web", Host: "127.0.0.1", Port: port, BasePath: "/ui"}

@@ -3,6 +3,8 @@ package cmd
 import (
 	"bytes"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestVersionCommandAndFlagMatch(t *testing.T) {
@@ -23,9 +25,7 @@ func TestVersionCommandAndFlagMatch(t *testing.T) {
 			rootCmd.SetErr(&stderr)
 			rootCmd.SetArgs(tc.args)
 
-			if _, err := rootCmd.ExecuteC(); err != nil {
-				t.Fatalf("ExecuteC() error = %v", err)
-			}
+			must.NoErr(t, must.ErrOf(rootCmd.ExecuteC()), "ExecuteC() error")
 
 			got := stdout.String()
 			want := "term-llm version " + versionString() + "\n"

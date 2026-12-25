@@ -11,6 +11,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/providerspec"
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -36,13 +38,9 @@ func testService(t testing.TB) *Service {
 	dir := t.TempDir()
 	state := filepath.Join(dir, "state")
 	admin := filepath.Join(dir, "admin")
-	if err := os.WriteFile(admin, []byte(strings.Repeat("a", 64)), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(admin, []byte(strings.Repeat("a", 64)), 0600))
 	s, err := Open(Options{Auth: "token", StateDir: state, AdminTokenFile: admin})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { s.Close() })
 	return s
 }
@@ -82,12 +80,8 @@ func canonicalTestProfile(id string) string { return proxyprofile.CanonicalParen
 func configure(t testing.TB, s *Service, c Config, secrets map[string]material) {
 	t.Helper()
 	snap, err := compile(fixtureProviders(c), s.snap.revision+1, secrets)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.store.saveConfig(snap, false); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, s.store.saveConfig(snap, false))
 	s.snap = snap
 	s.initializeSpending()
 }
@@ -97,16 +91,13 @@ func route(name, prefix, upstream, header, secret string) Route {
 func caller(t testing.TB, s *Service, routes ...string) string {
 	t.Helper()
 	_, token, err := s.store.createCaller("test caller", routes, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return token
 }
 func call(s *Service, method, target, header, token string, body io.Reader) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, target, body)
 	req.Header.Set(header, "Local "+token)
-	rr := httptest.NewRecorder()
-	s.ServeHTTP(rr, req)
+	rr := webtest.Serve(s.ServeHTTP, req)
 	return rr
 }
 func TestTwoUnrelatedUpstreamsOpaqueSemantics(t *testing.T) {
@@ -153,8 +144,7 @@ func TestTwoUnrelatedUpstreamsOpaqueSemantics(t *testing.T) {
 		req.Header.Set("X-Term-LLM-Proxy-Private", "private")
 		req.Header.Set("Connection", "X-Remove-Me")
 		req.Header.Set("X-Remove-Me", "gone")
-		rr := httptest.NewRecorder()
-		s.ServeHTTP(rr, req)
+		rr := webtest.Serve(s.ServeHTTP, req)
 		if rr.Code != 422 || !bytes.Equal(rr.Body.Bytes(), []byte{0, 1, 255, 42}) || rr.Header().Get("Set-Cookie") != "" || rr.Header().Get("X-Native") != "kept" {
 			t.Fatalf("response changed %d %v %v", rr.Code, rr.Header(), rr.Body.Bytes())
 		}
@@ -179,9 +169,7 @@ func TestStartFailureNeverDispatches(t *testing.T) {
 	s := testService(t)
 	configure(t, s, Config{Routes: []Route{route("r", "/r/", up.URL, "X-Local", "secret")}}, map[string]material{"secret": boundMaterial(t, up.URL, "real")})
 	token := caller(t, s, "r")
-	if _, err := s.store.db.Exec("DROP TABLE requests"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("DROP TABLE requests")))
 	rr := call(s, "POST", "/r/path", "X-Local", token, strings.NewReader("billable"))
 	if rr.Code != 503 || n.Load() != 0 {
 		t.Fatalf("code %d dispatch %d", rr.Code, n.Load())
@@ -224,9 +212,7 @@ func TestAuthGrantsAndOriginChanges(t *testing.T) {
 	r := route("r", "/r/", "https://example.test/", "X-Local", "key")
 	configure(t, s, Config{Routes: []Route{r}}, map[string]material{"key": boundMaterial(t, r.Upstream, "real")})
 	token := caller(t, s, "r")
-	if _, err := s.store.authorize(token, s.snap.routes[0]); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.authorize(token, s.snap.routes[0])))
 	r.Upstream = "https://other.test/"
 	configure(t, s, Config{Routes: []Route{r}}, map[string]material{"key": boundMaterial(t, r.Upstream, "real")})
 	if _, err := s.store.authorize(token, s.snap.routes[0]); err == nil {
@@ -239,16 +225,11 @@ func TestAuthGrantsAndOriginChanges(t *testing.T) {
 	}
 	token = caller(t, s, "r")
 	rr := call(s, "GET", "/r/x", "X-Local", strings.Repeat("a", 64), nil)
-	if rr.Code != 401 {
-		t.Fatal("admin credential authorized forwarding")
-	}
+	webtest.Status(t, rr, 401, "admin credential authorized forwarding")
 	req := httptest.NewRequest("GET", "/r/x", nil)
 	req.Header["X-Local"] = []string{"Local " + token, "Local " + token}
-	rr = httptest.NewRecorder()
-	s.ServeHTTP(rr, req)
-	if rr.Code != 401 {
-		t.Fatal("duplicate auth authorized")
-	}
+	rr = webtest.Serve(s.ServeHTTP, req)
+	webtest.Status(t, rr, 401, "duplicate auth authorized")
 	configure(t, s, Config{}, nil)
 	configure(t, s, Config{Routes: []Route{r}}, map[string]material{"key": boundMaterial(t, r.Upstream, "real")})
 	if _, err := s.store.authorize(token, s.snap.routes[0]); err == nil {
@@ -274,16 +255,13 @@ func adminRequest(s *Service, method, path string, body any, cookie *http.Cookie
 	if cookie != nil {
 		req.AddCookie(cookie)
 	}
-	rr := httptest.NewRecorder()
-	s.ServeHTTP(rr, req)
+	rr := webtest.Serve(s.ServeHTTP, req)
 	return rr
 }
 func loginAdmin(t *testing.T, s *Service) (*http.Cookie, string) {
 	t.Helper()
 	rr := adminRequest(s, "POST", "login", map[string]string{"token": strings.Repeat("a", 64)}, nil, "")
-	if rr.Code != 200 {
-		t.Fatalf("login %d %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, 200, "login")
 	var v map[string]string
 	json.Unmarshal(rr.Body.Bytes(), &v)
 	return rr.Result().Cookies()[0], v["csrf"]
@@ -291,9 +269,7 @@ func loginAdmin(t *testing.T, s *Service) (*http.Cookie, string) {
 func TestAdminSecurityAndWriteOnlySecrets(t *testing.T) {
 	s := testService(t)
 	for _, host := range []string{"evil.test", "localhost.evil.test", "192.168.1.10"} {
-		req := httptest.NewRequest("GET", "http://"+host+"/_proxy/", nil)
-		rr := httptest.NewRecorder()
-		s.ServeHTTP(rr, req)
+		rr := webtest.Serve(s.ServeHTTP, httptest.NewRequest("GET", "http://"+host+"/_proxy/", nil))
 		if rr.Code != 403 {
 			t.Errorf("Host %s accepted", host)
 		}
@@ -303,13 +279,9 @@ func TestAdminSecurityAndWriteOnlySecrets(t *testing.T) {
 		t.Fatal("cookie security")
 	}
 	rr := adminRequest(s, "PUT", "secrets", map[string]string{"name": "key", "value": "server-held-sensitive"}, cookie, "")
-	if rr.Code != 403 {
-		t.Fatal("CSRF not required")
-	}
+	webtest.Status(t, rr, 403, "CSRF not required")
 	rr = adminRequest(s, "PUT", "secrets", map[string]string{"name": "key", "value": "server-held-sensitive"}, cookie, csrf)
-	if rr.Code != 200 {
-		t.Fatal(rr.Body.String())
-	}
+	webtest.Status(t, rr, 200)
 	rr = adminRequest(s, "GET", "state", nil, cookie, csrf)
 	if strings.Contains(rr.Body.String(), "server-held-sensitive") {
 		t.Fatal("secret disclosed")
@@ -317,41 +289,26 @@ func TestAdminSecurityAndWriteOnlySecrets(t *testing.T) {
 	rev := s.snap.revision
 	r := route("r", "/r/", "https://example.test/", "X-Local", "key")
 	rr = adminRequest(s, "PUT", "config", map[string]any{"revision": rev, "routes": []Route{r}}, cookie, csrf)
-	if rr.Code != 200 {
-		t.Fatal(rr.Body.String())
-	}
+	webtest.Status(t, rr, 200)
 	rr = adminRequest(s, "DELETE", "secrets", map[string]string{"name": "key"}, cookie, csrf)
-	if rr.Code != 409 {
-		t.Fatal("deleted referenced secret")
-	}
+	webtest.Status(t, rr, 409, "deleted referenced secret")
 	rr = adminRequest(s, "PUT", "secrets", map[string]any{"name": "key", "origin": "https://attacker.test/", "value": "new", "replace": true}, cookie, csrf)
-	if rr.Code != 400 {
-		t.Fatal("accepted removed origin field")
-	}
+	webtest.Status(t, rr, 400, "accepted removed origin field")
 	rr = adminRequest(s, "PUT", "config", map[string]any{"revision": rev, "routes": []Route{r}}, cookie, csrf)
-	if rr.Code != 409 {
-		t.Fatal("stale update accepted")
-	}
+	webtest.Status(t, rr, 409, "stale update accepted")
 	rr = adminRequest(s, "POST", "import", map[string]any{"revision": s.snap.revision, "yaml": "routes: []\nsecrets:\n  bad:\n    file: /etc/passwd\n"}, cookie, csrf)
-	if rr.Code != 400 {
-		t.Fatalf("file ref import %d", rr.Code)
-	}
+	webtest.Status(t, rr, 400, "file ref import")
 	req := httptest.NewRequest("POST", "http://localhost/_proxy/api/logout", strings.NewReader("{}"))
 	req.Header.Set("Origin", "http://evil.test")
 	req.AddCookie(cookie)
-	rr = httptest.NewRecorder()
-	s.ServeHTTP(rr, req)
-	if rr.Code != 403 {
-		t.Fatal("cross origin accepted")
-	}
+	rr = webtest.Serve(s.ServeHTTP, req)
+	webtest.Status(t, rr, 403, "cross origin accepted")
 }
 func TestUnknownPaginationRetentionAndPersistence(t *testing.T) {
 	s := testService(t)
 	for i := 0; i < 4; i++ {
 		r := Record{ID: fmt.Sprintf("id%d", i), Started: time.Now().UnixMilli(), Route: "route", CallerID: "caller", Outcome: "unknown", Path: "safe"}
-		if err := s.store.start(context.Background(), &r); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, s.store.start(context.Background(), &r))
 	}
 	records, next, err := s.store.records(nil, 2)
 	if err != nil || len(records) != 2 || next != records[1].Seq {
@@ -362,12 +319,8 @@ func TestUnknownPaginationRetentionAndPersistence(t *testing.T) {
 	if !strings.Contains(rr.Body.String(), `"outcome":"unknown"`) {
 		t.Fatal(rr.Body.String())
 	}
-	if _, err := s.store.db.Exec("UPDATE requests SET started=0 WHERE id='id0'"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.store.retain(context.Background(), 30); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("UPDATE requests SET started=0 WHERE id='id0'")))
+	must.NoErr(t, s.store.retain(context.Background(), 30))
 	_, rev, _, err := s.store.load()
 	if err != nil || rev == 0 {
 		t.Fatal("state load failed")
@@ -391,9 +344,7 @@ func TestFileModeAdminAliasAndReload(t *testing.T) {
 	s.opts.ConfigFile = file
 	cookie, csrf := loginAdmin(t, s)
 	rr := adminRequest(s, "PUT", "config", map[string]any{"revision": s.snap.revision, "routes": []Route{}}, cookie, csrf)
-	if rr.Code != 409 {
-		t.Fatal("file mode editable")
-	}
+	webtest.Status(t, rr, 409, "file mode editable")
 	old := s.snap
 	os.WriteFile(file, []byte("unknown: bad\n"), 0600)
 	rr = adminRequest(s, "POST", "reload", map[string]any{}, cookie, csrf)

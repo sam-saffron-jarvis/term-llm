@@ -7,18 +7,17 @@ import (
 	"net/netip"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLinkedGrantIsolation(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	own, other := ForInstaller("one"), ForInstaller("two")
 	const endpoint = "https://remote.example/tools"
-	_, err := own.store.Update(endpoint, func(*Session) (*Session, error) {
+	must.NoErr(t, must.ErrOf(own.store.Update(endpoint, func(*Session) (*Session, error) {
 		return &Session{Endpoint: endpoint, Config: OAuth2Config{ClientID: "client"}, Token: &oauth2.Token{AccessToken: "test"}}, nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	})))
 	if own.Status(endpoint).State != AuthSignedIn || other.Status(endpoint).State == AuthSignedIn || own.store.Path() == DefaultCoordinator().store.Path() {
 		t.Fatal("account isolation")
 	}

@@ -7,6 +7,9 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/modelsdev"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAncillaryUsageConfiguredRoots(t *testing.T) {
@@ -31,18 +34,12 @@ func TestAncillaryUsageConfiguredRoots(t *testing.T) {
 	t.Setenv("MODELS_DEV_BASE_URL", server.URL+"/proxy/catalog/")
 	t.Setenv("LITELLM_PRICING_BASE_URL", server.URL+"/proxy/pricing/")
 	t.Setenv("OPENROUTER_USAGE_BASE_URL", server.URL+"/proxy/account/")
-	if _, err := fetchModelsDevPricing(context.Background(), server.Client()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(modelsdev.Fetch(context.Background(), server.Client(), modelsDevEndpoint())))
 	p := NewPricingFetcher()
 	p.cacheDir = t.TempDir()
-	if err := p.fetch(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.fetch())
 	now := time.Now()
-	if _, err := FetchOpenRouterUsage(context.Background(), OpenRouterOptions{APIKey: func() (string, error) { return "fake", nil }, Since: now.Add(-time.Hour), Until: now, Now: now}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(FetchOpenRouterUsage(context.Background(), OpenRouterOptions{APIKey: func() (string, error) { return "fake", nil }, Since: now.Add(-time.Hour), Until: now, Now: now})))
 	if len(paths) != 4 {
 		t.Fatalf("paths=%v", paths)
 	}

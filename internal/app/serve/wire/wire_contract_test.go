@@ -13,14 +13,13 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/serve/wire"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func steeringBody(t *testing.T, canonical bool, payload any) string {
 	t.Helper()
 	b, err := wire.SteeringJSON(wire.NewSteeringWriter(httptest.NewRecorder(), canonical), payload)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(b)
 }
 
@@ -167,12 +166,12 @@ func TestSSEEventBytes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			raw, err := json.Marshal(tt.payload)
+			must.NoErr(t, err)
 			rec := httptest.NewRecorder()
-			if err := wire.WriteSSEEvent(wire.NewSteeringWriter(rec, tt.canonical), tt.event, tt.payload); err != nil {
-				t.Fatal(err)
-			}
-			if got := rec.Body.String(); got != tt.want {
-				t.Fatalf("got %q want %q", got, tt.want)
+			must.NoErr(t, wire.WriteResponseEvent(wire.NewSteeringWriter(rec, tt.canonical), 1, tt.event, raw))
+			if got := rec.Body.String(); got != "id: 1\n"+tt.want {
+				t.Fatalf("got %q want %q", got, "id: 1\n"+tt.want)
 			}
 		})
 	}
@@ -184,7 +183,7 @@ func TestSSEEventBytes(t *testing.T) {
 		t.Fatalf("chunk %q err=%v", buf.String(), err)
 	}
 	buf.Reset()
-	if err := wire.WriteSSEEvent(&buf, "e", func() {}); err == nil || buf.Len() != 0 {
+	if err := wire.WriteChatStreamChunk(&buf, func() {}); err == nil || buf.Len() != 0 {
 		t.Fatalf("marshal failure must write nothing; err=%v buf=%q", err, buf.String())
 	}
 	rec := httptest.NewRecorder()
@@ -227,16 +226,10 @@ func TestWriteJSONGzipBodyThreshold(t *testing.T) {
 		}
 		if tt.gzip {
 			zr, err := gzip.NewReader(bytes.NewReader(raw))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			got, err := io.ReadAll(zr)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := zr.Close(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
+			must.NoErr(t, zr.Close())
 			if !bytes.Equal(got, body) {
 				t.Fatal("gzip round-trip mismatch")
 			}

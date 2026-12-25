@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type rootContextBlockingProvider struct {
@@ -31,17 +32,11 @@ func TestMaybeRenameHandoverUsesRootContextCancellation(t *testing.T) {
 	m.SetRootContext(rootCtx)
 
 	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("Getwd: %v", err)
-	}
+	must.NoErr(t, err, "Getwd")
 	tmp := t.TempDir()
-	if err := os.Chdir(tmp); err != nil {
-		t.Fatalf("Chdir: %v", err)
-	}
+	must.NoErr(t, os.Chdir(tmp), "Chdir")
 	effectiveWD, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("Getwd after Chdir: %v", err)
-	}
+	must.NoErr(t, err, "Getwd after Chdir")
 	m.sess.CWD = effectiveWD
 	m.sess.WorktreeDir = ""
 	m.messages = nil
@@ -49,16 +44,10 @@ func TestMaybeRenameHandoverUsesRootContextCancellation(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", filepath.Join(tmp, "xdg-data"))
 
 	dir, err := session.GetHandoverDir(".")
-	if err != nil {
-		t.Fatalf("GetHandoverDir: %v", err)
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
+	must.NoErr(t, err, "GetHandoverDir")
+	must.NoErr(t, os.MkdirAll(dir, 0o755), "MkdirAll")
 	path := filepath.Join(dir, "2026-05-23-amber-anchor-apple.md")
-	if err := os.WriteFile(path, []byte(strings.Repeat("handover content ", 100)), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(strings.Repeat("handover content ", 100)), 0o644), "WriteFile")
 
 	cmd := m.maybeRenameHandoverCmd()
 	if cmd == nil {

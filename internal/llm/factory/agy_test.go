@@ -7,6 +7,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAgyACPDispatchAndForeignState(t *testing.T) {
@@ -16,12 +17,8 @@ func TestAgyACPDispatchAndForeignState(t *testing.T) {
 	yes, no := true, false
 	for _, cfg := range []*config.ProviderConfig{nil, {}, {Safe: &yes}, {Safe: &no}} {
 		p, err := NewAgyProvider(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := p.ImportProviderState([]byte(`{"format":2,"agy_home":"legacy","conversation_id":"old"}`)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
+		must.NoErr(t, p.ImportProviderState([]byte(`{"format":2,"agy_home":"legacy","conversation_id":"old"}`)))
 		if _, ok := p.ExportProviderState(); ok {
 			t.Fatal("resumed legacy state")
 		}
@@ -39,9 +36,7 @@ func TestAgyACPDispatchAndForeignState(t *testing.T) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		t.Skip("bound workers require macOS or Linux")
 	}
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: proxyclient.AgyNativeKind, Token: "sk-tlp-test-agy-acp"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: proxyclient.AgyNativeKind, Token: "sk-tlp-test-agy-acp"}}))
 	for _, pc := range configs(root) {
 		p, err := NewAgyProvider(&pc)
 		if err != nil || !strings.Contains(p.Name(), "credential proxy") {

@@ -290,13 +290,6 @@ func sendToolExecEnd(send corestream.Sender, event core.Event) {
 	}
 }
 
-// executeSingleToolCall is the historical message adapter used by focused
-// tests and non-batch callers.
-func (e *Engine) executeSingleToolCall(ctx context.Context, call core.ToolCall, send corestream.Sender, debug bool, debugRaw bool) ([]core.Message, error) {
-	outcome := e.executeSingleToolCallOutcomeSafe(ctx, call, send, debug, debugRaw)
-	return []core.Message{outcome.message()}, nil
-}
-
 // scriptToolErrorOutput exposes the durable error text only for top-level
 // asynchronous script controls. Nested results and unrelated tools stay redacted.
 func scriptToolErrorOutput(ctx context.Context, name, text string) string {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type blockingReviewerProvider struct {
@@ -55,9 +56,7 @@ func TestReviewerPoolBoundsConcurrencyAndLazilyExpands(t *testing.T) {
 		}
 		return &Reviewer{Provider: provider, Model: "mock"}, nil
 	})
-	if err != nil {
-		t.Fatalf("NewReviewerPool: %v", err)
-	}
+	must.NoErr(t, err, "NewReviewerPool")
 	defer pool.Close()
 	if got := factoryCalls.Load(); got != 1 {
 		t.Fatalf("initial factory calls = %d, want one eager primary", got)
@@ -95,9 +94,7 @@ func TestReviewerPoolBoundsConcurrencyAndLazilyExpands(t *testing.T) {
 		t.Fatalf("fourth review never acquired released reviewer: %v", ctx.Err())
 	}
 	for i := 0; i < 4; i++ {
-		if err := <-errs; err != nil {
-			t.Fatalf("Review: %v", err)
-		}
+		must.NoErr(t, <-errs, "Review")
 	}
 }
 
@@ -113,9 +110,7 @@ func TestReviewerPoolWaiterCancellationAndCloseCleanup(t *testing.T) {
 			cleaned:  &cleaned,
 		}}, nil
 	})
-	if err != nil {
-		t.Fatalf("NewReviewerPool: %v", err)
-	}
+	must.NoErr(t, err, "NewReviewerPool")
 
 	firstDone := make(chan error, 1)
 	go func() {
@@ -133,9 +128,7 @@ func TestReviewerPoolWaiterCancellationAndCloseCleanup(t *testing.T) {
 		t.Fatalf("canceled waiting review error = %v, want context.Canceled", err)
 	}
 	close(release)
-	if err := <-firstDone; err != nil {
-		t.Fatalf("first Review: %v", err)
-	}
+	must.NoErr(t, <-firstDone, "first Review")
 	pool.Close()
 	pool.Close()
 	if got := cleaned.Load(); got != 1 {

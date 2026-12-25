@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRelaySpoolRetainsBytesAndRemovesTemporaryFile(t *testing.T) {
@@ -15,9 +17,7 @@ func TestRelaySpoolRetainsBytesAndRemovesTemporaryFile(t *testing.T) {
 		dir := t.TempDir()
 		want := bytes.Repeat([]byte("a"), size)
 		body, err := Spool(dir, bytes.NewReader(want))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		t.Cleanup(func() { _ = body.Close() })
 		got, err := io.ReadAll(body)
 		if err != nil || !bytes.Equal(got, want) {

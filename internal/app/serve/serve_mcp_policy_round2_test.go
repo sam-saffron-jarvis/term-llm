@@ -17,6 +17,9 @@ import (
 	"github.com/term-llm/term-llm/internal/mcp"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestMCPPolicyRunnerFiltersImplicitSelections(t *testing.T) {
@@ -25,16 +28,12 @@ func TestMCPPolicyRunnerFiltersImplicitSelections(t *testing.T) {
 			writeServeMCPConfig(t, map[string]mcp.ServerConfig{"denied": {Command: "must-not-start"}})
 			writeServePolicy(t, "mcp: {servers: {denied: {agents: []}}}")
 			dir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm", "agents", "foo")
-			if err := os.MkdirAll(dir, 0700); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(dir, 0700))
 			body := "name: foo\n"
 			if source == "agent" {
 				body += "mcp: [{name: denied}, {name: removed}]\n"
 			}
-			if err := os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte(body), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte(body), 0600))
 			cfg := &config.Config{DefaultProvider: "mock", Providers: map[string]config.ProviderConfig{"mock": {Model: "mock-model"}}}
 			var warnings bytes.Buffer
 			opts := cmdRunnerOptions{ErrWriter: &warnings}
@@ -70,21 +69,15 @@ func TestMCPPolicyServeNextTurnRefreshesAndCleansSelection(t *testing.T) {
 		t.Run(state, func(t *testing.T) {
 			writeServeMCPConfig(t, map[string]mcp.ServerConfig{"greeter": server})
 			writeServePolicy(t, "{}")
-			store := newServeMCPTestStore(t)
+			store := sessiontest.Open(t, ":memory:")
 			const id = "next-turn-policy"
 			if state == "persisted" {
-				if err := store.Create(context.Background(), &session.Session{ID: id, MCP: "greeter"}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.Create(context.Background(), &session.Session{ID: id, MCP: "greeter"}))
 			}
 			srv, _ := newServeMCPHandlerTestServer(t, store)
 			rt, err := srv.sessionMgr.GetOrCreate(context.Background(), id)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := rt.applyMCPSelectionLocked(context.Background(), []string{"greeter"}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
+			must.NoErr(t, rt.applyMCPSelectionLocked(context.Background(), []string{"greeter"}))
 			if _, ok := rt.engine.Tools().Get("greeter__greet"); !ok {
 				t.Fatal("fixture did not register tool")
 			}
@@ -92,9 +85,7 @@ func TestMCPPolicyServeNextTurnRefreshesAndCleansSelection(t *testing.T) {
 				srv.store = nil
 			}
 			writeServePolicy(t, "mcp: {servers: {greeter: {agents: []}}}")
-			if err := srv.ensureRuntimeMCPForSession(context.Background(), id, rt); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, srv.ensureRuntimeMCPForSession(context.Background(), id, rt))
 			if status, _ := rt.mcpManager.ServerStatus("greeter"); status != mcp.StatusStopped {
 				t.Fatalf("next turn did not revoke: %s", status)
 			}
@@ -141,11 +132,9 @@ func TestMCPPolicyServeAccessErrorsKeepTheirType(t *testing.T) {
 			if rr.Code != code || !strings.Contains(rr.Body.String(), kind) {
 				t.Fatalf("mapped response=%d %s", rr.Code, rr.Body.String())
 			}
-			srv, _ := newServeMCPHandlerTestServer(t, newServeMCPTestStore(t))
-			rr = httptest.NewRecorder()
-			req := httptest.NewRequest(http.MethodPatch, "/v1/sessions/access-policy/mcp", bytes.NewBufferString(`{"enabled":["db"]}`))
-			req.Header.Set("Content-Type", "application/json")
-			srv.handleSessionByID(rr, req)
+			srv, _ := newServeMCPHandlerTestServer(t, sessiontest.Open(t, ":memory:"))
+			req := webtest.JSON(http.MethodPatch, "/v1/sessions/access-policy/mcp", `{"enabled":["db"]}`)
+			rr = webtest.Serve(srv.handleSessionByID, req)
 			if rr.Code != code || !strings.Contains(rr.Body.String(), kind) {
 				t.Fatalf("HTTP response=%d %s", rr.Code, rr.Body.String())
 			}
@@ -167,24 +156,16 @@ func TestMCPPolicyServeFactoryReresolvesLegacySessionProvenance(t *testing.T) {
 						base = search
 					}
 					dir := filepath.Join(base, "foo")
-					if err := os.MkdirAll(dir, 0700); err != nil {
-						t.Fatal(err)
-					}
-					if err := os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: foo\n"), 0600); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, os.MkdirAll(dir, 0700))
+					must.NoErr(t, os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: foo\n"), 0600))
 				}
 			}
 			cfg := &config.Config{DefaultProvider: "debug", Providers: map[string]config.ProviderConfig{"debug": {Model: "fast"}}, Agents: config.AgentsConfig{SearchPaths: []string{search}}}
-			store := newServeMCPTestStore(t)
+			store := sessiontest.Open(t, ":memory:")
 			sess := &session.Session{ID: "legacy-factory", Agent: "foo", Provider: "debug", ProviderKey: "debug", Model: "fast"}
-			if err := store.Create(context.Background(), sess); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(context.Background(), sess))
 			rt, err := newServeAgentRuntime(context.Background(), serveRuntimeRequest{SessionID: sess.ID, Agent: sess.Agent, RuntimeDir: t.TempDir()}, serveAgentRuntimeOptions{flags: serveRuntimeFixtureOptions(), cfg: cfg, store: store})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer rt.Close()
 			want := ""
 			if kind == "user" {

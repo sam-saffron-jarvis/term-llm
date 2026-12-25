@@ -20,10 +20,6 @@ func NewVLLMProviderFull(baseURL, chatURL, apiKey, model, name string, headers m
 	return &VLLMProvider{OpenAICompatProvider: p}
 }
 
-func NewVLLMProvider(baseURL, apiKey, model, name string) *VLLMProvider {
-	return NewVLLMProviderFull(baseURL, "", apiKey, model, name, nil)
-}
-
 func vLLMThinkingSettings(model, effort, paramOverride string, configuredEfforts bool) (map[string]interface{}, int, string) {
 	key := vLLMThinkingParam(model, paramOverride)
 	if key == "thinking" {

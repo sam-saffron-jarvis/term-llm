@@ -16,14 +16,14 @@ import (
 
 	"github.com/fxamacker/cbor/v2"
 	"github.com/go-webauthn/webauthn/webauthn"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func privateTempDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.Chmod(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chmod(dir, 0o700))
 	return dir
 }
 
@@ -43,9 +43,7 @@ func TestStoreLifecycleAndStableHandle(t *testing.T) {
 	now := time.Date(2026, 8, 21, 1, 2, 3, 0, time.UTC)
 	const userName = "Example control-plane administrator"
 	s, err := OpenStore(StoreOptions{Path: p, RPID: "hub.example.com", UserName: userName, Now: func() time.Time { return now }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	id := s.User().ID
 	if s.User().Name != userName {
 		t.Fatalf("user name = %q", s.User().Name)
@@ -54,33 +52,21 @@ func TestStoreLifecycleAndStableHandle(t *testing.T) {
 		t.Fatal("expected empty")
 	}
 	first, err := s.CommitFirstCredential(testCredential(1), "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	second, err := s.AddCredential(testCredential(2), "Recovery key")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.RenameCredential(second.RecordID, "Phone"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.DeleteCredential(second.RecordID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(s.RenameCredential(second.RecordID, "Phone")))
+	must.NoErr(t, must.ErrOf(s.DeleteCredential(second.RecordID)))
 	if _, err = s.DeleteCredential(first.RecordID); !errors.Is(err, ErrFinalCredential) {
 		t.Fatalf("err=%v", err)
 	}
 	reopened, err := OpenStore(StoreOptions{Path: p, RPID: "hub.example.com", UserName: userName})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if reopened.User().ID != id {
 		t.Fatal("handle changed")
 	}
 	renamedConfig, err := OpenStore(StoreOptions{Path: p, RPID: "hub.example.com", UserName: "Different identity"})
-	if err != nil {
-		t.Fatalf("display-name configuration change rejected: %v", err)
-	}
+	must.NoErr(t, err, "display-name configuration change rejected")
 	if renamedConfig.User().Name != userName {
 		t.Fatalf("persisted identity name changed unexpectedly: %q", renamedConfig.User().Name)
 	}
@@ -94,9 +80,7 @@ func TestStoreLifecycleAndStableHandle(t *testing.T) {
 func TestStoreRejectsCorruptionSymlinkAndMode(t *testing.T) {
 	dir := privateTempDir(t)
 	bad := filepath.Join(dir, "bad.json")
-	if err := os.WriteFile(bad, []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(bad, []byte("{"), 0o600))
 	if _, err := OpenStore(StoreOptions{Path: bad, RPID: "x.example"}); err == nil {
 		t.Fatal("expected corrupt error")
 	}
@@ -114,17 +98,11 @@ func TestStoreRejectsCorruptionSymlinkAndMode(t *testing.T) {
 func TestStoreWriteFailurePreservesState(t *testing.T) {
 	path := filepath.Join(privateTempDir(t), "auth.json")
 	store, err := OpenStore(StoreOptions{Path: path, RPID: "hub.example"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	saved, err := store.CommitFirstCredential(testCredential(4), "Original")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	failing, err := OpenStore(StoreOptions{Path: path, RPID: "hub.example", WriteFile: func(string, []byte, os.FileMode) error { return errors.New("injected write failure") }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := failing.RenameCredential(saved.RecordID, "Changed"); err == nil {
 		t.Fatal("expected write failure")
 	}
@@ -132,9 +110,7 @@ func TestStoreWriteFailurePreservesState(t *testing.T) {
 		t.Fatalf("in-memory state changed to %q", got)
 	}
 	reopened, err := OpenStore(StoreOptions{Path: path, RPID: "hub.example"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := reopened.Credentials()[0].DisplayName; got != "Original" {
 		t.Fatalf("on-disk state changed to %q", got)
 	}
@@ -145,16 +121,12 @@ func TestStoreDoesNotChmodExistingParent(t *testing.T) {
 		t.Skip("Unix permission policy")
 	}
 	parent := t.TempDir()
-	if err := os.Chmod(parent, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chmod(parent, 0o755))
 	if _, err := OpenStore(StoreOptions{Path: filepath.Join(parent, "auth.json"), RPID: "hub.example"}); err == nil {
 		t.Fatal("accepted insecure existing parent")
 	}
 	info, err := os.Stat(parent)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if info.Mode().Perm() != 0o755 {
 		t.Fatalf("parent mode changed to %04o", info.Mode().Perm())
 	}
@@ -162,24 +134,16 @@ func TestStoreDoesNotChmodExistingParent(t *testing.T) {
 
 func TestStoreRejectsUnknownVersionAndInsecureMode(t *testing.T) {
 	p := filepath.Join(privateTempDir(t), "auth.json")
-	if _, err := OpenStore(StoreOptions{Path: p, RPID: "hub.example"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(OpenStore(StoreOptions{Path: p, RPID: "hub.example"})))
 	data, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	data = []byte(strings.Replace(string(data), `"version": 1`, `"version": 2`, 1))
-	if err := os.WriteFile(p, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(p, data, 0o600))
 	if _, err := OpenStore(StoreOptions{Path: p, RPID: "hub.example"}); err == nil {
 		t.Fatal("accepted unknown version")
 	}
 	if runtime.GOOS != "windows" {
-		if err := os.Chmod(p, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.Chmod(p, 0o644))
 		if _, err := OpenStore(StoreOptions{Path: p, RPID: "hub.example"}); err == nil {
 			t.Fatal("accepted insecure mode")
 		}
@@ -189,20 +153,14 @@ func TestStoreRejectsUnknownVersionAndInsecureMode(t *testing.T) {
 func TestStoreApplicationOwnedSchemaAndCorruptCredential(t *testing.T) {
 	path := filepath.Join(privateTempDir(t), "auth.json")
 	store, err := OpenStore(StoreOptions{Path: path, RPID: "hub.example"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	credential := testCredential(9)
-	if _, err := store.CommitFirstCredential(credential, "Key"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.CommitFirstCredential(credential, "Key")))
 	if _, err := store.AddCredential(credential, "Duplicate"); !errors.Is(err, ErrDuplicateCredential) {
 		t.Fatalf("duplicate err=%v", err)
 	}
 	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Contains(string(raw), `"webauthn"`) || strings.Contains(string(raw), `"administrator"`) {
 		t.Fatal("implementation-specific fields leaked into reusable schema")
 	}
@@ -212,24 +170,16 @@ func TestStoreApplicationOwnedSchemaAndCorruptCredential(t *testing.T) {
 		}
 	}
 	unknown := []byte(strings.Replace(string(raw), `"record_id":`, `"unexpected":true,"record_id":`, 1))
-	if err := os.WriteFile(path, unknown, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, unknown, 0o600))
 	if _, err := OpenStore(StoreOptions{Path: path, RPID: "hub.example"}); err == nil {
 		t.Fatal("accepted unknown credential field")
 	}
 	var persisted storeFile
-	if err := json.Unmarshal(raw, &persisted); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &persisted))
 	persisted.User.Credentials[0].WebAuthn.PublicKey = []byte{1, 2, 3}
 	corrupt, err := json.MarshalIndent(persisted, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, corrupt, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.WriteFile(path, corrupt, 0o600))
 	if _, err := OpenStore(StoreOptions{Path: path, RPID: "hub.example"}); err == nil {
 		t.Fatal("accepted corrupt COSE public key")
 	}
@@ -238,24 +188,18 @@ func TestStoreApplicationOwnedSchemaAndCorruptCredential(t *testing.T) {
 func TestStoreCounterPolicy(t *testing.T) {
 	warnings := 0
 	s, err := OpenStore(StoreOptions{Path: filepath.Join(privateTempDir(t), "auth.json"), RPID: "hub.example", Warnf: func(string, ...any) { warnings++ }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	raw := testCredential(7)
 	raw.Authenticator.SignCount = 5
 	raw.Flags.BackupEligible = true
 	saved, err := s.CommitFirstCredential(raw, "key")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	validated := saved.WebAuthn
 	validated.Authenticator.SignCount = 4
 	validated.Flags.BackupEligible = true
 	validated.Flags.BackupState = true
 	updated, err := s.UpdateAfterAssertion(validated)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if updated.WebAuthn.Authenticator.SignCount != 5 || !updated.WebAuthn.Authenticator.CloneWarning || warnings != 1 {
 		t.Fatalf("count=%d clone=%v warnings=%d", updated.WebAuthn.Authenticator.SignCount, updated.WebAuthn.Authenticator.CloneWarning, warnings)
 	}
@@ -276,9 +220,7 @@ func TestStoreCounterPolicy(t *testing.T) {
 
 func TestConcurrentFirstCredentialOneWinner(t *testing.T) {
 	s, err := OpenStore(StoreOptions{Path: filepath.Join(privateTempDir(t), "auth.json"), RPID: "hub.example"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var wg sync.WaitGroup
 	wins := 0
 	var mu sync.Mutex
@@ -309,9 +251,7 @@ func FuzzStoreDecoding(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) {
 		dir := privateTempDir(t)
 		path := filepath.Join(dir, "auth.json")
-		if err := os.WriteFile(path, data, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(path, data, 0o600))
 		_, _ = OpenStore(StoreOptions{Path: path, RPID: "hub.example"})
 	})
 }
@@ -325,17 +265,11 @@ func TestReadOnlyStoreDoesNotInitializeOrRewrite(t *testing.T) {
 		t.Fatal("read-only initialized store")
 	}
 	store, err := OpenStore(StoreOptions{Path: path, RPID: "localhost"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = store.CommitFirstCredential(testCredential(1), "primary"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(store.CommitFirstCredential(testCredential(1), "primary")))
 	before, _ := os.ReadFile(path)
 	inspect, err := OpenStore(StoreOptions{Path: path, RPID: "localhost", ReadOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if inspect.CredentialCount() != 1 {
 		t.Fatal("incorrect read-only count")
 	}

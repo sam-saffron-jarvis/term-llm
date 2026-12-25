@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestStoreFragmentCRUDAndSearch(t *testing.T) {
@@ -27,14 +28,10 @@ func TestStoreFragmentCRUDAndSearch(t *testing.T) {
 		Content: "User prefers concise answers and durable summaries.",
 		Source:  DefaultSourceMine,
 	}
-	if err := store.CreateFragment(ctx, frag); err != nil {
-		t.Fatalf("CreateFragment() error = %v", err)
-	}
+	must.NoErr(t, store.CreateFragment(ctx, frag), "CreateFragment() error")
 
 	got, err := store.GetFragment(ctx, "reviewer", "preferences/editor")
-	if err != nil {
-		t.Fatalf("GetFragment() error = %v", err)
-	}
+	must.NoErr(t, err, "GetFragment() error")
 	if got == nil {
 		t.Fatal("GetFragment() returned nil fragment")
 	}
@@ -43,25 +40,19 @@ func TestStoreFragmentCRUDAndSearch(t *testing.T) {
 	}
 
 	results, err := store.SearchFragments(ctx, "durable", 10, "reviewer")
-	if err != nil {
-		t.Fatalf("SearchFragments() error = %v", err)
-	}
+	must.NoErr(t, err, "SearchFragments() error")
 	if len(results) == 0 {
 		t.Fatal("SearchFragments() returned no rows")
 	}
 
 	updated, err := store.UpdateFragment(ctx, "reviewer", "preferences/editor", "User prefers terse answers.")
-	if err != nil {
-		t.Fatalf("UpdateFragment() error = %v", err)
-	}
+	must.NoErr(t, err, "UpdateFragment() error")
 	if !updated {
 		t.Fatal("UpdateFragment() returned updated=false")
 	}
 
 	results, err = store.SearchFragments(ctx, "terse", 10, "reviewer")
-	if err != nil {
-		t.Fatalf("SearchFragments() after update error = %v", err)
-	}
+	must.NoErr(t, err, "SearchFragments() after update error")
 	if len(results) == 0 {
 		t.Fatal("SearchFragments() after update returned no rows")
 	}
@@ -72,27 +63,21 @@ func TestSearchFragmentsEscapesUserQueryForFTS(t *testing.T) {
 	store := newTestStore(t)
 	defer store.Close()
 
-	if err := store.CreateFragment(ctx, &Fragment{
+	must.NoErr(t, store.CreateFragment(ctx, &Fragment{
 		Agent:   "jarvis",
 		Path:    "projects/term-llm/memory.md",
 		Content: "term-llm memory search should tolerate punctuation in user queries",
 		Source:  DefaultSourceMine,
-	}); err != nil {
-		t.Fatalf("CreateFragment() error = %v", err)
-	}
+	}), "CreateFragment() error")
 
 	results, err := store.SearchFragments(ctx, "term-llm", 10, "jarvis")
-	if err != nil {
-		t.Fatalf("SearchFragments(term-llm) error = %v", err)
-	}
+	must.NoErr(t, err, "SearchFragments(term-llm) error")
 	if len(results) == 0 {
 		t.Fatal("SearchFragments(term-llm) returned no rows")
 	}
 
 	results, err = store.SearchFragments(ctx, `"term-llm" + memory:`, 10, "jarvis")
-	if err != nil {
-		t.Fatalf("SearchFragments(punctuated query) error = %v", err)
-	}
+	must.NoErr(t, err, "SearchFragments(punctuated query) error")
 	if len(results) == 0 {
 		t.Fatal("SearchFragments(punctuated query) returned no rows")
 	}
@@ -105,26 +90,18 @@ func TestFragmentSourcesCRUD(t *testing.T) {
 
 	agent := "jarvis"
 	fragPath := "fragments/homelab/setup.md"
-	if err := store.CreateFragment(ctx, &Fragment{
+	must.NoErr(t, store.CreateFragment(ctx, &Fragment{
 		Agent:   agent,
 		Path:    fragPath,
 		Content: "homelab setup notes",
 		Source:  DefaultSourceMine,
-	}); err != nil {
-		t.Fatalf("CreateFragment() error = %v", err)
-	}
+	}), "CreateFragment() error")
 
-	if err := store.AddFragmentSource(ctx, agent, fragPath, "sess-1", 0, 14); err != nil {
-		t.Fatalf("AddFragmentSource(sess-1) error = %v", err)
-	}
-	if err := store.AddFragmentSource(ctx, agent, fragPath, "sess-2", 14, 28); err != nil {
-		t.Fatalf("AddFragmentSource(sess-2) error = %v", err)
-	}
+	must.NoErr(t, store.AddFragmentSource(ctx, agent, fragPath, "sess-1", 0, 14), "AddFragmentSource(sess-1) error")
+	must.NoErr(t, store.AddFragmentSource(ctx, agent, fragPath, "sess-2", 14, 28), "AddFragmentSource(sess-2) error")
 
 	sources, err := store.GetFragmentSources(ctx, agent, fragPath)
-	if err != nil {
-		t.Fatalf("GetFragmentSources() error = %v", err)
-	}
+	must.NoErr(t, err, "GetFragmentSources() error")
 	if len(sources) != 2 {
 		t.Fatalf("GetFragmentSources() len = %d, want 2", len(sources))
 	}
@@ -135,13 +112,9 @@ func TestFragmentSourcesCRUD(t *testing.T) {
 		t.Fatalf("second source = %+v, want sess-2 [14,28)", sources[1])
 	}
 
-	if err := store.AddFragmentSource(ctx, agent, fragPath, "sess-1", 0, 14); err != nil {
-		t.Fatalf("AddFragmentSource(duplicate) error = %v", err)
-	}
+	must.NoErr(t, store.AddFragmentSource(ctx, agent, fragPath, "sess-1", 0, 14), "AddFragmentSource(duplicate) error")
 	sources, err = store.GetFragmentSources(ctx, agent, fragPath)
-	if err != nil {
-		t.Fatalf("GetFragmentSources(after duplicate) error = %v", err)
-	}
+	must.NoErr(t, err, "GetFragmentSources(after duplicate) error")
 	if len(sources) != 2 {
 		t.Fatalf("GetFragmentSources(after duplicate) len = %d, want 2", len(sources))
 	}
@@ -168,37 +141,27 @@ func TestFragmentSourcesCRUD(t *testing.T) {
 	}
 
 	deleted, err := store.DeleteFragment(ctx, agent, fragPath)
-	if err != nil {
-		t.Fatalf("DeleteFragment() error = %v", err)
-	}
+	must.NoErr(t, err, "DeleteFragment() error")
 	if !deleted {
 		t.Fatal("DeleteFragment() returned deleted=false")
 	}
 
 	sources, err = store.GetFragmentSources(ctx, agent, fragPath)
-	if err != nil {
-		t.Fatalf("GetFragmentSources(after delete) error = %v", err)
-	}
+	must.NoErr(t, err, "GetFragmentSources(after delete) error")
 	if len(sources) != 0 {
 		t.Fatalf("GetFragmentSources(after delete) len = %d, want 0", len(sources))
 	}
 
 	secondPath := "fragments/homelab/network.md"
-	if err := store.CreateFragment(ctx, &Fragment{
+	must.NoErr(t, store.CreateFragment(ctx, &Fragment{
 		Agent:   agent,
 		Path:    secondPath,
 		Content: "network notes",
 		Source:  DefaultSourceMine,
-	}); err != nil {
-		t.Fatalf("CreateFragment(second) error = %v", err)
-	}
-	if err := store.AddFragmentSource(ctx, agent, secondPath, "sess-3", 3, 9); err != nil {
-		t.Fatalf("AddFragmentSource(second) error = %v", err)
-	}
+	}), "CreateFragment(second) error")
+	must.NoErr(t, store.AddFragmentSource(ctx, agent, secondPath, "sess-3", 3, 9), "AddFragmentSource(second) error")
 	frags, err := store.ListFragments(ctx, ListOptions{Agent: agent})
-	if err != nil {
-		t.Fatalf("ListFragments(second) error = %v", err)
-	}
+	must.NoErr(t, err, "ListFragments(second) error")
 	var secondRowID int64
 	for _, f := range frags {
 		if f.Path == secondPath {
@@ -211,16 +174,12 @@ func TestFragmentSourcesCRUD(t *testing.T) {
 	}
 
 	deleted, err = store.DeleteFragmentByRowID(ctx, secondRowID)
-	if err != nil {
-		t.Fatalf("DeleteFragmentByRowID() error = %v", err)
-	}
+	must.NoErr(t, err, "DeleteFragmentByRowID() error")
 	if !deleted {
 		t.Fatal("DeleteFragmentByRowID() returned deleted=false")
 	}
 	sources, err = store.GetFragmentSources(ctx, agent, secondPath)
-	if err != nil {
-		t.Fatalf("GetFragmentSources(after rowid delete) error = %v", err)
-	}
+	must.NoErr(t, err, "GetFragmentSources(after rowid delete) error")
 	if len(sources) != 0 {
 		t.Fatalf("GetFragmentSources(after rowid delete) len = %d, want 0", len(sources))
 	}
@@ -246,9 +205,7 @@ func TestStoreListFragmentPaths(t *testing.T) {
 	}
 
 	paths, err := store.ListFragmentPaths(ctx, "jarvis", "projects/term_llm/", 10)
-	if err != nil {
-		t.Fatalf("ListFragmentPaths() error = %v", err)
-	}
+	must.NoErr(t, err, "ListFragmentPaths() error")
 	want := []string{"projects/term_llm/new.md", "projects/term_llm/old.md"}
 	if len(paths) != len(want) {
 		t.Fatalf("ListFragmentPaths() len = %d, want %d: %#v", len(paths), len(want), paths)
@@ -260,9 +217,7 @@ func TestStoreListFragmentPaths(t *testing.T) {
 	}
 
 	paths, err = store.ListFragmentPaths(ctx, "jarvis", "projects/term_llm/", 1)
-	if err != nil {
-		t.Fatalf("ListFragmentPaths(limit) error = %v", err)
-	}
+	must.NoErr(t, err, "ListFragmentPaths(limit) error")
 	if len(paths) != 1 || paths[0] != "projects/term_llm/new.md" {
 		t.Fatalf("ListFragmentPaths(limit) = %#v, want newest matching path only", paths)
 	}
@@ -274,29 +229,21 @@ func TestStoreEmbeddingMethods(t *testing.T) {
 	defer store.Close()
 
 	frag := &Fragment{Agent: "jarvis", Path: "projects/term-llm/search", Content: "Hybrid search details"}
-	if err := store.CreateFragment(ctx, frag); err != nil {
-		t.Fatalf("CreateFragment() error = %v", err)
-	}
+	must.NoErr(t, store.CreateFragment(ctx, frag), "CreateFragment() error")
 
 	vec := []float64{0.1, 0.2, 0.3}
-	if err := store.UpsertEmbedding(ctx, frag.ID, "gemini", "gemini-embedding-001", len(vec), vec); err != nil {
-		t.Fatalf("UpsertEmbedding() error = %v", err)
-	}
+	must.NoErr(t, store.UpsertEmbedding(ctx, frag.ID, "gemini", "gemini-embedding-001", len(vec), vec), "UpsertEmbedding() error")
 	var rawPayload []byte
-	if err := store.db.QueryRowContext(ctx, `
+	must.NoErr(t, store.db.QueryRowContext(ctx, `
 		SELECT vector FROM memory_embeddings
 		WHERE fragment_id = ? AND provider = ? AND model = ?`,
-		frag.ID, "gemini", "gemini-embedding-001").Scan(&rawPayload); err != nil {
-		t.Fatalf("query raw embedding payload: %v", err)
-	}
+		frag.ID, "gemini", "gemini-embedding-001").Scan(&rawPayload), "query raw embedding payload")
 	if !hasEmbeddingVectorBinaryMagic(rawPayload) {
 		t.Fatalf("embedding payload prefix = %q, want binary vector magic", rawPayload[:min(len(rawPayload), len(embeddingVectorBinaryMagic))])
 	}
 
 	got, err := store.GetEmbedding(ctx, frag.ID, "gemini", "gemini-embedding-001")
-	if err != nil {
-		t.Fatalf("GetEmbedding() error = %v", err)
-	}
+	must.NoErr(t, err, "GetEmbedding() error")
 	if len(got) != len(vec) {
 		t.Fatalf("embedding length = %d, want %d", len(got), len(vec))
 	}
@@ -307,26 +254,18 @@ func TestStoreEmbeddingMethods(t *testing.T) {
 	}
 
 	vec2 := []float64{0.3, 0.2, 0.1}
-	if err := store.UpsertEmbedding(ctx, frag.ID, "gemini", "gemini-embedding-001", len(vec2), vec2); err != nil {
-		t.Fatalf("UpsertEmbedding(update) error = %v", err)
-	}
+	must.NoErr(t, store.UpsertEmbedding(ctx, frag.ID, "gemini", "gemini-embedding-001", len(vec2), vec2), "UpsertEmbedding(update) error")
 	got, err = store.GetEmbedding(ctx, frag.ID, "gemini", "gemini-embedding-001")
-	if err != nil {
-		t.Fatalf("GetEmbedding(update) error = %v", err)
-	}
+	must.NoErr(t, err, "GetEmbedding(update) error")
 	for i := range vec2 {
 		if math.Abs(got[i]-vec2[i]) > 1e-9 {
 			t.Fatalf("updated embedding[%d] = %f, want %f", i, got[i], vec2[i])
 		}
 	}
 
-	if _, err := store.UpdateFragment(ctx, frag.Agent, frag.Path, "Updated content"); err != nil {
-		t.Fatalf("UpdateFragment() error = %v", err)
-	}
+	must.NoErr(t, must.ErrOf(store.UpdateFragment(ctx, frag.Agent, frag.Path, "Updated content")), "UpdateFragment() error")
 	got, err = store.GetEmbedding(ctx, frag.ID, "gemini", "gemini-embedding-001")
-	if err != nil {
-		t.Fatalf("GetEmbedding(after update) error = %v", err)
-	}
+	must.NoErr(t, err, "GetEmbedding(after update) error")
 	if got != nil {
 		t.Fatalf("expected stale embedding to be cleared on update, got %v", got)
 	}
@@ -338,20 +277,14 @@ func TestStoreGetEmbeddingSupportsLegacyJSONVectors(t *testing.T) {
 	defer store.Close()
 
 	frag := &Fragment{Agent: "jarvis", Path: "legacy/json-vector", Content: "legacy vector"}
-	if err := store.CreateFragment(ctx, frag); err != nil {
-		t.Fatalf("CreateFragment() error = %v", err)
-	}
+	must.NoErr(t, store.CreateFragment(ctx, frag), "CreateFragment() error")
 
-	if _, err := store.db.ExecContext(ctx, `
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `
 		INSERT INTO memory_embeddings(fragment_id, provider, model, dimensions, vector, embedded_at)
-		VALUES (?, 'legacy', 'json', 2, ?, ?)`, frag.ID, []byte(`[0.25,0.75]`), time.Now()); err != nil {
-		t.Fatalf("insert legacy JSON embedding: %v", err)
-	}
+		VALUES (?, 'legacy', 'json', 2, ?, ?)`, frag.ID, []byte(`[0.25,0.75]`), time.Now())), "insert legacy JSON embedding")
 
 	got, err := store.GetEmbedding(ctx, frag.ID, "legacy", "json")
-	if err != nil {
-		t.Fatalf("GetEmbedding() error = %v", err)
-	}
+	must.NoErr(t, err, "GetEmbedding() error")
 	want := []float64{0.25, 0.75}
 	if len(got) != len(want) {
 		t.Fatalf("embedding length = %d, want %d", len(got), len(want))
@@ -369,9 +302,7 @@ func TestUpdateFragmentNoOpWhenContentUnchanged(t *testing.T) {
 	defer store.Close()
 
 	frag := &Fragment{Agent: "jarvis", Path: "notes/unchanged", UpdatedAt: time.Now().Add(-time.Hour), Content: "original content"}
-	if err := store.CreateFragment(ctx, frag); err != nil {
-		t.Fatalf("CreateFragment() error = %v", err)
-	}
+	must.NoErr(t, store.CreateFragment(ctx, frag), "CreateFragment() error")
 
 	before, err := store.GetFragment(ctx, frag.Agent, frag.Path)
 	if err != nil || before == nil {
@@ -380,9 +311,7 @@ func TestUpdateFragmentNoOpWhenContentUnchanged(t *testing.T) {
 
 	// Update with identical content — should be a no-op.
 	updated, err := store.UpdateFragment(ctx, frag.Agent, frag.Path, frag.Content)
-	if err != nil {
-		t.Fatalf("UpdateFragment(no-op) error = %v", err)
-	}
+	must.NoErr(t, err, "UpdateFragment(no-op) error")
 	if updated {
 		t.Fatal("UpdateFragment(no-op) returned updated=true, want false")
 	}
@@ -402,9 +331,7 @@ func TestUpdateFragmentBumpsUpdatedAtOnRealChange(t *testing.T) {
 	defer store.Close()
 
 	frag := &Fragment{Agent: "jarvis", Path: "notes/changing", UpdatedAt: time.Now().Add(-time.Hour), Content: "version one"}
-	if err := store.CreateFragment(ctx, frag); err != nil {
-		t.Fatalf("CreateFragment() error = %v", err)
-	}
+	must.NoErr(t, store.CreateFragment(ctx, frag), "CreateFragment() error")
 
 	before, err := store.GetFragment(ctx, frag.Agent, frag.Path)
 	if err != nil || before == nil {
@@ -412,9 +339,7 @@ func TestUpdateFragmentBumpsUpdatedAtOnRealChange(t *testing.T) {
 	}
 
 	updated, err := store.UpdateFragment(ctx, frag.Agent, frag.Path, "version two")
-	if err != nil {
-		t.Fatalf("UpdateFragment() error = %v", err)
-	}
+	must.NoErr(t, err, "UpdateFragment() error")
 	if !updated {
 		t.Fatal("UpdateFragment() returned updated=false, want true")
 	}
@@ -448,22 +373,14 @@ func TestStoreGetEmbeddingsByIDs(t *testing.T) {
 	vec1 := []float64{0.4, 0.5}
 	vec2 := []float64{0.6, 0.7}
 	vec3 := []float64{0.8, 0.9}
-	if err := store.UpsertEmbedding(ctx, f1.ID, "gemini", "gemini-embedding-001", len(vec1), vec1); err != nil {
-		t.Fatalf("UpsertEmbedding(f1) error = %v", err)
-	}
-	if err := store.UpsertEmbedding(ctx, f2.ID, "gemini", "gemini-embedding-001", len(vec2), vec2); err != nil {
-		t.Fatalf("UpsertEmbedding(f2) error = %v", err)
-	}
-	if _, err := store.db.ExecContext(ctx, `
+	must.NoErr(t, store.UpsertEmbedding(ctx, f1.ID, "gemini", "gemini-embedding-001", len(vec1), vec1), "UpsertEmbedding(f1) error")
+	must.NoErr(t, store.UpsertEmbedding(ctx, f2.ID, "gemini", "gemini-embedding-001", len(vec2), vec2), "UpsertEmbedding(f2) error")
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `
 		INSERT INTO memory_embeddings(fragment_id, provider, model, dimensions, vector, embedded_at)
-		VALUES (?, 'gemini', 'gemini-embedding-001', 2, ?, ?)`, f3.ID, []byte(`[0.8,0.9]`), time.Now()); err != nil {
-		t.Fatalf("insert legacy JSON embedding: %v", err)
-	}
+		VALUES (?, 'gemini', 'gemini-embedding-001', 2, ?, ?)`, f3.ID, []byte(`[0.8,0.9]`), time.Now())), "insert legacy JSON embedding")
 
 	got, err := store.GetEmbeddingsByIDs(ctx, []string{f1.ID, f2.ID, f3.ID, f2.ID}, "gemini", "gemini-embedding-001")
-	if err != nil {
-		t.Fatalf("GetEmbeddingsByIDs() error = %v", err)
-	}
+	must.NoErr(t, err, "GetEmbeddingsByIDs() error")
 	if len(got) != 3 {
 		t.Fatalf("GetEmbeddingsByIDs() len = %d, want 3", len(got))
 	}
@@ -507,22 +424,16 @@ func TestStoreGetFragmentsNeedingEmbedding(t *testing.T) {
 		}
 	}
 
-	if err := store.UpsertEmbedding(ctx, f1.ID, "gemini", "gemini-embedding-001", 2, []float64{1, 0}); err != nil {
-		t.Fatalf("UpsertEmbedding() error = %v", err)
-	}
+	must.NoErr(t, store.UpsertEmbedding(ctx, f1.ID, "gemini", "gemini-embedding-001", 2, []float64{1, 0}), "UpsertEmbedding() error")
 
 	needJarvis, err := store.GetFragmentsNeedingEmbedding(ctx, "jarvis", "gemini", "gemini-embedding-001")
-	if err != nil {
-		t.Fatalf("GetFragmentsNeedingEmbedding(jarvis) error = %v", err)
-	}
+	must.NoErr(t, err, "GetFragmentsNeedingEmbedding(jarvis) error")
 	if len(needJarvis) != 1 || needJarvis[0].ID != f2.ID {
 		t.Fatalf("jarvis needing embedding = %#v, want only %s", needJarvis, f2.ID)
 	}
 
 	needAll, err := store.GetFragmentsNeedingEmbedding(ctx, "", "gemini", "gemini-embedding-001")
-	if err != nil {
-		t.Fatalf("GetFragmentsNeedingEmbedding(all) error = %v", err)
-	}
+	must.NoErr(t, err, "GetFragmentsNeedingEmbedding(all) error")
 	ids := map[string]bool{}
 	for _, f := range needAll {
 		ids[f.ID] = true
@@ -559,9 +470,7 @@ func TestStoreVectorSearchAndBumpAccess(t *testing.T) {
 	mustUpsertEmbedding(f4.ID, "openai", "text-embedding-3-large", []float64{1, 0})
 
 	results, err := store.VectorSearch(ctx, "jarvis", "gemini", "gemini-embedding-001", []float64{1, 0}, 3)
-	if err != nil {
-		t.Fatalf("VectorSearch() error = %v", err)
-	}
+	must.NoErr(t, err, "VectorSearch() error")
 	if len(results) != 3 {
 		t.Fatalf("VectorSearch() len = %d, want 3", len(results))
 	}
@@ -585,17 +494,11 @@ func TestStoreVectorSearchAndBumpAccess(t *testing.T) {
 		t.Fatalf("VectorSearch() unexpectedly included other provider/model id %s", f4.ID)
 	}
 
-	if err := store.BumpAccess(ctx, f1.ID); err != nil {
-		t.Fatalf("BumpAccess(first) error = %v", err)
-	}
-	if err := store.BumpAccess(ctx, f1.ID); err != nil {
-		t.Fatalf("BumpAccess(second) error = %v", err)
-	}
+	must.NoErr(t, store.BumpAccess(ctx, f1.ID), "BumpAccess(first) error")
+	must.NoErr(t, store.BumpAccess(ctx, f1.ID), "BumpAccess(second) error")
 
 	got, err := store.GetFragment(ctx, f1.Agent, f1.Path)
-	if err != nil {
-		t.Fatalf("GetFragment() error = %v", err)
-	}
+	must.NoErr(t, err, "GetFragment() error")
 	if got == nil {
 		t.Fatal("GetFragment() returned nil")
 	}
@@ -626,19 +529,13 @@ func TestStoreVectorSearchMixedBinaryAndLegacyJSON(t *testing.T) {
 			t.Fatalf("CreateFragment(%s) error = %v", f.Path, err)
 		}
 	}
-	if err := store.UpsertEmbedding(ctx, binary.ID, "gemini", "gemini-embedding-001", 2, []float64{1, 0}); err != nil {
-		t.Fatalf("UpsertEmbedding(binary) error = %v", err)
-	}
-	if _, err := store.db.ExecContext(ctx, `
+	must.NoErr(t, store.UpsertEmbedding(ctx, binary.ID, "gemini", "gemini-embedding-001", 2, []float64{1, 0}), "UpsertEmbedding(binary) error")
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `
 		INSERT INTO memory_embeddings(fragment_id, provider, model, dimensions, vector, embedded_at)
-		VALUES (?, 'gemini', 'gemini-embedding-001', 2, ?, ?)`, legacy.ID, []byte(`[0,1]`), time.Now()); err != nil {
-		t.Fatalf("insert legacy JSON embedding: %v", err)
-	}
+		VALUES (?, 'gemini', 'gemini-embedding-001', 2, ?, ?)`, legacy.ID, []byte(`[0,1]`), time.Now())), "insert legacy JSON embedding")
 
 	results, err := store.VectorSearch(ctx, "jarvis", "gemini", "gemini-embedding-001", []float64{0, 1}, 2)
-	if err != nil {
-		t.Fatalf("VectorSearch() error = %v", err)
-	}
+	must.NoErr(t, err, "VectorSearch() error")
 	if len(results) != 2 {
 		t.Fatalf("VectorSearch() len = %d, want 2", len(results))
 	}
@@ -658,23 +555,17 @@ func TestStoreVectorSearchUsesProviderModelDimensionsIndex(t *testing.T) {
 		1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
 		0.0,
 		"gemini", "gemini-embedding-001", 4, "jarvis", "jarvis")
-	if err != nil {
-		t.Fatalf("EXPLAIN QUERY PLAN error = %v", err)
-	}
+	must.NoErr(t, err, "EXPLAIN QUERY PLAN error")
 	defer rows.Close()
 
 	var details []string
 	for rows.Next() {
 		var id, parent, notUsed int
 		var detail string
-		if err := rows.Scan(&id, &parent, &notUsed, &detail); err != nil {
-			t.Fatalf("scan query plan row: %v", err)
-		}
+		must.NoErr(t, rows.Scan(&id, &parent, &notUsed, &detail), "scan query plan row")
 		details = append(details, detail)
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("query plan rows error = %v", err)
-	}
+	must.NoErr(t, rows.Err(), "query plan rows error")
 
 	plan := strings.Join(details, "\n")
 	if !strings.Contains(plan, "idx_memory_embeddings_vector_search_cover") {
@@ -685,9 +576,7 @@ func TestStoreVectorSearchUsesProviderModelDimensionsIndex(t *testing.T) {
 func TestStoreInitMigratesLegacyEmbeddingTableBeforeVectorIndex(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "memory.db")
 	db, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatalf("open legacy db: %v", err)
-	}
+	must.NoErr(t, err, "open legacy db")
 	_, err = db.Exec(`
 		CREATE TABLE memory_embeddings (
 			fragment_id TEXT NOT NULL,
@@ -698,23 +587,15 @@ func TestStoreInitMigratesLegacyEmbeddingTableBeforeVectorIndex(t *testing.T) {
 			embedded_at DATETIME NOT NULL,
 			PRIMARY KEY (fragment_id, provider, model)
 		)`)
-	if closeErr := db.Close(); closeErr != nil {
-		t.Fatalf("close legacy db: %v", closeErr)
-	}
-	if err != nil {
-		t.Fatalf("create legacy embedding table: %v", err)
-	}
+	must.NoErr(t, db.Close(), "close legacy db")
+	must.NoErr(t, err, "create legacy embedding table")
 
 	store, err := NewStore(Config{Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore() with legacy embedding table error = %v", err)
-	}
+	must.NoErr(t, err, "NewStore() with legacy embedding table error")
 	defer store.Close()
 
 	rows, err := store.db.Query(`PRAGMA index_info(idx_memory_embeddings_vector_search_cover)`)
-	if err != nil {
-		t.Fatalf("query vector search index info: %v", err)
-	}
+	must.NoErr(t, err, "query vector search index info")
 	defer rows.Close()
 	if !rows.Next() {
 		t.Fatal("idx_memory_embeddings_vector_search_cover was not created")
@@ -723,17 +604,11 @@ func TestStoreInitMigratesLegacyEmbeddingTableBeforeVectorIndex(t *testing.T) {
 
 func TestStoreInitFailedMigrationRollsBackSchemaAndVersion(t *testing.T) {
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "memory.db"))
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
+	must.NoErr(t, err, "open db")
 	defer db.Close()
 
-	if _, err := db.Exec(schema); err != nil {
-		t.Fatalf("seed schema: %v", err)
-	}
-	if _, err := db.Exec(`INSERT INTO memory_meta(key, value) VALUES(?, '11')`, memorySchemaVersionKey); err != nil {
-		t.Fatalf("seed schema marker: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(schema)), "seed schema")
+	must.NoErr(t, must.ErrOf(db.Exec(`INSERT INTO memory_meta(key, value) VALUES(?, '11')`, memorySchemaVersionKey)), "seed schema marker")
 
 	originalMigrations := memoryMigrations
 	memoryMigrations = append([]memoryMigration(nil), originalMigrations...)
@@ -756,20 +631,16 @@ func TestStoreInitFailedMigrationRollsBackSchemaAndVersion(t *testing.T) {
 	}
 
 	var partialCount int
-	if err := db.QueryRow(`
+	must.NoErr(t, db.QueryRow(`
 		SELECT COUNT(*) FROM sqlite_master
 		WHERE type='table' AND name='partial_memory_migration'
-	`).Scan(&partialCount); err != nil {
-		t.Fatalf("check partial migration table: %v", err)
-	}
+	`).Scan(&partialCount), "check partial migration table")
 	if partialCount != 0 {
 		t.Fatal("failed memory migration left partial schema behind")
 	}
 
 	var version string
-	if err := db.QueryRow(`SELECT value FROM memory_meta WHERE key = ?`, memorySchemaVersionKey).Scan(&version); err != nil {
-		t.Fatalf("read schema version marker: %v", err)
-	}
+	must.NoErr(t, db.QueryRow(`SELECT value FROM memory_meta WHERE key = ?`, memorySchemaVersionKey).Scan(&version), "read schema version marker")
 	if version != "11" {
 		t.Fatalf("schema version marker = %q, want prior version 11", version)
 	}
@@ -777,17 +648,13 @@ func TestStoreInitFailedMigrationRollsBackSchemaAndVersion(t *testing.T) {
 
 func TestStoreInitFreshAndMigratedSchemasEquivalent(t *testing.T) {
 	fresh, err := NewStore(Config{Path: filepath.Join(t.TempDir(), "fresh.db")})
-	if err != nil {
-		t.Fatalf("NewStore() fresh error = %v", err)
-	}
+	must.NoErr(t, err, "NewStore() fresh error")
 	defer fresh.Close()
 
 	migratedPath := filepath.Join(t.TempDir(), "migrated.db")
 	seedLegacyMemorySchema(t, migratedPath)
 	migrated, err := NewStore(Config{Path: migratedPath})
-	if err != nil {
-		t.Fatalf("NewStore() migrated error = %v", err)
-	}
+	must.NoErr(t, err, "NewStore() migrated error")
 	defer migrated.Close()
 
 	tables := []string{
@@ -807,33 +674,23 @@ func TestStoreInitFreshAndMigratedSchemasEquivalent(t *testing.T) {
 	}
 
 	freshSignature, err := sqliteutil.SchemaSignature(context.Background(), fresh.db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	migratedSignature, err := sqliteutil.SchemaSignature(context.Background(), migrated.db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !reflect.DeepEqual(freshSignature, migratedSignature) {
 		t.Fatalf("fresh and migrated complete SQLite signatures differ\n--- fresh ---\n%s\n--- migrated ---\n%s", strings.Join(freshSignature, "\n"), strings.Join(migratedSignature, "\n"))
 	}
 	var prefix, tailNorm, vectorNorm float64
-	if err := migrated.db.QueryRow(`SELECT search_prefix_0,search_tail_norm,search_vector_norm FROM memory_embeddings WHERE fragment_id='legacy-fragment'`).Scan(&prefix, &tailNorm, &vectorNorm); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, migrated.db.QueryRow(`SELECT search_prefix_0,search_tail_norm,search_vector_norm FROM memory_embeddings WHERE fragment_id='legacy-fragment'`).Scan(&prefix, &tailNorm, &vectorNorm))
 	var compactContent string
-	if err := migrated.db.QueryRow(`SELECT compact_content FROM memory_insights WHERE content='legacy insight'`).Scan(&compactContent); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, migrated.db.QueryRow(`SELECT compact_content FROM memory_insights WHERE content='legacy insight'`).Scan(&compactContent))
 	if prefix != 0 || tailNorm != -1 || vectorNorm != -1 || compactContent != "" {
 		t.Fatalf("legacy defaults prefix=%v tail=%v vector=%v compact=%q", prefix, tailNorm, vectorNorm, compactContent)
 	}
 
 	for _, db := range []*sql.DB{fresh.db, migrated.db} {
 		var version string
-		if err := db.QueryRow(`SELECT value FROM memory_meta WHERE key = ?`, memorySchemaVersionKey).Scan(&version); err != nil {
-			t.Fatalf("read memory schema version: %v", err)
-		}
+		must.NoErr(t, db.QueryRow(`SELECT value FROM memory_meta WHERE key = ?`, memorySchemaVersionKey).Scan(&version), "read memory schema version")
 		if version != fmt.Sprint(memorySchemaVersion) {
 			t.Fatalf("memory schema version = %q, want %d", version, memorySchemaVersion)
 		}
@@ -843,27 +700,15 @@ func TestStoreInitFreshAndMigratedSchemasEquivalent(t *testing.T) {
 func seedLegacyMemorySchema(t *testing.T, dbPath string) {
 	t.Helper()
 	db, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatalf("open legacy db: %v", err)
-	}
+	must.NoErr(t, err, "open legacy db")
 	defer db.Close()
 
 	legacySchema, err := memoryLegacyBaselineSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(legacySchema); err != nil {
-		t.Fatalf("seed faithful pre-marker memory schema: %v", err)
-	}
-	if _, err := db.Exec(`INSERT INTO memory_fragments(id,agent,path,content,created_at,updated_at) VALUES('legacy-fragment','agent','path','legacy content',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`INSERT INTO memory_embeddings(fragment_id,provider,model,dimensions,vector,embedded_at) VALUES('legacy-fragment','provider','model',1,x'00000000',CURRENT_TIMESTAMP)`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`INSERT INTO memory_insights(agent,content) VALUES('agent','legacy insight')`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(db.Exec(legacySchema)), "seed faithful pre-marker memory schema")
+	must.NoErr(t, must.ErrOf(db.Exec(`INSERT INTO memory_fragments(id,agent,path,content,created_at,updated_at) VALUES('legacy-fragment','agent','path','legacy content',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`)))
+	must.NoErr(t, must.ErrOf(db.Exec(`INSERT INTO memory_embeddings(fragment_id,provider,model,dimensions,vector,embedded_at) VALUES('legacy-fragment','provider','model',1,x'00000000',CURRENT_TIMESTAMP)`)))
+	must.NoErr(t, must.ErrOf(db.Exec(`INSERT INTO memory_insights(agent,content) VALUES('agent','legacy insight')`)))
 }
 
 func memoryTableInfoSignature(t *testing.T, db *sql.DB, tables []string) string {
@@ -913,12 +758,8 @@ func TestStoreVectorSearchNormalizesUpperBoundForNonUnitQuery(t *testing.T) {
 	defer store.Close()
 
 	target := &Fragment{Agent: "jarvis", Path: "target", Content: "target"}
-	if err := store.CreateFragment(ctx, target); err != nil {
-		t.Fatalf("CreateFragment(target) error = %v", err)
-	}
-	if err := store.UpsertEmbedding(ctx, target.ID, "gemini", "gemini-embedding-001", 10, []float64{0, 0, 0, 0, 0, 0, 0, 0, 1, 0}); err != nil {
-		t.Fatalf("UpsertEmbedding(target) error = %v", err)
-	}
+	must.NoErr(t, store.CreateFragment(ctx, target), "CreateFragment(target) error")
+	must.NoErr(t, store.UpsertEmbedding(ctx, target.ID, "gemini", "gemini-embedding-001", 10, []float64{0, 0, 0, 0, 0, 0, 0, 0, 1, 0}), "UpsertEmbedding(target) error")
 
 	for i := 0; i < vectorSearchExactBatchSize; i++ {
 		frag := &Fragment{Agent: "jarvis", Path: fmt.Sprintf("distractor-%03d", i), Content: "distractor"}
@@ -934,14 +775,10 @@ func TestStoreVectorSearchNormalizesUpperBoundForNonUnitQuery(t *testing.T) {
 		}
 	}
 
-	if _, err := store.db.ExecContext(ctx, `UPDATE memory_fragments SET updated_at = ? WHERE id = ?`, time.Now().Add(-time.Hour), target.ID); err != nil {
-		t.Fatalf("age target fragment: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `UPDATE memory_fragments SET updated_at = ? WHERE id = ?`, time.Now().Add(-time.Hour), target.ID)), "age target fragment")
 
 	results, err := store.VectorSearch(ctx, "jarvis", "gemini", "gemini-embedding-001", []float64{0, 0, 0, 0, 0, 0, 0, 0, 0.1, 0}, 1)
-	if err != nil {
-		t.Fatalf("VectorSearch() error = %v", err)
-	}
+	must.NoErr(t, err, "VectorSearch() error")
 	if len(results) != 1 {
 		t.Fatalf("VectorSearch() len = %d, want 1", len(results))
 	}
@@ -981,14 +818,10 @@ func TestStoreMiningState(t *testing.T) {
 		LastMinedOffset: 42,
 		MinedAt:         time.Now().UTC(),
 	}
-	if err := store.UpsertState(ctx, st); err != nil {
-		t.Fatalf("UpsertState() error = %v", err)
-	}
+	must.NoErr(t, store.UpsertState(ctx, st), "UpsertState() error")
 
 	got, err := store.GetState(ctx, "sess-1")
-	if err != nil {
-		t.Fatalf("GetState() error = %v", err)
-	}
+	must.NoErr(t, err, "GetState() error")
 	if got == nil {
 		t.Fatal("GetState() returned nil")
 	}
@@ -997,22 +830,16 @@ func TestStoreMiningState(t *testing.T) {
 	}
 
 	st.LastMinedOffset = 100
-	if err := store.UpsertState(ctx, st); err != nil {
-		t.Fatalf("UpsertState(update) error = %v", err)
-	}
+	must.NoErr(t, store.UpsertState(ctx, st), "UpsertState(update) error")
 
 	got, err = store.GetState(ctx, "sess-1")
-	if err != nil {
-		t.Fatalf("GetState(update) error = %v", err)
-	}
+	must.NoErr(t, err, "GetState(update) error")
 	if got.LastMinedOffset != 100 {
 		t.Fatalf("offset after update = %d, want 100", got.LastMinedOffset)
 	}
 
 	states, err := store.ListStates(ctx)
-	if err != nil {
-		t.Fatalf("ListStates() error = %v", err)
-	}
+	must.NoErr(t, err, "ListStates() error")
 	if len(states) != 1 || states[0].SessionID != "sess-1" || states[0].LastMinedOffset != 100 {
 		t.Fatalf("ListStates() = %+v, want updated sess-1 state", states)
 	}
@@ -1022,13 +849,9 @@ func TestStoreMiningState(t *testing.T) {
 	st.Agent = "stale-agent"
 	st.LastMinedOffset = 80
 	st.MinedAt = preservedMinedAt.Add(time.Hour)
-	if err := store.UpsertState(ctx, st); err != nil {
-		t.Fatalf("UpsertState(stale update) error = %v", err)
-	}
+	must.NoErr(t, store.UpsertState(ctx, st), "UpsertState(stale update) error")
 	got, err = store.GetState(ctx, "sess-1")
-	if err != nil {
-		t.Fatalf("GetState(stale update) error = %v", err)
-	}
+	must.NoErr(t, err, "GetState(stale update) error")
 	if got.LastMinedOffset != 100 || got.Agent != preservedAgent || !got.MinedAt.Equal(preservedMinedAt) {
 		t.Fatalf("state after stale update = %+v, want offset=100 agent=%q mined_at=%v", got, preservedAgent, preservedMinedAt)
 	}
@@ -1036,13 +859,9 @@ func TestStoreMiningState(t *testing.T) {
 	st.Agent = "equal-agent"
 	st.LastMinedOffset = 100
 	st.MinedAt = preservedMinedAt.Add(2 * time.Hour)
-	if err := store.UpsertState(ctx, st); err != nil {
-		t.Fatalf("UpsertState(equal update) error = %v", err)
-	}
+	must.NoErr(t, store.UpsertState(ctx, st), "UpsertState(equal update) error")
 	got, err = store.GetState(ctx, "sess-1")
-	if err != nil {
-		t.Fatalf("GetState(equal update) error = %v", err)
-	}
+	must.NoErr(t, err, "GetState(equal update) error")
 	if got.LastMinedOffset != 100 || got.Agent != preservedAgent || !got.MinedAt.Equal(preservedMinedAt) {
 		t.Fatalf("state after equal update = %+v, want offset=100 agent=%q mined_at=%v", got, preservedAgent, preservedMinedAt)
 	}
@@ -1054,31 +873,21 @@ func TestStoreMetaGetSet(t *testing.T) {
 	defer store.Close()
 
 	value, err := store.GetMeta(ctx, "last_promoted_at_jarvis")
-	if err != nil {
-		t.Fatalf("GetMeta(missing) error = %v", err)
-	}
+	must.NoErr(t, err, "GetMeta(missing) error")
 	if value != "" {
 		t.Fatalf("GetMeta(missing) = %q, want empty", value)
 	}
 
-	if err := store.SetMeta(ctx, "last_promoted_at_jarvis", "2026-02-22T11:00:00Z"); err != nil {
-		t.Fatalf("SetMeta(insert) error = %v", err)
-	}
+	must.NoErr(t, store.SetMeta(ctx, "last_promoted_at_jarvis", "2026-02-22T11:00:00Z"), "SetMeta(insert) error")
 	value, err = store.GetMeta(ctx, "last_promoted_at_jarvis")
-	if err != nil {
-		t.Fatalf("GetMeta(after insert) error = %v", err)
-	}
+	must.NoErr(t, err, "GetMeta(after insert) error")
 	if value != "2026-02-22T11:00:00Z" {
 		t.Fatalf("GetMeta(after insert) = %q, want %q", value, "2026-02-22T11:00:00Z")
 	}
 
-	if err := store.SetMeta(ctx, "last_promoted_at_jarvis", "2026-02-22T12:00:00Z"); err != nil {
-		t.Fatalf("SetMeta(update) error = %v", err)
-	}
+	must.NoErr(t, store.SetMeta(ctx, "last_promoted_at_jarvis", "2026-02-22T12:00:00Z"), "SetMeta(update) error")
 	value, err = store.GetMeta(ctx, "last_promoted_at_jarvis")
-	if err != nil {
-		t.Fatalf("GetMeta(after update) error = %v", err)
-	}
+	must.NoErr(t, err, "GetMeta(after update) error")
 	if value != "2026-02-22T12:00:00Z" {
 		t.Fatalf("GetMeta(after update) = %q, want %q", value, "2026-02-22T12:00:00Z")
 	}
@@ -1099,14 +908,10 @@ func TestRecordImage(t *testing.T) {
 		Height:     512,
 		FileSize:   2048,
 	}
-	if err := store.RecordImage(ctx, rec); err != nil {
-		t.Fatalf("RecordImage() error = %v", err)
-	}
+	must.NoErr(t, store.RecordImage(ctx, rec), "RecordImage() error")
 
 	images, err := store.ListImages(ctx, ImageListOptions{Agent: "jarvis", Limit: 5})
-	if err != nil {
-		t.Fatalf("ListImages() error = %v", err)
-	}
+	must.NoErr(t, err, "ListImages() error")
 	if len(images) != 1 {
 		t.Fatalf("ListImages() len = %d, want 1", len(images))
 	}
@@ -1163,15 +968,11 @@ func TestSearchImages(t *testing.T) {
 		},
 	}
 	for _, rec := range records {
-		if err := store.RecordImage(ctx, rec); err != nil {
-			t.Fatalf("RecordImage() error = %v", err)
-		}
+		must.NoErr(t, store.RecordImage(ctx, rec), "RecordImage() error")
 	}
 
 	results, err := store.SearchImages(ctx, "astronaut", "jarvis", 10)
-	if err != nil {
-		t.Fatalf("SearchImages() error = %v", err)
-	}
+	must.NoErr(t, err, "SearchImages() error")
 	if len(results) != 1 {
 		t.Fatalf("SearchImages() len = %d, want 1", len(results))
 	}
@@ -1182,9 +983,7 @@ func TestSearchImages(t *testing.T) {
 		t.Fatalf("SearchImages() prompt = %q, want %q", results[0].Prompt, records[0].Prompt)
 	}
 	results, err = store.SearchImages(ctx, "space-png", "jarvis", 10)
-	if err != nil {
-		t.Fatalf("SearchImages(hyphenated query) error = %v", err)
-	}
+	must.NoErr(t, err, "SearchImages(hyphenated query) error")
 	if len(results) != 1 {
 		t.Fatalf("SearchImages(hyphenated query) len = %d, want 1", len(results))
 	}
@@ -1237,17 +1036,13 @@ func TestStoreRecalcDecayScores(t *testing.T) {
 	}
 
 	updated, err := store.RecalcDecayScores(ctx, "jarvis", 0)
-	if err != nil {
-		t.Fatalf("RecalcDecayScores(jarvis) error = %v", err)
-	}
+	must.NoErr(t, err, "RecalcDecayScores(jarvis) error")
 	if updated != 2 {
 		t.Fatalf("RecalcDecayScores(jarvis) updated = %d, want 2", updated)
 	}
 
 	veryOldGot, err := store.GetFragment(ctx, "jarvis", "decay/very-old")
-	if err != nil {
-		t.Fatalf("GetFragment(very-old) error = %v", err)
-	}
+	must.NoErr(t, err, "GetFragment(very-old) error")
 	if veryOldGot == nil {
 		t.Fatal("GetFragment(very-old) returned nil")
 	}
@@ -1256,9 +1051,7 @@ func TestStoreRecalcDecayScores(t *testing.T) {
 	}
 
 	recentGot, err := store.GetFragment(ctx, "jarvis", "decay/recent")
-	if err != nil {
-		t.Fatalf("GetFragment(recent) error = %v", err)
-	}
+	must.NoErr(t, err, "GetFragment(recent) error")
 	if recentGot == nil {
 		t.Fatal("GetFragment(recent) returned nil")
 	}
@@ -1276,9 +1069,7 @@ func TestStoreRecalcDecayScores(t *testing.T) {
 	}
 
 	pinnedGot, err := store.GetFragment(ctx, "jarvis", "decay/pinned")
-	if err != nil {
-		t.Fatalf("GetFragment(pinned) error = %v", err)
-	}
+	must.NoErr(t, err, "GetFragment(pinned) error")
 	if pinnedGot == nil {
 		t.Fatal("GetFragment(pinned) returned nil")
 	}
@@ -1287,9 +1078,7 @@ func TestStoreRecalcDecayScores(t *testing.T) {
 	}
 
 	otherGot, err := store.GetFragment(ctx, "reviewer", "decay/other")
-	if err != nil {
-		t.Fatalf("GetFragment(other) error = %v", err)
-	}
+	must.NoErr(t, err, "GetFragment(other) error")
 	if otherGot == nil {
 		t.Fatal("GetFragment(other) returned nil")
 	}
@@ -1298,17 +1087,13 @@ func TestStoreRecalcDecayScores(t *testing.T) {
 	}
 
 	updatedAll, err := store.RecalcDecayScores(ctx, "", 30.0)
-	if err != nil {
-		t.Fatalf("RecalcDecayScores(all) error = %v", err)
-	}
+	must.NoErr(t, err, "RecalcDecayScores(all) error")
 	if updatedAll != 3 {
 		t.Fatalf("RecalcDecayScores(all) updated = %d, want 3 non-pinned fragments", updatedAll)
 	}
 
 	otherGot, err = store.GetFragment(ctx, "reviewer", "decay/other")
-	if err != nil {
-		t.Fatalf("GetFragment(other after global recalc) error = %v", err)
-	}
+	must.NoErr(t, err, "GetFragment(other after global recalc) error")
 	if otherGot == nil {
 		t.Fatal("GetFragment(other after global recalc) returned nil")
 	}
@@ -1347,9 +1132,7 @@ func TestStorePreviewDecayScoresDoesNotMutate(t *testing.T) {
 	}
 
 	previews, err := store.PreviewDecayScores(ctx, "jarvis", 30.0, 10)
-	if err != nil {
-		t.Fatalf("PreviewDecayScores() error = %v", err)
-	}
+	must.NoErr(t, err, "PreviewDecayScores() error")
 	if len(previews) != 1 {
 		t.Fatalf("PreviewDecayScores() len = %d, want 1 non-pinned fragment", len(previews))
 	}
@@ -1361,9 +1144,7 @@ func TestStorePreviewDecayScoresDoesNotMutate(t *testing.T) {
 	}
 
 	got, err := store.GetFragment(ctx, "jarvis", "decay/preview-only")
-	if err != nil {
-		t.Fatalf("GetFragment(preview-only) error = %v", err)
-	}
+	must.NoErr(t, err, "GetFragment(preview-only) error")
 	if got == nil {
 		t.Fatal("GetFragment(preview-only) returned nil")
 	}
@@ -1372,9 +1153,7 @@ func TestStorePreviewDecayScoresDoesNotMutate(t *testing.T) {
 	}
 
 	count, err := store.CountDecayCandidates(ctx, "jarvis", 30.0, DefaultDecayGCThreshold)
-	if err != nil {
-		t.Fatalf("CountDecayCandidates() error = %v", err)
-	}
+	must.NoErr(t, err, "CountDecayCandidates() error")
 	if count != 1 {
 		t.Fatalf("CountDecayCandidates() = %d, want 1", count)
 	}
@@ -1422,82 +1201,60 @@ func TestStoreCountGCCandidatesAndGCFragments(t *testing.T) {
 		}
 	}
 
-	if err := store.UpsertEmbedding(ctx, stale.ID, "gemini", "gemini-embedding-001", 2, []float64{0.1, 0.2}); err != nil {
-		t.Fatalf("UpsertEmbedding(stale) error = %v", err)
-	}
+	must.NoErr(t, store.UpsertEmbedding(ctx, stale.ID, "gemini", "gemini-embedding-001", 2, []float64{0.1, 0.2}), "UpsertEmbedding(stale) error")
 
-	if _, err := store.RecalcDecayScores(ctx, "", 30.0); err != nil {
-		t.Fatalf("RecalcDecayScores(all) error = %v", err)
-	}
+	must.NoErr(t, must.ErrOf(store.RecalcDecayScores(ctx, "", 30.0)), "RecalcDecayScores(all) error")
 
 	countJarvis, err := store.CountGCCandidates(ctx, "jarvis")
-	if err != nil {
-		t.Fatalf("CountGCCandidates(jarvis) error = %v", err)
-	}
+	must.NoErr(t, err, "CountGCCandidates(jarvis) error")
 	if countJarvis != 1 {
 		t.Fatalf("CountGCCandidates(jarvis) = %d, want 1", countJarvis)
 	}
 
 	countAll, err := store.CountGCCandidates(ctx, "")
-	if err != nil {
-		t.Fatalf("CountGCCandidates(all) error = %v", err)
-	}
+	must.NoErr(t, err, "CountGCCandidates(all) error")
 	if countAll != 2 {
 		t.Fatalf("CountGCCandidates(all) = %d, want 2", countAll)
 	}
 
 	removed, err := store.GCFragments(ctx, "jarvis")
-	if err != nil {
-		t.Fatalf("GCFragments(jarvis) error = %v", err)
-	}
+	must.NoErr(t, err, "GCFragments(jarvis) error")
 	if removed != 1 {
 		t.Fatalf("GCFragments(jarvis) removed = %d, want 1", removed)
 	}
 
 	staleGot, err := store.GetFragment(ctx, "jarvis", "gc/stale")
-	if err != nil {
-		t.Fatalf("GetFragment(gc/stale) error = %v", err)
-	}
+	must.NoErr(t, err, "GetFragment(gc/stale) error")
 	if staleGot != nil {
 		t.Fatalf("stale fragment still exists after gc: %#v", staleGot)
 	}
 
 	emb, err := store.GetEmbedding(ctx, stale.ID, "gemini", "gemini-embedding-001")
-	if err != nil {
-		t.Fatalf("GetEmbedding(stale after gc) error = %v", err)
-	}
+	must.NoErr(t, err, "GetEmbedding(stale after gc) error")
 	if emb != nil {
 		t.Fatalf("embedding for stale fragment should be deleted via cascade, got %v", emb)
 	}
 
 	searchResults, err := store.SearchFragments(ctx, "gcstalealpha", 10, "jarvis")
-	if err != nil {
-		t.Fatalf("SearchFragments(after gc) error = %v", err)
-	}
+	must.NoErr(t, err, "SearchFragments(after gc) error")
 	if len(searchResults) != 0 {
 		t.Fatalf("SearchFragments(after gc) returned %d rows, want 0", len(searchResults))
 	}
 
 	countJarvis, err = store.CountGCCandidates(ctx, "jarvis")
-	if err != nil {
-		t.Fatalf("CountGCCandidates(jarvis after gc) error = %v", err)
-	}
+	must.NoErr(t, err, "CountGCCandidates(jarvis after gc) error")
 	if countJarvis != 0 {
 		t.Fatalf("CountGCCandidates(jarvis after gc) = %d, want 0", countJarvis)
 	}
 
 	removedAll, err := store.GCFragments(ctx, "")
-	if err != nil {
-		t.Fatalf("GCFragments(all) error = %v", err)
-	}
+	must.NoErr(t, err, "GCFragments(all) error")
 	if removedAll != 1 {
 		t.Fatalf("GCFragments(all) removed = %d, want 1", removedAll)
 	}
 
 	countAll, err = store.CountGCCandidates(ctx, "")
-	if err != nil {
-		t.Fatalf("CountGCCandidates(all after gc) error = %v", err)
-	}
+	must.NoErr(t, err, "CountGCCandidates(all after gc) error")
 	if countAll != 0 {
 		t.Fatalf("CountGCCandidates(all after gc) = %d, want 0", countAll)
 	}
@@ -1510,28 +1267,22 @@ func TestLastMinedByAgent(t *testing.T) {
 
 	// Nothing mined yet — should return empty map.
 	m, err := store.LastMinedByAgent(ctx)
-	if err != nil {
-		t.Fatalf("LastMinedByAgent (empty) error = %v", err)
-	}
+	must.NoErr(t, err, "LastMinedByAgent (empty) error")
 	if len(m) != 0 {
 		t.Fatalf("LastMinedByAgent (empty) = %v, want empty map", m)
 	}
 
 	// Insert a row via UpsertState (stores RFC3339 via modernc driver).
 	ref := time.Date(2026, 2, 22, 5, 0, 0, 0, time.UTC)
-	if err := store.UpsertState(ctx, &MiningState{
+	must.NoErr(t, store.UpsertState(ctx, &MiningState{
 		SessionID:       "sess-rfc3339",
 		Agent:           "jarvis",
 		LastMinedOffset: 10,
 		MinedAt:         ref,
-	}); err != nil {
-		t.Fatalf("UpsertState error = %v", err)
-	}
+	}), "UpsertState error")
 
 	m, err = store.LastMinedByAgent(ctx)
-	if err != nil {
-		t.Fatalf("LastMinedByAgent (after upsert) error = %v", err)
-	}
+	must.NoErr(t, err, "LastMinedByAgent (after upsert) error")
 	got, ok := m["jarvis"]
 	if !ok {
 		t.Fatal("LastMinedByAgent: missing 'jarvis' key")
@@ -1546,14 +1297,10 @@ func TestLastMinedByAgent(t *testing.T) {
 	_, err = store.db.ExecContext(ctx, `
 		INSERT INTO memory_mining_state(session_id, agent, last_mined_offset, mined_at)
 		VALUES('sess-legacy', 'legacy-agent', 5, ?)`, legacyStr)
-	if err != nil {
-		t.Fatalf("insert legacy row: %v", err)
-	}
+	must.NoErr(t, err, "insert legacy row")
 
 	m, err = store.LastMinedByAgent(ctx)
-	if err != nil {
-		t.Fatalf("LastMinedByAgent (with legacy row) error = %v", err)
-	}
+	must.NoErr(t, err, "LastMinedByAgent (with legacy row) error")
 	if _, ok := m["legacy-agent"]; !ok {
 		t.Fatal("LastMinedByAgent: missing 'legacy-agent' key")
 	}
@@ -1744,9 +1491,7 @@ func seedListFragmentPathBenchmark(b *testing.B, store *Store, count int) {
 func newTestStore(t testing.TB) *Store {
 	t.Helper()
 	store, err := NewStore(Config{Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewStore() error = %v", err)
-	}
+	must.NoErr(t, err, "NewStore() error")
 	return store
 }
 
@@ -1765,17 +1510,13 @@ func TestInsightCRUD(t *testing.T) {
 		TriggerDesc:    "writing a blog post or public article",
 		Confidence:     0.9,
 	}
-	if err := store.CreateInsight(ctx, ins); err != nil {
-		t.Fatalf("CreateInsight: %v", err)
-	}
+	must.NoErr(t, store.CreateInsight(ctx, ins), "CreateInsight")
 	if ins.ID == 0 {
 		t.Fatal("expected non-zero ID after CreateInsight")
 	}
 
 	got, err := store.GetInsightByID(ctx, ins.ID)
-	if err != nil {
-		t.Fatalf("GetInsightByID: %v", err)
-	}
+	must.NoErr(t, err, "GetInsightByID")
 	if got.Content != ins.Content {
 		t.Errorf("content = %q, want %q", got.Content, ins.Content)
 	}
@@ -1787,9 +1528,7 @@ func TestInsightCRUD(t *testing.T) {
 	}
 
 	// Update content + compact together.
-	if err := store.UpdateInsight(ctx, ins.ID, "Never mention private service names in public posts.", "No internal tool names in public posts."); err != nil {
-		t.Fatalf("UpdateInsight: %v", err)
-	}
+	must.NoErr(t, store.UpdateInsight(ctx, ins.ID, "Never mention private service names in public posts.", "No internal tool names in public posts."), "UpdateInsight")
 	got2, _ := store.GetInsightByID(ctx, ins.ID)
 	if got2.Content != "Never mention private service names in public posts." {
 		t.Errorf("after update, content = %q", got2.Content)
@@ -1799,9 +1538,7 @@ func TestInsightCRUD(t *testing.T) {
 	}
 
 	// Update content only — compact should be preserved.
-	if err := store.UpdateInsight(ctx, ins.ID, "Keep internal tool names out of published writing.", ""); err != nil {
-		t.Fatalf("UpdateInsight preserve compact: %v", err)
-	}
+	must.NoErr(t, store.UpdateInsight(ctx, ins.ID, "Keep internal tool names out of published writing.", ""), "UpdateInsight preserve compact")
 	got3u, _ := store.GetInsightByID(ctx, ins.ID)
 	if got3u.CompactContent != "No internal tool names in public posts." {
 		t.Errorf("compact should be preserved when empty passed: %q", got3u.CompactContent)
@@ -1809,16 +1546,12 @@ func TestInsightCRUD(t *testing.T) {
 
 	// Delete
 	deleted, err := store.DeleteInsight(ctx, ins.ID)
-	if err != nil {
-		t.Fatalf("DeleteInsight: %v", err)
-	}
+	must.NoErr(t, err, "DeleteInsight")
 	if !deleted {
 		t.Error("DeleteInsight returned false")
 	}
 	got3, err := store.GetInsightByID(ctx, ins.ID)
-	if err != nil {
-		t.Fatalf("GetInsightByID after delete: %v", err)
-	}
+	must.NoErr(t, err, "GetInsightByID after delete")
 	if got3 != nil {
 		t.Error("expected nil after delete")
 	}
@@ -1846,17 +1579,13 @@ func TestInsightListAndSearch(t *testing.T) {
 	}
 
 	list, err := store.ListInsights(ctx, "jarvis", 10)
-	if err != nil {
-		t.Fatalf("ListInsights: %v", err)
-	}
+	must.NoErr(t, err, "ListInsights")
 	if len(list) != 3 {
 		t.Errorf("len(list) = %d, want 3", len(list))
 	}
 
 	results, err := store.SearchInsights(ctx, "jarvis", "private tool names blog", 5)
-	if err != nil {
-		t.Fatalf("SearchInsights: %v", err)
-	}
+	must.NoErr(t, err, "SearchInsights")
 	if len(results) == 0 {
 		t.Error("SearchInsights returned nothing for relevant query")
 	}
@@ -1877,13 +1606,9 @@ func TestInsightReinforce(t *testing.T) {
 		Category:   "communication-style",
 		Confidence: 0.5,
 	}
-	if err := store.CreateInsight(ctx, ins); err != nil {
-		t.Fatalf("CreateInsight: %v", err)
-	}
+	must.NoErr(t, store.CreateInsight(ctx, ins), "CreateInsight")
 
-	if err := store.ReinforceInsight(ctx, ins.ID); err != nil {
-		t.Fatalf("ReinforceInsight: %v", err)
-	}
+	must.NoErr(t, store.ReinforceInsight(ctx, ins.ID), "ReinforceInsight")
 
 	got, _ := store.GetInsightByID(ctx, ins.ID)
 	if got.Confidence <= 0.5 {
@@ -1907,23 +1632,17 @@ func TestInsightDecayAndGC(t *testing.T) {
 		Category:   "workflow",
 		Confidence: 0.8,
 	}
-	if err := store.CreateInsight(ctx, ins); err != nil {
-		t.Fatalf("CreateInsight: %v", err)
-	}
+	must.NoErr(t, store.CreateInsight(ctx, ins), "CreateInsight")
 	// Manually backdate to simulate staleness.
 	old := time.Now().Add(-60 * 24 * time.Hour)
-	if _, err := store.db.ExecContext(ctx,
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx,
 		`UPDATE memory_insights SET last_reinforced = ? WHERE id = ?`,
 		old.Format(time.RFC3339), ins.ID,
-	); err != nil {
-		t.Fatalf("backdate: %v", err)
-	}
+	)), "backdate")
 
 	// Decay with 30-day half-life: after 60 days the confidence should halve twice.
 	n, err := store.DecayInsights(ctx, "jarvis", 30.0)
-	if err != nil {
-		t.Fatalf("DecayInsights: %v", err)
-	}
+	must.NoErr(t, err, "DecayInsights")
 	if n == 0 {
 		t.Fatal("DecayInsights updated 0 rows — expected at least 1")
 	}
@@ -1940,15 +1659,11 @@ func TestInsightDecayAndGC(t *testing.T) {
 		Category:   "workflow",
 		Confidence: 0.85,
 	}
-	if err := store.CreateInsight(ctx, fresh); err != nil {
-		t.Fatalf("CreateInsight fresh: %v", err)
-	}
+	must.NoErr(t, store.CreateInsight(ctx, fresh), "CreateInsight fresh")
 
 	// GC with threshold 0.3 — should remove the decayed insight (~0.2) but keep the fresh one.
 	deleted, err := store.GCInsights(ctx, "jarvis", 0.3)
-	if err != nil {
-		t.Fatalf("GCInsights: %v", err)
-	}
+	must.NoErr(t, err, "GCInsights")
 	if deleted != 1 {
 		t.Errorf("GCInsights deleted %d rows, want 1", deleted)
 	}
@@ -1965,25 +1680,21 @@ func TestInsightExpand(t *testing.T) {
 	defer store.Close()
 
 	// Insight with both full and compact forms.
-	if err := store.CreateInsight(ctx, &Insight{
+	must.NoErr(t, store.CreateInsight(ctx, &Insight{
 		Agent:          "jarvis",
 		Content:        "When writing public content, use generic stand-ins for private tools.",
 		CompactContent: "Use generic names in public writing.",
 		Category:       "anti-pattern",
 		Confidence:     0.9,
-	}); err != nil {
-		t.Fatalf("CreateInsight with compact: %v", err)
-	}
+	}), "CreateInsight with compact")
 
 	// Insight without compact — should fall back to full content.
-	if err := store.CreateInsight(ctx, &Insight{
+	must.NoErr(t, store.CreateInsight(ctx, &Insight{
 		Agent:      "jarvis",
 		Content:    "Always confirm before overwriting existing files.",
 		Category:   "workflow",
 		Confidence: 0.8,
-	}); err != nil {
-		t.Fatalf("CreateInsight no compact: %v", err)
-	}
+	}), "CreateInsight no compact")
 
 	// High-confidence operational/factual insights should remain searchable in
 	// the bank but not burn always-on system prompt budget.
@@ -2006,9 +1717,7 @@ func TestInsightExpand(t *testing.T) {
 	}
 
 	out, err := store.ExpandInsights(ctx, "jarvis", "any", 500)
-	if err != nil {
-		t.Fatalf("ExpandInsights: %v", err)
-	}
+	must.NoErr(t, err, "ExpandInsights")
 	if out == "" {
 		t.Fatal("ExpandInsights returned empty string")
 	}
@@ -2036,9 +1745,7 @@ func TestInsightExpand(t *testing.T) {
 
 	// Empty bank for a different agent should return empty.
 	out2, err := store.ExpandInsights(ctx, "other-agent", "any query", 500)
-	if err != nil {
-		t.Fatalf("ExpandInsights other-agent: %v", err)
-	}
+	must.NoErr(t, err, "ExpandInsights other-agent")
 	if out2 != "" {
 		t.Errorf("expected empty for unknown agent, got: %q", out2)
 	}
@@ -2054,30 +1761,22 @@ func TestInsightMiningState(t *testing.T) {
 
 	// Initially unmined.
 	ts, err := store.InsightMinedAt(ctx, sid)
-	if err != nil {
-		t.Fatalf("InsightMinedAt: %v", err)
-	}
+	must.NoErr(t, err, "InsightMinedAt")
 	if !ts.IsZero() {
 		t.Errorf("expected zero time for unmined session, got %v", ts)
 	}
 
 	// Mark mined.
-	if err := store.MarkInsightMined(ctx, sid, agent); err != nil {
-		t.Fatalf("MarkInsightMined: %v", err)
-	}
+	must.NoErr(t, store.MarkInsightMined(ctx, sid, agent), "MarkInsightMined")
 
 	ts2, err := store.InsightMinedAt(ctx, sid)
-	if err != nil {
-		t.Fatalf("InsightMinedAt after mark: %v", err)
-	}
+	must.NoErr(t, err, "InsightMinedAt after mark")
 	if ts2.IsZero() {
 		t.Error("expected non-zero time after MarkInsightMined")
 	}
 
 	// Idempotent: marking again updates mined_at but doesn't error.
-	if err := store.MarkInsightMined(ctx, sid, agent); err != nil {
-		t.Fatalf("MarkInsightMined second call: %v", err)
-	}
+	must.NoErr(t, store.MarkInsightMined(ctx, sid, agent), "MarkInsightMined second call")
 	ts3, _ := store.InsightMinedAt(ctx, sid)
 	if ts3.IsZero() {
 		t.Error("expected non-zero time after second MarkInsightMined")

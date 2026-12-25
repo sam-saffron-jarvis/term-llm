@@ -10,7 +10,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+func (s *Service) nativeUsageSources() []nativeUsageSource {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.nativeUsageSourcesLocked()
+}
 
 type nativeUsageTestTransport func(*http.Request) (*http.Response, error)
 
@@ -27,18 +35,12 @@ func usageTestAccount(t *testing.T, s *Service, kind, name, access string) accou
 	if p := nativeProviderForKind(kind); p != nil {
 		a = newNativeAccount(name, kind)
 		f, err := s.nativeForwarder(p)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		err = sealNativeAccount(f.ca.vaultKey, &a, claudeVaultReply{AccessToken: access, RefreshToken: "refresh-" + access,
 			ExpiresIn: 3600, Scope: "user:profile user:inference"}, "fixture-secret")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
-	if err := s.store.replaceAccount(context.Background(), a, 0); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.replaceAccount(context.Background(), a, 0))
 	return a
 }
 
@@ -195,9 +197,7 @@ func TestNativeUsageRefreshesSharedVaultWithoutCaller(t *testing.T) {
 	s := testService(t)
 	a := usageTestAccount(t, s, "claude-bin", "shared-slot", "old-shared-bearer")
 	a.ExpiresAt = time.Now().Add(-time.Minute).Unix()
-	if err := s.store.replaceAccount(context.Background(), a, a.Generation); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.replaceAccount(context.Background(), a, a.Generation))
 	configure(t, s, Config{Routes: []Route{usageTestRoute("shared-claude", "https://"+claudeAPIHost, a.Name, "")}}, nil)
 	source := s.nativeUsageSources()[0]
 	var calls []string
@@ -240,12 +240,8 @@ func TestNativeUsageAgyStopsAfterAccountReplacement(t *testing.T) {
 		next := a
 		next.identityVersion++
 		next.Generation++
-		if err := sealNativeAccount(s.agyNative.ca.vaultKey, &next, claudeVaultReply{AccessToken: "new-agy-access", RefreshToken: "new-agy-refresh", ExpiresIn: 3600}, "fixture-secret"); err != nil {
-			t.Fatal(err)
-		}
-		if err := s.store.replaceAccount(r.Context(), next, a.Generation); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, sealNativeAccount(s.agyNative.ca.vaultKey, &next, claudeVaultReply{AccessToken: "new-agy-access", RefreshToken: "new-agy-refresh", ExpiresIn: 3600}, "fixture-secret"))
+		must.NoErr(t, s.store.replaceAccount(r.Context(), next, a.Generation))
 		return nativeUsageFixture(http.StatusOK, `{"cloudaicompanionProject":"stale-project"}`), nil
 	}))
 	if _, err := source.Fetch(context.Background()); !errors.Is(err, errNativeUsageChanged) || calls != 1 {
@@ -271,9 +267,7 @@ func TestNativeUsageUnauthorizedPreservesInferenceToken(t *testing.T) {
 			a := usageTestAccount(t, s, tc.kind, "slot", token)
 			configure(t, s, Config{Routes: []Route{usageTestRoute("usage", tc.root, a.Name, "")}}, nil)
 			before, err := s.store.account(a.Name)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var rejected bool
 			s.transport.RegisterProtocol("https", nativeUsageTestTransport(func(r *http.Request) (*http.Response, error) {
 				if rejected || r.Header.Get("Authorization") != "Bearer "+token {
@@ -298,9 +292,7 @@ func TestNativeUsageUnauthorizedPreservesInferenceToken(t *testing.T) {
 			var access string
 			if p := nativeProviderForKind(tc.kind); p != nil {
 				f, e := s.nativeForwarder(p)
-				if e != nil {
-					t.Fatal(e)
-				}
+				must.NoErr(t, e)
 				_, access, err = s.boundNativeAccess(ctx, f.ca.vaultKey, a.Name, 0, func(record accountRecord) bool { return nativeUsageIdentity(record) == nativeUsageIdentity(before) }, func() bool { return true })
 			} else {
 				account, e := s.ensureAccount(ctx, a.Name, 0)

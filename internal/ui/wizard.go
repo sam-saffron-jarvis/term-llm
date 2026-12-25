@@ -58,11 +58,6 @@ var wizardBinaryProbes = map[string]func() bool{
 	"vibe-bin":   isVibeBinaryAvailable,
 }
 
-// isAnthropicAvailable checks if an Anthropic API key is available
-func isAnthropicAvailable() bool {
-	return os.Getenv("ANTHROPIC_API_KEY") != ""
-}
-
 // isClaudeBinaryAvailable checks if the claude CLI is in PATH
 func isClaudeBinaryAvailable() bool {
 	_, err := exec.LookPath("claude")

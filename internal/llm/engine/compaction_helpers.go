@@ -311,14 +311,6 @@ func firstNonEmptyLine(text string) string {
 	return ""
 }
 
-func appendRawLimited(b *strings.Builder, text string, maxChars int) {
-	remaining := maxChars - runeLen(b.String())
-	if remaining <= 0 {
-		return
-	}
-	b.WriteString(excerpt.Truncate(text, remaining))
-}
-
 func runeLen(s string) int { return len([]rune(s)) }
 
 // buildHelperRequestMessages constructs a bounded one-shot helper request. The

@@ -7,6 +7,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestReviewerUsesDefaultSampling(t *testing.T) {
@@ -42,9 +43,7 @@ func TestReviewerReportsProviderUsage(t *testing.T) {
 	reviewer := &Reviewer{Provider: provider, Model: "guardian-model", Policy: "policy"}
 
 	decision, err := reviewer.Review(context.Background(), Request{Command: "echo ok"})
-	if err != nil {
-		t.Fatalf("Review: %v", err)
-	}
+	must.NoErr(t, err, "Review")
 	if decision.Model != "guardian-model" || decision.Usage.InputTokens != 101 || decision.Usage.OutputTokens != 12 || decision.Usage.CachedInputTokens != 80 || decision.Usage.CacheWriteTokens != 7 {
 		t.Fatalf("decision usage = %+v, model = %q", decision.Usage, decision.Model)
 	}
@@ -186,9 +185,7 @@ func TestBuildPromptDeltaUsesTranscriptOffset(t *testing.T) {
 
 func TestParseDecisionStrictOutcome(t *testing.T) {
 	decision, err := ParseDecision(`{"risk_level":"low","user_authorization":"high","outcome":"allow","rationale":"requested"}`)
-	if err != nil {
-		t.Fatalf("ParseDecision allow error: %v", err)
-	}
+	must.NoErr(t, err, "ParseDecision allow error")
 	if !decision.Allowed() {
 		t.Fatal("expected allow decision")
 	}
@@ -289,12 +286,8 @@ func TestReviewerManagedProviderUsesFullThenDeltaTurns(t *testing.T) {
 		AddTextResponse(`{"risk_level":"low","user_authorization":"high","outcome":"allow","rationale":"ok"}`)
 	reviewer := &Reviewer{Provider: provider, Model: "mock", Policy: "policy"}
 
-	if _, err := reviewer.Review(context.Background(), Request{Command: "echo one", Transcript: []TranscriptEntry{{Role: "user", Text: "old intent"}}}); err != nil {
-		t.Fatalf("first Review: %v", err)
-	}
-	if _, err := reviewer.Review(context.Background(), Request{Command: "echo two", Transcript: []TranscriptEntry{{Role: "user", Text: "old intent"}, {Role: "tool", Text: "new evidence"}}}); err != nil {
-		t.Fatalf("second Review: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(reviewer.Review(context.Background(), Request{Command: "echo one", Transcript: []TranscriptEntry{{Role: "user", Text: "old intent"}}})), "first Review")
+	must.NoErr(t, must.ErrOf(reviewer.Review(context.Background(), Request{Command: "echo two", Transcript: []TranscriptEntry{{Role: "user", Text: "old intent"}, {Role: "tool", Text: "new evidence"}}})), "second Review")
 	if len(provider.Requests) != 2 {
 		t.Fatalf("requests = %d, want 2", len(provider.Requests))
 	}
@@ -325,12 +318,8 @@ func TestReviewerStatelessProviderKeepsAppendOnlyHistory(t *testing.T) {
 		AddTextResponse(`{"risk_level":"low","user_authorization":"high","outcome":"allow","rationale":"ok"}`)
 	reviewer := &Reviewer{Provider: provider, Model: "mock", Policy: "policy"}
 
-	if _, err := reviewer.Review(context.Background(), Request{Command: "echo one", Transcript: []TranscriptEntry{{Role: "user", Text: "old intent"}}}); err != nil {
-		t.Fatalf("first Review: %v", err)
-	}
-	if _, err := reviewer.Review(context.Background(), Request{Command: "echo two", Transcript: []TranscriptEntry{{Role: "user", Text: "old intent"}, {Role: "tool", Text: "new evidence"}}}); err != nil {
-		t.Fatalf("second Review: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(reviewer.Review(context.Background(), Request{Command: "echo one", Transcript: []TranscriptEntry{{Role: "user", Text: "old intent"}}})), "first Review")
+	must.NoErr(t, must.ErrOf(reviewer.Review(context.Background(), Request{Command: "echo two", Transcript: []TranscriptEntry{{Role: "user", Text: "old intent"}, {Role: "tool", Text: "new evidence"}}})), "second Review")
 	if len(provider.Requests) != 2 {
 		t.Fatalf("requests = %d, want 2", len(provider.Requests))
 	}
@@ -353,12 +342,8 @@ func TestReviewerTranscriptShrinkResetsToFull(t *testing.T) {
 		AddTextResponse(`{"risk_level":"low","user_authorization":"high","outcome":"allow","rationale":"ok"}`)
 	reviewer := &Reviewer{Provider: provider, Model: "mock", Policy: "policy"}
 
-	if _, err := reviewer.Review(context.Background(), Request{Command: "echo one", Transcript: []TranscriptEntry{{Role: "user", Text: "one"}, {Role: "assistant", Text: "two"}}}); err != nil {
-		t.Fatalf("first Review: %v", err)
-	}
-	if _, err := reviewer.Review(context.Background(), Request{Command: "echo reset", Transcript: []TranscriptEntry{{Role: "user", Text: "fresh"}}}); err != nil {
-		t.Fatalf("second Review: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(reviewer.Review(context.Background(), Request{Command: "echo one", Transcript: []TranscriptEntry{{Role: "user", Text: "one"}, {Role: "assistant", Text: "two"}}})), "first Review")
+	must.NoErr(t, must.ErrOf(reviewer.Review(context.Background(), Request{Command: "echo reset", Transcript: []TranscriptEntry{{Role: "user", Text: "fresh"}}})), "second Review")
 	prompt := messageText(provider.Requests[1].Messages[len(provider.Requests[1].Messages)-1])
 	if !strings.Contains(prompt, ">>> TRANSCRIPT START") || strings.Contains(prompt, ">>> TRANSCRIPT DELTA START") {
 		t.Fatalf("shrink should reset to full prompt:\n%s", prompt)
@@ -392,12 +377,8 @@ func TestReviewerChangedHistoryResetsToFull(t *testing.T) {
 				AddTextResponse(`{"risk_level":"low","user_authorization":"high","outcome":"allow","rationale":"ok"}`).
 				AddTextResponse(`{"risk_level":"low","user_authorization":"high","outcome":"allow","rationale":"ok"}`)
 			reviewer := &Reviewer{Provider: provider, Model: "mock", Policy: "policy"}
-			if _, err := reviewer.Review(context.Background(), tc.first); err != nil {
-				t.Fatalf("first Review: %v", err)
-			}
-			if _, err := reviewer.Review(context.Background(), tc.second); err != nil {
-				t.Fatalf("second Review: %v", err)
-			}
+			must.NoErr(t, must.ErrOf(reviewer.Review(context.Background(), tc.first)), "first Review")
+			must.NoErr(t, must.ErrOf(reviewer.Review(context.Background(), tc.second)), "second Review")
 			prompt := messageText(provider.Requests[1].Messages[len(provider.Requests[1].Messages)-1])
 			if !strings.Contains(prompt, ">>> TRANSCRIPT START") || strings.Contains(prompt, ">>> TRANSCRIPT DELTA START") {
 				t.Fatalf("changed history should reset to full prompt:\n%s", prompt)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/oauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRefreshChatGPTCredentialsAdoptsRotatedCredentials(t *testing.T) {
@@ -23,18 +24,12 @@ func TestRefreshChatGPTCredentialsAdoptsRotatedCredentials(t *testing.T) {
 		ExpiresAt:    time.Now().Add(-time.Hour).Unix(),
 		AccountID:    "account",
 	}
-	if err := SaveChatGPTCredentials(initial); err != nil {
-		t.Fatalf("save initial credentials: %v", err)
-	}
+	must.NoErr(t, SaveChatGPTCredentials(initial), "save initial credentials")
 
 	first, err := GetChatGPTCredentials()
-	if err != nil {
-		t.Fatalf("load first credentials: %v", err)
-	}
+	must.NoErr(t, err, "load first credentials")
 	second, err := GetChatGPTCredentials()
-	if err != nil {
-		t.Fatalf("load second credentials: %v", err)
-	}
+	must.NoErr(t, err, "load second credentials")
 
 	oldRefresh := refreshChatGPTToken
 	t.Cleanup(func() { refreshChatGPTToken = oldRefresh })
@@ -48,12 +43,8 @@ func TestRefreshChatGPTCredentialsAdoptsRotatedCredentials(t *testing.T) {
 		}, nil
 	}
 
-	if err := RefreshChatGPTCredentials(first); err != nil {
-		t.Fatalf("refresh first credentials: %v", err)
-	}
-	if err := RefreshChatGPTCredentials(second); err != nil {
-		t.Fatalf("refresh stale second credentials: %v", err)
-	}
+	must.NoErr(t, RefreshChatGPTCredentials(first), "refresh first credentials")
+	must.NoErr(t, RefreshChatGPTCredentials(second), "refresh stale second credentials")
 
 	if len(refreshTokens) != 1 || refreshTokens[0] != "old-refresh" {
 		t.Fatalf("refresh calls = %v, want one exchange of old-refresh", refreshTokens)
@@ -62,9 +53,7 @@ func TestRefreshChatGPTCredentialsAdoptsRotatedCredentials(t *testing.T) {
 		t.Fatalf("stale credentials were not updated from disk: %+v", second)
 	}
 	stored, err := GetChatGPTCredentials()
-	if err != nil {
-		t.Fatalf("load stored credentials: %v", err)
-	}
+	must.NoErr(t, err, "load stored credentials")
 	if stored.AccessToken != "new-access" || stored.RefreshToken != "new-refresh" {
 		t.Fatalf("stored credentials = %+v, want rotated credentials", stored)
 	}
@@ -77,24 +66,18 @@ func TestClearChatGPTCredentialsIfRefreshTokenPreservesNewerCredentials(t *testi
 		RefreshToken: "new-refresh",
 		ExpiresAt:    time.Now().Add(time.Hour).Unix(),
 	}
-	if err := SaveChatGPTCredentials(newer); err != nil {
-		t.Fatalf("save credentials: %v", err)
-	}
+	must.NoErr(t, SaveChatGPTCredentials(newer), "save credentials")
 
-	if err := ClearChatGPTCredentialsIfRefreshToken("stale-refresh"); err != nil {
-		t.Fatalf("conditionally clear stale token: %v", err)
-	}
+	credPath, err := getChatGPTCredentialsPath()
+	must.NoErr(t, err, "get credentials path")
+	must.NoErr(t, clearChatGPTCredentialsIfRefreshTokenAtPath(credPath, "stale-refresh"), "conditionally clear stale token")
 	stored, err := GetChatGPTCredentials()
-	if err != nil {
-		t.Fatalf("newer credentials were removed: %v", err)
-	}
+	must.NoErr(t, err, "newer credentials were removed")
 	if stored.RefreshToken != "new-refresh" {
 		t.Fatalf("stored refresh token = %q, want new-refresh", stored.RefreshToken)
 	}
 
-	if err := ClearChatGPTCredentialsIfRefreshToken("new-refresh"); err != nil {
-		t.Fatalf("conditionally clear current token: %v", err)
-	}
+	must.NoErr(t, clearChatGPTCredentialsIfRefreshTokenAtPath(credPath, "new-refresh"), "conditionally clear current token")
 	if ChatGPTCredentialsExist() {
 		t.Fatal("matching credentials were not removed")
 	}
@@ -114,9 +97,7 @@ func TestChatGPTCredentialsLockSerializesProcesses(t *testing.T) {
 	acquired := filepath.Join(stateDir, "acquired")
 
 	holder := chatGPTLockHelperCommand(configDir, "hold", ready, release, "")
-	if err := holder.Start(); err != nil {
-		t.Fatalf("start lock holder: %v", err)
-	}
+	must.NoErr(t, holder.Start(), "start lock holder")
 	t.Cleanup(func() {
 		_ = os.WriteFile(release, nil, 0o600)
 		if holder.Process != nil {
@@ -126,9 +107,7 @@ func TestChatGPTCredentialsLockSerializesProcesses(t *testing.T) {
 	waitForTestFile(t, ready)
 
 	contender := chatGPTLockHelperCommand(configDir, "acquire", attempting, "", acquired)
-	if err := contender.Start(); err != nil {
-		t.Fatalf("start lock contender: %v", err)
-	}
+	must.NoErr(t, contender.Start(), "start lock contender")
 	t.Cleanup(func() {
 		if contender.Process != nil {
 			_ = contender.Process.Kill()
@@ -143,15 +122,9 @@ func TestChatGPTCredentialsLockSerializesProcesses(t *testing.T) {
 		t.Fatalf("stat contender state: %v", err)
 	}
 
-	if err := os.WriteFile(release, nil, 0o600); err != nil {
-		t.Fatalf("release lock holder: %v", err)
-	}
-	if err := holder.Wait(); err != nil {
-		t.Fatalf("lock holder failed: %v", err)
-	}
-	if err := contender.Wait(); err != nil {
-		t.Fatalf("lock contender failed: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(release, nil, 0o600), "release lock holder")
+	must.NoErr(t, holder.Wait(), "lock holder failed")
+	must.NoErr(t, contender.Wait(), "lock contender failed")
 	waitForTestFile(t, acquired)
 }
 
@@ -174,11 +147,9 @@ func runChatGPTCredentialsLockHelper(t *testing.T) {
 	acquired := os.Getenv("TERM_LLM_CHATGPT_LOCK_ACQUIRED")
 
 	if action == "acquire" {
-		if err := os.WriteFile(ready, nil, 0o600); err != nil {
-			t.Fatalf("signal lock attempt: %v", err)
-		}
+		must.NoErr(t, os.WriteFile(ready, nil, 0o600), "signal lock attempt")
 	}
-	err := withChatGPTCredentialsLock(func(string) error {
+	must.NoErr(t, withChatGPTCredentialsLock(func(string) error {
 		if action == "acquire" {
 			return os.WriteFile(acquired, nil, 0o600)
 		}
@@ -195,10 +166,7 @@ func runChatGPTCredentialsLockHelper(t *testing.T) {
 			time.Sleep(time.Millisecond)
 		}
 		return os.ErrDeadlineExceeded
-	})
-	if err != nil {
-		t.Fatalf("credential lock helper: %v", err)
-	}
+	}), "credential lock helper")
 }
 
 func waitForTestFile(t *testing.T, path string) {
@@ -218,9 +186,7 @@ func waitForTestFile(t *testing.T, path string) {
 func TestRefreshChatGPTCredentialsDoesNotHoldLockDuringNetwork(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	initial := &ChatGPTCredentials{AccessToken: "old", RefreshToken: "refresh", ExpiresAt: time.Now().Add(-time.Hour).Unix(), AccountID: "account"}
-	if err := SaveChatGPTCredentials(initial); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, SaveChatGPTCredentials(initial))
 
 	oldRefresh := refreshChatGPTToken
 	t.Cleanup(func() { refreshChatGPTToken = oldRefresh })
@@ -245,21 +211,15 @@ func TestRefreshChatGPTCredentialsDoesNotHoldLockDuringNetwork(t *testing.T) {
 	}()
 	select {
 	case err := <-saveDone:
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	case <-time.After(time.Second):
 		t.Fatal("credential save waited for another session's OAuth request")
 	}
 
 	close(release)
-	if err := <-refreshDone; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, <-refreshDone)
 	stored, err := GetChatGPTCredentials()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if stored.AccessToken != "new-login" {
 		t.Fatalf("stale refresh overwrote concurrent login: %+v", stored)
 	}
@@ -268,9 +228,7 @@ func TestRefreshChatGPTCredentialsDoesNotHoldLockDuringNetwork(t *testing.T) {
 func TestRefreshChatGPTCredentialsUsesDiskGenerationAsCASBaseline(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	disk := &ChatGPTCredentials{AccessToken: "disk-old", RefreshToken: "disk-refresh", ExpiresAt: time.Now().Add(-2 * time.Hour).Unix(), AccountID: "account"}
-	if err := SaveChatGPTCredentials(disk); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, SaveChatGPTCredentials(disk))
 	caller := &ChatGPTCredentials{AccessToken: "caller-newer", RefreshToken: "disk-refresh", ExpiresAt: time.Now().Add(-time.Hour).Unix(), AccountID: "account"}
 
 	oldRefresh := refreshChatGPTToken
@@ -281,9 +239,7 @@ func TestRefreshChatGPTCredentialsUsesDiskGenerationAsCASBaseline(t *testing.T) 
 		}
 		return &oauth.ChatGPTTokenResponse{AccessToken: "fresh", RefreshToken: "rotated", ExpiresIn: 3600}, nil
 	}
-	if err := RefreshChatGPTCredentials(caller); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, RefreshChatGPTCredentials(caller))
 	if caller.AccessToken != "fresh" || caller.RefreshToken != "rotated" {
 		t.Fatalf("caller credentials = %+v", caller)
 	}
@@ -303,9 +259,7 @@ func TestRefreshRejectedChatGPTCredentials(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-			if err := SaveChatGPTCredentials(&ChatGPTCredentials{AccessToken: tt.diskAccess, RefreshToken: "refresh", ExpiresAt: unexpired, AccountID: "account"}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, SaveChatGPTCredentials(&ChatGPTCredentials{AccessToken: tt.diskAccess, RefreshToken: "refresh", ExpiresAt: unexpired, AccountID: "account"}))
 			oldRefresh := refreshChatGPTToken
 			t.Cleanup(func() { refreshChatGPTToken = oldRefresh })
 			exchanges := 0
@@ -315,16 +269,12 @@ func TestRefreshRejectedChatGPTCredentials(t *testing.T) {
 			}
 
 			caller := &ChatGPTCredentials{AccessToken: "rejected", RefreshToken: "refresh", ExpiresAt: unexpired, AccountID: "account"}
-			if err := RefreshRejectedChatGPTCredentials(caller, "rejected"); err != nil {
-				t.Fatalf("RefreshRejectedChatGPTCredentials: %v", err)
-			}
+			must.NoErr(t, RefreshRejectedChatGPTCredentials(caller, "rejected"), "RefreshRejectedChatGPTCredentials")
 			if exchanges != tt.wantExchanges || caller.AccessToken != tt.wantAccess {
 				t.Fatalf("exchanges=%d access=%q, want %d and %q", exchanges, caller.AccessToken, tt.wantExchanges, tt.wantAccess)
 			}
 			stored, err := GetChatGPTCredentials()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if stored.AccessToken != tt.wantAccess {
 				t.Fatalf("stored access = %q, want %q", stored.AccessToken, tt.wantAccess)
 			}
@@ -335,9 +285,7 @@ func TestRefreshRejectedChatGPTCredentials(t *testing.T) {
 func TestConcurrentChatGPTRefreshCoalescesExchanges(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	initial := &ChatGPTCredentials{AccessToken: "old", RefreshToken: "refresh", ExpiresAt: time.Now().Add(-time.Hour).Unix(), AccountID: "account"}
-	if err := SaveChatGPTCredentials(initial); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, SaveChatGPTCredentials(initial))
 
 	oldRefresh := refreshChatGPTToken
 	t.Cleanup(func() { refreshChatGPTToken = oldRefresh })
@@ -371,12 +319,8 @@ func TestConcurrentChatGPTRefreshCoalescesExchanges(t *testing.T) {
 	case <-time.After(150 * time.Millisecond):
 	}
 	close(releaseFirst)
-	if err := <-errA; err != nil {
-		t.Fatal(err)
-	}
-	if err := <-errB; err != nil {
-		t.Fatalf("sibling did not adopt committed refresh: %v", err)
-	}
+	must.NoErr(t, <-errA)
+	must.NoErr(t, <-errB, "sibling did not adopt committed refresh")
 	if calls.Load() != 1 {
 		t.Errorf("refresh calls = %d, want one exchange", calls.Load())
 	}
@@ -391,9 +335,7 @@ func TestConcurrentChatGPTRefreshCoalescesExchanges(t *testing.T) {
 func TestChatGPTRefreshCoalescesProcesses(t *testing.T) {
 	if role := os.Getenv("TERM_LLM_CHATGPT_REFRESH_HELPER"); role != "" {
 		creds, err := GetChatGPTCredentials()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		stateDir := os.Getenv("TERM_LLM_CHATGPT_REFRESH_STATE")
 		oldRefresh := refreshChatGPTToken
 		defer func() { refreshChatGPTToken = oldRefresh }()
@@ -407,12 +349,8 @@ func TestChatGPTRefreshCoalescesProcesses(t *testing.T) {
 			waitForTestFile(t, filepath.Join(stateDir, "release"))
 			return &oauth.ChatGPTTokenResponse{AccessToken: "fresh", RefreshToken: "rotated", ExpiresIn: 3600}, nil
 		}
-		if err := os.WriteFile(filepath.Join(stateDir, role+"-attempting"), nil, 0600); err != nil {
-			t.Fatal(err)
-		}
-		if err := RefreshChatGPTCredentials(creds); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(stateDir, role+"-attempting"), nil, 0600))
+		must.NoErr(t, RefreshChatGPTCredentials(creds))
 		if creds.AccessToken != "fresh" || creds.RefreshToken != "rotated" {
 			t.Fatalf("credentials = %+v, want rotated credentials", creds)
 		}
@@ -421,11 +359,9 @@ func TestChatGPTRefreshCoalescesProcesses(t *testing.T) {
 
 	configDir, stateDir := t.TempDir(), t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configDir)
-	if err := SaveChatGPTCredentials(&ChatGPTCredentials{
+	must.NoErr(t, SaveChatGPTCredentials(&ChatGPTCredentials{
 		AccessToken: "old", RefreshToken: "refresh", ExpiresAt: time.Now().Add(-time.Hour).Unix(),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	start := func(role string) <-chan error {
 		t.Helper()
 		cmd := exec.Command(os.Args[0], "-test.run=^TestChatGPTRefreshCoalescesProcesses$", "-test.timeout=15s")
@@ -435,9 +371,7 @@ func TestChatGPTRefreshCoalescesProcesses(t *testing.T) {
 		)
 		var output bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &output, &output
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, cmd.Start())
 		t.Cleanup(func() { _ = cmd.Process.Kill() })
 		done := make(chan error, 1)
 		go func() {
@@ -458,12 +392,8 @@ func TestChatGPTRefreshCoalescesProcesses(t *testing.T) {
 		t.Fatalf("contender returned before refresh commit: %v", err)
 	case <-time.After(150 * time.Millisecond):
 	}
-	if err := os.WriteFile(filepath.Join(stateDir, "release"), nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(stateDir, "release"), nil, 0600))
 	for _, done := range []<-chan error{holder, contender} {
-		if err := <-done; err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, <-done)
 	}
 }

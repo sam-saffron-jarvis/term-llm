@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCodeModeSameSchemaBindingReplacementRequiresNewCell(t *testing.T) {
@@ -17,13 +18,9 @@ func TestCodeModeSameSchemaBindingReplacementRequiresNewCell(t *testing.T) {
 			return core.TextOutput(result), nil
 		}}
 	}
-	if err := e.RegisterTool(makeTool("original scope")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.RegisterTool(makeTool("original scope")))
 	cell := admitTestCell(t, e)
-	if err := e.RegisterTool(makeTool("different scope")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.RegisterTool(makeTool("different scope")))
 	if _, err := cell.Call(context.Background(), "bound", json.RawMessage(`{}`)); err == nil || !strings.Contains(err.Error(), "binding changed") {
 		t.Fatalf("old cell followed a same-schema replacement: %v", err)
 	}
@@ -40,14 +37,10 @@ func TestCodeModeUnregisterAndRegisterSameInstanceRequiresNewCell(t *testing.T) 
 	tool := codeTestTool{name: "scoped", run: func(context.Context, json.RawMessage) (core.ToolOutput, error) {
 		return core.TextOutput("ok"), nil
 	}}
-	if err := e.RegisterTool(tool); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.RegisterTool(tool))
 	cell := admitTestCell(t, e)
 	e.UnregisterTool(tool.name)
-	if err := e.RegisterTool(tool); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.RegisterTool(tool))
 	if _, err := cell.Describe(context.Background(), []string{tool.name}); err == nil {
 		t.Fatal("old cell retained a removed and re-registered scoped binding")
 	}
@@ -66,9 +59,7 @@ func TestCodeModeLiveBindingChangeBeforeRegistrationRefresh(t *testing.T) {
 	binding := &atomic.Value{}
 	binding.Store("original-target")
 	tool := liveBindingFixture{codeTestTool: codeTestTool{name: "remote", run: func(context.Context, json.RawMessage) (core.ToolOutput, error) { return core.TextOutput("effect"), nil }}, binding: binding}
-	if err := e.RegisterTool(tool); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.RegisterTool(tool))
 	cell := admitTestCell(t, e)
 	generation, _ := e.tools.BindingGeneration("remote")
 	binding.Store("different-target-same-schema")

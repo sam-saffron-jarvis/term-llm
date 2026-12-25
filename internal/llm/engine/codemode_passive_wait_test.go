@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCodeModePassiveWaitsDoNotStarveAnotherCell(t *testing.T) {
@@ -34,9 +35,7 @@ func TestCodeModePassiveWaitsDoNotStarveAnotherCell(t *testing.T) {
 	}})
 	ctx := asyncCodeContext("wait-fairness", "wait-cell")
 	waiting, err := e.ExecCodeMode(ctx, `await Promise.all([0,1,2,3].map(()=>tools.passive({})));`, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for range 4 {
 		select {
 		case <-entered:

@@ -6,15 +6,14 @@ import (
 	"github.com/term-llm/term-llm/internal/cache"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNativeGatewayCompletionsUseEndpointCache(t *testing.T) {
 	for _, kind := range []config.ProviderType{config.ProviderTypeOpenRouter, config.ProviderTypeVenice, config.ProviderTypeZen} {
 		t.Run(string(kind), func(t *testing.T) {
 			t.Setenv("XDG_CACHE_HOME", t.TempDir())
-			if err := cache.WriteModelInfoCache(string(kind), []cache.CachedModel{{ID: "public-only"}}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, cache.WriteModelInfoCache(string(kind), []cache.CachedModel{{ID: "public-only"}}))
 			pc := config.ProviderConfig{Type: kind, APIKey: "fake", BaseURL: "http://gateway.test/nested/v1/", Model: "configured"}
 			cfg := &config.Config{Providers: map[string]config.ProviderConfig{"corp": pc}}
 			if got := GetProviderCompletions("corp:", false, cfg); !equalSlice(got, []string{"corp:configured"}) {

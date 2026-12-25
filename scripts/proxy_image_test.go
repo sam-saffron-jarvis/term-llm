@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestProxyReleaseContextChecksumsAndStaticContract(t *testing.T) {
@@ -31,9 +33,7 @@ func TestProxyReleaseContextChecksumsAndStaticContract(t *testing.T) {
 				name := "term-llm_1.2.3_linux_" + arch + ".tar.gz"
 				path := filepath.Join(fixtures, name)
 				f, err := os.Create(path)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				gz := gzip.NewWriter(f)
 				tarw := tar.NewWriter(gz)
 				body := []byte("synthetic binary " + arch)
@@ -73,9 +73,7 @@ cp "$FIXTURES"/* "$dest/"
 				t.Fatalf("prepare failed %v %s", err, data)
 			}
 			for _, file := range []string{"Dockerfile", "linux_amd64/term-llm", "linux_arm64/term-llm"} {
-				if _, err := os.Stat(filepath.Join(output, file)); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(os.Stat(filepath.Join(output, file))))
 			}
 			if !strings.Contains(string(data), "no image was built or published") {
 				t.Fatal(string(data))

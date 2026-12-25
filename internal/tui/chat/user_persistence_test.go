@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/skills"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -19,25 +20,19 @@ import (
 func setUserRowsRejected(t *testing.T, path string, rejected bool) {
 	t.Helper()
 	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
 	stmt := `DROP TRIGGER reject_user_rows`
 	if rejected {
 		stmt = `CREATE TRIGGER reject_user_rows BEFORE INSERT ON messages WHEN NEW.role = 'user' BEGIN SELECT RAISE(ABORT,'injected user row failure'); END`
 	}
-	if _, err := db.Exec(stmt); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(stmt)))
 }
 
 func storedRoles(t *testing.T, store *session.SQLiteStore, sessionID string) []core.Role {
 	t.Helper()
 	messages, err := store.GetMessages(context.Background(), sessionID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	roles := make([]core.Role, 0, len(messages))
 	for _, message := range messages {
 		roles = append(roles, message.Role)
@@ -62,9 +57,7 @@ func assertTurnRefused(t *testing.T, model *Model, store *session.SQLiteStore, w
 		t.Errorf("in-memory messages = %d, want %d", len(model.messages), wantMessages)
 	}
 	stored, err := store.Get(context.Background(), model.SessionID())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if stored.UserTurns != 0 {
 		t.Errorf("user turns = %d, want 0 for an unstored user message", stored.UserTurns)
 	}
@@ -143,15 +136,11 @@ Use the helper.
 	})
 	toolConfig := tools.DefaultToolConfig()
 	localRegistry, err := tools.NewLocalToolRegistry(&toolConfig, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	m, store, path := newTurnLeaseTestModelWithHistory(t, true)
 	m.toolMgr = &tools.ToolManager{Registry: localRegistry}
 	activation, err := skills.NewActivator(registry).Activate(skills.ActivationRequest{Name: "helper", Origin: skills.SkillActivationUser})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	setUserRowsRejected(t, path, true)
 
 	updated, _ := m.executeMainSkillActivation(activation, "/helper")
@@ -193,9 +182,7 @@ func TestDirectShellResultRefusedWhenNotPersisted(t *testing.T) {
 		t.Cleanup(func() { model.releaseTurnLease(lease, session.ResponseRunCancelled) })
 	}
 	messages, err := store.GetMessages(context.Background(), m.SessionID(), 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if last := messages[len(messages)-1]; last.Role != core.RoleUser || last.TextContent != result {
 		t.Fatalf("retried row = %s %q, want the shell result", last.Role, last.TextContent)
 	}

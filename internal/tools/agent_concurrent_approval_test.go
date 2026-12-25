@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type approvalScopeRunner struct {
@@ -35,9 +36,7 @@ func TestDetachedChildrenFromTwoParentsKeepSeparateApprovalScopes(t *testing.T) 
 	first := lifecycleResult(t, lifecycleCall(t, tool, core.ContextWithSessionID(context.Background(), "parent-one"), `{"agent_name":"developer","prompt":"first","wait":0}`))
 	firstScope := <-runner.scopes
 	<-runner.entered
-	if err := parent.ConfigureWorkspacePersistence(context.Background(), nil, "parent-two"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, parent.ConfigureWorkspacePersistence(context.Background(), nil, "parent-two"))
 	second := lifecycleResult(t, lifecycleCall(t, tool, core.ContextWithSessionID(context.Background(), "parent-two"), `{"agent_name":"developer","prompt":"second","wait":0}`))
 	secondScope := <-runner.scopes
 	<-runner.entered
@@ -45,7 +44,5 @@ func TestDetachedChildrenFromTwoParentsKeepSeparateApprovalScopes(t *testing.T) 
 		t.Fatalf("scopes for %s/%s: %#v, %#v", first.AgentID, second.AgentID, firstScope, secondScope)
 	}
 	close(runner.release)
-	if err := tool.Drain(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tool.Drain(context.Background()))
 }

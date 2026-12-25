@@ -14,20 +14,17 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/grepsearch"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestIntentGoExpansionSkipsFIFOWithoutWriter(t *testing.T) {
 	requireGoFallback(t)
 	root := scoredFiles(t, .9)
 	fifo := filepath.Join(root, "older.fifo")
-	if err := syscall.Mkfifo(fifo, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, syscall.Mkfifo(fifo, 0600))
 	// Keep the regular match first, exactly like the reported max_results=1 repro.
 	older := time.Now().Add(-2 * time.Hour)
-	if err := os.Chtimes(fifo, older, older); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chtimes(fifo, older, older))
 	// A broken implementation must not leave its blocking reader behind after
 	// the assertion fails. This is non-blocking and opens no writer during the test.
 	defer func() {

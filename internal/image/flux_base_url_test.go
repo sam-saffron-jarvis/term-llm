@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestFluxFactoryRoutesPollAndLeavesDownloadUncredentialed(t *testing.T) {
@@ -38,13 +39,9 @@ func TestFluxFactoryRoutesPollAndLeavesDownloadUncredentialed(t *testing.T) {
 	cfg.Image.Flux.BaseURL = api.URL + "/proxy/v1/"
 	cfg.Image.Flux.Headers = map[string]string{"X-Gateway": "private", "x-key": "spoof"}
 	p, err := NewImageProvider(cfg, "flux:test-model")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result, err := p.Generate(context.Background(), GenerateRequest{Prompt: "hello"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if string(result.Data) != "image" {
 		t.Fatalf("data = %q", result.Data)
 	}
@@ -106,13 +103,9 @@ func TestFluxDefaultRegionalPollingURL(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 	})}
 	p, err := NewImageProvider(&config.Config{Image: config.ImageConfig{Flux: config.ImageFluxConfig{APIKey: "secret", Headers: map[string]string{"X-Gateway": "private"}}}}, "flux:test-model")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result, err := p.Generate(context.Background(), GenerateRequest{Prompt: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if string(result.Data) != "image" || len(urls) != 3 || urls[1] != "https://api.us1.bfl.ai/v1/get_result?id=abc%2B123" || urls[2] != "https://signed.invalid/image?sig=xyz" {
 		t.Fatalf("urls %v, data %q", urls, result.Data)
 	}
@@ -144,9 +137,7 @@ func TestFluxAuthenticatedRedirectCannotLeakKey(t *testing.T) {
 	cfg.Image.Flux.APIKey = "secret"
 	cfg.Image.Flux.BaseURL = api.URL + "/proxy"
 	p, err := NewImageProvider(cfg, "flux:test-model")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err = p.Generate(context.Background(), GenerateRequest{Prompt: "test"}); err == nil {
 		t.Fatal("expected redirect rejection")
 	}
@@ -181,12 +172,8 @@ func TestFluxExplicitDefaultRootPinsPolling(t *testing.T) {
 	})}
 	cfg := &config.Config{Image: config.ImageConfig{Flux: config.ImageFluxConfig{APIKey: "fake", BaseURL: fluxBaseURL + "/"}}}
 	p, err := NewImageProvider(cfg, "flux:test-model")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = p.Generate(context.Background(), GenerateRequest{Prompt: "test"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(p.Generate(context.Background(), GenerateRequest{Prompt: "test"})))
 	if step != 3 {
 		t.Fatalf("requests=%d", step)
 	}

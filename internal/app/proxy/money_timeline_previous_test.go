@@ -9,6 +9,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/moneytimeline"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func timelineCharge(currency string, micros int64) MoneyRecord {
@@ -33,9 +34,7 @@ func TestTimelinePreviousRequiresCoveringHistory(t *testing.T) {
 				insertTimelineEvidence(t, s, "oldest", tc.oldest, timelineCharge("USD", 50))
 			}
 			got, err := s.moneyTimeline(context.Background(), now, "7d", "total", time.UTC)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var want *moneytimeline.Series
 			if tc.covered {
 				want = &moneytimeline.Series{Key: "total", Label: "Total", Costs: []moneytimeline.Cost{}}
@@ -44,13 +43,9 @@ func TestTimelinePreviousRequiresCoveringHistory(t *testing.T) {
 				t.Fatalf("previous = %+v, want %+v", got.Previous, want)
 			}
 			data, err := json.Marshal(got)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var wire map[string]json.RawMessage
-			if err := json.Unmarshal(data, &wire); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(data, &wire))
 			if _, ok := wire["previous"]; ok != tc.covered {
 				t.Fatalf("wrong previous field presence: %s", data)
 			}
@@ -61,9 +56,7 @@ func TestTimelinePreviousRequiresCoveringHistory(t *testing.T) {
 func TestTimelinePreviousIsUngroupedAndDoesNotOverlapAtFallBack(t *testing.T) {
 	s := testService(t)
 	loc, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	start := time.Date(2026, 11, 1, 0, 0, 0, 0, loc)
 	now := time.Date(2026, 11, 1, 23, 30, 0, 0, loc)
 	priorStart := start.AddDate(0, 0, -1)
@@ -73,9 +66,7 @@ func TestTimelinePreviousIsUngroupedAndDoesNotOverlapAtFallBack(t *testing.T) {
 		Usage: &ObservedUsage{Protocol: usagetap.Responses, Usage: usagetap.Usage{Input: 10, Output: 2, Source: usagetap.Reported}},
 	})
 	// Malformed frozen evidence contributes unknowns, not a charge or zero tokens.
-	if _, err := s.store.db.Exec("INSERT INTO money_history(request_id,started,caller,route,data) VALUES(?,?,?,?,?)", "corrupt", priorStart.Add(time.Hour).UnixMilli(), "client", "route", "{"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("INSERT INTO money_history(request_id,started,caller,route,data) VALUES(?,?,?,?,?)", "corrupt", priorStart.Add(time.Hour).UnixMilli(), "client", "route", "{")))
 	insertTimelineEvidence(t, s, "current-start", start, timelineCharge("AUD", 200))
 	insertTimelineEvidence(t, s, "current-end", now, timelineCharge("AUD", 300))
 	insertTimelineEvidence(t, s, "future", now.Add(time.Millisecond), timelineCharge("GBP", 9000))
@@ -85,9 +76,7 @@ func TestTimelinePreviousIsUngroupedAndDoesNotOverlapAtFallBack(t *testing.T) {
 	for _, group := range []string{"total", "client", "provider", "model"} {
 		t.Run(group, func(t *testing.T) {
 			got, err := s.moneyTimeline(context.Background(), now, "today", group, loc)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !reflect.DeepEqual(got.Previous, want) {
 				t.Fatalf("wrong previous totals: %+v, want %+v", got.Previous, want)
 			}
@@ -129,9 +118,7 @@ func TestTimelinePreviousExcludesRowsAtOrAfterElapsedEnd(t *testing.T) {
 		want    int64
 	}{{0, 1}, {time.Nanosecond, 11}} {
 		got, err := s.moneyTimeline(context.Background(), now.Add(tc.elapsed), "7d", "total", time.UTC)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		want := []moneytimeline.Cost{{Currency: "USD", Micros: tc.want}}
 		if got.Previous == nil || !reflect.DeepEqual(got.Previous.Costs, want) {
 			t.Fatalf("elapsed end + %v: previous = %+v, want costs %v", tc.elapsed, got.Previous, want)

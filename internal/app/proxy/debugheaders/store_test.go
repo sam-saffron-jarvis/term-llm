@@ -6,14 +6,14 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNameStorePersists(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "patterns")
 	for _, want := range [][]string{{"employee", "^x-b$"}, {}, DefaultNamePatterns()} {
-		if err := OpenNames(path).Save(want); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, OpenNames(path).Save(want))
 		if got := OpenNames(path).Settings().HiddenHeaders; got == nil || !slices.Equal(got, want) {
 			t.Errorf("reopened = %#v; want %v", got, want)
 		}
@@ -26,9 +26,7 @@ func TestNameStorePersists(t *testing.T) {
 
 func TestNameStoreHidesEverythingWhenUnusable(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "patterns")
-	if err := os.WriteFile(path, []byte("auth("), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("auth("), 0o600))
 	if s := OpenNames(path); !s.Active().Hides("Accept") || !slices.Equal(s.Settings().HiddenHeaders, []string{"."}) {
 		t.Errorf("unusable file exposes values: %v", s.Settings())
 	}

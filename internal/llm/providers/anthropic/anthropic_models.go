@@ -219,12 +219,6 @@ func anthropicModelAlias(model string) string {
 	return anthropicDatedSuffix.ReplaceAllString(model, "")
 }
 
-// anthropicCachedModelInfo finds model in the live cache, accepting either the
-// dated snapshot ID or its undated alias.
-func anthropicCachedModelInfo(model string) (core.ModelInfo, bool) {
-	return findAnthropicModelInfo(GetCachedAnthropicModelInfos(), model)
-}
-
 // anthropicCachedModelInfoForRequest also accepts an effort-suffixed request
 // model (claude-opus-4-7-high) by retrying without the suffix.
 func anthropicCachedModelInfoForRequest(model string) (core.ModelInfo, bool) {

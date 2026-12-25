@@ -20,6 +20,7 @@ import (
 	"github.com/term-llm/term-llm/internal/gitcommit"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func commitTUIGit(t *testing.T, dir string, args ...string) {
@@ -91,9 +92,7 @@ func TestCommitCommandRegisteredAndComPrefixAmbiguous(t *testing.T) {
 func TestCommitEmptyIndexAutomaticallyStagesAllAndOffersManualMessage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, dir := commitTUIModel(t)
-		if err := os.WriteFile(filepath.Join(dir, "base.txt"), []byte("changed\n"), 0644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "base.txt"), []byte("changed\n"), 0644))
 		updated, cmd := m.ExecuteCommand("/commit")
 		m = updated.(*Model)
 		m = applyCommitCmd(t, m, cmd)
@@ -112,13 +111,9 @@ func TestCommitEmptyIndexAutomaticallyStagesAllAndOffersManualMessage(t *testing
 func TestCommitExistingIndexRequiresExplicitChoice(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, dir := commitTUIModel(t)
-		if err := os.WriteFile(filepath.Join(dir, "base.txt"), []byte("staged\n"), 0644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "base.txt"), []byte("staged\n"), 0644))
 		commitTUIGit(t, dir, "add", "base.txt")
-		if err := os.WriteFile(filepath.Join(dir, "other.txt"), []byte("other\n"), 0644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "other.txt"), []byte("other\n"), 0644))
 		updated, cmd := m.ExecuteCommand("/commit only base")
 		m = updated.(*Model)
 		m = applyCommitCmd(t, m, cmd)
@@ -361,20 +356,14 @@ func TestCommitSkipsChoiceUnlessStagingScopesDiffer(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				m, dir := commitTUIModel(t)
 				if tc.staged {
-					if err := os.WriteFile(filepath.Join(dir, "base.txt"), []byte("staged\n"), 0644); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, os.WriteFile(filepath.Join(dir, "base.txt"), []byte("staged\n"), 0644))
 					commitTUIGit(t, dir, "add", "base.txt")
 				}
 				if tc.unstaged {
-					if err := os.WriteFile(filepath.Join(dir, "base.txt"), []byte("unstaged\n"), 0644); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, os.WriteFile(filepath.Join(dir, "base.txt"), []byte("unstaged\n"), 0644))
 				}
 				if tc.untracked {
-					if err := os.WriteFile(filepath.Join(dir, "new.txt"), []byte("new\n"), 0644); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, os.WriteFile(filepath.Join(dir, "new.txt"), []byte("new\n"), 0644))
 				}
 				before := commitTUICaptureGit(t, dir, "diff", "--cached")
 				_, cmd := m.ExecuteCommand("/commit")
@@ -461,9 +450,7 @@ func TestCommitBusyPhasesAnimateAndStopAtReview(t *testing.T) {
 func TestCommitAgentOperationsStartSpinner(t *testing.T) {
 	m, dir := commitTUIModel(t)
 	repo, err := gitcommit.Open(context.Background(), dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	m.childRunner = &fakeSkillChildRunner{}
 	for _, phase := range []CommitPhase{CommitPlanning, CommitDrafting} {
 		m.commit = &CommitState{Repo: repo}

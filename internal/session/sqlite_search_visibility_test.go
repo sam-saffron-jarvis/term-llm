@@ -9,19 +9,16 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session/searchindex"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // The frozen SQL must classify legacy goal prompts exactly as
 // Message.IsGoalSteering does, with and without the client_message_id column.
 func TestSearchVisibleMessageSQLMatchesGoalSteering(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
-	if _, err := db.Exec(`CREATE TABLE messages(id INTEGER PRIMARY KEY, role TEXT, text_content TEXT, compaction_tail BOOLEAN, client_message_id TEXT NOT NULL DEFAULT '')`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(`CREATE TABLE messages(id INTEGER PRIMARY KEY, role TEXT, text_content TEXT, compaction_tail BOOLEAN, client_message_id TEXT NOT NULL DEFAULT '')`)))
 	var texts []string
 	for _, prefix := range core.LegacyGoalSteeringPrefixes() {
 		texts = append(texts, prefix, " \n\t"+prefix+"\n\nobjective", prefix[:len(prefix)-1],
@@ -39,9 +36,7 @@ func TestSearchVisibleMessageSQLMatchesGoalSteering(t *testing.T) {
 		for _, role := range []core.Role{core.RoleUser, core.RoleAssistant} {
 			for _, clientID := range []string{"", " ", "client-1"} {
 				res, err := db.Exec(`INSERT INTO messages(role, text_content, client_message_id) VALUES (?, ?, ?)`, role, text, clientID)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				id, _ := res.LastInsertId()
 				rows = append(rows, row{id, role, clientID, text})
 			}
@@ -50,16 +45,12 @@ func TestSearchVisibleMessageSQLMatchesGoalSteering(t *testing.T) {
 	visible := func(predicate string) map[int64]bool {
 		t.Helper()
 		result, err := db.Query(`SELECT id FROM messages m WHERE ` + predicate)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer result.Close()
 		ids := map[int64]bool{}
 		for result.Next() {
 			var id int64
-			if err := result.Scan(&id); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, result.Scan(&id))
 			ids[id] = true
 		}
 		return ids
@@ -85,23 +76,15 @@ func TestSearchVisibleMessageSQLMatchesGoalSteering(t *testing.T) {
 func TestSearchLegacyGoalPromptWithoutClientIDColumn(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy.db")
 	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
-	if err := initSchema(db); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(db))
 	fixture := strings.ReplaceAll(searchFixtureSQL, ",client_message_id) VALUES", ") VALUES")
 	fixture = strings.NewReplacer(",'')", ")", ",'client-1')", ")").Replace(fixture)
-	if _, err := db.Exec(`DROP INDEX idx_messages_search_visible; DROP INDEX idx_messages_client_message_id;
-		ALTER TABLE messages DROP COLUMN client_message_id; UPDATE schema_version SET version=72;` + fixture); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(`DROP INDEX idx_messages_search_visible; DROP INDEX idx_messages_client_message_id;
+		ALTER TABLE messages DROP COLUMN client_message_id; UPDATE schema_version SET version=72;`+fixture)))
 	s, err := NewSQLiteStore(Config{Enabled: true, Path: path, ReadOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer s.Close()
 	if s.hasMessageClientID || s.searchMessageSource().Index != "" {
 		t.Fatalf("legacy columns misdetected: client=%v source=%#v", s.hasMessageClientID, s.searchMessageSource())

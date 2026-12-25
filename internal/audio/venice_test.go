@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNewVeniceProviderTrimsAPIKey(t *testing.T) {
@@ -17,27 +19,19 @@ func TestNewVeniceProviderTrimsAPIKey(t *testing.T) {
 }
 
 func TestValidateOptions(t *testing.T) {
-	if err := ValidateFormat("wav"); err != nil {
-		t.Fatalf("ValidateFormat(wav): %v", err)
-	}
+	must.NoErr(t, ValidateFormat("wav"), "ValidateFormat(wav)")
 	if err := ValidateFormat("ogg"); err == nil {
 		t.Fatal("expected invalid format error")
 	}
-	if err := ValidateSpeed(0.25); err != nil {
-		t.Fatalf("ValidateSpeed(0.25): %v", err)
-	}
+	must.NoErr(t, ValidateSpeed(0.25), "ValidateSpeed(0.25)")
 	if err := ValidateSpeed(4.01); err == nil {
 		t.Fatal("expected invalid speed error")
 	}
-	if err := ValidateTemperature(2); err != nil {
-		t.Fatalf("ValidateTemperature(2): %v", err)
-	}
+	must.NoErr(t, ValidateTemperature(2), "ValidateTemperature(2)")
 	if err := ValidateTemperature(2.1); err == nil {
 		t.Fatal("expected invalid temperature error")
 	}
-	if err := ValidateTopP(1); err != nil {
-		t.Fatalf("ValidateTopP(1): %v", err)
-	}
+	must.NoErr(t, ValidateTopP(1), "ValidateTopP(1)")
 	if err := ValidateTopP(1.1); err == nil {
 		t.Fatal("expected invalid top-p error")
 	}
@@ -72,9 +66,7 @@ func TestVeniceProviderGenerate(t *testing.T) {
 			t.Fatalf("Authorization = %q", got)
 		}
 		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Fatalf("decode body: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&body), "decode body")
 		if body["input"] != "hello" || body["model"] != "tts-qwen3-0-6b" || body["voice"] != "Vivian" {
 			t.Fatalf("unexpected body: %#v", body)
 		}
@@ -107,9 +99,7 @@ func TestVeniceProviderGenerate(t *testing.T) {
 		Temperature:    &temperature,
 		TopP:           &topP,
 	})
-	if err != nil {
-		t.Fatalf("Generate error: %v", err)
-	}
+	must.NoErr(t, err, "Generate error")
 	if result.MimeType != "audio/wav" {
 		t.Fatalf("MimeType = %q, want audio/wav", result.MimeType)
 	}

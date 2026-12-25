@@ -231,18 +231,6 @@ func RegistrationEnviron() []string {
 	return []string{hubRegistrationTokenEnv + "=" + hubRegistrationCfg.token}
 }
 
-func resetHubRegistrationForTest() func() {
-	hubRegistrationCfg.Lock()
-	prevToken, prevFromEnv := hubRegistrationCfg.token, hubRegistrationCfg.tokenFromEnv
-	hubRegistrationCfg.token, hubRegistrationCfg.tokenFromEnv = "", false
-	hubRegistrationCfg.Unlock()
-	return func() {
-		hubRegistrationCfg.Lock()
-		hubRegistrationCfg.token, hubRegistrationCfg.tokenFromEnv = prevToken, prevFromEnv
-		hubRegistrationCfg.Unlock()
-	}
-}
-
 // Node-side registration clients live in hubnode; these names keep the Hub
 // server and its tests on one request shape.
 var (

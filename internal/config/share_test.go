@@ -5,33 +5,25 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestShareConfigDefaultsAndLoad(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cfg.Share.Provider != DefaultShareProvider || cfg.Share.Timeout != DefaultShareTimeout || len(cfg.Share.Command) != 0 {
 		t.Fatalf("default share config=%+v", cfg.Share)
 	}
 
 	configDir, err := GetConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(configDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(configDir, 0o700))
 	data := []byte("share:\n  provider: command\n  command: [/opt/share-helper, --tenant, demo]\n  timeout: 45s\n")
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), data, 0o600))
 	cfg, err = Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cfg.Share.Provider != "command" || cfg.Share.Timeout != "45s" || strings.Join(cfg.Share.Command, "|") != "/opt/share-helper|--tenant|demo" {
 		t.Fatalf("loaded share config=%+v", cfg.Share)
 	}

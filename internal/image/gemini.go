@@ -266,15 +266,6 @@ func writeGeminiRequestJSON(w io.Writer, parts []geminiPart, genCfg geminiGenera
 }
 
 // Gemini API types
-type geminiRequest struct {
-	Contents         []geminiContent        `json:"contents"`
-	GenerationConfig geminiGenerationConfig `json:"generationConfig"`
-}
-
-type geminiContent struct {
-	Parts []geminiPart `json:"parts"`
-}
-
 type geminiPart struct {
 	Text       string            `json:"text,omitempty"`
 	InlineData *geminiInlineData `json:"inlineData,omitempty"`

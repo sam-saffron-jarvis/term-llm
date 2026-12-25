@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestTelegramConfiguredAPIAndFileRoots(t *testing.T) {
@@ -24,13 +26,9 @@ func TestTelegramConfiguredAPIAndFileRoots(t *testing.T) {
 	}))
 	defer server.Close()
 	t.Setenv("TELEGRAM_BASE_URL", server.URL+"/proxy/nested/")
-	if _, err := newTelegramBotAPI("fake-token"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(newTelegramBotAPI("fake-token")))
 	resp, err := downloadTelegramFile("https://api.telegram.org/file/botfake-token/test.ogg")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil || string(body) != "audio" {

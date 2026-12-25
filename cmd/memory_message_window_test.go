@@ -2,13 +2,13 @@ package cmd
 
 import (
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMemoryMessageTimeFlag(t *testing.T) {
 	for _, value := range []string{"", "2026-10-22T12:53:00+11:00", "2026-10-22T01:53:00.123Z"} {
-		if _, err := parseMemoryMessageTime("message-since", value); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(parseMemoryMessageTime("message-since", value)))
 	}
 	a, _ := parseMemoryMessageTime("message-since", "2026-10-22T12:53:00+11:00")
 	b, _ := parseMemoryMessageTime("message-since", "2026-10-22T01:53:00Z")

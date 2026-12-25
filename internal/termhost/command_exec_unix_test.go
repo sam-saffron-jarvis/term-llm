@@ -16,6 +16,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/lifecycle"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRunCommandUsesRealExecutablePathAndPreservesArguments(t *testing.T) {
@@ -23,19 +24,13 @@ func TestRunCommandUsesRealExecutablePathAndPreservesArguments(t *testing.T) {
 	logPath := filepath.Join(dir, "capture.log")
 	scriptPath := filepath.Join(dir, "bridge")
 	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$LIFECYCLE_TEST_LOG\"\ncat >> \"$LIFECYCLE_TEST_LOG\"\n"
-	if err := os.WriteFile(scriptPath, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(scriptPath, []byte(script), 0o755))
 	t.Setenv("LIFECYCLE_TEST_LOG", logPath)
 	args := []string{"literal argument", "$(touch should-not-run)", "; echo nope"}
 	stdin := []byte("{\"schema_version\":1}\n")
-	if err := runCommand(context.Background(), scriptPath, args, stdin); err != nil {
-		t.Fatalf("runCommand: %v", err)
-	}
+	must.NoErr(t, runCommand(context.Background(), scriptPath, args, stdin), "runCommand")
 	got, err := os.ReadFile(logPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := strings.Join(args, "\n") + "\n" + string(stdin)
 	if string(got) != want {
 		t.Fatalf("capture = %q, want %q", got, want)
@@ -47,9 +42,7 @@ func TestRunCommandCancellationKillsBackgroundDescendant(t *testing.T) {
 	pidPath := filepath.Join(dir, "descendant.pid")
 	scriptPath := filepath.Join(dir, "bridge")
 	script := "#!/bin/sh\nsleep 30 &\necho $! > \"$1\"\nwait\n"
-	if err := os.WriteFile(scriptPath, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(scriptPath, []byte(script), 0o755))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
@@ -82,13 +75,9 @@ func TestRunCommandCancellationKillsBackgroundDescendant(t *testing.T) {
 	}
 
 	pid, err := strconv.Atoi(strings.TrimSpace(string(pidData)))
-	if err != nil {
-		t.Fatalf("parse descendant pid: %v", err)
-	}
+	must.NoErr(t, err, "parse descendant pid")
 	process, err := os.FindProcess(pid)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer process.Kill()
 	deadline := time.Now().Add(time.Second)
 	for {
@@ -122,30 +111,22 @@ func TestCommandSinkDoesNotInvokeShellForAdversarialContent(t *testing.T) {
 	logPath := filepath.Join(dir, "event.json")
 	scriptPath := filepath.Join(dir, "bridge")
 	script := "#!/bin/sh\ncat > \"$1\"\n"
-	if err := os.WriteFile(scriptPath, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(scriptPath, []byte(script), 0o755))
 	sink, err := newCommandSink(config.LifecycleCommandConfig{
 		Name:    "adversarial",
 		Command: []string{scriptPath, logPath, "; touch " + marker, "$(touch " + marker + ")"},
 		Timeout: "5s",
 	}, runCommand)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	event := lifecycle.NewEvent(lifecycle.KindState, 9, time.Date(2026, 8, 29, 0, 0, 0, 0, time.UTC), lifecycle.Metadata{
 		Producer: "term-llm", PID: 1, CWD: dir,
 	}, lifecycle.Snapshot{State: lifecycle.Blocked, SessionID: "x; touch " + marker, Message: "$(touch " + marker + ")"})
-	if err := sink.Send(context.Background(), event); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, sink.Send(context.Background(), event))
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatalf("shell injection created marker: %v", err)
 	}
 	data, err := os.ReadFile(logPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var decoded lifecycle.Event
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		t.Fatalf("decode sink event: %v\n%s", err, data)

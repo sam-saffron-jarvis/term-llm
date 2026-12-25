@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestResponsesHTTPSendsCacheRoutingIDAsSessionID(t *testing.T) {
@@ -57,9 +59,7 @@ func TestResponsesHTTPSendsCacheRoutingIDAsSessionID(t *testing.T) {
 				Model: "gpt-test", SessionID: "A", CacheRoutingID: "R", Stream: true,
 				Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "hello"}},
 			}, false)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Close()
 			drainStreamToDone(t, stream)
 			if len(requests) != len(tc.wantPrevious) {
@@ -124,9 +124,7 @@ func TestResponsesWebSocketCacheRoutingIDDoesNotShareOwnership(t *testing.T) {
 			Model: "gpt-test", SessionID: tc.owner, CacheRoutingID: tc.routingID,
 			ForceWebSocket: true, Input: input, Stream: true,
 		}, false)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		drainStreamToDone(t, stream)
 		_ = stream.Close()
 		select {

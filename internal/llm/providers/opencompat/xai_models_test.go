@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestXAIListModels(t *testing.T) {
@@ -62,9 +64,7 @@ func TestXAIListModels(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("ListModels: %v", err)
-			}
+			must.NoErr(t, err, "ListModels")
 			if len(models) != 1 {
 				t.Fatalf("got %d models, want 1", len(models))
 			}

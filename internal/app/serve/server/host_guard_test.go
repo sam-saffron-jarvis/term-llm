@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestGuardHost(t *testing.T) {
@@ -35,8 +37,7 @@ func TestGuardHost(t *testing.T) {
 			r.Header.Set("X-Forwarded-Host", "localhost")
 			r.Header.Set("Origin", "http://"+tc.host)
 			r.Header.Set("Sec-Fetch-Site", "same-origin")
-			w := httptest.NewRecorder()
-			h.ServeHTTP(w, r)
+			w := webtest.Serve(h.ServeHTTP, r)
 			if called != tc.allowed {
 				t.Errorf("called=%v status=%d; want allowed=%v", called, w.Code, tc.allowed)
 			}

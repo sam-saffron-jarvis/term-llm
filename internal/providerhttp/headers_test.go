@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNormalizeHeaders(t *testing.T) {
@@ -63,14 +64,10 @@ func TestScopedHTTPHeaders(t *testing.T) {
 		code int
 	}{{"/api/inside", 200}, {"/api/allowed", 200}, {"/api-other", 200}, {"/api/redirect", 307}, {"/api/path-redirect", 307}, {"/api/%2e%2e/other", 200}} {
 		req, err := http.NewRequestWithContext(t.Context(), "GET", server.URL+tc.path, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		req.Header.Set("X-Owned", "protocol")
 		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		_, _ = io.Copy(io.Discard, resp.Body)
 		resp.Body.Close()
 		if resp.StatusCode != tc.code || req.Header.Get("X-Gateway") != "" {
@@ -88,14 +85,10 @@ func TestScopedHTTPHeadersDoNotFollowNewDelegation(t *testing.T) {
 		http.Redirect(w, r, "/api/delegated/models", http.StatusTemporaryRedirect)
 	}))
 	defer srv.Close()
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: srv.URL + "/api/delegated", Token: "proxy-fixture"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: srv.URL + "/api/delegated", Token: "proxy-fixture"}}))
 	client := WithHeaders(srv.Client(), srv.URL+"/api", false, map[string]string{"X-Gateway": "direct-only"})
 	resp, err := client.Get(srv.URL + "/api/start")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusTemporaryRedirect {
 		t.Fatalf("unexpected redirect status %d", resp.StatusCode)
@@ -116,9 +109,7 @@ func TestScopedHeadersRedactReflectedErrors(t *testing.T) {
 		t.Run(timeout.String(), func(t *testing.T) {
 			client := WithHeaders(&http.Client{Timeout: timeout}, srv.URL, false, map[string]string{"X-Gateway": secret, "X-Enable": "1"})
 			resp, err := client.Get(srv.URL)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer resp.Body.Close()
 			body, err := io.ReadAll(resp.Body)
 			if err != nil || !strings.Contains(string(body), `"code":401`) || resp.Header.Get("Retry-After-Ms") != "1500" || resp.Header.Get("X-Reflection") != secret {

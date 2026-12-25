@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // requireSymlinks skips the test when the platform (or privilege level, e.g.
@@ -23,9 +25,7 @@ func TestResolveWriteTarget(t *testing.T) {
 	dir := t.TempDir()
 
 	regular := filepath.Join(dir, "plain.md")
-	if err := os.WriteFile(regular, []byte("x"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(regular, []byte("x"), 0o644), "WriteFile")
 	if got := resolveWriteTarget(regular); got != regular {
 		t.Fatalf("regular file resolved to %q", got)
 	}
@@ -37,9 +37,7 @@ func TestResolveWriteTarget(t *testing.T) {
 
 	// Dangling same-directory symlinks resolve to their target.
 	link := filepath.Join(dir, "link.md")
-	if err := os.Symlink("target.md", link); err != nil {
-		t.Fatalf("Symlink: %v", err)
-	}
+	must.NoErr(t, os.Symlink("target.md", link), "Symlink")
 	want := filepath.Join(dir, "target.md")
 	if got := resolveWriteTarget(link); got != want {
 		t.Fatalf("dangling link resolved to %q, want %q", got, want)
@@ -47,9 +45,7 @@ func TestResolveWriteTarget(t *testing.T) {
 
 	// Chains of same-directory links resolve through intermediates.
 	link2 := filepath.Join(dir, "link2.md")
-	if err := os.Symlink("link.md", link2); err != nil {
-		t.Fatalf("Symlink: %v", err)
-	}
+	must.NoErr(t, os.Symlink("link.md", link2), "Symlink")
 	if got := resolveWriteTarget(link2); got != want {
 		t.Fatalf("chained link resolved to %q, want %q", got, want)
 	}
@@ -58,27 +54,19 @@ func TestResolveWriteTarget(t *testing.T) {
 	// approval ran against the link path, so following these could redirect
 	// an approved write elsewhere.
 	sub := filepath.Join(dir, "sub")
-	if err := os.MkdirAll(sub, 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(sub, 0o755), "MkdirAll")
 	absEscape := filepath.Join(dir, "abs-escape.md")
-	if err := os.Symlink(filepath.Join(sub, "x.md"), absEscape); err != nil {
-		t.Fatalf("Symlink: %v", err)
-	}
+	must.NoErr(t, os.Symlink(filepath.Join(sub, "x.md"), absEscape), "Symlink")
 	if got := resolveWriteTarget(absEscape); got != absEscape {
 		t.Fatalf("absolute-target link followed to %q", got)
 	}
 	relEscape := filepath.Join(dir, "rel-escape.md")
-	if err := os.Symlink(filepath.Join("sub", "x.md"), relEscape); err != nil {
-		t.Fatalf("Symlink: %v", err)
-	}
+	must.NoErr(t, os.Symlink(filepath.Join("sub", "x.md"), relEscape), "Symlink")
 	if got := resolveWriteTarget(relEscape); got != relEscape {
 		t.Fatalf("subdir-target link followed to %q", got)
 	}
 	upEscape := filepath.Join(sub, "up-escape.md")
-	if err := os.Symlink(filepath.Join("..", "plain.md"), upEscape); err != nil {
-		t.Fatalf("Symlink: %v", err)
-	}
+	must.NoErr(t, os.Symlink(filepath.Join("..", "plain.md"), upEscape), "Symlink")
 	if got := resolveWriteTarget(upEscape); got != upEscape {
 		t.Fatalf("parent-target link followed to %q", got)
 	}
@@ -92,18 +80,12 @@ func TestWriteFileToolWritesThroughSymlink(t *testing.T) {
 	requireSymlinks(t)
 	dir := t.TempDir()
 	link := filepath.Join(dir, "2026-07-02-amber-anchor-apple.md")
-	if err := os.Symlink("2026-07-02-auth-refactor.md", link); err != nil {
-		t.Fatalf("Symlink: %v", err)
-	}
+	must.NoErr(t, os.Symlink("2026-07-02-auth-refactor.md", link), "Symlink")
 
 	tool := NewWriteFileTool(nil)
 	args, err := json.Marshal(WriteFileArgs{Path: link, Content: "the plan"})
-	if err != nil {
-		t.Fatalf("marshal args: %v", err)
-	}
-	if _, err := tool.Execute(context.Background(), args); err != nil {
-		t.Fatalf("Execute: %v", err)
-	}
+	must.NoErr(t, err, "marshal args")
+	must.NoErr(t, must.ErrOf(tool.Execute(context.Background(), args)), "Execute")
 
 	// The link must survive and the content must land in its target.
 	fi, err := os.Lstat(link)
@@ -125,18 +107,12 @@ func TestWriteFileToolDoesNotFollowEscapingSymlink(t *testing.T) {
 	dir := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "escaped.md")
 	link := filepath.Join(dir, "2026-07-02-amber-anchor-apple.md")
-	if err := os.Symlink(outside, link); err != nil {
-		t.Fatalf("Symlink: %v", err)
-	}
+	must.NoErr(t, os.Symlink(outside, link), "Symlink")
 
 	tool := NewWriteFileTool(nil)
 	args, err := json.Marshal(WriteFileArgs{Path: link, Content: "content"})
-	if err != nil {
-		t.Fatalf("marshal args: %v", err)
-	}
-	if _, err := tool.Execute(context.Background(), args); err != nil {
-		t.Fatalf("Execute: %v", err)
-	}
+	must.NoErr(t, err, "marshal args")
+	must.NoErr(t, must.ErrOf(tool.Execute(context.Background(), args)), "Execute")
 
 	if _, err := os.Stat(outside); err == nil {
 		t.Fatal("write escaped through symlink to outside directory")

@@ -11,15 +11,14 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/cache"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/venice"
 )
 
 func seedVeniceSizingCache(t *testing.T) {
 	t.Helper()
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	if err := cache.WriteModelInfoCache(venice.ImageCacheKey, []cache.CachedModel{{ID: "test-model", Type: "image", ImageConstraints: &cache.ImageModelConstraints{Resolutions: []string{"1K", "2K", "4K"}}}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cache.WriteModelInfoCache(venice.ImageCacheKey, []cache.CachedModel{{ID: "test-model", Type: "image", ImageConstraints: &cache.ImageModelConstraints{Resolutions: []string{"1K", "2K", "4K"}}}}))
 }
 
 // Missing, fresh and stale native-size evidence must never silently change
@@ -36,9 +35,7 @@ func TestVeniceSizingIndependentOfCatalog(t *testing.T) {
 					}
 					if state != "missing" {
 						models := []cache.CachedModel{{ID: "native", Type: "image", ImageConstraints: &cache.ImageModelConstraints{}, Media: &cache.MediaModelMetadata{FetchedAt: at}}, {ID: "native-edit", Type: "inpaint", ImageConstraints: &cache.ImageModelConstraints{}, Media: &cache.MediaModelMetadata{FetchedAt: at}}}
-						if err := cache.WriteModelInfoCache(venice.ImageCacheKey, models); err != nil {
-							t.Fatal(err)
-						}
+						must.NoErr(t, cache.WriteModelInfoCache(venice.ImageCacheKey, models))
 					}
 					old := veniceHTTPClient
 					t.Cleanup(func() { veniceHTTPClient = old })
@@ -50,9 +47,7 @@ func TestVeniceSizingIndependentOfCatalog(t *testing.T) {
 						}
 						fields := map[string]any{}
 						if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
-							if err := r.ParseMultipartForm(1 << 20); err != nil {
-								t.Fatal(err)
-							}
+							must.NoErr(t, r.ParseMultipartForm(1<<20))
 							defer r.MultipartForm.RemoveAll()
 							for k, v := range r.MultipartForm.Value {
 								fields[k] = v[0]
@@ -88,9 +83,7 @@ func TestVeniceSizingIndependentOfCatalog(t *testing.T) {
 						}
 						_, err = p.Edit(context.Background(), EditRequest{Prompt: "hello", Size: size, InputImages: make([]InputImage, count)})
 					}
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					if calls != 1 {
 						t.Fatal(calls)
 					}

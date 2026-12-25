@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRunModelsMistralThroughProxy(t *testing.T) {
@@ -48,13 +50,9 @@ func TestRunModelsMistralThroughProxy(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", home)
 			t.Setenv("XDG_CACHE_HOME", t.TempDir())
 			dir := filepath.Join(home, "term-llm")
-			if err := os.Mkdir(dir, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.Mkdir(dir, 0o700))
 			data := fmt.Sprintf("proxy:\n  url: %s\n  token: %s\n%s", server.URL, token, tc.selection)
-			if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(data), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(data), 0o600))
 
 			err := (&Options{Provider: "mistral"}).Run(nil, nil)
 			if tc.wantError == "" && err != nil || tc.wantError != "" && (err == nil || !strings.Contains(err.Error(), tc.wantError)) {

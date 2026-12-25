@@ -11,6 +11,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCompatConfiguredOutputLimitReachesWire(t *testing.T) {
@@ -43,13 +44,9 @@ func TestCompatConfiguredOutputLimitReachesWire(t *testing.T) {
 				cfg := &config.ProviderConfig{Type: kind, BaseURL: backend.URL, Model: "flashnext", MaxOutputTokens: tc.provider,
 					ModelConfigs: []config.ProviderModelConfig{{ID: "flashnext", MaxOutputTokens: tc.model, ReasoningEfforts: []string{"none", "low", "medium", "xhigh"}, DefaultReasoningEffort: "none"}}}
 				provider, err := Create("flashnext", cfg, Options{})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				stream, err := provider.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hello")}, ReasoningEffort: "xhigh", MaxOutputTokens: tc.request})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer stream.Close()
 				for {
 					event, err := stream.Recv()

@@ -47,13 +47,3 @@ func newSelfHostedHTTPClient() *http.Client {
 	client.Transport.(*http.Transport).ResponseHeaderTimeout = corestream.SelfHostedStartTimeout
 	return client
 }
-
-func boolPtr(v bool) *bool { return &v }
-
-func setNonEmptyHeaders(header http.Header, values map[string]string) {
-	for key, value := range values {
-		if value != "" {
-			header.Set(key, value)
-		}
-	}
-}

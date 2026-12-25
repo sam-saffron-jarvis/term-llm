@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -18,7 +17,8 @@ import (
 	"github.com/term-llm/term-llm/internal/restart"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/session/promptnav"
-	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 type reloadInterruptProvider struct {
@@ -132,23 +132,17 @@ func (s *failToolAddStore) GetTranscriptPrompts(ctx context.Context, sessionID s
 func seedCompactedReloadSession(t *testing.T, ctx context.Context, store session.Store, extraRetained ...core.Message) *session.Session {
 	t.Helper()
 	sess := &session.Session{ID: session.NewID(), Provider: "mock", Model: "mock-model", Mode: session.ModeChat, Origin: session.OriginWeb, CompactionSeq: -1}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	archive := []core.Message{core.UserText("earlier question"), core.AssistantText("earlier answer")}
 	retained := append([]core.Message{core.UserText("keep this question"), core.AssistantText("retained answer")}, extraRetained...)
 	var rows []session.Message
 	for i, msg := range append(archive, retained...) {
 		rows = append(rows, *session.NewMessage(sess.ID, msg, i))
 	}
-	if err := store.ReplaceMessages(ctx, sess.ID, rows); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, rows))
 	compact := []core.Message{core.UserText(engine.SummaryPrefix + "summary"), core.AssistantText(engine.CompactionAckText)}
 	_, _, sess, err := session.ApplyCompaction(ctx, store, sess, nil, &engine.CompactionResult{NewMessages: append(compact, retained...)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return sess
 }
 
@@ -156,9 +150,7 @@ func newPrivateReloadTask(t *testing.T, parent context.Context) (*restart.Coordi
 	t.Helper()
 	c := &restart.Coordinator{InterruptAfter: time.Millisecond}
 	root, release, err := c.Root(parent)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	task, done := c.NewTask(root)
 	stop, err := c.Bind(root, func(context.Context) error { return errors.New("no replacement in test") })
 	if err != nil {
@@ -179,21 +171,15 @@ type compactedStateSnapshot struct {
 func readCompactedState(t *testing.T, ctx context.Context, store session.Store, sessID string) compactedStateSnapshot {
 	t.Helper()
 	page, err := store.(session.TranscriptPromptReader).GetTranscriptPrompts(ctx, sessID, promptnav.Query{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	prompts := make([]string, len(page.Prompts))
 	for i, p := range page.Prompts {
 		prompts[i] = p.Snippet
 	}
 	meta, err := store.Get(ctx, sessID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	active, err := session.LoadActiveMessages(ctx, store, meta)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tails, systems := 0, 0
 	for _, row := range active {
 		if row.CompactionTail {
@@ -218,7 +204,7 @@ func TestServeCompactedReloadPreservesTailAndPromptNavigation(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bg := context.Background()
-			store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "test.db"))
+			store := sessiontest.New(t)
 			sess := seedCompactedReloadSession(t, bg, store)
 			before := readCompactedState(t, bg, store, sess.ID)
 
@@ -273,9 +259,7 @@ func TestServeCompactedReloadPreservesTailAndPromptNavigation(t *testing.T) {
 			rt.provider, rt.engine = resumedProvider, engine.NewEngine(resumedProvider, nil)
 			resumeReq := suspension.Continuation.Request
 			resumeReq.Resume = suspension.Continuation
-			if _, err := rt.Run(bg, true, false, nil, resumeReq); err != nil {
-				t.Fatalf("resume failed: %v", err)
-			}
+			must.NoErr(t, must.ErrOf(rt.Run(bg, true, false, nil, resumeReq)), "resume failed")
 			resumed := readCompactedState(t, bg, store, sess.ID)
 			if !slices.Equal(resumed.prompts, wantPrompts) || resumed.turns != before.turns+1 || resumed.tails != before.tails || resumed.systems != 0 || resumed.active[len(resumed.active)-1].TextContent != "resumed answer" {
 				t.Fatalf("after resume: %+v", resumed)
@@ -297,18 +281,14 @@ func TestServeReloadDiscardsPartialOnly(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bg := context.Background()
-			store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "test.db"))
+			store := sessiontest.New(t)
 			var sess *session.Session
 			if tc.compacted {
 				sess = seedCompactedReloadSession(t, bg, store)
 			} else {
 				sess = &session.Session{ID: session.NewID(), Provider: "mock", Model: "mock-model", Mode: session.ModeChat, Origin: session.OriginWeb, CompactionSeq: -1}
-				if err := store.Create(bg, sess); err != nil {
-					t.Fatal(err)
-				}
-				if err := store.ReplaceMessages(bg, sess.ID, []session.Message{*session.NewMessage(sess.ID, core.SystemText("durable system prompt"), 0)}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.Create(bg, sess))
+				must.NoErr(t, store.ReplaceMessages(bg, sess.ID, []session.Message{*session.NewMessage(sess.ID, core.SystemText("durable system prompt"), 0)}))
 			}
 			before := readCompactedState(t, bg, store, sess.ID)
 
@@ -336,9 +316,7 @@ func TestServeReloadDiscardsPartialOnly(t *testing.T) {
 				},
 			}
 			eng := engine.NewEngine(provider, nil)
-			if err := eng.RegisterTool(reloadEchoTool{}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, eng.RegisterTool(reloadEchoTool{}))
 			rt := &serveRuntime{store: store, provider: provider, providerKey: "mock", defaultModel: "mock-model", engine: eng, systemPrompt: tc.selectedPrompt}
 			rt.inputs.Store(&SessionInputSelection{Prompt: tc.selectedPrompt})
 			defer rt.Close()
@@ -379,7 +357,7 @@ func TestServeReloadDiscardsPartialOnly(t *testing.T) {
 
 func TestServeCompactedSnapshotFallbackAndDiscardEdgeCases(t *testing.T) {
 	ctx := context.Background()
-	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "test.db"))
+	store := sessiontest.New(t)
 	sess := seedCompactedReloadSession(t, ctx, store, core.UserText("unanswered retry"))
 	before := readCompactedState(t, ctx, store, sess.ID)
 
@@ -388,9 +366,7 @@ func TestServeCompactedSnapshotFallbackAndDiscardEdgeCases(t *testing.T) {
 	defer rt.Close()
 	input := core.UserText("new question")
 	input.ClientMessageID = "client-next"
-	if _, err := rt.Run(ctx, true, false, []core.Message{input}, core.Request{SessionID: sess.ID}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(rt.Run(ctx, true, false, []core.Message{input}, core.Request{SessionID: sess.ID})))
 	after := readCompactedState(t, ctx, store, sess.ID)
 	wantPrompts := []string{"earlier question", "keep this question", "unanswered retry", "new question"}
 	if after.tails != 3 || after.turns != before.turns+1 || !slices.Equal(after.prompts, wantPrompts) {
@@ -434,7 +410,7 @@ func TestServeReloadRecoversTransientToolAppendFailure(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bg := context.Background()
-			baseStore := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "test.db"))
+			baseStore := sessiontest.New(t)
 			sess := seedCompactedReloadSession(t, bg, baseStore)
 			before := readCompactedState(t, bg, baseStore, sess.ID)
 
@@ -472,9 +448,7 @@ func TestServeReloadRecoversTransientToolAppendFailure(t *testing.T) {
 				},
 			}
 			eng := engine.NewEngine(provider, nil)
-			if err := eng.RegisterTool(reloadEchoTool{calls: &toolCalls}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, eng.RegisterTool(reloadEchoTool{calls: &toolCalls}))
 			rt := &serveRuntime{store: store, provider: provider, providerKey: "mock", defaultModel: "mock-model", engine: eng, systemPrompt: "selected prompt"}
 			rt.inputs.Store(&SessionInputSelection{Prompt: "selected prompt"})
 			defer rt.Close()
@@ -552,7 +526,7 @@ func TestServeReloadRepairsStaleCommittedAssistantUpdate(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bg := context.Background()
-			baseStore := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "test.db"))
+			baseStore := sessiontest.New(t)
 			sess := seedCompactedReloadSession(t, bg, baseStore)
 			before := readCompactedState(t, bg, baseStore, sess.ID)
 
@@ -584,9 +558,7 @@ func TestServeReloadRepairsStaleCommittedAssistantUpdate(t *testing.T) {
 				},
 			}
 			eng := engine.NewEngine(provider, nil)
-			if err := eng.RegisterTool(reloadEchoTool{calls: &toolCalls}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, eng.RegisterTool(reloadEchoTool{calls: &toolCalls}))
 			rt := &serveRuntime{store: store, provider: provider, providerKey: "mock", defaultModel: "mock-model", engine: eng, systemPrompt: "selected prompt"}
 			rt.inputs.Store(&SessionInputSelection{Prompt: "selected prompt"})
 			defer rt.Close()

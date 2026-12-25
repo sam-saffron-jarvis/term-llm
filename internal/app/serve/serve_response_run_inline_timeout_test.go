@@ -10,6 +10,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Inline-loop providers (claude-bin and the other CLI bridges) run their whole
@@ -45,9 +46,7 @@ func TestStartResponseRunInlineToolLoopRefreshesTimeout(t *testing.T) {
 			SessionID: "sess_inline_refresh_timeout",
 			Tools:     []core.ToolSpec{responseTimeoutDelayTool{}.Spec()},
 		}, "sess_inline_refresh_timeout", startResponseRunOptions{})
-		if err != nil {
-			t.Fatalf("startResponseRun: %v", err)
-		}
+		must.NoErr(t, err, "startResponseRun")
 		// Waiting on completion lets synctest advance virtual time through the
 		// provider/tool delays without polling or racing a wall-clock deadline.
 		<-run.settled
@@ -81,15 +80,13 @@ func TestAppendResponseToolCallRefreshesTimeoutOnlyForInlineCalls(t *testing.T) 
 			state := newResponseRunStreamState("mock", "")
 
 			clock.Advance(50 * time.Second)
-			if err := (&serveServer{}).appendResponseRunEvent(runtime, run, state, core.Event{
+			must.NoErr(t, (&serveServer{}).appendResponseRunEvent(runtime, run, state, core.Event{
 				Type:       core.EventToolCall,
 				ToolCallID: "call-1",
 				ToolName:   "shell",
 				Tool:       &core.ToolCall{ID: "call-1", Name: "shell"},
 				ToolInline: tc.inline,
-			}); err != nil {
-				t.Fatal(err)
-			}
+			}))
 			clock.Advance(50 * time.Second)
 			if refreshed := ctx.Err() == nil; refreshed != tc.wantRefresh {
 				t.Fatalf("window refreshed = %v, want %v (cause %v)", refreshed, tc.wantRefresh, context.Cause(ctx))

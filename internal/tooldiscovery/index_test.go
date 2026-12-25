@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/mcp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestResolveModeBoundaries(t *testing.T) {
@@ -114,9 +115,7 @@ func TestIndexReplacementIsAtomicDuringSearch(t *testing.T) {
 	}()
 	wg.Wait()
 	close(errs)
-	if err := <-errs; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, <-errs)
 }
 
 func TestSchemaTermsAreDepthAndSizeBounded(t *testing.T) {

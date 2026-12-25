@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/credentials"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestChatGPTProxyCatalogSharedAcrossProvidersAndScopedToRoute(t *testing.T) {
@@ -25,12 +26,10 @@ func TestChatGPTProxyCatalogSharedAcrossProvidersAndScopedToRoute(t *testing.T) 
 	const origin = "https://chatgpt-catalog-cache.example.test"
 	const first = origin + "/first"
 	const second = origin + "/second"
-	if err := proxyclient.Register([]proxyclient.Binding{
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{
 		{Root: first, Kind: "chatgpt", Token: "test-scoped-proxy-token"},
 		{Root: second, Kind: "chatgpt", Token: "test-scoped-proxy-token"},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	calls := map[string]int{}
 	origClient := chatGPTHTTPClient
 	t.Cleanup(func() { chatGPTHTTPClient = origClient })
@@ -51,9 +50,7 @@ func TestChatGPTProxyCatalogSharedAcrossProvidersAndScopedToRoute(t *testing.T) 
 	ctx := context.Background()
 	for _, root := range []string{first, second} {
 		scope, err := provider(root).delegatedCatalogScope()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		key := scope.id
 		t.Cleanup(func() {
 			proxyChatGPTCatalogs.Lock()
@@ -77,16 +74,10 @@ func TestChatGPTProxyCatalogSharedAcrossProvidersAndScopedToRoute(t *testing.T) 
 	}
 	assertCatalog(second, "second-1")
 	scope, err := provider(first).delegatedCatalogScope()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	delegatedPath, err := scope.path()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(delegatedPath); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.Remove(delegatedPath))
 	assertCatalog(first, "first-1") // Warm discovery does not need the disk file.
 	if calls["/first"] != 1 || calls["/second"] != 1 {
 		t.Fatalf("expected one catalog request per route: %v", calls)
@@ -108,14 +99,10 @@ func TestChatGPTProxyCatalogSharedAcrossProvidersAndScopedToRoute(t *testing.T) 
 	entry.FetchedAt = time.Now().Add(-chatGPTModelsCacheTTL - time.Second)
 	proxyChatGPTCatalogs.entries[key] = entry
 	proxyChatGPTCatalogs.Unlock()
-	if err := scope.save(entry); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, scope.save(entry))
 	assertCatalog(first, "first-3")
-	path, err := chatGPTModelsCachePath()
-	if err != nil {
-		t.Fatal(err)
-	}
+	path, err := chatGPTModelCachePath(chatGPTModelsCacheFile)
+	must.NoErr(t, err)
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("delegated facts must not populate the direct account's disk cache: %v", err)
 	}
@@ -126,12 +113,10 @@ func TestChatGPTProxyStreamResolvesEffortFromRouteCatalog(t *testing.T) {
 		return
 	}
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	if err := saveChatGPTModelsCache(chatGPTModelsCache{
+	must.NoErr(t, saveChatGPTModelsCache(chatGPTModelsCache{
 		ClientVersion: chatGPTModelsClientVersion, FetchedAt: time.Now(),
 		Models: []ModelInfo{{ID: "gpt-6.2-sol", ServiceTiers: []ModelServiceTier{{ID: "priority"}}, ReasoningEfforts: []string{"high"}}},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	type wireRequest struct {
 		Model     string `json:"model"`
 		Tier      string `json:"service_tier"`
@@ -161,12 +146,10 @@ func TestChatGPTProxyStreamResolvesEffortFromRouteCatalog(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	if err := proxyclient.Register([]proxyclient.Binding{
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{
 		{Root: srv.URL + "/variants", Kind: "chatgpt", Token: "test-scoped-proxy-token"},
 		{Root: srv.URL + "/literal", Kind: "chatgpt", Token: "test-scoped-proxy-token"},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 
 	for _, tc := range []struct {
 		name, route, configured, override, explicitEffort, wantModel, wantEffort, wantTier string
@@ -197,15 +180,11 @@ func TestChatGPTProxyStreamResolvesEffortFromRouteCatalog(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := srv.URL + "/" + tc.route
 			p, err := NewChatGPTProviderWithOptions(tc.configured, ChatGPTProviderOptions{BaseURL: root, ServiceTier: tc.defaultTier})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			stream, err := p.Stream(context.Background(), Request{
 				Model: tc.override, ReasoningEffort: tc.explicitEffort, ServiceTierSet: tc.explicitTier, Messages: []Message{UserText("hello")},
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Close()
 			drainStreamToDone(t, stream)
 			var selected core.ModelSelection

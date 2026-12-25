@@ -10,6 +10,7 @@ import (
 	"github.com/term-llm/term-llm/internal/cache"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // claudeListModelsFixture is trimmed from Claude Code 2.1.303's response to
@@ -26,9 +27,7 @@ const claudeListModelsFixture = `{"type":"system","subtype":"init"}
 
 func TestParseClaudeListModelsOutput(t *testing.T) {
 	models, err := parseClaudeListModelsOutput([]byte(claudeListModelsFixture))
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
+	must.NoErr(t, err, "parse")
 	want := []struct {
 		id      string
 		name    string
@@ -55,9 +54,7 @@ func TestParseClaudeListModelsOutputDefaultAlreadyListed(t *testing.T) {
 	output := `{"type":"control_response","response":{"subtype":"success","request_id":"term-llm-list-models","response":{"models":[` +
 		`{"value":"default","resolvedModel":"claude-opus-5-5","description":"Opus 5.5"},{"value":"claude-opus-5-5","displayName":"Opus 5.5"}]}}}`
 	models, err := parseClaudeListModelsOutput([]byte(output))
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
+	must.NoErr(t, err, "parse")
 	if ids := modelIDs(models); !slices.Equal(ids, []string{"claude-opus-5-5"}) {
 		t.Fatalf("models = %v, want only claude-opus-5-5", ids)
 	}
@@ -90,12 +87,8 @@ func TestClaudeBinListModelsCachesCatalog(t *testing.T) {
 		calls++
 		return []byte(claudeListModelsFixture), nil
 	}
-	if err := RefreshClaudeBinModelsIfStale(context.Background(), "", nil); err != nil {
-		t.Fatalf("initial refresh: %v", err)
-	}
-	if err := RefreshClaudeBinModelsIfStale(context.Background(), "", nil); err != nil {
-		t.Fatalf("fresh-cache refresh: %v", err)
-	}
+	must.NoErr(t, RefreshClaudeBinModelsIfStale(context.Background(), "", nil), "initial refresh")
+	must.NoErr(t, RefreshClaudeBinModelsIfStale(context.Background(), "", nil), "fresh-cache refresh")
 	if calls != 1 {
 		t.Fatalf("model command calls = %d, want 1", calls)
 	}
@@ -111,9 +104,7 @@ func TestClaudeBinListModelsCachesCatalog(t *testing.T) {
 
 func TestClaudeBinListModelsSupplementsProxiedPicker(t *testing.T) {
 	binding := proxyclient.Binding{Root: "https://catalog-proxy.example.test/claude/", Kind: "claude-bin", Token: "scoped-test-token"}
-	if err := proxyclient.Register([]proxyclient.Binding{binding}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{binding}))
 	original, originalProxy := claudeModelsCommandOutput, listClaudeProxyModels
 	t.Cleanup(func() { claudeModelsCommandOutput, listClaudeProxyModels = original, originalProxy })
 	claudeModelsCommandOutput = func(context.Context, *ClaudeBinProvider) ([]byte, error) {
@@ -167,9 +158,7 @@ func TestClaudeBinProxyCatalogFailurePreservesCacheAndScopesBackoff(t *testing.T
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	a := proxyclient.Binding{Root: "https://catalog-proxy.example.test/route-a", Kind: "claude-bin", Token: "scoped-test-a"}
 	b := proxyclient.Binding{Root: "https://catalog-proxy.example.test/route-b", Kind: "claude-bin", Token: a.Token}
-	if err := proxyclient.Register([]proxyclient.Binding{a, b}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{a, b}))
 	env := func(root string) map[string]string { return map[string]string{claudeProxyRootEnv: root} }
 	original, originalProxy := claudeModelsCommandOutput, listClaudeProxyModels
 	t.Cleanup(func() { claudeModelsCommandOutput, listClaudeProxyModels = original, originalProxy })
@@ -185,9 +174,7 @@ func TestClaudeBinProxyCatalogFailurePreservesCacheAndScopesBackoff(t *testing.T
 		return []core.ModelInfo{{ID: "claude-" + binding.Root[strings.LastIndex(binding.Root, "/")+1:]}}, nil
 	}
 	RefreshClaudeBinCacheSync([]core.ModelInfo{{ID: "claude-local"}})
-	if err := RefreshClaudeBinModelsIfStale(t.Context(), "", env(a.Root)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, RefreshClaudeBinModelsIfStale(t.Context(), "", env(a.Root)))
 	aKey, _ := claudeModelCacheKeys(a)
 	before, err := cache.ReadModelCache(aKey)
 	if err != nil || !slices.Equal(before.Models, []string{"opus", "claude-route-a"}) {
@@ -201,9 +188,7 @@ func TestClaudeBinProxyCatalogFailurePreservesCacheAndScopesBackoff(t *testing.T
 	if err != nil || !after.FetchedAt.Equal(before.FetchedAt) || !slices.Equal(after.Models, before.Models) {
 		t.Fatalf("transient failure replaced or freshened route A: %v, %v", after, err)
 	}
-	if err := RefreshClaudeBinModelsIfStale(t.Context(), "", env(b.Root)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, RefreshClaudeBinModelsIfStale(t.Context(), "", env(b.Root)))
 	bModels, fresh, err := CachedDelegatedClaudeBinModels(b.Root)
 	if err != nil || !fresh || !slices.Equal(modelIDs(bModels), []string{"opus", "claude-route-b"}) || calls[b.Root] != 1 {
 		t.Fatalf("route B was blocked by another scope's cache or backoff: %v, fresh=%t, calls=%v, err=%v", modelIDs(bModels), fresh, calls, err)
@@ -302,9 +287,7 @@ func TestRefreshClaudeBinModelsBacksOffAfterFailure(t *testing.T) {
 	if err := RefreshClaudeBinModelsIfStale(context.Background(), "", nil); err == nil {
 		t.Fatal("expected first refresh to fail")
 	}
-	if err := RefreshClaudeBinModelsIfStale(context.Background(), "", nil); err != nil {
-		t.Fatalf("second refresh within retry interval: %v", err)
-	}
+	must.NoErr(t, RefreshClaudeBinModelsIfStale(context.Background(), "", nil), "second refresh within retry interval")
 	if calls != 1 {
 		t.Fatalf("model command calls = %d, want 1", calls)
 	}

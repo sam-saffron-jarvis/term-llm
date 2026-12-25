@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSanitizeToolArguments(t *testing.T) {
@@ -136,9 +138,7 @@ func TestToolCallWithInvalidArgumentsMarshalsCleanly(t *testing.T) {
 	}
 	part := Part{Type: PartToolCall, ToolCall: &call}
 	encoded, err := json.Marshal([]Part{part})
-	if err != nil {
-		t.Fatalf("json.Marshal(parts) failed: %v", err)
-	}
+	must.NoErr(t, err, "json.Marshal(parts) failed")
 	if strings.Contains(string(encoded), "InvalidArguments") {
 		t.Fatalf("transient InvalidArguments leaked into JSON: %s", encoded)
 	}

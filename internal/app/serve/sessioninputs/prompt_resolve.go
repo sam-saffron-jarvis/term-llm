@@ -256,16 +256,6 @@ func builtinAgentPromptNeedsExtractedResources(prompt string) bool {
 	return builtinAgentResourceDirPattern.MatchString(prompt) || builtinAgentFileIncludePattern.MatchString(prompt)
 }
 
-// AgentPromptTemplateContextAndBaseDir builds the template context and include
-// base dir for agent in process CWD.
-func AgentPromptTemplateContextAndBaseDir(agent *agents.Agent, files []string) (agents.TemplateContext, string, error) {
-	cwd, err := systemPromptCWDBaseDir()
-	if err != nil {
-		return agents.TemplateContext{}, "", err
-	}
-	return AgentPromptTemplateContextAndBaseDirInDir(agent, files, cwd)
-}
-
 // AgentPromptTemplateContextAndBaseDirInDir builds the template context and
 // include base dir for agent in runtimeDir.
 func AgentPromptTemplateContextAndBaseDirInDir(agent *agents.Agent, files []string, runtimeDir string) (agents.TemplateContext, string, error) {

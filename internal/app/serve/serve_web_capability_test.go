@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +19,8 @@ import (
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/skills"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -63,13 +64,13 @@ func TestRuntimeApprovalPolicyReportsApprovalActions(t *testing.T) {
 
 	governed = engine.NewEngine(nil, engine.NewToolRegistry())
 	governed.Tools().Register(webCapabilityTestTool{name: tools.ShellToolName})
-	policy = runtimeApprovalPolicy(&serveRuntime{approvalDefault: tools.ModeAuto, engine: governed, provider: gemini.New("test", "lyria-3.5")})
+	policy = runtimeApprovalPolicy(&serveRuntime{approvalDefault: tools.ModeAuto, engine: governed, provider: gemini.NewWithOptions("test", "lyria-3.5", gemini.Options{})})
 	if policy["approval_actions"] != false || policy["controls_available"] != false {
 		t.Fatalf("model without tool calls exposed registered tools in approval policy: %#v", policy)
 	}
 
 	mcpOnly := engine.NewEngine(nil, engine.NewToolRegistry())
-	mcpOnly.Tools().RegisterDeferred(mcp.NewMCPTool(nil, mcp.ToolSpec{Name: "unnamespaced_remote_tool"}))
+	mcpOnly.Tools().RegisterDeferred(mcp.NewCatalogMCPTool(nil, mcp.CatalogTool{Name: "unnamespaced_remote_tool"}))
 	mcpOnly.Tools().Register(tools.NewSetOutputTool("set_test_output", "value", "Set output", nil))
 	policy = runtimeApprovalPolicy(&serveRuntime{approvalDefault: tools.ModePrompt, engine: mcpOnly})
 	if policy["approval_actions"] != false {
@@ -80,7 +81,7 @@ func TestRuntimeApprovalPolicyReportsApprovalActions(t *testing.T) {
 func TestServeApprovalSetupRequiresUsableTools(t *testing.T) {
 	cfg := &config.Config{Guardian: config.GuardianConfig{Backend: "invalid-test-backend"}}
 	chat := mockprovider.NewMockProvider("chat")
-	music := gemini.New("test", "lyria-3.5")
+	music := gemini.NewWithOptions("test", "lyria-3.5", gemini.Options{})
 	skillsSetup, _ := serveSkillTestSetup(t)
 	for _, tc := range []struct {
 		name      string
@@ -105,9 +106,7 @@ func TestServeApprovalSetupRequiresUsableTools(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if mgr != nil {
 				t.Cleanup(mgr.ApprovalMgr.Close)
 				if mgr.ApprovalMgr.ApprovalMode() == tools.ModeAuto || mgr.ApprovalMgr.GuardianReviewerAvailable() {
@@ -138,22 +137,15 @@ func TestLiveMCPDoesNotActivateGuardianForApprovalFreeSession(t *testing.T) {
 		}, nil)
 	}
 	env, err := prepare(tools.AskUserToolName, tools.ModeAuto)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer env.Close()
 	rt := env.runtime
 	manager := newServeSessionManager(time.Minute, 10, nil)
 	defer manager.Close()
 	putTestSession(manager, "chat", rt)
 	server := &serveServer{sessionMgr: manager}
-	patch := httptest.NewRequest(http.MethodPatch, "/v1/sessions/chat/mcp", strings.NewReader(`{"enabled":["greeter"]}`))
-	patch.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	server.handleSessionByID(rr, patch)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("MCP enable status/body = %d %s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(server.handleSessionByID, webtest.JSON(http.MethodPatch, "/v1/sessions/chat/mcp", `{"enabled":["greeter"]}`))
+	webtest.Status(t, rr, http.StatusOK, "MCP enable")
 	tool, ok := rt.engine.Tools().Get("greeter__greet")
 	if !ok {
 		t.Fatal("MCP tool was not registered")
@@ -167,10 +159,7 @@ func TestLiveMCPDoesNotActivateGuardianForApprovalFreeSession(t *testing.T) {
 		policy["requested_mode"] != "auto" || policy["effective_mode"] != "prompt" {
 		t.Fatalf("MCP selection changed approval policy: %#v", policy)
 	}
-	mode := httptest.NewRequest(http.MethodPost, "/v1/sessions/chat/runtime/approvals", strings.NewReader(`{"mode":"auto"}`))
-	mode.Header.Set("Content-Type", "application/json")
-	rr = httptest.NewRecorder()
-	server.handleSessionByID(rr, mode)
+	rr = webtest.Serve(server.handleSessionByID, webtest.JSON(http.MethodPost, "/v1/sessions/chat/runtime/approvals", `{"mode":"auto"}`))
 	if rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), "no approval-managed tools") {
 		t.Fatalf("approval override status/body = %d %s", rr.Code, rr.Body.String())
 	}
@@ -187,10 +176,8 @@ func TestLiveMCPDoesNotActivateGuardianForApprovalFreeSession(t *testing.T) {
 func TestLateSkillScriptKeepsProjectTrustGateWithoutGuardian(t *testing.T) {
 	setup, root := serveSkillTestSetup(t)
 	skillDir := filepath.Join(root, ".skills", "script-fixture")
-	if err := os.MkdirAll(skillDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(`---
+	must.NoErr(t, os.MkdirAll(skillDir, 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(`---
 name: script-fixture
 description: Script fixture
 tools:
@@ -199,25 +186,17 @@ tools:
     script: echo.sh
 ---
 Skill instructions.
-`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(skillDir, "echo.sh"), []byte("#!/bin/sh\necho fixture\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+`), 0o600))
+	must.NoErr(t, os.WriteFile(filepath.Join(skillDir, "echo.sh"), []byte("#!/bin/sh\necho fixture\n"), 0o700))
 	cfg := &config.Config{Guardian: config.GuardianConfig{Backend: "invalid-test-backend"}}
 	eng, mgr, err := newServeEngineWithToolsMode(cfg, SessionSettings{Tools: tools.AskUserToolName}, mockprovider.NewMockProvider("chat"), "test", "", approval.ResolvedMode{Mode: tools.ModeAuto}, approval.RuntimeOptions{Headless: true}, nil, setup)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer mgr.ApprovalMgr.Close()
 	activate, ok := eng.Tools().Get(tools.ActivateSkillToolName)
 	if !ok {
 		t.Fatal("activate_skill was not registered")
 	}
-	if _, err := activate.Execute(context.Background(), json.RawMessage(`{"name":"script-fixture"}`)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(activate.Execute(context.Background(), json.RawMessage(`{"name":"script-fixture"}`))))
 	tool, ok := eng.Tools().Get("fixture_echo")
 	if !ok {
 		t.Fatal("skill script did not register")

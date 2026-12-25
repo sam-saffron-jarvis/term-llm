@@ -24,7 +24,7 @@ func TestSparseProviderWindows(t *testing.T) {
 			if unknown == nil || !unknown.PercentUnknown || unknown.DurationMinutes != 10080 || unknown.ResetsAt.Unix() != 1893456000 {
 				t.Fatalf("unknown window: %+v", unknown)
 			}
-			formatted := Format(report, time.Unix(1893456000-86400, 0))
+			formatted := FormatWithOptions(report, time.Unix(1893456000-86400, 0), FormatOptions{})
 			if !strings.Contains(formatted, "Usage unknown") || strings.Count(formatted, "0% used") != 1 || strings.Contains(formatted, "Projected") {
 				t.Fatalf("unexpected output: %s", formatted)
 			}

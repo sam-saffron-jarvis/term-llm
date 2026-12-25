@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestPrepareToolCommandPreservesEnvironmentAndAddsUniqueCleanupTag(t *testing.T) {
@@ -17,9 +19,7 @@ func TestPrepareToolCommandPreservesEnvironmentAndAddsUniqueCleanupTag(t *testin
 			cmd.Env = []string{"FIXTURE=value"}
 		}
 		owner, err := PrepareToolCommand(cmd)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer owner.Close()
 		if cmd.WaitDelay != 2*time.Second {
 			t.Fatalf("pipe wait delay = %s", cmd.WaitDelay)

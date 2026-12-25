@@ -24,6 +24,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/openaiapi"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools/localmedia"
 	"github.com/term-llm/term-llm/internal/uploadstore"
 )
@@ -235,12 +236,10 @@ func TestOpenAIClientVideoEngine(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			provider := &OpenAIProvider{model: Astra63, endpoint: openaiapi.Public(), responsesClient: &ResponsesClient{BaseURL: server.URL, UseWebSocket: ws, DisableServerState: x.stateless}}
+			provider := &OpenAIProvider{model: Astra63, endpoint: openaiapi.Endpoint{BaseURL: openaiapi.DefaultBaseURL}, responsesClient: &ResponsesClient{BaseURL: server.URL, UseWebSocket: ws, DisableServerState: x.stateless}}
 			if strings.HasPrefix(mode, "proxy-") {
 				binding := proxyclient.Binding{Root: server.URL, InferenceProfile: "openai", Token: "test-client"}
-				if err := proxyclient.Register([]proxyclient.Binding{binding}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, proxyclient.Register([]proxyclient.Binding{binding}))
 				store := false
 				provider = NewOpenAIProviderWithOptions(binding.Token, Astra63, OpenAIProviderOptions{Endpoint: openaiapi.Endpoint{BaseURL: binding.Root}, UsePreviousResponseID: &store})
 			}
@@ -248,14 +247,10 @@ func TestOpenAIClientVideoEngine(t *testing.T) {
 			approval := &videoApproval{path: part.FilePath}
 			reader := localmedia.NewInspectTool(approval)
 			reg := engine.NewToolRegistry()
-			if err := reg.Register(reader); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, reg.Register(reader))
 			e := engine.NewEngine(provider, reg)
 			stream, err := e.Stream(ctx, Request{MaxTurns: 4, ToolChoice: core.ToolChoice{Mode: core.ToolChoiceAuto}, Tools: reg.AllSpecs(), Messages: []Message{{Role: core.RoleUser, Parts: []Part{part, {Type: core.PartText, Text: "What changed?"}}}}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Close()
 			var text string
 			for {
@@ -286,15 +281,13 @@ func TestOpenAIClientVideoEngine(t *testing.T) {
 func TestVideoRequiresPublicAstraAndBuiltInReader(t *testing.T) {
 	ref := &core.ToolFileData{MediaType: "video/mp4", UploadID: "upl_" + strings.Repeat("A", 43)}
 	const proxy = "https://video-proxy.example.test"
-	if err := proxyclient.Register([]proxyclient.Binding{
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{
 		{Root: proxy + "/paid", Token: "test-client", InferenceProfile: "openai"},
 		{Root: proxy + "/other", Token: "test-client", InferenceProfile: "openai-compatible"},
 		{Root: proxy + "/nested", Token: "test-client", InferenceProfile: "openai"},
 		{Root: proxy + "/nested/responses", Token: "another-client", InferenceProfile: "openai"},
 		{Root: proxy + "/different", Token: "another-client", InferenceProfile: "openai"},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	for _, tc := range []struct {
 		name, model, root string
 		builtin, enabled  bool
@@ -313,9 +306,7 @@ func TestVideoRequiresPublicAstraAndBuiltInReader(t *testing.T) {
 			var bodies []map[string]json.RawMessage
 			p := &OpenAIProvider{apiKey: "test-client", model: tc.model, endpoint: openaiapi.Endpoint{BaseURL: tc.root}, responsesClient: recordedPersistentClient(t, &bodies)}
 			s, err := p.Stream(t.Context(), Request{Tools: []ToolSpec{{Name: localmedia.InspectToolName, ClientVideo: tc.builtin}}, Messages: []Message{{Role: core.RoleUser, Parts: []Part{{Type: core.PartFile, FileData: ref, Text: "upload"}}}}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer s.Close()
 			if len(bodies) != 1 || bytes.Contains(bodies[0]["input"], []byte("input_video_reference")) != tc.enabled || bytes.Contains(bodies[0]["tools"], []byte(`"type":"video_read"`)) != tc.enabled {
 				t.Fatalf("unexpected video admission: %s", bodies[0]["input"])

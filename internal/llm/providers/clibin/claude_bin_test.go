@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 
 	"github.com/term-llm/term-llm/internal/mcphttp"
 
@@ -62,9 +64,7 @@ func TestClaudeBinProvider_NativeInterruptEndsActiveProseTurn(t *testing.T) {
 
 	provider := NewClaudeBinProvider("haiku", nil)
 	stream, err := provider.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("long answer")}})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 
 	type streamResult struct {
@@ -104,9 +104,7 @@ func TestClaudeBinProvider_NativeInterruptEndsActiveProseTurn(t *testing.T) {
 
 	select {
 	case result := <-done:
-		if result.err != nil {
-			t.Fatalf("interrupted stream failed: %v", result.err)
-		}
+		must.NoErr(t, result.err, "interrupted stream failed")
 		if result.text != "partial" {
 			t.Fatalf("stream text = %q, want partial output preserved", result.text)
 		}
@@ -145,9 +143,7 @@ func TestClaudeBinProvider_CleanupMCP_RemovesTrackedTempFiles(t *testing.T) {
 	if path == "" {
 		t.Fatal("expected temp file path")
 	}
-	if _, err := os.Stat(path); err != nil {
-		t.Fatalf("expected temp file to exist before cleanup: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(path)), "expected temp file to exist before cleanup")
 
 	provider.CleanupMCP()
 
@@ -194,9 +190,7 @@ func TestClaudeBinProvider_prepareClaudeCommand_ConfiguresProcessGroupWaitDelayA
 	workingDir := filepath.Clean(t.TempDir())
 
 	cmd, stdin, owned, _, err := provider.prepareClaudeCommand(context.Background(), []string{"--version"}, "", workingDir)
-	if err != nil {
-		t.Fatalf("prepareClaudeCommand failed: %v", err)
-	}
+	must.NoErr(t, err, "prepareClaudeCommand failed")
 	defer owned.Close()
 	defer stdin.Close()
 
@@ -215,10 +209,7 @@ func TestClaudeBinProvider_prepareClaudeCommand_ConfiguresProcessGroupWaitDelayA
 }
 
 func TestClaudeBinProvider_OversizedStderrLineDoesNotBlock(t *testing.T) {
-	err := runFakeClaudeMode(t, "oversized_stderr_claude")
-	if err != nil {
-		t.Fatalf("runClaudeCommand: %v", err)
-	}
+	must.NoErr(t, runFakeClaudeMode(t, "oversized_stderr_claude"), "runClaudeCommand")
 }
 
 func TestClaudeBinProvider_OversizedStdoutRecordCancelsProcess(t *testing.T) {
@@ -238,9 +229,7 @@ func runFakeClaudeMode(t *testing.T, mode string) error {
 func runFakeClaudeCommand(t *testing.T, script string) error {
 	t.Helper()
 	binDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(binDir, "claude"), []byte(script), 0o755); err != nil {
-		t.Fatalf("write fake claude: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(binDir, "claude"), []byte(script), 0o755), "write fake claude")
 	return runFakeClaudeInDir(t, binDir)
 }
 
@@ -282,9 +271,7 @@ while IFS= read -r _; do :; done
 printf '%s\n' '{"type":"system","session_id":"test-session","model":"sonnet","tools":[]}'
 printf '%s\n' '{"type":"result","is_error":false,"result":"ok","usage":{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":0}}'
 `
-	if err := os.WriteFile(filepath.Join(binDir, "claude"), []byte(script), 0o755); err != nil {
-		t.Fatalf("write fake claude: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(binDir, "claude"), []byte(script), 0o755), "write fake claude")
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("CLAUDE_TEST_CWD_FILE", cwdFile)
 
@@ -298,27 +285,21 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"ok","usage":{"input_t
 		WorkingDir: workingDir,
 		Messages:   []core.Message{core.UserText("hello")},
 	})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 	for {
 		event, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 		if event.Type == core.EventError {
 			t.Fatalf("stream error: %v", event.Err)
 		}
 	}
 
 	captured, err := os.ReadFile(cwdFile)
-	if err != nil {
-		t.Fatalf("read captured cwd: %v", err)
-	}
+	must.NoErr(t, err, "read captured cwd")
 	gotCWD := strings.TrimSpace(string(captured))
 	gotInfo, gotErr := os.Stat(gotCWD)
 	wantInfo, wantErr := os.Stat(workingDir)
@@ -328,22 +309,22 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"ok","usage":{"input_t
 }
 
 func TestSafeSendEvent_ClosedChannel(t *testing.T) {
-	// Test that safeSendEvent doesn't panic on closed channel
+	// Test that Sender.Send doesn't panic on closed channel
 	ch := make(chan core.Event)
 	close(ch)
 
 	ctx := context.Background()
 	event := core.Event{Type: core.EventTextDelta, Text: "test"}
 
-	// Should not panic and should return false
-	sent := safeSendEvent(ctx, ch, event)
+	// Should not panic and should return an error
+	sent := corestream.NewSender(ctx, ch).Send(event) == nil
 	if sent {
-		t.Fatal("safeSendEvent should return false for closed channel")
+		t.Fatal("Sender.Send should fail for closed channel")
 	}
 }
 
 func TestSafeSendEvent_CancelledContext(t *testing.T) {
-	// Test that safeSendEvent respects context cancellation
+	// Test that Sender.Send respects context cancellation
 	ch := make(chan core.Event) // unbuffered, will block
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -351,23 +332,23 @@ func TestSafeSendEvent_CancelledContext(t *testing.T) {
 
 	event := core.Event{Type: core.EventTextDelta, Text: "test"}
 
-	// Should return false due to cancelled context
-	sent := safeSendEvent(ctx, ch, event)
+	// Should fail due to cancelled context
+	sent := corestream.NewSender(ctx, ch).Send(event) == nil
 	if sent {
-		t.Fatal("safeSendEvent should return false for cancelled context")
+		t.Fatal("Sender.Send should fail for cancelled context")
 	}
 }
 
 func TestSafeSendEvent_Success(t *testing.T) {
-	// Test that safeSendEvent works normally with open channel
+	// Test that Sender.Send works normally with open channel
 	ch := make(chan core.Event, 1) // buffered so we don't block
 
 	ctx := context.Background()
 	event := core.Event{Type: core.EventTextDelta, Text: "test"}
 
-	sent := safeSendEvent(ctx, ch, event)
+	sent := corestream.NewSender(ctx, ch).Send(event) == nil
 	if !sent {
-		t.Fatal("safeSendEvent should return true for successful send")
+		t.Fatal("Sender.Send should succeed for open channel")
 	}
 
 	// Verify event was sent
@@ -396,13 +377,9 @@ func TestDispatchClaudeEvents_PrioritizesTextOverToolRequest(t *testing.T) {
 	close(lines)
 
 	_, _, _, err := provider.dispatchClaudeEvents(context.Background(), lines, toolReqs, false, eventSender{ctx: context.Background(), ch: events}, false)
-	if err != nil {
-		t.Fatalf("dispatch failed: %v", err)
-	}
+	must.NoErr(t, err, "dispatch failed")
 
-	if ackErr := <-req.ack; ackErr != nil {
-		t.Fatalf("expected tool request ack to succeed, got %v", ackErr)
-	}
+	must.NoErr(t, <-req.ack, "expected tool request ack to succeed")
 
 	first := <-events
 	if first.Type != core.EventTextDelta || first.Text != "text-before-tool" {
@@ -438,13 +415,9 @@ func TestDispatchClaudeEvents_PrioritizesSlightlyDelayedTextOverToolRequest(t *t
 	}()
 
 	_, _, _, err := provider.dispatchClaudeEvents(context.Background(), lines, toolReqs, false, eventSender{ctx: context.Background(), ch: events}, false)
-	if err != nil {
-		t.Fatalf("dispatch failed: %v", err)
-	}
+	must.NoErr(t, err, "dispatch failed")
 
-	if ackErr := <-req.ack; ackErr != nil {
-		t.Fatalf("expected tool request ack to succeed, got %v", ackErr)
-	}
+	must.NoErr(t, <-req.ack, "expected tool request ack to succeed")
 
 	first := <-events
 	if first.Type != core.EventTextDelta || first.Text != "tail-text" {
@@ -468,9 +441,7 @@ func TestDispatchClaudeEvents_FallsBackToAssistantTextWhenNoDeltas(t *testing.T)
 	close(lines)
 
 	_, _, _, err := provider.dispatchClaudeEvents(context.Background(), lines, toolReqs, false, eventSender{ctx: context.Background(), ch: events}, false)
-	if err != nil {
-		t.Fatalf("dispatch failed: %v", err)
-	}
+	must.NoErr(t, err, "dispatch failed")
 
 	select {
 	case ev := <-events:
@@ -495,9 +466,7 @@ func TestDispatchClaudeEvents_FallsBackToResultTextWhenNoAssistantOrDeltas(t *te
 	close(lines)
 
 	_, _, _, err := provider.dispatchClaudeEvents(context.Background(), lines, toolReqs, false, eventSender{ctx: context.Background(), ch: events}, false)
-	if err != nil {
-		t.Fatalf("dispatch failed: %v", err)
-	}
+	must.NoErr(t, err, "dispatch failed")
 
 	select {
 	case ev := <-events:
@@ -522,9 +491,7 @@ func TestDispatchClaudeEvents_SurfacesPermissionDenialResult(t *testing.T) {
 	close(lines)
 
 	_, _, handled, err := provider.dispatchClaudeEvents(context.Background(), lines, toolReqs, false, eventSender{ctx: context.Background(), ch: events}, false)
-	if err != nil {
-		t.Fatalf("dispatch failed: %v", err)
-	}
+	must.NoErr(t, err, "dispatch failed")
 	if !handled {
 		t.Fatal("expected permission denial result to be marked handled")
 	}
@@ -571,9 +538,7 @@ func TestDispatchClaudeEvents_EmitsStreamlinedText(t *testing.T) {
 	close(lines)
 
 	_, _, _, err := provider.dispatchClaudeEvents(context.Background(), lines, toolReqs, false, eventSender{ctx: context.Background(), ch: events}, false)
-	if err != nil {
-		t.Fatalf("dispatch failed: %v", err)
-	}
+	must.NoErr(t, err, "dispatch failed")
 
 	select {
 	case ev := <-events:
@@ -600,9 +565,7 @@ func TestDispatchClaudeEvents_DoesNotDuplicateAssistantFallbackWhenDeltasPresent
 	close(lines)
 
 	_, _, _, err := provider.dispatchClaudeEvents(context.Background(), lines, toolReqs, false, eventSender{ctx: context.Background(), ch: events}, false)
-	if err != nil {
-		t.Fatalf("dispatch failed: %v", err)
-	}
+	must.NoErr(t, err, "dispatch failed")
 
 	var got []core.Event
 	for {
@@ -632,9 +595,7 @@ func TestDispatchClaudeEvents_SeparatesCachedInputTokensInUsage(t *testing.T) {
 	close(lines)
 
 	usage, _, _, err := provider.dispatchClaudeEvents(context.Background(), lines, toolReqs, false, eventSender{ctx: context.Background(), ch: events}, false)
-	if err != nil {
-		t.Fatalf("dispatch failed: %v", err)
-	}
+	must.NoErr(t, err, "dispatch failed")
 	if usage == nil {
 		t.Fatal("expected usage")
 	}
@@ -884,9 +845,7 @@ func TestClaudeBinProvider_BuildArgsEffortPrecedence(t *testing.T) {
 
 func TestClaudeBinProvider_DeferredToolsLaunchWithToolSearch(t *testing.T) {
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\nexit 0\n"), 0o700))
 	t.Setenv("PATH", bin)
 	t.Setenv("ENABLE_TOOL_SEARCH", "")
 	p := NewClaudeBinProvider("sonnet", nil)
@@ -904,9 +863,7 @@ func TestClaudeBinProvider_DeferredToolsLaunchWithToolSearch(t *testing.T) {
 			t.Fatalf("%d tools: --tools = %q, want %q", len(tc.tools), got, tc.builtins)
 		}
 		cmd, stdin, owned, _, err := p.prepareClaudeCommand(t.Context(), args, "", "")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		_ = stdin.Close()
 		owned.Close()
 		if got := envValue(cmd.Env, "ENABLE_TOOL_SEARCH"); got != tc.toolSearch {
@@ -974,9 +931,7 @@ printf '%s\n' '{"type":"system","session_id":"guardian-session","model":"sonnet"
 printf '%s\n' '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"ok"}}}'
 printf '%s\n' '{"type":"result","is_error":false,"result":"ok","usage":{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":0}}'
 `
-	if err := os.WriteFile(claudePath, []byte(script), 0o755); err != nil {
-		t.Fatalf("write fake claude: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(claudePath, []byte(script), 0o755), "write fake claude")
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("CLAUDE_ARGS_FILE", argsFile)
 	t.Setenv("CLAUDE_STDIN_FILE", stdinFile)
@@ -1001,18 +956,14 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"ok","usage":{"input_t
 			core.UserText("review this command"),
 		},
 	})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 	for {
 		_, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 	}
 
 	if p.sessionID != "chat-session" {
@@ -1022,9 +973,7 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"ok","usage":{"input_t
 		t.Fatalf("messagesSent = %d, want unchanged 7", p.messagesSent)
 	}
 	argsBytes, err := os.ReadFile(argsFile)
-	if err != nil {
-		t.Fatalf("read args: %v", err)
-	}
+	must.NoErr(t, err, "read args")
 	args := string(argsBytes)
 	if strings.Contains(args, "--resume") || strings.Contains(args, "chat-session") {
 		t.Fatalf("ephemeral args leaked resume state:\n%s", args)
@@ -1037,9 +986,7 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"ok","usage":{"input_t
 func TestClaudeBinProvider_EphemeralToolStreamExposesBridgeWhenStandalone(t *testing.T) {
 	dir := t.TempDir()
 	claudePath := dir + "/claude"
-	if err := os.WriteFile(claudePath, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatalf("write fake claude: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(claudePath, []byte("#!/bin/sh\nexit 0\n"), 0o755), "write fake claude")
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	ready := make(chan struct{})
@@ -1072,9 +1019,7 @@ func TestClaudeBinProvider_EphemeralToolStreamExposesBridgeWhenStandalone(t *tes
 		Messages:  []core.Message{core.UserText("standalone tool request")},
 		Tools:     []core.ToolSpec{{Name: "diagnostic_ping", Description: "diagnostic", Schema: map[string]any{"type": "object"}}},
 	})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 
 	select {
@@ -1097,9 +1042,7 @@ func TestClaudeBinProvider_EphemeralToolStreamExposesBridgeWhenStandalone(t *tes
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 	}
 	if p.activeStream.Load() {
 		t.Fatal("activeStream still set after ephemeral tool stream completed")
@@ -1114,15 +1057,11 @@ func TestClaudeBinProvider_EphemeralToolStreamRejectedWhileActive(t *testing.T) 
 		Messages:  []core.Message{core.UserText("standalone tool request")},
 		Tools:     []core.ToolSpec{{Name: "diagnostic_ping", Description: "diagnostic"}},
 	})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 
 	ev, err := stream.Recv()
-	if err != nil {
-		t.Fatalf("Recv: %v", err)
-	}
+	must.NoErr(t, err, "Recv")
 	if ev.Type != core.EventError || ev.Err == nil || !strings.Contains(ev.Err.Error(), "ephemeral tool request cannot run") {
 		t.Fatalf("Recv() = %#v, want ephemeral tool active-stream error", ev)
 	}
@@ -1134,7 +1073,7 @@ func TestClaudeBinProvider_EphemeralSystemLineDoesNotReplaceSession(t *testing.T
 	var usage *core.Usage
 	sawTextDelta := false
 	assistantFallbackText := ""
-	if err := p.handleClaudeLine(
+	must.NoErr(t, p.handleClaudeLine(
 		context.Background(),
 		`{"type":"system","session_id":"guardian-session","model":"sonnet","tools":[]}`,
 		false,
@@ -1145,9 +1084,7 @@ func TestClaudeBinProvider_EphemeralSystemLineDoesNotReplaceSession(t *testing.T
 		nil,
 		nil,
 		true,
-	); err != nil {
-		t.Fatalf("handleClaudeLine: %v", err)
-	}
+	), "handleClaudeLine")
 	if p.sessionID != "chat-session" {
 		t.Fatalf("sessionID = %q, want unchanged chat-session", p.sessionID)
 	}
@@ -1160,7 +1097,7 @@ func TestClaudeBinProviderParsesCacheCreationInputTokens(t *testing.T) {
 	fallback := ""
 	handled := false
 	events := make(chan core.Event, 1)
-	err := provider.handleClaudeLine(
+	must.NoErr(t, provider.handleClaudeLine(
 		context.Background(),
 		`{"type":"result","is_error":false,"result":"ok","usage":{"input_tokens":12,"output_tokens":3,"cache_read_input_tokens":5,"cache_creation_input_tokens":127000}}`,
 		false,
@@ -1171,10 +1108,7 @@ func TestClaudeBinProviderParsesCacheCreationInputTokens(t *testing.T) {
 		&handled,
 		nil,
 		true,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	))
 	if usage == nil || usage.InputTokens != 12 || usage.CachedInputTokens != 5 || usage.CacheWriteTokens != 127_000 {
 		t.Fatalf("usage = %#v", usage)
 	}
@@ -1211,9 +1145,7 @@ func TestClaudeBinProviderProviderStateRoundTrip(t *testing.T) {
 	}
 
 	restored := NewClaudeBinProvider("sonnet", nil)
-	if err := restored.ImportProviderState(data); err != nil {
-		t.Fatalf("ImportProviderState: %v", err)
-	}
+	must.NoErr(t, restored.ImportProviderState(data), "ImportProviderState")
 	if restored.sessionID != "resume-xyz" {
 		t.Fatalf("restored sessionID = %q, want resume-xyz", restored.sessionID)
 	}
@@ -1435,7 +1367,7 @@ func TestClaudeBinProvider_CommandErrorDebugFields(t *testing.T) {
 func TestClaudeBinProvider_CommandErrorTruncatesDiagnostics(t *testing.T) {
 	p := NewClaudeBinProvider("sonnet", nil)
 	longPrompt := strings.Repeat("x", claudeDiagnosticStdinMaxBytes+10)
-	longLine := strings.Repeat("y", claudeDiagnosticLineMaxBytes+10)
+	longLine := strings.Repeat("y", cliDiagnosticLineMaxBytes+10)
 
 	err := p.newClaudeCommandError(fmt.Errorf("exit status 1"), 1, []string{"--print"}, "", longPrompt, "", false, []string{longLine}, []string{longLine})
 	fields := err.DebugFields()
@@ -1445,7 +1377,7 @@ func TestClaudeBinProvider_CommandErrorTruncatesDiagnostics(t *testing.T) {
 	if got := fields["stdin"].(string); len(got) <= claudeDiagnosticStdinMaxBytes || !strings.Contains(got, "...[truncated 10 bytes]") {
 		t.Fatalf("stdin truncation missing: len=%d tail=%q", len(got), got[len(got)-40:])
 	}
-	if got := fields["stdout_tail"].(string); len(got) <= claudeDiagnosticLineMaxBytes || !strings.Contains(got, "...[truncated 10 bytes]") {
+	if got := fields["stdout_tail"].(string); len(got) <= cliDiagnosticLineMaxBytes || !strings.Contains(got, "...[truncated 10 bytes]") {
 		t.Fatalf("stdout tail truncation missing: len=%d", len(got))
 	}
 }
@@ -1550,50 +1482,6 @@ func TestTruncateToolResults_NoToolResults(t *testing.T) {
 	}
 }
 
-func TestHasImages_UserPartImage(t *testing.T) {
-	msgs := []core.Message{
-		{Role: core.RoleUser, Parts: []core.Part{
-			{Type: core.PartText, Text: "look at this"},
-			{Type: core.PartImage, ImageData: &core.ToolImageData{MediaType: "image/png", Base64: "aGVsbG8="}},
-		}},
-	}
-	if !hasImages(msgs) {
-		t.Fatal("expected hasImages to return true for user PartImage")
-	}
-}
-
-func TestHasImages_ToolResultImage(t *testing.T) {
-	msgs := []core.Message{
-		{Role: core.RoleTool, Parts: []core.Part{
-			{Type: core.PartToolResult, ToolResult: &core.ToolResult{
-				ID:   "1",
-				Name: "screenshot",
-				ContentParts: []core.ToolContentPart{
-					{Type: core.ToolContentPartText, Text: "here is the image"},
-					{Type: core.ToolContentPartImageData, ImageData: &core.ToolImageData{MediaType: "image/png", Base64: "aGVsbG8="}},
-				},
-			}},
-		}},
-		{Role: core.RoleUser, Parts: []core.Part{{Type: core.PartText, Text: "what do you see?"}}},
-	}
-	if !hasImages(msgs) {
-		t.Fatal("expected hasImages to return true for tool result image")
-	}
-}
-
-func TestHasImages_TextOnly(t *testing.T) {
-	msgs := []core.Message{
-		{Role: core.RoleUser, Parts: []core.Part{{Type: core.PartText, Text: "hello"}}},
-		{Role: core.RoleAssistant, Parts: []core.Part{{Type: core.PartText, Text: "hi"}}},
-		{Role: core.RoleTool, Parts: []core.Part{
-			{Type: core.PartToolResult, ToolResult: &core.ToolResult{ID: "1", Name: "t", Content: "result"}},
-		}},
-	}
-	if hasImages(msgs) {
-		t.Fatal("expected hasImages to return false for text-only messages")
-	}
-}
-
 func TestBuildStreamJsonInput_UserPastedImage(t *testing.T) {
 	p := NewClaudeBinProvider("sonnet", nil)
 	msgs := []core.Message{
@@ -1608,9 +1496,7 @@ func TestBuildStreamJsonInput_UserPastedImage(t *testing.T) {
 	}
 
 	var msg sdkUserMessage
-	if err := json.Unmarshal([]byte(out), &msg); err != nil {
-		t.Fatalf("failed to parse stream-json: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(out), &msg), "failed to parse stream-json")
 	if msg.Type != "user" {
 		t.Errorf("expected type 'user', got %q", msg.Type)
 	}
@@ -1742,12 +1628,7 @@ func TestBuildStreamJsonInput_TextOnlyUsesConversationPrompt(t *testing.T) {
 	msgs := []core.Message{
 		{Role: core.RoleUser, Parts: []core.Part{{Type: core.PartText, Text: "hello"}}},
 	}
-	// Text-only should NOT trigger stream-json path
-	if hasImages(msgs) {
-		t.Fatal("text-only messages should not trigger hasImages")
-	}
-	// buildConversationPrompt should still work
-	prompt := p.buildConversationPrompt(msgs)
+	prompt := buildCLIConversationPrompt(msgs, p.renderConversationParts)
 	if !strings.Contains(prompt, "hello") {
 		t.Errorf("expected 'hello' in prompt, got %q", prompt)
 	}
@@ -1762,9 +1643,7 @@ func TestBuildStreamJsonInput_SessionID(t *testing.T) {
 	}
 	out := p.buildStreamJsonInput(msgs, "resume-session-123")
 	var msg sdkUserMessage
-	if err := json.Unmarshal([]byte(out), &msg); err != nil {
-		t.Fatalf("failed to parse: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(out), &msg), "failed to parse")
 	if msg.SessionID != "resume-session-123" {
 		t.Errorf("expected session_id 'resume-session-123', got %q", msg.SessionID)
 	}
@@ -2009,9 +1888,7 @@ func TestClaudeBinProvider_SetToolExecutor_EmitsImageParts(t *testing.T) {
 			})
 
 			result, err := provider.toolExecutor(context.Background(), "view_image", json.RawMessage("{}"))
-			if err != nil {
-				t.Fatalf("toolExecutor: %v", err)
-			}
+			must.NoErr(t, err, "toolExecutor")
 			if result.IsError != tt.wantError {
 				t.Errorf("IsError = %v, want %v", result.IsError, tt.wantError)
 			}
@@ -2073,12 +1950,12 @@ func TestBuildConversationPrompt_DropsSystemMessages(t *testing.T) {
 		{Role: core.RoleSystem, Parts: []core.Part{{Type: core.PartText, Text: "SYSTEM_SHOULD_NOT_BE_ON_STDIN"}}},
 		{Role: core.RoleUser, Parts: []core.Part{{Type: core.PartText, Text: "hello"}}},
 	}
-	out := p.buildConversationPrompt(msgs)
+	out := buildCLIConversationPrompt(msgs, p.renderConversationParts)
 	if strings.Contains(out, "SYSTEM_SHOULD_NOT_BE_ON_STDIN") || strings.Contains(out, "System:") {
 		t.Fatalf("system prompt leaked into stdin prompt: %q", out)
 	}
 	if out != "User: hello" {
-		t.Fatalf("buildConversationPrompt() = %q, want %q", out, "User: hello")
+		t.Fatalf("buildCLIConversationPrompt() = %q, want %q", out, "User: hello")
 	}
 }
 
@@ -2089,7 +1966,7 @@ func TestBuildConversationPrompt_DeveloperRole(t *testing.T) {
 		{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: "You have access to /root/Files/"}}},
 		{Role: core.RoleUser, Parts: []core.Part{{Type: core.PartText, Text: "list the files"}}},
 	}
-	out := p.buildConversationPrompt(msgs)
+	out := buildCLIConversationPrompt(msgs, p.renderConversationParts)
 
 	// Consecutive developer messages must share one wrapper before the user turn.
 	expected := "User: <developer>\nConversation started at a fixed time.\n\nYou have access to /root/Files/\n</developer>\nlist the files"
@@ -2104,7 +1981,7 @@ func TestBuildConversationPrompt_DeveloperRoleWithoutFollowingUser(t *testing.T)
 		{Role: core.RoleUser, Parts: []core.Part{{Type: core.PartText, Text: "hello"}}},
 		{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: "trailing dev message"}}},
 	}
-	out := p.buildConversationPrompt(msgs)
+	out := buildCLIConversationPrompt(msgs, p.renderConversationParts)
 
 	// The developer message has no following user turn, so it should be silently dropped
 	// (same as anthropic.go behavior — pendingDev is lost at end of loop).
@@ -2126,7 +2003,7 @@ func TestBuildConversationPrompt_WrapsReplayedHistory(t *testing.T) {
 		{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: "time anchor"}}},
 		{Role: core.RoleUser, Parts: []core.Part{{Type: core.PartText, Text: "latest question"}}},
 	}
-	out := p.buildConversationPrompt(msgs)
+	out := buildCLIConversationPrompt(msgs, p.renderConversationParts)
 
 	closeIdx := strings.Index(out, "</conversation_history>")
 	if !strings.Contains(out, "<conversation_history>") || closeIdx < 0 {
@@ -2159,7 +2036,7 @@ func TestBuildConversationPrompt_SingleTurnNoFraming(t *testing.T) {
 		{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: "platform note"}}},
 		{Role: core.RoleUser, Parts: []core.Part{{Type: core.PartText, Text: "just one question"}}},
 	}
-	out := p.buildConversationPrompt(msgs)
+	out := buildCLIConversationPrompt(msgs, p.renderConversationParts)
 	if strings.Contains(out, "<conversation_history>") {
 		t.Fatalf("a single new turn must not be wrapped as history: %q", out)
 	}
@@ -2181,9 +2058,7 @@ func TestBuildStreamJsonInput_DeveloperRole(t *testing.T) {
 	}
 
 	var msg sdkUserMessage
-	if err := json.Unmarshal([]byte(out), &msg); err != nil {
-		t.Fatalf("failed to parse stream-json: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(out), &msg), "failed to parse stream-json")
 	if msg.Message.Role != "user" {
 		t.Errorf("expected role 'user', got %q", msg.Message.Role)
 	}
@@ -2240,9 +2115,7 @@ printf '%s\n' '{"type":"system","session_id":"forked-session","model":"sonnet","
 printf '%s\n' '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"handover brief"}}}'
 printf '%s\n' '{"type":"result","is_error":false,"result":"handover brief","usage":{"input_tokens":5,"output_tokens":3,"cache_read_input_tokens":100}}'
 `
-	if err := os.WriteFile(claudePath, []byte(script), 0o755); err != nil {
-		t.Fatalf("write fake claude: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(claudePath, []byte(script), 0o755), "write fake claude")
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("CLAUDE_ARGS_FILE", argsFile)
 	t.Setenv("CLAUDE_STDIN_FILE", stdinFile)
@@ -2275,9 +2148,7 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"handover brief","usag
 		},
 		MaxTurns: 1,
 	})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	var document strings.Builder
 	for {
 		event, err := stream.Recv()
@@ -2293,17 +2164,13 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"handover brief","usag
 	}
 
 	argsBytes, err := os.ReadFile(argsFile)
-	if err != nil {
-		t.Fatalf("read args: %v", err)
-	}
+	must.NoErr(t, err, "read args")
 	args := string(argsBytes)
 	if !strings.Contains(args, "--resume\nlive-session\n") || !strings.Contains(args, "--fork-session\n") {
 		t.Fatalf("fork args missing resume/fork:\n%s", args)
 	}
 	stdinBytes, err := os.ReadFile(stdinFile)
-	if err != nil {
-		t.Fatalf("read stdin: %v", err)
-	}
+	must.NoErr(t, err, "read stdin")
 	stdin := string(stdinBytes)
 	if strings.Contains(stdin, "old conversation sentinel") || strings.Contains(stdin, "settled response") {
 		t.Fatalf("fork stdin replayed parent transcript:\n%s", stdin)

@@ -15,6 +15,8 @@ import (
 	"github.com/term-llm/term-llm/internal/mcp"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestMCPPolicyRequestValueNeedsExplicitMarker(t *testing.T) {
@@ -34,9 +36,7 @@ func TestMCPPolicyRequestValueNeedsExplicitMarker(t *testing.T) {
 					}
 					return
 				}
-				if err != nil {
-					t.Fatalf("derived selection was fatal: %v", err)
-				}
+				must.NoErr(t, err, "derived selection was fatal")
 				defer env.Close()
 				if env.runtime.mcpManager != nil || env.runtime.mcpSetting != "" || !strings.Contains(warnings.String(), "dropping MCP server") {
 					t.Fatalf("derived selection was not filtered: %q %s", env.runtime.mcpSetting, warnings.String())
@@ -56,18 +56,14 @@ func TestMCPPolicyRunnerLoadFailurePreservesEveryPersistencePath(t *testing.T) {
 				if failure == "policy" {
 					path, body = filepath.Join(root, "config.yaml"), "mcp: {servers: null}"
 				}
-				if err := os.WriteFile(path, []byte(body), 0600); err != nil {
-					t.Fatal(err)
-				}
-				store := newServeMCPTestStore(t)
+				must.NoErr(t, os.WriteFile(path, []byte(body), 0600))
+				store := sessiontest.Open(t, ":memory:")
 				cfg := &config.Config{DefaultProvider: "mock", Providers: map[string]config.ProviderConfig{"mock": {Model: "mock-model"}}}
 				var warnings bytes.Buffer
 				runner := newCmdRunner(cfg, cmdRunnerOptions{Store: store, ErrWriter: &warnings}).(*cmdRunner)
 				req := runpkg.Request{SessionID: "preserved-selection", Platform: runpkg.PlatformConsole, MCP: "saved", ProviderInstance: mockprovider.NewMockProvider("mock"), Cwd: t.TempDir(), DeferSession: persist != "runner"}
 				env, err := runner.prepare(context.Background(), req, nil)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer env.Close()
 				if env.runtime.mcpManager != nil || env.runtime.mcpSetting != "saved" || env.settings.MCP != "saved" {
 					t.Fatalf("failed load erased runtime selection: %q %+v", env.runtime.mcpSetting, env.settings)
@@ -94,22 +90,14 @@ func TestMCPPolicyRunnerLoadFailurePreservesEveryPersistencePath(t *testing.T) {
 func TestMCPPolicyReopenedServeUsesAgentModelNotImplicitResumeModel(t *testing.T) {
 	writeServeMCPConfig(t, map[string]mcp.ServerConfig{})
 	root := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm", "agents", "foo")
-	if err := os.MkdirAll(root, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "agent.yaml"), []byte("name: foo\nprovider: debug\nmodel: agent-default\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(root, 0700))
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "agent.yaml"), []byte("name: foo\nprovider: debug\nmodel: agent-default\n"), 0600))
 	cfg := &config.Config{DefaultProvider: "debug", Providers: map[string]config.ProviderConfig{"debug": {Model: "configured-default"}}}
-	store := newServeMCPTestStore(t)
+	store := sessiontest.Open(t, ":memory:")
 	sess := &session.Session{ID: "reopened-model", Agent: "foo", Provider: "debug", ProviderKey: "debug", Model: "stored-model"}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess))
 	rt, err := newServeAgentRuntime(context.Background(), serveRuntimeRequest{SessionID: sess.ID, Agent: sess.Agent, RuntimeDir: t.TempDir()}, serveAgentRuntimeOptions{flags: serveRuntimeFixtureOptions(), cfg: cfg, store: store})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer rt.Close()
 	if rt.defaultModel != "agent-default" || rt.mcpIdentity != "foo" {
 		t.Fatalf("model/provenance coupled: model=%q identity=%q", rt.defaultModel, rt.mcpIdentity)
@@ -119,14 +107,10 @@ func TestMCPPolicyReopenedServeUsesAgentModelNotImplicitResumeModel(t *testing.T
 func TestMCPPolicyEmptyServeTurnDoesNotLoadMalformedConnections(t *testing.T) {
 	writeServeMCPConfig(t, map[string]mcp.ServerConfig{})
 	path := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm", "mcp.json")
-	if err := os.WriteFile(path, []byte("{temporary"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	srv, _ := newServeMCPHandlerTestServer(t, newServeMCPTestStore(t))
+	must.NoErr(t, os.WriteFile(path, []byte("{temporary"), 0600))
+	srv, _ := newServeMCPHandlerTestServer(t, sessiontest.Open(t, ":memory:"))
 	rt, err := srv.sessionMgr.GetOrCreate(context.Background(), "plain-turn")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	provider := rt.provider.(*mockprovider.MockProvider)
 	provider.AddTextResponse("done")
 	var logs bytes.Buffer
@@ -134,13 +118,9 @@ func TestMCPPolicyEmptyServeTurnDoesNotLoadMalformedConnections(t *testing.T) {
 	log.SetOutput(&logs)
 	defer log.SetOutput(old)
 	for i := 0; i < 2; i++ {
-		if err := srv.ensureRuntimeMCPForSession(context.Background(), "plain-turn", rt); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, srv.ensureRuntimeMCPForSession(context.Background(), "plain-turn", rt))
 	}
-	if _, err := rt.Run(context.Background(), false, false, []core.Message{core.UserText("hello")}, core.Request{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(rt.Run(context.Background(), false, false, []core.Message{core.UserText("hello")}, core.Request{})))
 	if rt.mcpManager != nil || logs.Len() != 0 || len(provider.RecordedRequests()) != 1 {
 		t.Fatalf("empty turn loaded MCP or logged: manager=%v logs=%s", rt.mcpManager, logs.String())
 	}
@@ -149,23 +129,15 @@ func TestMCPPolicyEmptyServeTurnDoesNotLoadMalformedConnections(t *testing.T) {
 func TestMCPPolicyRevocationCleansStoppedServerGrantsAndStrayTools(t *testing.T) {
 	writeServeMCPConfig(t, map[string]mcp.ServerConfig{"greeter": newServeMCPHTTPTestServer(t)})
 	writeServePolicy(t, "{}")
-	srv, _ := newServeMCPHandlerTestServer(t, newServeMCPTestStore(t))
+	srv, _ := newServeMCPHandlerTestServer(t, sessiontest.Open(t, ":memory:"))
 	rt, err := srv.sessionMgr.GetOrCreate(context.Background(), "revoked-cleanup")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := rt.applyMCPSelectionLocked(context.Background(), []string{"greeter"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, rt.applyMCPSelectionLocked(context.Background(), []string{"greeter"}))
 	rt.mcpAuthRequiredGrants = map[string]string{"greeter": "observed-grant"}
 	rt.engine.Tools().Register(mcp.NewCatalogMCPTool(rt.mcpManager, mcp.CatalogTool{Server: "greeter", OriginalName: "stray", Name: "greeter__stray"}))
 	writeServePolicy(t, "mcp: {servers: {greeter: {agents: []}}}")
-	if err := rt.mcpManager.RefreshPolicy(); err != nil {
-		t.Fatal(err)
-	}
-	if err := rt.applyMCPSelectionLocked(context.Background(), nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rt.mcpManager.RefreshPolicy())
+	must.NoErr(t, rt.applyMCPSelectionLocked(context.Background(), nil))
 	if _, ok := rt.mcpAuthRequiredGrants["greeter"]; ok {
 		t.Fatal("revoked grant retained")
 	}

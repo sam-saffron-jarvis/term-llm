@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 // Native login in the client-side token vault replaced browser pairing and the
@@ -18,8 +20,7 @@ func TestLegacyPairingAndLoginEndpointsAreGone(t *testing.T) {
 			req.Host = "localhost"
 			req.Header.Set("Origin", "http://localhost")
 			req.Header.Set("Content-Type", "application/json")
-			rr := httptest.NewRecorder()
-			s.ServeHTTP(rr, req)
+			rr := webtest.Serve(s.ServeHTTP, req)
 			// Without a pairing capability the request is anonymous administration,
 			// so the only admissible answer is the ordinary sign-in rejection.
 			if rr.Code != http.StatusUnauthorized || !strings.Contains(rr.Body.String(), "Sign in to administer this proxy") {

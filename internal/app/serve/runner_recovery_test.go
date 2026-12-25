@@ -21,6 +21,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestResolveRecoveryThroughServeChildRunner(t *testing.T) {
@@ -56,9 +58,7 @@ func TestResolveRecoveryThroughServeChildRunner(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			checkout := t.TempDir()
-			if err := os.WriteFile(filepath.Join(checkout, "AGENTS.md"), []byte("untrusted checkout policy marker"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(checkout, "AGENTS.md"), []byte("untrusted checkout policy marker"), 0o600))
 			cfg := &config.Config{
 				DefaultProvider: "debug",
 				Providers: map[string]config.ProviderConfig{
@@ -68,16 +68,12 @@ func TestResolveRecoveryThroughServeChildRunner(t *testing.T) {
 					"developer": {Provider: "debug", Model: "non-parent-model"},
 				}},
 			}
-			store := reviewSessionStore(t)
+			store := sessiontest.New(t)
 			parent := &session.Session{ID: session.NewID(), Provider: "work", ProviderKey: "work", Model: "parent-model"}
-			if err := store.Create(ctx, parent); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(ctx, parent))
 			host := commitHostAdapter{server: &serveServer{cfgRef: cfg, store: store}}
 			child, err := host.ChildRunner(ctx, parent.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			answer, err := commitworkflow.ResolveRecovery(ctx, commitworkflow.Request{ParentSessionID: parent.ID, CheckoutDir: checkout, Runner: child}, gitcommit.RecoveryPrompt{
 				Subject: "Update settings", Hunks: []gitcommit.RecoveryHunk{{ID: "h1", Local: "local", Incoming: "incoming"}},
 			})
@@ -96,9 +92,7 @@ func TestResolveRecoveryThroughServeChildRunner(t *testing.T) {
 			}
 			select {
 			case raw := <-requests:
-				if err := json.Unmarshal(raw, &sent); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, json.Unmarshal(raw, &sent))
 				if sent.Model != "parent-model" || len(sent.Tools) != 1 || sent.Tools[0].Function.Name != "propose_push_recovery" {
 					t.Fatalf("unexpected recovery model or tools: %+v", sent)
 				}
@@ -121,27 +115,19 @@ func TestResolveRecoveryWithClaudeBinBridge(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	bin := t.TempDir()
 	launcher := "#!/bin/sh\nexec \"$RECOVERY_TEST_EXE\" -test.run=^TestRecoveryClaudeProcess$ -- \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(launcher), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(bin, "claude"), []byte(launcher), 0o700))
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("RECOVERY_TEST_EXE", exe)
-	store := reviewSessionStore(t)
+	store := sessiontest.New(t)
 	parent := &session.Session{ID: session.NewID(), Provider: "claude-bin", ProviderKey: "claude-bin", Model: "sonnet"}
-	if err := store.Create(ctx, parent); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, parent))
 	cfg := &config.Config{DefaultProvider: "debug", Providers: map[string]config.ProviderConfig{"claude-bin": {Type: config.ProviderTypeClaudeBin, Model: "sonnet", EnableHooks: true}}, Agents: config.AgentsConfig{UseBuiltin: true}}
 	host := commitHostAdapter{server: &serveServer{cfgRef: cfg, store: store}}
 	child, err := host.ChildRunner(ctx, parent.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	answer, err := commitworkflow.ResolveRecovery(ctx, commitworkflow.Request{ParentSessionID: parent.ID, CheckoutDir: t.TempDir(), Runner: child}, gitcommit.RecoveryPrompt{Hunks: []gitcommit.RecoveryHunk{{ID: "h1"}}})
 	if err != nil || answer.Results["h1"] != "merged\n" {
 		t.Fatalf("claude-bin tool response was not captured: %+v, %v", answer, err)
@@ -173,9 +159,7 @@ func TestRecoveryClaudeProcess(t *testing.T) {
 		t.Fatal("repository prompt isolation was not active")
 	}
 	configBytes, err := os.ReadFile(arg("--mcp-config"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var bridge struct {
 		Servers map[string]struct {
 			URL     string
@@ -191,18 +175,14 @@ func TestRecoveryClaudeProcess(t *testing.T) {
 	}
 	request := func(method, params string) string {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL, strings.NewReader(fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":%q,"params":%s}`, method, params)))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for key, val := range server.Headers {
 			req.Header.Set(key, val)
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Accept", "application/json, text/event-stream")
 		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer resp.Body.Close()
 		data, err := io.ReadAll(resp.Body)
 		if err != nil || resp.StatusCode != http.StatusOK {

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // writeFiles writes path→content pairs under dir, creating parent directories as needed.
@@ -38,9 +40,7 @@ func TestSnapshotBasic(t *testing.T) {
 		Files:  []string{"js/index.mjs", "js/helpers.mjs"},
 	}
 	snap, err := Snapshot("my-skill", dir, m)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if snap.SkillName() != "my-skill" {
 		t.Errorf("SkillName = %q, want %q", snap.SkillName(), "my-skill")
 	}
@@ -66,9 +66,7 @@ func TestSnapshotWithTypes(t *testing.T) {
 		Files:  []string{"js/index.mjs"},
 		Types:  "js/index.d.ts",
 	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if snap.TypesContent() == "" {
 		t.Error("TypesContent should be non-empty")
 	}
@@ -88,15 +86,11 @@ func TestSnapshotImmutable(t *testing.T) {
 		Module: "index.mjs",
 		Files:  []string{"index.mjs"},
 	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	origSrc, _ := snap.Source("imm-skill/index.mjs")
 
 	// Overwrite the on-disk file.
-	if err := os.WriteFile(filepath.Join(dir, "index.mjs"), []byte(`export const v = 999;`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "index.mjs"), []byte(`export const v = 999;`), 0o600))
 	// Snapshot must still return original content.
 	newSrc, _ := snap.Source("imm-skill/index.mjs")
 	if newSrc != origSrc {
@@ -114,13 +108,9 @@ func TestSnapshotHashDeterministic(t *testing.T) {
 	})
 	m := SourceManifest{Module: "a.mjs", Files: []string{"a.mjs", "b.mjs"}}
 	s1, err := Snapshot("det-skill", dir, m)
-	if err != nil {
-		t.Fatalf("first snapshot: %v", err)
-	}
+	must.NoErr(t, err, "first snapshot")
 	s2, err := Snapshot("det-skill", dir, m)
-	if err != nil {
-		t.Fatalf("second snapshot: %v", err)
-	}
+	must.NoErr(t, err, "second snapshot")
 	if s1.Hash() != s2.Hash() {
 		t.Error("hashes differ for identical files")
 	}
@@ -149,9 +139,7 @@ func TestSnapshotHashMatchesManual(t *testing.T) {
 		Module: "index.mjs",
 		Files:  []string{"index.mjs"},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h := sha256.New()
 	fmt.Fprintf(h, "%s\x00%d\x00", "index.mjs", len(content))
 	h.Write([]byte(content))
@@ -173,9 +161,7 @@ func TestNormalizeSkillEntry(t *testing.T) {
 		Files:  []string{"index.mjs"},
 	})
 	got, err := snap.Normalize("", "skill:probe")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if got != "probe/index.mjs" {
 		t.Errorf("Normalize = %q, want %q", got, "probe/index.mjs")
 	}
@@ -194,9 +180,7 @@ func TestNormalizeRelativeFromRoot(t *testing.T) {
 	})
 	// From the entry file, resolve ./helpers.mjs
 	got, err := snap.Normalize("rel-skill/js/index.mjs", "./helpers.mjs")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if got != "rel-skill/js/helpers.mjs" {
 		t.Errorf("Normalize = %q, want %q", got, "rel-skill/js/helpers.mjs")
 	}
@@ -332,9 +316,7 @@ func TestSourceReturnsContent(t *testing.T) {
 		Files:  []string{"greet.mjs"},
 	})
 	got, err := snap.Source("src-skill/greet.mjs")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if got != content {
 		t.Errorf("Source = %q, want %q", got, content)
 	}
@@ -568,9 +550,7 @@ func TestSnapshotMissingFileErrors(t *testing.T) {
 func TestSnapshotSymlinkEscapeRejected(t *testing.T) {
 	dir := t.TempDir()
 	secret := t.TempDir()
-	if err := os.WriteFile(filepath.Join(secret, "secret.txt"), []byte("sensitive"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(secret, "secret.txt"), []byte("sensitive"), 0o600))
 	writeFiles(t, dir, map[string]string{"index.mjs": ``})
 	// Create a symlink inside dir pointing outside dir.
 	if err := os.Symlink(filepath.Join(secret, "secret.txt"), filepath.Join(dir, "escape.mjs")); err != nil {
@@ -620,9 +600,7 @@ func TestSnapshotTypesWrongExtensionRejected(t *testing.T) {
 func TestSnapshotNonRegularFileRejected(t *testing.T) {
 	dir := t.TempDir()
 	// Create a subdirectory named like a file.
-	if err := os.MkdirAll(filepath.Join(dir, "subdir.mjs"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(dir, "subdir.mjs"), 0o700))
 	writeFiles(t, dir, map[string]string{"index.mjs": ``})
 	_, err := Snapshot("dir-skill", dir, SourceManifest{
 		Module: "index.mjs",
@@ -648,18 +626,12 @@ func TestNormalizeSourceRoundTrip(t *testing.T) {
 		Module: "main.mjs",
 		Files:  []string{"main.mjs", "helper.mjs"},
 	})
-	if err != nil {
-		t.Fatalf("snapshot: %v", err)
-	}
+	must.NoErr(t, err, "snapshot")
 	// Simulate dynamic import('./helper.mjs') from main.mjs.
 	norm, err := snap.Normalize("rt-skill/main.mjs", "./helper.mjs")
-	if err != nil {
-		t.Fatalf("normalize: %v", err)
-	}
+	must.NoErr(t, err, "normalize")
 	got, err := snap.Source(norm)
-	if err != nil {
-		t.Fatalf("source: %v", err)
-	}
+	must.NoErr(t, err, "source")
 	if got != helperSrc {
 		t.Errorf("Source = %q, want %q", got, helperSrc)
 	}
@@ -672,13 +644,9 @@ func TestMultipleSnapshotsConcurrent(t *testing.T) {
 	writeFiles(t, dir1, map[string]string{"a.mjs": `const a = "skill1";`})
 	writeFiles(t, dir2, map[string]string{"a.mjs": `const a = "skill2";`})
 	s1, err := Snapshot("skill1", dir1, SourceManifest{Module: "a.mjs", Files: []string{"a.mjs"}})
-	if err != nil {
-		t.Fatalf("skill1 snapshot: %v", err)
-	}
+	must.NoErr(t, err, "skill1 snapshot")
 	s2, err := Snapshot("skill2", dir2, SourceManifest{Module: "a.mjs", Files: []string{"a.mjs"}})
-	if err != nil {
-		t.Fatalf("skill2 snapshot: %v", err)
-	}
+	must.NoErr(t, err, "skill2 snapshot")
 	src1, _ := s1.Source("skill1/a.mjs")
 	src2, _ := s2.Source("skill2/a.mjs")
 	if src1 == src2 {

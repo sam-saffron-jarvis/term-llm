@@ -21,6 +21,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/providers/mcpcontent"
 	"github.com/term-llm/term-llm/internal/mcphttp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAppendInlineFlushNotice(t *testing.T) {
@@ -98,9 +99,7 @@ func TestCLIToolBridgePreservesToolFailureStatus(t *testing.T) {
 				Name:   "shell",
 				Schema: map[string]interface{}{"type": "object"},
 			}})
-			if err != nil {
-				t.Fatalf("start MCP server: %v", err)
-			}
+			must.NoErr(t, err, "start MCP server")
 			defer func() {
 				stopCtx, stopCancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer stopCancel()
@@ -117,24 +116,18 @@ func TestCLIToolBridgePreservesToolFailureStatus(t *testing.T) {
 
 			body := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"shell","arguments":{}}}`)
 			req, err := http.NewRequestWithContext(testCtx, http.MethodPost, url, body)
-			if err != nil {
-				t.Fatalf("create MCP request: %v", err)
-			}
+			must.NoErr(t, err, "create MCP request")
 			req.Header.Set("Authorization", "Bearer "+token)
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Accept", "application/json, text/event-stream")
 			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				t.Fatalf("call MCP tool: %v", err)
-			}
+			must.NoErr(t, err, "call MCP tool")
 			defer resp.Body.Close()
 			if resp.StatusCode != http.StatusOK {
 				t.Fatalf("MCP status = %d, want %d", resp.StatusCode, http.StatusOK)
 			}
 			responseBody, err := io.ReadAll(resp.Body)
-			if err != nil {
-				t.Fatalf("read MCP response: %v", err)
-			}
+			must.NoErr(t, err, "read MCP response")
 			gotError, gotContent := decodeMCPToolCallResponse(t, responseBody)
 			if gotError != tt.wantError {
 				t.Errorf("CallToolResult.IsError = %v, want %v; response: %s", gotError, tt.wantError, responseBody)
@@ -182,9 +175,7 @@ func TestCLIToolBridgeForwardsImageParts(t *testing.T) {
 				Name:   "view_image",
 				Schema: map[string]interface{}{"type": "object"},
 			}})
-			if err != nil {
-				t.Fatalf("start MCP server: %v", err)
-			}
+			must.NoErr(t, err, "start MCP server")
 			defer func() {
 				stopCtx, stopCancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer stopCancel()
@@ -211,21 +202,15 @@ func TestCLIToolBridgeForwardsImageParts(t *testing.T) {
 
 			body := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"view_image","arguments":{}}}`)
 			req, err := http.NewRequestWithContext(testCtx, http.MethodPost, url, body)
-			if err != nil {
-				t.Fatalf("create MCP request: %v", err)
-			}
+			must.NoErr(t, err, "create MCP request")
 			req.Header.Set("Authorization", "Bearer "+token)
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Accept", "application/json, text/event-stream")
 			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				t.Fatalf("call MCP tool: %v", err)
-			}
+			must.NoErr(t, err, "call MCP tool")
 			defer resp.Body.Close()
 			responseBody, err := io.ReadAll(resp.Body)
-			if err != nil {
-				t.Fatalf("read MCP response: %v", err)
-			}
+			must.NoErr(t, err, "read MCP response")
 			gotError, content := decodeMCPToolCallResponseBlocks(t, responseBody)
 			if gotError != tt.wantError {
 				t.Errorf("CallToolResult.IsError = %v, want %v; response: %s", gotError, tt.wantError, responseBody)
@@ -240,9 +225,7 @@ func TestCLIToolBridgeForwardsImageParts(t *testing.T) {
 				t.Fatalf("image block = %#v", content[1])
 			}
 			decoded, err := base64.StdEncoding.DecodeString(content[1].Data)
-			if err != nil {
-				t.Fatalf("decode image data: %v", err)
-			}
+			must.NoErr(t, err, "decode image data")
 			if !bytes.Equal(decoded, []byte("hello")) {
 				t.Errorf("image data = %q, want %q", decoded, "hello")
 			}
@@ -320,9 +303,7 @@ func TestInlineToolLoopProvidersDeclareInlineFlusher(t *testing.T) {
 		t.Fatal("resolve test source path")
 	}
 	files, err := filepath.Glob(filepath.Join(filepath.Dir(thisFile), "*.go"))
-	if err != nil {
-		t.Fatalf("glob provider files: %v", err)
-	}
+	must.NoErr(t, err, "glob provider files")
 
 	methods := map[string]map[string]bool{}
 	inlineLoopTypes := map[string]bool{}
@@ -395,9 +376,7 @@ func TestCLIProvidersUseSharedCommandConstructor(t *testing.T) {
 		t.Fatal("resolve test source path")
 	}
 	files, err := filepath.Glob(filepath.Join(filepath.Dir(thisFile), "*_bin.go"))
-	if err != nil {
-		t.Fatalf("glob CLI provider files: %v", err)
-	}
+	must.NoErr(t, err, "glob CLI provider files")
 	for _, path := range files {
 		parsed, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
 		if err != nil {
@@ -425,13 +404,9 @@ func TestNewCLICommandAppliesWorkingDirectoryPolicy(t *testing.T) {
 	// Production code cleans paths; TMPDIR may end in "/" (macOS).
 	workingDir := filepath.Clean(t.TempDir())
 	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("Getwd: %v", err)
-	}
+	must.NoErr(t, err, "Getwd")
 	relativeDir, err := filepath.Rel(cwd, workingDir)
-	if err != nil {
-		t.Fatalf("Rel: %v", err)
-	}
+	must.NoErr(t, err, "Rel")
 	tests := []struct {
 		name       string
 		workingDir string
@@ -447,9 +422,7 @@ func TestNewCLICommandAppliesWorkingDirectoryPolicy(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cmd, err := newCLICommand(context.Background(), "test-binary", nil, tt.workingDir)
-			if err != nil {
-				t.Fatalf("newCLICommand: %v", err)
-			}
+			must.NoErr(t, err, "newCLICommand")
 			if cmd.Dir != tt.want {
 				t.Fatalf("Dir = %q, want %q", cmd.Dir, tt.want)
 			}
@@ -461,11 +434,9 @@ func TestDrainCLIDiagnosticLinesDrainsOversizedLineAndUnterminatedTail(t *testin
 	oversizedBytes := cliDiagnosticLineReadMaxBytes + 2*1024*1024
 	input := bytes.NewReader(append(bytes.Repeat([]byte("x"), oversizedBytes), []byte("\nshort\r\nfinal")...))
 	var lines []string
-	if err := drainCLIDiagnosticLines(input, func(line string) {
+	must.NoErr(t, drainCLIDiagnosticLines(input, func(line string) {
 		lines = append(lines, line)
-	}); err != nil {
-		t.Fatalf("drainCLIDiagnosticLines: %v", err)
-	}
+	}), "drainCLIDiagnosticLines")
 	if input.Len() != 0 {
 		t.Fatalf("reader has %d bytes left; diagnostics were not fully drained", input.Len())
 	}
@@ -482,9 +453,7 @@ func TestDrainCLIDiagnosticLinesDrainsOversizedLineAndUnterminatedTail(t *testin
 
 func TestNewCLICommandRejectsInvalidWorkingDirectory(t *testing.T) {
 	filePath := filepath.Join(t.TempDir(), "file.txt")
-	if err := os.WriteFile(filePath, []byte("not a directory"), 0o600); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filePath, []byte("not a directory"), 0o600), "WriteFile")
 
 	for _, path := range []string{filepath.Join(t.TempDir(), "missing"), filePath} {
 		t.Run(filepath.Base(path), func(t *testing.T) {

@@ -16,20 +16,18 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/testutil/mediafixture"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestHTMLMediaZipDownload(t *testing.T) {
 	s := newMediaDownloadTestServer(t)
 	sourceDir := t.TempDir()
 	const html = `<!doctype html><script src="local.js"></script><h1>Preview</h1>`
-	if err := os.WriteFile(filepath.Join(sourceDir, "local.js"), []byte("not in the archive"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(sourceDir, "local.js"), []byte("not in the archive"), 0600))
 	mediaURL := publishDownloadTestMedia(t, s, filepath.Join(sourceDir, "demo.html"), "text/html", []byte(html))
 	linkName := strings.Repeat("f", 32) + ".html"
-	if err := os.Symlink(filepath.Base(mediaURL), filepath.Join(s.mediaPublisher.dir, linkName)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Symlink(filepath.Base(mediaURL), filepath.Join(s.mediaPublisher.dir, linkName)))
 	mux := s.httpHandler()
 	for _, tc := range []struct {
 		name, method, path string
@@ -47,9 +45,7 @@ func TestHTMLMediaZipDownload(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := mediaDownloadRequest(mux, tc.method, tc.path+"?download=zip", tc.auth, "")
-			if rec.Code != tc.status {
-				t.Fatalf("response = %d, want %d", rec.Code, tc.status)
-			}
+			webtest.Status(t, rec, tc.status)
 			h := rec.Header()
 			if tc.status != http.StatusOK {
 				if h.Get("Content-Disposition") != "" {
@@ -82,16 +78,12 @@ func TestHTMLMediaZipDownload(t *testing.T) {
 func assertHTMLZip(t *testing.T, data []byte, want string) {
 	t.Helper()
 	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(archive.File) != 1 || archive.File[0].Name != "index.html" {
 		t.Fatalf("unexpected archive entries: %v", archive.File)
 	}
 	f, err := archive.File[0].Open()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer f.Close()
 	got, err := io.ReadAll(f)
 	if err != nil || string(got) != want {
@@ -109,9 +101,7 @@ func TestPassiveMediaNamedDownload(t *testing.T) {
 	mdURL := publishDownloadTestMedia(t, s, filepath.Join(sourceDir, "notes.md"), "text/markdown", markdown)
 	videoURL := publishDownloadTestMedia(t, s, filepath.Join(sourceDir, "video.mp4"), "video/mp4", video)
 	const legacyURL = "/chat/media/legacy.mp4"
-	if err := os.WriteFile(filepath.Join(s.mediaPublisher.dir, filepath.Base(legacyURL)), video, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(s.mediaPublisher.dir, filepath.Base(legacyURL)), video, 0600))
 	mux := s.httpHandler()
 	for _, tc := range []struct {
 		name, path, download, disposition, filename, contentType, byteRange string
@@ -161,13 +151,9 @@ func newMediaDownloadTestServer(t *testing.T) *serveServer {
 
 func publishDownloadTestMedia(t *testing.T, s *serveServer, path, mediaType string, body []byte) string {
 	t.Helper()
-	if err := os.WriteFile(path, body, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, body, 0600))
 	stored, err := s.mediaPublisher.PublishMedia(context.Background(), path, mediaType)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return s.mediaURL(stored)
 }
 
@@ -179,7 +165,6 @@ func mediaDownloadRequest(handler http.Handler, method, path string, auth bool, 
 	if byteRange != "" {
 		req.Header.Set("Range", byteRange)
 	}
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
+	rec := webtest.Serve(handler.ServeHTTP, req)
 	return rec
 }

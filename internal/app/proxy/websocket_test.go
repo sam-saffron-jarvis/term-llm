@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestWebsocketTLSHTTP1RawBytesAndLifecycle(t *testing.T) {
@@ -101,43 +103,31 @@ func TestWebsocketTLSHTTP1RawBytesAndLifecycle(t *testing.T) {
 			r.SetHeaders = map[string]HeaderRule{"Authorization": {Secret: "key", Prefix: "Real "}}
 			configure(t, s, Config{Routes: []Route{r}}, map[string]material{"key": boundMaterial(t, up.URL, "trusted")})
 			cinfo, token, err := s.store.createCaller("socket", []string{"ws"}, s.snap)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			done := make(chan struct{}, 4)
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.ServeHTTP(w, r); done <- struct{}{} }))
 			defer srv.Close()
 			conn, err := net.Dial("tcp", strings.TrimPrefix(srv.URL, "http://"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer conn.Close()
 			_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 			fmt.Fprintf(conn, "GET /local/responses HTTP/1.1\r\nHost: local\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Protocol: responses, binary\r\nSec-WebSocket-Extensions: permessage-deflate\r\nX-Local: Local %s\r\nAuthorization: untrusted\r\n\r\n", token)
 			reader := bufio.NewReader(conn)
 			resp, err := http.ReadResponse(reader, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if resp.StatusCode != 101 || resp.Header.Get("Sec-WebSocket-Protocol") != "binary" {
 				t.Fatalf("handshake %v", resp)
 			}
 			// Masked binary, ping and close frames are opaque; no parsing/reframing.
-			if _, err = conn.Write(wire); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(conn.Write(wire)))
 			got := make([]byte, len(replyWire))
-			if _, err = io.ReadFull(reader, got); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(io.ReadFull(reader, got)))
 			if !bytes.Equal(got, replyWire) {
 				t.Fatalf("changed bytes: %v", got)
 			}
 			// No waiting admissions while a socket owns the only slot.
 			if action != "upstream" {
-				if rr := call(s, "GET", "/local/other", "X-Local", token, nil); rr.Code != 503 {
-					t.Fatalf("full admission %d", rr.Code)
-				}
+				webtest.Status(t, call(s, "GET", "/local/other", "X-Local", token, nil), 503, "full admission")
 			}
 			if action == "usage" {
 				assertSocketTurns(t, s, resp.Header.Get("X-Term-LLM-Proxy-Request-ID"), 2)
@@ -169,9 +159,7 @@ func TestWebsocketTLSHTTP1RawBytesAndLifecycle(t *testing.T) {
 					}
 					rr = adminRequest(s, "PUT", "config", map[string]any{"revision": s.snap.revision, "routes": routes}, cookie, csrf)
 				}
-				if rr.Code != 200 {
-					t.Fatalf("admin %d %s", rr.Code, rr.Body.String())
-				}
+				webtest.Status(t, rr, 200, "admin")
 			}
 			if action != "client" && action != "tap" && action != "usage" {
 				if _, err = reader.ReadByte(); err == nil {
@@ -232,9 +220,7 @@ func assertSocketTurns(t *testing.T, s *Service, connectionID string, want int) 
 	defer tick.Stop()
 	for {
 		records, _, err := s.store.records(nil, 50)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if len(records) == want {
 			for i, rec := range records {
 				if rec.WebSocketConnectionID != connectionID || rec.ID == connectionID || rec.Status != 101 || rec.Usage == nil || rec.Usage.Protocol != usagetap.Responses || rec.Usage.Usage.Turns != 1 || rec.Sent != -1 {
@@ -319,8 +305,7 @@ func TestWebsocketAdmissionPolicy(t *testing.T) {
 			req.ProtoMajor = 2
 			req.ProtoMinor = 0
 		}
-		rr := httptest.NewRecorder()
-		s.ServeHTTP(rr, req)
+		rr := webtest.Serve(s.ServeHTTP, req)
 		if rr.Code != 400 {
 			t.Fatalf("%+v: %d", tc, rr.Code)
 		}
@@ -331,11 +316,8 @@ func TestWebsocketAdmissionPolicy(t *testing.T) {
 	req.Header.Set("Connection", "Upgrade")
 	req.Header.Set("Upgrade", "websocket")
 	req.Header.Set("X-Local", "Local "+token)
-	rr := httptest.NewRecorder()
-	s.ServeHTTP(rr, req)
-	if rr.Code != 401 {
-		t.Fatalf("old grant widened to websocket: %d", rr.Code)
-	}
+	rr := webtest.Serve(s.ServeHTTP, req)
+	webtest.Status(t, rr, 401, "old grant widened to websocket")
 }
 
 func TestWebsocketCanceledHandshakeNoReplay(t *testing.T) {

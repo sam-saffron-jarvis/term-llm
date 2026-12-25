@@ -5,14 +5,14 @@ import (
 	"reflect"
 	"sort"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func decodeSchema(t *testing.T, raw string) map[string]interface{} {
 	t.Helper()
 	var m map[string]interface{}
-	if err := json.Unmarshal([]byte(raw), &m); err != nil {
-		t.Fatalf("decode schema: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(raw), &m), "decode schema")
 	return m
 }
 
@@ -173,9 +173,7 @@ func TestDropStrictNulls(t *testing.T) {
 
 	got := DropStrictNulls(raw, json.RawMessage(`{"code":null,"timeout":null,"target":{"ref":"e1","frame":null},"steps":[{"wait":null},{"wait":2}],"extra":null}`))
 	var decoded map[string]interface{}
-	if err := json.Unmarshal(got, &decoded); err != nil {
-		t.Fatalf("decode result: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(got, &decoded), "decode result")
 	want := map[string]interface{}{
 		"code":   nil, // required, so an explicit null is the model's real answer
 		"target": map[string]interface{}{"ref": "e1"},

@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCommandPublisherTimeoutKillsProcessGroup(t *testing.T) {
@@ -27,13 +29,9 @@ func TestCommandPublisherTimeoutKillsProcessGroup(t *testing.T) {
 		t.Fatalf("error=%v", err)
 	}
 	data, readErr := os.ReadFile(pidFile)
-	if readErr != nil {
-		t.Fatal(readErr)
-	}
+	must.NoErr(t, readErr)
 	pid, parseErr := strconv.Atoi(strings.TrimSpace(string(data)))
-	if parseErr != nil {
-		t.Fatal(parseErr)
-	}
+	must.NoErr(t, parseErr)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		if !processAlive(pid) {
@@ -71,20 +69,14 @@ func TestCommandPublisherAcceptsZeroExitAfterWaitDelayAndParsesStdout(t *testing
 	t.Setenv("TERM_LLM_SHARE_HELPER_CAPTURE", pidFile)
 	started := time.Now()
 	capabilities, err := publisher.Capabilities(context.Background())
-	if err != nil {
-		t.Fatalf("Capabilities: %v", err)
-	}
+	must.NoErr(t, err, "Capabilities")
 	if capabilities.Provider.ID != "test-helper" || time.Since(started) >= 4*time.Second {
 		t.Fatalf("capabilities=%+v elapsed=%s", capabilities, time.Since(started))
 	}
 	data, err := os.ReadFile(pidFile)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	deadline := time.Now().Add(2 * time.Second)
 	for processAlive(pid) && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)

@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/session/agentrundb"
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func openAgentBarrierV65DB(t *testing.T) *sql.DB {
@@ -17,9 +19,7 @@ func openAgentBarrierV65DB(t *testing.T) *sql.DB {
 	db := openAttentionV64DB(t)
 	for _, m := range migrations {
 		if m.version == 65 {
-			if err := runSessionMigration(db, m); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, runSessionMigration(db, m))
 			return db
 		}
 	}
@@ -42,15 +42,11 @@ func TestAgentBarrierMigrationV66BackfillAndSchemaEquivalence(t *testing.T) {
 		{"queued", "queued", "", false, false},
 		{"approval", "awaiting_approval", "", false, false},
 	} {
-		if _, err := db.Exec(`INSERT INTO session_agent_runs(child_session_id,parent_session_id,agent_name,prompt,run_status,stop_reason,notify_when_done,owner_instance_id,updated_at) VALUES(?,'old','developer','work',?,?,?,'old-owner',CURRENT_TIMESTAMP)`, r.id, r.status, r.reason, r.notify); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(db.Exec(`INSERT INTO session_agent_runs(child_session_id,parent_session_id,agent_name,prompt,run_status,stop_reason,notify_when_done,owner_instance_id,updated_at) VALUES(?,'old','developer','work',?,?,?,'old-owner',CURRENT_TIMESTAMP)`, r.id, r.status, r.reason, r.notify)))
 	}
-	if err := initSchema(db); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(db))
 	for _, id := range []string{"historical", "interrupted", "restart", "eager", "running", "queued", "approval"} {
-		r, err := scanAgentRun(db.QueryRow(`SELECT `+agentRunColumns+` FROM session_agent_runs WHERE child_session_id=?`, id))
+		r, err := agentrundb.Get(context.Background(), db, id, false)
 		wantAck := id == "historical" || id == "interrupted"
 		if err != nil || r.NotifiedAt.IsZero() == wantAck {
 			t.Fatalf("%s backfill=%+v err=%v", id, r, err)
@@ -63,21 +59,13 @@ func TestAgentBarrierMigrationV66BackfillAndSchemaEquivalence(t *testing.T) {
 		}
 	}
 	fresh, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer fresh.Close()
-	if err := initSchema(fresh); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(fresh))
 	want, err := sqliteutil.SchemaSignature(context.Background(), fresh)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got, err := sqliteutil.SchemaSignature(context.Background(), db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("fresh/upgraded schemas differ\nfresh=%v\nupgraded=%v", want, got)
 	}
@@ -85,9 +73,7 @@ func TestAgentBarrierMigrationV66BackfillAndSchemaEquivalence(t *testing.T) {
 
 func TestAgentBarrierMigrationV66RollbackAndRetry(t *testing.T) {
 	db := openAgentBarrierV65DB(t)
-	if _, err := db.Exec(`INSERT INTO session_agent_runs(child_session_id,parent_session_id,agent_name,prompt,run_status,owner_instance_id,updated_at) VALUES('historical','old','developer','work','completed','old-owner',CURRENT_TIMESTAMP)`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(`INSERT INTO session_agent_runs(child_session_id,parent_session_id,agent_name,prompt,run_status,owner_instance_id,updated_at) VALUES('historical','old','developer','work','completed','old-owner',CURRENT_TIMESTAMP)`)))
 	var m migration
 	for _, candidate := range migrations {
 		if candidate.version == 66 {
@@ -112,9 +98,7 @@ func TestAgentBarrierMigrationV66RollbackAndRetry(t *testing.T) {
 	if err := db.QueryRow(`SELECT notified_at FROM session_agent_runs WHERE child_session_id='historical'`).Scan(&notified); err != nil || notified.Valid {
 		t.Fatalf("backfill leaked after rollback: %+v %v", notified, err)
 	}
-	if err := initSchema(db); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(db))
 	if err := db.QueryRow(`SELECT notified_at FROM session_agent_runs WHERE child_session_id='historical'`).Scan(&notified); err != nil || !notified.Valid {
 		t.Fatalf("retry lost backfill: %+v %v", notified, err)
 	}
@@ -125,28 +109,18 @@ func TestAgentBarrierAdmissionFencesOutstandingAcrossOrigins(t *testing.T) {
 		for _, status := range []string{"completed", "queued", "running", "awaiting_approval"} {
 			t.Run(string(origin)+"/"+status, func(t *testing.T) {
 				store, err := NewSQLiteStore(Config{Enabled: true, Path: t.TempDir() + "/s.db"})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer store.Close()
 				ctx := context.Background()
-				if err := store.Create(ctx, &Session{ID: "parent", Origin: origin, Status: StatusActive}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.Create(ctx, &Session{ID: "parent", Origin: origin, Status: StatusActive}))
 				event := AgentRun{ID: "event", ParentSessionID: "parent", Status: "completed", RunGeneration: 1, UpdatedAt: time.Now()}
-				if err := store.PutAgentRun(ctx, event); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.PutAgentRun(ctx, event))
 				sibling := event
 				sibling.ID, sibling.Status, sibling.CollectedAt, sibling.WakeSuppressed = "sibling", status, time.Now(), true
-				if err := store.PutAgentRun(ctx, sibling); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.PutAgentRun(ctx, sibling))
 				_, err = store.AdmitResponseRun(ctx, ResponseRunAdmission{ResponseID: "wake", SessionID: "parent", OwnerInstanceID: "host", RunEpoch: 1, AgentEvents: []AgentRun{event}, AgentBarrier: true})
 				if status == "completed" {
-					if err != nil {
-						t.Fatalf("origin-independent barrier refused: %v", err)
-					}
+					must.NoErr(t, err, "origin-independent barrier refused")
 				} else if !errors.Is(err, ErrSessionTurnOwned) {
 					t.Fatalf("outstanding sibling admitted: %v", err)
 				}

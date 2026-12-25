@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/term-llm/term-llm/internal/app/ask"
 	appchat "github.com/term-llm/term-llm/internal/app/chat"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCLIUserFlagsCaptureAndValidate(t *testing.T) {
@@ -20,9 +21,7 @@ func TestCLIUserFlagsCaptureAndValidate(t *testing.T) {
 			old, changed := flag.Value.String(), flag.Changed
 			t.Cleanup(func() { _ = flag.Value.Set(old); flag.Changed = changed })
 			for _, name := range []string{" nick kroll ", "", "bad\nname", strings.Repeat("x", 129)} {
-				if err := command.ParseFlags([]string{"--user", name}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, command.ParseFlags([]string{"--user", name}))
 				if command == askCmd {
 					opts, _ := captureAskInvocation(command)
 					if opts.User != name || !opts.Changed.User {

@@ -4,14 +4,14 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestReadFiles(t *testing.T) {
 	// Create a temp directory for test files
 	tempDir, err := os.MkdirTemp("", "term-llm-test-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	// Create test files
@@ -22,9 +22,7 @@ func TestReadFiles(t *testing.T) {
 
 	t.Run("single file", func(t *testing.T) {
 		files, err := ReadFiles([]string{file1})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err)
 		if len(files) != 1 {
 			t.Fatalf("expected 1 file, got %d", len(files))
 		}
@@ -35,9 +33,7 @@ func TestReadFiles(t *testing.T) {
 
 	t.Run("multiple files", func(t *testing.T) {
 		files, err := ReadFiles([]string{file1, file2})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err)
 		if len(files) != 2 {
 			t.Fatalf("expected 2 files, got %d", len(files))
 		}
@@ -46,9 +42,7 @@ func TestReadFiles(t *testing.T) {
 	t.Run("glob pattern", func(t *testing.T) {
 		pattern := filepath.Join(tempDir, "*.txt")
 		files, err := ReadFiles([]string{pattern})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err)
 		if len(files) != 2 {
 			t.Fatalf("expected 2 files from glob, got %d", len(files))
 		}
@@ -63,9 +57,7 @@ func TestReadFiles(t *testing.T) {
 
 	t.Run("empty path list", func(t *testing.T) {
 		files, err := ReadFiles([]string{})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err)
 		if len(files) != 0 {
 			t.Errorf("expected 0 files, got %d", len(files))
 		}

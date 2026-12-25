@@ -20,6 +20,7 @@ import (
 	"github.com/term-llm/term-llm/internal/linkeddevices/testdevice"
 	"github.com/term-llm/term-llm/internal/peer"
 	"github.com/term-llm/term-llm/internal/peerbroker"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type countedTURNPacketConn struct {
@@ -43,14 +44,10 @@ func (c *countedTURNPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 func startLinkedDevicesTestTURN(t *testing.T) (peerbroker.ConfiguredICEServer, *countedTURNPacketConn) {
 	t.Helper()
 	packetConn, err := net.ListenPacket("udp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	counted := &countedTURNPacketConn{PacketConn: packetConn}
 	secret := make([]byte, 16)
-	if _, err := rand.Read(secret); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(rand.Read(secret)))
 	const realm, username = "linked-devices-test.invalid", "linked-device"
 	password := hex.EncodeToString(secret)
 	authKey := turn.GenerateAuthKey(username, realm, password)
@@ -70,9 +67,7 @@ func startLinkedDevicesTestTURN(t *testing.T) (peerbroker.ConfiguredICEServer, *
 			},
 		}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = server.Close() })
 	return peerbroker.ConfiguredICEServer{
 		URLs:             []string{fmt.Sprintf("turn:%s?transport=udp", packetConn.LocalAddr())},
@@ -106,9 +101,7 @@ func TestConfiguredStaticTURNRelaysBothPeersAndActualBytes(t *testing.T) {
 	turnServer, turnConn := startLinkedDevicesTestTURN(t)
 	policy := peerbroker.NewHostICEConfig([]peerbroker.ConfiguredICEServer{turnServer})
 	brokerHandler, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	broker := httptest.NewServer(brokerHandler)
 	defer broker.Close()
 	defer brokerHandler.Close()
@@ -125,9 +118,7 @@ func TestConfiguredStaticTURNRelaysBothPeersAndActualBytes(t *testing.T) {
 			_, _ = w.Write(payload)
 		}),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runtime.Close()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -137,14 +128,10 @@ func TestConfiguredStaticTURNRelaysBothPeersAndActualBytes(t *testing.T) {
 		DeviceName: "Relay device", StatePath: t.TempDir() + "/device.json", Endpoint: linkedDevicesRelayEndpoint(),
 		OnSAS: func(code string) { sas <- code },
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pairRuntimeDevice(t, ctx, runtime, device, sas)
 	session, err := device.Connect(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer session.Close()
 
 	waitRuntimeStatus(t, ctx, runtime, func(status linkeddevices.Status) bool {
@@ -158,9 +145,7 @@ func TestConfiguredStaticTURNRelaysBothPeersAndActualBytes(t *testing.T) {
 	before := turnConn.in.Load() + turnConn.out.Load()
 	request, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://peer/v1/sessions", nil)
 	response, err := session.HTTPClient().Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	body, readErr := io.ReadAll(response.Body)
 	_ = response.Body.Close()
 	if readErr != nil || !bytes.Equal(body, payload) {

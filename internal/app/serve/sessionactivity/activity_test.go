@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,20 +14,17 @@ import (
 	"github.com/term-llm/term-llm/internal/linkeddevices"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
 func activityStore(t *testing.T) *session.SQLiteStore {
 	t.Helper()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.New(t)
 	for _, id := range []string{"parent", "child", "grandchild", "unrelated"} {
-		if err := store.Create(context.Background(), &session.Session{ID: id, Provider: "debug", Model: "actual-model", Mode: session.ModeChat}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(context.Background(), &session.Session{ID: id, Provider: "debug", Model: "actual-model", Mode: session.ModeChat}))
 	}
 	return store
 }
@@ -41,9 +37,7 @@ func persistJobReference(t *testing.T, store session.Store, id, job, run string)
 		{Role: core.RoleAssistant, Parts: []core.Part{{Type: core.PartToolCall, ToolCall: &core.ToolCall{ID: callID, Name: tools.QueueAgentToolName}}}},
 		core.ToolResultMessage(callID, tools.QueueAgentToolName, string(output), nil),
 	} {
-		if err := store.AddMessage(context.Background(), id, session.NewMessage(id, message, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(context.Background(), id, session.NewMessage(id, message, -1)))
 	}
 }
 
@@ -51,13 +45,9 @@ func requestActivity(t *testing.T, handler Handler, request *http.Request) (Sess
 	t.Helper()
 	recorder := httptest.NewRecorder()
 	handler.ServeSession(recorder, request, "parent")
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("activity status %d: %s", recorder.Code, recorder.Body.String())
-	}
+	webtest.Status(t, recorder, http.StatusOK, "activity")
 	var snapshot SessionActivityResponse
-	if err := json.Unmarshal(recorder.Body.Bytes(), &snapshot); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(recorder.Body.Bytes(), &snapshot))
 	return snapshot, recorder
 }
 
@@ -75,22 +65,14 @@ func testChildren(_ context.Context, id string) ([]ChildRunProjection, bool, err
 func TestActivityLocalJobsScopeAndETag(t *testing.T) {
 	store := activityStore(t)
 	manager, err := servejobs.NewManager(":memory:", 0, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer manager.Close()
 	job, err := manager.CreateJob(servejobs.Job{Name: "not a UI label", Enabled: true, RunnerType: servejobs.RunnerProgram, RunnerConfig: json.RawMessage(`{"command":"true"}`), TriggerType: servejobs.TriggerManual, TriggerConfig: json.RawMessage(`{}`), ConcurrencyPolicy: "allow", MaxConcurrentRuns: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	run, err := manager.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	other, err := manager.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	persistJobReference(t, store, "grandchild", job.ID, run.ID)
 	persistJobReference(t, store, "unrelated", job.ID, other.ID)
 	handler := Handler{Store: store, Jobs: manager, Children: testChildren}
@@ -111,9 +93,7 @@ func TestActivityLocalJobsScopeAndETag(t *testing.T) {
 	if conditional.Code != http.StatusNotModified || conditional.Body.Len() != 0 {
 		t.Fatalf("conditional = %d %s", conditional.Code, conditional.Body.String())
 	}
-	if _, err := manager.CancelRun(run.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(manager.CancelRun(run.ID)))
 	updated := httptest.NewRecorder()
 	handler.ServeSession(updated, request, "parent")
 	if updated.Code != http.StatusOK || updated.Header().Get("ETag") == recorder.Header().Get("ETag") {
@@ -257,14 +237,10 @@ func TestActivityMethodsAndMissingSessions(t *testing.T) {
 func activityJobsManager(t *testing.T) (*servejobs.Manager, servejobs.Job) {
 	t.Helper()
 	manager, err := servejobs.NewManager(":memory:", 0, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = manager.Close() })
 	job, err := manager.CreateJob(servejobs.Job{Name: "retention", Enabled: true, RunnerType: servejobs.RunnerProgram, RunnerConfig: json.RawMessage(`{"command":"true"}`), TriggerType: servejobs.TriggerManual, TriggerConfig: json.RawMessage(`{}`), ConcurrencyPolicy: "allow", MaxConcurrentRuns: 5})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return manager, job
 }
 
@@ -276,9 +252,7 @@ func TestActivityRetentionPrunedRunsStayAvailable(t *testing.T) {
 	store := activityStore(t)
 	manager, job := activityJobsManager(t)
 	live, err := manager.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	persistJobReference(t, store, "parent", job.ID, live.ID)
 	persistJobReference(t, store, "parent", job.ID, "run_pruned_by_retention")
 	handler := Handler{Store: store, Jobs: manager, Children: noChildren}
@@ -288,9 +262,7 @@ func TestActivityRetentionPrunedRunsStayAvailable(t *testing.T) {
 	}
 	recorder := httptest.NewRecorder()
 	handler.ServeRun(recorder, httptest.NewRequest(http.MethodGet, "/activity", nil), "parent", "run_pruned_by_retention")
-	if recorder.Code != http.StatusNotFound {
-		t.Fatalf("pruned detail = %d %s", recorder.Code, recorder.Body.String())
-	}
+	webtest.Status(t, recorder, http.StatusNotFound, "pruned detail")
 }
 
 func TestActivityExternalRetentionPruningIsNotAnOutage(t *testing.T) {
@@ -315,9 +287,7 @@ func TestActivityExternalRetentionPruningIsNotAnOutage(t *testing.T) {
 	}
 	recorder := httptest.NewRecorder()
 	handler.ServeRun(recorder, httptest.NewRequest(http.MethodGet, "/activity", nil), "parent", "run_pruned")
-	if recorder.Code != http.StatusNotFound {
-		t.Fatalf("pruned remote detail = %d %s", recorder.Code, recorder.Body.String())
-	}
+	webtest.Status(t, recorder, http.StatusNotFound, "pruned remote detail")
 	recorder = httptest.NewRecorder()
 	handler.ServeRun(recorder, httptest.NewRequest(http.MethodGet, "/activity", nil), "parent", "run_retained")
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), "retained output") {
@@ -350,9 +320,7 @@ func TestActivityExternalRetentionPruningIsNotAnOutage(t *testing.T) {
 
 func TestActivityReportsScopedSessionMetrics(t *testing.T) {
 	store := activityStore(t)
-	if err := store.UpdateMetrics(context.Background(), "parent", 2, 3, 100, 20, 300, 40); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.UpdateMetrics(context.Background(), "parent", 2, 3, 100, 20, 300, 40))
 	snapshot, _ := requestActivity(t, Handler{Store: store, Children: testChildren}, httptest.NewRequest(http.MethodGet, "/v1/sessions/parent/activity", nil))
 	want := WebSessionMetrics{InputTokens: 100, OutputTokens: 20, CachedInputTokens: 300, CacheWriteTokens: 40, ToolCalls: 3, LLMTurns: 2}
 	if snapshot.Metrics == nil || *snapshot.Metrics != want {

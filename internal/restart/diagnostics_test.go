@@ -7,6 +7,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestBlockerDiagnosticsTrackOwnershipNotCancellation(t *testing.T) {
@@ -16,9 +18,7 @@ func TestBlockerDiagnosticsTrackOwnershipNotCancellation(t *testing.T) {
 	var releases []func()
 	for i := 0; i < 2; i++ {
 		owned, release, err := c.Root(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		owners = append(owners, owned)
 		releases = append(releases, release)
 		defer release()
@@ -32,9 +32,7 @@ func TestBlockerDiagnosticsTrackOwnershipNotCancellation(t *testing.T) {
 		observed = blockers
 	}
 	stop, err := c.Bind(context.Background(), func(context.Context) error { return errors.New("fixture exec") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	c.Request()
 	cancel()
@@ -78,9 +76,7 @@ func TestGraceDiagnosticIdentifiesStillRunningOwner(t *testing.T) {
 	ctx, finish := c.Cancellable(ctx)
 	defer finish()
 	stop, err := c.Bind(context.Background(), func(context.Context) error { return errors.New("fixture exec") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	c.Request()
 	select {
@@ -103,9 +99,7 @@ func TestSlowDrainLogsBeforeGraceCancellation(t *testing.T) {
 		_, release, _ := c.Root(context.Background())
 		defer release()
 		stop, err := c.Bind(context.Background(), func(context.Context) error { return errors.New("fixture exec") })
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer stop()
 		c.Request()
 		select {

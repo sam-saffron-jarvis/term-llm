@@ -86,13 +86,6 @@ func (d *serveLiveDelegator) previousResponseID(ctx context.Context, runtime *se
 	return d.server.latestDurableResponseIDForSession(ctx, sessionID)
 }
 
-// streamRun consumes one run's event stream, reconnecting from the last
-// sequence when a slow subscriber is dropped. A ticker drives progress notes
-// through quiet stretches, when no event arrives to prompt them.
-func (d *serveLiveDelegator) streamRun(ctx context.Context, run *responseRun, emit func(live.DelegationChunk)) error {
-	return d.streamRunProgress(ctx, run, emit, liveprogress.New(emit, time.Now))
-}
-
 // streamRunProgress lets the caller's tracker span every run of a delegation.
 func (d *serveLiveDelegator) streamRunProgress(ctx context.Context, run *responseRun, emit func(live.DelegationChunk), progress *liveprogress.Progress) error {
 	ticker := time.NewTicker(liveprogress.TickInterval)

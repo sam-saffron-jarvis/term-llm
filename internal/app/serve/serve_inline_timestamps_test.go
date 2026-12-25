@@ -8,6 +8,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestTranscriptReloadPreservesToolDurationsWithoutExposingResults(t *testing.T) {
@@ -31,9 +32,7 @@ func TestTranscriptReloadPreservesToolDurationsWithoutExposingResults(t *testing
 			{Type: core.PartToolResult, ToolResult: &core.ToolResult{ID: "call", Name: "shell", DurationMs: 4700}},
 		}},
 	} {
-		if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)))
 	}
 	saved, err := srv.selectedTranscriptStartupSideload(ctx, sess.ID)
 	if err != nil || saved == nil {
@@ -61,13 +60,9 @@ func TestSessionMessageEntriesPreserveInlinePartTimestamps(t *testing.T) {
 	}
 	// Parts are stored as JSON; no database schema change is necessary.
 	encoded, err := json.Marshal(parts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var restored []core.Part
-	if err := json.Unmarshal(encoded, &restored); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(encoded, &restored))
 	entries := (&serveServer{}).sessionMessageEntries([]session.Message{{
 		ID: 1, Role: core.RoleAssistant, CreatedAt: time.UnixMilli(start), Parts: restored,
 	}})

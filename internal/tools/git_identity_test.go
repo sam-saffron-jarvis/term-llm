@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGitIdentityRequiresRegisteredWorktree(t *testing.T) {
@@ -20,9 +22,7 @@ func TestGitIdentityRequiresRegisteredWorktree(t *testing.T) {
 			switch name {
 			case "unregistered_admin":
 				admin := filepath.Join(hostile, "admin")
-				if err := os.Mkdir(admin, 0o755); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Mkdir(admin, 0o755))
 				// Even a self-consistent gitdir/backlink pair cannot register
 				// itself in the trusted repository by claiming its commondir.
 				for path, contents := range map[string]string{
@@ -31,9 +31,7 @@ func TestGitIdentityRequiresRegisteredWorktree(t *testing.T) {
 					filepath.Join(admin, "gitdir"):    filepath.Join(hostile, ".git") + "\n",
 					filepath.Join(admin, "HEAD"):      "ref: refs/heads/master\n",
 				} {
-					if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, os.WriteFile(path, []byte(contents), 0o644))
 				}
 			case "symlink_main_git", "symlink_worktree_git":
 				target := filepath.Join(trusted, ".git")
@@ -47,13 +45,9 @@ func TestGitIdentityRequiresRegisteredWorktree(t *testing.T) {
 				// Trimming Git's output as whitespace would alias this path
 				// to the trusted root before registration validation.
 				hostile = trusted + " "
-				if err := os.Mkdir(hostile, 0o755); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Mkdir(hostile, 0o755))
 				t.Cleanup(func() { _ = os.RemoveAll(hostile) })
-				if err := os.WriteFile(filepath.Join(hostile, ".git"), []byte("gitdir: "+filepath.Join(trusted, ".git")+"\n"), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(filepath.Join(hostile, ".git"), []byte("gitdir: "+filepath.Join(trusted, ".git")+"\n"), 0o644))
 			}
 			runGitTestCommand(t, hostile, "rev-parse", "--git-common-dir")
 			if got := GetGitRepoID(hostile); got == trustedID {
@@ -71,20 +65,14 @@ func TestGitIdentityPreservesRelativeWorktreeRegistration(t *testing.T) {
 	runGitTestCommand(t, trusted, "worktree", "add", "--detach", linked, "HEAD")
 	admin := filepath.Join(trusted, ".git", "worktrees", "linked")
 	toAdmin, err := filepath.Rel(linked, admin)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	toGitFile, err := filepath.Rel(admin, filepath.Join(linked, ".git"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for path, contents := range map[string]string{
 		filepath.Join(linked, ".git"):  "gitdir: " + toAdmin + "\n",
 		filepath.Join(admin, "gitdir"): toGitFile + "\n",
 	} {
-		if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(path, []byte(contents), 0o644))
 	}
 	if got, want := GetGitRepoID(linked), GetGitRepoID(trusted); got != want {
 		t.Fatalf("relative registered worktree identity = %s, want %s", got, want)

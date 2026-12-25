@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestFactoryConfiguredBaseURLs(t *testing.T) {
@@ -63,12 +64,8 @@ func TestFactoryConfiguredBaseURLs(t *testing.T) {
 				root = server.URL + "/shared/"
 			}
 			p, err := NewEmbeddingProvider(cfg, provider)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := p.Embed(context.Background(), EmbedRequest{Texts: []string{"hello"}, Model: "test-model"}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
+			must.NoErr(t, must.ErrOf(p.Embed(context.Background(), EmbedRequest{Texts: []string{"hello"}, Model: "test-model"})))
 			want := "/nested/v1/embeddings"
 			if provider == "gemini" {
 				want = "/nested/v1/models/test-model:batchEmbedContents"
@@ -100,12 +97,8 @@ func TestOpenAIFactoryFeatureRootSkipsSharedDeferredRoot(t *testing.T) {
 	cfg.Embed.OpenAI.BaseURL = server.URL + "/feature/"
 	cfg.Embed.OpenAI.Headers = map[string]string{"X-Feature": "feature"}
 	p, err := NewEmbeddingProvider(cfg, "openai")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.Embed(context.Background(), EmbedRequest{Texts: []string{"hello"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(p.Embed(context.Background(), EmbedRequest{Texts: []string{"hello"}})))
 }
 
 func TestFactoryGeminiEscapesModelSegment(t *testing.T) {
@@ -123,9 +116,7 @@ func TestFactoryGeminiEscapesModelSegment(t *testing.T) {
 	cfg.Embed.Gemini.APIKey = "key"
 	cfg.Embed.Gemini.BaseURL = server.URL + "/nested/"
 	p, err := NewEmbeddingProvider(cfg, "gemini")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err = p.Embed(context.Background(), EmbedRequest{Texts: []string{"hello"}, Model: model}); err == nil {
 		t.Fatal("expected HTTP error")
 	}
@@ -158,12 +149,8 @@ func TestEmbeddingSameRootOverridesAndSuppressesHeaders(t *testing.T) {
 	cfg.Embed.Gemini.BaseURL = srv.URL + "/v1"
 	cfg.Embed.Gemini.Headers = map[string]string{"x-replaced": "feature", "x-suppressed": "", "x-goog-api-key": "fake"}
 	p, err := NewEmbeddingProvider(cfg, "gemini:test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.Embed(context.Background(), EmbedRequest{Texts: []string{"hello"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(p.Embed(context.Background(), EmbedRequest{Texts: []string{"hello"}})))
 }
 
 func TestEmbeddingHeadersNeverFollowSameHostDifferentRootRedirect(t *testing.T) {
@@ -184,9 +171,7 @@ func TestEmbeddingHeadersNeverFollowSameHostDifferentRootRedirect(t *testing.T) 
 	cfg.Embed.OpenAI.BaseURL = gateway.URL + "/api"
 	cfg.Embed.OpenAI.Headers = map[string]string{"X-Gateway": "sent-to-api"}
 	p, err := NewEmbeddingProvider(cfg, "openai")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := p.Embed(context.Background(), EmbedRequest{Texts: []string{"hello"}}); err == nil {
 		t.Fatal("expected redirect to be rejected")
 	}
@@ -205,12 +190,8 @@ func TestOllamaEmbeddingInheritsNativeHeadersAndKeyAtExplicitMatchingRoot(t *tes
 	}}}
 	cfg.Embed.Ollama.BaseURL = srv.URL + "/native/"
 	p, err := NewEmbeddingProvider(cfg, "ollama")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.Embed(context.Background(), EmbedRequest{Texts: []string{"hello"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(p.Embed(context.Background(), EmbedRequest{Texts: []string{"hello"}})))
 }
 
 func TestVeniceEmbeddingOverrideUsesOnlyItsOwnKeyAndHeaders(t *testing.T) {
@@ -229,12 +210,8 @@ func TestVeniceEmbeddingOverrideUsesOnlyItsOwnKeyAndHeaders(t *testing.T) {
 	cfg.Embed.Venice.APIKey = "feature-key"
 	cfg.Embed.Venice.Headers = map[string]string{"X-Route": "feature", "Authorization": "bad"}
 	p, err := NewEmbeddingProvider(cfg, "venice")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.Embed(context.Background(), EmbedRequest{Texts: []string{"hello"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(p.Embed(context.Background(), EmbedRequest{Texts: []string{"hello"}})))
 	cfg.Embed.Venice.APIKey = ""
 	if _, err := NewEmbeddingProvider(cfg, "venice"); err == nil || !strings.Contains(err.Error(), "API key not configured") {
 		t.Fatalf("independent root with no feature key: %v", err)

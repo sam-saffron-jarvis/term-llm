@@ -12,14 +12,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestPrepareCommandDetachesControllingTerminal(t *testing.T) {
 	cmd := exec.Command("sh", "-c", "true")
 	owned, err := PrepareCommand(cmd)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer owned.Close()
 	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setsid {
 		t.Fatalf("SysProcAttr = %#v, want Setsid enabled", cmd.SysProcAttr)
@@ -32,9 +32,7 @@ func TestPrepareCommandDetachesControllingTerminal(t *testing.T) {
 func TestPrepareCommandProcessGroupPreservesControllingTerminal(t *testing.T) {
 	cmd := exec.Command("sh", "-c", "true")
 	owned, err := PrepareCommandProcessGroup(cmd)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer owned.Close()
 	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setpgid {
 		t.Fatalf("SysProcAttr = %#v, want Setpgid enabled", cmd.SysProcAttr)
@@ -47,9 +45,7 @@ func TestPrepareCommandProcessGroupPreservesControllingTerminal(t *testing.T) {
 func TestCommandRunAndOutput(t *testing.T) {
 	cmd := exec.Command("sh", "-c", "printf hello")
 	owned, err := PrepareCommand(cmd)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer owned.Close()
 	out, err := owned.Output()
 	if err != nil || string(out) != "hello" {
@@ -61,18 +57,12 @@ func TestCommandCloseKillsProcessGroup(t *testing.T) {
 	pidFile := t.TempDir() + "/child.pid"
 	cmd := exec.Command("sh", "-c", "sleep 60 & echo $! > "+pidFile+"; sleep 60")
 	owned, err := PrepareCommand(cmd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := owned.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, owned.Start())
 	waitDone := make(chan error, 1)
 	go func() { waitDone <- owned.Wait() }()
 	pid := waitForPIDFile(t, pidFile)
-	if err := owned.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, owned.Close())
 	select {
 	case <-waitDone:
 	case <-time.After(5 * time.Second):
@@ -87,13 +77,9 @@ func TestCommandContextCancellationReapsGroup(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, "sh", "-c", "sleep 60 & wait")
 	owned, err := PrepareCommand(cmd)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer owned.Close()
-	if err := owned.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, owned.Start())
 	waitDone := make(chan error, 1)
 	go func() { waitDone <- owned.Wait() }()
 	cancel()
@@ -133,12 +119,8 @@ func processAlive(pid int) bool {
 func TestCommandCloseBeforeStartCreatesNoProcess(t *testing.T) {
 	cmd := exec.Command("sh", "-c", "sleep 30")
 	owned, err := PrepareCommand(cmd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := owned.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, owned.Close())
 	if err := owned.Start(); !errors.Is(err, ErrCommandClosed) {
 		t.Fatalf("Start after Close = %v, want ErrCommandClosed", err)
 	}
@@ -151,9 +133,7 @@ func TestCommandConcurrentStartAndCloseDoesNotLeak(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		cmd := exec.Command("sh", "-c", "sleep 30")
 		owned, err := PrepareCommand(cmd)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		startDone := make(chan error, 1)
 		go func() { startDone <- owned.Start() }()
 		closeDone := make(chan struct{})
@@ -178,30 +158,20 @@ func TestCommandCancelAfterExitPreservesErrProcessDone(t *testing.T) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "sh", "-c", "exit 0")
 	owned, err := PrepareCommand(cmd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := owned.Start(); err != nil {
-		t.Fatal(err)
-	}
-	if err := owned.Wait(); err != nil {
-		t.Fatalf("Wait: %v", err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, owned.Start())
+	must.NoErr(t, owned.Wait(), "Wait")
 	if err := cmd.Cancel(); !errors.Is(err, os.ErrProcessDone) {
 		t.Fatalf("Cancel after exit = %v, want os.ErrProcessDone", err)
 	}
-	if err := owned.Close(); err != nil {
-		t.Fatalf("Close after exit = %v, want nil", err)
-	}
+	must.NoErr(t, owned.Close(), "Close after exit")
 }
 
 func TestCommandOutputMatchesExecPreconfiguredStreams(t *testing.T) {
 	cmd := exec.Command("sh", "-c", "printf out")
 	cmd.Stdout = &bytes.Buffer{}
 	owned, err := PrepareCommand(cmd)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer owned.Close()
 	if _, err := owned.Output(); err == nil || !strings.Contains(err.Error(), "Stdout already set") {
 		t.Fatalf("Output with preset Stdout = %v", err)
@@ -211,9 +181,7 @@ func TestCommandOutputMatchesExecPreconfiguredStreams(t *testing.T) {
 	cmd = exec.Command("sh", "-c", "echo visible >&2; exit 3")
 	cmd.Stderr = &stderr
 	owned, err = PrepareCommand(cmd)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer owned.Close()
 	if _, err := owned.Output(); err == nil {
 		t.Fatal("Output unexpectedly succeeded")
@@ -224,9 +192,7 @@ func TestCommandOutputMatchesExecPreconfiguredStreams(t *testing.T) {
 
 	cmd = exec.Command("sh", "-c", "echo captured >&2; exit 3")
 	owned, err = PrepareCommand(cmd)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer owned.Close()
 	_, err = owned.Output()
 	var exitErr *exec.ExitError

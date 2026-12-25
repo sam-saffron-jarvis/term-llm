@@ -3,12 +3,10 @@ package chat
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/sahilm/fuzzy"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/uploadstore"
@@ -16,19 +14,8 @@ import (
 
 type FileAttachment = uploadstore.LocalAttachment
 
-const maxAttachmentSize = uploadstore.MaxAttachmentBytes
-
 // ExpandUserPath expands a leading home directory before approval checks.
 func ExpandUserPath(path string) (string, error) { return uploadstore.ExpandUserPath(path) }
-
-// AttachFile reads a local attachment after the caller's approval checks.
-func AttachFile(path string) (*FileAttachment, error) {
-	path, err := ExpandUserPath(path)
-	if err != nil {
-		return nil, err
-	}
-	return uploadstore.ReadApprovedLocalAttachment(context.Background(), path)
-}
 
 func (m *Model) explicitAttachmentParts() (parts []core.Part, text, display string, fileNames []string) {
 	var embedded, labels strings.Builder
@@ -51,95 +38,6 @@ func (m *Model) explicitAttachmentParts() (parts []core.Part, text, display stri
 	}
 	text = embedded.String()
 	return parts, text, text + labels.String(), fileNames
-}
-
-// FileCompletion represents a file path completion item
-type FileCompletion struct {
-	Path    string
-	Name    string
-	IsDir   bool
-	RelPath string
-}
-
-// FileCompletionSource implements fuzzy.Source for file completions
-type FileCompletionSource []FileCompletion
-
-func (f FileCompletionSource) String(i int) string {
-	return f[i].Name
-}
-
-func (f FileCompletionSource) Len() int {
-	return len(f)
-}
-
-// ListFiles returns files in a directory for completion
-func ListFiles(dir string, query string) []FileCompletion {
-	if dir == "" {
-		dir = "."
-	}
-
-	absDir, err := filepath.Abs(dir)
-	if err != nil {
-		return nil
-	}
-
-	entries, err := os.ReadDir(absDir)
-	if err != nil {
-		return nil
-	}
-
-	var files []FileCompletion
-	for _, entry := range entries {
-		// Skip hidden files unless query starts with .
-		if strings.HasPrefix(entry.Name(), ".") && !strings.HasPrefix(query, ".") {
-			continue
-		}
-
-		relPath := filepath.Join(dir, entry.Name())
-		if dir == "." {
-			relPath = entry.Name()
-		}
-
-		files = append(files, FileCompletion{
-			Path:    filepath.Join(absDir, entry.Name()),
-			Name:    entry.Name(),
-			IsDir:   entry.IsDir(),
-			RelPath: relPath,
-		})
-	}
-
-	// Filter by query if provided
-	if query != "" {
-		source := FileCompletionSource(files)
-		matches := fuzzy.FindFrom(query, source)
-
-		var filtered []FileCompletion
-		for _, match := range matches {
-			filtered = append(filtered, files[match.Index])
-		}
-
-		// Also include prefix matches
-		queryLower := strings.ToLower(query)
-		for _, f := range files {
-			if strings.HasPrefix(strings.ToLower(f.Name), queryLower) {
-				// Check if already included
-				found := false
-				for _, existing := range filtered {
-					if existing.Path == f.Path {
-						found = true
-						break
-					}
-				}
-				if !found {
-					filtered = append(filtered, f)
-				}
-			}
-		}
-
-		return filtered
-	}
-
-	return files
 }
 
 // ExpandGlob returns the local files matched by an attachment pattern.

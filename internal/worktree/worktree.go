@@ -32,9 +32,7 @@ import (
 type Status string
 
 const (
-	StatusCreating Status = "creating"
-	StatusReady    Status = "ready"
-	StatusFailed   Status = "failed"
+	StatusReady Status = "ready"
 )
 
 // Worktree describes a managed git worktree.
@@ -327,15 +325,6 @@ func ManagedRoot(repoRoot string) (string, error) {
 		base = "repo"
 	}
 	return filepath.Join(dataDir, "worktrees", fmt.Sprintf("%s-%s", base, repoHash8(canonical))), nil
-}
-
-// ManagedRootBase returns the global worktree data directory.
-func ManagedRootBase() (string, error) {
-	dataDir, err := appdata.GetDataDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(canonicalPathWithExistingAncestor(dataDir), "worktrees"), nil
 }
 
 // changeMigration tracks a temporary stash until changes have either been
@@ -806,45 +795,6 @@ func List(repoRoot string) ([]Worktree, error) {
 	return listForRoot(mainRoot, root)
 }
 
-// ListAll scans all managed buckets using metadata. Orphaned buckets are marked.
-func ListAll() ([]Worktree, error) {
-	base, err := ManagedRootBase()
-	if err != nil {
-		return nil, err
-	}
-	entries, err := os.ReadDir(base)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	var all []Worktree
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		bucket := filepath.Join(base, entry.Name())
-		metas := readAllMetadata(bucket)
-		if len(metas) == 0 {
-			continue
-		}
-		repoRoot := metas[0].RepoRoot
-		if IsGitRepo(repoRoot) {
-			items, err := listForRoot(repoRoot, bucket)
-			if err == nil {
-				all = append(all, items...)
-				continue
-			}
-		}
-		for _, m := range metas {
-			all = append(all, Worktree{Name: m.Name, Dir: m.Dir, RepoRoot: m.RepoRoot, Base: m.Base, Branch: m.Branch, CreatedAt: m.CreatedAt, LastBoundAt: m.LastBoundAt, Orphaned: true, Status: StatusFailed})
-		}
-	}
-	sortWorktrees(all)
-	return all, nil
-}
-
 func listForRoot(mainRoot, bucket string) ([]Worktree, error) {
 	out, err := runGit(mainRoot, "worktree", "list", "--porcelain")
 	if err != nil {
@@ -1239,22 +1189,6 @@ func runGitInto(ctx context.Context, dir string, env []string, stdin io.Reader, 
 	return stderr.String(), err
 }
 
-// Promote creates a branch at the worktree HEAD and checks it out.
-func Promote(ctx context.Context, dir, branch string) error {
-	branch = strings.TrimSpace(branch)
-	if branch == "" {
-		return fmt.Errorf("branch is required")
-	}
-	if out, err := runGitCtx(ctx, dir, "branch", branch, "HEAD"); err != nil {
-		return fmt.Errorf("worktree: create branch: %w: %s", err, strings.TrimSpace(out))
-	}
-	if out, err := runGitCtx(ctx, dir, "checkout", branch); err != nil {
-		return fmt.Errorf("worktree: checkout branch: %w: %s", err, strings.TrimSpace(out))
-	}
-	_ = TouchLastBound(dir)
-	return nil
-}
-
 // PromoteToRoot creates a branch from the worktree HEAD, checks it out in the
 // root checkout, and applies dirty worktree changes there staged and
 // uncommitted. The original linked worktree is left in place.
@@ -1557,24 +1491,6 @@ func MergeBack(ctx context.Context, dir string, opts MergeOptions) (MergeResult,
 }
 
 var mergeBackTestHook func(stage string)
-
-// PromoteToRootAndCleanup promotes a worktree to a root branch and removes the
-// source when no other active sessions remain bound to it. The excluded session
-// is normally the caller, which will continue from the root checkout.
-func PromoteToRootAndCleanup(ctx context.Context, dir, branch string, opts PromoteOptions, store session.Store, excludeSessionID string) (PromoteResult, CleanupResult, error) {
-	res, err := PromoteToRoot(ctx, dir, branch, opts)
-	if err != nil {
-		return res, CleanupResult{}, err
-	}
-	cleanup, err := CleanupAfterOperation(ctx, dir, store, excludeSessionID)
-	if err != nil {
-		return res, CleanupResult{}, fmt.Errorf("%w: %w", ErrMergeCleanupFailed, err)
-	}
-	if cleanup.Removed {
-		res.OriginalWorktreeStillExists = false
-	}
-	return res, cleanup, nil
-}
 
 // MergeBackAndCleanup merges a worktree into root and removes it when no other
 // sessions are bound to it. The excluded session is normally the caller's own
@@ -2245,19 +2161,6 @@ func runGitCtxEnv(ctx context.Context, dir string, env []string, args ...string)
 	return string(out), err
 }
 
-func runGitAllowExit(dir string, args []string, allowed map[int]bool) (string, error) {
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	if err == nil {
-		return string(out), nil
-	}
-	if ee, ok := err.(*exec.ExitError); ok && allowed[ee.ExitCode()] {
-		return string(out), nil
-	}
-	return string(out), err
-}
-
 func samePath(a, b string) bool {
 	aa, _ := samePathKey(a)
 	bb, _ := samePathKey(b)
@@ -2273,15 +2176,6 @@ func samePathKey(path string) (string, error) {
 		abs = resolved
 	}
 	return filepath.Clean(abs), nil
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if strings.TrimSpace(v) != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 func lastLines(text string, n int) string {

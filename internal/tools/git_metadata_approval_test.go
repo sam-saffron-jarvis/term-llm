@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func requireGitAdministrativeWriteDenied(t *testing.T, outcome ConfirmOutcome, err error) {
@@ -28,17 +29,13 @@ func TestGitMetadataSecurity_OrdinaryAuthoritiesCannotBypass(t *testing.T) {
 			metadata := filepath.Join(root, ".git", "config")
 			switch authority {
 			case "allowlist":
-				if err := manager.permissions.AddWriteDir(root); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, manager.permissions.AddWriteDir(root))
 			case "directory_cache":
 				manager.dirCache.Set(root, ProceedAlways, true)
 			case "parent_directory_cache":
 				parent := NewApprovalManager(NewToolPermissions())
 				parent.dirCache.Set(root, ProceedAlways, true)
-				if err := manager.SetParent(parent); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, manager.SetParent(parent))
 			case "exact_cache":
 				manager.ApprovePath(WriteFileToolName, metadata, ProceedAlways)
 			case "project_cache":
@@ -48,25 +45,17 @@ func TestGitMetadataSecurity_OrdinaryAuthoritiesCannotBypass(t *testing.T) {
 			case "parent_workspace":
 				parent := NewApprovalManager(NewToolPermissions())
 				parent.workspaceTrustStore = nil
-				if err := parent.SetPrimaryWorkspace(root); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, parent.SetPrimaryWorkspace(root))
 				parent.WorkspacePromptFunc = func(string) (WorkspaceApprovalResult, error) {
 					return WorkspaceApprovalResult{Approved: true}, nil
 				}
-				if err := parent.EnsurePrimaryWorkspaceAccess(context.Background()); err != nil {
-					t.Fatal(err)
-				}
-				if err := manager.SetParent(parent); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, parent.EnsurePrimaryWorkspaceAccess(context.Background()))
+				must.NoErr(t, manager.SetParent(parent))
 			case "additional_workspace":
 				manager.PromptUIFunc = func(string, bool, bool, string) (ApprovalResult, error) {
 					return ApprovalResult{Choice: ApprovalChoiceOnce}, nil
 				}
-				if _, err := manager.GrantWorkspace(context.Background(), root, session.WorkspaceAccessWrite, "edit repository files"); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(manager.GrantWorkspace(context.Background(), root, session.WorkspaceAccessWrite, "edit repository files")))
 			case "guardian":
 				manager.SetApprovalMode(ModeAuto)
 			case "extension":
@@ -122,9 +111,7 @@ func TestGitMetadataSecurity_GitEntrySymlinkPreservesRequestedPath(t *testing.T)
 				t.Skipf("symlinks unavailable: %v", err)
 			}
 			manager := NewApprovalManager(NewToolPermissions())
-			if err := manager.permissions.AddWriteDir(root); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, manager.permissions.AddWriteDir(root))
 			config := &ToolConfig{BaseDir: root}
 			output := executeGitMetadataSecurityTool(t, manager, tool, ".git", config)
 			data, err := os.ReadFile(target)

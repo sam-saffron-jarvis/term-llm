@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestValidateColabArgs(t *testing.T) {
@@ -85,9 +86,7 @@ func TestColabProxyURLAndTokenValidation(t *testing.T) {
 	}
 
 	goodTok := "sk-tlp-" + strings.Repeat("a", 64)
-	if err := proxyclient.ValidateColabProxyToken(goodTok); err != nil {
-		t.Fatalf("valid token rejected: %v", err)
-	}
+	must.NoErr(t, proxyclient.ValidateColabProxyToken(goodTok), "valid token rejected")
 	for _, badTok := range []string{"", "sk-tlp-", "ya29.google", "1//refresh", "sk-tlpadm-123", "admin_secret", goodTok + " bad"} {
 		if err := proxyclient.ValidateColabProxyToken(badTok); err == nil {
 			t.Errorf("ValidateColabProxyToken(%q) accepted", badTok)
@@ -108,21 +107,15 @@ func TestResolveColabTokenFileAndEnv(t *testing.T) {
 	dir := t.TempDir()
 	goodTok := "sk-tlp-" + strings.Repeat("b", 64)
 	tokFile := filepath.Join(dir, "token")
-	if err := os.WriteFile(tokFile, []byte(goodTok+"\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(tokFile, []byte(goodTok+"\n"), 0600))
 	got, err := resolveColabToken(ColabOptions{TokenFile: tokFile})
 	if err != nil || got != goodTok {
 		t.Fatalf("token-file: got=%q err=%v", got, err)
 	}
 	// Reject world-readable token file.
 	badFile := filepath.Join(dir, "open-token")
-	if err := os.WriteFile(badFile, []byte(goodTok), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(badFile, 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(badFile, []byte(goodTok), 0644))
+	must.NoErr(t, os.Chmod(badFile, 0644))
 	if _, err := resolveColabToken(ColabOptions{TokenFile: badFile}); runtime.GOOS != "windows" && err == nil {
 		t.Fatal("accepted non-private token file")
 	}
@@ -188,9 +181,7 @@ func TestRunColabWithInstalledCLIAgainstMockProxy(t *testing.T) {
 
 	dir := t.TempDir()
 	tokFile := filepath.Join(dir, "proxy-token")
-	if err := os.WriteFile(tokFile, []byte(proxyToken+"\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(tokFile, []byte(proxyToken+"\n"), 0600))
 	stateDir := filepath.Join(dir, "state")
 
 	// `usage` uses only the scoped client token.
@@ -293,9 +284,7 @@ func TestColabAdapterControlPolicyAndHeaderScrub(t *testing.T) {
 	defer srv.Close()
 
 	adapterPath := filepath.Join(t.TempDir(), "colab_adapter.py")
-	if err := os.WriteFile(adapterPath, colabAdapterScript, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(adapterPath, colabAdapterScript, 0600))
 	testScript := `
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("colab_adapter", sys.argv[1])

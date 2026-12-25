@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	internalmcp "github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // discoveryProcess is what one term-llm process has for the sessions in records.
@@ -30,9 +31,7 @@ func startDiscoveryProcess(t *testing.T, records *testutil.SessionRecords, maxAc
 	eng := engine.NewEngine(provider, nil)
 	eng.SetSessionRecords(records)
 	planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", MaxActiveTools: maxActive}, manager, eng)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	process := &discoveryProcess{planner, t, provider}
 	process.connect(servers...)
 	return process
@@ -50,19 +49,13 @@ func (p *discoveryProcess) connect(servers ...string) {
 func (p *discoveryProcess) run(session string, load ...string) []string {
 	p.t.Helper()
 	req := core.Request{SessionID: session, MaxTurns: 5}
-	if _, err := p.BeginRun(p.t.Context(), p.provider, &req, "run"); err != nil {
-		p.t.Fatal(err)
-	}
+	must.NoErr(p.t, must.ErrOf(p.BeginRun(p.t.Context(), p.provider, &req, "run")))
 	defer p.EndRun("run")
 	for _, name := range load {
 		args, _ := json.Marshal(map[string]any{"tool_names": []string{name}})
-		if _, err := (&SearchTool{planner: p.Planner}).Execute(core.ContextWithToolRunID(p.t.Context(), "run"), args); err != nil {
-			p.t.Fatal(err)
-		}
+		must.NoErr(p.t, must.ErrOf((&SearchTool{planner: p.Planner}).Execute(core.ContextWithToolRunID(p.t.Context(), "run"), args)))
 	}
-	if _, err := p.PrepareTurn(p.t.Context(), p.provider, &req, "run", 1, 5); err != nil {
-		p.t.Fatal(err)
-	}
+	must.NoErr(p.t, must.ErrOf(p.PrepareTurn(p.t.Context(), p.provider, &req, "run", 1, 5)))
 	return slices.DeleteFunc(toolNames(req.Tools), func(name string) bool { return name == ToolSearchName })
 }
 

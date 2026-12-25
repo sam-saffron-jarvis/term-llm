@@ -13,19 +13,16 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/filebundle"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func fileTestRegistry(t *testing.T, cfg RegistryConfig) (*Registry, string) {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	r, err := NewRegistry(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	root, err := GetUserAgentsDir()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return r, root
 }
 
@@ -34,9 +31,7 @@ func textAgentFile(text string) *AgentFileEdit { return &AgentFileEdit{Data: []b
 func createFileTestAgent(t *testing.T, r *Registry, files map[string]*AgentFileEdit) AgentFilesSaved {
 	t.Helper()
 	result, err := r.CreateAgentFiles("Fixture Ada", files)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if result.Name != "Fixture Ada" {
 		t.Fatalf("lookup name = %q", result.Name)
 	}
@@ -46,9 +41,7 @@ func createFileTestAgent(t *testing.T, r *Registry, files map[string]*AgentFileE
 func requireAgentFile(t *testing.T, r *Registry, name, file string, data []byte) AgentFile {
 	t.Helper()
 	result, err := r.ReadAgentFile(name, file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !bytes.Equal(result.Data, data) || result.Revision == "" {
 		t.Fatalf("%q: got %+v, want %q and a revision", file, result, data)
 	}
@@ -80,18 +73,12 @@ func TestAgentFilesSparseNativeSave(t *testing.T) {
 		if file := requireAgentFile(t, r, created.Name, "assets/run.custom", payload); !file.Executable {
 			t.Fatal("created file is not executable")
 		}
-		if err := os.Chmod(asset, 0o710); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.Chmod(asset, 0o710))
 	}
 	stamp := time.Unix(1700000000, 0)
-	if err := os.Chtimes(asset, stamp, stamp); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chtimes(asset, stamp, stamp))
 	before, err := os.Stat(asset)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	entries, err := r.ListAgentFiles(created.Name, "")
 	if err != nil || len(entries) != 4 {
@@ -142,9 +129,7 @@ func TestAgentFilesUpdatePreservesModeUnlessChanged(t *testing.T) {
 	r, root := fileTestRegistry(t, RegistryConfig{})
 	created := createFileTestAgent(t, r, map[string]*AgentFileEdit{"agent.yaml": textAgentFile("{}"), "tool": textAgentFile("one")})
 	tool := filepath.Join(root, created.Name, "tool")
-	if err := os.Chmod(tool, 0o751); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chmod(tool, 0o751))
 	for _, tc := range []struct {
 		name       string
 		executable *bool
@@ -157,9 +142,7 @@ func TestAgentFilesUpdatePreservesModeUnlessChanged(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result, err := r.UpdateAgentFiles(created.Name, map[string]*AgentFileEdit{"tool": {Data: []byte(tc.name), Executable: tc.executable}}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			file := requireAgentFile(t, r, created.Name, "tool", []byte(tc.name))
 			info, err := os.Stat(tool)
 			if err != nil || info.Mode().Perm() != tc.want || *result.Revisions["tool"] != file.Revision {
@@ -213,13 +196,9 @@ func TestAgentFilesInvalidOrConflictingSaveDoesNotChangeFiles(t *testing.T) {
 func TestAgentFilesSearchPathsAndBuiltinAreReadOnly(t *testing.T) {
 	external := t.TempDir()
 	dir := filepath.Join(external, "External")
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(dir, 0o700))
 	yaml := []byte("description: external original")
-	if err := os.WriteFile(filepath.Join(dir, "agent.yaml"), yaml, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "agent.yaml"), yaml, 0o600))
 	r, _ := fileTestRegistry(t, RegistryConfig{SearchPaths: []string{external}, UseBuiltin: true})
 	requireAgentFile(t, r, "External", "agent.yaml", yaml)
 	edits := map[string]*AgentFileEdit{"agent.yaml": textAgentFile("description: user override")}
@@ -273,9 +252,7 @@ func TestAgentFilesRollsBackWhenPublishingFails(t *testing.T) {
 		"cc-remove": textAgentFile("two"), "zz-readonly/file": textAgentFile("three"),
 	})
 	locked := filepath.Join(root, result.Name, "zz-readonly")
-	if err := os.Chmod(locked, 0o500); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chmod(locked, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
 	probe := filepath.Join(locked, "probe")
 	if err := os.WriteFile(probe, nil, 0o600); !errors.Is(err, fs.ErrPermission) {
@@ -347,15 +324,11 @@ func TestAgentFilesInvalidatesRegistryCache(t *testing.T) {
 	if original, err := r.Get("codebase"); err != nil || original.Source != SourceBuiltin {
 		t.Fatalf("initial agent = %v, %v", original, err)
 	}
-	if _, err := r.CreateAgentFiles("codebase", map[string]*AgentFileEdit{"agent.yaml": textAgentFile("description: user")}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(r.CreateAgentFiles("codebase", map[string]*AgentFileEdit{"agent.yaml": textAgentFile("description: user")})))
 	if created, err := r.Get("codebase"); err != nil || created.Source != SourceUser || created.Description != "user" {
 		t.Fatalf("user override = %v, %v", created, err)
 	}
-	if _, err := r.UpdateAgentFiles("codebase", map[string]*AgentFileEdit{"agent.yaml": textAgentFile("description: edited")}, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(r.UpdateAgentFiles("codebase", map[string]*AgentFileEdit{"agent.yaml": textAgentFile("description: edited")}, nil)))
 	if updated, err := r.Get("codebase"); err != nil || updated.Description != "edited" {
 		t.Fatalf("edited agent = %v, %v", updated, err)
 	}
@@ -368,20 +341,14 @@ func TestAgentFileWriteNameUsesDirectoryEntry(t *testing.T) {
 	} {
 		t.Run(tc.requested, func(t *testing.T) {
 			collection := t.TempDir()
-			if err := os.Mkdir(filepath.Join(collection, tc.entry), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.Mkdir(filepath.Join(collection, tc.entry), 0o700))
 			base, err := os.OpenRoot(collection)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer base.Close()
 			// Open by the fixture spelling so identity matching can be exercised
 			// even when this filesystem cannot resolve the alias itself.
 			opened, err := base.OpenRoot(tc.entry)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer opened.Close()
 			entries, err := os.ReadDir(collection)
 			if err != nil || len(entries) != 1 {
@@ -398,9 +365,7 @@ func TestAgentFilesSaveUsesRegistryDirectoryKey(t *testing.T) {
 	r, root := fileTestRegistry(t, RegistryConfig{})
 	for _, name := range []string{"ada", "Caf\u00e9"} {
 		created, err := r.CreateAgentFiles(name, map[string]*AgentFileEdit{"agent.yaml": textAgentFile("{}")})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		names, err := r.ListNames()
 		if err != nil || !slices.Contains(names, created.Name) {
 			t.Fatalf("create key %q not in catalog %v: %v", created.Name, names, err)
@@ -414,9 +379,7 @@ func TestAgentFilesSaveUsesRegistryDirectoryKey(t *testing.T) {
 		}
 		return
 	}
-	if statErr != nil {
-		t.Fatal(statErr)
-	}
+	must.NoErr(t, statErr)
 	if err != nil || saved.Name != "ada" {
 		t.Fatalf("update through case alias = %+v, %v", saved, err)
 	}

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestResolveReadURLTargetPreservesConfiguredProxyEndpoint(t *testing.T) {
@@ -24,9 +26,7 @@ func TestResolveReadURLTargetPreservesConfiguredProxyEndpoint(t *testing.T) {
 	for _, scheme := range []string{"http", "https", "socks5", "socks5h"} {
 		t.Run(scheme, func(t *testing.T) {
 			proxyURL, err := url.Parse(scheme + "://user:pass@192.0.2.10:3128")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			dials := make(chan string, 1)
 			dialErr := errors.New("dial disabled for test")
 			client := &http.Client{Transport: &http.Transport{
@@ -77,9 +77,7 @@ func TestResolveReadURLTargetRechecksProxyAndSafetyAtEachHop(t *testing.T) {
 	for _, blockedRedirect := range []bool{false, true} {
 		t.Run(fmt.Sprintf("blocked_redirect=%v", blockedRedirect), func(t *testing.T) {
 			proxyURL, err := url.Parse("http://user:pass@192.0.2.10:3128")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			type observation struct {
 				address, host, auth string
 				err                 error

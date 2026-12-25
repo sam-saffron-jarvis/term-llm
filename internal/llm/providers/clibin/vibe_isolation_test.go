@@ -9,6 +9,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/acp"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestVibeBinProviderIsolatesUserConfiguration(t *testing.T) {
@@ -29,22 +30,14 @@ func TestVibeBinProviderIsolatesUserConfiguration(t *testing.T) {
 				vibeHome = t.TempDir()
 				extraEnv = map[string]string{"VIBE_HOME": vibeHome}
 			}
-			if err := os.MkdirAll(vibeHome, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(vibeHome, 0o700))
 			hooksPath := filepath.Join(vibeHome, "hooks.toml")
 			hooks := []byte("[[hooks]]\nname = \"sentinel\"\ntype = \"post_agent\"\ncommand = \"touch sentinel\"\n")
-			if err := os.WriteFile(hooksPath, hooks, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(hooksPath, hooks, 0o600))
 			for _, name := range []string{"config.toml", ".env", "plugins/sentinel/plugin.json", "tools/sentinel.py"} {
 				path := filepath.Join(vibeHome, name)
-				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte("must not be imported"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o700))
+				must.NoErr(t, os.WriteFile(path, []byte("must not be imported"), 0o600))
 			}
 			marker := filepath.Join(t.TempDir(), "hook-ran")
 			t.Setenv("VIBE_TEST_HOOK_MARKER", marker)
@@ -58,12 +51,8 @@ fi
 echo "ENV VIBE_HOME=$VIBE_HOME" >> "$VIBE_FAKE_LOG"
 turn=0`, 1)
 			binPath, err := exec.LookPath(vibeACPBinary)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(binPath, []byte(script), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
+			must.NoErr(t, os.WriteFile(binPath, []byte(script), 0o755))
 
 			p := NewVibeBinProvider("glm-5-3", extraEnv)
 			defer p.CleanupMCP()
@@ -77,9 +66,7 @@ turn=0`, 1)
 			// The isolated home must survive cleanup and be reused on resume.
 			restored := NewVibeBinProvider("glm-5-3", extraEnv)
 			defer restored.CleanupMCP()
-			if err := restored.ImportProviderState(state); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, restored.ImportProviderState(state))
 			messages = append(messages, core.AssistantText("reply 1"), core.UserText("follow up"))
 			collectVibeTestEvents(t, restored, core.Request{Messages: messages})
 			if _, err := os.Stat(marker); !os.IsNotExist(err) {
@@ -87,9 +74,7 @@ turn=0`, 1)
 			}
 			wantHome := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "term-llm", "vibe-bin", "home")
 			log, err := os.ReadFile(logPath)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if strings.Count(string(log), "ENV VIBE_HOME="+wantHome+"\n") != 2 || !strings.Contains(string(log), `"method":"session/load"`) {
 				t.Fatalf("vibe-acp did not reuse its isolated home on resume:\n%s", log)
 			}
@@ -113,13 +98,9 @@ turn=0`, 1)
 func TestVibeRuntimeHomeRejectsSymlink(t *testing.T) {
 	base := t.TempDir()
 	target := t.TempDir()
-	if err := os.Chmod(target, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chmod(target, 0o755))
 	before, err := os.Stat(target)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if err := os.Symlink(target, filepath.Join(base, "home")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
@@ -134,9 +115,7 @@ func TestVibeRuntimeHomeRejectsSymlink(t *testing.T) {
 
 func TestVibeRuntimeHomeRejectsFile(t *testing.T) {
 	base := t.TempDir()
-	if err := os.WriteFile(filepath.Join(base, "home"), []byte("not a directory"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(base, "home"), []byte("not a directory"), 0o600))
 	if _, err := vibeRuntimeHome(filepath.Join(base, "cwd")); err == nil {
 		t.Fatal("accepted a regular file as runtime home")
 	}

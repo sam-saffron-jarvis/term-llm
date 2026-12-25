@@ -999,13 +999,6 @@ func (rt *serveRuntime) persistSnapshot(ctx context.Context, sessionID string, s
 	return rt.persistSnapshotWithInitialBoundary(ctx, sessionID, snapshot, false, false)
 }
 
-// persistInitialSnapshot replaces the active context with provider-complete
-// input context and republishes its final branchable row under the new row
-// identity.
-func (rt *serveRuntime) persistInitialSnapshot(ctx context.Context, sessionID string, snapshot []core.Message) bool {
-	return rt.persistSnapshotWithInitialBoundary(ctx, sessionID, snapshot, false, true)
-}
-
 // persistSnapshotWithInitialBoundary writes a runtime snapshot. reset replaces
 // the whole transcript and clears any compaction boundary (explicit
 // fresh-history runs only); otherwise the store replaces the active context and
@@ -1183,12 +1176,6 @@ func (rt *serveRuntime) appendMessagesBatchDetailed(ctx context.Context, session
 	}
 	result.Complete = result.Written == len(messages) && result.LastRowID > 0
 	return result
-}
-
-// appendMessages preserves the historical count-only adapter for callers that
-// do not publish branch boundaries.
-func (rt *serveRuntime) appendMessages(ctx context.Context, sessionID string, messages []core.Message, turnIndex int) int {
-	return rt.appendMessagesDetailed(ctx, sessionID, messages, turnIndex).Written
 }
 
 func (rt *serveRuntime) persistTurnAccounting(ctx context.Context, persisted bool, sessionID string, messages []core.Message, metrics core.TurnMetrics) {

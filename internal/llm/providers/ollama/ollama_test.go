@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestOllamaProviderName(t *testing.T) {
@@ -90,9 +91,7 @@ func TestOllamaProviderStream(t *testing.T) {
 	stream, err := p.Stream(context.Background(), core.Request{
 		Messages: []core.Message{core.UserText("hi")},
 	})
-	if err != nil {
-		t.Fatalf("Stream error: %v", err)
-	}
+	must.NoErr(t, err, "Stream error")
 	defer stream.Close()
 
 	var texts []string
@@ -157,9 +156,7 @@ func TestOllamaProviderStreamThink(t *testing.T) {
 	stream, err := p.Stream(context.Background(), core.Request{
 		Messages: []core.Message{core.UserText("what is the answer?")},
 	})
-	if err != nil {
-		t.Fatalf("Stream error: %v", err)
-	}
+	must.NoErr(t, err, "Stream error")
 	defer stream.Close()
 
 	var texts, reasonings []string
@@ -195,9 +192,7 @@ func TestOllamaProviderStreamThinkFalse(t *testing.T) {
 	var capturedThink any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req ollamaChatRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&req), "decode request")
 		capturedThink = req.Think
 		w.Header().Set("Content-Type", "application/x-ndjson")
 		fmt.Fprintln(w, `{"model":"qwen3:14b","message":{"role":"assistant","content":"ok"},"done":true}`)
@@ -207,9 +202,7 @@ func TestOllamaProviderStreamThinkFalse(t *testing.T) {
 	think := false
 	p := New(srv.URL, "qwen3:14b", Options{Think: &think})
 	stream, err := p.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hello")}})
-	if err != nil {
-		t.Fatalf("Stream error: %v", err)
-	}
+	must.NoErr(t, err, "Stream error")
 	defer stream.Close()
 	for {
 		if _, err := stream.Recv(); err != nil {
@@ -231,9 +224,7 @@ func TestOllamaProviderStreamDefaultsNonThinkingModelToFalse(t *testing.T) {
 			fmt.Fprintln(w, `{"capabilities":["completion","tools"]}`)
 		case "/api/chat":
 			var req ollamaChatRequest
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				t.Fatalf("decode request: %v", err)
-			}
+			must.NoErr(t, json.NewDecoder(r.Body).Decode(&req), "decode request")
 			capturedThink = req.Think
 			w.Header().Set("Content-Type", "application/x-ndjson")
 			fmt.Fprintln(w, `{"model":"direct:7b","message":{"role":"assistant","content":"ok"},"done":true}`)
@@ -246,9 +237,7 @@ func TestOllamaProviderStreamDefaultsNonThinkingModelToFalse(t *testing.T) {
 	p := New(srv.URL, "direct:7b", Options{})
 	p.rememberThinkingSupport("direct:7b", false)
 	stream, err := p.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hello")}})
-	if err != nil {
-		t.Fatalf("Stream error: %v", err)
-	}
+	must.NoErr(t, err, "Stream error")
 	defer stream.Close()
 	for {
 		if _, err := stream.Recv(); err != nil {
@@ -269,9 +258,7 @@ func TestOllamaProviderStreamThinkLevel(t *testing.T) {
 			return
 		}
 		var req ollamaChatRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&req), "decode request")
 		capturedThink = req.Think
 		w.Header().Set("Content-Type", "application/x-ndjson")
 		fmt.Fprintln(w, `{"model":"qwen3:14b","message":{"role":"assistant","content":"ok"},"done":false}`)
@@ -281,9 +268,7 @@ func TestOllamaProviderStreamThinkLevel(t *testing.T) {
 
 	p := New(srv.URL, "qwen3:14b", Options{ThinkLevel: "low"})
 	stream, err := p.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hello")}})
-	if err != nil {
-		t.Fatalf("Stream error: %v", err)
-	}
+	must.NoErr(t, err, "Stream error")
 	defer stream.Close()
 	for {
 		if _, err := stream.Recv(); err != nil {
@@ -339,9 +324,7 @@ func TestOllamaProviderStreamReasoningSuffixes(t *testing.T) {
 					w.Header().Set("Content-Type", "application/json")
 					fmt.Fprintln(w, `{"capabilities":["completion","thinking","tools"]}`)
 				case "/api/chat":
-					if err := json.NewDecoder(r.Body).Decode(&captured); err != nil {
-						t.Fatalf("decode chat request: %v", err)
-					}
+					must.NoErr(t, json.NewDecoder(r.Body).Decode(&captured), "decode chat request")
 					w.Header().Set("Content-Type", "application/x-ndjson")
 					fmt.Fprintln(w, `{"message":{"role":"assistant","content":"ok"},"done":true}`)
 				default:
@@ -352,9 +335,7 @@ func TestOllamaProviderStreamReasoningSuffixes(t *testing.T) {
 
 			p := New(srv.URL, "qwen3.8:27b-"+suffix, Options{})
 			stream, err := p.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hello")}})
-			if err != nil {
-				t.Fatalf("Stream: %v", err)
-			}
+			must.NoErr(t, err, "Stream")
 			defer stream.Close()
 			for {
 				if _, err := stream.Recv(); err != nil {
@@ -376,9 +357,7 @@ func TestOllamaProviderStreamPreservesExactModelEndingInEffort(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprintln(w, `{"capabilities":["completion"]}`)
 		case "/api/chat":
-			if err := json.NewDecoder(r.Body).Decode(&captured); err != nil {
-				t.Fatalf("decode chat request: %v", err)
-			}
+			must.NoErr(t, json.NewDecoder(r.Body).Decode(&captured), "decode chat request")
 			w.Header().Set("Content-Type", "application/x-ndjson")
 			fmt.Fprintln(w, `{"message":{"role":"assistant","content":"ok"},"done":true}`)
 		default:
@@ -389,9 +368,7 @@ func TestOllamaProviderStreamPreservesExactModelEndingInEffort(t *testing.T) {
 
 	provider := New(srv.URL, "natural-high", Options{})
 	stream, err := provider.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hello")}})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 	for {
 		if _, err := stream.Recv(); err != nil {
@@ -472,9 +449,7 @@ func TestOllamaProviderStreamReplaysAssistantThinking(t *testing.T) {
 		{Role: core.RoleAssistant, Parts: []core.Part{{Type: core.PartText, ReasoningContent: "preserved trace"}}},
 		core.UserText("second"),
 	}})
-	if err != nil {
-		t.Fatalf("Stream error: %v", err)
-	}
+	must.NoErr(t, err, "Stream error")
 	defer stream.Close()
 	for {
 		if _, err := stream.Recv(); err != nil {
@@ -499,9 +474,7 @@ func TestOllamaProviderStreamSuppressesLeadingReasoningWhitespaceArtifact(t *tes
 	think := true
 	p := New(srv.URL, "qwen3:14b", Options{Think: &think})
 	stream, err := p.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hello")}})
-	if err != nil {
-		t.Fatalf("Stream error: %v", err)
-	}
+	must.NoErr(t, err, "Stream error")
 	defer stream.Close()
 
 	var gotText, gotReasoning string
@@ -547,9 +520,7 @@ func TestOllamaProviderStreamThinkSuffix(t *testing.T) {
 	stream, err := p.Stream(context.Background(), core.Request{
 		Messages: []core.Message{core.UserText("test")},
 	})
-	if err != nil {
-		t.Fatalf("Stream error: %v", err)
-	}
+	must.NoErr(t, err, "Stream error")
 	defer stream.Close()
 	for {
 		if _, err := stream.Recv(); err != nil {
@@ -600,18 +571,14 @@ func TestOllamaProviderStreamToolCalls(t *testing.T) {
 				},
 			}},
 		})
-		if err != nil {
-			t.Fatalf("Stream error: %v", err)
-		}
+		must.NoErr(t, err, "Stream error")
 
 		for {
 			event, err := stream.Recv()
 			if err == io.EOF {
 				break
 			}
-			if err != nil {
-				t.Fatalf("Recv: %v", err)
-			}
+			must.NoErr(t, err, "Recv")
 			if event.Type == core.EventToolCall && event.Tool != nil {
 				calls = append(calls, *event.Tool)
 			}
@@ -665,9 +632,7 @@ func TestOllamaProviderStreamOptions(t *testing.T) {
 	stream, err := p.Stream(context.Background(), core.Request{
 		Messages: []core.Message{core.UserText("test")},
 	})
-	if err != nil {
-		t.Fatalf("Stream error: %v", err)
-	}
+	must.NoErr(t, err, "Stream error")
 	defer stream.Close()
 	for {
 		if _, err := stream.Recv(); err != nil {
@@ -714,9 +679,7 @@ func TestOllamaProviderStreamReqMaxOutputTokens(t *testing.T) {
 		Messages:        []core.Message{core.UserText("test")},
 		MaxOutputTokens: 1024,
 	})
-	if err != nil {
-		t.Fatalf("Stream error: %v", err)
-	}
+	must.NoErr(t, err, "Stream error")
 	defer stream.Close()
 	for {
 		if _, err := stream.Recv(); err != nil {
@@ -756,18 +719,14 @@ func TestOllamaChatMsgMarshalThinking(t *testing.T) {
 		Content:  "answer",
 		Thinking: "reasoning trace",
 	})
-	if err != nil {
-		t.Fatalf("Marshal error: %v", err)
-	}
+	must.NoErr(t, err, "Marshal error")
 	want := `{"role":"assistant","content":"answer","thinking":"reasoning trace"}`
 	if string(got) != want {
 		t.Fatalf("marshaled message = %s, want %s", got, want)
 	}
 
 	got, err = json.Marshal(ollamaChatMsg{Role: "user", Content: "question"})
-	if err != nil {
-		t.Fatalf("Marshal without thinking error: %v", err)
-	}
+	must.NoErr(t, err, "Marshal without thinking error")
 	if strings.Contains(string(got), `"thinking"`) {
 		t.Fatalf("empty thinking should be omitted: %s", got)
 	}
@@ -982,9 +941,7 @@ func TestOllamaProviderListModels(t *testing.T) {
 
 	p := New(srv.URL, "qwen2.5-coder:7b", Options{})
 	models, err := p.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels error: %v", err)
-	}
+	must.NoErr(t, err, "ListModels error")
 	if len(models) != 2 {
 		t.Fatalf("expected 2 models, got %d", len(models))
 	}
@@ -1032,13 +989,9 @@ func TestOllamaProviderListModelsDoesNotOverwriteCacheOnShowFailure(t *testing.T
 	defer srv.Close()
 
 	provider := New(srv.URL, "thinking:7b", Options{})
-	if _, err := provider.ListModels(context.Background()); err != nil {
-		t.Fatalf("initial ListModels: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(provider.ListModels(context.Background())), "initial ListModels")
 	failShow.Store(true)
-	if _, err := provider.ListModels(context.Background()); err != nil {
-		t.Fatalf("tags-only ListModels after show failure: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(provider.ListModels(context.Background())), "tags-only ListModels after show failure")
 	cached := GetCachedOllamaModelInfos(srv.URL, Options{})
 	if len(cached) != 1 || !slices.Equal(cached[0].ReasoningEfforts, ollamaReasoningEfforts) || cached[0].ConfiguredContext != 16384 {
 		t.Fatalf("show failure replaced complete cache: %#v", cached)
@@ -1070,9 +1023,7 @@ func TestBuildOllamaToolsReusesCachedSchemaJSON(t *testing.T) {
 	}}}
 	for i := 0; i < 2; i++ {
 		tools, err := buildOllamaTools(specs)
-		if err != nil {
-			t.Fatalf("buildOllamaTools: %v", err)
-		}
+		must.NoErr(t, err, "buildOllamaTools")
 		if len(tools) != 1 || len(tools[0].Function.Parameters) == 0 {
 			t.Fatalf("empty parameters: %#v", tools)
 		}

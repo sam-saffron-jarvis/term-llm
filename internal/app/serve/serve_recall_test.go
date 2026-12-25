@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -19,7 +18,9 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
-	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -94,11 +95,7 @@ func TestSessionRecallPersistedRun(t *testing.T) {
 		history bool
 	}{{"soft", 7440, false}, {"hard_with_pending_call", 8160, false}, {"history_from_first_request", 0, true}} {
 		t.Run(tc.name, func(t *testing.T) {
-			store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			store := sessiontest.New(t)
 			ctx := t.Context()
 			source := "current"
 			if tc.history {
@@ -108,38 +105,28 @@ func TestSessionRecallPersistedRun(t *testing.T) {
 			var live *session.Session
 			for _, id := range []string{"current", "previous"} {
 				s := &session.Session{ID: id, Agent: "assistant", Mode: session.ModeChat, Origin: session.OriginWeb, CompactionSeq: -1}
-				if err := store.Create(ctx, s); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.Create(ctx, s))
 				if id == "current" {
 					live = s
 				}
 			}
 			original := []core.Message{core.UserText("Use exactly seven mangoes."), core.AssistantText("Understood.")}
 			for _, m := range original {
-				if err := store.AddMessage(ctx, source, session.NewMessage(source, m, -1)); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.AddMessage(ctx, source, session.NewMessage(source, m, -1)))
 			}
 			reg, err := tools.NewLocalToolRegistry(&tools.ToolConfig{Enabled: []string{core.SessionSearchToolName, core.SessionReadToolName}}, nil, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			p := &recallProvider{usage: tc.usage, history: tc.history}
 			eng := engine.NewEngine(p, nil)
 			reg.RegisterWithEngine(eng)
 			tool := &serveRuntimeTestTool{}
-			if err := eng.RegisterTool(tool); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, eng.RegisterTool(tool))
 			rt := &serveRuntime{provider: p, providerKey: p.Name(), engine: eng, store: store, sessionMeta: live, autoCompact: true, defaultModel: "compact-runtime", platform: "web", agentName: "assistant", historyAgent: "assistant"}
 			if !tc.history {
 				rt.history, rt.historyPersisted = original, true
 			}
 			req := core.Request{Model: "compact-runtime", SessionID: "current", Tools: append(reg.GetSpecs(), tool.Spec()), MaxTurns: 6}
-			if _, err := rt.Run(ctx, true, tc.history, []core.Message{core.UserText("Continue.")}, req); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(rt.Run(ctx, true, tc.history, []core.Message{core.UserText("Continue.")}, req)))
 			hasRead := func(r core.Request) bool {
 				return slices.ContainsFunc(r.Tools, func(s core.ToolSpec) bool { return s.Name == core.SessionReadToolName })
 			}
@@ -147,9 +134,7 @@ func TestSessionRecallPersistedRun(t *testing.T) {
 				t.Fatalf("unexpected offers: %v", recallOffers(p.calls))
 			}
 			rows, err := store.GetMessages(ctx, "current", 0, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var prompts, pending, results, lookups int
 			for _, m := range rows {
 				if m.CompactionTail {
@@ -225,9 +210,7 @@ func TestLinkedGuidanceCannotUseOwnerRecall(t *testing.T) {
 		release()
 		t.Fatal("peer edited active goal")
 	}
-	if err := steer(owner, "owner"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, steer(owner, "owner"))
 	if _, _, err := rt.InterruptMessage(peer, core.UserText("/stop"), "/stop", "cancel", nil, interruptDeliveryAuto); err != nil || !stopped {
 		t.Fatalf("cannot cancel: %v", err)
 	}
@@ -275,7 +258,7 @@ func checkOwnerRecallWebEntry(t *testing.T, name string, history bool) {
 	t.Cleanup(SwapProcessSessionInputs(NewSessionInputCoordinator()))
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	ctx := t.Context()
-	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "session.db"))
+	store := sessiontest.New(t)
 	cfg := &config.Config{
 		Agents:          config.AgentsConfig{UseBuiltin: true},
 		DefaultProvider: "mock", Providers: map[string]config.ProviderConfig{"mock": {Model: "test-model"}},
@@ -284,12 +267,8 @@ func checkOwnerRecallWebEntry(t *testing.T, name string, history bool) {
 	if name == "sysadmin" {
 		old.Origin = session.OriginTUI // never compacted, from another surface
 	}
-	if err := store.Create(ctx, old); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AddMessage(ctx, old.ID, session.NewMessage(old.ID, core.UserText("Seven mangoes for dinner."), -1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, old))
+	must.NoErr(t, store.AddMessage(ctx, old.ID, session.NewMessage(old.ID, core.UserText("Seven mangoes for dinner."), -1)))
 	p := mockprovider.NewMockProvider("mock").WithCapabilities(core.Capabilities{ToolCalls: true})
 	if history {
 		p.AddToolCall("lookup", core.SessionSearchToolName, map[string]any{"query": "mangoes", "scope": "history"})
@@ -326,11 +305,8 @@ func checkOwnerRecallWebEntry(t *testing.T, name string, history bool) {
 	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"stream":true,"client_message_id":"test-1","input":"what was for dinner?","agent":"`+name+`","provider":"mock","model":"test-model"}`))
 	req.Header.Set("X-Term-LLM-UI-Version", "test")
 	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleResponses(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatal(rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleResponses, req)
+	webtest.Status(t, rr, http.StatusOK)
 	calls := p.RecordedRequests()
 	if !history {
 		if len(calls) != 1 || slices.ContainsFunc(calls[0].Tools, func(tool core.ToolSpec) bool {

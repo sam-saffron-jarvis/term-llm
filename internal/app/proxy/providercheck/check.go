@@ -292,13 +292,3 @@ func readErrorMessage(kind string) string {
 	}
 	return "Connected, but the upstream response could not be read"
 }
-
-// CatalogSummary counts models in the common catalog shapes
-// {"data":[{"id"}]} and {"models":[{"slug"|"id"|"name"}]} and returns a few IDs.
-func CatalogSummary(data []byte) (int, []string) {
-	count, sample, ok := parseModelsCatalog(data)
-	if !ok {
-		return 0, nil
-	}
-	return count, sample
-}

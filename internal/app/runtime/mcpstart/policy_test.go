@@ -15,6 +15,8 @@ import (
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestMCPPolicySelectionPreflight(t *testing.T) {
@@ -30,12 +32,8 @@ func TestMCPPolicySelectionPreflight(t *testing.T) {
 		t.Fatal("test requires isolated config home")
 	}
 	cfgdir := filepath.Join(home, "term-llm")
-	if err := os.MkdirAll(cfgdir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(cfgdir, "config.yaml"), []byte("mcp: {servers: {restricted: {agents: [migration-data]}}}"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(cfgdir, 0700))
+	must.NoErr(t, os.WriteFile(filepath.Join(cfgdir, "config.yaml"), []byte("mcp: {servers: {restricted: {agents: [migration-data]}}}"), 0600))
 	_, err := EnableMCPServersWithFeedback(context.Background(), "open,restricted", nil, io.Discard, nil)
 	var denied *mcp.PermissionError
 	if !errors.As(err, &denied) {
@@ -52,9 +50,7 @@ func TestMCPPolicyResumedSessionReresolvesAgent(t *testing.T) {
 			mcptest.WriteConfig(t, map[string]mcp.ServerConfig{"restricted": {Command: "must-not-start"}})
 			home := os.Getenv("XDG_CONFIG_HOME")
 			policyDir := filepath.Join(home, "term-llm")
-			if err := os.WriteFile(filepath.Join(policyDir, "config.yaml"), []byte("mcp: {servers: {restricted: {agents: [migration-data]}}}"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(policyDir, "config.yaml"), []byte("mcp: {servers: {restricted: {agents: [migration-data]}}}"), 0600))
 			root := filepath.Join(policyDir, "agents")
 			cfg := &config.Config{}
 			reference := "migration-data"
@@ -64,30 +60,18 @@ func TestMCPPolicyResumedSessionReresolvesAgent(t *testing.T) {
 			}
 			dir := filepath.Join(root, "migration-data")
 			if source != "removed" {
-				if err := os.MkdirAll(dir, 0700); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(dir, 0700))
 				// Trust is the lookup key, never this YAML display name.
-				if err := os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: different-display-name\n"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: different-display-name\n"), 0600))
 			}
 			if source == "path" || source == "search-path" {
 				reference = dir
 			}
-			store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			store := sessiontest.New(t)
 			sess := &session.Session{ID: "resume-policy", Agent: reference, MCP: "restricted"}
-			if err := store.Create(context.Background(), sess); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(context.Background(), sess))
 			manager, selection, err := LoadSessionManager(context.Background(), cfg, store, sess.ID, "")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if source == "user" {
 				if selection != "restricted" || manager.CheckAccess("restricted") != nil {
 					t.Fatal("trusted lookup lost on resume")
@@ -97,9 +81,7 @@ func TestMCPPolicyResumedSessionReresolvesAgent(t *testing.T) {
 					t.Fatal("stored name granted identity without trusted resolution")
 				}
 				saved, err := store.Get(context.Background(), sess.ID)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if saved.MCP != "restricted" {
 					t.Fatal("read-only listing modified persisted selection")
 				}

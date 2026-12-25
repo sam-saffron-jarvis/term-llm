@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLyriaInteraction(t *testing.T) {
@@ -30,9 +32,7 @@ func TestLyriaInteraction(t *testing.T) {
 	result, err := newGeminiProvider("test-only", server.URL+"/v1beta").Generate(context.Background(), Request{
 		Model: lyria35, Format: "wav", Prompt: "Dream pop", LyricsPrompt: "[Verse]\nWe sing.", DurationSeconds: 90,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for field, want := range map[string]string{
 		"model": `"lyria-3.5"`, "store": `false`,
 		"input":           `"Dream pop\n\nAim for a duration of 90 seconds.\n\nUse these lyrics:\n[Verse]\nWe sing."`,

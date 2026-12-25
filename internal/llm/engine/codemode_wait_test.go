@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/codemode"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCodeModeZeroMaxWaitPollsWithoutCancellation(t *testing.T) {
@@ -21,9 +22,7 @@ func TestCodeModeZeroMaxWaitPollsWithoutCancellation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(asyncCodeContext("poll", "exec"), 2*time.Second)
 	defer cancel()
 	first, err := e.ExecCodeMode(ctx, `await tools.hold({});`, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if ctx.Err() != nil || first.Yield != 0 || first.Status != "running" || first.IsError {
 		t.Fatalf("zero-wait exec did not poll: %+v; context: %v", first, ctx.Err())
 	}
@@ -33,9 +32,7 @@ func TestCodeModeZeroMaxWaitPollsWithoutCancellation(t *testing.T) {
 		t.Fatal("host call did not start", ctx.Err())
 	}
 	polled, err := e.WaitCodeMode(ctx, first.CellID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if ctx.Err() != nil || polled.Yield != 0 || polled.Status != "running" || polled.IsError {
 		t.Fatalf("zero-wait observation did not poll: %+v; context: %v", polled, ctx.Err())
 	}

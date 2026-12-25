@@ -7,23 +7,19 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func testOptions(t *testing.T, env map[string]string, config, credentials string) Options {
 	t.Helper()
 	home := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(home, ".aws"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(home, ".aws"), 0700))
 	if config != "" {
-		if err := os.WriteFile(filepath.Join(home, ".aws", "config"), []byte(config), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(home, ".aws", "config"), []byte(config), 0600))
 	}
 	if credentials != "" {
-		if err := os.WriteFile(filepath.Join(home, ".aws", "credentials"), []byte(credentials), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(home, ".aws", "credentials"), []byte(credentials), 0600))
 	}
 	return Options{Getenv: func(k string) string { return env[k] }, HomeDir: func() (string, error) { return home, nil }}
 }
@@ -58,13 +54,9 @@ func TestResolveCredentialPrecedence(t *testing.T) {
 			}
 			o.LookPath = func(string) (string, error) { t.Fatal("unexpected lookpath"); return "", nil }
 			r, err := Resolve(context.Background(), o)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			got, err := r.Credentials.Retrieve(context.Background())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if got.AccessKeyID != c.wantKey || got.SessionToken != c.wantToken || got.Source != c.wantSource || got.CanExpire {
 				t.Errorf("credentials key=%q token=%q source=%q expire=%v", got.AccessKeyID, got.SessionToken, got.Source, got.CanExpire)
 			}
@@ -90,9 +82,7 @@ func TestResolveRegionPrecedence(t *testing.T) {
 			o := testOptions(t, c.env, c.config, "[default]\nregion = credentials-region\n")
 			o.Region = c.region
 			r, err := Resolve(context.Background(), o)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if r.Region != c.want || r.RegionSource != c.source {
 				t.Errorf("region=%q source=%q", r.Region, r.RegionSource)
 			}
@@ -117,9 +107,7 @@ func TestResolveMissingProfile(t *testing.T) {
 	}
 	o := testOptions(t, map[string]string{"AWS_EC2_METADATA_DISABLED": "true"}, "", "")
 	r, err := Resolve(context.Background(), o)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err = r.Credentials.Retrieve(context.Background()); err == nil || !strings.Contains(err.Error(), "no AWS credentials found") {
 		t.Errorf("retrieve missing default = %v", err)
 	}
@@ -166,16 +154,12 @@ func TestResolveLazyDelegation(t *testing.T) {
 				return []byte(`{"Version":1,"AccessKeyId":"cli-id","SecretAccessKey":"cli-secret"}`), nil
 			}
 			r, err := Resolve(context.Background(), o)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if lookCalls != 0 || runCalls != 0 {
 				t.Fatal("Resolve executed a command")
 			}
 			creds, err := r.Credentials.Retrieve(context.Background())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if lookCalls != 1 || runCalls != 1 || creds.AccessKeyID != "cli-id" || creds.Source != "aws cli export-credentials" {
 				t.Error("wrong CLI retrieval")
 			}
@@ -188,9 +172,7 @@ func TestResolveCLIMissing(t *testing.T) {
 	o.Profile = "work"
 	o.LookPath = func(string) (string, error) { return "", errors.New("not found") }
 	r, err := Resolve(context.Background(), o)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = r.Credentials.Retrieve(context.Background())
 	for _, s := range []string{`profile "work"`, "SSO", "AWS CLI v2", "aws configure export-credentials", "access_key_id/secret_access_key"} {
 		if err == nil || !strings.Contains(err.Error(), s) {
@@ -210,9 +192,7 @@ func TestAWSDefaultProfileSelection(t *testing.T) {
 		{nil, "default-id"},
 	} {
 		r, err := Resolve(context.Background(), testOptions(t, tc.env, "", creds))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		c, err := r.Credentials.Retrieve(context.Background())
 		if err != nil || c.AccessKeyID != tc.want {
 			t.Errorf("env %v: access key = %q (%v), want %q", tc.env, c.AccessKeyID, err, tc.want)

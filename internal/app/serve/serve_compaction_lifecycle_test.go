@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -17,15 +16,16 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func waitForServeCompaction(t *testing.T, s *serveServer, id string) *serveSessionActivity {
 	t.Helper()
 	broker := s.ensureEventBroker()
 	sub, err := broker.Subscribe(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer broker.Unsubscribe(sub.ID)
 	timeout := time.NewTimer(5 * time.Second)
 	defer timeout.Stop()
@@ -71,20 +71,12 @@ func (p *gatedCompactionProvider) Stream(ctx context.Context, req core.Request) 
 func newCompactionLifecycleFixture(t *testing.T, failure error) (*serveServer, *serveRuntime, *gatedCompactionProvider, func()) {
 	t.Helper()
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.New(t)
 	meta := &session.Session{ID: "lifecycle", Provider: "mock", ProviderKey: "mock", Model: "mock-model", CreatedAt: time.Now(), UpdatedAt: time.Now()}
-	if err := store.Create(ctx, meta); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, meta))
 	history := []core.Message{core.UserText("question"), core.AssistantText("answer")}
 	for _, msg := range history {
-		if err := store.AddMessage(ctx, meta.ID, session.NewMessage(meta.ID, msg, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, meta.ID, session.NewMessage(meta.ID, msg, -1)))
 	}
 	provider := &gatedCompactionProvider{
 		Provider: mockprovider.NewMockProvider("mock").AddTextResponse("Continue from the answer."),
@@ -119,15 +111,11 @@ func acceptTestCompaction(t *testing.T, s *serveServer, ctx context.Context) *se
 	case <-time.After(5 * time.Second):
 		t.Fatal("POST waited for compaction instead of accepting it")
 	}
-	if out.Code != http.StatusAccepted {
-		t.Fatalf("accept status=%d body=%s", out.Code, out.Body.String())
-	}
+	webtest.Status(t, out, http.StatusAccepted, "accept")
 	var body struct {
 		Activity *serveSessionActivity `json:"activity"`
 	}
-	if err := json.Unmarshal(out.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(out.Body.Bytes(), &body))
 	if body.Activity == nil || body.Activity.Status != "running" || body.Activity.ID == "" {
 		t.Fatalf("accepted body=%s", out.Body.String())
 	}
@@ -151,9 +139,7 @@ func readTestCompactionState(t *testing.T, s *serveServer) *serveSessionActivity
 		Activity  *serveSessionActivity `json:"activity"`
 		ActiveRun bool                  `json:"active_run"`
 	}
-	if err := json.Unmarshal(out.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(out.Body.Bytes(), &body))
 	if body.ActiveRun {
 		t.Fatal("manual compaction changed active_run semantics")
 	}
@@ -228,8 +214,7 @@ func TestServeCompactionAcceptedSurvivesDisconnectAndPolls(t *testing.T) {
 		if surface == "responses" {
 			body = `{"model":"mock-model","stream":true,"input":"must not persist","client_message_id":"rejected-input"}`
 		}
-		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
+		req := webtest.JSON(http.MethodPost, "/", body)
 		req.Header.Set(requestSessionIDHeader, "lifecycle")
 		if surface == "responses" {
 			req.Header.Set("X-Term-LLM-UI-Version", "test")
@@ -280,16 +265,13 @@ func TestServeCompactionFailureIsRetainedForMultiplePolls(t *testing.T) {
 		if got == nil || got.ID != accepted.ID || got.Status != "failed" || !strings.Contains(got.Error, "summary provider failed") || got.Revision != terminal.Revision {
 			t.Fatalf("failure poll %d=%+v", i, got)
 		}
-		out := httptest.NewRecorder()
-		s.handleSessionsStatus(out, httptest.NewRequest(http.MethodGet, "/v1/sessions/status", nil))
+		out := webtest.Serve(s.handleSessionsStatus, httptest.NewRequest(http.MethodGet, "/v1/sessions/status", nil))
 		var status struct {
 			Sessions []struct {
 				Activity *serveSessionActivity `json:"activity"`
 			} `json:"sessions"`
 		}
-		if err := json.Unmarshal(out.Body.Bytes(), &status); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(out.Body.Bytes(), &status))
 		if len(status.Sessions) != 1 || status.Sessions[0].Activity == nil || status.Sessions[0].Activity.Error != got.Error {
 			t.Fatalf("failure status poll %d=%s", i, out.Body.String())
 		}
@@ -302,9 +284,7 @@ func TestServeCompactionFailureIsRetainedForMultiplePolls(t *testing.T) {
 func TestServeCompactionRejectsResponseSetupOwnership(t *testing.T) {
 	s, rt, _, _ := newCompactionLifecycleFixture(t, nil)
 	run := newResponseRun("response-setup", "lifecycle", "", "mock-model", time.Now().Unix(), nil)
-	if err := s.ensureResponseRuns().create(run); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.ensureResponseRuns().create(run))
 	s.ensureResponseRuns().setActiveRun("lifecycle", run.id)
 	if _, _, err := s.prepareSessionCompaction(context.Background(), "lifecycle", rt); !errors.Is(err, errServeSessionBusy) {
 		t.Fatalf("compaction admitted during response setup: %v", err)
@@ -319,9 +299,7 @@ func TestServeCompactionAutomaticStatusProjection(t *testing.T) {
 	s := &serveServer{}
 	s.bindRuntimeActivity(rt, "automatic")
 	sub, err := s.ensureEventBroker().Subscribe(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer s.ensureEventBroker().Unsubscribe(sub.ID)
 	// Phases remain display text and never create activity attempts.
 	rt.recordRuntimeEvent(core.Event{Type: core.EventPhase, Text: "compacting context"})
@@ -331,9 +309,7 @@ func TestServeCompactionAutomaticStatusProjection(t *testing.T) {
 	rt.recordRuntimeEvent(core.Event{Type: core.EventCompactionStatus, CompactionActive: true})
 	started := rt.activitySnapshot()
 	run := newResponseRun("automatic-run", "automatic", "", "mock", time.Now().Unix(), nil)
-	if err := s.appendResponseRunEvent(rt, run, &responseRunStreamState{}, core.Event{Type: core.EventCompactionStatus, CompactionActive: true}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.appendResponseRunEvent(rt, run, &responseRunStreamState{}, core.Event{Type: core.EventCompactionStatus, CompactionActive: true}))
 	if activity, ok := run.snapshot()["activity"].(*serveSessionActivity); !ok || activity.ID != started.ID {
 		t.Fatalf("response snapshot lost activity: %#v", run.snapshot()["activity"])
 	}
@@ -380,9 +356,7 @@ func TestServeCompactionConsumerCleanupAfterCancellation(t *testing.T) {
 			s := &serveServer{}
 			s.bindRuntimeActivity(rt, "automatic")
 			sub, err := s.ensureEventBroker().Subscribe(nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer s.ensureEventBroker().Unsubscribe(sub.ID)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()

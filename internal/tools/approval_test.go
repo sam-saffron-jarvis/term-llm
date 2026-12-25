@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMatchPattern(t *testing.T) {
@@ -87,9 +89,9 @@ func TestMatchPattern(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.pattern+"_"+tt.command, func(t *testing.T) {
-			got := matchPattern(tt.pattern, tt.command)
+			got := matchAnyShellPattern([]string{tt.pattern}, tt.command)
 			if got != tt.want {
-				t.Errorf("matchPattern(%q, %q) = %v, want %v", tt.pattern, tt.command, got, tt.want)
+				t.Errorf("matchAnyShellPattern(%q, %q) = %v, want %v", tt.pattern, tt.command, got, tt.want)
 			}
 		})
 	}
@@ -138,15 +140,11 @@ func TestMatchAnyShellPattern(t *testing.T) {
 func TestApprovalManager_YoloModeInheritedFromParent(t *testing.T) {
 	parent := NewApprovalManager(NewToolPermissions())
 	child := NewApprovalManager(NewToolPermissions())
-	if err := child.SetParent(parent); err != nil {
-		t.Fatalf("SetParent() error = %v", err)
-	}
+	must.NoErr(t, child.SetParent(parent), "SetParent() error")
 
 	parent.SetYoloMode(true)
 	outcome, err := child.CheckShellApproval("definitely-not-allowlisted", "")
-	if err != nil {
-		t.Fatalf("CheckShellApproval() error = %v", err)
-	}
+	must.NoErr(t, err, "CheckShellApproval() error")
 	if outcome != ProceedOnce {
 		t.Fatalf("CheckShellApproval() = %v, want %v", outcome, ProceedOnce)
 	}
@@ -155,29 +153,19 @@ func TestApprovalManager_YoloModeInheritedFromParent(t *testing.T) {
 func TestApprovalManager_CheckPathApproval_PreApproved(t *testing.T) {
 	// Create temp directory structure
 	tempDir, err := os.MkdirTemp("", "test-approval-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	readDir := filepath.Join(tempDir, "allowed-read")
 	writeDir := filepath.Join(tempDir, "allowed-write")
-	if err := os.MkdirAll(readDir, 0755); err != nil {
-		t.Fatalf("failed to create read dir: %v", err)
-	}
-	if err := os.MkdirAll(writeDir, 0755); err != nil {
-		t.Fatalf("failed to create write dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(readDir, 0755), "failed to create read dir")
+	must.NoErr(t, os.MkdirAll(writeDir, 0755), "failed to create write dir")
 
 	// Create test files (permissions check validates file exists)
 	readFile := filepath.Join(readDir, "file.txt")
 	writeFile := filepath.Join(writeDir, "file.txt")
-	if err := os.WriteFile(readFile, []byte("test"), 0644); err != nil {
-		t.Fatalf("failed to create read file: %v", err)
-	}
-	if err := os.WriteFile(writeFile, []byte("test"), 0644); err != nil {
-		t.Fatalf("failed to create write file: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(readFile, []byte("test"), 0644), "failed to create read file")
+	must.NoErr(t, os.WriteFile(writeFile, []byte("test"), 0644), "failed to create write file")
 
 	// Create permissions with pre-approved directories
 	perms := NewToolPermissions()
@@ -216,14 +204,10 @@ func TestApprovalManager_CheckPathApproval_SymlinkEscapeDeniedBySessionCache(t *
 	approvedDir := t.TempDir()
 	outsideDir := t.TempDir()
 	secret := filepath.Join(outsideDir, "secret.txt")
-	if err := os.WriteFile(secret, []byte("secret"), 0644); err != nil {
-		t.Fatalf("write secret: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(secret, []byte("secret"), 0644), "write secret")
 
 	link := filepath.Join(approvedDir, "link.txt")
-	if err := os.Symlink(secret, link); err != nil {
-		t.Fatalf("symlink: %v", err)
-	}
+	must.NoErr(t, os.Symlink(secret, link), "symlink")
 
 	mgr := NewApprovalManager(NewToolPermissions())
 	mgr.dirCache.Set(approvedDir, ProceedAlways, false)
@@ -239,30 +223,22 @@ func TestApprovalManager_CheckPathApproval_SymlinkEscapeDeniedBySessionCache(t *
 
 func TestApprovalManager_CheckPathApproval_SessionCache(t *testing.T) {
 	tempDir, err := os.MkdirTemp("", "test-approval-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	// Resolve symlinks (macOS /var -> /private/var)
 	tempDir, err = filepath.EvalSymlinks(tempDir)
-	if err != nil {
-		t.Fatalf("failed to resolve symlinks: %v", err)
-	}
+	must.NoErr(t, err, "failed to resolve symlinks")
 
 	perms := NewToolPermissions()
 	mgr := NewApprovalManager(perms)
 
 	testDir := filepath.Join(tempDir, "test")
-	if err := os.MkdirAll(testDir, 0755); err != nil {
-		t.Fatalf("failed to create test dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(testDir, 0755), "failed to create test dir")
 
 	// Create test file
 	testFile := filepath.Join(testDir, "file.txt")
-	if err := os.WriteFile(testFile, []byte("test"), 0644); err != nil {
-		t.Fatalf("failed to create test file: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(testFile, []byte("test"), 0644), "failed to create test file")
 
 	// Manually add directory to session cache (read approval)
 	mgr.dirCache.Set(testDir, ProceedAlways, false)
@@ -279,25 +255,17 @@ func TestApprovalManager_CheckPathApproval_SessionCache(t *testing.T) {
 
 func TestApprovalManager_CheckPathApproval_RecheckSkipsQueuedPrompt(t *testing.T) {
 	tempDir, err := os.MkdirTemp("", "test-approval-queue-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	// Resolve symlinks (macOS /var -> /private/var)
 	tempDir, err = filepath.EvalSymlinks(tempDir)
-	if err != nil {
-		t.Fatalf("failed to resolve symlinks: %v", err)
-	}
+	must.NoErr(t, err, "failed to resolve symlinks")
 
 	file1 := filepath.Join(tempDir, "file1.txt")
 	file2 := filepath.Join(tempDir, "file2.txt")
-	if err := os.WriteFile(file1, []byte("test"), 0644); err != nil {
-		t.Fatalf("failed to create file1: %v", err)
-	}
-	if err := os.WriteFile(file2, []byte("test"), 0644); err != nil {
-		t.Fatalf("failed to create file2: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(file1, []byte("test"), 0644), "failed to create file1")
+	must.NoErr(t, os.WriteFile(file2, []byte("test"), 0644), "failed to create file2")
 
 	perms := NewToolPermissions()
 	mgr := NewApprovalManager(perms)
@@ -352,9 +320,7 @@ func TestApprovalManager_CheckPathApproval_RecheckSkipsQueuedPrompt(t *testing.T
 	close(errCh)
 
 	for err := range errCh {
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err)
 	}
 
 	if got := atomic.LoadInt32(&promptCalls); got != 1 {
@@ -365,16 +331,12 @@ func TestApprovalManager_CheckPathApproval_RecheckSkipsQueuedPrompt(t *testing.T
 func TestApprovalManager_CheckPathApproval_ProjectApprovals(t *testing.T) {
 	// Create a git repo for testing
 	tempDir, err := os.MkdirTemp("", "test-repo-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	// Resolve symlinks (macOS /var -> /private/var)
 	tempDir, err = filepath.EvalSymlinks(tempDir)
-	if err != nil {
-		t.Fatalf("failed to resolve symlinks: %v", err)
-	}
+	must.NoErr(t, err, "failed to resolve symlinks")
 
 	// Initialize git repo
 	cmd := exec.Command("git", "init")
@@ -385,9 +347,7 @@ func TestApprovalManager_CheckPathApproval_ProjectApprovals(t *testing.T) {
 
 	// Set up config dir
 	configDir, err := os.MkdirTemp("", "test-config-*")
-	if err != nil {
-		t.Fatalf("failed to create config dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create config dir")
 	defer os.RemoveAll(configDir)
 
 	oldXDG := os.Getenv("XDG_CONFIG_HOME")
@@ -399,18 +359,12 @@ func TestApprovalManager_CheckPathApproval_ProjectApprovals(t *testing.T) {
 
 	// Create test file
 	testFile := filepath.Join(tempDir, "main.go")
-	if err := os.WriteFile(testFile, []byte("package main"), 0644); err != nil {
-		t.Fatalf("failed to create test file: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(testFile, []byte("package main"), 0644), "failed to create test file")
 
 	// Pre-approve the repo
 	pa, err := LoadProjectApprovals(tempDir)
-	if err != nil {
-		t.Fatalf("failed to load project approvals: %v", err)
-	}
-	if err := pa.ApproveRead(); err != nil {
-		t.Fatalf("failed to approve read: %v", err)
-	}
+	must.NoErr(t, err, "failed to load project approvals")
+	must.NoErr(t, pa.ApproveRead(), "failed to approve read")
 
 	// Check should succeed from project approvals
 	outcome, err := mgr.CheckPathApproval("read_file", testFile, "", false)
@@ -425,15 +379,11 @@ func TestApprovalManager_CheckPathApproval_ProjectApprovals(t *testing.T) {
 func TestApprovalManager_CheckPathApproval_IgnoreProjectApprovals(t *testing.T) {
 	// Simulates serve mode: IgnoreProjectApprovals + PromptUIFunc set
 	tempDir, err := os.MkdirTemp("", "test-repo-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	tempDir, err = filepath.EvalSymlinks(tempDir)
-	if err != nil {
-		t.Fatalf("failed to resolve symlinks: %v", err)
-	}
+	must.NoErr(t, err, "failed to resolve symlinks")
 
 	// Initialize git repo
 	cmd := exec.Command("git", "init")
@@ -443,9 +393,7 @@ func TestApprovalManager_CheckPathApproval_IgnoreProjectApprovals(t *testing.T) 
 	}
 
 	configDir, err := os.MkdirTemp("", "test-config-*")
-	if err != nil {
-		t.Fatalf("failed to create config dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create config dir")
 	defer os.RemoveAll(configDir)
 
 	oldXDG := os.Getenv("XDG_CONFIG_HOME")
@@ -458,18 +406,12 @@ func TestApprovalManager_CheckPathApproval_IgnoreProjectApprovals(t *testing.T) 
 
 	// Create test file
 	testFile := filepath.Join(tempDir, "main.go")
-	if err := os.WriteFile(testFile, []byte("package main"), 0644); err != nil {
-		t.Fatalf("failed to create test file: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(testFile, []byte("package main"), 0644), "failed to create test file")
 
 	// Pre-approve the repo
 	pa, err := LoadProjectApprovals(tempDir)
-	if err != nil {
-		t.Fatalf("failed to load project approvals: %v", err)
-	}
-	if err := pa.ApproveRead(); err != nil {
-		t.Fatalf("failed to approve read: %v", err)
-	}
+	must.NoErr(t, err, "failed to load project approvals")
+	must.NoErr(t, pa.ApproveRead(), "failed to approve read")
 
 	// With IgnoreProjectApprovals=true, PromptUIFunc should be called
 	prompted := false
@@ -479,9 +421,7 @@ func TestApprovalManager_CheckPathApproval_IgnoreProjectApprovals(t *testing.T) 
 	}
 
 	outcome, err := mgr.CheckPathApproval("read_file", testFile, "", false)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if !prompted {
 		t.Error("expected PromptUIFunc to be called when IgnoreProjectApprovals=true")
 	}
@@ -493,9 +433,7 @@ func TestApprovalManager_CheckPathApproval_IgnoreProjectApprovals(t *testing.T) 
 func TestApprovalManager_CheckShellApproval_PreApproved(t *testing.T) {
 	perms := NewToolPermissions()
 	perms.ShellAllow = []string{"git *", "go test *"}
-	if err := perms.CompileShellPatterns(); err != nil {
-		t.Fatalf("failed to compile patterns: %v", err)
-	}
+	must.NoErr(t, perms.CompileShellPatterns(), "failed to compile patterns")
 
 	mgr := NewApprovalManager(perms)
 
@@ -544,9 +482,7 @@ func TestApprovalManager_CheckShellApproval_SessionCacheCompound(t *testing.T) {
 	mgr.shellCache.AddPattern("echo *")
 
 	outcome, err := mgr.CheckShellApproval(`gh pr view 1 && echo "---" && gh pr diff 1`, "")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if outcome != ProceedAlways {
 		t.Errorf("compound command covered by session patterns should be ProceedAlways, got %v", outcome)
 	}
@@ -555,16 +491,12 @@ func TestApprovalManager_CheckShellApproval_SessionCacheCompound(t *testing.T) {
 func TestApprovalManager_CheckShellApproval_ProjectApprovals(t *testing.T) {
 	// Create a git repo for testing
 	tempDir, err := os.MkdirTemp("", "test-repo-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	// Resolve symlinks (macOS /var -> /private/var)
 	tempDir, err = filepath.EvalSymlinks(tempDir)
-	if err != nil {
-		t.Fatalf("failed to resolve symlinks: %v", err)
-	}
+	must.NoErr(t, err, "failed to resolve symlinks")
 
 	// Initialize git repo
 	cmd := exec.Command("git", "init")
@@ -575,9 +507,7 @@ func TestApprovalManager_CheckShellApproval_ProjectApprovals(t *testing.T) {
 
 	// Set up config dir
 	configDir, err := os.MkdirTemp("", "test-config-*")
-	if err != nil {
-		t.Fatalf("failed to create config dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create config dir")
 	defer os.RemoveAll(configDir)
 
 	oldXDG := os.Getenv("XDG_CONFIG_HOME")
@@ -594,12 +524,8 @@ func TestApprovalManager_CheckShellApproval_ProjectApprovals(t *testing.T) {
 
 	// Pre-approve shell pattern in project
 	pa, err := LoadProjectApprovals(tempDir)
-	if err != nil {
-		t.Fatalf("failed to load project approvals: %v", err)
-	}
-	if err := pa.ApproveShellPattern("make *"); err != nil {
-		t.Fatalf("failed to approve pattern: %v", err)
-	}
+	must.NoErr(t, err, "failed to load project approvals")
+	must.NoErr(t, pa.ApproveShellPattern("make *"), "failed to approve pattern")
 
 	// Check should succeed from project approvals
 	outcome, err := mgr.CheckShellApproval("make build", "")
@@ -614,16 +540,12 @@ func TestApprovalManager_CheckShellApproval_ProjectApprovals(t *testing.T) {
 func TestApprovalManager_CheckShellApproval_WorkDirRepoSelection(t *testing.T) {
 	// Create two separate git repos.
 	repoA, err := os.MkdirTemp("", "test-repo-a-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(repoA)
 	repoA, _ = filepath.EvalSymlinks(repoA)
 
 	repoB, err := os.MkdirTemp("", "test-repo-b-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(repoB)
 	repoB, _ = filepath.EvalSymlinks(repoB)
 
@@ -637,9 +559,7 @@ func TestApprovalManager_CheckShellApproval_WorkDirRepoSelection(t *testing.T) {
 
 	// Set up config dir
 	configDir, err := os.MkdirTemp("", "test-config-*")
-	if err != nil {
-		t.Fatalf("failed to create config dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create config dir")
 	defer os.RemoveAll(configDir)
 
 	oldXDG := os.Getenv("XDG_CONFIG_HOME")
@@ -653,12 +573,8 @@ func TestApprovalManager_CheckShellApproval_WorkDirRepoSelection(t *testing.T) {
 
 	// Approve "make *" in repo B only.
 	paB, err := LoadProjectApprovals(repoB)
-	if err != nil {
-		t.Fatalf("failed to load project approvals for repo B: %v", err)
-	}
-	if err := paB.ApproveShellPattern("make *"); err != nil {
-		t.Fatalf("failed to approve pattern in repo B: %v", err)
-	}
+	must.NoErr(t, err, "failed to load project approvals for repo B")
+	must.NoErr(t, paB.ApproveShellPattern("make *"), "failed to approve pattern in repo B")
 
 	perms := NewToolPermissions()
 	mgr := NewApprovalManager(perms)
@@ -681,9 +597,7 @@ func TestApprovalManager_CheckShellApproval_WorkDirRepoSelection(t *testing.T) {
 
 func TestApprovalManager_CheckPathApproval_NoPromptFunc(t *testing.T) {
 	tempDir, err := os.MkdirTemp("", "test-approval-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	perms := NewToolPermissions()
@@ -703,9 +617,7 @@ func TestApprovalManager_CheckPathApproval_NoPromptFunc(t *testing.T) {
 func TestApprovalManager_CheckShellApproval_NoPromptFunc(t *testing.T) {
 	// Create temp directory and change to it to avoid picking up project approvals
 	tempDir, err := os.MkdirTemp("", "test-no-prompt-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	oldCwd, _ := os.Getwd()
@@ -731,9 +643,7 @@ func TestApprovalManager_HandleFileApprovalResult(t *testing.T) {
 	mgr := NewApprovalManager(perms)
 
 	tempDir, err := os.MkdirTemp("", "test-handle-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	tests := []struct {
@@ -859,9 +769,7 @@ func TestApprovalManager_HandleFileApprovalResult_Directory_AddedToCache(t *test
 	mgr := NewApprovalManager(perms)
 
 	tempDir, err := os.MkdirTemp("", "test-cache-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	result := ApprovalResult{
@@ -870,17 +778,11 @@ func TestApprovalManager_HandleFileApprovalResult_Directory_AddedToCache(t *test
 	}
 
 	_, err = mgr.handleFileApprovalResult(result, tempDir, false, nil)
-	if err != nil {
-		t.Fatalf("handleFileApprovalResult failed: %v", err)
-	}
+	must.NoErr(t, err, "handleFileApprovalResult failed")
 
 	testFile := filepath.Join(tempDir, "subdir", "file.txt")
-	if err := os.MkdirAll(filepath.Dir(testFile), 0755); err != nil {
-		t.Fatalf("mkdir test file dir: %v", err)
-	}
-	if err := os.WriteFile(testFile, []byte("content"), 0644); err != nil {
-		t.Fatalf("write test file: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(testFile), 0755), "mkdir test file dir")
+	must.NoErr(t, os.WriteFile(testFile, []byte("content"), 0644), "write test file")
 
 	// Verify directory was added to session cache (read)
 	if !mgr.dirCache.IsPathInApprovedDir(testFile, false) {
@@ -897,15 +799,11 @@ func TestApprovalManager_HandleFileApprovalResult_File_AddedToCache(t *testing.T
 	mgr := NewApprovalManager(perms)
 
 	tempDir, err := os.MkdirTemp("", "test-filecache-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	filePath := filepath.Join(tempDir, "image.png")
-	if err := os.WriteFile(filePath, []byte("fake"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filePath, []byte("fake"), 0644))
 
 	result := ApprovalResult{
 		Choice: ApprovalChoiceFile,
@@ -913,9 +811,7 @@ func TestApprovalManager_HandleFileApprovalResult_File_AddedToCache(t *testing.T
 	}
 
 	_, err = mgr.handleFileApprovalResult(result, filePath, false, nil)
-	if err != nil {
-		t.Fatalf("handleFileApprovalResult failed: %v", err)
-	}
+	must.NoErr(t, err, "handleFileApprovalResult failed")
 
 	// The exact file should now be cached for read
 	if !mgr.dirCache.IsPathInApprovedDir(filePath, false) {
@@ -939,20 +835,14 @@ func TestApprovalManager_FileApproval_SuppressesReprompt(t *testing.T) {
 	mgr := NewApprovalManager(perms)
 
 	tempDir, err := os.MkdirTemp("", "test-reprompt-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 	// Resolve symlinks (macOS /var -> /private/var)
 	tempDir, err = filepath.EvalSymlinks(tempDir)
-	if err != nil {
-		t.Fatalf("failed to resolve symlinks: %v", err)
-	}
+	must.NoErr(t, err, "failed to resolve symlinks")
 
 	filePath := filepath.Join(tempDir, "data.txt")
-	if err := os.WriteFile(filePath, []byte("content"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filePath, []byte("content"), 0644))
 
 	promptCount := 0
 	mgr.PromptUIFunc = func(path string, isWrite bool, isShell bool, workDir string) (ApprovalResult, error) {
@@ -965,9 +855,7 @@ func TestApprovalManager_FileApproval_SuppressesReprompt(t *testing.T) {
 
 	// First access — should prompt
 	outcome, err := mgr.CheckPathApproval("read_file", filePath, filePath, false)
-	if err != nil {
-		t.Fatalf("first check failed: %v", err)
-	}
+	must.NoErr(t, err, "first check failed")
 	if outcome != ProceedAlways {
 		t.Fatalf("expected ProceedAlways, got %v", outcome)
 	}
@@ -977,9 +865,7 @@ func TestApprovalManager_FileApproval_SuppressesReprompt(t *testing.T) {
 
 	// Second access — should NOT prompt (cached)
 	outcome, err = mgr.CheckPathApproval("read_file", filePath, filePath, false)
-	if err != nil {
-		t.Fatalf("second check failed: %v", err)
-	}
+	must.NoErr(t, err, "second check failed")
 	if outcome != ProceedAlways {
 		t.Fatalf("expected ProceedAlways on second check, got %v", outcome)
 	}
@@ -993,20 +879,14 @@ func TestApprovalManager_ReadApprovalDoesNotGrantWrite(t *testing.T) {
 	mgr := NewApprovalManager(perms)
 
 	tempDir, err := os.MkdirTemp("", "test-rw-escalation-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 	// Resolve symlinks (macOS /var -> /private/var)
 	tempDir, err = filepath.EvalSymlinks(tempDir)
-	if err != nil {
-		t.Fatalf("failed to resolve symlinks: %v", err)
-	}
+	must.NoErr(t, err, "failed to resolve symlinks")
 
 	filePath := filepath.Join(tempDir, "file.txt")
-	if err := os.WriteFile(filePath, []byte("data"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filePath, []byte("data"), 0644))
 
 	promptCount := 0
 	mgr.PromptUIFunc = func(path string, isWrite bool, isShell bool, workDir string) (ApprovalResult, error) {
@@ -1020,9 +900,7 @@ func TestApprovalManager_ReadApprovalDoesNotGrantWrite(t *testing.T) {
 
 	// Approve read access
 	outcome, err := mgr.CheckPathApproval("read_file", filePath, filePath, false)
-	if err != nil {
-		t.Fatalf("read check failed: %v", err)
-	}
+	must.NoErr(t, err, "read check failed")
 	if outcome != ProceedAlways {
 		t.Fatalf("expected ProceedAlways for read, got %v", outcome)
 	}
@@ -1032,9 +910,7 @@ func TestApprovalManager_ReadApprovalDoesNotGrantWrite(t *testing.T) {
 
 	// Write access should still prompt (read approval doesn't grant write)
 	outcome, err = mgr.CheckPathApproval("edit_file", filePath, filePath, true)
-	if err != nil {
-		t.Fatalf("write check failed: %v", err)
-	}
+	must.NoErr(t, err, "write check failed")
 	if outcome != ProceedAlways {
 		t.Fatalf("expected ProceedAlways for write, got %v", outcome)
 	}
@@ -1044,18 +920,14 @@ func TestApprovalManager_ReadApprovalDoesNotGrantWrite(t *testing.T) {
 
 	// Second read should NOT prompt (still cached from first approval)
 	outcome, err = mgr.CheckPathApproval("read_file", filePath, filePath, false)
-	if err != nil {
-		t.Fatalf("second read check failed: %v", err)
-	}
+	must.NoErr(t, err, "second read check failed")
 	if promptCount != 2 {
 		t.Fatalf("expected still 2 prompts after cached read, got %d", promptCount)
 	}
 
 	// Second write should NOT prompt (cached from second approval)
 	outcome, err = mgr.CheckPathApproval("edit_file", filePath, filePath, true)
-	if err != nil {
-		t.Fatalf("second write check failed: %v", err)
-	}
+	must.NoErr(t, err, "second write check failed")
 	if promptCount != 2 {
 		t.Fatalf("expected still 2 prompts after cached write, got %d", promptCount)
 	}
@@ -1070,10 +942,7 @@ func TestApprovalManager_HandleShellApprovalResult_Pattern_AddedToCache(t *testi
 		Pattern: "cargo *",
 	}
 
-	_, err := mgr.handleShellApprovalResult(result, "cargo build", "", nil)
-	if err != nil {
-		t.Fatalf("handleShellApprovalResult failed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(mgr.handleShellApprovalResult(result, "cargo build", "", nil)), "handleShellApprovalResult failed")
 
 	// Verify pattern was added to session cache
 	patterns := mgr.shellCache.GetPatterns()
@@ -1095,23 +964,13 @@ func TestDirCache_IsPathInApprovedDir(t *testing.T) {
 	projectDir := t.TempDir()
 	allowedDir := t.TempDir()
 	projectFile := filepath.Join(projectDir, "src", "main.go")
-	if err := os.MkdirAll(filepath.Dir(projectFile), 0755); err != nil {
-		t.Fatalf("mkdir project dir: %v", err)
-	}
-	if err := os.WriteFile(projectFile, []byte("package main"), 0644); err != nil {
-		t.Fatalf("write project file: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(projectFile), 0755), "mkdir project dir")
+	must.NoErr(t, os.WriteFile(projectFile, []byte("package main"), 0644), "write project file")
 	allowedFile := filepath.Join(allowedDir, "subdir", "file.txt")
-	if err := os.MkdirAll(filepath.Dir(allowedFile), 0755); err != nil {
-		t.Fatalf("mkdir allowed dir: %v", err)
-	}
-	if err := os.WriteFile(allowedFile, []byte("content"), 0644); err != nil {
-		t.Fatalf("write allowed file: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(allowedFile), 0755), "mkdir allowed dir")
+	must.NoErr(t, os.WriteFile(allowedFile, []byte("content"), 0644), "write allowed file")
 	otherFile := filepath.Join(t.TempDir(), "file.go")
-	if err := os.WriteFile(otherFile, []byte("content"), 0644); err != nil {
-		t.Fatalf("write other file: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(otherFile, []byte("content"), 0644), "write other file")
 
 	// Add approved directories (read)
 	cache.Set(projectDir, ProceedAlways, false)
@@ -1143,14 +1002,10 @@ func TestDirCache_ReadWriteSeparation(t *testing.T) {
 	cache := NewDirCache()
 	projectDir := t.TempDir()
 	projectFile := filepath.Join(projectDir, "file.go")
-	if err := os.WriteFile(projectFile, []byte("package main"), 0644); err != nil {
-		t.Fatalf("write project file: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(projectFile, []byte("package main"), 0644), "write project file")
 	writeOnlyDir := t.TempDir()
 	writeOnlyFile := filepath.Join(writeOnlyDir, "file.txt")
-	if err := os.WriteFile(writeOnlyFile, []byte("content"), 0644); err != nil {
-		t.Fatalf("write write-only file: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(writeOnlyFile, []byte("content"), 0644), "write write-only file")
 
 	// Approve read for projectDir
 	cache.Set(projectDir, ProceedAlways, false)
@@ -1220,46 +1075,6 @@ func TestShellApprovalCache(t *testing.T) {
 	}
 }
 
-func TestSplitShellCommands(t *testing.T) {
-	tests := []struct {
-		input string
-		want  []string
-	}{
-		{"cmd1 && cmd2", []string{"cmd1", "cmd2"}},
-		{"cmd1 || cmd2", []string{"cmd1", "cmd2"}},
-		{"cmd1 ; cmd2", []string{"cmd1", "cmd2"}},
-		{"cmd1 | cmd2", []string{"cmd1", "cmd2"}},
-		{"cmd1 && cmd2 && cmd3", []string{"cmd1", "cmd2", "cmd3"}},
-		{"simple command", []string{"simple command"}},
-		{"", nil},
-		{"  ", nil},
-
-		// Quoted && is NOT a shell operator
-		{"cmd1 'has && inside' && cmd2", []string{"cmd1 'has && inside'", "cmd2"}},
-		{`cmd1 "has && inside" && cmd2`, []string{`cmd1 "has && inside"`, "cmd2"}},
-		{`ruby -c "true && false"`, []string{`ruby -c "true && false"`}},
-		{`ruby -c "true && false" && echo done`, []string{`ruby -c "true && false"`, "echo done"}},
-
-		// Escaped characters
-		{`cmd1 \&\& cmd2`, []string{`cmd1 \&\& cmd2`}}, // escaped &&, not an operator
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.input, func(t *testing.T) {
-			got := splitShellCommands(tt.input)
-			if len(got) != len(tt.want) {
-				t.Fatalf("splitShellCommands(%q) = %v (len %d), want %v (len %d)",
-					tt.input, got, len(got), tt.want, len(tt.want))
-			}
-			for i, w := range tt.want {
-				if got[i] != w {
-					t.Errorf("splitShellCommands(%q)[%d] = %q, want %q", tt.input, i, got[i], w)
-				}
-			}
-		})
-	}
-}
-
 func TestSplitSequentialCommands(t *testing.T) {
 	tests := []struct {
 		input string
@@ -1268,6 +1083,7 @@ func TestSplitSequentialCommands(t *testing.T) {
 		{"cmd1 && cmd2", []string{"cmd1", "cmd2"}},
 		{"cmd1 || cmd2", []string{"cmd1", "cmd2"}},
 		{"cmd1 ; cmd2", []string{"cmd1", "cmd2"}},
+		{"cmd1 && cmd2 && cmd3", []string{"cmd1", "cmd2", "cmd3"}},
 		// Pipe is NOT split — preserved as a single unit
 		{"cmd1 | cmd2", []string{"cmd1 | cmd2"}},
 		// Mixed: sequential split, pipe preserved
@@ -1277,6 +1093,11 @@ func TestSplitSequentialCommands(t *testing.T) {
 		{"  ", nil},
 		// Quoted operators preserved
 		{"cmd1 'has && inside' && cmd2", []string{"cmd1 'has && inside'", "cmd2"}},
+		{`cmd1 "has && inside" && cmd2`, []string{`cmd1 "has && inside"`, "cmd2"}},
+		{`ruby -c "true && false"`, []string{`ruby -c "true && false"`}},
+		{`ruby -c "true && false" && echo done`, []string{`ruby -c "true && false"`, "echo done"}},
+		// Escaped operators preserved
+		{`cmd1 \&\& cmd2`, []string{`cmd1 \&\& cmd2`}},
 	}
 
 	for _, tt := range tests {
@@ -1335,9 +1156,7 @@ func TestApprovalManager_ShellPatternCacheWorksWithUnsafeSyntax(t *testing.T) {
 
 	// Every pipeline stage needs its own approval.
 	for _, pattern := range []string{"bundle *", "tail *", "grep *", "sort"} {
-		if err := mgr.ApproveShellPattern(pattern); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, mgr.ApproveShellPattern(pattern))
 	}
 
 	// All these commands should be auto-approved from the session cache

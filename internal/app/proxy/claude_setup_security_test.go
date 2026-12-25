@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 // Snapshot durable rows, including credential ciphertext, for rollback checks.
@@ -17,32 +19,22 @@ func claudeSetupDBState(t *testing.T, s *Service, tables ...string) string {
 	state := map[string][]any{}
 	for _, table := range tables {
 		rows, err := s.store.db.Query("SELECT * FROM " + table + " ORDER BY 1")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		cols, err := rows.Columns()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for rows.Next() {
 			values, targets := make([]any, len(cols)), make([]any, len(cols))
 			for i := range values {
 				targets[i] = &values[i]
 			}
-			if err := rows.Scan(targets...); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, rows.Scan(targets...))
 			state[table] = append(state[table], values)
 		}
-		if err := rows.Err(); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, rows.Err())
 		rows.Close()
 	}
 	data, err := json.Marshal(state)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(data)
 }
 
@@ -77,15 +69,13 @@ func testNativeSetupSecurity(t *testing.T, endpoint string) {
 				{"other provider", "http://localhost", csrf, true, fmt.Sprintf(`{"revision":%d,"provider":"unexpected"}`, s.snap.revision), 400},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
-					r := httptest.NewRequest(method, "http://localhost/_proxy/api/"+endpoint, strings.NewReader(tc.body))
-					r.Header.Set("Content-Type", "application/json")
+					r := webtest.JSON(method, "http://localhost/_proxy/api/"+endpoint, tc.body)
 					r.Header.Set("Origin", tc.origin)
 					r.Header.Set("X-CSRF-Token", tc.csrf)
 					if tc.auth {
 						r.AddCookie(cookie)
 					}
-					w := httptest.NewRecorder()
-					s.ServeHTTP(w, r)
+					w := webtest.Serve(s.ServeHTTP, r)
 					if w.Code != tc.status || w.Header().Get("Cache-Control") != "no-store" {
 						t.Fatalf("got %d %s", w.Code, w.Body.String())
 					}
@@ -93,9 +83,7 @@ func testNativeSetupSecurity(t *testing.T, endpoint string) {
 			}
 			s.opts.ConfigFile = "synthetic-operator-file-not-read"
 			w := adminRequest(s, method, endpoint, map[string]any{"revision": s.snap.revision}, cookie, csrf)
-			if w.Code != 409 {
-				t.Fatal(w.Code, w.Body.String())
-			}
+			webtest.Status(t, w, 409)
 			if s.snap != snap || claudeSetupDBState(t, s, "configuration", "accounts", "callers", "grants", "claude_shared_enrollment") != before {
 				t.Fatal("rejected operation wrote state")
 			}
@@ -142,9 +130,7 @@ func TestClaudeSetupRollback(t *testing.T) {
 			if method == "DELETE" {
 				trigger = "CREATE TRIGGER setup_fault BEFORE UPDATE ON configuration BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END"
 			}
-			if _, err := s.store.db.Exec(trigger); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(s.store.db.Exec(trigger)))
 			out := adminRequest(s, method, "claude/setup", map[string]any{"revision": snap.revision}, cookie, csrf)
 			if out.Code != 503 || strings.Contains(out.Body.String(), "sk-tlp-") {
 				t.Fatalf("failure returned token or wrong status: %d %s", out.Code, out.Body.String())

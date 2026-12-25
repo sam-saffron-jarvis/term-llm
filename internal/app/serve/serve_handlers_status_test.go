@@ -13,15 +13,14 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestHandleSessionsStatusActivityChangesOnMessageUpdate(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	createdAt := time.Now().Add(-time.Hour).Truncate(time.Millisecond)
 	sess := &session.Session{
@@ -35,14 +34,10 @@ func TestHandleSessionsStatusActivityChangesOnMessageUpdate(t *testing.T) {
 		CreatedAt: createdAt,
 		UpdatedAt: createdAt,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	msg := session.NewMessage(sess.ID, core.AssistantText("initial partial answer"), -1)
-	if err := store.AddMessage(ctx, sess.ID, msg); err != nil {
-		t.Fatalf("AddMessage: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, msg), "AddMessage")
 
 	first := readStatusEntryForSession(t, store, sess.ID)
 	if !first.Pinned {
@@ -68,9 +63,7 @@ func TestHandleSessionsStatusActivityChangesOnMessageUpdate(t *testing.T) {
 	updated := session.NewMessage(sess.ID, core.AssistantText("updated partial answer"), msg.Sequence)
 	updated.ID = msg.ID
 	updated.CreatedAt = msg.CreatedAt
-	if err := store.UpdateMessage(ctx, sess.ID, updated); err != nil {
-		t.Fatalf("UpdateMessage: %v", err)
-	}
+	must.NoErr(t, store.UpdateMessage(ctx, sess.ID, updated), "UpdateMessage")
 
 	second := readStatusEntryForSession(t, store, sess.ID)
 	if second.TranscriptRev <= first.TranscriptRev {
@@ -118,9 +111,7 @@ func (s *countingStatusTranscriptStore) SessionSummariesIncludeTranscriptRev() b
 func TestHandleSessionsStatusUsesListTranscriptRevisionsWithoutNPlusOne(t *testing.T) {
 	ctx := context.Background()
 	base, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	must.NoErr(t, err, "NewStore")
 	defer base.Close()
 	indexer := base.(session.TranscriptIndexer)
 	for i := 0; i < 3; i++ {
@@ -135,21 +126,15 @@ func TestHandleSessionsStatusUsesListTranscriptRevisionsWithoutNPlusOne(t *testi
 	counting := &countingStatusTranscriptStore{Store: base, indexer: indexer}
 	logged := session.NewLoggingStore(counting, nil)
 	srv := &serveServer{store: logged}
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/status", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionsStatus(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSessionsStatus, httptest.NewRequest(http.MethodGet, "/v1/sessions/status", nil))
+	webtest.Status(t, rr, http.StatusOK)
 	if counting.revCalls != 0 {
 		t.Fatalf("TranscriptRev called %d times; list summaries should supply revisions", counting.revCalls)
 	}
 	var payload struct {
 		Sessions []sessionsStatusTestEntry `json:"sessions"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &payload))
 	if len(payload.Sessions) != 3 {
 		t.Fatalf("sessions=%d, want 3", len(payload.Sessions))
 	}
@@ -162,11 +147,7 @@ func TestHandleSessionsStatusUsesListTranscriptRevisionsWithoutNPlusOne(t *testi
 
 func TestSessionMessagesETagIgnoresSessionMetadataOnlyUpdates(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	sess := &session.Session{
 		ID:        "sess-messages-etag",
@@ -177,20 +158,13 @@ func TestSessionMessagesETagIgnoresSessionMetadataOnlyUpdates(t *testing.T) {
 		Origin:    session.OriginWeb,
 		CreatedAt: time.Now().Add(-time.Hour).Truncate(time.Millisecond),
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.AssistantText("same visible transcript"), -1)); err != nil {
-		t.Fatalf("AddMessage: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.AssistantText("same visible transcript"), -1)), "AddMessage")
 
 	srv := &serveServer{store: store}
 	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-messages-etag/messages?tail=1&limit=200", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("initial messages status = %d, want 200; body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSessionByID, req)
+	webtest.Status(t, rr, http.StatusOK, "initial messages")
 	etag := rr.Header().Get("ETag")
 	if etag == "" {
 		t.Fatalf("initial messages response missing ETag")
@@ -202,35 +176,24 @@ func TestSessionMessagesETagIgnoresSessionMetadataOnlyUpdates(t *testing.T) {
 	// not force a full transcript body and UI re-render when the visible transcript
 	// response is unchanged.
 	time.Sleep(5 * time.Millisecond)
-	if err := store.UpdateMetrics(ctx, sess.ID, 1, 0, 10, 5, 0, 0); err != nil {
-		t.Fatalf("UpdateMetrics: %v", err)
-	}
+	must.NoErr(t, store.UpdateMetrics(ctx, sess.ID, 1, 0, 10, 5, 0, 0), "UpdateMetrics")
 
 	req = httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-messages-etag/messages?tail=1&limit=200", nil)
 	req.Header.Set("If-None-Match", etag)
-	rr = httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusNotModified {
-		t.Fatalf("conditional messages status after metadata-only update = %d, want 304; body=%s", rr.Code, rr.Body.String())
-	}
+	rr = webtest.Serve(srv.handleSessionByID, req)
+	webtest.Status(t, rr, http.StatusNotModified, "conditional messages status after metadata-only update")
 }
 
 func TestHandleSessionsStatusExcludesSubagentsFromCriticalSessions(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	for _, sess := range []*session.Session{
 		{ID: "parent", Provider: "test", Model: "test", Mode: session.ModeChat},
 		{ID: "child-active", ParentID: "parent", IsSubagent: true, Provider: "test", Model: "test", Mode: session.ModeChat},
 		{ID: "child-selected", ParentID: "parent", IsSubagent: true, Provider: "test", Model: "test", Mode: session.ModeChat},
 		{ID: "child-interaction", ParentID: "parent", IsSubagent: true, Provider: "test", Model: "test", Mode: session.ModeChat},
 	} {
-		if err := store.Create(ctx, sess); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(ctx, sess))
 	}
 	runs := newServeResponseRunManager()
 	defer runs.Close()
@@ -247,11 +210,8 @@ func TestHandleSessionsStatusExcludesSubagentsFromCriticalSessions(t *testing.T)
 	srv := &serveServer{store: store, responseRuns: runs, sessionMgr: manager}
 	for _, selected := range []string{"", "child-selected"} {
 		t.Run("selected="+selected, func(t *testing.T) {
-			rr := httptest.NewRecorder()
-			srv.handleSessionsStatus(rr, httptest.NewRequest(http.MethodGet, "/v1/sessions/status?selected_session="+selected, nil))
-			if rr.Code != http.StatusOK {
-				t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
-			}
+			rr := webtest.Serve(srv.handleSessionsStatus, httptest.NewRequest(http.MethodGet, "/v1/sessions/status?selected_session="+selected, nil))
+			webtest.Status(t, rr, http.StatusOK)
 			var payload struct {
 				Sessions []struct {
 					ID               string `json:"id"`
@@ -259,9 +219,7 @@ func TestHandleSessionsStatusExcludesSubagentsFromCriticalSessions(t *testing.T)
 					ActiveResponseID string `json:"active_response_id"`
 				} `json:"sessions"`
 			}
-			if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &payload))
 			wantCount := 1
 			if selected != "" {
 				wantCount++
@@ -288,11 +246,7 @@ func TestHandleSessionsStatusExcludesSubagentsFromCriticalSessions(t *testing.T)
 
 func TestHandleSessionsStatusAlwaysIncludesSelectedActiveAndUnresolvedSessions(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	base := time.Now().Add(-24 * time.Hour).Truncate(time.Millisecond)
 	ids := make([]string, 205)
 	for i := range ids {
@@ -309,9 +263,7 @@ func TestHandleSessionsStatusAlwaysIncludesSelectedActiveAndUnresolvedSessions(t
 	runs := newServeResponseRunManager()
 	defer runs.Close()
 	run := newResponseRun("response-outside-window", ids[0], "", "test", time.Now().Unix(), nil)
-	if err := runs.create(run); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runs.create(run))
 	runs.setActiveRun(ids[0], run.id)
 	manager := &serveSessionManager{sessions: map[string]*serveRuntime{
 		ids[1]: {
@@ -328,11 +280,8 @@ func TestHandleSessionsStatusAlwaysIncludesSelectedActiveAndUnresolvedSessions(t
 		"/v1/sessions/status?selected_session="+ids[2],
 		nil,
 	)
-	rr := httptest.NewRecorder()
-	srv.handleSessionsStatus(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSessionsStatus, req)
+	webtest.Status(t, rr, http.StatusOK)
 	var payload struct {
 		Sessions []struct {
 			Activity                *serveSessionActivity `json:"activity"`
@@ -343,9 +292,7 @@ func TestHandleSessionsStatusAlwaysIncludesSelectedActiveAndUnresolvedSessions(t
 			PendingInteractionCount int                   `json:"pending_interaction_count"`
 		} `json:"sessions"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &payload))
 	byID := make(map[string]struct {
 		ActiveRun               bool
 		ActiveResponseID        string
@@ -409,11 +356,7 @@ var sessionsStatusEntryKeys = map[string]bool{
 // field of the documented shape.
 func TestSessionsStatusRunningProjectionMatchesRunningSessionIDs(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	base := time.Now().Add(-time.Hour).Truncate(time.Millisecond)
 	for i, id := range []string{"status-run-durable", "status-run-memory", "status-idle"} {
 		if err := store.Create(ctx, &session.Session{
@@ -429,12 +372,10 @@ func TestSessionsStatusRunningProjectionMatchesRunningSessionIDs(t *testing.T) {
 	if !ok {
 		t.Fatal("store does not support durable response runs")
 	}
-	if _, err := lifecycle.AdmitResponseRun(ctx, session.ResponseRunAdmission{
+	must.NoErr(t, must.ErrOf(lifecycle.AdmitResponseRun(ctx, session.ResponseRunAdmission{
 		ResponseID: "durable-response", SessionID: "status-run-durable",
 		RunEpoch: 1, OwnerInstanceID: "other-process", StartedAt: time.Now(),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})))
 	runs := newServeResponseRunManager()
 	defer runs.Close()
 	runs.setActiveRun("status-run-memory", "memory-response")
@@ -442,8 +383,7 @@ func TestSessionsStatusRunningProjectionMatchesRunningSessionIDs(t *testing.T) {
 
 	read := func() (int, string, string) {
 		t.Helper()
-		rr := httptest.NewRecorder()
-		srv.handleSessionsStatus(rr, httptest.NewRequest(http.MethodGet, "/v1/sessions/status", nil))
+		rr := webtest.Serve(srv.handleSessionsStatus, httptest.NewRequest(http.MethodGet, "/v1/sessions/status", nil))
 		return rr.Code, rr.Body.String(), rr.Header().Get("ETag")
 	}
 	firstCode, firstBody, firstETag := read()
@@ -458,9 +398,7 @@ func TestSessionsStatusRunningProjectionMatchesRunningSessionIDs(t *testing.T) {
 	var payload struct {
 		Sessions []map[string]json.RawMessage `json:"sessions"`
 	}
-	if err := json.Unmarshal([]byte(firstBody), &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(firstBody), &payload))
 	if len(payload.Sessions) != 3 {
 		t.Fatalf("sessions=%d body=%s", len(payload.Sessions), firstBody)
 	}
@@ -476,9 +414,7 @@ func TestSessionsStatusRunningProjectionMatchesRunningSessionIDs(t *testing.T) {
 			}
 		}
 		var id string
-		if err := json.Unmarshal(entry["id"], &id); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(entry["id"], &id))
 		listed[id] = true
 		for _, required := range []string{"id", "short_title", "long_title", "title_generated", "transcript_rev", "message_count", "last_message_at", "transcript_updated_at", "interaction_required"} {
 			if _, ok := entry[required]; !ok {
@@ -487,9 +423,7 @@ func TestSessionsStatusRunningProjectionMatchesRunningSessionIDs(t *testing.T) {
 		}
 		active := false
 		if raw, ok := entry["active_run"]; ok {
-			if err := json.Unmarshal(raw, &active); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(raw, &active))
 		}
 		if active != running[id] {
 			t.Fatalf("session %s active_run=%t, runningSessionIDs=%t", id, active, running[id])
@@ -527,18 +461,12 @@ func TestSessionsStatusTitleProvenance(t *testing.T) {
 		}
 	}
 	check("", false)
-	if err := store.UpdateGeneratedTitle(ctx, id, "Train times", "Find trains from the museum", time.Now(), 1); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.UpdateGeneratedTitle(ctx, id, "Train times", "Find trains from the museum", time.Now(), 1))
 	check("", true)
 	row, err := store.Get(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	row.Name = "Train times"
-	if err := store.Update(ctx, row); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(ctx, row))
 	check("Train times", false)
 }
 
@@ -558,12 +486,8 @@ func readStatusEntryForSession(t *testing.T, store session.Store, sessionID stri
 	t.Helper()
 
 	srv := &serveServer{store: store}
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/status", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionsStatus(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status code = %d, want 200; body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSessionsStatus, httptest.NewRequest(http.MethodGet, "/v1/sessions/status", nil))
+	webtest.Status(t, rr, http.StatusOK)
 
 	var payload struct {
 		Sessions []sessionsStatusTestEntry `json:"sessions"`
@@ -582,33 +506,22 @@ func readStatusEntryForSession(t *testing.T, store session.Store, sessionID stri
 
 func TestHandleSessionsStatusExplicitIDsReturnsExactlyThoseSessions(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	now := time.Now()
 	running, archived, other := session.NewID(), session.NewID(), session.NewID()
 	for _, id := range []string{running, archived, other} {
-		if err := store.Create(ctx, &session.Session{ID: id, Provider: "test", Model: "test", Mode: session.ModeChat,
-			Origin: session.OriginWeb, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive, Archived: id == archived}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(ctx, &session.Session{ID: id, Provider: "test", Model: "test", Mode: session.ModeChat,
+			Origin: session.OriginWeb, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive, Archived: id == archived}))
 	}
 	// A running session not in the request must not be appended as "critical".
 	for _, id := range []string{running, other} {
-		if _, err := store.AdmitResponseRun(ctx, session.ResponseRunAdmission{ResponseID: "resp-" + id, SessionID: id,
-			RunEpoch: 1, OwnerInstanceID: "other-process", StartedAt: now}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(store.AdmitResponseRun(ctx, session.ResponseRunAdmission{ResponseID: "resp-" + id, SessionID: id,
+			RunEpoch: 1, OwnerInstanceID: "other-process", StartedAt: now})))
 	}
 
 	srv := &serveServer{store: store}
-	rr := httptest.NewRecorder()
-	srv.handleSessionsStatus(rr, httptest.NewRequest(http.MethodGet, "/v1/sessions/status?ids="+running+","+archived+",,"+running+",missing", nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, body: %s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSessionsStatus, httptest.NewRequest(http.MethodGet, "/v1/sessions/status?ids="+running+","+archived+",,"+running+",missing", nil))
+	webtest.Status(t, rr, http.StatusOK)
 	var body struct {
 		Sessions []struct {
 			ID                  string `json:"id"`
@@ -616,9 +529,7 @@ func TestHandleSessionsStatusExplicitIDsReturnsExactlyThoseSessions(t *testing.T
 			InteractionRequired bool   `json:"interaction_required"`
 		} `json:"sessions"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body))
 	got := map[string]bool{}
 	for _, entry := range body.Sessions {
 		got[entry.ID] = entry.ActiveRun
@@ -635,8 +546,7 @@ func TestHandleSessionsStatusExplicitIDsReturnsExactlyThoseSessions(t *testing.T
 		tooMany[i] = fmt.Sprintf("s%d", i)
 	}
 	for _, query := range []string{"ids=,", "ids=" + strings.Join(tooMany, ",")} {
-		rr := httptest.NewRecorder()
-		srv.handleSessionsStatus(rr, httptest.NewRequest(http.MethodGet, "/v1/sessions/status?"+query, nil))
+		rr := webtest.Serve(srv.handleSessionsStatus, httptest.NewRequest(http.MethodGet, "/v1/sessions/status?"+query, nil))
 		if rr.Code != http.StatusBadRequest {
 			t.Fatalf("%s: status = %d, want 400", query[:10], rr.Code)
 		}

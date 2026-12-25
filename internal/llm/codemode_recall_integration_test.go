@@ -5,13 +5,14 @@ package llm_test
 import (
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/tools/sessionrecall"
 )
@@ -20,20 +21,12 @@ import (
 // registry: a sysadmin recap lists ten chats and reads them in a single cell.
 func TestCodeModeSessionHistoryRecap(t *testing.T) {
 	ctx := t.Context()
-	store, err := session.NewSQLiteStore(session.Config{Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { store.Close() })
+	store := sessiontest.New(t)
 	chat := func(id, agent string) {
 		t.Helper()
 		s := &session.Session{ID: id, Agent: agent, Mode: session.ModeChat, Origin: session.OriginTUI, CompactionSeq: -1}
-		if err := store.Create(ctx, s); err != nil {
-			t.Fatal(err)
-		}
-		if err := store.AddMessage(ctx, id, session.NewMessage(id, core.UserText("task-"+id), -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(ctx, s))
+		must.NoErr(t, store.AddMessage(ctx, id, session.NewMessage(id, core.UserText("task-"+id), -1)))
 	}
 	chat("current", "sysadmin")
 	for i := range 10 {
@@ -44,9 +37,7 @@ func TestCodeModeSessionHistoryRecap(t *testing.T) {
 	cfg := tools.DefaultToolConfig()
 	cfg.Enabled = []string{tools.CodeExecToolName, core.SessionSearchToolName, core.SessionReadToolName}
 	manager, err := tools.NewToolManager(&cfg, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(manager.ApprovalMgr.Close)
 	h := testutil.NewEngineHarness()
 	t.Cleanup(h.Engine.CloseCodeMode)
@@ -60,9 +51,7 @@ const tasks = await Promise.all(recent.sessions.map(async ({session_id}) => {
 return tasks.sort().join(',');`}).AddTextResponse("Done.")
 	ctx = sessionrecall.Bind(ctx, store, "current", "sysadmin")
 	_, err = h.Run(ctx, core.Request{SessionID: "current", Messages: []core.Message{core.UserText("Recap recent tasks")}, Tools: h.Registry.AllSpecs(), MaxTurns: 3})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	requests := h.Provider.RecordedRequests()
 	if len(requests) != 2 {
 		t.Fatalf("got %d requests, want one script and one answer", len(requests))

@@ -114,15 +114,6 @@ func WithBaseURL(baseURL string) UsageClientOption {
 	}
 }
 
-// WithHTTPClient overrides the HTTP client used for requests.
-func WithHTTPClient(httpClient *http.Client) UsageClientOption {
-	return func(c *UsageClient) {
-		if httpClient != nil {
-			c.httpClient = httpClient
-		}
-	}
-}
-
 // NewUsageClient creates a latest Copilot AI credit usage client.
 func NewUsageClient(token string, opts ...UsageClientOption) (*UsageClient, error) {
 	token = strings.TrimSpace(token)

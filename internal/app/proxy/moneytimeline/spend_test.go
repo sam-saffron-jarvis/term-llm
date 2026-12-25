@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSpendFor(t *testing.T) {
@@ -65,9 +66,7 @@ type spendAt struct {
 func readSpendTest(t *testing.T, db *sql.DB, from, through int64) map[spendAt]SpendEvidence {
 	t.Helper()
 	tx, err := db.BeginTx(t.Context(), &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer tx.Rollback()
 	got := map[spendAt]SpendEvidence{}
 	err = ReadSpend(t.Context(), tx, from, through, func(ms int64, p string, rev int64, c string, a SpendEvidence) {
@@ -77,9 +76,7 @@ func readSpendTest(t *testing.T, db *sql.DB, from, through int64) map[spendAt]Sp
 		}
 		got[key] = a
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return got
 }
 
@@ -92,9 +89,7 @@ func TestReadSpendSnapshot(t *testing.T) {
 	row.Revision = 4
 	put := func(ms int64, caller string) {
 		data, err := json.Marshal(row)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		execRollup(t, db, `INSERT INTO money_history VALUES(?,?,?,'route',?)`, ms, ms, caller, string(data))
 	}
 	put(start-2, "excluded")
@@ -167,9 +162,7 @@ func TestSpendChunkReplacementAndOverflow(t *testing.T) {
 	row := fixtureMoney(6)
 	*row.Money.Amount = pricing.MaxMoneyMicros
 	data, err := json.Marshal(row)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for i := range 2*writeChunk + 2 {
 		execRollup(t, db, `INSERT INTO money_history VALUES(?,?,?,'route',?)`, i, start, fmt.Sprint(i%(2*writeChunk+1)), string(data))
 	}
@@ -199,9 +192,7 @@ func TestSeedSpendV17(t *testing.T) {
 	execRollup(t, db, `DELETE FROM spend_rollup; INSERT INTO money_rollup_dirty VALUES(?,x'01')`, slotFor(now.AddDate(0, 0, -1).UnixMilli()))
 	execRollup(t, db, SeedSpendV17)
 	var count, unchanged int
-	if err := db.QueryRow(`SELECT count(*),count(*) FILTER (WHERE revision=x'01') FROM money_rollup_dirty`).Scan(&count, &unchanged); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, db.QueryRow(`SELECT count(*),count(*) FILTER (WHERE revision=x'01') FROM money_rollup_dirty`).Scan(&count, &unchanged))
 	if count != 2 || unchanged != 1 {
 		t.Fatalf("dirty=%d unchanged=%d", count, unchanged)
 	}

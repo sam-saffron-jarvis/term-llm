@@ -25,6 +25,7 @@ import (
 	runapproval "github.com/term-llm/term-llm/internal/app/runtime/approval"
 	servejobs "github.com/term-llm/term-llm/internal/app/serve/jobs"
 	"github.com/term-llm/term-llm/internal/app/serve/uiasset"
+	"github.com/term-llm/term-llm/internal/app/serve/wire"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
@@ -32,8 +33,27 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/serveui"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/skills"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
+
+func (s *serveServer) buildIndexHTML(vapidKey string) []byte {
+	html, _ := s.buildIndexHTMLCacheable(vapidKey)
+	return html
+}
+
+func newServeEngineWithTools(cfg *config.Config, settings SessionSettings, provider core.Provider, providerName, modelName string, yoloMode bool, autoMode bool, wireSpawn func(*config.Config, *tools.ToolManager, bool) error, skillsSetup *skills.Setup) (*engine.Engine, *tools.ToolManager, error) {
+	mode := tools.ModePrompt
+	if yoloMode {
+		mode = tools.ModeYolo
+	} else if autoMode {
+		mode = tools.ModeAuto
+	}
+	return newServeEngineWithToolsMode(cfg, settings, provider, providerName, modelName, runapproval.ResolvedMode{Mode: mode, Source: runapproval.ModeSourceCLI}, runapproval.RuntimeOptions{Headless: true}, wireSpawn, skillsSetup)
+}
 
 type stagedStream struct {
 	ctx    context.Context
@@ -272,12 +292,8 @@ func TestServeServerStopIsIdempotent(t *testing.T) {
 		shutdownCh: make(chan struct{}),
 	}
 
-	if err := s.Stop(context.Background()); err != nil {
-		t.Fatalf("first Stop() error = %v", err)
-	}
-	if err := s.Stop(context.Background()); err != nil {
-		t.Fatalf("second Stop() error = %v", err)
-	}
+	must.NoErr(t, s.Stop(context.Background()), "first Stop() error")
+	must.NoErr(t, s.Stop(context.Background()), "second Stop() error")
 }
 
 func readSSEEvent(t *testing.T, scanner *bufio.Scanner) (string, string, bool) {
@@ -298,9 +314,7 @@ func readSSEEvent(t *testing.T, scanner *bufio.Scanner) (string, string, bool) {
 			dataLines = append(dataLines, strings.TrimPrefix(line, "data: "))
 		}
 	}
-	if err := scanner.Err(); err != nil {
-		t.Fatalf("scan SSE: %v", err)
-	}
+	must.NoErr(t, scanner.Err(), "scan SSE")
 	if eventName == "" && len(dataLines) == 0 {
 		return "", "", false
 	}
@@ -343,9 +357,7 @@ func TestResolvePlatforms(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			must.NoErr(t, err)
 			if len(got) != len(tt.want) {
 				t.Fatalf("got %v, want %v", got, tt.want)
 			}
@@ -382,9 +394,7 @@ func TestParseSidebarSessionCategories(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected err: %v", err)
-			}
+			must.NoErr(t, err)
 			if strings.Join(got, ",") != strings.Join(tt.want, ",") {
 				t.Fatalf("got %v, want %v", got, tt.want)
 			}
@@ -455,19 +465,15 @@ func TestNormalizeBasePath(t *testing.T) {
 func TestServeServerConfig_RouteHelpers(t *testing.T) {
 	tests := []struct {
 		basePath   string
-		wantUI     string
 		wantImages string
 		wantFiles  string
 	}{
-		{"/ui", "/ui/", "/ui/images/", "/ui/files/"},
-		{"/chat", "/chat/", "/chat/images/", "/chat/files/"},
-		{"/app/v2", "/app/v2/", "/app/v2/images/", "/app/v2/files/"},
+		{"/ui", "/ui/images/", "/ui/files/"},
+		{"/chat", "/chat/images/", "/chat/files/"},
+		{"/app/v2", "/app/v2/images/", "/app/v2/files/"},
 	}
 	for _, tt := range tests {
 		cfg := serveServerConfig{basePath: tt.basePath}
-		if got := cfg.uiRoute(); got != tt.wantUI {
-			t.Errorf("basePath=%q uiRoute()=%q, want %q", tt.basePath, got, tt.wantUI)
-		}
 		if got := cfg.imagesRoute(); got != tt.wantImages {
 			t.Errorf("basePath=%q imagesRoute()=%q, want %q", tt.basePath, got, tt.wantImages)
 		}
@@ -547,9 +553,7 @@ func TestRuntimeForFreshAgentProviderRequestUsesSelectedAgent(t *testing.T) {
 		},
 	}
 	rt, stateful, err := srv.runtimeForFreshAgentProviderRequest(context.Background(), "sess-agent", "", "reviewer")
-	if err != nil {
-		t.Fatalf("runtimeForFreshAgentProviderRequest: %v", err)
-	}
+	must.NoErr(t, err, "runtimeForFreshAgentProviderRequest")
 	if !stateful {
 		t.Fatal("selected-agent runtime should be stateful")
 	}
@@ -559,15 +563,9 @@ func TestRuntimeForFreshAgentProviderRequestUsesSelectedAgent(t *testing.T) {
 }
 
 func TestRuntimeForProviderRequestReplacesMismatchedCachedAgent(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	persisted := &session.Session{ID: "sess-agent-restart", Provider: "test", Model: "model", Agent: "developer"}
-	if err := store.Create(context.Background(), persisted); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), persisted))
 
 	mgr := newServeSessionManager(time.Hour, 10, func(context.Context) (*serveRuntime, error) { return &serveRuntime{}, nil })
 	defer mgr.Close()
@@ -590,9 +588,7 @@ func TestRuntimeForProviderRequestReplacesMismatchedCachedAgent(t *testing.T) {
 	}
 
 	rt, stateful, err := srv.runtimeForProviderRequest(context.Background(), persisted.ID, "test")
-	if err != nil {
-		t.Fatalf("runtimeForProviderRequest: %v", err)
-	}
+	must.NoErr(t, err, "runtimeForProviderRequest")
 	if !stateful || rt.agentName != "developer" || rt.maxTurns != 2000 || created != 1 {
 		t.Fatalf("stateful=%v agent=%q maxTurns=%d created=%d", stateful, rt.agentName, rt.maxTurns, created)
 	}
@@ -612,23 +608,15 @@ func TestCreateRequestRuntimeRejectsWrongAgentIdentity(t *testing.T) {
 }
 
 func TestSyncPersistedSessionRuntimeDoesNotClearNamedAgent(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	persisted := &session.Session{ID: "sess-no-agent-downgrade", Provider: "test", Model: "model", Agent: "developer"}
-	if err := store.Create(context.Background(), persisted); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), persisted))
 	srv := &serveServer{store: store}
 	rt := &serveRuntime{providerKey: "test", defaultModel: "model"}
 	srv.syncPersistedSessionRuntime(context.Background(), persisted.ID, rt, "model", "", "", false, "", false)
 
 	got, err := store.Get(context.Background(), persisted.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got.Agent != "developer" {
 		t.Fatalf("agent = %q, want developer", got.Agent)
 	}
@@ -651,11 +639,8 @@ func TestCustomBasePath_EndToEnd(t *testing.T) {
 
 	// 1. / serves the SPA with the injected prefix
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	rr := httptest.NewRecorder()
-	srv.handleUI(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("/ status = %d, want 200", rr.Code)
-	}
+	rr := webtest.Serve(srv.handleUI, req)
+	webtest.Status(t, rr, http.StatusOK, "/")
 	body := rr.Body.String()
 	// Prefix should be JSON-escaped (a proper JS string literal, not a template literal)
 	if !strings.Contains(body, `TERM_LLM_UI_PREFIX="/chat"`) {
@@ -686,30 +671,21 @@ func TestCustomBasePath_EndToEnd(t *testing.T) {
 
 	// 2. /dist/app.css serves the generated static asset.
 	req = httptest.NewRequest(http.MethodGet, "/"+uiBuildAsset(t, "dist/app.css"), nil)
-	rr = httptest.NewRecorder()
-	srv.handleUI(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("/dist/app.css status = %d, want 200", rr.Code)
-	}
+	rr = webtest.Serve(srv.handleUI, req)
+	webtest.Status(t, rr, http.StatusOK, "/dist/app.css")
 	if !strings.Contains(rr.Body.String(), ".app{") {
 		t.Error("/dist/app.css should contain minified app styles")
 	}
 
 	// 3. /images/ serves images via handleImage (empty filename → 404)
 	req = httptest.NewRequest(http.MethodGet, "/images/", nil)
-	rr = httptest.NewRecorder()
-	srv.handleImage(rr, req)
-	if rr.Code != http.StatusNotFound {
-		t.Fatalf("/images/ (empty filename) status = %d, want 404", rr.Code)
-	}
+	rr = webtest.Serve(srv.handleImage, req)
+	webtest.Status(t, rr, http.StatusNotFound, "/images/ (empty filename)")
 
 	// 4. Traversal attempt also rejected
 	req = httptest.NewRequest(http.MethodGet, "/images/..%2Fetc%2Fpasswd", nil)
-	rr = httptest.NewRecorder()
-	srv.handleImage(rr, req)
-	if rr.Code != http.StatusNotFound {
-		t.Fatalf("/images/ traversal status = %d, want 404", rr.Code)
-	}
+	rr = webtest.Serve(srv.handleImage, req)
+	webtest.Status(t, rr, http.StatusNotFound, "/images/ traversal")
 }
 
 func TestBuildIndexHTMLDisablesApprovalControlsForYoloLaunch(t *testing.T) {
@@ -753,11 +729,8 @@ func TestBuildIndexHTMLBootstrapsWorktreeCapabilityAndReusesGitRoot(t *testing.T
 				t.Fatalf("index missing %q", tt.wantGlobal)
 			}
 
-			rec := httptest.NewRecorder()
-			srv.handleWorktrees(rec, httptest.NewRequest(http.MethodGet, "/v1/worktrees", nil))
-			if rec.Code != tt.wantStatus {
-				t.Fatalf("worktree list status = %d body=%s, want %d", rec.Code, rec.Body.String(), tt.wantStatus)
-			}
+			rec := webtest.Serve(srv.handleWorktrees, httptest.NewRequest(http.MethodGet, "/v1/worktrees", nil))
+			webtest.Status(t, rec, tt.wantStatus, "worktree list")
 			if rootCalls != 1 {
 				t.Fatalf("worktree root detection called %d times, want once across bootstrap and request", rootCalls)
 			}
@@ -781,18 +754,12 @@ func TestServeHTTPHandler_MountsJobsOnlyAtRoot(t *testing.T) {
 	h := srv.httpHandler()
 
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
-	rr := httptest.NewRecorder()
-	h.ServeHTTP(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("/healthz status = %d, want 200", rr.Code)
-	}
+	rr := webtest.Serve(h.ServeHTTP, req)
+	webtest.Status(t, rr, http.StatusOK, "/healthz")
 
 	req = httptest.NewRequest(http.MethodGet, "/ui/healthz", nil)
-	rr = httptest.NewRecorder()
-	h.ServeHTTP(rr, req)
-	if rr.Code != http.StatusNotFound {
-		t.Fatalf("/ui/healthz status = %d, want 404", rr.Code)
-	}
+	rr = webtest.Serve(h.ServeHTTP, req)
+	webtest.Status(t, rr, http.StatusNotFound, "/ui/healthz")
 }
 
 func TestQueueAgentCombinedWebJobsCreatesJob(t *testing.T) {
@@ -805,9 +772,7 @@ func TestQueueAgentCombinedWebJobsCreatesJob(t *testing.T) {
 	defer server.Close()
 
 	toolMgr, err := tools.NewToolManager(&tools.ToolConfig{Enabled: []string{tools.QueueAgentToolName, tools.WaitForJobsToolName}}, nil)
-	if err != nil {
-		t.Fatalf("NewToolManager: %v", err)
-	}
+	must.NoErr(t, err, "NewToolManager")
 	runtime := &serveRuntime{toolMgr: toolMgr}
 	configureServeRuntimeTools(runtime, serveAgentRuntimeOptions{
 		flags:  serveRuntimeFixtureOptions(),
@@ -824,17 +789,11 @@ func TestQueueAgentCombinedWebJobsCreatesJob(t *testing.T) {
 		t.Fatalf("queue_agent: result=%+v err=%v", out, err)
 	}
 	var result tools.QueueAgentResult
-	if err := json.Unmarshal([]byte(out.Content), &result); err != nil {
-		t.Fatalf("decode queue result: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(out.Content), &result), "decode queue result")
 	job, err := mgr.GetJob(result.JobID)
-	if err != nil {
-		t.Fatalf("queued job was not created: %v", err)
-	}
+	must.NoErr(t, err, "queued job was not created")
 	var runnerConfig servejobs.LLMConfig
-	if err := json.Unmarshal(job.RunnerConfig, &runnerConfig); err != nil {
-		t.Fatalf("decode runner config: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(job.RunnerConfig, &runnerConfig), "decode runner config")
 	if runnerConfig.NotifyOrigin == nil || runnerConfig.NotifyOrigin.SessionID != "sess-origin" {
 		t.Fatalf("notify origin = %+v, want originating web session", runnerConfig.NotifyOrigin)
 	}
@@ -871,9 +830,7 @@ func TestServeCORSExposesUIVersionHeader(t *testing.T) {
 	})
 	req := httptest.NewRequest(http.MethodGet, "/v1/providers", nil)
 	req.Header.Set("Origin", "https://example.com")
-	rr := httptest.NewRecorder()
-
-	h(rr, req)
+	rr := webtest.Serve(h, req)
 
 	if got := rr.Header().Get("X-Term-LLM-UI-Version"); got == "" {
 		t.Fatal("X-Term-LLM-UI-Version header missing")
@@ -899,18 +856,12 @@ func TestServeHTTPHandler_MountsWebUnderBasePath(t *testing.T) {
 	h := srv.httpHandler()
 
 	req := httptest.NewRequest(http.MethodGet, "/chat/healthz", nil)
-	rr := httptest.NewRecorder()
-	h.ServeHTTP(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("/chat/healthz status = %d, want 200", rr.Code)
-	}
+	rr := webtest.Serve(h.ServeHTTP, req)
+	webtest.Status(t, rr, http.StatusOK, "/chat/healthz")
 
 	req = httptest.NewRequest(http.MethodGet, "/healthz", nil)
-	rr = httptest.NewRecorder()
-	h.ServeHTTP(rr, req)
-	if rr.Code != http.StatusTemporaryRedirect {
-		t.Fatalf("/healthz status = %d, want 307", rr.Code)
-	}
+	rr = webtest.Serve(h.ServeHTTP, req)
+	webtest.Status(t, rr, http.StatusTemporaryRedirect, "/healthz")
 	if loc := rr.Header().Get("Location"); loc != "/chat/" {
 		t.Fatalf("/healthz redirect location = %q, want %q", loc, "/chat/")
 	}
@@ -942,9 +893,6 @@ func TestNormalizeBasePath_ProducesValidRoutes(t *testing.T) {
 		cfg := serveServerConfig{ui: true, basePath: bp}
 
 		// Route helpers produce valid patterns (non-empty, start with /)
-		if ui := cfg.uiRoute(); ui == "" || ui[0] != '/' || ui[len(ui)-1] != '/' {
-			t.Errorf("basePath=%q: uiRoute()=%q invalid", bp, ui)
-		}
 		if img := cfg.imagesRoute(); img == "" || img[0] != '/' || img[len(img)-1] != '/' {
 			t.Errorf("basePath=%q: imagesRoute()=%q invalid", bp, img)
 		}
@@ -952,24 +900,21 @@ func TestNormalizeBasePath_ProducesValidRoutes(t *testing.T) {
 		// handleUI serves SPA at "/" (basePath stripped by StripPrefix in mux)
 		srv := &serveServer{cfg: cfg}
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
-		rr := httptest.NewRecorder()
-		srv.handleUI(rr, req)
+		rr := webtest.Serve(srv.handleUI, req)
 		if rr.Code != http.StatusOK {
 			t.Errorf("basePath=%q: handleUI(/) status=%d, want 200", bp, rr.Code)
 		}
 
 		// handleUI serves generated assets after the base path is stripped.
 		req = httptest.NewRequest(http.MethodGet, "/"+uiBuildAsset(t, "dist/app.css"), nil)
-		rr = httptest.NewRecorder()
-		srv.handleUI(rr, req)
+		rr = webtest.Serve(srv.handleUI, req)
 		if rr.Code != http.StatusOK {
 			t.Errorf("basePath=%q: handleUI(/dist/app.css) status=%d, want 200", bp, rr.Code)
 		}
 
 		// handleImage rejects empty filename at "/images/" (basePath stripped)
 		req = httptest.NewRequest(http.MethodGet, "/images/", nil)
-		rr = httptest.NewRecorder()
-		srv.handleImage(rr, req)
+		rr = webtest.Serve(srv.handleImage, req)
 		if rr.Code != http.StatusNotFound {
 			t.Errorf("basePath=%q: handleImage(/images/) status=%d, want 404", bp, rr.Code)
 		}
@@ -1030,14 +975,9 @@ func TestHandleUI_ReturnsEmbeddedStaticAsset(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, tt.path, nil)
-			rr := httptest.NewRecorder()
+			rr := webtest.Serve(srv.handleUI, httptest.NewRequest(http.MethodGet, tt.path, nil))
 
-			srv.handleUI(rr, req)
-
-			if rr.Code != http.StatusOK {
-				t.Fatalf("status = %d, want 200", rr.Code)
-			}
+			webtest.Status(t, rr, http.StatusOK)
 			if got := rr.Header().Get("Content-Type"); tt.contentType != "" && !strings.HasPrefix(got, tt.contentType) {
 				t.Fatalf("content-type = %q, want %s", got, tt.contentType)
 			}
@@ -1051,9 +991,7 @@ func TestHandleUI_ReturnsEmbeddedStaticAsset(t *testing.T) {
 func TestHandleUI_UnknownScriptAndStyleDoNotReturnSPAShell(t *testing.T) {
 	srv := &serveServer{cfg: serveServerConfig{ui: true, basePath: "/ui"}}
 	for _, path := range []string{"/missing.js", "/dist/chunks/missing.mjs", "/missing.css", "/dist/assets/missing.woff2", "/dist/assets/missing.png", "/dist/chunks/missing"} {
-		req := httptest.NewRequest(http.MethodGet, path, nil)
-		rr := httptest.NewRecorder()
-		srv.handleUI(rr, req)
+		rr := webtest.Serve(srv.handleUI, httptest.NewRequest(http.MethodGet, path, nil))
 		if rr.Code != http.StatusNotFound {
 			t.Errorf("%s status = %d, want 404", path, rr.Code)
 		}
@@ -1068,22 +1006,16 @@ func TestHandleUI_VersionedAssetCaching(t *testing.T) {
 
 	// Versioned generated asset gets immutable caching.
 	req := httptest.NewRequest(http.MethodGet, "/"+uiBuildAsset(t, "dist/chunks/katex.js")+"?v="+serveui.AssetVersion(), nil)
-	rr := httptest.NewRecorder()
-	srv.handleUI(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rr.Code)
-	}
+	rr := webtest.Serve(srv.handleUI, req)
+	webtest.Status(t, rr, http.StatusOK)
 	if got := rr.Header().Get("Cache-Control"); !strings.Contains(got, "immutable") {
 		t.Errorf("versioned asset cache-control = %q, want immutable", got)
 	}
 
 	// Hashed assets are immutable even without a version query.
 	req = httptest.NewRequest(http.MethodGet, "/"+uiBuildAsset(t, "dist/app.css"), nil)
-	rr = httptest.NewRecorder()
-	srv.handleUI(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rr.Code)
-	}
+	rr = webtest.Serve(srv.handleUI, req)
+	webtest.Status(t, rr, http.StatusOK)
 	if got := rr.Header().Get("Cache-Control"); !strings.Contains(got, "immutable") {
 		t.Errorf("hashed asset cache-control = %q, want immutable", got)
 	}
@@ -1093,17 +1025,12 @@ func TestHandleUI_StaticAssetCompressionAndConditionalCaching(t *testing.T) {
 	srv := &serveServer{cfg: serveServerConfig{ui: true, basePath: "/ui"}}
 	version := serveui.AssetVersion()
 	wantBody, err := serveui.StaticAsset(uiBuildAsset(t, "dist/app.css"))
-	if err != nil {
-		t.Fatalf("StaticAsset(dist/app.css): %v", err)
-	}
+	must.NoErr(t, err, "StaticAsset(dist/app.css)")
 
 	req := httptest.NewRequest(http.MethodGet, "/"+uiBuildAsset(t, "dist/app.css")+"?v="+version, nil)
 	req.Header.Set("Accept-Encoding", "gzip")
-	rr := httptest.NewRecorder()
-	srv.handleUI(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("gzip status = %d, want 200", rr.Code)
-	}
+	rr := webtest.Serve(srv.handleUI, req)
+	webtest.Status(t, rr, http.StatusOK, "gzip")
 	if got := rr.Header().Get("Content-Encoding"); got != "gzip" {
 		t.Fatalf("content-encoding = %q, want gzip", got)
 	}
@@ -1115,16 +1042,10 @@ func TestHandleUI_StaticAssetCompressionAndConditionalCaching(t *testing.T) {
 		t.Fatalf("expected ETag on static asset")
 	}
 	zr, err := gzip.NewReader(bytes.NewReader(rr.Body.Bytes()))
-	if err != nil {
-		t.Fatalf("gzip.NewReader: %v", err)
-	}
+	must.NoErr(t, err, "gzip.NewReader")
 	gotBody, err := io.ReadAll(zr)
-	if err != nil {
-		t.Fatalf("ReadAll gzip: %v", err)
-	}
-	if err := zr.Close(); err != nil {
-		t.Fatalf("Close gzip: %v", err)
-	}
+	must.NoErr(t, err, "ReadAll gzip")
+	must.NoErr(t, zr.Close(), "Close gzip")
 	if !bytes.Equal(gotBody, wantBody) {
 		t.Fatalf("decompressed body mismatch")
 	}
@@ -1138,11 +1059,8 @@ func TestHandleUI_StaticAssetCompressionAndConditionalCaching(t *testing.T) {
 	}
 
 	req = httptest.NewRequest(http.MethodGet, "/"+uiBuildAsset(t, "dist/app.css")+"?v="+version, nil)
-	rr = httptest.NewRecorder()
-	srv.handleUI(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("plain status = %d, want 200", rr.Code)
-	}
+	rr = webtest.Serve(srv.handleUI, req)
+	webtest.Status(t, rr, http.StatusOK, "plain")
 	if got := rr.Header().Get("Content-Encoding"); got != "" {
 		t.Fatalf("plain content-encoding = %q, want empty", got)
 	}
@@ -1158,21 +1076,15 @@ func TestHandleUI_StaticAssetCompressionAndConditionalCaching(t *testing.T) {
 
 	req = httptest.NewRequest(http.MethodGet, "/"+uiBuildAsset(t, "dist/app.css")+"?v="+version, nil)
 	req.Header.Set("If-None-Match", etag)
-	rr = httptest.NewRecorder()
-	srv.handleUI(rr, req)
-	if rr.Code != http.StatusNotModified {
-		t.Fatalf("conditional status = %d, want 304", rr.Code)
-	}
+	rr = webtest.Serve(srv.handleUI, req)
+	webtest.Status(t, rr, http.StatusNotModified, "conditional")
 	if rr.Body.Len() != 0 {
 		t.Fatalf("conditional response body length = %d, want 0", rr.Body.Len())
 	}
 
 	req = httptest.NewRequest(http.MethodHead, "/"+uiBuildAsset(t, "dist/app.css")+"?v="+version, nil)
-	rr = httptest.NewRecorder()
-	srv.handleUI(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("HEAD status = %d, want 200", rr.Code)
-	}
+	rr = webtest.Serve(srv.handleUI, req)
+	webtest.Status(t, rr, http.StatusOK, "HEAD")
 	if rr.Header().Get("ETag") == "" {
 		t.Fatalf("expected ETag on HEAD response")
 	}
@@ -1185,9 +1097,7 @@ func TestHandleUI_PrecompressedAssetNegotiation(t *testing.T) {
 	srv := &serveServer{cfg: serveServerConfig{ui: true, basePath: "/ui"}}
 	name := uiBuildAsset(t, "dist/app.js")
 	raw, err := serveui.StaticAsset(name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	stored, gzipped, err := serveui.EncodedAsset(name)
 	if err != nil || !gzipped {
 		t.Fatalf("EncodedAsset(%s): gzipped=%v err=%v", name, gzipped, err)
@@ -1208,8 +1118,7 @@ func TestHandleUI_PrecompressedAssetNegotiation(t *testing.T) {
 			if tc.acceptEncoding != "" {
 				req.Header.Set("Accept-Encoding", tc.acceptEncoding)
 			}
-			rr := httptest.NewRecorder()
-			srv.handleUI(rr, req)
+			rr := webtest.Serve(srv.handleUI, req)
 			want, wantEncoding := raw, ""
 			if tc.wantGzip {
 				want, wantEncoding = stored, "gzip"
@@ -1239,8 +1148,7 @@ func TestHandleUI_NoncanonicalAssetNamesDoNotGrowCache(t *testing.T) {
 		return n
 	}
 	get := func(target string) int {
-		rr := httptest.NewRecorder()
-		srv.handleUI(rr, httptest.NewRequest(http.MethodGet, target, nil))
+		rr := webtest.Serve(srv.handleUI, httptest.NewRequest(http.MethodGet, target, nil))
 		return rr.Code
 	}
 	if code := get("/" + name); code != http.StatusOK {
@@ -1262,11 +1170,8 @@ func TestHandleUI_ServiceWorkerCompressionKeepsNoCache(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/sw.js", nil)
 	req.Header.Set("Accept-Encoding", "gzip")
-	rr := httptest.NewRecorder()
-	srv.handleUI(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rr.Code)
-	}
+	rr := webtest.Serve(srv.handleUI, req)
+	webtest.Status(t, rr, http.StatusOK)
 	if got := rr.Header().Get("Cache-Control"); got != "no-cache" {
 		t.Fatalf("cache-control = %q, want no-cache", got)
 	}
@@ -1282,12 +1187,8 @@ func TestHandleUI_IndexVersionsCacheableAssetsAndKeepsCanonicalModule(t *testing
 	srv := &serveServer{cfg: serveServerConfig{ui: true, basePath: "/ui"}}
 	version := serveui.AssetVersion()
 
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	rr := httptest.NewRecorder()
-	srv.handleUI(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rr.Code)
-	}
+	rr := webtest.Serve(srv.handleUI, httptest.NewRequest(http.MethodGet, "/", nil))
+	webtest.Status(t, rr, http.StatusOK)
 	body := rr.Body.String()
 	for _, snippet := range []string{
 		`href="manifest.webmanifest?v=` + version + `"`,
@@ -1322,12 +1223,8 @@ func TestHandleUI_ServiceWorkerVersionsShellCache(t *testing.T) {
 	srv := &serveServer{cfg: serveServerConfig{ui: true, basePath: "/ui"}}
 	version := serveui.AssetVersion()
 
-	req := httptest.NewRequest(http.MethodGet, "/sw.js", nil)
-	rr := httptest.NewRecorder()
-	srv.handleUI(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rr.Code)
-	}
+	rr := webtest.Serve(srv.handleUI, httptest.NewRequest(http.MethodGet, "/sw.js", nil))
+	webtest.Status(t, rr, http.StatusOK)
 	body := rr.Body.String()
 	for _, snippet := range []string{
 		`term-llm-shell-` + version,
@@ -1365,13 +1262,9 @@ func TestUiAssetCacheReusesGzipAcrossRequests(t *testing.T) {
 		t.Fatal("expected non-empty compressed bytes")
 	}
 	zr, err := gzip.NewReader(bytes.NewReader(e1.Compressed))
-	if err != nil {
-		t.Fatalf("gzip.NewReader: %v", err)
-	}
+	must.NoErr(t, err, "gzip.NewReader")
 	got, err := io.ReadAll(zr)
-	if err != nil {
-		t.Fatalf("ReadAll: %v", err)
-	}
+	must.NoErr(t, err, "ReadAll")
 	_ = zr.Close()
 	if !bytes.Equal(got, data) {
 		t.Fatalf("decompressed bytes mismatch")
@@ -1390,11 +1283,9 @@ func TestWriteJSONGzip_CompressesLargeResponse(t *testing.T) {
 	req.Header.Set("Accept-Encoding", "br, gzip")
 	rr := httptest.NewRecorder()
 
-	writeJSONGzip(rr, req, http.StatusOK, payload)
+	wire.WriteJSONGzip(rr, req, http.StatusOK, payload)
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rr.Code)
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	if got := rr.Header().Get("Content-Encoding"); got != "gzip" {
 		t.Fatalf("content-encoding = %q, want gzip", got)
 	}
@@ -1402,20 +1293,12 @@ func TestWriteJSONGzip_CompressesLargeResponse(t *testing.T) {
 		t.Fatalf("vary = %q, want Accept-Encoding", got)
 	}
 	zr, err := gzip.NewReader(bytes.NewReader(rr.Body.Bytes()))
-	if err != nil {
-		t.Fatalf("gzip.NewReader: %v", err)
-	}
+	must.NoErr(t, err, "gzip.NewReader")
 	decompressed, err := io.ReadAll(zr)
-	if err != nil {
-		t.Fatalf("ReadAll gzip: %v", err)
-	}
-	if err := zr.Close(); err != nil {
-		t.Fatalf("Close gzip: %v", err)
-	}
+	must.NoErr(t, err, "ReadAll gzip")
+	must.NoErr(t, zr.Close(), "Close gzip")
 	var got map[string]string
-	if err := json.Unmarshal(decompressed, &got); err != nil {
-		t.Fatalf("decode decompressed JSON: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(decompressed, &got), "decode decompressed JSON")
 	if got["data"] != payload["data"] {
 		t.Fatalf("round trip mismatch")
 	}
@@ -1426,18 +1309,14 @@ func TestWriteJSONGzip_NoCompressionWithoutAcceptEncoding(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/v1/test", nil)
 	rr := httptest.NewRecorder()
 
-	writeJSONGzip(rr, req, http.StatusOK, payload)
+	wire.WriteJSONGzip(rr, req, http.StatusOK, payload)
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rr.Code)
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	if got := rr.Header().Get("Content-Encoding"); got != "" {
 		t.Fatalf("content-encoding = %q, want empty", got)
 	}
 	var got map[string]string
-	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
-		t.Fatalf("decode plain JSON: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &got), "decode plain JSON")
 	if got["data"] != payload["data"] {
 		t.Fatalf("round trip mismatch")
 	}
@@ -1449,21 +1328,17 @@ func TestWriteJSONGzip_SkipsCompressionForSmallPayload(t *testing.T) {
 	req.Header.Set("Accept-Encoding", "gzip")
 	rr := httptest.NewRecorder()
 
-	writeJSONGzip(rr, req, http.StatusOK, payload)
+	wire.WriteJSONGzip(rr, req, http.StatusOK, payload)
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rr.Code)
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	if got := rr.Header().Get("Content-Encoding"); got != "" {
 		t.Fatalf("content-encoding = %q, want empty", got)
 	}
-	if rr.Body.Len() > jsonGzipMinBytes {
+	if rr.Body.Len() > wire.JSONGzipMinBytes {
 		t.Fatalf("test payload is not small: %d", rr.Body.Len())
 	}
 	var got map[string]bool
-	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
-		t.Fatalf("decode plain JSON: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &got), "decode plain JSON")
 	if !got["ok"] {
 		t.Fatalf("round trip mismatch")
 	}
@@ -1486,9 +1361,7 @@ func TestServeServer_RenderIndexHTMLCached(t *testing.T) {
 
 func TestParseResponsesInput_String(t *testing.T) {
 	msgs, replaceHistory, err := parseResponsesInput(json.RawMessage(`"hello"`))
-	if err != nil {
-		t.Fatalf("parseResponsesInput failed: %v", err)
-	}
+	must.NoErr(t, err, "parseResponsesInput failed")
 	if replaceHistory {
 		t.Fatalf("replaceHistory = true, want false")
 	}
@@ -1508,9 +1381,7 @@ func TestParseResponsesInput_PreservesPerItemClientMessageIDs(t *testing.T) {
 		{"type":"message","role":"user","client_message_id":"msg-first","content":"first"},
 		{"type":"message","role":"user","client_message_id":"msg-second","content":"second"}
 	]`))
-	if err != nil {
-		t.Fatalf("parseResponsesInput: %v", err)
-	}
+	must.NoErr(t, err, "parseResponsesInput")
 	if !replaceHistory {
 		t.Fatal("ordinary multi-message input unexpectedly changed from replacement semantics")
 	}
@@ -1552,9 +1423,7 @@ func TestParseResponsesInput_DeveloperDoesNotSuppressServerSystemPrompt(t *testi
 		{"type":"message","role":"user","content":"hello"}
 	]`)
 	msgs, replaceHistory, err := parseResponsesInput(payload)
-	if err != nil {
-		t.Fatalf("parseResponsesInput failed: %v", err)
-	}
+	must.NoErr(t, err, "parseResponsesInput failed")
 	if !replaceHistory {
 		t.Fatalf("replaceHistory = false, want true")
 	}
@@ -1572,9 +1441,7 @@ func TestParseResponsesInput_DeveloperDoesNotSuppressServerSystemPrompt(t *testi
 		systemPrompt: "server system prompt",
 	}
 	_, err = rt.Run(context.Background(), true, replaceHistory, msgs, core.Request{})
-	if err != nil {
-		t.Fatalf("Run failed: %v", err)
-	}
+	must.NoErr(t, err, "Run failed")
 	if len(provider.Requests) != 1 {
 		t.Fatalf("request count = %d, want 1", len(provider.Requests))
 	}
@@ -1603,9 +1470,7 @@ func TestParseResponsesInput_ImageContent(t *testing.T) {
 		]}
 	]`)
 	msgs, _, err := parseResponsesInput(payload)
-	if err != nil {
-		t.Fatalf("parseResponsesInput failed: %v", err)
-	}
+	must.NoErr(t, err, "parseResponsesInput failed")
 	if len(msgs) != 1 {
 		t.Fatalf("len(msgs) = %d, want 1", len(msgs))
 	}
@@ -1633,16 +1498,12 @@ func TestParseResponsesInput_ImageContent(t *testing.T) {
 	}
 	uploadsDir := filepath.Join(dataHome, "term-llm", "uploads")
 	entries, err := os.ReadDir(uploadsDir)
-	if err != nil {
-		t.Fatalf("read uploads dir: %v", err)
-	}
+	must.NoErr(t, err, "read uploads dir")
 	if len(entries) != 1 {
 		t.Fatalf("uploads dir has %d files, want 1", len(entries))
 	}
 	got, err := os.ReadFile(msg.Parts[0].ImagePath)
-	if err != nil {
-		t.Fatalf("read saved image: %v", err)
-	}
+	must.NoErr(t, err, "read saved image")
 	if string(got) != "hello" {
 		t.Fatalf("saved image bytes = %q, want hello", got)
 	}
@@ -1667,9 +1528,7 @@ func TestParseResponsesInput_FileUploadSavesToDisk(t *testing.T) {
 		]}
 	]`)
 	msgs, _, err := parseResponsesInput(payload)
-	if err != nil {
-		t.Fatalf("parseResponsesInput failed: %v", err)
-	}
+	must.NoErr(t, err, "parseResponsesInput failed")
 	if len(msgs) != 1 {
 		t.Fatalf("len(msgs) = %d, want 1", len(msgs))
 	}
@@ -1699,16 +1558,12 @@ func TestParseResponsesInput_FileUploadSavesToDisk(t *testing.T) {
 	// Verify file was actually written to disk with correct content
 	uploadsDir := filepath.Join(dataHome, "term-llm", "uploads")
 	entries, err := os.ReadDir(uploadsDir)
-	if err != nil {
-		t.Fatalf("read uploads dir: %v", err)
-	}
+	must.NoErr(t, err, "read uploads dir")
 	if len(entries) != 1 {
 		t.Fatalf("uploads dir has %d files, want 1", len(entries))
 	}
 	got, err := os.ReadFile(filepath.Join(uploadsDir, entries[0].Name()))
-	if err != nil {
-		t.Fatalf("read uploaded file: %v", err)
-	}
+	must.NoErr(t, err, "read uploaded file")
 	if string(got) != "hello world" {
 		t.Fatalf("file content = %q, want %q", got, "hello world")
 	}
@@ -1734,9 +1589,7 @@ func TestParseResponsesInput_TextFileUploadEmbedsFallback(t *testing.T) {
 		]}
 	]`)
 	msgs, _, err := parseResponsesInput(payload)
-	if err != nil {
-		t.Fatalf("parseResponsesInput failed: %v", err)
-	}
+	must.NoErr(t, err, "parseResponsesInput failed")
 	if len(msgs) != 1 || len(msgs[0].Parts) != 1 {
 		t.Fatalf("messages = %#v, want one file part", msgs)
 	}
@@ -1774,31 +1627,13 @@ func TestParseResponsesInput_InvalidBase64ReturnsError(t *testing.T) {
 	}
 }
 
-func TestAbbreviatePath(t *testing.T) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skipf("no home dir: %v", err)
-	}
-	got := abbreviatePath(home + "/foo/bar.txt")
-	if got != "~/foo/bar.txt" {
-		t.Fatalf("abbreviatePath(%q) = %q, want %q", home+"/foo/bar.txt", got, "~/foo/bar.txt")
-	}
-	// Paths outside home are returned unchanged
-	got = abbreviatePath("/tmp/other.txt")
-	if got != "/tmp/other.txt" {
-		t.Fatalf("abbreviatePath(%q) = %q, want unchanged", "/tmp/other.txt", got)
-	}
-}
-
 func TestParseResponsesInput_FunctionCallOutputDoesNotReplaceHistory(t *testing.T) {
 	payload := json.RawMessage(`[
 		{"type":"function_call","call_id":"call_1","name":"read_file","arguments":"{\"path\":\"a.txt\"}"},
 		{"type":"function_call_output","call_id":"call_1","output":"content"}
 	]`)
 	msgs, replaceHistory, err := parseResponsesInput(payload)
-	if err != nil {
-		t.Fatalf("parseResponsesInput failed: %v", err)
-	}
+	must.NoErr(t, err, "parseResponsesInput failed")
 	if replaceHistory {
 		t.Fatalf("replaceHistory = true, want false")
 	}
@@ -1820,9 +1655,7 @@ func TestParseResponsesInput_FunctionCallHistoryWithUserReplacesHistory(t *testi
 		{"type":"message","role":"user","content":"what next?"}
 	]`)
 	msgs, replaceHistory, err := parseResponsesInput(payload)
-	if err != nil {
-		t.Fatalf("parseResponsesInput failed: %v", err)
-	}
+	must.NoErr(t, err, "parseResponsesInput failed")
 	if !replaceHistory {
 		t.Fatalf("replaceHistory = false, want true")
 	}
@@ -1857,9 +1690,7 @@ func TestParseChatMessages_ToolCallAndToolResult(t *testing.T) {
 			Content:    json.RawMessage(`"done"`),
 		},
 	})
-	if err != nil {
-		t.Fatalf("parseChatMessages failed: %v", err)
-	}
+	must.NoErr(t, err, "parseChatMessages failed")
 	if !replaceHistory {
 		t.Fatalf("replaceHistory = false, want true")
 	}
@@ -1883,9 +1714,7 @@ func TestPopulateMissingToolResultNames_UsesHistory(t *testing.T) {
 		ToolCallID: "call_1",
 		Content:    json.RawMessage(`"done"`),
 	}})
-	if err != nil {
-		t.Fatalf("parseChatMessages failed: %v", err)
-	}
+	must.NoErr(t, err, "parseChatMessages failed")
 	if replaceHistory {
 		t.Fatalf("replaceHistory = true, want false for tool-only follow-up")
 	}
@@ -2049,9 +1878,7 @@ func TestParseChatMessages_DeveloperDoesNotSuppressServerSystemPrompt(t *testing
 		{Role: "developer", Content: json.RawMessage(`"Be concise"`)},
 		{Role: "user", Content: json.RawMessage(`"hello"`)},
 	})
-	if err != nil {
-		t.Fatalf("parseChatMessages failed: %v", err)
-	}
+	must.NoErr(t, err, "parseChatMessages failed")
 	if !replaceHistory {
 		t.Fatalf("replaceHistory = false, want true")
 	}
@@ -2069,9 +1896,7 @@ func TestParseChatMessages_DeveloperDoesNotSuppressServerSystemPrompt(t *testing
 		systemPrompt: "server system prompt",
 	}
 	_, err = rt.Run(context.Background(), true, replaceHistory, msgs, core.Request{})
-	if err != nil {
-		t.Fatalf("Run failed: %v", err)
-	}
+	must.NoErr(t, err, "Run failed")
 	if len(provider.Requests) != 1 {
 		t.Fatalf("request count = %d, want 1", len(provider.Requests))
 	}
@@ -2099,9 +1924,7 @@ func TestParseChatMessages_UserImageContent(t *testing.T) {
 			{"type":"text","text":"describe this"}
 		]`),
 	}})
-	if err != nil {
-		t.Fatalf("parseChatMessages failed: %v", err)
-	}
+	must.NoErr(t, err, "parseChatMessages failed")
 	if replaceHistory {
 		t.Fatalf("replaceHistory = true, want false")
 	}
@@ -2135,9 +1958,7 @@ func TestParseChatMessages_AssistantImageContent(t *testing.T) {
 			{"type":"image_url","image_url":{"url":"data:image/png;base64,aGVsbG8="}}
 		]`),
 	}})
-	if err != nil {
-		t.Fatalf("parseChatMessages failed: %v", err)
-	}
+	must.NoErr(t, err, "parseChatMessages failed")
 	if !replaceHistory {
 		t.Fatalf("replaceHistory = false, want true")
 	}
@@ -2177,27 +1998,18 @@ func TestServeAuthMiddleware(t *testing.T) {
 	})
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{}`))
-	rr := httptest.NewRecorder()
-	h(rr, req)
-	if rr.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401", rr.Code)
-	}
+	rr := webtest.Serve(h, req)
+	webtest.Status(t, rr, http.StatusUnauthorized)
 
 	req = httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{}`))
 	req.Header.Set("Authorization", "Bearer secret")
-	rr = httptest.NewRecorder()
-	h(rr, req)
-	if rr.Code != http.StatusNoContent {
-		t.Fatalf("status = %d, want 204", rr.Code)
-	}
+	rr = webtest.Serve(h, req)
+	webtest.Status(t, rr, http.StatusNoContent)
 
 	req = httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{}`))
 	req.Header.Set("Authorization", "bearer secret")
-	rr = httptest.NewRecorder()
-	h(rr, req)
-	if rr.Code != http.StatusNoContent {
-		t.Fatalf("lowercase bearer: status = %d, want 204", rr.Code)
-	}
+	rr = webtest.Serve(h, req)
+	webtest.Status(t, rr, http.StatusNoContent, "lowercase bearer")
 }
 
 type serveSessionBlockingCleanupProvider struct {
@@ -2280,9 +2092,7 @@ func TestServeSessionManager_GetOrCreateSingleFactoryCall(t *testing.T) {
 		close(errs)
 
 		for err := range errs {
-			if err != nil {
-				t.Fatalf("GetOrCreate error: %v", err)
-			}
+			must.NoErr(t, err, "GetOrCreate error")
 		}
 
 		var first *serveRuntime
@@ -2523,9 +2333,7 @@ func TestServeSessionManager_GetOrCreateSkipsEvictingActiveRunAtCapacity(t *test
 	manager.mu.Unlock()
 
 	created, err := manager.GetOrCreate(context.Background(), "new")
-	if err != nil {
-		t.Fatalf("GetOrCreate error: %v", err)
-	}
+	must.NoErr(t, err, "GetOrCreate error")
 	if created == nil {
 		t.Fatal("expected created runtime")
 	}
@@ -2599,9 +2407,7 @@ func TestServeSessionManager_GetOrCreateBoundsCapacityCleanup(t *testing.T) {
 	}
 	select {
 	case got := <-resultCh:
-		if got.err != nil {
-			t.Fatalf("GetOrCreate error: %v", got.err)
-		}
+		must.NoErr(t, got.err, "GetOrCreate error")
 		if got.rt != created {
 			t.Fatalf("GetOrCreate runtime = %p, want %p", got.rt, created)
 		}
@@ -2636,9 +2442,7 @@ func TestServeSessionManager_GetOrCreateAdmitsWhenAllCachedSessionsAreBusy(t *te
 	manager.mu.Unlock()
 
 	created, err := manager.GetOrCreate(context.Background(), "new")
-	if err != nil {
-		t.Fatalf("GetOrCreate: %v", err)
-	}
+	must.NoErr(t, err, "GetOrCreate")
 	if created == nil {
 		t.Fatal("expected new runtime to be admitted")
 	}
@@ -2694,9 +2498,7 @@ func TestServeSessionManager_GetOrCreateWithAdmitsWhenAllCachedSessionsAreBusy(t
 		rt.Touch()
 		return rt, nil
 	})
-	if err != nil {
-		t.Fatalf("GetOrCreateWith: %v", err)
-	}
+	must.NoErr(t, err, "GetOrCreateWith")
 	if created == nil {
 		t.Fatal("expected new runtime to be admitted")
 	}
@@ -2814,9 +2616,7 @@ func TestServeSessionManager_BeginSwapInstallsCandidateAndReturnsPrevious(t *tes
 	gotCandidate, gotPrevious, commit, rollback, err := manager.BeginSwap(context.Background(), "swap", func(ctx context.Context) (*serveRuntime, error) {
 		return candidate, nil
 	})
-	if err != nil {
-		t.Fatalf("BeginSwap error: %v", err)
-	}
+	must.NoErr(t, err, "BeginSwap error")
 	defer rollback()
 	if gotCandidate != candidate {
 		t.Fatalf("candidate = %p, want %p", gotCandidate, candidate)
@@ -2844,9 +2644,7 @@ func TestServeSessionManager_BeginSwapRollbackRestoresPreviousAndClosesCandidate
 	_, _, _, rollback, err := manager.BeginSwap(context.Background(), "swap", func(ctx context.Context) (*serveRuntime, error) {
 		return candidate, nil
 	})
-	if err != nil {
-		t.Fatalf("BeginSwap error: %v", err)
-	}
+	must.NoErr(t, err, "BeginSwap error")
 	rollback()
 	current, ok := manager.Get("swap")
 	if !ok || current != previous {
@@ -2871,9 +2669,7 @@ func TestServeSessionManager_BeginSwapCommitKeepsCandidateAndClosesPrevious(t *t
 	_, _, commit, _, err := manager.BeginSwap(context.Background(), "swap", func(ctx context.Context) (*serveRuntime, error) {
 		return candidate, nil
 	})
-	if err != nil {
-		t.Fatalf("BeginSwap error: %v", err)
-	}
+	must.NoErr(t, err, "BeginSwap error")
 	commit()
 	current, ok := manager.Get("swap")
 	if !ok || current != candidate {
@@ -2928,9 +2724,7 @@ func TestRequireJSONContentType(t *testing.T) {
 
 	req = httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{}`))
 	req.Header.Set("Content-Type", "application/json; charset=utf-8")
-	if err := requireJSONContentType(req); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, requireJSONContentType(req))
 }
 
 func TestNewServeEngineWithTools_ConfiguresToolManagerAndSpawnWiring(t *testing.T) {
@@ -2953,9 +2747,7 @@ func TestNewServeEngineWithTools_ConfiguresToolManagerAndSpawnWiring(t *testing.
 	}
 
 	engine, toolMgr, err := newServeEngineWithTools(cfg, settings, provider, "mock", "mock-model", true, false, wireSpawn, nil)
-	if err != nil {
-		t.Fatalf("newServeEngineWithTools failed: %v", err)
-	}
+	must.NoErr(t, err, "newServeEngineWithTools failed")
 	if engine == nil {
 		t.Fatalf("engine = nil")
 	}
@@ -2988,9 +2780,7 @@ func TestNewServeEngineWithTools_SkipsToolManagerWhenToolsDisabled(t *testing.T)
 	}
 
 	engine, toolMgr, err := newServeEngineWithTools(cfg, settings, provider, "mock", "mock-model", false, false, wireSpawn, nil)
-	if err != nil {
-		t.Fatalf("newServeEngineWithTools failed: %v", err)
-	}
+	must.NoErr(t, err, "newServeEngineWithTools failed")
 	if engine == nil {
 		t.Fatalf("engine = nil")
 	}
@@ -3010,9 +2800,7 @@ func TestNewServeEngineWithTools_ConfiguresContextManagement(t *testing.T) {
 	provider := mockprovider.NewMockProvider("mock")
 
 	engine, _, err := newServeEngineWithTools(cfg, SessionSettings{}, provider, "mock", "serve-test-model", false, false, nil, nil)
-	if err != nil {
-		t.Fatalf("newServeEngineWithTools failed: %v", err)
-	}
+	must.NoErr(t, err, "newServeEngineWithTools failed")
 	if got := engine.InputLimit(); got != 1234 {
 		t.Fatalf("engine.InputLimit() = %d, want 1234", got)
 	}
@@ -3034,9 +2822,7 @@ func TestNewServeEngineWithTools_TracksContextWhenAutoCompactDisabled(t *testing
 	provider := mockprovider.NewMockProvider("mock")
 
 	engine, _, err := newServeEngineWithTools(cfg, SessionSettings{}, provider, "mock", "serve-test-model", false, false, nil, nil)
-	if err != nil {
-		t.Fatalf("newServeEngineWithTools failed: %v", err)
-	}
+	must.NoErr(t, err, "newServeEngineWithTools failed")
 	if got := engine.InputLimit(); got != 1234 {
 		t.Fatalf("engine.InputLimit() = %d, want 1234", got)
 	}
@@ -3069,13 +2855,10 @@ func TestServeRuntimeRun_ReconfiguresContextManagementForRequestModel(t *testing
 	}
 	rt.Touch()
 
-	_, err := rt.Run(context.Background(), false, false, []core.Message{core.UserText("hello")}, core.Request{
+	must.NoErr(t, must.ErrOf(rt.Run(context.Background(), false, false, []core.Message{core.UserText("hello")}, core.Request{
 		SessionID: "request-model-override",
 		Model:     "override-model",
-	})
-	if err != nil {
-		t.Fatalf("Run failed: %v", err)
-	}
+	})), "Run failed")
 	if got := engine.InputLimit(); got != 2000 {
 		t.Fatalf("engine.InputLimit() = %d, want 2000 after request model override", got)
 	}
@@ -3103,11 +2886,7 @@ func (t *blockingModelSwitchTool) Execute(ctx context.Context, _ json.RawMessage
 func (t *blockingModelSwitchTool) Preview(_ json.RawMessage) string { return "" }
 
 func TestServeRuntimePersistsModelSwitchAtProviderTurnBoundary(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	provider := mockprovider.NewMockProvider("mock").
 		WithCapabilities(core.Capabilities{ToolCalls: true}).
@@ -3141,17 +2920,13 @@ func TestServeRuntimePersistsModelSwitchAtProviderTurnBoundary(t *testing.T) {
 	close(blocking.release)
 	select {
 	case runErr := <-done:
-		if runErr != nil {
-			t.Fatal(runErr)
-		}
+		must.NoErr(t, runErr)
 	case <-time.After(10 * time.Second):
 		t.Fatal("timed out waiting for switched run")
 	}
 
 	messages, err := store.GetMessages(context.Background(), "model-switch-boundary", 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	markerIndex := -1
 	markerCount := 0
 	beforeIndex := -1
@@ -3262,9 +3037,7 @@ func TestAppendResponsePassthroughTools_AddsClientToolsWithoutDuplicatingServerT
 func TestServeRuntimeRun_PersistsToolCallMessages(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "sessions.db")
 	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore failed: %v", err)
-	}
+	must.NoErr(t, err, "NewStore failed")
 	defer store.Close()
 
 	// Script: turn 1 = tool call, turn 2 = final text after tool result
@@ -3292,15 +3065,11 @@ func TestServeRuntimeRun_PersistsToolCallMessages(t *testing.T) {
 	_, err = rt.Run(context.Background(), true, false, []core.Message{
 		core.UserText("call the echo tool"),
 	}, req)
-	if err != nil {
-		t.Fatalf("Run failed: %v", err)
-	}
+	must.NoErr(t, err, "Run failed")
 
 	// Fetch persisted messages
 	msgs, err := store.GetMessages(context.Background(), "toolcall-persist-test", 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages failed: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages failed")
 
 	// Expect: user, assistant(tool_call), tool(result), assistant(text)
 	var hasToolCall bool
@@ -3326,9 +3095,7 @@ func TestServeRuntimeRun_PersistsToolCallMessages(t *testing.T) {
 func TestServeRuntimeRun_PersistsSessionAndMessages(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "sessions.db")
 	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore failed: %v", err)
-	}
+	must.NoErr(t, err, "NewStore failed")
 	defer store.Close()
 
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("hello from serve")
@@ -3352,14 +3119,10 @@ func TestServeRuntimeRun_PersistsSessionAndMessages(t *testing.T) {
 	_, err = rt.Run(context.Background(), true, false, []core.Message{
 		core.UserText("test persistence"),
 	}, req)
-	if err != nil {
-		t.Fatalf("Run failed: %v", err)
-	}
+	must.NoErr(t, err, "Run failed")
 
 	sess, err := store.Get(context.Background(), "serve-session-1")
-	if err != nil {
-		t.Fatalf("Get session failed: %v", err)
-	}
+	must.NoErr(t, err, "Get session failed")
 	if sess == nil {
 		t.Fatalf("session was not persisted")
 	}
@@ -3368,9 +3131,7 @@ func TestServeRuntimeRun_PersistsSessionAndMessages(t *testing.T) {
 	}
 
 	msgs, err := store.GetMessages(context.Background(), "serve-session-1", 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages failed: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages failed")
 	if len(msgs) < 2 {
 		t.Fatalf("message count = %d, want >= 2", len(msgs))
 	}
@@ -3417,9 +3178,7 @@ func TestInterruptMessageSerializesPersistenceWithCancellation(t *testing.T) {
 	case <-time.After(20 * time.Millisecond):
 	}
 	close(allowPersist)
-	if err := <-interruptDone; err != nil {
-		t.Fatalf("InterruptMessage: %v", err)
-	}
+	must.NoErr(t, <-interruptDone, "InterruptMessage")
 	if ok := <-cancelled; !ok {
 		t.Fatal("serialized cancellation did not remove the queued steering")
 	}
@@ -3429,15 +3188,9 @@ func TestInterruptMessageSerializesPersistenceWithCancellation(t *testing.T) {
 }
 
 func TestInterruptMessagePersistsPendingUntilDurableCommit(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	const sessionID = "sess-durable-steering"
-	if err := store.Create(context.Background(), &session.Session{ID: sessionID, Provider: "mock", Model: "mock"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), &session.Session{ID: sessionID, Provider: "mock", Model: "mock"}))
 
 	rt := &serveRuntime{engine: engine.NewEngine(mockprovider.NewMockProvider("engine"), nil), store: store}
 	state := &runtimeInterruptState{cancel: func() {}, done: make(chan struct{})}
@@ -3485,9 +3238,7 @@ func TestInterruptMessagePersistsPendingUntilDurableCommit(t *testing.T) {
 		t.Fatalf("queue abandoned steering: %v", err)
 	}
 	cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), time.Second)
-	if err := rt.parkPendingSteering(cleanupCtx, sessionID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rt.parkPendingSteering(cleanupCtx, sessionID))
 	cleanupCancel()
 	entries, err = pendingStore.ListPendingSteering(context.Background(), sessionID)
 	if err != nil || len(entries) != 0 {
@@ -3496,17 +3247,13 @@ func TestInterruptMessagePersistsPendingUntilDurableCommit(t *testing.T) {
 
 	detached := core.UserText("cancel from another tab")
 	detached.ClientMessageID = "web-detached-3"
-	if err := pendingStore.SavePendingSteering(context.Background(), session.PendingSteering{
+	must.NoErr(t, pendingStore.SavePendingSteering(context.Background(), session.PendingSteering{
 		SessionID: sessionID, ID: detached.ClientMessageID, Message: detached, DisplayText: core.MessageText(detached),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	req = httptest.NewRequest(http.MethodDelete, "/v1/sessions/"+sessionID+"/steering/"+detached.ClientMessageID, nil)
 	rr = httptest.NewRecorder()
 	srv.handleSessionSteeringCancel(rr, req, sessionID, detached.ClientMessageID)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("detached cancel status/body=%d %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK, "detached cancel")
 	entries, err = pendingStore.ListPendingSteering(context.Background(), sessionID)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("pending entries after detached cancel=%#v err=%v", entries, err)
@@ -3515,11 +3262,9 @@ func TestInterruptMessagePersistsPendingUntilDurableCommit(t *testing.T) {
 	rt.clearActiveInterrupt(state)
 	idle := core.UserText("cancel from loaded idle runtime")
 	idle.ClientMessageID = "web-idle-4"
-	if err := pendingStore.SavePendingSteering(context.Background(), session.PendingSteering{
+	must.NoErr(t, pendingStore.SavePendingSteering(context.Background(), session.PendingSteering{
 		SessionID: sessionID, ID: idle.ClientMessageID, Message: idle, DisplayText: core.MessageText(idle),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	manager := newServeSessionManager(time.Minute, 10, nil)
 	defer manager.Close()
 	putTestSession(manager, sessionID, rt)
@@ -3527,20 +3272,14 @@ func TestInterruptMessagePersistsPendingUntilDurableCommit(t *testing.T) {
 	req = httptest.NewRequest(http.MethodDelete, "/v1/sessions/"+sessionID+"/steering/"+idle.ClientMessageID, nil)
 	rr = httptest.NewRecorder()
 	idleServer.handleSessionSteeringCancel(rr, req, sessionID, idle.ClientMessageID)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("idle runtime cancel status/body=%d %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK, "idle runtime cancel")
 
 	filtered := core.UserText("already committed")
 	filtered.ClientMessageID = "web-filtered-4"
-	if err := pendingStore.SavePendingSteering(context.Background(), session.PendingSteering{
+	must.NoErr(t, pendingStore.SavePendingSteering(context.Background(), session.PendingSteering{
 		SessionID: sessionID, ID: filtered.ClientMessageID, Message: filtered, DisplayText: core.MessageText(filtered),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AddMessage(context.Background(), sessionID, session.NewMessage(sessionID, filtered, -1)); err != nil {
-		t.Fatal(err)
-	}
+	}))
+	must.NoErr(t, store.AddMessage(context.Background(), sessionID, session.NewMessage(sessionID, filtered, -1)))
 	entries, err = pendingStore.ListPendingSteering(context.Background(), sessionID)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("committed client id was still listed as pending: entries=%#v err=%v", entries, err)
@@ -3548,11 +3287,9 @@ func TestInterruptMessagePersistsPendingUntilDurableCommit(t *testing.T) {
 
 	restored := core.UserText("restore failed follow-up")
 	restored.ClientMessageID = "web-claimed-5"
-	if err := pendingStore.SavePendingSteering(context.Background(), session.PendingSteering{
+	must.NoErr(t, pendingStore.SavePendingSteering(context.Background(), session.PendingSteering{
 		SessionID: sessionID, ID: restored.ClientMessageID, Message: restored, DisplayText: core.MessageText(restored),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	rt.engine.QueueSteering(engine.QueuedSteering{ID: restored.ClientMessageID, Message: restored})
 	if claim := rt.engine.ClaimSteeringEntry(restored.ClientMessageID); claim != engine.SteeringClaimed {
 		t.Fatalf("claim status=%q", claim)
@@ -3578,10 +3315,7 @@ func TestHandleSessionInterrupt_DeduplicatesRetriedImageSteering(t *testing.T) {
 	srv := &serveServer{sessionMgr: mgr}
 	body := `{"message":"please inspect this image","steering_id":"web-1","content":[{"type":"input_image","image_url":"data:image/png;base64,aGVsbG8=","filename":"img.png"}]}`
 	for i := 0; i < 2; i++ {
-		req := httptest.NewRequest(http.MethodPost, "/v1/sessions/sess-merge/interrupt", strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		rr := httptest.NewRecorder()
-		srv.handleSessionByID(rr, req)
+		rr := webtest.Serve(srv.handleSessionByID, webtest.JSON(http.MethodPost, "/v1/sessions/sess-merge/interrupt", body))
 		if rr.Code != http.StatusOK {
 			t.Fatalf("request %d status = %d, want 200; body=%s", i+1, rr.Code, rr.Body.String())
 		}
@@ -3596,22 +3330,14 @@ func TestHandleSessionInterrupt_DeduplicatesRetriedImageSteering(t *testing.T) {
 	}
 
 	mismatch := `{"message":"different message","steering_id":"web-1"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/sess-merge/interrupt", strings.NewReader(mismatch))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusConflict {
-		t.Fatalf("mismatched idempotency payload status = %d, want 409; body=%s", rr.Code, rr.Body.String())
-	}
+	req := webtest.JSON(http.MethodPost, "/v1/sessions/sess-merge/interrupt", mismatch)
+	rr := webtest.Serve(srv.handleSessionByID, req)
+	webtest.Status(t, rr, http.StatusConflict, "mismatched idempotency payload")
 
 	deliveryMismatch := `{"message":"please inspect this image","steering_id":"web-1","delivery":"steer","content":[{"type":"input_image","image_url":"data:image/png;base64,aGVsbG8=","filename":"img.png"}]}`
-	req = httptest.NewRequest(http.MethodPost, "/v1/sessions/sess-merge/interrupt", strings.NewReader(deliveryMismatch))
-	req.Header.Set("Content-Type", "application/json")
-	rr = httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusConflict {
-		t.Fatalf("mismatched idempotency delivery status = %d, want 409; body=%s", rr.Code, rr.Body.String())
-	}
+	req = webtest.JSON(http.MethodPost, "/v1/sessions/sess-merge/interrupt", deliveryMismatch)
+	rr = webtest.Serve(srv.handleSessionByID, req)
+	webtest.Status(t, rr, http.StatusConflict, "mismatched idempotency delivery")
 
 	parts := entries[0].Message.Parts
 	if len(parts) != 2 || parts[0].Type != core.PartImage || parts[1].Type != core.PartText || parts[1].Text != "please inspect this image" {
@@ -3648,14 +3374,9 @@ func TestHandleSessionInterrupt_DeliveryDispatch(t *testing.T) {
 
 			srv := &serveServer{sessionMgr: mgr}
 			body := fmt.Sprintf(`{"message":"/stop","steering_id":"delivery-1"%s}`, tt.delivery)
-			req := httptest.NewRequest(http.MethodPost, "/v1/sessions/sess-delivery/interrupt", strings.NewReader(body))
-			req.Header.Set("Content-Type", "application/json")
-			rr := httptest.NewRecorder()
-			srv.handleSessionByID(rr, req)
+			rr := webtest.Serve(srv.handleSessionByID, webtest.JSON(http.MethodPost, "/v1/sessions/sess-delivery/interrupt", body))
 
-			if rr.Code != tt.wantStatus {
-				t.Fatalf("status = %d, want %d; body=%s", rr.Code, tt.wantStatus, rr.Body.String())
-			}
+			webtest.Status(t, rr, tt.wantStatus)
 			if tt.wantAction != "" && !strings.Contains(rr.Body.String(), `"action":"`+tt.wantAction+`"`) {
 				t.Fatalf("body = %s, want action %q", rr.Body.String(), tt.wantAction)
 			}
@@ -3672,8 +3393,7 @@ func TestHandleSessionInterrupt_DeliveryDispatch(t *testing.T) {
 func TestHandleSessionInterrupt_ValidatesDeliveryBeforeContentIO(t *testing.T) {
 	srv := &serveServer{}
 	body := `{"delivery":"rush","steering_id":"delivery-early","content":[{"type":"input_file","filename":"bad.pdf","file_data":"%%%"}]}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/sess-delivery/interrupt", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/sessions/sess-delivery/interrupt", body)
 	rr := httptest.NewRecorder()
 
 	srv.handleSessionInterrupt(rr, req, "sess-delivery")
@@ -3713,9 +3433,7 @@ func TestInterruptMessage_DeliveryControlsFastClassifier(t *testing.T) {
 				fastProvider,
 				tt.delivery,
 			)
-			if err != nil {
-				t.Fatalf("InterruptMessage: %v", err)
-			}
+			must.NoErr(t, err, "InterruptMessage")
 			if replayed {
 				t.Fatal("first dispatch unexpectedly replayed")
 			}

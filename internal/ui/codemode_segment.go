@@ -45,19 +45,6 @@ func isCodeModeTool(name string) bool {
 	return name == tools.CodeExecToolName || name == tools.CodeWaitToolName || name == tools.CodeCancelToolName
 }
 
-// ParseCodeModeReceipt parses only Content of the three script lifecycle tools.
-// Parts supply ordered observed output, never an alternate source of metadata.
-// Malformed, legacy, and unrelated results return nil. Only the final text part
-// exactly matching Content (optionally prefixed by the transport newline) is
-// excluded; identical JSON deliberately emitted earlier remains visible output.
-func ParseCodeModeReceipt(name, content string, parts []core.ToolContentPart) *CodeModeReceipt {
-	r := parseCodeModeReceipt(name, content)
-	if r != nil {
-		codeModeCollectOutput(r, codeModeObservedParts(content, parts))
-	}
-	return r
-}
-
 func parseCodeModeReceipt(name, content string) *CodeModeReceipt {
 	if !isCodeModeTool(name) || len(content) > codeModeEnvelopeBytes {
 		return nil

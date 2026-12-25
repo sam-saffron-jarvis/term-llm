@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestStripRequestHeadersYAML(t *testing.T) {
@@ -45,21 +47,15 @@ func TestStripRequestHeadersYAML(t *testing.T) {
 func TestStripRequestHeadersFileLifecycle(t *testing.T) {
 	s := testService(t)
 	opts := s.opts
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 	dir := t.TempDir()
 	opts.ConfigFile = filepath.Join(dir, "proxy.yaml")
 	bootstrap := filepath.Join(dir, "account.json")
-	if err := os.WriteFile(bootstrap, []byte(`{"mode":"shared_vault"}`), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(bootstrap, []byte(`{"mode":"shared_vault"}`), 0600))
 	refs := fmt.Sprintf("accounts:\n  fixture:\n    kind: claude-bin\n    file: %q\n", bootstrap)
 	writeConfig := func(content string) {
 		t.Helper()
-		if err := os.WriteFile(opts.ConfigFile, []byte(content), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(opts.ConfigFile, []byte(content), 0600))
 	}
 	const invalid = "routes: []\nstrip_request_headers: ['V*']\n"
 	writeConfig(invalid + refs)
@@ -72,9 +68,7 @@ func TestStripRequestHeadersFileLifecycle(t *testing.T) {
 
 	writeConfig("routes: []\nstrip_request_headers: [X-Edge]\n")
 	fileService, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer fileService.Close()
 	assertAccounts := func(want int) {
 		t.Helper()

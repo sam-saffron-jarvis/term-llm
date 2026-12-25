@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	. "github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,9 +19,7 @@ func TestDebugLogger_LogRequest(t *testing.T) {
 	sessionID := "test-session"
 
 	logger, err := NewLogger(tmpDir, sessionID)
-	if err != nil {
-		t.Fatalf("failed to create debug logger: %v", err)
-	}
+	must.NoErr(t, err, "failed to create debug logger")
 	defer logger.Close()
 
 	// Log a request
@@ -37,16 +36,12 @@ func TestDebugLogger_LogRequest(t *testing.T) {
 	logger.LogRequest("test-provider", "test-model", req)
 
 	// Close to flush
-	if err := logger.Close(); err != nil {
-		t.Fatalf("failed to close logger: %v", err)
-	}
+	must.NoErr(t, logger.Close(), "failed to close logger")
 
 	// Read the log file
 	logFile := filepath.Join(tmpDir, sessionID+".jsonl")
 	file, err := os.Open(logFile)
-	if err != nil {
-		t.Fatalf("failed to open log file: %v", err)
-	}
+	must.NoErr(t, err, "failed to open log file")
 	defer file.Close()
 
 	scanner := bufio.NewScanner(file)
@@ -55,9 +50,7 @@ func TestDebugLogger_LogRequest(t *testing.T) {
 	}
 
 	var entry map[string]any
-	if err := json.Unmarshal(scanner.Bytes(), &entry); err != nil {
-		t.Fatalf("failed to parse log entry: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(scanner.Bytes(), &entry), "failed to parse log entry")
 
 	// Verify entry structure
 	if entry["type"] != "request" {
@@ -87,22 +80,14 @@ func TestDebugLogger_LogRequest(t *testing.T) {
 func TestDebugLogger_LogSessionStartIncludesBuildIdentity(t *testing.T) {
 	tmpDir := t.TempDir()
 	logger, err := NewLogger(tmpDir, "build-session")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	logger.LogSessionStart("term-llm", []string{"serve", "web"}, "/tmp/project")
-	if err := logger.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, logger.Close())
 
 	raw, err := os.ReadFile(filepath.Join(tmpDir, "build-session.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var entry map[string]any
-	if err := json.Unmarshal(raw, &entry); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &entry))
 	build, ok := entry["build"].(map[string]any)
 	if !ok || build["executable"] == "" || build["executable_mtime"] == "" || build["executable_size"] == nil {
 		t.Fatalf("build identity = %#v, want executable metadata", entry["build"])
@@ -114,9 +99,7 @@ func TestDebugLogger_LogEvent(t *testing.T) {
 	sessionID := "test-event-session"
 
 	logger, err := NewLogger(tmpDir, sessionID)
-	if err != nil {
-		t.Fatalf("failed to create debug logger: %v", err)
-	}
+	must.NoErr(t, err, "failed to create debug logger")
 	defer logger.Close()
 
 	// Log various events
@@ -139,25 +122,19 @@ func TestDebugLogger_LogEvent(t *testing.T) {
 	}
 
 	// Close to flush
-	if err := logger.Close(); err != nil {
-		t.Fatalf("failed to close logger: %v", err)
-	}
+	must.NoErr(t, logger.Close(), "failed to close logger")
 
 	// Read and count entries
 	logFile := filepath.Join(tmpDir, sessionID+".jsonl")
 	file, err := os.Open(logFile)
-	if err != nil {
-		t.Fatalf("failed to open log file: %v", err)
-	}
+	must.NoErr(t, err, "failed to open log file")
 	defer file.Close()
 
 	scanner := bufio.NewScanner(file)
 	count := 0
 	for scanner.Scan() {
 		var entry map[string]any
-		if err := json.Unmarshal(scanner.Bytes(), &entry); err != nil {
-			t.Fatalf("failed to parse log entry: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal(scanner.Bytes(), &entry), "failed to parse log entry")
 		if entry["type"] != "event" {
 			t.Errorf("expected type=event, got %v", entry["type"])
 		}
@@ -196,21 +173,15 @@ func TestDebugLogger_LogEventIncludesErrorDebugFields(t *testing.T) {
 	sessionID := "test-error-debug-fields"
 
 	logger, err := NewLogger(tmpDir, sessionID)
-	if err != nil {
-		t.Fatalf("failed to create debug logger: %v", err)
-	}
+	must.NoErr(t, err, "failed to create debug logger")
 	defer logger.Close()
 
 	logger.LogEvent(Event{Type: EventError, Err: debugFieldsTestError{err: errors.New("boom")}})
-	if err := logger.Close(); err != nil {
-		t.Fatalf("failed to close logger: %v", err)
-	}
+	must.NoErr(t, logger.Close(), "failed to close logger")
 
 	logFile := filepath.Join(tmpDir, sessionID+".jsonl")
 	file, err := os.Open(logFile)
-	if err != nil {
-		t.Fatalf("failed to open log file: %v", err)
-	}
+	must.NoErr(t, err, "failed to open log file")
 	defer file.Close()
 
 	scanner := bufio.NewScanner(file)
@@ -218,9 +189,7 @@ func TestDebugLogger_LogEventIncludesErrorDebugFields(t *testing.T) {
 		t.Fatal("expected at least one line in log file")
 	}
 	var entry map[string]any
-	if err := json.Unmarshal(scanner.Bytes(), &entry); err != nil {
-		t.Fatalf("failed to parse log entry: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(scanner.Bytes(), &entry), "failed to parse log entry")
 	data, ok := entry["data"].(map[string]any)
 	if !ok {
 		t.Fatalf("expected event data object, got %#v", entry["data"])
@@ -265,9 +234,7 @@ func TestDebugLogger_CloseIdempotent(t *testing.T) {
 	sessionID := "test-idempotent"
 
 	logger, err := NewLogger(tmpDir, sessionID)
-	if err != nil {
-		t.Fatalf("failed to create debug logger: %v", err)
-	}
+	must.NoErr(t, err, "failed to create debug logger")
 
 	// Log something
 	logger.LogEvent(Event{Type: EventTextDelta, Text: "test"})
@@ -292,9 +259,7 @@ func TestDebugLogger_LogRequestIncludesSessionAndReasoningReplay(t *testing.T) {
 	sessionID := "test-request-reasoning"
 
 	logger, err := NewLogger(tmpDir, sessionID)
-	if err != nil {
-		t.Fatalf("failed to create debug logger: %v", err)
-	}
+	must.NoErr(t, err, "failed to create debug logger")
 	defer logger.Close()
 
 	req := Request{
@@ -316,15 +281,11 @@ func TestDebugLogger_LogRequestIncludesSessionAndReasoningReplay(t *testing.T) {
 	}
 
 	logger.LogRequest("test-provider", "test-model", req)
-	if err := logger.Close(); err != nil {
-		t.Fatalf("failed to close logger: %v", err)
-	}
+	must.NoErr(t, logger.Close(), "failed to close logger")
 
 	logFile := filepath.Join(tmpDir, sessionID+".jsonl")
 	file, err := os.Open(logFile)
-	if err != nil {
-		t.Fatalf("failed to open log file: %v", err)
-	}
+	must.NoErr(t, err, "failed to open log file")
 	defer file.Close()
 
 	scanner := bufio.NewScanner(file)
@@ -333,9 +294,7 @@ func TestDebugLogger_LogRequestIncludesSessionAndReasoningReplay(t *testing.T) {
 	}
 
 	var entry map[string]any
-	if err := json.Unmarshal(scanner.Bytes(), &entry); err != nil {
-		t.Fatalf("failed to parse log entry: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(scanner.Bytes(), &entry), "failed to parse log entry")
 
 	reqData, ok := entry["request"].(map[string]any)
 	if !ok {
@@ -374,9 +333,7 @@ func TestDebugLogger_LogReasoningDeltaEventData(t *testing.T) {
 	sessionID := "test-reasoning-event"
 
 	logger, err := NewLogger(tmpDir, sessionID)
-	if err != nil {
-		t.Fatalf("failed to create debug logger: %v", err)
-	}
+	must.NoErr(t, err, "failed to create debug logger")
 	defer logger.Close()
 
 	logger.LogEvent(Event{
@@ -386,15 +343,11 @@ func TestDebugLogger_LogReasoningDeltaEventData(t *testing.T) {
 		ReasoningEncryptedContent: "enc_evt_1",
 	})
 	logger.LogEvent(Event{Type: EventDone})
-	if err := logger.Close(); err != nil {
-		t.Fatalf("failed to close logger: %v", err)
-	}
+	must.NoErr(t, logger.Close(), "failed to close logger")
 
 	logFile := filepath.Join(tmpDir, sessionID+".jsonl")
 	file, err := os.Open(logFile)
-	if err != nil {
-		t.Fatalf("failed to open log file: %v", err)
-	}
+	must.NoErr(t, err, "failed to open log file")
 	defer file.Close()
 
 	scanner := bufio.NewScanner(file)
@@ -403,9 +356,7 @@ func TestDebugLogger_LogReasoningDeltaEventData(t *testing.T) {
 	}
 
 	var entry map[string]any
-	if err := json.Unmarshal(scanner.Bytes(), &entry); err != nil {
-		t.Fatalf("failed to parse first log entry: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(scanner.Bytes(), &entry), "failed to parse first log entry")
 
 	if entry["event_type"] != "reasoning_delta" {
 		t.Fatalf("expected first event_type reasoning_delta, got %#v", entry["event_type"])
@@ -428,9 +379,7 @@ func TestDebugLogger_LogReasoningDeltaEventData(t *testing.T) {
 func TestDebugLogger_RequestToolResultUsesCanonicalText(t *testing.T) {
 	dir := t.TempDir()
 	logger, err := NewLogger(dir, "script")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	const receipt = `{"cell_id":"cell-1","status":"completed"}`
 	req := Request{Messages: []Message{
 		ToolResultMessageFromOutput("call-1", "spawn_script", ToolOutput{
@@ -447,14 +396,10 @@ func TestDebugLogger_RequestToolResultUsesCanonicalText(t *testing.T) {
 	}}
 	logger.LogRequest("provider", "model", req)
 	logger.LogTurnRequest(1, "provider", "model", req)
-	if err := logger.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, logger.Close())
 
 	raw, err := os.ReadFile(filepath.Join(dir, "script.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, forbidden := range []string{"/private/", "aW1hZ2UtYnl0ZXM=", `"content_parts"`, `"media"`, `"images"`} {
 		if strings.Contains(string(raw), forbidden) {
 			t.Errorf("request log includes %q", forbidden)
@@ -468,9 +413,7 @@ func TestDebugLogger_RequestToolResultUsesCanonicalText(t *testing.T) {
 				Messages []struct{ Content []debugPart }
 			}
 		}
-		if err := decoder.Decode(&entry); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, decoder.Decode(&entry))
 		if entry.Type != kind || len(entry.Request.Messages) != 1 || len(entry.Request.Messages[0].Content) != 1 {
 			t.Fatalf("unexpected %s log entry: %+v", kind, entry)
 		}

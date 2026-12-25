@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/procutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestQueuedDisableStopRespectsEnable(t *testing.T) {
@@ -35,7 +37,7 @@ func TestQueuedDisableStopRespectsEnable(t *testing.T) {
 				e.state, e.owned, e.procDone = stateRunning, owned, done
 
 				// Hold the lifecycle lock until both preferences have committed.
-				err := func() error {
+				must.NoErr(t, func() error {
 					e.startMu.Lock()
 					defer e.startMu.Unlock()
 					if source == "reload" {
@@ -61,10 +63,7 @@ func TestQueuedDisableStopRespectsEnable(t *testing.T) {
 						}
 					}
 					return m.SetDisabled("alpha", false)
-				}()
-				if err != nil {
-					t.Fatal(err)
-				}
+				}())
 				synctest.Wait()
 				if state := widgetState(t, m, "alpha"); state != "running" || e.owned != owned {
 					t.Fatalf("stale %s disable stopped the enabled widget: %s", source, state)
@@ -96,9 +95,7 @@ func TestDisableStopErrorPreservesPreferenceAndDiagnostic(t *testing.T) {
 		if s := m.Status()[0]; s.State != "disabled" || s.Error != partial.Err.Error() {
 			t.Fatalf("status lost stop diagnostic: %+v", s)
 		}
-		if rec := proxyGet(m, "alpha"); rec.Code != http.StatusNotFound {
-			t.Fatalf("disabled proxy request = %d %q, want 404", rec.Code, rec.Body.String())
-		}
+		webtest.Status(t, proxyGet(m, "alpha"), http.StatusNotFound, "disabled proxy request")
 
 		// A reload must not clear an error while it still owns the process,
 		// and should retry the stop for a disabled entry.
@@ -131,9 +128,7 @@ func TestReloadRecoversEnabledWidgetAfterFailedStop(t *testing.T) {
 		if err := m.SetDisabled("alpha", true); !errors.As(err, &partial) {
 			t.Fatalf("disable = %v, want a partial stop error", err)
 		}
-		if err := m.SetDisabled("alpha", false); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, m.SetDisabled("alpha", false))
 		e.procDone = make(chan struct{})
 		close(e.procDone)
 		if errs := m.Reload(); len(errs) != 0 {
@@ -154,9 +149,7 @@ func TestReloadDisablesLiveWidget(t *testing.T) {
 	writeWidget(t, dir, "live", fmt.Sprintf("title: Live\ncommand: [%q, '-test.run=^TestWidgetChildHTTPServer$', '--', '$PORT']\n", os.Args[0]))
 	m := NewManager(dir, "/ui")
 	defer m.Close()
-	if rec := proxyGet(m, "live"); rec.Code != http.StatusOK {
-		t.Fatalf("initial request = %d %q, want 200", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, proxyGet(m, "live"), http.StatusOK, "initial request")
 	e := m.entries["live"]
 	e.mu.Lock()
 	oldProc, done := e.processLocked(), e.procDone
@@ -178,18 +171,14 @@ func TestReloadDisablesLiveWidget(t *testing.T) {
 		t.Fatalf("request while disabled = %d %q, want widget-disabled 404", rec.Code, rec.Body.String())
 	}
 
-	if err := os.Remove(filepath.Join(dir, SettingsFile)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(filepath.Join(dir, SettingsFile)))
 	if errs := m.Reload(); len(errs) != 0 {
 		t.Fatalf("enable reload: %v", errs)
 	}
 	if state := widgetState(t, m, "live"); state != "stopped" {
 		t.Fatalf("state after enable = %s, want stopped", state)
 	}
-	if rec := proxyGet(m, "live"); rec.Code != http.StatusOK {
-		t.Fatalf("request after enable = %d %q, want 200", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, proxyGet(m, "live"), http.StatusOK, "request after enable")
 	if proc := e.process(); proc == nil || proc.Pid == oldProc.Pid {
 		t.Fatalf("reload did not allow a fresh widget process: %v", proc)
 	}

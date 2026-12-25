@@ -14,7 +14,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
-	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 // TestSessionInputAskResumePinsPromptAndResolvesFreshTools documents the
@@ -31,34 +32,20 @@ func TestSessionInputAskResumePinsPromptAndResolvesFreshTools(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0755))
 	path := seedAskSessionDB(t, filepath.Join(t.TempDir(), "sessions.db"))
 	configYAML := fmt.Sprintf("default_provider: mock\nproviders:\n  mock:\n    model: mock-model\nsessions:\n  enabled: true\n  path: %q\n", path)
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0644))
 	workspace := t.TempDir()
 	include := filepath.Join(workspace, "resume.md")
-	if err := os.WriteFile(include, []byte("resumed workspace include"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	store := testutil.NewSessionInputStore(t, path)
+	must.NoErr(t, os.WriteFile(include, []byte("resumed workspace include"), 0644))
+	store := sessiontest.Open(t, path)
 	ctx := context.Background()
 	sess := &session.Session{ID: session.NewID(), CWD: workspace, Provider: "mock", ProviderKey: "mock", Model: "mock-model", Tools: "read_file", Mode: session.ModeAsk}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.SystemText("old prompt"), 0)); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("earlier human"), 1)); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.AssistantText("earlier answer"), 2)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.SystemText("old prompt"), 0)))
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("earlier human"), 1)))
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.AssistantText("earlier answer"), 2)))
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("first answer").AddTextResponse("second answer")
 	t.Cleanup(appserve.SwapProcessSessionInputs(appserve.NewSessionInputCoordinator()))
 	var output bytes.Buffer
@@ -70,9 +57,7 @@ func TestSessionInputAskResumePinsPromptAndResolvesFreshTools(t *testing.T) {
 		if turn == 1 {
 			// A plain cold resume must keep the pinned expanded prompt without
 			// re-expanding the deleted include, while applying fresh --tools.
-			if err := os.Remove(include); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.Remove(include))
 			appserve.SwapProcessSessionInputs(appserve.NewSessionInputCoordinator())
 			opts.SystemMessage = ""
 			opts.Changed.System = false
@@ -113,9 +98,7 @@ func TestSessionInputAskResumePinsPromptAndResolvesFreshTools(t *testing.T) {
 		}
 	}
 	persisted, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if persisted.Tools != "shell" || persisted.Search != sess.Search || persisted.MCP != sess.MCP || persisted.Provider != sess.Provider || persisted.Model != sess.Model {
 		t.Fatalf("wrong metadata: %+v", persisted)
 	}
@@ -129,21 +112,13 @@ func TestSysadminRecallAskFirstTurn(t *testing.T) {
 	t.Chdir(home)
 	path := seedAskSessionDB(t, filepath.Join(home, "sessions.db"))
 	root := filepath.Join(home, "term-llm")
-	if err := os.MkdirAll(root, 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(root, 0700))
 	body := fmt.Sprintf("default_provider: mock\nproviders: {mock: {model: mock-model}}\nsessions: {enabled: true, path: %q}\nskills: {enabled: false}\n", path)
-	if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte(body), 0600); err != nil {
-		t.Fatal(err)
-	}
-	store := testutil.NewSessionInputStore(t, path)
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "config.yaml"), []byte(body), 0600))
+	store := sessiontest.Open(t, path)
 	old := &session.Session{ID: session.NewID(), Agent: "sysadmin", Mode: session.ModeChat, Origin: session.OriginWeb, CompactionSeq: -1}
-	if err := store.Create(t.Context(), old); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AddMessage(t.Context(), old.ID, session.NewMessage(old.ID, core.UserText("Use the garden resolver."), -1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(t.Context(), old))
+	must.NoErr(t, store.AddMessage(t.Context(), old.ID, session.NewMessage(old.ID, core.UserText("Use the garden resolver."), -1)))
 	p := mockprovider.NewMockProvider("mock").WithCapabilities(core.Capabilities{ToolCalls: true}).
 		AddToolCall("lookup", core.SessionReadToolName, map[string]any{"session_id": old.ID}).AddTextResponse("answered")
 	var output bytes.Buffer

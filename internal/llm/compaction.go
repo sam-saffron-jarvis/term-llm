@@ -22,14 +22,6 @@ var compactionEnv = engine.CompactionEnv{
 	InsertPlatformContext:   InsertPlatformContext,
 }
 
-func prepareCompactionContext(messages []core.Message, config engine.CompactionConfig, skipBrief string) engine.PreparedCompactionContext {
-	return compactionEnv.PrepareCompactionContext(messages, config, skipBrief)
-}
-
-func compactionResultFromBriefPrepared(systemPrompt, brief string, prepared engine.PreparedCompactionContext, originalCount int, config engine.CompactionConfig) *engine.CompactionResult {
-	return compactionEnv.CompactionResultFromBriefPrepared(systemPrompt, brief, prepared, originalCount, config)
-}
-
 // CompactionResultFromBrief builds a normal CompactionResult from a brief.
 // It binds the root compaction environment (model limits, provider isolation).
 func CompactionResultFromBrief(systemPrompt, brief string, messages []core.Message, config engine.CompactionConfig) *engine.CompactionResult {

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type recallTestBindingKey struct{}
@@ -59,9 +60,7 @@ func registerRecallTestTools(t *testing.T, execute func(context.Context) (core.T
 	t.Helper()
 	registry := NewToolRegistry()
 	for _, name := range []string{core.SessionSearchToolName, core.SessionReadToolName} {
-		if err := registry.Register(recallTestTool{name: name, execute: execute}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, registry.Register(recallTestTool{name: name, execute: execute}))
 	}
 	return registry
 }
@@ -69,9 +68,7 @@ func registerRecallTestTools(t *testing.T, execute func(context.Context) (core.T
 func runRecallTest(t *testing.T, e *Engine, ctx context.Context, req core.Request) {
 	t.Helper()
 	stream, err := e.Stream(ctx, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = stream.Close() })
 	drainStream(t, stream)
 	_ = stream.Close()

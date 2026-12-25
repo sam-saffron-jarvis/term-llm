@@ -5,14 +5,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestResolveBaseURL(t *testing.T) {
 	t.Setenv("AUDIT_BASE", "https://proxy.example/nested/api/v1///")
 	file := filepath.Join(t.TempDir(), "endpoint")
-	if err := os.WriteFile(file, []byte("https://file.example/proxy/v1/"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(file, []byte("https://file.example/proxy/v1/"), 0600))
 	for _, tc := range []struct{ raw, fallback, want string }{
 		{"", "https://default.example/v1/", "https://default.example/v1"},
 		{"${AUDIT_BASE}", "https://default.example", "https://proxy.example/nested/api/v1"},
@@ -52,17 +52,13 @@ func TestFeatureEndpointPrecedenceAndIsolation(t *testing.T) {
 }
 
 func TestExplicitGrokSubscriptionBaseURL(t *testing.T) {
-	if err := ValidateProviderCompatibility("grok", &ProviderConfig{Type: ProviderTypeGrok, BaseURL: "https://gateway.example/v1"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ValidateProviderCompatibility("grok", &ProviderConfig{Type: ProviderTypeGrok, BaseURL: "https://gateway.example/v1"}))
 }
 
 func TestResolveBaseURLRejectsExplicitEmpty(t *testing.T) {
 	t.Setenv("EMPTY_API_ROOT", "")
 	emptyFile := filepath.Join(t.TempDir(), "empty-root")
-	if err := os.WriteFile(emptyFile, []byte(" \n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(emptyFile, []byte(" \n"), 0600))
 	for _, raw := range []string{"${EMPTY_API_ROOT}", "file://" + emptyFile} {
 		for _, fallback := range []string{"", "https://public.example/v1"} {
 			got, err := ResolveBaseURL("feature.base_url", raw, fallback)
@@ -84,9 +80,7 @@ func TestResolveBaseURLRejectsExplicitEmpty(t *testing.T) {
 func TestProviderResolutionRejectsExplicitEmptyBaseURL(t *testing.T) {
 	t.Setenv("EMPTY_PROVIDER_ROOT", "")
 	emptyFile := filepath.Join(t.TempDir(), "root")
-	if err := os.WriteFile(emptyFile, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(emptyFile, nil, 0600))
 	for _, raw := range []string{"${EMPTY_PROVIDER_ROOT}", "file://" + emptyFile} {
 		t.Run(raw, func(t *testing.T) {
 			cfg := &ProviderConfig{Type: ProviderTypeGemini, BaseURL: raw, URL: "$(printf https://gateway.example/chat)"}

@@ -35,11 +35,6 @@ type Options struct {
 // ThinkingLevel is a Gemini 3+ thinking level.
 type ThinkingLevel = geminiThinkingLevel
 
-// New creates a Gemini provider for the public Gemini API.
-func New(apiKey, model string) *Provider {
-	return NewWithOptions(apiKey, model, Options{})
-}
-
 // NewWithOptions creates a Gemini provider with gateway-specific options.
 func NewWithOptions(apiKey, model string, opts Options) *Provider {
 	if model == "" {

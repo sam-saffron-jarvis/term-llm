@@ -670,15 +670,6 @@ func GetBundledServers() []BundledServer {
 	return bundledServers
 }
 
-// GetBundledServersByCategory returns servers grouped by category.
-func GetBundledServersByCategory() map[string][]BundledServer {
-	result := make(map[string][]BundledServer)
-	for _, s := range bundledServers {
-		result[s.Category] = append(result[s.Category], s)
-	}
-	return result
-}
-
 // ToRegistryServer converts a BundledServer to a RegistryServer for UI consistency.
 func (b *BundledServer) ToRegistryServer() RegistryServer {
 	pkgType := b.PackageType

@@ -16,6 +16,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/deviceflow"
 	"github.com/term-llm/term-llm/internal/oauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 const chatGPTSetupPath = "chatgpt/setup"
@@ -87,21 +89,13 @@ func TestChatGPTSetupProvisionsRouteAndAccountOnly(t *testing.T) {
 	result <- chatGPTSetupTestCredentials()
 	s.deviceSetup.workers.Wait()
 	deviceSetupStatusTest(t, s, admin, path, deviceSetupStatus{Status: "connected", Route: "chatgpt"})
-	if w := adminRequest(s, "DELETE", path, nil, admin, csrf); w.Code != 409 {
-		t.Fatalf("cancel after commit: %d, want 409", w.Code)
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	webtest.Status(t, adminRequest(s, "DELETE", path, nil, admin, csrf), 409, "cancel after commit")
+	must.NoErr(t, s.Close())
 	restarted, err := Open(s.opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer restarted.Close()
 	admin, _ = loginAdmin(t, restarted)
-	if w := adminRequest(restarted, "GET", path, nil, admin, ""); w.Code != 404 {
-		t.Fatalf("attempt status survived restart: %d", w.Code)
-	}
+	webtest.Status(t, adminRequest(restarted, "GET", path, nil, admin, ""), 404, "attempt status survived restart")
 	bearer := Auth{Header: "Authorization", Prefix: "Bearer "}
 	want := []Route{
 		{Name: "chatgpt", Provider: "chatgpt", Profile: "chatgpt", LocalPrefix: "/chatgpt/", Account: "chatgpt", Enabled: true, Upstream: "https://chatgpt.com/backend-api/codex", CallerAuth: bearer, Usage: "auto", Billing: "plan", WebSocket: true},
@@ -161,18 +155,14 @@ func TestChatGPTSetupCollisionAndRollback(t *testing.T) {
 	// to OpenAI. Completion must recheck the live configuration.
 	manual.LocalPrefix = "/alternate/"
 	w := adminRequest(s, "PUT", "config", map[string]any{"revision": s.snap.revision, "routes": []Route{manual}}, admin, csrf)
-	if w.Code != 200 {
-		t.Fatalf("config update: %d %s", w.Code, w.Body)
-	}
+	webtest.Status(t, w, 200, "config update")
 	result <- chatGPTSetupTestCredentials()
 	s.deviceSetup.workers.Wait()
 	deviceSetupStatusTest(t, s, admin, path, deviceSetupStatus{Status: "failed", Error: "This route prefix is reserved or overlaps an existing route; choose a different name"})
 
 	previous := s.snap
 	_, err := s.store.db.Exec(`CREATE TRIGGER refuse_chatgpt_config BEFORE UPDATE ON configuration BEGIN SELECT RAISE(FAIL,'fixture-private-error'); END`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	path = startChatGPTSetupTest(t, s, admin, csrf, deviceSetupInput{Name: "new"})
 	result <- chatGPTSetupTestCredentials()
 	s.deviceSetup.workers.Wait()
@@ -232,18 +222,14 @@ func TestChatGPTSetupAuthorizationCancellationAndExpiry(t *testing.T) {
 				s.deviceSetup.mu.Unlock()
 				deviceSetupStatusTest(t, s, admin, path, deviceSetupStatus{Status: "failed", Error: "ChatGPT sign-in expired; start again"})
 			case "shutdown":
-				if err := s.Close(); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, s.Close())
 			}
 			close(approval)
 			s.deviceSetup.workers.Wait()
 			if action == "shutdown" {
 				var err error
 				s, err = Open(s.opts)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer s.Close()
 			}
 			if _, err := s.store.account("chatgpt"); !errors.Is(err, sql.ErrNoRows) || len(s.snap.routes) != 0 {
@@ -258,26 +244,16 @@ func TestChatGPTSetupReconnectPreservesFileAndGrants(t *testing.T) {
 	result := fakeChatGPTSetup(s)
 	admin, csrf := loginAdmin(t, s)
 	old := accountRecord{AccountInfo: AccountInfo{Name: "subscription", Kind: "chatgpt", Generation: 3, State: "ready"}, identityVersion: 2, credentials: accountCredentials{AccountID: "fixture-account-id"}}
-	if err := s.store.replaceAccount(context.Background(), old, 0); err != nil {
-		t.Fatal(err)
-	}
-	if w := adminRequest(s, "DELETE", "accounts", accountInput{Name: old.Name}, admin, csrf); w.Code != 200 {
-		t.Fatalf("sign out: %d %s", w.Code, w.Body)
-	}
+	must.NoErr(t, s.store.replaceAccount(context.Background(), old, 0))
+	webtest.Status(t, adminRequest(s, "DELETE", "accounts", accountInput{Name: old.Name}, admin, csrf), 200, "sign out")
 	if a, err := s.store.account(old.Name); err != nil || a.credentials.AccountID != "" || a.identityHash == "" {
 		t.Fatal("sign out should retain only an identity digest for a later reconnect")
 	}
 	s.opts.ConfigFile = filepath.Join(t.TempDir(), "proxy.yaml")
 	file := []byte("providers: {custom: {label: Custom}}\nroutes:\n- name: custom\n  provider: custom\n  local_prefix: /custom/\n  upstream: https://chatgpt.com/backend-api\n  account: subscription\n  allow: [GET /wham/usage]\n")
-	if err := os.WriteFile(s.opts.ConfigFile, file, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if w := adminRequest(s, "POST", "reload", nil, admin, csrf); w.Code != 200 {
-		t.Fatalf("reload: %d %s", w.Code, w.Body)
-	}
-	if w := adminRequest(s, "POST", chatGPTSetupPath, deviceSetupInput{}, admin, csrf); w.Code != 409 {
-		t.Fatalf("provision in file mode: %d %s", w.Code, w.Body)
-	}
+	must.NoErr(t, os.WriteFile(s.opts.ConfigFile, file, 0600))
+	webtest.Status(t, adminRequest(s, "POST", "reload", nil, admin, csrf), 200, "reload")
+	webtest.Status(t, adminRequest(s, "POST", chatGPTSetupPath, deviceSetupInput{}, admin, csrf), 409, "provision in file mode")
 	previous := s.snap
 	token := caller(t, s, "custom")
 	stream, cancel := context.WithCancelCause(context.Background())
@@ -300,9 +276,7 @@ func TestChatGPTSetupReconnectPreservesFileAndGrants(t *testing.T) {
 	if s.snap != previous || context.Cause(stream) != errSocketRevoked {
 		t.Fatal("reconnect altered the route snapshot or left a prior identity stream open")
 	}
-	if _, err := s.store.authorize(token, s.snap.routes[0]); err != nil {
-		t.Fatal("reconnect lost the existing client grant")
-	}
+	must.NoErr(t, must.ErrOf(s.store.authorize(token, s.snap.routes[0])), "reconnect lost the existing client grant")
 	if a, err := s.store.account(old.Name); err != nil || a.State != "ready" || a.Generation != 5 || a.identityVersion != 4 || a.credentials.RefreshToken != "fixture-refresh-token" {
 		t.Fatal("reconnect did not replace account custody and advance its identity epoch")
 	}

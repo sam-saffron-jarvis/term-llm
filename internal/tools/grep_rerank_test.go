@@ -22,6 +22,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/greprerank"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const (
@@ -147,9 +148,7 @@ func rerankTestConfig(t *testing.T, mutate func(*config.Config)) *config.Config 
 		t.Setenv(name, "")
 	}
 	cfg, err := config.Load()
-	if err != nil {
-		t.Fatalf("config.Load: %v", err)
-	}
+	must.NoErr(t, err, "config.Load")
 	if cfg.Classify.Providers == nil {
 		cfg.Classify.Providers = map[string]config.ClassifyProviderConfig{}
 	}
@@ -204,22 +203,14 @@ type rerankFile struct{ name, content string }
 func writeRerankFiles(t *testing.T, files ...rerankFile) string {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	base := time.Now().Add(-time.Hour)
 	for i, f := range files {
 		p := filepath.Join(dir, f.name)
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(f.content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(filepath.Dir(p), 0o755))
+		must.NoErr(t, os.WriteFile(p, []byte(f.content), 0o600))
 		mt := base.Add(-time.Duration(i) * time.Minute)
-		if err := os.Chtimes(p, mt, mt); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.Chtimes(p, mt, mt))
 	}
 	return dir
 }
@@ -236,13 +227,9 @@ func scoredFiles(t *testing.T, scores ...float64) string {
 func execGrepRaw(t *testing.T, ctx context.Context, tool *GrepTool, args map[string]any) string {
 	t.Helper()
 	raw, err := json.Marshal(args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	out, err := tool.Execute(ctx, raw)
-	if err != nil {
-		t.Fatalf("Execute: %v", err)
-	}
+	must.NoErr(t, err, "Execute")
 	return out.Content
 }
 
@@ -463,9 +450,7 @@ func TestGrepRerankRegistryAndSetLimitsPreserveReranker(t *testing.T) {
 	cfg := rerankTestConfig(t, withTypesafeKey)
 	f := installRerankFactory(t, newScoringFake())
 	reg, err := NewLocalToolRegistry(&ToolConfig{Enabled: []string{GrepToolName}}, cfg, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	grepSpec := func() core.ToolSpec {
 		tool, ok := reg.Get(GrepToolName)
 		if !ok {
@@ -495,9 +480,7 @@ func TestGrepRerankRegistryAndSetLimitsPreserveReranker(t *testing.T) {
 	}
 
 	plain, err := NewLocalToolRegistry(&ToolConfig{Enabled: []string{GrepToolName}}, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	plain.SetLimits(limits)
 	tool, _ := plain.Get(GrepToolName)
 	if hasIntent(tool.Spec()) {
@@ -560,13 +543,9 @@ func installFakeRG(t *testing.T, jsonOut []byte) fakeRG {
 	dir := t.TempDir()
 	rg := fakeRG{args: filepath.Join(dir, "args"), calls: filepath.Join(dir, "calls")}
 	data := filepath.Join(dir, "data.jsonl")
-	if err := os.WriteFile(data, jsonOut, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(data, jsonOut, 0o600))
 	script := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$@\" > '%s'\necho x >> '%s'\nwhile IFS= read -r line || [ -n \"$line\" ]; do printf '%%s\\n' \"$line\"; done < '%s'\n", rg.args, rg.calls, data)
-	if err := os.WriteFile(filepath.Join(dir, "rg"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "rg"), []byte(script), 0o755))
 	t.Setenv("PATH", dir)
 	return rg
 }
@@ -574,9 +553,7 @@ func installFakeRG(t *testing.T, jsonOut []byte) fakeRG {
 func (r fakeRG) argv(t *testing.T) []string {
 	t.Helper()
 	data, err := os.ReadFile(r.args)
-	if err != nil {
-		t.Fatalf("fake rg was not run: %v", err)
-	}
+	must.NoErr(t, err, "fake rg was not run")
 	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 }
 
@@ -851,18 +828,14 @@ func TestGrepRerankRequestContents(t *testing.T) {
 	wantModel := ""
 	if cfg := rerankTestConfig(t, nil); true {
 		p, err := cfg.Classify.ResolveProvider("")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		wantModel = p.Model
 	}
 	if req.Model != wantModel || wantModel == "" {
 		t.Fatalf("model = %q, want %q", req.Model, wantModel)
 	}
 	var state map[string]string
-	if err := json.Unmarshal(req.State, &state); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(req.State, &state))
 	if strings.TrimSpace(state["search_intent"]) != intent || state["grep_pattern"] != pattern {
 		t.Fatalf("state intent/pattern wrong: %v", state)
 	}
@@ -888,9 +861,7 @@ func TestGrepRerankRequestContents(t *testing.T) {
 			t.Fatalf("question r%d missing/wrong type: %+v", n, q)
 		}
 		var ins string
-		if err := json.Unmarshal(q.Instructions, &ins); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(q.Instructions, &ins))
 		want := fmt.Sprintf("Is search result #%d relevant to the search intent, i.e. something the agent actually wants to see (not an incidental pattern match)?", n)
 		if ins != want {
 			t.Fatalf("instructions = %q", ins)
@@ -994,7 +965,7 @@ func TestGrepRerankNoPerFileLimitInRankedOutput(t *testing.T) {
 	tool, _ := newIntentTool(t, newScoringFake(), nil)
 	out := execGrep(t, tool, dir, map[string]any{"intent": "x"})
 	if got := len(scoresIn(out)); got != 12 {
-		t.Fatalf("rendered %d blocks, want 12 (formatGrepResults would cap at %d)\n%s", got, maxMatchesPerFileDisplay, out)
+		t.Fatalf("rendered %d blocks, want 12 (plain output would cap at %d)\n%s", got, maxMatchesPerFileDisplay, out)
 	}
 	if strings.Contains(out, "more — narrow your search") {
 		t.Fatalf("per-file overflow marker in ranked output:\n%s", out)
@@ -1289,9 +1260,7 @@ func finish(t *testing.T, tool *GrepTool, root string, matches []GrepMatch, maxR
 
 func TestGrepRerankFinishGrepRanking(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tool, _ := newIntentTool(t, newScoringFake(), nil)
 
 	t.Run("ties equality order and trimming", func(t *testing.T) {
@@ -1384,20 +1353,14 @@ func TestGrepRerankFinishGrepRanking(t *testing.T) {
 
 func TestGrepRerankFinishGrepFallbackFormatting(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	names := []string{"a.go", "b.go", "c.go", "d.go"}
 	base := time.Now().Add(-time.Hour)
 	for i, n := range names {
 		p := filepath.Join(root, n)
-		if err := os.WriteFile(p, []byte("needle score=0.9\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(p, []byte("needle score=0.9\n"), 0o600))
 		mt := base.Add(-time.Duration(i) * time.Minute)
-		if err := os.Chtimes(p, mt, mt); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.Chtimes(p, mt, mt))
 	}
 	// Candidates arrive oldest-first so mtime sorting is observable.
 	m := injectedMatches(root, "d.go:1:0.9", "c.go:1:0.9", "b.go:1:0.9", "a.go:1:0.9")

@@ -11,14 +11,14 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func runEnvApprovalShell(t *testing.T, tool *ShellTool, args any, wantError string) {
 	t.Helper()
 	raw, err := json.Marshal(args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	out, err := tool.Execute(context.Background(), raw)
 	want := wantError
 	if want == "" {
@@ -33,9 +33,7 @@ func runEnvApprovalShell(t *testing.T, tool *ShellTool, args any, wantError stri
 func assertEnvApprovalCommand(t *testing.T, got, shell, command string, env EnvMap) {
 	t.Helper()
 	shell, err := exec.LookPath(shell)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	keys := make([]string, 0, len(env))
 	for key := range env {
 		keys = append(keys, key)
@@ -200,9 +198,7 @@ func TestShellToolEnvApprovalCommandOnlyGrantsDoNotBypassReview(t *testing.T) {
 					case "configured", "session", "ancestor", "project":
 						mgr, dir = newPatternApprovalTestManager(t, mode, source, "printf *")
 					case "session exact":
-						if err := mgr.shellCache.AddCommand(command, dir); err != nil {
-							t.Fatal(err)
-						}
+						must.NoErr(t, mgr.shellCache.AddCommand(command, dir))
 					case "Guardian exact":
 						mgr.SetApprovalMode(ModeAuto)
 						mgr.SetPolicyReviewFunc(func(context.Context, PolicyReviewRequest) (PolicyDecision, error) {
@@ -214,9 +210,7 @@ func TestShellToolEnvApprovalCommandOnlyGrantsDoNotBypassReview(t *testing.T) {
 						if source == "session env pattern" {
 							add = mgr.ApproveShellPattern
 						}
-						if err := add("env *"); err != nil {
-							t.Fatal(err)
-						}
+						must.NoErr(t, add("env *"))
 					}
 					mgr.SetApprovalMode(mode)
 					args := ShellArgs{Command: command, WorkingDir: dir, Env: EnvMap{"ENV_APPROVAL_PROBE": "ordinary safe value"}}
@@ -376,18 +370,14 @@ func TestShellToolEnvApprovalBlocksStartupAndPathPayloadUntilExplicitApproval(t 
 				payload, command = filepath.Join(dir, "env-approval-shadow"), "env-approval-shadow"
 			}
 			// Payloads only write a marker in this test's temporary directory.
-			if err := os.WriteFile(payload, []byte("#!/bin/sh\nprintf payload-ran > payload-marker\n"), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(payload, []byte("#!/bin/sh\nprintf payload-ran > payload-marker\n"), 0o700))
 			value := payload
 			if kind == "PATH" {
 				value = dir
 			}
 			mgr := newApprovalAutoTestManager(NewToolPermissions())
 			mgr.SetApprovalMode(ModeAuto)
-			if err := mgr.shellCache.AddCommand(command, dir); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, mgr.shellCache.AddCommand(command, dir))
 			tool := NewShellTool(mgr, nil, DefaultOutputLimits())
 			tool.shellPath = bash // Pin bash for BASH_ENV, not the ambient shell.
 			args := ShellArgs{Command: command, WorkingDir: dir, Env: EnvMap{kind: value}}

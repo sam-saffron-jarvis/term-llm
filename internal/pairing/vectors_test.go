@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestV2Vectors(t *testing.T) {
@@ -51,20 +53,12 @@ func TestV2Vectors(t *testing.T) {
 		TransportAnswerJSON          string `json:"transport_answer_json"`
 	}
 	data, err := os.ReadFile("testdata/vectors_v2.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(data, &v); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, json.Unmarshal(data, &v))
 	host, err := IdentityFromSeed(v.HostSeed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	device, err := IdentityFromSeed(v.DeviceSeed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	assertBytes(t, "host key", host.PublicKey(), v.HostKey)
 	assertBytes(t, "device key", device.PublicKey(), v.DeviceKey)
 	r := &PairRequest{V: WireVersion, Type: TypePairRequest, InvitationID: v.InvitationID, DeviceKey: v.DeviceKey, DeviceNonce: v.DeviceNonce, DeviceName: "phone"}
@@ -84,9 +78,7 @@ func TestV2Vectors(t *testing.T) {
 	a.MAC, a.Sig = v.PairAnswerMAC, v.PairAnswerSignature
 	assertJSON(t, "pair answer JSON", a, v.PairAnswerJSON)
 	sas, err := ShortAuthenticationString(v.PairingSecret, v.InvitationID, v.HostKey, v.DeviceKey)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if sas != v.SAS {
 		t.Fatalf("SAS = %q, want %q", sas, v.SAS)
 	}
@@ -120,9 +112,7 @@ func TestV2Vectors(t *testing.T) {
 func assertJSON(t *testing.T, name string, value any, want string) {
 	t.Helper()
 	got, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if string(got) != want {
 		t.Fatalf("%s mismatch\n got %s\nwant %s", name, got, want)
 	}

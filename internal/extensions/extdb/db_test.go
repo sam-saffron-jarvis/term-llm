@@ -15,6 +15,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/filelock"
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const queries = "database/queries.sql"
@@ -47,9 +48,7 @@ func promptFiles() map[string][]byte {
 func openTest(t *testing.T, path string, files map[string][]byte) *DB {
 	t.Helper()
 	d, err := Open(t.Context(), path, files)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() {
 		if err := d.Close(); err != nil {
 			t.Error(err)
@@ -145,9 +144,7 @@ func TestUpgradeAndRollback(t *testing.T) {
 	fail(bad, "changed")
 	t.Run("unchanged v2", func(t *testing.T) { openTest(t, path, v2) })
 	db, err := sql.Open("sqlite", sqliteutil.FileURI(path+".previous")+"?mode=ro")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
 	var count, ver int
 	if err = db.QueryRow(`SELECT count(*),(SELECT max(version) FROM _term_migrations) FROM prompts`).Scan(&count, &ver); err != nil || count != 2 || ver != 1 {
@@ -313,9 +310,7 @@ func TestCurrentTimeDefaults(t *testing.T) {
 			SELECT length(created) AS ts, length(CURRENT_DATE) AS d, length(CURRENT_TIME) AS t FROM notes;`),
 	}
 	d := openTest(t, filepath.Join(t.TempDir(), "defaults.db"), f)
-	if _, err := d.Execute(t.Context(), "save", nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(d.Execute(t.Context(), "save", nil)))
 	r, err := d.Query(t.Context(), "read", nil)
 	if err != nil || len(r.Rows) != 1 || string(r.Rows[0]) != `{"d":10,"t":8,"ts":19}` {
 		t.Fatalf("timestamp defaults: %s, %v", r.Rows, err)

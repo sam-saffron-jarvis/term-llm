@@ -2,6 +2,8 @@ package ui
 
 import (
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestHeadlessSetupPrefersOpenRouterFree(t *testing.T) {
@@ -13,9 +15,7 @@ func TestHeadlessSetupPrefersOpenRouterFree(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "other-key")
 	t.Setenv("ZEN_API_KEY", "other-key")
 	cfg, err := RunHeadlessSetup()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	p := cfg.Providers[cfg.DefaultProvider]
 	if cfg.DefaultProvider != "openrouter" || p.Model != "openrouter/free" || p.FastModel != "openrouter/free" {
 		t.Fatalf("got %s:%s (fast %s), want OpenRouter free for both", cfg.DefaultProvider, p.Model, p.FastModel)

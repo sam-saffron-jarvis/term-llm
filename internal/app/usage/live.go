@@ -3,7 +3,6 @@ package usage
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"strings"
@@ -11,18 +10,6 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/providerusage"
 )
-
-// LiveReport fetches a provider's current subscription limits without starting
-// a model turn. It loads configuration once and shares each provider's fetcher
-// with `term-llm usage`, accepting canonical provider keys (case-insensitively)
-// and configured custom provider aliases.
-func LiveReport(ctx context.Context, provider string) (*providerusage.Report, error) {
-	cfg, err := loadProviderUsageConfig()
-	if err != nil {
-		return nil, errors.New("could not load provider usage configuration")
-	}
-	return LiveReportWithConfig(ctx, cfg, provider)
-}
 
 // NewLiveFetcher returns a live usage fetcher backed by an immutable snapshot
 // of cfg so callers such as chat avoid reloading config or re-running proxy

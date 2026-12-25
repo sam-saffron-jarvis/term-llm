@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestTelegramConfiguredBaseURL(t *testing.T) {
@@ -25,7 +27,5 @@ func TestTelegramConfiguredBaseURL(t *testing.T) {
 	}))
 	defer server.Close()
 	t.Setenv("TELEGRAM_BASE_URL", server.URL+"/proxy/nested/")
-	if err := SendTelegramMessage(context.Background(), "fake-token", 42, "hello", "Markdown"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, SendTelegramMessage(context.Background(), "fake-token", 42, "hello", "Markdown"))
 }

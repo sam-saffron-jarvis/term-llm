@@ -18,6 +18,8 @@ import (
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/providers/opencompat"
+	"github.com/term-llm/term-llm/internal/providerhttp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestIsRetryable_TransportEOF(t *testing.T) {
@@ -38,7 +40,7 @@ func TestIsRetryable_TransportEOF(t *testing.T) {
 		{"unrelated joined EOF", errors.Join(&url.Error{Op: "Post", URL: postURL, Err: errors.New("x509")}, io.EOF), false},
 		{"replay unsafe transport EOF", &corestream.ReplayUnsafeError{Err: fmt.Errorf("API request failed: %w", &url.Error{Op: "Post", URL: postURL, Err: io.EOF})}, false},
 		{"canceled transport EOF", fmt.Errorf("API request failed: %w", &url.Error{Op: "Post", URL: postURL, Err: errors.Join(context.Canceled, io.EOF)}), false},
-		{"http 400 mentioning EOF", newHTTPStatusErrorString("Test", http.StatusBadRequest, "400 Bad Request", nil, "unexpected EOF"), false},
+		{"http 400 mentioning EOF", providerhttp.NewStatusErrorString("Test", http.StatusBadRequest, "400 Bad Request", nil, "unexpected EOF"), false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -96,9 +98,7 @@ func TestRetryProvider_OpenAICompatTransportEOF(t *testing.T) {
 			defer server.Close()
 
 			registry := engine.NewToolRegistry()
-			if err := registry.Register(tool); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, registry.Register(tool))
 			provider := WrapWithRetry(opencompat.NewOpenAICompatProvider(server.URL, "test-key", "test-model", "Test"), RetryConfig{
 				MaxAttempts: 3, BaseBackoff: time.Millisecond, MaxBackoff: 5 * time.Millisecond,
 			})
@@ -109,9 +109,7 @@ func TestRetryProvider_OpenAICompatTransportEOF(t *testing.T) {
 				Tools:      []core.ToolSpec{tool.Spec()},
 				ToolChoice: core.ToolChoice{Mode: core.ToolChoiceAuto},
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Close()
 
 			var text strings.Builder
@@ -121,9 +119,7 @@ func TestRetryProvider_OpenAICompatTransportEOF(t *testing.T) {
 				if err == io.EOF {
 					break
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				switch ev.Type {
 				case core.EventTextDelta:
 					text.WriteString(ev.Text)

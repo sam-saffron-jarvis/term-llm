@@ -8,6 +8,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/providers/clibin"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestClaudeBinScopedDiscoveryDoesNotUseLocalCatalog(t *testing.T) {
@@ -15,9 +16,7 @@ func TestClaudeBinScopedDiscoveryDoesNotUseLocalCatalog(t *testing.T) {
 	t.Setenv("TERM_LLM_CLAUDE_PROXY_ROOT", "")
 	clibin.RefreshClaudeBinCacheSync([]core.ModelInfo{{ID: "claude-account-only", ReasoningEfforts: []string{"high"}}})
 	root := "https://claude-discovery.example.test/shared"
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "claude-bin", Token: "scoped-catalog-test"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "claude-bin", Token: "scoped-catalog-test"}}))
 	cfg := &config.Config{Providers: map[string]config.ProviderConfig{
 		"claude-bin": {Type: config.ProviderTypeClaudeBin, Model: "sonnet"},
 		"shared":     {Type: config.ProviderTypeClaudeBin, Model: "claude-pinned", BaseURL: root, ProxyBinding: root},

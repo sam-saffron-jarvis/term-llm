@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type shellCollaborationTestController struct {
@@ -52,9 +53,7 @@ func TestSharedShellGuardianScopeDoesNotAuthorizeLocalShell(t *testing.T) {
 
 func TestSharedShellApprovalCacheIsIsolatedFromLocalShell(t *testing.T) {
 	manager := NewApprovalManager(NewToolPermissions())
-	if err := manager.shellCache.AddCommand("echo local", "/tmp"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.shellCache.AddCommand("echo local", "/tmp"))
 	prompts := 0
 	manager.SharedShellPromptUIFunc = func(string) (ApprovalResult, error) {
 		prompts++
@@ -64,9 +63,7 @@ func TestSharedShellApprovalCacheIsIsolatedFromLocalShell(t *testing.T) {
 	if err != nil || outcome != ProceedAlways || prompts != 1 {
 		t.Fatalf("shared approval = %v, prompts=%d, err=%v", outcome, prompts, err)
 	}
-	if _, err := manager.CheckSharedShellApprovalWithContext(context.Background(), "echo shared", nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(manager.CheckSharedShellApprovalWithContext(context.Background(), "echo shared", nil)))
 	if local, ok := manager.checkShellApprovalNoPrompt("echo shared", "/tmp"); ok {
 		t.Fatalf("shared cache unexpectedly authorized local command: %v", local)
 	}
@@ -83,9 +80,7 @@ func TestShellToolSharedDispatchNeverFallsBackLocal(t *testing.T) {
 	ctx = core.ContextWithCallID(ctx, "call")
 	ctx = ContextWithCollaborativeShellRunBinding(ctx, CollaborativeShellRunBinding{Required: true, ShellID: "sh_old"})
 	output, err := tool.Execute(ctx, json.RawMessage(`{"command":"printf should-never-run > /definitely/not/a/path"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !output.IsError || controller.executions != 1 || controller.args.ExpectedShellID != "sh_old" || controller.args.ToolCallID != "call" {
 		t.Fatalf("output=%+v executions=%d args=%+v", output, controller.executions, controller.args)
 	}
@@ -187,9 +182,7 @@ func TestShellToolControllerRequiredMissingBindingFailsClosed(t *testing.T) {
 func TestRegistryReappliesCollaborativeControllerAfterLimits(t *testing.T) {
 	cfg := &ToolConfig{Enabled: []string{ShellToolName}, ShellAllow: []string{"echo *"}}
 	registry, err := NewLocalToolRegistry(cfg, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	controller := &shellCollaborationTestController{mode: CollaborativeShellMode{Enabled: true, State: CollaborativeShellReady, ShellID: "sh_one"}}
 	registry.SetCollaborativeShellController(controller, ShellRoutingControllerRequired)
 	registry.SetLimits(DefaultOutputLimits())

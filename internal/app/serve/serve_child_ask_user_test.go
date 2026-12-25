@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -34,9 +36,7 @@ func newChildAskUserHarness(t *testing.T, childID string) *childAskUserHarness {
 	parentRun := newResponseRun("resp-parent-"+childID, "ask-parent", "", "mock", time.Now().Unix(), nil)
 	childRun := newResponseRun("resp-child-"+childID, childID, "", "mock", time.Now().Unix(), nil)
 	for _, run := range []*responseRun{parentRun, childRun} {
-		if err := runs.create(run); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, runs.create(run))
 		runs.setActiveRun(run.sessionID, run.id)
 	}
 	srv := &serveServer{
@@ -51,11 +51,9 @@ func newChildAskUserHarness(t *testing.T, childID string) *childAskUserHarness {
 		Agent: "researcher", Prompt: "investigate " + childID,
 	}).(*childRunHandle)
 	questions := json.RawMessage(`{"questions":[{"header":"Target","question":"Which schema?","options":[{"label":"v2","description":"new"},{"label":"v3","description":"newer"}]}]}`)
-	if err := srv.appendResponseToolExecStart(childRT, childRun, newResponseRunStreamState("mock", ""), core.Event{
+	must.NoErr(t, srv.appendResponseToolExecStart(childRT, childRun, newResponseRunStreamState("mock", ""), core.Event{
 		Type: core.EventToolExecStart, ToolCallID: "call-ask", ToolName: tools.AskUserToolName, ToolArgs: questions,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	return &childAskUserHarness{srv: srv, handle: handle, parentRT: parentRT, childRT: childRT, parentRun: parentRun, childRun: childRun}
 }
 
@@ -98,11 +96,8 @@ func postChildAskUser(t *testing.T, srv *serveServer, sessionID, responseID, cal
 		body["answers"] = []map[string]any{{"question_index": 0, "header": "Target", "selected": selected}}
 	}
 	encoded, err := json.Marshal(body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+sessionID+"/ask_user", strings.NewReader(string(encoded)))
-	req.Header.Set("Content-Type", "application/json")
+	must.NoErr(t, err)
+	req := webtest.JSON(http.MethodPost, "/v1/sessions/"+sessionID+"/ask_user", string(encoded))
 	rr := httptest.NewRecorder()
 	srv.handleSessionAskUser(rr, req, sessionID)
 	return rr
@@ -158,9 +153,7 @@ func TestChildAskUserCanonicalGateEarlyAnswer(t *testing.T) {
 	// A client can answer the streamed child prompt before the tool has
 	// entered its wait or published the parent's alias.
 	rr := postChildAskUser(t, h.srv, h.handle.childSessionID, h.childRun.id, "call-ask", "v2", false)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("early answer = %d %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK, "early answer")
 	// A late alias must never be exposed as actionable, even transiently:
 	// another client can respond as soon as it receives the prompt event.
 	h.parentRun.coarseEvent = func(event string, _ map[string]any) {
@@ -236,9 +229,7 @@ func TestChildAskUserCanonicalGateCancelAndCleanup(t *testing.T) {
 		h := newChildAskUserHarness(t, "ask-child-dismiss")
 		done := h.start(t, context.Background())
 		rr := postChildAskUser(t, h.srv, "ask-parent", h.parentRun.id, h.handle.childSessionID+":call-ask", "", true)
-		if rr.Code != http.StatusOK {
-			t.Fatalf("dismiss = %d %s", rr.Code, rr.Body.String())
-		}
+		webtest.Status(t, rr, http.StatusOK, "dismiss")
 		if outcome := <-done; !errors.Is(outcome.err, errServeAskUserCancelled) {
 			t.Fatalf("dismiss error = %v", outcome.err)
 		}
@@ -276,15 +267,11 @@ func TestChildAskUserCanonicalGateSiblingIsolation(t *testing.T) {
 	secondChildRT := &serveRuntime{}
 	first.srv.sessionMgr.sessions["ask-sibling-b"] = secondChildRT
 	secondRun := newResponseRun("resp-child-ask-sibling-b", "ask-sibling-b", "", "mock", time.Now().Unix(), nil)
-	if err := first.srv.responseRuns.create(secondRun); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, first.srv.responseRuns.create(secondRun))
 	first.srv.responseRuns.setActiveRun("ask-sibling-b", secondRun.id)
 	secondHandle := first.srv.ensureChildRuns().ChildRunStarted(childRunInfo{ChildSessionID: "ask-sibling-b", ParentSessionID: "ask-parent", CallID: "spawn-b"}).(*childRunHandle)
 	args := json.RawMessage(`{"questions":[{"header":"Target","question":"Which schema?","options":[{"label":"v2","description":"new"}]}]}`)
-	if err := first.srv.appendResponseToolExecStart(secondChildRT, secondRun, newResponseRunStreamState("mock", ""), core.Event{Type: core.EventToolExecStart, ToolCallID: "call-ask", ToolName: tools.AskUserToolName, ToolArgs: args}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, first.srv.appendResponseToolExecStart(secondChildRT, secondRun, newResponseRunStreamState("mock", ""), core.Event{Type: core.EventToolExecStart, ToolCallID: "call-ask", ToolName: tools.AskUserToolName, ToolArgs: args}))
 	second := &childAskUserHarness{srv: first.srv, handle: secondHandle, parentRT: first.parentRT, childRT: secondChildRT, parentRun: first.parentRun, childRun: secondRun}
 	firstDone := first.start(t, context.Background())
 	secondDone := second.start(t, context.Background())

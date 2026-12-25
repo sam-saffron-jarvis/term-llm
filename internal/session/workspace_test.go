@@ -6,15 +6,15 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func createWorkspaceTestSession(t *testing.T, store *SQLiteStore, id string) *Session {
 	t.Helper()
 	now := time.Now()
 	sess := &Session{ID: id, Provider: "mock", ProviderKey: "mock", Model: "mock-model", Mode: ModeChat, Origin: OriginTUI, CreatedAt: now, UpdatedAt: now, Status: StatusActive}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("Create session: %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "Create session")
 	return sess
 }
 
@@ -29,18 +29,12 @@ func TestWorkspaceGrantMigration46AndCRUDCascade(t *testing.T) {
 		t.Fatal("migration 46 missing")
 	}
 
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := newTestStore(t)
 	ctx := context.Background()
 	createWorkspaceTestSession(t, store, "workspace-session")
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	grant := WorkspaceGrant{ID: "grant-1", Path: t.TempDir(), Access: WorkspaceAccessRead, Provenance: "guardian", Rationale: "reference", CreatedAt: now, UpdatedAt: now}
-	if err := store.SaveWorkspaceGrant(ctx, "workspace-session", grant); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.SaveWorkspaceGrant(ctx, "workspace-session", grant))
 	grants, err := store.ListWorkspaceGrants(ctx, "workspace-session")
 	if err != nil || len(grants) != 1 {
 		t.Fatalf("ListWorkspaceGrants = %#v, %v", grants, err)
@@ -52,17 +46,13 @@ func TestWorkspaceGrantMigration46AndCRUDCascade(t *testing.T) {
 	grant.Access = WorkspaceAccessWrite
 	grant.Rationale = "write elevation"
 	grant.UpdatedAt = now.Add(time.Second)
-	if err := store.SaveWorkspaceGrant(ctx, "workspace-session", grant); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.SaveWorkspaceGrant(ctx, "workspace-session", grant))
 	grants, err = store.ListWorkspaceGrants(ctx, "workspace-session")
 	if err != nil || len(grants) != 1 || grants[0].Access != WorkspaceAccessWrite || grants[0].Rationale != "write elevation" {
 		t.Fatalf("elevated grants = %#v, %v", grants, err)
 	}
 
-	if err := store.Delete(ctx, "workspace-session"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Delete(ctx, "workspace-session"))
 	grants, err = store.ListWorkspaceGrants(ctx, "workspace-session")
 	if err != nil || len(grants) != 0 {
 		t.Fatalf("grants after session cascade = %#v, %v", grants, err)
@@ -72,64 +62,38 @@ func TestWorkspaceGrantMigration46AndCRUDCascade(t *testing.T) {
 func TestMigration46UpgradesVersion45Database(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy.db")
 	store, err := NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.db.Exec("DROP TABLE session_workspace_grants"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.db.Exec("UPDATE schema_version SET version = 45"); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(store.db.Exec("DROP TABLE session_workspace_grants")))
+	must.NoErr(t, must.ErrOf(store.db.Exec("UPDATE schema_version SET version = 45")))
+	must.NoErr(t, store.Close())
 
-	upgraded, err := NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer upgraded.Close()
+	upgraded := openTestStore(t, path)
 	var version int
-	if err := upgraded.db.QueryRow("SELECT version FROM schema_version").Scan(&version); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, upgraded.db.QueryRow("SELECT version FROM schema_version").Scan(&version))
 	if version != schemaVersion {
 		t.Fatalf("schema version = %d, want %d", version, schemaVersion)
 	}
 	var table string
-	if err := upgraded.db.QueryRow("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'session_workspace_grants'").Scan(&table); err != nil {
-		t.Fatalf("workspace grants table missing after migration: %v", err)
-	}
+	must.NoErr(t, upgraded.db.QueryRow("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'session_workspace_grants'").Scan(&table), "workspace grants table missing after migration")
 }
 
 func TestWorkspaceGrantDeleteAndBranchInheritance(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := newTestStore(t)
 	ctx := context.Background()
 	sourceSession := createWorkspaceTestSession(t, store, "branch-source")
 	primaryPath := t.TempDir()
 	sourceSession.CWD = primaryPath
-	if err := store.Update(ctx, sourceSession); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(ctx, sourceSession))
 	now := time.Now()
 	primary := WorkspaceGrant{ID: "primary", Path: primaryPath, Access: WorkspaceAccessWrite, Provenance: "human-confirmed-primary", Rationale: "direct human confirmation", CreatedAt: now, UpdatedAt: now}
 	grant := WorkspaceGrant{ID: "stable-id", Path: t.TempDir(), Access: WorkspaceAccessRead, Provenance: "guardian", Rationale: "compare source", CreatedAt: now.Add(time.Millisecond), UpdatedAt: now.Add(time.Millisecond)}
 	legacyYolo := WorkspaceGrant{ID: "legacy-yolo", Path: t.TempDir(), Access: WorkspaceAccessWrite, Provenance: "yolo", Rationale: "legacy bug", CreatedAt: now.Add(2 * time.Millisecond), UpdatedAt: now.Add(2 * time.Millisecond)}
 	for _, workspaceGrant := range []WorkspaceGrant{primary, grant, legacyYolo} {
-		if err := store.SaveWorkspaceGrant(ctx, "branch-source", workspaceGrant); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.SaveWorkspaceGrant(ctx, "branch-source", workspaceGrant))
 	}
 
 	branch, err := store.CreateBranch(ctx, "branch-source", CreateBranchOptions{AnchorMessageID: 0})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	copied, err := store.ListWorkspaceGrants(ctx, branch.Session.ID)
 	if err != nil || len(copied) != 2 {
 		t.Fatalf("branch grants = %#v, %v", copied, err)
@@ -148,9 +112,7 @@ func TestWorkspaceGrantDeleteAndBranchInheritance(t *testing.T) {
 		t.Fatalf("branch CWD = %q, want primary path %q", branch.Session.CWD, primaryPath)
 	}
 
-	if err := store.DeleteWorkspaceGrant(ctx, branch.Session.ID, grant.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.DeleteWorkspaceGrant(ctx, branch.Session.ID, grant.ID))
 	if err := store.DeleteWorkspaceGrant(ctx, branch.Session.ID, grant.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("second delete = %v, want ErrNotFound", err)
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/openaiapi"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type slowTool struct {
@@ -114,18 +115,14 @@ func runSlowTool(t *testing.T, settings cachewarm.Settings, provider core.Provid
 			SessionID: "chat", MaxTurns: 5, Tools: []core.ToolSpec{tool.Spec()},
 			Messages: []core.Message{core.SystemText("Be brief."), core.UserText("wait for the agent")},
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer stream.Close()
 		for {
 			event, err := stream.Recv()
 			if err == io.EOF {
 				break
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if event.Type == core.EventUsage && event.Use != nil {
 				usage.Add(*event.Use)
 			}
@@ -287,16 +284,14 @@ func TestPromptWarmPolicies(t *testing.T) {
 	}
 	roots := map[string]string{"openai": "https://warm-proxy.example/openai/v1", "other": "https://warm-proxy.example/other/v1", "chatgpt": "https://warm-proxy.example/chatgpt",
 		"unprofiled": "https://warm-proxy.example/unprofiled", "shadowed": "https://warm-proxy.example/shadowed"}
-	if err := proxyclient.Register([]proxyclient.Binding{
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{
 		{Root: roots["openai"], InferenceProfile: "openai", Token: "token"},
 		{Root: roots["other"], InferenceProfile: "openai_compat", Token: "token"},
 		{Root: roots["chatgpt"], InferenceProfile: "chatgpt", Kind: "chatgpt", Token: "token"},
 		{Root: roots["unprofiled"], Kind: "chatgpt", Token: "token"},
 		{Root: roots["shadowed"], InferenceProfile: "chatgpt", Kind: "chatgpt", Token: "token"},
 		{Root: roots["shadowed"] + "/responses", InferenceProfile: "openai_compat", Kind: "chatgpt", Token: "token"},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	for _, tc := range []struct {
 		baseURL, model string
 		interval       time.Duration

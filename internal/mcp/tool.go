@@ -7,7 +7,6 @@ import (
 	"fmt"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
-	"github.com/term-llm/term-llm/internal/llm/engine"
 )
 
 // ErrToolRemovedFromCatalogue is returned by CodeModeIdentity when the tool is
@@ -21,18 +20,6 @@ type MCPTool struct {
 	toolSpec     core.ToolSpec
 	server       string
 	originalName string
-}
-
-// NewMCPTool creates a new MCP tool wrapper from the legacy projected shape.
-func NewMCPTool(manager *Manager, spec ToolSpec) *MCPTool {
-	return &MCPTool{
-		manager: manager,
-		toolSpec: core.ToolSpec{
-			Name:        spec.Name,
-			Description: spec.Description,
-			Schema:      spec.Schema,
-		},
-	}
 }
 
 // NewCatalogMCPTool creates a wrapper retaining structured output metadata.
@@ -111,42 +98,6 @@ func (t *MCPTool) CodeModeIdentity(_ context.Context) (core.ToolSpec, string, er
 		}
 	}
 	return core.ToolSpec{}, "", ErrToolRemovedFromCatalogue
-}
-
-// RegisterMCPTools registers all MCP tools from the manager into the tool registry.
-func RegisterMCPTools(manager *Manager, registry *engine.ToolRegistry) {
-	for _, tool := range manager.CatalogueSnapshot().Tools {
-		registry.Register(NewCatalogMCPTool(manager, tool))
-	}
-}
-
-// RegisterMCPToolsDeferred registers all MCP wrappers for execution while keeping
-// their schemas hidden until a discovery planner selects them.
-func RegisterMCPToolsDeferred(manager *Manager, registry *engine.ToolRegistry) {
-	if manager == nil || registry == nil {
-		return
-	}
-	snapshot := manager.CatalogueSnapshot()
-	if snapshot == nil {
-		return
-	}
-	for _, tool := range snapshot.Tools {
-		registry.RegisterDeferred(NewCatalogMCPTool(manager, tool))
-	}
-}
-
-// GetMCPToolSpecs returns LLM tool specs for all running MCP tools.
-func GetMCPToolSpecs(manager *Manager) []core.ToolSpec {
-	mcpTools := manager.AllTools()
-	specs := make([]core.ToolSpec, 0, len(mcpTools))
-	for _, t := range mcpTools {
-		specs = append(specs, core.ToolSpec{
-			Name:        t.Name,
-			Description: t.Description,
-			Schema:      t.Schema,
-		})
-	}
-	return specs
 }
 
 // CodeModeExposure is independent of remote names and untrusted annotations.

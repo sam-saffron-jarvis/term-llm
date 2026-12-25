@@ -8,7 +8,18 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+// NewRemoteRegistryClientWithKey creates a client with an explicit API key.
+func NewRemoteRegistryClientWithKey(apiKey string) *RemoteRegistryClient {
+	client := NewRemoteRegistryClient()
+	if apiKey != "" {
+		client.apiKey = apiKey
+	}
+	return client
+}
 
 func TestConstructedRawSkillUsesConfiguredContentRoot(t *testing.T) {
 	called := false
@@ -45,23 +56,17 @@ func TestGeneratedProvenanceKeepsRawGatewayForUpdates(t *testing.T) {
 	skill := DiscoveredSkill{Name: "example", Path: "skills/example", RepoRef: GitHubRepoRef{Owner: "owner", Repo: "repo", Branch: "main"}}
 	for _, metadata := range []string{"", "metadata:\n  existing: yes\n"} {
 		content, err := InjectGitHubProvenance([]byte("---\nname: original\ndescription: test\n"+metadata+"---\nbody"), skill)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var parsed struct {
 			Metadata map[string]string `yaml:"metadata"`
 		}
 		parts := splitByDelimiter(string(content), "---", 3)
-		if err := yaml.Unmarshal([]byte(parts[1]), &parsed); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, yaml.Unmarshal([]byte(parts[1]), &parsed))
 		raw := parsed.Metadata["_provenance_raw_url"]
 		if raw != server.URL+"/team/raw/owner/repo/main/skills/example/SKILL.md" {
 			t.Fatalf("provenance URL=%q", raw)
 		}
-		if _, err := NewRemoteRegistryClientWithKey("not-for-download").FetchRawURL(context.Background(), raw); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(NewRemoteRegistryClientWithKey("not-for-download").FetchRawURL(context.Background(), raw)))
 	}
 	if calls != 2 {
 		t.Fatalf("requests=%d", calls)
@@ -79,9 +84,7 @@ func TestExplicitStoredRawResourceIsNotRewritten(t *testing.T) {
 	}))
 	defer existing.Close()
 	t.Setenv("TERM_LLM_GITHUB_RAW_BASE_URL", "https://not-used.invalid/team/raw")
-	if _, err := NewRemoteRegistryClientWithKey("not-for-download").FetchRawURL(context.Background(), existing.URL+"/signed?sig=a%2Bb"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(NewRemoteRegistryClientWithKey("not-for-download").FetchRawURL(context.Background(), existing.URL+"/signed?sig=a%2Bb")))
 	if !called {
 		t.Fatal("stored resource not fetched directly")
 	}

@@ -3,12 +3,12 @@ package serve
 import (
 	"context"
 	"encoding/hex"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/serve/browserauth"
-	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestUICacheScopeFor(t *testing.T) {
@@ -17,9 +17,7 @@ func TestUICacheScopeFor(t *testing.T) {
 	if len(baseline) != 24 {
 		t.Fatalf("cache scope length = %d, want 24", len(baseline))
 	}
-	if _, err := hex.DecodeString(baseline); err != nil {
-		t.Fatalf("cache scope is not hex: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(hex.DecodeString(baseline)), "cache scope is not hex")
 	if strings.Contains(baseline, storeID) {
 		t.Fatal("cache scope exposes the store instance ID")
 	}
@@ -66,15 +64,9 @@ func TestBuildIndexHTMLCacheScopeShellAuthorization(t *testing.T) {
 }
 
 func TestBuildIndexHTMLCacheScopePersistentStore(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.New(t)
 	storeID, err := store.StoreInstanceID(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, mode := range []string{"none", "bearer", "passkey"} {
 		t.Run(mode, func(t *testing.T) {
 			srv := &serveServer{store: store, cfg: serveServerConfig{basePath: "/ui", requireAuth: mode != "none"}}

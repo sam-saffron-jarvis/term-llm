@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // No payload is executed: these tests exercise the approval boundary only.
@@ -83,14 +85,10 @@ func newPatternApprovalTestManager(t *testing.T, mode ApprovalMode, source strin
 		if source == "ancestor" {
 			owner = newApprovalAutoTestManager(NewToolPermissions())
 			owner.SetApprovalMode(mode)
-			if err := mgr.SetParent(owner); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, mgr.SetParent(owner))
 		}
 		for _, pattern := range patterns {
-			if err := owner.ApproveShellPattern(pattern); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, owner.ApproveShellPattern(pattern))
 		}
 	case "project":
 		cmd := exec.Command("git", "init", "-q")
@@ -128,7 +126,7 @@ func assertGuardianReviewsShell(t *testing.T, mgr *ApprovalManager, command, wor
 
 func TestPipelineStagesRequireExplicitApproval(t *testing.T) {
 	command := "git status | head -n 5"
-	if matchPattern("git status *", command) || matchAnyShellPattern([]string{"git status *"}, command) {
+	if matchAnyShellPattern([]string{"git status *"}, command) {
 		t.Fatal("unapproved head inherited the first stage's approval")
 	}
 	if !matchAnyShellPattern([]string{"git status *", "head -n *"}, command) {
@@ -153,23 +151,17 @@ func TestGuardianReviewsPathShadowedPipelineFilter(t *testing.T) {
 	// Only the first stage is approved. The former basename whitelist would
 	// implicitly approve this head too, without resolving its PATH identity.
 	// This stage must require review even when a system head is available.
-	if err := os.WriteFile(filepath.Join(dir, "head"), []byte("#!/bin/sh\nexit 99\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "head"), []byte("#!/bin/sh\nexit 99\n"), 0o700))
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	mgr := newApprovalAutoTestManager(NewToolPermissions())
 	mgr.SetApprovalMode(ModeAuto)
-	if err := mgr.ApproveShellPattern(GenerateShellPattern("git status")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.ApproveShellPattern(GenerateShellPattern("git status")))
 	assertGuardianReviewsShell(t, mgr, "git status | head", dir)
 }
 
 func TestUnapprovedPipelineFilterPromptsOutsideAuto(t *testing.T) {
 	mgr := newApprovalAutoTestManager(NewToolPermissions())
-	if err := mgr.ApproveShellPattern("git status *"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.ApproveShellPattern("git status *"))
 	prompts := 0
 	mgr.PromptUIFunc = func(command string, _ bool, isShell bool, _ string) (ApprovalResult, error) {
 		prompts++

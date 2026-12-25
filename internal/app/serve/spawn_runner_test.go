@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,13 +15,74 @@ import (
 	"github.com/term-llm/term-llm/internal/agents"
 	appmemory "github.com/term-llm/term-llm/internal/app/memory"
 	appruntime "github.com/term-llm/term-llm/internal/app/runtime"
+	bootstrap "github.com/term-llm/term-llm/internal/app/runtime/bootstrap"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
+
+func NewSpawnAgentRunner(cfg *config.Config, yoloMode bool, parentApprovalMgr *tools.ApprovalManager) (*SpawnAgentRunner, error) {
+	return NewSpawnAgentRunnerWithStore(cfg, yoloMode, parentApprovalMgr, nil, "")
+}
+
+func (r *SpawnAgentRunner) buildRunRequest(ctx context.Context, agentName, prompt, childSessionID string, depth int, search bool, opts tools.SpawnAgentRunOptions) runpkg.Request {
+	request := runpkg.ChildRunRequest{
+		Kind:           runpkg.ChildRunSpawnAgent,
+		AgentName:      agentName,
+		Prompt:         prompt,
+		ModelOverride:  opts.ModelOverride,
+		BaseDir:        opts.BaseDir,
+		ChildSessionID: opts.ChildSessionID,
+		Depth:          depth,
+		RemainingDepth: opts.RemainingDepth,
+	}
+	return r.buildChildExecutionRequest(ctx, request, childSessionID, search)
+}
+
+func (r *SpawnAgentRunner) setupAgentTools(cfg *config.Config, engine *engine.Engine, agent *agents.Agent, depth int, childSessionID string) (*tools.ToolManager, error) {
+	remaining := agent.Spawn.MaxDepth
+	if remaining <= 0 {
+		remaining = tools.DefaultSpawnConfig().MaxDepth
+	}
+	return r.setupAgentToolsWithBudget(cfg, engine, agent, depth, childSessionID, remaining)
+}
+
+func (r *SpawnAgentRunner) setupAgentToolsWithBudget(cfg *config.Config, engine *engine.Engine, agent *agents.Agent, depth int, childSessionID string, remaining int) (*tools.ToolManager, error) {
+	baseDir := r.currentBaseDir()
+	settings, err := ResolveSettingsInDir(cfg, agent, CLIFlags{MemoryPaths: r.memoryPaths}, cfg.Ask.Provider, cfg.Ask.Model, cfg.Ask.Instructions, cfg.Ask.MaxTurns, tools.DefaultSubagentMaxTurns, baseDir)
+	if err != nil {
+		return nil, err
+	}
+	settings.SessionID = childSessionID
+	settings.ExcludeTools = []string{tools.AskUserToolName}
+	settings.Provider = strings.TrimSpace(cfg.DefaultProvider)
+	settings.Model = strings.TrimSpace(bootstrap.ActiveModel(cfg))
+	toolMgr, err := settings.SetupToolManager(cfg, engine)
+	if err != nil || toolMgr == nil {
+		return toolMgr, err
+	}
+	toolMgr.Registry.SetPlanStore(r.store)
+	if r.yoloMode && r.parentApprovalMgr == nil {
+		toolMgr.ApprovalMgr.SetYoloMode(true)
+	}
+	if r.parentApprovalMgr != nil {
+		if err := toolMgr.ApprovalMgr.SetParent(r.parentApprovalMgr); err != nil {
+			return nil, fmt.Errorf("failed to set parent approval manager: %w", err)
+		}
+	}
+	nested, err := wireSpawnAgentWithBudget(cfg, toolMgr, r.yoloMode, r.store, childSessionID, depth, &remaining, r.sessionStore, r.memoryPaths)
+	if err != nil {
+		return nil, err
+	}
+	if nested != nil {
+		nested.SetChildRunObserver(r.currentChildRunObserver())
+	}
+	return toolMgr, nil
+}
 
 type capturingSpawnRunner struct {
 	lastAgentName string
@@ -160,12 +222,8 @@ func TestSpawnRunnerCatalogReturnsValidatedRegistryLookupKeys(t *testing.T) {
 	writeAgent := func(dir, body string) {
 		t.Helper()
 		path := filepath.Join(root, dir)
-		if err := os.MkdirAll(path, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(path, "agent.yaml"), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(path, 0o755))
+		must.NoErr(t, os.WriteFile(filepath.Join(path, "agent.yaml"), []byte(body), 0o644))
 	}
 	writeAgent("lookup-key", "name: Display Name\ndescription: valid\n")
 	writeAgent("name with spaces", "name: Name With Spaces\ndescription: valid\n")
@@ -173,23 +231,15 @@ func TestSpawnRunnerCatalogReturnsValidatedRegistryLookupKeys(t *testing.T) {
 	writeAgent("malformed", "name: [unterminated\n")
 
 	registry, err := agents.NewRegistry(agents.RegistryConfig{UseBuiltin: false, SearchPaths: []string{root}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	runner := &SpawnAgentRunner{registry: registry}
 	names, err := runner.ListSpawnAgentNames()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(names) != 2 || names[0] != "lookup-key" || names[1] != "name with spaces" {
 		t.Fatalf("catalog names = %#v, want validated registry lookup keys", names)
 	}
-	if err := runner.ResolveSpawnAgent("lookup-key"); err != nil {
-		t.Fatalf("ResolveSpawnAgent(valid) = %v", err)
-	}
-	if err := runner.ResolveSpawnAgent("name with spaces"); err != nil {
-		t.Fatalf("ResolveSpawnAgent(spaced lookup key) = %v", err)
-	}
+	must.NoErr(t, runner.ResolveSpawnAgent("lookup-key"), "ResolveSpawnAgent(valid)")
+	must.NoErr(t, runner.ResolveSpawnAgent("name with spaces"), "ResolveSpawnAgent(spaced lookup key)")
 	if err := runner.ResolveSpawnAgent("Display Name"); err == nil {
 		t.Fatal("YAML display name unexpectedly acted as a registry alias")
 	}
@@ -202,12 +252,8 @@ func TestCompleteChildAgentUsesOutputToolAndRunsHookInChildDirectory(t *testing.
 	baseDir := t.TempDir()
 	outputTool := tools.NewSetOutputTool("set_commit_message", "message", "Set the commit message", nil)
 	args, err := json.Marshal(map[string]string{"message": "feat: show isolated skill output"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := outputTool.Execute(context.Background(), args); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(outputTool.Execute(context.Background(), args)))
 	engine := engine.NewEngine(mockprovider.NewMockProvider("mock"), nil)
 	engine.RegisterTool(outputTool)
 	agent := &agents.Agent{
@@ -216,16 +262,12 @@ func TestCompleteChildAgentUsesOutputToolAndRunsHookInChildDirectory(t *testing.
 	}
 
 	output, err := completeChildAgent(agent, runpkg.Result{Engine: engine, Response: "ignored prose"}, "streamed prose", baseDir, false)
-	if err != nil {
-		t.Fatalf("completeChildAgent() error = %v", err)
-	}
+	must.NoErr(t, err, "completeChildAgent() error")
 	if output != "feat: show isolated skill output" {
 		t.Fatalf("output = %q, want captured output-tool value", output)
 	}
 	written, err := os.ReadFile(filepath.Join(baseDir, "child-output.txt"))
-	if err != nil {
-		t.Fatalf("read on_complete output: %v", err)
-	}
+	must.NoErr(t, err, "read on_complete output")
 	if string(written) != output {
 		t.Fatalf("on_complete input = %q, want %q", written, output)
 	}
@@ -235,13 +277,9 @@ func TestSpawnRunnerChildUsesRequestedCWD(t *testing.T) {
 	fixture := newChildRunFixture(t, false)
 	childDir := t.TempDir()
 	result, err := fixture.env.runtime.spawnRunner.RunAgentWithCallbackAndOptions(fixture.ctx, "drill-child", shortDebugChildPrompt, 0, "cwd-child", nil, tools.SpawnAgentRunOptions{BaseDir: childDir})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	child, err := fixture.store.Get(fixture.ctx, result.SessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if child.CWD != childDir {
 		t.Fatalf("persisted child CWD=%q, want %q", child.CWD, childDir)
 	}
@@ -292,24 +330,16 @@ func TestWireSpawnAgentRunnerTracksToolManagerBaseDir(t *testing.T) {
 	current := t.TempDir()
 	cfg := &config.Config{}
 	toolMgr, err := tools.NewToolManager(&tools.ToolConfig{Enabled: []string{tools.SpawnAgentToolName}}, cfg)
-	if err != nil {
-		t.Fatalf("NewToolManager: %v", err)
-	}
-	if err := toolMgr.SetBaseDir(first); err != nil {
-		t.Fatalf("SetBaseDir first: %v", err)
-	}
+	must.NoErr(t, err, "NewToolManager")
+	must.NoErr(t, toolMgr.SetBaseDir(first), "SetBaseDir first")
 	sessionStore := appruntime.SessionStoreOverrides{NoSession: true, DBPath: "sessions.db"}
 	paths := appmemory.Paths{DBPath: "memory.db", DefaultDBPath: "default.db"}
 	runner, err := WireSpawnAgentRunnerWithInputs(cfg, toolMgr, false, nil, "parent-session", 0, sessionStore, paths)
-	if err != nil {
-		t.Fatalf("WireSpawnAgentRunnerWithInputs: %v", err)
-	}
+	must.NoErr(t, err, "WireSpawnAgentRunnerWithInputs")
 	if runner.sessionStore != sessionStore || runner.memoryPaths != paths {
 		t.Fatalf("runtime inputs = %#v / %#v, want %#v / %#v", runner.sessionStore, runner.memoryPaths, sessionStore, paths)
 	}
-	if err := toolMgr.SetBaseDir(current); err != nil {
-		t.Fatalf("SetBaseDir current: %v", err)
-	}
+	must.NoErr(t, toolMgr.SetBaseDir(current), "SetBaseDir current")
 
 	req := runner.buildRunRequest(context.Background(), "reviewer", "review this", "child-session", 1, false, tools.SpawnAgentRunOptions{})
 	if req.Cwd != current {
@@ -330,9 +360,7 @@ func TestSpawnRunnerSetupAgentToolsUsesCurrentBaseDir(t *testing.T) {
 	}
 
 	toolMgr, err := runner.setupAgentTools(runner.cfg, engine, agent, 0, "child-session")
-	if err != nil {
-		t.Fatalf("setupAgentTools() error = %v", err)
-	}
+	must.NoErr(t, err, "setupAgentTools() error")
 	if got := toolMgr.BaseDir(); got != current {
 		t.Fatalf("BaseDir = %q, want current BaseDir %q", got, current)
 	}
@@ -349,9 +377,7 @@ func TestSpawnRunnerNestedDeveloperCanDelegateWithinParentBudget(t *testing.T) {
 	}
 	// A top-level parent with two levels left spawned this developer at depth 1.
 	toolMgr, err := runner.setupAgentToolsWithBudget(cfg, engine, developer, 1, "developer-session", 1)
-	if err != nil {
-		t.Fatalf("setupAgentTools() error = %v", err)
-	}
+	must.NoErr(t, err, "setupAgentTools() error")
 	spawnTool := toolMgr.GetSpawnAgentTool()
 	if spawnTool == nil {
 		t.Fatal("developer spawn_agent tool missing")
@@ -359,9 +385,7 @@ func TestSpawnRunnerNestedDeveloperCanDelegateWithinParentBudget(t *testing.T) {
 	capture := &capturingSpawnRunner{}
 	spawnTool.SetRunner(capture)
 	out, err := spawnTool.Execute(context.Background(), json.RawMessage(`{"agent_name":"codebase","prompt":"inspect"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if capture.lastAgentName != "codebase" {
 		t.Fatalf("developer could not spawn codebase: output=%q", out.Content)
 	}
@@ -396,9 +420,7 @@ func TestSpawnRunnerSetupAgentToolsPropagatesAgentModels(t *testing.T) {
 	}
 
 	toolMgr, err := runner.setupAgentTools(cfg, engine, agent, 0, "child-session")
-	if err != nil {
-		t.Fatalf("setupAgentTools() error = %v", err)
-	}
+	must.NoErr(t, err, "setupAgentTools() error")
 	spawnTool := toolMgr.GetSpawnAgentTool()
 	if spawnTool == nil {
 		t.Fatal("spawn_agent tool was not enabled")
@@ -407,9 +429,7 @@ func TestSpawnRunnerSetupAgentToolsPropagatesAgentModels(t *testing.T) {
 	capturingRunner := &capturingSpawnRunner{}
 	spawnTool.SetRunner(capturingRunner)
 	out, err := spawnTool.Execute(context.Background(), json.RawMessage(`{"agent_name":"codebase","prompt":"inspect"}`))
-	if err != nil {
-		t.Fatalf("spawn_agent Execute() error = %v", err)
-	}
+	must.NoErr(t, err, "spawn_agent Execute() error")
 	if capturingRunner.lastOptions.ModelOverride != "fast" {
 		t.Fatalf("ModelOverride = %q, want fast (output %q)", capturingRunner.lastOptions.ModelOverride, out.Content)
 	}
@@ -428,9 +448,7 @@ func TestSpawnRunnerPicksUpAgentFilesSavedByWeb(t *testing.T) {
 	cfg := &config.Config{}
 	// This is the runner attached to a different, already open parent chat.
 	runner, err := NewSpawnAgentRunnerWithStore(cfg, false, nil, nil, "parent")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	srv := &serveServer{cfg: serveServerConfig{ui: true, basePath: "/chat"}, cfgRef: cfg}
 	t.Cleanup(srv.closeEventBroker)
 	files := func(version string) map[string]map[string]any {
@@ -445,14 +463,10 @@ func TestSpawnRunnerPicksUpAgentFilesSavedByWeb(t *testing.T) {
 		t.Fatalf("spawnable agents = %v, %v", names, err)
 	}
 	first, err := runner.resolveSpawnAgent("ada")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	saveAgentRefreshFixture(t, srv, "update", files("two"))
 	second, err := runner.resolveSpawnAgent("ada")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if second.Description != "two" || second.SystemPrompt != "prompt two\n\n---\n\nvoice two" {
 		t.Fatalf("next spawn used %q / %q", second.Description, second.SystemPrompt)
 	}

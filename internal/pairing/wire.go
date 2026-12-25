@@ -20,9 +20,6 @@ import (
 // It is deliberately independent of StateVersion, the on-disk schema version.
 const WireVersion = 2
 
-// Version is retained as the wire-version spelling used in message literals.
-const Version = WireVersion
-
 // StateVersion is the current private identity and grant-store schema version.
 const StateVersion = 1
 

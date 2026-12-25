@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestActivatorActivate(t *testing.T) {
@@ -49,9 +51,7 @@ Inspect $ARGUMENTS.
 		RawArgs: `internal/config "error paths"`,
 		Origin:  SkillActivationUser,
 	})
-	if err != nil {
-		t.Fatalf("Activate(user) error = %v", err)
-	}
+	must.NoErr(t, err, "Activate(user) error")
 	if activation.Skill.Name != "review" || activation.BaseDir == "" {
 		t.Fatalf("Activate(user) skill = %#v, base = %q", activation.Skill, activation.BaseDir)
 	}
@@ -86,9 +86,7 @@ Inspect $ARGUMENTS.
 	}
 
 	forked, err := activator.Activate(ActivationRequest{Name: "forked", RawArgs: "tree", Origin: SkillActivationUser})
-	if err != nil {
-		t.Fatalf("Activate(forked) error = %v", err)
-	}
+	must.NoErr(t, err, "Activate(forked) error")
 	if forked.Metadata.Execution != SkillExecutionIsolatedAgent || forked.Metadata.Agent != "reviewer" || forked.Metadata.Model != "fast" {
 		t.Fatalf("Activate(forked).Metadata = %#v", forked.Metadata)
 	}
@@ -141,17 +139,11 @@ func testInvocationRegistry(t *testing.T, manifests map[string]string) *Registry
 	root := t.TempDir()
 	for name, manifest := range manifests {
 		dir := filepath.Join(root, name)
-		if err := os.MkdirAll(filepath.Join(dir, "scripts"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(manifest), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(filepath.Join(dir, "scripts"), 0o755))
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(manifest), 0o644))
 	}
 	registry, err := NewRegistry(RegistryConfig{IncludeProjectSkills: false, IncludeEcosystemPaths: false})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	registry.searchPaths = []searchPath{{path: root, source: SourceUser}}
 	return registry
 }

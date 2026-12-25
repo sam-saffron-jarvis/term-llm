@@ -6,6 +6,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestApplyCompactionCommitsProviderCheckpointInvalidationWithTranscript(t *testing.T) {
@@ -28,27 +29,19 @@ func TestApplyCompactionCommitsProviderCheckpointInvalidationWithTranscript(t *t
 			original := addBranchTestMessage(t, store, sess.ID, core.UserText("old transcript"))
 			other := seedContextStateSession(t, ctx, store)
 			before, err := store.Get(ctx, sess.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			beforeRev, err := store.TranscriptRev(ctx, sess.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			providers := []string{"provider-a", "provider-b"}
 			for _, id := range []string{sess.ID, other.ID} {
 				for _, key := range providers {
-					if err := store.SaveProviderState(ctx, id, key, []byte(checkpoint)); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, store.SaveProviderState(ctx, id, key, []byte(checkpoint)))
 				}
 			}
 			wantState := ""
 			wantRows := 2
 			if tc.trigger != "" {
-				if _, err := store.db.ExecContext(ctx, tc.trigger); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, tc.trigger)))
 				wantState, wantRows = checkpoint, 1
 			}
 
@@ -57,17 +50,13 @@ func TestApplyCompactionCommitsProviderCheckpointInvalidationWithTranscript(t *t
 			result := &engine.CompactionResult{CacheRoutingID: "compacted-route", NewMessages: []core.Message{core.UserText("summary")}}
 			_, _, _, err = ApplyCompaction(ctx, NewLoggingStore(store, nil), before, nil, result)
 			if tc.trigger == "" {
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			} else if err == nil || !strings.Contains(err.Error(), injected) {
 				t.Fatalf("ApplyCompaction error = %v, want injected failure", err)
 			}
 
 			after, err := store.Get(ctx, sess.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			wantRoute, wantSeq := before.CacheRoutingID, before.CompactionSeq
 			wantCount, wantRev := before.CompactionCount, beforeRev
 			if tc.trigger == "" {

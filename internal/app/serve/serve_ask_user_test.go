@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -37,16 +39,12 @@ func TestAwaitAskUserPausesResponseTimeoutWhileWaiting(t *testing.T) {
 	}, "pending ask_user prompt")
 
 	clock.Advance(600 * time.Millisecond)
-	if err := runCtx.Err(); err != nil {
-		t.Fatalf("response timeout elapsed during ask_user wait: %v", err)
-	}
-	if _, err := rt.submitAskUser("call-ask", []tools.AskUserAnswer{{
+	must.NoErr(t, runCtx.Err(), "response timeout elapsed during ask_user wait")
+	must.NoErr(t, must.ErrOf(rt.submitAskUser("call-ask", []tools.AskUserAnswer{{
 		QuestionIndex: 0,
 		Header:        "Choice",
 		Selected:      "A",
-	}}, false); err != nil {
-		t.Fatal(err)
-	}
+	}}, false)))
 	select {
 	case <-done:
 	case <-time.After(time.Second):
@@ -90,9 +88,7 @@ func TestSessionStateOmitsResolvedAskUserBeforeWorkerCleanup(t *testing.T) {
 			}
 			rr := httptest.NewRecorder()
 			srv.handleSessionAskUser(rr, httptest.NewRequest(http.MethodPost, "/v1/sessions/s1/ask_user", strings.NewReader(body)), "s1")
-			if rr.Code != http.StatusOK {
-				t.Fatalf("submit = %d %s", rr.Code, rr.Body.String())
-			}
+			webtest.Status(t, rr, http.StatusOK, "submit")
 			// The worker has not consumed its answer or removed either alias yet.
 			// Returning to the session must not turn these retained gates into forms.
 			for _, runtime := range []*serveRuntime{rt, aliasRT} {
@@ -123,9 +119,7 @@ func TestPendingAskUserPromptsKeepsUnansweredQuestions(t *testing.T) {
 	older.CreatedAt = time.UnixMilli(1)
 	resolved.CreatedAt = time.UnixMilli(2)
 	newer.CreatedAt = time.UnixMilli(3)
-	if _, err := rt.submitAskUser("answered", []tools.AskUserAnswer{{QuestionIndex: 0, Selected: "Red"}}, false); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(rt.submitAskUser("answered", []tools.AskUserAnswer{{QuestionIndex: 0, Selected: "Red"}}, false)))
 	prompts := rt.pendingAskUserPrompts()
 	if len(prompts) != 2 || prompts[0].CallID != "older" || prompts[1].CallID != "newer" {
 		t.Fatalf("pending prompts = %#v, want older then newer", prompts)

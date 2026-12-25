@@ -309,7 +309,7 @@ func TestStreamAdapter_PropagatesSteeringID(t *testing.T) {
 			Type:       core.EventSteering,
 			Text:       "keep sleeping",
 			SteeringID: "adapter-steer-1",
-			Message:    core.UserImageMessage("image/png", "aW1n", "keep sleeping"),
+			Message:    core.UserImageMessageWithPath("image/png", "aW1n", "", "keep sleeping"),
 		}},
 	}
 

@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNormalizeCursorListedModelID(t *testing.T) {
@@ -33,9 +35,7 @@ fi
 echo "unexpected args: $*" >&2
 exit 1
 `
-	if err := os.WriteFile(filepath.Join(binDir, "cursor-agent"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(binDir, "cursor-agent"), []byte(script), 0o755))
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	cursorModelsCommandOutput = func(context.Context, *CursorBinProvider, string) ([]byte, error) {
 		return []byte("Available models\n\nauto - Auto (default)\ncursor-grok-4.5-high - Cursor Grok 4.5\ncomposer-2.5-fast - Composer 2.5 Fast\n"), nil
@@ -43,9 +43,7 @@ exit 1
 	t.Cleanup(func() { cursorModelsCommandOutput = defaultCursorModelsCommandOutput })
 
 	models, err := NewCursorBinProvider("", nil).ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels: %v", err)
-	}
+	must.NoErr(t, err, "ListModels")
 	want := []string{"auto-smart", "grok-4.5-high", "composer-2.5-fast"}
 	got := make([]string, len(models))
 	for i, m := range models {

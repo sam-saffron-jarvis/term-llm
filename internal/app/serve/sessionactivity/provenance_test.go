@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -38,9 +39,7 @@ func TestActivityQueueAgentProvenanceSurvivesStorage(t *testing.T) {
 	// model has to produce, so assert that before exercising the tool.
 	properties, _ := tools.NewQueueAgentTool(nil).Spec().Schema["properties"].(map[string]any)
 	var declared map[string]any
-	if err := json.Unmarshal(args, &declared); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(args, &declared))
 	for name := range declared {
 		if _, ok := properties[name]; !ok {
 			t.Fatalf("queue_agent schema does not declare %q: %#v", name, properties)
@@ -52,30 +51,18 @@ func TestActivityQueueAgentProvenanceSurvivesStorage(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "sessions.db")
 	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Create(ctx, &session.Session{ID: "parent", Provider: "debug", Model: "test", Mode: session.ModeChat}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: "parent", Provider: "debug", Model: "test", Mode: session.ModeChat}))
 	call := core.Message{Role: core.RoleAssistant, Parts: []core.Part{{Type: core.PartToolCall, ToolCall: &core.ToolCall{ID: "queue-call", Name: tools.QueueAgentToolName, Arguments: args}}}}
 	for _, message := range []core.Message{call, core.ToolResultMessage("queue-call", tools.QueueAgentToolName, output.Content, nil)} {
-		if err := store.AddMessage(ctx, "parent", session.NewMessage("parent", message, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, "parent", session.NewMessage("parent", message, -1)))
 	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Close())
 	store, err = session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	messages, err := store.GetMessages(ctx, "parent", 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	refs := jobReferences(messages)
 	if len(refs) != 1 || refs[0].JobID != "job_exact" || refs[0].RunID != "run_exact" || refs[0].Title != "Release notes" {
 		t.Fatalf("persisted exact provenance = %+v", refs)
@@ -235,9 +222,7 @@ func TestActivityWaitByJobIDsDoesNotExpandToSiblingRuns(t *testing.T) {
 	store := activityStore(t)
 	call := core.Message{Role: core.RoleAssistant, Parts: []core.Part{{Type: core.PartToolCall, ToolCall: &core.ToolCall{ID: "wait-1", Name: tools.WaitForJobsToolName, Arguments: args}}}}
 	for _, message := range []core.Message{call, core.ToolResultMessage("wait-1", tools.WaitForJobsToolName, output.Content, nil)} {
-		if err := store.AddMessage(ctx, "parent", session.NewMessage("parent", message, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, "parent", session.NewMessage("parent", message, -1)))
 	}
 	handler := Handler{Store: store, Children: noChildren}
 	snapshot, recorder := requestActivity(t, handler, httptest.NewRequest(http.MethodGet, "/v1/sessions/parent/activity", nil))
@@ -300,9 +285,7 @@ func TestActivityLegacyWaitDoesNotWidenExactScope(t *testing.T) {
 	t.Run("exact notification then legacy wait", func(t *testing.T) {
 		store := activityStore(t)
 		notice := core.JobNotificationText("Queued job job_cron (developer) succeeded", core.JobNotificationProvenance{JobID: "job_cron", RunID: "run_observed", Agent: "developer", Status: "succeeded"})
-		if err := store.AddMessage(context.Background(), "parent", session.NewMessage("parent", notice, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(context.Background(), "parent", session.NewMessage("parent", notice, -1)))
 		persistLegacyWaitResult(t, store, "parent", "wait-1", "job_cron")
 		assertExactActivityScope(t, store)
 	})
@@ -334,8 +317,6 @@ func persistLegacyWaitResult(t *testing.T, store session.Store, id, callID, jobI
 		{Role: core.RoleAssistant, Parts: []core.Part{{Type: core.PartToolCall, ToolCall: &core.ToolCall{ID: callID, Name: tools.WaitForJobsToolName, Arguments: arguments}}}},
 		core.ToolResultMessage(callID, tools.WaitForJobsToolName, string(content), nil),
 	} {
-		if err := store.AddMessage(context.Background(), id, session.NewMessage(id, message, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(context.Background(), id, session.NewMessage(id, message, -1)))
 	}
 }

@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/tetratelabs/wazero"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestBindingScriptDiagnostics(t *testing.T) {
@@ -54,13 +56,9 @@ func TestBindingHostExceptionDiagnostics(t *testing.T) {
 	r := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfig().WithCompilationCache(compilationCache))
 	defer r.Close(ctx)
 	module, err := r.CompileModule(ctx, wasm)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	m := &machine{ctx: ctx, policy: legacyMachinePolicy()}
-	if err := m.instantiate(r, module); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, m.instantiate(r, module))
 	defer m.call("qjs_destroy")
 	for _, tc := range []struct{ name, code, want string }{
 		{"string", `throw 'original';`, "script_error: original"},
@@ -75,9 +73,9 @@ func TestBindingHostExceptionDiagnostics(t *testing.T) {
 			if err == nil || err.Error() != tc.want {
 				t.Fatalf("diagnostic = %v, want %q", err, tc.want)
 			}
-			if _, err := m.evalDiscard("1"); err != nil {
-				t.Fatalf("secondary exception left VM unusable: %v", err)
-			}
+			v, err := m.eval("1", "host.js")
+			must.NoErr(t, err, "secondary exception left VM unusable")
+			_, _ = m.call("qjs_free_value", v)
 		})
 	}
 }
@@ -136,9 +134,7 @@ func TestBindingDiagnosticRollbackAndPartialOutput(t *testing.T) {
 
 			sink := &sessionSink{}
 			cell, err := StartCell(context.Background(), CellSpec{Input: in, Sink: sink.emit})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			r = waitCellDone(t, cell)
 			_, texts := sink.snapshot()
 			if r.Status != "failed" || r.StateCommitted || len(r.State) != 0 || strings.Join(texts, ",") != "partial" {

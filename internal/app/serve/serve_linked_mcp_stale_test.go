@@ -13,6 +13,8 @@ import (
 	"github.com/term-llm/term-llm/internal/mcp"
 	mcpoauth "github.com/term-llm/term-llm/internal/mcp/oauth"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"golang.org/x/oauth2"
 )
 
@@ -20,12 +22,10 @@ import (
 // A configured host-only name still blocks the peer.
 func TestLinkedMCPStaleSelectionCanBeDeselected(t *testing.T) {
 	writeServeMCPConfig(t, map[string]mcp.ServerConfig{"private": {Command: "private-path"}})
-	store := newServeMCPTestStore(t)
+	store := sessiontest.Open(t, ":memory:")
 	srv, _ := newServeMCPHandlerTestServer(t, store)
 	for id, selection := range map[string]string{"stale": "removed_install", "owned": "private,removed_install"} {
-		if err := store.Create(t.Context(), &session.Session{ID: id, MCP: selection}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(t.Context(), &session.Session{ID: id, MCP: selection}))
 	}
 	call := func(id, method, body string, want int) string {
 		t.Helper()
@@ -39,12 +39,8 @@ func TestLinkedMCPStaleSelectionCanBeDeselected(t *testing.T) {
 		t.Fatalf("stale name shown as available: %s", body)
 	}
 	rt, _, err := srv.runtimeForRequest(t.Context(), "stale")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := linkedMCPRunGuard(linkeddevices.DevicePrincipal{DeviceID: "peer", Scope: linkeddevices.ScopeWebV1}, rt, nil)(&core.Request{}); err != nil {
-		t.Fatalf("stale, unstartable selection blocked a run: %v", err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, linkedMCPRunGuard(linkeddevices.DevicePrincipal{DeviceID: "peer", Scope: linkeddevices.ScopeWebV1}, rt, nil)(&core.Request{}), "stale, unstartable selection blocked a run")
 	call("stale", "PATCH", `{"enabled":[]}`, 200)
 	if sess, err := store.Get(t.Context(), "stale"); err != nil || sess.MCP != "" {
 		t.Fatalf("stale selection kept: %+v, %v", sess, err)
@@ -64,16 +60,12 @@ func TestLinkedDeviceRemovalEndsOnlyItsOwnSignIn(t *testing.T) {
 		"host":   {Type: "http", URL: url},
 	})
 	base, err := mcpoauth.DefaultStorePath()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	accounts := mcpoauth.NewFileStore(filepath.Join(filepath.Dir(base), "mcp-linked", fmt.Sprintf("%x.json", sha256.Sum256([]byte("peer")))))
-	if _, err := accounts.Update(url, func(*mcpoauth.Session) (*mcpoauth.Session, error) {
+	must.NoErr(t, must.ErrOf(accounts.Update(url, func(*mcpoauth.Session) (*mcpoauth.Session, error) {
 		return &mcpoauth.Session{Endpoint: url, Config: mcpoauth.OAuth2Config{ClientID: "client"}, Token: &oauth2.Token{AccessToken: "test"}}, nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	srv, _ := newServeMCPHandlerTestServer(t, newServeMCPTestStore(t))
+	})))
+	srv, _ := newServeMCPHandlerTestServer(t, sessiontest.Open(t, ":memory:"))
 	remove := func(name string, want int) {
 		t.Helper()
 		if w := peerMCPRequest(func(w http.ResponseWriter, r *http.Request) {

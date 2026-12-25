@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -18,8 +19,26 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
+
+func (r *childRunRegistry) forParent(parentSessionID string) []*childRunHandle {
+	if r == nil {
+		return nil
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	children := r.byParent[strings.TrimSpace(parentSessionID)]
+	out := make([]*childRunHandle, 0, len(children))
+	for _, child := range children {
+		out = append(out, child)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].startedAt < out[j].startedAt })
+	return out
+}
 
 // The debug provider treats this as two scripted text actions. Each fits in
 // one chunk even at the normal rate, so the stream reports usage without sleeps.
@@ -44,27 +63,17 @@ func newChildRunFixture(t *testing.T, withObserver bool) *childRunFixture {
 	t.Cleanup(cancel)
 
 	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.Open(t, dbPath)
 
 	parent := &session.Session{ID: "child-run-parent", Provider: "debug", Model: "fast", Mode: session.ModeChat}
-	if err := store.Create(ctx, parent); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, parent))
 
 	root := t.TempDir()
 	agentDir := filepath.Join(root, "drill-child")
-	if err := os.MkdirAll(agentDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(agentDir, 0o755))
 	// More than one turn so the child engine opens a steering-accepting window;
 	// a single-turn run is non-consuming from the start by design.
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte("name: drill-child\nmodel: debug:fast\nskills: none\nmax_turns: 4\ntools:\n  enabled: [read_file]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte("name: drill-child\nmodel: debug:fast\nskills: none\nmax_turns: 4\ntools:\n  enabled: [read_file]\n"), 0o644))
 
 	cfg := &config.Config{
 		DefaultProvider: "debug",
@@ -86,9 +95,7 @@ func newChildRunFixture(t *testing.T, withObserver bool) *childRunFixture {
 		Platform: runpkg.PlatformWeb, SessionID: parent.ID, Provider: "debug", Model: "fast",
 		Cwd: t.TempDir(), DeferSession: true,
 	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { env.Close() })
 	spawn := env.runtime.toolMgr.GetSpawnAgentTool()
 	if spawn == nil {
@@ -104,9 +111,7 @@ func newChildRunFixture(t *testing.T, withObserver bool) *childRunFixture {
 func (f *childRunFixture) spawnChild(t *testing.T) tools.SpawnAgentResult {
 	t.Helper()
 	output, err := f.spawn.Execute(f.ctx, json.RawMessage(`{"agent_name":"drill-child","prompt":"`+shortDebugChildPrompt+`","model":"debug:fast"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var result tools.SpawnAgentResult
 	if err := json.Unmarshal([]byte(output.Content), &result); err != nil {
 		t.Fatalf("spawn result = %s, err = %v", output.Content, err)
@@ -134,9 +139,7 @@ func TestServeRuntimeFactoryRegistersChildBeforeResult(t *testing.T) {
 	rt, err := factory(f.ctx, serveRuntimeRequest{
 		SessionID: f.parent.ID, Provider: "debug", Model: "fast", RuntimeDir: t.TempDir(),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer rt.Close()
 	if rt.spawnRunner.currentChildRunObserver() != srv.ensureChildRuns() {
 		t.Fatal("runtime factory captured a nil registry before server initialization")
@@ -184,19 +187,14 @@ func TestServeRuntimeFactoryRegistersChildBeforeResult(t *testing.T) {
 	if childResponseID == "" {
 		t.Fatal("child did not expose a response identity")
 	}
-	replay := httptest.NewRecorder()
-	srv.handleResponseByID(replay, httptest.NewRequest(http.MethodGet, "/v1/responses/"+childResponseID+"/events?after=0", nil))
+	replay := webtest.Serve(srv.handleResponseByID, httptest.NewRequest(http.MethodGet, "/v1/responses/"+childResponseID+"/events?after=0", nil))
 	if replay.Code != http.StatusOK || !strings.Contains(replay.Body.String(), "event: response.created") || !strings.Contains(replay.Body.String(), "event: response.completed") {
 		t.Fatalf("standard response replay = %d %s", replay.Code, replay.Body.String())
 	}
 	var spawnResult tools.SpawnAgentResult
-	if err := json.Unmarshal([]byte(output.Content), &spawnResult); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(output.Content), &spawnResult))
 	messages, err := f.store.GetMessages(context.Background(), spawnResult.SessionID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, attached := srv.sessionMgr.Get(spawnResult.SessionID); attached {
 		t.Fatal("completed child runtime remained attached to the session manager")
 	}
@@ -313,8 +311,7 @@ func TestHostedChildUsesStandardSteeringAndReportsOutcome(t *testing.T) {
 		responseID, runEpoch := response.id, response.runEpoch
 		response.mu.Unlock()
 		body := fmt.Sprintf(`{"message":%q,"delivery":"steer","client_message_id":"child-steer-1","steering_id":"child-steer-1","expected_response_id":%q,"expected_run_epoch":%d}`, steeringMsg, responseID, runEpoch)
-		req := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+handle.childSessionID+"/steering", strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
+		req := webtest.JSON(http.MethodPost, "/v1/sessions/"+handle.childSessionID+"/steering", body)
 		rr := httptest.NewRecorder()
 		f.srv.handleSessionInterrupt(rr, req, handle.childSessionID)
 		if rr.Code != http.StatusOK {
@@ -323,9 +320,7 @@ func TestHostedChildUsesStandardSteeringAndReportsOutcome(t *testing.T) {
 		}
 		steered = true
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !steered || len(result.Interventions) != 1 || result.Interventions[0] != steeringMsg || result.InterventionDisposition != tools.InterventionConsumed {
 		t.Fatalf("standard steering outcome = %+v, steered=%v", result, steered)
 	}
@@ -348,8 +343,7 @@ func TestHostedChildStandardCancelIsDistinguishedFromParentCancel(t *testing.T) 
 	}
 
 	userResult, userErr := run(f.ctx, "spawn-user-cancel", func(handle *childRunHandle) {
-		rr := httptest.NewRecorder()
-		f.srv.handleResponseByID(rr, httptest.NewRequest(http.MethodPost, "/v1/responses/"+f.srv.ensureResponseRuns().activeRun(handle.childSessionID).id+"/cancel", nil))
+		rr := webtest.Serve(f.srv.handleResponseByID, httptest.NewRequest(http.MethodPost, "/v1/responses/"+f.srv.ensureResponseRuns().activeRun(handle.childSessionID).id+"/cancel", nil))
 		if rr.Code != http.StatusOK {
 			t.Errorf("standard cancel = %d %s", rr.Code, rr.Body.String())
 		}
@@ -376,22 +370,11 @@ func TestHostedChildStandardCancelIsDistinguishedFromParentCancel(t *testing.T) 
 // starting an unrelated top-level response against it remains forbidden.
 func TestResponsesRejectDelegatedSession(t *testing.T) {
 	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	if err := store.Create(ctx, &session.Session{ID: "parent-rw", Provider: "debug", Model: "fast"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Create(ctx, &session.Session{ID: "child-ro", Provider: "debug", Model: "fast", ParentID: "parent-rw", IsSubagent: true}); err != nil {
-		t.Fatal(err)
-	}
+	store := sessiontest.New(t)
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: "parent-rw", Provider: "debug", Model: "fast"}))
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: "child-ro", Provider: "debug", Model: "fast", ParentID: "parent-rw", IsSubagent: true}))
 	// A branch carries no parent link, so it stays an ordinary conversation.
-	if err := store.Create(ctx, &session.Session{ID: "branch-rw", Provider: "debug", Model: "fast"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: "branch-rw", Provider: "debug", Model: "fast"}))
 	srv := &serveServer{store: store}
 
 	for _, tc := range []struct {
@@ -412,14 +395,10 @@ func TestResponsesRejectDelegatedSession(t *testing.T) {
 		}
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"input":"continue","stream":false}`))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/responses", `{"input":"continue","stream":false}`)
 	req.Header.Set(requestSessionIDHeader, "child-ro")
-	rr := httptest.NewRecorder()
-	srv.handleResponses(rr, req)
-	if rr.Code != http.StatusConflict {
-		t.Fatalf("delegated response status = %d, body = %s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleResponses, req)
+	webtest.Status(t, rr, http.StatusConflict, "delegated")
 	if !strings.Contains(rr.Body.String(), "delegated transcript") {
 		t.Fatalf("rejection does not explain itself: %s", rr.Body.String())
 	}
@@ -428,14 +407,10 @@ func TestResponsesRejectDelegatedSession(t *testing.T) {
 	// a child's durable response IDs ordinary things a client now holds, so the
 	// fence has to survive a request that never names the session directly.
 	srv.responseToSession.Store("resp-from-child", "child-ro")
-	chained := httptest.NewRequest(http.MethodPost, "/v1/responses",
-		strings.NewReader(`{"input":"continue","stream":false,"previous_response_id":"resp-from-child"}`))
-	chained.Header.Set("Content-Type", "application/json")
-	chainedRR := httptest.NewRecorder()
-	srv.handleResponses(chainedRR, chained)
-	if chainedRR.Code != http.StatusConflict {
-		t.Fatalf("chained delegated response status = %d, body = %s", chainedRR.Code, chainedRR.Body.String())
-	}
+	chained := webtest.JSON(http.MethodPost, "/v1/responses",
+		`{"input":"continue","stream":false,"previous_response_id":"resp-from-child"}`)
+	chainedRR := webtest.Serve(srv.handleResponses, chained)
+	webtest.Status(t, chainedRR, http.StatusConflict, "chained delegated")
 	if !strings.Contains(chainedRR.Body.String(), "delegated transcript") {
 		t.Fatalf("chained rejection does not explain itself: %s", chainedRR.Body.String())
 	}
@@ -448,33 +423,19 @@ func TestResponsesRejectDelegatedSession(t *testing.T) {
 // missing its beginning.
 func TestChildTranscriptWriteEmitsStoreChange(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	if err := store.Create(ctx, &session.Session{ID: "feed-parent", Provider: "debug", Model: "fast"}); err != nil {
-		t.Fatal(err)
-	}
+	store := sessiontest.New(t)
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: "feed-parent", Provider: "debug", Model: "fast"}))
 	child := &session.Session{ID: "feed-child", Provider: "debug", Model: "fast", ParentID: "feed-parent", IsSubagent: true}
-	if err := store.Create(ctx, child); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, child))
 	before, err := store.ListStoreChanges(ctx, 0, 500)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var cursor int64
 	for _, change := range before {
 		cursor = change.Sequence
 	}
-	if err := store.AddMessage(ctx, child.ID, session.NewMessage(child.ID, core.UserText("child turn"), -1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, child.ID, session.NewMessage(child.ID, core.UserText("child turn"), -1)))
 	changes, err := store.ListStoreChanges(ctx, cursor, 100)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, change := range changes {
 		if change.Kind == session.StoreChangeSessionTranscriptChanged && change.SessionID == child.ID {
 			return
@@ -488,17 +449,9 @@ func TestChildTranscriptWriteEmitsStoreChange(t *testing.T) {
 // already is, be answerable there, and refuse a second answerer.
 func TestChildAskUserRoutesToParentSurface(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	if err := store.Create(ctx, &session.Session{ID: "ask-parent", Provider: "debug", Model: "fast"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Create(ctx, &session.Session{ID: "ask-child", Provider: "debug", Model: "fast", ParentID: "ask-parent"}); err != nil {
-		t.Fatal(err)
-	}
+	store := sessiontest.New(t)
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: "ask-parent", Provider: "debug", Model: "fast"}))
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: "ask-child", Provider: "debug", Model: "fast", ParentID: "ask-parent"}))
 	clock := newFakeResponseRunClock()
 	runCtx, runTimer := newResponseRunTimerWithClock(500*time.Millisecond, clock)
 	defer runTimer.stop()
@@ -549,9 +502,7 @@ func TestChildAskUserRoutesToParentSurface(t *testing.T) {
 	var listing struct {
 		Children []childRunProjection `json:"children"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &listing); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &listing))
 	if len(listing.Children) != 1 || !listing.Children[0].Attention || listing.Children[0].PendingAsks != 1 {
 		t.Fatalf("subagent index did not raise attention for the question: %s", rr.Body.String())
 	}
@@ -560,13 +511,10 @@ func TestChildAskUserRoutesToParentSurface(t *testing.T) {
 	}
 
 	answerBody := `{"call_id":"ask-child:call-ask","answers":[{"question_index":0,"header":"Target","selected":"v2"}]}`
-	answerReq := httptest.NewRequest(http.MethodPost, "/v1/sessions/ask-parent/ask_user", strings.NewReader(answerBody))
-	answerReq.Header.Set("Content-Type", "application/json")
+	answerReq := webtest.JSON(http.MethodPost, "/v1/sessions/ask-parent/ask_user", answerBody)
 	answerRR := httptest.NewRecorder()
 	srv.handleSessionAskUser(answerRR, answerReq, "ask-parent")
-	if answerRR.Code != http.StatusOK {
-		t.Fatalf("answer status = %d, body = %s", answerRR.Code, answerRR.Body.String())
-	}
+	webtest.Status(t, answerRR, http.StatusOK, "answer")
 
 	select {
 	case got := <-done:
@@ -578,12 +526,9 @@ func TestChildAskUserRoutesToParentSurface(t *testing.T) {
 	}
 
 	secondRR := httptest.NewRecorder()
-	secondReq := httptest.NewRequest(http.MethodPost, "/v1/sessions/ask-parent/ask_user", strings.NewReader(answerBody))
-	secondReq.Header.Set("Content-Type", "application/json")
+	secondReq := webtest.JSON(http.MethodPost, "/v1/sessions/ask-parent/ask_user", answerBody)
 	srv.handleSessionAskUser(secondRR, secondReq, "ask-parent")
-	if secondRR.Code != http.StatusConflict {
-		t.Fatalf("second answerer status = %d, want 409 (body %s)", secondRR.Code, secondRR.Body.String())
-	}
+	webtest.Status(t, secondRR, http.StatusConflict, "second answerer")
 }
 
 // A delegated run keeps the caller's deadline as well as cancellation and
@@ -638,9 +583,7 @@ func TestHostedChildContinuesCompletedSession(t *testing.T) {
 		t.Fatalf("continue child = %s, err = %v", output.Content, err)
 	}
 	messages, err := f.store.GetMessages(ctx, first.SessionID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var followup bool
 	for _, msg := range messages {
 		if msg.Role == core.RoleUser && strings.Contains(msg.TextContent, "Say hello again") {

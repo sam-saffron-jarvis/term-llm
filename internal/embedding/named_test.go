@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNamedProviderEmbeds(t *testing.T) {
@@ -38,9 +39,7 @@ func TestNamedProviderEmbeds(t *testing.T) {
 				BaseURL: server.URL + "/v1", APIKey: tc.key, Model: qwen, Headers: map[string]string{"X-Team": "search"},
 			}}
 			p, err := NewEmbeddingProvider(cfg, "")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			result, err := p.Embed(context.Background(), EmbedRequest{Texts: []string{"hi"}, TaskType: "RETRIEVAL_QUERY"})
 			if err != nil || result.Dimensions != 2 || p.Name() != "tei" || p.DefaultModel() != tc.model {
 				t.Fatalf("result = %+v, %v", result, err)
@@ -62,9 +61,7 @@ func TestNewEmbeddingProviderUsesConfiguredModel(t *testing.T) {
 	cfg.Embed.OpenAI = config.EmbedOpenAIConfig{APIKey: "k", BaseURL: "https://api.example.test/v1", Model: "configured"}
 	for spec, want := range map[string]string{"openai": "configured", "openai:override": "override"} {
 		p, err := NewEmbeddingProvider(cfg, spec)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if got := p.(*OpenAIProvider).model; got != want {
 			t.Errorf("%s model = %q, want %q", spec, got, want)
 		}

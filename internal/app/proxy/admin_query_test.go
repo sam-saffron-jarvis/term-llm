@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/requesthistory"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const retainRequestsQuery = requesthistory.RetainRequestsQuery
@@ -14,34 +15,24 @@ func requestPageQuery(where string) string { return requesthistory.PageQuery(whe
 
 func TestCallerLastUsedIsIndexedLatestAdmission(t *testing.T) {
 	s := testService(t)
-	if _, err := s.store.db.Exec(`INSERT INTO callers(id,name,hash,created) VALUES('busy','Busy','busy-hash',1),('unused','Unused','unused-hash',2)`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec(`INSERT INTO callers(id,name,hash,created) VALUES('busy','Busy','busy-hash',1),('unused','Unused','unused-hash',2)`)))
 	// Retained history with a backwards wall-clock jump: sequence defines latest admission.
-	if _, err := s.store.db.Exec(`WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<2048)
+	must.NoErr(t, must.ErrOf(s.store.db.Exec(`WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<2048)
  INSERT INTO requests(id,started,caller,route,method,path,outcome,data)
- SELECT 'r-'||x,4096-x,'busy','route','POST','/opaque','complete','{}' FROM n`); err != nil {
-		t.Fatal(err)
-	}
+ SELECT 'r-'||x,4096-x,'busy','route','POST','/opaque','complete','{}' FROM n`)))
 	callers, err := s.store.callers()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(callers) != 2 || callers[0].LastUsed != 2048 || callers[1].LastUsed != 0 {
 		t.Fatalf("latest admission and unused caller: %+v", callers)
 	}
 	rows, err := s.store.db.Query("EXPLAIN QUERY PLAN " + callersQuery)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer rows.Close()
 	indexed := false
 	for rows.Next() {
 		var id, parent, unused int
 		var detail string
-		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, rows.Scan(&id, &parent, &unused, &detail))
 		if strings.Contains(detail, "requests_caller") {
 			indexed = true
 		}
@@ -49,9 +40,7 @@ func TestCallerLastUsedIsIndexedLatestAdmission(t *testing.T) {
 			t.Fatalf("unbounded request-history scan: %s", detail)
 		}
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rows.Err())
 	if !indexed {
 		t.Fatal("last-used lookup must use requests_caller index")
 	}
@@ -86,9 +75,7 @@ func TestRequestPageQueryPlans(t *testing.T) {
 		t.Fatalf("retention should seek directly to the oldest eligible batch:\n%s", plan)
 	}
 	where, args, err := requesthistory.Where(url.Values{"path": {"/provider/models"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	plan = explainRequestQuery(t, s.store, "SELECT count(*) FROM requests WHERE "+where, args...)
 	if !strings.Contains(plan, "SCAN requests USING COVERING INDEX requests_paths") {
 		t.Fatalf("substring count should scan the path index rather than the JSON payloads:\n%s", plan)
@@ -109,13 +96,9 @@ func TestCombinedRequestFilterQueryPlans(t *testing.T) {
 	} {
 		t.Run(tc.query, func(t *testing.T) {
 			q, err := url.ParseQuery(tc.query)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			where, args, err := requesthistory.Where(q)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			for _, plan := range []string{
 				explainRequestQuery(t, s.store, "SELECT count(*) FROM requests WHERE "+where, args...),
 				explainRequestQuery(t, s.store, requestPageQuery(where), append(args, 25, 100)...),
@@ -132,21 +115,15 @@ func TestCombinedRequestFilterQueryPlans(t *testing.T) {
 func explainRequestQuery(t *testing.T, s *store, query string, args ...any) string {
 	t.Helper()
 	rows, err := s.db.Query("EXPLAIN QUERY PLAN "+query, args...)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer rows.Close()
 	var plan strings.Builder
 	for rows.Next() {
 		var id, parent, unused int
 		var detail string
-		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, rows.Scan(&id, &parent, &unused, &detail))
 		plan.WriteString(detail + "\n")
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rows.Err())
 	return plan.String()
 }

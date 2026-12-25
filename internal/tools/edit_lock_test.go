@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // TestEditFileTool_ConcurrentEditsPreserved exercises the real EditFileTool
@@ -24,9 +26,7 @@ func TestEditFileTool_ConcurrentEditsPreserved(t *testing.T) {
 	for i := 0; i < n; i++ {
 		lines = append(lines, fmt.Sprintf("line%d", i))
 	}
-	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0644))
 
 	tool := NewEditFileTool(nil)
 	ctx := context.Background()
@@ -54,9 +54,7 @@ func TestEditFileTool_ConcurrentEditsPreserved(t *testing.T) {
 	wg.Wait()
 
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result := string(data)
 	for i := 0; i < n; i++ {
 		expected := fmt.Sprintf("line%d-edited", i)

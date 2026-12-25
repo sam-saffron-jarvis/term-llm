@@ -9,17 +9,14 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/oauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func selectYAMLCredentialDir(t *testing.T, dir string) {
 	t.Helper()
 	configDir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
-	if err := os.MkdirAll(configDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(fmt.Sprintf("credentials_dir: %q\n", dir)), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o700))
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(fmt.Sprintf("credentials_dir: %q\n", dir)), 0o600))
 }
 
 func TestNativeCredentialStoresYAML(t *testing.T) {
@@ -27,29 +24,21 @@ func TestNativeCredentialStoresYAML(t *testing.T) {
 		t.Run(store.name, func(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			t.Setenv("TERM_LLM_CREDENTIALS_DIR", "")
-			if err := store.save(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.save())
 			defaultPath, _ := store.path()
 			original, err := os.ReadFile(defaultPath)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			custom := filepath.Join(t.TempDir(), "oauth")
 			selectYAMLCredentialDir(t, custom)
 			if store.exists() || store.load() == nil {
 				t.Fatal("missing YAML store fell back to default credentials")
 			}
-			if err := store.save(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.save())
 			path, err := store.path()
 			if err != nil || filepath.Dir(path) != custom || !store.exists() || store.load() != nil {
 				t.Fatalf("YAML save/load/existence failed: %q, %v", path, err)
 			}
-			if err := os.WriteFile(path, []byte("invalid-json"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, []byte("invalid-json"), 0o600))
 			if store.load() == nil {
 				t.Fatal("corrupt YAML store fell back to default credentials")
 			}
@@ -83,17 +72,11 @@ func TestChatGPTRefreshPinsYAMLPath(t *testing.T) {
 	first, second := t.TempDir(), t.TempDir()
 	selectYAMLCredentialDir(t, first)
 	creds := &ChatGPTCredentials{AccessToken: "first", RefreshToken: "first-refresh", ExpiresAt: time.Now().Add(-time.Hour).Unix(), AccountID: "first-account"}
-	if err := SaveChatGPTCredentials(creds); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, SaveChatGPTCredentials(creds))
 	secondPath := filepath.Join(second, "chatgpt_oauth.json")
-	if err := saveChatGPTCredentials(secondPath, &ChatGPTCredentials{AccessToken: "second", RefreshToken: "second-refresh", AccountID: "second-account"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, saveChatGPTCredentials(secondPath, &ChatGPTCredentials{AccessToken: "second", RefreshToken: "second-refresh", AccountID: "second-account"}))
 	before, err := os.ReadFile(secondPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	oldRefresh := refreshChatGPTToken
 	t.Cleanup(func() { refreshChatGPTToken = oldRefresh })
 	refreshChatGPTToken = func(token string) (*oauth.ChatGPTTokenResponse, error) {
@@ -103,9 +86,7 @@ func TestChatGPTRefreshPinsYAMLPath(t *testing.T) {
 		selectYAMLCredentialDir(t, second)
 		return &oauth.ChatGPTTokenResponse{AccessToken: "rotated", RefreshToken: "rotated-refresh", ExpiresIn: 3600}, nil
 	}
-	if err := RefreshChatGPTCredentials(creds); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, RefreshChatGPTCredentials(creds))
 	stored, err := readChatGPTCredentials(filepath.Join(first, "chatgpt_oauth.json"))
 	if err != nil || stored.AccessToken != "rotated" || stored.AccountID != "first-account" {
 		t.Fatalf("original store not refreshed: %+v, %v", stored, err)
@@ -136,21 +117,13 @@ func TestGrokRefreshPinsYAMLPath(t *testing.T) {
 	first, second := t.TempDir(), t.TempDir()
 	selectYAMLCredentialDir(t, first)
 	creds := &GrokCredentials{AccessToken: "first", RefreshToken: "first-refresh", ExpiresAt: time.Now().Add(-time.Hour).Unix(), AccountID: "first-account"}
-	if err := SaveGrokCredentials(creds); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, SaveGrokCredentials(creds))
 	secondPath := filepath.Join(second, grokCredentialsFile)
-	if err := saveGrokCredentials(secondPath, &GrokCredentials{AccessToken: "second", RefreshToken: "second-refresh", ExpiresAt: 1, AccountID: "second-account"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, saveGrokCredentials(secondPath, &GrokCredentials{AccessToken: "second", RefreshToken: "second-refresh", ExpiresAt: 1, AccountID: "second-account"}))
 	before, err := os.ReadFile(secondPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	client := pathEditingGrokClient{edit: func() { selectYAMLCredentialDir(t, second) }}
-	if err := RefreshGrokCredentialsWithClient(context.Background(), creds, false, client); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, RefreshGrokCredentialsWithClient(context.Background(), creds, false, client))
 	stored, err := readGrokCredentials(filepath.Join(first, grokCredentialsFile))
 	if err != nil || stored.AccessToken != "rotated" || stored.AccountID != "first-account" {
 		t.Fatalf("original store not refreshed: %+v, %v", stored, err)

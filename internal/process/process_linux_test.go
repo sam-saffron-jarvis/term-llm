@@ -12,36 +12,30 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func testRecord(t *testing.T, pid int) Record {
 	t.Helper()
 	start, err := identity(pid)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return Record{PID: pid, Start: start, Instance: "test-instance", BuildID: "test-build", Executable: "/test/term-llm", Phase: "ready"}
 }
 
 func TestListCleansDeadAndReusedIdentity(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	root, err := registry()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer root.Close()
 	self := testRecord(t, os.Getpid())
-	if err := write(root, self); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, write(root, self))
 	records, err := List()
 	if err != nil || len(records) != 1 {
 		t.Fatalf("live record: %+v, %v", records, err)
 	}
 	self.Start = "previous-owner"
-	if err := write(root, self); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, write(root, self))
 	records, err = List()
 	if err != nil || len(records) != 0 {
 		t.Fatalf("stale identity: %+v, %v", records, err)
@@ -51,17 +45,11 @@ func TestListCleansDeadAndReusedIdentity(t *testing.T) {
 	}
 
 	child := exec.Command("sleep", "60")
-	if err := child.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, child.Start())
 	defer child.Process.Kill()
 	dead := testRecord(t, child.Process.Pid)
-	if err := write(root, dead); err != nil {
-		t.Fatal(err)
-	}
-	if err := child.Process.Kill(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, write(root, dead))
+	must.NoErr(t, child.Process.Kill())
 	_ = child.Wait()
 	records, err = List()
 	if err != nil || len(records) != 0 {
@@ -76,22 +64,14 @@ func TestRegistryRejectsUnsafeDirectory(t *testing.T) {
 	base := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", base)
 	path := filepath.Join(base, "term-llm-processes")
-	if err := os.Mkdir(path, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(path, 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(path, 0755))
+	must.NoErr(t, os.Chmod(path, 0755))
 	if root, err := registry(); err == nil {
 		root.Close()
 		t.Fatal("accepted nonprivate registry")
 	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(t.TempDir(), path); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(path))
+	must.NoErr(t, os.Symlink(t.TempDir(), path))
 	if root, err := registry(); err == nil {
 		root.Close()
 		t.Fatal("accepted symlink registry")
@@ -132,9 +112,7 @@ func TestPublisherLifecycle(t *testing.T) {
 	defer tick.Stop()
 	for {
 		records, err := List()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if len(records) == 1 && records[0].Phase == "ready" {
 			if records[0].Instance == "" || records[0].BuildID == "" {
 				t.Fatalf("incomplete: %+v", records[0])
@@ -180,12 +158,8 @@ func TestProcessRestartHelper(t *testing.T) {
 	<-signals
 	State("sandbox", "replacing", "")
 	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := syscall.Exec(exe, os.Args, os.Environ()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, syscall.Exec(exe, os.Args, os.Environ()))
 }
 
 func TestRestartRealSelfExec(t *testing.T) {
@@ -193,9 +167,7 @@ func TestRestartRealSelfExec(t *testing.T) {
 	child := exec.Command(os.Args[0], "-test.run=^TestProcessRestartHelper$")
 	child.Env = append(os.Environ(), "TERM_LLM_TEST_PROCESS_HELPER=1")
 	child.Stderr = os.Stderr
-	if err := child.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, child.Start())
 	defer func() { _ = child.Process.Kill(); _ = child.Wait() }()
 	deadline := time.After(5 * time.Second)
 	tick := time.NewTicker(time.Millisecond)
@@ -203,9 +175,7 @@ func TestRestartRealSelfExec(t *testing.T) {
 	var before Record
 	for before.PID == 0 {
 		records, err := List()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for _, r := range records {
 			if r.PID == child.Process.Pid && r.Phase == "ready" {
 				before = r
@@ -224,9 +194,7 @@ func TestRestartRealSelfExec(t *testing.T) {
 	defer cancel()
 	var phases []string
 	after, err := RestartWithProgress(ctx, before, true, func(phase string) { phases = append(phases, phase) })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(phases) < 3 || phases[0] != "checking" || phases[1] != "waiting" || phases[len(phases)-1] != "verifying" {
 		t.Fatalf("unexpected restart progress: %v", phases)
 	}
@@ -240,20 +208,14 @@ func TestRestartRealSelfExec(t *testing.T) {
 	// A pidfd/start match alone must not authorize an image that no longer
 	// matches the registry (for example, exec into an unrelated program).
 	root, err := registry()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer root.Close()
 	mismatched := after
 	mismatched.BuildID = "different-loaded-image"
-	if err := write(root, mismatched); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, write(root, mismatched))
 	if _, err := Restart(ctx, mismatched, false); err == nil {
 		t.Fatal("signalled a process whose loaded image did not match the record")
 	}
-	if err := write(root, after); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, write(root, after))
 	t.Logf("same PID %d, new instance %s -> %s, ready", before.PID, before.Instance, after.Instance)
 }

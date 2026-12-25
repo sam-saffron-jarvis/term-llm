@@ -12,6 +12,8 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/providerspec"
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 const testDeepSeekProviderYAML = `type: vllm
@@ -67,22 +69,16 @@ func TestClientProvidersDiscoveryAndGrantPreservation(t *testing.T) {
 			return r
 		}(),
 	} {
-		rr := httptest.NewRecorder()
-		s.ServeHTTP(rr, req)
-		if rr.Code != http.StatusUnauthorized {
-			t.Fatalf("expected 401, got %d (%s)", rr.Code, rr.Body.String())
-		}
+		rr := webtest.Serve(s.ServeHTTP, req)
+		webtest.Status(t, rr, http.StatusUnauthorized)
 	}
 
 	// Admin API key must also be rejected on client discovery.
 	adminKey := issueAdminKey(t, s, cookie, csrf, "provisioner")
 	req := httptest.NewRequest(http.MethodGet, "/_proxy/client/v2/providers", nil)
 	req.Header.Set("Authorization", "Bearer "+adminKey.Token)
-	rr := httptest.NewRecorder()
-	s.ServeHTTP(rr, req)
-	if rr.Code != http.StatusUnauthorized {
-		t.Fatalf("admin key accepted on /_proxy/client/v2/providers: %d", rr.Code)
-	}
+	rr := webtest.Serve(s.ServeHTTP, req)
+	webtest.Status(t, rr, http.StatusUnauthorized, "admin key accepted on /_proxy/client/v2/providers")
 
 	// Valid client token returns ONLY granted & enabled cdck_deepseek.
 	fetch := func() struct {
@@ -91,18 +87,13 @@ func TestClientProvidersDiscoveryAndGrantPreservation(t *testing.T) {
 	} {
 		r := httptest.NewRequest(http.MethodGet, "/_proxy/client/v2/providers", nil)
 		r.Header.Set("Authorization", "Bearer "+issued.Token)
-		w := httptest.NewRecorder()
-		s.ServeHTTP(w, r)
-		if w.Code != http.StatusOK {
-			t.Fatalf("providers status = %d: %s", w.Code, w.Body.String())
-		}
+		w := webtest.Serve(s.ServeHTTP, r)
+		webtest.Status(t, w, http.StatusOK, "providers")
 		var out struct {
 			Revision  int64                `json:"revision"`
 			Providers []clientProviderInfo `json:"providers"`
 		}
-		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &out))
 		return out
 	}
 
@@ -201,22 +192,16 @@ func TestProviderConfigParseExportImportAndFileMode(t *testing.T) {
 	// File mode loads providers: section directly from proxy.yaml.
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "proxy.yaml")
-	if err := os.WriteFile(cfgPath, exportRec.Body.Bytes(), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(cfgPath, exportRec.Body.Bytes(), 0600))
 	adminFile := filepath.Join(dir, "admin-token")
-	if err := os.WriteFile(adminFile, []byte(strings.Repeat("a", 32)), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(adminFile, []byte(strings.Repeat("a", 32)), 0600))
 	svc, err := Open(Options{
 		StateDir:       filepath.Join(dir, "state"),
 		AdminTokenFile: adminFile,
 		ConfigFile:     cfgPath,
 		Auth:           "token",
 	})
-	if err != nil {
-		t.Fatalf("file mode open failed: %v", err)
-	}
+	must.NoErr(t, err, "file mode open failed")
 	defer svc.Close()
 	if got := svc.snap.config.Providers["cdck_deepseek"]; got.Client == nil || got.Client.Type != providerspec.TypeVLLM || got.Client.VLLMThinkingParam != "thinking" {
 		t.Fatalf("file mode did not load provider config: %+v", got)
@@ -253,18 +238,12 @@ stall_guard: {enabled: true, shadow: true, max_nudges: 2}
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", home)
 	cfgDir := filepath.Join(home, "term-llm")
-	if err := os.MkdirAll(cfgDir, 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(cfgDir, 0700))
 	clientYAML := "default_provider: cdck_deepseek\nproxy:\n  url: " + srv.URL + "\n  token: " + issued.Token + "\n"
-	if err := os.WriteFile(filepath.Join(cfgDir, "config.yaml"), []byte(clientYAML), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(cfgDir, "config.yaml"), []byte(clientYAML), 0600))
 
 	cfg, err := config.Load()
-	if err != nil {
-		t.Fatalf("config.Load() against live proxy failed: %v", err)
-	}
+	must.NoErr(t, err, "config.Load() against live proxy failed")
 	pc := cfg.Providers["cdck_deepseek"]
 	if pc.Type != config.ProviderTypeVLLM || pc.Model != "deepseek-ai/DeepSeek-V4-Flash" || pc.ContextWindow != 200000 || pc.MaxOutputTokens != 50000 || pc.VLLMThinkingParam != "thinking" || pc.VisionVia != "cdck_qwen" {
 		t.Fatalf("unexpected e2e materialized provider: %+v", pc)
@@ -282,20 +261,16 @@ stall_guard: {enabled: true, shadow: true, max_nudges: 2}
 		t.Fatalf("DisplayModelForProviderModel = %q", got)
 	}
 	for _, model := range []string{"deepseek-v4-flash-high", "deepseek-ai/DeepSeek-V4-Flash"} {
-		policy := config.StallGuardForProviderModel(cfg, "cdck_deepseek", model)
+		policy := config.StallGuardForProviderModelWithBase(cfg, "cdck_deepseek", model, "")
 		if !policy.Enabled || policy.Shadow || policy.Threshold != 0.35 || policy.MaxNudges != 2 {
 			t.Fatalf("discovered policy for %s = %+v", model, policy)
 		}
 	}
 	// A local opt-out must win even on a cache hit for the same token.
-	if err := os.WriteFile(filepath.Join(cfgDir, "config.yaml"), []byte(clientYAML+"providers:\n  cdck_deepseek:\n    stall_guard: {enabled: false}\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(cfgDir, "config.yaml"), []byte(clientYAML+"providers:\n  cdck_deepseek:\n    stall_guard: {enabled: false}\n"), 0600))
 	local, err := config.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if config.StallGuardForProviderModel(local, "cdck_deepseek", "deepseek-v4-flash-high").Enabled {
+	must.NoErr(t, err)
+	if config.StallGuardForProviderModelWithBase(local, "cdck_deepseek", "deepseek-v4-flash-high", "").Enabled {
 		t.Fatal("local opt-out did not override cached discovery")
 	}
 }

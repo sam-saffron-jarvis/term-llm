@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // These CLIs keep the conversation and only get what is new. Finding that must
@@ -53,9 +54,7 @@ func TestCountedSessionsGetOnlyNewMessages(t *testing.T) {
 					saved, trailing = len(tc.sent), nil
 				}
 				messages, err := resume(saved, trailing)(core.Request{Messages: tc.next})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				var got []string
 				for _, message := range messages {
 					got = append(got, core.MessageText(message))

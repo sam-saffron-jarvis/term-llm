@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/credentials"
+	"github.com/term-llm/term-llm/internal/openaiapi"
 	"github.com/term-llm/term-llm/internal/providerhttp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestPaidImageDeadlinesAcrossProviders(t *testing.T) {
@@ -23,7 +25,7 @@ func TestPaidImageDeadlinesAcrossProviders(t *testing.T) {
 					var provider ImageProvider
 					switch name {
 					case "openai":
-						provider = NewOpenAIProvider("test-only", "gpt-image-2")
+						provider = NewOpenAIProviderWithEndpoint("test-only", "gpt-image-2", openaiapi.Resolve(openaiapi.Endpoint{}))
 					case "openai-compatible":
 						provider = &OpenAICompatibleProvider{name: "local", endpoint: providerhttp.Endpoint{BaseURL: "https://fixture.invalid"}, model: "synthetic"}
 					case "chatgpt":
@@ -105,9 +107,7 @@ func TestPaidImageDeadlinesAcrossProviders(t *testing.T) {
 					} else {
 						_, err = provider.Edit(ctx, EditRequest{Prompt: "hello", InputImages: []InputImage{{Path: "input.png", Data: syntheticPNG}}})
 					}
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					if calls == 0 {
 						t.Fatal("no fixture requests")
 					}
@@ -143,9 +143,7 @@ func TestFluxPollingPastFormerAttemptCap(t *testing.T) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
 	p := NewFluxProvider("test-only", "synthetic")
-	if _, err := p.pollAndDownload(context.Background(), "https://fixture.invalid/get_result"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(p.pollAndDownload(context.Background(), "https://fixture.invalid/get_result")))
 	if polls != 62 {
 		t.Fatalf("polls %d", polls)
 	}
@@ -164,9 +162,7 @@ func TestVeniceGenerateAcceptsLargeBase64JSON(t *testing.T) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}
 	result, err := NewVeniceProvider("test-only", "synthetic", "", "").Generate(context.Background(), GenerateRequest{Prompt: "hello"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(result.Data) != len(data) {
 		t.Fatalf("decoded %d want %d", len(result.Data), len(data))
 	}

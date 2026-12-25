@@ -4,22 +4,18 @@ import (
 	"bytes"
 	"context"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestDebugProviderGeneratesDeterministicImages(t *testing.T) {
 	provider := NewDebugProvider(0)
 	first, err := provider.Generate(context.Background(), GenerateRequest{Prompt: "robot cat"})
-	if err != nil {
-		t.Fatalf("first generate: %v", err)
-	}
+	must.NoErr(t, err, "first generate")
 	second, err := provider.Generate(context.Background(), GenerateRequest{Prompt: "robot cat"})
-	if err != nil {
-		t.Fatalf("second generate: %v", err)
-	}
+	must.NoErr(t, err, "second generate")
 	third, err := provider.Generate(context.Background(), GenerateRequest{Prompt: "different prompt"})
-	if err != nil {
-		t.Fatalf("third generate: %v", err)
-	}
+	must.NoErr(t, err, "third generate")
 
 	if first.MimeType != "image/png" {
 		t.Fatalf("MimeType = %q, want image/png", first.MimeType)

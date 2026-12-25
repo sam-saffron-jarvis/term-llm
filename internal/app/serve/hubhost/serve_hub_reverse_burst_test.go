@@ -16,6 +16,8 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/term-llm/term-llm/internal/hub"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 // Use observable admission state as a barrier, not a wall-clock sleep. The
@@ -190,9 +192,7 @@ func TestHubReverseAdmissionLongStreams(t *testing.T) {
 			for range hubReverseMaxActive {
 				req := httptest.NewRequest(http.MethodGet, "http://reverse.local/stream", nil).WithContext(t.Context())
 				resp, err := s.reverse.do(t.Context(), node, req)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				streams = append(streams, resp)
 			}
 			ctx, cancel := context.WithCancel(t.Context())
@@ -214,9 +214,7 @@ func TestHubReverseAdmissionLongStreams(t *testing.T) {
 			// Admission pressure is per node: another reverse tunnel and Hub
 			// control traffic must still work while long streams hold all slots.
 			healthyPeer, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(ts.URL, "http")+"/api/connect?node_id=healthy", http.Header{"Authorization": {"Bearer good"}, hubNodeIDHeader: {"healthy"}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer healthyPeer.Close()
 			waitForReverseNode(t, s, "healthy")
 			go func() {
@@ -226,14 +224,9 @@ func TestHubReverseAdmissionLongStreams(t *testing.T) {
 				}
 			}()
 			healthy, _ := s.registry.Lookup("healthy")
-			if err := containmentAwait(t, containmentDo(s, t.Context(), healthy, "/healthz", nil)); err != nil {
-				t.Fatalf("healthy node under sibling admission pressure: %v", err)
-			}
-			control := httptest.NewRecorder()
-			s.handler().ServeHTTP(control, httptest.NewRequest(http.MethodGet, "/healthz", nil))
-			if control.Code != http.StatusOK {
-				t.Fatalf("Hub health status=%d", control.Code)
-			}
+			must.NoErr(t, containmentAwait(t, containmentDo(s, t.Context(), healthy, "/healthz", nil)), "healthy node under sibling admission pressure")
+			control := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+			webtest.Status(t, control, http.StatusOK, "Hub health")
 			switch ending {
 			case "release":
 				_ = streams[0].Body.Close()
@@ -295,9 +288,7 @@ func TestHubReverseProxyReportsBusy(t *testing.T) {
 	}
 	waitForHubAdmission(t, c, hubReverseMaxActive, hubReverseMaxWaiting)
 	resp, err := ts.Client().Get(ts.URL + "/node/" + node.ID + "/assets/app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusServiceUnavailable || resp.Header.Get("Retry-After") != "1" {

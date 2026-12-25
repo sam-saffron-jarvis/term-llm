@@ -1,12 +1,10 @@
 package llm
 
 import (
-	"encoding/base64"
 	"sort"
 	"strings"
 
 	"github.com/term-llm/term-llm/internal/config"
-	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/filemime"
 	"github.com/term-llm/term-llm/internal/llm/providers/responses"
 )
@@ -100,34 +98,6 @@ func FileUploadPolicyOverrideForProviderConfig(providerName string, providerCfg 
 	return &policy
 }
 
-func decodedBase64Size(base64Data string) int64 {
-	base64Data = strings.NewReplacer("\r", "", "\n", "").Replace(base64Data)
-	if base64Data == "" {
-		return 0
-	}
-	decodedLen := base64.StdEncoding.DecodedLen(len(base64Data))
-	if strings.HasSuffix(base64Data, "=") {
-		decodedLen--
-	}
-	if strings.HasSuffix(base64Data, "==") {
-		decodedLen--
-	}
-	if decodedLen < 0 {
-		return 0
-	}
-	return int64(decodedLen)
-}
-
-func toolFileSizeBytes(file *core.ToolFileData) int64 {
-	if file == nil {
-		return 0
-	}
-	if file.SizeBytes > 0 {
-		return file.SizeBytes
-	}
-	return decodedBase64Size(file.Base64)
-}
-
 func normalizeMIMETypes(values []string) []string {
 	out := make([]string, 0, len(values))
 	seen := map[string]bool{}
@@ -146,39 +116,6 @@ func normalizeMIMETypes(values []string) []string {
 		out = append(out, v)
 	}
 	return out
-}
-
-func mimeAllowed(mediaType string, allowed []string) bool {
-	mediaType = filemime.NormalizeMediaType(mediaType)
-	if mediaType == "" {
-		return false
-	}
-	for _, candidate := range allowed {
-		candidate = strings.TrimSpace(strings.ToLower(candidate))
-		if candidate == "" {
-			continue
-		}
-		// Exact matches are the common case (the default policy holds over a
-		// hundred literal tokens), so avoid NormalizeMediaType's ParseMediaType
-		// allocation for them.
-		if candidate == mediaType {
-			return true
-		}
-		if candidate == "*" || candidate == "*/*" {
-			return true
-		}
-		if strings.HasSuffix(candidate, "/*") {
-			prefix := strings.TrimSuffix(candidate, "*")
-			if strings.HasPrefix(mediaType, prefix) {
-				return true
-			}
-			continue
-		}
-		if filemime.NormalizeMediaType(candidate) == mediaType {
-			return true
-		}
-	}
-	return false
 }
 
 func cloneStrings(values []string) []string {

@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestVeniceProviderEmbedsWithQwenQueryInstruction(t *testing.T) {
@@ -18,9 +20,7 @@ func TestVeniceProviderEmbedsWithQwenQueryInstruction(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer test-key" {
 			t.Fatalf("authorization = %q", r.Header.Get("Authorization"))
 		}
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"model":"text-embedding-qwen3-8b","data":[{"index":0,"embedding":[0.1,0.2,0.3]}],"usage":{"prompt_tokens":4,"total_tokens":4}}`))
 	}))
@@ -31,9 +31,7 @@ func TestVeniceProviderEmbedsWithQwenQueryInstruction(t *testing.T) {
 		Texts:    []string{"Where is the deploy note?"},
 		TaskType: "RETRIEVAL_QUERY",
 	})
-	if err != nil {
-		t.Fatalf("Embed: %v", err)
-	}
+	must.NoErr(t, err, "Embed")
 	wantInput := []string{"Instruct: Given a user question, retrieve relevant passages that answer it\nQuery: Where is the deploy note?"}
 	if !reflect.DeepEqual(got.Input, wantInput) {
 		t.Fatalf("input = %#v, want %#v", got.Input, wantInput)

@@ -17,6 +17,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/testutil/mediafixture"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestServeMediaPublisherAndHandler(t *testing.T) {
@@ -24,14 +26,10 @@ func TestServeMediaPublisherAndHandler(t *testing.T) {
 	storeDir := t.TempDir()
 	source := filepath.Join(sourceDir, "demo.mp4")
 	data := mediafixture.MP4("isom")
-	if err := os.WriteFile(source, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(source, data, 0o600))
 	publisher := &serveMediaPublisher{dir: storeDir}
 	stored, err := publisher.PublishMedia(context.Background(), source, "video/mp4")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if filepath.Dir(stored) != storeDir || filepath.Ext(stored) != ".mp4" || strings.Contains(stored, "demo") {
 		t.Fatalf("stored path = %q", stored)
 	}
@@ -47,8 +45,7 @@ func TestServeMediaPublisherAndHandler(t *testing.T) {
 	}
 	request := httptest.NewRequest(http.MethodGet, strings.TrimPrefix(mediaURL, "/ui"), nil)
 	request.Header.Set("Range", "bytes=4-7")
-	response := httptest.NewRecorder()
-	server.handleMedia(response, request)
+	response := webtest.Serve(server.handleMedia, request)
 	if response.Code != http.StatusPartialContent || response.Header().Get("Content-Type") != "video/mp4" {
 		t.Fatalf("response = %d headers=%v", response.Code, response.Header())
 	}
@@ -71,17 +68,13 @@ func TestServeMediaPublisherRejectsTypeMismatch(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			source := filepath.Join(t.TempDir(), "fake.png")
-			if err := os.WriteFile(source, c.data, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(source, c.data, 0o600))
 			publisher := &serveMediaPublisher{dir: t.TempDir()}
 			if _, err := publisher.PublishMedia(context.Background(), source, "image/png"); err == nil || !strings.Contains(err.Error(), c.message) {
 				t.Fatalf("publish error = %v, want %q", err, c.message)
 			}
 			files, err := os.ReadDir(publisher.dir)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if len(files) != 0 {
 				t.Fatalf("failed verification left files: %v", files)
 			}
@@ -93,8 +86,7 @@ func TestServeMediaRejectsTraversalAndDoesNotProjectSourcePath(t *testing.T) {
 	publisher := &serveMediaPublisher{dir: t.TempDir()}
 	server := &serveServer{cfg: serveServerConfig{basePath: "/chat"}, mediaPublisher: publisher}
 	for _, path := range []string{"/media/../secret.mp4", "/media/nested/file.mp4", "/media/file.txt"} {
-		response := httptest.NewRecorder()
-		server.handleMedia(response, httptest.NewRequest(http.MethodGet, path, nil))
+		response := webtest.Serve(server.handleMedia, httptest.NewRequest(http.MethodGet, path, nil))
 		if response.Code != http.StatusNotFound {
 			t.Fatalf("%s status = %d", path, response.Code)
 		}
@@ -111,14 +103,10 @@ func TestServeAudioPublicationAndRanges(t *testing.T) {
 	for mime, data := range mediafixture.Audio() {
 		t.Run(mime, func(t *testing.T) {
 			source := filepath.Join(t.TempDir(), "source.bin")
-			if err := os.WriteFile(source, data, 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(source, data, 0600))
 			publisher := &serveMediaPublisher{dir: t.TempDir()}
 			stored, err := publisher.PublishMedia(context.Background(), source, mime)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			again, err := publisher.PublishMedia(context.Background(), source, mime)
 			if err != nil || again != stored {
 				t.Fatalf("dedupe=%q,%v", again, err)
@@ -129,19 +117,14 @@ func TestServeAudioPublicationAndRanges(t *testing.T) {
 			if _, err := publisher.PublishMedia(context.Background(), source, "image/png"); err == nil {
 				t.Fatal("mismatch accepted")
 			}
-			if err := os.Remove(source); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.Remove(source))
 			s := &serveServer{cfg: serveServerConfig{basePath: "/custom", requireAuth: true, token: "secret"}, mediaPublisher: publisher}
 			url := s.mediaURL(stored)
 			// Mount the same authenticated/CORS handler and base-path stripping as serve.
 			mux := http.NewServeMux()
 			mux.Handle("/custom/media/", http.StripPrefix("/custom", s.auth(s.cors(s.handleMedia))))
-			unauthorized := httptest.NewRecorder()
-			mux.ServeHTTP(unauthorized, httptest.NewRequest(http.MethodGet, url, nil))
-			if unauthorized.Code != http.StatusUnauthorized {
-				t.Fatalf("auth status=%d", unauthorized.Code)
-			}
+			unauthorized := webtest.Serve(mux.ServeHTTP, httptest.NewRequest(http.MethodGet, url, nil))
+			webtest.Status(t, unauthorized, http.StatusUnauthorized, "auth")
 			cases := []struct {
 				method, rng        string
 				status, start, end int
@@ -156,8 +139,7 @@ func TestServeAudioPublicationAndRanges(t *testing.T) {
 				if c.rng != "" {
 					req.Header.Set("Range", c.rng)
 				}
-				rec := httptest.NewRecorder()
-				mux.ServeHTTP(rec, req)
+				rec := webtest.Serve(mux.ServeHTTP, req)
 				if rec.Code != c.status {
 					t.Fatalf("%s %s status=%d want=%d body=%s", c.method, c.rng, rec.Code, c.status, rec.Body.String())
 				}
@@ -199,23 +181,16 @@ func TestServeAudioPublicationAndRanges(t *testing.T) {
 
 func TestServeAudioRejectsOversizeSymlinksAndUnownedPaths(t *testing.T) {
 	source := filepath.Join(t.TempDir(), "large.mp3")
-	if err := os.WriteFile(source, mediafixture.MP3(), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Truncate(source, 100<<20+1); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(source, mediafixture.MP3(), 0600))
+	must.NoErr(t, os.Truncate(source, 100<<20+1))
 	p := &serveMediaPublisher{dir: t.TempDir()}
 	if _, err := p.PublishMedia(context.Background(), source, "audio/mpeg"); err == nil || !strings.Contains(err.Error(), "100 MiB") {
 		t.Fatalf("oversize=%v", err)
 	}
 	link := filepath.Join(p.dir, "symlink.mp3")
-	if err := os.Symlink(source, link); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Symlink(source, link))
 	s := &serveServer{mediaPublisher: p}
-	rec := httptest.NewRecorder()
-	s.handleMedia(rec, httptest.NewRequest("GET", "/media/symlink.mp3", nil))
+	rec := webtest.Serve(s.handleMedia, httptest.NewRequest("GET", "/media/symlink.mp3", nil))
 	if rec.Code != 404 || s.mediaURL(link) != "" || s.mediaURL(source) != "" {
 		t.Fatalf("unsafe paths exposed, status=%d", rec.Code)
 	}
@@ -239,14 +214,10 @@ func TestServeMediaPublisherInspectsMetadataPastProbe(t *testing.T) {
 	for mime, data := range map[string][]byte{"audio/mpeg": tagged, "audio/mp4": mp4} {
 		t.Run(mime, func(t *testing.T) {
 			source := filepath.Join(t.TempDir(), "narration")
-			if err := os.WriteFile(source, data, 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(source, data, 0600))
 			p := &serveMediaPublisher{dir: t.TempDir()}
 			stored, err := p.PublishMedia(context.Background(), source, mime)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			bytes, err := os.ReadFile(stored)
 			if err != nil || !reflect.DeepEqual(bytes, data) {
 				t.Fatalf("stored copy changed: %v", err)

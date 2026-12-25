@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,24 +14,22 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
-	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestSessionInputPreparedRuntimeReuseDuringActivity(t *testing.T) {
 	t.Cleanup(SwapProcessSessionInputs(NewSessionInputCoordinator()))
 	ctx := context.Background()
-	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "sessions.db"))
+	store := sessiontest.New(t)
 	sess := &session.Session{ID: session.NewID(), Provider: "mock", Model: "mock-model"}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	srv := newTestServeServer()
 	srv.store = store
 	t.Cleanup(srv.sessionMgr.Close)
 	rt, err := srv.prepareUIRuntime(ctx, serveRuntimeRequest{SessionID: sess.ID, RefreshInputs: true}, serveWorkspaceBinding{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	selected := rt.inputs.Load()
 	for _, activity := range []string{"main run", "side question", "compaction", "runtime ownership"} {
 		t.Run(activity, func(t *testing.T) {
@@ -83,17 +80,13 @@ func TestSessionInputSynchronousCallsAllowMetadata(t *testing.T) {
 	for _, surface := range []string{"chat", "chat stream", "responses", "compaction"} {
 		t.Run(surface, func(t *testing.T) {
 			ctx := context.Background()
-			store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "sessions.db"))
+			store := sessiontest.New(t)
 			sess := &session.Session{ID: session.NewID(), Provider: "mock", ProviderKey: "mock", Model: "mock-model", Tools: "saved"}
-			if err := store.Create(ctx, sess); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(ctx, sess))
 			var last *session.Message
 			for _, message := range []core.Message{core.UserText("earlier question"), core.AssistantText("earlier answer")} {
 				last = session.NewMessage(sess.ID, message, -1)
-				if err := store.AddMessage(ctx, sess.ID, last); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.AddMessage(ctx, sess.ID, last))
 			}
 			srv := newTestServeServer()
 			srv.store = store
@@ -104,8 +97,7 @@ func TestSessionInputSynchronousCallsAllowMetadata(t *testing.T) {
 			putTestSession(srv.sessionMgr, sess.ID, rt)
 			provider.inspect = func() error {
 				inspected.Store(true)
-				patch := httptest.NewRequest(http.MethodPatch, "/v1/sessions/"+sess.ID, strings.NewReader(`{"name":"renamed while running"}`))
-				patch.Header.Set("Content-Type", "application/json")
+				patch := webtest.JSON(http.MethodPatch, "/v1/sessions/"+sess.ID, `{"name":"renamed while running"}`)
 				out := httptest.NewRecorder()
 				srv.handleSessionMetadataPatch(out, patch, sess.ID)
 				if out.Code != http.StatusOK {
@@ -124,8 +116,7 @@ func TestSessionInputSynchronousCallsAllowMetadata(t *testing.T) {
 			if surface == "responses" {
 				body = fmt.Sprintf(`{"model":"mock-model","previous_response_id":"resp_msg_%d","input":"continue"}`, last.ID)
 			}
-			req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
-			req.Header.Set("Content-Type", "application/json")
+			req := webtest.JSON(http.MethodPost, "/v1/responses", body)
 			req.Header.Set(requestSessionIDHeader, sess.ID)
 			out := httptest.NewRecorder()
 			switch surface {
@@ -148,9 +139,7 @@ func TestSessionInputSynchronousCallsAllowMetadata(t *testing.T) {
 				t.Fatalf("%s failed: status=%d body=%s", surface, out.Code, out.Body.String())
 			}
 			saved, err := store.Get(ctx, sess.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if saved.Name != "renamed while running" || saved.Tools != sess.Tools {
 				t.Fatalf("metadata not preserved: %+v", saved)
 			}
@@ -167,20 +156,14 @@ func TestSessionInputSynchronousAdmissionProtectsSetupAndRollback(t *testing.T) 
 	t.Cleanup(srv.sessionMgr.Close)
 	const id = "admission-rollback"
 	old, err := srv.sessionMgr.GetOrCreate(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	candidate, previous, _, rollback, err := srv.sessionMgr.BeginSwap(ctx, id, srv.sessionMgr.factory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if previous != old {
 		t.Fatal("swap lost source runtime")
 	}
 	release, err := srv.sessionMgr.admitSynchronousActivity(id, candidate, previous)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer release()
 	assertProtected := func(rt *serveRuntime) {
 		t.Helper()
@@ -202,9 +185,7 @@ func TestSessionInputSynchronousAdmissionProtectsSetupAndRollback(t *testing.T) 
 			t.Fatal("admitted runtime evicted")
 		}
 		unlock, err := srv.lockSessionInputMetadata(id)
-		if err != nil {
-			t.Fatalf("admission still holds the metadata operation lock: %v", err)
-		}
+		must.NoErr(t, err, "admission still holds the metadata operation lock")
 		unlock()
 	}
 	assertProtected(candidate)
@@ -228,9 +209,7 @@ func TestResponseRunAdmissionFailureReleasesFollowUpClaim(t *testing.T) {
 	srv := newTestServeServer()
 	t.Cleanup(srv.sessionMgr.Close)
 	const sessionID = "response-admission-failure"
-	if _, err := srv.sessionMgr.GetOrCreate(context.Background(), sessionID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(srv.sessionMgr.GetOrCreate(context.Background(), sessionID)))
 
 	var released atomic.Int32
 	out := httptest.NewRecorder()
@@ -248,9 +227,7 @@ func TestResponseRunAdmissionFailureReleasesFollowUpClaim(t *testing.T) {
 	if started {
 		t.Fatal("streamResponseRun started with an obsolete runtime")
 	}
-	if out.Code != http.StatusConflict {
-		t.Fatalf("status = %d, want %d; body=%s", out.Code, http.StatusConflict, out.Body.String())
-	}
+	webtest.Status(t, out, http.StatusConflict)
 	if released.Load() != 1 {
 		t.Fatalf("follow-up release calls = %d, want 1", released.Load())
 	}
@@ -263,9 +240,7 @@ func TestSessionInputSynchronousAdmissionReleasedOnRunFailure(t *testing.T) {
 			t.Cleanup(srv.sessionMgr.Close)
 			const id = "admission-failure"
 			rt, err := srv.sessionMgr.GetOrCreate(context.Background(), id)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			provider := &sessionInputAdmissionProvider{Provider: mockprovider.NewMockProvider("mock"), inspect: func() error { return errors.New("synthetic provider failure") }}
 			rt.provider = provider
 			rt.engine = engine.NewEngine(provider, nil)
@@ -296,9 +271,7 @@ func TestSessionInputSynchronousAdmissionReleasedOnRunFailure(t *testing.T) {
 				t.Fatal("run failure leaked admission activity")
 			}
 			unlock, err := srv.lockSessionInputMetadata(id)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			unlock()
 		})
 	}

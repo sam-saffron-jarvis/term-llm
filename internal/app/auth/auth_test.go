@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/term-llm/term-llm/internal/credentials"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestFormatExpiry(t *testing.T) {
@@ -49,9 +50,7 @@ func TestFormatAuthStatusLine(t *testing.T) {
 func TestResolveAuthProviderByArg(t *testing.T) {
 	t.Parallel()
 	p, err := resolveAuthProvider([]string{"chatgpt"}, "")
-	if err != nil {
-		t.Fatalf("chatgpt: %v", err)
-	}
+	must.NoErr(t, err, "chatgpt")
 	if p.id != "chatgpt" {
 		t.Fatalf("got %q, want chatgpt", p.id)
 	}
@@ -63,9 +62,7 @@ func TestResolveAuthProviderByArg(t *testing.T) {
 
 	// Case-insensitive arg.
 	p, err = resolveAuthProvider([]string{"COPILOT"}, "")
-	if err != nil {
-		t.Fatalf("COPILOT: %v", err)
-	}
+	must.NoErr(t, err, "COPILOT")
 	if p.id != "copilot" {
 		t.Fatalf("got %q, want copilot", p.id)
 	}
@@ -105,9 +102,7 @@ func TestRunAuthLogoutNoCredentials(t *testing.T) {
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stdout)
 
-	if err := RunLogout(cmd, []string{"chatgpt"}); err != nil {
-		t.Fatalf("logout with no creds should not error: %v", err)
-	}
+	must.NoErr(t, RunLogout(cmd, []string{"chatgpt"}), "logout with no creds should not error")
 	if !strings.Contains(stdout.String(), "No ChatGPT (Codex) credentials stored.") {
 		t.Fatalf("unexpected output: %q", stdout.String())
 	}
@@ -123,22 +118,16 @@ func TestRunAuthLogoutClearsCredentials(t *testing.T) {
 		ExpiresAt:    time.Now().Add(1 * time.Hour).Unix(),
 		AccountID:    "acct-1",
 	}
-	if err := credentials.SaveChatGPTCredentials(creds); err != nil {
-		t.Fatalf("save: %v", err)
-	}
+	must.NoErr(t, credentials.SaveChatGPTCredentials(creds), "save")
 	credPath := filepath.Join(dir, "term-llm", "chatgpt_oauth.json")
-	if _, err := os.Stat(credPath); err != nil {
-		t.Fatalf("creds file should exist before logout: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(credPath)), "creds file should exist before logout")
 
 	cmd := &cobra.Command{}
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stdout)
 
-	if err := RunLogout(cmd, []string{"chatgpt"}); err != nil {
-		t.Fatalf("logout: %v", err)
-	}
+	must.NoErr(t, RunLogout(cmd, []string{"chatgpt"}), "logout")
 	if !strings.Contains(stdout.String(), "Cleared ChatGPT (Codex) credentials.") {
 		t.Fatalf("unexpected output: %q", stdout.String())
 	}
@@ -158,20 +147,14 @@ func TestRunAuthLogoutGrokUnreadableStillClearsLocally(t *testing.T) {
 	isolateGrokCmdTestEnv(t)
 	root := os.Getenv("XDG_CONFIG_HOME")
 	dir := filepath.Join(root, "term-llm")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o700))
 	path := filepath.Join(dir, "grok_oauth.json")
-	if err := os.WriteFile(path, []byte("not-json"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("not-json"), 0o600))
 	cmd := &cobra.Command{}
 	var stdout, stderr bytes.Buffer
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stderr)
-	if err := RunLogout(cmd, []string{"grok"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, RunLogout(cmd, []string{"grok"}))
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("Grok credentials still exist: %v", err)
 	}
@@ -186,22 +169,18 @@ func TestRunAuthStatus(t *testing.T) {
 
 	// Pre-seed ChatGPT creds with a known future expiry; leave Copilot blank.
 	expires := time.Date(2030, 1, 2, 15, 4, 0, 0, time.UTC).Unix()
-	if err := credentials.SaveChatGPTCredentials(&credentials.ChatGPTCredentials{
+	must.NoErr(t, credentials.SaveChatGPTCredentials(&credentials.ChatGPTCredentials{
 		AccessToken: "tok",
 		ExpiresAt:   expires,
 		AccountID:   "acct-xyz",
-	}); err != nil {
-		t.Fatalf("save: %v", err)
-	}
+	}), "save")
 
 	cmd := &cobra.Command{}
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stdout)
 
-	if err := RunStatus(cmd, nil); err != nil {
-		t.Fatalf("status: %v", err)
-	}
+	must.NoErr(t, RunStatus(cmd, nil), "status")
 	out := stdout.String()
 	for _, want := range []string{
 		"ChatGPT (Codex)",
@@ -225,21 +204,15 @@ func TestRunAuthStatusInvalidStoredFile(t *testing.T) {
 	// even though Exists() reports true. status should surface it without
 	// aborting the whole command.
 	credDir := filepath.Join(dir, "term-llm")
-	if err := os.MkdirAll(credDir, 0700); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(credDir, "chatgpt_oauth.json"), []byte("not json"), 0600); err != nil {
-		t.Fatalf("write: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(credDir, 0700), "mkdir")
+	must.NoErr(t, os.WriteFile(filepath.Join(credDir, "chatgpt_oauth.json"), []byte("not json"), 0600), "write")
 
 	cmd := &cobra.Command{}
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stdout)
 
-	if err := RunStatus(cmd, nil); err != nil {
-		t.Fatalf("status: %v", err)
-	}
+	must.NoErr(t, RunStatus(cmd, nil), "status")
 	out := stdout.String()
 	if !strings.Contains(out, "ERROR") {
 		t.Fatalf("expected per-provider ERROR line for corrupt creds, got:\n%s", out)
@@ -255,9 +228,7 @@ func TestCopilotAuthStatusShowsBillingTokenEnv(t *testing.T) {
 	t.Setenv("GH_TOKEN", "")
 
 	line, err := copilotAuthStatus()
-	if err != nil {
-		t.Fatalf("copilotAuthStatus: %v", err)
-	}
+	must.NoErr(t, err, "copilotAuthStatus")
 	for _, want := range []string{"GitHub Copilot", "chat not signed in", "usage via GITHUB_TOKEN"} {
 		if !strings.Contains(line, want) {
 			t.Fatalf("status line missing %q: %s", want, line)
@@ -290,17 +261,11 @@ func TestStoredCredentialsRoundTrip(t *testing.T) {
 		ExpiresAt:    1234567890,
 		AccountID:    "acct",
 	}
-	if err := credentials.SaveChatGPTCredentials(orig); err != nil {
-		t.Fatalf("save: %v", err)
-	}
+	must.NoErr(t, credentials.SaveChatGPTCredentials(orig), "save")
 	raw, err := os.ReadFile(filepath.Join(dir, "term-llm", "chatgpt_oauth.json"))
-	if err != nil {
-		t.Fatalf("read: %v", err)
-	}
+	must.NoErr(t, err, "read")
 	var generic map[string]any
-	if err := json.Unmarshal(raw, &generic); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &generic), "unmarshal")
 	for _, k := range []string{"access_token", "refresh_token", "expires_at", "account_id"} {
 		if _, ok := generic[k]; !ok {
 			t.Fatalf("stored creds missing field %q", k)

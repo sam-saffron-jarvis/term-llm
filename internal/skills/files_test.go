@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/filebundle"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func filesTestRegistry(t *testing.T) (*Registry, string, string) {
@@ -18,9 +19,7 @@ func filesTestRegistry(t *testing.T) (*Registry, string, string) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
 	r, err := NewRegistry(RegistryConfig{AutoInvoke: true, NeverAuto: []string{"manual"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return r, filepath.Join(home, "config", "term-llm", "skills"), home
 }
 
@@ -33,9 +32,7 @@ func manifest(name, extra string) string {
 func treeOf(t *testing.T, r *Registry, name string) SkillFiles {
 	t.Helper()
 	tree, err := r.SkillFileTree(name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return tree
 }
 
@@ -59,9 +56,7 @@ func TestSkillFilesCreateCatalogAndUpdate(t *testing.T) {
 	if err != nil || created.Name != "lint" || len(created.Revisions) != 4 {
 		t.Fatalf("create = %+v, %v", created, err)
 	}
-	if _, err := r.CreateSkillFiles("model-only", map[string]*filebundle.Edit{"SKILL.md": skillText(manifest("model-only", "user-invocable: false\n"))}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(r.CreateSkillFiles("model-only", map[string]*filebundle.Edit{"SKILL.md": skillText(manifest("model-only", "user-invocable: false\n"))})))
 	catalog := r.FilesCatalog()
 	if len(catalog) != 2 || !catalog[1].Editable || catalog[1].Source != "user" || catalog[1].UserInvocable || !catalog[1].ModelInvocable {
 		t.Fatalf("catalog = %+v", catalog)
@@ -98,9 +93,7 @@ func TestSkillFilesCreateCatalogAndUpdate(t *testing.T) {
 func TestSkillFilesRejectInvalidSavesWithoutChanges(t *testing.T) {
 	r, root, _ := filesTestRegistry(t)
 	original := manifest("guide", "")
-	if _, err := r.CreateSkillFiles("guide", map[string]*filebundle.Edit{"SKILL.md": skillText(original)}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(r.CreateSkillFiles("guide", map[string]*filebundle.Edit{"SKILL.md": skillText(original)})))
 	rev := revisionOf(treeOf(t, r, "guide"), "SKILL.md")
 	for _, bad := range []string{
 		manifest("other", ""),                    // name must match the directory
@@ -142,20 +135,14 @@ func TestSkillFilesRejectInvalidSavesWithoutChanges(t *testing.T) {
 func TestSkillFilesInvalidateLoadedSkills(t *testing.T) {
 	r, _, _ := filesTestRegistry(t)
 	peer, err := NewRegistry(RegistryConfig{AutoInvoke: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.CreateSkillFiles("cached", map[string]*filebundle.Edit{"SKILL.md": skillText(manifest("cached", ""))}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(r.CreateSkillFiles("cached", map[string]*filebundle.Edit{"SKILL.md": skillText(manifest("cached", ""))})))
 	if skill, err := peer.Get("cached"); err != nil || skill.Body != "Use $ARGUMENTS[0]." {
 		t.Fatalf("initial = %+v, %v", skill, err)
 	}
 	rev := revisionOf(treeOf(t, r, "cached"), "SKILL.md")
 	edited := strings.Replace(manifest("cached", ""), "Use", "Try", 1)
-	if _, err := r.UpdateSkillFiles("cached", map[string]*filebundle.Edit{"SKILL.md": skillText(edited)}, map[string]*string{"SKILL.md": rev}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(r.UpdateSkillFiles("cached", map[string]*filebundle.Edit{"SKILL.md": skillText(edited)}, map[string]*string{"SKILL.md": rev})))
 	if skill, err := peer.Get("cached"); err != nil || skill.Body != "Try $ARGUMENTS[0]." {
 		t.Fatalf("another registry kept a stale skill: %+v, %v", skill, err)
 	}
@@ -164,12 +151,8 @@ func TestSkillFilesInvalidateLoadedSkills(t *testing.T) {
 func TestSkillFilesRepairMalformedSkill(t *testing.T) {
 	r, root, _ := filesTestRegistry(t)
 	dir := filepath.Join(root, "broken")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: [\n---\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: [\n---\n"), 0o644))
 	catalog := r.FilesCatalog()
 	if len(catalog) != 1 || catalog[0].Name != "broken" || catalog[0].Error == "" || !catalog[0].Editable {
 		t.Fatalf("catalog = %+v", catalog)
@@ -178,9 +161,7 @@ func TestSkillFilesRepairMalformedSkill(t *testing.T) {
 		t.Fatal("malformed skill loaded")
 	}
 	rev := revisionOf(treeOf(t, r, "broken"), "SKILL.md")
-	if _, err := r.UpdateSkillFiles("broken", map[string]*filebundle.Edit{"SKILL.md": skillText(manifest("broken", ""))}, map[string]*string{"SKILL.md": rev}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(r.UpdateSkillFiles("broken", map[string]*filebundle.Edit{"SKILL.md": skillText(manifest("broken", ""))}, map[string]*string{"SKILL.md": rev})))
 	if skill, err := r.Get("broken"); err != nil || skill.Description != "Test skill" {
 		t.Fatalf("repaired skill = %+v, %v", skill, err)
 	}
@@ -189,13 +170,9 @@ func TestSkillFilesRepairMalformedSkill(t *testing.T) {
 func TestSkillFilesReadOnlySourcesAndShadowing(t *testing.T) {
 	r, root, home := filesTestRegistry(t)
 	external := filepath.Join(home, ".skills", "shared")
-	if err := os.MkdirAll(external, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(external, 0o755))
 	original := manifest("shared", "")
-	if err := os.WriteFile(filepath.Join(external, "SKILL.md"), []byte(original), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(external, "SKILL.md"), []byte(original), 0o644))
 	if file, err := r.ReadSkillFile("shared", "SKILL.md"); err != nil || string(file.Data) != original {
 		t.Fatalf("read-only read = %+v, %v", file, err)
 	}
@@ -209,15 +186,11 @@ func TestSkillFilesReadOnlySourcesAndShadowing(t *testing.T) {
 	if catalog := r.FilesCatalog(); len(catalog) != 1 || catalog[0].Editable || catalog[0].Source != "user" {
 		t.Fatalf("catalog = %+v", catalog)
 	}
-	if _, err := r.CreateSkillFiles("shared", map[string]*filebundle.Edit{"SKILL.md": skillText(manifest("shared", "user-invocable: false\n"))}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(r.CreateSkillFiles("shared", map[string]*filebundle.Edit{"SKILL.md": skillText(manifest("shared", "user-invocable: false\n"))})))
 	if catalog := r.FilesCatalog(); len(catalog) != 1 || !catalog[0].Editable || catalog[0].UserInvocable {
 		t.Fatalf("user copy should shadow and hide the read-only copy: %+v", catalog)
 	}
-	if _, err := os.Stat(filepath.Join(root, "shared", "SKILL.md")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(filepath.Join(root, "shared", "SKILL.md"))))
 	if data, _ := os.ReadFile(filepath.Join(external, "SKILL.md")); string(data) != original {
 		t.Fatal("read-only source changed")
 	}
@@ -226,9 +199,7 @@ func TestSkillFilesReadOnlySourcesAndShadowing(t *testing.T) {
 func TestSkillFilesRenameAndRemove(t *testing.T) {
 	r, root, _ := filesTestRegistry(t)
 	text := "---\n# keep\nname: 'draft'   # quoted\ndescription: draft name in body stays\n---\ndraft body\n"
-	if _, err := r.CreateSkillFiles("draft", map[string]*filebundle.Edit{"SKILL.md": skillText(text), "notes/a.md": skillText("a")}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(r.CreateSkillFiles("draft", map[string]*filebundle.Edit{"SKILL.md": skillText(text), "notes/a.md": skillText("a")})))
 	tree := treeOf(t, r, "draft")
 	if _, err := r.RenameSkill("draft", "final", "stale"); !errors.Is(err, filebundle.ErrConflict) {
 		t.Fatalf("stale rename = %v", err)
@@ -236,9 +207,7 @@ func TestSkillFilesRenameAndRemove(t *testing.T) {
 	if _, err := r.RenameSkill("draft", "Bad Name", tree.Revision); !errors.Is(err, filebundle.ErrInvalid) {
 		t.Fatalf("invalid rename = %v", err)
 	}
-	if _, err := r.CreateSkillFiles("taken", map[string]*filebundle.Edit{"SKILL.md": skillText(manifest("taken", ""))}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(r.CreateSkillFiles("taken", map[string]*filebundle.Edit{"SKILL.md": skillText(manifest("taken", ""))})))
 	if _, err := r.RenameSkill("draft", "taken", tree.Revision); !errors.Is(err, filebundle.ErrConflict) {
 		t.Fatalf("rename over existing = %v", err)
 	}
@@ -261,18 +230,14 @@ func TestSkillFilesRenameAndRemove(t *testing.T) {
 	}
 
 	tree = treeOf(t, r, "final")
-	if err := os.WriteFile(filepath.Join(root, "final", "late.txt"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "final", "late.txt"), nil, 0o644))
 	if err := r.RemoveSkill("final", tree.Revision); !errors.Is(err, filebundle.ErrConflict) {
 		t.Fatalf("remove after an unseen change = %v", err)
 	}
 	if err := r.RemoveSkill("final", ""); !errors.Is(err, filebundle.ErrInvalid) {
 		t.Fatalf("remove without revision = %v", err)
 	}
-	if err := r.RemoveSkill("final", treeOf(t, r, "final").Revision); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, r.RemoveSkill("final", treeOf(t, r, "final").Revision))
 	if entries, err := os.ReadDir(root); err != nil || len(entries) != 1 || entries[0].Name() != "taken" {
 		t.Fatalf("remove left %v, %v", entries, err)
 	}
@@ -283,13 +248,9 @@ func TestSkillFilesRenameAndRemove(t *testing.T) {
 
 func TestSkillFilesRejectLinks(t *testing.T) {
 	r, root, home := filesTestRegistry(t)
-	if _, err := r.CreateSkillFiles("linked", map[string]*filebundle.Edit{"SKILL.md": skillText(manifest("linked", ""))}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(r.CreateSkillFiles("linked", map[string]*filebundle.Edit{"SKILL.md": skillText(manifest("linked", ""))})))
 	outside := filepath.Join(home, "outside")
-	if err := os.MkdirAll(outside, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(outside, 0o755))
 	before := treeOf(t, r, "linked")
 	if err := os.Symlink(outside, filepath.Join(root, "linked", "out")); err != nil {
 		t.Skipf("symbolic links unavailable: %v", err)
@@ -304,9 +265,7 @@ func TestSkillFilesRejectLinks(t *testing.T) {
 	if _, err := r.UpdateSkillFiles("linked", map[string]*filebundle.Edit{"out/new": skillText("x")}, map[string]*string{"out/new": nil}); !errors.Is(err, filebundle.ErrInvalid) {
 		t.Fatalf("write through link = %v", err)
 	}
-	if err := os.Symlink(filepath.Join(root, "linked"), filepath.Join(root, "alias")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Symlink(filepath.Join(root, "linked"), filepath.Join(root, "alias")))
 	if _, err := r.SkillFileTree("alias"); err == nil {
 		t.Fatal("linked skill directory opened")
 	}
@@ -335,9 +294,7 @@ func TestSkillDraftValidateAndPreview(t *testing.T) {
 		t.Fatalf("valid draft = %+v %+v", v, v.Skill)
 	}
 	preview, err := r.PreviewDraft(draft, `"main.go" extra`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, want := range []string{"# Skill: manual", "Use main.go.", filepath.Join(root, "manual"), "    a.md\n    b.md\n", "picture.png"} {
 		if !strings.Contains(preview.Instructions, want) {
 			t.Fatalf("preview lacks %q:\n%s", want, preview.Instructions)

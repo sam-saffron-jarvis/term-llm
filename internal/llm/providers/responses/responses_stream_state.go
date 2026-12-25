@@ -458,10 +458,6 @@ func cleanReasoningSummaryPartText(text string) string {
 	return strings.TrimSpace(stripReasoningSummaryHTMLComments(text))
 }
 
-func extractReasoningSummaryText(summary []responsesReasoningSummaryPart) string {
-	return strings.Join(extractReasoningSummaryTexts(summary), "\n\n")
-}
-
 func extractReasoningSummaryTexts(summary []responsesReasoningSummaryPart) []string {
 	if len(summary) == 0 {
 		return nil

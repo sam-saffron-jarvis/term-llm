@@ -14,6 +14,8 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/embedding"
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 const embedTestModel = "Qwen/Qwen3-Embedding-8B"
@@ -57,9 +59,7 @@ func TestNamedEmbeddingProviderThroughProxy(t *testing.T) {
 	}
 
 	_, token, err := s.store.createCaller("worker", []string{"tei"}, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	proxyResponse[map[string]any](t, adminRequest(s, "PUT", "defaults", map[string]any{
 		"revision": s.snap.revision, "defaults": map[string]string{"embed": "tei"},
 	}, cookie, csrf), 200)
@@ -67,21 +67,13 @@ func TestNamedEmbeddingProviderThroughProxy(t *testing.T) {
 	defer server.Close()
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", home)
-	if err := os.MkdirAll(filepath.Join(home, "term-llm"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(home, "term-llm"), 0o700))
 	yml := "proxy: {url: " + server.URL + ", token: " + token + "}\n" // The proxy default selects the provider.
-	if err := os.WriteFile(filepath.Join(home, "term-llm", "config.yaml"), []byte(yml), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(home, "term-llm", "config.yaml"), []byte(yml), 0o600))
 	cfg, err := config.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	p, err := embedding.NewEmbeddingProvider(cfg, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result, err := p.Embed(t.Context(), embedding.EmbedRequest{Texts: []string{"embed me"}})
 	if err != nil || result.Dimensions != 3 || p.DefaultModel() != embedTestModel {
 		t.Fatalf("embed = %+v, %v", result, err)
@@ -93,8 +85,7 @@ func TestNamedEmbeddingProviderThroughProxy(t *testing.T) {
 		r := httptest.NewRequest(http.MethodGet, "/_proxy/client/v2/providers", nil)
 		r.Header.Set("Authorization", "Bearer "+token)
 		r.Header.Set(proxyprofile.ClassificationDiscoveryHeader, caps)
-		w := httptest.NewRecorder()
-		s.ServeHTTP(w, r)
+		w := webtest.Serve(s.ServeHTTP, r)
 		var out struct {
 			Providers []clientProviderInfo             `json:"providers"`
 			Defaults  map[string]clientProviderDefault `json:"defaults"`

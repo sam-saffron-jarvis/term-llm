@@ -3,7 +3,6 @@ package serve
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +13,8 @@ import (
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
 	transcriptstore "github.com/term-llm/term-llm/internal/session/transcript"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -21,20 +22,12 @@ import (
 // fence. A mock store cannot catch a parent fence used for a child transcript.
 func TestCmdRunnerChildDoesNotInheritParentResponseOwnership(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	const parentID = "parent-session"
-	if err := store.Create(ctx, &session.Session{ID: parentID, Provider: "mock", Model: "mock-model"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: parentID, Provider: "mock", Model: "mock-model"}))
 	parent := newResponseRun("parent-response", parentID, "", "mock-model", time.Now().Unix(), nil)
 	lease, err := store.AdmitResponseRun(ctx, session.ResponseRunAdmission{ResponseID: parent.id, SessionID: parentID, OwnerInstanceID: "parent-owner", RunEpoch: parent.runEpoch})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	server := &serveServer{store: store}
 	server.configureResponseRunLifecycle(parent, store, "parent-owner", lease)
 	server.configureResponseRunRevision(parent, parentID)
@@ -55,16 +48,12 @@ func TestCmdRunnerChildDoesNotInheritParentResponseOwnership(t *testing.T) {
 			streamed.WriteString(event.Text)
 		}
 	}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if result.Response != "child result" || streamed.String() != "child result" {
 		t.Fatalf("result/stream = %q/%q", result.Response, streamed.String())
 	}
 	messages, err := store.GetMessages(ctx, "child-session", 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	foundAnswer := false
 	for _, msg := range messages {
 		if msg.ResponseID == parent.id {
@@ -81,22 +70,16 @@ func TestCmdRunnerChildDoesNotInheritParentResponseOwnership(t *testing.T) {
 	if !handoff.Valid || handoff.OutputCount != 0 || handoff.FinalRev != 0 {
 		t.Fatalf("child contaminated parent handoff: %+v", handoff)
 	}
-	if err := store.ValidateResponseRunLease(ctx, parent.id, "parent-owner", lease.FencingToken); err != nil {
-		t.Fatalf("parent lease changed: %v", err)
-	}
+	must.NoErr(t, store.ValidateResponseRunLease(ctx, parent.id, "parent-owner", lease.FencingToken), "parent lease changed")
 	if responseRunFromContext(parentCtx) != parent {
 		t.Fatal("original parent context was changed")
 	}
 	// The parent must still persist and terminalize using its own ownership.
 	assistant := tagResponseRunMessage(parentCtx, core.AssistantText("parent result"), 0)
-	if _, err := runResponseRunPersistence(parentCtx, []core.Message{assistant}, func(fence session.ResponseRunFence) (int64, error) {
+	must.NoErr(t, must.ErrOf(runResponseRunPersistence(parentCtx, []core.Message{assistant}, func(fence session.ResponseRunFence) (int64, error) {
 		return transcriptstore.AddMessageWithTranscriptRev(session.WithResponseRunFence(ctx, fence), store, parentID, session.NewMessage(parentID, assistant, -1))
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := parent.complete(map[string]any{"response": map[string]any{"id": parent.id}}, core.Usage{}, core.Usage{}); err != nil {
-		t.Fatal(err)
-	}
+	})))
+	must.NoErr(t, parent.complete(map[string]any{"response": map[string]any{"id": parent.id}}, core.Usage{}, core.Usage{}))
 	if parent.status != "completed" || !parent.durableHandoff || parent.durableOutputCount != 1 {
 		t.Fatalf("parent completion = status:%s durable:%v count:%d error:%s", parent.status, parent.durableHandoff, parent.durableOutputCount, parent.errorMessage)
 	}

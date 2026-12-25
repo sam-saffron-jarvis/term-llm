@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +17,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/llm/providers/opencompat"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestResponsesEffortOnlyChangeRetargetsOpenCompatWithoutSwap(t *testing.T) {
@@ -50,21 +51,15 @@ func TestResponsesEffortOnlyChangeRetargetsOpenCompatWithoutSwap(t *testing.T) {
 				rt := &serveRuntime{provider: provider, providerKey: "flashnext", defaultModel: "flashnext", engine: engine.NewEngine(provider, nil), store: store}
 				rt.Touch()
 				sess := &session.Session{ID: session.NewID(), Provider: "flashnext", ProviderKey: "flashnext", Model: "flashnext", ReasoningEffort: "medium", Mode: session.ModeChat}
-				if err := store.Create(ctx, sess); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.Create(ctx, sess))
 				for _, msg := range []core.Message{core.UserText("old question"), core.AssistantText("old answer")} {
-					if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)))
 				}
 				// Model an already-prepared web runtime; input refresh is unrelated
 				// to changing reasoning effort and must not obscure swap allocation.
 				t.Cleanup(SwapProcessSessionInputs(NewSessionInputCoordinator()))
 				ticket, err := ProcessSessionInputs().Acquire(ctx, store, sess.ID, InputBinding("", ""))
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				rt.inputs.Store(ticket.Finish(SessionInputSelection{}))
 				manager := newServeSessionManager(time.Minute, 10, nil)
 				t.Cleanup(manager.Close)
@@ -76,12 +71,10 @@ func TestResponsesEffortOnlyChangeRetargetsOpenCompatWithoutSwap(t *testing.T) {
 				}
 				anchor := srv.latestDurableResponseIDForSession(ctx, sess.ID)
 				body := fmt.Sprintf(`{"input":"new question","client_message_id":"effort-change","previous_response_id":%q,"provider":"flashnext","model":"flashnext","reasoning_effort":"xhigh","model_swap":{"mode":"auto","fallback":"handover"},"stream":%v}`, anchor, streaming)
-				req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
-				req.Header.Set("Content-Type", "application/json")
+				req := webtest.JSON(http.MethodPost, "/v1/responses", body)
 				req.Header.Set("X-Term-LLM-UI-Version", "test")
 				req.Header.Set("session_id", sess.ID)
-				rr := httptest.NewRecorder()
-				srv.handleResponses(rr, req)
+				rr := webtest.Serve(srv.handleResponses, req)
 				if streaming {
 					run, ok := srv.responseRuns.get(rr.Header().Get("x-response-id"))
 					if !ok {
@@ -119,9 +112,7 @@ func TestResponsesEffortOnlyChangeRetargetsOpenCompatWithoutSwap(t *testing.T) {
 					t.Fatal("effort-only change replaced the runtime")
 				}
 				messages, err := store.GetMessages(ctx, sess.ID, 0, 0)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if !sessionMessagesContainText(messages, "new question") {
 					t.Fatal("inference failure removed the admitted input")
 				}
@@ -139,9 +130,7 @@ func TestEffortOnlyChangeDefaultAndAdmission(t *testing.T) {
 	ctx := context.Background()
 	_, store := newServeProjectTestServer(t)
 	sess := &session.Session{ID: session.NewID(), Provider: "flashnext", ProviderKey: "flashnext", Model: "flashnext", ReasoningEffort: "medium", Mode: session.ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	provider := mockprovider.NewMockProvider("flashnext").AddError(errors.New("inference failure"))
 	rt := &serveRuntime{provider: provider, providerKey: "flashnext", defaultModel: "flashnext", engine: engine.NewEngine(provider, nil), store: store}
 	changeCtx := withResponseEffortChange(ctx, sess.ID, "")
@@ -155,9 +144,7 @@ func TestEffortOnlyChangeDefaultAndAdmission(t *testing.T) {
 	if err != nil || stored.ReasoningEffort != "medium" {
 		t.Fatalf("busy run changed effort: session=%+v err=%v", stored, err)
 	}
-	if err := rt.acceptResponseEffortChange(changeCtx, "another-session"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rt.acceptResponseEffortChange(changeCtx, "another-session"))
 	_, err = rt.Run(changeCtx, true, false, []core.Message{core.UserText("use provider default")}, core.Request{SessionID: sess.ID})
 	if err == nil {
 		t.Fatal("expected inference failure")

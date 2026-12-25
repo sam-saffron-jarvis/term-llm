@@ -18,6 +18,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/providers/gemini"
 	"github.com/term-llm/term-llm/internal/llm/providers/opencompat"
 	"github.com/term-llm/term-llm/internal/llm/providers/responses"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // silentFor answers every request with first, then nothing for a while, then rest.
@@ -94,9 +95,7 @@ func TestStalledResponseCountsAsLost(t *testing.T) {
 				defer time.Sleep(time.Hour) // Lets the upstream finish.
 				started := time.Now()
 				stream, err := tc.stream(t.Context(), silentFor(20*time.Minute, tc.first, ""))
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				_, err = readToEnd(stream)
 				var incomplete *corestream.StreamIncompleteError
 				if !errors.As(err, &incomplete) || !isRetryable(err) {
@@ -133,13 +132,9 @@ func askSelfHosted(t *testing.T, providerType config.ProviderType, client *http.
 	provider, err := NewProviderByName(&config.Config{Providers: map[string]config.ProviderConfig{
 		"local": {Type: providerType, BaseURL: "http://127.0.0.1:1/v1", Model: "model"},
 	}}, "local", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	stream, err := provider.Stream(t.Context(), core.Request{Messages: []core.Message{core.UserText("hi")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return readToEnd(stream)
 }
 
@@ -193,7 +188,7 @@ func TestSelfHostedModelListsMustStartSoon(t *testing.T) {
 		defer func() { defaultHTTPClient = old }()
 		startAfter(defaultHTTPClient, 29*time.Minute)
 		started := time.Now()
-		_, err := opencompat.NewVLLMProvider("http://127.0.0.1:1/v1", "", "model", "").ListModels(t.Context())
+		_, err := opencompat.NewVLLMProviderFull("http://127.0.0.1:1/v1", "", "", "model", "", nil).ListModels(t.Context())
 		if waited := time.Since(started); err == nil || waited != 2*time.Minute {
 			t.Errorf("model list: %v after %v", err, waited)
 		}

@@ -41,14 +41,6 @@ func PendingAgentWatches(ctx context.Context, store session.AgentRunStore, paren
 	return agentwake.PendingWatches(ctx, store, parent, watchResolver())
 }
 
-func PendingAgentWakes(ctx context.Context, store session.AgentRunStore, parent string) ([]AgentWatchMatch, error) {
-	return PendingAgentWatches(ctx, store, parent)
-}
-
-func AcknowledgeAgentWatchesForParent(ctx context.Context, store session.AgentRunStore, parent string, claims []session.AgentWatchClaim) error {
-	return agentwake.AcknowledgeWatchesForParent(ctx, store, parent, claims)
-}
-
 // AcknowledgeAgentWake acknowledges offered generations and satisfied watches.
 func AcknowledgeAgentWake(ctx context.Context, store session.AgentRunDeliveryStore, parent string, events []session.AgentRun, watches []session.AgentWatchClaim) error {
 	return agentdelivery.AcknowledgeWake(ctx, store, parent, events, watches, deliveryHooks())

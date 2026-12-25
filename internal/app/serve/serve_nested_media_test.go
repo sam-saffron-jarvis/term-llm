@@ -22,6 +22,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/llm/providers/responses"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -63,21 +65,15 @@ func TestNestedShowMediaLiveAndReload(t *testing.T) {
 	var figures [9][]byte
 	for i := range figures {
 		var pngData bytes.Buffer
-		if err := png.Encode(&pngData, image.NewGray(image.Rect(0, 0, i+1, 1))); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, png.Encode(&pngData, image.NewGray(image.Rect(0, 0, i+1, 1))))
 		figures[i] = pngData.Bytes()
-		if err := os.WriteFile(filepath.Join(sourceDir, fmt.Sprintf("%d.png", i)), figures[i], 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(sourceDir, fmt.Sprintf("%d.png", i)), figures[i], 0600))
 	}
 	cfg := tools.DefaultToolConfig()
 	cfg.Enabled = []string{"spawn_script", "show_media"}
 	cfg.BaseDir, cfg.ReadDirs, cfg.Workspace = sourceDir, []string{sourceDir}, "none"
 	mgr, err := tools.NewToolManager(&cfg, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer mgr.ApprovalMgr.Close()
 	mgr.Registry.SetMediaPublisher(srv.mediaPublisher)
 
@@ -95,9 +91,7 @@ for (const [i, r] of results.entries()) {
 	rt := &serveRuntime{engine: e, provider: provider, store: store, defaultModel: sess.Model}
 	run, err := srv.startResponseRun(rt, true, false, []core.Message{core.UserText("Show the figures.")},
 		core.Request{SessionID: sess.ID, Tools: mgr.GetSpecs()}, sess.ID, startResponseRunOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer srv.responseRuns.Close()
 	select {
 	case <-run.settled:
@@ -114,7 +108,7 @@ for (const [i, r] of results.entries()) {
 	if len(refs) != len(figures) || strings.Contains(output, sourceDir) || strings.Contains(output, srv.mediaPublisher.dir) {
 		t.Fatalf("expected nine URLs with no private paths in provider output: %s", output)
 	}
-	if full := nestedMediaToolText(responses.BuildResponsesInput(messages)); full != output {
+	if full := nestedMediaToolText(responses.BuildResponsesInputWithFilePolicy(messages, nil)); full != output {
 		t.Fatal("full-history and continuation requests disagree on script output")
 	}
 
@@ -135,8 +129,7 @@ for (const [i, r] of results.entries()) {
 		if i < 0 {
 			t.Fatalf("no published file for %s", ref[0])
 		}
-		rr := httptest.NewRecorder()
-		cold.handleMedia(rr, httptest.NewRequest("GET", reloaded[i].URL, nil))
+		rr := webtest.Serve(cold.handleMedia, httptest.NewRequest("GET", reloaded[i].URL, nil))
 		if rr.Code != http.StatusOK || rr.Header().Get("Content-Type") != "image/png" || !bytes.Equal(rr.Body.Bytes(), figures[k]) {
 			t.Fatalf("reference %s did not resolve to figure %d", ref[0], k)
 		}
@@ -154,9 +147,7 @@ func nestedMediaLiveEntries(t *testing.T, events []responseRunEvent) []webMediaE
 			CallID string          `json:"call_id"`
 			Media  []webMediaEntry `json:"media"`
 		}
-		if err := json.Unmarshal(event.Data, &end); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(event.Data, &end))
 		if end.CallID == nestedMediaCallID {
 			live = end.Media
 		} else if len(end.Media) != 0 {

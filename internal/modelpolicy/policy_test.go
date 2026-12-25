@@ -4,13 +4,13 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestPolicyIntersection(t *testing.T) {
 	p := Policy{}.With("boss", []string{"debug:*"}).With("child", []string{"debug:allowed"})
-	if err := p.Check("child", "debug", "allowed"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.Check("child", "debug", "allowed"))
 	if p.Check("child", "debug", "denied") == nil {
 		t.Fatal("own restriction ignored")
 	}
@@ -18,9 +18,7 @@ func TestPolicyIntersection(t *testing.T) {
 	if err := p.Check("child", "other", "allowed"); !errors.As(err, &denied) || denied.RuleAgent != "boss" || !denied.Inherited || !strings.Contains(err.Error(), "parent agent \"boss\"") {
 		t.Fatalf("inherited denial: %v", err)
 	}
-	if (Policy{}).Check("any", "other", "anything") != nil {
-		t.Fatal("empty policy restricted")
-	}
+	must.NoErr(t, (Policy{}).Check("any", "other", "anything"), "empty policy restricted")
 	if !p.Append(Policy{}.With("grandchild", []string{"debug:allowed"})).Restricted() {
 		t.Fatal("append lost rules")
 	}
@@ -50,8 +48,6 @@ func TestPersistentRequiresBareModelAcrossAgentRules(t *testing.T) {
 				t.Fatal("effort-only rule granted Persistent")
 			}
 		}
-		if err := allow.CheckPersistent(nil, "child", provider, base+"-low"); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, allow.CheckPersistent(nil, "child", provider, base+"-low"))
 	}
 }

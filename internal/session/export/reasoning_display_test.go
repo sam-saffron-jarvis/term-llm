@@ -6,6 +6,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestExportsSelectOrderedReasoningBursts(t *testing.T) {
@@ -20,9 +21,7 @@ func TestExportsSelectOrderedReasoningBursts(t *testing.T) {
 		"markdown": func(opts Options) string { return ToMarkdown(&session.Session{ID: "ordered"}, messages, opts) },
 		"html": func(opts Options) string {
 			got, err := ToHTML(&session.Session{ID: "ordered"}, messages, opts)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			return got
 		},
 	}

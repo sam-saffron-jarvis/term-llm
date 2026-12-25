@@ -13,6 +13,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/serve/browserauth"
 	"github.com/term-llm/term-llm/internal/hub"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestHubCacheIdentityState(t *testing.T) {
@@ -28,9 +30,7 @@ func TestHubCacheIdentityState(t *testing.T) {
 	if other := hubCacheIdentity(filepath.Join(t.TempDir(), "identity")); other == id || other == "" {
 		t.Fatal("independent state must have independent identities")
 	}
-	if err := os.WriteFile(path, []byte("corrupt"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("corrupt"), 0o600))
 	// A damaged sidecar heals to a fresh identity (a new, empty cache scope).
 	if healed := hubCacheIdentity(path); len(healed) != 64 || healed == id || healed != hubCacheIdentity(path) {
 		t.Fatalf("corrupt identity must heal to a new stable identity, got %q", healed)
@@ -50,9 +50,7 @@ func hubCacheShellConfig(t *testing.T, recorder *httptest.ResponseRecorder) brow
 		t.Fatalf("shell configuration not found: %s", recorder.Body.String())
 	}
 	var config browserauth.PageConfig
-	if err := json.Unmarshal([]byte(html.UnescapeString(match[1])), &config); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(html.UnescapeString(match[1])), &config))
 	return config
 }
 
@@ -65,8 +63,7 @@ func TestHubCacheScopeShellInjection(t *testing.T) {
 		if cookie != "" {
 			r.AddCookie(&http.Cookie{Name: hubAuthCookieName, Value: cookie})
 		}
-		w := httptest.NewRecorder()
-		s.handler().ServeHTTP(w, r)
+		w := webtest.Serve(s.handler().ServeHTTP, r)
 		if w.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("shell must remain no-store: %v", w.Header())
 		}
@@ -112,10 +109,9 @@ func TestHubCacheScopePasskeyIdentity(t *testing.T) {
 		t.Fatal("independent passkey state must be isolated")
 	}
 	// Passkey middleware blocks navigation before the dashboard handler runs.
-	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
 	r.Header.Set("Accept", "text/html")
-	s.handler().ServeHTTP(w, r)
+	w := webtest.Serve(s.handler().ServeHTTP, r)
 	if w.Code != http.StatusSeeOther || strings.Contains(w.Body.String(), "cacheScope") {
 		t.Fatalf("unauthenticated passkey navigation must not reveal a dashboard: %d %s", w.Code, w.Body.String())
 	}

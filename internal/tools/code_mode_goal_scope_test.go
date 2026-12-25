@@ -9,6 +9,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCodeModeGetGoalKeepsOriginatingScopeAndExpires(t *testing.T) {
@@ -17,9 +18,7 @@ func TestCodeModeGetGoalKeepsOriginatingScopeAndExpires(t *testing.T) {
 			cfg := DefaultToolConfig()
 			cfg.Enabled = []string{CodeExecToolName}
 			manager, err := NewToolManager(&cfg, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			t.Cleanup(manager.ApprovalMgr.Close)
 			h := testutil.NewEngineHarness()
 			t.Cleanup(h.Engine.CloseCodeMode)
@@ -42,9 +41,7 @@ let denied=false; try { await tools.get_goal({}); } catch (e) {
  denied=true;
 } if(!denied) throw Error('scoped goal survived loop exit'); text('goal access expired');`
 			h.Provider.AddToolCall("goal-script", CodeExecToolName, map[string]any{"code": code, "max_wait": 5}).AddTextResponse("done")
-			if _, err := h.Run(context.Background(), core.Request{SessionID: "originating-session", Messages: []core.Message{core.UserText("inspect scoped goal")}, Tools: h.Registry.AllSpecs(), MaxTurns: 3}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(h.Run(context.Background(), core.Request{SessionID: "originating-session", Messages: []core.Message{core.UserText("inspect scoped goal")}, Tools: h.Registry.AllSpecs(), MaxTurns: 3})))
 			found := false
 			for _, request := range h.Provider.RecordedRequests() {
 				for _, message := range request.Messages {

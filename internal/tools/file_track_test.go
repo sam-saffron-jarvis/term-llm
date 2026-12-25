@@ -13,7 +13,9 @@ import (
 
 	"github.com/term-llm/term-llm/internal/diff"
 	"github.com/term-llm/term-llm/internal/filetrack"
+	"github.com/term-llm/term-llm/internal/filetrack/shellscope"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // fakeFileRecorder captures ChangeRecords for assertions.
@@ -118,7 +120,7 @@ func trackingContext() context.Context {
 func TestWriteFileToolRecordsChanges(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "file.txt")
-	absPath, _ := resolveToolPath(path, true)
+	absPath, _ := resolveToolPathInBase(path, true, "")
 	recorder := &fakeFileRecorder{}
 	tool := NewWriteFileTool(nil)
 	tool.recorder = recorder
@@ -127,9 +129,7 @@ func TestWriteFileToolRecordsChanges(t *testing.T) {
 	content := strings.Repeat("line of text\n", diff.MaxDiffSize/13+1)
 	args, _ := json.Marshal(WriteFileArgs{Path: path, Content: content})
 	output, err := tool.Execute(trackingContext(), args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(output.Diffs) != 0 {
 		t.Fatal("oversized content should skip LLM diffs")
 	}
@@ -147,9 +147,7 @@ func TestWriteFileToolRecordsChanges(t *testing.T) {
 
 	// Overwrite: before content must be captured.
 	args, _ = json.Marshal(WriteFileArgs{Path: path, Content: "short\n"})
-	if _, err := tool.Execute(trackingContext(), args); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(trackingContext(), args)))
 	records := recorder.recorded()
 	last := records[len(records)-1]
 	if last.BeforeMissing || string(last.Before) != content || string(last.After) != "short\n" {
@@ -165,9 +163,7 @@ func TestWriteFileToolNoSessionSkipsRecording(t *testing.T) {
 
 	args, _ := json.Marshal(WriteFileArgs{Path: filepath.Join(dir, "f.txt"), Content: "x\n"})
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(output.FileChanges) != 0 || len(recorder.recorded()) != 0 {
 		t.Fatal("recording must be skipped without a session ID")
 	}
@@ -177,10 +173,8 @@ func TestEditFileToolRecordsFullFileContents(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "file.txt")
 	original := "header\nold line\nfooter\n"
-	if err := os.WriteFile(path, []byte(original), 0644); err != nil {
-		t.Fatal(err)
-	}
-	absPath, _ := resolveToolPath(path, true)
+	must.NoErr(t, os.WriteFile(path, []byte(original), 0644))
+	absPath, _ := resolveToolPathInBase(path, true, "")
 
 	recorder := &fakeFileRecorder{}
 	tool := NewEditFileTool(nil)
@@ -188,9 +182,7 @@ func TestEditFileToolRecordsFullFileContents(t *testing.T) {
 
 	args, _ := json.Marshal(EditFileArgs{Path: path, OldText: "old line", NewText: "new line"})
 	output, err := tool.Execute(trackingContext(), args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(output.FileChanges) != 1 {
 		t.Fatalf("file changes = %+v, want one", output.FileChanges)
 	}
@@ -208,12 +200,8 @@ func TestUnifiedDiffToolRecordsPerFile(t *testing.T) {
 	dir := t.TempDir()
 	pathA := filepath.Join(dir, "a.txt")
 	pathB := filepath.Join(dir, "b.txt")
-	if err := os.WriteFile(pathA, []byte("alpha\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(pathB, []byte("beta\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(pathA, []byte("alpha\n"), 0644))
+	must.NoErr(t, os.WriteFile(pathB, []byte("beta\n"), 0644))
 
 	recorder := &fakeFileRecorder{}
 	tool := NewUnifiedDiffTool(nil)
@@ -233,9 +221,7 @@ func TestUnifiedDiffToolRecordsPerFile(t *testing.T) {
 
 	args, _ := json.Marshal(UnifiedDiffArgs{Diff: diffText})
 	output, err := tool.Execute(trackingContext(), args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(output.FileChanges) != 2 {
 		t.Fatalf("file changes = %+v, want two", output.FileChanges)
 	}
@@ -247,13 +233,9 @@ func TestUnifiedDiffToolRecordsPerFile(t *testing.T) {
 func TestShellToolRecordsAffectedPaths(t *testing.T) {
 	dir := t.TempDir()
 	existing := filepath.Join(dir, "existing.txt")
-	if err := os.WriteFile(existing, []byte("before\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(existing, []byte("before\n"), 0644))
 	doomed := filepath.Join(dir, "doomed.txt")
-	if err := os.WriteFile(doomed, []byte("delete me\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(doomed, []byte("delete me\n"), 0644))
 
 	recorder := &fakeFileRecorder{}
 	tool := NewShellTool(nil, nil, DefaultOutputLimits())
@@ -266,9 +248,7 @@ func TestShellToolRecordsAffectedPaths(t *testing.T) {
 		OutputClaims:  []OutputClaim{{Path: "*.txt", Kind: filetrack.ClaimGenerate}},
 	})
 	output, err := tool.Execute(trackingContext(), args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(output.FileChanges) != 3 {
 		t.Fatalf("file changes = %+v, want three", output.FileChanges)
 	}
@@ -292,26 +272,20 @@ func TestShellToolRecordsAffectedPaths(t *testing.T) {
 func TestShellToolAffectedPathsSkipSessionTrackedPaths(t *testing.T) {
 	dir := t.TempDir()
 	hinted := filepath.Join(dir, "hinted.txt")
-	if err := os.WriteFile(hinted, []byte("before\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(hinted, []byte("before\n"), 0644))
 
 	// Exceed the content-read cap to model a long-running session whose history
 	// would otherwise consume the remaining snapshot budget on every shell call.
 	historical := make([]string, maxShellContentReads+25)
 	for i := range historical {
 		historical[i] = filepath.Join(dir, fmt.Sprintf("historical-%03d.txt", i))
-		if err := os.WriteFile(historical[i], []byte("old\n"), 0644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(historical[i], []byte("old\n"), 0644))
 	}
 
 	recorder := &fakeFileRecorder{sessionPaths: historical}
 	ctx := trackingContext()
 	claims, err := normalizeOutputClaims(dir, []OutputClaim{{Path: "hinted.txt", Kind: filetrack.ClaimTransform}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	snap := preShellSnapshotWithClaims(ctx, recorder, dir, []string{"hinted.txt"}, claims)
 
 	if calls := recorder.sessionPathCallCount(); calls != 0 {
@@ -324,13 +298,9 @@ func TestShellToolAffectedPathsSkipSessionTrackedPaths(t *testing.T) {
 		t.Fatalf("hinted snapshot = %+v, present=%v", entry, ok)
 	}
 
-	if err := os.WriteFile(hinted, []byte("after\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(historical[0], []byte("changed but out of scope\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	changes := postShellChanges(ctx, recorder, snap)
+	must.NoErr(t, os.WriteFile(hinted, []byte("after\n"), 0644))
+	must.NoErr(t, os.WriteFile(historical[0], []byte("changed but out of scope\n"), 0644))
+	changes := postShellTracking(ctx, recorder, snap).FileChanges
 	if len(changes) != 1 || canonicalTestPath(changes[0].Path) != canonicalTestPath(hinted) {
 		t.Fatalf("file changes = %+v, want only hinted file", changes)
 	}
@@ -342,13 +312,11 @@ func TestShellToolAffectedPathsSkipSessionTrackedPaths(t *testing.T) {
 func TestShellToolBlankAffectedPathsUseFallbackTracking(t *testing.T) {
 	dir := t.TempDir()
 	tracked := filepath.Join(dir, "tracked.txt")
-	if err := os.WriteFile(tracked, []byte("before\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(tracked, []byte("before\n"), 0644))
 
 	recorder := &fakeFileRecorder{sessionPaths: []string{tracked}}
 	ctx := trackingContext()
-	snap := preShellSnapshot(ctx, recorder, dir, []string{"", "  "})
+	snap := preShellSnapshotWithClaims(ctx, recorder, dir, []string{"", "  "}, nil)
 
 	if calls := recorder.sessionPathCallCount(); calls != 1 {
 		t.Fatalf("SessionPaths calls = %d, want 1 for blank affected_paths", calls)
@@ -361,9 +329,7 @@ func TestShellToolBlankAffectedPathsUseFallbackTracking(t *testing.T) {
 func TestShellToolRecordsSessionTrackedPaths(t *testing.T) {
 	dir := t.TempDir()
 	tracked := filepath.Join(dir, "tracked.txt")
-	if err := os.WriteFile(tracked, []byte("v1\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(tracked, []byte("v1\n"), 0644))
 
 	recorder := &fakeFileRecorder{sessionPaths: []string{tracked}}
 	tool := NewShellTool(nil, nil, DefaultOutputLimits())
@@ -374,9 +340,7 @@ func TestShellToolRecordsSessionTrackedPaths(t *testing.T) {
 		Command: "echo v2 > tracked.txt", WorkingDir: dir,
 		OutputClaims: []OutputClaim{{Path: "tracked.txt", Kind: filetrack.ClaimTransform}},
 	})
-	if _, err := tool.Execute(trackingContext(), args); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(trackingContext(), args)))
 
 	rec := recorder.findRecord(t, tracked)
 	if string(rec.Before) != "v1\n" || string(rec.After) != "v2\n" {
@@ -399,21 +363,13 @@ func TestShellToolGitFallback(t *testing.T) {
 	runGit("init")
 	committed := filepath.Join(dir, "committed.txt")
 	dirty := filepath.Join(dir, "dirty.txt")
-	if err := os.WriteFile(committed, []byte("clean\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(dirty, []byte("base\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(committed, []byte("clean\n"), 0644))
+	must.NoErr(t, os.WriteFile(dirty, []byte("base\n"), 0644))
 	runGit("add", ".")
 	runGit("commit", "-m", "init")
-	if err := os.WriteFile(dirty, []byte("dirty-before\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(dirty, []byte("dirty-before\n"), 0644))
 	preExistingUntracked := filepath.Join(dir, "preexisting-untracked.txt")
-	if err := os.WriteFile(preExistingUntracked, []byte("untracked-before\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(preExistingUntracked, []byte("untracked-before\n"), 0644))
 
 	recorder := &fakeFileRecorder{}
 	tool := NewShellTool(nil, nil, DefaultOutputLimits())
@@ -426,9 +382,7 @@ func TestShellToolGitFallback(t *testing.T) {
 		Command: "echo dirty > committed.txt && echo dirtier > dirty.txt && echo fresh > untracked.txt && echo changed > preexisting-untracked.txt", WorkingDir: dir,
 		OutputClaims: []OutputClaim{{Path: "*.txt", Kind: filetrack.ClaimGenerate}},
 	})
-	if _, err := tool.Execute(trackingContext(), args); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(trackingContext(), args)))
 
 	mod := recorder.findRecord(t, committed)
 	if string(mod.Before) != "clean\n" || string(mod.After) != "dirty\n" {
@@ -475,9 +429,7 @@ func TestShellToolAffectedPathsSkipGitStatusFallback(t *testing.T) {
 	}
 	runGit("init")
 	tracked := filepath.Join(dir, "tracked.txt")
-	if err := os.WriteFile(tracked, []byte("before\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(tracked, []byte("before\n"), 0644))
 	runGit("add", ".")
 	runGit("commit", "-m", "init")
 
@@ -494,9 +446,7 @@ if [ "$cmd" = "status" ]; then
 fi
 exec %q "$@"
 `, logPath, realGit)
-	if err := os.WriteFile(wrapperPath, []byte(wrapper), 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(wrapperPath, []byte(wrapper), 0755))
 	t.Setenv("PATH", wrapperDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	recorder := &fakeFileRecorder{}
@@ -509,9 +459,7 @@ exec %q "$@"
 		AffectedPaths: []string{"tracked.txt"},
 		OutputClaims:  []OutputClaim{{Path: "tracked.txt", Kind: filetrack.ClaimTransform}},
 	})
-	if _, err := tool.Execute(trackingContext(), args); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(trackingContext(), args)))
 
 	rec := recorder.findRecord(t, tracked)
 	if string(rec.Before) != "before\n" || string(rec.After) != "after\n" {
@@ -539,9 +487,7 @@ func TestShellToolGitFallbackOversizedCleanTrackedFile(t *testing.T) {
 	}
 	runGit("init")
 	big := filepath.Join(dir, "big.txt")
-	if err := os.WriteFile(big, []byte(strings.Repeat("x", 200)+"\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(big, []byte(strings.Repeat("x", 200)+"\n"), 0644))
 	runGit("add", ".")
 	runGit("commit", "-m", "init")
 
@@ -553,9 +499,7 @@ func TestShellToolGitFallbackOversizedCleanTrackedFile(t *testing.T) {
 		Command: "echo more >> big.txt", WorkingDir: dir,
 		OutputClaims: []OutputClaim{{Path: "big.txt", Kind: filetrack.ClaimTransform}},
 	})
-	if _, err := tool.Execute(trackingContext(), args); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(trackingContext(), args)))
 
 	rec := recorder.findRecord(t, big)
 	if !rec.BeforeUnknown || !rec.AfterUnknown {
@@ -569,31 +513,25 @@ func TestShellToolGitFallbackOversizedCleanTrackedFile(t *testing.T) {
 func TestCanonicalPathForGitRelResolvesExistingAncestor(t *testing.T) {
 	dir := t.TempDir()
 	realParent := filepath.Join(dir, "real")
-	if err := os.MkdirAll(realParent, 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(realParent, 0755))
 	linkParent := filepath.Join(dir, "link")
 	if err := os.Symlink(realParent, linkParent); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
 	}
 
 	resolvedParent, err := filepath.EvalSymlinks(realParent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := canonicalPathForGitRel(filepath.Join(linkParent, "missing", "file.txt"))
+	must.NoErr(t, err)
+	got := shellscope.CanonicalPathForGitRel(filepath.Join(linkParent, "missing", "file.txt"))
 	want := filepath.Join(resolvedParent, "missing", "file.txt")
 	if got != want {
-		t.Fatalf("canonicalPathForGitRel through symlink with missing leaf = %q, want %q", got, want)
+		t.Fatalf("shellscope.CanonicalPathForGitRel through symlink with missing leaf = %q, want %q", got, want)
 	}
 }
 
 func TestGitIgnoredCandidatesCanonicalizesSymlinkedRoot(t *testing.T) {
 	dir := t.TempDir()
 	realRepo := filepath.Join(dir, "real-repo")
-	if err := os.MkdirAll(realRepo, 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(realRepo, 0755))
 	linkRepo := filepath.Join(dir, "link-repo")
 	if err := os.Symlink(realRepo, linkRepo); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
@@ -610,9 +548,7 @@ func TestGitIgnoredCandidatesCanonicalizesSymlinkedRoot(t *testing.T) {
 		}
 	}
 	runGit("init")
-	if err := os.WriteFile(filepath.Join(realRepo, ".gitignore"), []byte("ignored.log\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(realRepo, ".gitignore"), []byte("ignored.log\n"), 0644))
 
 	ignoredPath := filepath.Join(realRepo, "ignored.log")
 	ignored := gitIgnoredCandidates(context.Background(), linkRepo, []string{ignoredPath})
@@ -634,12 +570,8 @@ func TestShellToolClaimsOverrideGitIgnore(t *testing.T) {
 		}
 	}
 	runGit("init")
-	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("frontend/dist/assets/js/\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "plugin.rb"), []byte("before\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("frontend/dist/assets/js/\n"), 0644))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "plugin.rb"), []byte("before\n"), 0644))
 	runGit("add", ".gitignore", "plugin.rb")
 	runGit("commit", "-m", "init")
 
@@ -654,9 +586,7 @@ func TestShellToolClaimsOverrideGitIgnore(t *testing.T) {
 		OutputClaims:  []OutputClaim{{Path: "frontend/dist/assets/js/*", Kind: filetrack.ClaimGenerate}, {Path: "plugin.rb", Kind: filetrack.ClaimTransform}},
 	})
 	output, err := tool.Execute(trackingContext(), args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(output.FileChanges) != 2 {
 		t.Fatalf("file changes = %+v, want both declared outputs regardless of ignore state", output.FileChanges)
 	}
@@ -684,9 +614,7 @@ func TestShellToolClaimedIgnoredLiteralIsAttributed(t *testing.T) {
 		}
 	}
 	runGit("init")
-	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("local.env\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("local.env\n"), 0644))
 	runGit("add", ".gitignore")
 	runGit("commit", "-m", "init")
 
@@ -701,9 +629,7 @@ func TestShellToolClaimedIgnoredLiteralIsAttributed(t *testing.T) {
 		OutputClaims:  []OutputClaim{{Path: "local.env", Kind: filetrack.ClaimGenerate}},
 	})
 	output, err := tool.Execute(trackingContext(), args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(output.FileChanges) != 1 || len(recorder.recorded()) != 1 {
 		t.Fatalf("claimed ignored literal was not attributed, output=%+v records=%+v", output.FileChanges, recorder.recorded())
 	}
@@ -722,13 +648,9 @@ func TestShellToolRecordsSessionTrackedGitIgnoredPath(t *testing.T) {
 		}
 	}
 	runGit("init")
-	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("local.env\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("local.env\n"), 0644))
 	ignored := filepath.Join(dir, "local.env")
-	if err := os.WriteFile(ignored, []byte("before\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(ignored, []byte("before\n"), 0644))
 	runGit("add", ".gitignore")
 	runGit("commit", "-m", "init")
 
@@ -741,9 +663,7 @@ func TestShellToolRecordsSessionTrackedGitIgnoredPath(t *testing.T) {
 		OutputClaims: []OutputClaim{{Path: "local.env", Kind: filetrack.ClaimTransform}},
 	})
 	output, err := tool.Execute(trackingContext(), args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(output.FileChanges) != 1 {
 		t.Fatalf("file changes = %+v, want session-tracked ignored path", output.FileChanges)
 	}
@@ -785,9 +705,7 @@ func TestShellToolOversizedFilesDegradeToMetadata(t *testing.T) {
 	dir := t.TempDir()
 	big := filepath.Join(dir, "big.txt")
 	// Larger than the recorder's per-file cap below.
-	if err := os.WriteFile(big, []byte(strings.Repeat("x", 200)+"\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(big, []byte(strings.Repeat("x", 200)+"\n"), 0644))
 
 	recorder := &fakeFileRecorder{maxFileBytes: 64}
 	tool := NewShellTool(nil, nil, DefaultOutputLimits())
@@ -799,9 +717,7 @@ func TestShellToolOversizedFilesDegradeToMetadata(t *testing.T) {
 		AffectedPaths: []string{"big.txt"},
 		OutputClaims:  []OutputClaim{{Path: "big.txt", Kind: filetrack.ClaimTransform}},
 	})
-	if _, err := tool.Execute(trackingContext(), args); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(trackingContext(), args)))
 
 	rec := recorder.findRecord(t, big)
 	if !rec.BeforeUnknown || !rec.AfterUnknown {
@@ -818,9 +734,7 @@ func TestShellToolOversizedFilesDegradeToMetadata(t *testing.T) {
 func TestRegistrySetFileChangeRecorder(t *testing.T) {
 	toolConfig := &ToolConfig{Enabled: []string{WriteFileToolName, EditFileToolName, UnifiedDiffToolName, ShellToolName}}
 	registry, err := NewLocalToolRegistry(toolConfig, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	recorder := &fakeFileRecorder{}
 	registry.SetFileChangeRecorder(recorder)

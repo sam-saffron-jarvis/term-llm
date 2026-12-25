@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -28,9 +30,7 @@ func drainStreamToDone(t *testing.T, stream Stream) {
 		if recvErr == io.EOF {
 			return
 		}
-		if recvErr != nil {
-			t.Fatalf("stream recv failed: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "stream recv failed")
 		if event.Type == EventError {
 			t.Fatalf("stream returned error event: %v", event.Err)
 		}
@@ -47,7 +47,7 @@ func TestBuildResponsesInput(t *testing.T) {
 		{Role: RoleAssistant, Parts: []Part{{Type: PartText, Text: "Hi there!"}}},
 	}
 
-	input := BuildResponsesInput(messages)
+	input := BuildResponsesInputWithFilePolicy(messages, nil)
 
 	if len(input) != 3 {
 		t.Fatalf("expected 3 input items, got %d", len(input))
@@ -84,7 +84,7 @@ func TestBuildResponsesInput_FilePolicyRejectsUnsupportedNativeMIME(t *testing.T
 		},
 	}}}}
 
-	input := BuildResponsesInput(messages)
+	input := BuildResponsesInputWithFilePolicy(messages, nil)
 	if len(input) != 1 {
 		t.Fatalf("len(input) = %d, want 1", len(input))
 	}
@@ -111,7 +111,7 @@ func TestBuildResponsesInput_ToolCalls(t *testing.T) {
 		}},
 	}
 
-	input := BuildResponsesInput(messages)
+	input := BuildResponsesInputWithFilePolicy(messages, nil)
 
 	if len(input) != 2 {
 		t.Fatalf("expected 2 input items, got %d", len(input))
@@ -150,14 +150,12 @@ func TestBuildResponsesInput_EmptyToolResultIncludesOutput(t *testing.T) {
 		}}}},
 	}
 
-	input := BuildResponsesInput(messages)
+	input := BuildResponsesInputWithFilePolicy(messages, nil)
 	if len(input) != 2 {
 		t.Fatalf("expected 2 input items, got %d", len(input))
 	}
 	got, err := json.Marshal(input[1])
-	if err != nil {
-		t.Fatalf("marshal empty tool result: %v", err)
-	}
+	must.NoErr(t, err, "marshal empty tool result")
 	if !bytes.Contains(got, []byte(`"output":""`)) {
 		t.Fatalf("empty function_call_output omitted required output field: %s", got)
 	}
@@ -182,7 +180,7 @@ func TestBuildResponsesInput_ToolResultStructuredImageParts(t *testing.T) {
 		}}}},
 	}
 
-	input := BuildResponsesInput(messages)
+	input := BuildResponsesInputWithFilePolicy(messages, nil)
 	if len(input) != 3 {
 		t.Fatalf("expected 3 input items, got %d", len(input))
 	}
@@ -225,7 +223,7 @@ func TestBuildResponsesInput_AssistantReasoningReplay(t *testing.T) {
 		},
 	}
 
-	input := BuildResponsesInput(messages)
+	input := BuildResponsesInputWithFilePolicy(messages, nil)
 	if len(input) != 2 {
 		t.Fatalf("expected 2 input items (reasoning + message), got %d", len(input))
 	}
@@ -286,7 +284,7 @@ func TestBuildResponsesInput_AssistantReasoningReplayStructuredSummaryParts(t *t
 		}},
 	}}
 
-	input := BuildResponsesInput(messages)
+	input := BuildResponsesInputWithFilePolicy(messages, nil)
 	var reasoningItem *ResponsesInputItem
 	for i := range input {
 		if input[i].Type == "reasoning" {
@@ -320,7 +318,7 @@ func TestBuildResponsesInput_AssistantReasoningReplayEmptySummary(t *testing.T) 
 		},
 	}
 
-	input := BuildResponsesInput(messages)
+	input := BuildResponsesInputWithFilePolicy(messages, nil)
 	if len(input) != 2 {
 		t.Fatalf("expected 2 input items (reasoning + message), got %d", len(input))
 	}
@@ -356,7 +354,7 @@ func TestBuildResponsesInput_RawReasoningReplayDoesNotBecomeSummary(t *testing.T
 		}},
 	}}
 
-	input := BuildResponsesInput(messages)
+	input := BuildResponsesInputWithFilePolicy(messages, nil)
 	var reasoningItem *ResponsesInputItem
 	for i := range input {
 		if input[i].Type == "reasoning" {
@@ -380,8 +378,8 @@ func TestResponsesReasoningSummaryPartsAreSeparated(t *testing.T) {
 		{Type: "summary_text", Text: "First summary block."},
 		{Type: "summary_text", Text: "Second summary block."},
 	}
-	if got, want := extractReasoningSummaryText(summary), "First summary block.\n\nSecond summary block."; got != want {
-		t.Fatalf("extractReasoningSummaryText() = %q, want %q", got, want)
+	if got, want := strings.Join(extractReasoningSummaryTexts(summary), "\n\n"), "First summary block.\n\nSecond summary block."; got != want {
+		t.Fatalf("extractReasoningSummaryTexts() = %q, want %q", got, want)
 	}
 
 	state := newResponsesReasoningState()
@@ -804,9 +802,7 @@ func streamResponsesFixture(t *testing.T, sse string, req ResponsesRequest) []Ev
 		HTTPClient: httpClient,
 	}
 	stream, err := client.Stream(context.Background(), req, false)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 
 	var events []Event
@@ -815,9 +811,7 @@ func streamResponsesFixture(t *testing.T, sse string, req ResponsesRequest) []Ev
 		if recvErr == io.EOF {
 			return events
 		}
-		if recvErr != nil {
-			t.Fatalf("stream recv failed: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "stream recv failed")
 		events = append(events, event)
 		if event.Type == EventDone {
 			return events
@@ -996,9 +990,7 @@ func TestResponsesClientStream_SendsSessionHeaderAndPromptCacheKey(t *testing.T)
 		SessionID:      "session-123",
 		PromptCacheKey: "session-123",
 	}, false)
-	if err != nil {
-		t.Fatalf("stream request failed: %v", err)
-	}
+	must.NoErr(t, err, "stream request failed")
 	defer stream.Close()
 	drainStreamToDone(t, stream)
 
@@ -1048,9 +1040,7 @@ func TestResponsesClientStreamClearsPreviousResponseIDForDifferentSession(t *tes
 		Input:              []ResponsesInputItem{{Type: "message", Role: "user", Content: "new session"}},
 		Stream:             true,
 	}, false)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 	drainStreamToDone(t, stream)
 
@@ -1096,9 +1086,7 @@ func TestResponsesClientStream_CloseReturnsPromptlyWhenConsumerStopsDraining(t *
 		},
 		Stream: true,
 	}, false)
-	if err != nil {
-		t.Fatalf("stream request failed: %v", err)
-	}
+	must.NoErr(t, err, "stream request failed")
 
 	closed := make(chan error, 1)
 	go func() {
@@ -1107,9 +1095,7 @@ func TestResponsesClientStream_CloseReturnsPromptlyWhenConsumerStopsDraining(t *
 
 	select {
 	case err := <-closed:
-		if err != nil {
-			t.Fatalf("stream.Close() failed: %v", err)
-		}
+		must.NoErr(t, err, "stream.Close() failed")
 	case <-time.After(2 * time.Second):
 		t.Fatal("stream.Close() timed out after consumer stopped draining")
 	}
@@ -1162,9 +1148,7 @@ func TestResponsesClientStream_ParsesMultilineSSEEvents(t *testing.T) {
 		Input:  []ResponsesInputItem{{Type: "message", Role: "user", Content: "hello"}},
 		Stream: true,
 	}, false)
-	if err != nil {
-		t.Fatalf("stream request failed: %v", err)
-	}
+	must.NoErr(t, err, "stream request failed")
 	defer stream.Close()
 
 	var gotText strings.Builder
@@ -1174,9 +1158,7 @@ func TestResponsesClientStream_ParsesMultilineSSEEvents(t *testing.T) {
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatalf("stream recv failed: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "stream recv failed")
 		switch event.Type {
 		case EventTextDelta:
 			gotText.WriteString(event.Text)
@@ -1239,15 +1221,11 @@ func TestResponsesClientStream_ParsesMultilineSSEErrorEvent(t *testing.T) {
 		Input:  []ResponsesInputItem{{Type: "message", Role: "user", Content: "hello"}},
 		Stream: true,
 	}, false)
-	if err != nil {
-		t.Fatalf("stream request failed: %v", err)
-	}
+	must.NoErr(t, err, "stream request failed")
 	defer stream.Close()
 
 	event, recvErr := stream.Recv()
-	if recvErr != nil {
-		t.Fatalf("stream recv failed: %v", recvErr)
-	}
+	must.NoErr(t, recvErr, "stream recv failed")
 	if event.Type != EventError {
 		t.Fatalf("expected error event, got %+v", event)
 	}
@@ -1386,9 +1364,7 @@ func TestResponsesClientStream_ErrorsOnMalformedToolCallDelta(t *testing.T) {
 		Input:  []ResponsesInputItem{{Type: "message", Role: "user", Content: "hello"}},
 		Stream: true,
 	}, false)
-	if err != nil {
-		t.Fatalf("stream request failed: %v", err)
-	}
+	must.NoErr(t, err, "stream request failed")
 	defer stream.Close()
 
 	toolCalls := 0
@@ -1397,9 +1373,7 @@ func TestResponsesClientStream_ErrorsOnMalformedToolCallDelta(t *testing.T) {
 		if recvErr == io.EOF {
 			t.Fatal("expected stream error, got EOF")
 		}
-		if recvErr != nil {
-			t.Fatalf("stream recv failed: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "stream recv failed")
 		switch event.Type {
 		case EventToolCall:
 			toolCalls++
@@ -1449,9 +1423,7 @@ func TestResponsesClientStream_ErrorsOnIncompleteToolCallAtEOF(t *testing.T) {
 		Input:  []ResponsesInputItem{{Type: "message", Role: "user", Content: "hello"}},
 		Stream: true,
 	}, false)
-	if err != nil {
-		t.Fatalf("stream request failed: %v", err)
-	}
+	must.NoErr(t, err, "stream request failed")
 	defer stream.Close()
 
 	for {
@@ -1459,9 +1431,7 @@ func TestResponsesClientStream_ErrorsOnIncompleteToolCallAtEOF(t *testing.T) {
 		if recvErr == io.EOF {
 			t.Fatal("expected stream error, got EOF")
 		}
-		if recvErr != nil {
-			t.Fatalf("stream recv failed: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "stream recv failed")
 		switch event.Type {
 		case EventToolCall:
 			t.Fatal("expected incomplete stream to fail before emitting tool call")
@@ -1511,9 +1481,7 @@ func TestResponsesClientStream_ErrorsOnMalformedCompletedEvent(t *testing.T) {
 		Input:  []ResponsesInputItem{{Type: "message", Role: "user", Content: "hello"}},
 		Stream: true,
 	}, false)
-	if err != nil {
-		t.Fatalf("stream request failed: %v", err)
-	}
+	must.NoErr(t, err, "stream request failed")
 	defer stream.Close()
 
 	for {
@@ -1521,9 +1489,7 @@ func TestResponsesClientStream_ErrorsOnMalformedCompletedEvent(t *testing.T) {
 		if recvErr == io.EOF {
 			t.Fatal("expected stream error, got EOF")
 		}
-		if recvErr != nil {
-			t.Fatalf("stream recv failed: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "stream recv failed")
 		switch event.Type {
 		case EventDone:
 			t.Fatal("expected stream error, got EventDone")
@@ -1573,7 +1539,7 @@ func TestBuildResponsesInput_ConvertsDanglingToolCalls(t *testing.T) {
 		},
 	}
 
-	items := BuildResponsesInput(messages)
+	items := BuildResponsesInputWithFilePolicy(messages, nil)
 
 	// No function_call items should remain
 	for _, item := range items {
@@ -1584,9 +1550,7 @@ func TestBuildResponsesInput_ConvertsDanglingToolCalls(t *testing.T) {
 
 	// Marshal to JSON and check assistant text is preserved with interrupted stub
 	raw, err := json.Marshal(items)
-	if err != nil {
-		t.Fatalf("failed to marshal items: %v", err)
-	}
+	must.NoErr(t, err, "failed to marshal items")
 	s := string(raw)
 	if !strings.Contains(s, "Working on it") {
 		t.Fatalf("expected original assistant text to be preserved, got: %s", s)
@@ -1621,7 +1585,9 @@ func TestBuildResponsesInput_DropsDanglingOpaqueFunctionCallReplay(t *testing.T)
 		name string
 		fn   func([]Message) []ResponsesInputItem
 	}{
-		{name: "input", fn: BuildResponsesInput},
+		{name: "input", fn: func(messages []Message) []ResponsesInputItem {
+			return BuildResponsesInputWithFilePolicy(messages, nil)
+		}},
 		{name: "input with instructions", fn: func(messages []Message) []ResponsesInputItem {
 			_, input := BuildResponsesInputWithInstructions(messages)
 			return input
@@ -1893,9 +1859,7 @@ func TestResponsesClientStream_Retries404WithFullHistory(t *testing.T) {
 		},
 		Stream: true,
 	}, false)
-	if err != nil {
-		t.Fatalf("expected stream to succeed after 404 retry, got error: %v", err)
-	}
+	must.NoErr(t, err, "expected stream to succeed after 404 retry, got error")
 	defer stream.Close()
 	drainStreamToDone(t, stream)
 
@@ -2029,9 +1993,7 @@ func TestResponsesClient_OnAuthRetry_RefreshesAndRetries(t *testing.T) {
 		Input:  []ResponsesInputItem{{Type: "message", Role: "user", Content: "hello"}},
 		Stream: true,
 	}, false)
-	if err != nil {
-		t.Fatalf("expected stream to succeed after auth retry, got error: %v", err)
-	}
+	must.NoErr(t, err, "expected stream to succeed after auth retry, got error")
 	defer stream.Close()
 	drainStreamToDone(t, stream)
 
@@ -2185,9 +2147,7 @@ func TestResponsesClientStream_AllowsLargeSSEDataLines(t *testing.T) {
 	deltaJSON, err := json.Marshal(struct {
 		Delta string `json:"delta"`
 	}{Delta: largeDelta})
-	if err != nil {
-		t.Fatalf("marshal delta event: %v", err)
-	}
+	must.NoErr(t, err, "marshal delta event")
 
 	httpClient := &http.Client{
 		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -2217,9 +2177,7 @@ func TestResponsesClientStream_AllowsLargeSSEDataLines(t *testing.T) {
 		Input:  []ResponsesInputItem{{Type: "message", Role: "user", Content: "hello"}},
 		Stream: true,
 	}, false)
-	if err != nil {
-		t.Fatalf("stream creation failed: %v", err)
-	}
+	must.NoErr(t, err, "stream creation failed")
 	defer stream.Close()
 
 	var got strings.Builder
@@ -2228,9 +2186,7 @@ func TestResponsesClientStream_AllowsLargeSSEDataLines(t *testing.T) {
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatalf("stream recv failed: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "stream recv failed")
 		switch event.Type {
 		case EventTextDelta:
 			got.WriteString(event.Text)
@@ -2316,15 +2272,11 @@ func TestResponsesClientResetConversationIgnoresLateStreamCompletion(t *testing.
 		Input:  []ResponsesInputItem{{Type: "message", Role: "user", Content: "hello"}},
 		Stream: true,
 	}, false)
-	if err != nil {
-		t.Fatalf("stream creation failed: %v", err)
-	}
+	must.NoErr(t, err, "stream creation failed")
 	defer stream.Close()
 
 	event, err := stream.Recv()
-	if err != nil {
-		t.Fatalf("stream recv failed: %v", err)
-	}
+	must.NoErr(t, err, "stream recv failed")
 	if event.Type != EventTextDelta || event.Text != "hello" {
 		t.Fatalf("expected initial text delta, got %+v", event)
 	}
@@ -2342,9 +2294,7 @@ func TestResponsesClientResetConversationIgnoresLateStreamCompletion(t *testing.
 		Input:  []ResponsesInputItem{{Type: "message", Role: "user", Content: "new conversation"}},
 		Stream: true,
 	}, false)
-	if err != nil {
-		t.Fatalf("second stream creation failed: %v", err)
-	}
+	must.NoErr(t, err, "second stream creation failed")
 	defer nextStream.Close()
 	drainStreamToDone(t, nextStream)
 
@@ -2502,7 +2452,7 @@ func TestBuildResponsesInput_DeveloperRole(t *testing.T) {
 		AssistantText("Hi"),
 	}
 
-	input := BuildResponsesInput(messages)
+	input := BuildResponsesInputWithFilePolicy(messages, nil)
 
 	if len(input) != 3 {
 		t.Fatalf("expected 3 input items, got %d", len(input))
@@ -2564,9 +2514,7 @@ func TestResponsesClientStream_EmitsImageGeneratedEvent(t *testing.T) {
 		},
 	}
 	addedJSON, err := json.Marshal(addedItem)
-	if err != nil {
-		t.Fatalf("marshal added item: %v", err)
-	}
+	must.NoErr(t, err, "marshal added item")
 
 	doneItem := map[string]any{
 		"type":         "response.output_item.done",
@@ -2579,9 +2527,7 @@ func TestResponsesClientStream_EmitsImageGeneratedEvent(t *testing.T) {
 		},
 	}
 	doneJSON, err := json.Marshal(doneItem)
-	if err != nil {
-		t.Fatalf("marshal done item: %v", err)
-	}
+	must.NoErr(t, err, "marshal done item")
 
 	sse := fmt.Sprintf(
 		"event: response.output_item.added\ndata: %s\n\nevent: response.output_item.done\ndata: %s\n\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_img_1\"}}\n\n",
@@ -2613,9 +2559,7 @@ func TestResponsesClientStream_EmitsImageGeneratedEvent(t *testing.T) {
 		},
 		Stream: true,
 	}, false)
-	if err != nil {
-		t.Fatalf("stream request failed: %v", err)
-	}
+	must.NoErr(t, err, "stream request failed")
 	defer stream.Close()
 
 	var seen *Event
@@ -2624,9 +2568,7 @@ func TestResponsesClientStream_EmitsImageGeneratedEvent(t *testing.T) {
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatalf("stream recv failed: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "stream recv failed")
 		if event.Type == EventImageGenerated {
 			copy := event
 			seen = &copy
@@ -2662,22 +2604,16 @@ func TestResponsesClientStream_ReturnsIncompleteErrorWithoutTerminal(t *testing.
 	})}
 	client := &ResponsesClient{BaseURL: "https://example.test/v1/responses", GetAuthHeader: func() string { return "Bearer test-token" }, HTTPClient: httpClient}
 	stream, err := client.Stream(context.Background(), ResponsesRequest{Model: "gpt-5.2", Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "hello"}}, Stream: true}, false)
-	if err != nil {
-		t.Fatalf("stream request failed: %v", err)
-	}
+	must.NoErr(t, err, "stream request failed")
 	defer stream.Close()
 
 	event, err := stream.Recv()
-	if err != nil {
-		t.Fatalf("recv text: %v", err)
-	}
+	must.NoErr(t, err, "recv text")
 	if event.Type != EventTextDelta || event.Text != "hello" {
 		t.Fatalf("expected text delta hello, got %+v", event)
 	}
 	event, err = stream.Recv()
-	if err != nil {
-		t.Fatalf("recv error event: %v", err)
-	}
+	must.NoErr(t, err, "recv error event")
 	if event.Type != EventError {
 		t.Fatalf("expected EventError, got %+v", event)
 	}
@@ -2709,15 +2645,11 @@ func TestResponsesClientStream_EmitsToolCallBeforeIncompleteError(t *testing.T) 
 	})}
 	client := &ResponsesClient{BaseURL: "https://example.test/v1/responses", GetAuthHeader: func() string { return "Bearer test-token" }, HTTPClient: httpClient}
 	stream, err := client.Stream(context.Background(), ResponsesRequest{Model: "gpt-5.2", Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "hello"}}, Stream: true}, false)
-	if err != nil {
-		t.Fatalf("stream request failed: %v", err)
-	}
+	must.NoErr(t, err, "stream request failed")
 	defer stream.Close()
 
 	event, err := stream.Recv()
-	if err != nil {
-		t.Fatalf("recv tool call: %v", err)
-	}
+	must.NoErr(t, err, "recv tool call")
 	if event.Type != EventToolCall || event.Tool == nil {
 		t.Fatalf("expected EventToolCall, got %+v", event)
 	}
@@ -2725,9 +2657,7 @@ func TestResponsesClientStream_EmitsToolCallBeforeIncompleteError(t *testing.T) 
 		t.Fatalf("unexpected tool call: %+v", event.Tool)
 	}
 	event, err = stream.Recv()
-	if err != nil {
-		t.Fatalf("recv error event: %v", err)
-	}
+	must.NoErr(t, err, "recv error event")
 	if event.Type != EventError {
 		t.Fatalf("expected EventError, got %+v", event)
 	}

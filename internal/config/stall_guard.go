@@ -86,13 +86,6 @@ type StallGuardPolicy struct {
 	FromProxy bool
 }
 
-// StallGuardForProviderModel resolves each field independently: local model,
-// local provider, discovered model, discovered provider, then the shared block
-// (filled with defaults at load). Unlisted models inherit the provider policy.
-func StallGuardForProviderModel(cfg *Config, provider, model string) StallGuardPolicy {
-	return resolveStallGuardPolicy(cfg, provider, model, "")
-}
-
 func (p *StallGuardPolicy) apply(o *StallGuardOverride, fromProxy bool) {
 	if o == nil {
 		return

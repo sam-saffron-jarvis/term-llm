@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGuardianFallbackEnabledAndValidate(t *testing.T) {
@@ -77,20 +79,14 @@ func TestGuardianFallbackSchemaKeys(t *testing.T) {
 func TestGuardianFallbackLoadsFromYAML(t *testing.T) {
 	configHome := t.TempDir()
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o700))
 	logPath := filepath.Join(t.TempDir(), "guardian-escalations.jsonl")
 	contents := fmt.Sprintf("guardian:\n  backend: classify\n  fallback:\n    provider: chatgpt\n    model: gpt-5.6-luna-low\n    log_path: %q\n", logPath)
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(contents), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(contents), 0o600))
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := GuardianFallbackConfig{Provider: "chatgpt", Model: "gpt-5.6-luna-low", LogPath: logPath}
 	if cfg.Guardian.Fallback != want || !cfg.Guardian.Fallback.Enabled() {
 		t.Fatalf("guardian.fallback = %+v, want %+v", cfg.Guardian.Fallback, want)
@@ -117,12 +113,8 @@ func TestGuardianFallbackLoadRejectsMisconfiguration(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			configHome := t.TempDir()
 			configDir := filepath.Join(configHome, "term-llm")
-			if err := os.MkdirAll(configDir, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(tc.contents), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(configDir, 0o700))
+			must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(tc.contents), 0o600))
 			t.Setenv("XDG_CONFIG_HOME", configHome)
 
 			if _, err := Load(); err == nil || !strings.Contains(err.Error(), tc.wantErr) {

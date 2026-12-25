@@ -9,37 +9,38 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 const claudeTestScope = "user:profile user:inference"
 
+func parseClaudeVaultReply(data []byte) (claudeVaultReply, error) {
+	return parseClaudeVaultReplyForRefresh(data, nil)
+}
+
+func parseClaudeVaultReplyForRefresh(data []byte, previous *claudeVaultRecord) (claudeVaultReply, error) {
+	return claudeProxyProvider.parseVaultReply(data, previous)
+}
+
 func seedReadyClaudeShared(t *testing.T, s *Service, name, access, refresh string) (accountRecord, [32]byte) {
 	t.Helper()
 	forwarder, err := s.claudeForwarder()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	a := newNativeAccount(name, claudeProxyProvider.kind)
 	key := forwarder.ca.vaultKey
-	if err := sealNativeAccount(key, &a, claudeVaultReply{AccessToken: access, RefreshToken: refresh, Scope: claudeTestScope, ExpiresIn: 3600}, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.store.replaceAccount(context.Background(), a, 0); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, sealNativeAccount(key, &a, claudeVaultReply{AccessToken: access, RefreshToken: refresh, Scope: claudeTestScope, ExpiresIn: 3600}, ""))
+	must.NoErr(t, s.store.replaceAccount(context.Background(), a, 0))
 	return a, key
 }
 
 func claudeSharedTestCallerScope(t *testing.T, s *Service, ar activeRoute, token string) claudeForwardScope {
 	t.Helper()
 	principal, err := s.store.authorize(token, ar)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	a, err := s.store.account(ar.Account)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return claudeForwardScope{route: ar.Name, authority: ar.authority, account: ar.Account, caller: principal.ID, identity: a.identityVersion, provider: nativeProviderForKind(a.Kind)}
 }
 
@@ -48,14 +49,10 @@ func prepareClaudeSharedEnrollment(t *testing.T, f *claudeForwardFixture) {
 	s := f.service
 	scope := claudeSharedTestCallerScope(t, s, s.snap.routes[0], f.token)
 	a, err := s.store.account(scope.account)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	a.State, a.ExpiresAt, a.claudeSharedCipher = "needs_login", 0, nil
 	a.Generation++
-	if err := s.store.replaceAccount(context.Background(), a, a.Generation-1); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.replaceAccount(context.Background(), a, a.Generation-1))
 	execProxySQL(t, s.store, `INSERT INTO claude_shared_enrollment(account,caller,route,authority,expires) VALUES(?,?,?,?,?)`, scope.account, scope.caller, scope.route, scope.authority, time.Now().Add(claudeSharedEnrollmentTTL).Unix())
 }
 
@@ -68,9 +65,7 @@ func claudeVaultDirect(t *testing.T, f *claudeForwardFixture, body string) *http
 func claudeVaultDirectContent(t *testing.T, f *claudeForwardFixture, body, contentType string) *httptest.ResponseRecorder {
 	t.Helper()
 	forwarder, err := f.service.claudeForwarder()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req := httptest.NewRequest(http.MethodPost, "/v1/oauth/token", strings.NewReader(body))
 	req.Host = claudeOAuthHost
 	req.Header.Set("Content-Type", contentType)
@@ -84,13 +79,9 @@ func claudeVaultRefreshPayload(token string) string {
 }
 func claudeVaultDecode(t *testing.T, rr *httptest.ResponseRecorder) claudeVaultReply {
 	t.Helper()
-	if rr.Code != 200 {
-		t.Fatalf("OAuth status %d: %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, 200, "OAuth")
 	var reply claudeVaultReply
-	if err := json.Unmarshal(rr.Body.Bytes(), &reply); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &reply))
 	if !strings.HasPrefix(reply.AccessToken, "sk-ant-oat01-tlv2-") || !strings.HasPrefix(reply.RefreshToken, "sk-ant-ort01-tlv2-") {
 		t.Fatal("not opaque native OAuth tokens")
 	}

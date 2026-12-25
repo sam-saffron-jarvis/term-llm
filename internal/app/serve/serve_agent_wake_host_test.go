@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -14,6 +13,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -29,13 +30,9 @@ func TestAgentWakeHeadlessLeavesEventForWebHost(t *testing.T) {
 			web, db, webRT := newAgentWakeFixture(t, webProvider)
 			webRT.engine.RegisterTool(tools.NewAskUserTool())
 			meta, err := db.Get(ctx, "wake-parent")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			meta.Origin = origin
-			if err := db.Update(ctx, meta); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, db.Update(ctx, meta))
 			store := db
 
 			// A separate host shares durable storage, but not runtimes or response runs.
@@ -55,9 +52,7 @@ func TestAgentWakeHeadlessLeavesEventForWebHost(t *testing.T) {
 			t.Cleanup(func() { headless.agentWakeWG.Wait(); headless.responseRuns.Close(); mgr.Close() })
 			putWakeRun(t, db, "completed")
 			before, err := db.GetAgentRun(ctx, "wake-child")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 
 			if headless.ownsAgentWakeParent(meta) {
 				t.Error("headless host claimed automatic parent ownership")
@@ -73,9 +68,7 @@ func TestAgentWakeHeadlessLeavesEventForWebHost(t *testing.T) {
 				t.Error("ineligible host requested retry")
 			}
 			after, err := db.GetAgentRun(ctx, before.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !reflect.DeepEqual(before, after) {
 				t.Errorf("headless host mutated pending event: before=%+v after=%+v", before, after)
 			}
@@ -88,26 +81,19 @@ func TestAgentWakeHeadlessLeavesEventForWebHost(t *testing.T) {
 			web.shutdownCh = make(chan struct{})
 			web.wakeAgentParent(meta.ID)
 			waitForServeCondition(t, 3*time.Second, func() bool { return len(webRT.pendingAskUserPrompts()) == 1 }, "web wake question")
-			rr := httptest.NewRecorder()
-			web.handleSessionByID(rr, httptest.NewRequest(http.MethodGet, "/v1/sessions/"+meta.ID+"/state", nil))
+			rr := webtest.Serve(web.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/"+meta.ID+"/state", nil))
 			var state struct {
 				ActiveRun        bool                `json:"active_run"`
 				ActiveResponseID string              `json:"active_response_id"`
 				PendingAskUser   *serveAskUserPrompt `json:"pending_ask_user"`
 			}
-			if err := json.Unmarshal(rr.Body.Bytes(), &state); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &state))
 			if rr.Code != http.StatusOK || !state.ActiveRun || state.ActiveResponseID == "" || state.PendingAskUser == nil || state.PendingAskUser.CallID != "wake-question" || state.PendingAskUser.Questions[0].Question != "Pick a theme" {
 				t.Fatalf("web state missing active question: %d %s", rr.Code, rr.Body.String())
 			}
-			rr = httptest.NewRecorder()
-			answerReq := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+meta.ID+"/ask_user", strings.NewReader(`{"call_id":"wake-question","answers":[{"question_index":0,"header":"Theme","selected":"Dark"}]}`))
-			answerReq.Header.Set("Content-Type", "application/json")
-			web.handleSessionByID(rr, answerReq)
-			if rr.Code != http.StatusOK {
-				t.Fatalf("answer: %d %s", rr.Code, rr.Body.String())
-			}
+			answerReq := webtest.JSON(http.MethodPost, "/v1/sessions/"+meta.ID+"/ask_user", `{"call_id":"wake-question","answers":[{"question_index":0,"header":"Theme","selected":"Dark"}]}`)
+			rr = webtest.Serve(web.handleSessionByID, answerReq)
+			webtest.Status(t, rr, http.StatusOK, "answer")
 			web.agentWakeWG.Wait()
 			run, ok := web.responseRuns.get(state.ActiveResponseID)
 			if !ok {

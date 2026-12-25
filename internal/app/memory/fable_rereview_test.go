@@ -14,18 +14,15 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	memorydb "github.com/term-llm/term-llm/internal/memory"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func rereviewSession(t *testing.T, writer session.Store, id, text string) {
 	t.Helper()
 	ctx := context.Background()
-	if err := writer.Create(ctx, &session.Session{ID: id, Agent: "assistant", Status: session.StatusComplete}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, writer.Create(ctx, &session.Session{ID: id, Agent: "assistant", Status: session.StatusComplete}))
 	for _, msg := range []core.Message{core.UserText(text), core.AssistantText("Confirmed")} {
-		if err := writer.AddMessage(ctx, id, session.NewMessage(id, msg, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, writer.AddMessage(ctx, id, session.NewMessage(id, msg, -1)))
 	}
 }
 
@@ -45,13 +42,9 @@ func TestFableR1OrdinaryErrorsDoNotPoisonBatch(t *testing.T) {
 			p := mockprovider.NewMockProvider("r1").AddTurn(mockprovider.MockTurn{ToolCalls: []core.ToolCall{{ID: "bad", Name: tc.tool, Arguments: tc.args}}}).AddToolCall("good", "memory_create_fragment", map[string]string{"path": "fragments/x.md", "content": "Safe durable fact"}).AddTextResponse("done")
 			opts, writer := nativeMineFixture(t, p)
 			rereviewSession(t, writer, "ordinary", "Durable evidence")
-			if err := Mine(opts); err != nil {
-				t.Fatalf("ordinary mistake poisoned batch: %v", err)
-			}
+			must.NoErr(t, Mine(opts), "ordinary mistake poisoned batch")
 			store, err := opts.OpenStore()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer store.Close()
 			state, err := store.GetState(context.Background(), "ordinary")
 			if err != nil || state == nil || state.LastMinedOffset != 2 {
@@ -71,23 +64,15 @@ func TestFableR2StructuredEvidencePreservedAndR3ParallelCalls(t *testing.T) {
 				cfg.Secrets.Patterns = []string{`PRIVATE_SENTINEL_[0-9]+`}
 			}
 			policy, err := newMemoryProtection(cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			opts.protection = policy
 			text := "The DB password: synthetic-value-1\nWe decided to use Postgres 16 for the new service; deploy Friday.\n```yaml\npassword: synthetic-value-2\nengine: Postgres16\nreplicas: 3\n```\nPRIVATE_SENTINEL_123\nKeep this custom following fact."
 			rereviewSession(t, writer, "structured", text)
 			store, err := opts.OpenStore()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer store.Close()
-			if err := store.CreateFragment(context.Background(), &memorydb.Fragment{Agent: "assistant", Path: "fragments/source.md", Content: text}); err != nil {
-				t.Fatal(err)
-			}
-			if err := Mine(opts); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.CreateFragment(context.Background(), &memorydb.Fragment{Agent: "assistant", Path: "fragments/source.md", Content: text}))
+			must.NoErr(t, Mine(opts))
 			reqs := p.RecordedRequests()
 			if len(reqs) != 2 {
 				t.Fatalf("got %d requests", len(reqs))
@@ -133,16 +118,12 @@ func TestFableR4OwnerSeesSafeDetectorIDs(t *testing.T) {
 			p.AddTextResponse("done")
 			opts, writer := nativeMineFixture(t, p)
 			policy, err := newMemoryProtection(config.MemoryConfig{Secrets: config.MemorySecretsConfig{Patterns: []string{`PRIVATE_SENTINEL_[0-9]+`}}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			opts.protection = policy
 			rereviewSession(t, writer, "diagnostic", "Durable evidence")
 			// A temporary regular file avoids pipe buffer deadlocks and captures both owner streams.
 			f, err := os.CreateTemp(t.TempDir(), "output")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer f.Close()
 			oldOut, oldErr := os.Stdout, os.Stderr
 			func() {
@@ -153,13 +134,9 @@ func TestFableR4OwnerSeesSafeDetectorIDs(t *testing.T) {
 			if (err == nil) != corrected {
 				t.Fatalf("unexpected batch outcome: %v", err)
 			}
-			if _, err := f.Seek(0, 0); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(f.Seek(0, 0)))
 			data, err := io.ReadAll(f)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			output := string(data)
 			for _, id := range []string{"named-credential", "pattern #1"} {
 				if !strings.Contains(output, id) {
@@ -179,16 +156,12 @@ func TestFableR2MetadataAndLookupFieldsSanitizedBeforeEncoding(t *testing.T) {
 	ctx := context.Background()
 	opts, _ := nativeMineFixture(t, mockprovider.NewMockProvider("metadata"))
 	store, err := opts.OpenStore()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	p := defaultProtection
 	agent := "owner-" + nativeSyntheticSecret
 	fragPath := "fragments/" + nativeSyntheticSecret + "/note.md"
-	if err := store.CreateFragment(ctx, &memorydb.Fragment{Agent: agent, Path: fragPath, Content: "needle safe fact"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateFragment(ctx, &memorydb.Fragment{Agent: agent, Path: fragPath, Content: "needle safe fact"}))
 	for _, tc := range []struct {
 		tool core.Tool
 		args map[string]string
@@ -200,9 +173,7 @@ func TestFableR2MetadataAndLookupFieldsSanitizedBeforeEncoding(t *testing.T) {
 	} {
 		args, _ := json.Marshal(tc.args)
 		out, err := tc.tool.Execute(ctx, args)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if strings.Contains(out.Content, nativeSyntheticSecret) {
 			t.Fatal("lookup leaked original metadata")
 		}
@@ -226,9 +197,7 @@ func TestFableR2InsightPreservesEvidenceAfterCredential(t *testing.T) {
 	provider := mockprovider.NewMockProvider("insight-evidence").AddTextResponse(`{"insights":[]}`)
 	opts, _ := nativeMineFixture(t, provider)
 	store, err := opts.OpenStore()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	candidate := memoryMineCandidate{Session: &session.Session{ID: "insight-evidence"}, Agent: "assistant"}
 	text := "password: synthetic-value-4\nWe chose Postgres 16\nreplicas: 3"

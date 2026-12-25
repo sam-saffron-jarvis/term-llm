@@ -7,7 +7,6 @@ import (
 	"sync"
 
 	"github.com/term-llm/term-llm/internal/appdata"
-	"github.com/term-llm/term-llm/internal/shellcmd"
 )
 
 // ToolPermissions manages allowlists for tool access.
@@ -273,7 +272,3 @@ func resolveParentSymlinks(abs string) (string, error) {
 		current = parent
 	}
 }
-
-// ExtractCommandPrefix extracts a shell command prefix for policy learning.
-func ExtractCommandPrefix(cmd string) string { return shellcmd.ExtractCommandPrefix(cmd) }
-func tokenizeCommand(cmd string) []string    { return shellcmd.TokenizeCommand(cmd) }

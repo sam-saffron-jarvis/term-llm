@@ -289,7 +289,7 @@ func TestRenderDiffSegmentCreateHeader(t *testing.T) {
 }
 
 func TestRenderDiffSegmentDefaultHeader(t *testing.T) {
-	result := RenderDiffSegment("demo.rb", "old\n", "new\n", 120, 1)
+	result := RenderDiffSegmentWithOperation("demo.rb", "old\n", "new\n", 120, 1, "")
 
 	plain := ansiRegexp.ReplaceAllString(result, "")
 	if !strings.Contains(plain, "Edit: demo.rb") {
@@ -302,7 +302,7 @@ func TestRenderDiffSegmentWordDiff(t *testing.T) {
 	oldContent := "func doSomething(x int) {"
 	newContent := "func doSomething(y int) {"
 
-	result := RenderDiffSegment("test.go", oldContent, newContent, 120, 1)
+	result := RenderDiffSegmentWithOperation("test.go", oldContent, newContent, 120, 1, "")
 
 	// The result should contain both normal and strong background colors
 	// Strong backgrounds may be combined with foreground colors in the same ANSI sequence
@@ -343,7 +343,7 @@ func TestRenderDiffSegmentWhitespaceCollapse(t *testing.T) {
 	oldContent := "    indented"
 	newContent := "        indented"
 
-	result := RenderDiffSegment("test.go", oldContent, newContent, 120, 1)
+	result := RenderDiffSegmentWithOperation("test.go", oldContent, newContent, 120, 1, "")
 
 	// Should contain the whitespace-only background color (35;35;50)
 	wsBgPattern := "48;2;35;35;50"
@@ -367,7 +367,7 @@ func TestRenderDiffSegmentNoWordDiff(t *testing.T) {
 	oldContent := "func oldFunction() {"
 	newContent := "type NewStruct struct {"
 
-	result := RenderDiffSegment("test.go", oldContent, newContent, 120, 1)
+	result := RenderDiffSegmentWithOperation("test.go", oldContent, newContent, 120, 1, "")
 
 	// Strong backgrounds should NOT appear for completely different lines
 	strongRedBg := "\x1b[48;2;90;40;40m"
@@ -387,7 +387,7 @@ func TestRenderDiffSegmentGroupedOutput(t *testing.T) {
 	oldContent := "line one\nline two\nline three"
 	newContent := "LINE ONE\nLINE TWO\nLINE THREE"
 
-	result := RenderDiffSegment("test.txt", oldContent, newContent, 120, 1)
+	result := RenderDiffSegmentWithOperation("test.txt", oldContent, newContent, 120, 1, "")
 
 	// Find the last removal line and first addition line in the output.
 	// Removal lines use diffRemoveBg, addition lines use diffAddBg.
@@ -434,8 +434,8 @@ func TestSplitAtVisibleLength_WideRunes_NoRuneSplit(t *testing.T) {
 	input := "\x1b[31m" + plain + "\x1b[0m"
 
 	before, after := splitAtVisibleLength(input, 5)
-	beforePlain := stripAnsi(before)
-	afterPlain := stripAnsi(after)
+	beforePlain := StripANSI(before)
+	afterPlain := StripANSI(after)
 
 	if !utf8.ValidString(beforePlain) {
 		t.Fatalf("before split must be valid UTF-8, got %q", beforePlain)
@@ -459,7 +459,7 @@ func TestWrapDiffLine_WideRunes_WhenWrapping_ValidUTF8(t *testing.T) {
 		t.Fatalf("expected 2 wrapped lines, got %d: %q", len(lines), lines)
 	}
 	for i, line := range lines {
-		if !utf8.ValidString(stripAnsi(line)) {
+		if !utf8.ValidString(StripANSI(line)) {
 			t.Fatalf("line %d contains invalid UTF-8 after wrapping: %q", i, line)
 		}
 	}
@@ -474,20 +474,20 @@ func TestWrapWordDiffLine_WideRunes_WhenWrapping_ValidUTF8(t *testing.T) {
 		t.Fatalf("expected 2 wrapped lines, got %d: %q", len(lines), lines)
 	}
 	for i, line := range lines {
-		if !utf8.ValidString(stripAnsi(line)) {
+		if !utf8.ValidString(StripANSI(line)) {
 			t.Fatalf("line %d contains invalid UTF-8 after wrapping: %q", i, line)
 		}
 	}
 }
 
 func TestRenderDiffSegmentEscapesPathControls(t *testing.T) {
-	result := RenderDiffSegment("evil\x1b[2J\x1b]2;title\x07.go", "old\nline", "new\x1b[31mred\x1b[0m\nline", 120, 1)
+	result := RenderDiffSegmentWithOperation("evil\x1b[2J\x1b]2;title\x07.go", "old\nline", "new\x1b[31mred\x1b[0m\nline", 120, 1, "")
 	if strings.ContainsRune(result, '\x1b') && (strings.Contains(result, "\x1b[2J") || strings.Contains(result, "\x1b]2;title")) {
 		t.Fatalf("diff retained path control sequence: %q", result)
 	}
 	for _, want := range []string{`evil\x1b[2J\x1b]2;title\x07.go`, `new\x1b[31mred\x1b[0m`} {
-		if !strings.Contains(stripAnsi(result), want) {
-			t.Fatalf("diff did not render escaped path %q: %q", want, stripAnsi(result))
+		if !strings.Contains(StripANSI(result), want) {
+			t.Fatalf("diff did not render escaped path %q: %q", want, StripANSI(result))
 		}
 	}
 }

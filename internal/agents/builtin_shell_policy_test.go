@@ -3,13 +3,13 @@ package agents
 import (
 	"slices"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestBuiltinDeveloperShellPolicy(t *testing.T) {
 	agent, err := getBuiltinAgent("developer")
-	if err != nil {
-		t.Fatalf("getBuiltinAgent(developer): %v", err)
-	}
+	must.NoErr(t, err, "getBuiltinAgent(developer)")
 
 	// Keep the bundled grant limited to directory and Git inspection. An
 	// allowlist of the remaining grants also catches new execution shortcuts,
@@ -38,9 +38,7 @@ func TestBuiltinDeveloperShellPolicy(t *testing.T) {
 
 func TestBuiltinDeveloperShellPolicyDoesNotGrantCodeExecution(t *testing.T) {
 	agent, err := getBuiltinAgent("developer")
-	if err != nil {
-		t.Fatalf("getBuiltinAgent(developer): %v", err)
-	}
+	must.NoErr(t, err, "getBuiltinAgent(developer)")
 
 	// Formatters are included: go fmt can use an alternate gofmt executable,
 	// and cargo fmt invokes an external formatter/plugin.

@@ -7,6 +7,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestOnboardingCompletionSurvivesRetentionAndRestart(t *testing.T) {
@@ -22,9 +25,7 @@ func TestOnboardingCompletionSurvivesRetentionAndRestart(t *testing.T) {
 		var state struct {
 			HasRequests *bool `json:"has_requests"`
 		}
-		if err := json.Unmarshal(out.Body.Bytes(), &state); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(out.Body.Bytes(), &state))
 		if out.Code != http.StatusOK || state.HasRequests == nil || *state.HasRequests != want {
 			t.Fatalf("state has_requests: %d %s; want %v", out.Code, out.Body.String(), want)
 		}
@@ -42,13 +43,9 @@ func TestOnboardingCompletionSurvivesRetentionAndRestart(t *testing.T) {
 
 	// Admission is enough: no terminal result or vendor request is required.
 	rec := Record{ID: "accepted", Started: 1, CallerID: "caller", Route: "route", Method: "POST", Path: "/responses", Outcome: "unknown"}
-	if err := s.store.start(context.Background(), &rec); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.start(context.Background(), &rec))
 	check(s, cookie, csrf, true)
-	if err := s.store.retain(context.Background(), 1); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.retain(context.Background(), 1))
 	var count int
 	if err := s.store.db.QueryRow("SELECT count(*) FROM requests").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("retention left %d request rows: %v", count, err)
@@ -56,13 +53,9 @@ func TestOnboardingCompletionSurvivesRetentionAndRestart(t *testing.T) {
 	check(s, cookie, csrf, true)
 
 	opts := s.opts
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 	reopened, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = reopened.Close() })
 	cookie, csrf = loginAdmin(t, reopened)
 	check(reopened, cookie, csrf, true)
@@ -79,12 +72,8 @@ func TestOnboardingCompletionQueryIsReadOnlyAndRequiresPositiveSequence(t *testi
 		{name: "positive", seq: 1, want: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, err := s.store.db.Exec("DELETE FROM sqlite_sequence; INSERT INTO sqlite_sequence(name,seq) VALUES('unrelated',10),('requests',?)", tt.seq); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := s.store.db.Exec("PRAGMA query_only=ON"); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(s.store.db.Exec("DELETE FROM sqlite_sequence; INSERT INTO sqlite_sequence(name,seq) VALUES('unrelated',10),('requests',?)", tt.seq)))
+			must.NoErr(t, must.ErrOf(s.store.db.Exec("PRAGMA query_only=ON")))
 			t.Cleanup(func() {
 				if _, err := s.store.db.Exec("PRAGMA query_only=OFF"); err != nil {
 					t.Error(err)
@@ -112,29 +101,19 @@ func TestOnboardingCompletionStateMetadataIsPrivate(t *testing.T) {
 	cookie, csrf := loginAdmin(t, s)
 	const secret = "private-upstream-credential"
 	out := adminRequest(s, "PUT", "secrets", map[string]string{"name": "key", "value": secret}, cookie, csrf)
-	if out.Code != http.StatusOK {
-		t.Fatal(out.Code, out.Body.String())
-	}
+	webtest.Status(t, out, http.StatusOK)
 	a := accountRecord{
 		AccountInfo: AccountInfo{Name: "account", Kind: "chatgpt", State: "ready", Generation: 1},
 		credentials: accountCredentials{AccessToken: "private-access-token", RefreshToken: "private-refresh-token", AccountID: "private-account-id", GitHubToken: "private-github-token"},
 	}
-	if err := s.store.replaceAccount(context.Background(), a, 0); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.replaceAccount(context.Background(), a, 0))
 	_, token, err := s.store.createCaller("metadata caller", nil, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rec := Record{ID: "metadata-request", Outcome: "unknown"}
-	if err := s.store.start(context.Background(), &rec); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.start(context.Background(), &rec))
 	out = adminRequest(s, "GET", "state", nil, cookie, csrf)
 	var state map[string]json.RawMessage
-	if err := json.Unmarshal(out.Body.Bytes(), &state); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(out.Body.Bytes(), &state))
 	if out.Code != http.StatusOK || string(state["has_requests"]) != "true" {
 		t.Fatal(out.Code, out.Body.String())
 	}
@@ -158,9 +137,7 @@ func TestOnboardingCompletionStateReadFailureAndAuthentication(t *testing.T) {
 	cookie, csrf := loginAdmin(t, s)
 	// Closing storage makes the completion query fail, without embedding the
 	// database error in the response or allowing unauthenticated storage reads.
-	if err := s.store.db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.db.Close())
 	out := adminRequest(s, "GET", "state", nil, cookie, csrf)
 	if out.Code != http.StatusServiceUnavailable || out.Body.String() != "{\"error\":\"Could not read request completion state\"}\n" {
 		t.Fatalf("read failure: %d %s", out.Code, out.Body.String())

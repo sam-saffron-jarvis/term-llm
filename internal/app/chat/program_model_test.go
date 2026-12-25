@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/term-llm/term-llm/internal/lifecycle"
 	"github.com/term-llm/term-llm/internal/termhost"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	tuichat "github.com/term-llm/term-llm/internal/tui/chat"
 )
 
@@ -120,9 +121,7 @@ func TestNewChatProgramModelPreservesConcreteModelAndPublishesInitialLifecycle(t
 	host := NewProgramModel(model, reporter)
 
 	final, err := FinalModel(host)
-	if err != nil {
-		t.Fatalf("FinalModel() error = %v", err)
-	}
+	must.NoErr(t, err, "FinalModel() error")
 	if final != model {
 		t.Fatalf("final model = %p, want original model %p", final, model)
 	}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGeminiRefreshBackoffExpires(t *testing.T) {
@@ -52,7 +53,5 @@ func TestGeminiRefreshCallerCancellationDoesNotBackOff(t *testing.T) {
 	_, err = ListGeminiModelsForRefresh(t.Context(), "test-key", func(context.Context) ([]core.ModelInfo, error) {
 		return []core.ModelInfo{{ID: "available"}}, nil
 	})
-	if err != nil {
-		t.Fatalf("retry after cancellation: %v", err)
-	}
+	must.NoErr(t, err, "retry after cancellation")
 }

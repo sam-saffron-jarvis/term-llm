@@ -22,8 +22,14 @@ import (
 	"github.com/term-llm/term-llm/internal/mcp"
 	mcpoauth "github.com/term-llm/term-llm/internal/mcp/oauth"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"golang.org/x/oauth2"
 )
+
+func CheckMCPServerFailures(manager *mcp.Manager, serverNames []string, feedback io.Writer, animate bool) error {
+	_, _, err := checkMCPServerFailuresWithBestEffort(manager, serverNames, nil, feedback, animate, false)
+	return err
+}
 
 func TestMain(m *testing.M) {
 	mcptest.RunIfChild()
@@ -179,9 +185,7 @@ func TestAskMCPStartup(t *testing.T) {
 						t.Fatal("failed startup returned a manager")
 					}
 				} else {
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					if !strings.Contains(feedback.String(), "✓ MCP ready: 1 tools from slow\n") {
 						t.Fatalf("missing ready feedback: %q", feedback.String())
 					}
@@ -220,13 +224,9 @@ func TestCheckMCPServerFailures(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	for _, name := range manager.AvailableServers() {
-		if err := manager.Enable(ctx, name); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, manager.Enable(ctx, name))
 	}
-	if err := WaitForMCPStartup(ctx, manager, manager.AvailableServers(), io.Discard, false, 5*time.Second); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, WaitForMCPStartup(ctx, manager, manager.AvailableServers(), io.Discard, false, 5*time.Second))
 	for _, tc := range []struct {
 		name    string
 		servers []string
@@ -296,9 +296,7 @@ func TestCheckMCPServerFailuresInsufficientScope(t *testing.T) {
 		return
 	}
 	path, err := mcpoauth.DefaultStorePath()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope"`)
 		w.WriteHeader(http.StatusForbidden)
@@ -307,19 +305,13 @@ func TestCheckMCPServerFailuresInsufficientScope(t *testing.T) {
 	_, err = mcpoauth.NewFileStore(path).Update(server.URL, func(*mcpoauth.Session) (*mcpoauth.Session, error) {
 		return &mcpoauth.Session{Endpoint: server.URL, Config: mcpoauth.OAuth2Config{ClientID: "client"}, Token: &oauth2.Token{AccessToken: "valid", Expiry: time.Now().Add(time.Hour)}}, nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	manager := mcp.NewManagerWithConfig(&mcp.Config{Servers: map[string]mcp.ServerConfig{"protected": {URL: server.URL}}})
 	defer manager.StopAll()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	if err := manager.Enable(ctx, "protected"); err != nil {
-		t.Fatal(err)
-	}
-	if err := WaitForMCPStartup(ctx, manager, []string{"protected"}, io.Discard, false, 5*time.Second); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.Enable(ctx, "protected"))
+	must.NoErr(t, WaitForMCPStartup(ctx, manager, []string{"protected"}, io.Discard, false, 5*time.Second))
 	if manager.AuthStatuses()["protected"].State != mcpoauth.AuthSignedIn {
 		t.Fatal("scope challenge invalidated stored grant")
 	}

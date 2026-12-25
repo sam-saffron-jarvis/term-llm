@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestUpdateGoalStatusRejectsBudgetLimitedResumeWithoutBudget(t *testing.T) {
@@ -47,9 +48,7 @@ func TestParseGoalObjectiveAndBudget(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			objective, budget, err := parseGoalObjectiveAndBudget(tt.raw)
-			if err != nil {
-				t.Fatalf("parseGoalObjectiveAndBudget() error = %v", err)
-			}
+			must.NoErr(t, err, "parseGoalObjectiveAndBudget() error")
 			if objective != tt.wantObjective || budget != tt.wantBudget {
 				t.Fatalf("parseGoalObjectiveAndBudget() = (%q, %d), want (%q, %d)", objective, budget, tt.wantObjective, tt.wantBudget)
 			}

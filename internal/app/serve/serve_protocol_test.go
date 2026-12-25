@@ -19,6 +19,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/providers/responses"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const onePixelPNGDataURL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4//8/AwAI/AL+KDvV3wAAAABJRU5ErkJggg=="
@@ -26,17 +27,13 @@ const onePixelPNGDataURL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAA
 func TestResponsesCreateRequestPreservesServiceTierOverride(t *testing.T) {
 	for _, body := range []string{`{"service_tier":"priority"}`, `{"service_tier":""}`} {
 		var req responsesCreateRequest
-		if err := json.Unmarshal([]byte(body), &req); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(body), &req))
 		if req.ServiceTier == nil {
 			t.Fatalf("service_tier pointer is nil for %s", body)
 		}
 	}
 	var omitted responsesCreateRequest
-	if err := json.Unmarshal([]byte(`{}`), &omitted); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(`{}`), &omitted))
 	if omitted.ServiceTier != nil {
 		t.Fatalf("omitted service_tier = %#v, want nil", omitted.ServiceTier)
 	}
@@ -75,9 +72,7 @@ func makeOrientation6JPEG(t *testing.T, width, height int) []byte {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, width, height))
 	var encoded bytes.Buffer
-	if err := jpeg.Encode(&encoded, img, &jpeg.Options{Quality: 80}); err != nil {
-		t.Fatalf("jpeg.Encode() error = %v", err)
-	}
+	must.NoErr(t, jpeg.Encode(&encoded, img, &jpeg.Options{Quality: 80}), "jpeg.Encode() error")
 	raw := encoded.Bytes()
 	exif := []byte{
 		'E', 'x', 'i', 'f', 0, 0,
@@ -194,9 +189,7 @@ func TestParseUserMessageContent_AllowsUpToMaxInlineImages(t *testing.T) {
 	content := marshalInlineImageParts(t, uploads.MaxAttachments)
 
 	msg, err := parseUserMessageContent(content)
-	if err != nil {
-		t.Fatalf("parseUserMessageContent() error = %v", err)
-	}
+	must.NoErr(t, err, "parseUserMessageContent() error")
 	if len(msg.Parts) != uploads.MaxAttachments {
 		t.Fatalf("len(msg.Parts) = %d, want %d", len(msg.Parts), uploads.MaxAttachments)
 	}
@@ -219,9 +212,7 @@ func TestParseUserMessageContent_RejectsTooManyInlineImages(t *testing.T) {
 func TestParseUserMessageContent_RejectsUntrustedImageDimensions(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	var encoded bytes.Buffer
-	if err := jpeg.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 400, 200)), &jpeg.Options{Quality: 80}); err != nil {
-		t.Fatalf("jpeg.Encode() error = %v", err)
-	}
+	must.NoErr(t, jpeg.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 400, 200)), &jpeg.Options{Quality: 80}), "jpeg.Encode() error")
 
 	content, err := json.Marshal([]map[string]any{{
 		"type":      "input_image",
@@ -230,14 +221,10 @@ func TestParseUserMessageContent_RejectsUntrustedImageDimensions(t *testing.T) {
 		"width":     200,
 		"height":    400,
 	}})
-	if err != nil {
-		t.Fatalf("json.Marshal() error = %v", err)
-	}
+	must.NoErr(t, err, "json.Marshal() error")
 
 	msg, err := parseUserMessageContent(content)
-	if err != nil {
-		t.Fatalf("parseUserMessageContent() error = %v", err)
-	}
+	must.NoErr(t, err, "parseUserMessageContent() error")
 	if len(msg.Parts) != 1 || msg.Parts[0].ImageData == nil {
 		t.Fatalf("message parts = %#v, want one image", msg.Parts)
 	}
@@ -250,9 +237,7 @@ func TestParseUserMessageContent_PersistsEXIFOrientedImageDimensions(t *testing.
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	raw := makeOrientation6JPEG(t, 400, 200)
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
-	if err != nil {
-		t.Fatalf("image.DecodeConfig() error = %v", err)
-	}
+	must.NoErr(t, err, "image.DecodeConfig() error")
 	if cfg.Width != 400 || cfg.Height != 200 {
 		t.Fatalf("stored JPEG dimensions = %dx%d, want 400x200", cfg.Width, cfg.Height)
 	}
@@ -264,13 +249,9 @@ func TestParseUserMessageContent_PersistsEXIFOrientedImageDimensions(t *testing.
 		"width":     200,
 		"height":    400,
 	}})
-	if err != nil {
-		t.Fatalf("json.Marshal() error = %v", err)
-	}
+	must.NoErr(t, err, "json.Marshal() error")
 	msg, err := parseUserMessageContent(content)
-	if err != nil {
-		t.Fatalf("parseUserMessageContent() error = %v", err)
-	}
+	must.NoErr(t, err, "parseUserMessageContent() error")
 	if len(msg.Parts) != 1 || msg.Parts[0].ImageData == nil {
 		t.Fatalf("message parts = %#v, want one image", msg.Parts)
 	}
@@ -288,9 +269,7 @@ func TestParseUserMessageContent_RejectsOversizedInlineImage(t *testing.T) {
 		"image_url": "data:image/png;base64," + base64.StdEncoding.EncodeToString(raw),
 		"filename":  "too-large.png",
 	}})
-	if err != nil {
-		t.Fatalf("json.Marshal() error = %v", err)
-	}
+	must.NoErr(t, err, "json.Marshal() error")
 
 	_, err = parseUserMessageContent(content)
 	if err == nil {
@@ -309,9 +288,7 @@ func TestParseUserMessageContent_RejectsInvalidSmallInlineImage(t *testing.T) {
 		"image_url": "data:image/png;base64,!!!=",
 		"filename":  "bad.png",
 	}})
-	if err != nil {
-		t.Fatalf("json.Marshal() error = %v", err)
-	}
+	must.NoErr(t, err, "json.Marshal() error")
 
 	_, err = parseUserMessageContent(content)
 	if err == nil {
@@ -329,9 +306,7 @@ func TestParseUserMessageContent_InlineImagesAreSavedToUploadsDir(t *testing.T) 
 	content := marshalInlineImageParts(t, 1)
 
 	msg, err := parseUserMessageContent(content)
-	if err != nil {
-		t.Fatalf("parseUserMessageContent() error = %v", err)
-	}
+	must.NoErr(t, err, "parseUserMessageContent() error")
 	if len(msg.Parts) != 1 {
 		t.Fatalf("len(msg.Parts) = %d, want 1", len(msg.Parts))
 	}
@@ -341,9 +316,7 @@ func TestParseUserMessageContent_InlineImagesAreSavedToUploadsDir(t *testing.T) 
 
 	uploadsDir := filepath.Join(dataHome, "term-llm", "uploads")
 	entries, err := os.ReadDir(uploadsDir)
-	if err != nil {
-		t.Fatalf("read uploads dir: %v", err)
-	}
+	must.NoErr(t, err, "read uploads dir")
 	if len(entries) != 1 {
 		t.Fatalf("uploads dir has %d files, want 1", len(entries))
 	}
@@ -362,14 +335,10 @@ func TestParseUserMessageContent_LargeImageSavesOriginalButSendsResizedInline(t 
 		"image_url": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(raw),
 		"filename":  "page.jpg",
 	}})
-	if err != nil {
-		t.Fatalf("json.Marshal() error = %v", err)
-	}
+	must.NoErr(t, err, "json.Marshal() error")
 
 	msg, err := parseUserMessageContent(content)
-	if err != nil {
-		t.Fatalf("parseUserMessageContent() error = %v", err)
-	}
+	must.NoErr(t, err, "parseUserMessageContent() error")
 	if len(msg.Parts) != 1 {
 		t.Fatalf("len(msg.Parts) = %d, want 1", len(msg.Parts))
 	}
@@ -378,9 +347,7 @@ func TestParseUserMessageContent_LargeImageSavesOriginalButSendsResizedInline(t 
 		t.Fatal("ImagePath is empty, want saved original upload path")
 	}
 	saved, err := os.ReadFile(part.ImagePath)
-	if err != nil {
-		t.Fatalf("read saved original: %v", err)
-	}
+	must.NoErr(t, err, "read saved original")
 	if !bytes.Equal(saved, raw) {
 		t.Fatalf("saved image differs from original upload")
 	}
@@ -388,9 +355,7 @@ func TestParseUserMessageContent_LargeImageSavesOriginalButSendsResizedInline(t 
 		t.Fatalf("ImageData missing")
 	}
 	inline, err := base64.StdEncoding.DecodeString(part.ImageData.Base64)
-	if err != nil {
-		t.Fatalf("decode inline image: %v", err)
-	}
+	must.NoErr(t, err, "decode inline image")
 	if len(inline) >= len(raw) {
 		t.Fatalf("inline image is %d bytes, want resized smaller than original %d", len(inline), len(raw))
 	}
@@ -416,9 +381,7 @@ func makeLargeJPEG(t *testing.T) []byte {
 		}
 	}
 	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 95}); err != nil {
-		t.Fatalf("jpeg.Encode() error = %v", err)
-	}
+	must.NoErr(t, jpeg.Encode(&buf, img, &jpeg.Options{Quality: 95}), "jpeg.Encode() error")
 	return buf.Bytes()
 }
 
@@ -435,9 +398,7 @@ func marshalInlineImageParts(t *testing.T, count int) json.RawMessage {
 	}
 
 	content, err := json.Marshal(parts)
-	if err != nil {
-		t.Fatalf("json.Marshal() error = %v", err)
-	}
+	must.NoErr(t, err, "json.Marshal() error")
 	return content
 }
 
@@ -459,9 +420,7 @@ func TestArbitraryUploadsPreserveFallbackAndReplay(t *testing.T) {
 			}
 			content, _ := json.Marshal([]map[string]string{{"type": tc.kind, "filename": "../../" + tc.name, key: "data:" + tc.mime + ";base64," + base64.StdEncoding.EncodeToString(tc.raw)}})
 			msg, err := parseUserMessageContent(content)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			part := msg.Parts[0]
 			if part.Type != core.PartFile || part.FileData == nil || part.FileData.Filename != tc.name || part.FileData.SizeBytes != int64(len(tc.raw)) {
 				t.Fatalf("part = %+v", part)
@@ -487,13 +446,9 @@ func TestArbitraryUploadsPreserveFallbackAndReplay(t *testing.T) {
 			}
 			stored := session.NewMessage("upload-test", msg, 0)
 			encoded, err := stored.PartsJSON()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var replay session.Message
-			if err := replay.SetPartsFromJSON(encoded); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, replay.SetPartsFromJSON(encoded))
 			if replay.Parts[0].Text != part.Text || replay.Parts[0].FilePath != part.FilePath || replay.Parts[0].FileData.Base64 != part.FileData.Base64 {
 				t.Fatal("lost file on replay")
 			}
@@ -505,13 +460,9 @@ func TestArbitraryUploadsPreserveFallbackAndReplay(t *testing.T) {
 			}
 			// Retrying an interjection creates a different saved path, not a different request.
 			retry, err := parseUserMessageContent(content)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			first, err := steeringFingerprint(msg, "", interruptDelivery(""))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			second, err := steeringFingerprint(retry, "", interruptDelivery(""))
 			if err != nil || first != second {
 				t.Fatalf("unstable retry fingerprint: %v", err)
@@ -558,14 +509,10 @@ func TestParseUserMessageContent_CanonicalizesUploadMediaType(t *testing.T) {
 		"filename":  "../../common_helper.rb",
 		"file_data": "data:text/x-ruby-script;base64," + base64.StdEncoding.EncodeToString([]byte(body)),
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	msg, err := parseUserMessageContent(content)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(msg.Parts) != 1 {
 		t.Fatalf("parts = %#v, want one file part", msg.Parts)
 	}
@@ -669,10 +616,8 @@ func TestParseUploadedFilePart_TextEvidenceGatesExtensionRepair(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			part, err := parseUploadedFilePart(tc.filename, tc.mediaType, base64.StdEncoding.EncodeToString(tc.raw))
-			if err != nil {
-				t.Fatal(err)
-			}
+			part, err := uploads.ParseUploadedFilePart(tc.filename, tc.mediaType, base64.StdEncoding.EncodeToString(tc.raw))
+			must.NoErr(t, err)
 			if part.Type != core.PartFile || part.FileData == nil {
 				t.Fatalf("part = %+v", part)
 			}

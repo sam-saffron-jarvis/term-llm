@@ -7,24 +7,22 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func publishRepoTest(t *testing.T) (*Repository, string) {
 	t.Helper()
 	dir, remote := copyPublishTemplates(t)
 	r, err := Open(context.Background(), dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return r, remote
 }
 
 func publishPlanTest(t *testing.T, r *Repository, pr bool) PublishPlan {
 	t.Helper()
 	plan, err := r.PublishPlan(context.Background(), pr)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return plan
 }
 
@@ -44,9 +42,7 @@ case "$1 $2" in
  *) exit 2 ;;
 esac
 `
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0755))
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("PUBLISH_GH_LOG", log)
 	t.Setenv("PUBLISH_GH_LIST", list)
@@ -186,9 +182,7 @@ func TestPublishPRFromMainAndReuse(t *testing.T) {
 		}
 	}
 	t.Setenv("PUBLISH_GH_LIST", `[{"url":"https://github.com/test/repo/pull/99","isCrossRepository":true},{"url":"https://github.com/test/repo/pull/42","isCrossRepository":false}]`)
-	if err := os.WriteFile(log, nil, 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(log, nil, 0644))
 	result, err = r.Publish(context.Background(), "pr", req)
 	if err != nil || !result.Existing || result.PRURL != "https://github.com/test/repo/pull/42" {
 		t.Fatalf("reuse=%+v err=%v", result, err)

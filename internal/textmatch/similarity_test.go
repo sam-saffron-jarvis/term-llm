@@ -39,14 +39,31 @@ func TestNumberedLineRange(t *testing.T) {
 	}
 }
 
-func TestLineSimilarityAndDistance(t *testing.T) {
+func TestLineSimilarity(t *testing.T) {
 	if got := LineSimilarity(" same ", "same"); got != 1 {
 		t.Fatalf("trimmed similarity = %v, want 1", got)
 	}
-	if got := LevenshteinDistance("kitten", "sitting"); got != 3 {
-		t.Fatalf("distance = %d, want 3", got)
-	}
 	if got := LineSimilarity("abc", "axc"); got <= 0 || got >= 1 {
 		t.Fatalf("partial similarity = %v, want between zero and one", got)
+	}
+}
+
+func TestLevenshteinDistance(t *testing.T) {
+	tests := []struct {
+		a, b string
+		want int
+	}{
+		{"", "", 0},
+		{"hello", "hello", 0},
+		{"hello", "helo", 1},
+		{"hello", "world", 4},
+		{"kitten", "sitting", 3},
+	}
+
+	for _, tt := range tests {
+		got := LevenshteinDistance(tt.a, tt.b)
+		if got != tt.want {
+			t.Errorf("LevenshteinDistance(%q, %q) = %d, want %d", tt.a, tt.b, got, tt.want)
+		}
 	}
 }

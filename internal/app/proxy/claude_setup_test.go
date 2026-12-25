@@ -12,6 +12,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 // Keep the Claude-specific entry point used by the managed-client capacity tests.
@@ -36,9 +39,7 @@ func nativeSetupPost(t *testing.T, s *Service, endpoint string, cookie *http.Coo
 		t.Fatalf("setup: %d %s headers=%v", rr.Code, rr.Body.String(), rr.Header())
 	}
 	var out nativeSetupReply
-	if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &out))
 	if out.Revision != s.snap.revision || out.CallerID == "" || !strings.HasPrefix(out.Token, "sk-tlp-") {
 		t.Fatalf("invalid reply: %+v", out)
 	}
@@ -51,9 +52,7 @@ func claudeSetupAccount(t *testing.T, s *Service, name, kind string) accountReco
 	if kind == "claude-bin" || kind == "agy-bin" {
 		a = newNativeAccount(name, kind)
 	}
-	if err := s.store.replaceAccount(context.Background(), a, 0); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.replaceAccount(context.Background(), a, 0))
 	return a
 }
 
@@ -70,9 +69,7 @@ func TestClaudeSetupDefaultsToCreateAndConnectReusesRoute(t *testing.T) {
 	}
 	route := s.snap.routes[0]
 	preset, err := claudeSetup.preset()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if route.Upstream != preset.Upstream || route.CallerAuth != preset.Auth || route.Billing != preset.Billing || route.Usage != preset.Usage || !route.Enabled {
 		t.Fatalf("not canonical defaults: %+v preset=%+v", route, preset)
 	}
@@ -172,9 +169,7 @@ func TestClaudeSetupAvoidsRouteAndAccountCollisions(t *testing.T) {
 	prefixCollision := Route{Name: "different-name", LocalPrefix: "/claude-bin-2/", Upstream: "https://example.test", Enabled: true}
 	configure(t, s, Config{Routes: []Route{other, prefixCollision}}, nil)
 	before, err := s.store.account("claude-bin")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cookie, csrf := loginAdmin(t, s)
 	out := claudeSetupPost(t, s, cookie, csrf)
 	if len(s.snap.routes) != 3 || out.URL != "http://localhost/claude-bin-3/" || !reflect.DeepEqual(s.snap.config.Routes[:2], fixtureProviders(Config{Routes: []Route{otherWithDefaultAuth(other), otherWithDefaultAuth(prefixCollision)}}).Routes) {
@@ -200,17 +195,13 @@ func TestClaudeSetupPreservesMoneySecretsAndBootstrapRefs(t *testing.T) {
 	s := testService(t)
 	claudeSetupAccount(t, s, "other-account", "chatgpt")
 	secret := material{Value: "synthetic-secret"}
-	if _, err := s.store.db.Exec("INSERT INTO secrets (name,value) VALUES(?,?)", "stored", secret.Value); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("INSERT INTO secrets (name,value) VALUES(?,?)", "stored", secret.Value)))
 	refs := map[string]SecretRef{"stored": {Stored: "stored"}}
 	bootstrap := map[string]AccountRef{"other-account": {Kind: "chatgpt", File: filepath.Join(t.TempDir(), "not-read")}}
 	configure(t, s, Config{Routes: []Route{}, Secrets: refs, Accounts: bootstrap}, map[string]material{"stored": secret})
 	money := MoneySettings{Timezone: "Australia/Sydney", Budget: &MoneyBudget{Currency: "AUD", LimitMicros: 12300000}, Rates: []MoneyRate{testMoneyRate()}}
 	data, _ := json.Marshal(money)
-	if _, err := s.store.db.Exec("UPDATE money_settings SET data=? WHERE id=1", string(data)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("UPDATE money_settings SET data=? WHERE id=1", string(data))))
 	before := claudeSetupDBState(t, s, "money_settings", "secrets", "accounts")
 	cookie, csrf := loginAdmin(t, s)
 	claudeSetupPost(t, s, cookie, csrf)
@@ -219,9 +210,7 @@ func TestClaudeSetupPreservesMoneySecretsAndBootstrapRefs(t *testing.T) {
 			claudeSetupPost(t, s, cookie, csrf)
 		} else {
 			rr := adminRequest(s, method, "claude/setup", map[string]any{"revision": s.snap.revision}, cookie, csrf)
-			if rr.Code != 200 {
-				t.Fatal(rr.Code, rr.Body.String())
-			}
+			webtest.Status(t, rr, 200)
 		}
 		c, revision, secrets, err := s.store.load()
 		if err != nil || revision != s.snap.revision || !reflect.DeepEqual(c.Money, money) || !reflect.DeepEqual(c.Secrets, refs) || !reflect.DeepEqual(c.Accounts, bootstrap) || !reflect.DeepEqual(secrets, s.snap.secrets) {
@@ -246,8 +235,7 @@ func TestClaudeSetupURLUsesTrustedBrowserOrigin(t *testing.T) {
 	r.Header.Set("X-Forwarded-Host", "evil.test")
 	r.Header.Set("X-Forwarded-Proto", "http")
 	r.AddCookie(cookie)
-	w := httptest.NewRecorder()
-	s.ServeHTTP(w, r)
+	w := webtest.Serve(s.ServeHTTP, r)
 	var out nativeSetupReply
 	if err := json.Unmarshal(w.Body.Bytes(), &out); w.Code != 201 || err != nil || out.URL != "https://proxy.example.test"+s.snap.routes[0].LocalPrefix {
 		t.Fatalf("untrusted origin: %d %s err=%v", w.Code, w.Body.String(), err)

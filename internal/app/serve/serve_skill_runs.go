@@ -155,23 +155,6 @@ func (s *serveSkillRuns) getServeSkillRun(runID string) *serveSkillRun {
 	return s.skillRuns[runID]
 }
 
-func (s *serveSkillRuns) hasActiveServeSkillRun(sessionID string) bool {
-	s.skillRunsMu.Lock()
-	defer s.skillRunsMu.Unlock()
-	for _, run := range s.skillRuns {
-		if run.SessionID != sessionID {
-			continue
-		}
-		run.mu.Lock()
-		active := run.Status == "running" || run.Status == "cancelling"
-		run.mu.Unlock()
-		if active {
-			return true
-		}
-	}
-	return false
-}
-
 func (s *serveSkillRuns) sessionSkillRunSnapshots(sessionID string) []map[string]any {
 	s.skillRunsMu.Lock()
 	var runs []*serveSkillRun

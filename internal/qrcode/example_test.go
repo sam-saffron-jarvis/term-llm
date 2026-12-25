@@ -12,6 +12,8 @@ import (
 	"image/color"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestExampleEncode(t *testing.T) {
@@ -24,9 +26,7 @@ func TestExampleEncode(t *testing.T) {
 
 func TestExampleWriteFile(t *testing.T) {
 	filename := filepath.Join(t.TempDir(), "example.png")
-	if err := WriteFile("https://example.org", Medium, 256, filename); err != nil {
-		t.Fatalf("WriteFile: %s", err)
-	}
+	must.NoErr(t, WriteFile("https://example.org", Medium, 256, filename), "WriteFile")
 }
 
 func TestExampleEncodeWithColourAndWithoutBorder(t *testing.T) {

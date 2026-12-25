@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Templates live until TestMain's cleanup. Each test gets a full copy, never
@@ -64,12 +66,8 @@ func copyChatGitFixture(t *testing.T, name, filename, content string) string {
 		return nil
 	}()
 	chatGitFixtures.Unlock()
-	if err != nil {
-		t.Fatalf("prepare Git fixture: %v", err)
-	}
+	must.NoErr(t, err, "prepare Git fixture")
 	dir := t.TempDir()
-	if err := os.CopyFS(dir, os.DirFS(fixture)); err != nil {
-		t.Fatalf("copy Git fixture: %v", err)
-	}
+	must.NoErr(t, os.CopyFS(dir, os.DirFS(fixture)), "copy Git fixture")
 	return dir
 }

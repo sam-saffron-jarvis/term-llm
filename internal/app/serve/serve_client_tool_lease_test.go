@@ -15,6 +15,8 @@ import (
 	codemodetool "github.com/term-llm/term-llm/internal/codemode/tool"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func typedLeaseFixture(t *testing.T, ctx context.Context) (context.Context, *serveServer, *responseRun, *typedClientToolRunner, func()) {
@@ -22,9 +24,7 @@ func typedLeaseFixture(t *testing.T, ctx context.Context) (context.Context, *ser
 	srv := &serveServer{responseRuns: newServeResponseRunManager()}
 	t.Cleanup(srv.responseRuns.Close)
 	run := newResponseRun("resp_foreground", "session_foreground", "", "mock", time.Now().Unix(), nil)
-	if err := srv.responseRuns.create(run); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.responseRuns.create(run))
 	specs := liveClientToolSpecs([]json.RawMessage{pageToolDefinition("webmcp__ping")})
 	scopedCtx, factory, closeForeground := srv.typedForegroundClientToolRunner(ctx, nil, specs, true)
 	runner := factory(run.id).(*typedClientToolRunner)
@@ -79,9 +79,7 @@ func TestTypedClientForegroundResponseTerminalAndCancellation(t *testing.T) {
 				run.mu.Lock()
 				err := run.appendEventLocked("response.completed", nil, true)
 				run.mu.Unlock()
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			if runner.ClientToolLease().Check() == nil {
 				t.Fatal("response terminal/cancel did not revoke synchronously")
@@ -122,9 +120,7 @@ func TestLiveClientForegroundLeaseLifecycle(t *testing.T) {
 				}
 				h.record.mu.Unlock()
 			case "generation":
-				if err := h.record.setClientTools(h.record.declaredClientTools()); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, h.record.setClientTools(h.record.declaredClientTools()))
 			case "end":
 				h.record.closeSubscribers()
 			case "response":
@@ -249,16 +245,12 @@ func TestTypedClientForegroundScriptHTTPRoundTrip(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/v1/responses", strings.NewReader(`{"input":"compose my phone","client_message_id":"typed-script-1","stream":true,"tools":[{"type":"function","name":"webmcp__ping","parameters":{"type":"object"}}]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Term-LLM-UI-Version", "test")
 	req.Header.Set("session_id", "typed-script")
 	resp, err := ts.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("response=%d", resp.StatusCode)
@@ -275,18 +267,12 @@ func TestTypedClientForegroundScriptHTTPRoundTrip(t *testing.T) {
 		var event struct {
 			CallID string `json:"call_id"`
 		}
-		if err := json.Unmarshal([]byte(data), &event); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(data), &event))
 		post, err := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/v1/responses/"+resp.Header.Get("x-response-id")+"/client_tool_calls/"+event.CallID+"/result", strings.NewReader(`{"output":"phone foreground result"}`))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		post.Header.Set("Content-Type", "application/json")
 		reply, err := ts.Client().Do(post)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		reply.Body.Close()
 		if reply.StatusCode != http.StatusOK {
 			t.Fatalf("post=%d", reply.StatusCode)
@@ -319,9 +305,7 @@ func TestLiveClientForegroundPinnedOwnerGenerationAndSession(t *testing.T) {
 	}
 	h.record.unsubscribe(second)
 	// The same schemas still constitute a new host generation.
-	if err := h.record.setClientTools(h.record.declaredClientTools()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.record.setClientTools(h.record.declaredClientTools()))
 	if h.factory("resp_old_factory").(inlinePageToolRun).ClientToolLease() != nil {
 		t.Fatal("old factory rebound after same-schema generation change")
 	}
@@ -330,9 +314,7 @@ func TestLiveClientForegroundPinnedOwnerGenerationAndSession(t *testing.T) {
 	if current == nil || current.Binding().Generation == original.Binding().Generation {
 		t.Fatal("new offered generation was not pinned")
 	}
-	if _, err := h.srv.rebindLiveSession(h.record, liveSwitchTarget{SessionID: "other-session"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(h.srv.rebindLiveSession(h.record, liveSwitchTarget{SessionID: "other-session"})))
 	if current.Check() == nil {
 		t.Fatal("actual live session switch did not revoke")
 	}
@@ -432,8 +414,7 @@ func TestTypedClientExpiredAnswerHTTPConflict(t *testing.T) {
 			}()
 			<-published
 			post := func() int {
-				req := httptest.NewRequest(http.MethodPost, "/result", strings.NewReader(`{"output":"result"}`))
-				req.Header.Set("Content-Type", "application/json")
+				req := webtest.JSON(http.MethodPost, "/result", `{"output":"result"}`)
 				rr := httptest.NewRecorder()
 				srv.handleTypedClientToolResult(rr, req, run, "original")
 				return rr.Code
@@ -442,9 +423,7 @@ func TestTypedClientExpiredAnswerHTTPConflict(t *testing.T) {
 				if code := post(); code != http.StatusOK {
 					t.Fatalf("active answer=%d", code)
 				}
-				if err := <-done; err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, <-done)
 			}
 			runner.ClientToolLease().Revoke("original foreground ended")
 			if code := post(); code != http.StatusConflict {
@@ -466,9 +445,7 @@ func TestLiveClientExpiredAnswersAndResend(t *testing.T) {
 			defer h.record.unsubscribe(owner)
 			pinLiveForegroundFactory(h)
 			lease := h.factory("resp_original").(inlinePageToolRun).ClientToolLease()
-			if _, err := h.record.beginClientToolRequest("review_request", h.record.sessionID, "resp_original", []liveclient.ToolCall{{CallID: "original", Name: "webmcp__ping"}}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(h.record.beginClientToolRequest("review_request", h.record.sessionID, "resp_original", []liveclient.ToolCall{{CallID: "original", Name: "webmcp__ping"}})))
 			h.record.mu.Lock()
 			h.record.clientToolRequestLocked("review_request").lease = lease
 			h.record.mu.Unlock()
@@ -511,16 +488,12 @@ func TestTypedClientForegroundOnlyOriginalHTTPConnection(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/v1/responses", strings.NewReader(`{"input":"phone","client_message_id":"two-clients","stream":true,"tools":[{"type":"function","name":"webmcp__ping","parameters":{"type":"object"}}]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Term-LLM-UI-Version", "test")
 	req.Header.Set("session_id", "two-clients")
 	original, err := ts.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer original.Body.Close()
 	if original.StatusCode != http.StatusOK {
 		t.Fatalf("original status=%d", original.StatusCode)
@@ -548,17 +521,11 @@ func TestTypedClientForegroundOnlyOriginalHTTPConnection(t *testing.T) {
 	}
 	assertRecovery := func(barrier string) {
 		t.Helper()
-		if err := run.appendEvent(barrier, nil); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, run.appendEvent(barrier, nil))
 		get, err := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/v1/responses/"+id+"/events?after=0", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		other, err := ts.Client().Do(get)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer other.Body.Close()
 		if other.StatusCode != http.StatusOK {
 			t.Fatalf("resume status=%d", other.StatusCode)
@@ -577,28 +544,20 @@ func TestTypedClientForegroundOnlyOriginalHTTPConnection(t *testing.T) {
 			}
 		}
 		get, err = http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/v1/responses/"+id, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		snapshot, err := ts.Client().Do(get)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer snapshot.Body.Close()
 		var body struct {
 			Pending []json.RawMessage `json:"pending_inline_client_tools"`
 		}
-		if err := json.NewDecoder(snapshot.Body).Decode(&body); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.NewDecoder(snapshot.Body).Decode(&body))
 		if len(body.Pending) != 0 {
 			t.Fatal("generic snapshot exposed foreground dispatch")
 		}
 	}
 	assertRecovery("test.active_replay_barrier")
-	if lease.Check() != nil {
-		t.Fatal("observer request unexpectedly revoked original owner")
-	}
+	must.NoErr(t, lease.Check(), "observer request unexpectedly revoked original owner")
 	original.Body.Close()
 	select {
 	case <-lease.Done():

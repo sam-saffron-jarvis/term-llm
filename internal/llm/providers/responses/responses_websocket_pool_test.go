@@ -12,7 +12,15 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+func (p *responsesWebSocketPool) count(key string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.byKey[key])
+}
 
 func TestResponsesWebSocketPoolConcurrentLifecycle(t *testing.T) {
 	pool := newResponsesWebSocketPool(8)
@@ -54,9 +62,7 @@ func TestResponsesWebSocketPoolConcurrentLifecycle(t *testing.T) {
 func TestResponsesWebSocketPoolReleaseClearsLeaseState(t *testing.T) {
 	pool := newResponsesWebSocketPool(1)
 	lease, err := pool.acquire("credential@endpoint")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	lease.release()
 	admitted, active, count := lease.diagnosticSnapshot()
 	if admitted || active || count != 0 {
@@ -67,14 +73,10 @@ func TestResponsesWebSocketPoolReleaseClearsLeaseState(t *testing.T) {
 func TestResponsesWebSocketPoolRejectsWhenAllConnectionsAreActive(t *testing.T) {
 	pool := newResponsesWebSocketPool(2)
 	first, err := pool.acquire("credential@endpoint")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer first.release()
 	second, err := pool.acquire("credential@endpoint")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer second.release()
 
 	if _, err := pool.acquire("credential@endpoint"); !errors.Is(err, errResponsesWebSocketPoolSaturated) {
@@ -88,13 +90,9 @@ func TestResponsesWebSocketPoolRejectsWhenAllConnectionsAreActive(t *testing.T) 
 func TestResponsesWebSocketPoolEvictsLeastRecentlyParkedConnection(t *testing.T) {
 	pool := newResponsesWebSocketPool(2)
 	oldest, err := pool.acquire("credential@endpoint")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	newest, err := pool.acquire("credential@endpoint")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer newest.release()
 
 	pool.mu.Lock()
@@ -105,9 +103,7 @@ func TestResponsesWebSocketPoolEvictsLeastRecentlyParkedConnection(t *testing.T)
 	pool.mu.Unlock()
 
 	replacement, err := pool.acquire("credential@endpoint")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer replacement.release()
 	if oldest.activate() {
 		t.Fatal("oldest parked lease remained admitted after LRU eviction")
@@ -148,18 +144,14 @@ func TestResponsesClientWebSocketToolContinuationCannotBeEvicted(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	first, err := client.Stream(ctx, ResponsesRequest{Model: "gpt-test", SessionID: "session-x", Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "first"}}, Stream: true}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStreamToDone(t, first)
 	_ = first.Close()
 
 	fillers := make([]*responsesWebSocketLease, 0, defaultResponsesWebSocketMaxConnectionsPerKey-1)
 	for range defaultResponsesWebSocketMaxConnectionsPerKey - 1 {
 		lease, acquireErr := sharedResponsesWebSocketPool.acquire(key)
-		if acquireErr != nil {
-			t.Fatal(acquireErr)
-		}
+		must.NoErr(t, acquireErr)
 		fillers = append(fillers, lease)
 	}
 	defer func() {
@@ -176,9 +168,7 @@ func TestResponsesClientWebSocketToolContinuationCannotBeEvicted(t *testing.T) {
 		{Type: "function_call", CallID: "call_1", Name: "read_file", Arguments: "{}"},
 		{Type: "function_call_output", CallID: "call_1", Output: "contents"},
 	}, Stream: true}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStreamToDone(t, second)
 	_ = second.Close()
 	if handshakes.Load() != 1 {
@@ -211,9 +201,7 @@ func TestResponsesClientNeverStartedWebSocketReleasesPoolLease(t *testing.T) {
 	client.wsMu.Lock()
 	_, _, err := client.ensureWebSocket(context.Background(), ResponsesRequest{SessionID: "never-started"})
 	client.wsMu.Unlock()
-	if err != nil {
-		t.Fatalf("ensureWebSocket: %v", err)
-	}
+	must.NoErr(t, err, "ensureWebSocket")
 	if got := sharedResponsesWebSocketPool.count(key); got != 1 {
 		t.Fatalf("pool count after dial = %d, want 1", got)
 	}
@@ -259,15 +247,11 @@ func TestResponsesClientWebSocketPoolSaturationDuringRetrySkipsRemainingRetries(
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	stream, err := client.Stream(ctx, ResponsesRequest{Model: "gpt-test", Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "hi"}}, Stream: true}, false)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 
 	first, err := stream.Recv()
-	if err != nil {
-		t.Fatalf("first Recv: %v", err)
-	}
+	must.NoErr(t, err, "first Recv")
 	if first.Type != EventRetry {
 		t.Fatalf("first event = %v, want retry after initial transport failure", first.Type)
 	}
@@ -275,9 +259,7 @@ func TestResponsesClientWebSocketPoolSaturationDuringRetrySkipsRemainingRetries(
 	leases := make([]*responsesWebSocketLease, 0, defaultResponsesWebSocketMaxConnectionsPerKey)
 	for range defaultResponsesWebSocketMaxConnectionsPerKey {
 		lease, acquireErr := sharedResponsesWebSocketPool.acquire(key)
-		if acquireErr != nil {
-			t.Fatalf("reserve retry pool slot: %v", acquireErr)
-		}
+		must.NoErr(t, acquireErr, "reserve retry pool slot")
 		leases = append(leases, lease)
 	}
 	defer func() {
@@ -289,9 +271,7 @@ func TestResponsesClientWebSocketPoolSaturationDuringRetrySkipsRemainingRetries(
 	retries := 1
 	for {
 		event, recvErr := stream.Recv()
-		if recvErr != nil {
-			t.Fatalf("Recv: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "Recv")
 		if event.Type == EventRetry {
 			retries++
 		}
@@ -318,9 +298,7 @@ func TestResponsesClientWebSocketPoolSaturationFallsBackImmediatelyToHTTP(t *tes
 	leases := make([]*responsesWebSocketLease, 0, defaultResponsesWebSocketMaxConnectionsPerKey)
 	for range defaultResponsesWebSocketMaxConnectionsPerKey {
 		lease, err := sharedResponsesWebSocketPool.acquire(key)
-		if err != nil {
-			t.Fatalf("reserve pool slot: %v", err)
-		}
+		must.NoErr(t, err, "reserve pool slot")
 		leases = append(leases, lease)
 	}
 	defer func() {
@@ -356,9 +334,7 @@ func TestResponsesClientWebSocketPoolSaturationFallsBackImmediatelyToHTTP(t *tes
 		Input:  []ResponsesInputItem{{Type: "message", Role: "user", Content: "hi"}},
 		Stream: true,
 	}, false)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 	drainStreamToDone(t, stream)
 

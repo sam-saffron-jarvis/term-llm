@@ -7,13 +7,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNewDefaultsAndValidation(t *testing.T) {
 	c, err := New(Config{Provider: "p", APIKey: " k\n", DefaultBaseURL: "https://example.com/v1/", DefaultTimeout: 3 * time.Second})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// The overall timeout is applied per operation through the context; an
 	// http.Client timeout would cut retries short.
 	if c.BaseURL() != "https://example.com/v1" || c.Timeout() != 3*time.Second || c.http.Timeout != 0 || c.apiKey != "k" {
@@ -43,9 +43,7 @@ func TestDoUsesErrorMessageAndRedacts(t *testing.T) {
 		}
 		return strings.TrimSuffix(strings.TrimPrefix(string(body), `{"m":"`), `"}`)
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = c.Do(context.Background(), http.MethodPost, "/x", []byte(`{}`), []byte(`"Ada"`))
 	if err == nil || err.Error() != "p POST /x failed: 400 Bad Request: bad [redacted] with [redacted] and [redacted]" {
 		t.Fatalf("err = %v", err)
@@ -65,12 +63,8 @@ func TestDoSendsConfiguredHeadersWithoutOverridingAuth(t *testing.T) {
 		"Content-Type":        "text/plain",
 		"X-Blank":             " ",
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := c.Do(context.Background(), http.MethodPost, "/x", []byte(`{}`), nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(c.Do(context.Background(), http.MethodPost, "/x", []byte(`{}`), nil)))
 	if got.Get("OpenAI-Organization") != "org-1" || got.Get("Authorization") != "Bearer k" || got.Get("Content-Type") != "application/json" {
 		t.Fatalf("headers = %#v", got)
 	}

@@ -7,6 +7,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestCLINameValidation(t *testing.T) {
@@ -39,28 +41,18 @@ func TestCLINameValidation(t *testing.T) {
 
 func TestCLIStampInsertsWithoutReplacingProxyMetadata(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.Open(t, ":memory:")
 	proxy := session.Author{ID: "sam", Name: "Sam Saffron", Email: "sam@example.com"}
-	if err := store.UpsertAuthor(ctx, proxy, false); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.UpsertAuthor(ctx, proxy, false))
 	for _, name := range []string{"sam", "nick kroll", ""} {
 		message := core.UserText("hello")
-		if err := Stamp(ctx, store, &message, name); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, Stamp(ctx, store, &message, name))
 		if message.AuthorID != name {
 			t.Fatal(message)
 		}
 	}
 	authors, err := store.GetAuthors(ctx, []string{"sam", "nick kroll", ""})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(authors) != 2 || authors["sam"] != proxy || authors["nick kroll"].Name != "nick kroll" {
 		t.Fatalf("directory=%+v", authors)
 	}

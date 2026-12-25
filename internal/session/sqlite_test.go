@@ -14,32 +14,23 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestPromptHistoryCrossSessionTraversal(t *testing.T) {
 	store, err := NewStore(Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	must.NoErr(t, err, "NewStore")
 	defer store.Close()
 	ctx := context.Background()
 
 	sessA := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat, Agent: "jarvis"}
-	if err := store.Create(ctx, sessA); err != nil {
-		t.Fatalf("Create sessA: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sessA), "Create sessA")
 	sessB := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat, Agent: "jarvis"}
-	if err := store.Create(ctx, sessB); err != nil {
-		t.Fatalf("Create sessB: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sessB), "Create sessB")
 	sessBlankAgent := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sessBlankAgent); err != nil {
-		t.Fatalf("Create sessBlankAgent: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sessBlankAgent), "Create sessBlankAgent")
 	sessOtherAgent := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat, Agent: "other"}
-	if err := store.Create(ctx, sessOtherAgent); err != nil {
-		t.Fatalf("Create sessOtherAgent: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sessOtherAgent), "Create sessOtherAgent")
 
 	addPrompt := func(sess *Session, text string) int64 {
 		t.Helper()
@@ -61,33 +52,25 @@ func TestPromptHistoryCrossSessionTraversal(t *testing.T) {
 	}
 
 	latest, err := history.PreviousUserPrompt(ctx, "jarvis", 0)
-	if err != nil {
-		t.Fatalf("PreviousUserPrompt newest: %v", err)
-	}
+	must.NoErr(t, err, "PreviousUserPrompt newest")
 	if latest == nil || latest.ID != blankAgentID || latest.Text != "from default agent" {
 		t.Fatalf("latest = %#v, want id=%d text=%q", latest, blankAgentID, "from default agent")
 	}
 
 	older, err := history.PreviousUserPrompt(ctx, "jarvis", latest.ID)
-	if err != nil {
-		t.Fatalf("PreviousUserPrompt older: %v", err)
-	}
+	must.NoErr(t, err, "PreviousUserPrompt older")
 	if older == nil || older.ID != secondID || older.Text != "from terminal two" {
 		t.Fatalf("older = %#v, want id=%d text=%q", older, secondID, "from terminal two")
 	}
 
 	oldest, err := history.PreviousUserPrompt(ctx, "jarvis", older.ID)
-	if err != nil {
-		t.Fatalf("PreviousUserPrompt oldest: %v", err)
-	}
+	must.NoErr(t, err, "PreviousUserPrompt oldest")
 	if oldest == nil || oldest.ID != firstID || oldest.Text != "from terminal one" {
 		t.Fatalf("oldest = %#v, want id=%d text=%q", oldest, firstID, "from terminal one")
 	}
 
 	newer, err := history.NextUserPrompt(ctx, "jarvis", older.ID)
-	if err != nil {
-		t.Fatalf("NextUserPrompt: %v", err)
-	}
+	must.NoErr(t, err, "NextUserPrompt")
 	if newer == nil || newer.ID != blankAgentID || newer.Text != "from default agent" {
 		t.Fatalf("newer = %#v, want id=%d text=%q", newer, blankAgentID, "from default agent")
 	}
@@ -95,24 +78,16 @@ func TestPromptHistoryCrossSessionTraversal(t *testing.T) {
 
 func TestPromptHistoryOutsideSessionTraversalByDateAcrossAgents(t *testing.T) {
 	store, err := NewStore(Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	must.NoErr(t, err, "NewStore")
 	defer store.Close()
 	ctx := context.Background()
 
 	current := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat, Agent: "jarvis"}
-	if err := store.Create(ctx, current); err != nil {
-		t.Fatalf("Create current: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, current), "Create current")
 	other := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat, Agent: "reviewer"}
-	if err := store.Create(ctx, other); err != nil {
-		t.Fatalf("Create other: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, other), "Create other")
 	defaultAgent := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, defaultAgent); err != nil {
-		t.Fatalf("Create defaultAgent: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, defaultAgent), "Create defaultAgent")
 
 	base := time.Date(2026, 6, 9, 12, 0, 0, 0, time.UTC)
 	addPrompt := func(sess *Session, text string, at time.Time) int64 {
@@ -135,25 +110,19 @@ func TestPromptHistoryOutsideSessionTraversalByDateAcrossAgents(t *testing.T) {
 	}
 
 	latest, err := history.PreviousUserPromptOutsideSession(ctx, current.ID, 0, time.Time{})
-	if err != nil {
-		t.Fatalf("PreviousUserPromptOutsideSession newest: %v", err)
-	}
+	must.NoErr(t, err, "PreviousUserPromptOutsideSession newest")
 	if latest == nil || latest.ID != newerID || latest.Text != "reviewer newer" {
 		t.Fatalf("latest = %#v, want id=%d text=%q", latest, newerID, "reviewer newer")
 	}
 
 	older, err := history.PreviousUserPromptOutsideSession(ctx, current.ID, latest.ID, latest.CreatedAt)
-	if err != nil {
-		t.Fatalf("PreviousUserPromptOutsideSession older: %v", err)
-	}
+	must.NoErr(t, err, "PreviousUserPromptOutsideSession older")
 	if older == nil || older.ID != olderID || older.Text != "default older" {
 		t.Fatalf("older = %#v, want id=%d text=%q", older, olderID, "default older")
 	}
 
 	newer, err := history.NextUserPromptOutsideSession(ctx, current.ID, older.ID, older.CreatedAt)
-	if err != nil {
-		t.Fatalf("NextUserPromptOutsideSession: %v", err)
-	}
+	must.NoErr(t, err, "NextUserPromptOutsideSession")
 	if newer == nil || newer.ID != newerID || newer.Text != "reviewer newer" {
 		t.Fatalf("newer = %#v, want id=%d text=%q", newer, newerID, "reviewer newer")
 	}
@@ -161,26 +130,18 @@ func TestPromptHistoryOutsideSessionTraversalByDateAcrossAgents(t *testing.T) {
 
 func TestPromptHistoryOutsideSessionExcludesSubagentPrompts(t *testing.T) {
 	store, err := NewStore(Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	must.NoErr(t, err, "NewStore")
 	defer store.Close()
 	ctx := context.Background()
 
 	current := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat, Agent: "jarvis"}
-	if err := store.Create(ctx, current); err != nil {
-		t.Fatalf("Create current: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, current), "Create current")
 	other := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat, Agent: "reviewer"}
-	if err := store.Create(ctx, other); err != nil {
-		t.Fatalf("Create other: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, other), "Create other")
 	// A machine-generated subagent session: it has a parent_id set, so its
 	// prompts must never surface in the up-button (cross-session) history.
 	subagent := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat, ParentID: other.ID, IsSubagent: true}
-	if err := store.Create(ctx, subagent); err != nil {
-		t.Fatalf("Create subagent: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, subagent), "Create subagent")
 
 	base := time.Date(2026, 6, 9, 12, 0, 0, 0, time.UTC)
 	addPrompt := func(sess *Session, text string, at time.Time) int64 {
@@ -205,18 +166,14 @@ func TestPromptHistoryOutsideSessionExcludesSubagentPrompts(t *testing.T) {
 	}
 
 	latest, err := history.PreviousUserPromptOutsideSession(ctx, current.ID, 0, time.Time{})
-	if err != nil {
-		t.Fatalf("PreviousUserPromptOutsideSession newest: %v", err)
-	}
+	must.NoErr(t, err, "PreviousUserPromptOutsideSession newest")
 	if latest == nil || latest.ID != newerID || latest.Text != "human authored" {
 		t.Fatalf("latest = %#v, want id=%d text=%q (subagent prompt leaked)", latest, newerID, "human authored")
 	}
 
 	// Forward traversal must likewise skip the subagent prompt.
 	next, err := history.NextUserPromptOutsideSession(ctx, current.ID, 0, time.Time{})
-	if err != nil {
-		t.Fatalf("NextUserPromptOutsideSession: %v", err)
-	}
+	must.NoErr(t, err, "NextUserPromptOutsideSession")
 	if next == nil || next.ID != newerID || next.Text != "human authored" {
 		t.Fatalf("next = %#v, want id=%d text=%q (subagent prompt leaked)", next, newerID, "human authored")
 	}
@@ -224,20 +181,14 @@ func TestPromptHistoryOutsideSessionExcludesSubagentPrompts(t *testing.T) {
 
 func TestPromptHistoryOutsideSessionNextSkipsCursorWithRealStoredTimestamps(t *testing.T) {
 	store, err := NewStore(Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	must.NoErr(t, err, "NewStore")
 	defer store.Close()
 	ctx := context.Background()
 
 	current := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, current); err != nil {
-		t.Fatalf("Create current: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, current), "Create current")
 	other := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat, Agent: "reviewer"}
-	if err := store.Create(ctx, other); err != nil {
-		t.Fatalf("Create other: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, other), "Create other")
 
 	addPrompt := func(text string) int64 {
 		t.Helper()
@@ -260,24 +211,18 @@ func TestPromptHistoryOutsideSessionNextSkipsCursorWithRealStoredTimestamps(t *t
 		t.Fatal("store does not implement PromptHistoryOutsideSessionStore")
 	}
 	latest, err := history.PreviousUserPromptOutsideSession(ctx, current.ID, 0, time.Time{})
-	if err != nil {
-		t.Fatalf("PreviousUserPromptOutsideSession latest: %v", err)
-	}
+	must.NoErr(t, err, "PreviousUserPromptOutsideSession latest")
 	if latest == nil || latest.ID != latestID {
 		t.Fatalf("latest = %#v, want id=%d", latest, latestID)
 	}
 	middle, err := history.PreviousUserPromptOutsideSession(ctx, current.ID, latest.ID, latest.CreatedAt)
-	if err != nil {
-		t.Fatalf("PreviousUserPromptOutsideSession middle: %v", err)
-	}
+	must.NoErr(t, err, "PreviousUserPromptOutsideSession middle")
 	if middle == nil || middle.ID != middleID {
 		t.Fatalf("middle = %#v, want id=%d", middle, middleID)
 	}
 
 	newer, err := history.NextUserPromptOutsideSession(ctx, current.ID, middle.ID, middle.CreatedAt)
-	if err != nil {
-		t.Fatalf("NextUserPromptOutsideSession: %v", err)
-	}
+	must.NoErr(t, err, "NextUserPromptOutsideSession")
 	if newer == nil || newer.ID != latestID {
 		t.Fatalf("newer = %#v, want id=%d (not the cursor id=%d)", newer, latestID, middleID)
 	}
@@ -310,11 +255,7 @@ func TestInternalCompactionSummarySQLPrefixMatchesLLM(t *testing.T) {
 }
 
 func TestNewSQLiteStoreMemoryDBUsesSingleConnection(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	if got := store.db.Stats().MaxOpenConnections; got != 1 {
 		t.Fatalf("MaxOpenConnections = %d, want 1 for :memory: databases", got)
@@ -325,11 +266,7 @@ func TestNewSQLiteStoreMemoryDBUsesSingleConnection(t *testing.T) {
 }
 
 func TestNewSQLiteStoreFileDBUsesDedicatedConcurrentReaderPool(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := newTestStore(t)
 
 	if got := store.db.Stats().MaxOpenConnections; got != 1 {
 		t.Fatalf("MaxOpenConnections = %d, want 1 for file-backed databases", got)
@@ -341,9 +278,7 @@ func TestNewSQLiteStoreFileDBUsesDedicatedConcurrentReaderPool(t *testing.T) {
 		t.Fatalf("read MaxOpenConnections = %d, want unlimited WAL readers", got)
 	}
 	var cacheSize int
-	if err := store.readDB.QueryRow("PRAGMA cache_size").Scan(&cacheSize); err != nil {
-		t.Fatalf("read cache_size: %v", err)
-	}
+	must.NoErr(t, store.readDB.QueryRow("PRAGMA cache_size").Scan(&cacheSize), "read cache_size")
 	if cacheSize != -64000 {
 		t.Fatalf("read cache_size = %d, want -64000", cacheSize)
 	}
@@ -369,129 +304,76 @@ func TestSQLiteFileURI(t *testing.T) {
 }
 
 func TestNewSQLiteStoreEscapesTranscriptReaderPath(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sessions #100%.db")
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, filepath.Join(t.TempDir(), "sessions #100%.db"))
 
 	if store.readDB == nil {
 		t.Fatal("file-backed database has no transcript read connection")
 	}
 	var table string
-	if err := store.readDB.QueryRow("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sessions'").Scan(&table); err != nil {
-		t.Fatalf("query schema through transcript reader: %v", err)
-	}
+	must.NoErr(t, store.readDB.QueryRow("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sessions'").Scan(&table), "query schema through transcript reader")
 	if table != "sessions" {
 		t.Fatalf("table = %q, want sessions", table)
 	}
 }
 
 func TestSQLiteStoreTranscriptReadDoesNotOccupyWriterConnection(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := newTestStore(t)
 
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	readTx, err := store.transcriptReadDB().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		t.Fatalf("begin transcript read: %v", err)
-	}
+	must.NoErr(t, err, "begin transcript read")
 	defer readTx.Rollback()
 	var id string
-	if err := readTx.QueryRowContext(ctx, "SELECT id FROM sessions WHERE id = ?", sess.ID).Scan(&id); err != nil {
-		t.Fatalf("establish transcript snapshot: %v", err)
-	}
+	must.NoErr(t, readTx.QueryRowContext(ctx, "SELECT id FROM sessions WHERE id = ?", sess.ID).Scan(&id), "establish transcript snapshot")
 
 	writeCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	if err := store.AddMessage(writeCtx, sess.ID, NewMessage(sess.ID, core.UserText("concurrent write"), -1)); err != nil {
-		t.Fatalf("AddMessage while transcript read is open: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(writeCtx, sess.ID, NewMessage(sess.ID, core.UserText("concurrent write"), -1)), "AddMessage while transcript read is open")
 }
 
 func TestSQLiteStoreSessionReadsDoNotQueueBehindAnotherSessionReader(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := newTestStore(t)
 
 	ctx := context.Background()
 	first := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
 	second := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, first); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Create(ctx, second); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, first))
+	must.NoErr(t, store.Create(ctx, second))
 
 	readTx, err := store.queryDB().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer readTx.Rollback()
-	if err := readTx.QueryRowContext(ctx, "SELECT id FROM sessions WHERE id = ?", first.ID).Scan(new(string)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, readTx.QueryRowContext(ctx, "SELECT id FROM sessions WHERE id = ?", first.ID).Scan(new(string)))
 
 	readCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	if _, err := store.Get(readCtx, second.ID); err != nil {
-		t.Fatalf("session B read queued behind session A reader: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(store.Get(readCtx, second.ID)), "session B read queued behind session A reader")
 }
 
 func TestSQLiteStoreReadsDoNotQueueBehindWriterConnection(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := newTestStore(t)
 
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, core.UserText("hello"), -1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, core.UserText("hello"), -1)))
 
 	writeTx, err := store.db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer writeTx.Rollback()
-	if _, err := writeTx.ExecContext(ctx, "UPDATE sessions SET summary = ? WHERE id = ?", "uncommitted", sess.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(writeTx.ExecContext(ctx, "UPDATE sessions SET summary = ? WHERE id = ?", "uncommitted", sess.ID)))
 
 	readCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	if _, err := store.GetMessages(readCtx, sess.ID, 0, 0); err != nil {
-		t.Fatalf("GetMessages queued behind writer connection: %v", err)
-	}
-	if _, err := store.Get(readCtx, sess.ID); err != nil {
-		t.Fatalf("Get queued behind writer connection: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(store.GetMessages(readCtx, sess.ID, 0, 0)), "GetMessages queued behind writer connection")
+	must.NoErr(t, must.ErrOf(store.Get(readCtx, sess.ID)), "Get queued behind writer connection")
 }
 
 func TestSQLiteStoreListByNumberCursorReturnsCompleteSessions(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	seed := []struct {
@@ -521,9 +403,7 @@ func TestSQLiteStoreListByNumberCursorReturnsCompleteSessions(t *testing.T) {
 	}
 
 	page1, err := store.List(ctx, ListOptions{Status: StatusComplete, Limit: 2, SortByNumberDesc: true})
-	if err != nil {
-		t.Fatalf("List page1: %v", err)
-	}
+	must.NoErr(t, err, "List page1")
 	if len(page1) != 2 {
 		t.Fatalf("len(page1) = %d, want 2", len(page1))
 	}
@@ -532,9 +412,7 @@ func TestSQLiteStoreListByNumberCursorReturnsCompleteSessions(t *testing.T) {
 	}
 
 	page2, err := store.List(ctx, ListOptions{Status: StatusComplete, Limit: 2, BeforeNumber: page1[len(page1)-1].Number, SortByNumberDesc: true})
-	if err != nil {
-		t.Fatalf("List page2: %v", err)
-	}
+	must.NoErr(t, err, "List page2")
 	if len(page2) != 2 {
 		t.Fatalf("len(page2) = %d, want 2", len(page2))
 	}
@@ -543,20 +421,14 @@ func TestSQLiteStoreListByNumberCursorReturnsCompleteSessions(t *testing.T) {
 	}
 
 	page3, err := store.List(ctx, ListOptions{Status: StatusComplete, Limit: 2, BeforeNumber: page2[len(page2)-1].Number, SortByNumberDesc: true})
-	if err != nil {
-		t.Fatalf("List page3: %v", err)
-	}
+	must.NoErr(t, err, "List page3")
 	if len(page3) != 0 {
 		t.Fatalf("len(page3) = %d, want 0", len(page3))
 	}
 }
 
 func TestSQLiteStoreListFiltersByAgent(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	for i := 0; i < 60; i++ {
@@ -582,9 +454,7 @@ func TestSQLiteStoreListFiltersByAgent(t *testing.T) {
 	}
 
 	got, err := store.List(ctx, ListOptions{Agent: "jarvis", Status: StatusComplete, Limit: -1})
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
+	must.NoErr(t, err, "List")
 	if len(got) != 60 {
 		t.Fatalf("len(List) = %d, want all 60 jarvis sessions", len(got))
 	}
@@ -595,20 +465,14 @@ func TestSQLiteStoreListFiltersByAgent(t *testing.T) {
 	}
 
 	got, err = store.List(ctx, ListOptions{Agent: "default", Limit: -1})
-	if err != nil {
-		t.Fatalf("List default agent: %v", err)
-	}
+	must.NoErr(t, err, "List default agent")
 	if len(got) != 1 || got[0].ID != "default" {
 		t.Fatalf("default-agent List = %#v, want default session", got)
 	}
 }
 
 func TestSQLiteStoreListByNumberCursorUsesSessionNumberIndex(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	plan := sqliteExplainPlan(t, store.db, `EXPLAIN QUERY PLAN
 		SELECT s.id, s.number
@@ -627,31 +491,23 @@ func TestSQLiteStoreListByNumberCursorUsesSessionNumberIndex(t *testing.T) {
 func sqliteExplainPlan(t *testing.T, db *sql.DB, query string, args ...any) string {
 	t.Helper()
 	rows, err := db.Query(query, args...)
-	if err != nil {
-		t.Fatalf("explain query: %v", err)
-	}
+	must.NoErr(t, err, "explain query")
 	defer rows.Close()
 
 	var details []string
 	for rows.Next() {
 		var id, parent, notused int
 		var detail string
-		if err := rows.Scan(&id, &parent, &notused, &detail); err != nil {
-			t.Fatalf("scan explain row: %v", err)
-		}
+		must.NoErr(t, rows.Scan(&id, &parent, &notused, &detail), "scan explain row")
 		details = append(details, detail)
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("explain rows: %v", err)
-	}
+	must.NoErr(t, rows.Err(), "explain rows")
 	return strings.Join(details, "\n")
 }
 
 func TestInitSchemaFreshDBDoesNotRunHistoricalMigrations(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
+	must.NoErr(t, err, "open db")
 	db.SetMaxOpenConns(1)
 	defer db.Close()
 
@@ -665,28 +521,20 @@ func TestInitSchemaFreshDBDoesNotRunHistoricalMigrations(t *testing.T) {
 		migrations = originalMigrations
 	}()
 
-	if err := initSchema(db); err != nil {
-		t.Fatalf("initSchema: %v", err)
-	}
-	if err := initSchema(db); err != nil {
-		t.Fatalf("current initSchema: %v", err)
-	}
+	must.NoErr(t, initSchema(db), "initSchema")
+	must.NoErr(t, initSchema(db), "current initSchema")
 
 	var version int
-	if err := db.QueryRow(`SELECT version FROM schema_version`).Scan(&version); err != nil {
-		t.Fatalf("read schema version: %v", err)
-	}
+	must.NoErr(t, db.QueryRow(`SELECT version FROM schema_version`).Scan(&version), "read schema version")
 	if version != schemaVersion {
 		t.Fatalf("schema version = %d, want %d", version, schemaVersion)
 	}
 
 	var sentinelCount int
-	if err := db.QueryRow(`
+	must.NoErr(t, db.QueryRow(`
 		SELECT COUNT(*) FROM sqlite_master
 		WHERE type='table' AND name='migration_sentinel'
-	`).Scan(&sentinelCount); err != nil {
-		t.Fatalf("check sentinel table: %v", err)
-	}
+	`).Scan(&sentinelCount), "check sentinel table")
 	if sentinelCount != 0 {
 		t.Fatal("fresh DB should not replay historical migrations")
 	}
@@ -723,15 +571,11 @@ func TestInitSchemaFreshDBDoesNotRunHistoricalMigrations(t *testing.T) {
 
 func TestInitSchemaExistingDBWithoutSchemaVersionRunsMigrations(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
+	must.NoErr(t, err, "open db")
 	db.SetMaxOpenConns(1)
 	defer db.Close()
 
-	if _, err := db.Exec(schema); err != nil {
-		t.Fatalf("seed schema without version table: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(schema)), "seed schema without version table")
 
 	originalMigrations := migrations
 	migrations = append([]migration(nil), originalMigrations...)
@@ -743,17 +587,13 @@ func TestInitSchemaExistingDBWithoutSchemaVersionRunsMigrations(t *testing.T) {
 		migrations = originalMigrations
 	}()
 
-	if err := initSchema(db); err != nil {
-		t.Fatalf("initSchema: %v", err)
-	}
+	must.NoErr(t, initSchema(db), "initSchema")
 
 	var sentinelCount int
-	if err := db.QueryRow(`
+	must.NoErr(t, db.QueryRow(`
 		SELECT COUNT(*) FROM sqlite_master
 		WHERE type='table' AND name='migration_sentinel'
-	`).Scan(&sentinelCount); err != nil {
-		t.Fatalf("check sentinel table: %v", err)
-	}
+	`).Scan(&sentinelCount), "check sentinel table")
 	if sentinelCount != 1 {
 		t.Fatal("existing DB without schema_version should still run migrations")
 	}
@@ -761,21 +601,15 @@ func TestInitSchemaExistingDBWithoutSchemaVersionRunsMigrations(t *testing.T) {
 
 func TestInitSchemaFailedMigrationRollsBackSchemaAndVersion(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
+	must.NoErr(t, err, "open db")
 	db.SetMaxOpenConns(1)
 	defer db.Close()
 
-	if _, err := db.Exec(schema); err != nil {
-		t.Fatalf("seed schema: %v", err)
-	}
-	if _, err := db.Exec(`
+	must.NoErr(t, must.ErrOf(db.Exec(schema)), "seed schema")
+	must.NoErr(t, must.ErrOf(db.Exec(`
 		CREATE TABLE schema_version (version INTEGER NOT NULL);
 		INSERT INTO schema_version(version) VALUES (0);
-	`); err != nil {
-		t.Fatalf("seed schema version: %v", err)
-	}
+	`)), "seed schema version")
 
 	originalMigrations := migrations
 	migrations = append([]migration(nil), originalMigrations...)
@@ -795,37 +629,27 @@ func TestInitSchemaFailedMigrationRollsBackSchemaAndVersion(t *testing.T) {
 	}
 
 	var version int
-	if err := db.QueryRow(`SELECT version FROM schema_version`).Scan(&version); err != nil {
-		t.Fatalf("read schema version: %v", err)
-	}
+	must.NoErr(t, db.QueryRow(`SELECT version FROM schema_version`).Scan(&version), "read schema version")
 	if version != 0 {
 		t.Fatalf("schema version = %d, want previous version 0", version)
 	}
 
 	var partialCount int
-	if err := db.QueryRow(`
+	must.NoErr(t, db.QueryRow(`
 		SELECT COUNT(*) FROM sqlite_master
 		WHERE type='table' AND name='partial_migration_sentinel'
-	`).Scan(&partialCount); err != nil {
-		t.Fatalf("check partial migration table: %v", err)
-	}
+	`).Scan(&partialCount), "check partial migration table")
 	if partialCount != 0 {
 		t.Fatal("failed migration left partial schema behind")
 	}
 }
 
 func TestSQLiteStoreGetMessagesFromHonorsLimit(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	for i := 0; i < 5; i++ {
 		msg := NewMessage(sess.ID, core.UserText(fmt.Sprintf("msg-%d", i)), i)
@@ -835,9 +659,7 @@ func TestSQLiteStoreGetMessagesFromHonorsLimit(t *testing.T) {
 	}
 
 	got, err := store.GetMessagesFrom(ctx, sess.ID, 2, 2)
-	if err != nil {
-		t.Fatalf("GetMessagesFrom limited: %v", err)
-	}
+	must.NoErr(t, err, "GetMessagesFrom limited")
 	if len(got) != 2 {
 		t.Fatalf("limited len = %d, want 2", len(got))
 	}
@@ -846,9 +668,7 @@ func TestSQLiteStoreGetMessagesFromHonorsLimit(t *testing.T) {
 	}
 
 	got, err = store.GetMessagesFrom(ctx, sess.ID, 2, 0)
-	if err != nil {
-		t.Fatalf("GetMessagesFrom unlimited: %v", err)
-	}
+	must.NoErr(t, err, "GetMessagesFrom unlimited")
 	if len(got) != 3 {
 		t.Fatalf("unlimited len = %d, want 3", len(got))
 	}
@@ -858,20 +678,12 @@ func TestSQLiteStoreGetMessagesFromHonorsLimit(t *testing.T) {
 }
 
 func TestSQLiteStoreMaxMessageSequencesBatchesSessions(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if err := store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, core.UserText("latest"), 7)); err != nil {
-		t.Fatalf("AddMessage: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, core.UserText("latest"), 7)), "AddMessage")
 
 	sessionIDs := make([]string, 501)
 	for i := range sessionIDs {
@@ -880,9 +692,7 @@ func TestSQLiteStoreMaxMessageSequencesBatchesSessions(t *testing.T) {
 	sessionIDs[len(sessionIDs)-1] = sess.ID
 
 	got, err := store.MaxMessageSequences(ctx, sessionIDs)
-	if err != nil {
-		t.Fatalf("MaxMessageSequences: %v", err)
-	}
+	must.NoErr(t, err, "MaxMessageSequences")
 	if got[sessionIDs[0]] != -1 {
 		t.Fatalf("missing session max = %d, want -1", got[sessionIDs[0]])
 	}
@@ -892,17 +702,11 @@ func TestSQLiteStoreMaxMessageSequencesBatchesSessions(t *testing.T) {
 }
 
 func TestSQLiteStoreGetMessagesPageDescendingHonorsBeforeSeqAndLimit(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	seed := []Message{
 		*NewMessage(sess.ID, core.UserText("msg-0"), 0),
@@ -917,9 +721,7 @@ func TestSQLiteStoreGetMessagesPageDescendingHonorsBeforeSeqAndLimit(t *testing.
 	}
 
 	got, err := store.GetMessagesPageDescending(ctx, sess.ID, 0, 2)
-	if err != nil {
-		t.Fatalf("GetMessagesPageDescending latest: %v", err)
-	}
+	must.NoErr(t, err, "GetMessagesPageDescending latest")
 	if len(got) != 2 {
 		t.Fatalf("latest len = %d, want 2", len(got))
 	}
@@ -928,9 +730,7 @@ func TestSQLiteStoreGetMessagesPageDescendingHonorsBeforeSeqAndLimit(t *testing.
 	}
 
 	got, err = store.GetMessagesPageDescending(ctx, sess.ID, 2, 2)
-	if err != nil {
-		t.Fatalf("GetMessagesPageDescending before seq: %v", err)
-	}
+	must.NoErr(t, err, "GetMessagesPageDescending before seq")
 	if len(got) != 2 {
 		t.Fatalf("before seq len = %d, want 2", len(got))
 	}
@@ -939,119 +739,77 @@ func TestSQLiteStoreGetMessagesPageDescendingHonorsBeforeSeqAndLimit(t *testing.
 	}
 }
 func TestSQLiteStoreGetLatestVisibleMessageIDSkipsInvisibleTail(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	user := NewMessage(sess.ID, core.UserText("hello"), 0)
-	if err := store.AddMessage(ctx, sess.ID, user); err != nil {
-		t.Fatalf("AddMessage(user): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, user), "AddMessage(user)")
 	assistant := NewMessage(sess.ID, core.AssistantText("hi"), 1)
-	if err := store.AddMessage(ctx, sess.ID, assistant); err != nil {
-		t.Fatalf("AddMessage(assistant): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, assistant), "AddMessage(assistant)")
 	tool := NewMessage(sess.ID, core.Message{Role: core.RoleTool, Parts: []core.Part{{Type: core.PartText, Text: "invisible tail"}}}, 2)
-	if err := store.AddMessage(ctx, sess.ID, tool); err != nil {
-		t.Fatalf("AddMessage(tool): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, tool), "AddMessage(tool)")
 
 	compactionTail := NewMessage(sess.ID, core.AssistantText("hidden retained tail"), 3)
 	compactionTail.CompactionTail = true
-	if err := store.AddMessage(ctx, sess.ID, compactionTail); err != nil {
-		t.Fatalf("AddMessage(compaction tail): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, compactionTail), "AddMessage(compaction tail)")
 
 	got, err := store.GetLatestVisibleMessageID(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("GetLatestVisibleMessageID: %v", err)
-	}
+	must.NoErr(t, err, "GetLatestVisibleMessageID")
 	if got != assistant.ID {
 		t.Fatalf("latest visible message id = %d, want %d", got, assistant.ID)
 	}
 }
 
 func TestSQLiteStorePersistsCompactionTailFlag(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	visible := NewMessage(sess.ID, core.UserText("visible prompt"), -1)
-	if err := store.AddMessage(ctx, sess.ID, visible); err != nil {
-		t.Fatalf("AddMessage(visible): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, visible), "AddMessage(visible)")
 	hidden := NewMessage(sess.ID, core.AssistantText("hidden retained tail"), -1)
 	hidden.CompactionTail = true
-	if err := store.AddMessage(ctx, sess.ID, hidden); err != nil {
-		t.Fatalf("AddMessage(hidden): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, hidden), "AddMessage(hidden)")
 
 	all, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages")
 	if len(all) != 2 || all[0].CompactionTail || !all[1].CompactionTail {
 		t.Fatalf("compaction tail flags from GetMessages = %#v", all)
 	}
 	from, err := store.GetMessagesFrom(ctx, sess.ID, all[1].Sequence, 0)
-	if err != nil {
-		t.Fatalf("GetMessagesFrom: %v", err)
-	}
+	must.NoErr(t, err, "GetMessagesFrom")
 	if len(from) != 1 || !from[0].CompactionTail {
 		t.Fatalf("compaction tail flag from GetMessagesFrom = %#v", from)
 	}
 	byID, err := store.GetMessageByID(ctx, hidden.ID)
-	if err != nil {
-		t.Fatalf("GetMessageByID: %v", err)
-	}
+	must.NoErr(t, err, "GetMessageByID")
 	if byID == nil || !byID.CompactionTail {
 		t.Fatalf("compaction tail flag from GetMessageByID = %#v", byID)
 	}
 
 	summaries, err := store.List(ctx, ListOptions{Limit: 1})
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
+	must.NoErr(t, err, "List")
 	if len(summaries) != 1 || summaries[0].MessageCount != 1 {
 		t.Fatalf("visible message count = %#v, want only non-tail user counted", summaries)
 	}
 	results, err := store.Search(ctx, SearchOptions{Query: "hidden", Limit: 10})
-	if err != nil {
-		t.Fatalf("Search hidden: %v", err)
-	}
+	must.NoErr(t, err, "Search hidden")
 	if len(results) != 0 {
 		t.Fatalf("hidden compaction tail should not appear in search results: %#v", results)
 	}
 }
 
 func TestSQLiteStoreMessageCountExcludesNonChatBubbleRowsOnAdd(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	messages := []*Message{
 		NewMessage(sess.ID, core.UserText("\n\t[Context Compaction]\nInternal context only; not a user command."), -1),
@@ -1071,17 +829,11 @@ func TestSQLiteStoreMessageCountExcludesNonChatBubbleRowsOnAdd(t *testing.T) {
 }
 
 func TestSQLiteStoreMessageCountExcludesNonChatBubbleRowsOnReplaceMessages(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	messages := []Message{
 		*NewMessage(sess.ID, core.UserText("\n\t[Context Compaction]\nInternal context only; not a user command."), 0),
@@ -1091,9 +843,7 @@ func TestSQLiteStoreMessageCountExcludesNonChatBubbleRowsOnReplaceMessages(t *te
 		*toolResultMessage(sess.ID, 4),
 		*NewMessage(sess.ID, core.AssistantText("I found the answer."), 5),
 	}
-	if err := store.ReplaceMessages(ctx, sess.ID, messages); err != nil {
-		t.Fatalf("ReplaceMessages: %v", err)
-	}
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, messages), "ReplaceMessages")
 
 	assertListedMessageCount(t, store, 2)
 }
@@ -1102,21 +852,15 @@ func TestSQLiteStoreMigration27BackfillsChatBubbleMessageCount(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "sessions.db")
 
 	db, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatalf("open seed database: %v", err)
-	}
-	if _, err := db.Exec(schema); err != nil {
-		t.Fatalf("create seed schema: %v", err)
-	}
+	must.NoErr(t, err, "open seed database")
+	must.NoErr(t, must.ErrOf(db.Exec(schema)), "create seed schema")
 	_, err = db.Exec(`
 		CREATE TABLE schema_version (version INTEGER NOT NULL);
 		INSERT INTO schema_version(version) VALUES (26);
 		INSERT INTO sessions (id, name, summary, provider, model, message_count, created_at, updated_at)
 			VALUES ('sess1', '', '', 'test', 'test-model', 6, '2024-01-01 00:00:00', '2024-01-01 00:00:00');
 	`)
-	if err != nil {
-		t.Fatalf("seed session: %v", err)
-	}
+	must.NoErr(t, err, "seed session")
 	seedMessages := []*Message{
 		NewMessage("sess1", core.UserText("\n\t[Context Compaction]\nInternal context only; not a user command."), 0),
 		NewMessage("sess1", core.UserText("please inspect the repo"), 1),
@@ -1127,69 +871,41 @@ func TestSQLiteStoreMigration27BackfillsChatBubbleMessageCount(t *testing.T) {
 	}
 	for _, msg := range seedMessages {
 		partsJSON, err := msg.PartsJSON()
-		if err != nil {
-			t.Fatalf("PartsJSON: %v", err)
-		}
-		if _, err := db.Exec(`
+		must.NoErr(t, err, "PartsJSON")
+		must.NoErr(t, must.ErrOf(db.Exec(`
 			INSERT INTO messages (session_id, role, parts, text_content, duration_ms, turn_index, created_at, sequence, compaction_tail)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			msg.SessionID, string(msg.Role), partsJSON, msg.TextContent, msg.DurationMs, msg.TurnIndex, time.Now().UTC(), msg.Sequence, msg.CompactionTail); err != nil {
-			t.Fatalf("insert seed message: %v", err)
-		}
+			msg.SessionID, string(msg.Role), partsJSON, msg.TextContent, msg.DurationMs, msg.TurnIndex, time.Now().UTC(), msg.Sequence, msg.CompactionTail)), "insert seed message")
 	}
-	if err := db.Close(); err != nil {
-		t.Fatalf("close seed database: %v", err)
-	}
+	must.NoErr(t, db.Close(), "close seed database")
 
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("open migrated store: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, dbPath)
 
 	assertListedMessageCount(t, store, 2)
 }
 
 func TestSQLiteStoreMessageCountTriggersHandleDeleteAndCompactionTailUpdates(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	user := NewMessage(sess.ID, core.UserText("visible user"), -1)
-	if err := store.AddMessage(ctx, sess.ID, user); err != nil {
-		t.Fatalf("AddMessage(user): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, user), "AddMessage(user)")
 	toolOnly := assistantToolCallOnlyMessage(sess.ID, -1)
-	if err := store.AddMessage(ctx, sess.ID, toolOnly); err != nil {
-		t.Fatalf("AddMessage(tool-only assistant): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, toolOnly), "AddMessage(tool-only assistant)")
 	assistant := NewMessage(sess.ID, core.AssistantText("visible assistant"), -1)
-	if err := store.AddMessage(ctx, sess.ID, assistant); err != nil {
-		t.Fatalf("AddMessage(assistant): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, assistant), "AddMessage(assistant)")
 	assertListedMessageCount(t, store, 2)
 
-	if _, err := store.db.ExecContext(ctx, "DELETE FROM messages WHERE id = ?", toolOnly.ID); err != nil {
-		t.Fatalf("delete non-countable assistant: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, "DELETE FROM messages WHERE id = ?", toolOnly.ID)), "delete non-countable assistant")
 	assertListedMessageCount(t, store, 2)
 
-	if _, err := store.db.ExecContext(ctx, "DELETE FROM messages WHERE id = ?", assistant.ID); err != nil {
-		t.Fatalf("delete countable assistant: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, "DELETE FROM messages WHERE id = ?", assistant.ID)), "delete countable assistant")
 	assertListedMessageCount(t, store, 1)
 
-	if err := store.PersistCompactionTailHints(ctx, sess.ID, []int64{user.ID}); err != nil {
-		t.Fatalf("PersistCompactionTailHints(user): %v", err)
-	}
+	must.NoErr(t, store.PersistCompactionTailHints(ctx, sess.ID, []int64{user.ID}), "PersistCompactionTailHints(user)")
 	assertListedMessageCount(t, store, 0)
 }
 
@@ -1225,9 +941,7 @@ func assertListedMessageCount(t *testing.T, store *SQLiteStore, want int) {
 	t.Helper()
 
 	summaries, err := store.List(context.Background(), ListOptions{Limit: 5})
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
+	must.NoErr(t, err, "List")
 	if len(summaries) != 1 {
 		t.Fatalf("List len = %d, want 1", len(summaries))
 	}
@@ -1241,31 +955,21 @@ func TestSQLiteStoreReplaceMessagesWaitsForConcurrentWriter(t *testing.T) {
 	defer cancel()
 	path := filepath.Join(t.TempDir(), "sessions.db")
 	store, err := NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 
 	// Simulate a second process using the same WAL database. The lock lasts
 	// longer than the application's short BUSY retry backoff, but well within
 	// SQLite's busy timeout. The opening prompt should wait and commit once.
 	locker, err := sql.Open("sqlite", sqliteFileURI(path))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer locker.Close()
 	lock, err := locker.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer lock.Rollback()
-	if _, err := lock.ExecContext(ctx, "UPDATE sessions SET summary = ? WHERE id = ?", "other writer", sess.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(lock.ExecContext(ctx, "UPDATE sessions SET summary = ? WHERE id = ?", "other writer", sess.ID)))
 	result := make(chan error, 1)
 	started := make(chan struct{})
 	go func() {
@@ -1280,12 +984,8 @@ func TestSQLiteStoreReplaceMessagesWaitsForConcurrentWriter(t *testing.T) {
 		t.Fatalf("replacement returned before the writer released its lock: %v", err)
 	case <-timer.C:
 	}
-	if err := lock.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-result; err != nil {
-		t.Fatalf("replacement after lock release: %v", err)
-	}
+	must.NoErr(t, lock.Commit())
+	must.NoErr(t, <-result, "replacement after lock release")
 	rows, err := store.GetMessages(ctx, sess.ID, 0, 0)
 	if err != nil || len(rows) != 1 || rows[0].TextContent != "opening prompt" {
 		t.Fatalf("stored rows = %+v, err = %v; want one opening prompt", rows, err)
@@ -1293,17 +993,11 @@ func TestSQLiteStoreReplaceMessagesWaitsForConcurrentWriter(t *testing.T) {
 }
 
 func TestSQLiteStoreReplaceMessagesPreservesUnchangedPrefix(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	base := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
 	messages := []Message{
@@ -1315,13 +1009,9 @@ func TestSQLiteStoreReplaceMessagesPreservesUnchangedPrefix(t *testing.T) {
 		messages[i].CreatedAt = base.Add(time.Duration(i) * time.Second)
 		messages[i].TurnIndex = i
 	}
-	if err := store.ReplaceMessages(ctx, sess.ID, messages); err != nil {
-		t.Fatalf("initial ReplaceMessages: %v", err)
-	}
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, messages), "initial ReplaceMessages")
 	before, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages before: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages before")
 	if len(before) != 3 {
 		t.Fatalf("initial message count = %d, want 3", len(before))
 	}
@@ -1339,17 +1029,11 @@ func TestSQLiteStoreReplaceMessagesPreservesUnchangedPrefix(t *testing.T) {
 		replacement[i].CreatedAt = base.Add(time.Duration(i+100) * time.Second)
 		replacement[i].TurnIndex = i
 	}
-	if _, err := store.db.ExecContext(ctx, "UPDATE sessions SET compaction_seq = 5, compaction_count = 1 WHERE id = ?", sess.ID); err != nil {
-		t.Fatalf("seed compaction boundary: %v", err)
-	}
-	if err := store.ReplaceMessages(ctx, sess.ID, replacement); err != nil {
-		t.Fatalf("replacement ReplaceMessages: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, "UPDATE sessions SET compaction_seq = 5, compaction_count = 1 WHERE id = ?", sess.ID)), "seed compaction boundary")
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, replacement), "replacement ReplaceMessages")
 
 	after, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages after: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages after")
 	if len(after) != 4 {
 		t.Fatalf("final message count = %d, want 4", len(after))
 	}
@@ -1364,47 +1048,33 @@ func TestSQLiteStoreReplaceMessagesPreservesUnchangedPrefix(t *testing.T) {
 	}
 
 	results, err := store.Search(ctx, SearchOptions{Query: "old suffix", Limit: 10})
-	if err != nil {
-		t.Fatalf("Search old suffix: %v", err)
-	}
+	must.NoErr(t, err, "Search old suffix")
 	if len(results) != 0 {
 		t.Fatalf("old suffix still in FTS: %#v", results)
 	}
 	results, err = store.Search(ctx, SearchOptions{Query: "new suffix", Limit: 10})
-	if err != nil {
-		t.Fatalf("Search new suffix: %v", err)
-	}
+	must.NoErr(t, err, "Search new suffix")
 	if len(results) != 1 {
 		t.Fatalf("new suffix FTS matches = %d, want 1", len(results))
 	}
 	meta, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get meta: %v", err)
-	}
+	must.NoErr(t, err, "Get meta")
 	if meta.CompactionSeq != -1 || meta.CompactionCount != 0 {
 		t.Fatalf("compaction boundary = seq %d count %d, want cleared", meta.CompactionSeq, meta.CompactionCount)
 	}
 	summaries, err := store.List(ctx, ListOptions{Limit: 5})
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
+	must.NoErr(t, err, "List")
 	if len(summaries) != 1 || summaries[0].MessageCount != 4 {
 		t.Fatalf("summary count = len %d message_count %d, want len 1 count 4", len(summaries), summaries[0].MessageCount)
 	}
 }
 
 func TestSQLiteStoreReplaceMessagesRecomputesActivityMetadata(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	base := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
 	messages := []Message{
@@ -1416,9 +1086,7 @@ func TestSQLiteStoreReplaceMessagesRecomputesActivityMetadata(t *testing.T) {
 	for i := range messages {
 		messages[i].CreatedAt = base.Add(time.Duration(i+1) * time.Second)
 	}
-	if err := store.ReplaceMessages(ctx, sess.ID, messages); err != nil {
-		t.Fatalf("initial ReplaceMessages: %v", err)
-	}
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, messages), "initial ReplaceMessages")
 
 	userTurns, lastUserAt, lastMessageAt := queryReplaceActivityMetadata(t, store, sess.ID)
 	if userTurns != 2 {
@@ -1435,9 +1103,7 @@ func TestSQLiteStoreReplaceMessagesRecomputesActivityMetadata(t *testing.T) {
 	for i := range messages {
 		messages[i].CreatedAt = base.Add(time.Duration(i+100) * time.Second)
 	}
-	if err := store.ReplaceMessages(ctx, sess.ID, messages); err != nil {
-		t.Fatalf("unchanged-prefix ReplaceMessages: %v", err)
-	}
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, messages), "unchanged-prefix ReplaceMessages")
 
 	userTurns, lastUserAt, lastMessageAt = queryReplaceActivityMetadata(t, store, sess.ID)
 	if userTurns != 2 {
@@ -1455,81 +1121,53 @@ func queryReplaceActivityMetadata(t *testing.T, store *SQLiteStore, sessionID st
 	t.Helper()
 	var userTurns int
 	var lastUserAt, lastMessageAt sql.NullTime
-	if err := store.db.QueryRow(`
+	must.NoErr(t, store.db.QueryRow(`
 		SELECT user_turns, last_user_message_at, last_message_at
 		FROM sessions
-		WHERE id = ?`, sessionID).Scan(&userTurns, &lastUserAt, &lastMessageAt); err != nil {
-		t.Fatalf("query replacement activity metadata: %v", err)
-	}
+		WHERE id = ?`, sessionID).Scan(&userTurns, &lastUserAt, &lastMessageAt), "query replacement activity metadata")
 	return userTurns, lastUserAt, lastMessageAt
 }
 
 func TestSQLiteStoreReplaceMessagesFallsBackForDuplicateSequences(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	desired := []Message{*NewMessage(sess.ID, core.UserText("kept message"), 0)}
-	if err := store.ReplaceMessages(ctx, sess.ID, desired); err != nil {
-		t.Fatalf("initial ReplaceMessages: %v", err)
-	}
-	if _, err := store.db.ExecContext(ctx, `DROP INDEX IF EXISTS idx_messages_session_sequence`); err != nil {
-		t.Fatalf("drop sequence index for duplicate fixture: %v", err)
-	}
-	if _, err := store.db.ExecContext(ctx, `
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, desired), "initial ReplaceMessages")
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `DROP INDEX IF EXISTS idx_messages_session_sequence`)), "drop sequence index for duplicate fixture")
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `
 		INSERT INTO messages (session_id, role, parts, text_content, duration_ms, turn_index, created_at, sequence)
 		VALUES (?, 'user', ?, 'stale duplicate', 0, 0, ?, 0)`,
-		sess.ID, `[{"type":"text","text":"stale duplicate"}]`, time.Now().UTC()); err != nil {
-		t.Fatalf("insert duplicate sequence row: %v", err)
-	}
+		sess.ID, `[{"type":"text","text":"stale duplicate"}]`, time.Now().UTC())), "insert duplicate sequence row")
 
-	if err := store.ReplaceMessages(ctx, sess.ID, desired); err != nil {
-		t.Fatalf("ReplaceMessages with duplicate sequence: %v", err)
-	}
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, desired), "ReplaceMessages with duplicate sequence")
 
 	got, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages")
 	if len(got) != 1 || got[0].TextContent != "kept message" {
 		t.Fatalf("messages after duplicate cleanup = %#v, want one kept message", got)
 	}
 	results, err := store.Search(ctx, SearchOptions{Query: "stale duplicate", Limit: 10})
-	if err != nil {
-		t.Fatalf("Search stale duplicate: %v", err)
-	}
+	must.NoErr(t, err, "Search stale duplicate")
 	if len(results) != 0 {
 		t.Fatalf("stale duplicate still in FTS: %#v", results)
 	}
 	summaries, err := store.List(ctx, ListOptions{Limit: 5})
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
+	must.NoErr(t, err, "List")
 	if len(summaries) != 1 || summaries[0].MessageCount != 1 {
 		t.Fatalf("summary count = len %d message_count %d, want len 1 count 1", len(summaries), summaries[0].MessageCount)
 	}
 }
 
 func TestSQLiteStoreReplaceMessagesPreservesTurnIndex(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	messages := []Message{
 		*NewMessage(sess.ID, core.Message{Role: core.RoleUser, Parts: []core.Part{{Type: core.PartText, Text: "hello"}}}, 0),
@@ -1538,14 +1176,10 @@ func TestSQLiteStoreReplaceMessagesPreservesTurnIndex(t *testing.T) {
 	messages[0].TurnIndex = 11
 	messages[1].TurnIndex = 12
 
-	if err := store.ReplaceMessages(ctx, sess.ID, messages); err != nil {
-		t.Fatalf("ReplaceMessages: %v", err)
-	}
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, messages), "ReplaceMessages")
 
 	got, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages")
 	if len(got) != 2 {
 		t.Fatalf("got %d messages, want 2", len(got))
 	}
@@ -1555,96 +1189,58 @@ func TestSQLiteStoreReplaceMessagesPreservesTurnIndex(t *testing.T) {
 }
 
 func TestSQLiteStoreReplaceMessagesClearsCompactionBoundary(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if _, err := store.db.ExecContext(ctx, "UPDATE sessions SET compaction_seq = 10, compaction_count = 2 WHERE id = ?", sess.ID); err != nil {
-		t.Fatalf("seed compaction boundary: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, "UPDATE sessions SET compaction_seq = 10, compaction_count = 2 WHERE id = ?", sess.ID)), "seed compaction boundary")
 
 	messages := []Message{*NewMessage(sess.ID, core.UserText("replacement"), 0)}
-	if err := store.ReplaceMessages(ctx, sess.ID, messages); err != nil {
-		t.Fatalf("ReplaceMessages: %v", err)
-	}
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, messages), "ReplaceMessages")
 
 	got, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
+	must.NoErr(t, err, "Get")
 	if got.CompactionSeq != -1 || got.CompactionCount != 0 {
 		t.Fatalf("compaction boundary = seq %d count %d, want cleared", got.CompactionSeq, got.CompactionCount)
 	}
 }
 
 func TestLoadActiveMessagesClearsStaleCompactionBoundary(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if err := store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, core.UserText("hello"), 0)); err != nil {
-		t.Fatalf("AddMessage: %v", err)
-	}
-	if _, err := store.db.ExecContext(ctx, "UPDATE sessions SET compaction_seq = 99, compaction_count = 1 WHERE id = ?", sess.ID); err != nil {
-		t.Fatalf("seed stale compaction boundary: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, core.UserText("hello"), 0)), "AddMessage")
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, "UPDATE sessions SET compaction_seq = 99, compaction_count = 1 WHERE id = ?", sess.ID)), "seed stale compaction boundary")
 
 	reloaded, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
+	must.NoErr(t, err, "Get")
 	msgs, err := LoadActiveMessages(ctx, store, reloaded)
-	if err != nil {
-		t.Fatalf("LoadActiveMessages: %v", err)
-	}
+	must.NoErr(t, err, "LoadActiveMessages")
 	if len(msgs) != 1 || msgs[0].TextContent != "hello" {
 		t.Fatalf("active messages = %#v, want full fallback history", msgs)
 	}
 
 	repaired, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get repaired: %v", err)
-	}
+	must.NoErr(t, err, "Get repaired")
 	if repaired.CompactionSeq != -1 || repaired.CompactionCount != 0 {
 		t.Fatalf("compaction boundary = seq %d count %d, want cleared", repaired.CompactionSeq, repaired.CompactionCount)
 	}
 }
 
 func TestSQLiteStoreSearchEscapesUserQueryForFTS(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 	msg := NewMessage(sess.ID, core.Message{Role: core.RoleUser, Parts: []core.Part{{Type: core.PartText, Text: "term-llm memory search"}}}, 0)
-	if err := store.AddMessage(ctx, sess.ID, msg); err != nil {
-		t.Fatalf("AddMessage: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, msg), "AddMessage")
 
 	results, err := store.Search(ctx, SearchOptions{Query: "term-llm", Limit: 10})
-	if err != nil {
-		t.Fatalf("Search(term-llm) error = %v", err)
-	}
+	must.NoErr(t, err, "Search(term-llm) error")
 	if len(results) != 1 {
 		t.Fatalf("Search(term-llm) len = %d, want 1", len(results))
 	}
@@ -1666,11 +1262,7 @@ func TestSQLiteStoreSearchEscapesUserQueryForFTS(t *testing.T) {
 }
 
 func TestSQLiteStoreSearchReturnsDistinctFilteredSessionMatches(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Second)
@@ -1723,17 +1315,11 @@ func TestSQLiteStoreSearchReturnsDistinctFilteredSessionMatches(t *testing.T) {
 			t.Fatalf("AddMessage(chat %d): %v", i, err)
 		}
 	}
-	if err := store.AddMessage(ctx, "web-session", NewMessage("web-session", core.UserText("shared needle web match"), 0)); err != nil {
-		t.Fatalf("AddMessage(web): %v", err)
-	}
-	if err := store.AddMessage(ctx, "archived-web-session", NewMessage("archived-web-session", core.UserText("shared needle archived match"), 0)); err != nil {
-		t.Fatalf("AddMessage(archived): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, "web-session", NewMessage("web-session", core.UserText("shared needle web match"), 0)), "AddMessage(web)")
+	must.NoErr(t, store.AddMessage(ctx, "archived-web-session", NewMessage("archived-web-session", core.UserText("shared needle archived match"), 0)), "AddMessage(archived)")
 
 	results, err := store.Search(ctx, SearchOptions{Query: "shared needle", Limit: 2})
-	if err != nil {
-		t.Fatalf("Search distinct: %v", err)
-	}
+	must.NoErr(t, err, "Search distinct")
 	if len(results) != 2 {
 		t.Fatalf("Search distinct len = %d, want 2", len(results))
 	}
@@ -1752,17 +1338,13 @@ func TestSQLiteStoreSearchReturnsDistinctFilteredSessionMatches(t *testing.T) {
 	}
 
 	results, err = store.Search(ctx, SearchOptions{Query: "shared needle", Limit: 5, Categories: []string{"web"}})
-	if err != nil {
-		t.Fatalf("Search web category: %v", err)
-	}
+	must.NoErr(t, err, "Search web category")
 	if len(results) != 1 || results[0].SessionID != "web-session" {
 		t.Fatalf("web category results = %#v, want only web-session", results)
 	}
 
 	results, err = store.Search(ctx, SearchOptions{Query: "shared needle", Limit: 5, Categories: []string{"web"}, Archived: true})
-	if err != nil {
-		t.Fatalf("Search web include archived: %v", err)
-	}
+	must.NoErr(t, err, "Search web include archived")
 	if len(results) != 2 {
 		t.Fatalf("web include archived len = %d, want 2", len(results))
 	}
@@ -1774,27 +1356,17 @@ func TestSQLiteStoreSearchReturnsDistinctFilteredSessionMatches(t *testing.T) {
 }
 
 func TestSQLiteStorePersistsDeveloperMessages(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("failed to create sqlite store: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	msg := NewMessage(sess.ID, core.Message{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: "Be concise"}}}, -1)
-	if err := store.AddMessage(ctx, sess.ID, msg); err != nil {
-		t.Fatalf("AddMessage developer: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, msg), "AddMessage developer")
 
 	msgs, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages")
 	if len(msgs) != 1 {
 		t.Fatalf("expected 1 message, got %d", len(msgs))
 	}
@@ -1804,28 +1376,18 @@ func TestSQLiteStorePersistsDeveloperMessages(t *testing.T) {
 }
 
 func TestSQLiteStorePersistsEventMessages(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("failed to create sqlite store: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	marker := core.ModelSwapEventMessage(core.ModelSwapMarker{FromProvider: "old", FromModel: "a", ToProvider: "new", ToModel: "b", Status: "succeeded", Strategy: "naive"})
 	msg := NewMessage(sess.ID, marker, -1)
-	if err := store.AddMessage(ctx, sess.ID, msg); err != nil {
-		t.Fatalf("AddMessage event: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, msg), "AddMessage event")
 
 	msgs, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages")
 	if len(msgs) != 1 {
 		t.Fatalf("expected 1 message, got %d", len(msgs))
 	}
@@ -1838,29 +1400,19 @@ func TestSQLiteStorePersistsEventMessages(t *testing.T) {
 }
 
 func TestSQLiteStoreAddMessageBumpsLastMessageAt(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	userTime := time.Now().UTC().Add(-5 * time.Minute).Truncate(time.Second)
 	userMsg := NewMessage(sess.ID, core.Message{Role: core.RoleUser, Parts: []core.Part{{Type: core.PartText, Text: "hi"}}}, -1)
 	userMsg.CreatedAt = userTime
-	if err := store.AddMessage(ctx, sess.ID, userMsg); err != nil {
-		t.Fatalf("AddMessage user: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, userMsg), "AddMessage user")
 
 	summaries, err := store.List(ctx, ListOptions{Limit: 5})
-	if err != nil {
-		t.Fatalf("List after user msg: %v", err)
-	}
+	must.NoErr(t, err, "List after user msg")
 	if len(summaries) != 1 {
 		t.Fatalf("expected 1 summary, got %d", len(summaries))
 	}
@@ -1874,14 +1426,10 @@ func TestSQLiteStoreAddMessageBumpsLastMessageAt(t *testing.T) {
 	assistantTime := userTime.Add(10 * time.Second)
 	assistantMsg := NewMessage(sess.ID, core.Message{Role: core.RoleAssistant, Parts: []core.Part{{Type: core.PartText, Text: "hello"}}}, -1)
 	assistantMsg.CreatedAt = assistantTime
-	if err := store.AddMessage(ctx, sess.ID, assistantMsg); err != nil {
-		t.Fatalf("AddMessage assistant: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, assistantMsg), "AddMessage assistant")
 
 	summaries, err = store.List(ctx, ListOptions{Limit: 5})
-	if err != nil {
-		t.Fatalf("List after assistant msg: %v", err)
-	}
+	must.NoErr(t, err, "List after assistant msg")
 	if !summaries[0].LastMessageAt.Equal(assistantTime) {
 		t.Fatalf("LastMessageAt after assistant msg = %v, want %v", summaries[0].LastMessageAt, assistantTime)
 	}
@@ -1894,24 +1442,16 @@ func TestSQLiteStoreAddMessageBumpsLastMessageAt(t *testing.T) {
 	nonVisibleTime := assistantTime.Add(1 * time.Hour)
 	toolMsg := NewMessage(sess.ID, core.Message{Role: core.RoleTool, Parts: []core.Part{{Type: core.PartText, Text: "ignored"}}}, -1)
 	toolMsg.CreatedAt = nonVisibleTime
-	if err := store.AddMessage(ctx, sess.ID, toolMsg); err != nil {
-		t.Fatalf("AddMessage tool: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, toolMsg), "AddMessage tool")
 	devMsg := NewMessage(sess.ID, core.Message{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: "ignored"}}}, -1)
 	devMsg.CreatedAt = nonVisibleTime.Add(1 * time.Second)
-	if err := store.AddMessage(ctx, sess.ID, devMsg); err != nil {
-		t.Fatalf("AddMessage developer: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, devMsg), "AddMessage developer")
 	systemMsg := NewMessage(sess.ID, core.Message{Role: core.RoleSystem, Parts: []core.Part{{Type: core.PartText, Text: "ignored"}}}, -1)
 	systemMsg.CreatedAt = nonVisibleTime.Add(2 * time.Second)
-	if err := store.AddMessage(ctx, sess.ID, systemMsg); err != nil {
-		t.Fatalf("AddMessage system: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, systemMsg), "AddMessage system")
 
 	summaries, err = store.List(ctx, ListOptions{Limit: 5})
-	if err != nil {
-		t.Fatalf("List after non-visible msgs: %v", err)
-	}
+	must.NoErr(t, err, "List after non-visible msgs")
 	if !summaries[0].LastMessageAt.Equal(assistantTime) {
 		t.Fatalf("LastMessageAt should not move for non-visible roles: got %v, want %v", summaries[0].LastMessageAt, assistantTime)
 	}
@@ -1924,9 +1464,7 @@ func TestSQLiteStoreMigration20BackfillsLastMessageAt(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "sessions.db")
 
 	db, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatalf("open seed database: %v", err)
-	}
+	must.NoErr(t, err, "open seed database")
 	_, err = db.Exec(`
 		CREATE TABLE sessions (
 			id TEXT PRIMARY KEY,
@@ -1992,23 +1530,13 @@ func TestSQLiteStoreMigration20BackfillsLastMessageAt(t *testing.T) {
 		INSERT INTO messages (session_id, role, parts, text_content, created_at, sequence)
 			VALUES ('sess1', 'developer', '[]', 'dev note', '2024-01-04 00:00:00', 3);
 	`)
-	if err != nil {
-		t.Fatalf("seed schema: %v", err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatalf("close seed database: %v", err)
-	}
+	must.NoErr(t, err, "seed schema")
+	must.NoErr(t, db.Close(), "close seed database")
 
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("open migrated store: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, dbPath)
 
 	summaries, err := store.List(context.Background(), ListOptions{Limit: 5})
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
+	must.NoErr(t, err, "List")
 	if len(summaries) != 1 {
 		t.Fatalf("expected 1 summary, got %d", len(summaries))
 	}
@@ -2028,9 +1556,7 @@ func TestSQLiteStoreMigratesMessagesTableToAllowDeveloperRole(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "sessions.db")
 
 	db, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatalf("open seed database: %v", err)
-	}
+	must.NoErr(t, err, "open seed database")
 	_, err = db.Exec(`
 		CREATE TABLE sessions (
 			id TEXT PRIMARY KEY,
@@ -2108,37 +1634,21 @@ func TestSQLiteStoreMigratesMessagesTableToAllowDeveloperRole(t *testing.T) {
 		CREATE TABLE schema_version (version INTEGER NOT NULL);
 		INSERT INTO schema_version(version) VALUES (16);
 	`)
-	if err != nil {
-		t.Fatalf("seed schema: %v", err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatalf("close seed database: %v", err)
-	}
+	must.NoErr(t, err, "seed schema")
+	must.NoErr(t, db.Close(), "close seed database")
 
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("failed to open migrated sqlite store: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, dbPath)
 
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	msg := NewMessage(sess.ID, core.Message{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: "Be concise"}}}, -1)
-	if err := store.AddMessage(ctx, sess.ID, msg); err != nil {
-		t.Fatalf("AddMessage developer after migration: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, msg), "AddMessage developer after migration")
 }
 
 func TestSQLiteStoreGeneratedTitleRoundTrip(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("failed to create sqlite store: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Second)
@@ -2154,14 +1664,10 @@ func TestSQLiteStoreGeneratedTitleRoundTrip(t *testing.T) {
 		TitleGeneratedAt:    now,
 		TitleBasisMsgSeq:    7,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	loaded, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
+	must.NoErr(t, err, "Get")
 	if loaded.GeneratedShortTitle != sess.GeneratedShortTitle {
 		t.Fatalf("GeneratedShortTitle = %q", loaded.GeneratedShortTitle)
 	}
@@ -2179,9 +1685,7 @@ func TestSQLiteStoreGeneratedTitleRoundTrip(t *testing.T) {
 	}
 
 	summaries, err := store.List(ctx, ListOptions{Limit: 5})
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
+	must.NoErr(t, err, "List")
 	if len(summaries) != 1 {
 		t.Fatalf("expected 1 summary, got %d", len(summaries))
 	}
@@ -2191,11 +1695,7 @@ func TestSQLiteStoreGeneratedTitleRoundTrip(t *testing.T) {
 }
 
 func TestSQLiteStoreUpdateGeneratedTitleDoesNotClobberMetadata(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("failed to create sqlite store: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{
@@ -2212,22 +1712,14 @@ func TestSQLiteStoreUpdateGeneratedTitleDoesNotClobberMetadata(t *testing.T) {
 		CreatedAt: time.Now().Add(-time.Minute),
 		UpdatedAt: time.Now().Add(-time.Minute),
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if err := store.UpdateStatus(ctx, sess.ID, StatusInterrupted); err != nil {
-		t.Fatalf("UpdateStatus: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
+	must.NoErr(t, store.UpdateStatus(ctx, sess.ID, StatusInterrupted), "UpdateStatus")
 
 	generatedAt := time.Now().UTC().Truncate(time.Second)
-	if err := store.UpdateGeneratedTitle(ctx, sess.ID, "Fix Ctrl C", "Fixing Ctrl C exit confirmation", generatedAt, 4); err != nil {
-		t.Fatalf("UpdateGeneratedTitle: %v", err)
-	}
+	must.NoErr(t, store.UpdateGeneratedTitle(ctx, sess.ID, "Fix Ctrl C", "Fixing Ctrl C exit confirmation", generatedAt, 4), "UpdateGeneratedTitle")
 
 	loaded, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
+	must.NoErr(t, err, "Get")
 	if loaded.GeneratedShortTitle != "Fix Ctrl C" || loaded.GeneratedLongTitle != "Fixing Ctrl C exit confirmation" {
 		t.Fatalf("generated titles = %q/%q", loaded.GeneratedShortTitle, loaded.GeneratedLongTitle)
 	}
@@ -2244,9 +1736,7 @@ func TestSQLiteStoreUpdateGeneratedTitleDoesNotClobberMetadata(t *testing.T) {
 
 func TestSQLiteStoreUpdateGeneratedTitleReturnsErrNotFound(t *testing.T) {
 	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("failed to create sqlite store: %v", err)
-	}
+	must.NoErr(t, err, "failed to create sqlite store")
 	defer store.Close()
 
 	err = store.UpdateGeneratedTitle(context.Background(), "missing-session", "Short", "Long", time.Now(), 1)
@@ -2256,11 +1746,7 @@ func TestSQLiteStoreUpdateGeneratedTitleReturnsErrNotFound(t *testing.T) {
 }
 
 func TestSQLiteStoreSessionOriginRoundTripAndFiltering(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("failed to create sqlite store: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Second)
@@ -2304,9 +1790,7 @@ func TestSQLiteStoreSessionOriginRoundTripAndFiltering(t *testing.T) {
 	}
 
 	loaded, err := store.Get(ctx, sessions[1].ID)
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
+	must.NoErr(t, err, "Get")
 	if loaded.Origin != OriginWeb {
 		t.Fatalf("Origin = %q, want %q", loaded.Origin, OriginWeb)
 	}
@@ -2315,9 +1799,7 @@ func TestSQLiteStoreSessionOriginRoundTripAndFiltering(t *testing.T) {
 	}
 
 	loadedPinned, err := store.Get(ctx, sessions[0].ID)
-	if err != nil {
-		t.Fatalf("Get pinned: %v", err)
-	}
+	must.NoErr(t, err, "Get pinned")
 	if !loadedPinned.Pinned {
 		t.Fatal("Pinned = false, want true")
 	}
@@ -2326,9 +1808,7 @@ func TestSQLiteStoreSessionOriginRoundTripAndFiltering(t *testing.T) {
 		Limit:      10,
 		Categories: []string{"chat", "web"},
 	})
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
+	must.NoErr(t, err, "List")
 	if len(summaries) != 2 {
 		t.Fatalf("summary count = %d, want 2", len(summaries))
 	}
@@ -2346,11 +1826,7 @@ func TestSQLiteStoreSessionOriginRoundTripAndFiltering(t *testing.T) {
 }
 
 func TestSQLiteStoreUpdateMetricsIncludesCachedTokens(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("failed to create sqlite store: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{
@@ -2361,19 +1837,13 @@ func TestSQLiteStoreUpdateMetricsIncludesCachedTokens(t *testing.T) {
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("failed to create session: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "failed to create session")
 
 	// Turn 1: 1000 input, 250 output, 700 cache read, 500 cache write
-	if err := store.UpdateMetrics(ctx, sess.ID, 2, 3, 1000, 250, 700, 500); err != nil {
-		t.Fatalf("failed to update session metrics: %v", err)
-	}
+	must.NoErr(t, store.UpdateMetrics(ctx, sess.ID, 2, 3, 1000, 250, 700, 500), "failed to update session metrics")
 
 	loaded, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("failed to load session: %v", err)
-	}
+	must.NoErr(t, err, "failed to load session")
 	if loaded == nil {
 		t.Fatal("expected session to exist")
 	}
@@ -2398,16 +1868,10 @@ func TestSQLiteStoreUpdateMetricsIncludesCachedTokens(t *testing.T) {
 	}
 
 	// Turn 2: verify accumulation
-	if err := store.UpdateMetrics(ctx, sess.ID, 1, 2, 50, 100, 1200, 50); err != nil {
-		t.Fatalf("failed to update session metrics (turn 2): %v", err)
-	}
-	if err := store.UpdateContextEstimate(ctx, sess.ID, 127_637, 42, 0); err != nil {
-		t.Fatalf("failed to update context estimate: %v", err)
-	}
+	must.NoErr(t, store.UpdateMetrics(ctx, sess.ID, 1, 2, 50, 100, 1200, 50), "failed to update session metrics (turn 2)")
+	must.NoErr(t, store.UpdateContextEstimate(ctx, sess.ID, 127_637, 42, 0), "failed to update context estimate")
 	loaded2, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("failed to load session after turn 2: %v", err)
-	}
+	must.NoErr(t, err, "failed to load session after turn 2")
 	if loaded2.InputTokens != 1050 {
 		t.Errorf("expected input_tokens=1050 after accumulation, got %d", loaded2.InputTokens)
 	}
@@ -2428,9 +1892,7 @@ func TestSQLiteStoreUpdateMetricsIncludesCachedTokens(t *testing.T) {
 	}
 
 	summaries, err := store.List(ctx, ListOptions{Limit: 10})
-	if err != nil {
-		t.Fatalf("failed to list sessions: %v", err)
-	}
+	must.NoErr(t, err, "failed to list sessions")
 	if len(summaries) != 1 {
 		t.Fatalf("expected 1 session summary, got %d", len(summaries))
 	}
@@ -2443,37 +1905,21 @@ func TestSQLiteStoreUpdateMetricsIncludesCachedTokens(t *testing.T) {
 }
 
 func TestUpdateDoesNotClearNamedAgentFromStaleSnapshot(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "test", Model: "model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	stale, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	current, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	current.Agent = "developer"
-	if err := store.Update(ctx, current); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(ctx, current))
 
 	stale.Summary = "unrelated stale metadata update"
-	if err := store.Update(ctx, stale); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(ctx, stale))
 	got, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got.Agent != "developer" {
 		t.Fatalf("agent = %q, want developer", got.Agent)
 	}
@@ -2483,11 +1929,7 @@ func TestUpdateDoesNotClearNamedAgentFromStaleSnapshot(t *testing.T) {
 }
 
 func TestUpdateDoesNotClobberTokenMetrics(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("failed to create sqlite store: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{
@@ -2496,29 +1938,19 @@ func TestUpdateDoesNotClobberTokenMetrics(t *testing.T) {
 		Model:    "test-model",
 		Mode:     ModeChat,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	// Accumulate metrics via UpdateMetrics
-	if err := store.UpdateMetrics(ctx, sess.ID, 3, 5, 1000, 250, 700, 500); err != nil {
-		t.Fatalf("UpdateMetrics: %v", err)
-	}
-	if err := store.UpdateContextEstimate(ctx, sess.ID, 127_637, 42, 0); err != nil {
-		t.Fatalf("UpdateContextEstimate: %v", err)
-	}
+	must.NoErr(t, store.UpdateMetrics(ctx, sess.ID, 3, 5, 1000, 250, 700, 500), "UpdateMetrics")
+	must.NoErr(t, store.UpdateContextEstimate(ctx, sess.ID, 127_637, 42, 0), "UpdateContextEstimate")
 
 	// Now call Update to change metadata (e.g. summary).
 	// The in-memory sess still has zero token counts — this must NOT reset the DB.
 	sess.Summary = "updated summary"
-	if err := store.Update(ctx, sess); err != nil {
-		t.Fatalf("Update: %v", err)
-	}
+	must.NoErr(t, store.Update(ctx, sess), "Update")
 
 	reloaded, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
+	must.NoErr(t, err, "Get")
 	if reloaded.Summary != "updated summary" {
 		t.Errorf("expected summary=%q, got %q", "updated summary", reloaded.Summary)
 	}
@@ -2549,11 +1981,7 @@ func TestUpdateDoesNotClobberTokenMetrics(t *testing.T) {
 }
 
 func TestUpdateDoesNotClobberUserTurns(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("failed to create sqlite store: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{
@@ -2562,24 +1990,16 @@ func TestUpdateDoesNotClobberUserTurns(t *testing.T) {
 		Model:    "test-model",
 		Mode:     ModeChat,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
-	if err := store.IncrementUserTurns(ctx, sess.ID); err != nil {
-		t.Fatalf("IncrementUserTurns: %v", err)
-	}
+	must.NoErr(t, store.IncrementUserTurns(ctx, sess.ID), "IncrementUserTurns")
 
 	// The in-memory sess still has zero user turns — Update must not write that stale value back.
 	sess.Summary = "updated summary"
-	if err := store.Update(ctx, sess); err != nil {
-		t.Fatalf("Update: %v", err)
-	}
+	must.NoErr(t, store.Update(ctx, sess), "Update")
 
 	reloaded, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
+	must.NoErr(t, err, "Get")
 	if reloaded.Summary != "updated summary" {
 		t.Errorf("expected summary=%q, got %q", "updated summary", reloaded.Summary)
 	}
@@ -2589,16 +2009,10 @@ func TestUpdateDoesNotClobberUserTurns(t *testing.T) {
 }
 
 func TestSQLiteStoreCreatesMessagesSessionRoleIndex(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	rows, err := store.db.Query(`PRAGMA index_list(messages)`)
-	if err != nil {
-		t.Fatalf("PRAGMA index_list(messages): %v", err)
-	}
+	must.NoErr(t, err, "PRAGMA index_list(messages)")
 	defer rows.Close()
 
 	for rows.Next() {
@@ -2607,16 +2021,12 @@ func TestSQLiteStoreCreatesMessagesSessionRoleIndex(t *testing.T) {
 		var unique int
 		var origin string
 		var partial int
-		if err := rows.Scan(&seq, &name, &unique, &origin, &partial); err != nil {
-			t.Fatalf("scan index_list row: %v", err)
-		}
+		must.NoErr(t, rows.Scan(&seq, &name, &unique, &origin, &partial), "scan index_list row")
 		if name == "idx_messages_session_role" {
 			return
 		}
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("iterate index_list: %v", err)
-	}
+	must.NoErr(t, rows.Err(), "iterate index_list")
 	t.Fatal("idx_messages_session_role index was not created")
 }
 
@@ -2627,9 +2037,7 @@ func TestSQLiteStoreCustomPath(t *testing.T) {
 		Enabled: true,
 		Path:    dbPath,
 	})
-	if err != nil {
-		t.Fatalf("failed to create sqlite store with custom path: %v", err)
-	}
+	must.NoErr(t, err, "failed to create sqlite store with custom path")
 	defer store.Close()
 
 	if _, err := os.Stat(dbPath); err != nil {
@@ -2638,38 +2046,24 @@ func TestSQLiteStoreCustomPath(t *testing.T) {
 }
 
 func TestSQLiteStoreProviderStateRoundTrip(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "Claude CLI", ProviderKey: "claude-bin", Model: "sonnet", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	initial := []byte(`{"session_id":"claude-1","messages_sent":3}`)
-	if err := store.SaveProviderState(ctx, sess.ID, "claude-bin", initial); err != nil {
-		t.Fatalf("SaveProviderState initial: %v", err)
-	}
+	must.NoErr(t, store.SaveProviderState(ctx, sess.ID, "claude-bin", initial), "SaveProviderState initial")
 	loaded, err := store.LoadProviderState(ctx, sess.ID, "claude-bin")
-	if err != nil {
-		t.Fatalf("LoadProviderState initial: %v", err)
-	}
+	must.NoErr(t, err, "LoadProviderState initial")
 	if string(loaded) != string(initial) {
 		t.Fatalf("provider state = %s, want %s", loaded, initial)
 	}
 
 	updated := []byte(`{"session_id":"claude-2","messages_sent":8}`)
-	if err := store.SaveProviderState(ctx, sess.ID, "claude-bin", updated); err != nil {
-		t.Fatalf("SaveProviderState update: %v", err)
-	}
+	must.NoErr(t, store.SaveProviderState(ctx, sess.ID, "claude-bin", updated), "SaveProviderState update")
 	loaded, err = store.LoadProviderState(ctx, sess.ID, "claude-bin")
-	if err != nil {
-		t.Fatalf("LoadProviderState update: %v", err)
-	}
+	must.NoErr(t, err, "LoadProviderState update")
 	if string(loaded) != string(updated) {
 		t.Fatalf("updated provider state = %s, want %s", loaded, updated)
 	}
@@ -2680,24 +2074,16 @@ func TestSQLiteStoreProviderStateRoundTrip(t *testing.T) {
 		t.Fatalf("other provider state = %s, want empty", other)
 	}
 
-	if err := store.DeleteProviderState(ctx, sess.ID, "claude-bin"); err != nil {
-		t.Fatalf("DeleteProviderState: %v", err)
-	}
+	must.NoErr(t, store.DeleteProviderState(ctx, sess.ID, "claude-bin"), "DeleteProviderState")
 	loaded, err = store.LoadProviderState(ctx, sess.ID, "claude-bin")
-	if err != nil {
-		t.Fatalf("LoadProviderState after delete: %v", err)
-	}
+	must.NoErr(t, err, "LoadProviderState after delete")
 	if len(loaded) != 0 {
 		t.Fatalf("provider state after delete = %s, want empty", loaded)
 	}
 }
 
 func TestSQLiteStoreProviderKeyRoundTrip(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("failed to create sqlite store: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	ctx := context.Background()
 	sess := &Session{
@@ -2709,14 +2095,10 @@ func TestSQLiteStoreProviderKeyRoundTrip(t *testing.T) {
 		CreatedAt:   time.Now(),
 		UpdatedAt:   time.Now(),
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("failed to create session: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "failed to create session")
 
 	loaded, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("failed to load session: %v", err)
-	}
+	must.NoErr(t, err, "failed to load session")
 	if loaded == nil {
 		t.Fatal("expected session to exist")
 	}
@@ -2725,14 +2107,10 @@ func TestSQLiteStoreProviderKeyRoundTrip(t *testing.T) {
 	}
 
 	loaded.ProviderKey = "chatgpt"
-	if err := store.Update(ctx, loaded); err != nil {
-		t.Fatalf("failed to update session: %v", err)
-	}
+	must.NoErr(t, store.Update(ctx, loaded), "failed to update session")
 
 	reloaded, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("failed to reload session: %v", err)
-	}
+	must.NoErr(t, err, "failed to reload session")
 	if reloaded.ProviderKey != "chatgpt" {
 		t.Fatalf("expected updated provider_key %q, got %q", "chatgpt", reloaded.ProviderKey)
 	}
@@ -2743,9 +2121,7 @@ func TestSQLiteStoreMigratesProviderKeyColumn(t *testing.T) {
 	dbPath := filepath.Join(tmp, "sessions-v7.db")
 
 	db, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatalf("failed to open seed database: %v", err)
-	}
+	must.NoErr(t, err, "failed to open seed database")
 	seedSQL := `
 CREATE TABLE sessions (
     id TEXT PRIMARY KEY,
@@ -2790,24 +2166,13 @@ INSERT INTO schema_version(version) VALUES (7);
 		db.Close()
 		t.Fatalf("failed to seed v7 schema: %v", err)
 	}
-	if err := db.Close(); err != nil {
-		t.Fatalf("failed to close seed database: %v", err)
-	}
+	must.NoErr(t, db.Close(), "failed to close seed database")
 
-	store, err := NewSQLiteStore(Config{
-		Enabled: true,
-		Path:    dbPath,
-	})
-	if err != nil {
-		t.Fatalf("failed to open migrated sqlite store: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, dbPath)
 
 	// Verify migration added provider_key.
 	rows, err := store.db.Query(`PRAGMA table_info(sessions)`)
-	if err != nil {
-		t.Fatalf("failed to inspect sessions table: %v", err)
-	}
+	must.NoErr(t, err, "failed to inspect sessions table")
 
 	var hasProviderKey bool
 	for rows.Next() {
@@ -2827,20 +2192,16 @@ INSERT INTO schema_version(version) VALUES (7);
 		_ = rows.Close()
 		t.Fatalf("failed iterating table info: %v", err)
 	}
-	if err := rows.Close(); err != nil {
-		t.Fatalf("failed closing table info rows: %v", err)
-	}
+	must.NoErr(t, rows.Close(), "failed closing table info rows")
 	if !hasProviderKey {
 		t.Fatal("expected provider_key column after migration")
 	}
 
 	var providerStateTables int
-	if err := store.db.QueryRow(`
+	must.NoErr(t, store.db.QueryRow(`
 		SELECT COUNT(*) FROM sqlite_master
 		WHERE type = 'table' AND name = 'session_provider_state'
-	`).Scan(&providerStateTables); err != nil {
-		t.Fatalf("failed to inspect session_provider_state table: %v", err)
-	}
+	`).Scan(&providerStateTables), "failed to inspect session_provider_state table")
 	if providerStateTables != 1 {
 		t.Fatalf("session_provider_state table count = %d, want 1", providerStateTables)
 	}
@@ -2854,9 +2215,7 @@ func TestReadOnlyOldDBWithoutCompactionSeq(t *testing.T) {
 
 	// Create DB with old schema (no compaction_seq)
 	db, err := sql.Open("sqlite", dbPath+"?_pragma=journal_mode(WAL)")
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
+	must.NoErr(t, err, "open db")
 	_, err = db.Exec(`
 		CREATE TABLE IF NOT EXISTS sessions (
 			id TEXT PRIMARY KEY,
@@ -2887,18 +2246,14 @@ func TestReadOnlyOldDBWithoutCompactionSeq(t *testing.T) {
 		);
 		CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT);
 	`)
-	if err != nil {
-		t.Fatalf("create schema: %v", err)
-	}
+	must.NoErr(t, err, "create schema")
 
 	// Insert a test session
 	_, err = db.Exec(`
 		INSERT INTO sessions (id, number, name, summary, provider, model, created_at, updated_at)
 		VALUES ('test-id-123', 1, 'test session', 'summary', 'openai', 'gpt-5', datetime('now'), datetime('now'))
 	`)
-	if err != nil {
-		t.Fatalf("insert session: %v", err)
-	}
+	must.NoErr(t, err, "insert session")
 	db.Close()
 
 	// Open in read-only mode (skips migrations)
@@ -2906,9 +2261,7 @@ func TestReadOnlyOldDBWithoutCompactionSeq(t *testing.T) {
 		Path:     dbPath,
 		ReadOnly: true,
 	})
-	if err != nil {
-		t.Fatalf("open read-only store: %v", err)
-	}
+	must.NoErr(t, err, "open read-only store")
 	defer store.Close()
 
 	if store.hasCompactionSeq {
@@ -2919,9 +2272,7 @@ func TestReadOnlyOldDBWithoutCompactionSeq(t *testing.T) {
 
 	// Get should work and default CompactionSeq to -1
 	sess, err := store.Get(ctx, "test-id-123")
-	if err != nil {
-		t.Fatalf("Get failed on old DB: %v", err)
-	}
+	must.NoErr(t, err, "Get failed on old DB")
 	if sess == nil {
 		t.Fatal("expected session, got nil")
 	}
@@ -2931,9 +2282,7 @@ func TestReadOnlyOldDBWithoutCompactionSeq(t *testing.T) {
 
 	// GetByNumber should also work
 	sess, err = store.GetByNumber(ctx, 1)
-	if err != nil {
-		t.Fatalf("GetByNumber failed on old DB: %v", err)
-	}
+	must.NoErr(t, err, "GetByNumber failed on old DB")
 	if sess == nil {
 		t.Fatal("expected session from GetByNumber, got nil")
 	}
@@ -2951,39 +2300,22 @@ func TestReadOnlyOldDBWithoutCompactionSeq(t *testing.T) {
 
 func TestSQLiteStoreCompactMessagesIncrementsCompactionCount(t *testing.T) {
 	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := newTestStore(t)
 
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if err := store.AddMessage(ctx, sess.ID, &Message{Role: core.RoleUser, TextContent: "hello"}); err != nil {
-		t.Fatalf("AddMessage: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, &Message{Role: core.RoleUser, TextContent: "hello"}), "AddMessage")
 
-	if err := store.CompactMessages(ctx, sess.ID, []Message{{Role: core.RoleAssistant, TextContent: "summary one"}}); err != nil {
-		t.Fatalf("CompactMessages #1: %v", err)
-	}
+	must.NoErr(t, store.CompactMessages(ctx, sess.ID, []Message{{Role: core.RoleAssistant, TextContent: "summary one"}}), "CompactMessages #1")
 	got, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get after #1: %v", err)
-	}
+	must.NoErr(t, err, "Get after #1")
 	if got.CompactionCount != 1 || got.CompactionSeq != 1 {
 		t.Fatalf("after #1 count/seq = %d/%d, want 1/1", got.CompactionCount, got.CompactionSeq)
 	}
 
-	if err := store.CompactMessages(ctx, sess.ID, []Message{{Role: core.RoleAssistant, TextContent: "summary two"}}); err != nil {
-		t.Fatalf("CompactMessages #2: %v", err)
-	}
+	must.NoErr(t, store.CompactMessages(ctx, sess.ID, []Message{{Role: core.RoleAssistant, TextContent: "summary two"}}), "CompactMessages #2")
 	got, err = store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get after #2: %v", err)
-	}
+	must.NoErr(t, err, "Get after #2")
 	if got.CompactionCount != 2 || got.CompactionSeq != 2 {
 		t.Fatalf("after #2 count/seq = %d/%d, want 2/2", got.CompactionCount, got.CompactionSeq)
 	}
@@ -2992,9 +2324,7 @@ func TestSQLiteStoreCompactMessagesIncrementsCompactionCount(t *testing.T) {
 func TestSQLiteStoreMigratesCompactionCountColumn(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "old.db")
 	db, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatalf("sql.Open: %v", err)
-	}
+	must.NoErr(t, err, "sql.Open")
 	_, err = db.Exec(`
 		CREATE TABLE sessions (
 			id TEXT PRIMARY KEY,
@@ -3046,24 +2376,16 @@ func TestSQLiteStoreMigratesCompactionCountColumn(t *testing.T) {
 	}
 	db.Close()
 
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore migrate: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, dbPath)
 	if !store.hasCompactionCount {
 		t.Fatal("expected migrated store to detect compaction_count")
 	}
 	var count int
-	if err := store.db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('sessions') WHERE name = 'compaction_count'").Scan(&count); err != nil {
-		t.Fatalf("query table info: %v", err)
-	}
+	must.NoErr(t, store.db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('sessions') WHERE name = 'compaction_count'").Scan(&count), "query table info")
 	if count != 1 {
 		t.Fatalf("compaction_count column count = %d, want 1", count)
 	}
-	if err := store.db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('messages') WHERE name = 'turn_index'").Scan(&count); err != nil {
-		t.Fatalf("query message table info: %v", err)
-	}
+	must.NoErr(t, store.db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('messages') WHERE name = 'turn_index'").Scan(&count), "query message table info")
 	if count != 1 {
 		t.Fatalf("turn_index column count = %d, want 1", count)
 	}
@@ -3071,16 +2393,10 @@ func TestSQLiteStoreMigratesCompactionCountColumn(t *testing.T) {
 
 func TestSQLiteStoreAddMessageConcurrentAutoSequence(t *testing.T) {
 	ctx := context.Background()
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := newTestStore(t)
 
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	const n = 64
 	errCh := make(chan error, n)
@@ -3095,15 +2411,11 @@ func TestSQLiteStoreAddMessageConcurrentAutoSequence(t *testing.T) {
 	}
 	close(start)
 	for i := 0; i < n; i++ {
-		if err := <-errCh; err != nil {
-			t.Fatalf("AddMessage concurrent: %v", err)
-		}
+		must.NoErr(t, <-errCh, "AddMessage concurrent")
 	}
 
 	msgs, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages")
 	if len(msgs) != n {
 		t.Fatalf("got %d messages, want %d", len(msgs), n)
 	}
@@ -3115,11 +2427,7 @@ func TestSQLiteStoreAddMessageConcurrentAutoSequence(t *testing.T) {
 }
 
 func TestSQLiteStoreSidebarListUsesActivityIndexes(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	// Use List's own ORDER BY so the pinned-rank expression stays textually
 	// matched to the pinOrderSchemaV60 index expressions.
@@ -3157,23 +2465,17 @@ func TestSQLiteStoreSidebarListUsesActivityIndexes(t *testing.T) {
 func explainQueryPlan(t *testing.T, db *sql.DB, query string) string {
 	t.Helper()
 	rows, err := db.Query("EXPLAIN QUERY PLAN " + query)
-	if err != nil {
-		t.Fatalf("EXPLAIN QUERY PLAN: %v", err)
-	}
+	must.NoErr(t, err, "EXPLAIN QUERY PLAN")
 	defer rows.Close()
 
 	var parts []string
 	for rows.Next() {
 		var id, parent, notUsed int
 		var detail string
-		if err := rows.Scan(&id, &parent, &notUsed, &detail); err != nil {
-			t.Fatalf("scan plan: %v", err)
-		}
+		must.NoErr(t, rows.Scan(&id, &parent, &notUsed, &detail), "scan plan")
 		parts = append(parts, detail)
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("iterate plan: %v", err)
-	}
+	must.NoErr(t, rows.Err(), "iterate plan")
 	return strings.Join(parts, "\n")
 }
 
@@ -3181,24 +2483,14 @@ func TestSQLiteStoreMigratesLegacyMessagesToResponseSegmentIdentity(t *testing.T
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "legacy-stream-identity.db")
 	store, err := NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatalf("create current store: %v", err)
-	}
+	must.NoErr(t, err, "create current store")
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("create session: %v", err)
-	}
-	if err := store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, core.AssistantText("legacy row"), -1)); err != nil {
-		t.Fatalf("seed legacy row: %v", err)
-	}
-	if err := store.Close(); err != nil {
-		t.Fatalf("close current store: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "create session")
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, core.AssistantText("legacy row"), -1)), "seed legacy row")
+	must.NoErr(t, store.Close(), "close current store")
 
 	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatalf("open fixture: %v", err)
-	}
+	must.NoErr(t, err, "open fixture")
 	for _, column := range []string{"segment_end_sequence", "segment_start_sequence", "assistant_segment_ordinal", "response_id"} {
 		if _, err := db.Exec("ALTER TABLE messages DROP COLUMN " + column); err != nil {
 			db.Close()
@@ -3209,19 +2501,11 @@ func TestSQLiteStoreMigratesLegacyMessagesToResponseSegmentIdentity(t *testing.T
 		db.Close()
 		t.Fatalf("rewind schema version: %v", err)
 	}
-	if err := db.Close(); err != nil {
-		t.Fatalf("close fixture: %v", err)
-	}
+	must.NoErr(t, db.Close(), "close fixture")
 
-	migrated, err := NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatalf("migrate store: %v", err)
-	}
-	defer migrated.Close()
+	migrated := openTestStore(t, path)
 	messages, err := migrated.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("read migrated legacy row: %v", err)
-	}
+	must.NoErr(t, err, "read migrated legacy row")
 	if len(messages) != 1 || messages[0].ResponseID != "" || messages[0].AssistantSegmentOrdinal != -1 {
 		t.Fatalf("migrated legacy row = %+v", messages)
 	}
@@ -3230,13 +2514,9 @@ func TestSQLiteStoreMigratesLegacyMessagesToResponseSegmentIdentity(t *testing.T
 	identified.AssistantSegmentOrdinal = 1
 	identified.SegmentStartSequence = 7
 	identified.SegmentEndSequence = 9
-	if err := migrated.AddMessage(ctx, sess.ID, NewMessage(sess.ID, identified, -1)); err != nil {
-		t.Fatalf("write identified row after migration: %v", err)
-	}
+	must.NoErr(t, migrated.AddMessage(ctx, sess.ID, NewMessage(sess.ID, identified, -1)), "write identified row after migration")
 	messages, err = migrated.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("read identified row: %v", err)
-	}
+	must.NoErr(t, err, "read identified row")
 	got := messages[len(messages)-1]
 	if got.ResponseID != identified.ResponseID || got.AssistantSegmentOrdinal != 1 || got.SegmentStartSequence != 7 || got.SegmentEndSequence != 9 {
 		t.Fatalf("identified row after migration = %+v", got)
@@ -3246,26 +2526,16 @@ func TestSQLiteStoreMigratesLegacyMessagesToResponseSegmentIdentity(t *testing.T
 func TestSQLiteAudioMediaRoundTripAndTranscriptVisibility(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audio.db")
 	store, err := NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "mock", Model: "mock", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	audio := core.MediaArtifact{Reference: "0123456789abcdef0123456789abcdef", SourcePath: "/tmp/speech.mp3", StoredPath: "/store/speech.mp3", MediaType: "audio/mpeg", Name: "speech.mp3", Caption: "Listen"}
 	message := NewMessage(sess.ID, core.ToolResultMessageFromOutput("audio-call", "show_media", core.ToolOutput{Media: []core.MediaArtifact{audio}}, nil), 0)
-	if err := store.AddMessage(ctx, sess.ID, message); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, message))
+	must.NoErr(t, store.Close())
 	store, err = NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	messages, err := store.GetMessages(ctx, sess.ID, 0, 0)
 	if err != nil || len(messages) != 1 {

@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/term-llm/term-llm/internal/llm/core"
 	"io"
 	"os"
 	"strconv"
@@ -17,6 +16,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/llm/core"
 
 	"github.com/term-llm/term-llm/internal/mcphttp"
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
@@ -30,10 +31,6 @@ const claudeStderrTailMaxLines = 40
 // claudeStdoutTailMaxLines caps trailing stdout lines captured for failed
 // claude CLI runs. These are the raw stream-json lines before term-llm parsing.
 const claudeStdoutTailMaxLines = 40
-
-// claudeDiagnosticLineMaxBytes caps any single captured stdout/stderr line so
-// a single huge JSON event cannot make the debug log unparsable.
-const claudeDiagnosticLineMaxBytes = cliDiagnosticLineMaxBytes
 
 // claudeDiagnosticStdinMaxBytes is the maximum stdin payload embedded directly
 // in a failure event. The full length and SHA-256 are always logged.
@@ -1255,20 +1252,6 @@ func (p *ClaudeBinProvider) systemPromptForTurn(messages []core.Message, ephemer
 	return p.extractSystemPrompt(messages)
 }
 
-// buildConversationPrompt constructs the conversation prompt from messages.
-// This can be called with a subset of messages when resuming a session.
-//
-// When the slice carries a multi-turn history (earlier assistant/tool turns
-// precede the latest user message), the earlier turns are wrapped in a
-// <conversation_history> block with an explicit instruction so Claude Code
-// treats them as already-handled context and replies only to the latest user
-// message. Without this, a fresh CLI session — e.g. after a runtime eviction or
-// server restart, when --resume state is gone — receives the whole transcript
-// as a single pasted user turn and re-answers it from the very beginning.
-func (p *ClaudeBinProvider) buildConversationPrompt(messages []core.Message) string {
-	return buildCLIConversationPrompt(messages, p.renderConversationParts)
-}
-
 // Compatibility name retained for Claude stream-json replay fixtures.
 const claudeBinResumeReplayInstruction = cliBinResumeReplayInstruction
 
@@ -1413,30 +1396,6 @@ func truncateToolResultsAt(messages []core.Message, maxChars int) []core.Message
 		}
 	}
 	return out
-}
-
-// hasImages returns true if any message in the list contains image data —
-// either a PartImage in a user message or ToolContentPartImageData in a tool result.
-func hasImages(messages []core.Message) bool {
-	for _, msg := range messages {
-		switch msg.Role {
-		case core.RoleUser:
-			for _, part := range msg.Parts {
-				if part.Type == core.PartImage {
-					return true
-				}
-			}
-		case core.RoleTool:
-			for _, part := range msg.Parts {
-				if part.Type == core.PartToolResult && part.ToolResult != nil {
-					if core.ToolResultHasImageData(part.ToolResult) {
-						return true
-					}
-				}
-			}
-		}
-	}
-	return false
 }
 
 // sdkUserMessage is the stream-json input format accepted by --input-format stream-json.

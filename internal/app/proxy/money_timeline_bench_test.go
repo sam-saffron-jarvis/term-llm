@@ -18,6 +18,7 @@ import (
 	"github.com/term-llm/term-llm/internal/app/proxy/moneytimeline"
 	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 var timelineBenchNow = time.Date(2026, 11, 30, 14, 37, 9, 0, time.UTC)
@@ -51,28 +52,18 @@ func seedTimelineBench(t *testing.T, s *Service, days, perDay int) {
 	start := timelineBenchNow.Truncate(24*time.Hour).AddDate(0, 0, -(days - 1)).UnixMilli()
 	for day := 0; day < days; day++ {
 		tx, err := s.store.db.Begin()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		stmt, err := tx.Prepare("INSERT INTO money_history(request_id,started,caller,route,data) VALUES(?,?,?,?,?)")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var data []byte
 		for j := 0; j < perDay; j++ {
 			ms := start + int64(day)*86400000 + int64(j)*86400000/int64(perDay)
 			data, err = json.Marshal(benchMoneyRecord(ms, int(ms/900000), j))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err = stmt.Exec(day*perDay+j, ms, "caller", "route", string(data)); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
+			must.NoErr(t, must.ErrOf(stmt.Exec(day*perDay+j, ms, "caller", "route", string(data))))
 		}
 		stmt.Close()
-		if err = tx.Commit(); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, tx.Commit())
 	}
 }
 
@@ -98,18 +89,14 @@ func baselineTimeline(t *testing.T, s *Service, chart moneytimeline.Response, gr
    WHERE m.started BETWEEN ? AND ? AND CASE WHEN json_valid(m.data) THEN
    json_type(m.data)='object' AND json_type(m.data,'$.usage') IS NULL ELSE 1 END
    AND CASE WHEN json_valid(r.data) THEN EXISTS (SELECT 1 FROM json_each(r.data) j WHERE j.type='object' AND replace(lower(j.key),'ſ','s')='usage') ELSE 1 END`, from, through)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if rows.Next() {
 			t.Fatal("bench fixture unexpectedly requires repair")
 		}
-		if err := rows.Close(); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, rows.Close())
 		aggs := make([]map[string]*moneytimeline.Aggregate, max(1, len(bins)))
 		currencies := map[string]bool{}
-		if err := streamBaselineTimeline(ctx, s, from, through, func(ms int64, caller, route string, rec MoneyRecord) {
+		must.NoErr(t, streamBaselineTimeline(ctx, s, from, through, func(ms int64, caller, route string, rec MoneyRecord) {
 			i := 0
 			if len(bins) > 0 {
 				i = chart.BucketIndex(time.UnixMilli(ms))
@@ -125,9 +112,7 @@ func baselineTimeline(t *testing.T, s *Service, chart moneytimeline.Response, gr
 				aggs[i][key] = moneytimeline.NewAggregate(label)
 			}
 			moneytimeline.AccumulateRecord(aggs[i][key], rec, currencies)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return aggs, moneytimeline.SortedCurrencies(currencies)
 	}
 	aggs, currencies := aggregate(chart.Start.UnixMilli(), chart.End.UnixMilli(), chart.Buckets, group)
@@ -191,9 +176,7 @@ func TestTimelineRangeBenchmark(t *testing.T) {
 	}
 	triggerBench(t, s, "without triggers")
 	start = time.Now()
-	if err := s.store.initialize(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.initialize())
 	t.Logf("v12 migration: %s", time.Since(start))
 	triggerBench(t, s, "with triggers")
 	for _, p := range []string{"today", "7d"} {
@@ -206,18 +189,14 @@ func TestTimelineRangeBenchmark(t *testing.T) {
 		return
 	}
 	warmer, err := moneytimeline.OpenWarmer(filepath.Join(s.opts.StateDir, "proxy.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer warmer.Close()
 	start = time.Now()
 	var maxWrite time.Duration
 	var count, retries int
 	for {
 		slot, err := moneytimeline.StageSlot(ctx, warmer, timelineBenchNow)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if slot == nil {
 			break
 		}
@@ -227,9 +206,7 @@ func TestTimelineRangeBenchmark(t *testing.T) {
 			retries++
 			continue
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		count++
 		time.Sleep(time.Millisecond) // production yield
 	}
@@ -250,9 +227,7 @@ func benchCustomSelection() moneytimeline.Selection {
 func rawBench(t *testing.T, s *Service, sel moneytimeline.Selection, group string) {
 	timelineBenchSamples(t, "raw "+sel.Range+"/"+group+"/"+sel.Grain, 3, func() {
 		chart, err := sel.Calendar(timelineBenchNow, time.UTC)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		baselineTimeline(t, s, chart, group)
 	})
 }
@@ -288,15 +263,9 @@ func triggerBench(t *testing.T, s *Service, name string) {
 			rec := Record{ID: fmt.Sprintf("trigger-bench-%s-%d", name, serial), Started: now, CallerID: "c", Route: "p", Outcome: "complete", Money: pendingRequestMoney("unspecified")}
 			startData := []byte(`{"outcome":"unknown"}`)
 			moneyData, err := marshalMoneyRecord(rec)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err = s.store.ledger.Start(ctx, ledgerPair(rec, startData, moneyData)); err != nil {
-				t.Fatal(err)
-			}
-			if err = s.store.ledger.Finish(ctx, ledgerPair(rec, startData, moneyData)); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
+			must.NoErr(t, must.ErrOf(s.store.ledger.Start(ctx, ledgerPair(rec, startData, moneyData))))
+			must.NoErr(t, s.store.ledger.Finish(ctx, ledgerPair(rec, startData, moneyData)))
 		}
 	})
 }

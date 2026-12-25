@@ -7,7 +7,7 @@ import (
 
 func TestRenderSegmentsSanitizesUnrenderedStreamingText(t *testing.T) {
 	segment := &Segment{Type: SegmentText, Text: "before\x1b[2Jafter\u009b2K\nnext\x07"}
-	rendered := RenderSegmentsWithLeading(nil, []*Segment{segment}, 80, 0, nil, false, false)
+	rendered := RenderSegmentsWithLeadingAndImageRenderer(nil, []*Segment{segment}, 80, 0, nil, false, false, nil)
 
 	if strings.Contains(rendered, "\x1b[2J") || strings.Contains(rendered, "\x1b[2K") {
 		t.Fatalf("rendered output retained source terminal controls: %q", rendered)

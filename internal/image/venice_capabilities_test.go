@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 var syntheticPNG = []byte("\x89PNG\r\n\x1a\nsynthetic")
@@ -51,16 +53,10 @@ func TestVeniceControlsAndEditTransports(t *testing.T) {
 	p := NewVeniceProvider("test-key", "model", "configured", "1K")
 	p.baseURL = server.URL
 	width, height, safe := 640, 480, true
-	if _, err := p.Generate(context.Background(), GenerateRequest{Venice: &VeniceControls{Width: &width, Height: &height, SafeMode: &safe}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(p.Generate(context.Background(), GenerateRequest{Venice: &VeniceControls{Width: &width, Height: &height, SafeMode: &safe}})))
 	url := InputImage{URL: "https://example.com/image.png"}
-	if _, err := p.Edit(context.Background(), EditRequest{Model: "override", InputImages: []InputImage{url}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.Edit(context.Background(), EditRequest{InputImages: []InputImage{{Data: syntheticPNG}, url}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(p.Edit(context.Background(), EditRequest{Model: "override", InputImages: []InputImage{url}})))
+	must.NoErr(t, must.ErrOf(p.Edit(context.Background(), EditRequest{InputImages: []InputImage{{Data: syntheticPNG}, url}})))
 	if n != 3 {
 		t.Fatalf("calls=%d, want 3 without discovery", n)
 	}
@@ -96,9 +92,7 @@ func TestVeniceProcessingAndRedirect(t *testing.T) {
 	p.baseURL = server.URL
 	scale, enhance, replication := 2, false, 0.0
 	img := InputImage{Path: "input.png", Data: syntheticPNG}
-	if _, err := p.Upscale(context.Background(), UpscaleRequest{Image: img, Scale: &scale, Enhance: &enhance, Replication: &replication}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(p.Upscale(context.Background(), UpscaleRequest{Image: img, Scale: &scale, Enhance: &enhance, Replication: &replication})))
 	if _, err := p.RemoveBackground(context.Background(), BackgroundRemovalRequest{Image: img}); err == nil {
 		t.Fatal("redirect accepted")
 	}
@@ -176,9 +170,7 @@ func TestVeniceDeadlineFallbackAndExplicitLongerDeadline(t *testing.T) {
 				case "background-remove":
 					_, err = p.RemoveBackground(ctx, BackgroundRemovalRequest{Image: img})
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if calls != 1 {
 					t.Fatal(calls)
 				}

@@ -66,7 +66,6 @@ const (
 	ContentBinaryUnrenderable = "binary_unrenderable"
 	ContentOversized          = "oversized"
 	ContentSessionBudget      = "session_budget"
-	ContentStoreBudget        = "store_budget"
 	ContentBeforeUnknown      = "before_unknown"
 	ContentAfterUnknown       = "after_unknown"
 	ContentBothUnknown        = "both_unknown"

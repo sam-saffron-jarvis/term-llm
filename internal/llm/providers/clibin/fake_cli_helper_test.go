@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const fakeCLIModeEnv = "TERM_LLM_TEST_FAKE_CLI"
@@ -28,9 +30,7 @@ func TestMain(m *testing.M) {
 func writeGoFakeCLI(t *testing.T, dir, name, mode string) string {
 	t.Helper()
 	exe, err := os.Executable()
-	if err != nil {
-		t.Fatalf("resolve test executable: %v", err)
-	}
+	must.NoErr(t, err, "resolve test executable")
 	path := filepath.Join(dir, name)
 	script := fmt.Sprintf("#!/bin/sh\nexport %s=%q\nexec %q \"$@\"\n", fakeCLIModeEnv, mode, exe)
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {

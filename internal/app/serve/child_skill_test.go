@@ -11,23 +11,18 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/skills"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
 func TestApplyChildSkillRuntimeRegistersToolsBeforeRestricting(t *testing.T) {
 	root := t.TempDir()
 	script := filepath.Join(root, "helper.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\necho ok\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(script, []byte("#!/bin/sh\necho ok\n"), 0o755))
 	cfg := &config.Config{}
 	toolMgr, err := tools.NewToolManager(&tools.ToolConfig{Enabled: []string{tools.ReadFileToolName, tools.ShellToolName}}, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := toolMgr.SetBaseDir(root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, toolMgr.SetBaseDir(root))
 	engine := engine.NewEngine(mockprovider.NewMockProvider("mock"), nil)
 	toolMgr.SetupEngine(engine)
 
@@ -42,9 +37,7 @@ func TestApplyChildSkillRuntimeRegistersToolsBeforeRestricting(t *testing.T) {
 			Script:      "helper.sh",
 		}},
 	}
-	if err := applyChildSkillRuntime(engine, toolMgr, skill); err != nil {
-		t.Fatalf("applyChildSkillRuntime() error = %v", err)
-	}
+	must.NoErr(t, applyChildSkillRuntime(engine, toolMgr, skill), "applyChildSkillRuntime() error")
 	if _, ok := engine.Tools().Get("review_helper"); !ok {
 		t.Fatal("skill-declared tool was not registered on child engine")
 	}
@@ -66,9 +59,7 @@ func TestApplyChildSkillRuntimeRegistersToolsBeforeRestricting(t *testing.T) {
 func TestApplyChildSkillRuntimeExplicitEmptyBlocksAllTools(t *testing.T) {
 	engine := engine.NewEngine(mockprovider.NewMockProvider("mock"), nil)
 	engine.RegisterTool(tools.NewReadFileTool(nil, tools.OutputLimits{}))
-	if err := applyChildSkillRuntime(engine, nil, &runpkg.SkillRunMetadata{Name: "no-tools", AllowedToolsPresent: true}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, applyChildSkillRuntime(engine, nil, &runpkg.SkillRunMetadata{Name: "no-tools", AllowedToolsPresent: true}))
 	if engine.IsToolAllowed(tools.ReadFileToolName) {
 		t.Fatal("explicit empty isolated skill allowlist should block all tools")
 	}

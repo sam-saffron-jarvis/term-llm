@@ -17,6 +17,7 @@ import (
 	"github.com/term-llm/term-llm/internal/pairing"
 	"github.com/term-llm/term-llm/internal/peer"
 	"github.com/term-llm/term-llm/internal/peerbroker"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestPairConnectPersistAndReconnect(t *testing.T) {
@@ -24,59 +25,37 @@ func TestPairConnectPersistAndReconnect(t *testing.T) {
 	defer cancel()
 
 	brokerHandler, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	brokerServer := httptest.NewServer(brokerHandler)
 	t.Cleanup(func() {
 		brokerHandler.Close()
 		brokerServer.Close()
 	})
 	brokerClient, err := peerbroker.NewClient(brokerServer.URL, brokerServer.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	hostIdentity, err := pairing.GenerateIdentity()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	grants, err := pairing.OpenGrantStore(filepath.Join(t.TempDir(), "host", "grants.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	host, err := pairing.NewHost(hostIdentity, grants, pairing.HostOptions{Broker: brokerServer.URL, HostLabel: "Test host", BasePath: "/api/"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	registration, err := brokerClient.RegisterHostWithSigner(ctx, hostIdentity.PublicKey(), "", nil, func(payload []byte) ([]byte, error) {
 		return hostIdentity.Sign(payload), nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	invitationID := make([]byte, pairing.InvitationIDSize)
-	if _, err := rand.Read(invitationID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(rand.Read(invitationID)))
 	invitationCapability, err := peerbroker.GenerateCapability()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	expires := time.Now().Add(time.Minute).Truncate(time.Second)
 	invitationName := pairing.B64(invitationID).String()
-	if _, err := brokerClient.RegisterInvitation(ctx, registration.HostID, registration.LeaseCapability, invitationName, peerbroker.HashCapability(invitationCapability), expires); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(brokerClient.RegisterInvitation(ctx, registration.HostID, registration.LeaseCapability, invitationName, peerbroker.HashCapability(invitationCapability), expires)))
 	link, err := host.NewPairingForInvitation(invitationName, invitationCapability, expires)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	hostConn, err := brokerClient.DialHost(ctx, registration.HostID, registration.LeaseCapability)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = hostConn.Close() })
 	settings := loopbackSettings()
 	hostErrors := make(chan error, 1)
@@ -89,13 +68,9 @@ func TestPairConnectPersistAndReconnect(t *testing.T) {
 		DeviceName: "Synthetic client", StatePath: statePath, BrokerHTTP: brokerServer.Client(),
 		Endpoint: peer.EndpointConfig{SettingEngine: settings}, OnSAS: func(s string) { deviceSAS = s },
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sas, err := device.Pair(ctx, link.String())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if sas == "" || sas != deviceSAS {
 		t.Fatalf("SAS return/callback = %q/%q", sas, deviceSAS)
 	}
@@ -113,9 +88,7 @@ func TestPairConnectPersistAndReconnect(t *testing.T) {
 	assertBridgeRequest(t, ctx, device)
 
 	reloaded, err := New(Config{StatePath: statePath, BrokerHTTP: brokerServer.Client(), Endpoint: peer.EndpointConfig{SettingEngine: loopbackSettings()}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if paired, ok := reloaded.Pairing(); !ok || paired.DeviceID == "" || paired.BasePath != "/api/" {
 		t.Fatalf("reloaded pairing = %+v, %v", paired, ok)
 	}
@@ -131,23 +104,15 @@ func TestPairConnectPersistAndReconnect(t *testing.T) {
 func assertBridgeRequest(t *testing.T, ctx context.Context, device *Device) {
 	t.Helper()
 	session, err := device.Connect(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer session.Close()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://synthetic.invalid/api/ping?from=device", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	resp, err := session.HTTPClient().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if resp.StatusCode != http.StatusOK || string(body) != "peer:/api/ping?from=device" {
 		t.Fatalf("bridge response = %d %q", resp.StatusCode, body)
 	}

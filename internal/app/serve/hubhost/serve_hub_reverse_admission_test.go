@@ -8,6 +8,7 @@ import (
 	"time"
 
 	appserver "github.com/term-llm/term-llm/internal/app/serve/server"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 var (
@@ -20,9 +21,7 @@ func TestHubReverseAdmissionWaitsForCapacity(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var c hubReverseConnection
 		for range hubReverseMaxActive {
-			if err := c.admit(t.Context()); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, c.admit(t.Context()))
 		}
 		done := make(chan error, 1)
 		go func() { done <- c.admit(t.Context()) }()
@@ -34,18 +33,14 @@ func TestHubReverseAdmissionWaitsForCapacity(t *testing.T) {
 		}
 		<-c.active
 		synctest.Wait()
-		if err := <-done; err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, <-done)
 		if len(c.active) != hubReverseMaxActive {
 			t.Fatalf("active=%d, want %d", len(c.active), hubReverseMaxActive)
 		}
 		for range hubReverseMaxActive {
 			<-c.active
 		}
-		if err := c.admit(context.Background()); err != nil {
-			t.Fatalf("admission did not recover: %v", err)
-		}
+		must.NoErr(t, c.admit(context.Background()), "admission did not recover")
 		<-c.active
 	})
 }
@@ -108,9 +103,7 @@ func TestHubReverseAdmissionWaitingBounds(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var c hubReverseConnection
 				for range hubReverseMaxActive {
-					if err := c.admit(t.Context()); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, c.admit(t.Context()))
 				}
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
@@ -165,9 +158,7 @@ func TestHubReverseAdmissionWaitingBounds(t *testing.T) {
 					<-c.active
 				}
 				if ending != "close" {
-					if err := c.admit(t.Context()); err != nil {
-						t.Fatalf("admission failed to recover: %v", err)
-					}
+					must.NoErr(t, c.admit(t.Context()), "admission failed to recover")
 					<-c.active
 				} else if err := c.admit(t.Context()); err == nil {
 					t.Fatal("closed tunnel admitted new request")

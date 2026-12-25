@@ -47,12 +47,6 @@ func (m *serveSessionManager) sessionOperation(id string) *sync.Mutex {
 	return operation.(*sync.Mutex)
 }
 
-func (m *serveSessionManager) lockSessionOperation(id string) func() {
-	operation := m.sessionOperation(id)
-	operation.Lock()
-	return operation.Unlock
-}
-
 // lockIdleMetadataMutation pins one session's runtime identity while metadata
 // I/O runs. It never holds the process-wide session map mutex across that I/O.
 func (m *serveSessionManager) lockIdleMetadataMutation(id string) (*serveRuntime, func(), error) {

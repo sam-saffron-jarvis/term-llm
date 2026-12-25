@@ -15,16 +15,16 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+	"github.com/term-llm/term-llm/internal/app/runtime/bootstrap"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/providers/ollama"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestShellCompletionSkipsInheritedPprofServer(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer listener.Close()
 	t.Setenv("TERM_LLM_PPROF", fmt.Sprint(listener.Addr().(*net.TCPAddr).Port))
 
@@ -36,9 +36,7 @@ func TestShellCompletionSkipsInheritedPprofServer(t *testing.T) {
 		rootCmd.SetOut(oldOut)
 	}()
 
-	if err := executeWithArgs([]string{cobra.ShellCompRequestCmd, "chat", ""}); err != nil {
-		t.Fatalf("shell completion with occupied inherited pprof port: %v", err)
-	}
+	must.NoErr(t, executeWithArgs([]string{cobra.ShellCompRequestCmd, "chat", ""}), "shell completion with occupied inherited pprof port")
 	if output := strings.TrimSpace(out.String()); !strings.HasSuffix(output, ":0") {
 		t.Fatalf("shell completion produced no trailing default directive: %q", out.String())
 	}
@@ -49,11 +47,9 @@ func TestShellCompletionOffersEffortsForNamedAnthropicProvider(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("ANTHROPIC_BASE_URL", "")
-	t.Cleanup(func() { registerModelLimits(&config.Config{}) })
+	t.Cleanup(func() { bootstrap.RegisterModelLimits(&config.Config{}) })
 	dir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o700))
 	const yaml = `providers:
   anthropic-work:
     type: anthropic
@@ -61,9 +57,7 @@ func TestShellCompletionOffersEffortsForNamedAnthropicProvider(t *testing.T) {
     model: claude-haiku-5-5
     models: [claude-haiku-5-5]
 `
-	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yaml), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yaml), 0o600))
 
 	oldOut := rootCmd.OutOrStdout()
 	var out bytes.Buffer
@@ -74,9 +68,7 @@ func TestShellCompletionOffersEffortsForNamedAnthropicProvider(t *testing.T) {
 	})
 
 	const model = "anthropic-work:claude-haiku-5-5"
-	if err := executeWithArgs([]string{cobra.ShellCompRequestCmd, "ask", "-p", model}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, executeWithArgs([]string{cobra.ShellCompRequestCmd, "ask", "-p", model}))
 	want := []string{model, model + "-low", model + "-medium", model + "-high", model + "-xhigh", model + "-max", ":6"}
 	if got := strings.Fields(out.String()); !slices.Equal(got, want) {
 		t.Fatalf("completion = %v, want %v", got, want)
@@ -538,16 +530,10 @@ func TestProviderFlagCompletionProgressiveSpacing(t *testing.T) {
 func TestImageCompletionLoadsNamedProviderConfig(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	dir, err := config.GetConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(dir, 0700))
 	text := "default_provider: debug\nimage:\n  provider: janus\nproviders:\n  janus:\n    type: openai_compatible\n    base_url: http://127.0.0.1:8080/v1\n    model: Janus-Pro-1B\n"
-	if err = os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(text), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(text), 0600))
 	got, _ := ImageProviderFlagCompletion(nil, nil, "janus")
 	if !slices.Contains(got, "janus") {
 		t.Fatalf("provider completion = %v", got)
@@ -662,9 +648,7 @@ func TestGeminiConfigCompletionScopesCustomEndpoint(t *testing.T) {
 	cfg := &config.Config{Providers: map[string]config.ProviderConfig{
 		"work": {Type: config.ProviderTypeGemini, BaseURL: server.URL, Model: "configured-model"},
 	}}
-	if err := cfg.ResolveProviderCredentials("work"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cfg.ResolveProviderCredentials("work"))
 	if got := configModelCandidates("work", cfg); !slices.Equal(got, []string{"configured-model"}) {
 		t.Fatalf("local completion = %v", got)
 	}

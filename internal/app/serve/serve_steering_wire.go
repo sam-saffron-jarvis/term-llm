@@ -10,14 +10,10 @@ import (
 
 const steeringProtocolHeader = wire.SteeringProtocolHeader
 
-type steeringWireWriter = wire.SteeringWriter
-
-func steeringWireCanonical(w io.Writer) bool { return wire.SteeringCanonical(w) }
 func normalizeSteeringObject(v any, canonical bool) any {
 	return wire.NormalizeSteeringObject(v, canonical)
 }
-func steeringWireJSON(w io.Writer, payload any) ([]byte, error) { return wire.SteeringJSON(w, payload) }
-func steeringWireEvent(w io.Writer, event string) string        { return wire.SteeringEvent(w, event) }
+func steeringWireEvent(w io.Writer, event string) string { return wire.SteeringEvent(w, event) }
 
 // Decode old IDs at ingress only; never maintain parallel internal fields.
 func (req *sessionInterruptRequest) UnmarshalJSON(data []byte) error {

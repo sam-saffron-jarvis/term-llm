@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestShellTool_Spec(t *testing.T) {
@@ -86,9 +88,7 @@ func TestShellTool_ExecuteIgnoresTrackingParamsWhenDisabled(t *testing.T) {
 	})
 
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 	if output.IsError {
 		t.Fatalf("disabled tracking parameters affected command execution: %s", output.Content)
 	}
@@ -115,9 +115,7 @@ func TestShellTool_ExecuteValidatesTrackingParamsWhenEnabled(t *testing.T) {
 	})
 
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 	if !output.IsError || !strings.Contains(output.Content, "must be transform, generate, or materialize") {
 		t.Fatalf("enabled tracking accepted invalid claim: %+v", output)
 	}
@@ -215,9 +213,7 @@ func TestShellTool_Execute(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			output, err := tool.Execute(context.Background(), tt.args)
-			if err != nil {
-				t.Fatalf("Execute returned error: %v", err)
-			}
+			must.NoErr(t, err, "Execute returned error")
 
 			text := output.Content
 			if tt.wantErr != "" {
@@ -248,9 +244,7 @@ func TestShellTool_ExecuteEnv(t *testing.T) {
 	})
 
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 
 	text := output.Content
 	if !strings.Contains(text, "hello") {
@@ -273,9 +267,7 @@ func TestShellTool_ExecuteEnvOverride(t *testing.T) {
 	})
 
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 
 	text := output.Content
 	if !strings.Contains(text, "new") {
@@ -296,9 +288,7 @@ func TestShellTool_WorkingDir(t *testing.T) {
 	})
 
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 
 	text := output.Content
 	if !strings.Contains(text, dir) {
@@ -321,9 +311,7 @@ func TestShellTool_DefaultWorkingDirFromConfig(t *testing.T) {
 		args := mustMarshalShellArgs(ShellArgs{Command: "pwd"})
 
 		output, err := tool.Execute(context.Background(), args)
-		if err != nil {
-			t.Fatalf("Execute returned error: %v", err)
-		}
+		must.NoErr(t, err, "Execute returned error")
 		if !strings.Contains(output.Content, rootDir) {
 			t.Errorf("expected shell rooted at config dir %q, got: %s", rootDir, output.Content)
 		}
@@ -338,9 +326,7 @@ func TestShellTool_DefaultWorkingDirFromConfig(t *testing.T) {
 		args := mustMarshalShellArgs(ShellArgs{Command: "pwd", WorkingDir: callDir})
 
 		output, err := tool.Execute(context.Background(), args)
-		if err != nil {
-			t.Fatalf("Execute returned error: %v", err)
-		}
+		must.NoErr(t, err, "Execute returned error")
 		if !strings.Contains(output.Content, callDir) {
 			t.Errorf("expected explicit working_dir %q to win over config dir, got: %s", callDir, output.Content)
 		}
@@ -351,9 +337,7 @@ func TestShellTool_WorkingDirIsFile(t *testing.T) {
 	tool := NewShellTool(nil, nil, DefaultOutputLimits())
 
 	f, err := os.CreateTemp(t.TempDir(), "notadir")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f.Close()
 
 	args := mustMarshalShellArgs(ShellArgs{
@@ -362,9 +346,7 @@ func TestShellTool_WorkingDirIsFile(t *testing.T) {
 	})
 
 	output, execErr := tool.Execute(context.Background(), args)
-	if execErr != nil {
-		t.Fatalf("Execute returned error: %v", execErr)
-	}
+	must.NoErr(t, execErr, "Execute returned error")
 	if !strings.Contains(output.Content, "not a directory") {
 		t.Errorf("expected 'not a directory' error, got: %s", output.Content)
 	}
@@ -379,9 +361,7 @@ func TestShellTool_Timeout(t *testing.T) {
 		// (proving that a default timeout exists and allows short commands)
 		args := mustMarshalShellArgs(ShellArgs{Command: "echo ok"})
 		output, err := tool.Execute(context.Background(), args)
-		if err != nil {
-			t.Fatalf("Execute returned error: %v", err)
-		}
+		must.NoErr(t, err, "Execute returned error")
 		if !strings.Contains(output.Content, "ok") {
 			t.Errorf("expected 'ok' in output, got: %s", output.Content)
 		}
@@ -394,9 +374,7 @@ func TestShellTool_Timeout(t *testing.T) {
 			TimeoutSeconds: 60,
 		})
 		output, err := tool.Execute(context.Background(), args)
-		if err != nil {
-			t.Fatalf("Execute returned error: %v", err)
-		}
+		must.NoErr(t, err, "Execute returned error")
 		if !strings.Contains(output.Content, "ok") {
 			t.Errorf("expected 'ok' in output, got: %s", output.Content)
 		}
@@ -410,9 +388,7 @@ func TestShellTool_Timeout(t *testing.T) {
 			TimeoutSeconds: 5000,
 		})
 		output, err := tool.Execute(context.Background(), args)
-		if err != nil {
-			t.Fatalf("Execute returned error: %v", err)
-		}
+		must.NoErr(t, err, "Execute returned error")
 		if !strings.Contains(output.Content, "ok") {
 			t.Errorf("expected 'ok' in output, got: %s", output.Content)
 		}
@@ -430,9 +406,7 @@ func TestShellTool_Timeout(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		defer cancel()
 		output, err := tool.Execute(ctx, args)
-		if err != nil {
-			t.Fatalf("Execute returned error: %v", err)
-		}
+		must.NoErr(t, err, "Execute returned error")
 		if !strings.Contains(output.Content, "[Command timed out]") {
 			t.Errorf("expected '[Command timed out]' in output, got: %s", output.Content)
 		}
@@ -453,9 +427,7 @@ func TestShellTool_Timeout(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 		output, err := tool.Execute(ctx, args)
-		if err != nil {
-			t.Fatalf("Execute returned error: %v", err)
-		}
+		must.NoErr(t, err, "Execute returned error")
 		if !strings.Contains(output.Content, "[Command canceled]") {
 			t.Fatalf("expected cancellation marker in output, got: %s", output.Content)
 		}
@@ -471,9 +443,7 @@ func TestShellTool_Timeout(t *testing.T) {
 		tool := NewShellTool(nil, nil, DefaultOutputLimits())
 		args := mustMarshalShellArgs(ShellArgs{Command: "printf fail >&2; exit 7"})
 		output, err := tool.Execute(context.Background(), args)
-		if err != nil {
-			t.Fatalf("Execute returned error: %v", err)
-		}
+		must.NoErr(t, err, "Execute returned error")
 		if !strings.Contains(output.Content, "exit_code: 7") {
 			t.Fatalf("expected exit code in output, got: %s", output.Content)
 		}
@@ -490,9 +460,7 @@ func TestShellTool_Timeout(t *testing.T) {
 		missingDir := filepath.Join(t.TempDir(), "missing")
 		args := mustMarshalShellArgs(ShellArgs{Command: "echo nope", WorkingDir: missingDir})
 		output, err := tool.Execute(context.Background(), args)
-		if err != nil {
-			t.Fatalf("Execute returned error: %v", err)
-		}
+		must.NoErr(t, err, "Execute returned error")
 		if !output.IsError {
 			t.Error("expected output.IsError=true for invalid working directory")
 		}
@@ -502,9 +470,7 @@ func TestShellTool_Timeout(t *testing.T) {
 		tool := NewShellTool(nil, nil, DefaultOutputLimits())
 		args := mustMarshalShellArgs(ShellArgs{Command: "echo ok"})
 		output, err := tool.Execute(context.Background(), args)
-		if err != nil {
-			t.Fatalf("Execute returned error: %v", err)
-		}
+		must.NoErr(t, err, "Execute returned error")
 		if output.TimedOut {
 			t.Error("expected output.TimedOut=false for successful command")
 		}
@@ -527,9 +493,7 @@ func TestShellTool_OutputTruncation(t *testing.T) {
 	})
 
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 
 	text := output.Content
 	if !strings.Contains(text, "[Output truncated due to size limit]") {
@@ -544,9 +508,7 @@ func TestShellTool_ExecuteEnvArrayFormat(t *testing.T) {
 	args := json.RawMessage(`{"command":"echo $MY_VAR","env":[{"key":"MY_VAR","value":"hello_strict"}]}`)
 
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 
 	if !strings.Contains(output.Content, "hello_strict") {
 		t.Errorf("expected output to contain env var value from array format, got: %s", output.Content)
@@ -558,9 +520,7 @@ func TestEnvMap_EmptyKeyReturnsError(t *testing.T) {
 	// An array-form env entry with an empty key should produce a clear error.
 	args := json.RawMessage(`{"command":"echo hi","env":[{"key":"","value":"oops"}]}`)
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned unexpected Go error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned unexpected Go error")
 	if !strings.Contains(output.Content, "Error") {
 		t.Errorf("expected error message in output for empty env key, got: %s", output.Content)
 	}
@@ -581,9 +541,7 @@ func TestShellTool_TimeoutKillsGrandchildren(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	output, err := tool.Execute(ctx, args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 	if !output.TimedOut {
 		t.Error("expected output.TimedOut=true for grandchild-holding command")
 	}
@@ -594,9 +552,7 @@ func TestShellTool_TimeoutKillsGrandchildren(t *testing.T) {
 
 func TestExtractLeadingCd(t *testing.T) {
 	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	// Look up current user for tilde tests.
 	currentUser, _ := user.Current()
@@ -817,9 +773,7 @@ func TestShellTool_ExecuteCdPrefix(t *testing.T) {
 	})
 
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 
 	text := output.Content
 	if !strings.Contains(text, dir) {

@@ -18,24 +18,19 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	memorydb "github.com/term-llm/term-llm/internal/memory"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNativeLookupsAndTaxonomySanitizeCompleteSources(t *testing.T) {
 	ctx := context.Background()
 	store, err := memorydb.NewStore(memorydb.Config{Path: filepath.Join(t.TempDir(), "memory.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	for _, path := range []string{"fragments/notes/legacy.md", "fragments/credentials/excluded.md"} {
-		if err := store.CreateFragment(ctx, &memorydb.Fragment{Agent: "assistant", Path: path, Content: nativeSyntheticSecret + " needle"}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.CreateFragment(ctx, &memorydb.Fragment{Agent: "assistant", Path: path, Content: nativeSyntheticSecret + " needle"}))
 	}
 	policy, err := newMemoryProtection(config.MemoryConfig{ExcludePaths: []string{"fragments/credentials/**"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	get := &memoryGetFragmentTool{store: store, agent: "assistant", readBytes: 10, protection: policy}
 	search := &memorySearchFragmentsTool{store: store, agent: "assistant", readBytes: 10, protection: policy}
 	for _, tc := range []struct {
@@ -47,9 +42,7 @@ func TestNativeLookupsAndTaxonomySanitizeCompleteSources(t *testing.T) {
 		{&memoryListFragmentsTool{store: store, agent: "assistant", protection: policy}, json.RawMessage(`{}`)},
 	} {
 		out, err := tc.tool.Execute(ctx, tc.args)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if strings.Contains(out.Content, "sk-synth") || strings.Contains(out.Content, "credentials/") {
 			t.Fatal("clipped secret prefix or excluded path leaked")
 		}
@@ -71,9 +64,7 @@ func TestNativeInsightFieldsRejectBeforeAnyWriteOrCheckpoint(t *testing.T) {
 			opts.PromptMaxTokens = 12000
 			ctx := context.Background()
 			store, err := opts.OpenStore()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer store.Close()
 			candidate := memoryMineCandidate{Session: &session.Session{ID: "synthetic-insight"}, Agent: "assistant"}
 			messages := []session.Message{}
@@ -99,25 +90,17 @@ func TestNativeFreshenRejectsBeforeRecentAndOffsets(t *testing.T) {
 	provider := mockprovider.NewMockProvider("native").AddToolCall("edits", editRecentToolName, map[string]any{"edits": []any{addRecent("Active work", "api_key: "+nativeSyntheticSecret, 1)}})
 	opts, writer := nativeMineFixture(t, provider)
 	sess := &session.Session{ID: "freshen-fixture", Agent: "assistant", Status: session.StatusComplete, CreatedAt: time.Now().Add(-time.Hour)}
-	if err := writer.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
-	if err := writer.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("new activity"), -1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, writer.Create(ctx, sess))
+	must.NoErr(t, writer.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("new activity"), -1)))
 	file := filepath.Join(t.TempDir(), "recent.md")
-	if err := os.WriteFile(file, []byte("known good"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(file, []byte("known good"), 0600))
 	err := UpdateRecent(UpdateRecentOptions{Env: opts.Env, File: file, TargetTokens: 50, MaxInputChars: 5000, FragmentChars: 1000})
 	if err == nil || !strings.Contains(err.Error(), "secret:") || strings.Contains(err.Error(), nativeSyntheticSecret) {
 		t.Fatalf("unsafe freshen output accepted or leaked: %v", err)
 	}
 	data, _ := os.ReadFile(file)
 	store, err := opts.OpenStore()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	meta, _ := store.GetMeta(ctx, memoryUpdateRecentMetaKey("assistant"))
 	offset, _ := readUpdateRecentOffset(ctx, store, sess.ID)
@@ -148,21 +131,15 @@ func TestNativeAnchoredRulesApplyBeforeCompositionAndClipping(t *testing.T) {
 	source := "BEGIN_PRIVATE/" + strings.Repeat("X", 150) + "/END"
 	cfg := config.MemoryConfig{Secrets: config.MemorySecretsConfig{Patterns: []string{`^BEGIN_PRIVATE/[X]+/END$`}}}
 	p, err := newMemoryProtection(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if p.fragment("fragments/notes/test.md", source) == nil || p.check(source) == nil {
 		t.Fatal("field composition bypassed anchored detector")
 	}
 	store, err := memorydb.NewStore(memorydb.Config{Path: filepath.Join(t.TempDir(), "memory.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	var evidence recentEvidence
-	if err := evidence.addFragments(context.Background(), store, nil, []memorydb.Fragment{{Path: "fragments/notes/test.md", Content: source}}, 1<<20, p); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, evidence.addFragments(context.Background(), store, nil, []memorydb.Fragment{{Path: "fragments/notes/test.md", Content: source}}, 1<<20, p))
 	if strings.Contains(evidence.String(), "BEGIN_PRIVATE") || !strings.Contains(evidence.String(), "[redacted]") {
 		t.Fatal("promotion composed raw fields before sanitation")
 	}
@@ -185,9 +162,7 @@ func TestNativeInsightFeatureStillPersistsSafeRules(t *testing.T) {
 	opts.PromptMaxTokens = 12000
 	ctx := context.Background()
 	store, err := opts.OpenStore()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	candidate := memoryMineCandidate{Session: &session.Session{ID: "safe-insight"}, Agent: "assistant"}
 	source := &trackingMemoryMineStore{messages: map[string][]session.Message{candidate.Session.ID: {
@@ -207,9 +182,7 @@ func TestNativeInsightFeatureStillPersistsSafeRules(t *testing.T) {
 func TestNativeAdditiveRulesSeeOriginalOverlappingFields(t *testing.T) {
 	source := "private-id=example; password=example"
 	p, err := newMemoryProtection(config.MemoryConfig{Secrets: config.MemorySecretsConfig{Patterns: []string{regexp.QuoteMeta(source)}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := p.sanitize(source); strings.Contains(got, "private-id") || strings.Contains(got, "example") {
 		t.Fatal("built-in redaction hid context needed by configured detector")
 	}
@@ -234,9 +207,7 @@ func TestNativeInsightValidatesExactNormalizedFields(t *testing.T) {
 			cfg := &config.Config{Memory: config.MemoryConfig{Secrets: config.MemorySecretsConfig{Patterns: []string{`^private-local-[0-9]+$`}}}}
 			ctx := context.Background()
 			store, err := opts.OpenStore()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer store.Close()
 			candidate := memoryMineCandidate{Session: &session.Session{ID: "normalized-insight"}, Agent: "assistant"}
 			messages := []session.Message{}
@@ -271,38 +242,22 @@ func TestNativeRecentOwnersCheckRawModelTextBeforeTrimming(t *testing.T) {
 			ctx := context.Background()
 			dir := t.TempDir()
 			agent := filepath.Join(dir, "agent")
-			if err := os.MkdirAll(filepath.Join(agent, "memory"), 0700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(agent, "agent.yaml"), []byte("name: fixture\ndescription: fixture\n"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(filepath.Join(agent, "memory"), 0700))
+			must.NoErr(t, os.WriteFile(filepath.Join(agent, "agent.yaml"), []byte("name: fixture\ndescription: fixture\n"), 0600))
 			recent := filepath.Join(agent, "memory", "recent.md")
-			if err := os.WriteFile(recent, []byte("known good"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(recent, []byte("known good"), 0600))
 			store, err := opts.OpenStore()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer store.Close()
 			if freshen {
 				sess := &session.Session{ID: "raw-recent", Agent: "assistant", Status: session.StatusComplete}
-				if err := writer.Create(ctx, sess); err != nil {
-					t.Fatal(err)
-				}
-				if err := writer.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("new activity"), -1)); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, writer.Create(ctx, sess))
+				must.NoErr(t, writer.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("new activity"), -1)))
 				err = UpdateRecent(UpdateRecentOptions{Env: opts.Env, File: recent, TargetTokens: 50, MaxInputChars: 5000, FragmentChars: 1000})
 			} else {
-				if err := store.CreateFragment(ctx, &memorydb.Fragment{Agent: agent, Path: "fragments/notes/safe.md", Content: "safe fact"}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.CreateFragment(ctx, &memorydb.Fragment{Agent: agent, Path: "fragments/notes/safe.md", Content: "safe fact"}))
 				cfg, loadErr := opts.LoadConfig()
-				if loadErr != nil {
-					t.Fatal(loadErr)
-				}
+				must.NoErr(t, loadErr)
 				_, err = runMemoryPromoteFlow(ctx, testEnv("", ""), cfg, engine.NewEngine(provider, nil), store, memoryPromoteOptions{Agent: agent, RecentMaxBytes: 200})
 			}
 			if err == nil || !strings.Contains(err.Error(), "secret:pattern #1") {
@@ -320,35 +275,23 @@ func TestFableImageFailuresRetainBoundaryButDoNotDropLaterRows(t *testing.T) {
 	opts, _ := nativeMineFixture(t, mockprovider.NewMockProvider("image-retry"))
 	ctx := context.Background()
 	store, err := opts.OpenStore()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	// Temporary fixture trigger forces exactly one image write to fail. No live DB.
 	db, err := sql.Open("sqlite", opts.DBPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
-	if _, err := db.Exec(`CREATE TRIGGER fail_poison BEFORE INSERT ON memory_fragments WHEN NEW.path LIKE 'images/%poison%' BEGIN SELECT RAISE(FAIL,'synthetic image write failure'); END`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(`CREATE TRIGGER fail_poison BEFORE INSERT ON memory_fragments WHEN NEW.path LIKE 'images/%poison%' BEGIN SELECT RAISE(FAIL,'synthetic image write failure'); END`)))
 	for _, prompt := range []string{"poison", "later safe"} {
-		if err := store.RecordImage(ctx, &memorydb.ImageRecord{Agent: "assistant", Prompt: prompt, OutputPath: "/synthetic/image.png", Provider: "fixture"}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.RecordImage(ctx, &memorydb.ImageRecord{Agent: "assistant", Prompt: prompt, OutputPath: "/synthetic/image.png", Provider: "fixture"}))
 	}
-	if _, err := db.Exec(`UPDATE generated_images SET created_at = '2026-01-02 03:04:05'`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(`UPDATE generated_images SET created_at = '2026-01-02 03:04:05'`)))
 	count, err := opts.Env.mineGeneratedImages(ctx, store)
 	mark, _ := store.GetMeta(ctx, opts.Env.memoryImageMineMetaKey("assistant"))
 	if err == nil || count != 1 || mark != "" {
 		t.Fatal("failed timestamp group was crossed or later image starved")
 	}
-	if _, err := db.Exec(`DROP TRIGGER fail_poison`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(`DROP TRIGGER fail_poison`)))
 	count, err = opts.Env.mineGeneratedImages(ctx, store)
 	mark, _ = store.GetMeta(ctx, opts.Env.memoryImageMineMetaKey("assistant"))
 	if err != nil || count != 2 || mark == "" {
@@ -357,19 +300,13 @@ func TestFableImageFailuresRetainBoundaryButDoNotDropLaterRows(t *testing.T) {
 	// Include the exact timestamp boundary: a row created in that same second
 	// after a previous snapshot must not become permanently invisible.
 	boundary, err := time.Parse(time.RFC3339Nano, mark)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	images, err := store.ListImagesSince(ctx, "assistant", boundary)
 	if err != nil || len(images) != 2 {
 		t.Fatal("inclusive boundary replay lost tied image rows")
 	}
-	if err := store.RecordImage(ctx, &memorydb.ImageRecord{ID: "late-same-timestamp", Agent: "assistant", Prompt: "arrived after snapshot", OutputPath: "/synthetic/late.png", Provider: "fixture"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`UPDATE generated_images SET created_at = '2026-01-02 03:04:05' WHERE id='late-same-timestamp'`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.RecordImage(ctx, &memorydb.ImageRecord{ID: "late-same-timestamp", Agent: "assistant", Prompt: "arrived after snapshot", OutputPath: "/synthetic/late.png", Provider: "fixture"}))
+	must.NoErr(t, must.ErrOf(db.Exec(`UPDATE generated_images SET created_at = '2026-01-02 03:04:05' WHERE id='late-same-timestamp'`)))
 	count, err = opts.Env.mineGeneratedImages(ctx, store)
 	if err != nil || count != 3 {
 		t.Fatal("row arriving on checkpoint boundary was lost")
@@ -383,21 +320,13 @@ func TestFableImageFailureDoesNotPreventEmbeddingPhase(t *testing.T) {
 	opts.EmbedProvider = "invalid-owner-test-provider"
 	ctx := context.Background()
 	store, err := opts.OpenStore()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	db, err := sql.Open("sqlite", opts.DBPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
-	if _, err := db.Exec(`CREATE TRIGGER fail_images BEFORE INSERT ON memory_fragments WHEN NEW.path LIKE 'images/%' BEGIN SELECT RAISE(FAIL,'synthetic image failure'); END`); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.RecordImage(ctx, &memorydb.ImageRecord{Agent: "assistant", Prompt: "A safe image", OutputPath: "/synthetic/image.png", Provider: "fixture"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(`CREATE TRIGGER fail_images BEFORE INSERT ON memory_fragments WHEN NEW.path LIKE 'images/%' BEGIN SELECT RAISE(FAIL,'synthetic image failure'); END`)))
+	must.NoErr(t, store.RecordImage(ctx, &memorydb.ImageRecord{Agent: "assistant", Prompt: "A safe image", OutputPath: "/synthetic/image.png", Provider: "fixture"}))
 	err = Mine(opts)
 	if err == nil || !strings.Contains(err.Error(), "synthetic image failure") || !strings.Contains(err.Error(), "unknown embedding provider") {
 		t.Fatal("image failure prevented later independent phase or was hidden")

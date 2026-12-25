@@ -36,8 +36,6 @@ func ChatGPTHTTPClient() *http.Client { return chatGPTHTTPClient }
 
 func CachedChatGPTModelFacts() ([]ModelInfo, bool, error) { return cachedChatGPTModelFacts() }
 
-func ChatGPTModelServiceTier(model string) (string, string) { return chatGPTModelServiceTier(model) }
-
 func ChatGPTCachedModelInfo(model string) (ModelInfo, bool) { return chatGPTCachedModelInfo(model) }
 
 func ChatGPTContextModelID(provider, model string) string {
@@ -66,10 +64,6 @@ func OpenCodeGoCachedInputLimit(model string) int { return opencodeGoCachedInput
 
 func OpenCodeGoCachedReasoningEfforts(model string) []string {
 	return opencodeGoCachedReasoningEfforts(model)
-}
-
-func GetCachedOpenCodeGoModelsForScope(apiKey, baseURL string) []string {
-	return getCachedOpenCodeGoModelsForScope(apiKey, baseURL)
 }
 
 // CachedOpenCodeGoModelInfosForScope reads a resolved profile's catalog without

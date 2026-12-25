@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestChatRequiresApprovalResolverAfterConfigSessionAndSettings(t *testing.T) {
@@ -32,9 +33,7 @@ func TestChatRequiresApprovalResolverAfterConfigSessionAndSettings(t *testing.T)
 	}
 	r.opts.Changed.Resume = false
 	cycle := filepath.Join(t.TempDir(), "cycle.md")
-	if err := os.WriteFile(cycle, []byte("{{file:cycle.md}}"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(cycle, []byte("{{file:cycle.md}}"), 0600))
 	r.opts.SystemMessage = "{{file:" + cycle + "}}"
 	if err := Run(context.Background(), nil, r.opts, r.deps); err == nil || strings.Contains(err.Error(), "resolver") {
 		t.Fatalf("settings must win: %v", err)

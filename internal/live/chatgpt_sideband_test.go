@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func wsURL(t *testing.T, server *httptest.Server) string {
@@ -56,9 +58,7 @@ func TestSidebandDeliversParsedEvents(t *testing.T) {
 		BaseURL: wsURL(t, server), CallID: "rtc_1", SessionID: "sess_1",
 		Auth: func(context.Context, bool) (Auth, error) { return testAuth(), nil },
 	})
-	if err != nil {
-		t.Fatalf("dialSideband: %v", err)
-	}
+	must.NoErr(t, err, "dialSideband")
 	defer channel.Close()
 
 	first := receiveEvent(t, channel.Events())
@@ -132,9 +132,7 @@ func TestSidebandReconnectsAndDeliversPendingSend(t *testing.T) {
 			return testAuth(), nil
 		},
 	})
-	if err != nil {
-		t.Fatalf("dialSideband: %v", err)
-	}
+	must.NoErr(t, err, "dialSideband")
 	defer channel.Close()
 
 	select {
@@ -145,9 +143,7 @@ func TestSidebandReconnectsAndDeliversPendingSend(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := channel.Send(ctx, DelegationContextAppend("item_1", ChannelSpeakable, "done")); err != nil {
-		t.Fatalf("Send after reconnect: %v", err)
-	}
+	must.NoErr(t, channel.Send(ctx, DelegationContextAppend("item_1", ChannelSpeakable, "done")), "Send after reconnect")
 	select {
 	case <-delivered:
 	case <-time.After(5 * time.Second):
@@ -179,9 +175,7 @@ func TestSidebandStopsWhenCallIsGone(t *testing.T) {
 		InitialBackoff: 5 * time.Millisecond,
 		Auth:           func(context.Context, bool) (Auth, error) { return testAuth(), nil },
 	})
-	if err != nil {
-		t.Fatalf("dialSideband: %v", err)
-	}
+	must.NoErr(t, err, "dialSideband")
 	defer channel.Close()
 
 	for {

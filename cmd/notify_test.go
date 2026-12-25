@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNotifyCommandsRegistered(t *testing.T) {
@@ -28,9 +29,7 @@ func TestNotifyCommandsRegistered(t *testing.T) {
 					t.Fatalf("accepted args %v, want exactly one message", args)
 				}
 			}
-			if err := command.Args(command, []string{"build finished"}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, command.Args(command, []string{"build finished"}))
 		})
 	}
 	if !strings.Contains(notifyCmd.Long, "notify app") || !strings.Contains(notifyCmd.Long, "browser-only") {
@@ -41,15 +40,9 @@ func TestNotifyCommandsRegistered(t *testing.T) {
 func TestNotifyPushCommandsReturnConfigErrors(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	path, err := config.GetConfigPath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte("serve: [invalid yaml"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	must.NoErr(t, os.WriteFile(path, []byte("serve: [invalid yaml"), 0o600))
 	for _, command := range []*cobra.Command{notifyAppCmd, notifyWebCmd} {
 		t.Run(command.Name(), func(t *testing.T) {
 			// Execute a fresh Cobra shell with the real binding, without running
@@ -91,9 +84,7 @@ func TestNotifyMessageErrors(t *testing.T) {
 				}
 			}
 			for _, message := range []string{"build finished", "app"} {
-				if err := command.Args(command, []string{message}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, command.Args(command, []string{message}))
 			}
 		})
 	}
@@ -138,9 +129,7 @@ func TestNotifyCompletionProtocol(t *testing.T) {
 				root.SetOut(&output)
 				root.SetErr(io.Discard)
 				root.SetArgs(append([]string{request}, tc.args...))
-				if err := root.Execute(); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, root.Execute())
 				lines := strings.Split(strings.TrimSpace(output.String()), "\n")
 				if got := lines[len(lines)-1]; got != fmt.Sprintf(":%d", cobra.ShellCompDirectiveNoFileComp) {
 					t.Fatalf("directive = %q; output = %q", got, output.String())

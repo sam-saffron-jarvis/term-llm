@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sync/atomic"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 var canonicalTestSerial atomic.Uint64
@@ -19,9 +21,7 @@ func TestConflictingCanonicalRootsFailAtomically(t *testing.T) {
 	if _, ok := Lookup(root); ok {
 		t.Fatal("failed registration partially published")
 	}
-	if err := Register([]Binding{{Root: root, Kind: "chatgpt", Token: "first"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Register([]Binding{{Root: root, Kind: "chatgpt", Token: "first"}}))
 	if _, ok := Lookup(equivalent + "responses"); !ok {
 		t.Fatal("equivalent authority lost delegation")
 	}
@@ -32,9 +32,7 @@ func TestConflictingCanonicalRootsFailAtomically(t *testing.T) {
 
 func TestLiveRootCannotSilentlyBorrowAnotherCallerToken(t *testing.T) {
 	root := "https://principal-snapshot.example.test/ollama"
-	if err := Register([]Binding{{Root: root, Token: "original-caller"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Register([]Binding{{Root: root, Token: "original-caller"}}))
 	err := Register([]Binding{{Root: root + "-new", Token: "another-caller"}, {Root: root, Token: "another-caller"}})
 	if err == nil {
 		t.Fatal("a live CLI/public-model/Ollama binding silently changed principals")
@@ -49,9 +47,7 @@ func TestLiveRootCannotSilentlyBorrowAnotherCallerToken(t *testing.T) {
 
 func TestCanonicalRootMatchesSameRoot(t *testing.T) {
 	left, err := CanonicalRoot("https://Proxy.Example.test:443/claude-bin/")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	right, err := CanonicalRoot("https://proxy.example.test/claude-bin")
 	if err != nil || left != right {
 		t.Fatalf("canonical roots %q and %q differ: %v", left, right, err)

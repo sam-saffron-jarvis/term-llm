@@ -10,19 +10,15 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/pairing"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestAuthorStampProjectionAndFilter(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.Open(t, ":memory:")
 	s := &serveServer{store: store, cfg: serveServerConfig{identityHeader: "Remote-User", identityNameHeader: "Remote-Name"}}
 	sess := &session.Session{ID: "attribution", Provider: "mock", Model: "mock"}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess))
 	req := httptest.NewRequest(http.MethodGet, "/v1/sessions?created_by=me", nil)
 	req.Header.Set("Remote-User", "alice")
 	req.Header.Set("Remote-Name", "Alice Renamed")
@@ -35,9 +31,7 @@ func TestAuthorStampProjectionAndFilter(t *testing.T) {
 			t.Fatalf("stamping=%+v", msgs)
 		}
 		for _, m := range msgs[2:] {
-			if err := store.AddMessage(r.Context(), sess.ID, session.NewMessage(sess.ID, m, -1)); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.AddMessage(r.Context(), sess.ID, session.NewMessage(sess.ID, m, -1)))
 		}
 		id, valid := requestCreatedBy(w, r)
 		if !valid || id != "alice" {
@@ -72,9 +66,7 @@ func TestAuthorStampProjectionAndFilter(t *testing.T) {
 	if authors["alice"].Name != "Alice Renamed" {
 		t.Fatal("device overwrote directory")
 	}
-	if err := store.ResetMessages(context.Background(), sess.ID, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.ResetMessages(context.Background(), sess.ID, nil))
 	s.enrichSessionAuthors(context.Background(), entries)
 	if entries[0].ParticipantCount == nil || *entries[0].ParticipantCount != 0 || len(entries[0].Participants) != 0 {
 		t.Fatalf("empty participants must be explicit: %+v", entries[0])

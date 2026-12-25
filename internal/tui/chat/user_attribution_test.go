@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -23,9 +24,7 @@ func TestChatUserSwitchPersistsMultipleAuthorsWithoutProviderLeak(t *testing.T) 
 	manager := NewMainRunManager(context.Background())
 	defer manager.Close(time.Second)
 	m.SetMainRunManager(manager)
-	if err := m.SetUser("  canary nick kroll  "); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, m.SetUser("  canary nick kroll  "))
 	for i, prompt := range []string{"first question", "second question", "anonymous question"} {
 		if i == 1 {
 			_, _ = m.ExecuteCommand("/user canary second user")
@@ -47,14 +46,10 @@ func TestChatUserSwitchPersistsMultipleAuthorsWithoutProviderLeak(t *testing.T) 
 		// Deliver completion and reload the durable transcript, as a visible model
 		// attaching after a completed background run does. No provider sleeps/UI loop.
 		_, _ = m.Update(streamEventMsg{event: ui.DoneEvent(0), generation: m.streamGeneration})
-		if err := m.reloadMessagesFromStore(context.Background()); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, m.reloadMessagesFromStore(context.Background()))
 	}
 	rows, err := store.GetMessages(context.Background(), m.SessionID(), 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var authors []string
 	for _, row := range rows {
 		if row.Role == core.RoleUser {
@@ -82,9 +77,7 @@ func TestChatUserSwitchPersistsMultipleAuthorsWithoutProviderLeak(t *testing.T) 
 	}
 	for _, request := range provider.RecordedRequests() {
 		data, err := json.Marshal(request)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if strings.Contains(string(data), "canary ") {
 			t.Fatalf("user leaked into provider request: %s", data)
 		}
@@ -156,17 +149,11 @@ func TestChatUserSurvivesReload(t *testing.T) {
 	reply := make(chan ReloadInspection, 1)
 	m.inspectReload(ReloadInspectMsg{Context: context.Background(), Reply: reply})
 	snapshot := <-reply
-	if snapshot.Err != nil {
-		t.Fatal(snapshot.Err)
-	}
+	must.NoErr(t, snapshot.Err)
 	data, err := json.Marshal(snapshot.State)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var state ReloadState
-	if err := json.Unmarshal(data, &state); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(data, &state))
 	restored := newTestChatModel(false)
 	restored.RestoreReloadState(state)
 	if restored.user.Name() != "nick kroll" {
@@ -176,15 +163,11 @@ func TestChatUserSurvivesReload(t *testing.T) {
 
 func TestChatUserResumeLeavesEarlierTurnsUnattributed(t *testing.T) {
 	m, store := newTurnLeaseTestModel(t)
-	if err := m.SetUser("later user"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, m.SetUser("later user"))
 	_, _ = m.sendMessage("new question")
 	defer m.releaseTurnLease(m.pendingTurnLease.Load(), session.ResponseRunCancelled)
 	rows, err := store.GetMessages(context.Background(), m.SessionID(), 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var authors []string
 	for _, row := range rows {
 		if row.Role == core.RoleUser {

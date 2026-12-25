@@ -22,6 +22,8 @@ import (
 	"github.com/term-llm/term-llm/internal/live"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 // liveTestHarness wires a serve server to in-process fakes for the provider's
@@ -40,9 +42,7 @@ func writeTestChatGPTCredentials(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	if err := os.MkdirAll(filepath.Join(dir, "term-llm"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(dir, "term-llm"), 0o755))
 	creds := credentials.ChatGPTCredentials{
 		AccessToken:  "token-live",
 		RefreshToken: "refresh-live",
@@ -50,12 +50,8 @@ func writeTestChatGPTCredentials(t *testing.T) {
 		AccountID:    "acct-live",
 	}
 	payload, err := json.Marshal(creds)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "term-llm", "chatgpt_oauth.json"), payload, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "term-llm", "chatgpt_oauth.json"), payload, 0o600))
 }
 
 func newLiveTestHarness(t *testing.T, responses ...string) *liveTestHarness {
@@ -124,10 +120,7 @@ const browserOffer = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nm=audio 9 UDP/TL
 func (h *liveTestHarness) startLive(t *testing.T, sessionID string) (int, map[string]any) {
 	t.Helper()
 	body := fmt.Sprintf(`{"sdp":"v=0\r\na=offer\r\n","session_id":%q}`, sessionID)
-	request := httptest.NewRequest(http.MethodPost, "/v1/live/sessions", strings.NewReader(body))
-	request.Header.Set("Content-Type", "application/json")
-	recorder := httptest.NewRecorder()
-	h.server.handleLiveSessions(recorder, request)
+	recorder := webtest.Serve(h.server.handleLiveSessions, webtest.JSON(http.MethodPost, "/v1/live/sessions", body))
 	var decoded map[string]any
 	if recorder.Body.Len() > 0 {
 		_ = json.Unmarshal(recorder.Body.Bytes(), &decoded)
@@ -187,9 +180,7 @@ func TestLiveStartCreatesProviderCallAndReturnsAnswer(t *testing.T) {
 			Model string `json:"model"`
 		} `json:"session"`
 	}
-	if err := json.Unmarshal(<-harness.callBodies, &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(<-harness.callBodies, &payload))
 	if payload.Session.Model != "gpt-live-test" {
 		t.Fatalf("model = %q", payload.Session.Model)
 	}
@@ -206,23 +197,14 @@ func TestLiveForwardsTheBrowserOfferAndAnswerVerbatim(t *testing.T) {
 	harness := newLiveTestHarness(t)
 
 	payload, err := json.Marshal(map[string]string{"sdp": browserOffer, "session_id": "sess_sdp"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := httptest.NewRequest(http.MethodPost, "/v1/live/sessions", strings.NewReader(string(payload)))
-	request.Header.Set("Content-Type", "application/json")
-	recorder := httptest.NewRecorder()
-	harness.server.handleLiveSessions(recorder, request)
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
-	}
+	must.NoErr(t, err)
+	recorder := webtest.Serve(harness.server.handleLiveSessions, webtest.JSON(http.MethodPost, "/v1/live/sessions", string(payload)))
+	webtest.Status(t, recorder, http.StatusOK)
 
 	var sent struct {
 		SDP string `json:"sdp"`
 	}
-	if err := json.Unmarshal(<-harness.callBodies, &sent); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(<-harness.callBodies, &sent))
 	// SDP is whitespace-significant. Trimming the trailing CRLF makes the
 	// provider reject the offer with "failed to unmarshal SDP: EOF".
 	if sent.SDP != browserOffer {
@@ -230,9 +212,7 @@ func TestLiveForwardsTheBrowserOfferAndAnswerVerbatim(t *testing.T) {
 	}
 
 	var answered map[string]any
-	if err := json.Unmarshal(recorder.Body.Bytes(), &answered); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(recorder.Body.Bytes(), &answered))
 	if answered["sdp"] != "v=0\r\na=answer\r\n" {
 		t.Fatalf("answer returned to the browser = %q", answered["sdp"])
 	}
@@ -246,13 +226,9 @@ func TestLiveDelegationRunsAgentTurnAndSpeaksTheAnswer(t *testing.T) {
 		t.Fatalf("status = %d, body = %v", status, body)
 	}
 	conn := <-harness.conns
-	if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"turn.done","turn":{"role":"user","transcript":"list the go files"}}`)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"turn.done","turn":{"role":"user","transcript":"list the go files"}}`)))
 	delegation := `{"type":"delegation.created","item":{"id":"item_1","type":"delegation","target":"client","content":[{"type":"input_text","text":"list the go files"}]}}`
-	if err := conn.WriteMessage(websocket.TextMessage, []byte(delegation)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, conn.WriteMessage(websocket.TextMessage, []byte(delegation)))
 
 	message := harness.waitForInbound(t, "the spoken answer", func(message string) bool {
 		return strings.Contains(message, "delegation.context.append") && strings.Contains(message, "three Go files")
@@ -307,9 +283,7 @@ func TestLiveStreamsTranscriptEventsToTheBrowser(t *testing.T) {
 	}
 	liveID := fmt.Sprint(body["live_id"])
 	conn := <-harness.conns
-	if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"turn.done","turn":{"role":"assistant","transcript":"hello there"}}`)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"turn.done","turn":{"role":"assistant","transcript":"hello there"}}`)))
 
 	record, ok := harness.server.lookupLiveSession(liveID)
 	if !ok {
@@ -322,14 +296,10 @@ func TestLiveStreamsTranscriptEventsToTheBrowser(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, stream.URL+"/v1/live/sessions/"+liveID+"/events", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	request.Header.Set("Accept", "text/event-stream")
 	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer response.Body.Close()
 	if got := response.Header.Get("Content-Type"); !strings.Contains(got, "text/event-stream") {
 		t.Fatalf("content type = %q", got)
@@ -375,8 +345,7 @@ func TestLiveStopSendsSessionCloseAndIsIdempotent(t *testing.T) {
 
 	for attempt := 0; attempt < 2; attempt++ {
 		request := httptest.NewRequest(http.MethodDelete, "/v1/live/sessions/"+liveID, nil)
-		recorder := httptest.NewRecorder()
-		harness.server.handleLiveSessionByID(recorder, request)
+		recorder := webtest.Serve(harness.server.handleLiveSessionByID, request)
 		if recorder.Code != http.StatusOK {
 			t.Fatalf("delete attempt %d status = %d", attempt, recorder.Code)
 		}
@@ -484,15 +453,10 @@ func newStubLiveHarness(t *testing.T) (*serveServer, *stubLiveSession) {
 func TestLiveSignalRouteRemoved(t *testing.T) {
 	srv, _ := newStubLiveHarness(t)
 	record := newLiveSession("test-call", "test-session")
-	if err := srv.registerLiveSession(record); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.registerLiveSession(record))
 	request := httptest.NewRequest(http.MethodPost, "/v1/live/sessions/test-call/signal", strings.NewReader(`{"type":"session.started"}`))
-	response := httptest.NewRecorder()
-	srv.handleLiveSessionByID(response, request)
-	if response.Code != http.StatusNotFound {
-		t.Fatalf("removed signal route status = %d", response.Code)
-	}
+	response := webtest.Serve(srv.handleLiveSessionByID, request)
+	webtest.Status(t, response, http.StatusNotFound, "removed signal route")
 }
 
 func waitForLiveEvent(t *testing.T, record *liveSession, eventType string) {
@@ -575,15 +539,10 @@ func TestLiveDiagnosticsEndpointIsDebugGatedAndStructured(t *testing.T) {
 	t.Run("disabled", func(t *testing.T) {
 		srv := newTestServeServer()
 		record := newLiveSession("live_diag_off", "session")
-		if err := srv.registerLiveSession(record); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, srv.registerLiveSession(record))
 		request := httptest.NewRequest(http.MethodPost, "/v1/live/sessions/live_diag_off/diagnostics", strings.NewReader(report))
-		response := httptest.NewRecorder()
-		srv.handleLiveSessionByID(response, request)
-		if response.Code != http.StatusNotFound {
-			t.Fatalf("disabled status=%d body=%s", response.Code, response.Body.String())
-		}
+		response := webtest.Serve(srv.handleLiveSessionByID, request)
+		webtest.Status(t, response, http.StatusNotFound, "disabled")
 		if record.diagnosticReports != 0 {
 			t.Fatalf("disabled endpoint processed %d reports", record.diagnosticReports)
 		}
@@ -593,29 +552,22 @@ func TestLiveDiagnosticsEndpointIsDebugGatedAndStructured(t *testing.T) {
 		srv := newTestServeServer()
 		srv.cfg.debug = true
 		record := newLiveSession("live_diag_on", "session")
-		if err := srv.registerLiveSession(record); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, srv.registerLiveSession(record))
 		request := httptest.NewRequest(http.MethodPost, "/v1/live/sessions/live_diag_on/diagnostics", strings.NewReader(report))
-		response := httptest.NewRecorder()
-		srv.handleLiveSessionByID(response, request)
+		response := webtest.Serve(srv.handleLiveSessionByID, request)
 		if response.Code != http.StatusNoContent || record.diagnosticReports != 1 {
 			t.Fatalf("enabled status=%d reports=%d body=%s", response.Code, record.diagnosticReports, response.Body.String())
 		}
 		request = httptest.NewRequest(http.MethodPost, "/v1/live/sessions/live_diag_on/diagnostics", strings.NewReader(report))
-		response = httptest.NewRecorder()
-		srv.handleLiveSessionByID(response, request)
+		response = webtest.Serve(srv.handleLiveSessionByID, request)
 		if response.Code != http.StatusNoContent || record.diagnosticReports != 1 {
 			t.Fatalf("rate limit status=%d reports=%d", response.Code, record.diagnosticReports)
 		}
 
 		bad := strings.TrimSuffix(report, "}") + `,"message":"arbitrary browser log https://secret.example/token"}`
 		request = httptest.NewRequest(http.MethodPost, "/v1/live/sessions/live_diag_on/diagnostics", strings.NewReader(bad))
-		response = httptest.NewRecorder()
-		srv.handleLiveSessionByID(response, request)
-		if response.Code != http.StatusBadRequest {
-			t.Fatalf("arbitrary string status=%d body=%s", response.Code, response.Body.String())
-		}
+		response = webtest.Serve(srv.handleLiveSessionByID, request)
+		webtest.Status(t, response, http.StatusBadRequest, "arbitrary string")
 	})
 }
 
@@ -633,17 +585,11 @@ func TestLiveGeminiStartReturnsPCMTransportWithoutSDP(t *testing.T) {
 	}
 	t.Cleanup(func() { srv.closeLiveSessions(context.Background()) })
 
-	request := httptest.NewRequest(http.MethodPost, "/v1/live/sessions", strings.NewReader(`{"session_id":"gemini-chat","audio_transport":"http_pcm"}`))
-	request.Header.Set("Content-Type", "application/json")
-	response := httptest.NewRecorder()
-	srv.handleLiveSessions(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
-	}
+	request := webtest.JSON(http.MethodPost, "/v1/live/sessions", `{"session_id":"gemini-chat","audio_transport":"http_pcm"}`)
+	response := webtest.Serve(srv.handleLiveSessions, request)
+	webtest.Status(t, response, http.StatusOK)
 	var body map[string]any
-	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(response.Body.Bytes(), &body))
 	if body["transport"] != "http_pcm" || body["sdp"] != "" || strings.TrimSpace(fmt.Sprint(body["audio_capability"])) == "" || body["audio_url"] != nil || body["diagnostics"] != true {
 		t.Fatalf("start response = %v", body)
 	}
@@ -718,24 +664,18 @@ func TestLiveHTTPAudioOutputRequiresHeaderCapabilityAndDeadlinesFailedWrites(t *
 	srv.cfg.ui = true
 	srv.shutdownCh = make(chan struct{})
 	record := newLiveSession("live_http_capability", "chat_http_capability")
-	if err := srv.registerLiveSession(record); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.registerLiveSession(record))
 	if !srv.startLiveController(record, pcm) {
 		t.Fatal("controller did not start")
 	}
 	t.Cleanup(func() { srv.closeLiveSessions(context.Background()) })
 
 	token, err := record.issueAudioToken(time.Now(), time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	queryRequest := httptest.NewRequest(http.MethodGet, "/v1/live/sessions/"+record.id+"/audio/output?token="+token, nil)
 	queryResponse := httptest.NewRecorder()
 	srv.handleLiveSessionAudioOutput(queryResponse, queryRequest, record.id)
-	if queryResponse.Code != http.StatusUnauthorized {
-		t.Fatalf("query capability status=%d body=%s", queryResponse.Code, queryResponse.Body.String())
-	}
+	webtest.Status(t, queryResponse, http.StatusUnauthorized, "query capability")
 	record.mu.Lock()
 	attachedAfterQuery := record.audioAttached
 	record.mu.Unlock()
@@ -774,18 +714,14 @@ func TestLiveHTTPAudioOutputInitialFlushDeadlineFailureDisconnects(t *testing.T)
 	srv.cfg.ui = true
 	srv.shutdownCh = make(chan struct{})
 	record := newLiveSession("live_http_flush", "chat_http_flush")
-	if err := srv.registerLiveSession(record); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.registerLiveSession(record))
 	if !srv.startLiveController(record, pcm) {
 		t.Fatal("controller did not start")
 	}
 	t.Cleanup(func() { srv.closeLiveSessions(context.Background()) })
 
 	token, err := record.issueAudioToken(time.Now(), time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	request := httptest.NewRequest(http.MethodGet, "/v1/live/sessions/"+record.id+"/audio/output", nil)
 	request.Header.Set("X-Term-LLM-Live-Audio-Capability", token)
 	writer := &deadlineFailingLiveResponseWriter{flushErr: context.DeadlineExceeded}
@@ -813,16 +749,12 @@ func TestLiveAudioWebSocketRequiresAuthOriginOneUseTokenAndBridgesPCM(t *testing
 	srv.shutdownCh = make(chan struct{})
 	srv.cfgRef = &config.Config{Live: config.LiveConfig{Enabled: true, Provider: config.LiveProviderGemini}}
 	record := newLiveSession("live_pcm", "chat_pcm")
-	if err := srv.registerLiveSession(record); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.registerLiveSession(record))
 	if !srv.startLiveController(record, pcm) {
 		t.Fatal("controller did not start")
 	}
 	token, err := record.issueAudioToken(time.Now(), time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ts := httptest.NewServer(srv.httpHandler())
 	defer ts.Close()
 	t.Cleanup(func() { srv.closeLiveSessions(context.Background()) })
@@ -847,9 +779,7 @@ func TestLiveAudioWebSocketRequiresAuthOriginOneUseTokenAndBridgesPCM(t *testing
 	}
 	defer conn.Close()
 	// Valid microphone frames must reach the provider on the same socket.
-	if err := conn.WriteMessage(websocket.BinaryMessage, []byte{1, 0}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, conn.WriteMessage(websocket.BinaryMessage, []byte{1, 0}))
 	select {
 	case got := <-pcm.received:
 		if string(got) != string([]byte{1, 0}) {
@@ -858,9 +788,7 @@ func TestLiveAudioWebSocketRequiresAuthOriginOneUseTokenAndBridgesPCM(t *testing
 	case <-time.After(2 * time.Second):
 		t.Fatal("complete browser PCM sample was not forwarded")
 	}
-	if err := conn.WriteMessage(websocket.BinaryMessage, []byte{2, 0, 3, 0}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, conn.WriteMessage(websocket.BinaryMessage, []byte{2, 0, 3, 0}))
 	select {
 	case got := <-pcm.received:
 		if string(got) != string([]byte{2, 0, 3, 0}) {
@@ -911,16 +839,12 @@ func TestLiveAudioWebSocketUpgradeFailureStopsClaimedSession(t *testing.T) {
 	srv.shutdownCh = make(chan struct{})
 	srv.cfgRef = &config.Config{Live: config.LiveConfig{Enabled: true, Provider: config.LiveProviderGemini}}
 	record := newLiveSession("live_upgrade_failure", "chat_upgrade_failure")
-	if err := srv.registerLiveSession(record); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.registerLiveSession(record))
 	if !srv.startLiveController(record, pcm) {
 		t.Fatal("controller did not start")
 	}
 	token, err := record.issueAudioToken(time.Now(), time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { srv.closeLiveSessions(context.Background()) })
 
 	request := httptest.NewRequest(http.MethodGet, "/v1/live/sessions/live_upgrade_failure/audio?token="+token, nil)
@@ -948,16 +872,12 @@ func TestLiveAudioWebSocketRejectsCrossOriginAndExpiredCapability(t *testing.T) 
 	srv.shutdownCh = make(chan struct{})
 	srv.cfgRef = &config.Config{Live: config.LiveConfig{Enabled: true, Provider: config.LiveProviderGemini}}
 	record := newLiveSession("live_origin", "chat_origin")
-	if err := srv.registerLiveSession(record); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.registerLiveSession(record))
 	if !srv.startLiveController(record, pcm) {
 		t.Fatal("controller did not start")
 	}
 	token, err := record.issueAudioToken(time.Now(), time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ts := httptest.NewServer(srv.httpHandler())
 	defer ts.Close()
 	t.Cleanup(func() { srv.closeLiveSessions(context.Background()) })
@@ -977,9 +897,7 @@ func TestLiveAudioWebSocketRejectsCrossOriginAndExpiredCapability(t *testing.T) 
 	expired := newLiveSession("expired", "chat")
 	expired.pcmSession = pcm
 	expiredToken, err := expired.issueAudioToken(time.Now().Add(-time.Minute), time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, ok := expired.claimAudio(expiredToken, time.Now()); ok {
 		t.Fatal("expired audio capability was accepted")
 	}
@@ -1008,8 +926,7 @@ func TestLiveStartupAfterTeardownClosesProviderWithoutStartingController(t *test
 			defer release.Do(func() { close(provider.release) })
 			srv.liveProviderFactory = func(config.LiveConfig) (live.Provider, error) { return provider, nil }
 			payload, _ := json.Marshal(map[string]string{"session_id": "starting-call", "sdp": browserOffer})
-			req := httptest.NewRequest(http.MethodPost, "/v1/live/sessions", strings.NewReader(string(payload)))
-			req.Header.Set("Content-Type", "application/json")
+			req := webtest.JSON(http.MethodPost, "/v1/live/sessions", string(payload))
 			rr := httptest.NewRecorder()
 			done := make(chan struct{})
 			go func() { defer close(done); srv.handleLiveSessions(rr, req) }()
@@ -1032,9 +949,7 @@ func TestLiveStartupAfterTeardownClosesProviderWithoutStartingController(t *test
 			} else {
 				srv.stopLiveSession(ctx, record.id, "user")
 				replacement = newLiveSession("replacement", record.boundSession())
-				if err := srv.registerLiveSession(replacement); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, srv.registerLiveSession(replacement))
 			}
 			release.Do(func() { close(provider.release) })
 			select {
@@ -1042,9 +957,7 @@ func TestLiveStartupAfterTeardownClosesProviderWithoutStartingController(t *test
 			case <-ctx.Done():
 				t.Fatal("startup did not finish")
 			}
-			if rr.Code != http.StatusConflict {
-				t.Fatalf("status = %d, body = %s", rr.Code, rr.Body.String())
-			}
+			webtest.Status(t, rr, http.StatusConflict)
 			select {
 			case <-providerSession.closed:
 			default:
@@ -1069,9 +982,7 @@ func TestLiveControllerStartAndStopAreSerialized(t *testing.T) {
 	for range 30 {
 		srv, providerSession := newStubLiveHarness(t)
 		record := newLiveSession("race", "start-stop")
-		if err := srv.registerLiveSession(record); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, srv.registerLiveSession(record))
 		gate := make(chan struct{})
 		started := make(chan bool, 1)
 		stopped := make(chan struct{})
@@ -1081,9 +992,7 @@ func TestLiveControllerStartAndStopAreSerialized(t *testing.T) {
 		select {
 		case ok := <-started:
 			if !ok {
-				if err := providerSession.Close(context.Background()); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, providerSession.Close(context.Background()))
 			}
 		case <-time.After(2 * time.Second):
 			t.Fatal("startup deadlocked")

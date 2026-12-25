@@ -11,23 +11,20 @@ import (
 	"github.com/term-llm/term-llm/internal/agents"
 	"github.com/term-llm/term-llm/internal/app/serve/agentcatalog"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func writeAgentCatalogTestAgent(t *testing.T, dir, name, yaml string) {
 	t.Helper()
 	agentDir := filepath.Join(dir, name)
-	if err := os.MkdirAll(agentDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(yaml), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(agentDir, 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(yaml), 0o644))
 }
 
 func agentCatalogRequest(t *testing.T, srv *serveServer, method string) (*httptest.ResponseRecorder, agentcatalog.Response) {
 	t.Helper()
-	rr := httptest.NewRecorder()
-	srv.handleAgentCatalog(rr, httptest.NewRequest(method, "/v1/agents", nil))
+	rr := webtest.Serve(srv.handleAgentCatalog, httptest.NewRequest(method, "/v1/agents", nil))
 	var payload agentcatalog.Response
 	if rr.Code == http.StatusOK {
 		if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
@@ -43,21 +40,21 @@ func TestAgentCatalogListsUserAndBuiltinAgents(t *testing.T) {
 	t.Setenv("HOME", filepath.Join(root, "home"))
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	userDir := filepath.Join(configHome, "term-llm", "agents")
-	writeAgentCatalogTestAgent(t, userDir, "mine", "name: mine\ndescription: My agent\nprovider: anthropic\nmodel: claude-x\n")
-
-	builtins := agents.GetBuiltinAgentNames()
+	reg, err := agents.NewRegistry(agents.RegistryConfig{UseBuiltin: true})
+	must.NoErr(t, err, "NewRegistry")
+	builtins, err := reg.ListNames()
+	must.NoErr(t, err, "ListNames")
 	if len(builtins) == 0 {
 		t.Fatal("expected built-in agents")
 	}
+	writeAgentCatalogTestAgent(t, userDir, "mine", "name: mine\ndescription: My agent\nprovider: anthropic\nmodel: claude-x\n")
 	// A user agent with a built-in's name shadows it, as in `term-llm agents`.
 	shadowed := builtins[0]
 	writeAgentCatalogTestAgent(t, userDir, shadowed, "name: "+shadowed+"\ndescription: Override\n")
 
 	srv := &serveServer{cfgRef: &config.Config{Agents: config.AgentsConfig{UseBuiltin: true}}}
 	rr, payload := agentCatalogRequest(t, srv, http.MethodGet)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	byName := map[string]agentcatalog.Entry{}
 	for _, entry := range payload.Agents {
 		if _, dup := byName[entry.Name]; dup {
@@ -89,9 +86,7 @@ func TestAgentCatalogHonorsDisabledBuiltins(t *testing.T) {
 
 	srv := &serveServer{cfgRef: &config.Config{Agents: config.AgentsConfig{UseBuiltin: false}}}
 	rr, payload := agentCatalogRequest(t, srv, http.MethodGet)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	// An empty list, not null, so the UI can render "No agents" without guards.
 	if payload.Agents == nil || len(payload.Agents) != 0 {
 		t.Fatalf("agents = %#v body=%s, want empty list", payload.Agents, rr.Body.String())
@@ -104,8 +99,7 @@ func TestAgentCatalogChoicesOnly(t *testing.T) {
 	writeAgentCatalogTestAgent(t, filepath.Join(home, "term-llm", "agents"), "ada", "name: ada\n")
 	srv := &serveServer{cfgRef: &config.Config{}, cfg: serveServerConfig{ui: true}}
 	srv.installAgentChoices([]string{"ada"})
-	rr := httptest.NewRecorder()
-	srv.handleAgentCatalog(rr, httptest.NewRequest(http.MethodGet, "/v1/agents?view=choices", nil))
+	rr := webtest.Serve(srv.handleAgentCatalog, httptest.NewRequest(http.MethodGet, "/v1/agents?view=choices", nil))
 	var choices agentcatalog.Response
 	if err := json.Unmarshal(rr.Body.Bytes(), &choices); err != nil || choices.Agents == nil || len(choices.Agents) != 0 || choices.Selectable == nil || len(*choices.Selectable) != 1 || (*choices.Selectable)[0] != "ada" {
 		t.Fatalf("expected picker snapshot without agent summaries: %s, %v", rr.Body.String(), err)
@@ -141,11 +135,8 @@ func TestAgentFilesRequireOwnerWebUI(t *testing.T) {
 				srv := &serveServer{cfg: serveServerConfig{ui: tc.ui, basePath: "/chat"}}
 				r := linkedPolicyRequest(http.MethodPost, path, body, policyTestPrincipal("phone"))
 				r.Header.Set("Content-Type", "application/json")
-				w := httptest.NewRecorder()
-				srv.httpHandler().ServeHTTP(w, r)
-				if w.Code != tc.want {
-					t.Fatalf("status %d, want %d: %s", w.Code, tc.want, w.Body.String())
-				}
+				w := webtest.Serve(srv.httpHandler().ServeHTTP, r)
+				webtest.Status(t, w, tc.want)
 			})
 		}
 	}

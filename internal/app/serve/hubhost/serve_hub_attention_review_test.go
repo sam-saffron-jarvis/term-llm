@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/hub"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func hubAttentionReviewTransport(slowPage time.Duration) hubJSONDeadlineTransport {
@@ -58,9 +59,7 @@ func TestHubAttentionLateRoundDeadlineIsNotNodeFailure(t *testing.T) {
 				// only 1.1s when admitted late in the shared eight-second round.
 				failures := s.collectAttention(t.Context())
 				_, syncs, err := s.attentionStore.List(t.Context())
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				// Independent negative control exercises the identical three-page transport
 				// with a full budget, without refreshing the main scheduler/projection.
 				control := newHubServer(nil, nil)
@@ -68,9 +67,7 @@ func TestHubAttentionLateRoundDeadlineIsNotNodeFailure(t *testing.T) {
 				control.prober.Client.Transport = transport
 				ctx, cancel := context.WithTimeout(t.Context(), hubAttentionRoundBudget)
 				defer cancel()
-				if err := control.collectNodeAttention(ctx, late); err != nil {
-					t.Fatalf("standalone healthy control: %v", err)
-				}
+				must.NoErr(t, control.collectNodeAttention(ctx, late), "standalone healthy control")
 				if failures != 0 || s.attentionDiagnostics.CollectorFailures.Load() != 0 {
 					t.Fatalf("shared-round truncation attributed to healthy node: failures=%d", failures)
 				}
@@ -90,9 +87,7 @@ func TestHubAttentionLateRoundDeadlineIsNotNodeFailure(t *testing.T) {
 					s.collectAttention(t.Context())
 				}
 				state, err := s.attentionStore.GetSync(t.Context(), late.ID)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if state.LastSuccessAt.IsZero() {
 					t.Fatalf("deferred/recovered healthy node never received early admission: %+v", state)
 				}
@@ -113,9 +108,7 @@ func TestHubAttentionFullRoundTimeoutRemainsNodeFailure(t *testing.T) {
 			t.Fatalf("full round timeout failures=%d want 1", failures)
 		}
 		state, err := s.attentionStore.GetSync(t.Context(), node.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if state.LastErrorAt.IsZero() || state.LastError != "collection timed out" {
 			t.Fatalf("full-budget timeout not persisted: %+v", state)
 		}

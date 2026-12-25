@@ -6,12 +6,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strings"
-	"sync/atomic"
 	"time"
 
-	"github.com/term-llm/term-llm/internal/cache"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/providerhttp"
@@ -26,14 +23,12 @@ type (
 	Message           = core.Message
 	ModelInfo         = core.ModelInfo
 	Part              = core.Part
-	Provider          = core.Provider
 	Request           = core.Request
 	Stream            = core.Stream
 	ToolCall          = core.ToolCall
 	ToolChoice        = core.ToolChoice
 	ToolSpec          = core.ToolSpec
 	Usage             = core.Usage
-	Role              = core.Role
 	HTTPStatusError   = providerhttp.StatusError
 	eventSender       = stream.Sender
 	sseDecoderOptions = stream.DecoderOptions
@@ -281,32 +276,6 @@ func cloneEfforts(efforts []string) []string {
 		return nil
 	}
 	return append([]string(nil), efforts...)
-}
-
-func getCachedModelInfos(apiKey, envName, cacheKey string, refreshInFlight *atomic.Bool, refresh func(string), fetch func(string) []ModelInfo) []ModelInfo {
-	cached, err := cache.ReadModelCache(cacheKey)
-	if err == nil && cache.IsCacheValid(cached) {
-		return ModelInfosFromCache(cached)
-	}
-	if apiKey == "" {
-		apiKey = os.Getenv(envName)
-	}
-	if apiKey == "" {
-		if cached != nil && len(cached.Models) > 0 {
-			return ModelInfosFromCache(cached)
-		}
-		return nil
-	}
-	if cached != nil && len(cached.Models) > 0 {
-		if refreshInFlight.CompareAndSwap(false, true) {
-			go func() {
-				defer refreshInFlight.Store(false)
-				refresh(apiKey)
-			}()
-		}
-		return ModelInfosFromCache(cached)
-	}
-	return fetch(apiKey)
 }
 
 // httpClient returns the client used for provider requests.

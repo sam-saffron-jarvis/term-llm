@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/ui"
 )
@@ -27,9 +28,7 @@ func waitChatStop(t *testing.T, m *Model) {
 		t.Fatal("Stop did not register")
 	}
 	waitBarrierSignal(t, stop.Done)
-	if stop.Err != nil {
-		t.Fatal(stop.Err)
-	}
+	must.NoErr(t, stop.Err)
 }
 
 func startStopTestCell(t *testing.T, eng *engine.Engine, id string) (context.Context, string) {
@@ -199,7 +198,7 @@ func TestChatStopWhileRushSettlesActualToolNeverStartsReplacement(t *testing.T) 
 func TestChatStopParksDurableGuidanceAndSuppressesPreparedWake(t *testing.T) {
 	m, store, manager, coordinator := barrierFixture(t)
 	old := putBarrierChild(t, store, m.SessionID(), "older-completion", "completed")
-	prepared := coordinator.prepareCmd(manager, []session.AgentRun{old})().(AgentBarrierMsg)
+	prepared := coordinator.prepareWakeCmd(manager, []session.AgentRun{old}, nil, true)().(AgentBarrierMsg)
 	if prepared.err != nil || prepared.prepared == nil {
 		t.Fatalf("wake not prepared: %+v", prepared)
 	}

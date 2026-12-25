@@ -454,10 +454,6 @@ func (scope grokCatalogScope) load() (grokModelsCache, error) {
 	return cache, nil
 }
 
-func saveGrokModelsCache(cache grokModelsCache) error {
-	return directGrokCatalog(cache.AccountID).save(cache)
-}
-
 func (scope grokCatalogScope) save(cache grokModelsCache) error {
 	if !oauth.ValidGrokAccountID(scope.accountID) {
 		return errors.New("invalid Grok model cache account")

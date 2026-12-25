@@ -5,12 +5,6 @@ import (
 	"os/exec"
 )
 
-// CommandContext builds a shell command using the platform shell selected by
-// Path. Callers may adjust fields such as Dir and Env before starting it.
-func CommandContext(ctx context.Context, command string) *exec.Cmd {
-	return CommandContextFor(ctx, Path(), command)
-}
-
 // CommandContextFor builds a shell command for an already resolved shell path.
 // It keeps shell grammar and platform command-line construction in one place.
 func CommandContextFor(ctx context.Context, shellPath, command string) *exec.Cmd {

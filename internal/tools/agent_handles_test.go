@@ -13,6 +13,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 // handleRunner is a store-backed lifecycle runner. Its acknowledged steering
@@ -65,16 +67,10 @@ type handleFixture struct {
 func newHandleFixture(t *testing.T, parallel int) *handleFixture {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { store.Close() })
+	store := sessiontest.Open(t, dbPath)
 	parent := "handles-" + t.Name()
 	for _, id := range []string{parent, "other-parent"} {
-		if err := store.Create(context.Background(), &session.Session{ID: id, Provider: "test", Model: "test", CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(context.Background(), &session.Session{ID: id, Provider: "test", Model: "test", CreatedAt: time.Now(), UpdatedAt: time.Now()}))
 	}
 	runner := &handleRunner{lifecycleRunner: &lifecycleRunner{entered: make(chan string, 8), release: make(chan struct{})}, store: store}
 	spawn := NewSpawnAgentTool(SpawnConfig{MaxParallel: parallel, MaxDepth: 2, DefaultTimeout: 300}, 0)
@@ -105,9 +101,7 @@ func (f *handleFixture) spawnChild(t *testing.T, label string) SpawnAgentResult 
 func (f *handleFixture) stored(t *testing.T, id string) session.AgentRun {
 	t.Helper()
 	run, err := f.store.GetAgentRun(context.Background(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return run
 }
 
@@ -124,9 +118,7 @@ func TestAgentHandlesAddressEveryLifecycleTool(t *testing.T) {
 		t.Fatalf("canonical fields were replaced: %+v", first)
 	}
 	var listed []map[string]any
-	if err := json.Unmarshal([]byte(f.call(t, ListAgentsToolName, `{}`).Content), &listed); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(f.call(t, ListAgentsToolName, `{}`).Content), &listed))
 	for _, row := range listed {
 		if row["handle"] == nil || row["label"] != "Review races" || row["agent_id"] == row["handle"] {
 			t.Fatalf("list row = %v", row)
@@ -277,9 +269,7 @@ func TestContinueAgentLabelOnQueuedAndRunningChildren(t *testing.T) {
 	// Immediate consumption is reported truthfully.
 	f.runner.immediate = true
 	receipt = nil
-	if err := json.Unmarshal([]byte(f.call(t, ContinueAgentToolName, `{"agent_id":"`+running.Handle+`","instructions":"now","label":""}`).Content), &receipt); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(f.call(t, ContinueAgentToolName, `{"agent_id":"`+running.Handle+`","instructions":"now","label":""}`).Content), &receipt))
 	if receipt["intervention_disposition"] != InterventionConsumed || receipt["label"] != nil || receipt["pending_label"] != nil {
 		t.Fatalf("immediate steering receipt = %v", receipt)
 	}
@@ -327,9 +317,7 @@ func TestCodeModeAddressesChildrenByHandle(t *testing.T) {
 	cfg := DefaultToolConfig()
 	cfg.Enabled = []string{CodeModeToolName, SpawnAgentToolName}
 	manager, err := NewToolManager(&cfg, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(manager.ApprovalMgr.Close)
 	manager.GetSpawnAgentTool().SetRunner(f.runner)
 	h := testutil.NewEngineHarness()
@@ -351,9 +339,7 @@ text(next.text);
 	h.Provider.AddToolCall("compose", CodeModeToolName, map[string]any{"code": code}).AddTextResponse("done")
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if _, err := h.Run(core.ContextWithSessionID(ctx, f.parent), core.Request{SessionID: f.parent, Messages: []core.Message{core.UserText("go")}, Tools: manager.GetSpecs(), MaxTurns: 3}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(h.Run(core.ContextWithSessionID(ctx, f.parent), core.Request{SessionID: f.parent, Messages: []core.Message{core.UserText("go")}, Tools: manager.GetSpecs(), MaxTurns: 3})))
 	for _, request := range h.Provider.RecordedRequests() {
 		for _, message := range request.Messages {
 			for _, part := range message.Parts {

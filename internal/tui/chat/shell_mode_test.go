@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -465,9 +466,7 @@ func TestDirectShellUsesEffectiveWorkingDirectory(t *testing.T) {
 	if !strings.Contains(m.messages[0].TextContent, worktree) {
 		t.Fatalf("shell result did not report effective cwd: %q", m.messages[0].TextContent)
 	}
-	if _, err := os.Stat(filepath.Join(worktree, "cwd-marker")); err != nil {
-		t.Fatalf("command did not execute in worktree: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(filepath.Join(worktree, "cwd-marker"))), "command did not execute in worktree")
 }
 
 func TestDirectShellDoesNotExecuteDuringStreaming(t *testing.T) {

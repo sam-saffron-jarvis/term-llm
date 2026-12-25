@@ -12,28 +12,23 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"gopkg.in/yaml.v3"
 )
 
 func TestMCPPolicyConfigSetCaseVariantsFailWithoutWriting(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if err := configSet(nil, []string{"mcp.servers.db.agents", "trusted"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, configSet(nil, []string{"mcp.servers.db.agents", "trusted"}))
 	path, _ := config.GetConfigPath()
 	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, key := range []string{"MCP", "MCP.servers.db.agents", "mCp.servers.db.agents", "Mcp.servers.Prod.DB.agents", "MCP.servers"} {
 		if err := configSet(nil, []string{key, ""}); err == nil {
 			t.Errorf("case-variant edit bypassed policy guard: %s", key)
 		}
 	}
 	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !bytes.Equal(before, after) {
 		t.Fatalf("rejected edits changed file: %s", after)
 	}
@@ -43,20 +38,14 @@ func TestMCPPolicySequenceRejectsMissingPathWithoutMutation(t *testing.T) {
 	for _, body := range []string{"{}", "mcp: {}", "mcp: {servers: {db: {}}}", "mcp: {servers: {db: scalar}}"} {
 		t.Run(body, func(t *testing.T) {
 			var root yaml.Node
-			if err := yaml.Unmarshal([]byte(body), &root); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, yaml.Unmarshal([]byte(body), &root))
 			before, err := yaml.Marshal(&root)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if err := setMCPPolicySequence(&root, "mcp.servers.db.agents", []string{"trusted"}); err == nil {
 				t.Fatal("missing segment was overwritten")
 			}
 			after, err := yaml.Marshal(&root)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !bytes.Equal(before, after) {
 				t.Fatalf("failed sequence edit changed parent: %s", after)
 			}
@@ -70,9 +59,7 @@ func TestMCPPolicySequenceRejectsMissingPathWithoutMutation(t *testing.T) {
 func TestMCPPolicyAnnotatedConfigTreatsDottedNamesAsOpaque(t *testing.T) {
 	var root yaml.Node
 	body := "mcp:\n  servers:\n    Prod.DB: {agents: [trusted]}\n    prod.db: {agents: []}\n    other.dot: {agent: [typo]}\n"
-	if err := yaml.Unmarshal([]byte(body), &root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, yaml.Unmarshal([]byte(body), &root))
 	raw, unknown := map[string]bool{}, map[string]bool{}
 	extractConfigKeys(&root, "", raw, unknown)
 	if len(unknown) != 1 || !unknown["mcp.servers.other.dot.agent"] {
@@ -94,20 +81,12 @@ func TestMCPPolicyLoopFiltersImplicitAgentDefaults(t *testing.T) {
 	t.Chdir(t.TempDir())
 	mcptest.WriteConfig(t, map[string]mcp.ServerConfig{"denied": {Command: "must-not-start"}})
 	root := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
-	if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte("default_provider: debug\nproviders: {debug: {model: fast}}\nsessions: {enabled: false}\nskills: {enabled: false}\nmcp: {servers: {denied: {agents: []}}}\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "config.yaml"), []byte("default_provider: debug\nproviders: {debug: {model: fast}}\nsessions: {enabled: false}\nskills: {enabled: false}\nmcp: {servers: {denied: {agents: []}}}\n"), 0600))
 	dir := filepath.Join(root, "agents", "foo")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: foo\nmcp: [{name: denied}, {name: removed}]\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0700))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: foo\nmcp: [{name: denied}, {name: removed}]\n"), 0600))
 	marker := filepath.Join(t.TempDir(), "done")
-	if err := os.WriteFile(marker, []byte("COMPLETE"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(marker, []byte("COMPLETE"), 0600))
 	oldAgent, oldMCP, oldDone, oldDoneFile, oldTools := loopAgent, loopMCP, loopDone, loopDoneFile, loopTools
 	oldApproval, oldYolo, oldAuto := loopApproval, loopYolo, loopAuto
 	t.Cleanup(func() {
@@ -120,9 +99,7 @@ func TestMCPPolicyLoopFiltersImplicitAgentDefaults(t *testing.T) {
 	var warnings bytes.Buffer
 	cmd.SetOut(&warnings)
 	cmd.SetErr(&warnings)
-	if err := runLoop(cmd, []string{"must not invoke a model"}); err != nil {
-		t.Fatalf("implicit defaults prevented loop: %v", err)
-	}
+	must.NoErr(t, runLoop(cmd, []string{"must not invoke a model"}), "implicit defaults prevented loop")
 	if !strings.Contains(warnings.String(), "dropping MCP server") || !strings.Contains(warnings.String(), "Done condition met") {
 		t.Fatalf("loop did not warn/continue: %s", warnings.String())
 	}
@@ -134,34 +111,20 @@ func TestMCPPolicyConfigSetUpdatesCaseVariantRoot(t *testing.T) {
 			t.Run(rootKey+"/"+key, func(t *testing.T) {
 				t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 				path, err := config.GetConfigPath()
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
+				must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0700))
 				body := rootKey + ":\n  servers:\n    x: {agents: [old]}\n    Prod.DB: {agents: []}\n"
-				if err := os.WriteFile(path, []byte(body), 0600); err != nil {
-					t.Fatal(err)
-				}
-				if err := configSet(nil, []string{key, "trusted,reviewer"}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(path, []byte(body), 0600))
+				must.NoErr(t, configSet(nil, []string{key, "trusted,reviewer"}))
 				policy, err := config.LoadMCPPolicy()
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if !reflect.DeepEqual(policy.Servers["x"].Agents, []string{"trusted", "reviewer"}) || policy.Allows("Prod.DB", "") {
 					t.Fatalf("case edit changed policy: %+v", policy)
 				}
 				data, err := os.ReadFile(path)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				var doc yaml.Node
-				if err := yaml.Unmarshal(data, &doc); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, yaml.Unmarshal(data, &doc))
 				count := 0
 				for i := 0; i+1 < len(doc.Content[0].Content); i += 2 {
 					if strings.EqualFold(doc.Content[0].Content[i].Value, "mcp") {

@@ -11,16 +11,13 @@ import (
 	"testing/fstest"
 
 	"github.com/term-llm/term-llm/internal/filebundle"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func writeSkill(t *testing.T, dir, text string) {
 	t.Helper()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(text), 0o644))
 }
 
 func catalogByName(r *Registry) map[string]CatalogEntry {
@@ -87,14 +84,10 @@ func TestSkillFilesAuthoringIsStrict(t *testing.T) {
 	}
 	// Discovery stays lenient for existing skills.
 	writeSkill(t, filepath.Join(root, "open"), unclosed)
-	if _, err := r.Get("open"); err != nil {
-		t.Fatalf("legacy unclosed skill = %v", err)
-	}
+	must.NoErr(t, must.ErrOf(r.Get("open")), "legacy unclosed skill")
 	// Long lines used to end the scan and silently drop the rest of the body.
 	long := strings.Repeat("x", 70<<10)
-	if _, err := r.CreateSkillFiles("long", map[string]*filebundle.Edit{"SKILL.md": skillText(manifest("long", "") + long + "\ntail\n")}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(r.CreateSkillFiles("long", map[string]*filebundle.Edit{"SKILL.md": skillText(manifest("long", "") + long + "\ntail\n")})))
 	if skill, err := r.Get("long"); err != nil || !strings.HasSuffix(skill.Body, long+"\ntail") {
 		t.Fatalf("long body truncated: %v", err)
 	}
@@ -133,9 +126,7 @@ func TestSkillDraftsRejectImpossibleBundles(t *testing.T) {
 	if _, err := r.PreviewDraft(amplifying, strings.Repeat("a", 8<<10)); !errors.Is(err, filebundle.ErrInvalid) {
 		t.Fatalf("amplified preview = %v", err)
 	}
-	if _, err := r.PreviewDraft(amplifying, "ok"); err != nil {
-		t.Fatalf("bounded preview = %v", err)
-	}
+	must.NoErr(t, must.ErrOf(r.PreviewDraft(amplifying, "ok")), "bounded preview")
 }
 
 // Discovery must never see a rename between moving the directory and
@@ -143,12 +134,8 @@ func TestSkillDraftsRejectImpossibleBundles(t *testing.T) {
 func TestSkillDiscoveryWaitsForSaves(t *testing.T) {
 	r, _, _ := filesTestRegistry(t)
 	reader, err := NewRegistry(RegistryConfig{AutoInvoke: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.CreateSkillFiles("alpha", map[string]*filebundle.Edit{"SKILL.md": skillText(manifest("alpha", ""))}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(r.CreateSkillFiles("alpha", map[string]*filebundle.Edit{"SKILL.md": skillText(manifest("alpha", ""))})))
 	done := make(chan error)
 	go func() {
 		names := [2]string{"alpha", "beta"}
@@ -168,16 +155,12 @@ func TestSkillDiscoveryWaitsForSaves(t *testing.T) {
 	for {
 		select {
 		case err := <-done:
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			return
 		default:
 		}
 		list, err := reader.ListAll()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for _, skill := range list {
 			if filepath.Base(skill.SourcePath) != skill.Name {
 				t.Fatalf("observed a partial rename: %s in %s", skill.Name, skill.SourcePath)
@@ -195,9 +178,7 @@ func TestSkillFilesBoundFileSizes(t *testing.T) {
 		t.Fatalf("oversized create = %v", err)
 	}
 	writeSkill(t, filepath.Join(root, "big"), manifest("big", ""))
-	if err := os.WriteFile(filepath.Join(root, "big", "asset"), huge, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "big", "asset"), huge, 0o644))
 	if _, err := r.ReadSkillFile("big", "asset"); !errors.Is(err, filebundle.ErrInvalid) {
 		t.Fatalf("oversized read = %v", err)
 	}

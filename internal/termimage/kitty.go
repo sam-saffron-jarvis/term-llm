@@ -144,27 +144,6 @@ func KittyPlaceSequence(imageID uint32, cols, rows int) string {
 	return fmt.Sprintf("\x1b_Ga=p,U=1,i=%d,c=%d,r=%d,q=2\x1b\\", imageID, cols, rows)
 }
 
-// KittyPlaceholderGrid returns the Unicode placeholder grid for imageID.
-func KittyPlaceholderGrid(imageID uint32, cols, rows int) string {
-	return kittyPlaceholderGrid(imageID, cols, rows)
-}
-
-// KittyPlacementForPath calculates viewport cell dimensions for path and returns
-// a placement-only Kitty result for an already-transmitted image id. It decodes
-// image metadata but does not re-encode or retransmit PNG bytes.
-func KittyPlacementForPath(req Request, imageID uint32) (Result, error) {
-	req = normalizeRequest(req)
-	cellW, cellH := resolveCellSize(req)
-	img, err := loadImage(req.Path)
-	if err != nil {
-		return Result{Protocol: ProtocolKitty, TextFallback: req.Path}, fmt.Errorf("load image: %w", err)
-	}
-	cols, rows := fitCells(img, req, cellW, cellH)
-	place := KittyPlaceSequence(imageID, cols, rows)
-	display := kittyPlaceholderGrid(imageID, cols, rows)
-	return Result{Protocol: ProtocolKitty, Place: place, Display: display, Full: place + display, WidthCells: cols, HeightCells: rows, ImageID: imageID, TextFallback: req.Path}, nil
-}
-
 // KittyDirectPlaceSequence places an already-transmitted image at the current
 // cursor position. If placementID is non-zero, repeating the same image and
 // placement id moves/replaces that placement instead of creating another one.

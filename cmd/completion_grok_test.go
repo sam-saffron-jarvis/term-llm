@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestShellCompletionUsesDelegatedGrokCatalog(t *testing.T) {
@@ -39,13 +41,9 @@ func TestShellCompletionUsesDelegatedGrokCatalog(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	configDir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
-	if err := os.MkdirAll(configDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o700))
 	yaml := fmt.Sprintf("proxy:\n  url: %s\n  token: %s\n  providers: [grok]\nproviders:\n  grok:\n    model: grok-live\n", server.URL, token)
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(yaml), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(yaml), 0o600))
 
 	var out bytes.Buffer
 	oldOut := rootCmd.OutOrStdout()
@@ -59,9 +57,7 @@ func TestShellCompletionUsesDelegatedGrokCatalog(t *testing.T) {
 		{"grok:grok-live", []string{"grok:grok-live", "grok:grok-live-high", "grok:grok-live-low"}},
 	} {
 		out.Reset()
-		if err := executeWithArgs([]string{cobra.ShellCompRequestCmd, "ask", "-p", tc.prefix}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, executeWithArgs([]string{cobra.ShellCompRequestCmd, "ask", "-p", tc.prefix}))
 		lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 		if got := lines[:len(lines)-1]; !slices.Equal(got, tc.want) {
 			t.Fatalf("completions for %q = %q, want %q", tc.prefix, got, tc.want)

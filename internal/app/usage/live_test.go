@@ -16,7 +16,16 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/providers/clibin"
 	"github.com/term-llm/term-llm/internal/llm/providerusage"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+func LiveReport(ctx context.Context, provider string) (*providerusage.Report, error) {
+	cfg, err := loadProviderUsageConfig()
+	if err != nil {
+		return nil, errors.New("could not load provider usage configuration")
+	}
+	return LiveReportWithConfig(ctx, cfg, provider)
+}
 
 func TestLiveReportAgyBin(t *testing.T) {
 	legacy := false
@@ -24,9 +33,7 @@ func TestLiveReportAgyBin(t *testing.T) {
 	stubOfficialUsage(t)
 
 	report, err := LiveReport(context.Background(), "agy-bin")
-	if err != nil {
-		t.Fatalf("LiveReport: %v", err)
-	}
+	must.NoErr(t, err, "LiveReport")
 	if report.Provider != "antigravity" || report.Source != "Live from agy (safe)" || len(report.Limits) != 2 || report.Limits[0].Name != "Gemini Models" {
 		t.Fatalf("report = %+v", report)
 	}
@@ -55,9 +62,7 @@ printf '%s\n' '{"type":"control_response","response":{"subtype":"success","reque
 func TestLiveReportClaudeBin(t *testing.T) {
 	installFakeClaudeUsage(t, `{"subscription_type":"max","rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":25}}}`)
 	report, err := LiveReport(context.Background(), "claude-bin")
-	if err != nil {
-		t.Fatalf("LiveReport: %v", err)
-	}
+	must.NoErr(t, err, "LiveReport")
 	if report.Provider != "claude" || report.Plan != "max" || report.Source != "Live from Claude Code" || len(report.Limits) != 1 {
 		t.Fatalf("report = %+v", report)
 	}
@@ -103,9 +108,7 @@ func TestLiveReportCursorBin(t *testing.T) {
 	cursorUsageClient = server.Client()
 
 	report, err := LiveReport(context.Background(), "cursor-bin")
-	if err != nil {
-		t.Fatalf("LiveReport: %v", err)
-	}
+	must.NoErr(t, err, "LiveReport")
 	if report.Provider != "cursor" || len(report.Limits) != 1 || report.Limits[0].PrimaryWindow.UsedPercent != 25 {
 		t.Fatalf("report = %+v", report)
 	}
@@ -167,9 +170,7 @@ func TestLiveReportCanonicalizesProviderName(t *testing.T) {
 	stubOfficialUsage(t)
 
 	report, err := LiveReport(context.Background(), "  AGY-BIN \t")
-	if err != nil {
-		t.Fatalf("LiveReport: %v", err)
-	}
+	must.NoErr(t, err, "LiveReport")
 	if report.Provider != "antigravity" || len(report.Limits) != 2 {
 		t.Fatalf("report = %+v", report)
 	}
@@ -220,9 +221,7 @@ func TestLiveReportWithConfigSupportsCustomAliases(t *testing.T) {
 
 	t.Run("chatgpt alias uses its registered proxy root", func(t *testing.T) {
 		const root = "https://proxy.example.test/work-chatgpt"
-		if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "chatgpt", Token: "test-scoped-client-token"}}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "chatgpt", Token: "test-scoped-client-token"}}))
 		originalFetch := fetchProviderUsageWithBaseURL
 		t.Cleanup(func() { fetchProviderUsageWithBaseURL = originalFetch })
 		fetchProviderUsageWithBaseURL = func(_ context.Context, got, apiKey, baseURL string) (*providerusage.Report, error) {
@@ -395,9 +394,7 @@ func TestLiveReportClaudeBinFallsBackToObservedLimits(t *testing.T) {
 	})
 
 	report, err := LiveReport(context.Background(), "claude-bin")
-	if err != nil {
-		t.Fatalf("LiveReport: %v", err)
-	}
+	must.NoErr(t, err, "LiveReport")
 	// get_usage's plan metadata is kept; only the missing windows come from the reading.
 	if report.Provider != "claude" || report.Plan != "team" || report.Source != "Last Claude Code response · 2m ago" {
 		t.Fatalf("report = %+v", report)
@@ -450,9 +447,7 @@ func TestLiveFetcherClaudeBinAliasReadsObservationForItsProxyRoute(t *testing.T)
 	installFakeClaude(t, fakeClaudeUsageScript)
 	server := usageProxyMetadataServer(t, usageProxyTestCA(t), "claude-bin")
 	root := server.URL + "/claude-bin"
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "claude-bin", Token: usageProxyTestToken}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "claude-bin", Token: usageProxyTestToken}}))
 	now := time.Now()
 	stubObservedClaudeRateLimits(t, func(got string, _ []string) (clibin.ClaudeRateLimits, bool) {
 		if got != root {

@@ -12,6 +12,7 @@ import (
 	appchat "github.com/term-llm/term-llm/internal/app/chat"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -97,9 +98,7 @@ func TestChatExplicitEmptySystemMessageSetsChanged(t *testing.T) {
 	})
 	chatSystemMessage = "stale"
 	flag.Changed = false
-	if err := chatCmd.Flags().Parse([]string{"--system-message="}); err != nil {
-		t.Fatalf("parse --system-message=: %v", err)
-	}
+	must.NoErr(t, chatCmd.Flags().Parse([]string{"--system-message="}), "parse --system-message")
 	opts, _ := captureChatInvocation(chatCmd)
 	if !opts.Changed.System {
 		t.Fatalf("expected opts.Changed.System=true for --system-message=, got %+v", opts.Changed)

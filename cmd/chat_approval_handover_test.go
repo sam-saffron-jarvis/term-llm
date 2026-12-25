@@ -18,6 +18,7 @@ import (
 	"github.com/creack/pty"
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Run the real Cobra capture and application in a separate terminal process.
@@ -38,12 +39,8 @@ func TestChatApprovalHandoverProcess(t *testing.T) {
 	if len(args) == 0 {
 		t.Fatal("missing chat flags")
 	}
-	if err := chatCmd.ParseFlags(args[1:]); err != nil {
-		t.Fatal(err)
-	}
-	if err := runChat(chatCmd, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, chatCmd.ParseFlags(args[1:]))
+	must.NoErr(t, runChat(chatCmd, nil))
 }
 
 func TestChatApprovalActualHandover(t *testing.T) {
@@ -58,9 +55,7 @@ func TestChatApprovalActualHandover(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			state := t.TempDir()
 			for _, sub := range []string{"home", "config/term-llm", "data", "cache", "tmp", "workspace", "agents/source", "agents/target"} {
-				if err := os.MkdirAll(filepath.Join(state, sub), 0700); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(filepath.Join(state, sub), 0700))
 			}
 			cfg := fmt.Sprintf(`default_provider: debug
 providers:
@@ -81,26 +76,16 @@ agents:
   use_builtin: false
   search_paths: [%q]
 `, filepath.Join(state, "agents"))
-			if err := os.WriteFile(filepath.Join(state, "config/term-llm/config.yaml"), []byte(cfg), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(state, "config/term-llm/config.yaml"), []byte(cfg), 0600))
 			for _, name := range []string{"source", "target"} {
 				definition := "name: " + name + "\ndescription: isolated approval probe\nhandover_mode: light\ntools:\n  enabled: []\n"
-				if err := os.WriteFile(filepath.Join(state, "agents", name, "agent.yaml"), []byte(definition), 0600); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(state, "agents", name, "system.md"), []byte("Use the debug provider."), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(filepath.Join(state, "agents", name, "agent.yaml"), []byte(definition), 0600))
+				must.NoErr(t, os.WriteFile(filepath.Join(state, "agents", name, "system.md"), []byte("Use the debug provider."), 0600))
 			}
 			executable, err := os.Executable()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			connections := &mcp.Config{Servers: map[string]mcp.ServerConfig{"source-only": {Command: executable, Env: map[string]string{mcptest.ChildEnv: "1"}}}}
-			if err := connections.SaveToPath(filepath.Join(state, "config/term-llm/mcp.json")); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, connections.SaveToPath(filepath.Join(state, "config/term-llm/mcp.json")))
 			args := []string{"-test.run=^TestChatApprovalHandoverProcess$", "--", "--text", "--no-search", "--debug", "--agent=source", "--mcp=source-only"}
 			if tt.explicit != "" {
 				args = append(args, "--approval="+tt.explicit)
@@ -111,9 +96,7 @@ agents:
 				"HOME="+filepath.Join(state, "home"), "XDG_CONFIG_HOME="+filepath.Join(state, "config"),
 				"XDG_DATA_HOME="+filepath.Join(state, "data"), "XDG_CACHE_HOME="+filepath.Join(state, "cache"), "TMPDIR="+filepath.Join(state, "tmp"))
 			terminal, err := pty.StartWithSize(command, &pty.Winsize{Rows: 36, Cols: 150})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer terminal.Close()
 			var mu sync.Mutex
 			var output bytes.Buffer
@@ -168,9 +151,7 @@ agents:
 			}
 			send := func(s string) {
 				t.Helper()
-				if _, err := io.WriteString(terminal, s); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(io.WriteString(terminal, s)))
 			}
 			typeIdleCommand := func(name, description string) {
 				t.Helper()
@@ -211,9 +192,7 @@ agents:
 						return ""
 					}
 					db, err = sql.Open("sqlite", "file:"+dbPath+"?mode=ro")
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 				}
 				var mode, selection string
 				var users, llms int
@@ -267,9 +246,7 @@ agents:
 			select {
 			case err := <-exited:
 				finished = true
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			case <-deadline.C:
 				t.Fatal("timeout quitting target")
 			}

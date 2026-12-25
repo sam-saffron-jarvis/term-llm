@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func mcpSkill(field string) string {
@@ -132,17 +134,13 @@ Plain workflow.
 
 	// Preload propagates MCP and does not alias cached Skill.MCP.
 	preloaded, err := activator.Preload("agent-style")
-	if err != nil {
-		t.Fatalf("Preload() error = %v", err)
-	}
+	must.NoErr(t, err, "Preload() error")
 	if want := []string{"github", "sentry"}; !reflect.DeepEqual(preloaded.MCP, want) {
 		t.Fatalf("Preload().MCP = %#v, want %#v", preloaded.MCP, want)
 	}
 	preloaded.MCP[0] = "mutated"
 	preloadedAgain, err := activator.Preload("agent-style")
-	if err != nil {
-		t.Fatalf("second Preload() error = %v", err)
-	}
+	must.NoErr(t, err, "second Preload() error")
 	if want := []string{"github", "sentry"}; !reflect.DeepEqual(preloadedAgain.MCP, want) {
 		t.Fatalf("mutating Preload().MCP aliased cached skill: got %#v, want %#v", preloadedAgain.MCP, want)
 	}
@@ -165,12 +163,8 @@ func TestRegistryListClonesMCPAndValidationReportsInvalidMCP(t *testing.T) {
 		"bad-mcp": "---\nname: bad-mcp\ndescription: invalid mcp\nmcp:\n  - name: github\n    command: nope\n---\nBody\n",
 	} {
 		dir := filepath.Join(root, name)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(dir, 0o755))
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(content), 0o644))
 	}
 
 	r := &Registry{
@@ -180,18 +174,14 @@ func TestRegistryListClonesMCPAndValidationReportsInvalidMCP(t *testing.T) {
 	}
 
 	first, err := r.List()
-	if err != nil {
-		t.Fatalf("List() error = %v", err)
-	}
+	must.NoErr(t, err, "List() error")
 	if len(first) != 1 || !reflect.DeepEqual(first[0].MCP, []string{"github", "linear"}) {
 		t.Fatalf("List() = %+v", first)
 	}
 	first[0].MCP[0] = "mutated"
 
 	second, err := r.List()
-	if err != nil {
-		t.Fatalf("second List() error = %v", err)
-	}
+	must.NoErr(t, err, "second List() error")
 	if !reflect.DeepEqual(second[0].MCP, []string{"github", "linear"}) {
 		t.Fatalf("List() cache aliased MCP slice: %#v", second[0].MCP)
 	}

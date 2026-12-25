@@ -1272,10 +1272,6 @@ func trimTextToTokenBudget(text string, budget int) string {
 	return best
 }
 
-func buildInsightExtractionPrompt(agent string, messages []session.Message, existing []*memorydb.Insight) string {
-	return buildInsightExtractionPromptFromTranscript(agent, buildInsightTranscript(messages), existing)
-}
-
 func buildInsightExtractionPromptFromTranscript(agent string, transcript []transcriptMessage, existing []*memorydb.Insight) string {
 	transcriptJSON, _ := json.MarshalIndent(transcript, "", "  ")
 

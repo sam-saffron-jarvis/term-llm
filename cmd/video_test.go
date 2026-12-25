@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLoadVideoInputFromStdin(t *testing.T) {
@@ -16,9 +18,7 @@ func TestLoadVideoInputFromStdin(t *testing.T) {
 	cmd.SetIn(bytes.NewReader([]byte("image-bytes")))
 
 	data, err := loadVideoInput(cmd, "-")
-	if err != nil {
-		t.Fatalf("loadVideoInput stdin: %v", err)
-	}
+	must.NoErr(t, err, "loadVideoInput stdin")
 	if string(data) != "image-bytes" {
 		t.Fatalf("data = %q, want image-bytes", string(data))
 	}
@@ -52,17 +52,11 @@ func TestLoadVideoReferences(t *testing.T) {
 	dir := t.TempDir()
 	first := filepath.Join(dir, "first.png")
 	second := filepath.Join(dir, "second.jpg")
-	if err := os.WriteFile(first, []byte("one"), 0o644); err != nil {
-		t.Fatalf("write first: %v", err)
-	}
-	if err := os.WriteFile(second, []byte("two"), 0o644); err != nil {
-		t.Fatalf("write second: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(first, []byte("one"), 0o644), "write first")
+	must.NoErr(t, os.WriteFile(second, []byte("two"), 0o644), "write second")
 
 	references, err := loadVideoReferences(&cobra.Command{}, []string{first, second})
-	if err != nil {
-		t.Fatalf("loadVideoReferences: %v", err)
-	}
+	must.NoErr(t, err, "loadVideoReferences")
 	if len(references) != 2 {
 		t.Fatalf("len(references) = %d, want 2", len(references))
 	}
@@ -79,9 +73,7 @@ func TestLoadVideoReferencesFromStdin(t *testing.T) {
 	cmd.SetIn(bytes.NewReader([]byte("reference-bytes")))
 
 	references, err := loadVideoReferences(cmd, []string{"-"})
-	if err != nil {
-		t.Fatalf("loadVideoReferences stdin: %v", err)
-	}
+	must.NoErr(t, err, "loadVideoReferences stdin")
 	if len(references) != 1 {
 		t.Fatalf("len(references) = %d, want 1", len(references))
 	}
@@ -160,7 +152,7 @@ func TestEmitVideoJSON(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetOut(&out)
 
-	err := emitVideoJSON(cmd, videoJSONResult{
+	must.NoErr(t, emitVideoJSON(cmd, videoJSONResult{
 		Provider:   "venice",
 		Prompt:     "romeo is adorable",
 		Model:      "kling-o3-pro-image-to-video",
@@ -170,15 +162,10 @@ func TestEmitVideoJSON(t *testing.T) {
 		Quote:      &videoJSONQuote{Amount: 1.06},
 		Job:        &videoJSONJob{QueueID: "queue-123"},
 		References: []string{"a.png", "b.png"},
-	})
-	if err != nil {
-		t.Fatalf("emitVideoJSON: %v", err)
-	}
+	}), "emitVideoJSON")
 
 	var got map[string]any
-	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
-		t.Fatalf("unmarshal json: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(out.Bytes(), &got), "unmarshal json")
 	if got["aspect_ratio"] != "9:16" {
 		t.Fatalf("aspect_ratio = %v, want 9:16", got["aspect_ratio"])
 	}

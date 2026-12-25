@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func claudeUsageJSON(u core.Usage) string {
@@ -51,9 +52,7 @@ func dispatchClaudeUsage(t *testing.T, lines []string) (incremental []core.Usage
 	}
 	close(lineCh)
 	terminal, _, _, err := p.dispatchClaudeEvents(context.Background(), lineCh, make(chan claudeToolRequest), false, eventSender{ctx: context.Background(), ch: events}, false)
-	if err != nil {
-		t.Fatalf("dispatch: %v", err)
-	}
+	must.NoErr(t, err, "dispatch")
 	close(events)
 	for ev := range events {
 		if ev.Type == core.EventUsageCheckpoint {
@@ -194,17 +193,13 @@ func TestClaudeBinCommandSendsUsageAsEachCallEnds(t *testing.T) {
 	lines = append(lines, claudeResultUsageLine("success", result))
 	binDir := t.TempDir()
 	script := "#!/bin/sh\nIFS= read -r _\ncat <<'STREAM'\n" + strings.Join(lines, "\n") + "\nSTREAM\n"
-	if err := os.WriteFile(filepath.Join(binDir, "claude"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(binDir, "claude"), []byte(script), 0o755))
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	events := make(chan core.Event, 64)
-	if err := NewClaudeBinProvider("sonnet", nil).runClaudeCommand(ctx, nil, "", "prompt", "", false, eventSender{ctx: ctx, ch: events}, true, false); err != nil {
-		t.Fatalf("runClaudeCommand: %v", err)
-	}
+	must.NoErr(t, NewClaudeBinProvider("sonnet", nil).runClaudeCommand(ctx, nil, "", "prompt", "", false, eventSender{ctx: ctx, ch: events}, true, false), "runClaudeCommand")
 	close(events)
 	var order []string
 	var usage []core.Usage

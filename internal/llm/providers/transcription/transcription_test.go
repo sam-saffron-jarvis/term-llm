@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -19,15 +21,9 @@ func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { re
 
 func TestTranscribeFile_StreamsMultipartBody(t *testing.T) {
 	audioFile, err := os.CreateTemp(t.TempDir(), "audio-*.wav")
-	if err != nil {
-		t.Fatalf("CreateTemp failed: %v", err)
-	}
-	if _, err := audioFile.WriteString("audio-bytes"); err != nil {
-		t.Fatalf("write temp audio: %v", err)
-	}
-	if err := audioFile.Close(); err != nil {
-		t.Fatalf("close temp audio: %v", err)
-	}
+	must.NoErr(t, err, "CreateTemp failed")
+	must.NoErr(t, must.ErrOf(audioFile.WriteString("audio-bytes")), "write temp audio")
+	must.NoErr(t, audioFile.Close(), "close temp audio")
 
 	var (
 		contentLength int64
@@ -52,9 +48,7 @@ func TestTranscribeFile_StreamsMultipartBody(t *testing.T) {
 		Endpoint: "https://transcribe.example.test/v1/audio/transcriptions",
 		Language: "en",
 	})
-	if err != nil {
-		t.Fatalf("TranscribeFile failed: %v", err)
-	}
+	must.NoErr(t, err, "TranscribeFile failed")
 	if text != "ok" {
 		t.Fatalf("text = %q, want %q", text, "ok")
 	}
@@ -63,9 +57,7 @@ func TestTranscribeFile_StreamsMultipartBody(t *testing.T) {
 	}
 
 	mediaType, params, err := mime.ParseMediaType(contentType)
-	if err != nil {
-		t.Fatalf("ParseMediaType failed: %v", err)
-	}
+	must.NoErr(t, err, "ParseMediaType failed")
 	if mediaType != "multipart/form-data" {
 		t.Fatalf("media type = %q, want multipart/form-data", mediaType)
 	}
@@ -79,13 +71,9 @@ func TestTranscribeFile_StreamsMultipartBody(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("NextPart failed: %v", err)
-		}
+		must.NoErr(t, err, "NextPart failed")
 		data, err := io.ReadAll(part)
-		if err != nil {
-			t.Fatalf("ReadAll part failed: %v", err)
-		}
+		must.NoErr(t, err, "ReadAll part failed")
 		if part.FormName() == "file" {
 			fileName = part.FileName()
 			fileBody = string(data)
@@ -113,15 +101,9 @@ func TestTranscribeFile_StreamsMultipartBody(t *testing.T) {
 
 func TestTranscribeFile_ElevenLabsDialect(t *testing.T) {
 	audioFile, err := os.CreateTemp(t.TempDir(), "audio-*.mp3")
-	if err != nil {
-		t.Fatalf("CreateTemp failed: %v", err)
-	}
-	if _, err := audioFile.WriteString("audio-bytes"); err != nil {
-		t.Fatalf("write temp audio: %v", err)
-	}
-	if err := audioFile.Close(); err != nil {
-		t.Fatalf("close temp audio: %v", err)
-	}
+	must.NoErr(t, err, "CreateTemp failed")
+	must.NoErr(t, must.ErrOf(audioFile.WriteString("audio-bytes")), "write temp audio")
+	must.NoErr(t, audioFile.Close(), "close temp audio")
 
 	var contentType string
 	var bodyBytes []byte
@@ -151,9 +133,7 @@ func TestTranscribeFile_ElevenLabsDialect(t *testing.T) {
 		Language: "en",
 		Provider: "elevenlabs",
 	})
-	if err != nil {
-		t.Fatalf("TranscribeFile failed: %v", err)
-	}
+	must.NoErr(t, err, "TranscribeFile failed")
 	if text != "hello" {
 		t.Fatalf("text = %q, want hello", text)
 	}
@@ -172,15 +152,9 @@ func TestTranscribeFile_ElevenLabsDialect(t *testing.T) {
 
 func TestTranscribeFile_ElevenLabsWordTimestamps(t *testing.T) {
 	audioFile, err := os.CreateTemp(t.TempDir(), "audio-*.mp3")
-	if err != nil {
-		t.Fatalf("CreateTemp failed: %v", err)
-	}
-	if _, err := audioFile.WriteString("audio-bytes"); err != nil {
-		t.Fatalf("write temp audio: %v", err)
-	}
-	if err := audioFile.Close(); err != nil {
-		t.Fatalf("close temp audio: %v", err)
-	}
+	must.NoErr(t, err, "CreateTemp failed")
+	must.NoErr(t, must.ErrOf(audioFile.WriteString("audio-bytes")), "write temp audio")
+	must.NoErr(t, audioFile.Close(), "close temp audio")
 
 	var contentType string
 	var bodyBytes []byte
@@ -204,9 +178,7 @@ func TestTranscribeFile_ElevenLabsWordTimestamps(t *testing.T) {
 		Provider:   "elevenlabs",
 		Timestamps: true,
 	})
-	if err != nil {
-		t.Fatalf("TranscribeFile failed: %v", err)
-	}
+	must.NoErr(t, err, "TranscribeFile failed")
 	if !strings.Contains(result, `"words": [`) || !strings.Contains(result, `"start": 0`) {
 		t.Fatalf("timestamp JSON = %q, want pretty JSON with words", result)
 	}
@@ -228,15 +200,9 @@ func TestTranscribeFile_ElevenLabsWordTimestamps(t *testing.T) {
 
 func TestTranscribeFile_VeniceDialect(t *testing.T) {
 	audioFile, err := os.CreateTemp(t.TempDir(), "audio-*.mp3")
-	if err != nil {
-		t.Fatalf("CreateTemp failed: %v", err)
-	}
-	if _, err := audioFile.WriteString("audio-bytes"); err != nil {
-		t.Fatalf("write temp audio: %v", err)
-	}
-	if err := audioFile.Close(); err != nil {
-		t.Fatalf("close temp audio: %v", err)
-	}
+	must.NoErr(t, err, "CreateTemp failed")
+	must.NoErr(t, must.ErrOf(audioFile.WriteString("audio-bytes")), "write temp audio")
+	must.NoErr(t, audioFile.Close(), "close temp audio")
 
 	var contentType string
 	var bodyBytes []byte
@@ -263,9 +229,7 @@ func TestTranscribeFile_VeniceDialect(t *testing.T) {
 		Provider:   "venice",
 		Timestamps: true,
 	})
-	if err != nil {
-		t.Fatalf("TranscribeFile failed: %v", err)
-	}
+	must.NoErr(t, err, "TranscribeFile failed")
 
 	fields := readMultipartFields(t, contentType, bodyBytes)
 	if fields["model"] != "nvidia/parakeet-tdt-0.6b-v3" {
@@ -282,9 +246,7 @@ func TestTranscribeFile_VeniceDialect(t *testing.T) {
 func readMultipartFields(t *testing.T, contentType string, bodyBytes []byte) map[string]string {
 	t.Helper()
 	mediaType, params, err := mime.ParseMediaType(contentType)
-	if err != nil {
-		t.Fatalf("ParseMediaType failed: %v", err)
-	}
+	must.NoErr(t, err, "ParseMediaType failed")
 	if mediaType != "multipart/form-data" {
 		t.Fatalf("media type = %q, want multipart/form-data", mediaType)
 	}
@@ -295,13 +257,9 @@ func readMultipartFields(t *testing.T, contentType string, bodyBytes []byte) map
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("NextPart failed: %v", err)
-		}
+		must.NoErr(t, err, "NextPart failed")
 		data, err := io.ReadAll(part)
-		if err != nil {
-			t.Fatalf("ReadAll part failed: %v", err)
-		}
+		must.NoErr(t, err, "ReadAll part failed")
 		if part.FormName() != "file" {
 			fields[part.FormName()] = string(data)
 		}
@@ -311,15 +269,9 @@ func readMultipartFields(t *testing.T, contentType string, bodyBytes []byte) map
 
 func TestTranscribeFile_LimitsErrorBody(t *testing.T) {
 	audioFile, err := os.CreateTemp(t.TempDir(), "audio-*.wav")
-	if err != nil {
-		t.Fatalf("CreateTemp failed: %v", err)
-	}
-	if _, err := audioFile.WriteString("audio-bytes"); err != nil {
-		t.Fatalf("write temp audio: %v", err)
-	}
-	if err := audioFile.Close(); err != nil {
-		t.Fatalf("close temp audio: %v", err)
-	}
+	must.NoErr(t, err, "CreateTemp failed")
+	must.NoErr(t, must.ErrOf(audioFile.WriteString("audio-bytes")), "write temp audio")
+	must.NoErr(t, audioFile.Close(), "close temp audio")
 
 	client := &http.Client{
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {

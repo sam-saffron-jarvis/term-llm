@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLoadProviderAdvancedResponsesConfig(t *testing.T) {
@@ -12,9 +14,7 @@ func TestLoadProviderAdvancedResponsesConfig(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	t.Setenv("OPENAI_API_KEY", "test-key")
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir config dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755), "mkdir config dir")
 	configYAML := `default_provider: openai
 providers:
   openai:
@@ -32,14 +32,10 @@ providers:
         mode: explicit
         ttl: 30m
 `
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600), "write config")
 
 	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load() error = %v", err)
-	}
+	must.NoErr(t, err, "Load() error")
 	responses := cfg.Providers["openai"].Responses
 	if responses.ReasoningMode != "pro" || responses.ReasoningContext != "all_turns" {
 		t.Fatalf("reasoning responses config = %+v", responses)

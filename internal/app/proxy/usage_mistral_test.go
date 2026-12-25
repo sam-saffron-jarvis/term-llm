@@ -14,6 +14,8 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestMistralRoutePersistsUsageAndCatalogPrice(t *testing.T) {
@@ -90,8 +92,7 @@ func TestMistralRoutePersistsUsageAndCatalogPrice(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, r.LocalPrefix+"chat/completions", strings.NewReader(request))
 			req.Header.Set("Authorization", "Bearer "+caller(t, s, r.Name))
 			req.Header.Set("Content-Type", "application/json")
-			w := httptest.NewRecorder()
-			s.ServeHTTP(w, req)
+			w := webtest.Serve(s.ServeHTTP, req)
 			if w.Code != http.StatusOK || w.Header().Get("Content-Type") != contentType || w.Body.String() != body {
 				t.Fatalf("forwarded response differs: %d %s %q", w.Code, w.Header().Get("Content-Type"), w.Body.String())
 			}
@@ -125,9 +126,7 @@ func TestMistralRoutePersistsUsageAndCatalogPrice(t *testing.T) {
 				}
 			}
 			var raw string
-			if err := s.store.db.QueryRow("SELECT data FROM money_history WHERE request_id=?", rec.ID).Scan(&raw); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.store.db.QueryRow("SELECT data FROM money_history WHERE request_id=?", rec.ID).Scan(&raw))
 			var history MoneyRecord
 			if err := json.Unmarshal([]byte(raw), &history); err != nil || !reflect.DeepEqual(history.Money, *m) || !reflect.DeepEqual(history.Usage, rec.Usage) {
 				t.Fatalf("money history differs from persisted request: %s (%v)", raw, err)

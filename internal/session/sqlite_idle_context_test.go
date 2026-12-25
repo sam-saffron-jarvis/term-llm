@@ -8,6 +8,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/session/compactiondb"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestIdleContextExcerptRespectsActiveBoundaryAndPromptMarkers(t *testing.T) {
@@ -50,16 +51,10 @@ func TestIdleContextStaleAnchorCannotCommit(t *testing.T) {
 			answer.ResponseID = "completed-response"
 			last := addBranchTestMessage(t, store, sess.ID, answer)
 			rev, err := store.TranscriptRev(ctx, sess.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := store.db.ExecContext(ctx, `INSERT INTO session_attention (session_id,latest_attention_seq,response_id,run_epoch,outcome,final_rev,terminal_at,updated_at) VALUES (?,1,?,1,'completed',?,?,0)`, sess.ID, answer.ResponseID, rev, last.CreatedAt.UnixMilli()); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
+			must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `INSERT INTO session_attention (session_id,latest_attention_seq,response_id,run_epoch,outcome,final_rev,terminal_at,updated_at) VALUES (?,1,?,1,'completed',?,?,0)`, sess.ID, answer.ResponseID, rev, last.CreatedAt.UnixMilli())))
 			lease, err := store.AdmitResponseRun(ctx, ResponseRunAdmission{ResponseID: "new-response", SessionID: sess.ID, OwnerInstanceID: "test-owner", StartedRev: rev})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			fence := ResponseRunFence{ResponseID: "new-response", OwnerInstanceID: "test-owner", FencingToken: lease.FencingToken}
 			anchor, err := store.ReadIdleContextAnchor(ctx, sess.ID, fence.ResponseID, rev)
 			if err != nil || anchor.RowID != last.ID {
@@ -69,27 +64,19 @@ func TestIdleContextStaleAnchorCannotCommit(t *testing.T) {
 			case "tip":
 				addBranchTestMessage(t, store, sess.ID, core.UserText("intervening input"))
 			case "pending", "pending+fence":
-				if err := store.SavePendingSteering(ctx, PendingSteering{SessionID: sess.ID, ID: "other", Message: core.UserText("pending")}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.SavePendingSteering(ctx, PendingSteering{SessionID: sess.ID, ID: "other", Message: core.UserText("pending")}))
 			case "fork":
-				if _, err := store.db.ExecContext(ctx, `INSERT INTO session_branches (child_session_id,parent_session_id,fork_after_sequence) VALUES (?,'fork-source',0)`, sess.ID); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `INSERT INTO session_branches (child_session_id,parent_session_id,fork_after_sequence) VALUES (?,'fork-source',0)`, sess.ID)))
 				if got, err := store.ReadIdleContextAnchor(ctx, sess.ID, fence.ResponseID, rev); err != nil || got.RowID != 0 {
 					t.Fatalf("existing branch edge did not exclude idle trim: %+v, %v", got, err)
 				}
 			case "SQL error":
-				if _, err := store.db.ExecContext(ctx, `UPDATE sessions SET goal = 'invalid-json' WHERE id = ?`, sess.ID); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `UPDATE sessions SET goal = 'invalid-json' WHERE id = ?`, sess.ID)))
 			}
 			if stale == "fence" || stale == "pending+fence" {
 				fence.FencingToken++
 			}
-			if err := store.SaveProviderState(ctx, sess.ID, "mock", []byte(`{"prior":true}`)); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.SaveProviderState(ctx, sess.ID, "mock", []byte(`{"prior":true}`)))
 			result := &engine.CompactionResult{NewMessages: []core.Message{core.UserText(engine.SummaryPrefix), core.AssistantText(engine.CompactionAckText)}}
 			opening := NewMessage(sess.ID, core.UserText("must not commit"), -1)
 			_, _, _, err = store.ApplyIdleContextCompaction(WithResponseRunFence(ctx, fence), sess, anchor, rev, result, []*Message{opening})
@@ -116,12 +103,8 @@ func TestIdleContextAnchorUsesRealCompletionTime(t *testing.T) {
 	last := addBranchTestMessage(t, store, sess.ID, answer)
 	endedAt := last.CreatedAt.Add(time.Hour).Truncate(time.Millisecond)
 	rev, err := store.TranscriptRev(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.db.ExecContext(ctx, `INSERT INTO session_attention (session_id,latest_attention_seq,response_id,run_epoch,outcome,final_rev,terminal_at,updated_at) VALUES (?,1,?,1,'completed',?,?,0)`, sess.ID, answer.ResponseID, rev, endedAt.UnixMilli()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `INSERT INTO session_attention (session_id,latest_attention_seq,response_id,run_epoch,outcome,final_rev,terminal_at,updated_at) VALUES (?,1,?,1,'completed',?,?,0)`, sess.ID, answer.ResponseID, rev, endedAt.UnixMilli())))
 	anchor, err := store.ReadIdleContextAnchor(ctx, sess.ID, "next", rev)
 	if err != nil || anchor.RowID != last.ID || !anchor.ActivityAt.Equal(endedAt) {
 		t.Fatalf("assistant start time replaced actual completion time: %+v %v", anchor, err)
@@ -137,17 +120,11 @@ func TestIdleContextOffsetTimestampSurvivesRecheck(t *testing.T) {
 	row := NewMessage(sess.ID, answer, -1)
 	row.CreatedAt = time.Date(2026, 1, 2, 3, 4, 5, 0, time.FixedZone("ACST", (9*60+30)*60))
 	rev, err := store.AddMessageWithTranscriptRev(ctx, sess.ID, row)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.db.ExecContext(ctx, `INSERT INTO session_attention (session_id,latest_attention_seq,response_id,run_epoch,outcome,final_rev,terminal_at,updated_at) VALUES (?,1,?,1,'completed',?,?,0)`, sess.ID, answer.ResponseID, rev, row.CreatedAt.Add(-time.Minute).UnixMilli()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `INSERT INTO session_attention (session_id,latest_attention_seq,response_id,run_epoch,outcome,final_rev,terminal_at,updated_at) VALUES (?,1,?,1,'completed',?,?,0)`, sess.ID, answer.ResponseID, rev, row.CreatedAt.Add(-time.Minute).UnixMilli())))
 	runID, owner := "next-response", "test-owner"
 	lease, err := store.AdmitResponseRun(ctx, ResponseRunAdmission{ResponseID: runID, SessionID: sess.ID, OwnerInstanceID: owner, StartedRev: rev})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	anchor, err := store.ReadIdleContextAnchor(ctx, sess.ID, runID, rev)
 	if err != nil || anchor.RowID != row.ID || !anchor.ActivityAt.Equal(row.CreatedAt) {
 		t.Fatalf("did not read the offset assistant timestamp: %+v %v", anchor, err)

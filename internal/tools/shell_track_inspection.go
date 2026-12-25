@@ -51,8 +51,6 @@ func gitIgnoredCandidates(ctx context.Context, root string, paths []string) map[
 	return shellscope.GitIgnoredCandidates(ctx, root, paths)
 }
 
-func canonicalPathForGitRel(path string) string { return shellscope.CanonicalPathForGitRel(path) }
-
 func gitStatusPorcelain(ctx context.Context, root string) map[string]string {
 	return shellscope.GitStatusPorcelain(ctx, root)
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func waitForErrorHistoryGuardRun(t *testing.T, run *responseRun, wantStatus string) {
@@ -37,13 +38,9 @@ func TestResponseRunSetupErrorRetainsUnhydratedTranscript(t *testing.T) {
 			srv.responseRuns = newServeResponseRunManager()
 			defer srv.responseRuns.Close()
 			sess := &session.Session{ID: "setup-error-history", Provider: "mock", Model: "mock-model", Mode: session.ModeChat, CompactionSeq: -1}
-			if err := store.Create(ctx, sess); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(ctx, sess))
 			for _, msg := range []core.Message{core.UserText("original question"), core.AssistantText("original answer")} {
-				if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)))
 			}
 			provider := mockprovider.NewMockProvider("mock").AddTextResponse("next answer")
 			rt := &serveRuntime{provider: provider, engine: engine.NewEngine(provider, nil), store: store, defaultModel: "mock-model"}
@@ -53,17 +50,13 @@ func TestResponseRunSetupErrorRetainsUnhydratedTranscript(t *testing.T) {
 			run, err := srv.startResponseRun(rt, true, false, []core.Message{core.UserText("setup failed")}, core.Request{SessionID: sess.ID}, sess.ID, startResponseRunOptions{
 				runtimeSetup: func(*core.Request) error { return errors.New("setup failed before hydration") },
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			waitForErrorHistoryGuardRun(t, run, "failed")
 			if len(provider.RecordedRequests()) != 0 {
 				t.Fatal("setup failure reached provider")
 			}
 			failedHistory, err := store.GetMessages(ctx, sess.ID, 0, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if len(failedHistory) != 3 {
 				t.Fatalf("failed history length = %d, want 3", len(failedHistory))
 			}
@@ -74,18 +67,14 @@ func TestResponseRunSetupErrorRetainsUnhydratedTranscript(t *testing.T) {
 				t.Fatal("setup error made an unhydrated history authoritative")
 			}
 			next, err := srv.startResponseRun(rt, true, false, []core.Message{core.UserText("next question")}, core.Request{SessionID: sess.ID}, sess.ID, startResponseRunOptions{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			waitForErrorHistoryGuardRun(t, next, "completed")
 			requests := provider.RecordedRequests()
 			if len(requests) != 1 || !requestContainsText(requests[0], "original question") || !requestContainsText(requests[0], "original answer") || !requestContainsText(requests[0], "next question") {
 				t.Fatal("next turn did not hydrate the full durable conversation")
 			}
 			stored, err := store.GetMessages(ctx, sess.ID, 0, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if len(stored) != 5 {
 				t.Fatalf("next history length = %d, want 5", len(stored))
 			}
@@ -104,21 +93,15 @@ func TestResponseRunBusyErrorSettlesWhileRuntimeLocked(t *testing.T) {
 	srv.responseRuns = newServeResponseRunManager()
 	defer srv.responseRuns.Close()
 	sess := &session.Session{ID: "busy-error-history", Provider: "mock", Model: "mock-model", Mode: session.ModeChat, CompactionSeq: -1}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	msg := core.UserText("active turn")
-	if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)))
 	provider := mockprovider.NewMockProvider("mock")
 	rt := &serveRuntime{provider: provider, engine: engine.NewEngine(provider, nil), store: store, history: []core.Message{msg}, historyPersisted: true}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	run, err := srv.startResponseRun(rt, true, false, []core.Message{core.UserText("rejected turn")}, core.Request{SessionID: sess.ID}, sess.ID, startResponseRunOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Deliberately keep rt.mu held until after terminalization; no sleeps or
 	// unlocking the active runtime to make the rejected run finish.
 	waitForErrorHistoryGuardRun(t, run, "failed")
@@ -129,9 +112,7 @@ func TestResponseRunBusyErrorSettlesWhileRuntimeLocked(t *testing.T) {
 		t.Fatal("busy runtime reached provider")
 	}
 	stored, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(stored) != 1 || len(rt.history) != 1 || !rt.historyPersisted {
 		t.Fatal("busy rejection mutated the active turn's durable or in-memory transcript")
 	}
@@ -160,9 +141,7 @@ func TestResponseRunProviderErrorWaitsForTransientRuntimeLock(t *testing.T) {
 			<-resumeResult
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	select {
 	case err := <-resultReady:
 		if !errors.Is(err, providerErr) {
@@ -188,9 +167,7 @@ func TestResponseRunProviderErrorWaitsForTransientRuntimeLock(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 	stored, err := store.GetMessages(ctx, sessionID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(stored) != 1 || stored[0].TextContent != "failed question" {
 		t.Fatal("error write did not wait for the runtime snapshot lock")
 	}
@@ -198,9 +175,7 @@ func TestResponseRunProviderErrorWaitsForTransientRuntimeLock(t *testing.T) {
 	locked = false
 	waitForErrorHistoryGuardRun(t, run, "failed")
 	stored, err = store.GetMessages(ctx, sessionID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(stored) != 2 || len(rt.history) != 2 || !rt.historyPersisted {
 		t.Fatal("genuine failure lost its durable or in-memory error marker")
 	}
@@ -216,12 +191,8 @@ func TestPersistResponseRunErrorReloadsDivergentHistory(t *testing.T) {
 	ctx := context.Background()
 	store := newServeRuntimeTestStore()
 	sess := &session.Session{ID: "divergent-error-history", CompactionSeq: -1}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("durable question"), -1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("durable question"), -1)))
 	rt := &serveRuntime{store: store, history: []core.Message{core.UserText("incomplete snapshot")}}
 	(&serveServer{}).persistResponseRunErrorEvent(ctx, rt, sess.ID, "resp-divergent", "server_error", "failed")
 	if rt.historyPersisted || len(rt.history) != 0 {
@@ -260,9 +231,7 @@ func TestPersistResponseRunErrorFenceFailureLeavesMemoryUntouched(t *testing.T) 
 				t.Fatal("failed fenced write changed memory")
 			}
 			stored, err := store.GetMessages(ctx, run.sessionID, 0, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if len(stored) != 0 {
 				t.Fatal("failed fenced write persisted an error marker")
 			}

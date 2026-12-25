@@ -7,6 +7,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestAdminPurgeRevokedCaller(t *testing.T) {
@@ -19,9 +22,7 @@ func TestAdminPurgeRevokedCaller(t *testing.T) {
 	r := route("r", "/r/", upstream.URL, "X-Local", "key")
 	configure(t, s, Config{Routes: []Route{r}}, map[string]material{"key": {Value: "vendor-test-key"}})
 	c, token, err := s.store.createCaller("Browser client", []string{"r"}, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cookie, csrf := loginAdmin(t, s)
 	remove := func(body any, status int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -35,9 +36,7 @@ func TestAdminPurgeRevokedCaller(t *testing.T) {
 	if res := remove(purge, http.StatusConflict); !strings.Contains(res.Body.String(), "Revoke the client") {
 		t.Fatalf("conflict should explain how to delete the client: %s", res.Body)
 	}
-	if rr := call(s, http.MethodGet, "/r/item", "X-Local", token, nil); rr.Code != http.StatusNoContent {
-		t.Fatalf("active caller lost access: %d %s", rr.Code, rr.Body)
-	}
+	webtest.Status(t, call(s, http.MethodGet, "/r/item", "X-Local", token, nil), http.StatusNoContent, "active caller lost access")
 
 	requests := func() requestPage {
 		t.Helper()
@@ -50,9 +49,7 @@ func TestAdminPurgeRevokedCaller(t *testing.T) {
 	money := func() string {
 		t.Helper()
 		var data string
-		if err := s.store.db.QueryRow("SELECT data FROM money_history WHERE request_id=? AND caller=?", before.Requests[0].ID, c.ID).Scan(&data); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, s.store.db.QueryRow("SELECT data FROM money_history WHERE request_id=? AND caller=?", before.Requests[0].ID, c.ID).Scan(&data))
 		return data
 	}
 	moneyBefore := money()
@@ -60,9 +57,7 @@ func TestAdminPurgeRevokedCaller(t *testing.T) {
 	remove(map[string]string{"id": c.ID}, http.StatusOK)
 	remove(purge, http.StatusOK)
 	remove(purge, http.StatusNotFound)
-	if rr := call(s, http.MethodGet, "/r/item", "X-Local", token, nil); rr.Code != http.StatusUnauthorized {
-		t.Fatalf("purged token authenticated: %d %s", rr.Code, rr.Body)
-	}
+	webtest.Status(t, call(s, http.MethodGet, "/r/item", "X-Local", token, nil), http.StatusUnauthorized, "purged token authenticated")
 	if after := requests(); !reflect.DeepEqual(before, after) {
 		t.Fatalf("Requests page lost history or attribution: before %+v, after %+v", before, after)
 	}
@@ -83,16 +78,12 @@ func TestAdminPurgeAllRevokedCallers(t *testing.T) {
 	for _, key := range []string{"", "ak_test"} {
 		for _, revoked := range []bool{false, true} {
 			c, _, err := s.store.insertCaller(ctx, "Client", nil, s.snap, key, "", nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !revoked {
 				want[c.ID] = true
 				continue
 			}
-			if err := s.store.revokeCaller(ctx, c.ID); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.store.revokeCaller(ctx, c.ID))
 		}
 	}
 	bulk := map[string]bool{"purge_revoked": true}
@@ -100,14 +91,10 @@ func TestAdminPurgeAllRevokedCallers(t *testing.T) {
 		t.Fatalf("conflicting delete flags: %d %s", rr.Code, rr.Body)
 	}
 	for range 2 { // An empty bulk purge is also successful.
-		if rr := adminRequest(s, http.MethodDelete, "callers", bulk, cookie, csrf); rr.Code != http.StatusOK {
-			t.Fatalf("bulk purge: %d %s", rr.Code, rr.Body)
-		}
+		webtest.Status(t, adminRequest(s, http.MethodDelete, "callers", bulk, cookie, csrf), http.StatusOK, "bulk purge")
 	}
 	remaining, err := s.store.callers()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(remaining) != len(want) {
 		t.Fatalf("expected only active callers after bulk purge, got %+v", remaining)
 	}

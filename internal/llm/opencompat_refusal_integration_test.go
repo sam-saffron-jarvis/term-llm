@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/providers/opencompat"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type refusalStopGate struct{ calls atomic.Int32 }
@@ -38,9 +39,7 @@ func TestOpenCompatRefusalAfterToolSkipsStallGuard(t *testing.T) {
 	})}
 
 	registry := engine.NewToolRegistry()
-	if err := registry.Register(tool); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, registry.Register(tool))
 	provider := opencompat.NewOpenAICompatProvider("https://example.test/v1", "", "model", "test")
 	e := engine.NewEngine(provider, registry)
 	gate := &refusalStopGate{}
@@ -51,9 +50,7 @@ func TestOpenCompatRefusalAfterToolSkipsStallGuard(t *testing.T) {
 		Messages: []core.Message{core.UserText("Run the tool.")}, Model: "model", MaxTurns: 4,
 		Tools: []core.ToolSpec{tool.Spec()}, ToolChoice: core.ToolChoice{Mode: core.ToolChoiceAuto},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	drainStream(t, stream)
 	if n, calls, reviews := requests.Load(), tool.calls.Load(), gate.calls.Load(); n != 2 || calls != 1 || reviews != 0 {

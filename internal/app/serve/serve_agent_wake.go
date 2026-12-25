@@ -222,14 +222,6 @@ func (s *serveServer) ownsAgentWakeParent(meta *session.Session) bool {
 	return false
 }
 
-func pendingWebAgentWake(ctx context.Context, store session.AgentRunDeliveryStore, parent string) ([]session.AgentRun, bool, error) {
-	wake, err := webwake.Pending(ctx, store, parent)
-	if err != nil {
-		return nil, false, err
-	}
-	return wake.Events, wake.Barrier, nil
-}
-
 func pendingWebAgentWakeResult(ctx context.Context, store session.AgentRunDeliveryStore, parent string) (tools.PendingAgentWakeResult, error) {
 	return webwake.Pending(ctx, store, parent)
 }
@@ -307,12 +299,6 @@ func (s *serveServer) reconcileAgentWakes(ctx context.Context) {
 		// periodic lifecycle tick keeps scanning until their barrier opens.
 		s.wakeAgentParent(row.ParentSessionID)
 	}
-}
-
-// The admission check runs under the same session active-slot boundary used by
-// user turns. Collection/stop in a preceding turn invalidates an old snapshot.
-func (s *serveServer) agentEventsStillPending(ctx context.Context, parent string, offered []session.AgentRun) bool {
-	return s.agentWakeStillPending(ctx, parent, offered, false)
 }
 
 func (s *serveServer) agentWakeStillPending(ctx context.Context, parent string, offered []session.AgentRun, barrier bool, watches ...session.AgentWatchClaim) bool {

@@ -6,19 +6,14 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSkillActivationProvenanceRoundTripsAndStaysOutOfProviderParts(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	sess := &Session{ID: "skill-session", Provider: "mock", Model: "mock", CreatedAt: time.Now(), UpdatedAt: time.Now()}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	message := &Message{
 		SessionID: sess.ID,
 		Role:      core.RoleDeveloper,
@@ -38,14 +33,10 @@ func TestSkillActivationProvenanceRoundTripsAndStaysOutOfProviderParts(t *testin
 		CreatedAt:   time.Now(),
 		Sequence:    -1,
 	}
-	if err := store.AddMessage(ctx, sess.ID, message); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, message))
 
 	messages, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(messages) != 1 || len(messages[0].Parts) != 2 {
 		t.Fatalf("stored messages = %#v", messages)
 	}

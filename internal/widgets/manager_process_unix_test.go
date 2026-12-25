@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/procutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestWidgetStopProcessReapsChildProcessGroup(t *testing.T) {
@@ -20,12 +21,8 @@ func TestWidgetStopProcessReapsChildProcessGroup(t *testing.T) {
 	pidFile := filepath.Join(dir, "child.pid")
 	cmd := exec.Command("sh", "-c", fmt.Sprintf("sleep 60 & echo $! > %s; wait", pidFile))
 	owned, err := procutil.PrepareCommand(cmd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := owned.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, owned.Start())
 	pid := waitWidgetPID(t, pidFile)
 	done := make(chan struct{})
 	go func() { _ = owned.Wait(); close(done) }()
@@ -35,9 +32,7 @@ func TestWidgetStopProcessReapsChildProcessGroup(t *testing.T) {
 		owned:    owned,
 		procDone: done,
 	}
-	if err := e.stopProcess(); err != nil {
-		t.Fatalf("stopProcess: %v", err)
-	}
+	must.NoErr(t, e.stopProcess(), "stopProcess")
 	deadline := time.Now().Add(2 * time.Second)
 	for processAlive(pid) {
 		if time.Now().After(deadline) {
@@ -52,20 +47,12 @@ func TestWidgetStopKeepsSocketUntilExitAcknowledged(t *testing.T) {
 		t.Run(fmt.Sprint("acknowledged=", acknowledged), func(t *testing.T) {
 			socket := filepath.Join(t.TempDir(), "widget.sock")
 			id, err := filepath.Rel(socketRuntimeDir, strings.TrimSuffix(socket, ".sock"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(socket, nil, 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
+			must.NoErr(t, os.WriteFile(socket, nil, 0600))
 			child := exec.Command("sleep", "60")
 			owned, err := procutil.PrepareCommand(child)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := owned.Start(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
+			must.NoErr(t, owned.Start())
 			var done chan struct{}
 			if acknowledged {
 				done = make(chan struct{})

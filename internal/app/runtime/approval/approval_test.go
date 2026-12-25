@@ -3,6 +3,7 @@ package approval
 import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 	"strings"
 	"testing"
@@ -139,9 +140,7 @@ func TestResolveApprovalMode(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("Resolve() error = %v", err)
-			}
+			must.NoErr(t, err, "Resolve() error")
 			if got.Mode != tt.wantMode || got.Source != tt.wantSource {
 				t.Fatalf("Resolve() = {%v %v}, want {%v %v}", got.Mode, got.Source, tt.wantMode, tt.wantSource)
 			}

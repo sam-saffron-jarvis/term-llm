@@ -26,8 +26,6 @@ func (c *hubHealthCache) publish(ctx context.Context, n hub.Node, startedAt time
 	c.c.Publish(ctx, n, startedAt, status)
 }
 
-func (c *hubHealthCache) len() int { return c.c.Len() }
-
 func (c *hubHealthCache) status(n hub.Node, now time.Time) hub.Status { return c.c.Status(n, now) }
 
 func (s *hubServer) sidebarNodeHealth(n hub.Node, now time.Time) hub.Status {

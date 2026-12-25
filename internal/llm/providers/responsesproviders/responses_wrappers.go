@@ -1,9 +1,6 @@
 package responsesproviders
 
 import (
-	"context"
-
-	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/providers/responses"
 )
@@ -38,10 +35,6 @@ func validateResponsesOptions(provider, model string, opts *ResponsesOptions, to
 	return responses.ValidateOptions(provider, model, opts, tools)
 }
 
-func responsesOptionsFromConfig(cfg config.ResponsesConfig) ResponsesOptions {
-	return responses.OptionsFromConfig(cfg)
-}
-
 func parseModelEffortForProvider(provider, model string) (string, string) {
 	return responses.ParseModelEffortForProvider(provider, model)
 }
@@ -52,8 +45,4 @@ func cloneResponsesClientFreshConversation(c *ResponsesClient) *ResponsesClient 
 
 func cloneResponsesClientForkConversation(c *ResponsesClient) (*ResponsesClient, bool) {
 	return responses.CloneClientForkConversation(c)
-}
-
-func withResponsesWebSocketContinuationLifetime(ctx context.Context) context.Context {
-	return responses.WithWebSocketContinuationLifetime(ctx)
 }

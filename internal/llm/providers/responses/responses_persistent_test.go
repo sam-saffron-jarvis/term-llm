@@ -17,6 +17,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 var persistentFixtureItems = []json.RawMessage{
@@ -32,9 +33,7 @@ var persistentFixtureItems = []json.RawMessage{
 func persistentFixtureTerminal(t *testing.T) []byte {
 	t.Helper()
 	data, err := json.Marshal(map[string]any{"type": "response.completed", "response": map[string]any{"id": "resp_1", "output": persistentFixtureItems}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return data
 }
 
@@ -121,15 +120,11 @@ func TestResponsesPersistentStatelessHTTPReplayAndHistoryIsolation(t *testing.T)
 	client := &ResponsesClient{BaseURL: server.URL, HTTPClient: server.Client()}
 	req := persistentFixtureRequest()
 	first, err := client.Stream(context.Background(), req, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	replay := persistentFixtureReplay(t, first)
 	req.Messages = append(req.Messages, replay, persistentFixtureResult())
 	second, err := client.Stream(context.Background(), req, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStreamToDone(t, second)
 	_ = second.Close()
 	<-requests
@@ -138,19 +133,13 @@ func TestResponsesPersistentStatelessHTTPReplayAndHistoryIsolation(t *testing.T)
 	// Reload a durable transcript: raw metadata survives for inspection, but
 	// neither activation nor authority to replay another run's timing survives.
 	body, err := json.Marshal(req.Messages)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req = ResponsesRequest{Model: req.Model, SessionID: "session", Persistent: core.NewPersistentTurn(), Stream: true}
-	if err := json.Unmarshal(body, &req.Messages); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(body, &req.Messages))
 	for _, persistent := range []*core.PersistentTurn{req.Persistent, nil} {
 		req.Persistent = persistent
 		next, err := client.Stream(context.Background(), req, false)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		drainStreamToDone(t, next)
 		_ = next.Close()
 		input := string((<-requests)["input"])
@@ -195,15 +184,11 @@ func TestResponsesPersistentWebSocketReplaysOnRejectedPreviousResponse(t *testin
 	ctx := withResponsesWebSocketContinuationLifetime(parent)
 	req := persistentFixtureRequest()
 	first, err := client.Stream(ctx, req, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	replay := persistentFixtureReplay(t, first)
 	req.Messages = append(req.Messages, replay, persistentFixtureResult())
 	second, err := client.Stream(ctx, req, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStreamToDone(t, second)
 	_ = second.Close()
 	<-requests
@@ -314,9 +299,7 @@ func TestPersistentWebSocketRetriesUpgradeNotDroppedResponse(t *testing.T) {
 	client := &ResponsesClient{BaseURL: server.URL, UseWebSocket: true}
 	defer client.ResetConversation()
 	stream, err := client.Stream(t.Context(), persistentFixtureRequest(), false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	if _, err := core.CollectTextStream(stream, nil); err == nil || attempts.Load() != 2 || writes.Load() != 1 {
 		t.Fatalf("upgrades=%d dispatches=%d err=%v", attempts.Load(), writes.Load(), err)

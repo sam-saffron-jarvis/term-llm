@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func setReleaseBaseURL(t *testing.T, url string) {
@@ -27,9 +29,7 @@ func TestFetchLatestRelease(t *testing.T) {
 		setReleaseBaseURL(t, srv.URL)
 
 		info, err := FetchLatestRelease(context.Background())
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err)
 		if info.TagName != "v1.5.0" {
 			t.Fatalf("got TagName=%q, want %q", info.TagName, "v1.5.0")
 		}
@@ -44,9 +44,7 @@ func TestFetchLatestRelease(t *testing.T) {
 		setReleaseBaseURL(t, srv.URL)
 
 		info, err := FetchLatestRelease(context.Background())
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err)
 		if info.TagName != "v2.0.1" {
 			t.Fatalf("got TagName=%q, want %q", info.TagName, "v2.0.1")
 		}
@@ -61,9 +59,7 @@ func TestFetchLatestRelease(t *testing.T) {
 		setReleaseBaseURL(t, srv.URL)
 
 		info, err := FetchLatestRelease(context.Background())
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err)
 		if info.TagName != "v3.0.0" {
 			t.Fatalf("got TagName=%q, want %q", info.TagName, "v3.0.0")
 		}

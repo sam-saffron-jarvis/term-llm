@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	sharepkg "github.com/term-llm/term-llm/internal/share"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSessionsShareNoToolsIsStickyAcrossUpdates(t *testing.T) {
@@ -29,27 +30,19 @@ func TestSessionsShareNoToolsIsStickyAcrossUpdates(t *testing.T) {
 	sessionsShareVisibility, sessionsShareJSON, sessionsShareIncludeRawReasoning = "private", true, false
 
 	store, err := session.NewStore(session.Config{Enabled: true, Path: sessionDBPath})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	now := time.Now().UTC()
 	sess := &session.Session{ID: "session-share-tools", Name: "Tools", Provider: "mock", Model: "mock", Mode: session.ModeChat, CreatedAt: now, UpdatedAt: now}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess))
 	call := core.Message{Role: core.RoleAssistant, Parts: []core.Part{
 		{Type: core.PartText, Text: "Let me check."},
 		{Type: core.PartToolCall, ToolCall: &core.ToolCall{ID: "c1", Name: "shell", Arguments: []byte(`{"command":"env"}`)}},
 	}}
 	result := core.Message{Role: core.RoleTool, Parts: []core.Part{{Type: core.PartToolResult, ToolResult: &core.ToolResult{ID: "c1", Name: "shell", Content: "API_KEY=sk-live-SECRET"}}}}
 	for _, message := range []core.Message{core.UserText("what is set?"), call, result, core.AssistantText("Everything looks fine.")} {
-		if err := store.AddMessage(context.Background(), sess.ID, session.NewMessage(sess.ID, message, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(context.Background(), sess.ID, session.NewMessage(sess.ID, message, -1)))
 	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Close())
 
 	publisher := &sessionsSharePublisherMock{}
 	newSessionSharePublisher = func(config.ShareConfig) (sharepkg.Publisher, error) { return publisher, nil }
@@ -58,9 +51,7 @@ func TestSessionsShareNoToolsIsStickyAcrossUpdates(t *testing.T) {
 		command := &cobra.Command{}
 		command.SetOut(&bytes.Buffer{})
 		command.SetErr(&bytes.Buffer{})
-		if err := runSessionsShare(command, []string{sess.ID}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, runSessionsShare(command, []string{sess.ID}))
 		for _, file := range publisher.lastRequest.Files {
 			if file.Name == "index.html" {
 				return string(file.Content)
@@ -72,14 +63,10 @@ func TestSessionsShareNoToolsIsStickyAcrossUpdates(t *testing.T) {
 	persisted := func() *session.ShareState {
 		t.Helper()
 		check, err := session.NewStore(session.Config{Enabled: true, Path: sessionDBPath})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer check.Close()
 		got, err := check.Get(context.Background(), sess.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return got.Share
 	}
 

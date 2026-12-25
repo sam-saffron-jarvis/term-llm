@@ -9,6 +9,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -18,15 +19,11 @@ func TestRuntimeAgentMentionCapabilityUsesBuiltinAgentSpawnPolicy(t *testing.T) 
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	cfg := &config.Config{}
 	cfg.Agents.UseBuiltin = true
-	runner, err := appserve.NewSpawnAgentRunner(cfg, false, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	runner, err := appserve.NewSpawnAgentRunnerWithStore(cfg, false, nil, nil, "")
+	must.NoErr(t, err)
 
 	registry, err := agents.NewRegistry(agents.RegistryConfig{UseBuiltin: cfg.Agents.UseBuiltin, SearchPaths: cfg.Agents.SearchPaths})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	registry.SetPreferences(cfg.Agents.Preferences)
 
 	tests := []struct {
@@ -39,9 +36,7 @@ func TestRuntimeAgentMentionCapabilityUsesBuiltinAgentSpawnPolicy(t *testing.T) 
 	for _, tt := range tests {
 		t.Run(tt.active, func(t *testing.T) {
 			active, err := registry.Get(tt.active)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			manager, err := tools.NewToolManager(&tools.ToolConfig{
 				Enabled: []string{tools.SpawnAgentToolName},
 				Spawn: tools.SpawnConfig{
@@ -52,18 +47,14 @@ func TestRuntimeAgentMentionCapabilityUsesBuiltinAgentSpawnPolicy(t *testing.T) 
 					AgentModels:    active.Spawn.AgentModels,
 				},
 			}, cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			manager.GetSpawnAgentTool().SetRunner(runner)
 			eng := engine.NewEngine(mockprovider.NewMockProvider("mock"), nil)
 			manager.SetupEngine(eng)
 			capability := RuntimeAgentMentionCapability{Engine: func() *engine.Engine { return eng }, Manager: manager}
 
 			got, err := capability.PermittedAgentNames()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if strings.Join(got, ",") != strings.Join(tt.want, ",") {
 				t.Fatalf("permitted agents = %#v, want %#v", got, tt.want)
 			}

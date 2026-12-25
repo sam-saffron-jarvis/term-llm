@@ -21,9 +21,6 @@ const (
 	CancelName = codemode.CancelToolName
 )
 
-// ControlToolNames returns the async lifecycle surface in registration order.
-func ControlToolNames() []string { return []string{ExecName, WaitName, CancelName} }
-
 // IsControl reports whether name belongs to the async lifecycle surface.
 func IsControl(name string) bool {
 	return name == ExecName || name == WaitName || name == CancelName

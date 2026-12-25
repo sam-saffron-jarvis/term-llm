@@ -497,10 +497,6 @@ func (c *jobsBackedAgentClient) triggerJob(ctx context.Context, jobID string) (j
 	return run, nil
 }
 
-func (c *jobsBackedAgentClient) waitForRun(ctx context.Context, runID string, pollInterval time.Duration) (jobsV2AgentRunResponse, error) {
-	return c.waitForRunWithProgress(ctx, runID, pollInterval, "", nil)
-}
-
 func (c *jobsBackedAgentClient) waitForRunWithProgress(ctx context.Context, runID string, pollInterval time.Duration, waitCallID string, callback SubagentEventCallback) (jobsV2AgentRunResponse, error) {
 	run, err := c.getRunSummary(ctx, runID)
 	if err != nil {

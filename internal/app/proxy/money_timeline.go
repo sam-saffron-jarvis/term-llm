@@ -4,34 +4,12 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/moneytimeline"
 )
-
-// An explicit location affects this chart only. Callers without one keep the
-// configured money timezone, which still governs summaries and budgets.
-func (s *Service) moneyTimeline(ctx context.Context, now time.Time, period, group string, loc *time.Location) (moneytimeline.Response, error) {
-	return s.scopedMoneyTimeline(ctx, now, period, group, loc, nil)
-}
-
-func (s *Service) scopedMoneyTimeline(ctx context.Context, now time.Time, period, group string, loc *time.Location, scope moneytimeline.Scope) (moneytimeline.Response, error) {
-	if !moneytimeline.ValidGroup(group) {
-		return moneytimeline.Response{}, fmt.Errorf("invalid group")
-	}
-	loc, err := s.timelineLocation(ctx, loc)
-	if err != nil {
-		return moneytimeline.Response{}, err
-	}
-	result, err := moneytimeline.New(now, loc, period)
-	if err != nil {
-		return moneytimeline.Response{}, err
-	}
-	return moneytimeline.Read(ctx, s.store.readDB, result, group, scope)
-}
 
 func (s *Service) timelineLocation(ctx context.Context, loc *time.Location) (*time.Location, error) {
 	if loc != nil {

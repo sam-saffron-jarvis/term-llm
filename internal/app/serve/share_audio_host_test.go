@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/share"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestCreateSessionShareAudioConsent(t *testing.T) {
@@ -23,9 +24,7 @@ func TestCreateSessionShareAudioConsent(t *testing.T) {
 			mock := assetProviderMock()
 			server.sharing.PublisherFactory = func() (share.Publisher, error) { return mock, nil }
 			rr := serveShareRequest(t, server, `{"anchor_message_id":`+formatInt64(anchor)+`,"scope":"`+tc.scope+`"`+tc.choice+`}`)
-			if rr.Code != 201 {
-				t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
-			}
+			webtest.Status(t, rr, 201)
 			if strings.Contains(mock.files["index.html"], "<audio controls") != tc.include {
 				t.Fatalf("include_audio forwarding failed: %s", tc.name)
 			}

@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSharedGoogleRefreshRecovery(t *testing.T) {
@@ -32,9 +34,7 @@ func TestSharedGoogleRefreshRecovery(t *testing.T) {
 			if tc.expired {
 				a.ExpiresAt = 0
 			}
-			if err := s.store.replaceAccount(t.Context(), a, a.Generation); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.store.replaceAccount(t.Context(), a, a.Generation))
 			var calls atomic.Int32
 			s.transport.RegisterProtocol("https", nativeUsageTestTransport(func(r *http.Request) (*http.Response, error) {
 				if r.URL.String() != agyProxyProvider.tokenURL || r.ParseForm() != nil || r.Form.Get("refresh_token") != "refresh-old-access" {
@@ -69,9 +69,7 @@ func TestSharedGoogleRefreshRecovery(t *testing.T) {
 				}
 			}
 			current, err := s.store.account(a.Name)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if calls.Load() != 1 || current.State != "ready" || current.Generation != a.Generation || !bytes.Equal(current.claudeSharedCipher, a.claudeSharedCipher) || current.RefreshFailure != tc.reason || current.RetryAfter-current.Updated != 5000 {
 				t.Fatal("missing durable cooldown or lost credentials")
 			}
@@ -88,13 +86,9 @@ func TestSharedGoogleRefreshRecovery(t *testing.T) {
 				}
 			}
 			current, err = s.store.account(a.Name)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			current.refresh.RetryAfter = 0
-			if err := s.store.replaceAccount(t.Context(), current, current.Generation); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.store.replaceAccount(t.Context(), current, current.Generation))
 			if token, err := access(0); err != nil || token != "new-access" || calls.Load() != 2 {
 				t.Fatalf("retry failed: %v", err)
 			}
@@ -119,9 +113,7 @@ func TestNativeRefreshFailurePolicy(t *testing.T) {
 			s := testService(t)
 			a := usageTestAccount(t, s, tc.kind, "slot", "old-access")
 			f, err := s.nativeForwarder(nativeProviderForKind(tc.kind))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			s.transport.RegisterProtocol("https", nativeUsageTestTransport(func(*http.Request) (*http.Response, error) {
 				return nativeUsageFixture(tc.status, `{"error":"invalid_grant"}`), nil
 			}))
@@ -151,19 +143,13 @@ func TestGoogleRefreshRestart(t *testing.T) {
 	s := testService(t)
 	a := usageTestAccount(t, s, "agy-bin", "google", "old-access")
 	s.transport.RegisterProtocol("https", nativeUsageTestTransport(func(*http.Request) (*http.Response, error) { return nativeUsageFixture(503, ""), nil }))
-	if _, err := s.store.db.Exec(`CREATE TRIGGER block_restore BEFORE UPDATE ON accounts WHEN OLD.state='refreshing' AND NEW.state='ready' BEGIN SELECT RAISE(ABORT,'simulated interrupted write'); END`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec(`CREATE TRIGGER block_restore BEFORE UPDATE ON accounts WHEN OLD.state='refreshing' AND NEW.state='ready' BEGIN SELECT RAISE(ABORT,'simulated interrupted write'); END`)))
 	_, token, err := s.boundNativeAccess(t.Context(), s.agyNative.ca.vaultKey, a.Name, a.Generation, func(accountRecord) bool { return true }, func() bool { return true })
 	if err == nil || token != "" {
 		t.Fatal("used uncommitted fallback")
 	}
-	if _, err := s.store.db.Exec(`DROP TRIGGER block_restore`); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.store.interruptAccounts(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec(`DROP TRIGGER block_restore`)))
+	must.NoErr(t, s.store.interruptAccounts(t.Context()))
 	next, err := s.store.account(a.Name)
 	if err != nil || next.State != "ready" || next.RefreshFailure != "interrupted" || next.refresh.RejectedGeneration != a.Generation || next.RetryAfter == 0 {
 		t.Fatal("restart lost rejection or cooldown")

@@ -18,6 +18,9 @@ import (
 
 	serveshell "github.com/term-llm/term-llm/internal/app/serve/shell"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/worktree"
 )
@@ -31,19 +34,13 @@ type shellCreateResponse struct {
 func newShellTestServer(t *testing.T, requireAuth bool) (*serveServer, session.Store, string) {
 	t.Helper()
 	t.Setenv("SHELL", "/bin/sh")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: t.TempDir() + "/sessions.db"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.Open(t, t.TempDir()+"/sessions.db")
 	cwd := t.TempDir()
 	now := time.Now().UTC()
-	if err := store.Create(context.Background(), &session.Session{
+	must.NoErr(t, store.Create(context.Background(), &session.Session{
 		ID: "shell-session", Provider: "test", Model: "test", Mode: session.ModeChat,
 		Origin: session.OriginWeb, Status: session.StatusActive, CWD: cwd, CreatedAt: now, UpdatedAt: now,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	srv := &serveServer{
 		cfg:   serveServerConfig{ui: true, basePath: "/ui", requireAuth: requireAuth, token: "secret"},
 		store: store, startupDir: cwd,
@@ -61,15 +58,11 @@ func shellJSONRequest(t *testing.T, client *http.Client, method, target, token s
 	var reader io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		reader = bytes.NewReader(data)
 	}
 	req, err := http.NewRequest(method, target, reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -77,9 +70,7 @@ func shellJSONRequest(t *testing.T, client *http.Client, method, target, token s
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return resp
 }
 
@@ -103,9 +94,7 @@ func readShellSSE(t *testing.T, reader *bufio.Reader) shellSSEEvent {
 	event := shellSSEEvent{Data: map[string]any{}}
 	for {
 		line, err := reader.ReadString('\n')
-		if err != nil {
-			t.Fatalf("read SSE: %v", err)
-		}
+		must.NoErr(t, err, "read SSE")
 		line = strings.TrimRight(line, "\r\n")
 		if line == "" {
 			if event.Event != "" {
@@ -120,9 +109,7 @@ func readShellSSE(t *testing.T, reader *bufio.Reader) shellSSEEvent {
 			event.Event = strings.TrimPrefix(line, "event: ")
 		}
 		if strings.HasPrefix(line, "data: ") {
-			if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &event.Data); err != nil {
-				t.Fatalf("decode SSE data: %v", err)
-			}
+			must.NoErr(t, json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &event.Data), "decode SSE data")
 		}
 	}
 }
@@ -157,9 +144,7 @@ func TestServeShellHTTPCreateInputOutputResizeAttachDeleteAndStaleID(t *testing.
 	streamReq.Header.Set("Authorization", "Bearer secret")
 	streamReq.Header.Set("Accept", "text/event-stream")
 	streamResp, err := ts.Client().Do(streamReq)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer streamResp.Body.Close()
 	if streamResp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(streamResp.Body)
@@ -173,13 +158,9 @@ func TestServeShellHTTPCreateInputOutputResizeAttachDeleteAndStaleID(t *testing.
 	// Exercise the collaboration transition and command contract over the real
 	// HTTP SSE stream, not only through direct state snapshots.
 	manager, err := srv.shellEndpoints.Manager(srv.shellSessionExists)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	shell, err := manager.Get("shell-session", created.ShellID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	shell.MarkCollaborationReady()
 	controller := &serveCollaborativeShellController{manager: func() (*serveShellManager, error) { return srv.shellEndpoints.Manager(srv.shellSessionExists) }}
 	sharedResult := make(chan tools.ShellResult, 1)
@@ -199,9 +180,7 @@ func TestServeShellHTTPCreateInputOutputResizeAttachDeleteAndStaleID(t *testing.
 		switch event.Event {
 		case "output":
 			data, decodeErr := base64.StdEncoding.DecodeString(fmt.Sprint(event.Data["data"]))
-			if decodeErr != nil {
-				t.Fatal(decodeErr)
-			}
+			must.NoErr(t, decodeErr)
 			sharedOutput.Write(data)
 		case "agent_command_started":
 			_, hasStart := event.Data["start_offset"]
@@ -243,9 +222,7 @@ func TestServeShellHTTPCreateInputOutputResizeAttachDeleteAndStaleID(t *testing.
 			continue
 		}
 		data, err := base64.StdEncoding.DecodeString(fmt.Sprint(event.Data["data"]))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		output.Write(data)
 		nextOffset = int64(event.Data["next_offset"].(float64))
 	}
@@ -280,13 +257,9 @@ func TestResolveShellCWDUsesPersistedProjectBindings(t *testing.T) {
 
 	root := newGitRepoForBindingTest(t)
 	project := &session.Project{Name: "Shell project", CanonicalDir: root}
-	if err := store.CreateProject(ctx, project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, project))
 	managed, err := worktree.Create(ctx, root, worktree.CreateOptions{Name: "shell-cwd"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	for _, tc := range []struct {
 		name        string
@@ -302,18 +275,12 @@ func TestResolveShellCWDUsesPersistedProjectBindings(t *testing.T) {
 				ID: tc.sessionID, Provider: "mock", Model: "mock", Mode: session.ModeChat,
 				Origin: session.OriginWeb, Status: session.StatusActive, CreatedAt: now, UpdatedAt: now,
 			}
-			if err := store.Create(ctx, persisted); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := store.BindSessionWorkspace(ctx, tc.sessionID, session.SessionWorkspaceBinding{
+			must.NoErr(t, store.Create(ctx, persisted))
+			must.NoErr(t, must.ErrOf(store.BindSessionWorkspace(ctx, tc.sessionID, session.SessionWorkspaceBinding{
 				ProjectID: project.ID, CWD: tc.cwd, WorktreeDir: tc.worktreeDir,
-			}); err != nil {
-				t.Fatal(err)
-			}
+			})))
 			got, err := srv.resolveShellCWD(ctx, tc.sessionID)
-			if err != nil {
-				t.Fatalf("resolveShellCWD: %v", err)
-			}
+			must.NoErr(t, err, "resolveShellCWD")
 			if !sameServePath(got, tc.cwd) {
 				t.Fatalf("resolveShellCWD() = %q, want %q", got, tc.cwd)
 			}
@@ -325,16 +292,12 @@ func TestResolveShellCWDUsesPersistedNoProjectWorkspace(t *testing.T) {
 	srv, store := newServeProjectTestServer(t)
 	cwd := t.TempDir()
 	now := time.Now().UTC()
-	if err := store.Create(context.Background(), &session.Session{
+	must.NoErr(t, store.Create(context.Background(), &session.Session{
 		ID: "shell-no-project", Provider: "mock", Model: "mock", Mode: session.ModeChat,
 		Origin: session.OriginWeb, Status: session.StatusActive, CWD: cwd, CreatedAt: now, UpdatedAt: now,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	got, err := srv.resolveShellCWD(context.Background(), "shell-no-project")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !sameServePath(got, cwd) {
 		t.Fatalf("resolveShellCWD() = %q, want %q", got, cwd)
 	}
@@ -343,16 +306,10 @@ func TestResolveShellCWDUsesPersistedNoProjectWorkspace(t *testing.T) {
 func TestServeShellServerStopTerminatesProcess(t *testing.T) {
 	srv, _, cwd := newShellTestServer(t, false)
 	manager, err := srv.shellEndpoints.Manager(srv.shellSessionExists)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	shell, _, err := manager.Create("shell-session", cwd, 80, 24)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := srv.Stop(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, srv.Stop(context.Background()))
 	waitForShellExit(t, shell)
 }
 
@@ -374,9 +331,7 @@ func TestServeShellMethodsAuthOriginAndPathBinding(t *testing.T) {
 	request.Header.Set("Origin", "https://evil.example")
 	request.Header.Set("Sec-Fetch-Site", "cross-site")
 	crossOrigin, err := ts.Client().Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	crossOrigin.Body.Close()
 	if crossOrigin.StatusCode != http.StatusForbidden {
 		t.Fatalf("cross-origin status=%d", crossOrigin.StatusCode)
@@ -409,26 +364,18 @@ func TestServeShellMethodsAuthOriginAndPathBinding(t *testing.T) {
 
 func TestServeShellCapabilityAdvertisesSupportedFirstPartyUI(t *testing.T) {
 	srv, _, _ := newShellTestServer(t, false)
-	recorder := httptest.NewRecorder()
-	srv.handleCapabilities(recorder, httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil))
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
-	}
+	recorder := webtest.Serve(srv.handleCapabilities, httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil))
+	webtest.Status(t, recorder, http.StatusOK)
 	var payload map[string]any
-	if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(recorder.Body.Bytes(), &payload))
 	shell, _ := payload["shell"].(map[string]any)
 	if shell["enabled"] != true || shell["transport"] != "http_sse" {
 		t.Fatalf("shell capability = %#v", shell)
 	}
 
 	srv.cfg.ui = false
-	recorder = httptest.NewRecorder()
-	srv.handleCapabilities(recorder, httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil))
-	if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
-		t.Fatal(err)
-	}
+	recorder = webtest.Serve(srv.handleCapabilities, httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil))
+	must.NoErr(t, json.Unmarshal(recorder.Body.Bytes(), &payload))
 	shell, _ = payload["shell"].(map[string]any)
 	if shell["enabled"] != false {
 		t.Fatalf("API-only shell capability = %#v", shell)

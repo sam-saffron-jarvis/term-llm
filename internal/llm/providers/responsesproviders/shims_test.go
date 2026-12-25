@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -65,9 +66,7 @@ func drainStreamToDone(t *testing.T, stream core.Stream) {
 		if recvErr == io.EOF {
 			return
 		}
-		if recvErr != nil {
-			t.Fatalf("stream recv failed: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "stream recv failed")
 		if event.Type == core.EventError {
 			t.Fatalf("stream returned error event: %v", event.Err)
 		}

@@ -4,18 +4,16 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func fixture(t *testing.T, dir, id, css string) {
 	t.Helper()
 	p := filepath.Join(dir, id)
-	if err := os.MkdirAll(p, 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(p, 0755))
 	for n, b := range map[string]string{"extension.yaml": "title: " + id + "\nformat_version: 1\ncss: style.css\n", "style.css": css} {
-		if err := os.WriteFile(filepath.Join(p, n), []byte(b), 0644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(p, n), []byte(b), 0644))
 	}
 }
 func TestSnapshotsOrderAndReload(t *testing.T) {
@@ -25,9 +23,7 @@ func TestSnapshotsOrderAndReload(t *testing.T) {
 	m := NewManager()
 	reload := func(ids []string) {
 		t.Helper()
-		if err := m.Reload(dir, ids, "config", false, "r", "config.yaml"); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, m.Reload(dir, ids, "config", false, "r", "config.yaml"))
 	}
 	reload([]string{"clock", "dracula"})
 	s := m.Status()
@@ -58,17 +54,11 @@ func TestInvalidEntriesAndSymlinks(t *testing.T) {
 	dir := t.TempDir()
 	fixture(t, dir, "good", "x")
 	fixture(t, dir, "bad", "x")
-	if err := os.WriteFile(filepath.Join(dir, "bad", "extension.yaml"), []byte("title: Bad\nformat_version: 1\ncss: ../secret.css\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "bad", "extension.yaml"), []byte("title: Bad\nformat_version: 1\ncss: ../secret.css\n"), 0644))
 	fixture(t, dir, "link", "x")
-	if err := os.Symlink(filepath.Join(dir, "good", "style.css"), filepath.Join(dir, "link", "escape.css")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Symlink(filepath.Join(dir, "good", "style.css"), filepath.Join(dir, "link", "escape.css")))
 	m := NewManager()
-	if err := m.Reload(dir, []string{"good", "bad", "link", "missing"}, "config", false, "", ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, m.Reload(dir, []string{"good", "bad", "link", "missing"}, "config", false, "", ""))
 	s := m.Status()
 	if len(s.Errors) != 3 {
 		t.Fatalf("%+v", s)
@@ -84,9 +74,7 @@ func TestInvalidEntriesAndSymlinks(t *testing.T) {
 }
 func TestDisabledAndMissingDirectory(t *testing.T) {
 	m := NewManager()
-	if err := m.Reload(filepath.Join(t.TempDir(), "missing"), []string{"x"}, "command-line", true, "", ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, m.Reload(filepath.Join(t.TempDir(), "missing"), []string{"x"}, "command-line", true, "", ""))
 	if !m.Status().Disabled || len(m.Status().Enabled) != 0 {
 		t.Fatal("kill switch failed")
 	}
@@ -95,33 +83,21 @@ func TestDisabledAndMissingDirectory(t *testing.T) {
 func TestEntryPointChangesGeneration(t *testing.T) {
 	dir := t.TempDir()
 	fixture(t, dir, "theme", "body {color:red}")
-	if err := os.WriteFile(filepath.Join(dir, "theme", "other.css"), []byte("body {color:blue}"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "theme", "other.css"), []byte("body {color:blue}"), 0644))
 	m := NewManager()
-	if err := m.Reload(dir, []string{"theme"}, "config", false, "", ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, m.Reload(dir, []string{"theme"}, "config", false, "", ""))
 	before := m.Status().Generation
-	if err := os.WriteFile(filepath.Join(dir, "theme", "extension.yaml"), []byte("title: theme\nformat_version: 1\ncss: other.css\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Reload(dir, []string{"theme"}, "config", false, "", ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "theme", "extension.yaml"), []byte("title: theme\nformat_version: 1\ncss: other.css\n"), 0644))
+	must.NoErr(t, m.Reload(dir, []string{"theme"}, "config", false, "", ""))
 	if before == m.Status().Generation {
 		t.Fatal("entrypoint change reused generation")
 	}
 }
 func TestKillSwitchSkipsBrokenDirectory(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "not-a-directory")
-	if err := os.WriteFile(p, []byte("x"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(p, []byte("x"), 0600))
 	m := NewManager()
-	if err := m.Reload(p, []string{"theme"}, "command-line", true, "", ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, m.Reload(p, []string{"theme"}, "command-line", true, "", ""))
 	if len(m.Status().Enabled) != 0 {
 		t.Fatal("kill switch ignored")
 	}

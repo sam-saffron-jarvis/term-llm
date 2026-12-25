@@ -16,6 +16,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/providerhttp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type mediaEventMockRunner struct {
@@ -43,9 +44,7 @@ func TestSpawnAgentToolUsesExecutionScopedEventCallback(t *testing.T) {
 	var event SubagentEvent
 	ctx := ContextWithSubagentEventCallback(context.Background(), func(_ string, observed SubagentEvent) { event = observed })
 	ctx = core.ContextWithCallID(ctx, "parent-call")
-	if _, err := tool.Execute(ctx, makeSpawnArgs("reviewer", "inspect", 10)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(ctx, makeSpawnArgs("reviewer", "inspect", 10))))
 	if runner.inheritedCallback {
 		t.Fatal("child inherited raw parent callback; nested IDs must bubble through child sink")
 	}
@@ -60,9 +59,7 @@ func TestSpawnAgentToolWaitBudgetDoesNotImposeChildDeadline(t *testing.T) {
 	var event SubagentEvent
 	tool.SetEventCallback(func(_ string, observed SubagentEvent) { event = observed })
 	ctx := core.ContextWithCallID(context.Background(), "parent-call")
-	if _, err := tool.Execute(ctx, makeSpawnArgs("reviewer", "inspect", 10)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(ctx, makeSpawnArgs("reviewer", "inspect", 10))))
 	if !event.Deadline.IsZero() {
 		t.Fatalf("wait budget unexpectedly imposed child deadline %v", event.Deadline)
 	}
@@ -302,9 +299,7 @@ func makeSpawnArgsWithModel(agentName, prompt string, timeout int, model string)
 func parseResult(t *testing.T, result string) SpawnAgentResult {
 	t.Helper()
 	var r SpawnAgentResult
-	if err := json.Unmarshal([]byte(result), &r); err != nil {
-		t.Fatalf("failed to parse result: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(result), &r), "failed to parse result")
 	return r
 }
 
@@ -320,9 +315,7 @@ func TestSpawnAgentTool_ModelArgumentOverridesConfiguredAgentModel(t *testing.T)
 	tool.SetRunner(runner)
 
 	result, err := tool.Execute(context.Background(), makeSpawnArgsWithModel("reviewer", "inspect", 0, "provider:requested-model:variant"))
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if r := parseResult(t, result.Content); r.Error != "" {
 		t.Fatalf("unexpected tool error: %s", r.Error)
 	}
@@ -357,9 +350,7 @@ func TestSpawnAgentModelRejectionHint(t *testing.T) {
 			runner := newMockRunner().SetError(tc.err)
 			tool.SetRunner(runner)
 			out, err := tool.Execute(context.Background(), makeSpawnArgsWithModel("reviewer", "inspect", 0, tc.requested))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			got := parseResult(t, out.Content)
 			if len(runner.GetCalls()) != 1 || !out.IsError || got.Status != "failed" || !strings.Contains(got.Error, tc.err.Error()) || strings.Contains(got.Error, "omit model") != tc.wantHint {
 				t.Fatalf("spawn result = %s, want original failure, hint=%t, and no retry", out.Content, tc.wantHint)
@@ -402,9 +393,7 @@ func TestSpawnAgentTool_ModelArgumentRequiresProviderModel(t *testing.T) {
 			tool.SetRunner(runner)
 
 			result, err := tool.Execute(context.Background(), makeSpawnArgsWithModel("reviewer", "inspect", 0, tt.model))
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			must.NoErr(t, err)
 			r := parseResult(t, result.Content)
 			if r.Type != string(ErrInvalidParams) {
 				t.Fatalf("error type = %q, want %q (%s)", r.Type, ErrInvalidParams, r.Error)
@@ -472,9 +461,7 @@ func TestSpawnAgentTool_ModelArgumentRejectedByCatalog(t *testing.T) {
 	tool.SetRunner(runner)
 
 	result, err := tool.Execute(context.Background(), makeSpawnArgsWithModel("reviewer", "inspect", 0, "codex:gpt-5.4"))
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	r := parseResult(t, result.Content)
 	if r.Type != string(ErrInvalidParams) {
 		t.Fatalf("error type = %q, want %q (%s)", r.Type, ErrInvalidParams, r.Error)
@@ -487,9 +474,7 @@ func TestSpawnAgentTool_ModelArgumentRejectedByCatalog(t *testing.T) {
 	}
 
 	result, err = tool.Execute(context.Background(), makeSpawnArgsWithModel("reviewer", "inspect", 0, "chatgpt:gpt-5.4"))
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if r := parseResult(t, result.Content); r.Error != "" {
 		t.Fatalf("unexpected tool error: %s", r.Error)
 	}
@@ -521,9 +506,7 @@ func TestSpawnAgentTool_ConfiguredAgentModelSkipsCatalog(t *testing.T) {
 	tool.SetRunner(runner)
 
 	result, err := tool.Execute(context.Background(), makeSpawnArgs("reviewer", "inspect", 0))
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if r := parseResult(t, result.Content); r.Error != "" {
 		t.Fatalf("unexpected tool error: %s", r.Error)
 	}
@@ -547,9 +530,7 @@ func TestSpawnAgentTool_ModelArgumentFallsBackToConfiguredAgentModel(t *testing.
 	tool.SetRunner(runner)
 
 	result, err := tool.Execute(context.Background(), makeSpawnArgs("reviewer", "inspect", 0))
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if r := parseResult(t, result.Content); r.Error != "" {
 		t.Fatalf("unexpected tool error: %s", r.Error)
 	}
@@ -568,9 +549,7 @@ func TestSpawnAgentTool_PreservesPartialRunResultOnError(t *testing.T) {
 	tool.SetRunner(newMockRunner().SetOutput("partial findings").SetSessionID("child-session-1").SetError(errors.New("boom")))
 
 	result, err := tool.Execute(context.Background(), makeSpawnArgs("codebase", "investigate", 0))
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if !result.IsError || result.TimedOut {
 		t.Fatalf("execution failure flags = IsError:%v TimedOut:%v, want true/false", result.IsError, result.TimedOut)
 	}
@@ -592,9 +571,7 @@ func TestSpawnAgentTool_PreservesPartialRunResultOnTimeoutError(t *testing.T) {
 	tool.SetRunner(newMockRunner().SetOutput("timeout findings").SetSessionID("child-session-timeout").SetError(context.DeadlineExceeded))
 
 	result, err := tool.Execute(context.Background(), makeSpawnArgs("codebase", "investigate", 0))
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if !result.IsError || result.TimedOut {
 		t.Fatalf("runner failure flags = IsError:%v TimedOut:%v, want true/false", result.IsError, result.TimedOut)
 	}
@@ -623,9 +600,7 @@ func TestSpawnAgentStructuredFailureEmitsUnsuccessfulEngineTerminal(t *testing.T
 		Messages: []core.Message{core.UserText("inspect")},
 		Tools:    []core.ToolSpec{tool.Spec()},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 
 	var terminal *core.Event
@@ -634,9 +609,7 @@ func TestSpawnAgentStructuredFailureEmitsUnsuccessfulEngineTerminal(t *testing.T
 		if errors.Is(recvErr, io.EOF) {
 			break
 		}
-		if recvErr != nil {
-			t.Fatal(recvErr)
-		}
+		must.NoErr(t, recvErr)
 		if event.Type == core.EventToolExecEnd && event.ToolCallID == "spawn-failed" {
 			copy := event
 			terminal = &copy
@@ -647,15 +620,6 @@ func TestSpawnAgentStructuredFailureEmitsUnsuccessfulEngineTerminal(t *testing.T
 	}
 	if terminal.ToolSuccess || !strings.Contains(terminal.ToolOutput, `"type":"`+string(ErrExecutionFailed)+`"`) || !strings.Contains(terminal.ToolOutput, `"agent_id":"`) {
 		t.Fatalf("terminal = %#v", *terminal)
-	}
-}
-
-func TestSpawnAgentTool_MaxTurnsClassifiedAsExecutionFailedEvenIfContextTimedOut(t *testing.T) {
-	parentCtx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
-	defer cancel()
-	err := &engine.MaxTurnsExceededError{MaxTurns: 3}
-	if got := classifySpawnAgentError(err, parentCtx, parentCtx); got != ErrExecutionFailed {
-		t.Fatalf("expected max-turns error to be execution_failed, got %s", got)
 	}
 }
 
@@ -721,9 +685,7 @@ func TestSpawnAgentTool_TimeoutEnforcement(t *testing.T) {
 			args := makeSpawnArgs("test-agent", "do something", tt.timeout)
 
 			result, err := tool.Execute(ctx, args)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			must.NoErr(t, err)
 
 			r := parseResult(t, result.Content)
 			if r.Error != "" {
@@ -795,9 +757,7 @@ func TestSpawnAgentTool_RemainingDepthLimitEnforcement(t *testing.T) {
 			args := makeSpawnArgs("test-agent", "do something", 0)
 
 			result, err := tool.Execute(ctx, args)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			must.NoErr(t, err)
 
 			r := parseResult(t, result.Content)
 
@@ -871,9 +831,7 @@ func TestSpawnAgentTool_AllowedAgentsWhitelist(t *testing.T) {
 			args := makeSpawnArgs(tt.agentName, "do something", 0)
 
 			result, err := tool.Execute(ctx, args)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			must.NoErr(t, err)
 
 			r := parseResult(t, result.Content)
 
@@ -909,9 +867,7 @@ func TestSpawnAgentToolCapabilityCatalogIntersectsLivePolicy(t *testing.T) {
 	tool.SetRunner(runner)
 
 	names, err := tool.PermittedAgentNames()
-	if err != nil {
-		t.Fatalf("PermittedAgentNames() error = %v", err)
-	}
+	must.NoErr(t, err, "PermittedAgentNames() error")
 	want := []string{"codebase", "reviewer"}
 	if len(names) != len(want) || names[0] != want[0] || names[1] != want[1] {
 		t.Fatalf("PermittedAgentNames() = %#v, want %#v", names, want)
@@ -990,9 +946,7 @@ func TestSpawnAgentToolCapabilityDoesNotExecuteUntilEngineReceivesModelToolCall(
 	runner := newMockCatalogRunner("codebase")
 	tool := NewSpawnAgentTool(SpawnConfig{MaxDepth: 2, MaxParallel: 1, DefaultTimeout: 30}, 0)
 	tool.SetRunner(runner)
-	if err := tool.CanSpawnAgent("codebase"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tool.CanSpawnAgent("codebase"))
 	if runner.GetCallCount() != 0 {
 		t.Fatal("read-only capability launched an agent")
 	}
@@ -1006,18 +960,14 @@ func TestSpawnAgentToolCapabilityDoesNotExecuteUntilEngineReceivesModelToolCall(
 		Messages: []core.Message{core.UserText("inspect @agent:codebase")},
 		Tools:    []core.ToolSpec{tool.Spec()},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	for {
 		_, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	calls := runner.GetCalls()
 	if len(calls) != 1 || calls[0].AgentName != "codebase" || calls[0].Prompt != "inspect the requested code" {
@@ -1048,9 +998,7 @@ func TestSpawnAgentToolModelCallStillEnforcesPolicyAfterMentionValidation(t *tes
 			runner := newMockCatalogRunner("codebase")
 			tool := NewSpawnAgentTool(SpawnConfig{MaxDepth: 1, MaxParallel: 1, DefaultTimeout: 30}, 0)
 			tool.SetRunner(runner)
-			if err := tool.CanSpawnAgent("codebase"); err != nil {
-				t.Fatalf("mention-time validation = %v", err)
-			}
+			must.NoErr(t, tool.CanSpawnAgent("codebase"), "mention-time validation")
 
 			provider := mockprovider.NewMockProvider("mock").
 				AddToolCall("spawn-late", SpawnAgentToolName, SpawnAgentArgs{AgentName: "codebase", Prompt: "inspect"}).
@@ -1063,18 +1011,14 @@ func TestSpawnAgentToolModelCallStillEnforcesPolicyAfterMentionValidation(t *tes
 				Messages: []core.Message{core.UserText("inspect @agent:codebase")},
 				Tools:    []core.ToolSpec{tool.Spec()},
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Close()
 			for {
 				_, err := stream.Recv()
 				if errors.Is(err, io.EOF) {
 					break
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			if runner.GetCallCount() != 0 {
 				t.Fatalf("late policy change was bypassed; runner calls=%d", runner.GetCallCount())
@@ -1132,9 +1076,7 @@ func TestSpawnAgentTool_RequiredParametersValidation(t *testing.T) {
 			args := makeSpawnArgs(tt.agentName, tt.prompt, 0)
 
 			result, err := tool.Execute(ctx, args)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			must.NoErr(t, err)
 
 			r := parseResult(t, result.Content)
 
@@ -1168,9 +1110,7 @@ func TestSpawnAgentTool_InvalidJSON(t *testing.T) {
 	args := json.RawMessage(`{invalid json}`)
 
 	result, err := tool.Execute(ctx, args)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	r := parseResult(t, result.Content)
 	if r.Error == "" {
@@ -1251,17 +1191,13 @@ func TestSpawnAgentTool_ContextCancellation(t *testing.T) {
 		}()
 
 		result, err := tool.Execute(ctx, args)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err)
 
 		r := parseResult(t, result.Content)
 		if r.Status != "running" {
 			t.Fatalf("parent cancellation should detach, not kill child: %+v", r)
 		}
-		if err := tool.Shutdown(context.Background()); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, tool.Shutdown(context.Background()))
 	})
 }
 
@@ -1287,17 +1223,13 @@ func TestSpawnAgentTool_ContextTimeout(t *testing.T) {
 		args := makeSpawnArgs("test-agent", "do something", 10)
 
 		result, err := tool.Execute(ctx, args)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err)
 
 		r := parseResult(t, result.Content)
 		if r.Status != "running" {
 			t.Fatalf("parent deadline should detach, not kill child: %+v", r)
 		}
-		if err := tool.Shutdown(context.Background()); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, tool.Shutdown(context.Background()))
 	})
 }
 
@@ -1351,9 +1283,7 @@ func TestSpawnAgentTool_RunnerNotConfigured(t *testing.T) {
 	args := makeSpawnArgs("test-agent", "do something", 0)
 
 	result, err := tool.Execute(ctx, args)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	r := parseResult(t, result.Content)
 	if r.Error == "" {
@@ -1378,9 +1308,7 @@ func TestSpawnAgentTool_RunnerError(t *testing.T) {
 	args := makeSpawnArgs("test-agent", "do something", 0)
 
 	result, err := tool.Execute(ctx, args)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	r := parseResult(t, result.Content)
 	if r.Error == "" {
@@ -1406,9 +1334,7 @@ func TestSpawnAgentTool_MaxTurnsErrorIsExplicit(t *testing.T) {
 	args := makeSpawnArgs("developer", "implement feature", 0)
 
 	result, err := tool.Execute(ctx, args)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	r := parseResult(t, result.Content)
 	if r.Error == "" {
@@ -1437,9 +1363,7 @@ func TestSpawnAgentTool_SuccessResult(t *testing.T) {
 	args := makeSpawnArgs("analyzer", "analyze the code", 60)
 
 	result, err := tool.Execute(ctx, args)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	r := parseResult(t, result.Content)
 	if r.Error != "" {
@@ -1469,10 +1393,7 @@ func TestSpawnAgentTool_DepthPassedToRunner(t *testing.T) {
 	ctx := context.Background()
 	args := makeSpawnArgs("test-agent", "do something", 0)
 
-	_, err := tool.Execute(ctx, args)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(ctx, args)))
 
 	calls := runner.GetCalls()
 	if len(calls) != 1 {
@@ -1746,9 +1667,7 @@ func TestSpawnAgentTool_SessionIDPropagation(t *testing.T) {
 	args := makeSpawnArgs("test-agent", "do something", 0)
 
 	result, err := tool.Execute(ctx, args)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	r := parseResult(t, result.Content)
 	if r.Error != "" {
@@ -1787,9 +1706,7 @@ func TestSpawnAgentTool_PassesAgentModelOverride(t *testing.T) {
 	tool.SetRunner(runner)
 
 	out, err := tool.Execute(context.Background(), makeSpawnArgs("codebase", "inspect", 0))
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 	result := parseResult(t, out.Content)
 	if result.Error != "" {
 		t.Fatalf("Execute returned tool error: %s", result.Error)

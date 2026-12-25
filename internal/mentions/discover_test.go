@@ -9,27 +9,23 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestBuildWalkIncludesHiddenSynthesizesDirectoriesAndSkipsVCS(t *testing.T) {
 	root := t.TempDir()
 	mustWrite := func(rel string) {
 		path := filepath.Join(root, rel)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		must.NoErr(t, os.WriteFile(path, []byte("x"), 0o644))
 	}
 	mustWrite(".hidden/config")
 	mustWrite("internal/llm/types.go")
 	mustWrite(".hg/store/secret")
 
 	s, err := Build(context.Background(), root, DefaultBuildOptions())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got := map[string]Kind{}
 	for _, c := range s.Candidates {
 		got[c.Path] = c.Kind
@@ -58,35 +54,19 @@ func TestBuildGitExcludesIgnoredAndDeletedTracked(t *testing.T) {
 		}
 	}
 	run("init", "-q")
-	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("ignored.txt\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "tracked.txt"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "ignored.txt"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, ".gitignore"), []byte("ignored.txt\n"), 0o644))
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "tracked.txt"), []byte("x"), 0o644))
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "ignored.txt"), []byte("x"), 0o644))
 	run("add", ".gitignore", "tracked.txt")
 	run("commit", "-qm", "base")
 	run("update-index", "--add", "--cacheinfo", "160000,"+strings.TrimSpace(gitOutput(t, root, "rev-parse", "HEAD"))+",vendor/sub")
-	if err := os.MkdirAll(filepath.Join(root, "vendor", "sub"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "vendor", "sub", "inside.go"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(filepath.Join(root, "tracked.txt")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "visible.txt"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(root, "vendor", "sub"), 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "vendor", "sub", "inside.go"), []byte("x"), 0o644))
+	must.NoErr(t, os.Remove(filepath.Join(root, "tracked.txt")))
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "visible.txt"), []byte("x"), 0o644))
 
 	s, err := Build(context.Background(), root, DefaultBuildOptions())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got := map[string]bool{}
 	for _, c := range s.Candidates {
 		got[c.Path] = true
@@ -152,12 +132,8 @@ func fmtInt(v int) string {
 
 func TestBuildGitFailureDoesNotFallBackToIgnoredWalk(t *testing.T) {
 	root := t.TempDir()
-	if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, ".env"), []byte("SECRET=1"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(filepath.Join(root, ".git"), 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(root, ".env"), []byte("SECRET=1"), 0o600))
 	discoverGitForBuild = func(context.Context, string, *candidateCollector) error {
 		return errors.New("forced git discovery failure")
 	}
@@ -181,24 +157,16 @@ func TestBuildWithoutGitFailsClosedOnlyWhenGitMetadataExists(t *testing.T) {
 	t.Setenv("PATH", emptyPath)
 
 	plain := t.TempDir()
-	if err := os.WriteFile(filepath.Join(plain, "visible.txt"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(plain, "visible.txt"), nil, 0o644))
 	snapshot, err := Build(context.Background(), plain, DefaultBuildOptions())
-	if err != nil {
-		t.Fatalf("plain directory without git did not use walk: %v", err)
-	}
+	must.NoErr(t, err, "plain directory without git did not use walk")
 	if snapshot.Source != "walk" {
 		t.Fatalf("plain source = %q, want walk", snapshot.Source)
 	}
 
 	worktree := t.TempDir()
-	if err := os.Mkdir(filepath.Join(worktree, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(worktree, ".env"), []byte("SECRET=1"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(filepath.Join(worktree, ".git"), 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(worktree, ".env"), []byte("SECRET=1"), 0o600))
 	if _, err := Build(context.Background(), worktree, DefaultBuildOptions()); err == nil {
 		t.Fatal("Git worktree without git executable fell back to an unfiltered walk")
 	}
@@ -207,9 +175,7 @@ func TestBuildWithoutGitFailsClosedOnlyWhenGitMetadataExists(t *testing.T) {
 func TestBuildEnforcesLimitsAndWalkSafety(t *testing.T) {
 	root := t.TempDir()
 	for i := 0; i < 20; i++ {
-		if err := os.WriteFile(filepath.Join(root, fmtInt(i)+".txt"), nil, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(root, fmtInt(i)+".txt"), nil, 0o644))
 	}
 	if err := os.WriteFile(filepath.Join(root, "bad\nname"), nil, 0o644); err != nil && runtime.GOOS != "windows" {
 		t.Fatal(err)
@@ -221,16 +187,12 @@ func TestBuildEnforcesLimitsAndWalkSafety(t *testing.T) {
 	}
 
 	snapshot, err := Build(context.Background(), root, BuildOptions{MaxCandidates: 3, MaxPathBytes: 1 << 20})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !snapshot.Truncated || len(snapshot.Candidates) > 3 {
 		t.Fatalf("candidate limit not enforced: truncated=%v len=%d", snapshot.Truncated, len(snapshot.Candidates))
 	}
 	byteLimited, err := Build(context.Background(), root, BuildOptions{MaxCandidates: 100, MaxPathBytes: 100})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !byteLimited.Truncated || byteLimited.PathBytes > 100 {
 		t.Fatalf("path-byte limit not enforced: truncated=%v bytes=%d", byteLimited.Truncated, byteLimited.PathBytes)
 	}
@@ -266,22 +228,16 @@ func TestBuildCancellationDuringGitProbeReturnsContextError(t *testing.T) {
 func TestBuildWalkSkipsSymlinkedFilesAndDirectories(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()
-	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("secret"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("secret"), 0o600))
 	if err := os.Symlink(filepath.Join(outside, "secret.txt"), filepath.Join(root, "linked-file")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 	if err := os.Symlink(outside, filepath.Join(root, "linked-dir")); err != nil {
 		t.Skipf("directory symlinks unavailable: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "visible.txt"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "visible.txt"), nil, 0o644))
 	snapshot, err := Build(context.Background(), root, DefaultBuildOptions())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, candidate := range snapshot.Candidates {
 		if strings.HasPrefix(candidate.Path, "linked-") {
 			t.Fatalf("symlink candidate indexed: %q", candidate.Path)

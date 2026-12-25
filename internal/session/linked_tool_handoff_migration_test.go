@@ -8,31 +8,22 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLinkedToolHandoffMigrationV71(t *testing.T) {
 	fresh, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer fresh.Close()
-	if err := initSchema(fresh); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(fresh))
 	legacy, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer legacy.Close()
-	if err := initSchema(legacy); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(legacy))
 	// Reconstruct v70: the only v71 object is the new handoff table.
-	if _, err := legacy.Exec(`DROP INDEX idx_messages_search_visible; DROP TABLE linked_tool_receipts; DROP TABLE linked_tool_handoffs; UPDATE schema_version SET version=70;
+	must.NoErr(t, must.ErrOf(legacy.Exec(`DROP INDEX idx_messages_search_visible; DROP TABLE linked_tool_receipts; DROP TABLE linked_tool_handoffs; UPDATE schema_version SET version=70;
  INSERT INTO sessions(id,provider,model) VALUES('legacy','debug','fast');
- INSERT INTO messages(session_id,role,parts,sequence,response_id) VALUES('legacy','assistant','[]',0,'legacy-run');`); err != nil {
-		t.Fatal(err)
-	}
+ INSERT INTO messages(session_id,role,parts,sequence,response_id) VALUES('legacy','assistant','[]',0,'legacy-run');`)))
 	original := migrations
 	defer func() { migrations = original }()
 	migrations = append([]migration(nil), original...)
@@ -64,9 +55,7 @@ func TestLinkedToolHandoffMigrationV71(t *testing.T) {
 		t.Fatalf("handoff table escaped rollback: %t, %v", exists, err)
 	}
 	migrations = original
-	if err := initSchema(legacy); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(legacy))
 	var count int
 	if err := legacy.QueryRow(`SELECT COUNT(*) FROM messages WHERE response_id='legacy-run'`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("legacy message not preserved: %d, %v", count, err)
@@ -75,9 +64,7 @@ func TestLinkedToolHandoffMigrationV71(t *testing.T) {
 		t.Fatalf("legacy messages must not gain unproven authority: %d, %v", count, err)
 	}
 	want, err := sqliteutil.SchemaSignature(t.Context(), fresh)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got, err := sqliteutil.SchemaSignature(t.Context(), legacy)
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("fresh and v70-upgraded schemas differ: %v", err)

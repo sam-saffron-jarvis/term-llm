@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type wrappedEOFStream struct{}
@@ -53,9 +54,7 @@ func TestCollectTextStreamResetsDiscardedAttempt(t *testing.T) {
 	}}
 
 	result, err := core.CollectTextStream(stream, nil)
-	if err != nil {
-		t.Fatalf("CollectTextStream() error = %v", err)
-	}
+	must.NoErr(t, err, "CollectTextStream() error")
 	if result.Text != "final text" || result.ReasoningSummary != "final reasoning" {
 		t.Fatalf("result = %#v, want final attempt only", result)
 	}

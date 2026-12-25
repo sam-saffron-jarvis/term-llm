@@ -18,6 +18,8 @@ import (
 	"github.com/term-llm/term-llm/internal/extensions"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -25,36 +27,26 @@ func extensionFixture(t *testing.T) *serveExtensions {
 	t.Helper()
 	dir := t.TempDir()
 	root := filepath.Join(dir, "extensions")
-	if err := os.MkdirAll(filepath.Join(root, "dracula"), 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(root, "dracula"), 0755))
 	files := map[string]string{filepath.Join(root, "dracula", "extension.yaml"): "title: Dracula\nformat_version: 1\ncss: style.css\njs: main.js\n", filepath.Join(root, "dracula", "style.css"): "body { background: #282a36; }", filepath.Join(root, "dracula", "main.js"): "export function activate() {}", filepath.Join(dir, "config.yaml"): "# keep this comment\nprovider: test\nproviders:\n  test:\n    env:\n      MY_KEY: preserved\nserve:\n  extensions_dir: " + root + "\n  extensions: [dracula]\n"}
 	for p, b := range files {
-		if err := os.WriteFile(p, []byte(b), 0644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(p, []byte(b), 0644))
 	}
 	e := &serveExtensions{manager: extensions.NewManager(), configPath: filepath.Join(dir, "config.yaml")}
-	if err := e.reload(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.reload())
 	return e
 }
 func TestExtensionsConfigPreservesAndConflicts(t *testing.T) {
 	e := extensionFixture(t)
 	s := e.manager.Status()
 	before, _ := os.ReadFile(e.configPath)
-	if err := e.save([]string{}, s.ConfigRevision); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.save([]string{}, s.ConfigRevision))
 	b, _ := os.ReadFile(e.configPath)
 	if !bytes.Equal(before, b) {
 		t.Fatal("main config changed")
 	}
 	local, err := os.ReadFile(s.ConfigPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(local), "enabled: []") {
 		t.Fatalf("missing local enabled list: %s", local)
 	}
@@ -62,9 +54,7 @@ func TestExtensionsConfigPreservesAndConflicts(t *testing.T) {
 		t.Fatalf("config lost content: %s", b)
 	}
 	var v map[string]any
-	if err := yaml.Unmarshal(b, &v); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, yaml.Unmarshal(b, &v))
 	if len(e.manager.Status().Enabled) != 0 {
 		t.Fatal("empty list not persisted")
 	}
@@ -73,9 +63,7 @@ func TestExtensionsConfigPreservesAndConflicts(t *testing.T) {
 	}
 	e.flagSet = true
 	e.enabledFlag = []string{"dracula"}
-	if err := e.reload(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.reload())
 	if e.manager.Status().Source != "command-line" || len(e.manager.Status().Enabled) != 1 {
 		t.Fatal("CLI precedence")
 	}
@@ -97,8 +85,7 @@ func TestExtensionRoutesAndRecovery(t *testing.T) {
 		if tc.method == "POST" {
 			r.Header.Set("Content-Type", "application/json")
 		}
-		w := httptest.NewRecorder()
-		mux.ServeHTTP(w, r)
+		w := webtest.Serve(mux.ServeHTTP, r)
 		if w.Code != tc.code {
 			t.Fatalf("%s: %d %s", tc.path, w.Code, w.Body)
 		}
@@ -111,13 +98,8 @@ func TestExtensionRoutesAndRecovery(t *testing.T) {
 		}
 	}
 	body, _ := json.Marshal(map[string]any{"enabled": []string{}, "revision": status.ConfigRevision})
-	r := httptest.NewRequest("POST", "/admin/extensions/config", bytes.NewReader(body))
-	r.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, r)
-	if w.Code != 200 {
-		t.Fatalf("save: %d %s", w.Code, w.Body)
-	}
+	w := webtest.Serve(mux.ServeHTTP, webtest.JSON("POST", "/admin/extensions/config", string(body)))
+	webtest.Status(t, w, 200, "save")
 	if len(e.manager.Status().Enabled) != 0 {
 		t.Fatal("save did not reload")
 	}
@@ -137,8 +119,7 @@ func TestExtensionAssetRevalidatesAfterAuthAndGenerationCheck(t *testing.T) {
 		if etag != "" {
 			r.Header.Set("If-None-Match", etag)
 		}
-		w := httptest.NewRecorder()
-		mux.ServeHTTP(w, r)
+		w := webtest.Serve(mux.ServeHTTP, r)
 		return w
 	}
 
@@ -159,12 +140,8 @@ func TestExtensionAssetRevalidatesAfterAuthAndGenerationCheck(t *testing.T) {
 	if w := request(http.MethodGet, "style.css", etag, false); w.Code != http.StatusUnauthorized || w.Header().Get("ETag") != "" {
 		t.Fatalf("unauthenticated revalidation: status %d, headers %v", w.Code, w.Header())
 	}
-	if err := os.WriteFile(filepath.Join(status.Directory, "dracula", "style.css"), []byte("body { color: red; }"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.reload(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(status.Directory, "dracula", "style.css"), []byte("body { color: red; }"), 0644))
+	must.NoErr(t, e.reload())
 	if w := request(http.MethodGet, "style.css", etag, true); w.Code != http.StatusGone || w.Header().Get("Cache-Control") != "private, no-store" {
 		t.Fatalf("stale generation: status %d, headers %v", w.Code, w.Header())
 	}
@@ -175,8 +152,7 @@ func TestExtensionRoutesRequireAuth(t *testing.T) {
 	mux := http.NewServeMux()
 	s.registerExtensionRoutes(mux)
 	for _, path := range []string{"/admin/extensions/db", "/admin/extensions/status", "/admin/extensions/config", "/admin/extensions/activate", "/extensions/test/dracula/style.css"} {
-		w := httptest.NewRecorder()
-		mux.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		w := webtest.Serve(mux.ServeHTTP, httptest.NewRequest("GET", path, nil))
 		if w.Code != 401 {
 			t.Fatalf("unauthenticated %s: %d", path, w.Code)
 		}
@@ -207,16 +183,12 @@ func TestExtensionBuilderEngineInstallsAndEnablesExtension(t *testing.T) {
 		return runtime, nil
 	}}
 	rt, err := server.createRequestRuntime(context.Background(), serveRuntimeRequest{Provider: "mock", Model: "mock-model", Agent: "extension-builder"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer rt.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_, err = rt.Run(ctx, false, false, []core.Message{core.UserText("Create and enable a Dracula-like theme")}, core.Request{Model: "mock-model", MaxTurns: 10, Tools: rt.toolMgr.GetSpecs()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	status := e.manager.Status()
 	if e.status().ActivationGeneration != status.Generation {
 		t.Fatal("builder did not activate the completed snapshot")
@@ -252,27 +224,19 @@ func TestExtensionBuilderEngineInstallsAndEnablesExtension(t *testing.T) {
 
 func TestExtensionLocalSettingsPrecedence(t *testing.T) {
 	e := extensionFixture(t)
-	if err := extensions.WriteSettings(e.manager.Status().Directory, []byte("enabled: []\n")); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.reload(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, extensions.WriteSettings(e.manager.Status().Directory, []byte("enabled: []\n")))
+	must.NoErr(t, e.reload())
 	if s := e.manager.Status(); len(s.Enabled) != 0 || s.Source != "extension-file" {
 		t.Fatalf("local empty list ignored: %+v", s)
 	}
 	e.flagSet = true
 	e.enabledFlag = []string{"dracula"}
-	if err := e.reload(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.reload())
 	if s := e.manager.Status(); len(s.Enabled) != 1 || s.Source != "command-line" {
 		t.Fatalf("flag ignored: %+v", s)
 	}
 	e.disabled = true
-	if err := e.reload(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.reload())
 	if len(e.manager.Status().Enabled) != 0 {
 		t.Fatal("kill switch ignored")
 	}
@@ -282,14 +246,10 @@ func TestExtensionBuilderNameAloneDoesNotAuthorizeFiles(t *testing.T) {
 	e := extensionFixture(t)
 	settings := SessionSettings{Tools: "write_file", BaseDir: filepath.Dir(e.configPath), PrimaryWorkspace: filepath.Dir(e.configPath)}
 	engine, mgr, err := newServeEngineWithTools(&config.Config{}, settings, mockprovider.NewMockProvider("mock"), "mock", "mock-model", false, false, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rt := &serveRuntime{agentName: "extension-builder", engine: engine, toolMgr: mgr}
 	defer rt.Close()
-	if err := e.authorizeBuilder(rt); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.authorizeBuilder(rt))
 	p := filepath.Join(e.manager.Status().Directory, "unauthorized.css")
 	if outcome, err := mgr.ApprovalMgr.CheckPathApprovalWithContext(context.Background(), tools.WriteFileToolName, p, p, true); err == nil && outcome != tools.Cancel {
 		t.Fatal("custom agent received builtin file access")
@@ -301,19 +261,13 @@ func TestExtensionActivationIsExplicitAndRespectsOverrides(t *testing.T) {
 	if e.status().ActivationGeneration != "" {
 		t.Fatal("rescan automatically activated")
 	}
-	if err := e.activate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.activate())
 	active := e.status().ActivationGeneration
 	if active == "" || active != e.status().Generation {
 		t.Fatal("missing activation generation")
 	}
-	if err := os.WriteFile(filepath.Join(e.status().Directory, "dracula", "style.css"), []byte("body{color:red}"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.reload(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(e.status().Directory, "dracula", "style.css"), []byte("body{color:red}"), 0600))
+	must.NoErr(t, e.reload())
 	if e.status().ActivationGeneration != "" || e.status().Generation == active {
 		t.Fatal("rescan implicitly activated new files")
 	}
@@ -324,9 +278,7 @@ func TestExtensionActivationIsExplicitAndRespectsOverrides(t *testing.T) {
 	e.disabled = false
 	e.flagSet = true
 	e.enabledFlag = []string{}
-	if err := e.activate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.activate())
 	if len(e.status().Enabled) != 0 {
 		t.Fatal("activation bypassed explicit empty flag")
 	}

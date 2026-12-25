@@ -20,7 +20,8 @@ func TestInspectorRendersOrderedReasoningBursts(t *testing.T) {
 		{Type: core.PartText, ReasoningDisplay: &core.ReasoningDisplay{Content: "Second burst body", Kind: core.ReasoningKindRaw, SummaryTitle: "Second burst"}},
 		{Type: core.PartText, Text: "Closing answer"},
 	}}
-	got := ui.StripANSI(r.renderAssistantContent(msg))
+	content, _ := r.renderAssistantContentWithItems(msg, "", 0)
+	got := ui.StripANSI(content)
 	last := -1
 	for _, want := range []string{"Opening answer", "ordered_tool", "Thought: First burst", "First burst body", "Middle answer", "Thought: Second burst", "Second burst body", "Closing answer"} {
 		idx := strings.Index(got, want)

@@ -20,6 +20,7 @@ import (
 	coreguardian "github.com/term-llm/term-llm/internal/guardian"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -131,9 +132,7 @@ func TestGuardianClassifyFallbackEscalatesDenial(t *testing.T) {
 	cfg := guardianFallbackTestConfig(config.GuardianFallbackConfig{Provider: "chatgpt", Model: "gpt-5.6-luna-low"})
 	mgr := tools.NewApprovalManager(tools.NewToolPermissions())
 	defer mgr.Close()
-	if err := ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}))
 	var events []tools.GuardianEvent
 	mgr.GuardianEventFunc = func(event tools.GuardianEvent) { events = append(events, event) }
 
@@ -186,9 +185,7 @@ func TestGuardianClassifyFallbackNotUsedOnAllow(t *testing.T) {
 	cfg := guardianFallbackTestConfig(config.GuardianFallbackConfig{Provider: "chatgpt", Model: "gpt-5.6-luna-low"})
 	mgr := tools.NewApprovalManager(tools.NewToolPermissions())
 	defer mgr.Close()
-	if err := ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}))
 	var events []tools.GuardianEvent
 	mgr.GuardianEventFunc = func(event tools.GuardianEvent) { events = append(events, event) }
 
@@ -218,9 +215,7 @@ func TestGuardianClassifyFallbackDenialTripsBreaker(t *testing.T) {
 	cfg := guardianFallbackTestConfig(config.GuardianFallbackConfig{Provider: "chatgpt", Model: "gpt-5.6-luna-low"})
 	mgr := tools.NewApprovalManager(tools.NewToolPermissions())
 	defer mgr.Close()
-	if err := ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}))
 
 	for i, command := range []string{"echo one", "echo two", "echo three"} {
 		outcome, err := mgr.CheckShellApproval(command, t.TempDir())
@@ -253,9 +248,7 @@ func TestGuardianClassifyFallbackErrorAfterClassifyDenyCountsTowardBreaker(t *te
 	cfg := guardianFallbackTestConfig(config.GuardianFallbackConfig{Provider: "chatgpt", Model: "gpt-5.6-luna-low"})
 	mgr := tools.NewApprovalManager(tools.NewToolPermissions())
 	defer mgr.Close()
-	if err := ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}))
 	var events []tools.GuardianEvent
 	mgr.GuardianEventFunc = func(event tools.GuardianEvent) { events = append(events, event) }
 
@@ -307,9 +300,7 @@ func TestGuardianClassifyFallbackErrorAfterClassifyErrorDoesNotTripBreaker(t *te
 	cfg := guardianFallbackTestConfig(config.GuardianFallbackConfig{Provider: "chatgpt", Model: "gpt-5.6-luna-low"})
 	mgr := tools.NewApprovalManager(tools.NewToolPermissions())
 	defer mgr.Close()
-	if err := ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}))
 
 	// Neither reviewer produced a verdict, so this is a review failure that must
 	// not count toward the breaker.
@@ -350,9 +341,7 @@ func TestGuardianClassifyFallbackContradictoryAllowIsDenied(t *testing.T) {
 	cfg := guardianFallbackTestConfig(config.GuardianFallbackConfig{Provider: "chatgpt", Model: "gpt-5.6-luna-low"})
 	mgr := tools.NewApprovalManager(tools.NewToolPermissions())
 	defer mgr.Close()
-	if err := ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}))
 	var events []tools.GuardianEvent
 	mgr.GuardianEventFunc = func(event tools.GuardianEvent) { events = append(events, event) }
 
@@ -475,12 +464,8 @@ func TestGuardianClassifyFallbackCleansReplacedPool(t *testing.T) {
 	})
 	cfg := guardianFallbackTestConfig(config.GuardianFallbackConfig{Provider: "chatgpt", Model: "gpt-5.6-luna-low"})
 	mgr := tools.NewApprovalManager(tools.NewToolPermissions())
-	if err := installGuardianReviewerCallbacks(cfg, mgr, false); err != nil {
-		t.Fatalf("first install: %v", err)
-	}
-	if err := installGuardianReviewerCallbacks(cfg, mgr, false); err != nil {
-		t.Fatalf("second install: %v", err)
-	}
+	must.NoErr(t, installGuardianReviewerCallbacks(cfg, mgr, false), "first install")
+	must.NoErr(t, installGuardianReviewerCallbacks(cfg, mgr, false), "second install")
 	if got := cleaned.Load(); got != 1 {
 		t.Fatalf("cleanup after replacement = %d, want 1", got)
 	}
@@ -511,12 +496,8 @@ func TestGuardianEscalationLoggerPathResolution(t *testing.T) {
 		if !ok {
 			t.Fatal("expanded log_path did not produce a file logger")
 		}
-		if err := fileLogger.LogEscalation(coreguardian.Escalation{SchemaVersion: coreguardian.EscalationSchemaVersion}); err != nil {
-			t.Fatalf("LogEscalation: %v", err)
-		}
-		if _, err := os.Stat(filepath.Join(home, ".cache", "guardian", "escalations.jsonl")); err != nil {
-			t.Fatalf("expanded log file missing: %v", err)
-		}
+		must.NoErr(t, fileLogger.LogEscalation(coreguardian.Escalation{SchemaVersion: coreguardian.EscalationSchemaVersion}), "LogEscalation")
+		must.NoErr(t, must.ErrOf(os.Stat(filepath.Join(home, ".cache", "guardian", "escalations.jsonl"))), "expanded log file missing")
 	})
 }
 
@@ -538,33 +519,25 @@ func TestGuardianClassifyFallbackEscalationLogFile(t *testing.T) {
 		cfg := guardianFallbackTestConfig(config.GuardianFallbackConfig{Provider: "chatgpt", Model: "gpt-5.6-luna-low"})
 		mgr := tools.NewApprovalManager(tools.NewToolPermissions())
 		defer mgr.Close()
-		if err := ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}))
 		if outcome, err := mgr.CheckShellApproval("echo logged", t.TempDir()); err != nil || outcome != tools.ProceedAlways {
 			t.Fatalf("outcome=%v error=%v", outcome, err)
 		}
 
 		path := filepath.Join(dataHome, "term-llm", "guardian", "escalations.jsonl")
 		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if perm := info.Mode().Perm(); perm != 0o600 {
 			t.Fatalf("escalation log permissions = %o, want 600", perm)
 		}
 		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
 		if len(lines) != 1 {
 			t.Fatalf("escalation lines = %d, want 1", len(lines))
 		}
 		var record map[string]any
-		if err := json.Unmarshal([]byte(lines[0]), &record); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(lines[0]), &record))
 		if record["schema_version"] != float64(coreguardian.EscalationSchemaVersion) || record["classify_stage"] != "decision" || record["classify_request_sent"] != true {
 			t.Fatalf("record = %+v", record)
 		}
@@ -601,16 +574,12 @@ func TestGuardianClassifyFallbackEscalationLogFile(t *testing.T) {
 		cfg := guardianFallbackTestConfig(config.GuardianFallbackConfig{Provider: "chatgpt", Model: "gpt-5.6-luna-low", LogPath: path})
 		mgr := tools.NewApprovalManager(tools.NewToolPermissions())
 		defer mgr.Close()
-		if err := ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}))
 		if outcome, err := mgr.CheckShellApproval("echo custom", t.TempDir()); err != nil || outcome != tools.ProceedAlways {
 			t.Fatalf("outcome=%v error=%v", outcome, err)
 		}
 		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if !strings.Contains(string(raw), `"classify_stage":"decision"`) {
 			t.Fatalf("custom log = %s", raw)
 		}
@@ -626,9 +595,7 @@ func TestGuardianClassifyFallbackEscalationLogFile(t *testing.T) {
 		cfg := guardianFallbackTestConfig(config.GuardianFallbackConfig{Provider: "chatgpt", Model: "gpt-5.6-luna-low", LogPath: "OFF"})
 		mgr := tools.NewApprovalManager(tools.NewToolPermissions())
 		defer mgr.Close()
-		if err := ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}))
 		if outcome, err := mgr.CheckShellApproval("echo silent", t.TempDir()); err != nil || outcome != tools.ProceedAlways {
 			t.Fatalf("outcome=%v error=%v", outcome, err)
 		}

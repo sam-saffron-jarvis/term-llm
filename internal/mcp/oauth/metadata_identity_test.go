@@ -16,6 +16,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"golang.org/x/oauth2"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type identityTestServer struct {
@@ -138,12 +140,9 @@ func TestInteractiveIdentityPrecedence(t *testing.T) {
 			s := newIdentityTestServer(t, nil, false)
 			store := NewFileStore(t.TempDir() + "/oauth.json")
 			if tc.storedID != "" {
-				_, err := store.Update(s.URL+"/resource", func(*Session) (*Session, error) {
+				must.NoErr(t, must.ErrOf(store.Update(s.URL+"/resource", func(*Session) (*Session, error) {
 					return &Session{Endpoint: s.URL + "/resource", Issuer: s.URL, Token: &oauth2.Token{}, Config: OAuth2Config{ClientID: tc.storedID, RedirectURL: tc.storedRedirect}}, nil
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
+				})))
 			}
 			coordinator := NewCoordinator(store)
 			tc.options.HTTPClient = s.Client()
@@ -151,14 +150,10 @@ func TestInteractiveIdentityPrecedence(t *testing.T) {
 				tc.redirect = "http://127.0.0.1:4321/callback"
 			}
 			flow, err := coordinator.Start(t.Context(), s.URL+"/resource", tc.options, tc.redirect, true)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			t.Cleanup(func() { coordinator.Cancel(s.URL+"/resource", flow.ID) })
 			u, err := url.Parse(flow.AuthorizationURL)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if got := u.Query().Get("client_id"); got != tc.wantID {
 				t.Errorf("client_id = %q, want %q", got, tc.wantID)
 			}
@@ -193,9 +188,7 @@ func TestBuiltinIdentityCallbackAndTokenErrors(t *testing.T) {
 			store := NewFileStore(t.TempDir() + "/oauth.json")
 			coordinator := NewCoordinator(store)
 			flow, err := coordinator.Start(t.Context(), s.URL+"/resource", Options{HTTPClient: s.Client()}, "http://127.0.0.1:4321/callback", true)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			u, _ := url.Parse(flow.AuthorizationURL)
 			query := u.Query()
 			if query.Get("state") == "" || query.Get("code_challenge") == "" || query.Get("code_challenge_method") != "S256" {
@@ -231,9 +224,7 @@ func TestBuiltinIdentityCallbackAndTokenErrors(t *testing.T) {
 				// authentication probe, including after a process restart.
 				for i := 0; i < 2; i++ {
 					before := s.tokens.Load()
-					if _, err := refreshGrant(t.Context(), saved.Config.oauth2Config(), saved.Token, saved.Endpoint); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, must.ErrOf(refreshGrant(t.Context(), saved.Config.oauth2Config(), saved.Token, saved.Endpoint)))
 					if s.tokens.Load() != before+1 {
 						t.Fatal("public-client refresh probed an unsupported token auth method")
 					}
@@ -247,13 +238,9 @@ func TestBuiltinIdentityCallbackAndTokenErrors(t *testing.T) {
 
 func TestBuiltinIdentityDocumentParity(t *testing.T) {
 	data, err := os.ReadFile("../../../docs-site/static/oauth/client.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var got map[string]any
-	if err := json.Unmarshal(data, &got); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(data, &got))
 	want := map[string]any{
 		"client_id": builtinClientIDMetadataURL, "client_name": "term-llm", "client_uri": "https://term-llm.com/",
 		"application_type": "native", "redirect_uris": []any{"http://127.0.0.1/callback"},

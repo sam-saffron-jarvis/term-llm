@@ -12,6 +12,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/nativeusage"
 	"github.com/term-llm/term-llm/internal/app/proxy/nativeusage/poll"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestNativeUsageAdminSettingsAndAuth(t *testing.T) {
@@ -53,13 +55,9 @@ func TestNativeUsageAdminSettingsAndAuth(t *testing.T) {
 			t.Fatalf("valid interval %d not applied: %d %s", input, rr.Code, rr.Body.String())
 		}
 	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 	reopened, err := Open(s.opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer reopened.Close()
 	if got := reopened.nativeUsage.Snapshot().IntervalMinutes; got != 1440 {
 		t.Fatalf("interval after restart = %d", got)
@@ -72,9 +70,7 @@ func TestNativeUsageAdminRefreshForStandaloneOpen(t *testing.T) {
 	original := s.nativeUsage
 	synctest.Test(t, func(t *testing.T) {
 		cache, err := poll.Open(t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		s.nativeUsage = cache
 		defer func() {
 			cache.Close()
@@ -89,13 +85,9 @@ func TestNativeUsageAdminRefreshForStandaloneOpen(t *testing.T) {
 			}
 			return nativeusage.Report{Groups: []nativeusage.Group{{Name: "Plan", Windows: []nativeusage.Window{{Label: "Week", DurationMinutes: 10080, UsedPercent: 17}}}}}, nil
 		}}})
-		if rr := adminRequest(s, "POST", "usage/refresh", nil, cookie, csrf); rr.Code != 200 {
-			t.Fatalf("manual refresh: %d %s", rr.Code, rr.Body.String())
-		}
+		webtest.Status(t, adminRequest(s, "POST", "usage/refresh", nil, cookie, csrf), 200, "manual refresh")
 		synctest.Wait()
-		if rr := adminRequest(s, "POST", "usage/refresh", nil, cookie, csrf); rr.Code != 200 {
-			t.Fatalf("joining refresh: %d", rr.Code)
-		}
+		webtest.Status(t, adminRequest(s, "POST", "usage/refresh", nil, cookie, csrf), 200, "joining refresh")
 		close(release)
 		synctest.Wait()
 		time.Sleep(1250 * time.Millisecond)
@@ -113,9 +105,7 @@ func TestNativeUsageAdminRefreshForStandaloneOpen(t *testing.T) {
 		}
 		time.Sleep(11 * time.Minute)
 		rr = adminRequest(s, "PUT", "usage/settings", map[string]int{"interval_minutes": 10}, cookie, csrf)
-		if rr.Code != http.StatusOK {
-			t.Fatalf("shorten interval: %d %s", rr.Code, rr.Body.String())
-		}
+		webtest.Status(t, rr, http.StatusOK, "shorten interval")
 		synctest.Wait()
 		rr = adminRequest(s, "GET", "usage", nil, cookie, csrf)
 		var updated poll.Snapshot
@@ -152,20 +142,15 @@ func TestNativeUsageReconcilesConfig(t *testing.T) {
 	state(false, 0)
 	for _, routes := range [][]Route{{route}, {}} {
 		rr := adminRequest(s, "PUT", "config", map[string]any{"revision": s.snap.revision, "routes": routes}, cookie, csrf)
-		if rr.Code != http.StatusOK {
-			t.Fatalf("provider update: %d %s", rr.Code, rr.Body.String())
-		}
+		webtest.Status(t, rr, http.StatusOK, "provider update")
 		state(len(routes) != 0, len(routes))
 	}
 	// API namespace retains normal Origin checks as well as session/CSRF checks.
 	req := httptest.NewRequest("POST", "http://localhost/_proxy/api/usage/refresh", nil)
 	req.AddCookie(cookie)
 	req.Header.Set("X-CSRF-Token", csrf)
-	rr := httptest.NewRecorder()
-	s.ServeHTTP(rr, req)
-	if rr.Code != 403 {
-		t.Fatalf("refresh without Origin: %d", rr.Code)
-	}
+	rr := webtest.Serve(s.ServeHTTP, req)
+	webtest.Status(t, rr, 403, "refresh without Origin")
 }
 
 func TestNativeUsageReconcilesAccountSignOutWithoutConfigEdit(t *testing.T) {
@@ -174,9 +159,7 @@ func TestNativeUsageReconcilesAccountSignOutWithoutConfigEdit(t *testing.T) {
 	in := accountInput{Name: "subscription", Kind: "chatgpt", Credentials: accountCredentials{
 		AccessToken: "fixture-access", RefreshToken: "fixture-refresh", AccountID: "fixture-identity", ExpiresAt: time.Now().Add(time.Hour).Unix(),
 	}}
-	if rr := adminRequest(s, "POST", "accounts", in, cookie, csrf); rr.Code != 201 {
-		t.Fatalf("account fixture: %d %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, adminRequest(s, "POST", "accounts", in, cookie, csrf), 201, "account fixture")
 	route := Route{Name: "subscription", LocalPrefix: "/subscription/", Upstream: "https://chatgpt.com/backend-api/codex", Enabled: true, Account: in.Name,
 		CallerAuth: Auth{Header: "Authorization", Prefix: "Bearer "}}
 	rr := adminRequest(s, "PUT", "config", map[string]any{"revision": s.snap.revision, "routes": []Route{route}}, cookie, csrf)

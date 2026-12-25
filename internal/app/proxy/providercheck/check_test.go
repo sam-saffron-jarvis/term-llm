@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/app/proxy/pathpolicy"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -50,7 +51,7 @@ func TestCatalogSummaryShapes(t *testing.T) {
 		`{}`:                                                             "",
 		`{"data":[{}]}`:                                                  "",
 	} {
-		_, sample := CatalogSummary([]byte(body))
+		_, sample, _ := parseModelsCatalog([]byte(body))
 		if got := strings.Join(sample, ","); got != want {
 			t.Errorf("%s: %q, want %q", body, got, want)
 		}
@@ -249,9 +250,7 @@ func TestSearchProbesAllProfiles(t *testing.T) {
 			wantMsg:  "Connected — search returned 2 results",
 			checkReq: func(t *testing.T, r *http.Request, body []byte, query string) {
 				var m map[string]any
-				if err := json.Unmarshal(body, &m); err != nil {
-					t.Fatalf("decode exa body: %v", err)
-				}
+				must.NoErr(t, json.Unmarshal(body, &m), "decode exa body")
 				if m["query"] != query || m["type"] != "auto" || m["numResults"] != float64(1) {
 					t.Errorf("unexpected exa payload: %v", m)
 				}
@@ -267,9 +266,7 @@ func TestSearchProbesAllProfiles(t *testing.T) {
 			wantMsg:  "Connected — search returned 1 result",
 			checkReq: func(t *testing.T, r *http.Request, body []byte, query string) {
 				var m map[string]any
-				if err := json.Unmarshal(body, &m); err != nil {
-					t.Fatalf("decode tavily body: %v", err)
-				}
+				must.NoErr(t, json.Unmarshal(body, &m), "decode tavily body")
 				if m["query"] != query || m["search_depth"] != "basic" || m["max_results"] != float64(1) || m["topic"] != "general" || m["include_answer"] != false {
 					t.Errorf("unexpected tavily payload: %v", m)
 				}
@@ -285,9 +282,7 @@ func TestSearchProbesAllProfiles(t *testing.T) {
 			wantMsg:  "Connected — search returned 1 result",
 			checkReq: func(t *testing.T, r *http.Request, body []byte, query string) {
 				var m map[string]any
-				if err := json.Unmarshal(body, &m); err != nil {
-					t.Fatalf("decode perplexity body: %v", err)
-				}
+				must.NoErr(t, json.Unmarshal(body, &m), "decode perplexity body")
 				if m["query"] != query || m["max_results"] != float64(1) {
 					t.Errorf("unexpected perplexity payload: %v", m)
 				}
@@ -309,9 +304,7 @@ func TestSearchProbesAllProfiles(t *testing.T) {
 						MaxResults int `json:"max_results"`
 					} `json:"advanced_settings"`
 				}
-				if err := json.Unmarshal(body, &m); err != nil {
-					t.Fatalf("decode parallel body: %v", err)
-				}
+				must.NoErr(t, json.Unmarshal(body, &m), "decode parallel body")
 				if len(m.SearchQueries) != 1 || m.SearchQueries[0] != query || m.Mode != "basic" || m.AdvancedSettings.MaxResults != 1 {
 					t.Errorf("unexpected parallel payload: %+v", m)
 				}
@@ -330,9 +323,7 @@ func TestSearchProbesAllProfiles(t *testing.T) {
 					t.Errorf("missing You.com User-Agent: %q", r.Header.Get("User-Agent"))
 				}
 				var m map[string]any
-				if err := json.Unmarshal(body, &m); err != nil {
-					t.Fatalf("decode youcom body: %v", err)
-				}
+				must.NoErr(t, json.Unmarshal(body, &m), "decode youcom body")
 				if m["query"] != query || m["count"] != float64(1) {
 					t.Errorf("unexpected youcom payload: %v", m)
 				}
@@ -348,9 +339,7 @@ func TestSearchProbesAllProfiles(t *testing.T) {
 			wantMsg:  "Connected — search returned 1 result",
 			checkReq: func(t *testing.T, r *http.Request, body []byte, query string) {
 				var m map[string]any
-				if err := json.Unmarshal(body, &m); err != nil {
-					t.Fatalf("decode keenable body: %v", err)
-				}
+				must.NoErr(t, json.Unmarshal(body, &m), "decode keenable body")
 				if m["query"] != query || m["max_results"] != float64(1) {
 					t.Errorf("unexpected keenable payload: %v", m)
 				}
@@ -366,9 +355,7 @@ func TestSearchProbesAllProfiles(t *testing.T) {
 			wantMsg:  "Connected — search returned 0 results",
 			checkReq: func(t *testing.T, r *http.Request, body []byte, query string) {
 				var m map[string]any
-				if err := json.Unmarshal(body, &m); err != nil {
-					t.Fatalf("decode sofya body: %v", err)
-				}
+				must.NoErr(t, json.Unmarshal(body, &m), "decode sofya body")
 				if m["query"] != query || m["search_depth"] != "snippets" || m["max_results"] != float64(1) {
 					t.Errorf("unexpected sofya payload: %v", m)
 				}
@@ -462,9 +449,7 @@ func TestClassifierProbesAllThreeBackends(t *testing.T) {
 						Criteria map[string]string `json:"criteria"`
 					} `json:"questions"`
 				}
-				if err := json.Unmarshal(body, &wire); err != nil {
-					t.Fatalf("decode typesafe wire: %v", err)
-				}
+				must.NoErr(t, json.Unmarshal(body, &wire), "decode typesafe wire")
 				if wire.Model != config.DefaultTypeSafeModel || wire.State != wantInput {
 					t.Errorf("typesafe model=%q state=%q", wire.Model, wire.State)
 				}
@@ -499,9 +484,7 @@ func TestClassifierProbesAllThreeBackends(t *testing.T) {
 						} `json:"choices"`
 					} `json:"questions"`
 				}
-				if err := json.Unmarshal(body, &wire); err != nil {
-					t.Fatalf("decode openai decisions wire: %v", err)
-				}
+				must.NoErr(t, json.Unmarshal(body, &wire), "decode openai decisions wire")
 				if wire.Model != "gpt-6-luna" || wire.Input != wantInput || len(wire.Questions) != 1 {
 					t.Errorf("openai wire=%+v", wire)
 				}
@@ -533,9 +516,7 @@ func TestClassifierProbesAllThreeBackends(t *testing.T) {
 						Criteria map[string]string `json:"criteria"`
 					} `json:"questions"`
 				}
-				if err := json.Unmarshal(body, &wire); err != nil {
-					t.Fatalf("decode cloudflare wire: %v", err)
-				}
+				must.NoErr(t, json.Unmarshal(body, &wire), "decode cloudflare wire")
 				if wire.Model != "clef" || wire.State != wantInput {
 					t.Errorf("cloudflare model=%q state=%q", wire.Model, wire.State)
 				}
@@ -648,9 +629,7 @@ func TestEmbeddingsProbes(t *testing.T) {
 					}
 					var payload map[string]any
 					body, _ := io.ReadAll(r.Body)
-					if err := json.Unmarshal(body, &payload); err != nil {
-						t.Fatalf("decode body: %v", err)
-					}
+					must.NoErr(t, json.Unmarshal(body, &payload), "decode body")
 					if payload["model"] != tc.wantModel {
 						t.Errorf("model = %v, want %s", payload["model"], tc.wantModel)
 					}

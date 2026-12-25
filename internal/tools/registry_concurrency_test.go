@@ -6,14 +6,13 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/agents"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLocalToolRegistryConcurrentCustomRegistrationAndReads(t *testing.T) {
 	cfg := DefaultToolConfig()
 	registry, err := NewLocalToolRegistry(&cfg, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {

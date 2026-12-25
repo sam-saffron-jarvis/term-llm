@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +12,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 type lifecycleRunner struct {
@@ -65,17 +66,13 @@ func (r *lifecycleRunner) SteerAgent(_ string, instructions string) (string, str
 func lifecycleCall(t *testing.T, tool core.Tool, ctx context.Context, args string) core.ToolOutput {
 	t.Helper()
 	out, err := tool.Execute(ctx, json.RawMessage(args))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return out
 }
 func lifecycleResult(t *testing.T, out core.ToolOutput) SpawnAgentResult {
 	t.Helper()
 	var result SpawnAgentResult
-	if err := json.Unmarshal([]byte(out.Content), &result); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(out.Content), &result))
 	return result
 }
 
@@ -113,9 +110,7 @@ func TestAgentLifecycleCountsOnlyChildModelTurns(t *testing.T) {
 	m := newAgentManager(SpawnConfig{MaxParallel: 1})
 	ctx := core.ContextWithSessionID(context.Background(), "parent")
 	e, err := m.start(ctx, "developer", "work", "", "call", nil, nil, usageTurnRunner{}, 0, false, "", session.AgentRun{}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	<-e.done
 	record, _, err := m.get(ctx, e.record.ID, "parent")
 	if err != nil || record.TurnsUsed != 1 {
@@ -153,9 +148,7 @@ func TestAgentCallbackDetachWaitsForInFlightDelivery(t *testing.T) {
 		close(entered)
 		<-unblock
 	}, nil, runner, 0, false, "", session.AgentRun{}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cb := <-runner.emit
 	delivered := make(chan struct{})
 	go func() { cb("call", SubagentEvent{Type: SubagentEventText}); close(delivered) }()
@@ -308,9 +301,7 @@ func TestAgentLifecycleParentCancellationDoesNotKillChild(t *testing.T) {
 		if !strings.Contains(snapshot.Content, `"status":"running"`) {
 			t.Fatalf("cancelled parent killed child: %s", snapshot.Content)
 		}
-		if err := spawn.Shutdown(context.Background()); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, spawn.Shutdown(context.Background()))
 		snapshot = lifecycleCall(t, wait, core.ContextWithSessionID(context.Background(), "parent"), `{"agent_ids":["`+first.AgentID+`"]}`)
 		if !strings.Contains(snapshot.Content, `"status":"interrupted"`) {
 			t.Fatalf("shutdown = %s", snapshot.Content)
@@ -352,9 +343,7 @@ func TestResumeEventsCountTurnsAndReachAttachedWaiter(t *testing.T) {
 	ctx := core.ContextWithSessionID(context.Background(), "parent")
 	record := session.AgentRun{ID: session.NewID(), ParentSessionID: "parent", AgentName: "developer", Prompt: "work", Started: true, Status: "completed", TurnsUsed: 1}
 	e, err := owner.manager.start(ctx, record.AgentName, record.Prompt, "", "continue-call", nil, nil, runner, 1, true, "continue", record, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	<-runner.started
 	var received []SubagentEventType
 	attached := owner.manager.attach(e, func(id string, event SubagentEvent) {
@@ -379,11 +368,7 @@ func TestReleaseCollectedDoesNotEvictReplacement(t *testing.T) {
 		m := newAgentManager(SpawnConfig{MaxParallel: 1})
 		// A persisted terminal entry is collected while a continuation with the
 		// same ID is admitted. Collection must not delete the replacement.
-		store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "runs.db")})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer store.Close()
+		store := sessiontest.New(t)
 		m.store = store
 		const id = "replacement-race"
 		old := &agentEntry{record: session.AgentRun{ID: id, Status: "completed", CollectedAt: time.Now()}, done: make(chan struct{}), manager: m}
@@ -409,26 +394,18 @@ func TestReleaseCollectedDoesNotEvictReplacement(t *testing.T) {
 		}
 		shutdown, done := context.WithTimeout(context.Background(), time.Second)
 		defer done()
-		if err := m.Shutdown(shutdown); err != nil {
-			t.Fatalf("replacement was not cancelled: %v", err)
-		}
+		must.NoErr(t, m.Shutdown(shutdown), "replacement was not cancelled")
 		processAgentEntries.CompareAndDelete(id, newEntry)
 	})
 }
 
 func TestCollectedRunEvictsAfterDoneCloses(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "runs.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	runner := &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}
 	m := newAgentManager(SpawnConfig{MaxParallel: 1})
 	m.store = store
 	e, err := m.start(core.ContextWithSessionID(context.Background(), "parent"), "developer", "work", "", "call", nil, nil, runner, 0, false, "", session.AgentRun{}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	<-runner.entered
 	m.mu.Lock()
 	e.record.CollectedAt = time.Now()
@@ -465,9 +442,7 @@ func TestUserCancellationPropagatesToGrandchild(t *testing.T) {
 		if !AgentCancelled(cancelledCtx) {
 			t.Fatal("user cancel cause lost")
 		}
-		if err := tool.CancelDescendants(context.Background()); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, tool.CancelDescendants(context.Background()))
 		result := lifecycleCall(t, &agentControlTool{name: WaitAgentToolName, spawn: tool}, ctx, `{"agent_ids":["`+spawned.AgentID+`"]}`)
 		if !strings.Contains(result.Content, `"status":"cancelled"`) {
 			t.Fatalf("grandchild status = %s", result.Content)

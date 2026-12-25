@@ -15,6 +15,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestStripRequestHeadersSubpathAndNativeScope(t *testing.T) {
@@ -71,8 +74,7 @@ func TestStripRequestHeadersSubpathAndNativeScope(t *testing.T) {
 				req = req.WithContext(context.WithValue(req.Context(), claudeForwardScopeKey{}, claudeForwardScope{route: ar.Name, authority: ar.authority}))
 			}
 			before := req.Header.Clone()
-			w := httptest.NewRecorder()
-			s.ServeHTTP(w, req)
+			w := webtest.Serve(s.ServeHTTP, req)
 			if w.Code != 200 || w.Body.String() != "data: response\n\n" || w.Header().Get("X-Private") != "response header" {
 				t.Fatalf("response = %d %q %v", w.Code, w.Body.String(), w.Header())
 			}
@@ -82,11 +84,8 @@ func TestStripRequestHeadersSubpathAndNativeScope(t *testing.T) {
 			duplicate := httptest.NewRequest(http.MethodPost, req.URL.RequestURI(), nil)
 			duplicate.Header = before.Clone()
 			duplicate.Header.Add("X-Trusted", "duplicate")
-			w = httptest.NewRecorder()
-			s.ServeHTTP(w, duplicate)
-			if w.Code != http.StatusBadRequest {
-				t.Fatalf("duplicate configured header: status = %d", w.Code)
-			}
+			w = webtest.Serve(s.ServeHTTP, duplicate)
+			webtest.Status(t, w, http.StatusBadRequest, "duplicate configured header")
 		})
 	}
 }
@@ -111,16 +110,12 @@ func TestStripRequestHeadersNativeCONNECT(t *testing.T) {
 	discovery := f.discover(t, device, http.StatusOK)
 	client := claudeSharedNativeClient(t, discovery, device.Token)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://"+claudeAPIHost+"/v1/models", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req.Header.Set("Authorization", "Bearer "+discovery.AccessPlaceholder)
 	req.Header.Set("Anthropic-Version", "2023-06-01")
 	req.Header.Set("Cookie", "local=must-not-leak")
 	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer resp.Body.Close()
 	if body, err := io.ReadAll(resp.Body); err != nil || resp.StatusCode != http.StatusOK || string(body) != `{"data":[]}` {
 		t.Fatalf("native catalog = %d %q (%v)", resp.StatusCode, body, err)
@@ -162,14 +157,12 @@ func TestStripRequestHeadersAccountCatalog(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/account/models?client=fixture", nil)
 			req.Header = http.Header{"Authorization": {"Bearer " + token}, "Chatgpt-Account-Id": {"placeholder"},
 				"Cf-Access-Jwt-Assertion": {"ingress assertion"}, "X-Employee": {"one", "two"}, "Cf-Aig-Metadata": {"application"}, "Cdn-Loop": {"example-hop"}}
-			w := httptest.NewRecorder()
-			s.ServeHTTP(w, req)
+			w := webtest.Serve(s.ServeHTTP, req)
 			if w.Code != tc.want || (w.Code == http.StatusOK && w.Body.String() != `{"models":[]}`) {
 				t.Fatalf("catalog = %d %q, want %d", w.Code, w.Body.String(), tc.want)
 			}
 			req.Header.Add("ChatGPT-Account-ID", "duplicate")
-			w = httptest.NewRecorder()
-			s.ServeHTTP(w, req)
+			w = webtest.Serve(s.ServeHTTP, req)
 			if w.Code != http.StatusBadRequest || calls.Load() != 1 {
 				t.Fatalf("duplicate account identity: status=%d, upstream calls=%d", w.Code, calls.Load())
 			}
@@ -213,9 +206,7 @@ func TestStripRequestHeadersRelay(t *testing.T) {
 		{query: "api-key=inherited", want: http.StatusBadRequest},
 	} {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+"/relay/posts.json?"+tc.query, io.NopCloser(strings.NewReader("opaque")))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		req.Header = http.Header{"X-Relay-Token": {"Local " + token}, "Api-Key": {"untrusted"}, "X-Private-Trace": {"one", "two"}, "X-Keep": {"ordinary"}}
 		req.Trailer = http.Header{"Api-Username": {"untrusted"}, "X-Private-Tail": {"sensitive"}, "X-Checksum": {"safe"}}
 		if tc.duplicate {
@@ -223,9 +214,7 @@ func TestStripRequestHeadersRelay(t *testing.T) {
 			req.Trailer.Set("Api-Key", "duplicate")
 		}
 		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		body, err := io.ReadAll(resp.Body)
 		resp.Body.Close()
 		if err != nil || resp.StatusCode != tc.want {
@@ -275,9 +264,7 @@ func TestStripRequestHeadersWebSocket(t *testing.T) {
 	}))
 	defer server.Close()
 	conn, err := net.DialTimeout("tcp", server.Listener.Addr().String(), 5*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 	fmt.Fprintf(conn, "GET /ws/socket HTTP/1.1\r\nHost: local\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Protocol: responses\r\nX-Local: Local %s\r\nX-Private-Trace: inherited\r\nX-Upstream-Key: spoofed\r\n\r\n", token)
@@ -286,9 +273,7 @@ func TestStripRequestHeadersWebSocket(t *testing.T) {
 	if err != nil || resp.StatusCode != http.StatusSwitchingProtocols {
 		t.Fatalf("handshake = %v (%v)", resp, err)
 	}
-	if _, err := conn.Write(clientFrame); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(conn.Write(clientFrame)))
 	pong := make([]byte, 2)
 	if _, err := io.ReadFull(reader, pong); err != nil || !bytes.Equal(pong, []byte{0x8a, 0x00}) {
 		t.Fatalf("pong = %x (%v)", pong, err)

@@ -30,8 +30,6 @@ type approvalModeSource = runapproval.ModeSource
 
 const (
 	approvalModeSourceCLI            = runapproval.ModeSourceCLI
-	approvalModeSourceSession        = runapproval.ModeSourceSession
-	approvalModeSourceLegacySession  = runapproval.ModeSourceLegacySession
 	approvalModeSourceSurfaceConfig  = runapproval.ModeSourceSurfaceConfig
 	approvalModeSourceGlobalConfig   = runapproval.ModeSourceGlobalConfig
 	approvalModeSourceBuiltinDefault = runapproval.ModeSourceBuiltinDefault
@@ -43,9 +41,6 @@ type approvalModeResolutionInput = runapproval.ResolutionInput
 
 func resolveApprovalMode(input approvalModeResolutionInput) (resolvedApprovalMode, error) {
 	return runapproval.Resolve(input)
-}
-func parseApprovalMode(value string, allowYolo bool) (tools.ApprovalMode, bool) {
-	return runapproval.ParseMode(value, allowYolo)
 }
 func parseConfiguredApprovalMode(path, value string) (tools.ApprovalMode, error) {
 	return runapproval.ParseConfiguredMode(path, value)

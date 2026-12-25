@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestClaudeRefreshRecovery(t *testing.T) {
@@ -37,9 +39,7 @@ func TestClaudeRefreshRecovery(t *testing.T) {
 			if tc.expired {
 				a.ExpiresAt = 0
 			}
-			if err := s.store.replaceAccount(t.Context(), a, a.Generation); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.store.replaceAccount(t.Context(), a, a.Generation))
 			calls := 0
 			s.transport.RegisterProtocol("https", nativeUsageTestTransport(func(r *http.Request) (*http.Response, error) {
 				if r.URL.String() != claudeTokenURL {
@@ -101,9 +101,7 @@ func TestClaudeRefreshRecovery(t *testing.T) {
 				t.Fatal("unsafe account diagnostics")
 			}
 			current.refresh.RetryAfter = 0
-			if err := s.store.replaceAccount(t.Context(), current, current.Generation); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.store.replaceAccount(t.Context(), current, current.Generation))
 			if token, err := access(0); err != nil || token != "new-access" || calls != 2 {
 				t.Fatalf("retry failed: %v", err)
 			}
@@ -127,15 +125,11 @@ func TestClaudeRejectedAccessSurvivesFenceWriteFailure(t *testing.T) {
 	if token, err := access(0); err != nil || token != "old-access" || calls != 0 {
 		t.Fatal("unexpected early refresh")
 	}
-	if _, err := s.store.db.Exec(`CREATE TRIGGER block_fence BEFORE UPDATE ON accounts WHEN NEW.state='refreshing' BEGIN SELECT RAISE(ABORT,'simulated write failure'); END`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec(`CREATE TRIGGER block_fence BEFORE UPDATE ON accounts WHEN NEW.state='refreshing' BEGIN SELECT RAISE(ABORT,'simulated write failure'); END`)))
 	if token, err := access(a.Generation); err == nil || token != "" || calls != 0 {
 		t.Fatal("failed fence allowed token use")
 	}
-	if _, err := s.store.db.Exec(`DROP TRIGGER block_fence`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec(`DROP TRIGGER block_fence`)))
 	if token, err := access(0); !errors.Is(err, errAccountRefreshLimited) || token != "" || calls != 1 {
 		t.Fatal("reused rejected token after failed fence")
 	}

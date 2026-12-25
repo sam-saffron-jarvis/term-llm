@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/classify"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type classifyStub func(context.Context, classify.Request) (*classify.Response, error)
@@ -126,9 +127,7 @@ func TestClassifyRequestShapes(t *testing.T) {
 			stateBytes := 0
 			reviewer := ClassifyReviewer{Model: "jev-test", Policy: "custom policy", MinConfidence: 0.5, Timeout: time.Second, Client: classifyStub(func(ctx context.Context, req classify.Request) (*classify.Response, error) {
 				calls++
-				if err := req.Validate(); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, req.Validate())
 				if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > time.Second {
 					t.Fatal("missing review timeout")
 				}
@@ -149,9 +148,7 @@ func TestClassifyRequestShapes(t *testing.T) {
 					ApprovalContext string         `json:"approval_context"`
 					Action          classifyAction `json:"action"`
 				}
-				if err := json.Unmarshal(req.State, &state); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, json.Unmarshal(req.State, &state))
 				if state.Policy != "custom policy" || state.ApprovalContext != tc.req.ApprovalContext || state.Omitted == 0 || state.Transcript[0].Role != "user" {
 					t.Fatalf("%s", req.State)
 				}
@@ -187,15 +184,11 @@ func TestClassifyReviewFailureMetadata(t *testing.T) {
 func TestClassifyRequestDoesNotTruncateAction(t *testing.T) {
 	command := strings.Repeat("a", 8000)
 	req, err := buildClassifyRequest(Request{Command: command}, DefaultPolicy, "jev-test")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var state struct {
 		Action classifyAction `json:"action"`
 	}
-	if err := json.Unmarshal(req.State, &state); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(req.State, &state))
 	if state.Action.Command != command {
 		t.Fatal("exact command was truncated")
 	}

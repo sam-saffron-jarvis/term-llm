@@ -14,23 +14,6 @@ type ApplyResult struct {
 	Warnings []string // Warnings for hunks that failed to apply
 }
 
-// Apply applies the hunks to the given content and returns the modified content.
-// Returns an error on the first failed hunk (strict mode).
-func Apply(content string, hunks []Hunk) (string, error) {
-	lines := strings.Split(content, "\n")
-
-	// Apply hunks in order
-	for i, hunk := range hunks {
-		var err error
-		lines, err = applyHunk(lines, hunk)
-		if err != nil {
-			return "", fmt.Errorf("hunk %d: %w", i+1, err)
-		}
-	}
-
-	return strings.Join(lines, "\n"), nil
-}
-
 // ApplyWithWarnings applies hunks, skipping failures and collecting warnings.
 // Returns modified content with all successful hunks applied.
 func ApplyWithWarnings(content string, hunks []Hunk) ApplyResult {
@@ -51,34 +34,6 @@ func ApplyWithWarnings(content string, hunks []Hunk) ApplyResult {
 		Content:  strings.Join(lines, "\n"),
 		Warnings: warnings,
 	}
-}
-
-// ApplyFileDiffs applies multiple file diffs to a map of file contents.
-// Returns a new map with the modified contents.
-func ApplyFileDiffs(files map[string]string, diffs []FileDiff) (map[string]string, error) {
-	result := make(map[string]string)
-
-	// Copy all existing files
-	for path, content := range files {
-		result[path] = content
-	}
-
-	// Apply each diff
-	for _, diff := range diffs {
-		content, ok := result[diff.Path]
-		if !ok {
-			return nil, fmt.Errorf("file not found: %s", diff.Path)
-		}
-
-		modified, err := Apply(content, diff.Hunks)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", diff.Path, err)
-		}
-
-		result[diff.Path] = modified
-	}
-
-	return result, nil
 }
 
 // applyHunk applies a single hunk to the content lines.
@@ -503,9 +458,4 @@ func matchSequenceSimilar(content []string, pattern []string) bool {
 // lineSimilarity computes similarity ratio between two strings (0.0 to 1.0).
 func lineSimilarity(a, b string) float64 {
 	return textmatch.LineSimilarity(a, b)
-}
-
-// levenshteinDistance computes the edit distance between two strings.
-func levenshteinDistance(a, b string) int {
-	return textmatch.LevenshteinDistance(a, b)
 }

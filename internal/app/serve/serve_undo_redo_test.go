@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +13,9 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 type undoRedoResetProvider struct {
@@ -25,15 +27,9 @@ func (p *undoRedoResetProvider) ResetConversation() { p.resets++ }
 
 func newServeUndoRedoTest(t *testing.T) (*serveServer, *session.SQLiteStore, *serveRuntime, *undoRedoResetProvider, string) {
 	t.Helper()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.New(t)
 	sessionID := session.NewID()
-	if err := store.Create(context.Background(), &session.Session{ID: sessionID, Provider: "mock", ProviderKey: "mock", Model: "mock", Mode: session.ModeChat}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), &session.Session{ID: sessionID, Provider: "mock", ProviderKey: "mock", Model: "mock", Mode: session.ModeChat}))
 	provider := &undoRedoResetProvider{MockProvider: mockprovider.NewMockProvider("mock")}
 	rt := &serveRuntime{
 		provider:         provider,
@@ -45,9 +41,7 @@ func newServeUndoRedoTest(t *testing.T) (*serveServer, *session.SQLiteStore, *se
 	rt.Touch()
 	mgr := newServeSessionManager(time.Minute, 10, func(context.Context) (*serveRuntime, error) { return rt, nil })
 	t.Cleanup(mgr.Close)
-	if _, err := mgr.GetOrCreate(context.Background(), sessionID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(mgr.GetOrCreate(context.Background(), sessionID)))
 	srv := &serveServer{store: store, sessionMgr: mgr, responseRuns: newServeResponseRunManager()}
 	t.Cleanup(func() { srv.responseRuns.Close() })
 	return srv, store, rt, provider, sessionID
@@ -56,19 +50,14 @@ func newServeUndoRedoTest(t *testing.T) (*serveServer, *session.SQLiteStore, *se
 func addServeUndoRedoMessage(t *testing.T, store *session.SQLiteStore, sessionID string, msg core.Message) session.Message {
 	t.Helper()
 	stored := session.NewMessage(sessionID, msg, -1)
-	if err := store.AddMessage(context.Background(), sessionID, stored); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(context.Background(), sessionID, stored))
 	return *stored
 }
 
 func requestServeUndoRedo(t *testing.T, srv *serveServer, sessionID, operation string, state session.TranscriptMutationState) *httptest.ResponseRecorder {
 	t.Helper()
 	body, _ := json.Marshal(sessionUndoRedoRequest{ExpectedRev: state.Rev, ExpectedHeadID: state.HeadID})
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+sessionID+"/runtime/"+operation, strings.NewReader(string(body)))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
+	rr := webtest.Serve(srv.handleSessionByID, webtest.JSON(http.MethodPost, "/v1/sessions/"+sessionID+"/runtime/"+operation, string(body)))
 	return rr
 }
 
@@ -79,25 +68,17 @@ func TestServeUndoRedoShrinksRestoresAndResetsRuntime(t *testing.T) {
 	third := addServeUndoRedoMessage(t, store, sessionID, core.UserText("restore me"))
 	fourth := addServeUndoRedoMessage(t, store, sessionID, core.AssistantText("latest answer"))
 	rt.history = []core.Message{first.ToLLMMessage(), second.ToLLMMessage(), third.ToLLMMessage(), fourth.ToLLMMessage()}
-	if err := store.SaveProviderState(context.Background(), sessionID, "mock", []byte(`{"continuation":true}`)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.SaveProviderState(context.Background(), sessionID, "mock", []byte(`{"continuation":true}`)))
 	state, err := store.TranscriptMutationState(context.Background(), sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rr := requestServeUndoRedo(t, srv, sessionID, "undo", state)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("undo status/body = %d %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK, "undo")
 	var payload struct {
 		Rev      int64  `json:"rev"`
 		HeadID   int64  `json:"head_id"`
 		UserText string `json:"user_text"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &payload))
 	if payload.UserText != "restore me" || len(rt.history) != 2 {
 		t.Fatalf("undo payload/history = %#v len=%d", payload, len(rt.history))
 	}
@@ -114,9 +95,7 @@ func TestServeUndoRedoShrinksRestoresAndResetsRuntime(t *testing.T) {
 	}
 
 	rr = requestServeUndoRedo(t, srv, sessionID, "redo", session.TranscriptMutationState{Rev: payload.Rev, HeadID: payload.HeadID})
-	if rr.Code != http.StatusOK {
-		t.Fatalf("redo status/body = %d %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK, "redo")
 	messages, err = store.GetMessages(context.Background(), sessionID, 0, 0)
 	if err != nil || len(messages) != 4 {
 		t.Fatalf("messages after redo len=%d err=%v", len(messages), err)
@@ -137,9 +116,7 @@ func TestServeUndoRedoSequentialCommandsRestoreTurnsInLIFOOrder(t *testing.T) {
 	answerA := addServeUndoRedoMessage(t, store, sessionID, core.AssistantText("answer A"))
 	rt.history = []core.Message{turnB.ToLLMMessage(), answerB.ToLLMMessage(), turnA.ToLLMMessage(), answerA.ToLLMMessage()}
 	state, err := store.TranscriptMutationState(context.Background(), sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	type mutationPayload struct {
 		Rev      int64  `json:"rev"`
 		HeadID   int64  `json:"head_id"`
@@ -152,9 +129,7 @@ func TestServeUndoRedoSequentialCommandsRestoreTurnsInLIFOOrder(t *testing.T) {
 			t.Fatalf("%s status/body = %d %s", operation, rr.Code, rr.Body.String())
 		}
 		var payload mutationPayload
-		if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &payload))
 		state = session.TranscriptMutationState{Rev: payload.Rev, HeadID: payload.HeadID}
 		return payload
 	}
@@ -184,9 +159,7 @@ func TestServeUndoRejectsActiveWorkAndStaleClient(t *testing.T) {
 	srv, store, _, _, sessionID := newServeUndoRedoTest(t)
 	addServeUndoRedoMessage(t, store, sessionID, core.UserText("prompt"))
 	state, err := store.TranscriptMutationState(context.Background(), sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	srv.responseRuns.setActiveRun(sessionID, "resp_active")
 	rr := requestServeUndoRedo(t, srv, sessionID, "undo", state)
 	if rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), "work is active") {
@@ -210,16 +183,12 @@ func TestServeUndoRejectsForeignProcessTurn(t *testing.T) {
 	srv, store, _, _, sessionID := newServeUndoRedoTest(t)
 	addServeUndoRedoMessage(t, store, sessionID, core.UserText("prompt"))
 	state, err := store.TranscriptMutationState(context.Background(), sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// A terminal process holds the durable turn lease; nothing is active in this
 	// server's memory.
 	lease, err := store.AdmitResponseRun(context.Background(), session.ResponseRunAdmission{ResponseID: "tui_turn",
 		SessionID: sessionID, RunEpoch: 1, OwnerInstanceID: "tui-owner", StartedAt: time.Now(), LeaseDuration: time.Minute})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rr := requestServeUndoRedo(t, srv, sessionID, "undo", state)
 	if rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), "work is active") {
 		t.Fatalf("foreign turn status/body = %d %s", rr.Code, rr.Body.String())
@@ -229,22 +198,16 @@ func TestServeUndoRejectsForeignProcessTurn(t *testing.T) {
 		t.Fatalf("foreign turn mutated transcript len=%d err=%v", len(messages), err)
 	}
 
-	if _, err := store.FinalizeResponseRun(context.Background(), session.ResponseRunTerminal{ResponseID: "tui_turn",
-		OwnerInstanceID: "tui-owner", FencingToken: lease.FencingToken, Outcome: session.ResponseRunCompleted}); err != nil {
-		t.Fatal(err)
-	}
-	if rr := requestServeUndoRedo(t, srv, sessionID, "undo", state); rr.Code != http.StatusOK {
-		t.Fatalf("undo after released turn status/body = %d %s", rr.Code, rr.Body.String())
-	}
+	must.NoErr(t, must.ErrOf(store.FinalizeResponseRun(context.Background(), session.ResponseRunTerminal{ResponseID: "tui_turn",
+		OwnerInstanceID: "tui-owner", FencingToken: lease.FencingToken, Outcome: session.ResponseRunCompleted})))
+	webtest.Status(t, requestServeUndoRedo(t, srv, sessionID, "undo", state), http.StatusOK, "undo after released turn")
 }
 
 func TestServeUndoWorksWithoutCachedRuntimeOrRuntimeFactory(t *testing.T) {
 	srv, store, _, _, sessionID := newServeUndoRedoTest(t)
 	addServeUndoRedoMessage(t, store, sessionID, core.UserText("storage only"))
 	state, err := store.TranscriptMutationState(context.Background(), sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	factoryCalls := 0
 	srv.sessionMgr.mu.Lock()
 	delete(srv.sessionMgr.sessions, sessionID)
@@ -255,9 +218,7 @@ func TestServeUndoWorksWithoutCachedRuntimeOrRuntimeFactory(t *testing.T) {
 	srv.sessionMgr.mu.Unlock()
 
 	rr := requestServeUndoRedo(t, srv, sessionID, "undo", state)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("storage-only undo status/body = %d %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK, "storage-only undo")
 	if factoryCalls != 0 {
 		t.Fatalf("runtime factory called %d times, want 0", factoryCalls)
 	}
@@ -273,20 +234,14 @@ func TestServeUndoReportsAttachmentsOmitted(t *testing.T) {
 	message.Parts = append(message.Parts, core.Part{Type: core.PartFile, Text: "file contents"})
 	addServeUndoRedoMessage(t, store, sessionID, message)
 	state, err := store.TranscriptMutationState(context.Background(), sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rr := requestServeUndoRedo(t, srv, sessionID, "undo", state)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("undo status/body = %d %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK, "undo")
 	var payload struct {
 		AttachmentsOmitted bool   `json:"attachments_omitted"`
 		UserText           string `json:"user_text"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &payload))
 	if !payload.AttachmentsOmitted || payload.UserText != "describe this" {
 		t.Fatalf("payload = %s, want text-only composer value with attachment warning flag", rr.Body.String())
 	}

@@ -2,7 +2,6 @@ package recall_test
 
 import (
 	"encoding/json"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -14,6 +13,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/session/recall"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 type readFixture struct {
@@ -23,19 +24,13 @@ type readFixture struct {
 
 func newReadFixture(t *testing.T) readFixture {
 	t.Helper()
-	s, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "recall.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
+	s := sessiontest.New(t)
 	return readFixture{t: t, store: s}
 }
 
 func (f readFixture) create(id string) {
 	f.t.Helper()
-	if err := f.store.Create(f.t.Context(), &session.Session{ID: id, Provider: "test", Model: "test", Agent: "jarvis", Mode: session.ModeChat, Origin: session.OriginWeb}); err != nil {
-		f.t.Fatal(err)
-	}
+	must.NoErr(f.t, f.store.Create(f.t.Context(), &session.Session{ID: id, Provider: "test", Model: "test", Agent: "jarvis", Mode: session.ModeChat, Origin: session.OriginWeb}))
 }
 
 func (f readFixture) append(id string, messages ...core.Message) []*session.Message {
@@ -46,9 +41,7 @@ func (f readFixture) append(id string, messages ...core.Message) []*session.Mess
 		// Deliberately disagree with sequence order. Read is transcript order.
 		out[i].CreatedAt = time.Date(2026, 11, 3, 12, 0, 0, 0, time.FixedZone("AEDT", 11*60*60)).Add(-time.Duration(i) * time.Second)
 	}
-	if _, err := f.store.AppendMessagesWithTranscriptRev(f.t.Context(), id, out); err != nil {
-		f.t.Fatal(err)
-	}
+	must.NoErr(f.t, must.ErrOf(f.store.AppendMessagesWithTranscriptRev(f.t.Context(), id, out)))
 	return out
 }
 
@@ -63,9 +56,7 @@ func (f readFixture) compact(id string, replay ...core.Message) {
 		msg.CompactionTail = true
 		messages = append(messages, *msg)
 	}
-	if err := f.store.CompactMessages(f.t.Context(), id, messages); err != nil {
-		f.t.Fatal(err)
-	}
+	must.NoErr(f.t, f.store.CompactMessages(f.t.Context(), id, messages))
 }
 
 type readTestItem struct {
@@ -104,9 +95,7 @@ func (f readFixture) query(a recall.Access, req recall.Request) readTestReply {
 		req.Tool = recall.Read
 	}
 	b, err := f.store.Recall(f.t.Context(), a, req)
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	must.NoErr(f.t, err)
 	maxBytes := req.MaxBytes
 	if maxBytes == 0 {
 		maxBytes = recall.ReadBytes
@@ -331,9 +320,7 @@ func TestReadRecallHistoryScopeAndStaleLocators(t *testing.T) {
 	}
 	changed := session.NewMessage("other", core.UserText("edited in place"), -1)
 	changed.ID = msgs[0].ID
-	if err := f.store.UpdateMessage(t.Context(), "other", changed); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, f.store.UpdateMessage(t.Context(), "other", changed))
 	if got := f.query(a, recall.Request{At: ref}); got.Error != "stale_ref" {
 		t.Fatalf("changed ref: %+v", got)
 	}

@@ -8,17 +8,15 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func writeManagerPolicy(t *testing.T, home, body string) {
 	t.Helper()
 	dir := filepath.Join(home, "term-llm")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(body), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0700))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(body), 0600))
 }
 
 func TestManagerPolicyAccess(t *testing.T) {
@@ -33,9 +31,7 @@ func TestManagerPolicyAccess(t *testing.T) {
 				allowed := name == "open" || (name == "restricted" && id == "migration-data")
 				err := manager.CheckAccess(name)
 				if allowed {
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					continue
 				}
 				var denied *PermissionError
@@ -69,9 +65,7 @@ func TestManagerPolicyReloadRevokesCatalogue(t *testing.T) {
 	writeManagerPolicy(t, home, "{}")
 	manager := NewManagerWithConfig(&Config{Servers: map[string]ServerConfig{"greeter": {Command: os.Args[0], Env: map[string]string{runMCPManagerTestServerEnv: "1"}}}})
 	defer manager.StopAll()
-	if err := manager.Enable(context.Background(), "greeter"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.Enable(context.Background(), "greeter"))
 	if status, err := waitForServerStatus(t, manager, "greeter", StatusReady, 3*time.Second); status != StatusReady || err != nil {
 		t.Fatalf("status=%s error=%v", status, err)
 	}
@@ -104,9 +98,7 @@ func TestManagerPolicyReloadRevokesCatalogue(t *testing.T) {
 		t.Fatalf("typo reload lost policy: %v", err)
 	}
 	writeManagerPolicy(t, home, "{}")
-	if err := manager.CheckAccess("greeter"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.CheckAccess("greeter"))
 }
 
 func TestManagerPolicyInitialFailureDeniesAll(t *testing.T) {
@@ -145,20 +137,12 @@ func TestMCPPolicyDoesNotChangeConnectionBytes(t *testing.T) {
   }
 }`
 	path := filepath.Join(t.TempDir(), "mcp.json")
-	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(original), 0600))
 	cfg, err := LoadConfigFromPath(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cfg.SaveToPath(path); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, cfg.SaveToPath(path))
 	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if string(got) != original {
 		t.Fatalf("connection bytes changed:\n%s", got)
 	}
@@ -172,29 +156,19 @@ func TestManagerPolicyRefreshBoundaries(t *testing.T) {
 			writeManagerPolicy(t, home, "{}")
 			cfg := &Config{Servers: map[string]ServerConfig{"greeter": {Command: os.Args[0], Env: map[string]string{runMCPManagerTestServerEnv: "1"}}}}
 			path, err := DefaultConfigPath()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := cfg.SaveToPath(path); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
+			must.NoErr(t, cfg.SaveToPath(path))
 			manager := NewManager()
 			defer manager.StopAll()
-			if err := manager.LoadConfig(); err != nil {
-				t.Fatal(err)
-			}
-			if err := manager.Enable(context.Background(), "greeter"); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, manager.LoadConfig())
+			must.NoErr(t, manager.Enable(context.Background(), "greeter"))
 			if status, err := waitForServerStatus(t, manager, "greeter", StatusReady, 3*time.Second); status != StatusReady || err != nil {
 				t.Fatalf("%s: %v", status, err)
 			}
 			writeManagerPolicy(t, home, "mcp: {servers: {greeter: {agents: []}}}")
 			switch boundary {
 			case "load":
-				if err := manager.LoadConfig(); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, manager.LoadConfig())
 			case "enable":
 				var denied *PermissionError
 				if err := manager.Enable(context.Background(), "greeter"); !errors.As(err, &denied) {
@@ -203,9 +177,7 @@ func TestManagerPolicyRefreshBoundaries(t *testing.T) {
 			case "call":
 				_, _ = manager.CallCatalogTool(context.Background(), "greeter", "greet", "greeter__greet", nil)
 			case "refresh":
-				if err := manager.RefreshPolicy(); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, manager.RefreshPolicy())
 			}
 			if status, _ := manager.ServerStatus("greeter"); status != StatusStopped {
 				t.Fatalf("refresh did not stop server: %s", status)

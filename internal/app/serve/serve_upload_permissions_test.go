@@ -8,27 +8,20 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/uploads"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
 func TestGrantUploadedFileReads(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	file, err := parseUploadedFilePart("archive.zip", "application/zip", base64.StdEncoding.EncodeToString([]byte("PK\x00\xff")))
-	if err != nil {
-		t.Fatal(err)
-	}
+	file, err := uploads.ParseUploadedFilePart("archive.zip", "application/zip", base64.StdEncoding.EncodeToString([]byte("PK\x00\xff")))
+	must.NoErr(t, err)
 	imagePath, err := uploads.SaveBytes("image.png", []byte("image"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sibling, err := uploads.SaveBytes("other.bin", []byte("other session"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	outside := filepath.Join(t.TempDir(), "outside.bin")
-	if err := os.WriteFile(outside, []byte("private"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(outside, []byte("private"), 0600))
 	approval := tools.NewApprovalManager(tools.NewToolPermissions())
 	rt := &serveRuntime{toolMgr: &tools.ToolManager{ApprovalMgr: approval}}
 	rt.grantUploadedFileReads([]core.Message{

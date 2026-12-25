@@ -8,6 +8,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestInspectOrderedReasoningBursts(t *testing.T) {
@@ -57,9 +58,7 @@ func TestInspectOrderedReasoningBursts(t *testing.T) {
 				t.Fatal("projection or body views are not deterministic")
 			}
 			encoded, err := json.Marshal([]any{d, bodies})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			for _, secret := range []string{"COMBINED_CLEAR_TEXT", "COMBINED_SUMMARY", "COMBINED_TITLE", "ENCRYPTED_REPLAY"} {
 				if strings.Contains(string(encoded), secret) {
 					t.Fatalf("projection leaked %q", secret)

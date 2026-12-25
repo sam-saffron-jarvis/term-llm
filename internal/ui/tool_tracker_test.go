@@ -3,6 +3,8 @@ package ui
 import (
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestToolTrackerHandleToolEndBackfillsInfo(t *testing.T) {
@@ -716,9 +718,7 @@ func TestMarkCurrentTextComplete_SyncsRendererFlushedOffsetBeforeBoundaryFlush(t
 	// Simulate stale tracker state: segment-level flushed rendered position can lag
 	// behind renderer state after a renderer rewrite/rebase.
 	seg.FlushedRenderedPos = len(seg.StreamRenderer.RenderedAll())
-	if err := seg.StreamRenderer.Resize(width - 1); err != nil {
-		t.Fatalf("expected resize to succeed: %v", err)
-	}
+	must.NoErr(t, seg.StreamRenderer.Resize(width-1), "expected resize to succeed")
 	if seg.StreamRenderer.FlushedRenderedPos() != 0 {
 		t.Fatalf("expected renderer flushed position reset after resize, got %d", seg.StreamRenderer.FlushedRenderedPos())
 	}

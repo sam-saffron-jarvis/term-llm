@@ -1,82 +1,12 @@
 package opencompat
 
 import (
-	"context"
-	"sort"
 	"strings"
-	"sync/atomic"
-	"time"
 
 	"github.com/term-llm/term-llm/internal/cache"
 )
 
 const openRouterCacheKey = "openrouter"
-
-var openRouterCacheRefreshInFlight atomic.Bool
-
-func GetCachedOpenRouterModels(apiKey string) []string {
-	models := GetCachedOpenRouterModelInfos(apiKey)
-	ids := make([]string, 0, len(models))
-	for _, m := range models {
-		ids = append(ids, m.ID)
-	}
-	return ids
-}
-
-func GetCachedOpenRouterModelInfos(apiKey string) []ModelInfo {
-	return getCachedModelInfos(apiKey, "OPENROUTER_API_KEY", openRouterCacheKey, &openRouterCacheRefreshInFlight, refreshOpenRouterCache, fetchOpenRouterModelInfosSync)
-}
-
-func fetchOpenRouterModelsSync(apiKey string) []string {
-	models := fetchOpenRouterModelInfosSync(apiKey)
-	ids := make([]string, 0, len(models))
-	for _, m := range models {
-		ids = append(ids, m.ID)
-	}
-	return ids
-}
-
-func fetchOpenRouterModelInfosSync(apiKey string) []ModelInfo {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	provider := NewOpenRouterProvider(apiKey, "", "", "")
-	models, err := provider.ListModels(ctx)
-	if err != nil || len(models) == 0 {
-		return nil
-	}
-
-	modelInfos := make([]ModelInfo, 0, len(models))
-	for _, m := range models {
-		if m.ID != "" {
-			modelInfos = append(modelInfos, m)
-		}
-	}
-	sort.Slice(modelInfos, func(i, j int) bool { return modelInfos[i].ID < modelInfos[j].ID })
-
-	_ = cache.WriteModelInfoCache(openRouterCacheKey, ModelInfosToCache(modelInfos))
-	return modelInfos
-}
-
-func refreshOpenRouterCache(apiKey string) {
-	_ = fetchOpenRouterModelsSync(apiKey)
-}
-
-func RefreshOpenRouterCacheSync(apiKey string, models []ModelInfo) {
-	if len(models) == 0 {
-		return
-	}
-
-	modelInfos := make([]ModelInfo, 0, len(models))
-	for _, m := range models {
-		if m.ID != "" {
-			modelInfos = append(modelInfos, m)
-		}
-	}
-	sort.Slice(modelInfos, func(i, j int) bool { return modelInfos[i].ID < modelInfos[j].ID })
-
-	_ = cache.WriteModelInfoCache(openRouterCacheKey, ModelInfosToCache(modelInfos))
-}
 
 func ModelInfosFromCache(cached *cache.ModelCache) []ModelInfo {
 	if cached == nil {
@@ -159,18 +89,4 @@ func openRouterCachedInputLimit(model string) int {
 		}
 	}
 	return 0
-}
-
-func FilterOpenRouterModels(models []string, prefix string) []string {
-	if prefix == "" {
-		return models
-	}
-
-	var filtered []string
-	for _, m := range models {
-		if strings.HasPrefix(m, prefix) {
-			filtered = append(filtered, m)
-		}
-	}
-	return filtered
 }

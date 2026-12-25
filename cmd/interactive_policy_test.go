@@ -3,6 +3,8 @@ package cmd
 import (
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/app/runtime"
 )
 
 func TestInteractiveCommandsFailFastInCI(t *testing.T) {
@@ -64,8 +66,8 @@ func TestBrowseCommandsUseCLIFallbackInCI(t *testing.T) {
 
 func TestPromptForResetFailsClosedInCI(t *testing.T) {
 	t.Setenv("CI", "1")
-	if promptForReset() {
-		t.Fatal("promptForReset() = true in CI, want false")
+	if runtime.PromptForReset() {
+		t.Fatal("PromptForReset() = true in CI, want false")
 	}
 
 	oldYes := sessionsResetYes

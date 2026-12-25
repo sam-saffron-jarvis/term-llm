@@ -13,6 +13,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/agents"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func requestAgentFiles(t *testing.T, s *serveServer, method, contentType, body string, wantStatus int) *httptest.ResponseRecorder {
@@ -21,8 +23,7 @@ func requestAgentFiles(t *testing.T, s *serveServer, method, contentType, body s
 	if contentType != "" {
 		r.Header.Set("Content-Type", contentType)
 	}
-	w := httptest.NewRecorder()
-	s.handleAgentFiles(w, r)
+	w := webtest.Serve(s.handleAgentFiles, r)
 	if w.Code != wantStatus || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
 		t.Fatalf("agent files returned %d, %v, %q; want %d and no-store", w.Code, w.Header(), w.Body.String(), wantStatus)
 	}
@@ -96,14 +97,10 @@ func TestAgentFilesAdminRejectsReadOnlyEdits(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	external := t.TempDir()
 	externalDir := filepath.Join(external, "external-fixture")
-	if err := os.Mkdir(externalDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(externalDir, 0o700))
 	definition := filepath.Join(externalDir, "agent.yaml")
 	const original = "description: external original\n"
-	if err := os.WriteFile(definition, []byte(original), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(definition, []byte(original), 0o600))
 	s := &serveServer{cfgRef: &config.Config{Agents: config.AgentsConfig{
 		UseBuiltin: true, SearchPaths: []string{external},
 	}}}
@@ -121,9 +118,7 @@ func TestAgentFilesAdminRejectsReadOnlyEdits(t *testing.T) {
 		t.Fatalf("denied update created external file: %v", err)
 	}
 	userDir, err := agents.GetUserAgentsDir()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := os.Stat(userDir); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("denied update created a user agent collection: %v", err)
 	}

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/term-llm/term-llm/internal/app/runtime/mcpstart"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,6 +21,7 @@ import (
 	"github.com/term-llm/term-llm/internal/mcp"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func linkedPolicyRequest(method, path, body string, p linkeddevices.DevicePrincipal) *http.Request {
@@ -46,12 +49,10 @@ func TestLinkedResponsePreparationPreflight(t *testing.T) {
 	linkedPolicyConnections(t)
 	for _, selection := range []string{"private", "shared", "removed"} {
 		t.Run(selection, func(t *testing.T) {
-			store := newServeMCPTestStore(t)
+			store := sessiontest.Open(t, ":memory:")
 			s, created := newServeMCPHandlerTestServer(t, store)
 			const id = "policy-response"
-			if err := store.Create(t.Context(), &session.Session{ID: id, MCP: selection}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(t.Context(), &session.Session{ID: id, MCP: selection}))
 			r := linkedPolicyRequest("POST", "/v1/responses", "", policyTestPrincipal("two"))
 			w := httptest.NewRecorder()
 			_, release, stopped := s.prepareResolvedResponseAdmission(w, r, r.Context(), resolvedResponsesRequest{}, nil, id, "", "")
@@ -113,11 +114,9 @@ func TestLinkedRuntimeDefaultsPreflight(t *testing.T) {
 
 func TestLinkedRuntimeRestoreChecksSelectionUnderLock(t *testing.T) {
 	connections := linkedPolicyConnections(t)
-	store := newServeMCPTestStore(t)
+	store := sessiontest.Open(t, ":memory:")
 	s, created := newServeMCPHandlerTestServer(t, store)
-	if err := store.Create(t.Context(), &session.Session{ID: "restore-policy", MCP: "private"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(t.Context(), &session.Session{ID: "restore-policy", MCP: "private"}))
 	rt := &serveRuntime{mcpManager: mcp.NewManagerWithConfig(&mcp.Config{Servers: connections})}
 	ctx := linkedPolicyRequest("POST", "/v1/responses", "", policyTestPrincipal("two")).Context()
 	if err := s.ensureRuntimeMCPForSession(ctx, "restore-policy", rt); err == nil || !strings.Contains(err.Error(), "not shared") {
@@ -132,15 +131,11 @@ func newLinkedActivePolicyRuntime(t *testing.T, selection string, connections ma
 	t.Helper()
 	s := newTestServeServer()
 	t.Cleanup(s.sessionMgr.Close)
-	s.store = newServeMCPTestStore(t)
+	s.store = sessiontest.Open(t, ":memory:")
 	const id = "active-policy"
-	if err := s.store.Create(t.Context(), &session.Session{ID: id, MCP: selection}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.Create(t.Context(), &session.Session{ID: id, MCP: selection}))
 	rt, err := s.sessionMgr.GetOrCreate(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rt.mcpManager = mcp.NewManagerWithConfig(&mcp.Config{Servers: connections})
 	rt.mcpSetting = selection
 	run := &responseRun{id: "active-policy-run", sessionID: id, runEpoch: 1}
@@ -188,9 +183,7 @@ func TestLinkedActiveSteeringPolicy(t *testing.T) {
 			if tc.denied {
 				wantStatus = http.StatusConflict
 			}
-			if w.Code != wantStatus {
-				t.Fatalf("typed admission = %d %s", w.Code, w.Body.String())
-			}
+			webtest.Status(t, w, wantStatus, "typed admission")
 			want := 2
 			if tc.denied {
 				want = 0
@@ -220,9 +213,7 @@ func TestLinkedActiveGoalPolicy(t *testing.T) {
 				}
 			}
 			sess, err := s.store.Get(t.Context(), run.sessionID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if (sess.Goal == nil) != (selection == "private") {
 				t.Fatalf("persisted goal = %+v", sess.Goal)
 			}
@@ -286,12 +277,10 @@ func TestLinkedPrivateTurnStillAllowsCancellation(t *testing.T) {
 
 func TestLinkedLivePreparationPreflight(t *testing.T) {
 	linkedPolicyConnections(t)
-	store := newServeMCPTestStore(t)
+	store := sessiontest.Open(t, ":memory:")
 	s, created := newServeMCPHandlerTestServer(t, store)
 	const id = "live-preparation"
-	if err := store.Create(t.Context(), &session.Session{ID: id, MCP: "private"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(t.Context(), &session.Session{ID: id, MCP: "private"}))
 	ctx := linkedPolicyRequest("POST", "/v1/live/sessions", "", policyTestPrincipal("two")).Context()
 	if _, _, err := s.linkedRuntimeForRequest(ctx, id); err == nil {
 		t.Fatal("private Live preparation authorized")
@@ -305,16 +294,12 @@ func TestLinkedIdleGoalUpdatesRuntimeMetadata(t *testing.T) {
 	connections := linkedPolicyConnections(t)
 	s := newTestServeServer()
 	t.Cleanup(s.sessionMgr.Close)
-	s.store = newServeMCPTestStore(t)
+	s.store = sessiontest.Open(t, ":memory:")
 	const id = "idle-goal"
 	sess := &session.Session{ID: id, MCP: "shared"}
-	if err := s.store.Create(t.Context(), sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.Create(t.Context(), sess))
 	rt, err := s.sessionMgr.GetOrCreate(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rt.mcpManager = mcp.NewManagerWithConfig(&mcp.Config{Servers: connections})
 	rt.mcpSetting, rt.sessionMeta = "shared", sess
 	r := linkedPolicyRequest("PATCH", "/v1/sessions/"+id+"/runtime/goal", `{"objective":"summarize the plan"}`, policyTestPrincipal("two"))

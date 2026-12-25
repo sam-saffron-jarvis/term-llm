@@ -13,15 +13,14 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func testJobsV2ProgramJob(t *testing.T, cfg ProgramConfig) Job {
 	t.Helper()
 
 	raw, err := json.Marshal(cfg)
-	if err != nil {
-		t.Fatalf("Marshal failed: %v", err)
-	}
+	must.NoErr(t, err, "Marshal failed")
 
 	return Job{RunnerConfig: raw}
 }
@@ -35,9 +34,7 @@ func TestJobsV2ProgramRunner_ShellArgsBecomePositionalParameters(t *testing.T) {
 	})
 
 	result, err := runner.Run(context.Background(), job, nil)
-	if err != nil {
-		t.Fatalf("Run failed: %v", err)
-	}
+	must.NoErr(t, err, "Run failed")
 
 	if got := result.Stdout; got != "alpha beta" {
 		t.Fatalf("stdout = %q, want %q", got, "alpha beta")
@@ -104,9 +101,7 @@ func TestJobsV2ProgramRunner_TruncatesCapturedOutput(t *testing.T) {
 	})
 
 	result, err := runner.Run(context.Background(), job, nil)
-	if err != nil {
-		t.Fatalf("Run failed: %v", err)
-	}
+	must.NoErr(t, err, "Run failed")
 
 	if got := len(result.Stdout); got != 32 {
 		t.Fatalf("stdout length = %d, want %d", got, 32)
@@ -128,9 +123,7 @@ func readJobsV2ProgramPID(t *testing.T, path string) int {
 	t.Helper()
 
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read child pid file: %v", err)
-	}
+	must.NoErr(t, err, "read child pid file")
 	pidText := strings.TrimSpace(string(data))
 	pid, err := strconv.Atoi(pidText)
 	if err != nil {

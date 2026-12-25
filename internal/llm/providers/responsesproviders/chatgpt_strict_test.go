@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/credentials"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestChatGPTStreamSendsStrictToolsAndDropsOptionalNulls(t *testing.T) {
@@ -21,9 +22,7 @@ func TestChatGPTStreamSendsStrictToolsAndDropsOptionalNulls(t *testing.T) {
 	chatGPTHTTPClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		var err error
 		body, err = io.ReadAll(req.Body)
-		if err != nil {
-			t.Fatalf("read request: %v", err)
-		}
+		must.NoErr(t, err, "read request")
 		args := `{\"code\":\"page.title()\",\"timeout\":null}`
 		return &http.Response{
 			StatusCode: http.StatusOK,
@@ -73,9 +72,7 @@ func TestChatGPTStreamSendsStrictToolsAndDropsOptionalNulls(t *testing.T) {
 			},
 		},
 	})
-	if err != nil {
-		t.Fatalf("stream creation failed: %v", err)
-	}
+	must.NoErr(t, err, "stream creation failed")
 	defer stream.Close()
 
 	var call *ToolCall
@@ -84,9 +81,7 @@ func TestChatGPTStreamSendsStrictToolsAndDropsOptionalNulls(t *testing.T) {
 		if errors.Is(err, io.EOF) || event.Type == EventDone {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		if event.Type == EventToolCall {
 			call = event.Tool
 		}
@@ -99,9 +94,7 @@ func TestChatGPTStreamSendsStrictToolsAndDropsOptionalNulls(t *testing.T) {
 			Parameters map[string]any `json:"parameters"`
 		} `json:"tools"`
 	}
-	if err := json.Unmarshal(body, &payload); err != nil {
-		t.Fatalf("decode request: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(body, &payload), "decode request")
 	strict := map[string]bool{}
 	for _, tool := range payload.Tools {
 		strict[tool.Name] = tool.Strict
@@ -120,9 +113,7 @@ func TestChatGPTStreamSendsStrictToolsAndDropsOptionalNulls(t *testing.T) {
 		t.Fatal("expected a tool call event")
 	}
 	var args map[string]any
-	if err := json.Unmarshal(call.Arguments, &args); err != nil {
-		t.Fatalf("decode tool args: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(call.Arguments, &args), "decode tool args")
 	if _, ok := args["timeout"]; ok {
 		t.Fatalf("optional null should be dropped before the tool sees it: %s", call.Arguments)
 	}

@@ -73,15 +73,6 @@ func refuseControl(err error) error {
 	return controlRefusal{err: err}
 }
 
-// RefuseControl is refuseControl for hosts. A host that declines a delegation
-// before anything runs — because it cannot start the work at all — tags the reason
-// here and supplies the text the voice model hears.
-//
-// The routing lane does not use it: an unusable router falls through to the session
-// lane with the original request instead, because a user's work must never be
-// refused or lost because triage was unavailable.
-func RefuseControl(err error) error { return refuseControl(err) }
-
 // isControlRefusal reports whether err is a host refusal rather than a failed
 // execution. An error an executor returned untagged is not one: something ran and
 // went wrong, and the user benefits from hearing about it.

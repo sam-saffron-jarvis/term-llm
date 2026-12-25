@@ -18,6 +18,7 @@ import (
 	webpush "github.com/SherClockHolmes/webpush-go"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type targetingStore struct {
@@ -47,13 +48,9 @@ func targetingFixture(t *testing.T, kinds []string, status int) (Deps, *config.C
 	}))
 	t.Cleanup(server.Close)
 	key, err := ecdh.P256().GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	private, public, err := webpush.GenerateVAPIDKeys()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	store := &targetingStore{}
 	for i, kind := range kinds {
 		store.subs = append(store.subs, session.PushSubscription{
@@ -104,9 +101,7 @@ func TestPushDeliveryTargeting(t *testing.T) {
 			case "web":
 				err = RunWeb(context.Background(), deps, WebOptions{Message: "finished", Stderr: &output})
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var got []string
 			for len(requests) > 0 {
 				got = append(got, <-requests)
@@ -144,9 +139,7 @@ func TestTargetedPushNoMatches(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			deps, _, requests := targetingFixture(t, tt.kinds, http.StatusCreated)
 			var output bytes.Buffer
-			if err := runTargeted(context.Background(), deps, tt.target, &output); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, runTargeted(context.Background(), deps, tt.target, &output))
 			if len(requests) != 0 || output.String() != "no push subscriptions found\n" {
 				t.Fatalf("requests = %d, output = %q", len(requests), &output)
 			}
@@ -217,9 +210,7 @@ func TestTargetedPushExpiredEndpoint(t *testing.T) {
 					t.Fatalf("requests=%d output=%q", len(requests), &output)
 				}
 				output.Reset()
-				if err := runTargeted(context.Background(), deps, kind, &output); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, runTargeted(context.Background(), deps, kind, &output))
 				if output.String() != "no push subscriptions found\n" || len(requests) != 1 {
 					t.Fatalf("expired subscription was retried: requests=%d output=%q", len(requests), &output)
 				}

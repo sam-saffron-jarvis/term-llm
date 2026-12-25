@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRunLoopCompactionSummarizesWithOldPromptAndPublishesNewPromptToNextTurn(t *testing.T) {
@@ -52,9 +53,7 @@ func TestRunLoopCompactionSummarizesWithOldPromptAndPublishesNewPromptToNextTurn
 				},
 				Tools: []core.ToolSpec{{Name: "dummy", Schema: map[string]any{"type": "object"}}},
 			})
-			if err != nil {
-				t.Fatalf("Stream() error = %v", err)
-			}
+			must.NoErr(t, err, "Stream() error")
 			defer stream.Close()
 			drainStream(t, stream)
 

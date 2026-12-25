@@ -3,7 +3,6 @@ package chat
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -16,6 +15,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -112,22 +113,14 @@ func TestReturningToARunCountsCacheWarmingOnce(t *testing.T) {
 
 func testReturningToARun(t *testing.T, rebuild bool) {
 	synctest.Test(t, func(t *testing.T) {
-		store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer store.Close()
-		if err := store.Create(t.Context(), &session.Session{ID: "chat", Provider: "mock", Model: "mock-model"}); err != nil {
-			t.Fatal(err)
-		}
+		store := sessiontest.New(t)
+		must.NoErr(t, store.Create(t.Context(), &session.Session{ID: "chat", Provider: "mock", Model: "mock-model"}))
 		manager := NewMainRunManager(t.Context())
 		defer manager.Close(time.Second)
 		// open builds a model from the stored session, as a session switch does.
 		open := func() *mainRunViewer {
 			sess, err := store.Get(t.Context(), "chat")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			m := newStoredTestChatModel(store, sess)
 			m.SetMainRunManager(manager)
 			return &mainRunViewer{Model: m}
@@ -135,9 +128,7 @@ func testReturningToARun(t *testing.T, rebuild bool) {
 		check := func(m *mainRunViewer, when string, requests int) {
 			t.Helper()
 			stored, err := store.Get(t.Context(), "chat")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if want := requests * 9000; stored.CachedInputTokens != want || m.stats.CachedInputTokens != want || m.sess.CachedInputTokens != want {
 				t.Errorf("%s: stored %d, shown %d, session %d cached tokens, want %d", when, stored.CachedInputTokens, m.stats.CachedInputTokens, m.sess.CachedInputTokens, want)
 			}
@@ -152,7 +143,7 @@ func testReturningToARun(t *testing.T, rebuild bool) {
 		first := open()
 		first.streaming = true
 		first.mainRunViewComplete = true
-		if _, err := manager.Start("chat", MainRunExecution{Engine: eng, Execute: func(ctx context.Context, emit func(ui.StreamEvent)) error {
+		must.NoErr(t, must.ErrOf(manager.Start("chat", MainRunExecution{Engine: eng, Execute: func(ctx context.Context, emit func(ui.StreamEvent)) error {
 			stream, err := eng.Stream(ctx, core.Request{
 				SessionID: "chat", Model: "mock-model", MaxTurns: 5,
 				Messages: []core.Message{core.UserText("go")}, Tools: []core.ToolSpec{slowTool{}.Spec()},
@@ -167,9 +158,7 @@ func testReturningToARun(t *testing.T, rebuild bool) {
 				emit(event)
 			}
 			return nil
-		}}); err != nil {
-			t.Fatal(err)
-		}
+		}})))
 		first.attachMainRun("chat")
 
 		time.Sleep(90 * time.Second)

@@ -8,7 +8,13 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+func ToHTML(sess *session.Session, messages []session.Message, opts Options) (string, error) {
+	content, _, err := ToHTMLWithResult(sess, messages, opts)
+	return content, err
+}
 
 func TestExportToHTMLRendersTranscriptAndMetadata(t *testing.T) {
 	now := time.Date(2026, 7, 10, 12, 34, 0, 0, time.UTC)
@@ -25,9 +31,7 @@ func TestExportToHTMLRendersTranscriptAndMetadata(t *testing.T) {
 	}
 
 	html, err := ToHTML(sess, messages, Options{})
-	if err != nil {
-		t.Fatalf("ExportToHTML: %v", err)
-	}
+	must.NoErr(t, err, "ExportToHTML")
 	for _, want := range []string{"<!doctype html>", "HTML export", "OpenAI", "gpt-test", "developer", "1,200", "Hello <strong>world</strong>", "language-go", "fmt.Println", "shell", "go test", "ok", "1.25s", "data-action=\"theme\"", "prefers-color-scheme:dark", "@media print", "<details"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("HTML missing %q", want)
@@ -47,9 +51,7 @@ func TestExportToHTMLUsesCompactHeaderControlsAndModelLabel(t *testing.T) {
 		Parts: []core.Part{{Type: core.PartText, ReasoningContent: "summary", ReasoningKind: core.ReasoningKindSummary}},
 	}}
 	html, err := ToHTML(sess, messages, Options{IncludeReasoningSummaries: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, want := range []string{`data-action="theme"`, ">Dark mode</span>", `data-action="details"`, ">Expand details</span>", "ChatGPT (gpt-5.6-sol, effort=medium)", "min-height:44px", "prefers-color-scheme: dark", `name="theme-color"`} {
 		if !strings.Contains(html, want) {
 			t.Errorf("compact header missing %q", want)
@@ -79,9 +81,7 @@ func TestExportToHTMLGroupsConsecutiveTools(t *testing.T) {
 	}
 
 	html, err := ToHTML(sess, messages, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := strings.Count(html, `class="message tool"`); got != 1 {
 		t.Fatalf("tool message groups = %d, want 1", got)
 	}
@@ -95,9 +95,7 @@ func TestExportToHTMLGroupsConsecutiveTools(t *testing.T) {
 func TestExportToHTMLFooterLinksToTermLLM(t *testing.T) {
 	sess := &session.Session{ID: "s", Provider: "p", Model: "m", CreatedAt: time.Now()}
 	html, err := ToHTML(sess, nil, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(html, `<a href="https://term-llm.com/">Exported from term-llm</a>`) {
 		t.Error("footer does not link its term-llm attribution")
 	}
@@ -121,9 +119,7 @@ func TestExportToHTMLVisibilityReasoningToolsAndMedia(t *testing.T) {
 	}
 
 	without, err := ToHTML(sess, messages, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, hidden := range []string{"secret system", "safe summary", "raw thoughts", "/private/do-not-read"} {
 		if strings.Contains(without, hidden) {
 			t.Errorf("default HTML leaked %q", hidden)
@@ -131,9 +127,7 @@ func TestExportToHTMLVisibilityReasoningToolsAndMedia(t *testing.T) {
 	}
 
 	with, err := ToHTML(sess, messages, Options{IncludeSystem: true, IncludeReasoningSummaries: true, IncludeRawReasoning: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, want := range []string{"secret system", "safe summary", "raw thoughts", "Raw reasoning", "bad-json", "orphan", "failed", "boom", "error", "main.go", "old", "new", "data:image/png;base64,", "notes.txt", "text/plain", "12 bytes"} {
 		if !strings.Contains(with, want) {
 			t.Errorf("opt-in HTML missing %q", want)
@@ -162,9 +156,7 @@ func TestExportToHTMLPreventsTranscriptXSS(t *testing.T) {
 	}
 
 	html, err := ToHTML(sess, messages, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, bad := range []string{"alert(\"title\")</script>", "<img src=x onerror=", "javascript:alert", `image/svg+xml" onload=`, "alert(5)</script>", "alert(6)</script>"} {
 		if strings.Contains(html, bad) {
 			t.Errorf("HTML contains executable transcript fragment %q", bad)

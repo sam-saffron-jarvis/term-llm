@@ -22,6 +22,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/uploads"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func newUploadRequest(body io.Reader) *http.Request {
@@ -41,15 +43,10 @@ func TestUploadCreateRouteAndMetadata(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	s := uploadTestServer()
 	for _, body := range []string{"hello", ""} {
-		rec := httptest.NewRecorder()
-		s.httpHandler().ServeHTTP(rec, newUploadRequest(strings.NewReader(body)))
-		if rec.Code != 201 {
-			t.Fatalf("upload: %d %s", rec.Code, rec.Body.String())
-		}
+		rec := webtest.Serve(s.httpHandler().ServeHTTP, newUploadRequest(strings.NewReader(body)))
+		webtest.Status(t, rec, 201, "upload")
 		var ref uploads.Reference
-		if err := json.Unmarshal(rec.Body.Bytes(), &ref); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &ref))
 		got, path, raw, err := uploads.ResolveReference(ref.UploadID)
 		if err != nil || got.Filename != "café + notes.txt" || string(raw) != body || ref.SizeBytes != int64(len(body)) {
 			t.Fatalf("ref = %#v, raw=%q, err=%v", got, raw, err)
@@ -58,8 +55,7 @@ func TestUploadCreateRouteAndMetadata(t *testing.T) {
 		for _, method := range []string{http.MethodGet, http.MethodHead} {
 			r := httptest.NewRequest(method, "/chat/uploads/"+filepath.Base(path), nil)
 			r.Header.Set("Authorization", "Bearer upload-test-token")
-			download := httptest.NewRecorder()
-			s.httpHandler().ServeHTTP(download, r)
+			download := webtest.Serve(s.httpHandler().ServeHTTP, r)
 			if download.Code != 200 || !strings.HasPrefix(download.Header().Get("Content-Disposition"), "attachment;") {
 				t.Fatalf("download %s = %d %s", method, download.Code, download.Body.String())
 			}
@@ -100,21 +96,15 @@ func TestUploadCreateRejectsBadRequests(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newUploadRequest(strings.NewReader("hi"))
 			tc.modify(r)
-			rec := httptest.NewRecorder()
-			s.httpHandler().ServeHTTP(rec, r)
-			if rec.Code != tc.want {
-				t.Fatalf("status = %d want %d: %s", rec.Code, tc.want, rec.Body.String())
-			}
+			rec := webtest.Serve(s.httpHandler().ServeHTTP, r)
+			webtest.Status(t, rec, tc.want)
 		})
 	}
 	// Content-Length is not trusted: enforce the actual streamed count too.
 	r := newUploadRequest(io.LimitReader(uploadZeros{}, uploads.MaxAttachmentBytes+1))
 	r.ContentLength = -1
-	rec := httptest.NewRecorder()
-	s.httpHandler().ServeHTTP(rec, r)
-	if rec.Code != 413 {
-		t.Fatalf("stream cap = %d %s", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(s.httpHandler().ServeHTTP, r)
+	webtest.Status(t, rec, 413, "stream cap")
 	for _, name := range []string{"uploads", "upload-refs", "upload-staging"} {
 		entries, err := os.ReadDir(filepath.Join(filepath.Dir(uploads.Dir()), name))
 		if err != nil || len(entries) != 0 {
@@ -184,9 +174,7 @@ func TestUploadWriterAdmissionCancelAndDeadline(t *testing.T) {
 			t.Fatal("upload did not begin")
 		}
 	}
-	r := newUploadRequest(strings.NewReader("third"))
-	w := httptest.NewRecorder()
-	s.handleUploadCreate(w, r)
+	w := webtest.Serve(s.handleUploadCreate, newUploadRequest(strings.NewReader("third")))
 	if w.Code != 503 || w.Header().Get("Retry-After") == "" {
 		t.Fatalf("saturated = %d %s", w.Code, w.Body.String())
 	}
@@ -203,34 +191,23 @@ func TestUploadWriterAdmissionCancelAndDeadline(t *testing.T) {
 			t.Fatal("canceled upload did not finish")
 		}
 	}
-	w = httptest.NewRecorder()
-	s.handleUploadCreate(w, newUploadRequest(strings.NewReader("after cancel")))
-	if w.Code != 201 {
-		t.Fatalf("released admission = %d %s", w.Code, w.Body.String())
-	}
+	w = webtest.Serve(s.handleUploadCreate, newUploadRequest(strings.NewReader("after cancel")))
+	webtest.Status(t, w, 201, "released admission")
 }
 
 func TestUploadRefParserMixedOrderAndReuse(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	imageRaw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(onePixelPNGDataURL, "data:image/png;base64,"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	imageRef, err := uploads.StoreReference(context.Background(), "original.png", "image/png", bytes.NewReader(imageRaw))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	fileRef, err := uploads.StoreReference(context.Background(), "notes.txt", "text/plain", strings.NewReader("saved text"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	body := json.RawMessage(fmt.Sprintf(`[{"type":"input_text","text":"first"},{"type":"input_upload","upload_id":%q},{"type":"input_file","filename":"legacy.txt","file_data":"data:text/plain;base64,bGVnYWN5"},{"type":"input_upload","upload_id":%q}]`, imageRef.UploadID, fileRef.UploadID))
 	var imagePath, filePath string
 	for range 2 {
 		msg, err := parseUserMessageContent(body)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if len(msg.Parts) != 4 || msg.Parts[0].Text != "first" || msg.Parts[1].Type != core.PartImage || msg.Parts[2].Type != core.PartFile || !strings.Contains(msg.Parts[3].Text, "saved text") {
 			t.Fatalf("parts = %#v", msg.Parts)
 		}
@@ -256,10 +233,8 @@ func TestUploadRefsInvalid(t *testing.T) {
 		{fmt.Sprintf(`[{"type":"input_upload","upload_id":%q,"path":"/etc/passwd"}]`, missing), "invalid_upload"},
 		{fmt.Sprintf(`[{"type":"input_upload","upload_id":%q,"file_data":"data:text/plain;base64,eA=="}]`, missing), "invalid_upload"},
 	} {
-		r := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"input":[{"type":"message","role":"user","content":`+tc.content+`}]}`))
-		r.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		s.handleResponses(w, r)
+		r := webtest.JSON(http.MethodPost, "/v1/responses", `{"input":[{"type":"message","role":"user","content":`+tc.content+`}]}`)
+		w := webtest.Serve(s.handleResponses, r)
 		if w.Code != 400 || !strings.Contains(w.Body.String(), `"type":"`+tc.errorType+`"`) {
 			t.Fatalf("invalid ref = %d %s", w.Code, w.Body.String())
 		}
@@ -273,13 +248,9 @@ func TestUploadRefKeepsHugeImageAsReferenceWithoutDecode(t *testing.T) {
 	binary.BigEndian.PutUint32(raw[20:24], 5_001)
 	binary.BigEndian.PutUint32(raw[29:33], crc32.ChecksumIEEE(raw[12:29]))
 	ref, err := uploads.StoreReference(context.Background(), "huge.png", "image/png", bytes.NewReader(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	msg, err := parseUserMessageContent(json.RawMessage(fmt.Sprintf(`[{"type":"input_upload","upload_id":%q}]`, ref.UploadID)))
-	if err != nil {
-		t.Fatalf("huge image upload failed: %v", err)
-	}
+	must.NoErr(t, err, "huge image upload failed")
 	// Never sent natively: only a reference to the saved original remains.
 	if len(msg.Parts) != 1 {
 		t.Fatalf("parts = %#v", msg.Parts)
@@ -292,8 +263,7 @@ func TestUploadRefKeepsHugeImageAsReferenceWithoutDecode(t *testing.T) {
 
 func TestUploadRefCapabilities(t *testing.T) {
 	s := &serveServer{}
-	w := httptest.NewRecorder()
-	s.handleCapabilities(w, httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil))
+	w := webtest.Serve(s.handleCapabilities, httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil))
 	var payload struct {
 		Attachments struct {
 			MaxCount int `json:"max_count"`
@@ -304,9 +274,7 @@ func TestUploadRefCapabilities(t *testing.T) {
 			} `json:"upload_refs"`
 		} `json:"attachments"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &payload))
 	if payload.Attachments.Refs.Version != 1 || payload.Attachments.Refs.MaxConcurrent != 2 || payload.Attachments.MaxCount != 10 || payload.Attachments.MaxBytes != uploads.MaxAttachmentBytes || !strings.Contains(w.Header().Get("ETag"), "upload-refs-1-2") {
 		t.Fatalf("capabilities = %s %s", w.Header().Get("ETag"), w.Body.String())
 	}
@@ -321,14 +289,11 @@ func TestReferenceDownloadsPreserveFilenameMIMEAndSandbox(t *testing.T) {
 		{"diagram.svg", "image/svg+xml", `<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>`},
 	} {
 		ref, err := uploads.StoreReference(context.Background(), tc.filename, tc.mediaType, strings.NewReader(tc.raw))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for _, method := range []string{http.MethodGet, http.MethodHead} {
 			r := httptest.NewRequest(method, "/chat/uploads/"+ref.UploadID, nil)
 			r.Header.Set("Authorization", "Bearer upload-test-token")
-			w := httptest.NewRecorder()
-			s.httpHandler().ServeHTTP(w, r)
+			w := webtest.Serve(s.httpHandler().ServeHTTP, r)
 			disposition, params, err := mime.ParseMediaType(w.Header().Get("Content-Disposition"))
 			if w.Code != 200 || err != nil || disposition != "attachment" || params["filename"] != strings.ReplaceAll(tc.filename, `"`, "_") || w.Header().Get("Content-Type") != tc.mediaType || w.Header().Get("X-Content-Type-Options") != "nosniff" || !strings.HasPrefix(w.Header().Get("Content-Security-Policy"), "sandbox;") {
 				t.Fatalf("download %s: status=%d headers=%v error=%v", method, w.Code, w.Header(), err)
@@ -340,29 +305,19 @@ func TestReferenceDownloadsPreserveFilenameMIMEAndSandbox(t *testing.T) {
 func TestUploadRefInvalidLocalDirectoryIsTypedAndPrivate(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	data := filepath.Dir(uploads.Dir())
-	if err := os.MkdirAll(data, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(data, "upload-refs"), []byte("not a directory"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(data, 0o700))
+	must.NoErr(t, os.WriteFile(filepath.Join(data, "upload-refs"), []byte("not a directory"), 0o600))
 	missing := "upl_" + base64.RawURLEncoding.EncodeToString(make([]byte, 32))
 	// Ensure no early missing-directory check hides the corrupt metadata root.
-	if err := os.Mkdir(uploads.Dir(), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	r := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(fmt.Sprintf(`{"input":[{"type":"message","role":"user","content":[{"type":"input_upload","upload_id":%q}]}]}`, missing)))
-	r.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	(&serveServer{}).handleResponses(w, r)
+	must.NoErr(t, os.Mkdir(uploads.Dir(), 0o700))
+	r := webtest.JSON(http.MethodPost, "/v1/responses", fmt.Sprintf(`{"input":[{"type":"message","role":"user","content":[{"type":"input_upload","upload_id":%q}]}]}`, missing))
+	w := webtest.Serve((&serveServer{}).handleResponses, r)
 	if w.Code != 400 || !strings.Contains(w.Body.String(), `"type":"invalid_upload"`) || strings.Contains(w.Body.String(), data) {
 		t.Fatalf("invalid directory=%d %s", w.Code, w.Body.String())
 	}
 	// The same layout fault is not a bad CLIENT upload: creation reports a
 	// generic server error, while resolution still treats corrupt refs as400.
-	create := newUploadRequest(strings.NewReader("valid client bytes"))
-	created := httptest.NewRecorder()
-	uploadTestServer().httpHandler().ServeHTTP(created, create)
+	created := webtest.Serve(uploadTestServer().httpHandler().ServeHTTP, newUploadRequest(strings.NewReader("valid client bytes")))
 	if created.Code != 500 || !strings.Contains(created.Body.String(), `"type":"upload_error"`) || strings.Contains(created.Body.String(), data) {
 		t.Fatalf("store fault blamed client/leaked path: %d %s", created.Code, created.Body.String())
 	}
@@ -372,9 +327,7 @@ func TestUploadRefInvalidLocalDirectoryIsTypedAndPrivate(t *testing.T) {
 func TestUploadAttachmentLimitsRemainPerMessageForHistory(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	ref, err := uploads.StoreReference(context.Background(), "history.txt", "text/plain", strings.NewReader("history"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, part := range []map[string]string{
 		{"type": "input_upload", "upload_id": ref.UploadID},
 		{"type": "input_image", "filename": "pixel.png", "image_url": onePixelPNGDataURL},

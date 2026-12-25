@@ -178,14 +178,6 @@ func (m *Model) setApprovalMode(mode tools.ApprovalMode) {
 	m.persistApprovalMode(mode)
 }
 
-func (m *Model) setApprovalYoloMode(enabled bool) {
-	if enabled {
-		m.setApprovalMode(tools.ModeYolo)
-	} else {
-		m.setApprovalMode(tools.ModePrompt)
-	}
-}
-
 func (m *Model) autoApprovalAvailable() bool {
 	if m.approvalMgr != nil && m.approvalMgr.GuardianReviewerAvailable() {
 		return true
@@ -938,14 +930,6 @@ func (m *Model) expandedPastePlaceholders(content string) string {
 		placeholder := pastePlaceholder(id, text)
 		content = strings.ReplaceAll(content, placeholder, text)
 	}
-	return content
-}
-
-// expandPastePlaceholders replaces all inline paste placeholders with their
-// actual content and consumes the stored chunks.
-func (m *Model) expandPastePlaceholders(content string) string {
-	content = m.expandedPastePlaceholders(content)
-	m.pasteChunks = nil
 	return content
 }
 

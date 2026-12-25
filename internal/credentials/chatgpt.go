@@ -112,17 +112,9 @@ func ClearChatGPTCredentials() error {
 	})
 }
 
-// ClearChatGPTCredentialsIfRefreshToken removes credentials only if they still
-// contain the refresh token that was rejected. A concurrent refresh or login
-// therefore cannot be deleted by a stale provider's authentication retry.
-func ClearChatGPTCredentialsIfRefreshToken(refreshToken string) error {
-	credPath, err := getChatGPTCredentialsPath()
-	if err != nil {
-		return err
-	}
-	return clearChatGPTCredentialsIfRefreshTokenAtPath(credPath, refreshToken)
-}
-
+// clearChatGPTCredentialsIfRefreshTokenAtPath removes credentials only if they
+// still contain the refresh token that was rejected. A concurrent refresh or
+// login therefore cannot be deleted by a stale provider's authentication retry.
 func clearChatGPTCredentialsIfRefreshTokenAtPath(credPath, refreshToken string) error {
 	return withChatGPTCredentialsLockAtPath(credPath, func(credPath string) error {
 		stored, err := readChatGPTCredentials(credPath)

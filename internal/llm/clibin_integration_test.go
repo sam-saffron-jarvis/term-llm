@@ -17,21 +17,18 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/llm/providers/agyacp"
 	"github.com/term-llm/term-llm/internal/llm/providers/clibin"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCreateProviderFromConfigAgyBin(t *testing.T) {
 	provider, err := factory.Create("agy-bin", &config.ProviderConfig{Model: "gemini-3.6-flash-high"}, factoryOptions())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, ok := provider.(*agyacp.Provider); !ok {
 		t.Fatalf("provider = %T", provider)
 	}
 	yes := true
 	safeProvider, err := factory.Create("agy-bin", &config.ProviderConfig{Model: "gemini-4-neon-high", Safe: &yes}, factoryOptions())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	wrapped := WrapWithRetry(safeProvider, DefaultRetryConfig())
 	if got := HelperPromptByteBudget(wrapped); got != 150_000 {
 		t.Fatalf("HelperPromptByteBudget(wrapped agy-bin safe) = %d, want 150000", got)
@@ -46,11 +43,9 @@ func TestCreateProviderFromConfigAgyBin(t *testing.T) {
 
 func TestProviderModelIDsPrefersAgyBinCache(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	if err := cache.WriteModelInfoCache(agyacp.ModelCacheKey, []cache.CachedModel{
+	must.NoErr(t, cache.WriteModelInfoCache(agyacp.ModelCacheKey, []cache.CachedModel{
 		{ID: "gemini-4-neon", ReasoningEfforts: []string{"low", "high", "xhigh"}}, {ID: "claude-sonnet-4-6"},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	want := []string{"gemini-4-neon", "claude-sonnet-4-6"}
 	if got := ProviderModelIDs("agy-bin"); !equalSlice(got, want) {
 		t.Fatalf("ProviderModelIDs = %v, want %v", got, want)
@@ -142,9 +137,7 @@ func TestRetryProvider_ForwardsProviderTurnCleaner(t *testing.T) {
 
 func TestRetryProvider_ForwardsProviderState(t *testing.T) {
 	provider := clibin.NewClaudeBinProvider("sonnet", nil)
-	if err := provider.ImportProviderState([]byte(`{"session_id":"session-1","messages_sent":4}`)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, provider.ImportProviderState([]byte(`{"session_id":"session-1","messages_sent":4}`)))
 	wrapped := WrapWithRetry(provider, DefaultRetryConfig())
 
 	exporter, ok := wrapped.(core.ProviderStateExporter)
@@ -162,9 +155,7 @@ func TestRetryProvider_ForwardsProviderState(t *testing.T) {
 	if !ok {
 		t.Fatal("RetryProvider does not implement ProviderStateImporter")
 	}
-	if err := importer.ImportProviderState(state); err != nil {
-		t.Fatalf("ImportProviderState: %v", err)
-	}
+	must.NoErr(t, importer.ImportProviderState(state), "ImportProviderState")
 	got, ok := restored.ExportProviderState()
 	if !ok {
 		t.Fatal("restored provider has no state")
@@ -173,9 +164,7 @@ func TestRetryProvider_ForwardsProviderState(t *testing.T) {
 		SessionID    string `json:"session_id"`
 		MessagesSent int    `json:"messages_sent"`
 	}
-	if err := json.Unmarshal(got, &decoded); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(got, &decoded))
 	if decoded.SessionID != "session-1" || decoded.MessagesSent != 4 {
 		t.Fatalf("restored state = (%q, %d), want (%q, %d)", decoded.SessionID, decoded.MessagesSent, "session-1", 4)
 	}
@@ -255,9 +244,7 @@ func TestGrokBinProviderACPRealMultiReviewOrchestrationSmoke(t *testing.T) {
 		Tools:    []core.ToolSpec{tool.Spec()},
 		MaxTurns: 8,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	text := collectGrokACPTestText(t, stream)
 	tool.mu.Lock()
 	calls := append([]map[string]any(nil), tool.calls...)
@@ -302,9 +289,7 @@ func TestGrokBinProviderACPRealDynamicToolSmoke(t *testing.T) {
 		Tools:    []core.ToolSpec{activation.Spec()},
 		MaxTurns: 6,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	text := collectGrokACPTestText(t, stream)
 	activation.mu.Lock()
 	activationCalls := activation.calls
@@ -355,9 +340,7 @@ func TestGrokBinProviderPublishesDynamicToolsThroughRetryWrapper(t *testing.T) {
 	}
 	// Before the conversation MCP server starts, publication is intentionally a
 	// no-op; the normal request tool list will seed that server.
-	if err := publisher.PublishDynamicTools([]core.ToolSpec{{Name: "late", Schema: map[string]any{"type": "object"}}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, publisher.PublishDynamicTools([]core.ToolSpec{{Name: "late", Schema: map[string]any{"type": "object"}}}))
 }
 
 type grokDynamicResultProbeTool struct {
@@ -405,9 +388,7 @@ func collectGrokACPTestText(t *testing.T, stream core.Stream) string {
 		if err == io.EOF {
 			return text.String()
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventError {
 			t.Fatal(event.Err)
 		}

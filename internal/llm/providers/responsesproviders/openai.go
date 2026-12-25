@@ -74,10 +74,6 @@ func ParseModelEffort(model string) (string, string) {
 	return model, ""
 }
 
-func NewOpenAIProvider(apiKey, model string) *OpenAIProvider {
-	return NewOpenAIProviderWithOptions(apiKey, model, OpenAIProviderOptions{})
-}
-
 func NewOpenAIProviderWithOptions(apiKey, model string, opts OpenAIProviderOptions) *OpenAIProvider {
 	actualModel, effort := parseOpenAIModelEffort(opts.ProviderName, model)
 	endpoint := opts.Endpoint

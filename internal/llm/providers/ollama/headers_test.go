@@ -15,6 +15,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestOllamaGatewayHeadersAndCatalogScope(t *testing.T) {
@@ -92,13 +93,9 @@ func TestOllamaGatewayHeadersAndCatalogScope(t *testing.T) {
 			p := New(root, tc.model, opts)
 			opts.Headers["x-tenant"] = "changed-after-construction"
 			s, err := p.Stream(ctx, core.Request{Messages: []core.Message{core.UserText("hello")}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer s.Close()
-			if _, err := s.Recv(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(s.Recv()))
 		}
 	}
 	if got := tagsCalls.Load(); got != 4 {
@@ -114,9 +111,7 @@ func TestOllamaGatewayHeadersAndCatalogScope(t *testing.T) {
 	}
 	for _, entry := range entries {
 		body, err := os.ReadFile(entry)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if strings.Contains(filepath.Base(entry)+string(body), "secret-") {
 			t.Fatal("catalog persisted connection secrets")
 		}
@@ -164,9 +159,7 @@ func TestOllamaConcurrentRefreshSeparatesGatewayScopes(t *testing.T) {
 	}
 	close(release)
 	for range 2 {
-		if err := <-results; err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, <-results)
 	}
 	if !seen["tenant-a"] || !seen["tenant-b"] {
 		t.Fatalf("unexpected gateway identities: %v", seen)
@@ -224,16 +217,12 @@ func TestOllamaDelegationUsesOnlyProxyCallerIdentity(t *testing.T) {
 	defer srv.Close()
 	root := strings.Replace(srv.URL, "127.0.0.1", "localhost", 1) + "/delegated"
 	preBindingKey := New(root, "", Options{}).cacheKey
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "ollama", Token: "proxy-caller"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "ollama", Token: "proxy-caller"}}))
 	p := New(root, "", Options{APIKey: "upstream-key", Headers: map[string]string{"X-Tenant": "upstream-secret"}})
 	if p.BaseURL() != root || p.cacheKey == preBindingKey || p.cacheKey != New(root, "", Options{}).cacheKey {
 		t.Fatal("delegated identity did not define the actual endpoint and cache scope")
 	}
-	if _, err := p.ListModels(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(p.ListModels(context.Background())))
 	if got := GetCachedOllamaModelInfos(root, Options{}); len(got) != 1 || got[0].ID != "delegated-model" {
 		t.Fatalf("delegated catalog unavailable: %v", got)
 	}

@@ -6,15 +6,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGrepDisplayPath(t *testing.T) {
 	// filepath.Abs gives a volume on Windows, so these stay absolute there.
 	abs := func(p string) string {
 		a, err := filepath.Abs(filepath.FromSlash(p))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return a
 	}
 	base := abs("/work/repo")
@@ -39,18 +39,14 @@ func TestGrepDisplayPath(t *testing.T) {
 func canonicalTempDir(t *testing.T) string {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return dir
 }
 
 // A root base would only save one byte and is easy to misresolve.
 func TestGrepRootWorkingDirStaysAbsolute(t *testing.T) {
 	root, err := filepath.Abs(string(filepath.Separator))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tool := NewGrepTool(nil, DefaultOutputLimits(), &ToolConfig{BaseDir: root})
 	if base := tool.grepDisplayBase(); base != "" {
 		t.Fatalf("root working dir display base = %q, want none", base)
@@ -88,18 +84,14 @@ func TestFormatGrepDisplayChargesMarkerToBudget(t *testing.T) {
 func grepOutput(t *testing.T, cfg *ToolConfig, args GrepArgs) string {
 	t.Helper()
 	out, err := NewGrepTool(nil, DefaultOutputLimits(), cfg).Execute(context.Background(), mustToolArgs(t, args))
-	if err != nil {
-		t.Fatalf("grep Execute: %v", err)
-	}
+	must.NoErr(t, err, "grep Execute")
 	return out.Content
 }
 
 func TestGrepPathsOutsideWorkingDirStayAbsolute(t *testing.T) {
 	base := t.TempDir()
 	outside := canonicalTempDir(t)
-	if err := os.WriteFile(filepath.Join(outside, "x.txt"), []byte("needle\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(outside, "x.txt"), []byte("needle\n"), 0o644))
 	out := grepOutput(t, &ToolConfig{BaseDir: base}, GrepArgs{Pattern: "needle", Path: outside})
 	if !strings.Contains(out, filepath.Join(outside, "x.txt")) || strings.Contains(out, "[paths relative to:") {
 		t.Fatalf("outside path not absolute, or spurious base marker:\n%s", out)
@@ -108,17 +100,11 @@ func TestGrepPathsOutsideWorkingDirStayAbsolute(t *testing.T) {
 
 func TestGrepFilesWithMatchesRelative(t *testing.T) {
 	base := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(base, "sub"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(base, "sub", "x.txt"), []byte("needle\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(base, "sub"), 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(base, "sub", "x.txt"), []byte("needle\n"), 0o644))
 	out := grepOutput(t, &ToolConfig{BaseDir: base}, GrepArgs{Pattern: "needle", FilesWithMatches: true})
 	canonicalBase, err := filepath.EvalSymlinks(base)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if out != "[paths relative to: "+canonicalBase+"]\n"+filepath.Join("sub", "x.txt") {
 		t.Fatalf("files_with_matches = %q", out)
 	}
@@ -132,9 +118,7 @@ func TestGrepRelativeThroughSymlinkedWorkingDir(t *testing.T) {
 	if err := os.Symlink(real, link); err != nil {
 		t.Skipf("symlink unsupported: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(real, "x.txt"), []byte("needle\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(real, "x.txt"), []byte("needle\n"), 0o644))
 	cfg := &ToolConfig{BaseDir: link}
 	out := grepOutput(t, cfg, GrepArgs{Pattern: "needle"})
 	if !strings.HasPrefix(out, "[paths relative to: "+real+"]\n") || !strings.Contains(out, "\nx.txt (1 match):") {

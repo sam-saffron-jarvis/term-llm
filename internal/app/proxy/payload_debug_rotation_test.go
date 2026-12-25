@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func rotationCapture(t *testing.T, d *payloadDebugger, id string, started int64) *payloadCapture {
@@ -75,22 +77,16 @@ func TestPayloadDebugRotationRestartAccountsAndEvictsOlderCaptures(t *testing.T)
 	newer := rotationCapture(t, d, "px_restart_new", 20)
 	finishRotationCapture(newer)
 	root := d.root
-	if err := d.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, d.Close())
 
 	used, records, err := scanDebugArchive(root, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Reopening accounts actual on-disk file sizes, not the in-memory metadata
 	// reservation. Leave one byte less than a new metadata reservation so the
 	// oldest record is removed to admit the next request.
 	total := used + debugMetadataLimit - 1
 	reopened, err := openPayloadDebugger(Options{DebugPayloadDir: root, DebugPayloadMaxBytes: 32, DebugPayloadMaxTotalBytes: total})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer reopened.Close()
 	if reopened.records != records || reopened.remaining != total-used {
 		t.Fatalf("restart did not account for existing captures: records=%d remaining=%d", reopened.records, reopened.remaining)
@@ -115,9 +111,7 @@ func TestPayloadDebugRotationOnlyDeletesValidAllowlistedPrivateArchives(t *testi
 	unrelated := filepath.Join(d.root, "notes.txt")
 	unexpected := filepath.Join(unsafe.dir, "unexpected.txt")
 	for _, path := range []string{unrelated, unexpected} {
-		if err := os.WriteFile(path, []byte("keep"), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(path, []byte("keep"), 0600))
 	}
 	// The oldest capture is contaminated after indexing. Rotation must skip
 	// it intact and use the next eligible capture instead.
@@ -125,9 +119,7 @@ func TestPayloadDebugRotationOnlyDeletesValidAllowlistedPrivateArchives(t *testi
 	finishRotationCapture(latest)
 	requireCapturePresent(t, d.root, "px_valid", false)
 	for _, path := range []string{unrelated, unexpected, filepath.Join(unsafe.dir, "manifest.json")} {
-		if _, err := os.Stat(path); err != nil {
-			t.Fatalf("rotation removed an unsafe or unrelated entry: %v", err)
-		}
+		must.NoErr(t, must.ErrOf(os.Stat(path)), "rotation removed an unsafe or unrelated entry")
 	}
 }
 

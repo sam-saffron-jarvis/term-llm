@@ -3,13 +3,13 @@ package hub
 import (
 	"net/http/httptest"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestHubClientPeerResolverTrustBoundary(t *testing.T) {
 	resolver, err := NewClientPeerResolver([]string{"127.0.0.1", "10.0.0.0/8"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tests := []struct {
 		name, remote, forwarded, want string
 	}{
@@ -42,9 +42,7 @@ func TestHubClientPeerResolverRejectsInvalidConfig(t *testing.T) {
 
 func TestHubAuthLimiterSeparatesForwardedClients(t *testing.T) {
 	resolver, err := NewClientPeerResolver([]string{"127.0.0.1/32"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	limiter := NewAuthLimiter(nil)
 	for i := 0; i < 5; i++ {
 		request := httptest.NewRequest("POST", "http://backend/api/auth/login/begin", nil)

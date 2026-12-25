@@ -99,14 +99,6 @@ func claudeVaultError(w http.ResponseWriter, status int, code string) {
 	jsonReply(w, status, map[string]string{"error": code, "error_description": "Native subscription login required; sign in again."})
 }
 
-func parseClaudeVaultReply(data []byte) (claudeVaultReply, error) {
-	return parseClaudeVaultReplyForRefresh(data, nil)
-}
-
-func parseClaudeVaultReplyForRefresh(data []byte, previous *claudeVaultRecord) (claudeVaultReply, error) {
-	return claudeProxyProvider.parseVaultReply(data, previous)
-}
-
 func (provider *nativeProxyProvider) parseVaultReply(data []byte, previous *claudeVaultRecord) (claudeVaultReply, error) {
 	var reply claudeVaultReply
 	if json.Unmarshal(data, &reply) != nil {

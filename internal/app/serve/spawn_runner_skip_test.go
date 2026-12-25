@@ -10,6 +10,7 @@ import (
 	"github.com/term-llm/term-llm/internal/agents"
 	"github.com/term-llm/term-llm/internal/config"
 	runpkg "github.com/term-llm/term-llm/internal/run"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCommitChildDisablesConfiguredToolsWithoutInvalidSentinels(t *testing.T) {
@@ -49,9 +50,7 @@ func TestResolveSettingsSuppressesParentAndAgentCapabilitiesForCommitChild(t *te
 		NoSearch:               true,
 		IncludeConfiguredTools: &include,
 	}, "")
-	if err != nil {
-		t.Fatalf("resolveSettings returned invalid disabled config: %v", err)
-	}
+	must.NoErr(t, err, "resolveSettings returned invalid disabled config")
 	if settings.Tools != "" || settings.MCP != "" || settings.Search {
 		t.Fatalf("disabled settings retained capabilities: tools=%q mcp=%q search=%v", settings.Tools, settings.MCP, settings.Search)
 	}

@@ -14,20 +14,18 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestStopClosesListenerBeforeServeBegins(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = listener.Close() })
 	// Model Start returning before its serving goroutine is scheduled.
 	server := &Server{running: true, listener: listener, server: &http.Server{}}
 	addr := listener.Addr().String()
-	if err := server.Stop(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, server.Stop(context.Background()))
 	if conn, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
 		_ = conn.Close()
 		t.Fatal("Stop left the listener open")
@@ -58,9 +56,7 @@ func TestServerStartStop(t *testing.T) {
 
 	ctx := context.Background()
 	url, token, err := server.Start(ctx, tools)
-	if err != nil {
-		t.Fatalf("Failed to start server: %v", err)
-	}
+	must.NoErr(t, err, "Failed to start server")
 
 	// Verify URL format
 	if !strings.HasPrefix(url, "http://127.0.0.1:") {
@@ -84,9 +80,7 @@ func TestServerStartStop(t *testing.T) {
 	}
 
 	// Stop the server
-	if err := server.Stop(ctx); err != nil {
-		t.Fatalf("Failed to stop server: %v", err)
-	}
+	must.NoErr(t, server.Stop(ctx), "Failed to stop server")
 
 	// Verify server is stopped
 	if server.URL() != "" {
@@ -104,9 +98,7 @@ func TestServerPropagatesToolResultIsError(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	url, token, err := server.Start(ctx, []ToolSpec{{Name: "fail", Schema: map[string]interface{}{"type": "object"}}})
-	if err != nil {
-		t.Fatalf("Start: %v", err)
-	}
+	must.NoErr(t, err, "Start")
 	defer func() {
 		stopCtx, stopCancel := context.WithTimeout(context.Background(), time.Second)
 		defer stopCancel()
@@ -117,21 +109,15 @@ func TestServerPropagatesToolResultIsError(t *testing.T) {
 
 	body := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"fail","arguments":{}}}`)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, body)
-	if err != nil {
-		t.Fatalf("NewRequest: %v", err)
-	}
+	must.NoErr(t, err, "NewRequest")
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("Do: %v", err)
-	}
+	must.NoErr(t, err, "Do")
 	defer resp.Body.Close()
 	payload, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("ReadAll: %v", err)
-	}
+	must.NoErr(t, err, "ReadAll")
 	for _, line := range bytes.Split(bytes.TrimSpace(payload), []byte("\n")) {
 		if bytes.HasPrefix(bytes.TrimSpace(line), []byte("data:")) {
 			payload = bytes.TrimSpace(bytes.TrimPrefix(bytes.TrimSpace(line), []byte("data:")))
@@ -167,9 +153,7 @@ func TestServerEmitsImageContentParts(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	url, token, err := server.Start(ctx, []ToolSpec{{Name: "view_image", Schema: map[string]interface{}{"type": "object"}}})
-	if err != nil {
-		t.Fatalf("Start: %v", err)
-	}
+	must.NoErr(t, err, "Start")
 	defer func() {
 		stopCtx, stopCancel := context.WithTimeout(context.Background(), time.Second)
 		defer stopCancel()
@@ -180,21 +164,15 @@ func TestServerEmitsImageContentParts(t *testing.T) {
 
 	body := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"view_image","arguments":{}}}`)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, body)
-	if err != nil {
-		t.Fatalf("NewRequest: %v", err)
-	}
+	must.NoErr(t, err, "NewRequest")
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("Do: %v", err)
-	}
+	must.NoErr(t, err, "Do")
 	defer resp.Body.Close()
 	payload, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("ReadAll: %v", err)
-	}
+	must.NoErr(t, err, "ReadAll")
 	for _, line := range bytes.Split(bytes.TrimSpace(payload), []byte("\n")) {
 		if bytes.HasPrefix(bytes.TrimSpace(line), []byte("data:")) {
 			payload = bytes.TrimSpace(bytes.TrimPrefix(bytes.TrimSpace(line), []byte("data:")))
@@ -225,9 +203,7 @@ func TestServerEmitsImageContentParts(t *testing.T) {
 		t.Fatalf("image block = %#v", image)
 	}
 	decoded, err := base64.StdEncoding.DecodeString(image.Data)
-	if err != nil {
-		t.Fatalf("decode image data: %v", err)
-	}
+	must.NoErr(t, err, "decode image data")
 	if !bytes.Equal(decoded, []byte("hello")) {
 		t.Errorf("image data = %q, want %q", decoded, "hello")
 	}
@@ -263,9 +239,7 @@ func TestServerSubscriptionsListenFlushesHeaders(t *testing.T) {
 		Name:   "test_tool",
 		Schema: map[string]interface{}{"type": "object"},
 	}})
-	if err != nil {
-		t.Fatalf("Start: %v", err)
-	}
+	must.NoErr(t, err, "Start")
 	defer func() {
 		stopCtx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
@@ -277,18 +251,14 @@ func TestServerSubscriptionsListenFlushesHeaders(t *testing.T) {
 	client := &http.Client{}
 	discoverBody := `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/clientCapabilities":{"elicitation":{"form":{},"url":{}},"roots":{"listChanged":true}},"io.modelcontextprotocol/clientInfo":{"name":"antigravity-client","version":"v1.0.0"},"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`
 	discoverReq, err := http.NewRequest(http.MethodPost, url, strings.NewReader(discoverBody))
-	if err != nil {
-		t.Fatalf("NewRequest(discover): %v", err)
-	}
+	must.NoErr(t, err, "NewRequest(discover)")
 	discoverReq.Header.Set("Authorization", "Bearer "+token)
 	discoverReq.Header.Set("Content-Type", "application/json")
 	discoverReq.Header.Set("Accept", "application/json, text/event-stream")
 	discoverReq.Header.Set("Mcp-Protocol-Version", "2026-07-28")
 	discoverReq.Header.Set("Mcp-Method", "server/discover")
 	discoverResp, err := client.Do(discoverReq)
-	if err != nil {
-		t.Fatalf("server/discover: %v", err)
-	}
+	must.NoErr(t, err, "server/discover")
 	discoverPayload, _ := io.ReadAll(discoverResp.Body)
 	_ = discoverResp.Body.Close()
 	if discoverResp.StatusCode != http.StatusOK {
@@ -299,9 +269,7 @@ func TestServerSubscriptionsListenFlushesHeaders(t *testing.T) {
 	defer cancel()
 	body := `{"jsonrpc":"2.0","id":2,"method":"subscriptions/listen","params":{"_meta":{"io.modelcontextprotocol/clientCapabilities":{"roots":{"listChanged":true}},"io.modelcontextprotocol/clientInfo":{"name":"antigravity-client","version":"v1.0.0"},"io.modelcontextprotocol/protocolVersion":"2026-07-28"},"notifications":{"toolsListChanged":true}}}`
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(body))
-	if err != nil {
-		t.Fatalf("NewRequest: %v", err)
-	}
+	must.NoErr(t, err, "NewRequest")
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
@@ -351,9 +319,7 @@ func TestServerAuthMiddleware(t *testing.T) {
 
 	ctx := context.Background()
 	url, token, err := server.Start(ctx, tools)
-	if err != nil {
-		t.Fatalf("Failed to start server: %v", err)
-	}
+	must.NoErr(t, err, "Failed to start server")
 	defer server.Stop(ctx)
 
 	// Wait a bit for server to be ready
@@ -361,9 +327,7 @@ func TestServerAuthMiddleware(t *testing.T) {
 
 	// Test with no auth - should fail
 	resp, err := http.Get(url)
-	if err != nil {
-		t.Fatalf("Request failed: %v", err)
-	}
+	must.NoErr(t, err, "Request failed")
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("Expected 401 without auth, got %d", resp.StatusCode)
@@ -373,9 +337,7 @@ func TestServerAuthMiddleware(t *testing.T) {
 	req, _ := http.NewRequest("GET", url, nil)
 	req.Header.Set("Authorization", "Bearer wrong-token")
 	resp, err = http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("Request failed: %v", err)
-	}
+	must.NoErr(t, err, "Request failed")
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("Expected 401 with wrong token, got %d", resp.StatusCode)
@@ -385,9 +347,7 @@ func TestServerAuthMiddleware(t *testing.T) {
 	req, _ = http.NewRequest("GET", url, nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err = http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("Request failed: %v", err)
-	}
+	must.NoErr(t, err, "Request failed")
 	resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized {
 		t.Error("Expected non-401 with correct token")
@@ -422,9 +382,7 @@ func TestServerStopRespectsContextDeadline(t *testing.T) {
 	}
 
 	url, token, err := server.Start(context.Background(), tools)
-	if err != nil {
-		t.Fatalf("Start failed: %v", err)
-	}
+	must.NoErr(t, err, "Start failed")
 
 	// Issue a tool/call that will land in the blocking executor and stay
 	// active. The request body is the minimal MCP JSON-RPC payload that the
@@ -476,9 +434,7 @@ func TestServerCannotStartTwice(t *testing.T) {
 
 	ctx := context.Background()
 	_, _, err := server.Start(ctx, tools)
-	if err != nil {
-		t.Fatalf("First start failed: %v", err)
-	}
+	must.NoErr(t, err, "First start failed")
 	defer server.Stop(ctx)
 
 	// Second start should fail
@@ -503,9 +459,7 @@ func TestStartOnAddress(t *testing.T) {
 	t.Run("provided token is used", func(t *testing.T) {
 		server := NewServer(executor)
 		url, token, err := server.StartOnAddress("127.0.0.1", 0, "my-secret", tools)
-		if err != nil {
-			t.Fatalf("StartOnAddress failed: %v", err)
-		}
+		must.NoErr(t, err, "StartOnAddress failed")
 		defer server.Stop(ctx)
 
 		if token != "my-secret" {
@@ -520,9 +474,7 @@ func TestStartOnAddress(t *testing.T) {
 		req, _ := http.NewRequest("GET", url, nil)
 		req.Header.Set("Authorization", "Bearer my-secret")
 		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatalf("request failed: %v", err)
-		}
+		must.NoErr(t, err, "request failed")
 		resp.Body.Close()
 		if resp.StatusCode == http.StatusUnauthorized {
 			t.Error("provided token should be accepted")
@@ -532,9 +484,7 @@ func TestStartOnAddress(t *testing.T) {
 	t.Run("empty token generates one", func(t *testing.T) {
 		server := NewServer(executor)
 		_, token, err := server.StartOnAddress("127.0.0.1", 0, "", tools)
-		if err != nil {
-			t.Fatalf("StartOnAddress failed: %v", err)
-		}
+		must.NoErr(t, err, "StartOnAddress failed")
 		defer server.Stop(ctx)
 
 		if token == "" {
@@ -545,9 +495,7 @@ func TestStartOnAddress(t *testing.T) {
 	t.Run("wildcard host URL uses localhost", func(t *testing.T) {
 		server := NewServer(executor)
 		url, _, err := server.StartOnAddress("0.0.0.0", 0, "tok", tools)
-		if err != nil {
-			t.Fatalf("StartOnAddress failed: %v", err)
-		}
+		must.NoErr(t, err, "StartOnAddress failed")
 		defer server.Stop(ctx)
 
 		if strings.Contains(url, "0.0.0.0") {
@@ -561,9 +509,7 @@ func TestStartOnAddress(t *testing.T) {
 	t.Run("IPv6 localhost", func(t *testing.T) {
 		server := NewServer(executor)
 		url, _, err := server.StartOnAddress("::1", 0, "tok", tools)
-		if err != nil {
-			t.Fatalf("StartOnAddress failed: %v", err)
-		}
+		must.NoErr(t, err, "StartOnAddress failed")
 		defer server.Stop(ctx)
 
 		// IPv6 addresses in URLs must be bracketed
@@ -575,9 +521,7 @@ func TestStartOnAddress(t *testing.T) {
 	t.Run("IPv6 wildcard uses localhost", func(t *testing.T) {
 		server := NewServer(executor)
 		url, _, err := server.StartOnAddress("::", 0, "tok", tools)
-		if err != nil {
-			t.Fatalf("StartOnAddress failed: %v", err)
-		}
+		must.NoErr(t, err, "StartOnAddress failed")
 		defer server.Stop(ctx)
 
 		if strings.Contains(url, "::") {
@@ -591,9 +535,7 @@ func TestStartOnAddress(t *testing.T) {
 	t.Run("cannot start twice", func(t *testing.T) {
 		server := NewServer(executor)
 		_, _, err := server.StartOnAddress("127.0.0.1", 0, "tok", tools)
-		if err != nil {
-			t.Fatalf("first start failed: %v", err)
-		}
+		must.NoErr(t, err, "first start failed")
 		defer server.Stop(ctx)
 
 		_, _, err = server.StartOnAddress("127.0.0.1", 0, "tok", tools)
@@ -622,24 +564,6 @@ func TestDisplayHost(t *testing.T) {
 	}
 }
 
-func TestParseMCPToolName(t *testing.T) {
-	tests := []struct {
-		input    string
-		expected string
-	}{
-		{"mcp__term-llm__read_file", "read_file"},
-		{"mcp__term-llm__shell", "shell"},
-		{"mcp__other__tool", "mcp__other__tool"},
-		{"regular_tool", "regular_tool"},
-		{"", ""},
-	}
-	for _, tc := range tests {
-		if result := ParseMCPToolName(tc.input); result != tc.expected {
-			t.Errorf("ParseMCPToolName(%q) = %q, want %q", tc.input, result, tc.expected)
-		}
-	}
-}
-
 type bearerRoundTripper struct {
 	token string
 	base  http.RoundTripper
@@ -661,9 +585,7 @@ func connectTestMCPClient(t *testing.T, url, token string, opts *mcp.ClientOptio
 		HTTPClient:           httpClient,
 		DisableStandaloneSSE: true,
 	}, nil)
-	if err != nil {
-		t.Fatalf("Connect: %v", err)
-	}
+	must.NoErr(t, err, "Connect")
 	t.Cleanup(func() { _ = session.Close() })
 	return session
 }
@@ -678,16 +600,12 @@ func TestServerPublishesParallelHintAndPreservesClaudeToolUseID(t *testing.T) {
 		{Name: "spawn_agent", Schema: map[string]any{"type": "object"}, Parallelizable: true},
 		{Name: "shell", Schema: map[string]any{"type": "object"}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = server.Stop(context.Background()) })
 	session := connectTestMCPClient(t, url, token, nil)
 
 	listed, err := session.ListTools(context.Background(), nil)
-	if err != nil {
-		t.Fatalf("ListTools: %v", err)
-	}
+	must.NoErr(t, err, "ListTools")
 	for _, tool := range listed.Tools {
 		switch tool.Name {
 		case "spawn_agent":
@@ -703,9 +621,7 @@ func TestServerPublishesParallelHintAndPreservesClaudeToolUseID(t *testing.T) {
 
 	params := &mcp.CallToolParams{Name: "spawn_agent", Arguments: map[string]any{}}
 	params.Meta = mcp.Meta{"claudecode/toolUseId": "toolu_model_owned"}
-	if _, err := session.CallTool(context.Background(), params); err != nil {
-		t.Fatalf("CallTool: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(session.CallTool(context.Background(), params)), "CallTool")
 	if gotID != "toolu_model_owned" {
 		t.Fatalf("executor call ID = %q", gotID)
 	}
@@ -719,14 +635,10 @@ func TestServerPublishesToolMeta(t *testing.T) {
 		{Name: "eager", Schema: map[string]any{"type": "object"}, Meta: map[string]any{"antigravity/alwaysLoad": true}},
 		{Name: "plain", Schema: map[string]any{"type": "object"}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = server.Stop(context.Background()) })
 	listed, err := connectTestMCPClient(t, url, token, nil).ListTools(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, tool := range listed.Tools {
 		got := tool.Meta["antigravity/alwaysLoad"]
 		if (tool.Name == "eager") != (got == true) {
@@ -742,16 +654,12 @@ func TestServerSuppressesPrivateParallelHintOnNonLoopbackBind(t *testing.T) {
 	url, token, err := server.StartOnAddress("0.0.0.0", 0, "", []ToolSpec{{
 		Name: "shell", Schema: map[string]any{"type": "object"}, Parallelizable: true,
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = server.Stop(context.Background()) })
 	url = strings.Replace(url, "0.0.0.0", "127.0.0.1", 1)
 	session := connectTestMCPClient(t, url, token, nil)
 	listed, err := session.ListTools(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(listed.Tools) != 1 {
 		t.Fatalf("listed tools = %d, want 1", len(listed.Tools))
 	}
@@ -774,9 +682,7 @@ func TestServerSendsProgressForLongRunningTool(t *testing.T) {
 	})
 	server.progressInterval = 10 * time.Millisecond
 	url, token, err := server.Start(context.Background(), []ToolSpec{{Name: "slow", Schema: map[string]any{"type": "object"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = server.Stop(context.Background()) })
 
 	progress := make(chan *mcp.ProgressNotificationParams, 1)
@@ -807,9 +713,7 @@ func TestServerSendsProgressForLongRunningTool(t *testing.T) {
 	close(release)
 	select {
 	case err := <-result:
-		if err != nil {
-			t.Fatalf("CallTool: %v", err)
-		}
+		must.NoErr(t, err, "CallTool")
 	case <-time.After(time.Second):
 		t.Fatal("tool call did not complete")
 	}
@@ -828,9 +732,7 @@ func TestServerFlushesBeforeToolCompletes(t *testing.T) {
 				}
 			})
 			url, token, err := server.Start(context.Background(), []ToolSpec{{Name: "slow", Schema: map[string]any{"type": "object"}}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer func() { _ = server.Stop(context.Background()) }()
 			releaseTool := sync.OnceFunc(func() { close(release) })
 			defer releaseTool()
@@ -845,13 +747,9 @@ func TestServerFlushesBeforeToolCompletes(t *testing.T) {
 				}
 			}
 			body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			req.Header.Set("Authorization", "Bearer "+token)
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Accept", "application/json, text/event-stream")
@@ -863,26 +761,20 @@ func TestServerFlushesBeforeToolCompletes(t *testing.T) {
 			defer transport.CloseIdleConnections()
 			client := &http.Client{Transport: transport}
 			resp, err := client.Do(req)
-			if err != nil {
-				t.Fatalf("headers did not arrive while tool was blocked: %v", err)
-			}
+			must.NoErr(t, err, "headers did not arrive while tool was blocked")
 			defer resp.Body.Close()
 			if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "text/event-stream" {
 				payload, _ := io.ReadAll(resp.Body)
 				t.Fatalf("response = %d %s: %s", resp.StatusCode, resp.Header.Get("Content-Type"), payload)
 			}
 			comment := make([]byte, len(": tool execution started\n\n"))
-			if _, err := io.ReadFull(resp.Body, comment); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(io.ReadFull(resp.Body, comment)))
 			if string(comment) != ": tool execution started\n\n" {
 				t.Fatalf("first bytes = %q", comment)
 			}
 			releaseTool()
 			payload, err := io.ReadAll(resp.Body)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !bytes.Contains(payload, []byte(`"text":"finished"`)) {
 				t.Fatalf("missing tool result: %s", payload)
 			}
@@ -896,9 +788,7 @@ func TestServerEarlyFlushPreservesProtocolErrors(t *testing.T) {
 		return ToolResult{}, nil
 	})
 	url, token, err := server.Start(context.Background(), []ToolSpec{{Name: "test", Schema: map[string]any{"type": "object"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer func() { _ = server.Stop(context.Background()) }()
 	for _, tc := range []struct {
 		name, method string
@@ -922,15 +812,11 @@ func TestServerEarlyFlushPreservesProtocolErrors(t *testing.T) {
 				"io.modelcontextprotocol/clientInfo":         map[string]any{"name": "test", "version": "1"},
 			}
 			body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": tc.method, "params": params})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !tc.unauthorized {
 				req.Header.Set("Authorization", "Bearer "+token)
 			}
@@ -942,14 +828,10 @@ func TestServerEarlyFlushPreservesProtocolErrors(t *testing.T) {
 				req.Header.Set("Mcp-Name", name)
 			}
 			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer resp.Body.Close()
 			payload, err := io.ReadAll(resp.Body)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if resp.StatusCode != tc.status {
 				t.Fatalf("status = %d, want %d: %s", resp.StatusCode, tc.status, payload)
 			}

@@ -51,16 +51,6 @@ func (e *InvalidToolArgsLoopError) Error() string {
 	}
 }
 
-// IsInvalidToolArgsLoopError reports whether err indicates the engine stopped
-// due to repeated invalid tool-call arguments.
-func IsInvalidToolArgsLoopError(err error) bool {
-	if err == nil {
-		return false
-	}
-	var loopErr *InvalidToolArgsLoopError
-	return errors.As(err, &loopErr)
-}
-
 // NewInvalidToolArgsLoopError builds an InvalidToolArgsLoopError from the last
 // invalid tool call in a consecutive invalid-arguments run.
 func NewInvalidToolArgsLoopError(consecutive int, last ToolCall) *InvalidToolArgsLoopError {

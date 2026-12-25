@@ -10,6 +10,7 @@ import (
 
 	appruntime "github.com/term-llm/term-llm/internal/app/runtime"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAgentsLocalListRequiresExplicitSelection(t *testing.T) {
@@ -37,13 +38,9 @@ func TestAgentsLocalCreationPrintsExplicitPath(t *testing.T) {
 					err = runAgentsCopy(agentsCopyCmd, []string{"reviewer", "my-agent"})
 				}
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, err = appruntime.LoadAgent("./term-llm-agents/my-agent", &config.Config{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !strings.Contains(output, fmt.Sprintf("--agent %q", "./term-llm-agents/my-agent")) {
 				t.Errorf("missing explicit-path usage in %q", output)
 			}
@@ -61,9 +58,7 @@ func TestAgentsPathReportsOnlyTrustedSearchDirectories(t *testing.T) {
 	writeServeContractConfig(t, fmt.Sprintf("default_provider: debug\nagents:\n  search_paths: [%q]\n", searchDir))
 	var err error
 	output := captureStdout(t, func() { err = runAgentsPath(agentsPathCmd, nil) })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Contains(output, filepath.Join(project, "term-llm-agents")) || !strings.Contains(output, "not auto-discovered") {
 		t.Errorf("agent path output advertises implicit project discovery: %q", output)
 	}
@@ -78,12 +73,8 @@ func TestAgentsPathWorksWithoutUsableConfig(t *testing.T) {
 			writeServeContractConfig(t, contents)
 			if contents == "" {
 				path, err := config.GetConfigPath()
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Remove(path); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
+				must.NoErr(t, os.Remove(path))
 			}
 			var warnings bytes.Buffer
 			oldStderr := agentsPathCmd.ErrOrStderr()
@@ -99,9 +90,7 @@ func TestAgentsPathWorksWithoutUsableConfig(t *testing.T) {
 			}
 			if contents == "" {
 				path, err := config.GetConfigPath()
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if _, err := os.Stat(path); !os.IsNotExist(err) {
 					t.Fatalf("path diagnostic created config: %v", err)
 				}

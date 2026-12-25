@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/mcp"
 	runpkg "github.com/term-llm/term-llm/internal/run"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRunnerSkillMCP(t *testing.T) {
@@ -31,9 +32,7 @@ func TestRunnerSkillMCP(t *testing.T) {
 			}
 			ctx := t.Context()
 			env, err := newCmdRunner(cfg, cmdRunnerOptions{ErrWriter: io.Discard}).(*cmdRunner).prepare(ctx, req, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer env.Close()
 			rt := env.runtime
 			if !env.llmReq.EnableToolDiscovery {
@@ -47,9 +46,7 @@ func TestRunnerSkillMCP(t *testing.T) {
 					t.Fatal("missing skill tool")
 				}
 				result, err := tool.Execute(ctx, []byte(`{"name":"git"}`))
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				note = result.Content
 			case "linked-direct":
 				ctx = rt.skillRunContext(ctx, startResponseRunOptions{skillPeer: linkeddevices.DevicePrincipal{DeviceID: "peer"}, skillServers: []string{"shared", "private", "absent"}})
@@ -68,9 +65,7 @@ func TestRunnerSkillMCP(t *testing.T) {
 			if !strings.Contains(note, "absent") || !strings.Contains(note, "Could not load") {
 				t.Fatalf("missing warning: %s", note)
 			}
-			if err := (&serveServer{}).applyPersistedMCPSelectionLocked(ctx, "", rt); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, (&serveServer{}).applyPersistedMCPSelectionLocked(ctx, "", rt))
 			if got := rt.mcpManager.EnabledServers(); !slices.Equal(got, []string{"shared"}) || rt.mcpSetting != "" {
 				t.Fatalf("enabled=%v manual=%q", got, rt.mcpSetting)
 			}

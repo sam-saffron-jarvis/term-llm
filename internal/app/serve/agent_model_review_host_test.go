@@ -19,31 +19,19 @@ import (
 	"github.com/term-llm/term-llm/internal/modelpolicy"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
-func reviewSessionStore(t *testing.T) *session.SQLiteStore {
-	t.Helper()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	return store
-}
-
 func TestSkillChildRunnerRecoversPersistedParentWhenRuntimeUnavailable(t *testing.T) {
 	cfg, agentDir := modelAllowlistFixture(t, "debug:allowed")
-	store := reviewSessionStore(t)
+	store := sessiontest.New(t)
 	sess := &session.Session{ID: session.NewID(), Agent: agentDir, Provider: "debug", ProviderKey: "debug", Model: "allowed", ModelPolicy: modelpolicy.Policy{}.With("ancestor", []string{"debug:*"})}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess))
 	s := &serveServer{cfgRef: cfg, store: store}
 	child, err := s.serveSkillChildRunner(context.Background(), sess.ID, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	runner, ok := child.(*SpawnAgentRunner)
 	if !ok {
 		t.Fatalf("child runner = %T", child)
@@ -70,26 +58,20 @@ func TestSessionModelPolicyMissingAgentVersusInvalidDefinition(t *testing.T) {
 	if err != nil || len(policy.Rules) != 2 {
 		t.Fatalf("valid agent = %+v, %v", policy, err)
 	}
-	if err := os.Remove(filepath.Join(dir, "agent.yaml")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(filepath.Join(dir, "agent.yaml")))
 	policy, err = s.sessionModelPolicy(sess)
 	if err != nil || len(policy.Rules) != 1 {
 		t.Fatalf("deleted agent = %+v, %v", policy, err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: reviewer\nallowed_models: [\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: reviewer\nallowed_models: [\n"), 0600))
 	if _, err := s.sessionModelPolicy(sess); err == nil {
 		t.Fatal("invalid definition lifted agent policy")
 	}
 }
 
 func TestLiveControlStoreFailureDoesNotFallOpen(t *testing.T) {
-	store := reviewSessionStore(t)
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	store := sessiontest.New(t)
+	must.NoErr(t, store.Close())
 	srv := &serveServer{cfgRef: &config.Config{DefaultProvider: "debug"}, store: store}
 	if _, err := srv.newLiveControlProvider(context.Background(), "missing"); err == nil {
 		t.Fatal("store failure permitted live control")
@@ -99,23 +81,15 @@ func TestLiveControlStoreFailureDoesNotFallOpen(t *testing.T) {
 func TestRunnerGrandchildInheritsRootRuleThroughUnrestrictedMiddle(t *testing.T) {
 	cfg, rootAgent := modelAllowlistFixture(t, "debug:allowed")
 	middle := filepath.Join(t.TempDir(), "middle")
-	if err := os.MkdirAll(middle, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(middle, "agent.yaml"), []byte("name: middle\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	store := reviewSessionStore(t)
+	must.NoErr(t, os.MkdirAll(middle, 0700))
+	must.NoErr(t, os.WriteFile(filepath.Join(middle, "agent.yaml"), []byte("name: middle\n"), 0600))
+	store := sessiontest.New(t)
 	runner := &cmdRunner{baseCfg: cfg, defaults: cmdRunnerOptions{Store: store}}
 	root, err := runner.prepare(context.Background(), runpkg.Request{AgentName: rootAgent, Platform: runpkg.PlatformJob, Persist: true}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer root.Close()
 	middleRun, err := runner.prepare(context.Background(), runpkg.Request{AgentName: middle, Platform: runpkg.PlatformJob, Persist: true, IsSubagent: true, ModelPolicy: root.runtime.modelPolicy, ParentModel: runpkg.ParentModel{Provider: root.runtime.providerKey, Model: root.modelName}}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer middleRun.Close()
 	saved, err := store.Get(context.Background(), middleRun.req.SessionID)
 	if err != nil || saved == nil || len(saved.ModelPolicy.Rules) != 1 {
@@ -128,9 +102,7 @@ func TestRunnerGrandchildInheritsRootRuleThroughUnrestrictedMiddle(t *testing.T)
 		t.Fatalf("grandchild escaped root rule: %v", err)
 	}
 	admitted, err := runner.prepare(context.Background(), grandchild, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer admitted.Close()
 	saved, err = store.Get(context.Background(), admitted.req.SessionID)
 	if err != nil || saved == nil || len(saved.ModelPolicy.Rules) != 1 {
@@ -165,9 +137,7 @@ func TestLegacySetupAgentToolsDoesNotRunSeparateModelAdmission(t *testing.T) {
 	})
 	engine := engine.NewEngine(mockprovider.NewMockProvider("mock"), nil)
 	agent := &agents.Agent{Name: "parent", Tools: agents.ToolsConfig{Enabled: []string{tools.SpawnAgentToolName}}}
-	if _, err := runner.setupAgentTools(cfg, engine, agent, 0, "child-session"); err != nil {
-		t.Fatalf("legacy setup rejected an unrelated model: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(runner.setupAgentTools(cfg, engine, agent, 0, "child-session")), "legacy setup rejected an unrelated model")
 }
 
 func TestUnrestrictedTitleRefinePreservesConfiguredProviderError(t *testing.T) {
@@ -192,11 +162,9 @@ func TestUnrestrictedAutoTitleFastProviderPreservesBothErrors(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), `"primary" and "fallback"`) {
 		t.Fatalf("unrestricted fast fallback error = %v", err)
 	}
-	store := reviewSessionStore(t)
+	store := sessiontest.New(t)
 	sess := &session.Session{ID: session.NewID(), Provider: "primary", ProviderKey: "primary", Model: "main"}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess))
 	s.store = store
 	_, err = s.newLiveControlProvider(context.Background(), sess.ID)
 	if err == nil || !strings.Contains(err.Error(), `"primary" and "fallback"`) {
@@ -208,17 +176,11 @@ func TestInvalidPersistedAgentBlocksAuxiliaryWork(t *testing.T) {
 	store := newServeAutoTitleTestStore(t, "invalid-agent-title")
 	cfg, agentDir := modelAllowlistFixture(t, "debug:allowed")
 	cfg.Serve.AutoTitle = true
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte("name: reviewer\nallowed_models: [\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte("name: reviewer\nallowed_models: [\n"), 0600))
 	sess, err := store.Get(context.Background(), "invalid-agent-title")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sess.Agent = agentDir
-	if err := store.Update(context.Background(), sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(context.Background(), sess))
 	calls := 0
 	s := &serveServer{cfgRef: cfg, store: store, autoTitleProviderFactory: func(string) (core.Provider, error) { calls++; return mockprovider.NewMockProvider("title"), nil }, serveLiveComponent: serveLiveComponent{liveControlProviderFactory: func(string) (core.Provider, error) { calls++; return mockprovider.NewMockProvider("control"), nil }}}
 	s.scheduleAutoTitle(sess.ID, "debug")
@@ -235,23 +197,19 @@ func TestInvalidPersistedAgentBlocksAuxiliaryWork(t *testing.T) {
 }
 
 func TestDisallowedExplicitLiveControlTargetRechecksFallback(t *testing.T) {
-	store := reviewSessionStore(t)
+	store := sessiontest.New(t)
 	cfg := &config.Config{DefaultProvider: "debug", Providers: map[string]config.ProviderConfig{"debug": {Model: "allowed"}, "other": {Model: "denied"}}}
 	cfg.Live.ControlProvider = "other"
 	cfg.Live.ControlModel = "denied"
 	sess := &session.Session{ID: session.NewID(), Provider: "debug", ProviderKey: "debug", Model: "allowed", ModelPolicy: modelpolicy.Policy{}.With("boss", []string{"debug:allowed"})}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess))
 	s := &serveServer{cfgRef: cfg, store: store}
 	provider, err := s.newLiveControlProvider(context.Background(), sess.ID)
 	if err != nil || provider == nil {
 		t.Fatalf("checked main fallback = %v, %v", provider, err)
 	}
 	sess.Model = "denied"
-	if err := store.Update(context.Background(), sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(context.Background(), sess))
 	if _, err := s.newLiveControlProvider(context.Background(), sess.ID); err == nil || !strings.Contains(err.Error(), "boss") {
 		t.Fatalf("unrestricted fallback was created: %v", err)
 	}

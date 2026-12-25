@@ -5,14 +5,12 @@ import (
 	"database/sql"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSQLiteStorePersistsReasoningMode(t *testing.T) {
-	store, err := NewStore(Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore() error = %v", err)
-	}
-	defer store.Close()
+	store := newTestStore(t)
 
 	ctx := context.Background()
 	sess := &Session{
@@ -23,25 +21,17 @@ func TestSQLiteStorePersistsReasoningMode(t *testing.T) {
 		ReasoningMode: "pro",
 		Mode:          ModeChat,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create() error")
 	got, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get() error = %v", err)
-	}
+	must.NoErr(t, err, "Get() error")
 	if got == nil || got.ReasoningMode != "pro" {
 		t.Fatalf("created session = %+v, want reasoning_mode pro", got)
 	}
 
 	got.ReasoningMode = ""
-	if err := store.Update(ctx, got); err != nil {
-		t.Fatalf("Update() error = %v", err)
-	}
+	must.NoErr(t, store.Update(ctx, got), "Update() error")
 	got, err = store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get() after update error = %v", err)
-	}
+	must.NoErr(t, err, "Get() after update error")
 	if got == nil || got.ReasoningMode != "" {
 		t.Fatalf("updated session = %+v, want empty reasoning_mode", got)
 	}
@@ -50,9 +40,7 @@ func TestSQLiteStorePersistsReasoningMode(t *testing.T) {
 func TestSQLiteStoreMigratesVersion35ReasoningMode(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sessions.db")
 	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatalf("sql.Open() error = %v", err)
-	}
+	must.NoErr(t, err, "sql.Open() error")
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
 		t.Fatalf("create schema: %v", err)
@@ -65,20 +53,12 @@ func TestSQLiteStoreMigratesVersion35ReasoningMode(t *testing.T) {
 		db.Close()
 		t.Fatalf("set schema version: %v", err)
 	}
-	if err := db.Close(); err != nil {
-		t.Fatalf("close fixture DB: %v", err)
-	}
+	must.NoErr(t, db.Close(), "close fixture DB")
 
-	store, err := NewStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatalf("NewStore() migration error = %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, path)
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "openai", Model: "gpt-5.6-sol", ReasoningMode: "pro", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create() after migration error = %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create() after migration error")
 	got, err := store.Get(ctx, sess.ID)
 	if err != nil || got == nil || got.ReasoningMode != "pro" {
 		t.Fatalf("Get() after migration = %+v, err=%v", got, err)

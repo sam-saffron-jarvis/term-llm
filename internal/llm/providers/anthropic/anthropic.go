@@ -84,17 +84,6 @@ func parseModel1m(model string) (string, bool) {
 	return model, false
 }
 
-// NewAnthropicProvider creates a new Anthropic provider using Anthropic's default API endpoint.
-func NewAnthropicProvider(apiKey, model, credentialMode string) (*AnthropicProvider, error) {
-	return NewAnthropicProviderWithBaseURL(apiKey, model, credentialMode, "")
-}
-
-// NewAnthropicProviderWithBaseURL creates a new Anthropic provider for baseURL
-// (empty uses ANTHROPIC_BASE_URL, then Anthropic's public endpoint).
-func NewAnthropicProviderWithBaseURL(apiKey, model, credentialMode, baseURL string) (*AnthropicProvider, error) {
-	return NewAnthropicProviderWithOptions(apiKey, model, credentialMode, AnthropicProviderOptions{BaseURL: baseURL})
-}
-
 // AnthropicProviderOptions holds optional transport settings for the Anthropic provider.
 type AnthropicProviderOptions struct {
 	BaseURL string
@@ -306,12 +295,6 @@ func (p *AnthropicProvider) requestSpec(req core.Request) anthropicModelSpec {
 		spec.effort = reqEffort
 	}
 	return spec
-}
-
-// requestModelAndEffort returns the wire model and effort for req.
-func (p *AnthropicProvider) requestModelAndEffort(req core.Request) (model string, effort string) {
-	spec := p.requestSpec(req)
-	return spec.model, spec.effort
 }
 
 // streamStandardForModel streams a Messages request. extraHeaders lets callers

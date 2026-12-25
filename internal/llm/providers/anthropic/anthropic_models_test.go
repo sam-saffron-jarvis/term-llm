@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -17,9 +18,7 @@ func withAnthropicCache(t *testing.T, models []core.ModelInfo) {
 	t.Helper()
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	if models != nil {
-		if err := cache.WriteModelInfoCache(anthropicModelCacheKey, modelInfosToCache(models)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, cache.WriteModelInfoCache(anthropicModelCacheKey, modelInfosToCache(models)))
 	}
 }
 
@@ -38,13 +37,9 @@ func TestAnthropicListModelsPaginatesAndCachesOnlyPublicAPI(t *testing.T) {
 	defer ts.Close()
 
 	p, err := NewAnthropicProviderWithOptions("test-key", "claude-a", AnthropicCredAPIKey, AnthropicProviderOptions{BaseURL: ts.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	models, err := p.ListModels(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(models) != 2 || models[0].InputLimit != 980_000 || models[0].OutputLimit != 128_000 || !equalSlice(models[0].ReasoningEfforts, []string{"low"}) || !equalSlice(models[0].ReasoningModes, []string{"adaptive"}) || models[1].InputLimit != 180_000 {
 		t.Fatalf("models = %+v", models)
 	}
@@ -113,9 +108,7 @@ func TestAnthropicPublicAPIRequiresRootPath(t *testing.T) {
 		"https://gateway.example.com":        false,
 	} {
 		c, err := newAnthropicClient("k", raw, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if got := c.usesPublicAPI(); got != want {
 			t.Errorf("usesPublicAPI(%s) = %v, want %v", raw, got, want)
 		}
@@ -136,9 +129,7 @@ func TestAnthropicModelListRejectsHasMoreWithoutCursor(t *testing.T) {
 	}))
 	defer ts.Close()
 	c, err := newAnthropicClient("k", ts.URL, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := c.listModels(context.Background()); err == nil {
 		t.Fatal("partial catalog accepted")
 	}
@@ -152,9 +143,7 @@ func TestAnthropicModelListRejectsEndlessPagination(t *testing.T) {
 	}))
 	defer ts.Close()
 	c, err := newAnthropicClient("k", ts.URL, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := c.listModels(context.Background()); err == nil {
 		t.Fatal("truncated catalog accepted after the page cap")
 	}

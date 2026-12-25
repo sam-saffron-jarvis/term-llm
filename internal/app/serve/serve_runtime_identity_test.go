@@ -2,7 +2,6 @@ package serve
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -10,7 +9,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
-	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 // Regression for 8232: a runtime warmed by an endpoint that carries no
@@ -21,7 +21,7 @@ func TestRuntimeWarmingBindsPersistedSessionProvider(t *testing.T) {
 	t.Cleanup(SwapProcessSessionInputs(NewSessionInputCoordinator()))
 
 	ctx := context.Background()
-	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "sessions.db"))
+	store := sessiontest.New(t)
 	cfg := &config.Config{
 		DefaultProvider: "other",
 		Providers: map[string]config.ProviderConfig{
@@ -33,9 +33,7 @@ func TestRuntimeWarmingBindsPersistedSessionProvider(t *testing.T) {
 		ID: session.NewID(), Provider: "Mock CLI (pinned)", ProviderKey: "mock", Model: "pinned-model",
 		Mode: session.ModeChat, Origin: session.OriginWeb, CWD: t.TempDir(),
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 
 	var requests []serveRuntimeRequest
 	factory := func(ctx context.Context, request serveRuntimeRequest) (*serveRuntime, error) {
@@ -76,9 +74,7 @@ func TestRuntimeWarmingBindsPersistedSessionProvider(t *testing.T) {
 	putTestSession(srv.sessionMgr, sess.ID, stale)
 	requests = nil
 	rt, _, err := srv.runtimeForRequest(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if rt == stale {
 		t.Fatal("reused a runtime bound to another provider")
 	}
@@ -90,9 +86,7 @@ func TestRuntimeWarmingBindsPersistedSessionProvider(t *testing.T) {
 	delete(srv.sessionMgr.sessions, sess.ID)
 	srv.sessionMgr.mu.Unlock()
 	requests = nil
-	if _, err := srv.metadataRuntime(ctx, sess.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(srv.metadataRuntime(ctx, sess.ID)))
 	if len(requests) != 1 {
 		t.Fatalf("metadata runtime requests = %d, want 1", len(requests))
 	}
@@ -140,7 +134,7 @@ func TestPrepareUIRuntimeRejectsForeignProviderRuntime(t *testing.T) {
 
 	ctx := context.Background()
 	dir := t.TempDir()
-	store := &session.LoggingStore{Store: testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "sessions.db"))}
+	store := &session.LoggingStore{Store: sessiontest.New(t)}
 	cfg := &config.Config{
 		DefaultProvider: "mock",
 		Providers:       map[string]config.ProviderConfig{"mock": {Model: "mock-model"}, "other": {Model: "other-model"}},
@@ -149,9 +143,7 @@ func TestPrepareUIRuntimeRejectsForeignProviderRuntime(t *testing.T) {
 		ID: session.NewID(), Provider: "mock", ProviderKey: "mock", Model: "mock-model",
 		Mode: session.ModeChat, Origin: session.OriginWeb, CWD: dir,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	factory := func(ctx context.Context, request serveRuntimeRequest) (*serveRuntime, error) {
 		runner := newCmdRunner(cfg, cmdRunnerOptions{Store: store, Inputs: request.Inputs, RestoreSettings: request.settings, RestoreAgentSkills: request.agentSkills}).(*cmdRunner)
 		env, err := runner.prepare(ctx, runpkg.Request{
@@ -176,9 +168,7 @@ func TestPrepareUIRuntimeRejectsForeignProviderRuntime(t *testing.T) {
 	request := serveRuntimeRequest{SessionID: sess.ID, Provider: "mock", Model: "mock-model", RefreshInputs: true}
 	binding := serveWorkspaceBinding{RuntimeDir: dir}
 	prepared, err := srv.prepareUIRuntime(ctx, request, binding)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// The same prepared inputs are reused rather than rebuilt every turn.
 	if again, err := srv.prepareUIRuntime(ctx, request, binding); err != nil || again != prepared {
 		t.Fatalf("prepared runtime was not reused: %v", err)
@@ -187,14 +177,10 @@ func TestPrepareUIRuntimeRejectsForeignProviderRuntime(t *testing.T) {
 	// The session moves to another provider (a /model switch on another
 	// surface writes the row). The installed runtime is now the wrong one.
 	sess.ProviderKey, sess.Provider, sess.Model = "other", "other", "other-model"
-	if err := store.Update(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(ctx, sess))
 	request.Provider, request.Model = "other", "other-model"
 	replacement, err := srv.prepareUIRuntime(ctx, request, binding)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if replacement == prepared {
 		t.Fatal("reused a runtime bound to another provider")
 	}
@@ -210,15 +196,13 @@ func TestRuntimeForRequestKeepsAModelSwapCandidate(t *testing.T) {
 	t.Cleanup(SwapProcessSessionInputs(NewSessionInputCoordinator()))
 
 	ctx := context.Background()
-	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "sessions.db"))
+	store := sessiontest.New(t)
 	cfg := &config.Config{DefaultProvider: "mock", Providers: map[string]config.ProviderConfig{"mock": {}, "swapped": {}}}
 	sess := &session.Session{
 		ID: session.NewID(), Provider: "mock", ProviderKey: "mock", Model: "mock-model",
 		Mode: session.ModeChat, Origin: session.OriginWeb,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	srv := &serveServer{store: store, cfgRef: cfg}
 	srv.sessionMgr = newServeSessionManager(time.Minute, 10, nil)
 	t.Cleanup(srv.sessionMgr.Close)
@@ -230,15 +214,11 @@ func TestRuntimeForRequestKeepsAModelSwapCandidate(t *testing.T) {
 	srv.agentRuntimeFactory = srv.runtimeFactory
 
 	candidate, err := srv.createRequestRuntime(ctx, serveRuntimeRequest{SessionID: sess.ID, Provider: "swapped", Model: "swapped-model", swapCandidate: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	putTestSession(srv.sessionMgr, sess.ID, candidate)
 
 	got, _, err := srv.runtimeForRequest(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got != candidate {
 		t.Fatal("status poll retired the swap candidate mid-swap")
 	}

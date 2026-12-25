@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const removeProxyV17 = `DROP TABLE spend_rollup; `
@@ -24,9 +25,7 @@ const removeProxyV12 = `DROP TRIGGER money_rollup_insert; DROP TRIGGER money_rol
 func TestProxyV12MoneyRollupMigration(t *testing.T) {
 	ctx := context.Background()
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	st := &store{db: db}
@@ -50,9 +49,7 @@ func TestProxyV12MoneyRollupMigration(t *testing.T) {
 		t.Fatal("failed migration leaked schema, marker or data")
 	}
 	execProxySQL(t, st, `DROP TRIGGER money_rollup_delete`)
-	if err := st.initialize(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, st.initialize())
 	if snapshot() != before || proxyCount(t, st, "PRAGMA user_version") != schemaVersion {
 		t.Fatal("migration changed retained evidence or failed to advance marker")
 	}
@@ -60,9 +57,7 @@ func TestProxyV12MoneyRollupMigration(t *testing.T) {
 		t.Fatal("incorrect initial dirty slots")
 	}
 	got, err := sqliteutil.SchemaSignature(ctx, db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want, err := sqliteutil.SchemaSignature(ctx, testService(t).store.db)
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("migrated schema differs from fresh: %v", err)

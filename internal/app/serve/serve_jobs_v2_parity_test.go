@@ -13,8 +13,49 @@ import (
 	runapproval "github.com/term-llm/term-llm/internal/app/runtime/approval"
 	servejobs "github.com/term-llm/term-llm/internal/app/serve/jobs"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/llm/core"
+	runpkg "github.com/term-llm/term-llm/internal/run"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
+
+func resolveJobSettingsForTest(baseCfg *config.Config, cfg servejobs.LLMConfig, opts Options, paths appmemory.Paths) (SessionSettings, string, error) {
+	var search *bool
+	if cfg.Search {
+		v := true
+		search = &v
+	}
+	req := runpkg.Request{
+		Platform:        runpkg.PlatformJob,
+		AgentName:       cfg.AgentName,
+		Prompt:          cfg.Instructions,
+		Provider:        cfg.Provider,
+		Model:           cfg.Model,
+		Cwd:             cfg.Cwd,
+		Tools:           cfg.Tools,
+		ReadDirs:        append([]string(nil), cfg.ReadDir...),
+		WriteDirs:       append([]string(nil), cfg.WriteDir...),
+		MaxTurns:        cfg.MaxTurns,
+		MaxOutputTokens: cfg.MaxOutputTokens,
+		Search:          search,
+		SystemMessage:   cfg.SystemMessage,
+		Skills:          cfg.Skills,
+	}
+	runner := newCmdRunner(baseCfg, ServeJobsRunnerOptions(opts, false, runapproval.ResolvedMode{}, appruntime.SessionStoreOverrides{}, paths)).(*cmdRunner)
+	providerFlag := strings.TrimSpace(req.Provider)
+	if providerFlag == "" {
+		providerFlag = strings.TrimSpace(runner.defaults.Provider)
+	}
+	settings, err := runner.resolveSettings(baseCfg, nil, req, providerFlag)
+	if err != nil {
+		return SessionSettings{}, "", err
+	}
+	userPrompt := ""
+	if msgs := requestInputMessages(req); len(msgs) > 0 {
+		userPrompt = core.MessageText(msgs[0])
+	}
+	return settings, userPrompt, nil
+}
 
 func sliceHasString(items []string, want string) bool {
 	for _, it := range items {
@@ -88,17 +129,20 @@ func TestApplyJobLLMProviderModel(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			base := newBase()
-			jobCfg := cloneConfigForServeJob(base)
+			runner := newCmdRunner(base, ServeJobsRunnerOptions(Options{Provider: tc.serveProvider}, false, runapproval.ResolvedMode{}, appruntime.SessionStoreOverrides{}, appmemory.Paths{})).(*cmdRunner)
 
-			if err := applyJobLLMProviderModel(jobCfg, tc.cfg, tc.serveProvider, "", ""); err != nil {
-				t.Fatalf("applyJobLLMProviderModel: %v", err)
-			}
+			jobCfg, _, selected, _, err := runner.resolveRunModel(context.Background(), runpkg.Request{
+				Platform: runpkg.PlatformJob,
+				Provider: tc.cfg.Provider,
+				Model:    tc.cfg.Model,
+			})
+			must.NoErr(t, err, "resolveRunModel")
 
-			if jobCfg.DefaultProvider != tc.wantProvider {
-				t.Errorf("DefaultProvider = %q, want %q", jobCfg.DefaultProvider, tc.wantProvider)
+			if jobCfg.DefaultProvider != tc.wantProvider || selected.Provider != tc.wantProvider {
+				t.Errorf("DefaultProvider = %q (selected %q), want %q", jobCfg.DefaultProvider, selected.Provider, tc.wantProvider)
 			}
-			if got := jobCfg.Providers[tc.wantProvider].Model; got != tc.wantModel {
-				t.Errorf("active model = %q, want %q", got, tc.wantModel)
+			if got := jobCfg.Providers[tc.wantProvider].Model; got != tc.wantModel || selected.Model != tc.wantModel {
+				t.Errorf("active model = %q (selected %q), want %q", got, selected.Model, tc.wantModel)
 			}
 
 			// Deep-copy isolation: the shared base config must be untouched.
@@ -122,7 +166,7 @@ func TestResolveJobLLMSettingsThreadsAskOptions(t *testing.T) {
 	cases := []struct {
 		name   string
 		cfg    servejobs.LLMConfig
-		def    jobLLMServeDefaults
+		opts   Options
 		verify func(t *testing.T, s SessionSettings, userPrompt string)
 	}{
 		{
@@ -164,7 +208,7 @@ func TestResolveJobLLMSettingsThreadsAskOptions(t *testing.T) {
 		{
 			name: "tools omitted falls back to serve default",
 			cfg:  servejobs.LLMConfig{Instructions: "hi"},
-			def:  jobLLMServeDefaults{Tools: "glob"},
+			opts: Options{Tools: "glob"},
 			verify: func(t *testing.T, s SessionSettings, _ string) {
 				if s.Tools != "glob" {
 					t.Errorf("Tools = %q, want serve default %q", s.Tools, "glob")
@@ -183,7 +227,7 @@ func TestResolveJobLLMSettingsThreadsAskOptions(t *testing.T) {
 		{
 			name: "search inherited from serve default",
 			cfg:  servejobs.LLMConfig{Instructions: "hi"},
-			def:  jobLLMServeDefaults{Search: true},
+			opts: Options{Search: true},
 			verify: func(t *testing.T, s SessionSettings, _ string) {
 				if !s.Search {
 					t.Error("Search = false, want true (serve default)")
@@ -193,7 +237,7 @@ func TestResolveJobLLMSettingsThreadsAskOptions(t *testing.T) {
 		{
 			name: "read_dir and write_dir extend the serve dirs",
 			cfg:  servejobs.LLMConfig{Instructions: "hi", ReadDir: []string{"/job/read"}, WriteDir: []string{"/job/write"}},
-			def:  jobLLMServeDefaults{ReadDirs: []string{"/serve/read"}, WriteDirs: []string{"/serve/write"}},
+			opts: Options{ReadDirs: []string{"/serve/read"}, WriteDirs: []string{"/serve/write"}},
 			verify: func(t *testing.T, s SessionSettings, _ string) {
 				if !sliceHasString(s.ReadDirs, "/job/read") || !sliceHasString(s.ReadDirs, "/serve/read") {
 					t.Errorf("ReadDirs = %v, want both serve and job read dirs", s.ReadDirs)
@@ -225,10 +269,8 @@ func TestResolveJobLLMSettingsThreadsAskOptions(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			settings, userPrompt, err := resolveJobLLMSettings(&config.Config{}, nil, tc.cfg, tc.def)
-			if err != nil {
-				t.Fatalf("resolveJobLLMSettings: %v", err)
-			}
+			settings, userPrompt, err := resolveJobSettingsForTest(&config.Config{}, tc.cfg, tc.opts, appmemory.Paths{})
+			must.NoErr(t, err, "resolveJobSettingsForTest")
 			tc.verify(t, settings, userPrompt)
 		})
 	}
@@ -282,12 +324,10 @@ func TestJobsV2LLMSkillsFlagThreaded(t *testing.T) {
 }
 
 func TestResolveJobLLMSettingsWithoutCwdDoesNotBindDaemonWorkspace(t *testing.T) {
-	settings, _, err := resolveJobLLMSettings(&config.Config{}, nil, servejobs.LLMConfig{
+	settings, _, err := resolveJobSettingsForTest(&config.Config{}, servejobs.LLMConfig{
 		Instructions: "do work",
-	}, jobLLMServeDefaults{})
-	if err != nil {
-		t.Fatalf("resolveJobLLMSettings: %v", err)
-	}
+	}, Options{}, appmemory.Paths{})
+	must.NoErr(t, err, "resolveJobSettingsForTest")
 	if settings.PrimaryWorkspace != "" {
 		t.Fatalf("PrimaryWorkspace = %q without explicit job cwd", settings.PrimaryWorkspace)
 	}
@@ -300,17 +340,13 @@ func TestResolveJobLLMSettingsCwdRoutesToolRootsWithoutChdir(t *testing.T) {
 	runCwd := t.TempDir()
 
 	wd0, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
+	must.NoErr(t, err, "getwd")
 
-	settings, _, err := resolveJobLLMSettings(&config.Config{}, nil, servejobs.LLMConfig{
+	settings, _, err := resolveJobSettingsForTest(&config.Config{}, servejobs.LLMConfig{
 		Instructions: "do work",
 		Cwd:          runCwd,
-	}, jobLLMServeDefaults{})
-	if err != nil {
-		t.Fatalf("resolveJobLLMSettings: %v", err)
-	}
+	}, Options{}, appmemory.Paths{})
+	must.NoErr(t, err, "resolveJobSettingsForTest")
 
 	if settings.ShellWorkingDir != runCwd {
 		t.Errorf("ShellWorkingDir = %q, want cwd %q", settings.ShellWorkingDir, runCwd)
@@ -323,9 +359,7 @@ func TestResolveJobLLMSettingsCwdRoutesToolRootsWithoutChdir(t *testing.T) {
 	}
 
 	wd1, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
+	must.NoErr(t, err, "getwd")
 	if wd0 != wd1 {
 		t.Fatalf("process working dir changed (os.Chdir leaked): %q -> %q", wd0, wd1)
 	}
@@ -342,10 +376,8 @@ func TestResolveJobLLMSettingsCwdRoutesToolRootsWithoutChdir(t *testing.T) {
 // the file is created only if the shell tool is rooted at cwd via exec.Cmd.Dir.
 func TestJobsV2LLMJobCwdRootsShellExecutionWithoutChdir(t *testing.T) {
 	agentDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"),
-		[]byte("name: cwd-probe\ndescription: probe shell cwd\ntools:\n  enabled: [shell]\n"), 0o644); err != nil {
-		t.Fatalf("write agent.yaml: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"),
+		[]byte("name: cwd-probe\ndescription: probe shell cwd\ntools:\n  enabled: [shell]\n"), 0o644), "write agent.yaml")
 
 	runCwd := t.TempDir()
 	const sentinel = "rooted_here.txt"
@@ -353,26 +385,20 @@ func TestJobsV2LLMJobCwdRootsShellExecutionWithoutChdir(t *testing.T) {
 	// Explicit resolved yolo keeps the test non-interactive without relying on
 	// mutable serve command globals.
 	wd0, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
+	must.NoErr(t, err, "getwd")
 
 	persist := false
 	executor := NewServeJobsExecutor(&config.Config{}, runapproval.ResolvedMode{Mode: tools.ModeYolo, Source: runapproval.ModeSourceCLI}, appruntime.SessionStoreOverrides{}, appmemory.Paths{}, serveRuntimeFixtureOptions(), false)
-	if _, err := executor(context.Background(), servejobs.LLMConfig{
+	must.NoErr(t, must.ErrOf(executor(context.Background(), servejobs.LLMConfig{
 		AgentName:      agentDir, // contains a path separator → loaded from disk
 		Instructions:   "shell touch " + sentinel,
 		Provider:       "debug",
 		Cwd:            runCwd,
 		PersistSession: &persist,
-	}, nil); err != nil {
-		t.Fatalf("executor returned error: %v", err)
-	}
+	}, nil)), "executor returned error")
 
 	wd1, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
+	must.NoErr(t, err, "getwd")
 	if wd0 != wd1 {
 		t.Fatalf("process working dir changed across run (os.Chdir leaked): %q -> %q", wd0, wd1)
 	}

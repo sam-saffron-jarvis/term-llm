@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCredentialProcess(t *testing.T) {
@@ -31,16 +33,12 @@ func TestCredentialProcess(t *testing.T) {
 		return []byte(`{"Version":1,"AccessKeyId":"process-id","SecretAccessKey":"process-secret","SessionToken":"process-token","Expiration":"2030-01-02T03:04:05Z"}`), nil
 	}
 	r, err := Resolve(context.Background(), o)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if calls != 0 {
 		t.Fatal("process not lazy")
 	}
 	c, err := r.Credentials.Retrieve(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if c.AccessKeyID != "process-id" || c.SessionToken != "process-token" || !c.CanExpire || c.Expires.Format(time.RFC3339) != "2030-01-02T03:04:05Z" || c.Source != "credential_process" {
 		t.Error("wrong credentials")
 	}

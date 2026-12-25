@@ -1,7 +1,7 @@
 ---
 title: "Transcription"
 weight: 8
-description: "Transcribe audio files to text with OpenAI, your ChatGPT login, Mistral Voxtral, Venice, ElevenLabs, or a local whisper.cpp HTTP server."
+description: "Transcribe audio files to text with OpenAI, your ChatGPT login, Mistral Voxtral, Venice, ElevenLabs, or whisper.cpp on your own machine."
 kicker: "Audio"
 featured: true
 next:
@@ -34,14 +34,15 @@ term-llm transcribe memo.wav --provider mistral
 term-llm transcribe hello.mp3 --provider venice --model nvidia/parakeet-tdt-0.6b-v3
 term-llm transcribe hello.mp3 --provider elevenlabs --model scribe_v2
 term-llm transcribe call.ogg --provider local --porcelain
+term-llm transcribe memo.wav --provider whisper-cli
 ```
 
 Key options:
 
 - `--language` for a language hint such as `en` or `ja`
 - `--provider` to select the transcription backend
-- `--model` to override the configured transcription model
-- `--timestamps` to ask supported providers for timestamp metadata. ElevenLabs Scribe emits the full JSON response, including `words` entries with `text`, `start`, `end`, `type`, and `logprob`.
+- `--model` to override the configured transcription model. For `whisper-cli`, this is the path of a model file.
+- `--timestamps` to ask supported providers for timestamp metadata. ElevenLabs Scribe emits the full JSON response, including `words` entries with `text`, `start`, `end`, `type`, and `logprob`. `whisper-cli` prints one line per segment, starting with its start and end times.
 - `--porcelain` to output only transcript text
 
 ## Provider options
@@ -54,6 +55,7 @@ term-llm supports several transcription backends:
 - `venice`
 - `elevenlabs`
 - `local` for a local Whisper-compatible server
+- `whisper-cli` to run whisper.cpp directly, without a server
 
 If you omit `--provider`, term-llm uses the configured transcription provider or falls back to OpenAI.
 
@@ -131,7 +133,27 @@ providers:
 term-llm transcribe note.m4a --provider local
 ```
 
-The `whisper-cli` option is still mentioned in CLI help, but the current transcription command does not dispatch to the local CLI helper. Use the HTTP server backend instead; setting `WHISPER_MODEL` does not enable CLI transcription.
+## whisper.cpp without a server
+
+`--provider whisper-cli` runs whisper.cpp's `whisper-cli` program for each file. Install whisper.cpp so that `whisper-cli` is in your `PATH`, download one of its [models](https://github.com/ggml-org/whisper.cpp/tree/master/models), then run:
+
+```bash
+term-llm transcribe memo.wav --provider whisper-cli --model ~/.local/share/whisper/models/ggml-base.bin
+```
+
+The model file comes from the first of these that is set:
+
+1. `--model`, or `transcription.model` when `transcription.provider` is `whisper-cli`
+2. the `WHISPER_MODEL` environment variable
+3. `providers.local_whisper.model` in config
+
+If none is set, term-llm looks for `ggml-base.bin` or `ggml-small.bin` in `~/.local/share/whisper/models`, then for `ggml-base.bin` in `/usr/share/whisper/models` and `/usr/local/share/whisper/models`.
+
+Keep in mind:
+
+- whisper.cpp detects the language unless you pass `--language`.
+- whisper.cpp reads WAV, MP3, FLAC, and Ogg Vorbis. Other formats, including `.m4a`, `.mp4`, `.webm`, and Opus voice notes, need a build with FFmpeg support.
+- Only `transcribe` can use it. The web UI microphone and Telegram voice notes need one of the other providers.
 
 ## When to use it
 

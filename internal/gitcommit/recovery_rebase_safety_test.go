@@ -6,15 +6,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestPrepareRecoveryBlocksSymlinkConflicts(t *testing.T) {
 	t.Parallel()
 	r := repoTest(t)
 	outside := filepath.Join(t.TempDir(), "target")
-	if err := os.WriteFile(outside, []byte("untouched\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(outside, []byte("untouched\n"), 0600))
 	link := filepath.Join(r.root, "link")
 	if err := os.Symlink("base.txt", link); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
@@ -23,20 +23,12 @@ func TestPrepareRecoveryBlocksSymlinkConflicts(t *testing.T) {
 	recoveryTestCommit(t, r, "add link", nil)
 	gitTest(t, r.root, "branch", "-M", "local")
 	gitTest(t, r.root, "branch", "remote")
-	if err := os.Remove(link); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, link); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(link))
+	must.NoErr(t, os.Symlink(outside, link))
 	local := recoveryTestCommit(t, r, "local link change", nil)
 	gitTest(t, r.root, "checkout", "remote")
-	if err := os.Remove(link); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink("different", link); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(link))
+	must.NoErr(t, os.Symlink("different", link))
 	remote := recoveryTestCommit(t, r, "remote link change", nil)
 	gitTest(t, r.root, "checkout", "local")
 	src := Recovery{State: "behind", HeadOID: local, RemoteOID: remote}
@@ -102,9 +94,7 @@ func TestPrepareRecoveryReadsSignatureHeadersWithoutVerification(t *testing.T) {
 				headers += "\n" + tc.header + " -----BEGIN FAKE SIGNATURE-----\n dummy\n -----END FAKE SIGNATURE-----"
 			}
 			path := filepath.Join(t.TempDir(), "commit")
-			if err := os.WriteFile(path, []byte(headers+"\n\n"+message+"\ngpgsig this is only commit message text\n"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, []byte(headers+"\n\n"+message+"\ngpgsig this is only commit message text\n"), 0600))
 			src.HeadOID = gitTest(t, r.root, "hash-object", "-t", "commit", "-w", "--", path)
 			got, err := r.PrepareRecovery(context.Background(), src, RecoveryOptions{})
 			if err != nil || got.State != tc.want || (got.CandidateOID == "") != (tc.want == "blocked") {

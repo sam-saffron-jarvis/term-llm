@@ -265,14 +265,6 @@ func withoutEnvironmentVariable(environment []string, name string) []string {
 	return filtered
 }
 
-func writeClaudeBinUsage(out io.Writer, report claudeBinUsageReport, now time.Time) error {
-	return writeClaudeBinUsageWithOptions(out, report, now, providerusage.FormatOptions{})
-}
-
-func writeClaudeBinUsageWithOptions(out io.Writer, report claudeBinUsageReport, now time.Time, opts providerusage.FormatOptions) error {
-	return writeClaudeBinUsageWithSource(out, report, now, opts, "Live from Claude Code")
-}
-
 func writeClaudeBinUsageWithSource(out io.Writer, report claudeBinUsageReport, now time.Time, opts providerusage.FormatOptions, source string) error {
 	providerReport, err := claudeBinProviderReport(report, source)
 	switch {

@@ -396,13 +396,6 @@ func renderUpdatePlanChecklist(args json.RawMessage, running bool, width int) (s
 	return rendered, rendered != ""
 }
 
-// RenderToolCallFromPart renders a historical tool call from an llm.ToolCall.
-// Uses success styling since historical calls without matching results are assumed completed.
-// width is the terminal width used to truncate long lines (0 = no truncation).
-func RenderToolCallFromPart(tc *core.ToolCall, width int, expanded bool) string {
-	return RenderToolCallFromPartWithStatus(tc, width, expanded, ToolSuccess)
-}
-
 // RenderToolCallFromPartWithStatus renders a historical tool call from an llm.ToolCall
 // using the supplied execution status.
 // width is the terminal width used to truncate long lines (0 = no truncation).
@@ -607,11 +600,6 @@ func renderAskUserResult(text string, width int) string {
 	return b.String()
 }
 
-// SegmentSeparator returns the vertical spacing (newlines) required between two segments.
-func SegmentSeparator(prevType, currType SegmentType) string {
-	return SegmentSeparatorAfter(prevType, currType, false)
-}
-
 // SegmentSeparatorAfter returns boundary spacing and can preserve a blank line
 // after a rendered plan checklist.
 func SegmentSeparatorAfter(prevType, currType SegmentType, previousPlan bool) string {
@@ -624,13 +612,6 @@ func SegmentSeparatorBetween(previous, current *Segment) string {
 		return ""
 	}
 	return SegmentSeparatorAfter(previous.Type, current.Type, IsPlanChecklistSegment(previous))
-}
-
-// FlushSegmentSeparator returns the spacing before a segment when the previous
-// content was printed by a separate tea.Printf/tea.Println call, which already
-// contributed one trailing newline.
-func FlushSegmentSeparator(prevType, currType SegmentType) string {
-	return FlushSegmentSeparatorAfter(prevType, currType, false)
 }
 
 // FlushSegmentSeparatorAfter is SegmentSeparatorAfter adjusted for the newline
@@ -795,11 +776,6 @@ func RenderSegmentsWithImageRenderer(segments []*Segment, width int, wavePos int
 	return RenderSegmentsWithLeadingAndImageRenderer(nil, segments, width, wavePos, renderMarkdown, includeImages, expanded, renderer)
 }
 
-// RenderSegmentsWithLeading renders a list of segments, optionally using a leading segment for initial spacing.
-func RenderSegmentsWithLeading(leading *Segment, segments []*Segment, width int, wavePos int, renderMarkdown func(string, int) string, includeImages bool, expanded bool) string {
-	return RenderSegmentsWithLeadingAndImageRenderer(leading, segments, width, wavePos, renderMarkdown, includeImages, expanded, nil)
-}
-
 // RenderSegmentsWithLeadingAndImageRenderer renders a list of segments, optionally
 // using a leading segment for initial spacing and renderer for image segments.
 func RenderSegmentsWithLeadingAndImageRenderer(leading *Segment, segments []*Segment, width int, wavePos int, renderMarkdown func(string, int) string, includeImages bool, expanded bool, renderer ImageArtifactRenderer) string {
@@ -934,13 +910,6 @@ func renderSegmentsWithLeadingState(leading *Segment, leadingPlan bool, segments
 	}
 
 	return b.String()
-}
-
-// RenderImagesAndDiffs renders only image and diff segments from a list.
-// This is used for alt screen mode to preserve images/diffs after streaming ends,
-// since text content is already stored in message history.
-func RenderImagesAndDiffs(segments []*Segment, width int) string {
-	return RenderImagesAndDiffsWithRenderer(segments, width, nil)
 }
 
 // RenderImagesAndDiffsWithRenderer renders only image and diff segments using

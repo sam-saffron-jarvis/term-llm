@@ -65,10 +65,6 @@ func validateShellApprovalPattern(pattern string) error {
 
 func matchShellPattern(pattern, value string) bool { return shellcmd.MatchPattern(pattern, value) }
 
-func resolveToolPath(path string, isWrite bool) (string, error) {
-	return resolveToolPathInBase(path, isWrite, "")
-}
-
 func resolveToolPathWithConfig(path string, isWrite bool, config *ToolConfig) (string, error) {
 	baseDir := ""
 	if config != nil {

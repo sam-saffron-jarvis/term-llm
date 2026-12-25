@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/agents"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestBuiltinSysadminShellAllowlist(t *testing.T) {
@@ -13,18 +14,12 @@ func TestBuiltinSysadminShellAllowlist(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", home)
 	t.Chdir(home)
 	registry, err := agents.NewRegistry(agents.RegistryConfig{UseBuiltin: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	agent, err := registry.Get("sysadmin")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	perms := NewToolPermissions()
 	for _, pattern := range agent.Shell.Allow {
-		if err := perms.AddShellPattern(pattern); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, perms.AddShellPattern(pattern))
 	}
 
 	tests := []struct {

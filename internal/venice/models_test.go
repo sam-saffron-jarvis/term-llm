@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/cache"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Catalog values are synthetic, not provider compatibility certification.
@@ -24,40 +25,28 @@ func TestTypedCatalogAndRootScope(t *testing.T) {
 	defer s.Close()
 	root := s.URL + "/relay/v1"
 	models, err := FetchMediaModels(context.Background(), s.Client(), "Bearer test-only", root, "video")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(models) != 2 || models[0].ID != "a" || models[1].DisplayName != "Synthetic Z" || models[1].Media.Privacy != "private" || len(models[1].Media.Durations) != 3 {
 		t.Fatalf("%+v", models)
 	}
-	if err := StoreMediaModels(root, "video", models); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, StoreMediaModels(root, "video", models))
 	if len(CachedMediaModels(BaseURL)) != 0 || len(CachedMediaModels(root+"/")) != 2 {
 		t.Fatal("cache root leak")
 	}
 	resolution := "4k"
-	if err := ValidateVideoOptions(root, "z", "6s", &resolution); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ValidateVideoOptions(root, "z", "6s", &resolution))
 	resolution = "720p"
 	if err := ValidateVideoOptions(root, "z", "5s", &resolution); err == nil {
 		t.Fatal("accepted known invalid constraints")
 	}
-	if err := ValidateVideoOptions(root, "unknown", "5s", &resolution); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ValidateVideoOptions(root, "unknown", "5s", &resolution))
 }
 func TestCachePerTypeFreshness(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	root := "https://synthetic.example/relay"
 	old := time.Now().Add(-cache.ModelCacheTTL - time.Minute)
-	if err := cache.WriteModelInfoCache(MediaCacheKey(root), []cache.CachedModel{{ID: "old-video", Type: "video", Media: &cache.MediaModelMetadata{FetchedAt: old, Durations: []string{"4s"}}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := StoreMediaModels(root, "image", []cache.CachedModel{{ID: "fresh-image", Type: "image"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cache.WriteModelInfoCache(MediaCacheKey(root), []cache.CachedModel{{ID: "old-video", Type: "video", Media: &cache.MediaModelMetadata{FetchedAt: old, Durations: []string{"4s"}}}}))
+	must.NoErr(t, StoreMediaModels(root, "image", []cache.CachedModel{{ID: "fresh-image", Type: "image"}}))
 	fresh := CachedMediaModels(root)
 	if len(fresh) != 1 || fresh[0].ID != "fresh-image" {
 		t.Fatalf("unrelated type freshened: %v", fresh)
@@ -66,9 +55,7 @@ func TestCachePerTypeFreshness(t *testing.T) {
 	if err != nil || len(stored.ModelInfos) != 2 {
 		t.Fatalf("lost other type: %+v %v", stored, err)
 	}
-	if err := ValidateVideoOptions(root, "old-video", "8s", nil); err != nil {
-		t.Fatal("stale rejected", err)
-	}
+	must.NoErr(t, ValidateVideoOptions(root, "old-video", "8s", nil), "stale rejected")
 }
 func TestCatalogRefusesRedirectAndBounds(t *testing.T) {
 	hits := 0

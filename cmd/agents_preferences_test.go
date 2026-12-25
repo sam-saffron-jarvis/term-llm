@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/term-llm/term-llm/internal/agents"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAgentMCPPreferenceCommands(t *testing.T) {
@@ -28,9 +29,7 @@ func TestAgentMCPPreferenceCommands(t *testing.T) {
 			captureStdout(t, func() {
 				err = runAgentsPrefSet(agentsPrefSetCmd, []string{"developer", "mcp=" + tc.value})
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			get := captureStdout(t, func() {
 				err = runAgentsPrefGet(agentsPrefGetCmd, []string{"developer"})
 			})
@@ -58,12 +57,8 @@ func TestAgentMCPPreferenceCompletion(t *testing.T) {
 func TestAgentPreferenceClearCommand(t *testing.T) {
 	writeServeContractConfig(t, "default_provider: debug\nagents:\n  preferences:\n    developer:\n      model: preferred\n      mcp: []\n")
 	dir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm", "agents", "developer")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: developer\nmcp: [{name: baseline}]\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0700))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: developer\nmcp: [{name: baseline}]\n"), 0600))
 	var err error
 	output := captureStdout(t, func() {
 		err = agentsPrefClearCmd.RunE(agentsPrefClearCmd, []string{"developer", "mcp"})
@@ -128,17 +123,11 @@ func TestAgentSessionHistoryCopyAndDisable(t *testing.T) {
 	check(true)
 	var err error
 	captureStdout(t, func() { err = runAgentsCopy(agentsCopyCmd, []string{"sysadmin", "sysadmin"}) })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	path := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm", "agents", "sysadmin", "agent.yaml")
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	disabled := strings.Replace(string(data), "session_history: true", "session_history: false", 1)
-	if err := os.WriteFile(path, []byte(disabled), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(disabled), 0600))
 	check(false)
 }

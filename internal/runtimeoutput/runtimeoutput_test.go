@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestInteractiveDiagnosticsRouteAndRestore(t *testing.T) {
@@ -19,9 +21,7 @@ func TestInteractiveDiagnosticsRouteAndRestore(t *testing.T) {
 	Logf("before")
 	dir := t.TempDir()
 	closeLog, err := Start(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := Start(dir); err == nil {
 		t.Fatal("concurrent UI log should be rejected")
 	}
@@ -45,16 +45,12 @@ func TestInteractiveDiagnosticsRouteAndRestore(t *testing.T) {
 	}
 	path := filepath.Join(dir, "tui.log")
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if info.Mode().Perm() != 0600 {
 		t.Fatalf("log permissions: %v", info.Mode())
 	}
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, text := range []string{"invalid skill", "runtime warning", "provider diagnostic", "internal log"} {
 		if !strings.Contains(string(data), text) {
 			t.Fatalf("diagnostic %q missing from log", text)
@@ -68,20 +64,12 @@ func TestInteractiveDiagnosticsRouteAndRestore(t *testing.T) {
 func TestDetachedWarningFallbackWhileAnotherUIRuns(t *testing.T) {
 	var outside bytes.Buffer
 	writer := Fallback(&outside)
-	if _, err := writer.Write([]byte("before\n")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(writer.Write([]byte("before\n"))))
 	closeLog, err := Start(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := writer.Write([]byte("old session cleanup\n")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(writer.Write([]byte("old session cleanup\n"))))
 	closeLog()
-	if _, err := writer.Write([]byte("after\n")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(writer.Write([]byte("after\n"))))
 	if got := outside.String(); got != "before\nafter\n" {
 		t.Fatalf("fallback output: %q", got)
 	}
@@ -96,18 +84,14 @@ func TestNestedFallbackBeforeDuringAndAfterUI(t *testing.T) {
 		go func() { _, err := writer.Write([]byte(text)); done <- err }()
 		select {
 		case err := <-done:
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 		case <-time.After(time.Second):
 			t.Fatal("nested fallback write deadlocked")
 		}
 	}
 	write("before\n")
 	closeLog, err := Start(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer closeLog()
 	write("during\n")
 	closeLog()
@@ -137,21 +121,13 @@ func TestLogfWithFallbackLoggerOutsideUI(t *testing.T) {
 func TestInteractiveLogRestrictsExistingFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "tui.log")
-	if err := os.WriteFile(path, []byte("old\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(path, 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("old\n"), 0644))
+	must.NoErr(t, os.Chmod(path, 0644))
 	closeLog, err := Start(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	closeLog()
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if info.Mode().Perm() != 0600 {
 		t.Fatalf("existing log permissions: %v", info.Mode())
 	}
@@ -159,9 +135,7 @@ func TestInteractiveLogRestrictsExistingFile(t *testing.T) {
 
 func TestInteractiveLogOpenFailureDoesNotCaptureOutsideLogs(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "not-a-directory")
-	if err := os.WriteFile(path, []byte("occupied"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("occupied"), 0600))
 	if closeLog, err := Start(path); err == nil {
 		closeLog()
 		t.Fatal("expected open failure")
@@ -178,9 +152,7 @@ func TestInteractiveLogOpenFailureDoesNotCaptureOutsideLogs(t *testing.T) {
 
 func TestBestEffortDiscardOnOpenFailure(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "not-a-directory")
-	if err := os.WriteFile(path, []byte("occupied"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("occupied"), 0600))
 	closeLog, warning, err := StartBestEffort(path)
 	if err != nil || warning == nil || !Active() {
 		t.Fatalf("fallback = %v, warning = %v, err = %v", Active(), warning, err)
@@ -213,17 +185,13 @@ func TestBestEffortDiscardOnOpenFailure(t *testing.T) {
 func TestRawDebugBlocksAndStructuredLevels(t *testing.T) {
 	dir := t.TempDir()
 	closeLog, err := Start(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	Printf("\n{\n  \"secret\": \"private\"\n}\n")
 	Info("retry", "attempt", 1)
 	Error("failure", "detail", "redacted")
 	closeLog()
 	data, err := os.ReadFile(filepath.Join(dir, "tui.log"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	text := string(data)
 	for _, want := range []string{"\n{\n  \"secret\": \"private\"\n}\n", "level=INFO msg=retry", "level=ERROR msg=failure"} {
 		if !strings.Contains(text, want) {

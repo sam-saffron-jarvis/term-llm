@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/ui"
 )
@@ -43,9 +44,7 @@ func TestMarkdownRendering(t *testing.T) {
 
 	// Test full render
 	fullRender, err := ui.RenderMarkdownWithError(testMarkdown, width)
-	if err != nil {
-		t.Fatalf("Failed to render full markdown: %v", err)
-	}
+	must.NoErr(t, err, "Failed to render full markdown")
 
 	t.Logf("Full render output:\n%s", fullRender)
 	t.Logf("Full render length: %d chars, %d lines", len(fullRender), strings.Count(fullRender, "\n"))
@@ -220,12 +219,8 @@ func TestAskAssistantPersistenceUpsertsSnapshotsAndFinalText(t *testing.T) {
 	sess := &session.Session{ID: "ask-upsert-test"}
 	p := &AssistantPersistence{store: store, sess: sess, reasoningCfg: config.DefaultReasoningConfig()}
 
-	if err := p.persist(context.Background(), core.AssistantText("partial"), 10, false); err != nil {
-		t.Fatalf("persist snapshot: %v", err)
-	}
-	if err := p.persist(context.Background(), core.AssistantText("partial plus more"), 20, true); err != nil {
-		t.Fatalf("persist final: %v", err)
-	}
+	must.NoErr(t, p.persist(context.Background(), core.AssistantText("partial"), 10, false), "persist snapshot")
+	must.NoErr(t, p.persist(context.Background(), core.AssistantText("partial plus more"), 20, true), "persist final")
 
 	if len(store.messages) != 1 {
 		t.Fatalf("messages len = %d, want 1: %+v", len(store.messages), store.messages)
@@ -243,12 +238,8 @@ func TestAskAssistantPersistenceInterruptedPrefersPendingSnapshotOverCumulativeC
 	sess := &session.Session{ID: "ask-interrupted-tool-test"}
 	p := &AssistantPersistence{store: store, sess: sess, reasoningCfg: config.DefaultReasoningConfig()}
 
-	if err := p.persist(context.Background(), core.AssistantText("second turn partial"), 10, false); err != nil {
-		t.Fatalf("persist snapshot: %v", err)
-	}
-	if err := p.PersistInterrupted(context.Background(), "first turn already persisted\nsecond turn partial", 20); err != nil {
-		t.Fatalf("persist interrupted: %v", err)
-	}
+	must.NoErr(t, p.persist(context.Background(), core.AssistantText("second turn partial"), 10, false), "persist snapshot")
+	must.NoErr(t, p.PersistInterrupted(context.Background(), "first turn already persisted\nsecond turn partial", 20), "persist interrupted")
 
 	if len(store.messages) != 1 {
 		t.Fatalf("messages len = %d, want 1: %+v", len(store.messages), store.messages)
@@ -310,8 +301,9 @@ func TestAskResponsePersistenceErrorRedeliversAssistantToTurnCallback(t *testing
 
 	eng := engine.NewEngine(provider, registry)
 	eng.SetResponseCompletedCallback(func(ctx context.Context, turnIndex int, assistantMsg core.Message, metrics core.TurnMetrics) error {
-		durationMs := time.Since(turnStartTime).Milliseconds()
-		return persistAskAssistantResponse(ctx, store, sess, assistantMsg, durationMs, reasoningPersistenceCfg)
+		sessionMsg := session.NewMessageWithReasoningPolicy(sess.ID, assistantMsg, -1, reasoningPersistenceCfg)
+		sessionMsg.DurationMs = time.Since(turnStartTime).Milliseconds()
+		return store.AddMessage(ctx, sess.ID, sessionMsg)
 	})
 	eng.SetTurnCompletedCallback(func(ctx context.Context, turnIndex int, turnMessages []core.Message, metrics core.TurnMetrics) error {
 		for _, msg := range turnMessages {
@@ -328,9 +320,7 @@ func TestAskResponsePersistenceErrorRedeliversAssistantToTurnCallback(t *testing
 		Messages: []core.Message{core.UserText("test")},
 		Tools:    []core.ToolSpec{toolSpec},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	for {
@@ -338,9 +328,7 @@ func TestAskResponsePersistenceErrorRedeliversAssistantToTurnCallback(t *testing
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatalf("Recv() error = %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "Recv() error")
 	}
 
 	if store.assistantAttempts != 2 {
@@ -768,12 +756,8 @@ func TestProgressiveCollectorCapturesBridgeTextWhenDrained(t *testing.T) {
 		}
 	}()
 
-	if err := bridge.HandleEvent(core.Event{Type: core.EventTextDelta, Text: "hello "}); err != nil {
-		t.Fatalf("HandleEvent() error = %v", err)
-	}
-	if err := bridge.HandleEvent(core.Event{Type: core.EventTextDelta, Text: "world"}); err != nil {
-		t.Fatalf("HandleEvent() error = %v", err)
-	}
+	must.NoErr(t, bridge.HandleEvent(core.Event{Type: core.EventTextDelta, Text: "hello "}), "HandleEvent() error")
+	must.NoErr(t, bridge.HandleEvent(core.Event{Type: core.EventTextDelta, Text: "world"}), "HandleEvent() error")
 	bridge.CloseSuccess()
 
 	collector.Wait()
@@ -831,9 +815,7 @@ func TestNonProgressiveConsumerWriteErrorCancellationUnblocksProducer(t *testing
 
 	select {
 	case err := <-errChan:
-		if err != nil {
-			t.Fatalf("producer error = %v, want nil", err)
-		}
+		must.NoErr(t, err, "producer error")
 	case <-time.After(2 * time.Second):
 		t.Fatal("producer remained blocked after consumer cancellation")
 	}

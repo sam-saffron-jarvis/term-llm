@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/credentials"
 	"github.com/term-llm/term-llm/internal/oauth"
 	"github.com/term-llm/term-llm/internal/providerhttp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type chatGPTTranscribeRequest struct {
@@ -116,9 +117,7 @@ func setupChatGPTTranscribeTest(t *testing.T, handler func(w http.ResponseWriter
 func writeTestAudio(t *testing.T, name, content string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), name)
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatalf("write audio: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(content), 0o600), "write audio")
 	return path
 }
 
@@ -133,10 +132,8 @@ func TestTranscribeChatGPT_SendsOAuthMultipart(t *testing.T) {
 	fx := setupChatGPTTranscribeTest(t, respondTranscript("hello world"))
 	audio := writeTestAudio(t, "memo.ogg", "audio-bytes")
 
-	got, err := TranscribeChatGPT(context.Background(), audio, "en")
-	if err != nil {
-		t.Fatalf("TranscribeChatGPT: %v", err)
-	}
+	got, err := TranscribeChatGPTWithEndpoint(context.Background(), audio, "en", providerhttp.Endpoint{})
+	must.NoErr(t, err, "TranscribeChatGPTWithEndpoint")
 	if got != "hello world" {
 		t.Fatalf("transcript = %q, want hello world", got)
 	}
@@ -156,10 +153,8 @@ func TestTranscribeChatGPT_RefreshesExpiredSessionBeforeUpload(t *testing.T) {
 	fx := setupChatGPTTranscribeTest(t, respondTranscript("fresh"))
 	fx.creds.ExpiresAt = time.Now().Add(-time.Hour).Unix()
 
-	got, err := TranscribeChatGPT(context.Background(), writeTestAudio(t, "memo.webm", "audio-bytes"), "")
-	if err != nil {
-		t.Fatalf("TranscribeChatGPT: %v", err)
-	}
+	got, err := TranscribeChatGPTWithEndpoint(context.Background(), writeTestAudio(t, "memo.webm", "audio-bytes"), "", providerhttp.Endpoint{})
+	must.NoErr(t, err, "TranscribeChatGPTWithEndpoint")
 	if got != "fresh" || fx.refreshes != 1 || len(fx.requests) != 1 {
 		t.Fatalf("transcript=%q refreshes=%d requests=%d", got, fx.refreshes, len(fx.requests))
 	}
@@ -258,7 +253,7 @@ func TestTranscribeChatGPT_InvalidRefreshTokenClearsSession(t *testing.T) {
 	fx.creds.ExpiresAt = time.Now().Add(-time.Hour).Unix()
 	fx.refreshErr = oauth.ErrChatGPTRefreshTokenInvalid
 
-	_, err := TranscribeChatGPT(context.Background(), writeTestAudio(t, "memo.wav", "audio-bytes"), "")
+	_, err := TranscribeChatGPTWithEndpoint(context.Background(), writeTestAudio(t, "memo.wav", "audio-bytes"), "", providerhttp.Endpoint{})
 	if err == nil || !strings.Contains(err.Error(), "not configured") || !strings.Contains(err.Error(), "auth login chatgpt") {
 		t.Fatalf("error = %v, want not-configured login hint", err)
 	}
@@ -279,7 +274,7 @@ func TestTranscribeChatGPT_ReportsCloudflareChallenge(t *testing.T) {
 	})
 	audio := writeTestAudio(t, "memo.mp3", "audio-bytes")
 
-	_, err := TranscribeChatGPT(context.Background(), audio, "")
+	_, err := TranscribeChatGPTWithEndpoint(context.Background(), audio, "", providerhttp.Endpoint{})
 	if err == nil || !strings.Contains(err.Error(), "Cloudflare challenge") {
 		t.Fatalf("error = %v, want Cloudflare challenge message", err)
 	}
@@ -289,12 +284,8 @@ func TestTranscribeChatGPT_RejectsInvalidInputBeforeRequest(t *testing.T) {
 	fx := setupChatGPTTranscribeTest(t, respondTranscript("unexpected"))
 	large := filepath.Join(t.TempDir(), "large.wav")
 	f, err := os.Create(large)
-	if err != nil {
-		t.Fatalf("create: %v", err)
-	}
-	if err := f.Truncate(chatGPTTranscribeMaxBytes + 1); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	must.NoErr(t, err, "create")
+	must.NoErr(t, f.Truncate(chatGPTTranscribeMaxBytes+1), "truncate")
 	f.Close()
 
 	tests := []struct {
@@ -307,7 +298,7 @@ func TestTranscribeChatGPT_RejectsInvalidInputBeforeRequest(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := TranscribeChatGPT(context.Background(), tt.path, "")
+			_, err := TranscribeChatGPTWithEndpoint(context.Background(), tt.path, "", providerhttp.Endpoint{})
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("error = %v, want %q", err, tt.want)
 			}
@@ -328,10 +319,8 @@ func TestChatGPTTranscriptionCustomBackendRoot(t *testing.T) {
 	}))
 	defer server.Close()
 	file := filepath.Join(t.TempDir(), "audio.ogg")
-	if err := os.WriteFile(file, []byte("audio"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got, err := TranscribeChatGPTWithBaseURL(context.Background(), file, "en", server.URL+"/nested/")
+	must.NoErr(t, os.WriteFile(file, []byte("audio"), 0o600))
+	got, err := TranscribeChatGPTWithEndpoint(context.Background(), file, "en", providerhttp.Endpoint{BaseURL: server.URL + "/nested/"})
 	if err != nil || got != "hello" {
 		t.Fatalf("transcription = %q, %v", got, err)
 	}

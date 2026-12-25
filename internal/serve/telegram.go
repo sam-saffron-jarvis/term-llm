@@ -145,8 +145,8 @@ func (r *telegramCancelOnCloseReadCloser) Close() error {
 	return err
 }
 
-// botSender is the subset of tgbotapi.BotAPI used by streamReply and
-// handleMessage, allowing tests to supply a fake without a live connection.
+// botSender is the subset of tgbotapi.BotAPI used by streamReplyContinuation and
+// handleMessageWithAdmission, allowing tests to supply a fake without a live connection.
 type botSender interface {
 	Send(c tgbotapi.Chattable) (tgbotapi.Message, error)
 }
@@ -623,7 +623,7 @@ type telegramSession struct {
 	streamEngine  *engine.Engine     // active runner engine for mid-stream steering
 	streamToken   chan struct{}      // identifies callbacks owned by the active stream
 	runnerDone    <-chan struct{}    // closes when a detached runner no longer owns runtime
-	replyDone     chan struct{}      // closed when streamReply exits
+	replyDone     chan struct{}      // closed when streamReplyContinuation exits
 	currentTask   string             // text from the user message that started the active stream
 	toolsRanNames []string           // tool names executed during the active stream
 
@@ -1033,10 +1033,6 @@ func (m *telegramSessionMgr) closeAllSessions() {
 	}
 }
 
-func closeTelegramSession(sess *telegramSession) {
-	closeTelegramSessionWithTimeout(sess, telegramSessionShutdownFallbackTimeout)
-}
-
 func (m *telegramSessionMgr) closeTelegramSession(sess *telegramSession) {
 	closeTelegramSessionWithTimeout(sess, m.sessionShutdownTimeout())
 }
@@ -1361,10 +1357,6 @@ func (m *telegramSessionMgr) persistedAssistantTextMatches(ctx context.Context, 
 	return false
 }
 
-func (m *telegramSessionMgr) handleMessage(ctx context.Context, bot telegramBot, msg *tgbotapi.Message) {
-	m.handleMessageWithAdmission(ctx, bot, msg, m.admitMessage(msg))
-}
-
 func (m *telegramSessionMgr) handleMessageWithAdmission(ctx context.Context, bot telegramBot, msg *tgbotapi.Message, admission *telegramMessageAdmission) {
 	defer admission.release()
 	if msg.From == nil {
@@ -1450,7 +1442,7 @@ func (m *telegramSessionMgr) handleMessageWithAdmission(ctx context.Context, bot
 		return
 	}
 
-	// Snapshot interrupt state before touching session activity. streamReply holds
+	// Snapshot interrupt state before touching session activity. streamReplyContinuation holds
 	// sess.mu for its full lifetime, but cancelMu remains available to new
 	// messages specifically so they can interrupt it.
 	sess.cancelMu.Lock()
@@ -1777,11 +1769,6 @@ func applyTelegramStreamActivity(sess *telegramSession, event core.Event, proseL
 		return event.Err != nil
 	}
 	return false
-}
-
-// streamReply streams an LLM response back to the chat via live message editing.
-func (m *telegramSessionMgr) streamReply(ctx context.Context, bot botSender, sess *telegramSession, chatID int64, userMsg core.Message) error {
-	return m.streamReplyWithAdmission(ctx, bot, sess, chatID, userMsg, nil)
 }
 
 func (m *telegramSessionMgr) streamReplyWithAdmission(ctx context.Context, bot botSender, sess *telegramSession, chatID int64, userMsg core.Message, releaseAdmission func()) error {
@@ -2333,24 +2320,6 @@ func normalizeUserMessageForHistory(msg core.Message) core.Message {
 		return core.UserText("")
 	}
 	return core.UserText(text)
-}
-
-func buildHistoryContextTail(history []core.Message, maxChars int) string {
-	if maxChars <= 0 || len(history) == 0 {
-		return ""
-	}
-	var lines []string
-	for _, msg := range history {
-		text := strings.TrimSpace(extractMessageTextWithPlaceholders(msg))
-		if text == "" {
-			continue
-		}
-		lines = append(lines, fmt.Sprintf("[%s] %s", msg.Role, text))
-	}
-	if len(lines) == 0 {
-		return ""
-	}
-	return tailRunes(strings.Join(lines, "\n"), maxChars)
 }
 
 func referencedTelegramMedia(text string, media []core.MediaArtifact) []core.MediaArtifact {

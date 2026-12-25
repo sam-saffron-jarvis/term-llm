@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGetBuiltinAgents(t *testing.T) {
@@ -168,17 +170,13 @@ func TestBuiltinAgentConfigs(t *testing.T) {
 
 func TestBuiltinUpdatePlanOptIns(t *testing.T) {
 	entries, err := fs.ReadDir(builtinFS, "builtin")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
 		}
 		agent, err := getBuiltinAgent(entry.Name())
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		hasPlan := stringSliceContains(agent.Tools.Enabled, "update_plan")
 		if entry.Name() == "developer" {
 			if !hasPlan {
@@ -199,9 +197,7 @@ func TestBuiltinUpdatePlanOptIns(t *testing.T) {
 
 func TestBuiltinPromptsAvoidVolatileDirectoryContext(t *testing.T) {
 	entries, err := fs.ReadDir(builtinFS, "builtin")
-	if err != nil {
-		t.Fatalf("read builtin agents: %v", err)
-	}
+	must.NoErr(t, err, "read builtin agents")
 
 	for _, entry := range entries {
 		if !entry.IsDir() {
@@ -236,9 +232,7 @@ func TestBuiltinPromptsAvoidVolatileDirectoryContext(t *testing.T) {
 	}
 
 	planner, err := getBuiltinAgent("planner")
-	if err != nil {
-		t.Fatalf("getBuiltinAgent(planner): %v", err)
-	}
+	must.NoErr(t, err, "getBuiltinAgent(planner)")
 	if got := strings.Count(planner.SystemPrompt, "{{handover_path}}"); got != 1 {
 		t.Errorf("planner handover path count = %d, want 1", got)
 	}
@@ -278,9 +272,7 @@ func TestBuiltinPromptsUseCapabilityAwareDirectoryGuidance(t *testing.T) {
 	}
 
 	contain, err := getBuiltinAgent("contain")
-	if err != nil {
-		t.Fatalf("getBuiltinAgent(contain): %v", err)
-	}
+	must.NoErr(t, err, "getBuiltinAgent(contain)")
 	for _, want := range []string{"Before creating a bind mount, run `pwd`", "Never reuse an old path"} {
 		if !strings.Contains(contain.SystemPrompt, want) {
 			t.Errorf("contain system prompt missing %q", want)
@@ -290,9 +282,7 @@ func TestBuiltinPromptsUseCapabilityAwareDirectoryGuidance(t *testing.T) {
 
 func TestAgentBuilderDocumentsVolatileDirectoryContext(t *testing.T) {
 	agent, err := getBuiltinAgent("agent-builder")
-	if err != nil {
-		t.Fatalf("getBuiltinAgent(agent-builder): %v", err)
-	}
+	must.NoErr(t, err, "getBuiltinAgent(agent-builder)")
 	for _, want := range []string{"Avoid `{{!cwd}}`, `{{!cwd_name}}`, and `{{!git_branch}}`; they can go stale", "If `shell.allow` is set, include `pwd`"} {
 		if !strings.Contains(agent.SystemPrompt, want) {
 			t.Errorf("agent-builder system prompt missing %q", want)
@@ -302,12 +292,8 @@ func TestAgentBuilderDocumentsVolatileDirectoryContext(t *testing.T) {
 
 func TestWidgetBuilderBuiltinContract(t *testing.T) {
 	agent, err := getBuiltinAgent("widget-builder")
-	if err != nil {
-		t.Fatalf("getBuiltinAgent(widget-builder): %v", err)
-	}
-	if err := agent.Validate(); err != nil {
-		t.Fatalf("Validate(): %v", err)
-	}
+	must.NoErr(t, err, "getBuiltinAgent(widget-builder)")
+	must.NoErr(t, agent.Validate(), "Validate()")
 	if agent.AgentsMd != "false" {
 		t.Errorf("AgentsMd = %q, want false", agent.AgentsMd)
 	}
@@ -361,9 +347,7 @@ func TestWidgetBuilderBuiltinContract(t *testing.T) {
 
 func TestReviewerBuiltinUsesGitHubPRDiffForPRReviews(t *testing.T) {
 	agent, err := getBuiltinAgent("reviewer")
-	if err != nil {
-		t.Fatalf("getBuiltinAgent(reviewer): %v", err)
-	}
+	must.NoErr(t, err, "getBuiltinAgent(reviewer)")
 
 	promptChecks := []string{
 		"GitHub pull request review",
@@ -404,9 +388,7 @@ func TestReviewerBuiltinUsesGitHubPRDiffForPRReviews(t *testing.T) {
 
 func TestDeveloperBuiltinCanGenerateImages(t *testing.T) {
 	agent, err := getBuiltinAgent("developer")
-	if err != nil {
-		t.Fatalf("getBuiltinAgent(developer): %v", err)
-	}
+	must.NoErr(t, err, "getBuiltinAgent(developer)")
 	if !stringSliceContains(agent.Tools.Enabled, "image_generate") {
 		t.Fatalf("developer tools.enabled = %#v, want image_generate", agent.Tools.Enabled)
 	}
@@ -414,9 +396,7 @@ func TestDeveloperBuiltinCanGenerateImages(t *testing.T) {
 
 func TestDeveloperBuiltinCanSpawnDocumentedSubagents(t *testing.T) {
 	agent, err := getBuiltinAgent("developer")
-	if err != nil {
-		t.Fatalf("getBuiltinAgent(developer): %v", err)
-	}
+	must.NoErr(t, err, "getBuiltinAgent(developer)")
 
 	if !stringSliceContains(agent.Tools.Enabled, "spawn_agent") {
 		t.Fatalf("developer tools.enabled = %#v, want spawn_agent", agent.Tools.Enabled)
@@ -463,12 +443,8 @@ func TestDeveloperBuiltinCanSpawnDocumentedSubagents(t *testing.T) {
 
 func TestExtensionBuilderBuiltinContract(t *testing.T) {
 	agent, err := getBuiltinAgent("extension-builder")
-	if err != nil {
-		t.Fatalf("getBuiltinAgent(extension-builder): %v", err)
-	}
-	if err := agent.Validate(); err != nil {
-		t.Fatalf("Validate(): %v", err)
-	}
+	must.NoErr(t, err, "getBuiltinAgent(extension-builder)")
+	must.NoErr(t, agent.Validate(), "Validate()")
 	if agent.AgentsMd != "true" || agent.Skills != "all" || !agent.Search {
 		t.Errorf("want repository instructions, all skills and search; got AgentsMd=%q Skills=%q Search=%v", agent.AgentsMd, agent.Skills, agent.Search)
 	}
@@ -518,9 +494,7 @@ func TestExtensionBuilderBuiltinContract(t *testing.T) {
 
 func TestExtensionBuilderPromptGuidance(t *testing.T) {
 	agent, err := getBuiltinAgent("extension-builder")
-	if err != nil {
-		t.Fatalf("getBuiltinAgent(extension-builder): %v", err)
-	}
+	must.NoErr(t, err, "getBuiltinAgent(extension-builder)")
 
 	// Check key contracts and lessons without pinning entire paragraphs.
 	checks := []struct {
@@ -550,9 +524,7 @@ func TestExtensionBuilderPromptGuidance(t *testing.T) {
 
 func TestCodebaseBuiltinDoesNotForceFastModel(t *testing.T) {
 	agent, err := getBuiltinAgent("codebase")
-	if err != nil {
-		t.Fatalf("getBuiltinAgent(codebase): %v", err)
-	}
+	must.NoErr(t, err, "getBuiltinAgent(codebase)")
 	if agent.Model != "" {
 		t.Errorf("codebase model = %q, want empty so direct @codebase uses the normal active model", agent.Model)
 	}
@@ -572,9 +544,7 @@ func TestExtractBuiltinResourcesContainRecipes(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", tmp)
 
 	dir, err := ExtractBuiltinResources("contain")
-	if err != nil {
-		t.Fatalf("ExtractBuiltinResources: %v", err)
-	}
+	must.NoErr(t, err, "ExtractBuiltinResources")
 
 	for _, rel := range []string{
 		"recipes/postgres/compose.yaml",
@@ -622,9 +592,7 @@ func TestContainBuiltinRecipesUseSafeDefaults(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.recipe, func(t *testing.T) {
 			data, err := builtinFS.ReadFile("builtin/contain/recipes/" + tc.recipe + "/compose.yaml")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			text := string(data)
 			if !strings.Contains(text, tc.wantPortLine) {
 				t.Fatalf("compose.yaml missing loopback port binding %s:\n%s", tc.wantPortLine, text)
@@ -645,9 +613,7 @@ func TestContainBuiltinRecipeSecretsStayOutOfCompose(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.recipe, func(t *testing.T) {
 			compose, err := builtinFS.ReadFile("builtin/contain/recipes/" + tc.recipe + "/compose.yaml")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			composeText := string(compose)
 			if strings.Contains(composeText, "{{"+tc.secretID+"}}") {
 				t.Fatalf("compose.yaml renders secret placeholder %s directly:\n%s", tc.secretID, composeText)
@@ -656,9 +622,7 @@ func TestContainBuiltinRecipeSecretsStayOutOfCompose(t *testing.T) {
 				t.Fatalf("compose.yaml missing env_file: .env:\n%s", composeText)
 			}
 			envData, err := builtinFS.ReadFile("builtin/contain/recipes/" + tc.recipe + "/.env")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if strings.TrimSpace(string(envData)) != tc.envFileLine {
 				t.Fatalf(".env = %q, want %q", strings.TrimSpace(string(envData)), tc.envFileLine)
 			}
@@ -668,9 +632,7 @@ func TestContainBuiltinRecipeSecretsStayOutOfCompose(t *testing.T) {
 
 func TestBuiltinVideoEditorPreservesSourcesAndVerifiesRenders(t *testing.T) {
 	agent, err := getBuiltinAgent("video-editor")
-	if err != nil {
-		t.Fatalf("getBuiltinAgent(video-editor): %v", err)
-	}
+	must.NoErr(t, err, "getBuiltinAgent(video-editor)")
 
 	for _, tool := range []string{"shell", "view_image", "ask_user"} {
 		if !stringSliceContains(agent.Tools.Enabled, tool) {
@@ -712,9 +674,7 @@ func TestBuiltinTimeGroundingIsExplicitOnlyForTimeAwareAgents(t *testing.T) {
 	}
 	for _, name := range builtinAgentNames {
 		agent, err := getBuiltinAgent(name)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if got, want := agent.TimeGroundingEnabled(), timeAware[name]; got != want {
 			t.Errorf("%s TimeGroundingEnabled() = %v, want %v", name, got, want)
 		}
@@ -722,7 +682,7 @@ func TestBuiltinTimeGroundingIsExplicitOnlyForTimeAwareAgents(t *testing.T) {
 }
 
 func TestGetBuiltinAgentNames(t *testing.T) {
-	names := GetBuiltinAgentNames()
+	names := builtinAgentNames
 
 	expected := map[string]bool{
 		"active-review":      true,
@@ -747,7 +707,7 @@ func TestGetBuiltinAgentNames(t *testing.T) {
 	}
 
 	if len(names) != len(expected) {
-		t.Errorf("len(GetBuiltinAgentNames()) = %d, want %d", len(names), len(expected))
+		t.Errorf("len(builtinAgentNames) = %d, want %d", len(names), len(expected))
 	}
 
 	for _, name := range names {

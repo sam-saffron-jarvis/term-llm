@@ -10,6 +10,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNamedGeminiPolicyOverride(t *testing.T) {
@@ -27,9 +28,7 @@ func TestNamedGeminiPolicyOverride(t *testing.T) {
 	bootstrap.RegisterModelLimits(cfg)
 	t.Cleanup(func() { bootstrap.RegisterModelLimits(&config.Config{}) })
 	p, err := llm.NewProviderByNameNoRetry(cfg, provider, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, tc := range []struct {
 		model, effort string
 		allowed       bool

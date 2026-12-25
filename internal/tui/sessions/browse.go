@@ -778,11 +778,6 @@ func formatRelativeTime(t time.Time) string {
 	}
 }
 
-// truncateModel shortens a model name to fit
-func truncateModel(model string, maxLen int) string {
-	return truncateDisplay(model, maxLen, "..")
-}
-
 // truncateDisplay truncates a string to maxWidth display cells and adds suffix.
 // It preserves both UTF-8 boundaries and display-width boundaries.
 func truncateDisplay(s string, maxWidth int, suffix string) string {

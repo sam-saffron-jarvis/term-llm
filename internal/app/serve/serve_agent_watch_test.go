@@ -9,6 +9,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -22,9 +23,7 @@ func TestAgentWatchAllWakesWebForBothTargetsWhileSiblingRuns(t *testing.T) {
 	running := session.AgentRun{ID: "watch-sibling", ParentSessionID: "wake-parent", AgentName: "developer", Status: "running", RunGeneration: 1, OwnerInstanceID: "remote:1:1", UpdatedAt: time.Now()}
 	second := session.AgentRun{ID: "watch-second", ParentSessionID: done.ParentSessionID, RunGeneration: 2, Status: "completed", StopReason: "completed", NotifyWhenDone: true, NotifyOrigin: tools.QueueAgentOriginWeb, UpdatedAt: time.Now()}
 	for _, row := range []session.AgentRun{done, second, running} {
-		if err := store.PutAgentRun(ctx, row); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.PutAgentRun(ctx, row))
 	}
 	now := time.Now().UTC()
 	watch := session.AgentWatch{
@@ -32,9 +31,7 @@ func TestAgentWatchAllWakesWebForBothTargetsWhileSiblingRuns(t *testing.T) {
 		Note: "deploy watch note", State: session.AgentWatchStatePending, OwnerInstanceID: "host:1:1", CreatedAt: now, UpdatedAt: now,
 		Targets: []session.AgentWatchTarget{{ChildSessionID: done.ID, RunGeneration: 1, Position: 0}, {ChildSessionID: second.ID, RunGeneration: 2, Position: 1}},
 	}
-	if err := store.CreateAgentWatch(ctx, watch); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateAgentWatch(ctx, watch))
 	srv.wakeAgentParent("wake-parent")
 	waitForServeCondition(t, 3*time.Second, func() bool {
 		watches, err := store.ListAgentWatches(ctx, "wake-parent")
@@ -57,9 +54,7 @@ func TestAgentWatchAllWakesWebForBothTargetsWhileSiblingRuns(t *testing.T) {
 	}
 	// The unrelated sibling later settles through the normal all-children barrier.
 	running.Status, running.StopReason, running.UpdatedAt = "completed", "completed", time.Now()
-	if err := store.PutAgentRun(ctx, running); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(ctx, running))
 	srv.wakeAgentParent("wake-parent")
 	waitForServeCondition(t, 3*time.Second, func() bool {
 		row, err := store.GetAgentRun(ctx, running.ID)
@@ -81,20 +76,12 @@ func TestPendingWebAgentWakeCoalescesWatchAndEager(t *testing.T) {
 	_ = srv
 	ctx := context.Background()
 	done := session.AgentRun{ID: "coalesce-child", ParentSessionID: "wake-parent", AgentName: "developer", RunGeneration: 1, Status: "completed", StopReason: "completed", NotifyWhenDone: true, NotifyOrigin: tools.QueueAgentOriginWeb, OwnerInstanceID: "finished", UpdatedAt: time.Now()}
-	if err := store.PutAgentRun(ctx, done); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(ctx, done))
 	now := time.Now().UTC()
-	if err := store.CreateAgentWatch(ctx, session.AgentWatch{ID: "coalesce-watch", ParentSessionID: "wake-parent", Mode: session.AgentWatchModeAny, State: session.AgentWatchStatePending, CreatedAt: now, UpdatedAt: now, Targets: []session.AgentWatchTarget{{ChildSessionID: done.ID, RunGeneration: 1}}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateAgentWatch(ctx, session.AgentWatch{ID: "coalesce-watch", ParentSessionID: "wake-parent", Mode: session.AgentWatchModeAny, State: session.AgentWatchStatePending, CreatedAt: now, UpdatedAt: now, Targets: []session.AgentWatchTarget{{ChildSessionID: done.ID, RunGeneration: 1}}}))
 	wake, err := pendingWebAgentWakeResult(ctx, store, "wake-parent")
-	if err != nil || !wake.Barrier || len(wake.Events) != 1 || len(wake.Watches) != 1 || wake.Watches[0].Claim.WatchID != "coalesce-watch" {
+	if err != nil || !wake.Barrier || len(wake.Events) != 1 || wake.Events[0].ID != done.ID || len(wake.Watches) != 1 || wake.Watches[0].Claim.WatchID != "coalesce-watch" {
 		t.Fatalf("web coalesced wake = %+v err=%v", wake, err)
-	}
-	events, barrier, err := pendingWebAgentWake(ctx, store, "wake-parent")
-	if err != nil || !barrier || len(events) != 1 || events[0].ID != done.ID {
-		t.Fatalf("compat wrapper = %+v barrier=%v err=%v", events, barrier, err)
 	}
 }
 

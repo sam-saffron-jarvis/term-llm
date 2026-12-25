@@ -50,12 +50,6 @@ type ChatGPTCredentials struct {
 	AccountID    string `json:"account_id"` // ChatGPT account ID from JWT
 }
 
-// IsExpired returns true if the access token is expired or will expire within 5 minutes
-func (c *ChatGPTCredentials) IsExpired() bool {
-	// 5-minute buffer before actual expiration
-	return time.Now().Unix() > c.ExpiresAt-300
-}
-
 // generateCodeVerifier generates a cryptographically random PKCE code verifier
 func generateCodeVerifier() (string, error) {
 	b := make([]byte, 32)

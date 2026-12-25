@@ -25,27 +25,37 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+// PrepareClaudeNativeEnvironment prepares an environment for the v2 operator
+// login flow. New launches should use PrepareClaudeNativeCommand so they also
+// support shared-worker metadata that requires a credential descriptor.
+func PrepareClaudeNativeEnvironment(ctx context.Context, root, token, stateDir string, env []string) ([]string, error) {
+	bootstrap, err := fetchClaudeBootstrap(ctx, root, token, stateDir)
+	if err != nil {
+		return nil, err
+	}
+	if bootstrap.claudeAccess.placeholder != "" {
+		return nil, errors.New("Claude proxy shared access requires command-aware preparation")
+	}
+	return prepareClaudeNativeEnv(env, bootstrap, token, stateDir)
+}
 
 func claudeNativeTestCIDR(t *testing.T, raw string) *net.IPNet {
 	t.Helper()
 	_, network, err := net.ParseCIDR(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return network
 }
 
 func claudeNativeTestCA(t *testing.T, mutate func(*x509.Certificate)) []byte {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	now := time.Now()
 	cert := &x509.Certificate{
 		SerialNumber: serial, Subject: pkix.Name{CommonName: "term-llm test Claude proxy"},
@@ -62,9 +72,7 @@ func claudeNativeTestCA(t *testing.T, mutate func(*x509.Certificate)) []byte {
 		mutate(cert)
 	}
 	der, err := x509.CreateCertificate(rand.Reader, cert, cert, key.Public(), key)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
 
@@ -193,9 +201,7 @@ func TestPrepareClaudeNativeEnvironmentUsesScopedTunnelAndPrivateState(t *testin
 		"PRESERVED=value",
 	}
 	got, err := PrepareClaudeNativeEnvironment(context.Background(), root, claudeNativeTestToken, stateDir, env)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	values := envEntryMap(got)
 	if _, ok := values["CLAUDE_CODE_OAUTH_TOKEN"]; ok {
 		t.Fatal("launcher must not inject a vendor OAuth token")
@@ -256,9 +262,7 @@ func TestPrepareClaudeNativeEnvironmentUsesScopedTunnelAndPrivateState(t *testin
 		t.Fatalf("CA is not process-local and isolated: %q", caPath)
 	}
 	caInfo, err := os.Stat(caPath)
-	if err != nil {
-		t.Fatalf("CA file stat: %v", err)
-	}
+	must.NoErr(t, err, "CA file stat")
 	if runtime.GOOS != "windows" && caInfo.Mode().Perm() != 0o600 {
 		t.Fatalf("CA file mode = %v", caInfo.Mode().Perm())
 	}
@@ -293,9 +297,7 @@ func TestClaudeNativeStateDirIsPrivateAndHashed(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	root := "https://state.example.test/team/claude-bin"
 	first, err := ClaudeNativeStateDir(root, claudeNativeTestToken)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	second, err := ClaudeNativeStateDir(root, claudeNativeTestToken)
 	if err != nil || first != second {
 		t.Fatalf("state directory is not deterministic: %q %q %v", first, second, err)
@@ -325,19 +327,11 @@ func TestPrepareClaudeNativeEnvironmentReplacesRotatedCAAndKeepsSettings(t *test
 	}))
 	defer server.Close()
 	stateDir := t.TempDir()
-	if err := os.Chmod(stateDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(stateDir, claudeNativeCAFile), firstCA, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(stateDir, claudeNativeSettings), []byte(`{"existing":1,"forceLoginMethod":"claudeai"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chmod(stateDir, 0700))
+	must.NoErr(t, os.WriteFile(filepath.Join(stateDir, claudeNativeCAFile), firstCA, 0o644))
+	must.NoErr(t, os.WriteFile(filepath.Join(stateDir, claudeNativeSettings), []byte(`{"existing":1,"forceLoginMethod":"claudeai"}`), 0o600))
 	got, err := PrepareClaudeNativeEnvironment(context.Background(), server.URL+"/team/claude-bin", claudeNativeTestToken, stateDir, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	caPath := envEntryMap(got)["NODE_EXTRA_CA_CERTS"]
 	data, err := os.ReadFile(caPath)
 	if err != nil || !bytes.Equal(data, secondCA) {
@@ -412,13 +406,9 @@ func TestPrepareClaudeNativeEnvironmentRejectsLinks(t *testing.T) {
 	base := t.TempDir()
 	t.Run("state directory", func(t *testing.T) {
 		target := filepath.Join(base, "real-state")
-		if err := os.Mkdir(target, 0o700); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.Mkdir(target, 0o700))
 		link := filepath.Join(base, "linked-state")
-		if err := os.Symlink(target, link); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.Symlink(target, link))
 		if _, err := PrepareClaudeNativeEnvironment(context.Background(), server.URL+"/team/claude-bin", claudeNativeTestToken, link, nil); err == nil {
 			t.Fatal("symlinked state directory was accepted")
 		}
@@ -426,12 +416,8 @@ func TestPrepareClaudeNativeEnvironmentRejectsLinks(t *testing.T) {
 	t.Run("CA file", func(t *testing.T) {
 		dir := t.TempDir()
 		outside := filepath.Join(base, "outside-ca")
-		if err := os.WriteFile(outside, caPEM, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(outside, filepath.Join(dir, claudeNativeCAFile)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(outside, caPEM, 0o600))
+		must.NoErr(t, os.Symlink(outside, filepath.Join(dir, claudeNativeCAFile)))
 		if _, err := PrepareClaudeNativeEnvironment(context.Background(), server.URL+"/team/claude-bin", claudeNativeTestToken, dir, nil); err == nil {
 			t.Fatal("symlinked CA file was accepted")
 		}
@@ -439,12 +425,8 @@ func TestPrepareClaudeNativeEnvironmentRejectsLinks(t *testing.T) {
 	t.Run("settings file", func(t *testing.T) {
 		dir := t.TempDir()
 		outside := filepath.Join(base, "outside-settings")
-		if err := os.WriteFile(outside, []byte(`{}`), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(outside, filepath.Join(dir, claudeNativeSettings)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(outside, []byte(`{}`), 0o600))
+		must.NoErr(t, os.Symlink(outside, filepath.Join(dir, claudeNativeSettings)))
 		if _, err := PrepareClaudeNativeEnvironment(context.Background(), server.URL+"/team/claude-bin", claudeNativeTestToken, dir, nil); err == nil {
 			t.Fatal("symlinked settings file was accepted")
 		}
@@ -641,9 +623,7 @@ func TestClaudeNativeCARequiresSingleConstrainedPublicCA(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := claudeNativePolicy.validateCA(string(tt.pem))
 			if tt.ok {
-				if err != nil {
-					t.Fatalf("valid CA rejected: %v", err)
-				}
+				must.NoErr(t, err, "valid CA rejected")
 				block, rest := pem.Decode(got)
 				if block == nil || block.Type != "CERTIFICATE" || len(bytes.TrimSpace(rest)) != 0 {
 					t.Fatalf("canonical CA is not one certificate: %q", got)
@@ -668,13 +648,9 @@ func claudeNativeNotSelfSignedCA(t *testing.T, valid []byte) []byte {
 	t.Helper()
 	block, _ := pem.Decode(valid)
 	template, err := x509.ParseCertificate(block.Bytes)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	parentKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	now := time.Now()
 	parentTemplate := &x509.Certificate{
 		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "other test CA"},
@@ -683,17 +659,11 @@ func claudeNativeNotSelfSignedCA(t *testing.T, valid []byte) []byte {
 		KeyUsage: x509.KeyUsageCertSign,
 	}
 	parentDER, err := x509.CreateCertificate(rand.Reader, parentTemplate, parentTemplate, parentKey.Public(), parentKey)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	parent, err := x509.ParseCertificate(parentDER)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	der, err := x509.CreateCertificate(rand.Reader, template, parent, template.PublicKey, parentKey)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
 
@@ -718,12 +688,8 @@ func TestPrepareClaudeNativeEnvironmentRefusesConflictingOrMalformedLoginSetting
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			if err := os.Chmod(dir, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, claudeNativeSettings), []byte(body), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.Chmod(dir, 0o700))
+			must.NoErr(t, os.WriteFile(filepath.Join(dir, claudeNativeSettings), []byte(body), 0o600))
 			if _, err := PrepareClaudeNativeEnvironment(context.Background(), root, claudeNativeTestToken, dir, nil); err == nil {
 				t.Fatal("unsafe settings file was overwritten")
 			}
@@ -741,20 +707,12 @@ func TestPrepareClaudeNativeEnvironmentMergesLoginSettingWithoutLosingOtherSetti
 	}))
 	defer server.Close()
 	dir := t.TempDir()
-	if err := os.Chmod(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chmod(dir, 0o700))
 	path := filepath.Join(dir, claudeNativeSettings)
-	if err := os.WriteFile(path, []byte(`{"model":"sonnet","permissions":{"allow":["Bash"]}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := PrepareClaudeNativeEnvironment(context.Background(), server.URL+"/team/claude-bin", claudeNativeTestToken, dir, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(`{"model":"sonnet","permissions":{"allow":["Bash"]}}`), 0o644))
+	must.NoErr(t, must.ErrOf(PrepareClaudeNativeEnvironment(context.Background(), server.URL+"/team/claude-bin", claudeNativeTestToken, dir, nil)))
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !bytes.Contains(data, []byte(`"model": "sonnet"`)) || !bytes.Contains(data, []byte(`"permissions"`)) || !bytes.Contains(data, []byte(`"forceLoginMethod": "claudeai"`)) {
 		t.Fatalf("merged settings = %q", data)
 	}

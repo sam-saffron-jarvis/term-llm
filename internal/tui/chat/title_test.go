@@ -14,7 +14,22 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/sessiontitle"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+// NewTerminalTitleEnvironment builds a deterministic environment snapshot for
+// tests or callers that already captured environment variables.
+func NewTerminalTitleEnvironment(values map[string]string) TerminalTitleEnvironment {
+	clone := make(map[string]string, len(values))
+	for key, value := range values {
+		key = strings.TrimSpace(key)
+		if key == "" {
+			continue
+		}
+		clone[key] = value
+	}
+	return TerminalTitleEnvironment{values: clone}
+}
 
 func TestBuildTitle(t *testing.T) {
 	tests := []struct {
@@ -131,9 +146,7 @@ func TestTerminalTitleFormat(t *testing.T) {
 }
 
 func TestTerminalTitleFormatValidation(t *testing.T) {
-	if err := ValidateTerminalTitleFormat("{{agent}} · {{env.DOCKER_CONTAINER_NAME}} · {{title}}"); err != nil {
-		t.Fatalf("valid title format returned error: %v", err)
-	}
+	must.NoErr(t, ValidateTerminalTitleFormat("{{agent}} · {{env.DOCKER_CONTAINER_NAME}} · {{title}}"), "valid title format returned error")
 	if err := ValidateTerminalTitleFormat("{{unknown_placeholder}}"); err == nil {
 		t.Fatal("expected unknown title format placeholder to fail validation")
 	}
@@ -229,14 +242,6 @@ func TestTerminalTitleManagerDoesNotOwnLifecycleProgress(t *testing.T) {
 	}
 }
 
-func TestTmuxPassthroughSequenceEscapesAllEscapes(t *testing.T) {
-	got := tmuxPassthroughSequence("\x1b]9;4;3\x07\x1b\\")
-	want := "\x1bPtmux;\x1b\x1b]9;4;3\x07\x1b\x1b\\\x1b\\"
-	if got != want {
-		t.Fatalf("tmux passthrough = %q, want %q", got, want)
-	}
-}
-
 func TestTmuxRestoreRestoresManualWindowNameAndAutomaticRename(t *testing.T) {
 	callsPath, restoreExec := withFakeTmuxCommandLog(t)
 	defer restoreExec()
@@ -250,9 +255,7 @@ func TestTmuxRestoreRestoresManualWindowNameAndAutomaticRename(t *testing.T) {
 	provider.Restore()
 
 	data, err := os.ReadFile(callsPath)
-	if err != nil {
-		t.Fatalf("read tmux calls: %v", err)
-	}
+	must.NoErr(t, err, "read tmux calls")
 	got := string(data)
 	if !strings.Contains(got, "tmux rename-window -t @7 -- manual window\n") {
 		t.Fatalf("restore did not restore original manual name, calls:\n%s", got)
@@ -275,9 +278,7 @@ func TestTmuxRestoreAutomaticRenameOnDoesNotForceOldName(t *testing.T) {
 	provider.Restore()
 
 	data, err := os.ReadFile(callsPath)
-	if err != nil {
-		t.Fatalf("read tmux calls: %v", err)
-	}
+	must.NoErr(t, err, "read tmux calls")
 	got := string(data)
 	if strings.Contains(got, "rename-window") {
 		t.Fatalf("restore should not force stale automatic window name, calls:\n%s", got)

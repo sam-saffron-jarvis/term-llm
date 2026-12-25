@@ -52,9 +52,6 @@ type serveServerConfig struct {
 	hubNodeName string
 }
 
-// uiRoute returns the base-path with trailing slash, e.g. "/ui/" or "/chat/".
-func (c serveServerConfig) uiRoute() string { return c.basePath + "/" }
-
 // imagesRoute returns the images sub-route, e.g. "/ui/images/" or "/chat/images/".
 func (c serveServerConfig) imagesRoute() string { return c.basePath + "/images/" }
 

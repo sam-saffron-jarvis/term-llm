@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestDelegationPolicyDefaults(t *testing.T) {
@@ -28,9 +30,7 @@ func TestDelegationPolicyAcceptRequiresWorkdir(t *testing.T) {
 		t.Fatalf("accept_from without workdir must still deny")
 	}
 	n.Delegation.Workdir = "/work"
-	if err := n.AcceptsDelegationFrom("beta"); err != nil {
-		t.Fatalf("workdir + accept_from * should accept: %v", err)
-	}
+	must.NoErr(t, n.AcceptsDelegationFrom("beta"), "workdir + accept_from * should accept")
 }
 
 func TestDelegationPolicyMatching(t *testing.T) {
@@ -46,17 +46,13 @@ func TestDelegationPolicyMatching(t *testing.T) {
 	if n.CanDelegateTo("gamma") {
 		t.Fatalf("node not in to list should be denied")
 	}
-	if err := n.AcceptsDelegationFrom("gamma"); err != nil {
-		t.Fatalf("explicit accept_from entry should accept: %v", err)
-	}
+	must.NoErr(t, n.AcceptsDelegationFrom("gamma"), "explicit accept_from entry should accept")
 	if err := n.AcceptsDelegationFrom("beta"); err == nil {
 		t.Fatalf("origin not in accept_from should be denied")
 	}
 	// Workdir set with empty accept_from defaults to accepting any node.
 	open := Node{ID: "alpha", Delegation: &DelegationPolicy{Enabled: true, Workdir: "/work"}}
-	if err := open.AcceptsDelegationFrom("anyone"); err != nil {
-		t.Fatalf("workdir without accept_from should default to *: %v", err)
-	}
+	must.NoErr(t, open.AcceptsDelegationFrom("anyone"), "workdir without accept_from should default to *")
 }
 
 func TestDelegationStatusTerminal(t *testing.T) {
@@ -89,15 +85,11 @@ func TestDelegationStoreCRUD(t *testing.T) {
 	s := NewDelegationStore(filepath.Join(t.TempDir(), "ledger", "delegations.json"))
 	now := time.Now().UTC()
 
-	if err := s.Add(newTestDelegation("dlg_1", "a", "b", DelegationStatusRunning, now)); err != nil {
-		t.Fatalf("Add: %v", err)
-	}
+	must.NoErr(t, s.Add(newTestDelegation("dlg_1", "a", "b", DelegationStatusRunning, now)), "Add")
 	if err := s.Add(newTestDelegation("dlg_1", "a", "b", DelegationStatusRunning, now)); err == nil {
 		t.Fatalf("duplicate Add should fail")
 	}
-	if err := s.Add(newTestDelegation("dlg_2", "a", "c", DelegationStatusRunning, now.Add(time.Second))); err != nil {
-		t.Fatalf("Add second: %v", err)
-	}
+	must.NoErr(t, s.Add(newTestDelegation("dlg_2", "a", "c", DelegationStatusRunning, now.Add(time.Second))), "Add second")
 
 	d, ok, err := s.Get("dlg_1")
 	if err != nil || !ok {
@@ -111,9 +103,7 @@ func TestDelegationStoreCRUD(t *testing.T) {
 		rec.Status = DelegationStatusSucceeded
 		rec.Response = "done"
 	})
-	if err != nil {
-		t.Fatalf("Update: %v", err)
-	}
+	must.NoErr(t, err, "Update")
 	if updated.Status != DelegationStatusSucceeded || updated.Response != "done" {
 		t.Fatalf("updated = %+v", updated)
 	}
@@ -122,26 +112,20 @@ func TestDelegationStoreCRUD(t *testing.T) {
 	}
 
 	list, err := s.List()
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
+	must.NoErr(t, err, "List")
 	if len(list) != 2 || list[0].ID != "dlg_2" {
 		t.Fatalf("List should be newest first, got %+v", list)
 	}
 
 	total, byOrigin, byTarget, err := s.ActiveCounts()
-	if err != nil {
-		t.Fatalf("ActiveCounts: %v", err)
-	}
+	must.NoErr(t, err, "ActiveCounts")
 	if total != 1 || byOrigin["a"] != 1 || byTarget["c"] != 1 {
 		t.Fatalf("ActiveCounts = %d %v %v", total, byOrigin, byTarget)
 	}
 
 	if runtime.GOOS != "windows" {
 		info, err := os.Stat(s.Path())
-		if err != nil {
-			t.Fatalf("stat ledger: %v", err)
-		}
+		must.NoErr(t, err, "stat ledger")
 		if perm := info.Mode().Perm(); perm != 0o600 {
 			t.Fatalf("ledger permissions = %o, want 600", perm)
 		}
@@ -154,22 +138,14 @@ func TestDelegationStoreAtomicWriteFailureLeavesExistingLedgerUntouched(t *testi
 	}
 
 	dir := filepath.Join(t.TempDir(), "ledger")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatalf("mkdir ledger dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o700), "mkdir ledger dir")
 	s := NewDelegationStore(filepath.Join(dir, "delegations.json"))
 	now := time.Now().UTC()
-	if err := s.Add(newTestDelegation("dlg_1", "a", "b", DelegationStatusRunning, now)); err != nil {
-		t.Fatalf("seed ledger: %v", err)
-	}
+	must.NoErr(t, s.Add(newTestDelegation("dlg_1", "a", "b", DelegationStatusRunning, now)), "seed ledger")
 	original, err := os.ReadFile(s.Path())
-	if err != nil {
-		t.Fatalf("read seeded ledger: %v", err)
-	}
+	must.NoErr(t, err, "read seeded ledger")
 
-	if err := os.Chmod(dir, 0o500); err != nil {
-		t.Fatalf("chmod ledger dir: %v", err)
-	}
+	must.NoErr(t, os.Chmod(dir, 0o500), "chmod ledger dir")
 	defer os.Chmod(dir, 0o700)
 
 	_, err = s.Update("dlg_1", func(rec *Delegation) {
@@ -184,17 +160,13 @@ func TestDelegationStoreAtomicWriteFailureLeavesExistingLedgerUntouched(t *testi
 	}
 
 	current, readErr := os.ReadFile(s.Path())
-	if readErr != nil {
-		t.Fatalf("read ledger after failed update: %v", readErr)
-	}
+	must.NoErr(t, readErr, "read ledger after failed update")
 	if string(current) != string(original) {
 		t.Fatalf("ledger was modified after failed atomic write:\n got: %q\nwant: %q", string(current), string(original))
 	}
 
 	got, ok, err := s.Get("dlg_1")
-	if err != nil {
-		t.Fatalf("Get after failed update: %v", err)
-	}
+	must.NoErr(t, err, "Get after failed update")
 	if !ok {
 		t.Fatalf("delegation missing after failed update")
 	}
@@ -203,9 +175,7 @@ func TestDelegationStoreAtomicWriteFailureLeavesExistingLedgerUntouched(t *testi
 	}
 
 	leftovers, err := filepath.Glob(filepath.Join(dir, ".delegations.json.*.tmp"))
-	if err != nil {
-		t.Fatalf("glob temp files: %v", err)
-	}
+	must.NoErr(t, err, "glob temp files")
 	if len(leftovers) != 0 {
 		t.Fatalf("unexpected temp files left behind: %v", leftovers)
 	}
@@ -219,18 +189,12 @@ func TestDelegationStorePrune(t *testing.T) {
 	old := now.Add(-delegationRetention - time.Hour)
 	stale := newTestDelegation("dlg_old", "a", "b", DelegationStatusSucceeded, old)
 	stale.UpdatedAt = old
-	if err := s.Add(stale); err != nil {
-		t.Fatalf("Add stale: %v", err)
-	}
+	must.NoErr(t, s.Add(stale), "Add stale")
 	oldActive := newTestDelegation("dlg_old_active", "a", "b", DelegationStatusRunning, old)
 	oldActive.UpdatedAt = old
-	if err := s.Add(oldActive); err != nil {
-		t.Fatalf("Add old active: %v", err)
-	}
+	must.NoErr(t, s.Add(oldActive), "Add old active")
 	// Adding a fresh record triggers a prune pass on write.
-	if err := s.Add(newTestDelegation("dlg_new", "a", "b", DelegationStatusRunning, now)); err != nil {
-		t.Fatalf("Add fresh: %v", err)
-	}
+	must.NoErr(t, s.Add(newTestDelegation("dlg_new", "a", "b", DelegationStatusRunning, now)), "Add fresh")
 
 	if _, ok, _ := s.Get("dlg_old"); ok {
 		t.Fatalf("terminal record past retention should be pruned")
@@ -249,9 +213,7 @@ func TestDelegationStorePromptTruncation(t *testing.T) {
 	for len(d.Prompt) <= delegationPromptLimit {
 		d.Prompt += "0123456789abcdef"
 	}
-	if err := s.Add(d); err != nil {
-		t.Fatalf("Add: %v", err)
-	}
+	must.NoErr(t, s.Add(d), "Add")
 	got, _, _ := s.Get("dlg_big")
 	if len(got.Prompt) > delegationPromptLimit+len("… [truncated]") {
 		t.Fatalf("prompt not truncated: %d bytes", len(got.Prompt))
@@ -260,9 +222,7 @@ func TestDelegationStorePromptTruncation(t *testing.T) {
 
 func TestNewDelegationID(t *testing.T) {
 	a, err := NewDelegationID()
-	if err != nil {
-		t.Fatalf("NewDelegationID: %v", err)
-	}
+	must.NoErr(t, err, "NewDelegationID")
 	b, _ := NewDelegationID()
 	if a == b || len(a) != len("dlg_")+16 {
 		t.Fatalf("ids should be unique 16-hex: %q %q", a, b)

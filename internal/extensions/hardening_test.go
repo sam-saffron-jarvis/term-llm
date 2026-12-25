@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestOfficialRequiresCommitOnDefaultBranch(t *testing.T) {
@@ -32,9 +34,7 @@ func TestOfficialRequiresCommitOnDefaultBranch(t *testing.T) {
 			in, f := newTestInstaller(t)
 			f.forked = map[string]bool{commitA: tc.forked}
 			plan, err := in.PlanInstall(ctx, tc.source, "")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if plan.Official != tc.official || !strings.Contains(plan.OfficialUnverified, tc.unverified) || (tc.unverified == "" && plan.OfficialUnverified != "") {
 				t.Fatalf("Official = %v, OfficialUnverified = %q", plan.Official, plan.OfficialUnverified)
 			}
@@ -83,23 +83,15 @@ func TestGitHubFetcherOnDefaultBranch(t *testing.T) {
 func installGlow(t *testing.T, in *Installer) {
 	t.Helper()
 	plan, err := in.PlanInstall(context.Background(), "someone/glow", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := in.Apply(plan); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, in.Apply(plan))
 }
 
 func writeExtFile(t *testing.T, in *Installer, name, body string) {
 	t.Helper()
 	p := filepath.Join(in.Dir, "glow", name)
-	if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p, []byte(body), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(p), 0755))
+	must.NoErr(t, os.WriteFile(p, []byte(body), 0644))
 }
 
 func TestUpdateReportsLocalEdits(t *testing.T) {
@@ -120,9 +112,7 @@ func TestUpdateReportsLocalEdits(t *testing.T) {
 	writeExtFile(t, in, "style.css", "b{}")        // already matches the update
 	writeExtFile(t, in, "build/out.bin", "binary") // not an extension file
 	update, err := in.PlanUpdate(ctx, "glow", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if want := []string{"notes.md", "old.css"}; !reflect.DeepEqual(update.Changes.Edited, want) || update.Changes.EditedUnknown {
 		t.Fatalf("Edited = %v (unknown %v), want %v", update.Changes.Edited, update.Changes.EditedUnknown, want)
 	}
@@ -138,14 +128,10 @@ func TestUpdateDetectsEditsUnderLegacyRecords(t *testing.T) {
 	// Records written before per-file hashes carry only the content hash.
 	lockPath := filepath.Join(in.Dir, LockFile)
 	var doc map[string]any
-	if err := json.Unmarshal([]byte(readFile(t, lockPath)), &doc); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(readFile(t, lockPath)), &doc))
 	delete(doc["extensions"].(map[string]any)["glow"].(map[string]any), "files")
 	data, _ := json.Marshal(doc)
-	if err := os.WriteFile(lockPath, data, 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(lockPath, data, 0644))
 	f.head = commitB
 	if plan, err := in.PlanUpdate(ctx, "glow", ""); err != nil || plan.OverwritesLocalEdits() {
 		t.Fatalf("unedited legacy update = %+v, %v", plan.Changes, err)
@@ -161,9 +147,7 @@ func TestUpdateDetectsEditsUnderLegacyRecords(t *testing.T) {
 func snapshotDir(t *testing.T, dir string) string {
 	t.Helper()
 	dst := filepath.Join(t.TempDir(), "crashed")
-	if err := os.CopyFS(dst, os.DirFS(dir)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.CopyFS(dst, os.DirFS(dir)))
 	return dst
 }
 
@@ -184,9 +168,7 @@ func TestRecoveryAfterCrash(t *testing.T) {
 			installGlow(t, in)
 			f.head = commitB
 			update, err := in.PlanUpdate(ctx, "glow", "")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var crashed string
 			saved := lockWriter
 			t.Cleanup(func() { lockWriter = saved })
@@ -206,12 +188,8 @@ func TestRecoveryAfterCrash(t *testing.T) {
 			}
 
 			after := &Installer{Dir: crashed, Fetcher: f, Now: in.Now}
-			if _, err := os.Stat(filepath.Join(crashed, journalFile)); err != nil {
-				t.Fatalf("crash left no journal: %v", err)
-			}
-			if err := after.recoverInterrupted(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(os.Stat(filepath.Join(crashed, journalFile))), "crash left no journal")
+			must.NoErr(t, after.recoverInterrupted())
 			if got := readFile(t, filepath.Join(crashed, "glow", "style.css")); got != tc.want {
 				t.Fatalf("style.css = %q, want %q", got, tc.want)
 			}
@@ -244,17 +222,11 @@ func TestRecoverySweepsOnlyItsOwnLeftovers(t *testing.T) {
 	// directory when interrupted, so unjournaled ones are kept.
 	theirs := []string{".staging-backup", ".discard-glow-fedcba9876543210"}
 	for _, dir := range append(append([]string{}, ours...), theirs...) {
-		if err := os.MkdirAll(filepath.Join(in.Dir, dir, "x"), 0755); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(filepath.Join(in.Dir, dir, "x"), 0755))
 	}
 	tmp := ".extensions.lock.json-0123456789abcdef.tmp"
-	if err := os.WriteFile(filepath.Join(in.Dir, tmp), []byte("{"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := in.PlanUpdate(context.Background(), "glow", ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(in.Dir, tmp), []byte("{"), 0644))
+	must.NoErr(t, must.ErrOf(in.PlanUpdate(context.Background(), "glow", "")))
 	for _, name := range append(ours, tmp) {
 		if _, err := os.Stat(filepath.Join(in.Dir, name)); !os.IsNotExist(err) {
 			t.Fatalf("%s survived: %v", name, err)
@@ -277,9 +249,7 @@ func TestRecoveryRejectsJournalNamingOtherPaths(t *testing.T) {
 		{ID: "../x"},
 	} {
 		data, _ := json.Marshal(j)
-		if err := os.WriteFile(filepath.Join(in.Dir, journalFile), data, 0644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(in.Dir, journalFile), data, 0644))
 		if err := in.recoverInterrupted(); err == nil || !strings.Contains(err.Error(), "not a valid change record") {
 			t.Fatalf("journal %+v: err = %v", j, err)
 		}
@@ -317,13 +287,9 @@ func runUntilCrash(t *testing.T, dir string, n int, op func()) (snapshot string)
 func checkConsistent(t *testing.T, dir, id string) {
 	t.Helper()
 	lock, err := ReadLock(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	root, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer root.Close()
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
@@ -334,9 +300,7 @@ func checkConsistent(t *testing.T, dir, id string) {
 	matches := func(where string, want *Installed) {
 		t.Helper()
 		installed, _, err := readInstalled(root, where)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if want == nil {
 			if len(installed) != 0 {
 				t.Fatalf("%s holds files the lock does not record", where)
@@ -365,12 +329,8 @@ func TestEveryCrashPointRecovers(t *testing.T) {
 		installGlow(t, in)
 		f.head = commitB
 		plan, err := in.PlanUpdate(ctx, "glow", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := in.Apply(plan); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
+		must.NoErr(t, in.Apply(plan))
 		return in, f
 	}
 	for _, tc := range []struct {
@@ -380,18 +340,14 @@ func TestEveryCrashPointRecovers(t *testing.T) {
 		{"install", func(t *testing.T) (*Installer, func()) {
 			in, _ := newTestInstaller(t)
 			plan, err := in.PlanInstall(ctx, "someone/glow", "")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			return in, func() { _ = in.Apply(plan) }
 		}},
 		{"update", func(t *testing.T) (*Installer, func()) {
 			in, f := updated(t)
 			f.head = commitA
 			plan, err := in.PlanUpdate(ctx, "glow", "")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			return in, func() { _ = in.Apply(plan) }
 		}},
 		{"rollback", func(t *testing.T) (*Installer, func()) {
@@ -473,14 +429,10 @@ func TestUpdateRefusesFilesChangedAfterPlanning(t *testing.T) {
 func TestUpdateReportsLocalDeletions(t *testing.T) {
 	in, f := newTestInstaller(t)
 	installGlow(t, in)
-	if err := os.Remove(filepath.Join(in.Dir, "glow", "style.css")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(filepath.Join(in.Dir, "glow", "style.css")))
 	f.head = commitB
 	plan, err := in.PlanUpdate(context.Background(), "glow", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !reflect.DeepEqual(plan.Changes.Edited, []string{"style.css"}) {
 		t.Fatalf("Edited = %v", plan.Changes.Edited)
 	}
@@ -491,13 +443,9 @@ func TestChangesWaitForTheDirectoryLock(t *testing.T) {
 	installGlow(t, in)
 	f.head = commitB
 	update, err := in.PlanUpdate(context.Background(), "glow", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	unlock, err := LockDir(in.Dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	done := make(chan error, 1)
 	go func() { done <- in.Apply(update) }()
 	select {
@@ -505,12 +453,8 @@ func TestChangesWaitForTheDirectoryLock(t *testing.T) {
 		t.Fatalf("Apply finished while another process held the lock: %v", err)
 	case <-time.After(50 * time.Millisecond):
 	}
-	if err := unlock(); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, unlock())
+	must.NoErr(t, <-done)
 }
 
 func TestUndoStopsWhenBothCopiesExist(t *testing.T) {
@@ -519,24 +463,16 @@ func TestUndoStopsWhenBothCopiesExist(t *testing.T) {
 	installGlow(t, in)
 	f.head = commitB
 	update, err := in.PlanUpdate(ctx, "glow", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Crash once the installed copy is moved aside.
 	crashedDir := runUntilCrash(t, in.Dir, 2, func() { _ = in.Apply(update) })
 	if crashedDir == "" {
 		t.Fatal("Apply finished before the crash point")
 	}
-	if _, err := os.Stat(filepath.Join(crashedDir, previousDir, "glow")); err != nil {
-		t.Fatalf("crash point did not move glow aside: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(filepath.Join(crashedDir, previousDir, "glow"))), "crash point did not move glow aside")
 	// Something recreates the extension before recovery runs.
-	if err := os.MkdirAll(filepath.Join(crashedDir, "glow"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(crashedDir, "glow", "new.css"), []byte("x"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(crashedDir, "glow"), 0755))
+	must.NoErr(t, os.WriteFile(filepath.Join(crashedDir, "glow", "new.css"), []byte("x"), 0644))
 	after := &Installer{Dir: crashedDir}
 	if err := after.recoverInterrupted(); err == nil || !strings.Contains(err.Error(), "both") {
 		t.Fatalf("recovery err = %v", err)
@@ -553,12 +489,8 @@ func TestReadersFallBackWhenTheLockCannotBeTaken(t *testing.T) {
 		t.Skip("root ignores directory permissions")
 	}
 	dir := filepath.Join(t.TempDir(), "extensions")
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(dir, 0555); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0755))
+	must.NoErr(t, os.Chmod(dir, 0555))
 	t.Cleanup(func() { _ = os.Chmod(dir, 0755) })
 	ran := false
 	if err := WithDirLock(dir, func() error { ran = true; return nil }); err != nil || !ran {

@@ -15,14 +15,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func commandTestPublisher(t *testing.T, mode string, timeout time.Duration) *CommandPublisher {
 	t.Helper()
 	publisher, err := NewCommandPublisher([]string{os.Args[0], "-test.run=^TestCommandHelperProcess$", "--", "prefix argument"}, timeout)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	configureCommandTestHelper(t, mode)
 	return publisher
 }
@@ -143,9 +143,7 @@ func TestCommandPublisherCreatesPrivateBundleAndAlwaysCleansIt(t *testing.T) {
 	t.Setenv("TERM_LLM_SHARE_HELPER_CAPTURE", capture)
 	publisher := commandTestPublisher(t, "bundle", time.Second)
 	result, err := publisher.Create(context.Background(), commandTestRequest())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !result.Ready || result.Provider != "test-helper" || result.Visibility != VisibilityPrivate {
 		t.Fatalf("result=%+v", result)
 	}
@@ -159,12 +157,8 @@ func TestCommandPublisherCreatesPrivateBundleAndAlwaysCleansIt(t *testing.T) {
 		Prefix     string            `json:"prefix"`
 	}
 	data, err := os.ReadFile(capture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(data, &got); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, json.Unmarshal(data, &got))
 	if got.DirMode != 0o700 || got.FileModes["index.html"] != 0o600 || got.FileModes["session.md"] != 0o600 {
 		t.Fatalf("permissions=%#o files=%#v", got.DirMode, got.FileModes)
 	}
@@ -184,35 +178,25 @@ func TestCommandPublisherResolvesRelativePATHExecutableBeforeBundleCWD(t *testin
 		t.Skip("relative executable symlink test is Unix-specific")
 	}
 	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	binDir := t.TempDir()
 	helper := filepath.Join(binDir, "term-llm-relative-share-helper")
 	if err := os.Symlink(os.Args[0], helper); err != nil {
 		t.Skipf("cannot create helper symlink: %v", err)
 	}
 	relativeBin, err := filepath.Rel(cwd, binDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Setenv("PATH", relativeBin)
 	configureCommandTestHelper(t, "valid")
 	publisher, err := NewCommandPublisher([]string{filepath.Base(helper), "-test.run=^TestCommandHelperProcess$", "--", "prefix argument"}, time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !filepath.IsAbs(publisher.argv[0]) {
 		t.Fatalf("resolved argv[0] = %q, want absolute", publisher.argv[0])
 	}
 	created, err := publisher.Create(context.Background(), commandTestRequest())
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	updated, err := publisher.Update(context.Background(), created.ID, commandTestRequest())
-	if err != nil {
-		t.Fatalf("Update: %v", err)
-	}
+	must.NoErr(t, err, "Update")
 	if created.ID != "opaque-1" || updated.ID != created.ID {
 		t.Fatalf("create/update results = %+v / %+v", created, updated)
 	}
@@ -242,9 +226,7 @@ func TestCommandPublisherRemovesBundleAfterProviderFailure(t *testing.T) {
 		CWD string `json:"cwd"`
 	}
 	data, readErr := os.ReadFile(capture)
-	if readErr != nil {
-		t.Fatal(readErr)
-	}
+	must.NoErr(t, readErr)
 	if json.Unmarshal(data, &got) != nil || got.CWD == "" {
 		t.Fatalf("capture=%s", data)
 	}
@@ -255,9 +237,7 @@ func TestCommandPublisherRemovesBundleAfterProviderFailure(t *testing.T) {
 
 func TestValidateResultURLAndIDRules(t *testing.T) {
 	valid := Result{ID: "opaque-123", URL: "https://example.test/share", SourceURL: "http://127.0.0.1:8080/source", Visibility: VisibilityPrivate}
-	if err := ValidateResult(valid); err != nil {
-		t.Fatalf("valid result rejected: %v", err)
-	}
+	must.NoErr(t, ValidateResult(valid), "valid result rejected")
 	for _, test := range []struct {
 		name string
 		edit func(*Result)

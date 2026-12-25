@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type responseRecoveryEventFixture struct {
@@ -268,9 +270,7 @@ func TestResponseRunEventFoldStructurallyEqualsRecoveryProjection(t *testing.T) 
 			run.mu.Unlock()
 
 			folded, err := foldResponseEventStream(events)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			got := normalizeResponseRecovery(recovery)
 			foldedJSON, _ := json.Marshal(folded)
 			gotJSON, _ := json.Marshal(got)

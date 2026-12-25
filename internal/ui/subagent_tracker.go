@@ -535,15 +535,6 @@ func (p *SubagentProgress) Render(expanded bool, maxPreviewLines int) string {
 	return b.String()
 }
 
-// RenderSubagentProgress renders progress for a single subagent.
-// This is used when displaying inline beneath a spawn_agent tool indicator.
-func RenderSubagentProgress(p *SubagentProgress, expanded bool) string {
-	if p == nil {
-		return ""
-	}
-	return p.Render(expanded, defaultSubagentTextPreviewLines)
-}
-
 // HandleUsageEvent retains full per-request usage, including cache counters.
 func (t *SubagentTracker) HandleUsageEvent(callID string, event tools.SubagentEvent) {
 	t.mu.Lock()

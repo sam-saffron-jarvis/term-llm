@@ -21,6 +21,8 @@ import (
 	"github.com/term-llm/term-llm/internal/pairing"
 	"github.com/term-llm/term-llm/internal/peer"
 	"github.com/term-llm/term-llm/internal/peerbroker"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestRuntimeOffAndUnavailableMakeNoOutboundCalls(t *testing.T) {
@@ -32,15 +34,9 @@ func TestRuntimeOffAndUnavailableMakeNoOutboundCalls(t *testing.T) {
 	defer broker.Close()
 	for _, authenticated := range []bool{true, false} {
 		runtime, err := New(Options{DataDir: t.TempDir(), Target: "agent", StoreInstanceID: "store", Authenticated: authenticated, BrokerURL: broker.URL, Handler: http.NotFoundHandler()})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := runtime.Start(); err != nil {
-			t.Fatal(err)
-		}
-		if err := runtime.Close(); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
+		must.NoErr(t, runtime.Start())
+		must.NoErr(t, runtime.Close())
 	}
 	if got := calls.Load(); got != 0 {
 		t.Fatalf("off/unavailable runtime made %d outbound calls", got)
@@ -76,9 +72,7 @@ func TestServeHostOffersHostedDefaultBrokerWithoutConnecting(t *testing.T) {
 	t.Setenv(BrokerURLEnv, "")
 	t.Setenv(AdmissionEnv, "")
 	host, err := NewServeHost(true, context.Background(), nil, "agent", "/", true, "title", "manual", &config.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer host.Close()
 	var logs atomic.Int64
 	host.StartAndLog(func(string, ...any) { logs.Add(1) })
@@ -100,9 +94,7 @@ func TestServeHostOffersHostedDefaultBrokerWithoutConnecting(t *testing.T) {
 func TestRuntimeWithoutBrokerIsUnavailable(t *testing.T) {
 	t.Setenv(BrokerURLEnv, "")
 	runtime, err := New(Options{DataDir: t.TempDir(), Target: "agent", StoreInstanceID: "store", Authenticated: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runtime.Close()
 	status := runtime.Status()
 	if status.State != StateUnavailable || status.Reason != msgNoService {
@@ -132,9 +124,7 @@ func TestBrokerOutageIsReportedAsConnectionErrorWithoutFallback(t *testing.T) {
 			}))
 			defer broker.Close()
 			runtime, err := New(Options{DataDir: t.TempDir(), Target: "outage", StoreInstanceID: "store", Authenticated: true, BrokerURL: broker.URL, Handler: http.NotFoundHandler()})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer runtime.Close()
 			if err := runtime.Enable(t.Context()); err == nil {
 				t.Fatal("Connect succeeded while the rendezvous was down")
@@ -155,9 +145,7 @@ func TestBrokerOutageIsReportedAsConnectionErrorWithoutFallback(t *testing.T) {
 			if brokerURL != broker.URL || calls.Load() == 0 {
 				t.Fatalf("runtime switched broker or never tried it: %q after %d calls", brokerURL, calls.Load())
 			}
-			if err := runtime.Stop(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, runtime.Stop())
 			if status := runtime.Status(); status.State != StateOff || status.Enabled {
 				t.Fatalf("Stop sharing after outage = %+v", status)
 			}
@@ -167,9 +155,7 @@ func TestBrokerOutageIsReportedAsConnectionErrorWithoutFallback(t *testing.T) {
 
 func TestConfiguredBrokerICEPolicyRejectionMakesRuntimeUnavailableWithoutRetry(t *testing.T) {
 	brokerHandler, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer brokerHandler.Close()
 	var calls atomic.Int64
 	broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
@@ -187,9 +173,7 @@ func TestConfiguredBrokerICEPolicyRejectionMakesRuntimeUnavailableWithoutRetry(t
 		DataDir: t.TempDir(), Target: "default-policy", StoreInstanceID: "default-policy-store", BasePath: "/",
 		Authenticated: true, BrokerURL: serverOpts.BrokerURL, ICEPolicy: serverOpts.ICEPolicy,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runtime.Close()
 
 	err = runtime.Enable(context.Background())
@@ -219,9 +203,7 @@ func TestConfiguredBrokerICEPolicyRejectionMakesRuntimeUnavailableWithoutRetry(t
 
 func TestRejectedPairAnswerDeliveryRollsBackGrantWithoutPresence(t *testing.T) {
 	brokerHandler, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	broker := httptest.NewServer(brokerHandler)
 	defer broker.Close()
 	defer brokerHandler.Close()
@@ -229,9 +211,7 @@ func TestRejectedPairAnswerDeliveryRollsBackGrantWithoutPresence(t *testing.T) {
 		DataDir: t.TempDir(), Target: "delivery-error", StoreInstanceID: "delivery-error-store", BasePath: "/",
 		Authenticated: true, BrokerURL: broker.URL, Handler: http.NotFoundHandler(),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runtime.Close()
 	beforeSend, releaseSend := make(chan struct{}), make(chan struct{})
 	presenceDropped := make(chan struct{}, 1)
@@ -246,14 +226,10 @@ func TestRejectedPairAnswerDeliveryRollsBackGrantWithoutPresence(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var invitationURL string
-	if err := runtime.NewInvitation(ctx, func(raw string) (string, error) { invitationURL = raw; return "qr", nil }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runtime.NewInvitation(ctx, func(raw string) (string, error) { invitationURL = raw; return "qr", nil }))
 	sas := make(chan string, 1)
 	device, err := testdevice.New(testdevice.Config{DeviceName: "Original", StatePath: t.TempDir() + "/device.json", OnSAS: func(code string) { sas <- code }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pairResult := make(chan error, 1)
 	go func() { _, pairErr := device.Pair(ctx, invitationURL); pairResult <- pairErr }()
 	code := <-sas
@@ -278,13 +254,9 @@ func TestRejectedPairAnswerDeliveryRollsBackGrantWithoutPresence(t *testing.T) {
 		t.Fatal("approval did not reach answer delivery gap")
 	}
 	link, err := pairing.ParseLink(invitationURL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	client, err := peerbroker.NewClient(link.Broker, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	hostHash := sha256.Sum256(link.HostKey)
 	hostID := base64.RawURLEncoding.EncodeToString(hostHash[:])
 	if _, err := client.DialInvitation(ctx, hostID, link.BrokerInvitationID(), link.InvitationCapability); err == nil {
@@ -306,9 +278,7 @@ func TestRejectedPairAnswerDeliveryRollsBackGrantWithoutPresence(t *testing.T) {
 		t.Fatalf("rejected answer left grant or pending request: %+v", status)
 	}
 	grants, err := runtime.grants.List()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(grants) != 0 {
 		t.Fatalf("rejected answer persisted grants: %+v", grants)
 	}
@@ -344,16 +314,12 @@ func TestPairAnswerDeliveryWaitEndsWithLifecycleOrBroker(t *testing.T) {
 			}
 			select {
 			case err := <-endResult:
-				if err != nil {
-					t.Fatalf("end delivery wait: %v", err)
-				}
+				must.NoErr(t, err, "end delivery wait")
 			case <-time.After(5 * time.Second):
 				t.Fatal("lifecycle operation remained blocked by approval")
 			}
 			grants, err := oldGrants.List()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if len(grants) != 0 {
 				t.Fatalf("cancelled delivery persisted captured grant: %+v", grants)
 			}
@@ -364,9 +330,7 @@ func TestPairAnswerDeliveryWaitEndsWithLifecycleOrBroker(t *testing.T) {
 func startDroppedPairAnswerDelivery(t *testing.T) (*Runtime, *pairing.GrantStore, <-chan error) {
 	t.Helper()
 	brokerHandler, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(brokerHandler.Close)
 	broker := httptest.NewServer(brokerHandler)
 	t.Cleanup(broker.Close)
@@ -374,16 +338,12 @@ func startDroppedPairAnswerDelivery(t *testing.T) (*Runtime, *pairing.GrantStore
 		DataDir: t.TempDir(), Target: t.Name(), StoreInstanceID: t.Name() + "-store", BasePath: "/",
 		Authenticated: true, BrokerURL: broker.URL, Handler: http.NotFoundHandler(),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = runtime.Close() })
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
 	var invitationURL string
-	if err := runtime.NewInvitation(ctx, func(raw string) (string, error) { invitationURL = raw; return "qr", nil }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runtime.NewInvitation(ctx, func(raw string) (string, error) { invitationURL = raw; return "qr", nil }))
 	deliveryDropped := make(chan struct{}, 1)
 	runtime.testDropPairAnswerDelivery = func(*peerbroker.Frame) bool {
 		select {
@@ -394,9 +354,7 @@ func startDroppedPairAnswerDelivery(t *testing.T) (*Runtime, *pairing.GrantStore
 	}
 	sas := make(chan string, 1)
 	device, err := testdevice.New(testdevice.Config{DeviceName: "Device", StatePath: t.TempDir() + "/device.json", OnSAS: func(code string) { sas <- code }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pairDone := make(chan struct{})
 	go func() { defer close(pairDone); _, _ = device.Pair(ctx, invitationURL) }()
 	// The device may still persist state after the test body returns; stop it
@@ -429,9 +387,7 @@ func startDroppedPairAnswerDelivery(t *testing.T) (*Runtime, *pairing.GrantStore
 
 func TestOwnerCanStopAndResumeAfterBrokerPolicyFix(t *testing.T) {
 	first, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer first.Close()
 	var active http.Handler = first
 	broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) { active.ServeHTTP(w, request) }))
@@ -445,9 +401,7 @@ func TestOwnerCanStopAndResumeAfterBrokerPolicyFix(t *testing.T) {
 		DataDir: t.TempDir(), Target: "policy-recovery", StoreInstanceID: "policy-recovery-store", BasePath: "/",
 		Authenticated: true, BrokerURL: serverOpts.BrokerURL, ICEPolicy: serverOpts.ICEPolicy,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runtime.Close()
 	if err := runtime.Enable(context.Background()); err == nil {
 		t.Fatal("broker without configured TURN provider accepted configured broker policy")
@@ -455,9 +409,7 @@ func TestOwnerCanStopAndResumeAfterBrokerPolicyFix(t *testing.T) {
 	owner := httptest.NewServer(runtime.Handler())
 	defer owner.Close()
 	response, err := http.Post(owner.URL+"/v1/linked-devices/stop", "application/json", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	response.Body.Close()
 	if response.StatusCode != http.StatusNoContent {
 		t.Fatalf("stop after policy rejection = %d", response.StatusCode)
@@ -465,15 +417,11 @@ func TestOwnerCanStopAndResumeAfterBrokerPolicyFix(t *testing.T) {
 	second, err := peerbroker.NewHandler(peerbroker.Config{Coturn: &peerbroker.CoturnConfig{
 		URLs: []string{"turns:turn.example.com:5349?transport=tcp"}, SharedSecret: strings.Repeat("s", peerbroker.MinCredentialLen),
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer second.Close()
 	active = second
 	response, err = http.Post(owner.URL+"/v1/linked-devices/resume", "application/json", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	response.Body.Close()
 	if response.StatusCode != http.StatusNoContent {
 		t.Fatalf("resume after broker fix = %d", response.StatusCode)
@@ -585,9 +533,7 @@ func TestRenewRetriesSingleTransientFailure(t *testing.T) {
 		DataDir: t.TempDir(), Target: "renew-retry", StoreInstanceID: "renew-retry-store", BasePath: "/",
 		Authenticated: true, BrokerURL: broker.URL, RenewRetryDelay: 10 * time.Millisecond,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runtime.Close()
 	runtime.mu.Lock()
 	runtime.hostID = base64.RawURLEncoding.EncodeToString(make([]byte, 32))
@@ -596,9 +542,7 @@ func TestRenewRetriesSingleTransientFailure(t *testing.T) {
 	runtime.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := runtime.renewWithRetry(ctx); err != nil {
-		t.Fatalf("single transient renewal failure was not retried: %v", err)
-	}
+	must.NoErr(t, runtime.renewWithRetry(ctx), "single transient renewal failure was not retried")
 	if got := renewCalls.Load(); got != 2 {
 		t.Fatalf("renew calls = %d, want 2", got)
 	}
@@ -606,9 +550,7 @@ func TestRenewRetriesSingleTransientFailure(t *testing.T) {
 
 func TestRenewSnapshotsAreSerializedAcrossRevocation(t *testing.T) {
 	brokerHandler, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer brokerHandler.Close()
 	firstRenew := make(chan struct{})
 	secondRenew := make(chan struct{})
@@ -631,9 +573,7 @@ func TestRenewSnapshotsAreSerializedAcrossRevocation(t *testing.T) {
 		DataDir: t.TempDir(), Target: "renew", StoreInstanceID: "renew-store", BasePath: "/",
 		Authenticated: true, BrokerURL: broker.URL, Handler: http.NotFoundHandler(),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runtime.Close()
 	idBytes := make([]byte, pairing.DeviceIDSize)
 	idBytes[0] = 1
@@ -642,17 +582,13 @@ func TestRenewSnapshotsAreSerializedAcrossRevocation(t *testing.T) {
 	key[0] = 1
 	capability := strings.Repeat("c", peerbroker.MinCredentialLen)
 	hash := sha256.Sum256([]byte(capability))
-	if err := runtime.grants.Add(pairing.Grant{
+	must.NoErr(t, runtime.grants.Add(pairing.Grant{
 		DeviceID: deviceID, DeviceKey: key, DeviceName: "phone", Scope: pairing.ScopeWebV1,
 		BasePath: "/", ReconnectCapabilityHash: hash[:], PairedAt: time.Now(),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := runtime.Enable(ctx); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runtime.Enable(ctx))
 	firstDone := make(chan error, 1)
 	go func() { firstDone <- runtime.renewNow(ctx) }()
 	select {
@@ -668,12 +604,8 @@ func TestRenewSnapshotsAreSerializedAcrossRevocation(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 	close(releaseFirst)
-	if err := <-firstDone; err != nil {
-		t.Fatal(err)
-	}
-	if err := <-revokeDone; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, <-firstDone)
+	must.NoErr(t, <-revokeDone)
 	if got := renewCalls.Load(); got != 2 {
 		t.Fatalf("renew calls = %d, want serialized stale then revocation snapshots", got)
 	}
@@ -685,9 +617,7 @@ func TestRenewSnapshotsAreSerializedAcrossRevocation(t *testing.T) {
 func TestRevokedHistoryDoesNotConsumeActiveDeviceQuota(t *testing.T) {
 	t.Parallel()
 	brokerHandler, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	broker := httptest.NewServer(brokerHandler)
 	defer broker.Close()
 	defer brokerHandler.Close()
@@ -695,9 +625,7 @@ func TestRevokedHistoryDoesNotConsumeActiveDeviceQuota(t *testing.T) {
 		DataDir: t.TempDir(), Target: "quota", StoreInstanceID: "quota-store", BasePath: "/",
 		Authenticated: true, BrokerURL: broker.URL, Handler: http.NotFoundHandler(),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runtime.Close()
 	now := time.Now()
 	for i := range maxDevices {
@@ -708,35 +636,25 @@ func TestRevokedHistoryDoesNotConsumeActiveDeviceQuota(t *testing.T) {
 		hash := make([]byte, 32)
 		hash[len(hash)-1] = byte(i + 1)
 		deviceID := base64.RawURLEncoding.EncodeToString(id)
-		if err := runtime.grants.Add(pairing.Grant{
+		must.NoErr(t, runtime.grants.Add(pairing.Grant{
 			DeviceID: deviceID, DeviceKey: key, DeviceName: "old", Scope: pairing.ScopeWebV1,
 			BasePath: "/", ReconnectCapabilityHash: hash, PairedAt: now.Add(time.Duration(i) * time.Second),
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if err := runtime.grants.Revoke(deviceID, now); err != nil {
-			t.Fatal(err)
-		}
+		}))
+		must.NoErr(t, runtime.grants.Revoke(deviceID, now))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := runtime.NewInvitation(ctx, func(string) (string, error) { return "qr", nil }); err != nil {
-		t.Fatalf("revoked history blocked replacement enrollment: %v", err)
-	}
+	must.NoErr(t, runtime.NewInvitation(ctx, func(string) (string, error) { return "qr", nil }), "revoked history blocked replacement enrollment")
 }
 
 func TestResetRequiredRuntimeRebuildsBrokerDependencies(t *testing.T) {
 	firstHandler, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	firstBroker := httptest.NewServer(firstHandler)
 	defer firstBroker.Close()
 	defer firstHandler.Close()
 	secondHandler, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	secondBroker := httptest.NewServer(secondHandler)
 	defer secondBroker.Close()
 	defer secondHandler.Close()
@@ -750,28 +668,18 @@ func TestResetRequiredRuntimeRebuildsBrokerDependencies(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			dataDir := t.TempDir()
 			initial, err := New(Options{DataDir: dataDir, Target: "agent", StoreInstanceID: "store-one", BasePath: "/chat", Authenticated: true, BrokerURL: firstBroker.URL, Handler: http.NotFoundHandler()})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := initial.Close(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
+			must.NoErr(t, initial.Close())
 			runtime, err := New(Options{DataDir: dataDir, Target: "agent", StoreInstanceID: test.nextStore, BasePath: "/chat", Authenticated: true, BrokerURL: test.nextBroker, Handler: http.NotFoundHandler()})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer runtime.Close()
 			if status := runtime.Status(); status.State != StateUnavailable || !status.ResetRequired {
 				t.Fatalf("pre-reset status = %+v", status)
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			if err := runtime.Reset(ctx); err != nil {
-				t.Fatal(err)
-			}
-			if err := runtime.Enable(ctx); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, runtime.Reset(ctx))
+			must.NoErr(t, runtime.Enable(ctx))
 			if status := runtime.Status(); !status.BrokerConnected || status.ResetRequired {
 				t.Fatalf("post-reset status = %+v", status)
 			}
@@ -782,9 +690,7 @@ func TestResetRequiredRuntimeRebuildsBrokerDependencies(t *testing.T) {
 func TestNewServerBoundsHostLabelAndDegradesOptionalFailures(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	runtime, err := NewServer("agent", "store", "/chat", true, strings.Repeat("long title ", 20)+"\x00", "approval", ServerOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runtime.Close()
 	label := safeHostLabel(strings.Repeat("long title ", 20)+"\x00", "agent")
 	if len(label) > maxHostLabelBytes || strings.ContainsRune(label, '\x00') {
@@ -792,9 +698,7 @@ func TestNewServerBoundsHostLabelAndDegradesOptionalFailures(t *testing.T) {
 	}
 
 	unavailable, err := NewServer("agent", "", "/chat", true, "title", "approval", ServerOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer unavailable.Close()
 	if status := unavailable.Status(); status.State != StateUnavailable || status.CanResume || status.CanReset {
 		t.Fatalf("optional failure status = %+v", status)
@@ -844,26 +748,18 @@ func TestOwnerAPIAcceptsHubSameOriginMetadata(t *testing.T) {
 
 func TestOwnerAPIRejectsDeviceAndCrossSiteMutation(t *testing.T) {
 	runtime, err := New(Options{DataDir: t.TempDir(), Target: "agent", StoreInstanceID: "store", Authenticated: false})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runtime.Close()
 
 	request := httptest.NewRequest(http.MethodGet, "/v1/linked-devices", nil)
 	request = WithDevicePrincipal(request, DevicePrincipal{DeviceID: "device", Scope: ScopeWebV1})
-	recorder := httptest.NewRecorder()
-	runtime.Handler().ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusForbidden {
-		t.Fatalf("device owner request = %d", recorder.Code)
-	}
+	recorder := webtest.Serve(runtime.Handler().ServeHTTP, request)
+	webtest.Status(t, recorder, http.StatusForbidden, "device owner request")
 
 	request = httptest.NewRequest(http.MethodPost, "/v1/linked-devices/stop", nil)
 	request.Header.Set("Origin", "https://attacker.invalid")
-	recorder = httptest.NewRecorder()
-	runtime.Handler().ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusForbidden {
-		t.Fatalf("cross-site owner mutation = %d", recorder.Code)
-	}
+	recorder = webtest.Serve(runtime.Handler().ServeHTTP, request)
+	webtest.Status(t, recorder, http.StatusForbidden, "cross-site owner mutation")
 	if got := recorder.Header().Get("Cache-Control"); got != "no-store" {
 		t.Fatalf("Cache-Control = %q", got)
 	}
@@ -884,9 +780,7 @@ func TestCancelInvitationSettlesDeliveryAfterPeerDisconnect(t *testing.T) {
 		t.Fatal("expected a retained delivery")
 	}
 	runtime.cancelDisconnectedInvitation(id)
-	if err := runtime.CancelInvitation(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runtime.CancelInvitation(context.Background()))
 	select {
 	case err := <-approved:
 		if err == nil {

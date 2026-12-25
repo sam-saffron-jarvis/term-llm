@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"sync"
 	"time"
 )
 
@@ -100,25 +99,4 @@ func (p *Prober) Probe(ctx context.Context, n Node) Status {
 		st.Capabilities = body.Capabilities
 	}
 	return st
-}
-
-// ProbeAll probes nodes concurrently and returns statuses keyed by node ID.
-func (p *Prober) ProbeAll(ctx context.Context, nodes []Node) map[string]Status {
-	statuses := make(map[string]Status, len(nodes))
-	var (
-		mu sync.Mutex
-		wg sync.WaitGroup
-	)
-	for _, n := range nodes {
-		wg.Add(1)
-		go func(n Node) {
-			defer wg.Done()
-			st := p.Probe(ctx, n)
-			mu.Lock()
-			statuses[n.ID] = st
-			mu.Unlock()
-		}(n)
-	}
-	wg.Wait()
-	return statuses
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestServeTelegramNotificationUsesCapturedSessionStore(t *testing.T) {
@@ -33,11 +34,7 @@ func TestServeTelegramNotificationUsesCapturedSessionStore(t *testing.T) {
 				}
 				return
 			}
-			store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: overridePath})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			store := sessiontest.Open(t, overridePath)
 			summaries, err := store.List(context.Background(), session.ListOptions{Name: "telegram:42", Limit: 1})
 			if err != nil || len(summaries) != 1 {
 				t.Fatalf("override notifications = %v, %v", summaries, err)

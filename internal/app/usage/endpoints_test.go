@@ -21,12 +21,8 @@ func TestDirectUsageConfiguredProviderRoot(t *testing.T) {
 		fmt.Fprint(w, `{"usage":{"rolling":{"status":"ok","percent":42,"resetsAt":"2026-11-16T00:00:00Z"},"weekly":{"resetsAt":"2026-11-16T00:00:00Z"}}}`)
 	}))
 	defer server.Close()
-	old := loadProviderUsageConfig
-	defer func() { loadProviderUsageConfig = old }()
-	loadProviderUsageConfig = func() (*config.Config, error) {
-		return &config.Config{Providers: map[string]config.ProviderConfig{"opencode-go": {BaseURL: server.URL + "/nested/v1/"}}}, nil
-	}
-	report, err := fetchConfiguredDirectProviderUsage(context.Background(), "opencode-go", "fake")
+	cfg := &config.Config{Providers: map[string]config.ProviderConfig{"opencode-go": {BaseURL: server.URL + "/nested/v1/"}}}
+	report, err := fetchDirectProviderUsageWithConfig(context.Background(), cfg, "opencode-go", config.InferProviderType("opencode-go", ""), "fake")
 	if err != nil || !called || report.Provider != "opencode-go" {
 		t.Fatalf("report=%v called=%v err=%v", report, called, err)
 	}
@@ -43,14 +39,10 @@ func TestGrokUsageRejectsImplicitLegacyRoot(t *testing.T) {
 		http.Error(w, "unexpected request", http.StatusForbidden)
 	}))
 	defer server.Close()
-	old := loadProviderUsageConfig
-	t.Cleanup(func() { loadProviderUsageConfig = old })
-	loadProviderUsageConfig = func() (*config.Config, error) {
-		return &config.Config{Providers: map[string]config.ProviderConfig{"grok": {
-			APIKey: "legacy-api-key", BaseURL: server.URL + "/v1",
-		}}}, nil
-	}
-	_, err := fetchConfiguredDirectProviderUsage(context.Background(), "grok", "")
+	cfg := &config.Config{Providers: map[string]config.ProviderConfig{"grok": {
+		APIKey: "legacy-api-key", BaseURL: server.URL + "/v1",
+	}}}
+	_, err := fetchDirectProviderUsageWithConfig(context.Background(), cfg, "grok", config.InferProviderType("grok", ""), "")
 	if called || err == nil || !strings.Contains(err.Error(), "set explicit type: grok") {
 		t.Fatalf("called=%v err=%v", called, err)
 	}

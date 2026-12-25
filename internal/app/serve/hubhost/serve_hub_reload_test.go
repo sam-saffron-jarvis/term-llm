@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/restart"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestHubPassiveResponseClassification(t *testing.T) {
@@ -57,9 +58,7 @@ func TestHubReversePOSTObserverDoesNotDelayReload(t *testing.T) {
 			defer releaseBody()
 			c := &restart.Coordinator{}
 			ctx, release, err := c.Activity(context.Background())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			headers, finished := make(chan struct{}), make(chan struct{})
 			go func() {
 				defer close(finished)
@@ -74,9 +73,7 @@ func TestHubReversePOSTObserverDoesNotDelayReload(t *testing.T) {
 			<-headers
 			replaced := make(chan struct{}, 1)
 			stop, err := c.Bind(context.Background(), func(context.Context) error { replaced <- struct{}{}; return errors.New("fixture exec") })
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stop()
 			c.Request()
 			if subscription {

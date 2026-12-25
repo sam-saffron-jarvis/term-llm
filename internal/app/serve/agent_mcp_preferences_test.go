@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/mcp"
 	runpkg "github.com/term-llm/term-llm/internal/run"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRunnerAgentMCPPreferences(t *testing.T) {
@@ -46,16 +47,10 @@ func TestRunnerAgentMCPPreferences(t *testing.T) {
 			}
 			writeServePolicy(t, body)
 			dir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm", "agents", "custom")
-			if err := os.MkdirAll(dir, 0700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: custom\nagents_md: false\nskills: none\nmcp: [{name: original}]\n"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(dir, 0700))
+			must.NoErr(t, os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: custom\nagents_md: false\nskills: none\nmcp: [{name: original}]\n"), 0600))
 			loaded, err := config.Load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			cfg := &config.Config{
 				DefaultProvider: "mock",
 				Providers:       map[string]config.ProviderConfig{"mock": {Model: "mock-model"}},
@@ -77,9 +72,7 @@ func TestRunnerAgentMCPPreferences(t *testing.T) {
 				Cwd:              t.TempDir(),
 				DeferSession:     true,
 			}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer env.Close()
 			if env.runtime.mcpSetting != tc.want {
 				t.Fatalf("MCP selection = %q, want %q", env.runtime.mcpSetting, tc.want)

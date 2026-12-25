@@ -6,18 +6,15 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/uisource"
 )
 
 func writeFile(t *testing.T, root, rel, body string) {
 	t.Helper()
 	path := filepath.Join(root, filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	must.NoErr(t, os.WriteFile(path, []byte(body), 0o644))
 }
 
 func TestCollectSkipsHubAndTestSources(t *testing.T) {
@@ -33,9 +30,7 @@ func TestCollectSkipsHubAndTestSources(t *testing.T) {
 	writeFile(t, root, "frontend/README.md", "readme\n")
 
 	files, err := collect(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := []string{
 		"frontend/README.md",
 		"frontend/src/app.tsx",
@@ -60,21 +55,15 @@ func TestBuildIsDecodableAndDeterministic(t *testing.T) {
 		"frontend/src/styles/features.css": []byte(".feature{}\n"),
 	}
 	archive, err := build(files, "v1.2.3", "abcdef123456")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	again, err := build(files, "v1.2.3", "abcdef123456")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if string(archive) != string(again) {
 		t.Fatal("archive bytes changed for identical inputs")
 	}
 
 	ref, err := uisource.Decode(archive)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if ref.Version != "v1.2.3" || ref.AssetVersion != "abcdef123456" {
 		t.Fatalf("manifest = %q/%q", ref.Version, ref.AssetVersion)
 	}
@@ -85,9 +74,7 @@ func TestBuildIsDecodableAndDeterministic(t *testing.T) {
 	}
 
 	var decoded manifest
-	if err := json.Unmarshal(ref.Files["source-manifest.json"], &decoded); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(ref.Files["source-manifest.json"], &decoded))
 	if len(decoded.Files) != len(files) {
 		t.Fatalf("manifest inventory = %d entries, want %d", len(decoded.Files), len(files))
 	}

@@ -111,12 +111,6 @@ func (snap *shellSnapshot) notePostContentRead(content []byte) {
 	snap.postContentBytes += int64(len(content))
 }
 
-// preShellSnapshot records the relevant filesystem state before a shell
-// command runs. Returns nil when tracking is inactive.
-func preShellSnapshot(ctx context.Context, recorder FileChangeRecorder, workDir string, patterns []string) *shellSnapshot {
-	return preShellSnapshotWithClaims(ctx, recorder, workDir, patterns, nil)
-}
-
 func preShellSnapshotWithClaims(ctx context.Context, recorder FileChangeRecorder, workDir string, patterns []string, claims []normalizedOutputClaim) *shellSnapshot {
 	if recorder == nil {
 		return nil
@@ -225,13 +219,6 @@ type shellPostCandidate struct {
 type shellRepoStatus struct {
 	paths     map[string]string
 	available bool
-}
-
-// postShellChanges diffs the filesystem against a pre-exec snapshot and
-// records every detected change. Runs regardless of the command's exit code —
-// partial writes are real changes.
-func postShellChanges(ctx context.Context, recorder FileChangeRecorder, snap *shellSnapshot) []core.FileChange {
-	return postShellTracking(ctx, recorder, snap).FileChanges
 }
 
 func collectShellPostCandidates(ctx context.Context, snap *shellSnapshot) (map[string]*shellPostCandidate, map[string]shellRepoStatus) {

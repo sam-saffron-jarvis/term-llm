@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/classify"
 	"github.com/term-llm/term-llm/internal/classify/typesafe"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // The transport retains its existing two retries. All three requests inherit
@@ -35,9 +36,7 @@ func TestTransportTwoRetriesShareOperationBudget(t *testing.T) {
 	defer server.Close()
 	defer close(release)
 	backend, err := typesafe.NewClient(typesafe.Options{APIKey: "fake", BaseURL: server.URL, Timeout: time.Second})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	reranker := New(func() (classify.Backend, error) { return backend, nil }, "model", Options{Budget: 50 * time.Millisecond})
 	started := time.Now()
 	_, err = reranker.Rank(context.Background(), "intent", "pattern", mkItems(2))

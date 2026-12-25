@@ -60,32 +60,6 @@ func capabilityFromProtocol(protocol termimage.Protocol) TerminalImageCapability
 	}
 }
 
-// RenderImageResult contains the result of rendering an image.
-type RenderImageResult struct {
-	// Upload contains terminal control bytes that must go directly to terminal.
-	Upload string
-	// Placeholder contains the displayable portion.
-	Placeholder string
-	// Full is Upload + Placeholder for one-shot display.
-	Full string
-}
-
-// RenderImageToString renders an image and returns terminal image bytes for display.
-func RenderImageToString(path string) (RenderImageResult, error) {
-	result, err := renderViaTermimage(path)
-	if err != nil {
-		return RenderImageResult{}, err
-	}
-	if capabilityFromProtocol(result.Protocol) == CapNone {
-		return RenderImageResult{}, nil
-	}
-	return RenderImageResult{
-		Upload:      result.Upload,
-		Placeholder: result.Display,
-		Full:        result.Full,
-	}, nil
-}
-
 // RenderImageToWriter renders an image to a writer using the detected capability.
 func RenderImageToWriter(w io.Writer, path string) error {
 	result, err := renderViaTermimage(path)

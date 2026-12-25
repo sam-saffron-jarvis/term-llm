@@ -8,14 +8,13 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestParseCandidate(t *testing.T) {
 	raw := "```json\n{\"short_title\":\"Fix cross-session bleed\",\"long_title\":\"Repairing web UI session switching and resume correctness\",\"confidence\":0.82}\n```"
 	cand, err := ParseCandidate(raw)
-	if err != nil {
-		t.Fatalf("ParseCandidate: %v", err)
-	}
+	must.NoErr(t, err, "ParseCandidate")
 	if cand.ShortTitle != "Fix cross-session bleed" {
 		t.Fatalf("ShortTitle = %q", cand.ShortTitle)
 	}
@@ -30,9 +29,7 @@ func TestParseCandidate(t *testing.T) {
 func TestParseCandidateNullTitles(t *testing.T) {
 	raw := `{"short_title":null,"long_title":null,"confidence":0}`
 	cand, err := ParseCandidate(raw)
-	if err != nil {
-		t.Fatalf("ParseCandidate: %v", err)
-	}
+	must.NoErr(t, err, "ParseCandidate")
 	if cand.ShortTitle != "" {
 		t.Fatalf("ShortTitle should be empty, got %q", cand.ShortTitle)
 	}
@@ -225,9 +222,7 @@ func TestGenerateUsesProvider(t *testing.T) {
 	sess := &session.Session{Summary: "resume command in chat tui is ugly"}
 	messages := []session.Message{{Role: core.RoleUser, TextContent: "resume command in chat tui is ugly and cramped"}}
 	cand, err := Generate(context.Background(), provider, sess, messages)
-	if err != nil {
-		t.Fatalf("Generate: %v", err)
-	}
+	must.NoErr(t, err, "Generate")
 	if cand.ShortTitle != "Delightful resume browser redesign" {
 		t.Fatalf("ShortTitle = %q", cand.ShortTitle)
 	}

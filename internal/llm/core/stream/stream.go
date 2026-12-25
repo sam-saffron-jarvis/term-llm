@@ -131,13 +131,6 @@ func (s Sender) send(event core.Event, block bool) (sent bool) {
 	}
 }
 
-// SafeSend attempts to send an event to a caller-owned channel, returning
-// false on closure or cancellation. The caller must still synchronize sends
-// with channel closure; panic recovery alone does not prevent a data race.
-func SafeSend(ctx context.Context, ch chan<- core.Event, event core.Event) bool {
-	return NewSender(ctx, ch).send(event, true)
-}
-
 type channelStream struct {
 	ctx         context.Context
 	cancel      context.CancelFunc

@@ -7,6 +7,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Provider checkpoints describe the transcript they were saved with. Engine
@@ -16,19 +17,13 @@ func TestEngineRecordsOutliveTranscriptChanges(t *testing.T) {
 	store, _ := newUndoRedoSQLiteStore(t)
 	t.Cleanup(func() { _ = store.Close() })
 	source := &Session{ID: "records", Tools: "saved", Mode: ModeChat}
-	if err := store.Create(ctx, source); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, source))
 	for i, message := range []core.Message{core.UserText("first"), core.AssistantText("one"), core.UserText("second"), core.AssistantText("two")} {
 		addUndoRedoMessage(t, store, source.ID, message, time.Unix(int64(i), 0))
 	}
 	records := EngineRecords(NewLoggingStore(store, nil))
-	if err := records.SaveSessionRecord(ctx, source.ID, "test", []byte("old")); err != nil {
-		t.Fatal(err)
-	}
-	if err := records.SaveSessionRecord(ctx, source.ID, "test", []byte("record")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, records.SaveSessionRecord(ctx, source.ID, "test", []byte("old")))
+	must.NoErr(t, records.SaveSessionRecord(ctx, source.ID, "test", []byte("record")))
 	check := func(step, id string) {
 		t.Helper()
 		if record, err := records.LoadSessionRecord(ctx, id, "test"); err != nil || string(record) != "record" {
@@ -53,9 +48,7 @@ func TestEngineRecordsOutliveTranscriptChanges(t *testing.T) {
 			return err
 		}},
 	} {
-		if err := store.SaveProviderState(ctx, source.ID, "provider", []byte("checkpoint")); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.SaveProviderState(ctx, source.ID, "provider", []byte("checkpoint")))
 		if err := change.apply(); err != nil {
 			t.Fatalf("%s: %v", change.name, err)
 		}
@@ -66,13 +59,9 @@ func TestEngineRecordsOutliveTranscriptChanges(t *testing.T) {
 	}
 
 	branch, err := store.CreateBranch(ctx, source.ID, CreateBranchOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	check("branch", branch.Session.ID)
-	if err := store.Delete(ctx, source.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Delete(ctx, source.ID))
 	check("branch of a deleted session", branch.Session.ID)
 	if record, err := records.LoadSessionRecord(ctx, source.ID, "test"); err != nil || len(record) != 0 {
 		t.Fatalf("deleted session kept its record %q, %v", record, err)
@@ -86,9 +75,7 @@ func TestEngineRecordsNeedWritableStorage(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sessions.db")
 	for _, readOnly := range []bool{false, true} {
 		store, err := NewSQLiteStore(Config{Enabled: true, Path: path, ReadOnly: readOnly})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		t.Cleanup(func() { _ = store.Close() })
 		if got := EngineRecords(store) != nil; got == readOnly {
 			t.Fatalf("read-only %t: has records = %t", readOnly, got)

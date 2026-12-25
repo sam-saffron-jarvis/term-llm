@@ -84,8 +84,6 @@ type LiveAdmissionError struct {
 	Message string
 }
 
-func (e *LiveAdmissionError) Error() string { return e.Message }
-
 // ValidateLiveStart constrains linked calls before session reservation, provider
 // startup or tool declarations. Ordinary owner requests are unchanged.
 func ValidateLiveStart(r *http.Request, request LiveStartRequest, provider string) *LiveAdmissionError {

@@ -7,6 +7,8 @@ import (
 	"math/rand"
 	"os"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // SpecExample represents a single example from the CommonMark spec.
@@ -28,9 +30,7 @@ func loadSpec(tb testing.TB) []SpecExample {
 	}
 
 	var examples []SpecExample
-	if err := json.Unmarshal(data, &examples); err != nil {
-		tb.Fatalf("Failed to parse spec: %v", err)
-	}
+	must.NoErr(tb, json.Unmarshal(data, &examples), "Failed to parse spec")
 
 	return examples
 }
@@ -48,9 +48,7 @@ func TestCommonMarkSpecChunkingInvariant(t *testing.T) {
 			// Render all at once
 			var fullBuf bytes.Buffer
 			fullSR, err := NewRenderer(&fullBuf, newTestMarkdownRenderer(testRenderWidth))
-			if err != nil {
-				t.Fatalf("Failed to create renderer: %v", err)
-			}
+			must.NoErr(t, err, "Failed to create renderer")
 			fullSR.Write([]byte(ex.Markdown))
 			fullSR.Close()
 			fullOutput := fullBuf.String()
@@ -172,15 +170,11 @@ func TestCommonMarkSpecDirectParity(t *testing.T) {
 		t.Run(fmt.Sprintf("%s/%d", ex.Section, ex.Example), func(t *testing.T) {
 			directRenderer := newTestMarkdownRenderer(testRenderWidth)
 			directOut, err := directRenderer.Render([]byte(ex.Markdown))
-			if err != nil {
-				t.Fatalf("direct render failed: %v", err)
-			}
+			must.NoErr(t, err, "direct render failed")
 
 			var buf bytes.Buffer
 			sr, err := NewRenderer(&buf, newTestMarkdownRenderer(testRenderWidth))
-			if err != nil {
-				t.Fatalf("failed to create streaming renderer: %v", err)
-			}
+			must.NoErr(t, err, "failed to create streaming renderer")
 			sr.Write([]byte(ex.Markdown))
 			sr.Close()
 

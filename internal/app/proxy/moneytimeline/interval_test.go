@@ -15,6 +15,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 var intervalStart = time.Date(2026, 12, 22, 6, 0, 0, 0, time.UTC)
@@ -100,9 +101,7 @@ func insertCall(t *testing.T, db *sql.DB, id string, c call) {
 		c.edit(&rec)
 	}
 	data, err := json.Marshal(rec)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	execRollup(t, db, "INSERT INTO money_history VALUES(?,?,?,?,?)", id, at.UnixMilli(), c.client, c.provider, string(data))
 	if c.noRequest {
 		return
@@ -116,18 +115,14 @@ func insertCall(t *testing.T, db *sql.DB, id string, c call) {
 		detail["response_meta"] = usagetap.ResponseMetadata{State: "observed", CacheWrite5m: &c.w5, CacheWrite1h: &c.w1h}
 	}
 	raw, err := json.Marshal(detail)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	execRollup(t, db, "INSERT INTO requests(id,started,caller,route,data) VALUES(?,?,?,?,?)", id, at.UnixMilli(), c.client, c.provider, string(raw))
 }
 
 func readTestInterval(t *testing.T, db *sql.DB, scope Scope) Interval {
 	t.Helper()
 	out, err := ReadInterval(t.Context(), db, IntervalQuery{Start: intervalStart, End: intervalStart.Add(time.Hour), Step: time.Minute, Currency: "USD", Scope: scope})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return out
 }
 
@@ -143,18 +138,14 @@ func TestIntervalReconcilesWithItsBar(t *testing.T) {
 	for _, scope := range []Scope{nil, {"provider": "p1"}, {"client": "d1\x00tag1"}, {"model": "model:m2", "provider": "p0"}} {
 		sel := Selection{Range: "custom", From: "2026-10-30", To: "2026-10-31"}
 		chart, err := sel.Calendar(time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC), time.UTC)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if chart, err = Read(t.Context(), db, chart, "total", scope); err != nil {
 			t.Fatal(err)
 		}
 		for _, bucket := range chart.Buckets {
 			for _, currency := range []string{"USD", "AUD", "EUR"} {
 				got, err := ReadInterval(t.Context(), db, IntervalQuery{Start: bucket.Start, End: bucket.End, Step: 30 * time.Minute, Currency: currency, Scope: scope})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				var want int64
 				for _, series := range bucket.Series {
 					for _, cost := range series.Costs {
@@ -426,18 +417,12 @@ func TestIntervalFollowsConversations(t *testing.T) {
 			}
 			query := IntervalQuery{Start: intervalStart, End: intervalStart.Add(time.Hour), Step: time.Minute, Currency: "USD"}
 			tx, err := db.Begin()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer tx.Rollback()
 			list, _, err := intervalCompletions(t.Context(), tx, query)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			earlier, err := earlierCompletions(t.Context(), tx, query.Start, list)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			found := follow(earlier, list)
 			number := map[*conversation]int{}
 			for i, v := range found {
@@ -627,15 +612,11 @@ func TestParseIntervalQuery(t *testing.T) {
 	const valid = "start=2026-12-22T17%3A00%3A00%2B11%3A00&end=2026-12-22T18%3A00%3A00%2B11%3A00&grain=hour&currency=USD"
 	parse := func(raw string) (IntervalQuery, error) {
 		query, err := url.ParseQuery(raw)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return ParseIntervalQuery(query)
 	}
 	got, err := parse(valid + "&scope_client=a%00b&scope_model=")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !got.Start.Equal(intervalStart) || got.End.Sub(got.Start) != time.Hour || got.Step != time.Minute || !reflect.DeepEqual(got.Scope, Scope{"client": "a\x00b", "model": ""}) {
 		t.Errorf("query = %+v", got)
 	}

@@ -5,6 +5,8 @@ import (
 	"go/parser"
 	"go/token"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // The failure guard must be registered after the HTTP dependencies' defers.
@@ -13,9 +15,7 @@ import (
 func TestServeFailedStartupStopsHTTPBeforeDependencies(t *testing.T) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "serve_start.go", nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var stop, start token.Pos
 	dependencies := map[string]token.Pos{}
 	ast.Inspect(f, func(n ast.Node) bool {

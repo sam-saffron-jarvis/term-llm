@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/skills"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestActivateSkillToolEnforcesModelInvocationAndAllowlistPresence(t *testing.T) {
@@ -50,9 +51,7 @@ Use $ARGUMENTS[0]
 	})
 
 	output, err := tool.Execute(context.Background(), json.RawMessage(`{"name":"manual"}`))
-	if err != nil {
-		t.Fatalf("Execute(manual) error = %v", err)
-	}
+	must.NoErr(t, err, "Execute(manual) error")
 	if !strings.Contains(output.Content, "PERMISSION_DENIED") || !strings.Contains(output.Content, "disable-model-invocation") {
 		t.Fatalf("Execute(manual) output = %q, want permission denial", output.Content)
 	}
@@ -61,17 +60,13 @@ Use $ARGUMENTS[0]
 	}
 
 	output, err = tool.Execute(context.Background(), json.RawMessage(`{"name":"empty"}`))
-	if err != nil {
-		t.Fatalf("Execute(empty) error = %v", err)
-	}
+	must.NoErr(t, err, "Execute(empty) error")
 	if callbackCount != 1 || !callbackPresent || len(callbackTools) != 0 {
 		t.Fatalf("empty callback = count %d, present %v, tools %#v", callbackCount, callbackPresent, callbackTools)
 	}
 
 	output, err = tool.Execute(context.Background(), json.RawMessage(`{"name":"unrestricted","prompt":"quoted"}`))
-	if err != nil {
-		t.Fatalf("Execute(unrestricted) error = %v", err)
-	}
+	must.NoErr(t, err, "Execute(unrestricted) error")
 	if callbackCount != 2 || callbackPresent || len(callbackTools) != 0 {
 		t.Fatalf("unrestricted callback = count %d, present %v, tools %#v", callbackCount, callbackPresent, callbackTools)
 	}
@@ -102,9 +97,7 @@ Body
 	})
 	tool := NewSearchSkillsTool(registry)
 	output, err := tool.Execute(context.Background(), json.RawMessage(`{"query":"review"}`))
-	if err != nil {
-		t.Fatalf("Execute() error = %v", err)
-	}
+	must.NoErr(t, err, "Execute() error")
 	if strings.Contains(output.Content, "manual-review") {
 		t.Fatalf("search output revealed manual-only skill: %q", output.Content)
 	}
@@ -121,12 +114,8 @@ func toolTestSkillRegistry(t *testing.T, manifests map[string]string) *skills.Re
 	t.Setenv("CODEX_HOME", filepath.Join(root, "codex"))
 	for name, manifest := range manifests {
 		dir := filepath.Join(root, ".skills", name)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(manifest), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(dir, 0o755))
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(manifest), 0o644))
 	}
 	registry, err := skills.NewRegistry(skills.RegistryConfig{
 		AutoInvoke:            true,
@@ -134,9 +123,7 @@ func toolTestSkillRegistry(t *testing.T, manifests map[string]string) *skills.Re
 		IncludeEcosystemPaths: false,
 		ProjectDir:            root,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return registry
 }
 
@@ -159,9 +146,7 @@ Use the command line.
 		return codemodetool.AdmitSkill(eng, a, func() bool { return true })
 	})
 	output, err := tool.Execute(context.Background(), json.RawMessage(`{"name":"computer"}`))
-	if err != nil {
-		t.Fatalf("Execute without code mode error = %v", err)
-	}
+	must.NoErr(t, err, "Execute without code mode error")
 	if !strings.Contains(output.Content, "Use the command line.") ||
 		!strings.Contains(output.Content, "not available here because spawn_script is not enabled") ||
 		strings.Contains(output.Content, "Code mode module admitted") {

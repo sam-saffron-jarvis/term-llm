@@ -10,6 +10,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/share"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestShareBundleOmitsPublishedHTML(t *testing.T) {
@@ -23,9 +24,7 @@ func TestShareBundleOmitsPublishedHTML(t *testing.T) {
 		StoredPath: filepath.Join(dir, "fedcba9876543210fedcba9876543210.html"),
 	}
 	for _, path := range []string{item.SourcePath, item.StoredPath} {
-		if err := os.WriteFile(path, []byte(document), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(path, []byte(document), 0600))
 	}
 	const uri = "term-llm-media://" + ref
 	const example = "![Example](" + uri + ")"
@@ -40,16 +39,12 @@ func TestShareBundleOmitsPublishedHTML(t *testing.T) {
 	for _, scope := range []session.ShareScope{session.ShareScopeConversation, session.ShareScopeResponse} {
 		t.Run(string(scope), func(t *testing.T) {
 			selection, err := SelectShare(messages, 3, scope)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			files, err := ShareBundle(&session.Session{ID: "demo"}, selection.Messages, Options{
 				ResponseOnly: scope == session.ShareScopeResponse, Media: selection.Media,
 				Images: ImagesAssets, AssetMediaTypes: []string{"image/png"}, IncludeAudio: true,
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			byName := bundleByName(files)
 			if len(files) != 2 || byName["session.md"].Content == nil || byName["index.html"].Content == nil {
 				for _, f := range files {
@@ -86,9 +81,7 @@ func TestShareBundleOmitsTextDocuments(t *testing.T) {
 	for _, mime := range []string{"text/markdown", "text/plain"} {
 		t.Run(mime, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "file.whatever")
-			if err := os.WriteFile(path, []byte(marker), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, []byte(marker), 0600))
 			item := core.MediaArtifact{Reference: ref, StoredPath: path, MediaType: mime}
 			answer := "![Document](term-llm-media://" + ref + ")"
 			messages := []session.Message{{Role: core.RoleAssistant, Parts: []core.Part{{Type: core.PartText, Text: answer}}}}

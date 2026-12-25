@@ -8,24 +8,19 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNativeVaultSchema4Migration(t *testing.T) {
-	if err := sqliteutil.ValidateMigrations(migrations, 2, schemaVersion, true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, sqliteutil.ValidateMigrations(migrations, 2, schemaVersion, true))
 	s := testService(t)
 	route := Route{Name: "existing", LocalPrefix: "/existing/", Upstream: "https://example.test", Enabled: true}
 	configure(t, s, Config{Routes: []Route{route}}, nil)
 	token := caller(t, s, route.Name)
 	// Faithful version-4 schema: native vault did not exist; pairing receipts
 	// and managed route records did. Ordinary clients and grants are unchanged.
-	if _, err := s.store.db.Exec(removeProxyV14 + removeProxyV13 + removeProxyV12 + removeProxyV10 + removeProxyV7 + removeProxyV6 + "" + legacyConnectSchemaV4 + " PRAGMA user_version=4;"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.store.db.Exec("INSERT INTO connect_requests VALUES('old','hash','peer','pending',1,2,0,'{}')"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec(removeProxyV14+removeProxyV13+removeProxyV12+removeProxyV10+removeProxyV7+removeProxyV6+""+legacyConnectSchemaV4+" PRAGMA user_version=4;")))
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("INSERT INTO connect_requests VALUES('old','hash','peer','pending',1,2,0,'{}')")))
 	failure := errors.New("synthetic failure after vault migration")
 	err := sqliteutil.WithImmediateMigrationTx(context.Background(), s.store.db, func(tx sqliteutil.Executor) error {
 		if err := migrations[3].Up(tx); err != nil {
@@ -40,33 +35,19 @@ func TestNativeVaultSchema4Migration(t *testing.T) {
 		t.Fatal(err)
 	}
 	var version, receipts int
-	if err := s.store.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.store.db.QueryRow("SELECT count(*) FROM connect_requests").Scan(&receipts); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.db.QueryRow("PRAGMA user_version").Scan(&version))
+	must.NoErr(t, s.store.db.QueryRow("SELECT count(*) FROM connect_requests").Scan(&receipts))
 	if version != 4 || receipts != 1 {
 		t.Fatal("migration must roll back its drops and marker", version, receipts)
 	}
-	if err := s.store.initialize(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.store.authorize(token, s.snap.routes[0]); err != nil {
-		t.Fatal("ordinary caller grant lost during replacement", err)
-	}
+	must.NoErr(t, s.store.initialize())
+	must.NoErr(t, must.ErrOf(s.store.authorize(token, s.snap.routes[0])), "ordinary caller grant lost during replacement")
 	fresh, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer fresh.Close()
-	if _, err := fresh.Exec(schema); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(fresh.Exec(schema)))
 	got, err := sqliteutil.SchemaSignature(context.Background(), s.store.db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want, err := sqliteutil.SchemaSignature(context.Background(), fresh)
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatal("fresh/migrated native vault schema mismatch", err)
@@ -90,9 +71,7 @@ func TestNativeVaultSchema8DiscardsCallerLoginsAndPreservesGrants(t *testing.T) 
 		a.State, a.ExpiresAt, a.Generation, a.identityVersion = "native_login", 2_000_000_000, 3, 5
 		a.credentials.Mode = "vault"
 		a.claudeSharedID = ""
-		if err := s.store.replaceAccount(ctx, a, 0); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, s.store.replaceAccount(ctx, a, 0))
 		route := claudeSetupRoute(name, name)
 		route.Upstream = "https://" + p.apiHost
 		routes = append(routes, route)
@@ -102,9 +81,7 @@ func TestNativeVaultSchema8DiscardsCallerLoginsAndPreservesGrants(t *testing.T) 
 	configure(t, s, Config{Routes: routes}, nil)
 	grants := []string{routes[0].Name, routes[1].Name, routes[2].Name}
 	client, token, err := s.store.createCaller("Existing client", grants, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, ar := range s.snap.routes[:len(kinds)] {
 		execProxySQL(t, s.store, `INSERT INTO claude_vault VALUES(?,?,?,?,?,5,1,?,?,'ready',2000000000,0,x'010203')`, ar.Name, client.ID, ar.Name, ar.authority, ar.Account, "access-"+ar.Name, "refresh-"+ar.Name)
 	}
@@ -115,15 +92,13 @@ func TestNativeVaultSchema8DiscardsCallerLoginsAndPreservesGrants(t *testing.T) 
 
 	// Test the frozen v8 boundary; v9 intentionally renames the kind and
 	// transforms configuration in a separate migration.
-	if err := sqliteutil.WithImmediateMigrationTx(ctx, s.store.db, func(tx sqliteutil.Executor) error {
+	must.NoErr(t, sqliteutil.WithImmediateMigrationTx(ctx, s.store.db, func(tx sqliteutil.Executor) error {
 		if err := migrateSharedNativeAccounts(tx); err != nil {
 			return err
 		}
 		_, err := tx.Exec("PRAGMA user_version=8")
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if proxyCount(t, s.store, "PRAGMA user_version") != 8 || proxyCount(t, s.store, "SELECT count(*) FROM sqlite_master WHERE name IN ('claude_vault','claude_vault_binding')") != 0 {
 		t.Fatal("migration did not remove the per-caller vault schema")
 	}

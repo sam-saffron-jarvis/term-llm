@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"testing"
 )
 
@@ -12,9 +13,7 @@ func TestAuthorRequestBuilderByteIdentical(t *testing.T) {
 	encode := func() []byte {
 		system, wire := BuildResponsesInputWithInstructions(messages)
 		b, err := json.Marshal([]any{system, wire})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return b
 	}
 	plain := encode()

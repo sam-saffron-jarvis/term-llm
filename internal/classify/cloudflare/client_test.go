@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/classify"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const pngURL = "data:image/png;base64,iVBORw0KGgo="
@@ -25,9 +26,7 @@ func newTestClient(t *testing.T, handler http.HandlerFunc) *Client {
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	c, err := NewClient(Options{APIKey: "cf-token", BaseURL: srv.URL + "/client/v4/accounts/{account_id}/ai/run", AccountID: "acc123"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return c
 }
 
@@ -44,9 +43,7 @@ func TestClassifySendsSystemOneAndUnwrapsEnvelope(t *testing.T) {
 		io.WriteString(w, `{"result":{"model":"clef-flash","answers":{"q":{"type":"noul","noul":0.97}},"usage":{"input_tokens":12,"output_tokens":0}},"success":true,"errors":[],"messages":[]}`)
 	})
 	resp, err := c.Classify(context.Background(), classify.Request{State: json.RawMessage(`{"a":1}`), Model: "clef-flash", Questions: noulQuestions(), Images: []string{pngURL}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if path != "/client/v4/accounts/acc123/ai/run/@cf/cloudflare/clef-flash" {
 		t.Fatalf("path = %q", path)
 	}
@@ -71,9 +68,7 @@ func TestClassifyImageOnlySendsEmptyState(t *testing.T) {
 		state = body.State
 		io.WriteString(w, `{"result":{"model":"clef","answers":{"q":{"type":"noul","noul":1}}},"success":true}`)
 	})
-	if _, err := c.Classify(context.Background(), classify.Request{Model: "clef", Questions: noulQuestions(), Images: []string{pngURL}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(c.Classify(context.Background(), classify.Request{Model: "clef", Questions: noulQuestions(), Images: []string{pngURL}})))
 	if string(state) != `""` {
 		t.Fatalf("state = %s, want empty string", state)
 	}
@@ -156,15 +151,11 @@ func TestNewClientAccountID(t *testing.T) {
 		}
 	}
 	c, err := NewClient(Options{APIKey: "k", AccountID: "acc"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if want := "https://api.cloudflare.com/client/v4/accounts/acc/ai/run"; c.http.BaseURL() != want {
 		t.Fatalf("base = %q, want %q", c.http.BaseURL(), want)
 	}
 	// An explicit base URL without the placeholder, such as an AI Gateway,
 	// needs no account ID.
-	if _, err := NewClient(Options{APIKey: "k", BaseURL: "https://gateway.ai.cloudflare.com/v1/acc/gw/workers-ai"}); err != nil {
-		t.Fatalf("gateway base: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(NewClient(Options{APIKey: "k", BaseURL: "https://gateway.ai.cloudflare.com/v1/acc/gw/workers-ai"})), "gateway base")
 }

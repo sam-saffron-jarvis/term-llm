@@ -9,13 +9,6 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 )
 
-// InvalidToolArgsLoopError re-exports the typed loop-guard error for engine callers.
-type InvalidToolArgsLoopError = core.InvalidToolArgsLoopError
-
-// IsInvalidToolArgsLoopError reports whether err indicates the engine stopped
-// due to repeated invalid tool-call arguments.
-func IsInvalidToolArgsLoopError(err error) bool { return core.IsInvalidToolArgsLoopError(err) }
-
 // A provider can mix server calls, client passthrough and invented names in
 // one response. Only engine-owned calls belong in the follow-up transcript.
 type asyncToolBatch struct {

@@ -8,13 +8,15 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+func (m *Manager) executeRun(run Run) { m.executeRunContext(context.Background(), run) }
 
 func TestJobsV2CancelRunAfterClaimedToRunningTransition(t *testing.T) {
 	mgr, err := newJobsV2Manager(":memory:", 0, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager failed: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager failed")
 	defer func() { _ = mgr.Close() }()
 
 	job, err := mgr.CreateJob(Job{
@@ -25,16 +27,10 @@ func TestJobsV2CancelRunAfterClaimedToRunningTransition(t *testing.T) {
 		TriggerType:   TriggerManual,
 		TriggerConfig: json.RawMessage(`{}`),
 	})
-	if err != nil {
-		t.Fatalf("CreateJob failed: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob failed")
 	run, err := mgr.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatalf("TriggerJob failed: %v", err)
-	}
-	if _, err := mgr.db.Exec(`UPDATE job_runs_v2 SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?`, RunClaimed, run.ID, RunQueued); err != nil {
-		t.Fatalf("mark run claimed: %v", err)
-	}
+	must.NoErr(t, err, "TriggerJob failed")
+	must.NoErr(t, must.ErrOf(mgr.db.Exec(`UPDATE job_runs_v2 SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?`, RunClaimed, run.ID, RunQueued)), "mark run claimed")
 
 	runnerStarted := make(chan struct{})
 	cancelObserved := make(chan struct{})
@@ -66,9 +62,7 @@ func TestJobsV2CancelRunAfterClaimedToRunningTransition(t *testing.T) {
 	}
 
 	cancelled, err := mgr.CancelRun(run.ID)
-	if err != nil {
-		t.Fatalf("CancelRun failed: %v", err)
-	}
+	must.NoErr(t, err, "CancelRun failed")
 	if cancelled.Status != RunCancelRequested {
 		t.Fatalf("cancelled status = %s, want %s", cancelled.Status, RunCancelRequested)
 	}
@@ -85,9 +79,7 @@ func TestJobsV2CancelRunAfterClaimedToRunningTransition(t *testing.T) {
 		t.Fatal("runner did not finish")
 	}
 	finished, err := mgr.GetRun(run.ID)
-	if err != nil {
-		t.Fatalf("GetRun failed: %v", err)
-	}
+	must.NoErr(t, err, "GetRun failed")
 	if finished.Status != RunCancelled {
 		t.Fatalf("finished status = %s, want %s", finished.Status, RunCancelled)
 	}
@@ -95,9 +87,7 @@ func TestJobsV2CancelRunAfterClaimedToRunningTransition(t *testing.T) {
 
 func TestJobsV2CancelRunDoesNotOverrideCompletedRun(t *testing.T) {
 	mgr, err := newJobsV2Manager(":memory:", 0, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager failed: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager failed")
 	defer func() { _ = mgr.Close() }()
 
 	job, err := mgr.CreateJob(Job{
@@ -108,29 +98,19 @@ func TestJobsV2CancelRunDoesNotOverrideCompletedRun(t *testing.T) {
 		TriggerType:   TriggerManual,
 		TriggerConfig: json.RawMessage(`{}`),
 	})
-	if err != nil {
-		t.Fatalf("CreateJob failed: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob failed")
 	run, err := mgr.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatalf("TriggerJob failed: %v", err)
-	}
-	if _, err := mgr.db.Exec(`UPDATE job_runs_v2 SET status = ?, started_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?`, RunRunning, time.Now().UTC(), run.ID, RunQueued); err != nil {
-		t.Fatalf("mark run running: %v", err)
-	}
+	must.NoErr(t, err, "TriggerJob failed")
+	must.NoErr(t, must.ErrOf(mgr.db.Exec(`UPDATE job_runs_v2 SET status = ?, started_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?`, RunRunning, time.Now().UTC(), run.ID, RunQueued)), "mark run running")
 
 	cancelCalled := false
 	mgr.mu.Lock()
 	mgr.cancels[run.ID] = func() { cancelCalled = true }
 	mgr.mu.Unlock()
 
-	if err := mgr.finishRun(run.ID, RunSucceeded, RunResult{Stdout: "ok"}, nil, run.Attempt); err != nil {
-		t.Fatalf("finish run: %v", err)
-	}
+	must.NoErr(t, mgr.finishRun(run.ID, RunSucceeded, RunResult{Stdout: "ok"}, nil, run.Attempt), "finish run")
 	completed, err := mgr.CancelRun(run.ID)
-	if err != nil {
-		t.Fatalf("CancelRun failed: %v", err)
-	}
+	must.NoErr(t, err, "CancelRun failed")
 	if completed.Status != RunSucceeded {
 		t.Fatalf("completed status = %s, want %s", completed.Status, RunSucceeded)
 	}
@@ -141,9 +121,7 @@ func TestJobsV2CancelRunDoesNotOverrideCompletedRun(t *testing.T) {
 
 func TestJobsV2FinishRunDoesNotOverrideCancelRequested(t *testing.T) {
 	mgr, err := newJobsV2Manager(":memory:", 0, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager failed: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager failed")
 	defer func() { _ = mgr.Close() }()
 
 	job, err := mgr.CreateJob(Job{
@@ -155,40 +133,28 @@ func TestJobsV2FinishRunDoesNotOverrideCancelRequested(t *testing.T) {
 		TriggerConfig: json.RawMessage(`{}`),
 		RetryPolicy:   json.RawMessage(`{"max_attempts":2}`),
 	})
-	if err != nil {
-		t.Fatalf("CreateJob failed: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob failed")
 	if job.ID == "" {
 		t.Fatal("expected created job to have an id")
 	}
 
 	run, err := mgr.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatalf("TriggerJob failed: %v", err)
-	}
+	must.NoErr(t, err, "TriggerJob failed")
 
 	started := time.Now().UTC()
-	if _, err := mgr.db.Exec(`UPDATE job_runs_v2 SET status = ?, started_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, RunRunning, started, run.ID); err != nil {
-		t.Fatalf("mark run running: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(mgr.db.Exec(`UPDATE job_runs_v2 SET status = ?, started_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, RunRunning, started, run.ID)), "mark run running")
 
 	cancelled, err := mgr.CancelRun(run.ID)
-	if err != nil {
-		t.Fatalf("CancelRun failed: %v", err)
-	}
+	must.NoErr(t, err, "CancelRun failed")
 	if cancelled.Status != RunCancelRequested {
 		t.Fatalf("cancelled status = %s, want %s", cancelled.Status, RunCancelRequested)
 	}
 
 	result := RunResult{Response: "partial output", ExitCode: 17}
-	if err := mgr.finishRun(run.ID, RunFailed, result, errors.New("runner failed after cancel request"), run.Attempt); err != nil {
-		t.Fatalf("finishRun failed: %v", err)
-	}
+	must.NoErr(t, mgr.finishRun(run.ID, RunFailed, result, errors.New("runner failed after cancel request"), run.Attempt), "finishRun failed")
 
 	current, err := mgr.GetRun(run.ID)
-	if err != nil {
-		t.Fatalf("GetRun failed: %v", err)
-	}
+	must.NoErr(t, err, "GetRun failed")
 	if current.Status != RunCancelled {
 		t.Fatalf("run status = %s, want %s", current.Status, RunCancelled)
 	}
@@ -206,9 +172,7 @@ func TestJobsV2FinishRunDoesNotOverrideCancelRequested(t *testing.T) {
 	}
 
 	var retryRuns int
-	if err := mgr.db.QueryRow(`SELECT COUNT(*) FROM job_runs_v2 WHERE job_id = ? AND id != ?`, job.ID, run.ID).Scan(&retryRuns); err != nil {
-		t.Fatalf("count retry runs: %v", err)
-	}
+	must.NoErr(t, mgr.db.QueryRow(`SELECT COUNT(*) FROM job_runs_v2 WHERE job_id = ? AND id != ?`, job.ID, run.ID).Scan(&retryRuns), "count retry runs")
 	if retryRuns != 0 {
 		t.Fatalf("retry runs = %d, want 0", retryRuns)
 	}
@@ -216,9 +180,7 @@ func TestJobsV2FinishRunDoesNotOverrideCancelRequested(t *testing.T) {
 
 func TestJobsV2ClaimNextRunSkipsFutureScheduledQueuedRuns(t *testing.T) {
 	mgr, err := newJobsV2Manager(":memory:", 0, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager failed: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager failed")
 	defer func() { _ = mgr.Close() }()
 
 	job, err := mgr.CreateJob(Job{
@@ -230,26 +192,18 @@ func TestJobsV2ClaimNextRunSkipsFutureScheduledQueuedRuns(t *testing.T) {
 		TriggerConfig:  json.RawMessage(`{}`),
 		TimeoutSeconds: 30,
 	})
-	if err != nil {
-		t.Fatalf("CreateJob failed: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob failed")
 
 	now := time.Now().UTC()
 	_, err = mgr.db.Exec(`INSERT INTO job_runs_v2 (id, job_id, attempt, trigger, scheduled_for, status, created_at, updated_at) VALUES (?, ?, 1, 'retry', ?, ?, ?, ?)`,
 		"run_future", job.ID, now.Add(5*time.Minute), RunQueued, now, now)
-	if err != nil {
-		t.Fatalf("insert future queued run: %v", err)
-	}
+	must.NoErr(t, err, "insert future queued run")
 	_, err = mgr.db.Exec(`INSERT INTO job_runs_v2 (id, job_id, attempt, trigger, scheduled_for, status, created_at, updated_at) VALUES (?, ?, 1, 'manual', ?, ?, ?, ?)`,
 		"run_ready", job.ID, now.Add(-time.Second), RunQueued, now, now)
-	if err != nil {
-		t.Fatalf("insert ready queued run: %v", err)
-	}
+	must.NoErr(t, err, "insert ready queued run")
 
 	run, ok, err := mgr.claimNextRun()
-	if err != nil {
-		t.Fatalf("claimNextRun failed: %v", err)
-	}
+	must.NoErr(t, err, "claimNextRun failed")
 	if !ok {
 		t.Fatal("claimNextRun returned no run")
 	}
@@ -258,17 +212,13 @@ func TestJobsV2ClaimNextRunSkipsFutureScheduledQueuedRuns(t *testing.T) {
 	}
 
 	futureRun, err := mgr.GetRun("run_future")
-	if err != nil {
-		t.Fatalf("GetRun failed: %v", err)
-	}
+	must.NoErr(t, err, "GetRun failed")
 	if futureRun.Status != RunQueued {
 		t.Fatalf("future run status = %s, want %s", futureRun.Status, RunQueued)
 	}
 
 	_, ok, err = mgr.claimNextRun()
-	if err != nil {
-		t.Fatalf("second claimNextRun failed: %v", err)
-	}
+	must.NoErr(t, err, "second claimNextRun failed")
 	if ok {
 		t.Fatal("claimNextRun should not claim future-scheduled queued runs")
 	}
@@ -277,9 +227,7 @@ func TestJobsV2ClaimNextRunSkipsFutureScheduledQueuedRuns(t *testing.T) {
 func TestJobsV2ExecuteRunRequeuesClaimWhenManagerClosed(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "jobs_v2.db")
 	mgr, err := newJobsV2Manager(dbPath, 0, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager failed: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager failed")
 	defer func() {
 		if !mgr.isClosed() {
 			_ = mgr.Close()
@@ -297,17 +245,11 @@ func TestJobsV2ExecuteRunRequeuesClaimWhenManagerClosed(t *testing.T) {
 		TriggerConfig:  json.RawMessage(`{}`),
 		TimeoutSeconds: 30,
 	})
-	if err != nil {
-		t.Fatalf("CreateJob failed: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob failed")
 	queued, err := mgr.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatalf("TriggerJob failed: %v", err)
-	}
+	must.NoErr(t, err, "TriggerJob failed")
 	claimed, ok, err := mgr.claimNextRun()
-	if err != nil {
-		t.Fatalf("claimNextRun failed: %v", err)
-	}
+	must.NoErr(t, err, "claimNextRun failed")
 	if !ok || claimed.ID != queued.ID {
 		t.Fatalf("claimNextRun = (%q, %v), want %q true", claimed.ID, ok, queued.ID)
 	}
@@ -336,22 +278,16 @@ func TestJobsV2ExecuteRunRequeuesClaimWhenManagerClosed(t *testing.T) {
 	mgr.executeRun(claimed)
 	mgr.wg.Done()
 	workerDone = true
-	if err := <-closeErr; err != nil {
-		t.Fatalf("CloseContext failed: %v", err)
-	}
+	must.NoErr(t, <-closeErr, "CloseContext failed")
 	if runner.called {
 		t.Fatal("runner was invoked after manager shutdown")
 	}
 
 	reopened, err := newJobsV2Manager(dbPath, 0, nil)
-	if err != nil {
-		t.Fatalf("reopen jobs manager failed: %v", err)
-	}
+	must.NoErr(t, err, "reopen jobs manager failed")
 	defer func() { _ = reopened.Close() }()
 	recovered, err := reopened.GetRun(claimed.ID)
-	if err != nil {
-		t.Fatalf("GetRun after reopen failed: %v", err)
-	}
+	must.NoErr(t, err, "GetRun after reopen failed")
 	if recovered.Status != RunQueued {
 		t.Fatalf("status after reopen = %s, want %s", recovered.Status, RunQueued)
 	}
@@ -362,9 +298,7 @@ func TestJobsV2ExecuteRunRequeuesClaimWhenManagerClosed(t *testing.T) {
 		t.Fatal("started_at was set even though closed manager should not start the run")
 	}
 	events, _, err := reopened.ListRunEvents(claimed.ID, 0, 100, 0)
-	if err != nil {
-		t.Fatalf("ListRunEvents after reopen failed: %v", err)
-	}
+	must.NoErr(t, err, "ListRunEvents after reopen failed")
 	foundRequeue := false
 	for _, event := range events {
 		if event.EventType == "requeued" {
@@ -379,9 +313,7 @@ func TestJobsV2ExecuteRunRequeuesClaimWhenManagerClosed(t *testing.T) {
 	reopenedRunner := &testJobsV2Runner{}
 	reopened.runners[RunnerProgram] = reopenedRunner
 	reclaimed, ok, err := reopened.claimNextRun()
-	if err != nil {
-		t.Fatalf("claimNextRun after reopen failed: %v", err)
-	}
+	must.NoErr(t, err, "claimNextRun after reopen failed")
 	if !ok || reclaimed.ID != claimed.ID {
 		t.Fatalf("claimNextRun after reopen = (%q, %v), want %q true", reclaimed.ID, ok, claimed.ID)
 	}
@@ -390,9 +322,7 @@ func TestJobsV2ExecuteRunRequeuesClaimWhenManagerClosed(t *testing.T) {
 		t.Fatal("requeued run was not executable after reopen")
 	}
 	finished, err := reopened.GetRun(claimed.ID)
-	if err != nil {
-		t.Fatalf("GetRun after execution failed: %v", err)
-	}
+	must.NoErr(t, err, "GetRun after execution failed")
 	if finished.Status != RunSucceeded {
 		t.Fatalf("finished status = %s, want %s", finished.Status, RunSucceeded)
 	}
@@ -402,15 +332,11 @@ func TestJobsV2ExecuteRunRetriesFinishRunAfterTransientDBLock(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "jobs_v2.db")
 	dsn := dbPath + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5)&_pragma=synchronous(NORMAL)"
 	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		t.Fatalf("sql.Open failed: %v", err)
-	}
+	must.NoErr(t, err, "sql.Open failed")
 	defer func() { _ = db.Close() }()
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
-	if err := InitSchema(context.Background(), db); err != nil {
-		t.Fatalf("execJobsV2Schema failed: %v", err)
-	}
+	must.NoErr(t, InitSchema(context.Background(), db), "execJobsV2Schema failed")
 
 	lockReleased := make(chan struct{})
 	var runID string
@@ -456,17 +382,11 @@ func TestJobsV2ExecuteRunRetriesFinishRunAfterTransientDBLock(t *testing.T) {
 		TriggerConfig:  json.RawMessage(`{}`),
 		TimeoutSeconds: 30,
 	})
-	if err != nil {
-		t.Fatalf("CreateJob failed: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob failed")
 	queued, err := mgr.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatalf("TriggerJob failed: %v", err)
-	}
+	must.NoErr(t, err, "TriggerJob failed")
 	claimed, ok, err := mgr.claimNextRun()
-	if err != nil {
-		t.Fatalf("claimNextRun failed: %v", err)
-	}
+	must.NoErr(t, err, "claimNextRun failed")
 	if !ok || claimed.ID != queued.ID {
 		t.Fatalf("claimNextRun = (%q, %v), want %q true", claimed.ID, ok, queued.ID)
 	}
@@ -480,16 +400,12 @@ func TestJobsV2ExecuteRunRetriesFinishRunAfterTransientDBLock(t *testing.T) {
 		t.Fatal("timed out waiting for transient lock release")
 	}
 	updated, err := mgr.GetRun(claimed.ID)
-	if err != nil {
-		t.Fatalf("GetRun after executeRun failed: %v", err)
-	}
+	must.NoErr(t, err, "GetRun after executeRun failed")
 	if updated.Status != RunSucceeded {
 		t.Fatalf("status = %s, want %s", updated.Status, RunSucceeded)
 	}
 	active, err := mgr.countActiveRuns(job.ID)
-	if err != nil {
-		t.Fatalf("countActiveRuns failed: %v", err)
-	}
+	must.NoErr(t, err, "countActiveRuns failed")
 	if active != 0 {
 		t.Fatalf("active runs = %d, want 0", active)
 	}

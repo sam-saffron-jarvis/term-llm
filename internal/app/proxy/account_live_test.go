@@ -13,6 +13,9 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestChatGPTAccountLiveSideband(t *testing.T) {
@@ -47,9 +50,7 @@ func TestChatGPTAccountLiveSideband(t *testing.T) {
 	a := testAccount(t, s, "chatgpt", upstream, false)
 	// Exercise the real vendor-fixed policy, not the custom-origin fixture bypass.
 	a.operator = accountOperator{}
-	if err := s.store.replaceAccount(context.Background(), a, a.Generation); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.replaceAccount(context.Background(), a, a.Generation))
 	s.transport.TLSClientConfig.ServerName = upstream.Listener.Addr().(*net.TCPAddr).IP.String()
 	s.transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if addr != "chatgpt.com:443" && addr != "api.openai.com:443" {
@@ -64,8 +65,7 @@ func TestChatGPTAccountLiveSideband(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/chatgpt/realtime/calls", strings.NewReader("offer"))
 	req.Header.Set("Authorization", "Bearer "+token)
-	rr := httptest.NewRecorder()
-	s.ServeHTTP(rr, req)
+	rr := webtest.Serve(s.ServeHTTP, req)
 	if rr.Code != http.StatusCreated || rr.Header().Get("Location") != sidebandPath {
 		t.Fatalf("create call: HTTP %d, location %q", rr.Code, rr.Header().Get("Location"))
 	}

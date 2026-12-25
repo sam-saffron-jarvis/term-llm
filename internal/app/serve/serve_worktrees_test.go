@@ -18,6 +18,9 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/worktree"
 )
 
@@ -28,23 +31,16 @@ func worktreeRootForTest(repo string) func() (string, error) {
 func TestServeWorktreeCreateCleanLeavesRootChangesInPlace(t *testing.T) {
 	t.Parallel()
 	repo := newGitRepoForBindingTest(t)
-	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("keep this change\n"), 0o644); err != nil {
-		t.Fatalf("write dirty root file: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "file.txt"), []byte("keep this change\n"), 0o644), "write dirty root file")
 	srv := &serveServer{worktreeRootFn: worktreeRootForTest(repo)}
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/worktrees", bytes.NewBufferString(`{"name":"clean-api-test","clean":true}`))
-	rec := httptest.NewRecorder()
-	srv.handleWorktrees(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("create status = %d body=%s", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(srv.handleWorktrees, req)
+	webtest.Status(t, rec, http.StatusOK, "create")
 	var response struct {
 		Worktree worktreeAPIResponse `json:"worktree"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
-		t.Fatalf("decode create response: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &response), "decode create response")
 	t.Cleanup(func() { _ = os.RemoveAll(response.Worktree.Dir) })
 
 	rootContents, err := os.ReadFile(filepath.Join(repo, "file.txt"))
@@ -61,54 +57,37 @@ func TestServeWorktreeCreateCleanIsNotBlockedByActiveRootRun(t *testing.T) {
 	t.Parallel()
 	repo := newGitRepoForBindingTest(t)
 	releaseRun, err := processRootCheckoutLeases.acquireRun(context.Background(), repo)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer releaseRun()
 	srv := &serveServer{worktreeRootFn: worktreeRootForTest(repo)}
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/worktrees", bytes.NewBufferString(`{"name":"clean-during-run","clean":true}`))
-	rec := httptest.NewRecorder()
-	srv.handleWorktrees(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("clean create during root run status = %d body=%s", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(srv.handleWorktrees, req)
+	webtest.Status(t, rec, http.StatusOK, "clean create during root run")
 	var response struct {
 		Worktree worktreeAPIResponse `json:"worktree"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &response))
 	t.Cleanup(func() { _ = os.RemoveAll(response.Worktree.Dir) })
 
 	moveReq := httptest.NewRequest(http.MethodPost, "/v1/worktrees", bytes.NewBufferString(`{"name":"move-during-run","clean":false}`))
-	moveRec := httptest.NewRecorder()
-	srv.handleWorktrees(moveRec, moveReq)
-	if moveRec.Code != http.StatusConflict {
-		t.Fatalf("move create during root run status = %d body=%s", moveRec.Code, moveRec.Body.String())
-	}
+	moveRec := webtest.Serve(srv.handleWorktrees, moveReq)
+	webtest.Status(t, moveRec, http.StatusConflict, "move create during root run")
 }
 
 func TestServeWorktreeHandlersCreateListDiffDelete(t *testing.T) {
 	t.Parallel()
 	repo := newGitRepoForBindingTest(t)
-	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("dirty before API create\n"), 0o644); err != nil {
-		t.Fatalf("write dirty root file: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "file.txt"), []byte("dirty before API create\n"), 0o644), "write dirty root file")
 	srv := &serveServer{worktreeRootFn: worktreeRootForTest(repo)}
 
 	createReq := httptest.NewRequest(http.MethodPost, "/v1/worktrees", bytes.NewBufferString(`{"name":"api-test"}`))
-	createRec := httptest.NewRecorder()
-	srv.handleWorktrees(createRec, createReq)
-	if createRec.Code != http.StatusOK {
-		t.Fatalf("create status = %d body=%s", createRec.Code, createRec.Body.String())
-	}
+	createRec := webtest.Serve(srv.handleWorktrees, createReq)
+	webtest.Status(t, createRec, http.StatusOK, "create")
 	var createResp struct {
 		Worktree worktreeAPIResponse `json:"worktree"`
 	}
-	if err := json.Unmarshal(createRec.Body.Bytes(), &createResp); err != nil {
-		t.Fatalf("decode create response: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(createRec.Body.Bytes(), &createResp), "decode create response")
 	if createResp.Worktree.Dir == "" {
 		t.Fatalf("create response missing worktree dir: %s", createRec.Body.String())
 	}
@@ -120,26 +99,17 @@ func TestServeWorktreeHandlersCreateListDiffDelete(t *testing.T) {
 	if err != nil || string(moved) != "dirty before API create\n" {
 		t.Fatalf("moved API worktree file = %q, %v", moved, err)
 	}
-	if err := os.WriteFile(filepath.Join(createResp.Worktree.Dir, "new.txt"), []byte("hello from api\n"), 0o644); err != nil {
-		t.Fatalf("write worktree file: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(createResp.Worktree.Dir, "new.txt"), []byte("hello from api\n"), 0o644), "write worktree file")
 
-	listReq := httptest.NewRequest(http.MethodGet, "/v1/worktrees", nil)
-	listRec := httptest.NewRecorder()
-	srv.handleWorktrees(listRec, listReq)
-	if listRec.Code != http.StatusOK {
-		t.Fatalf("list status = %d body=%s", listRec.Code, listRec.Body.String())
-	}
+	listRec := webtest.Serve(srv.handleWorktrees, httptest.NewRequest(http.MethodGet, "/v1/worktrees", nil))
+	webtest.Status(t, listRec, http.StatusOK, "list")
 	if !strings.Contains(listRec.Body.String(), "api-test") {
 		t.Fatalf("list body = %s, want created worktree", listRec.Body.String())
 	}
 
 	diffReq := httptest.NewRequest(http.MethodGet, "/v1/worktrees/diff?dir="+createResp.Worktree.Dir, nil)
-	diffRec := httptest.NewRecorder()
-	srv.handleWorktreeDiff(diffRec, diffReq)
-	if diffRec.Code != http.StatusOK {
-		t.Fatalf("diff status = %d body=%s", diffRec.Code, diffRec.Body.String())
-	}
+	diffRec := webtest.Serve(srv.handleWorktreeDiff, diffReq)
+	webtest.Status(t, diffRec, http.StatusOK, "diff")
 	if !strings.Contains(diffRec.Body.String(), "hello from api") {
 		t.Fatalf("diff body = %s, want untracked file diff", diffRec.Body.String())
 	}
@@ -147,8 +117,7 @@ func TestServeWorktreeHandlersCreateListDiffDelete(t *testing.T) {
 	cancelCtx, cancel := context.WithCancel(context.Background())
 	cancel()
 	cancelReq := httptest.NewRequest(http.MethodGet, "/v1/worktrees/diff?dir="+createResp.Worktree.Dir, nil).WithContext(cancelCtx)
-	cancelRec := httptest.NewRecorder()
-	srv.handleWorktreeDiff(cancelRec, cancelReq)
+	cancelRec := webtest.Serve(srv.handleWorktreeDiff, cancelReq)
 	if cancelRec.Body.Len() != 0 {
 		t.Fatalf("cancelled diff wrote response: %s", cancelRec.Body.String())
 	}
@@ -156,11 +125,8 @@ func TestServeWorktreeHandlersCreateListDiffDelete(t *testing.T) {
 	t.Run("delete", func(t *testing.T) {
 		t.Parallel()
 		deleteReq := httptest.NewRequest(http.MethodDelete, "/v1/worktrees?force=1&dir="+createResp.Worktree.Dir, nil)
-		deleteRec := httptest.NewRecorder()
-		srv.handleWorktrees(deleteRec, deleteReq)
-		if deleteRec.Code != http.StatusOK {
-			t.Fatalf("delete status = %d body=%s", deleteRec.Code, deleteRec.Body.String())
-		}
+		deleteRec := webtest.Serve(srv.handleWorktrees, deleteReq)
+		webtest.Status(t, deleteRec, http.StatusOK, "delete")
 	})
 }
 
@@ -186,14 +152,10 @@ func TestServeWorktreeListBatchesSessionUsage(t *testing.T) {
 	t.Parallel()
 	repo := newGitRepoForBindingTest(t)
 	wt1, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "batched-one"})
-	if err != nil {
-		t.Fatalf("Create wt1: %v", err)
-	}
+	must.NoErr(t, err, "Create wt1")
 	t.Cleanup(func() { _ = os.RemoveAll(wt1.Dir) })
 	wt2, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "batched-two"})
-	if err != nil {
-		t.Fatalf("Create wt2: %v", err)
-	}
+	must.NoErr(t, err, "Create wt2")
 	t.Cleanup(func() { _ = os.RemoveAll(wt2.Dir) })
 
 	updatedAt := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
@@ -203,12 +165,8 @@ func TestServeWorktreeListBatchesSessionUsage(t *testing.T) {
 		{ID: "sess-complete", Number: 13, Name: "complete", WorktreeDir: wt2.Dir, Status: session.StatusComplete},
 	}}
 	srv := &serveServer{store: store, worktreeRootFn: worktreeRootForTest(repo)}
-	req := httptest.NewRequest(http.MethodGet, "/v1/worktrees", nil)
-	rec := httptest.NewRecorder()
-	srv.handleWorktrees(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("list status = %d body=%s", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(srv.handleWorktrees, httptest.NewRequest(http.MethodGet, "/v1/worktrees", nil))
+	webtest.Status(t, rec, http.StatusOK, "list")
 	if store.listCalls != 1 {
 		t.Fatalf("session List calls = %d, want 1", store.listCalls)
 	}
@@ -222,9 +180,7 @@ func TestServeWorktreeListBatchesSessionUsage(t *testing.T) {
 			InUse []worktree.InUseSession `json:"in_use,omitempty"`
 		} `json:"worktrees"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode list response: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &resp), "decode list response")
 	assertInUse := func(dir, id, title string) {
 		t.Helper()
 		for _, row := range resp.Worktrees {
@@ -261,28 +217,19 @@ func TestServeWorktreeMergeCleanupSemantics(t *testing.T) {
 			t.Parallel()
 			repo := newGitRepoForBindingTest(t)
 			wt, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "serve-" + strings.ReplaceAll(tt.name, " ", "-")})
-			if err != nil {
-				t.Fatalf("Create: %v", err)
-			}
+			must.NoErr(t, err, "Create")
 			t.Cleanup(func() { _ = os.RemoveAll(wt.Dir) })
-			if err := os.WriteFile(filepath.Join(wt.Dir, "merged.txt"), []byte("serve merge\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "merged.txt"), []byte("serve merge\n"), 0o644))
 			body, _ := json.Marshal(worktreeMergeRequest{Dir: wt.Dir, Keep: tt.bodyKeep})
 			srv := &serveServer{worktreeRootFn: worktreeRootForTest(repo)}
 			req := httptest.NewRequest(http.MethodPost, "/v1/worktrees/merge", bytes.NewReader(body))
-			rec := httptest.NewRecorder()
-			srv.handleWorktreeMerge(rec, req)
-			if rec.Code != http.StatusOK {
-				t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
-			}
+			rec := webtest.Serve(srv.handleWorktreeMerge, req)
+			webtest.Status(t, rec, http.StatusOK)
 			var resp struct {
 				Result  worktree.MergeResult   `json:"result"`
 				Cleanup worktree.CleanupResult `json:"cleanup"`
 			}
-			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 			if resp.Cleanup.Removed != tt.wantRemoved || !resp.Result.Applied {
 				t.Fatalf("response = %+v, want removed=%v", resp, tt.wantRemoved)
 			}
@@ -301,70 +248,39 @@ func TestServeWorktreeMergeInUseReturnsCleanup(t *testing.T) {
 	t.Parallel()
 	repo := newGitRepoForBindingTest(t)
 	wt, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "serve-in-use"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	t.Cleanup(func() { _ = os.RemoveAll(wt.Dir) })
-	if err := os.WriteFile(filepath.Join(wt.Dir, "merged.txt"), []byte("serve merge\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "merged.txt"), []byte("serve merge\n"), 0o644))
+	store := sessiontest.New(t)
 	now := time.Now()
-	if err := store.Create(context.Background(), &session.Session{ID: "bound", Provider: "mock", Model: "tiny", Mode: session.ModeChat, CWD: wt.Dir, WorktreeDir: wt.Dir, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), &session.Session{ID: "bound", Provider: "mock", Model: "tiny", Mode: session.ModeChat, CWD: wt.Dir, WorktreeDir: wt.Dir, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}))
 
 	srv := &serveServer{store: store, worktreeRootFn: worktreeRootForTest(repo)}
 	req := httptest.NewRequest(http.MethodPost, "/v1/worktrees/merge", bytes.NewBufferString(`{"dir":"`+wt.Dir+`"}`))
-	rec := httptest.NewRecorder()
-	srv.handleWorktreeMerge(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(srv.handleWorktreeMerge, req)
+	webtest.Status(t, rec, http.StatusOK)
 	var resp struct {
 		Cleanup worktree.CleanupResult `json:"cleanup"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 	if resp.Cleanup.Removed || len(resp.Cleanup.InUse) != 1 || resp.Cleanup.InUse[0].ID != "bound" {
 		t.Fatalf("cleanup = %+v, want bound session", resp.Cleanup)
 	}
-	if _, err := os.Stat(wt.Dir); err != nil {
-		t.Fatalf("worktree should remain: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(wt.Dir)), "worktree should remain")
 }
 
 func TestServeWorktreeMergeExcludesCallingSessionFromCleanup(t *testing.T) {
 	repo := newGitRepoForBindingTest(t)
 	wt, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "serve-caller-cleanup"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(wt.Dir) })
-	if err := os.WriteFile(filepath.Join(wt.Dir, "merged.txt"), []byte("serve merge\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "merged.txt"), []byte("serve merge\n"), 0o644))
+	store := sessiontest.New(t)
 	project := &session.Project{Name: "Caller cleanup", CanonicalDir: repo}
-	if err := store.CreateProject(context.Background(), project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(context.Background(), project))
 	now := time.Now()
-	if err := store.Create(context.Background(), &session.Session{ID: "caller", Provider: "mock", Model: "tiny", Mode: session.ModeChat, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.BindSessionWorkspace(context.Background(), "caller", session.SessionWorkspaceBinding{ProjectID: project.ID, CWD: wt.Dir, WorktreeDir: wt.Dir}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), &session.Session{ID: "caller", Provider: "mock", Model: "tiny", Mode: session.ModeChat, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}))
+	must.NoErr(t, must.ErrOf(store.BindSessionWorkspace(context.Background(), "caller", session.SessionWorkspaceBinding{ProjectID: project.ID, CWD: wt.Dir, WorktreeDir: wt.Dir})))
 
 	runtimeSession := &session.Session{ID: "caller", CWD: wt.Dir, WorktreeDir: wt.Dir}
 	rt := &serveRuntime{sessionMeta: runtimeSession}
@@ -372,18 +288,13 @@ func TestServeWorktreeMergeExcludesCallingSessionFromCleanup(t *testing.T) {
 	srv := &serveServer{store: store, sessionMgr: mgr, worktreeRootFn: worktreeRootForTest(repo)}
 	req := httptest.NewRequest(http.MethodPost, "/v1/worktrees/merge", bytes.NewBufferString(`{"dir":"`+wt.Dir+`"}`))
 	req.Header.Set(requestSessionIDHeader, "caller")
-	rec := httptest.NewRecorder()
-	srv.handleWorktreeMerge(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(srv.handleWorktreeMerge, req)
+	webtest.Status(t, rec, http.StatusOK)
 	var resp struct {
 		Cleanup worktree.CleanupResult `json:"cleanup"`
 		Session *session.Session       `json:"session"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 	if resp.Session == nil || resp.Session.ID != "caller" || resp.Session.WorktreeDir != "" || !sameServePath(resp.Session.CWD, repo) {
 		t.Fatalf("response session = %#v, want root fallback %q", resp.Session, repo)
 	}
@@ -405,29 +316,15 @@ func TestServeWorktreeMergeExcludesCallingSessionFromCleanup(t *testing.T) {
 func TestServeWorktreeMergeKeepsSourceWhenCallerRuntimeIsBusy(t *testing.T) {
 	repo := newGitRepoForBindingTest(t)
 	wt, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "serve-busy-caller"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(wt.Dir) })
-	if err := os.WriteFile(filepath.Join(wt.Dir, "merged.txt"), []byte("serve merge\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "merged.txt"), []byte("serve merge\n"), 0o644))
+	store := sessiontest.New(t)
 	project := &session.Project{Name: "Busy caller", CanonicalDir: repo}
-	if err := store.CreateProject(context.Background(), project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(context.Background(), project))
 	now := time.Now()
-	if err := store.Create(context.Background(), &session.Session{ID: "busy-caller", Provider: "mock", Model: "tiny", Mode: session.ModeChat, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.BindSessionWorkspace(context.Background(), "busy-caller", session.SessionWorkspaceBinding{ProjectID: project.ID, CWD: wt.Dir, WorktreeDir: wt.Dir}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), &session.Session{ID: "busy-caller", Provider: "mock", Model: "tiny", Mode: session.ModeChat, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}))
+	must.NoErr(t, must.ErrOf(store.BindSessionWorkspace(context.Background(), "busy-caller", session.SessionWorkspaceBinding{ProjectID: project.ID, CWD: wt.Dir, WorktreeDir: wt.Dir})))
 	rt := &serveRuntime{sessionMeta: &session.Session{ID: "busy-caller", CWD: wt.Dir, WorktreeDir: wt.Dir}}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
@@ -435,14 +332,11 @@ func TestServeWorktreeMergeKeepsSourceWhenCallerRuntimeIsBusy(t *testing.T) {
 	srv := &serveServer{store: store, sessionMgr: mgr, worktreeRootFn: worktreeRootForTest(repo)}
 	req := httptest.NewRequest(http.MethodPost, "/v1/worktrees/merge", bytes.NewBufferString(`{"dir":"`+wt.Dir+`"}`))
 	req.Header.Set(requestSessionIDHeader, "busy-caller")
-	rec := httptest.NewRecorder()
-	srv.handleWorktreeMerge(rec, req)
+	rec := webtest.Serve(srv.handleWorktreeMerge, req)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "source checkout was kept") {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
-	if _, err := os.Stat(wt.Dir); err != nil {
-		t.Fatalf("source worktree was removed after failed caller move: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(wt.Dir)), "source worktree was removed after failed caller move")
 	persisted, err := store.Get(context.Background(), "busy-caller")
 	if err != nil || !sameServePath(persisted.WorktreeDir, wt.Dir) {
 		t.Fatalf("persisted session = %#v, %v; want source binding", persisted, err)
@@ -455,18 +349,12 @@ func TestServeWorktreeMergeBlocksActiveRootRun(t *testing.T) {
 	repo := newGitRepoForBindingTest(t)
 
 	wt, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "merge-block"})
-	if err != nil {
-		t.Fatalf("Create worktree: %v", err)
-	}
+	must.NoErr(t, err, "Create worktree")
 	worktreeDir := wt.Dir
 	t.Cleanup(func() { _ = os.RemoveAll(worktreeDir) })
 
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
-	if err := store.Create(context.Background(), &session.Session{
+	store := sessiontest.New(t)
+	must.NoErr(t, store.Create(context.Background(), &session.Session{
 		ID:        "root-active",
 		Provider:  "mock",
 		Model:     "tiny",
@@ -475,35 +363,25 @@ func TestServeWorktreeMergeBlocksActiveRootRun(t *testing.T) {
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
 		Status:    session.StatusActive,
-	}); err != nil {
-		t.Fatalf("Create session: %v", err)
-	}
-	if err := store.Create(context.Background(), &session.Session{
+	}), "Create session")
+	must.NoErr(t, store.Create(context.Background(), &session.Session{
 		ID: "worktree-active", Provider: "mock", Model: "tiny", Mode: session.ModeChat,
 		CWD: worktreeDir, WorktreeDir: worktreeDir, CreatedAt: time.Now(), UpdatedAt: time.Now(), Status: session.StatusActive,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	nonGitDir := t.TempDir()
-	if err := store.Create(context.Background(), &session.Session{
+	must.NoErr(t, store.Create(context.Background(), &session.Session{
 		ID: "unrelated-nongit", Provider: "mock", Model: "tiny", Mode: session.ModeChat,
 		CWD: nonGitDir, CreatedAt: time.Now(), UpdatedAt: time.Now(), Status: session.StatusActive,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	projects, ok := session.AsProjectStore(store)
 	if !ok {
 		t.Fatal("project store unavailable")
 	}
 	project := &session.Project{Name: "Mutation owner", CanonicalDir: repo}
-	if err := projects.CreateProject(context.Background(), project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, projects.CreateProject(context.Background(), project))
 	missingDir := filepath.Join(filepath.Dir(worktreeDir), "missing-owned-worktree")
 	missing := &session.Session{ID: "missing-worktree-active", Provider: "mock", Model: "tiny", Mode: session.ModeChat, ProjectID: project.ID, CWD: missingDir, WorktreeDir: missingDir, CreatedAt: time.Now(), UpdatedAt: time.Now(), Status: session.StatusActive}
-	if err := store.Create(context.Background(), missing); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), missing))
 	mgr := newServeSessionManager(time.Minute, 10, nil)
 	defer mgr.Close()
 	mgr.mu.Lock()
@@ -534,40 +412,29 @@ func TestServeWorktreeMergeBlocksActiveRootRun(t *testing.T) {
 	}
 
 	mergeReq := httptest.NewRequest(http.MethodPost, "/v1/worktrees/merge", bytes.NewBufferString(`{"dir":"`+worktreeDir+`"}`))
-	mergeRec := httptest.NewRecorder()
-	srv.handleWorktreeMerge(mergeRec, mergeReq)
-	if mergeRec.Code != http.StatusConflict {
-		t.Fatalf("merge status = %d body=%s", mergeRec.Code, mergeRec.Body.String())
-	}
+	mergeRec := webtest.Serve(srv.handleWorktreeMerge, mergeReq)
+	webtest.Status(t, mergeRec, http.StatusConflict, "merge")
 	if !strings.Contains(mergeRec.Body.String(), "root-active") || !strings.Contains(mergeRec.Body.String(), "root_checkout_active_runs") {
 		t.Fatalf("merge body = %s, want overridable active-run conflict", mergeRec.Body.String())
 	}
 
 	promoteReq := httptest.NewRequest(http.MethodPost, "/v1/worktrees/promote", bytes.NewBufferString(`{"dir":"`+worktreeDir+`","branch":"blocked-promote"}`))
-	promoteRec := httptest.NewRecorder()
-	srv.handleWorktreePromote(promoteRec, promoteReq)
-	if promoteRec.Code != http.StatusConflict {
-		t.Fatalf("promote status = %d body=%s", promoteRec.Code, promoteRec.Body.String())
-	}
+	promoteRec := webtest.Serve(srv.handleWorktreePromote, promoteReq)
+	webtest.Status(t, promoteRec, http.StatusConflict, "promote")
 	if !strings.Contains(promoteRec.Body.String(), "root-active") {
 		t.Fatalf("promote body = %s, want active root session id", promoteRec.Body.String())
 	}
 
 	forceReq := httptest.NewRequest(http.MethodPost, "/v1/worktrees/merge", bytes.NewBufferString(`{"dir":"`+worktreeDir+`","keep":true,"force":true}`))
-	forceRec := httptest.NewRecorder()
-	srv.handleWorktreeMerge(forceRec, forceReq)
-	if forceRec.Code != http.StatusOK {
-		t.Fatalf("forced merge status = %d body=%s", forceRec.Code, forceRec.Body.String())
-	}
+	forceRec := webtest.Serve(srv.handleWorktreeMerge, forceReq)
+	webtest.Status(t, forceRec, http.StatusOK, "forced merge")
 }
 
 func TestServeWorktreeDeleteUsesRepositoryMutationLease(t *testing.T) {
 	t.Parallel()
 	repo := newGitRepoForBindingTest(t)
 	wt, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "delete-lease"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(wt.Dir) })
 	release, blocked, err := processRootCheckoutLeases.tryAcquireMutation(repo, false)
 	if err != nil || blocked != rootCheckoutMutationAvailable {
@@ -575,57 +442,36 @@ func TestServeWorktreeDeleteUsesRepositoryMutationLease(t *testing.T) {
 	}
 	defer release()
 	srv := &serveServer{worktreeRootFn: worktreeRootForTest(repo)}
-	rr := httptest.NewRecorder()
-	srv.handleWorktreeDelete(rr, httptest.NewRequest(http.MethodDelete, "/v1/worktrees?dir="+url.QueryEscape(wt.Dir)+"&force=1", nil))
-	if rr.Code != http.StatusConflict {
-		t.Fatalf("delete during mutation status=%d body=%s", rr.Code, rr.Body.String())
-	}
-	if _, err := os.Stat(wt.Dir); err != nil {
-		t.Fatalf("blocked delete removed worktree: %v", err)
-	}
-	mergeRec := httptest.NewRecorder()
-	srv.handleWorktreeMerge(mergeRec, httptest.NewRequest(http.MethodPost, "/v1/worktrees/merge", bytes.NewBufferString(`{"dir":"`+wt.Dir+`","keep":true,"force":true}`)))
-	if mergeRec.Code != http.StatusConflict {
-		t.Fatalf("forced merge during mutation status=%d body=%s", mergeRec.Code, mergeRec.Body.String())
-	}
+	rr := webtest.Serve(srv.handleWorktreeDelete, httptest.NewRequest(http.MethodDelete, "/v1/worktrees?dir="+url.QueryEscape(wt.Dir)+"&force=1", nil))
+	webtest.Status(t, rr, http.StatusConflict, "delete during mutation")
+	must.NoErr(t, must.ErrOf(os.Stat(wt.Dir)), "blocked delete removed worktree")
+	mergeRec := webtest.Serve(srv.handleWorktreeMerge, httptest.NewRequest(http.MethodPost, "/v1/worktrees/merge", bytes.NewBufferString(`{"dir":"`+wt.Dir+`","keep":true,"force":true}`)))
+	webtest.Status(t, mergeRec, http.StatusConflict, "forced merge during mutation")
 }
 
 func TestServeWorktreeMutationsBlockNonWebRootRunLease(t *testing.T) {
 	t.Parallel()
 	repo := newGitRepoForBindingTest(t)
 	wt, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "non-web-block"})
-	if err != nil {
-		t.Fatalf("Create worktree: %v", err)
-	}
+	must.NoErr(t, err, "Create worktree")
 	t.Cleanup(func() { _ = os.RemoveAll(wt.Dir) })
 
 	releaseRun, err := processRootCheckoutLeases.acquireRun(context.Background(), repo)
-	if err != nil {
-		t.Fatalf("acquire root run lease: %v", err)
-	}
+	must.NoErr(t, err, "acquire root run lease")
 	defer releaseRun()
 
 	srv := &serveServer{worktreeRootFn: worktreeRootForTest(repo)}
 	mergeReq := httptest.NewRequest(http.MethodPost, "/v1/worktrees/merge", bytes.NewBufferString(`{"dir":"`+wt.Dir+`","keep":true}`))
-	mergeRec := httptest.NewRecorder()
-	srv.handleWorktreeMerge(mergeRec, mergeReq)
-	if mergeRec.Code != http.StatusConflict {
-		t.Fatalf("merge status = %d body=%s", mergeRec.Code, mergeRec.Body.String())
-	}
+	mergeRec := webtest.Serve(srv.handleWorktreeMerge, mergeReq)
+	webtest.Status(t, mergeRec, http.StatusConflict, "merge")
 
 	promoteReq := httptest.NewRequest(http.MethodPost, "/v1/worktrees/promote", bytes.NewBufferString(`{"dir":"`+wt.Dir+`","branch":"blocked-non-web"}`))
-	promoteRec := httptest.NewRecorder()
-	srv.handleWorktreePromote(promoteRec, promoteReq)
-	if promoteRec.Code != http.StatusConflict {
-		t.Fatalf("promote status = %d body=%s", promoteRec.Code, promoteRec.Body.String())
-	}
+	promoteRec := webtest.Serve(srv.handleWorktreePromote, promoteReq)
+	webtest.Status(t, promoteRec, http.StatusConflict, "promote")
 
 	forceReq := httptest.NewRequest(http.MethodPost, "/v1/worktrees/merge", bytes.NewBufferString(`{"dir":"`+wt.Dir+`","keep":true,"force":true}`))
-	forceRec := httptest.NewRecorder()
-	srv.handleWorktreeMerge(forceRec, forceReq)
-	if forceRec.Code != http.StatusOK {
-		t.Fatalf("forced merge status = %d body=%s", forceRec.Code, forceRec.Body.String())
-	}
+	forceRec := webtest.Serve(srv.handleWorktreeMerge, forceReq)
+	webtest.Status(t, forceRec, http.StatusOK, "forced merge")
 }
 
 func TestRootCheckoutLeaseIgnoresLinkedWorktreeInsideMainRoot(t *testing.T) {
@@ -644,9 +490,7 @@ func TestRootCheckoutLeaseIgnoresLinkedWorktreeInsideMainRoot(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	releaseRun, err := leases.acquireRun(ctx, linkedDir)
-	if err != nil {
-		t.Fatalf("linked-worktree run was blocked by main checkout mutation: %v", err)
-	}
+	must.NoErr(t, err, "linked-worktree run was blocked by main checkout mutation")
 	releaseRun()
 }
 
@@ -654,13 +498,9 @@ func TestServeWorktreeMergeExclusiveLeaseBlocksNewRootRuns(t *testing.T) {
 	t.Parallel()
 	repo := newGitRepoForBindingTest(t)
 	wt, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "merge-admission"})
-	if err != nil {
-		t.Fatalf("Create worktree: %v", err)
-	}
+	must.NoErr(t, err, "Create worktree")
 	t.Cleanup(func() { _ = os.RemoveAll(wt.Dir) })
-	if err := os.WriteFile(filepath.Join(wt.Dir, "lease.txt"), []byte("lease test\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "lease.txt"), []byte("lease test\n"), 0o644))
 
 	mutationAdmitted := make(chan struct{})
 	continueMutation := make(chan struct{})
@@ -740,9 +580,7 @@ func TestServeWorktreeMergeExclusiveLeaseBlocksNewRootRuns(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("merge did not complete")
 	}
-	if mergeRec.Code != http.StatusOK {
-		t.Fatalf("merge status = %d body=%s", mergeRec.Code, mergeRec.Body.String())
-	}
+	webtest.Status(t, mergeRec, http.StatusOK, "merge")
 	for i, platform := range platforms {
 		select {
 		case <-started[i]:
@@ -751,9 +589,7 @@ func TestServeWorktreeMergeExclusiveLeaseBlocksNewRootRuns(t *testing.T) {
 		}
 	}
 	for range platforms {
-		if err := <-runErrs; err != nil {
-			t.Fatalf("root run failed: %v", err)
-		}
+		must.NoErr(t, <-runErrs, "root run failed")
 	}
 }
 
@@ -761,26 +597,17 @@ func TestServeWorktreeMergeConflictReturnsRicherResult(t *testing.T) {
 	t.Parallel()
 	repo := newGitRepoForBindingTest(t)
 	wt, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "merge-conflict-api"})
-	if err != nil {
-		t.Fatalf("Create worktree: %v", err)
-	}
+	must.NoErr(t, err, "Create worktree")
 	t.Cleanup(func() { _ = os.RemoveAll(wt.Dir) })
-	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("root api change\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile root: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "file.txt"), []byte("root api change\n"), 0o644), "WriteFile root")
 	runGitForBindingTest(t, repo, "add", "file.txt")
 	runGitForBindingTest(t, repo, "commit", "-m", "root api change")
-	if err := os.WriteFile(filepath.Join(wt.Dir, "file.txt"), []byte("worktree api change\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile worktree: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "file.txt"), []byte("worktree api change\n"), 0o644), "WriteFile worktree")
 
 	srv := &serveServer{worktreeRootFn: worktreeRootForTest(repo)}
 	req := httptest.NewRequest(http.MethodPost, "/v1/worktrees/merge", bytes.NewBufferString(`{"dir":"`+wt.Dir+`"}`))
-	rec := httptest.NewRecorder()
-	srv.handleWorktreeMerge(rec, req)
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("merge status = %d body=%s", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(srv.handleWorktreeMerge, req)
+	webtest.Status(t, rec, http.StatusConflict, "merge")
 	var resp struct {
 		Error    string               `json:"error"`
 		Result   worktree.MergeResult `json:"result"`
@@ -793,9 +620,7 @@ func TestServeWorktreeMergeConflictReturnsRicherResult(t *testing.T) {
 			UnavailableReason string `json:"unavailable_reason"`
 		} `json:"recovery"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode merge response: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &resp), "decode merge response")
 	if resp.Error != "conflicts" || !resp.Result.ConflictReset || resp.Result.RootDir == "" || resp.Result.WorktreeDir == "" || len(resp.Result.Conflicts) == 0 {
 		t.Fatalf("merge conflict response = %+v", resp)
 	}
@@ -810,59 +635,39 @@ func TestServeWorktreeMergeConflictReturnsRicherResult(t *testing.T) {
 func TestServeWorktreeAssistedMergeMovesCallerAndReturnsSharedPrompt(t *testing.T) {
 	repo := newGitRepoForBindingTest(t)
 	wt, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "assisted-merge-api"})
-	if err != nil {
-		t.Fatalf("Create worktree: %v", err)
-	}
+	must.NoErr(t, err, "Create worktree")
 	t.Cleanup(func() { _ = os.RemoveAll(wt.Dir) })
-	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("root assisted change\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "file.txt"), []byte("root assisted change\n"), 0o644))
 	runGitForBindingTest(t, repo, "add", "file.txt")
 	runGitForBindingTest(t, repo, "commit", "-m", "root assisted change")
-	if err := os.WriteFile(filepath.Join(wt.Dir, "file.txt"), []byte("worktree assisted change\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "file.txt"), []byte("worktree assisted change\n"), 0o644))
 
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	now := time.Now()
-	if err := store.Create(context.Background(), &session.Session{ID: "assisted-caller", Provider: "mock", Model: "tiny", Mode: session.ModeChat, CWD: wt.Dir, WorktreeDir: wt.Dir, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), &session.Session{ID: "assisted-caller", Provider: "mock", Model: "tiny", Mode: session.ModeChat, CWD: wt.Dir, WorktreeDir: wt.Dir, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}))
 	runtimeSession := &session.Session{ID: "assisted-caller", CWD: wt.Dir, WorktreeDir: wt.Dir}
 	rt := &serveRuntime{sessionMeta: runtimeSession}
 	mgr := &serveSessionManager{sessions: map[string]*serveRuntime{"assisted-caller": rt}}
 	srv := &serveServer{store: store, sessionMgr: mgr, worktreeRootFn: worktreeRootForTest(repo)}
 	mergeReq := httptest.NewRequest(http.MethodPost, "/v1/worktrees/merge", bytes.NewBufferString(`{"dir":"`+wt.Dir+`"}`))
 	mergeReq.Header.Set(requestSessionIDHeader, "assisted-caller")
-	mergeRec := httptest.NewRecorder()
-	srv.handleWorktreeMerge(mergeRec, mergeReq)
-	if mergeRec.Code != http.StatusConflict {
-		t.Fatalf("merge status = %d body=%s", mergeRec.Code, mergeRec.Body.String())
-	}
+	mergeRec := webtest.Serve(srv.handleWorktreeMerge, mergeReq)
+	webtest.Status(t, mergeRec, http.StatusConflict, "merge")
 	if !strings.Contains(mergeRec.Body.String(), `"available":true`) {
 		t.Fatalf("merge recovery was not available: %s", mergeRec.Body.String())
 	}
 
 	recoverReq := httptest.NewRequest(http.MethodPost, "/v1/worktrees/assisted-merge", bytes.NewBufferString(`{"dir":"`+wt.Dir+`"}`))
 	recoverReq.Header.Set(requestSessionIDHeader, "assisted-caller")
-	recoverRec := httptest.NewRecorder()
-	srv.handleWorktreeAssistedMerge(recoverRec, recoverReq)
-	if recoverRec.Code != http.StatusOK {
-		t.Fatalf("assisted merge status = %d body=%s", recoverRec.Code, recoverRec.Body.String())
-	}
+	recoverRec := webtest.Serve(srv.handleWorktreeAssistedMerge, recoverReq)
+	webtest.Status(t, recoverRec, http.StatusOK, "assisted merge")
 	var resp struct {
 		Result  worktree.AssistedMergeResult `json:"result"`
 		Session *session.Session             `json:"session"`
 		Notice  string                       `json:"notice"`
 		Prompt  string                       `json:"prompt"`
 	}
-	if err := json.Unmarshal(recoverRec.Body.Bytes(), &resp); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(recoverRec.Body.Bytes(), &resp))
 	if resp.Session == nil || resp.Session.WorktreeDir != "" || !sameServePath(resp.Session.CWD, repo) {
 		t.Fatalf("recovery session = %#v, want root %q", resp.Session, repo)
 	}
@@ -875,23 +680,18 @@ func TestServeWorktreeAssistedMergeMovesCallerAndReturnsSharedPrompt(t *testing.
 	if status := runGitForBindingTest(t, repo, "status", "--porcelain"); !strings.Contains(status, "file.txt") {
 		t.Fatalf("root status after assisted recovery = %q", status)
 	}
-	if _, err := os.Stat(wt.Dir); err != nil {
-		t.Fatalf("source worktree should remain: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(wt.Dir)), "source worktree should remain")
 }
 
 func TestServeWorktreeAssistedMergeRequiresBoundCaller(t *testing.T) {
 	t.Parallel()
 	repo := newGitRepoForBindingTest(t)
 	wt, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "assisted-unbound-api"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(wt.Dir) })
 	srv := &serveServer{worktreeRootFn: worktreeRootForTest(repo)}
 	req := httptest.NewRequest(http.MethodPost, "/v1/worktrees/assisted-merge", bytes.NewBufferString(`{"dir":"`+wt.Dir+`"}`))
-	rec := httptest.NewRecorder()
-	srv.handleWorktreeAssistedMerge(rec, req)
+	rec := webtest.Serve(srv.handleWorktreeAssistedMerge, req)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "assisted_recovery_unavailable") {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -900,31 +700,18 @@ func TestServeWorktreeAssistedMergeRequiresBoundCaller(t *testing.T) {
 func TestServeWorktreeAssistedMergeRetriesFromRootAfterDirtyPreflight(t *testing.T) {
 	repo := newGitRepoForBindingTest(t)
 	wt, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "assisted-root-retry-api"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(wt.Dir) })
-	if err := os.WriteFile(filepath.Join(wt.Dir, "recovered.txt"), []byte("recover me\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("temporarily dirty root\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "recovered.txt"), []byte("recover me\n"), 0o644))
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "file.txt"), []byte("temporarily dirty root\n"), 0o644))
+	store := sessiontest.New(t)
 	now := time.Now()
-	if err := store.Create(context.Background(), &session.Session{ID: "retry-caller", Provider: "mock", Model: "tiny", Mode: session.ModeChat, CWD: wt.Dir, WorktreeDir: wt.Dir, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), &session.Session{ID: "retry-caller", Provider: "mock", Model: "tiny", Mode: session.ModeChat, CWD: wt.Dir, WorktreeDir: wt.Dir, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}))
 	srv := &serveServer{store: store, worktreeRootFn: worktreeRootForTest(repo)}
 	request := func() *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "/v1/worktrees/assisted-merge", bytes.NewBufferString(`{"dir":"`+wt.Dir+`"}`))
 		req.Header.Set(requestSessionIDHeader, "retry-caller")
-		rec := httptest.NewRecorder()
-		srv.handleWorktreeAssistedMerge(rec, req)
+		rec := webtest.Serve(srv.handleWorktreeAssistedMerge, req)
 		return rec
 	}
 
@@ -933,9 +720,7 @@ func TestServeWorktreeAssistedMergeRetriesFromRootAfterDirtyPreflight(t *testing
 		Error   string           `json:"error"`
 		Session *session.Session `json:"session"`
 	}
-	if err := json.Unmarshal(blocked.Body.Bytes(), &blockedResp); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(blocked.Body.Bytes(), &blockedResp))
 	if blocked.Code != http.StatusConflict || blockedResp.Error != "root_dirty" || blockedResp.Session == nil || blockedResp.Session.WorktreeDir != "" || !sameServePath(blockedResp.Session.CWD, repo) {
 		t.Fatalf("dirty preflight status=%d body=%s", blocked.Code, blocked.Body.String())
 	}
@@ -959,27 +744,18 @@ func TestServeWorktreePromoteReturnsRootResult(t *testing.T) {
 
 	repo := newGitRepoForBindingTest(t)
 	wt, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "promote-api"})
-	if err != nil {
-		t.Fatalf("Create worktree: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(wt.Dir, "api-new.txt"), []byte("hello promote api\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile worktree: %v", err)
-	}
+	must.NoErr(t, err, "Create worktree")
+	must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "api-new.txt"), []byte("hello promote api\n"), 0o644), "WriteFile worktree")
 
 	srv := &serveServer{worktreeRootFn: worktreeRootForTest(repo)}
 	req := httptest.NewRequest(http.MethodPost, "/v1/worktrees/promote", bytes.NewBufferString(`{"dir":"`+wt.Dir+`","branch":"feature-api-promote"}`))
-	rec := httptest.NewRecorder()
-	srv.handleWorktreePromote(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("promote status = %d body=%s", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(srv.handleWorktreePromote, req)
+	webtest.Status(t, rec, http.StatusOK, "promote")
 	var resp struct {
 		Result  worktree.PromoteResult `json:"result"`
 		Cleanup worktree.CleanupResult `json:"cleanup"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode promote response: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &resp), "decode promote response")
 	if resp.Result.Branch != "feature-api-promote" || resp.Result.RootDir == "" || resp.Result.WorktreeDir == "" || !resp.Result.Applied || !resp.Cleanup.Removed || resp.Result.OriginalWorktreeStillExists {
 		t.Fatalf("promote response = %+v", resp)
 	}
@@ -1032,16 +808,11 @@ func TestServeWorktreeHandlersRejectUnmanagedDir(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rec := httptest.NewRecorder()
-			tt.run(rec, tt.req)
-			if rec.Code != http.StatusBadRequest {
-				t.Fatalf("status = %d body=%s, want 400", rec.Code, rec.Body.String())
-			}
+			rec := webtest.Serve(tt.run, tt.req)
+			webtest.Status(t, rec, http.StatusBadRequest)
 		})
 	}
-	if _, err := os.Stat(externalDir); err != nil {
-		t.Fatalf("external worktree should not be removed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(externalDir)), "external worktree should not be removed")
 }
 
 func TestServeWorktreeHandlersRejectForeignManagedDir(t *testing.T) {
@@ -1050,16 +821,11 @@ func TestServeWorktreeHandlersRejectForeignManagedDir(t *testing.T) {
 	repo := newGitRepoForBindingTest(t)
 	foreignRepo := newGitRepoForBindingTest(t)
 	foreignWT, err := worktree.Create(context.Background(), foreignRepo, worktree.CreateOptions{Name: "foreign"})
-	if err != nil {
-		t.Fatalf("Create foreign worktree: %v", err)
-	}
+	must.NoErr(t, err, "Create foreign worktree")
 	t.Cleanup(func() { _ = os.RemoveAll(foreignWT.Dir) })
 
 	srv := &serveServer{worktreeRootFn: worktreeRootForTest(repo)}
 	req := httptest.NewRequest(http.MethodGet, "/v1/worktrees/diff?dir="+url.QueryEscape(foreignWT.Dir), nil)
-	rec := httptest.NewRecorder()
-	srv.handleWorktreeDiff(rec, req)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d body=%s, want 400", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(srv.handleWorktreeDiff, req)
+	webtest.Status(t, rec, http.StatusBadRequest)
 }

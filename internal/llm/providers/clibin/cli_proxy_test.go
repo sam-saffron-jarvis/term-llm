@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/providerspec"
 	"github.com/term-llm/term-llm/internal/proxyclient"
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const cliProxyTestToken = "scoped-cli-proxy-token-0123456789abcdef"
@@ -22,9 +23,7 @@ func registerCLIProxyBindings(t *testing.T, kind string, roots ...string) {
 	for _, root := range roots {
 		bindings = append(bindings, proxyclient.Binding{Root: root, Kind: kind, Token: cliProxyTestToken})
 	}
-	if err := proxyclient.Register(bindings); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register(bindings))
 }
 
 func assertNoCanary(t *testing.T, env []string) {
@@ -79,9 +78,7 @@ func TestGrokProxyEnvironmentForcesScopedRootsAndPrivateAuth(t *testing.T) {
 		}
 		// A home that never had a config written (model listing) is pinned too.
 		config, err := os.ReadFile(filepath.Join(home, "config.toml"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for _, want := range []string{"preferred_method = \"api_key\"", "telemetry = false", "models_base_url = \"" + root + "\""} {
 			if !strings.Contains(string(config), want) {
 				t.Errorf("config missing %q", want)
@@ -98,21 +95,15 @@ func TestGrokProxyConfigSurvivesOwnedConfigRewrites(t *testing.T) {
 	registerCLIProxyBindings(t, "grok", root)
 	provider := NewGrokBinProvider("grok-4.5", map[string]string{grokProxyRootEnv: root})
 	provider.grokHome = t.TempDir()
-	if err := provider.writeConfig("http://127.0.0.1:1/mcp", "mcp-token"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, provider.writeConfig("http://127.0.0.1:1/mcp", "mcp-token"))
 	path := filepath.Join(provider.grokHome, "config.toml")
 	written, _ := os.ReadFile(path)
 	if !strings.Contains(string(written), "[mcp_servers.term-llm]") || strings.Count(string(written), grokProxyConfigMarker) != 1 {
 		t.Fatalf("MCP bridge or routing fragment missing:\n%s", written)
 	}
 	// A stale fragment for another root is replaced, not accumulated.
-	if err := ensureGrokProxyConfig(provider.grokHome, root+"-other"); err != nil {
-		t.Fatal(err)
-	}
-	if err := ensureGrokProxyConfig(provider.grokHome, root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ensureGrokProxyConfig(provider.grokHome, root+"-other"))
+	must.NoErr(t, ensureGrokProxyConfig(provider.grokHome, root))
 	again, _ := os.ReadFile(path)
 	if string(again) != string(written) {
 		t.Fatalf("config not restored:\n%s", again)
@@ -225,17 +216,13 @@ func TestCursorProxyTagKeepsPrivateConfigAndUpdatesToken(t *testing.T) {
 	var configDir string
 	home := t.TempDir()
 	for _, token := range []string{secret, secret + ".laptop"} {
-		if err := proxyclient.Register([]proxyclient.Binding{
+		must.NoErr(t, proxyclient.Register([]proxyclient.Binding{
 			{Root: root, Token: token, Kind: "cursor"},
 			{Root: root + "-agent", Token: token, Kind: "cursor"},
 			{Root: root + "-repo", Token: token, Kind: "cursor"},
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		env, err := prepareCursorProxyEnvironment([]string{cursorProxyRootEnv + "=" + root, "HOME=" + home})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		dir := envValue(env, "CURSOR_CONFIG_DIR")
 		if dir == "" || (configDir != "" && dir != configDir) || envValue(env, "CURSOR_AUTH_TOKEN") != token {
 			t.Fatal("Cursor did not keep its private config and use the current token")

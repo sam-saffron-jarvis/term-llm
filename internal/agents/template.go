@@ -98,14 +98,6 @@ type TemplateContext struct {
 	FileTracking bool
 }
 
-// NewTemplateContext creates a context with current environment values.
-// Deprecated: Use NewTemplateContextForTemplate instead to avoid expensive operations
-// when template variables are not used.
-func NewTemplateContext() TemplateContext {
-	cwd, _ := os.Getwd()
-	return newTemplateContextInDir(cwd, true, true, true, false, false, false)
-}
-
 // NewTemplateContextForTemplate creates a context, only computing expensive values
 // (like git fields, git_diff_stat, agents, handover_dir) if they are actually used in the template.
 func NewTemplateContextForTemplate(template string) TemplateContext {
@@ -235,18 +227,6 @@ func (c TemplateContext) WithFiles(files []string) TemplateContext {
 // WithResourceDir sets the resource directory for an agent.
 func (c TemplateContext) WithResourceDir(resourceDir string) TemplateContext {
 	c.ResourceDir = resourceDir
-	return c
-}
-
-// WithHandoverDir sets the handover directory for {{handover_dir}} token expansion.
-func (c TemplateContext) WithHandoverDir(dir string) TemplateContext {
-	c.HandoverDir = dir
-	return c
-}
-
-// WithHandoverPath sets the full handover file path for {{handover_path}} token expansion.
-func (c TemplateContext) WithHandoverPath(path string) TemplateContext {
-	c.HandoverPath = path
 	return c
 }
 

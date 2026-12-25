@@ -12,6 +12,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // The warming request shares nothing with the WebSocket conversation, which
@@ -62,9 +63,7 @@ func TestPromptWarmLeavesTheWebSocketConversationAlone(t *testing.T) {
 	send := func(messages ...Message) map[string]any {
 		t.Helper()
 		stream, err := client.Stream(ctx, ResponsesRequest{Model: "gpt-test", SessionID: "chat", Messages: messages, Stream: true}, false)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer stream.Close()
 		for {
 			if _, err := stream.Recv(); err == io.EOF {
@@ -79,9 +78,7 @@ func TestPromptWarmLeavesTheWebSocketConversationAlone(t *testing.T) {
 	if warm == nil {
 		t.Fatal("nothing to warm after a completed response")
 	}
-	if _, err := warm.Send(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(warm.Send(t.Context())))
 	if posted["type"] != nil || posted["max_output_tokens"] != 16.0 || posted["store"] != false || postedHeader.Get("session_id") != "chat" || postedHeader.Get("Authorization") != "Bearer test" {
 		t.Errorf("warming request = %v with headers %v", posted, postedHeader)
 	}

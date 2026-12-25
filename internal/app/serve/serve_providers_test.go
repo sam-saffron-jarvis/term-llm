@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 // clearProviderCredentialEnv blanks every environment variable that can
@@ -24,19 +26,14 @@ func clearProviderCredentialEnv(t *testing.T) {
 
 func providerNames(t *testing.T, srv *serveServer) []string {
 	t.Helper()
-	rr := httptest.NewRecorder()
-	srv.handleProviders(rr, httptest.NewRequest(http.MethodGet, "/v1/providers", nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rr.Code)
-	}
+	rr := webtest.Serve(srv.handleProviders, httptest.NewRequest(http.MethodGet, "/v1/providers", nil))
+	webtest.Status(t, rr, http.StatusOK)
 	var result struct {
 		Data []struct {
 			Name string `json:"name"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil {
-		t.Fatalf("json decode: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &result), "json decode")
 	names := make([]string, 0, len(result.Data))
 	for _, p := range result.Data {
 		names = append(names, p.Name)
@@ -97,9 +94,7 @@ func TestHandleProviders_ProxyAllOmitsUnavailableProviders(t *testing.T) {
 	// caller's catalog grants just one named inference route.
 	writeServeContractConfig(t, "proxy:\n  url: "+proxy.URL+"\n  token: "+token+"\n")
 	cfg, err := config.LoadWithoutCredentials()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	srv := &serveServer{cfgRef: cfg}
 	srv.providerCreds.Detect = func(string) bool { return false }
 

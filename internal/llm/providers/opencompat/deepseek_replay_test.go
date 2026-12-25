@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestDeepSeekReplayPreservesEmptyReasoningOnWire(t *testing.T) {
@@ -54,18 +55,14 @@ func TestDeepSeekReplayPreservesEmptyReasoningOnWire(t *testing.T) {
 			messages = append(messages, core.AssistantText("Progress"), UserText("Continue"))
 			p := NewOpenAICompatProvider(ts.URL, "test-key", tt.model, "OpenCode Go")
 			if tt.vllm {
-				p = NewVLLMProvider(ts.URL, "test-key", tt.model, "vLLM").OpenAICompatProvider
+				p = NewVLLMProviderFull(ts.URL, "", "test-key", tt.model, "vLLM", nil).OpenAICompatProvider
 			}
 			stream, err := p.Stream(context.Background(), Request{Messages: messages})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Close()
 			for {
 				ev, err := stream.Recv()
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if ev.Type == EventDone {
 					break
 				}

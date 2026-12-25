@@ -9,6 +9,7 @@ import (
 
 	. "github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLoggerTerminationReason(t *testing.T) {
@@ -24,24 +25,16 @@ func TestLoggerTerminationReason(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			logger, err := NewLogger(dir, "termination")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer logger.Close()
 			logger.LogEvent(tc.event)
-			if err := logger.Close(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, logger.Close())
 			raw, err := os.ReadFile(filepath.Join(dir, "termination.jsonl"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var entry struct {
 				Data map[string]any `json:"data"`
 			}
-			if err := json.Unmarshal(raw, &entry); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(raw, &entry))
 			got, _ := entry.Data["termination_reason"].(string)
 			if got != tc.want {
 				t.Fatalf("termination_reason = %q, want %q", got, tc.want)

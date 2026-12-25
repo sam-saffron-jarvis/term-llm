@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/app/serve/hubhost"
 	appserver "github.com/term-llm/term-llm/internal/app/serve/server"
 	"github.com/term-llm/term-llm/internal/process"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -47,9 +48,7 @@ func TestServeReloadTokenIsPrivateToSuccessor(t *testing.T) {
 	}
 	for _, key := range []string{"TERM_LLM_SERVE_TOKEN", "TERM_LLM_SERVE_RELOAD_TOKEN"} {
 		t.Setenv(key, "")
-		if err := os.Unsetenv(key); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.Unsetenv(key))
 	}
 	t.Setenv(probe, "successor")
 	child := exec.Command(os.Args[0], "-test.run=^TestServeReloadTokenIsPrivateToSuccessor$")
@@ -95,9 +94,7 @@ func TestReloadHostProviderOrder(t *testing.T) {
 		publisher := process.Start("test", reload.Executable())
 		defer publisher.Stop()
 		cleanup, err := process.SaveState("test", map[string]string{"state": "value"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer cleanup(context.Background())
 		want := append(os.Environ(), tools.HubDelegationEnviron()...)
 		want = append(want, hubhost.RegistrationEnviron()...)

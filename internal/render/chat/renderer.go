@@ -82,42 +82,6 @@ type FlushResult struct {
 // MarkdownRenderer is a function that renders markdown content
 type MarkdownRenderer func(content string, width int) string
 
-// ChatRenderer is the main interface for the chat rendering module.
-// It provides a clean abstraction over the rendering logic, supporting
-// both inline and alt-screen modes with virtualized rendering for
-// large message histories.
-type ChatRenderer interface {
-	// Render returns the full view content for the current state.
-	// This is called by View() in the bubbletea model.
-	Render(state RenderState) string
-
-	// HandleEvent processes a render event and returns any commands
-	// that should be executed (e.g., starting animations).
-	HandleEvent(event RenderEvent) tea.Cmd
-
-	// SetSize updates the terminal dimensions.
-	// This invalidates caches as needed.
-	SetSize(width, height int)
-
-	// Flush returns content that should be printed to scrollback
-	// and clears it from the active view (inline mode only).
-	Flush() FlushResult
-
-	// FlushAll flushes all remaining content to scrollback.
-	// Called when streaming ends.
-	FlushAll() FlushResult
-
-	// InvalidateCache forces re-rendering of all cached content.
-	// Call this on terminal resize.
-	InvalidateCache()
-
-	// SetMarkdownRenderer sets the function used to render markdown.
-	SetMarkdownRenderer(renderer MarkdownRenderer)
-
-	// SetImageRenderer sets the function used to render generated-image artifacts.
-	SetImageRenderer(renderer ui.ImageArtifactRenderer)
-}
-
 // sigCacheEntry caches the expensive messagePartsSignature result for a message.
 // Validity is checked via cheap comparisons before reuse.
 type sigCacheEntry struct {
@@ -138,8 +102,7 @@ type UserMessageAnchor struct {
 	Preview            string
 }
 
-// Renderer implements ChatRenderer with virtualized rendering
-// and caching for performance.
+// Renderer provides virtualized chat rendering with caching.
 type Renderer struct {
 	// Dimensions
 	width  int

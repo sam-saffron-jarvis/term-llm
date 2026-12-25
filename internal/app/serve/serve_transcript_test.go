@@ -15,6 +15,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func newTranscriptHandlerServer(t *testing.T) (*serveServer, session.Store, *session.Session) {
@@ -27,17 +29,13 @@ func newTranscriptHandlerServerWithConfig(t *testing.T, cfg session.Config) (*se
 	cfg.Enabled = true
 	cfg.Path = filepath.Join(t.TempDir(), "sessions.db")
 	store, err := session.NewStore(cfg)
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	must.NoErr(t, err, "NewStore")
 	t.Cleanup(func() { _ = store.Close() })
 	sess := &session.Session{
 		ID: "sess-transcript", Provider: "mock", Model: "mock-model", Mode: session.ModeChat,
 		CreatedAt: time.Now(), UpdatedAt: time.Now(), Status: session.StatusActive,
 	}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "Create")
 	return &serveServer{store: store}, store, sess
 }
 
@@ -46,18 +44,14 @@ func TestHandleSessionsIncludesWorkspaceBinding(t *testing.T) {
 	worktreeDir := filepath.Join(t.TempDir(), "worktrees", "feature")
 	sess.CWD = worktreeDir
 	sess.WorktreeDir = worktreeDir
-	if err := store.Update(context.Background(), sess); err != nil {
-		t.Fatalf("Update workspace binding: %v", err)
-	}
+	must.NoErr(t, store.Update(context.Background(), sess), "Update workspace binding")
 
 	request := func(path string) struct {
 		Sessions        []webSessionEntry        `json:"sessions"`
 		SelectedSession *webSelectedSessionEntry `json:"selected_session"`
 	} {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodGet, path, nil)
-		rr := httptest.NewRecorder()
-		srv.handleSessions(rr, req)
+		rr := webtest.Serve(srv.handleSessions, httptest.NewRequest(http.MethodGet, path, nil))
 		if rr.Code != http.StatusOK {
 			t.Fatalf("GET %s: status=%d body=%s", path, rr.Code, rr.Body.String())
 		}
@@ -117,39 +111,26 @@ func (s *unversionedTranscriptStore) TranscriptRev(context.Context, string) (int
 func TestHandleSessionTranscriptAdaptsUnversionedStoreToSingleProtocol(t *testing.T) {
 	srv, store, sess := newTranscriptHandlerServer(t)
 	message := session.NewMessage(sess.ID, core.UserText("legacy"), -1)
-	if err := store.AddMessage(context.Background(), sess.ID, message); err != nil {
-		t.Fatalf("AddMessage: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(context.Background(), sess.ID, message), "AddMessage")
 	indexer, ok := store.(session.TranscriptIndexer)
 	if !ok {
 		t.Fatal("test store lacks transcript indexer")
 	}
 	srv.store = &unversionedTranscriptStore{Store: store, indexer: indexer}
 
-	indexReq := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/transcript", nil)
-	indexRec := httptest.NewRecorder()
-	srv.handleSessionByID(indexRec, indexReq)
-	if indexRec.Code != http.StatusOK {
-		t.Fatalf("index status=%d body=%s", indexRec.Code, indexRec.Body.String())
-	}
+	indexRec := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/transcript", nil))
+	webtest.Status(t, indexRec, http.StatusOK, "index")
 	var index transcriptResponse
-	if err := json.Unmarshal(indexRec.Body.Bytes(), &index); err != nil {
-		t.Fatalf("decode index: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(indexRec.Body.Bytes(), &index), "decode index")
 	if index.Rev <= 0 || len(index.Rows.IDs) != 1 || index.Rows.IDs[0] != message.ID {
 		t.Fatalf("fallback index=%+v", index)
 	}
 
 	bodyReq := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/transcript/bodies?ids="+strconv.FormatInt(message.ID, 10), nil)
-	bodyRec := httptest.NewRecorder()
-	srv.handleSessionByID(bodyRec, bodyReq)
-	if bodyRec.Code != http.StatusOK {
-		t.Fatalf("bodies status=%d body=%s", bodyRec.Code, bodyRec.Body.String())
-	}
+	bodyRec := webtest.Serve(srv.handleSessionByID, bodyReq)
+	webtest.Status(t, bodyRec, http.StatusOK, "bodies")
 	var bodies transcriptBodiesResponse
-	if err := json.Unmarshal(bodyRec.Body.Bytes(), &bodies); err != nil {
-		t.Fatalf("decode bodies: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(bodyRec.Body.Bytes(), &bodies), "decode bodies")
 	if bodies.Rev != index.Rev || len(bodies.Messages) != 1 || bodies.Messages[0].ID != message.ID {
 		t.Fatalf("bodies=%+v indexRev=%d", bodies, index.Rev)
 	}
@@ -160,35 +141,22 @@ type capabilitylessTranscriptStore struct{ session.Store }
 func TestHandleSessionTranscriptAdaptsStoreWithoutIndexerAndObservesAttachedCLIWrite(t *testing.T) {
 	srv, store, sess := newTranscriptHandlerServer(t)
 	message := session.NewMessage(sess.ID, core.UserText("fallback"), -1)
-	if err := store.AddMessage(context.Background(), sess.ID, message); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(context.Background(), sess.ID, message))
 	srv.store = &capabilitylessTranscriptStore{Store: store}
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/transcript", nil)
-	rec := httptest.NewRecorder()
-	srv.handleSessionByID(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("index status=%d body=%s", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/transcript", nil))
+	webtest.Status(t, rec, http.StatusOK, "index")
 	var index transcriptResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &index); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &index))
 	if index.Rev <= 0 || len(index.Rows.IDs) != 1 || index.Rows.IDs[0] != message.ID {
 		t.Fatalf("fallback index=%+v", index)
 	}
 
 	bodyReq := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/transcript/bodies?ids="+strconv.FormatInt(message.ID, 10), nil)
-	bodyRec := httptest.NewRecorder()
-	srv.handleSessionByID(bodyRec, bodyReq)
-	if bodyRec.Code != http.StatusOK {
-		t.Fatalf("bodies status=%d body=%s", bodyRec.Code, bodyRec.Body.String())
-	}
+	bodyRec := webtest.Serve(srv.handleSessionByID, bodyReq)
+	webtest.Status(t, bodyRec, http.StatusOK, "bodies")
 	var bodies transcriptBodiesResponse
-	if err := json.Unmarshal(bodyRec.Body.Bytes(), &bodies); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(bodyRec.Body.Bytes(), &bodies))
 	if bodies.Rev != index.Rev || len(bodies.Messages) != 1 || bodies.Messages[0].ID != message.ID {
 		t.Fatalf("fallback bodies=%+v indexRev=%d", bodies, index.Rev)
 	}
@@ -196,16 +164,10 @@ func TestHandleSessionTranscriptAdaptsStoreWithoutIndexerAndObservesAttachedCLIW
 	// Model a CLI/TUI writer mutating the same store while the browser remains
 	// attached. The adapter must expose a newer revision through the same route.
 	external := session.NewMessage(sess.ID, core.AssistantText("external write"), -1)
-	if err := store.AddMessage(context.Background(), sess.ID, external); err != nil {
-		t.Fatal(err)
-	}
-	nextReq := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/transcript", nil)
-	nextRec := httptest.NewRecorder()
-	srv.handleSessionByID(nextRec, nextReq)
+	must.NoErr(t, store.AddMessage(context.Background(), sess.ID, external))
+	nextRec := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/transcript", nil))
 	var next transcriptResponse
-	if err := json.Unmarshal(nextRec.Body.Bytes(), &next); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(nextRec.Body.Bytes(), &next))
 	if nextRec.Code != http.StatusOK || next.Rev <= index.Rev || len(next.Rows.IDs) != 2 {
 		t.Fatalf("external write was not exposed monotonically: before=%+v after=%+v", index, next)
 	}
@@ -240,17 +202,12 @@ func TestHandleSessionTranscriptReturnsCompleteCompactIdentityIndex(t *testing.T
 		session.NewMessage(sess.ID, core.Message{Role: core.RoleEvent}, -1),
 	}
 	for _, msg := range messages {
-		if err := store.AddMessage(ctx, sess.ID, msg); err != nil {
-			t.Fatalf("AddMessage: %v", err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, msg), "AddMessage")
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/transcript", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSessionByID, req)
+	webtest.Status(t, rr, http.StatusOK)
 	var body struct {
 		Rev  int64 `json:"rev"`
 		Rows struct {
@@ -260,9 +217,7 @@ func TestHandleSessionTranscriptReturnsCompleteCompactIdentityIndex(t *testing.T
 			Flags []uint8 `json:"flags"`
 		} `json:"rows"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body), "decode")
 	if body.Rev != 4 || body.Rows.Roles != "uae" {
 		t.Fatalf("body=%+v", body)
 	}
@@ -277,9 +232,7 @@ func TestHandleSessionTranscriptReturnsCompleteCompactIdentityIndex(t *testing.T
 			Flags json.RawMessage `json:"flags"`
 		} `json:"rows"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &wireBody); err != nil {
-		t.Fatalf("decode wire shape: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &wireBody), "decode wire shape")
 	if len(wireBody.Rows.Flags) == 0 || wireBody.Rows.Flags[0] != '[' {
 		t.Fatalf("flags must be a JSON number array for browser clients, got %s", wireBody.Rows.Flags)
 	}
@@ -293,11 +246,8 @@ func TestHandleSessionTranscriptReturnsCompleteCompactIdentityIndex(t *testing.T
 
 	req = httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/transcript", nil)
 	req.Header.Set("If-None-Match", etag)
-	rr = httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusNotModified {
-		t.Fatalf("conditional status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	rr = webtest.Serve(srv.handleSessionByID, req)
+	webtest.Status(t, rr, http.StatusNotModified, "conditional")
 }
 
 func TestHandleSessionTranscriptDoesNotTruncateIdentityIndex(t *testing.T) {
@@ -308,17 +258,13 @@ func TestHandleSessionTranscriptDoesNotTruncateIdentityIndex(t *testing.T) {
 			t.Fatalf("AddMessage %d: %v", i, err)
 		}
 	}
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/transcript", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
+	rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/transcript", nil))
 	var body struct {
 		Rows struct {
 			IDs []int64 `json:"ids"`
 		} `json:"rows"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body))
 	if got, want := len(body.Rows.IDs), sessionMessagesPageSize+17; got != want {
 		t.Fatalf("identity index truncated: got=%d want=%d", got, want)
 	}
@@ -336,25 +282,17 @@ func TestHandleSessionTranscriptBodiesExpandsWholeTurnAndMarksToolError(t *testi
 		session.NewMessage(sess.ID, core.UserText("next turn"), -1),
 	}
 	for _, msg := range messages {
-		if err := store.AddMessage(ctx, sess.ID, msg); err != nil {
-			t.Fatalf("AddMessage: %v", err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, msg), "AddMessage")
 	}
 
 	url := "/v1/sessions/" + sess.ID + "/transcript/bodies?ids=" + strconv.FormatInt(messages[1].ID, 10)
-	req := httptest.NewRequest(http.MethodGet, url, nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, url, nil))
+	webtest.Status(t, rr, http.StatusOK)
 	var body struct {
 		Rev      int64                 `json:"rev"`
 		Messages []sessionMessageEntry `json:"messages"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body))
 	if len(body.Messages) != 4 {
 		t.Fatalf("whole turn not returned: got=%d body=%s", len(body.Messages), rr.Body.String())
 	}
@@ -403,19 +341,13 @@ func TestHandleSessionTranscriptBodiesLoadsLargeTurnAtomicallyWithFarEndToolCont
 	}
 
 	url := "/v1/sessions/" + sess.ID + "/transcript/bodies?ids=" + strconv.FormatInt(messages[0].ID, 10)
-	req := httptest.NewRequest(http.MethodGet, url, nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, url, nil))
+	webtest.Status(t, rr, http.StatusOK)
 	var body struct {
 		Rev      int64                 `json:"rev"`
 		Messages []sessionMessageEntry `json:"messages"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body))
 	if got, want := len(body.Messages), toolRows+1; got != want {
 		t.Fatalf("large turn rows=%d want=%d", got, want)
 	}
@@ -443,18 +375,13 @@ func TestHandleSessionsSelectedTranscriptSideloadMatchesTranscriptEndpointsAndIs
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/sessions?selected_session="+sess.ID+"&selected_only=1&include_transcript=1", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessions(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("sessions status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSessions, req)
+	webtest.Status(t, rr, http.StatusOK, "sessions")
 	var startup struct {
 		SelectedSession    *webSelectedSessionEntry   `json:"selected_session"`
 		SelectedTranscript *transcriptStartupSideload `json:"selected_transcript"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &startup); err != nil {
-		t.Fatalf("decode sessions: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &startup), "decode sessions")
 	if startup.SelectedSession == nil || startup.SelectedSession.ID != sess.ID {
 		t.Fatalf("selected session=%+v", startup.SelectedSession)
 	}
@@ -471,16 +398,10 @@ func TestHandleSessionsSelectedTranscriptSideloadMatchesTranscriptEndpointsAndIs
 		t.Fatalf("sideload revisions differ: index=%d bodies=%d", startup.SelectedTranscript.Index.Rev, startup.SelectedTranscript.Bodies.Rev)
 	}
 
-	indexReq := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/transcript", nil)
-	indexRec := httptest.NewRecorder()
-	srv.handleSessionByID(indexRec, indexReq)
-	if indexRec.Code != http.StatusOK {
-		t.Fatalf("index status=%d body=%s", indexRec.Code, indexRec.Body.String())
-	}
+	indexRec := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/transcript", nil))
+	webtest.Status(t, indexRec, http.StatusOK, "index")
 	var endpointIndex transcriptResponse
-	if err := json.Unmarshal(indexRec.Body.Bytes(), &endpointIndex); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(indexRec.Body.Bytes(), &endpointIndex))
 	if got, want := startup.SelectedTranscript.IndexETag, indexRec.Header().Get("ETag"); got != want || got == "" {
 		t.Fatalf("sideload index etag=%q endpoint=%q", got, want)
 	}
@@ -495,15 +416,10 @@ func TestHandleSessionsSelectedTranscriptSideloadMatchesTranscriptEndpointsAndIs
 		anchors = append(anchors, strconv.FormatInt(message.ID, 10))
 	}
 	bodiesReq := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/transcript/bodies?ids="+strings.Join(anchors, ","), nil)
-	bodiesRec := httptest.NewRecorder()
-	srv.handleSessionByID(bodiesRec, bodiesReq)
-	if bodiesRec.Code != http.StatusOK {
-		t.Fatalf("bodies status=%d body=%s", bodiesRec.Code, bodiesRec.Body.String())
-	}
+	bodiesRec := webtest.Serve(srv.handleSessionByID, bodiesReq)
+	webtest.Status(t, bodiesRec, http.StatusOK, "bodies")
 	var endpointBodies transcriptBodiesResponse
-	if err := json.Unmarshal(bodiesRec.Body.Bytes(), &endpointBodies); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(bodiesRec.Body.Bytes(), &endpointBodies))
 	gotBodies, _ := json.Marshal(startup.SelectedTranscript.Bodies)
 	wantBodies, _ := json.Marshal(endpointBodies)
 	if string(gotBodies) != string(wantBodies) {
@@ -567,9 +483,7 @@ func TestHandleSessionsMessageCountMatchesConversationAcrossSelectedTranscriptRe
 		t.Fatal("test store does not implement TranscriptIndexer")
 	}
 	snapshot, err := indexer.GetTranscriptSnapshot(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("GetTranscriptSnapshot: %v", err)
-	}
+	must.NoErr(t, err, "GetTranscriptSnapshot")
 	const conversationCount = 4
 	transcriptRowCount := len(snapshot.Items)
 	if transcriptRowCount <= conversationCount {
@@ -577,9 +491,7 @@ func TestHandleSessionsMessageCountMatchesConversationAcrossSelectedTranscriptRe
 	}
 	// Reproduce the live corruption: the legacy context checkpoint tracks raw
 	// model/transcript rows and must never be exposed as the conversation count.
-	if err := store.UpdateContextEstimate(ctx, sess.ID, 1234, transcriptRowCount, 0); err != nil {
-		t.Fatalf("UpdateContextEstimate: %v", err)
-	}
+	must.NoErr(t, store.UpdateContextEstimate(ctx, sess.ID, 1234, transcriptRowCount, 0), "UpdateContextEstimate")
 
 	type sessionsResponse struct {
 		Sessions           []webSessionEntry          `json:"sessions"`
@@ -588,9 +500,7 @@ func TestHandleSessionsMessageCountMatchesConversationAcrossSelectedTranscriptRe
 	}
 	requestSessions := func(path string) sessionsResponse {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodGet, path, nil)
-		rr := httptest.NewRecorder()
-		srv.handleSessions(rr, req)
+		rr := webtest.Serve(srv.handleSessions, httptest.NewRequest(http.MethodGet, path, nil))
 		if rr.Code != http.StatusOK {
 			t.Fatalf("GET %s: status=%d body=%s", path, rr.Code, rr.Body.String())
 		}
@@ -634,18 +544,12 @@ func TestHandleSessionsMessageCountMatchesConversationAcrossSelectedTranscriptRe
 		t.Fatalf("selected_only by number=%+v, want count %d and no sessions", selectedByNumber, conversationCount)
 	}
 
-	statusReq := httptest.NewRequest(http.MethodGet, "/v1/sessions/status", nil)
-	statusRec := httptest.NewRecorder()
-	srv.handleSessionsStatus(statusRec, statusReq)
-	if statusRec.Code != http.StatusOK {
-		t.Fatalf("status endpoint: status=%d body=%s", statusRec.Code, statusRec.Body.String())
-	}
+	statusRec := webtest.Serve(srv.handleSessionsStatus, httptest.NewRequest(http.MethodGet, "/v1/sessions/status", nil))
+	webtest.Status(t, statusRec, http.StatusOK, "status endpoint")
 	var status struct {
 		Sessions []sessionsStatusTestEntry `json:"sessions"`
 	}
-	if err := json.Unmarshal(statusRec.Body.Bytes(), &status); err != nil {
-		t.Fatalf("decode status: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(statusRec.Body.Bytes(), &status), "decode status")
 	if len(status.Sessions) != 1 || status.Sessions[0].ID != sess.ID || status.Sessions[0].MsgCount != conversationCount {
 		t.Fatalf("status sessions=%+v, want count %d", status.Sessions, conversationCount)
 	}
@@ -685,41 +589,27 @@ func TestHandleSessionsTranscriptSideloadIsExplicitAndSelectedOnly(t *testing.T)
 	counting := &countingTranscriptSideloadStore{Store: store, indexer: indexer}
 	srv.store = counting
 
-	plainReq := httptest.NewRequest(http.MethodGet, "/v1/sessions", nil)
-	plainRec := httptest.NewRecorder()
-	srv.handleSessions(plainRec, plainReq)
-	if plainRec.Code != http.StatusOK {
-		t.Fatalf("plain status=%d body=%s", plainRec.Code, plainRec.Body.String())
-	}
+	plainRec := webtest.Serve(srv.handleSessions, httptest.NewRequest(http.MethodGet, "/v1/sessions", nil))
+	webtest.Status(t, plainRec, http.StatusOK, "plain")
 	if strings.Contains(plainRec.Body.String(), "selected_transcript") || counting.snapshotCalls != 0 || counting.bodyCalls != 0 {
 		t.Fatalf("ordinary sidebar listing enriched transcripts: snapshots=%d bodies=%d body=%s", counting.snapshotCalls, counting.bodyCalls, plainRec.Body.String())
 	}
 
-	selectedReq := httptest.NewRequest(http.MethodGet, "/v1/sessions?selected_session="+sess.ID, nil)
-	selectedRec := httptest.NewRecorder()
-	srv.handleSessions(selectedRec, selectedReq)
-	if selectedRec.Code != http.StatusOK {
-		t.Fatalf("selected status=%d body=%s", selectedRec.Code, selectedRec.Body.String())
-	}
+	selectedRec := webtest.Serve(srv.handleSessions, httptest.NewRequest(http.MethodGet, "/v1/sessions?selected_session="+sess.ID, nil))
+	webtest.Status(t, selectedRec, http.StatusOK, "selected")
 	if strings.Contains(selectedRec.Body.String(), "selected_transcript") || counting.snapshotCalls != 0 || counting.bodyCalls != 0 {
 		t.Fatalf("selection without include flag loaded transcript: snapshots=%d bodies=%d body=%s", counting.snapshotCalls, counting.bodyCalls, selectedRec.Body.String())
 	}
 
-	invalidReq := httptest.NewRequest(http.MethodGet, "/v1/sessions?include_transcript=1", nil)
-	invalidRec := httptest.NewRecorder()
-	srv.handleSessions(invalidRec, invalidReq)
-	if invalidRec.Code != http.StatusBadRequest {
-		t.Fatalf("include without selected status=%d body=%s", invalidRec.Code, invalidRec.Body.String())
-	}
+	invalidRec := webtest.Serve(srv.handleSessions, httptest.NewRequest(http.MethodGet, "/v1/sessions?include_transcript=1", nil))
+	webtest.Status(t, invalidRec, http.StatusBadRequest, "include without selected")
 }
 
 func TestHandleSessionTranscriptBodiesCapsTurnAnchorsAndMalformedQuerySize(t *testing.T) {
 	srv, store, sess := newTranscriptHandlerServer(t)
 	ctx := context.Background()
 	for i := 0; i < 3; i++ {
-		if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText(fmt.Sprintf("turn-%d", i)), -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText(fmt.Sprintf("turn-%d", i)), -1)))
 	}
 
 	anchors := make([]string, transcriptBodiesMaxAnchors+1)
@@ -727,16 +617,14 @@ func TestHandleSessionTranscriptBodiesCapsTurnAnchorsAndMalformedQuerySize(t *te
 		anchors[i] = strconv.Itoa(i + 1)
 	}
 	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/transcript/bodies?ids="+strings.Join(anchors, ","), nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
+	rr := webtest.Serve(srv.handleSessionByID, req)
 	if rr.Code != http.StatusBadRequest || !strings.Contains(rr.Body.String(), strconv.Itoa(transcriptBodiesMaxAnchors)) {
 		t.Fatalf("anchor cap status=%d body=%s", rr.Code, rr.Body.String())
 	}
 
 	oversized := strings.Repeat("1,", transcriptBodiesMaxQueryBytes) + "1"
 	req = httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/transcript/bodies?ids="+oversized, nil)
-	rr = httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
+	rr = webtest.Serve(srv.handleSessionByID, req)
 	if rr.Code != http.StatusBadRequest || !strings.Contains(rr.Body.String(), "too long") {
 		t.Fatalf("query size status=%d body=%s", rr.Code, rr.Body.String())
 	}

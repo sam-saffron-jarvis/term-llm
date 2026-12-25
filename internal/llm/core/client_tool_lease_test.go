@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type leasedTestClientRunner struct {
@@ -27,9 +29,7 @@ func newTestClientLease(t *testing.T) (*ClientToolLease, []ToolSpec) {
 	t.Helper()
 	specs := []ToolSpec{{Name: "phone", Description: "original phone", Schema: map[string]any{"type": "object"}, OutputSchema: map[string]any{"type": "string"}}}
 	lease, err := NewClientToolLease(ClientToolBinding{ResponseID: "resp_1", SessionID: "session_1", UserID: "user_1", ClientID: "device_1", Generation: "page_1"}, specs)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return lease, specs
 }
 
@@ -163,9 +163,7 @@ func TestClientLeaseTimeoutIsNotLeaseExpiry(t *testing.T) {
 	cancel()
 	_, err = lease.Dispatch(observing, runner, ToolCall{ID: "pre_cancel", Name: "phone"})
 	assertClientFailure(t, err, "cancelled", "not_dispatched")
-	if lease.Check() != nil {
-		t.Fatal("observation cancellation expired lease")
-	}
+	must.NoErr(t, lease.Check(), "observation cancellation expired lease")
 }
 
 func TestClientLeaseDispatchRevokeRace(t *testing.T) {

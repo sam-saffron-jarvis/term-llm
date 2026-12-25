@@ -12,6 +12,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 const manageTestURL = "http://localhost/_proxy/manage/v1/"
@@ -31,8 +34,7 @@ func machineRequest(method, path, token string, body io.Reader) *http.Request {
 }
 
 func serveManage(s *Service, r *http.Request) *httptest.ResponseRecorder {
-	w := httptest.NewRecorder()
-	s.ServeHTTP(w, r)
+	w := webtest.Serve(s.ServeHTTP, r)
 	return w
 }
 
@@ -319,9 +321,7 @@ func TestManageAPIClientLifecycle(t *testing.T) {
 	key := issueAdminKey(t, s, cookie, csrf, "Automation")
 	rot := issueAdminKey(t, s, cookie, csrf, "Rotated key")
 	manual, _, err := s.store.createCaller("Manual", []string{"first"}, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	c := createMachineClient(t, s, key.Token, " Provisioned ", []string{"first"}, "machine:a/1")
 	if c.Client.Name != "Provisioned" || c.Client.CreatedBy != key.Key.ID || c.Client.ExternalID != "machine:a/1" || !strings.HasPrefix(c.Token, "sk-tlp-") {
 		t.Fatal("invalid create response")
@@ -436,9 +436,7 @@ func TestManageCreateRevalidatesAfterConcurrentCascade(t *testing.T) {
 	}
 	revoke := map[string]any{"id": key.Key.ID, "revoke_clients": true}
 	proxyResponse[map[string]any](t, adminRequest(s, "DELETE", "admin-keys", revoke, cookie, csrf), 200)
-	if _, err := wr.Write(data); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(wr.Write(data)))
 	_ = wr.Close()
 	select {
 	case w := <-result:
@@ -478,9 +476,7 @@ func TestManagePurgePreservesCompletedAndInFlightHistory(t *testing.T) {
 		r.Header.Set("Authorization", "Bearer "+c.Token)
 		return serveManage(s, r)
 	}
-	if w := forward("before"); w.Code != 204 {
-		t.Fatal(w.Code)
-	}
+	webtest.Status(t, forward("before"), 204)
 	result := make(chan *httptest.ResponseRecorder, 1)
 	go func() { result <- forward("slow") }()
 	select {
@@ -495,9 +491,7 @@ func TestManagePurgePreservesCompletedAndInFlightHistory(t *testing.T) {
 	closed = true
 	select {
 	case w := <-result:
-		if w.Code != 204 {
-			t.Fatalf("in-flight request failed: %d", w.Code)
-		}
+		webtest.Status(t, w, 204, "in-flight request failed")
 	case <-time.After(5 * time.Second):
 		t.Fatal("in-flight request did not complete")
 	}
@@ -510,9 +504,7 @@ func TestManagePurgePreservesCompletedAndInFlightHistory(t *testing.T) {
 			t.Fatalf("request attribution lost: %+v", r)
 		}
 		var payload string
-		if err := s.store.db.QueryRow("SELECT data FROM money_history WHERE request_id=?", r.ID).Scan(&payload); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, s.store.db.QueryRow("SELECT data FROM money_history WHERE request_id=?", r.ID).Scan(&payload))
 		var m MoneyRecord
 		if err := json.Unmarshal([]byte(payload), &m); err != nil || m.Device != c.Client.Name || m.DeviceID != c.Client.ID {
 			t.Fatalf("money attribution lost: %+v %v", m, err)
@@ -538,20 +530,14 @@ func TestCallerRetentionAcrossCreatePaths(t *testing.T) {
 	// Claude setup and ordinary browser create use the same cap and ordering.
 	next := *s.snap
 	next.revision++
-	if err := s.store.createClaudeSetup(context.Background(), &next, nil, "fixture", "native-fixture", "synthetic"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.createClaudeSetup(context.Background(), &next, nil, "fixture", "native-fixture", "synthetic"))
 	if proxyCount(t, s.store, "SELECT count(*) FROM callers WHERE id='old-1'") != 0 || proxyCount(t, s.store, "SELECT count(*) FROM callers WHERE id='old-2'") != 1 {
 		t.Fatal("Claude create did not evict the first oldest revoked caller")
 	}
 	for range maxActiveCallers + 1 {
 		c, _, err := s.store.createCaller("Churn", []string{"fixture"}, s.snap)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := s.store.revokeCaller(context.Background(), c.ID); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
+		must.NoErr(t, s.store.revokeCaller(context.Background(), c.ID))
 	}
 	if proxyCount(t, s.store, "SELECT count(*) FROM callers") != maxRetainedCallers || proxyCount(t, s.store, "SELECT count(*) FROM callers WHERE revoked=0") != 1 || proxyCount(t, s.store, "SELECT count(*) FROM grants WHERE caller IN ('old-1','old-2')") != 0 || proxyCount(t, s.store, "SELECT count(*) FROM claude_shared_enrollment") != 0 {
 		t.Fatal("retained rows not bounded or dependents not evicted")

@@ -12,6 +12,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/term-llm/term-llm/internal/process"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRestartProgressFrames(t *testing.T) {
@@ -123,7 +124,7 @@ func TestRestartRedirectedOutputStaysPlain(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	progressTerminal = func(w io.Writer) (int, int, bool) { return 100, 30, w == &stderr }
 	defer func() { progressTerminal = original }()
-	err := Restart(context.Background(), RestartOptions{
+	must.NoErr(t, Restart(context.Background(), RestartOptions{
 		Out: &stdout, Err: &stderr, PID: 10, Self: 99,
 		List: func() ([]process.Record, error) { return []process.Record{{PID: 10}}, nil },
 		Restart: func(_ context.Context, r process.Record, _ bool, progress func(string)) (process.Record, error) {
@@ -132,10 +133,7 @@ func TestRestartRedirectedOutputStaysPlain(t *testing.T) {
 			}
 			return r, nil
 		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if stderr.Len() != 0 || !strings.HasPrefix(stdout.String(), "10\tready") || strings.Contains(stdout.String(), "\x1b") {
 		t.Fatal(stdout.String(), stderr.String())
 	}

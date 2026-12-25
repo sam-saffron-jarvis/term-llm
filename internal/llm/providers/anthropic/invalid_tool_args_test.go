@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestToolCallAccumulator_InvalidJSONSanitized(t *testing.T) {
@@ -30,9 +31,7 @@ func TestToolCallAccumulator_InvalidJSONSanitized(t *testing.T) {
 		ToolCall: &core.ToolCall{ID: "toolu_1", Name: "write_file", Arguments: json.RawMessage(`{"broken`)},
 	}}, true)
 	wire, err := json.Marshal(blocks)
-	if err != nil {
-		t.Fatalf("json.Marshal(blocks) failed: %v", err)
-	}
+	must.NoErr(t, err, "json.Marshal(blocks) failed")
 	if !strings.Contains(string(wire), `"input":{}`) {
 		t.Fatalf("wire = %s, want sanitized input:{}", wire)
 	}

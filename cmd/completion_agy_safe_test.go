@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/providers/agyacp"
 	"github.com/term-llm/term-llm/internal/llm/providers/agyacp/agybound"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSafeCompletionRefreshUsesSeparateOfficialCatalog(t *testing.T) {
@@ -25,9 +26,7 @@ func TestSafeCompletionRefreshUsesSeparateOfficialCatalog(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "args")
 	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" > \"$TERM_LLM_SAFE_COMPLETION_LOG\"\n[ \"$1\" = models ] || exit 23\nprintf 'safe-catalog-high\\tSafe Catalog (High)\\n'\n"
-	if err := os.WriteFile(filepath.Join(dir, "agy"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "agy"), []byte(script), 0700))
 	t.Setenv("TERM_LLM_SAFE_COMPLETION_LOG", log)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	cfg := &config.Config{Providers: map[string]config.ProviderConfig{"safe-work": {Type: config.ProviderTypeAgyBin}}}
@@ -37,9 +36,7 @@ func TestSafeCompletionRefreshUsesSeparateOfficialCatalog(t *testing.T) {
 		t.Fatalf("%s %v", args, err)
 	}
 	// Built-in agy-bin with nil config also defaults to safe refresh.
-	if err := os.Remove(log); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(log))
 	_ = os.RemoveAll(os.Getenv("XDG_CACHE_HOME"))
 	refreshAgyBinCompletionCache("agy-bin:", nil)
 	args, err = os.ReadFile(log)
@@ -49,9 +46,7 @@ func TestSafeCompletionRefreshUsesSeparateOfficialCatalog(t *testing.T) {
 	if _, err := cache.ReadModelCache("agy-bin"); err == nil {
 		t.Fatal("legacy cache contaminated")
 	}
-	if _, err := cache.ReadModelCache(agyacp.ModelCacheKey); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(cache.ReadModelCache(agyacp.ModelCacheKey)))
 	ids := llm.ModelIDsForConfiguredProvider(cfg, "safe-work")
 	if len(ids) != 1 || ids[0] != "safe-catalog" {
 		t.Fatalf("safe picker IDs=%v", ids)
@@ -68,12 +63,8 @@ func TestBoundAgyCompletionUsesScopedCatalog(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	root := "https://agy-completion.example.test/team"
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: proxyclient.AgyNativeKind, Token: "sk-tlp-completion-fixture"}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := cache.WriteModelInfoCache(agyacp.ModelCacheKey, []cache.CachedModel{{ID: "personal-only"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: proxyclient.AgyNativeKind, Token: "sk-tlp-completion-fixture"}}))
+	must.NoErr(t, cache.WriteModelInfoCache(agyacp.ModelCacheKey, []cache.CachedModel{{ID: "personal-only"}}))
 	cfg := &config.Config{Providers: map[string]config.ProviderConfig{"agy-bin": {
 		Type: config.ProviderTypeAgyBin, ProxyBinding: root, Env: map[string]string{"TERM_LLM_AGY_PROXY_ROOT": root},
 	}}}
@@ -87,12 +78,8 @@ func TestBoundAgyCompletionUsesScopedCatalog(t *testing.T) {
 		}
 		return
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cache.WriteModelInfoCache(agyacp.BoundModelCacheKey(store), []cache.CachedModel{{ID: "gemini-4-neon", ReasoningEfforts: []string{"high"}}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, cache.WriteModelInfoCache(agyacp.BoundModelCacheKey(store), []cache.CachedModel{{ID: "gemini-4-neon", ReasoningEfforts: []string{"high"}}}))
 	completions := llm.GetProviderCompletions("agy-bin:", false, cfg)
 	if !slices.Contains(completions, "agy-bin:gemini-4-neon") || slices.Contains(completions, "agy-bin:personal-only") {
 		t.Fatalf("bound completions=%v", completions)
@@ -108,12 +95,8 @@ func TestProviderFlagCompletionConfigErrorSkipsAgyPersonalRefresh(t *testing.T) 
 	// proxy discovery endpoint or syntax error). Completion must not fall back
 	// to refreshing the personal agy catalog.
 	termDir := filepath.Join(cfgDir, "term-llm")
-	if err := os.MkdirAll(termDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(termDir, "config.yaml"), []byte("proxy:\n  url: https://127.0.0.1:1\n  token: sk-tlp-0123456789abcdef\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(termDir, 0o700))
+	must.NoErr(t, os.WriteFile(filepath.Join(termDir, "config.yaml"), []byte("proxy:\n  url: https://127.0.0.1:1\n  token: sk-tlp-0123456789abcdef\n"), 0o600))
 	old := refreshAgyBinModelsForCompletion
 	t.Cleanup(func() { refreshAgyBinModelsForCompletion = old })
 	refreshAgyBinModelsForCompletion = func(context.Context, config.ProviderConfig) error {

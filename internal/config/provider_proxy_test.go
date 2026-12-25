@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"gopkg.in/yaml.v3"
 )
 
@@ -37,9 +38,7 @@ providers:
     api_key: another-local-key
 `)
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pc := cfg.GetProviderConfig("claude-bin")
 	root := "https://local-claude.example.test/team/claude"
 	if pc == nil || pc.Type != ProviderTypeClaudeBin || pc.ProxyBinding != root || pc.BaseURL != root {
@@ -52,9 +51,7 @@ providers:
 	if !ok || binding.Root != root || binding.Kind != "claude-bin" || binding.Token != token {
 		t.Fatal("missing scoped native Claude binding")
 	}
-	if err := pc.ResolveForInference(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, pc.ResolveForInference())
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatal("local credential command executed")
 	}
@@ -68,9 +65,7 @@ providers:
 		t.Fatal("provider-local opt-in changed another provider")
 	}
 	data, err := yaml.Marshal(pc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Contains(string(data), token) || pc.Proxy.Token != "${CONFIG_TEST_CLAUDE_PROXY_TOKEN}" {
 		t.Fatal("resolved token escaped the binding registry")
 	}
@@ -94,9 +89,7 @@ func TestProviderProxyValidatesResolvedType(t *testing.T) {
 			cfg := Config{Providers: map[string]ProviderConfig{tc.name: {Type: tc.kind, Proxy: &ProviderProxyConfig{URL: root, Token: strings.Repeat("v", 32)}}}}
 			err := cfg.materializeProxy(nil)
 			if tc.want {
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if cfg.GetProviderConfig(tc.name).ProxyBinding != root {
 					t.Fatal("alias lost its binding")
 				}
@@ -209,9 +202,7 @@ providers:
       token: `+enrolled+`
 `)
 	cfg, err := LoadWithoutCredentials()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, tc := range []struct{ provider, path, token, kind string }{
 		{"claude-bin", "/claude-bin", enrolled, "claude-bin"},
 		{"chatgpt", "/_proxy/client/unavailable/chatgpt", shared, "chatgpt"},

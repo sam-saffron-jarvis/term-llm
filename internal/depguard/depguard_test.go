@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Prefixes are repository-relative package paths, matched on package boundaries.
@@ -43,17 +45,11 @@ func hasPackagePrefix(pkg, prefix string) bool {
 
 func TestInternalPackageLayering(t *testing.T) {
 	repoRoot, err := findRepoRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	modulePath, err := readModulePath(repoRoot)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	violations, err := checkLayering(repoRoot, modulePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(violations) > 0 {
 		t.Fatalf("internal package layering violations:\n%s", strings.Join(violations, "\n"))
 	}
@@ -154,22 +150,16 @@ func TestLayeringGuardSelfTest(t *testing.T) {
 		t.Run(tc.file+"->"+tc.imported, func(t *testing.T) {
 			root := t.TempDir()
 			file := filepath.Join(root, filepath.FromSlash(tc.file))
-			if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(filepath.Dir(file), 0o755))
 			// An unsatisfied tag proves direct guards scan every source file.
 			importPath := modulePath + "/" + tc.imported
 			if strings.HasPrefix(tc.imported, "github.com/") {
 				importPath = tc.imported
 			}
 			source := "//go:build depguard_synthetic\n\npackage probe\nimport _ " + strconv.Quote(importPath) + "\n"
-			if err := os.WriteFile(file, []byte(source), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(file, []byte(source), 0o600))
 			violations, err := checkLayering(root, modulePath)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			want := 0
 			if tc.forbidden {
 				want = 1
@@ -186,13 +176,9 @@ func TestLayeringGuardSelfTest(t *testing.T) {
 
 func TestRuntimeDoesNotTransitivelyImportServe(t *testing.T) {
 	repoRoot, err := findRepoRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	modulePath, err := readModulePath(repoRoot)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Unlike the source scan, go list resolves indirect edges and respects the
 	// default build's platform and build tags. Do not use -e: load errors fail.
 	cmd := exec.Command("go", "list", "-deps", "-f", "{{.ImportPath}}", "./internal/app/runtime")
@@ -249,9 +235,7 @@ func readModulePath(repoRoot string) (string, error) {
 
 func TestServeDoesNotTransitivelyImportCLI(t *testing.T) {
 	repoRoot, err := findRepoRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cmd := exec.Command("go", "list", "-deps", "-test", "-f", "{{.ImportPath}}", "./internal/app/serve/...")
 	cmd.Dir = repoRoot
 	output, err := cmd.CombinedOutput()

@@ -6,6 +6,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 const bigQuerySnippet = `providers:
@@ -52,9 +55,7 @@ func TestImportPartialYAML(t *testing.T) {
 	post := func(req map[string]any, status int) string {
 		t.Helper()
 		rr := adminRequest(s, "POST", "import", req, cookie, csrf)
-		if rr.Code != status {
-			t.Fatalf("got %d, want %d: %s", rr.Code, status, rr.Body)
-		}
+		webtest.Status(t, rr, status)
 		return rr.Body.String()
 	}
 	post(map[string]any{"revision": before.revision, "yaml": bigQuerySnippet}, 400)
@@ -167,9 +168,7 @@ func TestImportRelayApprovalImpact(t *testing.T) {
 		t.Fatalf("unexpected impact: %+v", p)
 	}
 	proxyResponse[map[string]int64](t, adminRequest(s, "POST", "import", req, cookie, csrf), 200)
-	if _, err := s.store.authorize(token, s.snap.routes[0]); err != nil {
-		t.Fatal("replacement dropped the changed relay's approval", err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.authorize(token, s.snap.routes[0])), "replacement dropped the changed relay's approval")
 	// The preview names whatever will stop approved clients.
 	p, _ = previewImport(t, s, cookie, csrf, "replace", changed+"    client_values: [x-user, X-Team]\n")
 	if len(p.GrantsLost) != 0 || !strings.HasSuffix(p.Destinations[0], "; approvals kept; clients blocked until each has a value for X-Team, X-User") {
@@ -242,9 +241,7 @@ routes:
 		}
 	}
 	proxyResponse[map[string]int64](t, adminRequest(s, "POST", "import", req, cookie, csrf), 200)
-	if _, err := s.store.authorize(token, s.snap.routes[0]); err != nil {
-		t.Fatal("approval impact disagrees with preview", err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.authorize(token, s.snap.routes[0])), "approval impact disagrees with preview")
 }
 
 func TestImportPinsPreviewedSRVOrigin(t *testing.T) {
@@ -260,9 +257,7 @@ routes:
 		t.Fatal("resolved destination missing from preview")
 	}
 	target = "https://second.example/v1"
-	if rr := adminRequest(s, "POST", "import", req, cookie, csrf); rr.Code != 400 {
-		t.Fatal("unexpected new destination accepted")
-	}
+	webtest.Status(t, adminRequest(s, "POST", "import", req, cookie, csrf), 400, "unexpected new destination accepted")
 	_, req = previewImport(t, s, cookie, csrf, "merge", body)
 	proxyResponse[map[string]int64](t, adminRequest(s, "POST", "import", req, cookie, csrf), 200)
 	target = "https://third.example/v1"

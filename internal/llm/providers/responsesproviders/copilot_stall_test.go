@@ -10,6 +10,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/credentials"
 	"github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestStalledCopilotChatResponseCountsAsLost(t *testing.T) {
@@ -27,15 +28,11 @@ func TestStalledCopilotChatResponseCountsAsLost(t *testing.T) {
 		}
 		started := time.Now()
 		response, err := provider.streamChatCompletions(t.Context(), Request{Messages: []Message{UserText("hi")}}, "gpt-4.1")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer response.Close()
 		for {
 			event, err := response.Recv()
-			if err != nil {
-				t.Fatalf("stream ended without an error event: %v", err)
-			}
+			must.NoErr(t, err, "stream ended without an error event")
 			if event.Type != EventError {
 				continue
 			}

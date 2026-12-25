@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestExtensionDirectoryIsNarrowAndNeedsNoWorkspacePrompt(t *testing.T) {
@@ -13,16 +15,10 @@ func TestExtensionDirectoryIsNarrowAndNeedsNoWorkspacePrompt(t *testing.T) {
 	main := filepath.Join(parent, "config", "term-llm", "config.yaml")
 	dir := filepath.Join(filepath.Dir(main), "extensions")
 	m := NewApprovalManager(NewToolPermissions())
-	if err := m.SetPrimaryWorkspace(parent); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, m.SetPrimaryWorkspace(parent))
 	r := &LocalToolRegistry{approval: m}
-	if err := r.SetExtensionDirectory(dir, main); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "extensions.yaml"), []byte("enabled: []\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, r.SetExtensionDirectory(dir, main))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "extensions.yaml"), []byte("enabled: []\n"), 0600))
 	for _, tc := range []struct {
 		tool, path string
 		write      bool
@@ -57,35 +53,23 @@ func TestExtensionDirectoryRejectsSymlinkEscapeAndDoesNotInherit(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(parent, "config"))
 	dir := filepath.Join(parent, "extensions")
 	main := filepath.Join(parent, "config.yaml")
-	if err := os.WriteFile(main, []byte("secret"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(main, []byte("secret"), 0600))
 	m := NewApprovalManager(NewToolPermissions())
-	if err := m.SetPrimaryWorkspace(parent); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, m.SetPrimaryWorkspace(parent))
 	r := &LocalToolRegistry{approval: m}
-	if err := r.SetExtensionDirectory(dir, main); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, r.SetExtensionDirectory(dir, main))
 	link := filepath.Join(dir, "escape.yaml")
-	if err := os.Symlink(main, link); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Symlink(main, link))
 	if outcome, err := m.CheckPathApprovalWithContext(context.Background(), WriteFileToolName, link, link, true); err == nil && outcome != Cancel {
 		t.Fatal("symlink escaped directory")
 	}
 	child := NewApprovalManager(NewToolPermissions())
-	if err := child.SetParent(m); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, child.SetParent(m))
 	if child.extensionFileAllowed(WriteFileToolName, filepath.Join(dir, "style.css")) {
 		t.Fatal("capability leaked into a child agent")
 	}
 	next := filepath.Join(parent, "other-extensions")
-	if err := r.SetExtensionDirectory(next, main); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, r.SetExtensionDirectory(next, main))
 	if m.extensionFileAllowed(ReadFileToolName, dir) {
 		t.Fatal("old directory remains allowed")
 	}

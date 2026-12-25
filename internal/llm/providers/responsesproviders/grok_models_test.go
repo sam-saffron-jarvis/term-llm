@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestParseGrokCatalogRequiresResponsesBackend(t *testing.T) {
@@ -17,9 +19,7 @@ func TestParseGrokCatalogRequiresResponsesBackend(t *testing.T) {
 		{"model":"chat","api_backend":"chat_completions"},
 		{"model":"mixed-case","api_backend":"ReSpOnSeS"}
 	]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(models) != 1 || models[0].ID != "mixed-case" {
 		t.Fatalf("Responses-compatible models = %+v, want only mixed-case", models)
 	}
@@ -30,9 +30,7 @@ func TestParseGrokCatalogFiltersUnknownSafeEfforts(t *testing.T) {
 		{"model":"future","api_backend":"responses","reasoning_efforts":[{"value":"high"},{"value":"turbo"},{"value":"LOW"}]},
 		{"model":"future-only","api_backend":"responses","reasoning_efforts":[{"value":"adaptive"}]}
 	]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(models) != 2 {
 		t.Fatalf("models = %+v, want both future models retained", models)
 	}
@@ -79,28 +77,24 @@ func TestParseGrokCatalogRejectsLimitsAndUnsafeIDs(t *testing.T) {
 func TestParseGrokCatalogFallsBackFromEmptyDataToModels(t *testing.T) {
 	isolateGrokLLMTestEnv(t)
 	models, err := parseGrokModels([]byte(`{"data":[],"models":[{"model":"grok-alt","api_backend":"responses","context_window":12345}]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(models) != 1 || models[0].ID != "grok-alt" || models[0].InputLimit != 12345 {
 		t.Fatalf("alternate models = %+v", models)
 	}
 }
 
+func saveGrokModelsCache(cache grokModelsCache) error {
+	return directGrokCatalog(cache.AccountID).save(cache)
+}
+
 func TestGrokModelCacheSecurityAndAccountIsolation(t *testing.T) {
 	isolateGrokLLMTestEnv(t)
 	cache := grokModelsCache{AccountID: "acct_1", FetchedAt: time.Now(), Models: []ModelInfo{{ID: "grok-4.6", DisplayName: "Grok 4.6", InputLimit: 500_000, OutputLimit: 8_000}}}
-	if err := saveGrokModelsCache(cache); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, saveGrokModelsCache(cache))
 	path, err := grokModelsCachePath()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf("cache mode = %o, want 600", info.Mode().Perm())
 	}
@@ -108,13 +102,9 @@ func TestGrokModelCacheSecurityAndAccountIsolation(t *testing.T) {
 		t.Fatal("another account loaded cached catalog")
 	}
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var persisted map[string]any
-	if err := json.Unmarshal(data, &persisted); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(data, &persisted))
 	if persisted["origin"] != grokModelsURL || persisted["client_version"] != "1.0.13" {
 		t.Fatalf("cache protocol metadata = origin %v version %v", persisted["origin"], persisted["client_version"])
 	}
@@ -123,36 +113,22 @@ func TestGrokModelCacheSecurityAndAccountIsolation(t *testing.T) {
 		"client_version": "0.0.0",
 	} {
 		var mutated map[string]any
-		if err := json.Unmarshal(data, &mutated); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(data, &mutated))
 		mutated[field] = mismatch
 		encoded, err := json.Marshal(mutated)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, encoded, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
+		must.NoErr(t, os.WriteFile(path, encoded, 0o600))
 		if _, err := loadGrokModelsCache("acct_1"); err == nil {
 			t.Fatalf("cache with mismatched %s was accepted", field)
 		}
 	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(path, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, data, 0o600))
+	must.NoErr(t, os.Chmod(path, 0o644))
 	if _, err := loadGrokModelsCache("acct_1"); err == nil || !strings.Contains(err.Error(), "insecure permissions") {
 		t.Fatalf("insecure cache error = %v", err)
 	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(t.TempDir(), "target"), path); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(path))
+	must.NoErr(t, os.Symlink(filepath.Join(t.TempDir(), "target"), path))
 	if _, err := loadGrokModelsCache("acct_1"); err == nil || !strings.Contains(err.Error(), "regular file") {
 		t.Fatalf("symlink cache error = %v", err)
 	}

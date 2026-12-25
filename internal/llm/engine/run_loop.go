@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
+
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
-	"strings"
 
 	internalreasoning "github.com/term-llm/term-llm/internal/reasoning"
 	"github.com/term-llm/term-llm/internal/restart"
@@ -231,12 +232,6 @@ func (e *Engine) runLoop(ctx context.Context, req core.Request, send corestream.
 	}
 
 	return fmt.Errorf("agentic loop ended unexpectedly")
-}
-
-// buildAssistantMessage creates an assistant message with text, tool calls, and optional reasoning.
-// The reasoning parameter is for thinking models (OpenRouter reasoning_content).
-func buildAssistantMessage(text string, toolCalls []core.ToolCall, reasoning string) core.Message {
-	return buildAssistantMessageWithReasoningMetadata(text, toolCalls, reasoning, nil, "", "", core.ReasoningKindUnknown)
 }
 
 func buildAssistantMessageWithReasoningMetadata(text string, toolCalls []core.ToolCall, reasoning string, reasoningSummaryParts []string, reasoningItemID, reasoningEncryptedContent string, reasoningKind core.ReasoningKind) core.Message {

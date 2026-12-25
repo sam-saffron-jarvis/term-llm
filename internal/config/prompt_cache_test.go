@@ -3,6 +3,8 @@ package config
 import (
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestPromptCacheConfig(t *testing.T) {
@@ -23,9 +25,7 @@ func TestPromptCacheConfig(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if got := cfg.PromptCacheMode(); got != tc.want {
 				t.Fatalf("mode = %q, want %q", got, tc.want)
 			}

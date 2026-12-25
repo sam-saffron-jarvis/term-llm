@@ -132,14 +132,9 @@ func VisibleMessages(messages []session.Message) []session.Message {
 	return visible
 }
 
-// ToHTML renders a self-contained, interactive transcript document.
-func ToHTML(sess *session.Session, messages []session.Message, opts Options) (string, error) {
-	content, _, err := ToHTMLWithResult(sess, messages, opts)
-	return content, err
-}
-
-// ToHTMLWithResult also reports which referenced recordings were embedded
-// or omitted, without requiring callers to inspect generated HTML.
+// ToHTMLWithResult renders a self-contained, interactive transcript document
+// and reports which referenced recordings were embedded or omitted, without
+// requiring callers to inspect generated HTML.
 func ToHTMLWithResult(sess *session.Session, messages []session.Message, opts Options) (string, Result, error) {
 	if opts.Images == ImagesAssets {
 		// Standalone HTML has nowhere to put separate assets.

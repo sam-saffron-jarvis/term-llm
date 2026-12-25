@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Message types from claude SDK
@@ -65,13 +67,9 @@ func TestBasicStreaming(t *testing.T) {
 		"--", "Say 'Hello' and nothing else.")
 
 	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatalf("Failed to get stdout pipe: %v", err)
-	}
+	must.NoErr(t, err, "Failed to get stdout pipe")
 
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("Failed to start claude: %v", err)
-	}
+	must.NoErr(t, cmd.Start(), "Failed to start claude")
 
 	scanner := bufio.NewScanner(stdout)
 	var messages []string
@@ -118,9 +116,7 @@ func TestBasicStreaming(t *testing.T) {
 		}
 	}
 
-	if err := cmd.Wait(); err != nil {
-		t.Fatalf("Claude command failed: %v", err)
-	}
+	must.NoErr(t, cmd.Wait(), "Claude command failed")
 
 	if !gotSystem {
 		t.Error("Did not receive system message")
@@ -154,13 +150,9 @@ func TestToolCallParsing(t *testing.T) {
 		"--", "Read the file /etc/hosts and tell me what's in it.")
 
 	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatalf("Failed to get stdout pipe: %v", err)
-	}
+	must.NoErr(t, err, "Failed to get stdout pipe")
 
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("Failed to start claude: %v", err)
-	}
+	must.NoErr(t, cmd.Start(), "Failed to start claude")
 
 	scanner := bufio.NewScanner(stdout)
 	var toolCalls []struct {
@@ -227,13 +219,9 @@ func TestToolsFlag(t *testing.T) {
 		"--", "What tools do you have access to?")
 
 	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatalf("Failed to get stdout pipe: %v", err)
-	}
+	must.NoErr(t, err, "Failed to get stdout pipe")
 
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("Failed to start claude: %v", err)
-	}
+	must.NoErr(t, cmd.Start(), "Failed to start claude")
 
 	scanner := bufio.NewScanner(stdout)
 	var toolNames []string
@@ -291,13 +279,9 @@ func TestDisallowedTools(t *testing.T) {
 		"--", "What tools do you have?")
 
 	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatalf("Failed to get stdout pipe: %v", err)
-	}
+	must.NoErr(t, err, "Failed to get stdout pipe")
 
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("Failed to start claude: %v", err)
-	}
+	must.NoErr(t, cmd.Start(), "Failed to start claude")
 
 	scanner := bufio.NewScanner(stdout)
 	var toolNames []string
@@ -352,15 +336,11 @@ func TestEmptyTools(t *testing.T) {
 		"--", "Say hello")
 
 	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatalf("Failed to get stdout pipe: %v", err)
-	}
+	must.NoErr(t, err, "Failed to get stdout pipe")
 
 	stderr, _ := cmd.StderrPipe()
 
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("Failed to start claude: %v", err)
-	}
+	must.NoErr(t, cmd.Start(), "Failed to start claude")
 
 	// Read stderr for error messages
 	go func() {
@@ -425,13 +405,9 @@ func TestSystemPrompt(t *testing.T) {
 		"--", "Say hello")
 
 	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatalf("Failed to get stdout pipe: %v", err)
-	}
+	must.NoErr(t, err, "Failed to get stdout pipe")
 
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("Failed to start claude: %v", err)
-	}
+	must.NoErr(t, cmd.Start(), "Failed to start claude")
 
 	scanner := bufio.NewScanner(stdout)
 	var responseText strings.Builder

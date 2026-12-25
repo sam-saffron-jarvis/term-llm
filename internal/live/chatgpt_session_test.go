@@ -7,19 +7,16 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Codex's V3/frameless protocol uses the V1 voice family. Its V2 default,
 // marin, produces a misleading 403 "Voice session access denied" on this route.
 func TestSessionJSONDefaultsToCodexV3Voice(t *testing.T) {
 	payload, err := SessionJSON(config.LiveConfig{}, SessionOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var session sessionPayload
-	if err := json.Unmarshal(payload, &session); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(payload, &session))
 	if session.Model != "gpt-live-1-codex" || session.Audio.Output.Voice != "cove" {
 		t.Fatalf("default V3 model/voice = %q/%q, want gpt-live-1-codex/cove", session.Model, session.Audio.Output.Voice)
 	}
@@ -50,9 +47,7 @@ func TestSessionJSONVoiceFamily(t *testing.T) {
 	for _, voice := range append(voices, " cove ") {
 		t.Run(voice, func(t *testing.T) {
 			cfg := config.LiveConfig{ChatGPT: config.LiveChatGPTConfig{Voice: voice}}
-			if _, err := SessionJSON(cfg, SessionOptions{}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(SessionJSON(cfg, SessionOptions{})))
 		})
 	}
 	for _, voice := range []string{"marin", "cedar", "alloy", "unknown"} {
@@ -103,9 +98,7 @@ func TestLiveChatGPTVoicesIncludeGPTLive11Voices(t *testing.T) {
 func TestDefaultProviderUsesDirectChatGPT(t *testing.T) {
 	for _, name := range []string{"", config.DefaultLiveProvider, config.LiveProviderChatGPT} {
 		p, err := NewProvider(config.LiveConfig{Provider: name})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if _, ok := p.(*ChatGPTProvider); !ok {
 			t.Fatalf("provider %q = %T, want direct ChatGPT without a Codex executable", name, p)
 		}

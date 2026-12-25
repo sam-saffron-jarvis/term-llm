@@ -18,6 +18,7 @@ import (
 	"github.com/term-llm/term-llm/internal/filelock"
 	"github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
 	"github.com/term-llm/term-llm/internal/oauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLoginJSONRequiresExplicitSupportedProvider(t *testing.T) {
@@ -95,9 +96,7 @@ func TestLoginJSONCancellationAndDeadline(t *testing.T) {
 	}
 	assertLoginError(t, lines[1], err, "cancelled")
 	unlock, err := filelock.TryLock(filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm", "auth-login.lock"))
-	if err != nil {
-		t.Fatalf("cancelled login did not release lock: %v", err)
-	}
+	must.NoErr(t, err, "cancelled login did not release lock")
 	defer unlock()
 
 	ctx, stop := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
@@ -114,13 +113,9 @@ func TestLoginJSONManagedProxyGuard(t *testing.T) {
 	}))
 	defer proxy.Close()
 	dir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o700))
 	config := fmt.Sprintf("proxy:\n  url: %s\n  token: sensitive-input-12345678\n  providers: [chatgpt]\n", proxy.URL)
-	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(config), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(config), 0o600))
 	var out bytes.Buffer
 	err := runLoginJSON(context.Background(), json.NewEncoder(&out), "chatgpt", unexpectedLogin(t))
 	assertLoginError(t, out.String(), err, "managed_by_proxy")
@@ -130,14 +125,11 @@ func TestLoginJSONSerializesProviders(t *testing.T) {
 	isolateGrokCmdTestEnv(t)
 	t.Setenv("TERM_LLM_CREDENTIALS_DIR", "")
 	var first, second bytes.Buffer
-	err := runLoginJSON(context.Background(), json.NewEncoder(&first), "chatgpt", func(context.Context, func(responsesproviders.DeviceCodeEvent) error, func(string) error) error {
+	must.NoErr(t, runLoginJSON(context.Background(), json.NewEncoder(&first), "chatgpt", func(context.Context, func(responsesproviders.DeviceCodeEvent) error, func(string) error) error {
 		err := runLoginJSON(context.Background(), json.NewEncoder(&second), "grok", unexpectedLogin(t))
 		assertLoginError(t, second.String(), err, "login_lock_unavailable")
 		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))
 }
 
 func unexpectedLogin(t *testing.T) loginFlow {

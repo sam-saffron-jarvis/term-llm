@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"io"
 	"strings"
 	"sync"
@@ -94,14 +95,10 @@ func TestSnapshotFiresOnToolCall(t *testing.T) {
 		Messages: []core.Message{core.UserText("test")},
 		Tools:    []core.ToolSpec{tool.Spec()},
 	})
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
-	if err := drainStreamErr(t, stream); err != nil {
-		t.Fatalf("unexpected stream error: %v", err)
-	}
+	must.NoErr(t, drainStreamErr(t, stream), "unexpected stream error")
 
 	if rec.count() != 1 {
 		t.Fatalf("snapshot calls = %d, want 1", rec.count())
@@ -158,14 +155,10 @@ func TestSnapshotFiresCumulativelyPerToolCall(t *testing.T) {
 		Messages: []core.Message{core.UserText("test")},
 		Tools:    []core.ToolSpec{tool.Spec()},
 	})
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
-	if err := drainStreamErr(t, stream); err != nil {
-		t.Fatalf("unexpected stream error: %v", err)
-	}
+	must.NoErr(t, drainStreamErr(t, stream), "unexpected stream error")
 
 	if rec.count() != 2 {
 		t.Fatalf("snapshot calls = %d, want 2", rec.count())
@@ -227,9 +220,7 @@ func TestSnapshotFiresBeforeSendFailure(t *testing.T) {
 		Messages: []core.Message{core.UserText("test")},
 		Tools:    []core.ToolSpec{tool.Spec()},
 	})
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	// Drain until EOF or error — stream will terminate because ctx was cancelled.
 	for {
 		if _, err := stream.Recv(); err != nil {
@@ -279,14 +270,10 @@ func TestSnapshotIncludesReasoningMetadata(t *testing.T) {
 		Messages: []core.Message{core.UserText("test")},
 		Tools:    []core.ToolSpec{tool.Spec()},
 	})
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
-	if err := drainStreamErr(t, stream); err != nil {
-		t.Fatalf("unexpected stream error: %v", err)
-	}
+	must.NoErr(t, drainStreamErr(t, stream), "unexpected stream error")
 
 	if rec.count() != 1 {
 		t.Fatalf("snapshot calls = %d, want 1", rec.count())
@@ -366,9 +353,7 @@ func TestSnapshotFiresOnSyncToolCall(t *testing.T) {
 		Messages: []core.Message{core.UserText("test")},
 		Tools:    []core.ToolSpec{tool.Spec()},
 	})
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	drainDone := make(chan struct{})
@@ -418,14 +403,10 @@ func TestSnapshotNotFiredOnPureTextTurn(t *testing.T) {
 	stream, err := engine.Stream(context.Background(), core.Request{
 		Messages: []core.Message{core.UserText("test")},
 	})
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
-	if err := drainStreamErr(t, stream); err != nil {
-		t.Fatalf("unexpected stream error: %v", err)
-	}
+	must.NoErr(t, drainStreamErr(t, stream), "unexpected stream error")
 
 	if rec.count() != 0 {
 		t.Fatalf("snapshot calls = %d, want 0 for pure-text turn", rec.count())
@@ -473,14 +454,10 @@ func TestSnapshotNotFiredOnToolChoiceRetry(t *testing.T) {
 		Tools:      []core.ToolSpec{tool.Spec()},
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceName, Name: "forced_tool"},
 	})
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
-	if err := drainStreamErr(t, stream); err != nil {
-		t.Fatalf("unexpected stream error: %v", err)
-	}
+	must.NoErr(t, drainStreamErr(t, stream), "unexpected stream error")
 
 	// We expect exactly one snapshot — for the tool call on the retry (second provider attempt).
 	if rec.count() != 1 {
@@ -517,9 +494,7 @@ func TestSnapshotFiresBeforeStreamErrorAfterToolCall(t *testing.T) {
 		Messages: []core.Message{core.UserText("test")},
 		Tools:    []core.ToolSpec{tool.Spec()},
 	})
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	streamErr := drainStreamErr(t, stream)

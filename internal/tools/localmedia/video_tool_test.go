@@ -11,6 +11,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/testutil/mediafixture"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/uploadstore"
 )
 
@@ -38,9 +39,7 @@ func TestVideoToolApprovalAndIdentity(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	clip := mediafixture.MP4("isom", "vide")
 	part, err := uploadstore.StoreVideoPart(t.Context(), "movie.mp4", "video/mp4", clip)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctx := core.ContextWithVideoUpload(t.Context(), part.FileData.UploadID)
 	args := json.RawMessage(`{"type":"video_metadata_call","path":"/private/other.mp4","video_id":"/private/other.mp4"}`)
 	p := &videoReadPolicy{err: errors.New("/private/policy")}
@@ -51,13 +50,9 @@ func TestVideoToolApprovalAndIdentity(t *testing.T) {
 	}
 	p.err = nil
 	clip[len(clip)-1] ^= 1
-	if err := os.WriteFile(part.FilePath, clip, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(part.FilePath, clip, 0600))
 	f, err := os.Open(part.FilePath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer f.Close()
 	if !errors.Is(uploadstore.VerifyVideo(ctx, part.FileData.UploadID, f), uploadstore.ErrInvalidUpload) {
 		t.Fatal("replacement accepted")

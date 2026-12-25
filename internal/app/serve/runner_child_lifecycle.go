@@ -15,10 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
-const (
-	childLifecycleReserveTurns = childlifecycle.ReserveTurns
-	childEngineDefaultMaxTurns = childlifecycle.DefaultMaxTurns
-)
+const childEngineDefaultMaxTurns = childlifecycle.DefaultMaxTurns
 
 // childLifecycleRetryBackoff paces retries of an undelivered lifecycle notice.
 // Undelivered results have no owner once the child ends, so the last delay

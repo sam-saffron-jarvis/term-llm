@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/restart"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestUnknownToolFollowup(t *testing.T) {
@@ -37,9 +38,7 @@ func TestUnknownToolFollowup(t *testing.T) {
 			}).AddTextResponse("Finished.")
 			e := NewEngine(p, nil)
 			tool := &continuationTool{}
-			if err := e.RegisterTool(tool); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, e.RegisterTool(tool))
 			var persisted []core.Message
 			var metrics core.TurnMetrics
 			e.SetResponseCompletedCallback(func(_ context.Context, _ int, msg core.Message, _ core.TurnMetrics) error {
@@ -57,9 +56,7 @@ func TestUnknownToolFollowup(t *testing.T) {
 				Messages: []core.Message{core.UserText("check")}, Tools: []core.ToolSpec{{Name: "Alias"}},
 				ToolMap: map[string]string{"Alias": tool.Spec().Name}, ParallelToolCalls: tc.parallel, MaxTurns: 3,
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Close()
 			var events []core.Event
 			drainLifecycleEvents(t, stream, &events)
@@ -125,9 +122,7 @@ func TestUnknownToolLimit(t *testing.T) {
 		return nil
 	})
 	s, err := e.Stream(t.Context(), core.Request{Tools: []core.ToolSpec{{Name: "client"}}, MaxTurns: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer s.Close()
 	if err := drainStreamErr(t, s); !IsMaxTurnsExceeded(err) {
 		t.Fatalf("expected turn exhaustion, got %v", err)
@@ -149,9 +144,7 @@ func TestUnknownToolPreservesPassthrough(t *testing.T) {
 	s, err := e.Stream(t.Context(), core.Request{
 		Tools: []core.ToolSpec{{Name: core.SuggestCommandsToolName}}, ToolMap: map[string]string{"MappedClient": "unavailable"}, MaxTurns: 1,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer s.Close()
 	var events []core.Event
 	drainLifecycleEvents(t, s, &events)
@@ -169,16 +162,12 @@ func TestUnknownToolRestart(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			coordinator := &restart.Coordinator{}
 			root, release, err := coordinator.Root(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer release()
 			ctx, closeTask := coordinator.NewTask(root)
 			defer closeTask()
 			stop, err := coordinator.Bind(t.Context(), func(context.Context) error { return errors.New("fixture exec") })
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stop()
 			calls := []core.ToolCall{clientToolCall("bad", "invented")}
 			if mixed {
@@ -187,9 +176,7 @@ func TestUnknownToolRestart(t *testing.T) {
 			p := mockprovider.NewMockProvider("test").AddTurn(mockprovider.MockTurn{Text: "Checking.", ToolCalls: calls}).AddTextResponse("Finished.")
 			tool := &continuationTool{}
 			e := NewEngine(p, nil)
-			if err := e.RegisterTool(tool); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, e.RegisterTool(tool))
 			e.SetResponseCompletedCallback(func(context.Context, int, core.Message, core.TurnMetrics) error {
 				coordinator.Request()
 				return nil
@@ -198,21 +185,15 @@ func TestUnknownToolRestart(t *testing.T) {
 				Messages: []core.Message{core.UserText("check")}, Tools: []core.ToolSpec{{Name: "Alias"}},
 				ToolMap: map[string]string{"Alias": tool.Spec().Name}, MaxTurns: 3,
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			saved := readSuspension(t, stream)
 			if tool.calls.Load() != 0 || len(saved.Pending) != len(calls)-1 || (mixed && saved.Pending[0].Name != "Alias") || (!mixed && saved.Turn != 1) {
 				t.Fatalf("bad restart boundary: %+v", saved)
 			}
 			resumed, err := NewEngine(p, e.Tools()).Stream(t.Context(), core.Request{Resume: saved})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer resumed.Close()
-			if err := drainStreamErr(t, resumed); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, drainStreamErr(t, resumed))
 			requests := p.RecordedRequests()
 			if len(requests) != 2 || int(tool.calls.Load()) != len(calls)-1 {
 				t.Fatalf("provider requests=%d, executions=%d", len(requests), tool.calls.Load())
@@ -240,9 +221,7 @@ func TestUnknownToolAlongsideClientHandoff(t *testing.T) {
 			s, err := e.Stream(t.Context(), core.Request{
 				Tools: []core.ToolSpec{{Name: "webmcp__ping"}}, ToolMap: map[string]string{"MappedClient": "unavailable"}, MaxTurns: maxTurns,
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer s.Close()
 			var events []core.Event
 			drainLifecycleEvents(t, s, &events)

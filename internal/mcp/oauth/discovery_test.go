@@ -11,6 +11,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"golang.org/x/oauth2"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestBuiltinIdentityRequiresPublicMetadataAndIssuerSupport(t *testing.T) {
@@ -78,12 +80,9 @@ func TestInteractiveIdentityFallbackAndUnsupportedMethods(t *testing.T) {
 			}, false)
 			store := NewFileStore(t.TempDir() + "/oauth.json")
 			if tc.storedBuiltin {
-				_, err := store.Update(s.URL+"/resource", func(*Session) (*Session, error) {
+				must.NoErr(t, must.ErrOf(store.Update(s.URL+"/resource", func(*Session) (*Session, error) {
 					return &Session{Endpoint: s.URL + "/resource", Issuer: s.URL, Token: &oauth2.Token{}, Config: OAuth2Config{ClientID: builtinClientIDMetadataURL, RedirectURL: "http://127.0.0.1:1234/callback"}}, nil
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
+				})))
 			}
 			if tc.redirect == "" {
 				tc.redirect = "http://127.0.0.1:4321/callback"
@@ -99,9 +98,7 @@ func TestInteractiveIdentityFallbackAndUnsupportedMethods(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			t.Cleanup(func() { coordinator.Cancel(s.URL+"/resource", flow.ID) })
 			u, _ := url.Parse(flow.AuthorizationURL)
 			if got := u.Query().Get("client_id"); got != tc.wantID {
@@ -126,9 +123,7 @@ func TestInteractiveDiscoverySnapshotKeepsIssuerRequirement(t *testing.T) {
 	}, false)
 	coordinator := NewCoordinator(NewFileStore(t.TempDir() + "/oauth.json"))
 	flow, err := coordinator.Start(t.Context(), s.URL+"/resource", Options{HTTPClient: s.Client(), Scopes: []string{"configured"}}, "http://127.0.0.1:4321/callback", true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	u, _ := url.Parse(flow.AuthorizationURL)
 	coordinator.CompleteCallback(u.Query().Get("state"), "code", "", "")
 	completed, err := coordinator.Wait(t.Context(), flow.ID)
@@ -179,9 +174,7 @@ func TestInteractiveLegacyDCRFallback(t *testing.T) {
 	defer server.Close()
 	coordinator := NewCoordinator(NewFileStore(t.TempDir() + "/oauth.json"))
 	flow, err := coordinator.Start(t.Context(), server.URL+"/resource", Options{HTTPClient: server.Client()}, "http://127.0.0.1:4321/callback", true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer coordinator.Cancel(server.URL+"/resource", flow.ID)
 	u, _ := url.Parse(flow.AuthorizationURL)
 	if u.Query().Get("client_id") != "legacy-client" || registrations.Load() != 1 {
@@ -214,9 +207,7 @@ func TestInteractiveDiscoveryPinsResourceMetadata(t *testing.T) {
 	defer resource.Close()
 	coordinator := NewCoordinator(NewFileStore(t.TempDir() + "/oauth.json"))
 	flow, err := coordinator.Start(t.Context(), resource.URL+"/resource", Options{HTTPClient: resource.Client()}, "http://127.0.0.1:4321/callback", true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer coordinator.Cancel(resource.URL+"/resource", flow.ID)
 	u, _ := url.Parse(flow.AuthorizationURL)
 	if !strings.HasPrefix(flow.AuthorizationURL, first.URL+"/authorize?") || u.Query().Get("client_id") != builtinClientIDMetadataURL || reads.Load() != 1 || secondReads.Load() != 0 {

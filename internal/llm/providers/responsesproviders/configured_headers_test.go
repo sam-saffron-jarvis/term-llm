@@ -10,6 +10,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/credentials"
 	"github.com/term-llm/term-llm/internal/providerspec"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSubscriptionConfiguredHeadersOnInferenceAndModels(t *testing.T) {
@@ -62,17 +63,13 @@ func TestSubscriptionConfiguredHeadersOnInferenceAndModels(t *testing.T) {
 				c.sessionToken, c.sessionTokenExpiry = "native", expiry
 				p = c
 			}
-			if err := p.SetConfiguredHeaders(map[string]string{"X-Gateway": "private", "Authorization": "fake", tt.modelIdentity: "fake", tt.inferenceIdentity: "fake"}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, p.SetConfiguredHeaders(map[string]string{"X-Gateway": "private", "Authorization": "fake", tt.modelIdentity: "fake", tt.inferenceIdentity: "fake"}))
 			models, err := p.ListModels(context.Background())
 			if err != nil || len(models) == 0 {
 				t.Fatalf("ListModels = %v, %v", models, err)
 			}
 			s, err := p.Stream(context.Background(), Request{Model: tt.model, Messages: []Message{UserText("hi")}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			drainOpenCodeGoStream(t, s)
 		})
 	}
@@ -83,12 +80,8 @@ func TestOAuthHeaderSelectedCatalogCachesStayPrivate(t *testing.T) {
 	const account = "native-account"
 	expires := time.Now().Add(time.Hour).Unix()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if err := credentials.SaveChatGPTCredentials(&credentials.ChatGPTCredentials{AccessToken: "test", AccountID: account, ExpiresAt: expires}); err != nil {
-		t.Fatal(err)
-	}
-	if err := credentials.SaveGrokCredentials(&credentials.GrokCredentials{AccessToken: "test", RefreshToken: "test-refresh", AccountID: account, ExpiresAt: expires}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, credentials.SaveChatGPTCredentials(&credentials.ChatGPTCredentials{AccessToken: "test", AccountID: account, ExpiresAt: expires}))
+	must.NoErr(t, credentials.SaveGrokCredentials(&credentials.GrokCredentials{AccessToken: "test", RefreshToken: "test-refresh", AccountID: account, ExpiresAt: expires}))
 	var requests int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests++
@@ -114,9 +107,7 @@ func TestOAuthHeaderSelectedCatalogCachesStayPrivate(t *testing.T) {
 			} else {
 				p = NewGrokProviderWithCredsAndOptions(&credentials.GrokCredentials{AccessToken: "test", AccountID: account, ExpiresAt: expires}, "", GrokProviderOptions{BaseURL: server.URL + "/grok"})
 			}
-			if err := p.SetConfiguredHeaders(map[string]string{"X-Gateway": tenant, "Origin": "https://pretend.example"}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, p.SetConfiguredHeaders(map[string]string{"X-Gateway": tenant, "Origin": "https://pretend.example"}))
 			models, err := p.ListModels(context.Background())
 			if err != nil || len(models) != 1 || models[0].ID != tenant {
 				t.Fatalf("%s models = %v, %v; want tenant %s", kind, models, err, tenant)

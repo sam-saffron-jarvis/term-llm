@@ -14,6 +14,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func servePreloadDirectories(t *testing.T) (*config.Config, string, string) {
@@ -43,13 +44,9 @@ func servePreloadDirectories(t *testing.T) (*config.Config, string, string) {
 func writeServePreloadManifest(t *testing.T, dir, name, extra, body string) {
 	t.Helper()
 	path := filepath.Join(dir, ".skills", name, "SKILL.md")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	content := fmt.Sprintf("---\nname: %s\ndescription: Selection fixture\n%s---\n%s\n", name, extra, body)
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(content), 0o644))
 }
 
 func TestServeAgentNamedPreloadsAtRuntimeStartup(t *testing.T) {
@@ -64,9 +61,7 @@ func TestServeAgentNamedPreloadsAtRuntimeStartup(t *testing.T) {
 	rt, err := newServeAgentRuntime(context.Background(), serveRuntimeRequest{RuntimeDir: first}, serveAgentRuntimeOptions{
 		cfg: cfg, flags: Options{Agent: "named"}, approvalErrWriter: io.Discard,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer rt.Close()
 	if rt.agentSkills != "git" || !strings.Contains(rt.systemPrompt, "first git instructions.") {
 		t.Fatalf("agent named preload missing at startup: selection=%q prompt=%q", rt.agentSkills, rt.systemPrompt)
@@ -98,9 +93,7 @@ func TestServeRuntimeSkillSelectionSurvivesDirectoryRebind(t *testing.T) {
 				AgentName: tc.agent, Skills: tc.override, Cwd: first, Platform: runpkg.PlatformWeb,
 				DeferSession: true, ProviderInstance: mockprovider.NewMockProvider("debug"),
 			}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer env.Close()
 			if env.runtime.agentSkills != tc.selection {
 				t.Fatalf("retained selection = %q, want %q", env.runtime.agentSkills, tc.selection)
@@ -137,17 +130,13 @@ func TestServeRuntimePreloadAdmissionIsNotSharedAcrossEngines(t *testing.T) {
 	cfg, dir, _ := servePreloadDirectories(t)
 	cfg.Skills.AllowProjectCodeModules = true
 	writeServePreloadManifest(t, dir, "git", "code-mode:\n  module: index.mjs\n  files: [index.mjs]\n", "Runtime-local module instructions.")
-	if err := os.WriteFile(filepath.Join(dir, ".skills", "git", "index.mjs"), []byte("throw new Error('not during preload');"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, ".skills", "git", "index.mjs"), []byte("throw new Error('not during preload');"), 0o644))
 	srv := &serveServer{cfgRef: cfg}
 	catalog := srv.skillsForServeSession(&session.Session{CWD: dir})
 	var runtimes []*serveRuntime
 	for _, toolsFlag := range []string{"spawn_script,read_file", "read_file"} {
 		eng, manager, err := newServeEngineWithTools(cfg, SessionSettings{Tools: toolsFlag, BaseDir: dir}, mockprovider.NewMockProvider("debug"), "debug", "debug", false, false, nil, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		rt := &serveRuntime{engine: eng, toolMgr: manager, baseSystemPrompt: "Base prompt", serveRuntimeSkills: serveRuntimeSkills{agentSkills: "git"}}
 		t.Cleanup(rt.Close)
 		srv.configureRuntimeSkillsForDir(t.Context(), rt, dir)

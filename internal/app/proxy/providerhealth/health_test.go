@@ -11,7 +11,12 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/providercheck"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+func New() *Tracker {
+	return &Tracker{routes: map[string]routeEntry{}, nowFn: time.Now}
+}
 
 type fakeTimeoutErr struct{}
 
@@ -286,22 +291,16 @@ func TestPersistenceAcrossRestartAndCorruptFallback(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
 	tr, err := Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tr.SetClock(func() time.Time { return now })
 	tr.RecordDispatch("openai", "fp1", "id1", 0, DispatchObservation{Status: 200, Outcome: "complete"})
 	// Advance a few seconds and record another steady-state success (deferred flush on Close).
 	now = now.Add(5 * time.Second)
 	tr.RecordDispatch("openai", "fp1", "id1", 0, DispatchObservation{Status: 200, Outcome: "complete"})
-	if err := tr.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tr.Close())
 
 	reopened, err := Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	reopened.SetClock(func() time.Time { return now.Add(time.Minute) })
 	route := RouteSpec{Name: "openai", Enabled: true, RouteFingerprint: "fp1", IdentityKey: "id1"}
 	got := Evaluate(reopened, []RouteSpec{route}, nil)
@@ -317,9 +316,7 @@ func TestPersistenceAcrossRestartAndCorruptFallback(t *testing.T) {
 	}
 
 	// Corrupt state file degrades gracefully to empty tracker.
-	if err := os.WriteFile(filepath.Join(dir, stateFileName), []byte("{corrupt"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, stateFileName), []byte("{corrupt"), 0o600))
 	broken, err := Open(dir)
 	if err == nil {
 		t.Fatal("expected corrupt load error")
@@ -408,9 +405,7 @@ func TestDraftEvidenceOnlySurvivesAnImmediateMatchingSave(t *testing.T) {
 func TestHealthWritesCoalescedUntilFlush(t *testing.T) {
 	dir := t.TempDir()
 	tr, err := Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer tr.Close()
 	for range 100 {
 		tr.RecordDispatch("r", "a", "a", 0, DispatchObservation{Outcome: "http_error", Status: 503})
@@ -418,9 +413,7 @@ func TestHealthWritesCoalescedUntilFlush(t *testing.T) {
 	if _, err := os.Stat(statePath(dir)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("failures wrote health synchronously")
 	}
-	if err = tr.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tr.Close())
 	entries, err := loadState(statePath(dir))
 	if err != nil || entries["r"].TransientCount != 100 {
 		t.Fatalf("not flushed on close: %+v %v", entries, err)

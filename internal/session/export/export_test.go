@@ -14,6 +14,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestExportToMarkdown_BasicSession(t *testing.T) {
@@ -384,9 +385,7 @@ func TestExportPreservesOrderedScriptEmissions(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dir)
 	uploads := filepath.Join(dir, "term-llm", "uploads")
-	if err := os.MkdirAll(uploads, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(uploads, 0o700))
 	materialized := filepath.Join(uploads, fmt.Sprintf("uploaded_image_%x.png", sum[:16]))
 	legacyPNG := testPNG(t, 5, 4, true)
 	legacySum := sha256.Sum256(legacyPNG)
@@ -397,9 +396,7 @@ func TestExportPreservesOrderedScriptEmissions(t *testing.T) {
 		legacy:       legacyPNG,
 		artifact:     testPNG(t, 6, 4, true),
 	} {
-		if err := os.WriteFile(path, data, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(path, data, 0o600))
 	}
 	result := &core.ToolResult{
 		ID: "call-1", Name: "spawn_script", Content: receipt, PreserveJSON: true,
@@ -417,13 +414,9 @@ func TestExportPreservesOrderedScriptEmissions(t *testing.T) {
 	sess := &session.Session{ID: "script-export"}
 	toolMessage := session.Message{Role: core.RoleTool, Parts: []core.Part{{Type: core.PartToolResult, ToolResult: result}}}
 	stored, err := toolMessage.PartsJSONForStorage(true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	storedMessage := session.Message{Role: core.RoleTool}
-	if err := storedMessage.SetPartsFromJSON(stored); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, storedMessage.SetPartsFromJSON(stored))
 	if len(storedMessage.Parts) != 1 || storedMessage.Parts[0].ToolResult == nil || len(storedMessage.Parts[0].ToolResult.ContentParts) != 4 {
 		t.Fatal("missing stored script output")
 	}
@@ -463,13 +456,9 @@ func TestExportPreservesOrderedScriptEmissions(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			files, err := ShareBundle(sess, tc.messages, Options{Images: ImagesAssets, AssetMediaTypes: []string{"image/png"}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			inline, err := ToHTML(sess, tc.messages, Options{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			outputs := map[string]string{
 				"local Markdown": ToMarkdown(sess, tc.messages, Options{}),
 				"inline HTML":    inline,
@@ -519,14 +508,10 @@ func requireExportImageUnavailableWithMedia(t *testing.T, messages []session.Mes
 	sess := &session.Session{ID: "unsafe-alias"}
 	opts := Options{Media: media}
 	inline, err := ToHTML(sess, messages, opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	bundleOpts := Options{Images: ImagesAssets, AssetMediaTypes: []string{"image/png"}, Media: media}
 	files, err := ShareBundle(sess, messages, bundleOpts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(files) != 2 {
 		t.Errorf("unexpected image asset in bundle: %d files", len(files))
 	}
@@ -555,13 +540,9 @@ func TestExportStoredToolImageRejectsUnsafeAliases(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", home)
 	uploads := filepath.Join(home, "term-llm", "uploads")
-	if err := os.MkdirAll(uploads, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(uploads, 0o700))
 	outside := filepath.Join(home, "private.png")
-	if err := os.WriteFile(outside, testPNG(t, 3, 4, true), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(outside, testPNG(t, 3, 4, true), 0o600))
 	// Historical user parts may have no metadata. This ordinary local path
 	// would be valid for a generated image but is never a user upload.
 	user := session.Message{Role: core.RoleUser, Parts: []core.Part{{Type: core.PartImage, ImagePath: outside}}}
@@ -581,9 +562,7 @@ func TestExportStoredToolImageRejectsUnsafeAliases(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.path == alias {
-				if err := os.WriteFile(alias, png, 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(alias, png, 0o600))
 				t.Cleanup(func() { _ = os.Remove(alias) })
 			}
 			part := core.ToolContentPart{Type: core.ToolContentPartImageData, ImagePath: tc.path}
@@ -598,13 +577,9 @@ func TestExportStoredToolImageRejectsUnsafeAliases(t *testing.T) {
 			source := toolContentImageSource(part)
 			stripped, _ := StripToolActivity(messages)
 			response, err := SelectShareMessages(messages, 2, session.ShareScopeResponse)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if tc.path == alias {
-				if err := os.Remove(alias); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Remove(alias))
 				if err := os.Symlink(outside, alias); err != nil {
 					t.Skipf("symlink unavailable: %v", err)
 				}
@@ -626,13 +601,9 @@ func TestExportStoredToolImageSources(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", home)
 	stored := filepath.Join(home, "term-llm", "uploads", "frame.png")
 	outside := filepath.Join(home, "generated.png")
-	if err := os.MkdirAll(filepath.Dir(stored), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(stored), 0o700))
 	for _, path := range []string{stored, outside} {
-		if err := os.WriteFile(path, testPNG(t, 3, 4, true), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(path, testPNG(t, 3, 4, true), 0o600))
 	}
 	images := newExportImages(Options{})
 	// A separate legacy result can legitimately render a local generated
@@ -659,9 +630,7 @@ func TestExportCodeModeMediaImageCollision(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", home)
 	outside := filepath.Join(home, "private.png")
-	if err := os.WriteFile(outside, testPNG(t, 3, 4, true), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(outside, testPNG(t, 3, 4, true), 0o600))
 	// A legacy alias outside the current uploads namespace needs the provenance
 	// from Images even when the unreferenced media item is encountered first.
 	alias := filepath.Join(home, "alias.png")
@@ -695,9 +664,7 @@ func TestExportCodeModeMediaImageCollision(t *testing.T) {
 		}
 		refStripped, refStrippedMedia := StripToolActivity(refMessages)
 		refResponse, err := SelectShare(refMessages, 2, session.ShareScopeResponse)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		requireExportImageUnavailableWithMedia(t, refMessages, nil, true)
 		requireExportImageUnavailableWithMedia(t, refStripped, refStrippedMedia, true)
 		requireExportImageUnavailableWithMedia(t, refResponse.Messages, refResponse.Media, true)

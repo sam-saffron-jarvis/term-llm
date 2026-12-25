@@ -427,7 +427,7 @@ func (c *ToolConfig) ResolveDir(dir string) string {
 
 // ResolvePath resolves a user-supplied file or directory path against
 // WorkingDir when it is relative. It does not evaluate symlinks; callers that
-// need permission-safe canonical paths should pass the result to resolveToolPath.
+// need permission-safe canonical paths should pass the result to resolveToolPathWithConfig.
 func (c *ToolConfig) ResolvePath(path string) string {
 	return resolvePathAgainstBase(path, c.WorkingDir())
 }
@@ -534,21 +534,6 @@ func (c *ToolConfig) BuildPermissions() (*ToolPermissions, error) {
 	}
 
 	return perms, nil
-}
-
-// NewToolConfigFromFields creates a ToolConfig from individual field values.
-// This allows callers from the config package to create ToolConfigs without circular imports.
-func NewToolConfigFromFields(enabled, readDirs, writeDirs, shellAllow []string, shellAutoRun bool, shellAutoRunEnv, shellNonTTYEnv, imageProvider string) ToolConfig {
-	return ToolConfig{
-		Enabled:         enabled,
-		ReadDirs:        readDirs,
-		WriteDirs:       writeDirs,
-		ShellAllow:      shellAllow,
-		ShellAutoRun:    shellAutoRun,
-		ShellAutoRunEnv: shellAutoRunEnv,
-		ShellNonTTYEnv:  shellNonTTYEnv,
-		ImageProvider:   imageProvider,
-	}
 }
 
 // OutputLimits defines limits for tool output.

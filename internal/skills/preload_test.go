@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestPreloadedInstructionsBypassDiscoveryFilters(t *testing.T) {
@@ -15,15 +16,9 @@ func TestPreloadedInstructionsBypassDiscoveryFilters(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
 	t.Setenv("CODEX_HOME", filepath.Join(root, "codex"))
 	dir := filepath.Join(root, ".skills", "manual")
-	if err := os.MkdirAll(filepath.Join(dir, "references"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: manual\ndescription: Manual skill\ndisable-model-invocation: true\nuser-invocable: false\ncontext: fork\n---\nFull manual instructions. Keep $ARGUMENTS and $ARGUMENTS[0]."), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "references", "guide.md"), []byte("Resource"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(dir, "references"), 0755))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: manual\ndescription: Manual skill\ndisable-model-invocation: true\nuser-invocable: false\ncontext: fork\n---\nFull manual instructions. Keep $ARGUMENTS and $ARGUMENTS[0]."), 0644))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "references", "guide.md"), []byte("Resource"), 0644))
 	setup, err := NewSetupWithOptions(&config.SkillsConfig{
 		Enabled: true, AutoInvoke: false, IncludeProjectSkills: true,
 		AlwaysEnabled: []string{"pinned-only"}, NeverAuto: []string{"manual"},
@@ -48,9 +43,7 @@ func TestPreloadedInstructionsBypassDiscoveryFilters(t *testing.T) {
 		t.Fatal("preloading must not enable model invocation")
 	}
 	// Startup instructions remain stable even if files change later.
-	if err := os.Remove(filepath.Join(dir, "SKILL.md")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(filepath.Join(dir, "SKILL.md")))
 	again, againErr := setup.PreloadedInstructions()
 	if again != got || againErr.Error() != err.Error() {
 		t.Fatal("preload result was not cached")
@@ -79,12 +72,8 @@ func TestPreloadCanAdmitAfterPromptOnlyRendering(t *testing.T) {
 	}
 	// Resolution is cached, including the original body and source scope.
 	skill, err := registry.Get("module")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(filepath.Join(skill.SourcePath, "SKILL.md")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.Remove(filepath.Join(skill.SourcePath, "SKILL.md")))
 	calls := 0
 	admit := func(activation *Activation) (string, error) {
 		calls++
@@ -114,9 +103,7 @@ func TestPreloadedMCPNotesRefreshWithoutDuplication(t *testing.T) {
 	registry := testInvocationRegistry(t, map[string]string{"review": "---\nname: review\ndescription: review a PR\nmcp: [github]\n---\nRead the PR."})
 	setup := &Setup{Registry: registry, preloadNames: []string{"review"}}
 	prompt, err := setup.Preload(func(a *Activation) (string, error) { return a.Prompt, nil })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	setup.LoadPreloadedMCP(func(names []string) string {
 		if strings.Join(names, ",") != "github" {
 			t.Fatalf("unexpected names: %v", names)

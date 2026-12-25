@@ -17,8 +17,28 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/uploadstore"
 )
+
+// BuildMessages constructs a bounded provider request. It preserves the exact
+// main-session prefix whenever possible for prompt-cache reuse, then drops old
+// side history before trimming main history at complete user-turn boundaries.
+func BuildMessages(snapshot []core.Message, history []Entry, question, providerName, model string, runtimeInputLimit int) ([]core.Message, error) {
+	return BuildMessagesWithByteBudget(snapshot, history, question, providerName, model, runtimeInputLimit, 0)
+}
+
+// BuildMessagesWithByteBudget is like BuildMessages and additionally enforces a
+// serialized prompt byte cap (when maxPromptBytes > 0) for tool-free providers
+// that reject oversized flattened prompts instead of spilling them.
+func BuildMessagesWithByteBudget(snapshot []core.Message, history []Entry, question, providerName, model string, runtimeInputLimit, maxPromptBytes int) ([]core.Message, error) {
+	budget := replayBudget(providerName, model, runtimeInputLimit, maxPromptBytes)
+	return buildMessagesWithinSideBudget(snapshot, history, question, budget)
+}
+
+func buildMessagesWithinBudget(snapshot []core.Message, history []Entry, question string, budget int) ([]core.Message, error) {
+	return buildMessagesWithinSideBudget(snapshot, history, question, sideBudget{tokens: budget})
+}
 
 func TestSystemPolicyRequestsUsefulMarkdownWithoutForcedVerbosity(t *testing.T) {
 	for _, want := range []string{
@@ -92,9 +112,7 @@ func TestBuildMessagesRefreshesMainAndKeepsChronologicalHistory(t *testing.T) {
 		{Question: "q1", Response: "a1"},
 		{Question: "q2", Response: "a2"},
 	}, "q3", 10_000)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var texts []string
 	for _, msg := range got {
 		for _, part := range msg.Parts {
@@ -118,9 +136,7 @@ func TestBuildMessagesPreservesMainPrefixBeforeSidePolicy(t *testing.T) {
 		core.UserText("main question"),
 		core.AssistantText("main answer"),
 	}, []Entry{{Question: "side one", Response: "side answer"}}, "side two", 10_000)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	wantRoles := []core.Role{core.RoleSystem, core.RoleDeveloper, core.RoleUser, core.RoleAssistant, core.RoleUser, core.RoleAssistant, core.RoleDeveloper, core.RoleUser}
 	wantTexts := []string{"system", "platform", "main question", "main answer", "side one", "side answer", SystemPolicy, "side two"}
 	if len(got) != len(wantRoles) {
@@ -135,9 +151,7 @@ func TestBuildMessagesPreservesMainPrefixBeforeSidePolicy(t *testing.T) {
 
 func TestBuildMessagesUsesRuntimeInputLimit(t *testing.T) {
 	got, err := BuildMessages([]core.Message{core.UserText(strings.Repeat("main ", 2000))}, nil, "side", "unknown", "unknown", 1_000)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if tokens := estimateSideMessageTokens(got); tokens > 800 {
 		t.Fatalf("tokens = %d, want runtime-derived budget <= 800", tokens)
 	}
@@ -156,9 +170,7 @@ func TestBuildMessagesKeepsLargeSelfManagedProviderSnapshot(t *testing.T) {
 	for _, model := range []string{"opus-max", "fable-medium", "sonnet"} {
 		t.Run(model, func(t *testing.T) {
 			got, err := BuildMessages(snapshot, nil, "what changed?", "claude-bin", model, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if len(got) != len(snapshot)+2 {
 				t.Fatalf("messages = %d, want the whole %d-message snapshot plus policy and question", len(got), len(snapshot))
 			}
@@ -181,9 +193,7 @@ func TestBuildMessagesStillTrimsBeyondSelfManagedHelperBudget(t *testing.T) {
 			core.AssistantText(fmt.Sprintf("main answer %d %s", i, strings.Repeat("reply ", 400))))
 	}
 	got, err := BuildMessages(snapshot, nil, "what changed?", "claude-bin", "opus-max", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if tokens := estimateSideMessageTokens(got); tokens > int(float64(limit)*sideInputBudgetRatio) {
 		t.Fatalf("tokens = %d, want within the %d-token claude-bin helper budget", tokens, limit)
 	}
@@ -205,9 +215,7 @@ func TestBuildMessagesDropsOldSideHistoryBeforeMainPrefix(t *testing.T) {
 	}
 	budget := estimateSideMessageTokens(append(CloneMessages(snapshot), required...))
 	got, err := buildMessagesWithinBudget(snapshot, history, "current question", budget)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(got) < len(snapshot) || !reflect.DeepEqual(got[:len(snapshot)], snapshot) {
 		t.Fatalf("main cache prefix changed: %#v", got)
 	}
@@ -238,9 +246,7 @@ func TestBuildMessagesTrimsMainAtCompleteUserTurnBoundary(t *testing.T) {
 	}
 	budget := estimateSideMessageTokens(append(append([]core.Message{snapshot[0]}, snapshot[3:]...), required...))
 	got, err := buildMessagesWithinBudget(snapshot, nil, "why?", budget)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	joined := messageText(got)
 	if strings.Contains(joined, "old turn") || !strings.Contains(joined, "recent turn") {
 		t.Fatalf("wrong main turn retained: %q", joined)
@@ -279,9 +285,7 @@ func TestBuildMessagesPreservesCompactionAnchorWhenItFits(t *testing.T) {
 	}
 	budget := estimateSideMessageTokens(append(append(CloneMessages(snapshot[:3]), snapshot[5:]...), required...))
 	got, err := buildMessagesWithinBudget(snapshot, nil, "side", budget)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(got) < 5 || !got[1].CacheAnchor || got[1].Parts[0].Text != "compaction summary" {
 		t.Fatalf("compaction anchor lost: %#v", got)
 	}
@@ -293,9 +297,7 @@ func TestBuildMessagesTruncatesOversizedQuestionToBudget(t *testing.T) {
 		core.UserText(""),
 	}) + 20
 	got, err := buildMessagesWithinBudget(nil, nil, strings.Repeat("question ", 200), budget)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if tokens := estimateSideMessageTokens(got); tokens > budget {
 		t.Fatalf("tokens = %d, budget = %d", tokens, budget)
 	}
@@ -330,9 +332,7 @@ func TestBuildMessagesResanitizesSteeredToolCycleAfterTrim(t *testing.T) {
 	}
 	budget := estimateSideMessageTokens(append([]core.Message{snapshot[2], snapshot[4]}, required...))
 	got, err := buildMessagesWithinBudget(snapshot, nil, "side question", budget)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, msg := range got {
 		for _, part := range msg.Parts {
 			if part.ToolResult != nil {
@@ -358,9 +358,7 @@ func TestBuildMessagesTruncatesOversizedRecentTurnBeforeDroppingIt(t *testing.T)
 		core.UserText("what matters?"),
 	}) + 20
 	got, err := buildMessagesWithinBudget(snapshot, nil, "what matters?", budget)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	joined := messageText(got)
 	if !strings.Contains(joined, "inspect the output") || !strings.Contains(joined, "the useful conclusion") {
 		t.Fatalf("oversized recent turn was discarded instead of truncated: %q", joined)
@@ -407,9 +405,7 @@ func TestRunDisablesCapabilitiesAndRejectsToolCall(t *testing.T) {
 		Tools:    []core.ToolSpec{{Name: "danger"}},
 		Messages: []core.Message{core.UserText("do it")},
 	}, true, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !result.Synthetic || result.Response != ToolAttemptResponse {
 		t.Fatalf("result = %#v", result)
 	}
@@ -437,9 +433,7 @@ func TestBuildMessagesWithByteBudgetCapsOversizedToolReplay(t *testing.T) {
 	}
 	const byteCap = 20_000
 	got, err := BuildMessagesWithByteBudget(snapshot, nil, "summarize the recent conclusion", "agy-bin", "gemini-4-neon", 0, byteCap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if bytes := estimateFlattenedPromptBytes(got); bytes > byteCap {
 		t.Fatalf("flattened prompt bytes = %d, exceeds cap %d", bytes, byteCap)
 	}
@@ -465,9 +459,7 @@ func TestBuildMessagesWithByteBudgetPreservesRecentImageUnderByteCap(t *testing.
 		core.AssistantText("I see the button."),
 	}
 	got, err := BuildMessagesWithByteBudget(snapshot, nil, "what color was the button?", "agy-bin", "gemini-4-neon", 0, 150_000)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	foundImage := false
 	for _, msg := range got {
 		for _, part := range msg.Parts {
@@ -502,9 +494,7 @@ func TestBuildMessagesWithByteBudgetTruncatesOversizedToolCallArguments(t *testi
 	}
 	const byteCap = 20_000
 	got, err := BuildMessagesWithByteBudget(snapshot, nil, "what path did you write?", "agy-bin", "gemini-4-neon", 0, byteCap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if bytes := estimateFlattenedPromptBytes(got); bytes > byteCap {
 		t.Fatalf("flattened bytes = %d > %d", bytes, byteCap)
 	}
@@ -550,16 +540,10 @@ func TestForkPrefixMatchesMainConversation(t *testing.T) {
 			part := core.ToolContentPart{Type: core.ToolContentPartImageData, ImageData: image, TimestampSeconds: 1.5}
 			if tc.customRef {
 				raw, err := base64.StdEncoding.DecodeString(image.Base64)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				customPath := filepath.Join(os.Getenv("XDG_DATA_HOME"), "term-llm", "uploads", "custom-frame.png")
-				if err := os.MkdirAll(filepath.Dir(customPath), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(customPath, raw, 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(filepath.Dir(customPath), 0o700))
+				must.NoErr(t, os.WriteFile(customPath, raw, 0o600))
 				part.ImagePath = customPath
 			}
 			history := sideFrameHistory(part)
@@ -575,13 +559,9 @@ func TestForkPrefixMatchesMainConversation(t *testing.T) {
 				req.Tools = []core.ToolSpec{planTool{}.Spec()}
 			}
 			stream, err := main.Stream(t.Context(), req)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Close()
-			if _, err := core.CollectTextStream(stream, nil); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(core.CollectTextStream(stream, nil)))
 			if n := len(provider.Requests); n != 1 {
 				t.Fatalf("main requests = %d, want one", n)
 			}
@@ -593,21 +573,15 @@ func TestForkPrefixMatchesMainConversation(t *testing.T) {
 			}
 			prefix := provider.Requests[0].ProviderConversation.Messages
 			want, err := json.Marshal(prefix)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 
 			stored, err := uploadstore.PartsJSONForStorage(history[2].Parts, tc.strip)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if got := strings.Contains(stored, `"image_path"`); got != tc.strip {
 				t.Fatalf("stored image path = %v, want %v", got, tc.strip)
 			}
 			history[2].Parts = nil
-			if err := json.Unmarshal([]byte(stored), &history[2].Parts); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal([]byte(stored), &history[2].Parts))
 			live := newForkableProvider("live")
 			r := laneTurnRequest(live, mockprovider.NewMockProvider("replay"), "what changed?")
 			r.Anchor.Messages = history
@@ -617,9 +591,7 @@ func TestForkPrefixMatchesMainConversation(t *testing.T) {
 			lane := &Lane{}
 			defer lane.Close()
 			turn, err := lane.PrepareTurn(r)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if turn.Mode() != TurnFork {
 				t.Fatalf("mode = %v, want fork", turn.Mode())
 			}
@@ -627,9 +599,7 @@ func TestForkPrefixMatchesMainConversation(t *testing.T) {
 				t.Fatalf("fork messages = %d, want prefix plus policy and question (%d)", n, len(prefix)+2)
 			}
 			got, err := json.Marshal(live.forkRequest[:len(prefix)])
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !bytes.Equal(got, want) {
 				t.Fatalf("fork prefix differs from main provider JSON (%d bytes, want %d)", len(got), len(want))
 			}
@@ -641,13 +611,9 @@ func TestStoredToolImageSideReplay(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", home)
 	path := filepath.Join(home, "term-llm", "uploads", "frame.png")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o700))
 	raw := []byte(strings.Repeat("video frame", 4096))
-	if err := os.WriteFile(path, raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, raw, 0o600))
 	encoded := base64.StdEncoding.EncodeToString(raw)
 	part := core.ToolContentPart{Type: core.ToolContentPartImageData, ImagePath: path, ImageData: &core.ToolImageData{Base64: "  "}}
 	history := sideFrameHistory(part)
@@ -684,20 +650,14 @@ func TestStoredToolImageSideReplay(t *testing.T) {
 				Question: "what changed?", Anchor: Anchor{Messages: history}, InputLimit: tc.limit, IndirectVision: tc.indirect,
 				NewProvider: func(string, string) (core.Provider, error) { return provider, nil },
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := turn.Run(t.Context(), nil); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
+			must.NoErr(t, must.ErrOf(turn.Run(t.Context(), nil)))
 			if len(provider.Requests) != 1 {
 				t.Fatalf("replay requests = %d, want one", len(provider.Requests))
 			}
 			req := provider.Requests[0]
 			wire, err := json.Marshal(req.Messages)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if len(req.Tools) > 0 {
 				t.Errorf("side replay has tools: %v", req.Tools)
 			}
@@ -705,17 +665,11 @@ func TestStoredToolImageSideReplay(t *testing.T) {
 		})
 	}
 	got, err := BuildMessagesWithByteBudget(history, nil, "question", "mock", "mock", 32000, 4096)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	wire, err := json.Marshal(got)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	checkReplay(t, string(wire), false)
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(path))
 	// Missing uploads must not bypass fitting via zero-cost path placeholders.
 	result := history[2].Parts[0].ToolResult
 	result.ContentParts = make([]core.ToolContentPart, 128)
@@ -723,13 +677,9 @@ func TestStoredToolImageSideReplay(t *testing.T) {
 		result.ContentParts[i] = part
 	}
 	got, err = BuildMessagesWithByteBudget(history, nil, "question", "mock", "mock", 32000, 4096)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	wire, err = json.Marshal(got)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Contains(string(wire), home) {
 		t.Error("missing frame marker leaked the upload path")
 	}
@@ -746,9 +696,7 @@ func TestSideReplayReservesTextBeforeToolImages(t *testing.T) {
 	// alongside the user turn and required side-question framing.
 	history[0] = core.UserText(strings.Repeat("ask ", 500))
 	got, err := BuildMessages(history, nil, "what changed?", "mock", "mock", 4000)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(got) != 5 || core.MessageText(got[0]) != core.MessageText(history[0]) || core.MessageText(got[4]) != "what changed?" {
 		t.Fatal("images displaced conversation text")
 	}

@@ -7,6 +7,7 @@ import (
 
 	servejobs "github.com/term-llm/term-llm/internal/app/serve/jobs"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -20,17 +21,13 @@ func TestJobsV2LLMRunnerHubDelegationContext(t *testing.T) {
 		RunnerConfig: json.RawMessage(`{"agent_name":"developer","instructions":"x","cwd":"/tmp"}`),
 		Labels:       json.RawMessage(`{"hub_delegation":{"id":"dlg_label"}}`),
 	}
-	if _, err := runner.Run(context.Background(), job, nil); err != nil {
-		t.Fatalf("Run: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(runner.Run(context.Background(), job, nil)), "Run")
 	if got != "dlg_label" {
 		t.Fatalf("delegation id in tool context = %q, want dlg_label", got)
 	}
 
 	job.Labels = nil
-	if _, err := runner.Run(context.Background(), job, nil); err != nil {
-		t.Fatalf("Run without labels: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(runner.Run(context.Background(), job, nil)), "Run without labels")
 	if got != "" {
 		t.Fatalf("delegation id without labels = %q, want empty", got)
 	}

@@ -9,8 +9,34 @@ import (
 	"testing"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
+
+func (m *Manager) nextWorkerDelay(now time.Time) time.Duration {
+	delay, err := m.nextWorkerDelayWithError(now)
+	if err != nil {
+		return jobsV2WorkerErrorDelay
+	}
+	return delay
+}
+
+func (m *Manager) nextSchedulerDelay(now time.Time) time.Duration {
+	delay, err := m.nextSchedulerDelayWithError(now)
+	if err != nil {
+		return jobsV2SchedulerErrorDelay
+	}
+	return delay
+}
+
+func (m *Manager) countActiveRuns(jobID string) (int, error) {
+	var active int
+	err := m.db.QueryRow(`SELECT COUNT(1) FROM job_runs_v2 WHERE job_id = ? AND status IN (?, ?, ?)`, jobID, RunQueued, RunClaimed, RunRunning).Scan(&active)
+	if err != nil {
+		return 0, err
+	}
+	return active, nil
+}
 
 func TestJobsV2ReconcileMisfiredSchedulesHonorsPolicyAndTrigger(t *testing.T) {
 	mgr := newJobsV2ManagerWithoutLoops(t)
@@ -44,12 +70,8 @@ func TestJobsV2ReconcileMisfiredSchedulesHonorsPolicyAndTrigger(t *testing.T) {
 		}
 	}
 
-	if err := mgr.reconcileMisfiredSchedules(cutoff); err != nil {
-		t.Fatalf("reconcileMisfiredSchedules: %v", err)
-	}
-	if err := mgr.reconcileMisfiredSchedules(cutoff); err != nil {
-		t.Fatalf("second reconcileMisfiredSchedules: %v", err)
-	}
+	must.NoErr(t, mgr.reconcileMisfiredSchedules(cutoff), "reconcileMisfiredSchedules")
+	must.NoErr(t, mgr.reconcileMisfiredSchedules(cutoff), "second reconcileMisfiredSchedules")
 
 	for _, tc := range tests {
 		var enabled bool
@@ -69,9 +91,7 @@ func TestJobsV2ReconcileMisfiredSchedulesHonorsPolicyAndTrigger(t *testing.T) {
 		}
 	}
 	var runs int
-	if err := mgr.db.QueryRow(`SELECT COUNT(*) FROM job_runs_v2`).Scan(&runs); err != nil {
-		t.Fatalf("count runs: %v", err)
-	}
+	must.NoErr(t, mgr.db.QueryRow(`SELECT COUNT(*) FROM job_runs_v2`).Scan(&runs), "count runs")
 	if runs != 0 {
 		t.Fatalf("reconciliation created %d runs, want 0", runs)
 	}
@@ -79,9 +99,7 @@ func TestJobsV2ReconcileMisfiredSchedulesHonorsPolicyAndTrigger(t *testing.T) {
 
 func TestJobsV2CronValidation(t *testing.T) {
 	mgr, err := newJobsV2Manager(":memory:", 1, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager failed: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager failed")
 	defer func() { _ = mgr.Close() }()
 
 	_, err = mgr.CreateJob(Job{
@@ -95,9 +113,7 @@ func TestJobsV2CronValidation(t *testing.T) {
 			"timezone":"America/Los_Angeles"
 		}`),
 	})
-	if err != nil {
-		t.Fatalf("CreateJob cron failed: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob cron failed")
 
 	_, err = mgr.CreateJob(Job{
 		Name:         "bad-cron-job",
@@ -120,9 +136,7 @@ func TestParseTriggerConfigCronUsesScheduleTimezone(t *testing.T) {
 		"expression":"0 0 * * *",
 		"timezone":"UTC"
 	}`), "America/Los_Angeles")
-	if err != nil {
-		t.Fatalf("parseTriggerConfig failed: %v", err)
-	}
+	must.NoErr(t, err, "parseTriggerConfig failed")
 	if cfg.Timezone != "America/Los_Angeles" {
 		t.Fatalf("timezone = %q, want %q", cfg.Timezone, "America/Los_Angeles")
 	}
@@ -130,9 +144,7 @@ func TestParseTriggerConfigCronUsesScheduleTimezone(t *testing.T) {
 
 func TestJobsV2CronCreateUsesScheduleTimezoneField(t *testing.T) {
 	mgr, err := newJobsV2Manager(":memory:", 0, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager failed: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager failed")
 	defer func() { _ = mgr.Close() }()
 
 	job, err := mgr.CreateJob(Job{
@@ -144,9 +156,7 @@ func TestJobsV2CronCreateUsesScheduleTimezoneField(t *testing.T) {
 		TriggerConfig:    json.RawMessage(`{"expression":"0 0 * * *"}`),
 		ScheduleTimezone: "America/Los_Angeles",
 	})
-	if err != nil {
-		t.Fatalf("CreateJob cron with schedule_timezone failed: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob cron with schedule_timezone failed")
 	if job.ScheduleTimezone != "America/Los_Angeles" {
 		t.Fatalf("schedule_timezone = %q, want %q", job.ScheduleTimezone, "America/Los_Angeles")
 	}
@@ -171,49 +181,33 @@ func TestJobsV2RetentionPrunesOldData(t *testing.T) {
 
 	_, err := mgr.db.Exec(`INSERT INTO jobs_v2 (id, name, enabled, runner_type, runner_config, trigger_type, trigger_config, concurrency_policy, max_concurrent_runs, timeout_seconds, misfire_policy, created_at, updated_at) VALUES (?, ?, 1, ?, ?, ?, ?, 'forbid', 1, 60, 'skip', ?, ?)`,
 		"job_retention_1", "retention-job", RunnerProgram, `{"command":"echo","args":["x"]}`, TriggerManual, `{}`, now, now)
-	if err != nil {
-		t.Fatalf("insert job: %v", err)
-	}
+	must.NoErr(t, err, "insert job")
 
 	_, err = mgr.db.Exec(`INSERT INTO job_runs_v2 (id, job_id, attempt, trigger, scheduled_for, status, finished_at, created_at, updated_at) VALUES (?, ?, 1, 'manual', ?, ?, ?, ?, ?)`,
 		"run_old", "job_retention_1", old, RunSucceeded, old, old, old)
-	if err != nil {
-		t.Fatalf("insert old run: %v", err)
-	}
+	must.NoErr(t, err, "insert old run")
 	_, err = mgr.db.Exec(`INSERT INTO job_runs_v2 (id, job_id, attempt, trigger, scheduled_for, status, finished_at, created_at, updated_at) VALUES (?, ?, 1, 'manual', ?, ?, ?, ?, ?)`,
 		"run_recent", "job_retention_1", recent, RunSucceeded, recent, recent, recent)
-	if err != nil {
-		t.Fatalf("insert recent run: %v", err)
-	}
+	must.NoErr(t, err, "insert recent run")
 	_, err = mgr.db.Exec(`INSERT INTO job_run_events_v2 (run_id, event_type, message, created_at) VALUES (?, 'queued', 'old event', ?)`,
 		"run_recent", old)
-	if err != nil {
-		t.Fatalf("insert old event: %v", err)
-	}
+	must.NoErr(t, err, "insert old event")
 
-	if err := mgr.pruneOldData(now); err != nil {
-		t.Fatalf("pruneOldData failed: %v", err)
-	}
+	must.NoErr(t, mgr.pruneOldData(now), "pruneOldData failed")
 
 	var runsCount int
-	if err := mgr.db.QueryRow(`SELECT COUNT(1) FROM job_runs_v2 WHERE job_id = ?`, "job_retention_1").Scan(&runsCount); err != nil {
-		t.Fatalf("count runs: %v", err)
-	}
+	must.NoErr(t, mgr.db.QueryRow(`SELECT COUNT(1) FROM job_runs_v2 WHERE job_id = ?`, "job_retention_1").Scan(&runsCount), "count runs")
 	if runsCount != 1 {
 		t.Fatalf("runsCount = %d, want 1", runsCount)
 	}
 	var remainingRunID string
-	if err := mgr.db.QueryRow(`SELECT id FROM job_runs_v2 WHERE job_id = ?`, "job_retention_1").Scan(&remainingRunID); err != nil {
-		t.Fatalf("get remaining run: %v", err)
-	}
+	must.NoErr(t, mgr.db.QueryRow(`SELECT id FROM job_runs_v2 WHERE job_id = ?`, "job_retention_1").Scan(&remainingRunID), "get remaining run")
 	if remainingRunID != "run_recent" {
 		t.Fatalf("remaining run = %q, want run_recent", remainingRunID)
 	}
 
 	var eventsCount int
-	if err := mgr.db.QueryRow(`SELECT COUNT(1) FROM job_run_events_v2 WHERE run_id = ?`, "run_recent").Scan(&eventsCount); err != nil {
-		t.Fatalf("count events: %v", err)
-	}
+	must.NoErr(t, mgr.db.QueryRow(`SELECT COUNT(1) FROM job_run_events_v2 WHERE run_id = ?`, "run_recent").Scan(&eventsCount), "count events")
 	if eventsCount != 0 {
 		t.Fatalf("eventsCount = %d, want 0 after event retention pruning", eventsCount)
 	}
@@ -234,68 +228,44 @@ func TestJobsV2RetentionPrunesOldQueueAgentJobs(t *testing.T) {
 
 	_, err = mgr.db.Exec(`INSERT INTO jobs_v2 (id, name, enabled, runner_type, runner_config, trigger_type, trigger_config, concurrency_policy, max_concurrent_runs, timeout_seconds, misfire_policy, labels, created_at, updated_at) VALUES (?, ?, 1, ?, ?, ?, ?, 'allow', 1, 60, 'run', ?, ?, ?)`,
 		"job_queue_agent_old", "queue-agent-old", RunnerLLM, `{"agent_name":"developer","instructions":"old","cwd":"/tmp"}`, TriggerManual, `{}`, labels, old, old)
-	if err != nil {
-		t.Fatalf("insert old queue_agent job: %v", err)
-	}
+	must.NoErr(t, err, "insert old queue_agent job")
 	_, err = mgr.db.Exec(`INSERT INTO job_runs_v2 (id, job_id, attempt, trigger, scheduled_for, status, finished_at, created_at, updated_at) VALUES (?, ?, 1, 'manual', ?, ?, ?, ?, ?)`,
 		"run_queue_agent_old", "job_queue_agent_old", old, RunSucceeded, old, old, old)
-	if err != nil {
-		t.Fatalf("insert old queue_agent run: %v", err)
-	}
+	must.NoErr(t, err, "insert old queue_agent run")
 
 	_, err = mgr.db.Exec(`INSERT INTO jobs_v2 (id, name, enabled, runner_type, runner_config, trigger_type, trigger_config, concurrency_policy, max_concurrent_runs, timeout_seconds, misfire_policy, labels, created_at, updated_at) VALUES (?, ?, 1, ?, ?, ?, ?, 'allow', 1, 60, 'run', ?, ?, ?)`,
 		"job_queue_agent_recent", "queue-agent-recent", RunnerLLM, `{"agent_name":"developer","instructions":"recent","cwd":"/tmp"}`, TriggerManual, `{}`, labels, recent, recent)
-	if err != nil {
-		t.Fatalf("insert recent queue_agent job: %v", err)
-	}
+	must.NoErr(t, err, "insert recent queue_agent job")
 	_, err = mgr.db.Exec(`INSERT INTO job_runs_v2 (id, job_id, attempt, trigger, scheduled_for, status, finished_at, created_at, updated_at) VALUES (?, ?, 1, 'manual', ?, ?, ?, ?, ?)`,
 		"run_queue_agent_recent", "job_queue_agent_recent", recent, RunSucceeded, recent, recent, recent)
-	if err != nil {
-		t.Fatalf("insert recent queue_agent run: %v", err)
-	}
+	must.NoErr(t, err, "insert recent queue_agent run")
 
 	_, err = mgr.db.Exec(`INSERT INTO jobs_v2 (id, name, enabled, runner_type, runner_config, trigger_type, trigger_config, concurrency_policy, max_concurrent_runs, timeout_seconds, misfire_policy, labels, created_at, updated_at) VALUES (?, ?, 1, ?, ?, ?, ?, 'allow', 1, 60, 'run', ?, ?, ?)`,
 		"job_queue_agent_running", "queue-agent-running", RunnerLLM, `{"agent_name":"developer","instructions":"running","cwd":"/tmp"}`, TriggerManual, `{}`, labels, old, old)
-	if err != nil {
-		t.Fatalf("insert running queue_agent job: %v", err)
-	}
+	must.NoErr(t, err, "insert running queue_agent job")
 	_, err = mgr.db.Exec(`INSERT INTO job_runs_v2 (id, job_id, attempt, trigger, scheduled_for, status, created_at, updated_at) VALUES (?, ?, 1, 'manual', ?, ?, ?, ?)`,
 		"run_queue_agent_running", "job_queue_agent_running", old, RunRunning, old, old)
-	if err != nil {
-		t.Fatalf("insert running queue_agent run: %v", err)
-	}
+	must.NoErr(t, err, "insert running queue_agent run")
 
 	_, err = mgr.db.Exec(`INSERT INTO jobs_v2 (id, name, enabled, runner_type, runner_config, trigger_type, trigger_config, concurrency_policy, max_concurrent_runs, timeout_seconds, misfire_policy, labels, created_at, updated_at) VALUES (?, ?, 1, ?, ?, ?, ?, 'allow', 1, 60, 'run', ?, ?, ?)`,
 		"job_queue_agent_untriggered", "queue-agent-untriggered", RunnerLLM, `{"agent_name":"developer","instructions":"untriggered","cwd":"/tmp"}`, TriggerManual, `{}`, labels, old, old)
-	if err != nil {
-		t.Fatalf("insert untriggered queue_agent job: %v", err)
-	}
+	must.NoErr(t, err, "insert untriggered queue_agent job")
 
 	_, err = mgr.db.Exec(`INSERT INTO jobs_v2 (id, name, enabled, runner_type, runner_config, trigger_type, trigger_config, concurrency_policy, max_concurrent_runs, timeout_seconds, misfire_policy, labels, created_at, updated_at) VALUES (?, ?, 1, ?, ?, ?, ?, 'allow', 1, 60, 'run', ?, ?, ?)`,
 		"job_queue_agent_extra_labels", "queue-agent-extra-labels", RunnerLLM, `{"agent_name":"developer","instructions":"old","cwd":"/tmp"}`, TriggerManual, `{}`, `{"other":true,"term_llm_queue_agent":"ephemeral"}`, old, old)
-	if err != nil {
-		t.Fatalf("insert extra-label queue_agent job: %v", err)
-	}
+	must.NoErr(t, err, "insert extra-label queue_agent job")
 	_, err = mgr.db.Exec(`INSERT INTO job_runs_v2 (id, job_id, attempt, trigger, scheduled_for, status, finished_at, created_at, updated_at) VALUES (?, ?, 1, 'manual', ?, ?, ?, ?, ?)`,
 		"run_queue_agent_extra_labels", "job_queue_agent_extra_labels", old, RunSucceeded, old, old, old)
-	if err != nil {
-		t.Fatalf("insert extra-label queue_agent run: %v", err)
-	}
+	must.NoErr(t, err, "insert extra-label queue_agent run")
 
 	_, err = mgr.db.Exec(`INSERT INTO jobs_v2 (id, name, enabled, runner_type, runner_config, trigger_type, trigger_config, concurrency_policy, max_concurrent_runs, timeout_seconds, misfire_policy, created_at, updated_at) VALUES (?, ?, 1, ?, ?, ?, ?, 'forbid', 1, 60, 'skip', ?, ?)`,
 		"job_manual_old", "manual-old", RunnerProgram, `{"command":"echo","args":["x"]}`, TriggerManual, `{}`, old, old)
-	if err != nil {
-		t.Fatalf("insert manual control job: %v", err)
-	}
+	must.NoErr(t, err, "insert manual control job")
 	_, err = mgr.db.Exec(`INSERT INTO job_runs_v2 (id, job_id, attempt, trigger, scheduled_for, status, finished_at, created_at, updated_at) VALUES (?, ?, 1, 'manual', ?, ?, ?, ?, ?)`,
 		"run_manual_old", "job_manual_old", old, RunSucceeded, old, old, old)
-	if err != nil {
-		t.Fatalf("insert manual control run: %v", err)
-	}
+	must.NoErr(t, err, "insert manual control run")
 
-	if err := mgr.pruneOldData(now); err != nil {
-		t.Fatalf("pruneOldData failed: %v", err)
-	}
+	must.NoErr(t, mgr.pruneOldData(now), "pruneOldData failed")
 
 	assertJobExists := func(jobID string, want bool) {
 		t.Helper()
@@ -333,9 +303,7 @@ func TestJobsV2RetentionPrunesOldQueueAgentJobs(t *testing.T) {
 
 func TestJobsV2TriggerJobRespectsMaxConcurrentRuns(t *testing.T) {
 	mgr, err := newJobsV2Manager(":memory:", 1, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager failed: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager failed")
 	defer func() { _ = mgr.Close() }()
 
 	job, err := mgr.CreateJob(Job{
@@ -349,9 +317,7 @@ func TestJobsV2TriggerJobRespectsMaxConcurrentRuns(t *testing.T) {
 		MaxConcurrentRuns: 2,
 		TimeoutSeconds:    30,
 	})
-	if err != nil {
-		t.Fatalf("CreateJob failed: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob failed")
 
 	now := time.Now().UTC()
 	for _, runID := range []string{"run_existing_1", "run_existing_2"} {
@@ -367,9 +333,7 @@ func TestJobsV2TriggerJobRespectsMaxConcurrentRuns(t *testing.T) {
 	}
 
 	active, err := mgr.countActiveRuns(job.ID)
-	if err != nil {
-		t.Fatalf("countActiveRuns failed: %v", err)
-	}
+	must.NoErr(t, err, "countActiveRuns failed")
 	if active != 2 {
 		t.Fatalf("active runs = %d, want 2", active)
 	}
@@ -377,9 +341,7 @@ func TestJobsV2TriggerJobRespectsMaxConcurrentRuns(t *testing.T) {
 
 func TestJobsV2EnqueueRunWithConcurrencyLimitSerializesConcurrentEnqueues(t *testing.T) {
 	mgr, err := newJobsV2Manager(":memory:", 0, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager failed: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager failed")
 	defer func() { _ = mgr.Close() }()
 
 	job, err := mgr.CreateJob(Job{
@@ -393,9 +355,7 @@ func TestJobsV2EnqueueRunWithConcurrencyLimitSerializesConcurrentEnqueues(t *tes
 		MaxConcurrentRuns: 1,
 		TimeoutSeconds:    30,
 	})
-	if err != nil {
-		t.Fatalf("CreateJob failed: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob failed")
 
 	started := make(chan struct{})
 	release := make(chan struct{})
@@ -444,9 +404,7 @@ func TestJobsV2EnqueueRunWithConcurrencyLimitSerializesConcurrentEnqueues(t *tes
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for first enqueue to finish")
 	}
-	if firstErr != nil {
-		t.Fatalf("first enqueue failed: %v", firstErr)
-	}
+	must.NoErr(t, firstErr, "first enqueue failed")
 	if !firstQueued {
 		t.Fatal("first enqueue should queue a run")
 	}
@@ -460,9 +418,7 @@ func TestJobsV2EnqueueRunWithConcurrencyLimitSerializesConcurrentEnqueues(t *tes
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for second enqueue result")
 	}
-	if second.err != nil {
-		t.Fatalf("second enqueue failed: %v", second.err)
-	}
+	must.NoErr(t, second.err, "second enqueue failed")
 	if second.queued {
 		t.Fatal("second enqueue should observe the queued run and refuse to queue another")
 	}
@@ -474,9 +430,7 @@ func TestJobsV2EnqueueRunWithConcurrencyLimitSerializesConcurrentEnqueues(t *tes
 	}
 
 	active, err := mgr.countActiveRuns(job.ID)
-	if err != nil {
-		t.Fatalf("countActiveRuns failed: %v", err)
-	}
+	must.NoErr(t, err, "countActiveRuns failed")
 	if active != 1 {
 		t.Fatalf("active runs = %d, want 1", active)
 	}
@@ -485,9 +439,7 @@ func TestJobsV2EnqueueRunWithConcurrencyLimitSerializesConcurrentEnqueues(t *tes
 func TestJobsV2ScheduledEnqueueRollsBackWhenScheduleAdvancementFails(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "jobs_v2.db")
 	db, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatalf("sql.Open failed: %v", err)
-	}
+	must.NoErr(t, err, "sql.Open failed")
 	db.SetMaxOpenConns(1)
 	if err := InitSchema(context.Background(), db); err != nil {
 		_ = db.Close()
@@ -521,46 +473,32 @@ func TestJobsV2ScheduledEnqueueRollsBackWhenScheduleAdvancementFails(t *testing.
 		_ = db.Close()
 		t.Fatalf("enqueue error = %v, want %v", err, advanceErr)
 	}
-	if err := db.Close(); err != nil {
-		t.Fatalf("close database after failed enqueue: %v", err)
-	}
+	must.NoErr(t, db.Close(), "close database after failed enqueue")
 
 	db, err = sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatalf("reopen database: %v", err)
-	}
+	must.NoErr(t, err, "reopen database")
 	defer func() { _ = db.Close() }()
 	db.SetMaxOpenConns(1)
 	mgr = &Manager{db: db}
 
 	var runs int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM job_runs_v2 WHERE job_id = ?`, job.ID).Scan(&runs); err != nil {
-		t.Fatalf("count runs after reopen: %v", err)
-	}
+	must.NoErr(t, db.QueryRow(`SELECT COUNT(*) FROM job_runs_v2 WHERE job_id = ?`, job.ID).Scan(&runs), "count runs after reopen")
 	if runs != 0 {
 		t.Fatalf("runs after rolled-back enqueue = %d, want 0", runs)
 	}
 	job, err = mgr.GetJob(job.ID)
-	if err != nil {
-		t.Fatalf("GetJob after reopen: %v", err)
-	}
+	must.NoErr(t, err, "GetJob after reopen")
 	if !job.Enabled || job.NextRunAt == nil {
 		t.Fatalf("job after rolled-back enqueue = enabled:%t next_run_at:%v, want still due", job.Enabled, job.NextRunAt)
 	}
 
-	if err := mgr.scheduleOne(job, time.Now().UTC()); err != nil {
-		t.Fatalf("scheduleOne after rollback: %v", err)
-	}
-	if err := db.QueryRow(`SELECT COUNT(*) FROM job_runs_v2 WHERE job_id = ?`, job.ID).Scan(&runs); err != nil {
-		t.Fatalf("count runs after scheduleOne: %v", err)
-	}
+	must.NoErr(t, mgr.scheduleOne(job, time.Now().UTC()), "scheduleOne after rollback")
+	must.NoErr(t, db.QueryRow(`SELECT COUNT(*) FROM job_runs_v2 WHERE job_id = ?`, job.ID).Scan(&runs), "count runs after scheduleOne")
 	if runs != 1 {
 		t.Fatalf("runs after scheduleOne = %d, want 1", runs)
 	}
 	job, err = mgr.GetJob(job.ID)
-	if err != nil {
-		t.Fatalf("GetJob after scheduleOne: %v", err)
-	}
+	must.NoErr(t, err, "GetJob after scheduleOne")
 	if job.Enabled || job.NextRunAt != nil {
 		t.Fatalf("job after scheduleOne = enabled:%t next_run_at:%v, want disabled", job.Enabled, job.NextRunAt)
 	}
@@ -568,9 +506,7 @@ func TestJobsV2ScheduledEnqueueRollsBackWhenScheduleAdvancementFails(t *testing.
 
 func TestJobsV2ScheduleOneRespectsMaxConcurrentRuns(t *testing.T) {
 	mgr, err := newJobsV2Manager(":memory:", 1, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager failed: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager failed")
 	defer func() { _ = mgr.Close() }()
 
 	job, err := mgr.CreateJob(Job{
@@ -584,9 +520,7 @@ func TestJobsV2ScheduleOneRespectsMaxConcurrentRuns(t *testing.T) {
 		MaxConcurrentRuns: 2,
 		TimeoutSeconds:    30,
 	})
-	if err != nil {
-		t.Fatalf("CreateJob failed: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob failed")
 
 	now := time.Now().UTC()
 	for _, runID := range []string{"run_existing_1", "run_existing_2"} {
@@ -597,14 +531,10 @@ func TestJobsV2ScheduleOneRespectsMaxConcurrentRuns(t *testing.T) {
 		}
 	}
 
-	if err := mgr.scheduleOne(job, now); err != nil {
-		t.Fatalf("scheduleOne failed: %v", err)
-	}
+	must.NoErr(t, mgr.scheduleOne(job, now), "scheduleOne failed")
 
 	active, err := mgr.countActiveRuns(job.ID)
-	if err != nil {
-		t.Fatalf("countActiveRuns failed: %v", err)
-	}
+	must.NoErr(t, err, "countActiveRuns failed")
 	if active != 2 {
 		t.Fatalf("active runs = %d, want 2", active)
 	}
@@ -624,16 +554,12 @@ func TestJobsV2SchedulerAndWorkerDelayUseTimers(t *testing.T) {
 	nextJobRun := now.Add(2500 * time.Millisecond)
 	_, err := mgr.db.Exec(`INSERT INTO jobs_v2 (id, name, enabled, runner_type, runner_config, trigger_type, trigger_config, concurrency_policy, max_concurrent_runs, timeout_seconds, misfire_policy, next_run_at, created_at, updated_at) VALUES (?, ?, 1, ?, ?, ?, ?, 'forbid', 1, 30, 'skip', ?, ?, ?)`,
 		"job_timer_delay", "timer-delay", RunnerProgram, `{"command":"echo","args":["x"]}`, TriggerOnce, `{}`, nextJobRun, now, now)
-	if err != nil {
-		t.Fatalf("insert scheduled job: %v", err)
-	}
+	must.NoErr(t, err, "insert scheduled job")
 	if got := mgr.nextSchedulerDelay(now); got < 2*time.Second || got > 3*time.Second {
 		t.Fatalf("future scheduler delay = %v, want about 2.5s", got)
 	}
 	_, err = mgr.db.Exec(`UPDATE jobs_v2 SET next_run_at = ? WHERE id = ?`, now.Add(-time.Second), "job_timer_delay")
-	if err != nil {
-		t.Fatalf("mark scheduled job overdue: %v", err)
-	}
+	must.NoErr(t, err, "mark scheduled job overdue")
 	if got := mgr.nextSchedulerDelay(now); got != jobsV2SchedulerMinDelay {
 		t.Fatalf("overdue scheduler delay = %v, want %v", got, jobsV2SchedulerMinDelay)
 	}
@@ -641,16 +567,12 @@ func TestJobsV2SchedulerAndWorkerDelayUseTimers(t *testing.T) {
 	nextQueuedRun := now.Add(1500 * time.Millisecond)
 	_, err = mgr.db.Exec(`INSERT INTO job_runs_v2 (id, job_id, attempt, trigger, scheduled_for, status, created_at, updated_at) VALUES (?, ?, 1, 'retry', ?, ?, ?, ?)`,
 		"run_timer_delay", "job_timer_delay", nextQueuedRun, RunQueued, now, now)
-	if err != nil {
-		t.Fatalf("insert queued run: %v", err)
-	}
+	must.NoErr(t, err, "insert queued run")
 	if got := mgr.nextWorkerDelay(now); got < time.Second || got > 2*time.Second {
 		t.Fatalf("future worker delay = %v, want about 1.5s", got)
 	}
 	_, err = mgr.db.Exec(`UPDATE job_runs_v2 SET scheduled_for = ? WHERE id = ?`, now.Add(-time.Second), "run_timer_delay")
-	if err != nil {
-		t.Fatalf("mark queued run overdue: %v", err)
-	}
+	must.NoErr(t, err, "mark queued run overdue")
 	if got := mgr.nextWorkerDelay(now); got != jobsV2WorkerMinDelay {
 		t.Fatalf("overdue worker delay = %v, want %v", got, jobsV2WorkerMinDelay)
 	}
@@ -658,9 +580,7 @@ func TestJobsV2SchedulerAndWorkerDelayUseTimers(t *testing.T) {
 
 func TestJobsV2DelayQueriesUseShortErrorDelay(t *testing.T) {
 	mgr := newJobsV2ManagerWithoutLoops(t)
-	if err := mgr.db.Close(); err != nil {
-		t.Fatalf("close db: %v", err)
-	}
+	must.NoErr(t, mgr.db.Close(), "close db")
 
 	if _, err := mgr.nextSchedulerDelayWithError(time.Now().UTC()); err == nil {
 		t.Fatal("nextSchedulerDelayWithError returned nil error for closed DB")
@@ -682,9 +602,7 @@ func TestJobsV2MaybeRunCleanupRetriesAfterFailure(t *testing.T) {
 	mgr.cleanupInterval = time.Hour
 	mgr.retentionEventDays = 1
 
-	if err := mgr.db.Close(); err != nil {
-		t.Fatalf("close db: %v", err)
-	}
+	must.NoErr(t, mgr.db.Close(), "close db")
 
 	now := time.Now().UTC()
 	if err := mgr.maybeRunCleanup(now); err == nil {

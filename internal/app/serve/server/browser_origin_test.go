@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestBrowserMutationAllowed(t *testing.T) {
@@ -48,8 +50,7 @@ func TestGuardNoAuthBrowserMode(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPost, "http://localhost:8080/", nil)
 		r.Header.Set("Origin", "https://untrusted.example")
 		r.Header.Set("Sec-Fetch-Site", "cross-site")
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, r)
+		w := webtest.Serve(h.ServeHTTP, r)
 		if called == noAuth {
 			t.Errorf("noAuth=%v: handler called=%v", noAuth, called)
 		}

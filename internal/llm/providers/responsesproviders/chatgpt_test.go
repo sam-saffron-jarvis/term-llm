@@ -14,6 +14,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/credentials"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestBuildResponsesInputWithInstructions_ExtractsSystem(t *testing.T) {
@@ -79,9 +80,7 @@ func TestChatGPTStream_RoutesInheritedKeyOnlyInSessionHeader(t *testing.T) {
 		sessionID = req.Header.Get("session_id")
 		var err error
 		body, err = io.ReadAll(req.Body)
-		if err != nil {
-			t.Fatalf("read request: %v", err)
-		}
+		must.NoErr(t, err, "read request")
 		return &http.Response{
 			StatusCode: http.StatusOK,
 			Body: io.NopCloser(strings.NewReader(strings.Join([]string{
@@ -104,9 +103,7 @@ func TestChatGPTStream_RoutesInheritedKeyOnlyInSessionHeader(t *testing.T) {
 		CacheRoutingID: "chatgpt-parent-session",
 		Messages:       []Message{UserText("hello")},
 	})
-	if err != nil {
-		t.Fatalf("stream creation failed: %v", err)
-	}
+	must.NoErr(t, err, "stream creation failed")
 	defer stream.Close()
 	drainStreamToDone(t, stream)
 
@@ -114,9 +111,7 @@ func TestChatGPTStream_RoutesInheritedKeyOnlyInSessionHeader(t *testing.T) {
 		t.Fatalf("session_id header = %q, want %q", sessionID, "chatgpt-parent-session")
 	}
 	var payload map[string]any
-	if err := json.Unmarshal(body, &payload); err != nil {
-		t.Fatalf("decode request: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(body, &payload), "decode request")
 	if value, ok := payload["prompt_cache_key"]; ok {
 		t.Fatalf("ChatGPT request contains prompt_cache_key = %#v", value)
 	}
@@ -130,9 +125,7 @@ func TestChatGPTStream_CompactionAnchorDoesNotEmitPromptCacheBreakpoint(t *testi
 	chatGPTHTTPClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		var err error
 		body, err = io.ReadAll(req.Body)
-		if err != nil {
-			t.Fatalf("read request: %v", err)
-		}
+		must.NoErr(t, err, "read request")
 		return &http.Response{
 			StatusCode: http.StatusOK,
 			Body: io.NopCloser(strings.NewReader(strings.Join([]string{
@@ -156,9 +149,7 @@ func TestChatGPTStream_CompactionAnchorDoesNotEmitPromptCacheBreakpoint(t *testi
 	}}
 
 	stream, err := provider.Stream(context.Background(), Request{Messages: messages})
-	if err != nil {
-		t.Fatalf("stream creation failed: %v", err)
-	}
+	must.NoErr(t, err, "stream creation failed")
 	defer stream.Close()
 	drainStreamToDone(t, stream)
 
@@ -197,9 +188,7 @@ func TestChatGPTStream_ColdCatalogResolvesUltrafastSuffix(t *testing.T) {
 		AccessToken: "test-token", AccountID: "test-account", ExpiresAt: time.Now().Add(time.Hour).Unix(),
 	}, "sol-high-ultrafast")
 	stream, err := provider.Stream(t.Context(), Request{Messages: []Message{UserText("hello")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	drainStreamToDone(t, stream)
 	if !catalogRequested || captured.Model != "sol" || captured.ServiceTier != ServiceTierUltrafast || captured.Reasoning.Effort != "high" {
@@ -225,9 +214,7 @@ func TestChatGPTStream_IncludesNormalizedServiceTier(t *testing.T) {
 		if got := req.Header.Get("version"); got != "" {
 			t.Fatalf("version = %q, want omitted (not a Codex application)", got)
 		}
-		if err := json.NewDecoder(req.Body).Decode(&captured); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(req.Body).Decode(&captured), "decode request")
 		return &http.Response{
 			StatusCode: http.StatusOK,
 			Body: io.NopCloser(strings.NewReader(strings.Join([]string{
@@ -249,9 +236,7 @@ func TestChatGPTStream_IncludesNormalizedServiceTier(t *testing.T) {
 		Messages:    []Message{UserText("hello")},
 		ServiceTier: "fast",
 	})
-	if err != nil {
-		t.Fatalf("stream creation failed: %v", err)
-	}
+	must.NoErr(t, err, "stream creation failed")
 	defer stream.Close()
 	drainStreamToDone(t, stream)
 
@@ -269,9 +254,7 @@ func TestChatGPTStream_IncludesProviderDefaultServiceTier(t *testing.T) {
 		if strings.HasSuffix(req.URL.Path, "/models") {
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"models":[{"slug":"gpt-5.5","supported_reasoning_levels":["medium"],"service_tiers":[{"id":"priority"}]}]}`))}, nil
 		}
-		if err := json.NewDecoder(req.Body).Decode(&captured); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(req.Body).Decode(&captured), "decode request")
 		return &http.Response{
 			StatusCode: http.StatusOK,
 			Body: io.NopCloser(strings.NewReader(strings.Join([]string{
@@ -290,9 +273,7 @@ func TestChatGPTStream_IncludesProviderDefaultServiceTier(t *testing.T) {
 	}, "gpt-5.5-medium", ChatGPTProviderOptions{ServiceTier: "fast"})
 
 	stream, err := provider.Stream(context.Background(), Request{Messages: []Message{UserText("hello")}})
-	if err != nil {
-		t.Fatalf("stream creation failed: %v", err)
-	}
+	must.NoErr(t, err, "stream creation failed")
 	defer stream.Close()
 	drainStreamToDone(t, stream)
 
@@ -307,9 +288,7 @@ func TestChatGPTStream_ServiceTierOverrideCanClearProviderDefault(t *testing.T) 
 
 	var captured ResponsesRequest
 	chatGPTHTTPClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if err := json.NewDecoder(req.Body).Decode(&captured); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(req.Body).Decode(&captured), "decode request")
 		return &http.Response{
 			StatusCode: http.StatusOK,
 			Body: io.NopCloser(strings.NewReader(strings.Join([]string{
@@ -331,9 +310,7 @@ func TestChatGPTStream_ServiceTierOverrideCanClearProviderDefault(t *testing.T) 
 		Messages:       []Message{UserText("hello")},
 		ServiceTierSet: true,
 	})
-	if err != nil {
-		t.Fatalf("stream creation failed: %v", err)
-	}
+	must.NoErr(t, err, "stream creation failed")
 	defer stream.Close()
 	drainStreamToDone(t, stream)
 
@@ -348,9 +325,7 @@ func TestChatGPTStream_OmitsReasoningSummaryDeliveryOverride(t *testing.T) {
 
 	var captured map[string]any
 	chatGPTHTTPClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if err := json.NewDecoder(req.Body).Decode(&captured); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(req.Body).Decode(&captured), "decode request")
 		return &http.Response{
 			StatusCode: http.StatusOK,
 			Body: io.NopCloser(strings.NewReader(strings.Join([]string{
@@ -369,9 +344,7 @@ func TestChatGPTStream_OmitsReasoningSummaryDeliveryOverride(t *testing.T) {
 	}, "gpt-5.5-xhigh")
 
 	stream, err := provider.Stream(context.Background(), Request{Messages: []Message{UserText("hello")}})
-	if err != nil {
-		t.Fatalf("stream creation failed: %v", err)
-	}
+	must.NoErr(t, err, "stream creation failed")
 	defer stream.Close()
 	drainStreamToDone(t, stream)
 
@@ -418,9 +391,7 @@ func TestChatGPTStream_ReasoningSummaryByOutputIndex(t *testing.T) {
 		Model:    "gpt-5.2",
 		Messages: []Message{UserText("hello")},
 	})
-	if err != nil {
-		t.Fatalf("stream creation failed: %v", err)
-	}
+	must.NoErr(t, err, "stream creation failed")
 	defer stream.Close()
 
 	var reasoningEvent *Event
@@ -430,9 +401,7 @@ func TestChatGPTStream_ReasoningSummaryByOutputIndex(t *testing.T) {
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatalf("stream recv failed: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "stream recv failed")
 		if event.Type == EventReasoningDelta {
 			ev := event
 			reasoningEvent = &ev
@@ -502,9 +471,7 @@ func TestChatGPTStreamOmitsUnsupportedOutputLimit(t *testing.T) {
 		sessionID = req.Header.Get("session_id")
 		var err error
 		body, err = io.ReadAll(req.Body)
-		if err != nil {
-			t.Fatalf("read request: %v", err)
-		}
+		must.NoErr(t, err, "read request")
 		return &http.Response{
 			StatusCode: http.StatusOK,
 			Body: io.NopCloser(strings.NewReader(strings.Join([]string{
@@ -526,16 +493,12 @@ func TestChatGPTStreamOmitsUnsupportedOutputLimit(t *testing.T) {
 		Messages:        []Message{UserText("hello")},
 		MaxOutputTokens: 77,
 	})
-	if err != nil {
-		t.Fatalf("stream creation failed: %v", err)
-	}
+	must.NoErr(t, err, "stream creation failed")
 	defer stream.Close()
 	drainStreamToDone(t, stream)
 
 	var payload map[string]any
-	if err := json.Unmarshal(body, &payload); err != nil {
-		t.Fatalf("decode request: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(body, &payload), "decode request")
 	if sessionID != "benchmark-unique-request" {
 		t.Fatalf("session_id header = %q", sessionID)
 	}
@@ -583,9 +546,7 @@ func TestChatGPTWebSocketUsesTermLLMIdentity(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	stream, err := client.Stream(ctx, ResponsesRequest{Model: "gpt-6-astra", Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "hi"}}, ForceWebSocket: true}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	drainStreamToDone(t, stream)
 }

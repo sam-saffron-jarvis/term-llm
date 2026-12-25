@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/cache"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGeminiDiscoveryCache(t *testing.T) {
@@ -40,9 +41,7 @@ func TestGeminiDiscoveryCache(t *testing.T) {
 	}
 	assertIDs("pinned")
 	for range 2 {
-		if err := RefreshGeminiModelsIfStale(t.Context(), pc); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, RefreshGeminiModelsIfStale(t.Context(), pc))
 	}
 	if calls.Load() != 1 {
 		t.Fatalf("fresh cache requested %d times", calls.Load())
@@ -54,13 +53,9 @@ func TestGeminiDiscoveryCache(t *testing.T) {
 	// Seed an expired entry using the cache API at synctest's historical time;
 	// run the network refresh with the real clock, not inside the fake-time bubble.
 	_, key, err := GeminiDiscoveryScope(pc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	synctest.Test(t, func(t *testing.T) {
-		if err := cache.WriteModelCache(key, []string{"stale"}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, cache.WriteModelCache(key, []string{"stale"}))
 	})
 	if err := RefreshGeminiModelsIfStale(t.Context(), pc); err == nil || calls.Load() != 2 {
 		t.Fatalf("stale refresh: calls=%d err=%v", calls.Load(), err)
@@ -101,9 +96,7 @@ func TestGeminiDiscoveryCustomKeyScope(t *testing.T) {
 			t.Setenv("XDG_CACHE_HOME", t.TempDir())
 			cfg := &config.Config{Providers: map[string]config.ProviderConfig{"work": {Type: config.ProviderTypeGemini, BaseURL: server.URL, APIKey: tc.raw}}}
 			if tc.resolve {
-				if err := cfg.ResolveProviderCredentials("work"); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, cfg.ResolveProviderCredentials("work"))
 			}
 			before := calls.Load()
 			err := RefreshGeminiModelsIfStale(t.Context(), cfg.Providers["work"])
@@ -146,9 +139,7 @@ func TestGeminiDiscoveryBoundToken(t *testing.T) {
 	}))
 	defer srv.Close()
 	pc := config.ProviderConfig{BaseURL: srv.URL, ProxyBinding: srv.URL, APIKey: "fake-bound", ResolvedAPIKey: "fake-bound"}
-	if err := RefreshGeminiModelsIfStale(t.Context(), pc); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, RefreshGeminiModelsIfStale(t.Context(), pc))
 	pc.ProxyBinding += "/other"
 	if _, _, err := GeminiDiscoveryScope(pc); err == nil {
 		t.Error("accepted mismatched proxy root")
@@ -172,9 +163,7 @@ func TestGeminiDiscoveryHeadersScopeEveryPage(t *testing.T) {
 	defer server.Close()
 	pc := config.ProviderConfig{Type: config.ProviderTypeGemini, BaseURL: server.URL, APIKey: "shared-key",
 		Headers: map[string]string{"X-Tenant": "one", "X-Goog-Api-Key": "ignored"}}
-	if err := RefreshGeminiModelsIfStale(t.Context(), pc); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, RefreshGeminiModelsIfStale(t.Context(), pc))
 	if got := calls.Load(); got != 2 {
 		t.Fatalf("requests = %d, want 2 pages", got)
 	}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/moneytimeline"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestTimelineCustomAPI(t *testing.T) {
@@ -15,9 +16,7 @@ func TestTimelineCustomAPI(t *testing.T) {
 	now := time.Now().UTC()
 	date := func(n int) string { return now.AddDate(0, 0, n).Format(time.DateOnly) }
 	at, err := time.Parse(time.DateOnly, date(-5))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	insertTimelineEvidence(t, s, "retained", at, timelineCharge("USD", 13))
 	insertTimelineEvidence(t, s, "next-midnight", at.Add(48*time.Hour), timelineCharge("USD", 93))
 	get := func(q string) *httptest.ResponseRecorder {
@@ -44,9 +43,7 @@ func TestTimelineCustomAPI(t *testing.T) {
 			t.Fatalf("%s: %s", q.Encode(), w.Body)
 		}
 		var got moneytimeline.Response
-		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &got))
 		if got.From != date(tc.from) || got.To != date(tc.to) || got.Grain != tc.grain || got.HistoryStart == nil || !got.HistoryStart.Equal(at) || (tc.count > 0 && len(got.Buckets) != tc.count) {
 			t.Fatalf("unexpected metadata: %+v", got)
 		}

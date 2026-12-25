@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // TestTUIWarningWriterRoutesThroughProgramWhileRendering pins the rule that a
@@ -18,9 +19,7 @@ func TestTUIWarningWriterRoutesThroughProgramWhileRendering(t *testing.T) {
 	var fallback bytes.Buffer
 	writer := newTUIWarningWriter(&fallback)
 
-	if _, err := writer.Write([]byte("warning: before the TUI starts\n")); err != nil {
-		t.Fatalf("write before attach: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(writer.Write([]byte("warning: before the TUI starts\n"))), "write before attach")
 	if got := fallback.String(); !strings.Contains(got, "before the TUI starts") {
 		t.Fatalf("pre-attach fallback = %q, want the startup warning", got)
 	}
@@ -29,9 +28,7 @@ func TestTUIWarningWriterRoutesThroughProgramWhileRendering(t *testing.T) {
 	writer.attachNotifier(func(text string) { notices = append(notices, text) })
 
 	fallback.Reset()
-	if _, err := writer.Write([]byte("warning: session AddMessage failed: boom\n")); err != nil {
-		t.Fatalf("write while attached: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(writer.Write([]byte("warning: session AddMessage failed: boom\n"))), "write while attached")
 	if fallback.Len() != 0 {
 		t.Fatalf("warning reached the fallback writer while rendering: %q", fallback.String())
 	}
@@ -43,9 +40,7 @@ func TestTUIWarningWriterRoutesThroughProgramWhileRendering(t *testing.T) {
 	}
 
 	writer.Detach()
-	if _, err := writer.Write([]byte("warning: after the TUI exits\n")); err != nil {
-		t.Fatalf("write after detach: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(writer.Write([]byte("warning: after the TUI exits\n"))), "write after detach")
 	if got := fallback.String(); !strings.Contains(got, "after the TUI exits") {
 		t.Fatalf("post-detach fallback = %q, want shutdown warnings visible again", got)
 	}
@@ -60,9 +55,7 @@ func TestTUIWarningWriterDeduplicatesOnlyWhileAttached(t *testing.T) {
 	var notices []string
 	writer.attachNotifier(func(text string) { notices = append(notices, text) })
 	for _, text := range []string{"disk full\n", "disk full\n", "save failed\n", "disk full\n"} {
-		if _, err := writer.Write([]byte(text)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(writer.Write([]byte(text))))
 	}
 	if got := strings.Join(notices, "|"); got != "disk full|save failed|disk full" {
 		t.Fatalf("notices = %q", got)
@@ -87,9 +80,7 @@ func TestChatSessionWarningsAcrossSwitchDetachAndClose(t *testing.T) {
 
 	dir := t.TempDir()
 	closeLog, err := runtimeoutput.Start(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer closeLog()
 
 	second, finishSecond := NewSessionWarningWriter(&command, first)
@@ -115,17 +106,13 @@ func TestChatSessionWarningsAcrossSwitchDetachAndClose(t *testing.T) {
 	third.Detach()
 	closeLog()
 	for _, writer := range []*TUIWarningWriter{first, second, third} {
-		if _, err := writer.Write([]byte("after close\n")); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(writer.Write([]byte("after close\n"))))
 	}
 	if got := command.String(); got != "after close\nafter close\nafter close\n" {
 		t.Fatalf("durable command fallback: %q", got)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "tui.log"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := string(data); !strings.Contains(got, "old first run") || !strings.Contains(got, "old second run") || strings.Contains(got, "after close") {
 		t.Fatalf("detached warnings log: %q", got)
 	}
@@ -139,9 +126,7 @@ func TestTUIWarningWriterDropsBlankWrites(t *testing.T) {
 	writer.attachNotifier(func(text string) { notices = append(notices, text) })
 
 	n, err := writer.Write([]byte("  \n"))
-	if err != nil {
-		t.Fatalf("write: %v", err)
-	}
+	must.NoErr(t, err, "write")
 	if n != 3 {
 		t.Fatalf("n = %d, want the full write consumed", n)
 	}
@@ -156,14 +141,10 @@ func TestChildProgressStaysOutOfFooter(t *testing.T) {
 	warning.attachNotifier(func(text string) { notices = append(notices, text) })
 	dir := t.TempDir()
 	closeLog, err := runtimeoutput.Start(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer closeLog()
 	_, err = ChildProgressWriter().Write([]byte("MCP server ready; waiting for tool call\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(notices) != 0 {
 		t.Fatalf("progress became footer notices: %v", notices)
 	}
@@ -172,9 +153,7 @@ func TestChildProgressStaysOutOfFooter(t *testing.T) {
 		t.Fatalf("actionable warning lost: %v", notices)
 	}
 	contents, err := os.ReadFile(filepath.Join(dir, "tui.log"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(contents), "MCP server ready") {
 		t.Fatalf("missing child progress: %q", contents)
 	}

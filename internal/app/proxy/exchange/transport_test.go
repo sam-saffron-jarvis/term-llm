@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -26,9 +28,7 @@ func TestTransportClonesInjectsAndInvalidates401WithoutRetry(t *testing.T) {
 	c.TokenURL = idp.URL
 	c.AllowedOrigin = "https://api.example.test"
 	src, err := Compile(c, "json", secret)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	src.client.Transport = idp.Client().Transport
 
 	var status atomic.Int32
@@ -48,9 +48,7 @@ func TestTransportClonesInjectsAndInvalidates401WithoutRetry(t *testing.T) {
 
 	tr := &Transport{Base: base, Source: src, RouteOrigin: "https://api.example.test:443", Header: "Authorization"}
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://api.example.test/v1/items", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req.Header["aUtHoRiZaTiOn"] = []string{"Bearer caller-spoof"}
 	req.Trailer = http.Header{"aUtHoRiZaTiOn": {"Bearer trailer-spoof"}}
 
@@ -95,9 +93,7 @@ func TestTransportFailsClosedWithoutMinting(t *testing.T) {
 	c.TokenURL = idp.URL
 	c.AllowedOrigin = "https://api.example.test"
 	src, err := Compile(c, "json", secret)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	src.client.Transport = idp.Client().Transport
 	base := roundTripFunc(func(*http.Request) (*http.Response, error) {
 		upstreamCalls.Add(1)
@@ -106,9 +102,7 @@ func TestTransportFailsClosedWithoutMinting(t *testing.T) {
 
 	req := func(raw string, host string) *http.Request {
 		r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, raw, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if host != "" {
 			r.Host = host
 		}

@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"github.com/term-llm/term-llm/internal/fileprivacy"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,37 +20,23 @@ func TestPersistenceSessionsAndIndependentAuthority(t *testing.T) {
 	s := testService(t)
 	cookie, csrf := loginAdmin(t, s)
 	rr := adminRequest(s, "PUT", "secrets", map[string]string{"name": "key", "value": "upstream-private"}, cookie, csrf)
-	if rr.Code != 200 {
-		t.Fatal(rr.Body.String())
-	}
+	webtest.Status(t, rr, 200)
 	r := route("saved", "/saved/", "https://example.test/base/", "X-Local", "key")
 	rr = adminRequest(s, "PUT", "config", map[string]any{"revision": s.snap.revision, "routes": []Route{r}}, cookie, csrf)
-	if rr.Code != 200 {
-		t.Fatal(rr.Body.String())
-	}
+	webtest.Status(t, rr, 200)
 	_, token, err := s.store.createCaller("persisted", []string{"saved"}, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	opts := s.opts
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 	next, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer next.Close()
 	if len(next.snap.routes) != 1 || next.snap.secrets["key"].Value != "upstream-private" {
 		t.Fatal("route/secret did not survive restart")
 	}
-	if _, err := next.store.authorize(token, next.snap.routes[0]); err != nil {
-		t.Fatal("caller/grants did not survive restart", err)
-	}
+	must.NoErr(t, must.ErrOf(next.store.authorize(token, next.snap.routes[0])), "caller/grants did not survive restart")
 	rr = adminRequest(next, "GET", "state", nil, cookie, csrf)
-	if rr.Code != 401 {
-		t.Fatal("admin session survived restart")
-	}
+	webtest.Status(t, rr, 401, "admin session survived restart")
 	var journal string
 	var sync int
 	next.store.db.QueryRow("PRAGMA journal_mode").Scan(&journal)
@@ -63,16 +51,12 @@ func TestPersistenceSessionsAndIndependentAuthority(t *testing.T) {
 			t.Fatalf("insecure state %s %v", path, err)
 		}
 	}
-	if err := next.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, next.Close())
 	operator := filepath.Join(t.TempDir(), "config.yaml")
 	os.WriteFile(operator, []byte("routes: []\n"), 0600)
 	opts.ConfigFile = operator
 	fileMode, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer fileMode.Close()
 	if len(fileMode.snap.routes) != 0 {
 		t.Fatal("file mode merged old UI routes")
@@ -92,19 +76,13 @@ func TestTerminalFailureRemainsUnknownWithoutLatching(t *testing.T) {
 	configure(t, s, Config{Routes: []Route{route("r", "/r/", up.URL, "X-Local", "key")}}, map[string]material{"key": boundMaterial(t, up.URL, "secret")})
 	token := caller(t, s, "r")
 	_, err := s.store.db.Exec("CREATE TRIGGER fail_terminal BEFORE UPDATE ON requests BEGIN SELECT RAISE(FAIL,'synthetic storage fault'); END")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rr := call(s, "GET", "/r/path", "X-Local", token, nil); rr.Code != 200 {
-		t.Fatal(rr.Code)
-	}
+	must.NoErr(t, err)
+	webtest.Status(t, call(s, "GET", "/r/path", "X-Local", token, nil), 200)
 	records, _, err := s.store.records(nil, 10)
 	if err != nil || len(records) != 1 || records[0].Ended != 0 || records[0].Outcome != "unknown" {
 		t.Fatalf("fabricated terminal outcome %+v %v", records, err)
 	}
-	if _, err = s.store.db.Exec("DROP TRIGGER fail_terminal"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("DROP TRIGGER fail_terminal")))
 	if rr := call(s, "GET", "/r/path", "X-Local", token, nil); rr.Code != 200 || dispatched.Load() != 2 {
 		t.Fatal("transient terminal failure latched service", rr.Code, dispatched.Load())
 	}
@@ -122,9 +100,7 @@ func TestMetadataRedactionAndBoundedExport(t *testing.T) {
 	}
 	for i := 0; i < 1002; i++ {
 		r := Record{ID: randomToken("r_"), Started: int64(i), Route: "route", CallerID: "caller", Outcome: "unknown"}
-		if err := s.store.start(context.Background(), &r); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, s.store.start(context.Background(), &r))
 	}
 	cookie, csrf := loginAdmin(t, s)
 	rr := adminRequest(s, "GET", "requests/export", nil, cookie, csrf)
@@ -137,9 +113,7 @@ func TestMetadataRedactionAndBoundedExport(t *testing.T) {
 }
 func TestConfigDefaultsAndFutureSchema(t *testing.T) {
 	c, err := decodeConfig([]byte("providers: {plain: {label: Plain}}\nroutes:\n  - provider: plain\n    name: plain\n    local_prefix: /plain/\n    upstream: https://example.test/\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	snap, err := compile(c, 1, nil)
 	if err != nil || !snap.routes[0].Enabled || snap.routes[0].CallerAuth.Prefix != "Bearer " {
 		t.Fatalf("defaults %+v %v", snap, err)
@@ -148,9 +122,7 @@ func TestConfigDefaultsAndFutureSchema(t *testing.T) {
 		t.Fatal("literal escaped percent rejected")
 	}
 	s := testService(t)
-	if _, err := s.store.db.Exec(fmt.Sprintf("PRAGMA user_version=%d", schemaVersion+1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec(fmt.Sprintf("PRAGMA user_version=%d", schemaVersion+1))))
 	if err := s.store.initialize(); err == nil {
 		t.Fatal("future schema accepted")
 	}
@@ -160,9 +132,7 @@ func TestActiveAndUnknownFilters(t *testing.T) {
 	s := testService(t)
 	for _, id := range []string{"active-request", "old-unknown"} {
 		r := Record{ID: id, Outcome: "unknown"}
-		if err := s.store.start(context.Background(), &r); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, s.store.start(context.Background(), &r))
 	}
 	s.active.Store("active-request", true)
 	defer s.active.Delete("active-request")
@@ -193,9 +163,7 @@ func TestAdminSessionExpiryAndThrottle(t *testing.T) {
 	expired.expires = expired.expires.Add(-9 * time.Hour)
 	s.sessions[key] = expired
 	s.authMu.Unlock()
-	if rr := adminRequest(s, "GET", "state", nil, cookie, csrf); rr.Code != 401 {
-		t.Fatal("expired session accepted")
-	}
+	webtest.Status(t, adminRequest(s, "GET", "state", nil, cookie, csrf), 401, "expired session accepted")
 	for i := 0; i < 9; i++ {
 		rr := adminRequest(s, "POST", "login", map[string]string{"token": "invalid"}, nil, "")
 		if i == 8 && rr.Code != 429 {
@@ -209,8 +177,7 @@ func TestAdminSessionExpiryAndThrottle(t *testing.T) {
 	req.Header.Set("Origin", "https://proxy.example.test")
 	req.Header.Set("Content-Type", "application/json")
 	req.RemoteAddr = "198.51.100.5:1234"
-	rr := httptest.NewRecorder()
-	s.ServeHTTP(rr, req)
+	rr := webtest.Serve(s.ServeHTTP, req)
 	if rr.Code != 200 || len(rr.Result().Cookies()) != 1 || !rr.Result().Cookies()[0].Secure {
 		t.Fatalf("HTTPS admin cookie %d %s", rr.Code, rr.Body.String())
 	}

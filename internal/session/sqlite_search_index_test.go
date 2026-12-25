@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/session/searchindex"
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // If this fails, the frozen v73 index changed. Existing databases keep the old
@@ -75,13 +76,9 @@ func TestSearchIndexV73FrozenDefinition(t *testing.T) {
 		t.Fatalf("index and query predicates differ:\n%s\n%s", stmt, want)
 	}
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
-	if err := initSchema(db); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(db))
 	if !searchindex.MatchesV73(db) {
 		var stored string
 		_ = db.QueryRow(`SELECT sql FROM sqlite_master WHERE name = ?`, searchindex.NameV73).Scan(&stored)
@@ -93,23 +90,15 @@ func TestSearchIndexV73Migration(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "legacy.db")
 	legacy, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer legacy.Close()
-	if err := initSchema(legacy); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(legacy))
 	// Synthetic v72 fixture: the only v73 object is the search index.
-	if _, err := legacy.Exec(`DROP INDEX idx_messages_search_visible; UPDATE schema_version SET version=72;` + searchFixtureSQL); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(legacy.Exec(`DROP INDEX idx_messages_search_visible; UPDATE schema_version SET version=72;`+searchFixtureSQL)))
 	read := func(omit bool, indexed bool) []SearchResult {
 		t.Helper()
 		s, err := NewSQLiteStore(Config{Enabled: true, Path: path, ReadOnly: true})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer s.Close()
 		if got := s.hasSearchMessageIndex; got != indexed {
 			t.Fatalf("search index detected = %v, want %v", got, indexed)
@@ -142,9 +131,7 @@ func TestSearchIndexV73Migration(t *testing.T) {
 	}
 	read(false, false) // the index also rolled back
 	migrations = original
-	if err := initSchema(legacy); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(legacy))
 	if after := read(false, true); !reflect.DeepEqual(before, after) {
 		t.Fatalf("search changed after upgrade: %#v vs %#v", before, after)
 	}
@@ -153,17 +140,11 @@ func TestSearchIndexV73Migration(t *testing.T) {
 		t.Fatalf("omitting snippets changed other data: %#v vs %#v", before, after)
 	}
 	fresh, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer fresh.Close()
-	if err := initSchema(fresh); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(fresh))
 	want, err := sqliteutil.SchemaSignature(ctx, fresh)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got, err := sqliteutil.SchemaSignature(ctx, legacy); err != nil || !reflect.DeepEqual(want, got) {
 		t.Fatalf("fresh and v72-upgraded schemas differ: %v", err)
 	}
@@ -175,26 +156,18 @@ func TestSearchIndexV73Migration(t *testing.T) {
 func TestSearchIndexV73DriftFallsBack(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "drift.db")
 	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
-	if err := initSchema(db); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(db))
 	// The pre-release, unfrozen v73 predicate.
-	if _, err := db.Exec(`DROP INDEX idx_messages_search_visible;
-		CREATE INDEX idx_messages_search_visible ON messages(id, session_id, role) WHERE (role = 'assistant' OR (role = 'user' AND substr(TRIM(COALESCE(text_content, ''), char(9) || char(10) || char(11) || char(12) || char(13) || char(32)), 1, 20) <> '[Context Compaction]')) AND COALESCE(compaction_tail, FALSE) = FALSE;` + searchFixtureSQL); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(`DROP INDEX idx_messages_search_visible;
+		CREATE INDEX idx_messages_search_visible ON messages(id, session_id, role) WHERE (role = 'assistant' OR (role = 'user' AND substr(TRIM(COALESCE(text_content, ''), char(9) || char(10) || char(11) || char(12) || char(13) || char(32)), 1, 20) <> '[Context Compaction]')) AND COALESCE(compaction_tail, FALSE) = FALSE;`+searchFixtureSQL)))
 	if searchindex.MatchesV73(db) {
 		t.Fatal("drifted index accepted")
 	}
 	for _, readOnly := range []bool{true, false} {
 		s, err := NewSQLiteStore(Config{Enabled: true, Path: path, ReadOnly: readOnly})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if s.hasSearchMessageIndex || s.searchMessageSource().Index != "" {
 			t.Fatalf("read-only=%v: drifted index used as a hint", readOnly)
 		}
@@ -210,11 +183,7 @@ func TestSearchIndexV73DriftFallsBack(t *testing.T) {
 // that repeat the partial-index predicate, so no messages-table column is
 // loaded and the deferred row seek never happens.
 func TestSearchIndexV73Covering(t *testing.T) {
-	s, err := NewSQLiteStore(Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := newTestStore(t)
 	source := s.searchMessageSource()
 	if source.Index != searchindex.NameV73 {
 		t.Fatalf("current schema did not select the index: %#v", source)
@@ -233,24 +202,18 @@ func TestSearchIndexV73Covering(t *testing.T) {
 func searchJoinTableRead(t *testing.T, s *SQLiteStore, columns, visible string) string {
 	t.Helper()
 	var tableRoot int
-	if err := s.db.QueryRow(`SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'messages'`).Scan(&tableRoot); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.db.QueryRow(`SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'messages'`).Scan(&tableRoot))
 	rows, err := s.db.Query(`EXPLAIN WITH matched AS (SELECT rowid AS message_id FROM messages_fts WHERE messages_fts MATCH 'needle')
 		SELECT ` + columns + ` FROM matched CROSS JOIN messages m INDEXED BY ` + searchindex.NameV73 +
 		` ON m.id = matched.message_id WHERE ` + visible)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer rows.Close()
 	tableCursor, read := -1, ""
 	for rows.Next() {
 		var addr, p1, p2, p3, p5 int
 		var opcode string
 		var p4, comment sql.NullString
-		if err := rows.Scan(&addr, &opcode, &p1, &p2, &p3, &p4, &p5, &comment); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, rows.Scan(&addr, &opcode, &p1, &p2, &p3, &p4, &p5, &comment))
 		switch {
 		case opcode == "OpenRead" && p2 == tableRoot:
 			tableCursor = p1
@@ -259,9 +222,7 @@ func searchJoinTableRead(t *testing.T, s *SQLiteStore, columns, visible string) 
 			read = opcode
 		}
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rows.Err())
 	if tableCursor < 0 {
 		t.Fatal("messages table cursor not found in the search plan")
 	}

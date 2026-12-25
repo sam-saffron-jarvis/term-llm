@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"testing"
 	"testing/synctest"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type replyChannel struct {
@@ -22,9 +24,7 @@ func newReplyServer(t *testing.T, dc *replyChannel) *serverConn {
 		Handler:     http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
 		SessionGate: gateOpen, Authorize: allowAll, Limits: Limits{MaxConcurrentStreams: 1},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	c := &conn{dc: dc, limits: srv.cfg.Limits, sendGate: make(chan struct{}, 1), closed: make(chan struct{})}

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestDebugLogExportDefaultRedaction(t *testing.T) {
@@ -24,9 +25,7 @@ func TestDebugLogExportDefaultRedaction(t *testing.T) {
 		t.Run(format, func(t *testing.T) {
 			var warnings bytes.Buffer
 			out, err := os.CreateTemp(t.TempDir(), "export-*")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer out.Close()
 			oldStdout := os.Stdout
 			os.Stdout = out
@@ -35,13 +34,9 @@ func TestDebugLogExportDefaultRedaction(t *testing.T) {
 			debugLogExportCmd.SetErr(&warnings)
 			debugLogRedact = flag.DefValue == "true"
 			debugLogRaw, debugLogMarkdown = format == "raw", format == "markdown"
-			if err := debugLogExportCmd.RunE(debugLogExportCmd, []string{"1"}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, debugLogExportCmd.RunE(debugLogExportCmd, []string{"1"}))
 			content, err := os.ReadFile(out.Name())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if strings.Contains(string(content), "private CLI prompt") || !strings.Contains(string(content), "[REDACTED]") {
 				t.Fatalf("unsafe default export: %s", content)
 			}
@@ -55,13 +50,9 @@ func setupDebugLogExportFixture(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	dir := config.GetDebugLogsDir()
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0700))
 	line := `{"timestamp":"2026-10-28T00:00:00Z","type":"request","provider":"OpenAI","model":"test","request":{"messages":[{"role":"user","content":"private CLI prompt"}]}}` + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "session-1.jsonl"), []byte(line), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "session-1.jsonl"), []byte(line), 0600))
 }
 
 func TestDebugLogExportUnsafeOptOut(t *testing.T) {
@@ -79,18 +70,14 @@ func TestDebugLogExportUnsafeOptOut(t *testing.T) {
 		debugLogExportCmd.SetErr(oldErr)
 	}()
 	// Exercise Cobra's actual bool flag parser, including explicit false.
-	if err := debugLogExportCmd.ParseFlags([]string{"--redact=false"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, debugLogExportCmd.ParseFlags([]string{"--redact=false"}))
 	for _, format := range []string{"json", "markdown", "raw"} {
 		t.Run(format, func(t *testing.T) {
 			var out, warnings bytes.Buffer
 			debugLogExportCmd.SetOut(&out)
 			debugLogExportCmd.SetErr(&warnings)
 			debugLogRaw, debugLogMarkdown = format == "raw", format == "markdown"
-			if err := debugLogExportCmd.RunE(debugLogExportCmd, []string{"1"}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, debugLogExportCmd.RunE(debugLogExportCmd, []string{"1"}))
 			if !strings.Contains(out.String(), "private CLI prompt") {
 				t.Fatal("explicit unsafe export lost diagnostic content")
 			}
@@ -121,21 +108,15 @@ func TestDebugLogShowKeepsLocalDiagnosticContent(t *testing.T) {
 	for _, format := range []string{"json", "raw"} {
 		t.Run(format, func(t *testing.T) {
 			out, err := os.CreateTemp(t.TempDir(), "show-*")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer out.Close()
 			oldStdout := os.Stdout
 			os.Stdout = out
 			defer func() { os.Stdout = oldStdout }()
 			debugLogRaw, debugLogJSON = format == "raw", format == "json"
-			if err := debugLogShowCmd.RunE(debugLogShowCmd, []string{"1"}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, debugLogShowCmd.RunE(debugLogShowCmd, []string{"1"}))
 			content, err := os.ReadFile(out.Name())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !strings.Contains(string(content), "private CLI prompt") {
 				t.Fatal("local show unexpectedly redacted diagnostic content")
 			}

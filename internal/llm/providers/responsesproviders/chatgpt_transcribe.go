@@ -42,17 +42,6 @@ var (
 // a missing or dead ChatGPT session as a setup problem.
 const chatGPTTranscribeLoginHint = "ChatGPT transcription is not configured: run 'term-llm auth login chatgpt'"
 
-// TranscribeChatGPT transcribes an audio file through the ChatGPT backend
-// using the stored ChatGPT OAuth session (term-llm auth login chatgpt).
-func TranscribeChatGPT(ctx context.Context, filePath, language string) (string, error) {
-	return TranscribeChatGPTWithBaseURL(ctx, filePath, language, "")
-}
-
-// TranscribeChatGPTWithBaseURL uses a custom API root while keeping OAuth refresh unchanged.
-func TranscribeChatGPTWithBaseURL(ctx context.Context, filePath, language, baseURL string) (string, error) {
-	return TranscribeChatGPTWithEndpoint(ctx, filePath, language, providerhttp.Endpoint{BaseURL: baseURL})
-}
-
 // TranscribeChatGPTWithEndpoint applies extras only to the transcription upload
 // endpoint and its auth retry, never to OAuth or a redirect destination.
 func TranscribeChatGPTWithEndpoint(ctx context.Context, filePath, language string, endpoint providerhttp.Endpoint) (string, error) {

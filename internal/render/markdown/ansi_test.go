@@ -11,6 +11,8 @@ import (
 
 	"github.com/alecthomas/chroma/v2"
 	xansi "github.com/charmbracelet/x/ansi"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 var testANSIEscapeRe = regexp.MustCompile(`\x1b\[[0-9;]*m`)
@@ -27,23 +29,17 @@ var testPalette = Palette{
 func TestANSIRenderReturnsCallerOwnedStableBytes(t *testing.T) {
 	renderer := NewANSI(Config{Palette: testPalette, Width: 80})
 	first, err := renderer.Render([]byte("First **render**."))
-	if err != nil {
-		t.Fatalf("first Render failed: %v", err)
-	}
+	must.NoErr(t, err, "first Render failed")
 	wantFirst := bytes.Clone(first)
 
-	if _, err := renderer.Render([]byte("A later render with different content.")); err != nil {
-		t.Fatalf("second Render failed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(renderer.Render([]byte("A later render with different content."))), "second Render failed")
 	if !bytes.Equal(first, wantFirst) {
 		t.Fatalf("later Render mutated previous result: got %q, want %q", first, wantFirst)
 	}
 
 	first[0] ^= 0xff
 	again, err := renderer.Render([]byte("First **render**."))
-	if err != nil {
-		t.Fatalf("Render after caller mutation failed: %v", err)
-	}
+	must.NoErr(t, err, "Render after caller mutation failed")
 	if !bytes.Equal(again, wantFirst) {
 		t.Fatalf("caller mutation affected renderer state: got %q, want %q", again, wantFirst)
 	}
@@ -80,9 +76,7 @@ func TestRenderString_GoldenVisibleOutput(t *testing.T) {
 				NormalizeNewlines: true,
 				TrimSpace:         true,
 			})
-			if err != nil {
-				t.Fatalf("RenderString returned error: %v", err)
-			}
+			must.NoErr(t, err, "RenderString returned error")
 
 			expected := readGolden(t, tt.golden)
 			if normalizeVisibleOutput(got) != normalizeVisibleOutput(expected) {
@@ -103,9 +97,7 @@ func TestRenderString_HeadingPreservesInlineFormatting(t *testing.T) {
 		NormalizeNewlines: true,
 		TrimSpace:         true,
 	})
-	if err != nil {
-		t.Fatalf("RenderString error: %v", err)
-	}
+	must.NoErr(t, err, "RenderString error")
 
 	visible := normalizeVisibleOutput(got)
 	if visible != "## Why --flag matters and you should care" {
@@ -134,9 +126,7 @@ func TestRenderString_ThematicBreakUsesRenderWidth(t *testing.T) {
 			NormalizeNewlines: true,
 			TrimSpace:         true,
 		})
-		if err != nil {
-			t.Fatalf("RenderString error: %v", err)
-		}
+		must.NoErr(t, err, "RenderString error")
 
 		visible := normalizeVisibleOutput(got)
 		if visible != strings.Repeat("─", tc.expected) {
@@ -154,9 +144,7 @@ func TestRenderString_DecodesEscapesAndEntities(t *testing.T) {
 		NormalizeNewlines: true,
 		TrimSpace:         true,
 	})
-	if err != nil {
-		t.Fatalf("RenderString failed: %v", err)
-	}
+	must.NoErr(t, err, "RenderString failed")
 	if visible := normalizeVisibleOutput(got); visible != "Use * literal & entity" {
 		t.Fatalf("visible output = %q, want %q", visible, "Use * literal & entity")
 	}
@@ -171,9 +159,7 @@ func TestRenderString_HidesHTMLComments(t *testing.T) {
 		NormalizeNewlines: true,
 		TrimSpace:         true,
 	})
-	if err != nil {
-		t.Fatalf("RenderString failed: %v", err)
-	}
+	must.NoErr(t, err, "RenderString failed")
 	visible := normalizeVisibleOutput(got)
 	for _, unwanted := range []string{"<!--", "-->", "inline hidden", "block hidden"} {
 		if strings.Contains(visible, unwanted) {
@@ -194,9 +180,7 @@ func TestRenderString_BlockquotePreservesNestedStructure(t *testing.T) {
 		NormalizeNewlines: true,
 		TrimSpace:         true,
 	})
-	if err != nil {
-		t.Fatalf("RenderString error: %v", err)
-	}
+	must.NoErr(t, err, "RenderString error")
 
 	visible := normalizeVisibleOutput(got)
 	want := "> outer\n>\n> > inner1\n> >\n> > inner2\n>\n> tail"
@@ -214,9 +198,7 @@ func TestRenderString_LooseListsKeepBlankLinesBetweenItems(t *testing.T) {
 		NormalizeNewlines: true,
 		TrimSpace:         true,
 	})
-	if err != nil {
-		t.Fatalf("RenderString error: %v", err)
-	}
+	must.NoErr(t, err, "RenderString error")
 
 	visible := normalizeVisibleOutput(got)
 	want := "• First item\n\n• Second item\n\n• Third item"
@@ -234,9 +216,7 @@ func TestRenderString_HyphenatedWordsNotBrokenAtHyphen(t *testing.T) {
 		NormalizeNewlines: true,
 		TrimSpace:         true,
 	})
-	if err != nil {
-		t.Fatalf("RenderString error: %v", err)
-	}
+	must.NoErr(t, err, "RenderString error")
 
 	visible := normalizeVisibleOutput(got)
 	if strings.Contains(visible, "well-\nknown") {
@@ -253,25 +233,20 @@ func TestRenderString_LongTokenNeverExceedsWidth(t *testing.T) {
 		NormalizeNewlines: true,
 		TrimSpace:         true,
 	})
-	if err != nil {
-		t.Fatalf("RenderString error: %v", err)
-	}
+	must.NoErr(t, err, "RenderString error")
 
 	assertLinesWithinWidth(t, normalizeVisibleOutput(got), 100)
 }
 
 func TestRenderString_ZeroWidthDoesNotError(t *testing.T) {
-	_, err := RenderString("# title", Config{
+	must.NoErr(t, must.ErrOf(RenderString("# title", Config{
 		Palette:           testPalette,
 		Width:             0,
 		WrapOffset:        1,
 		NormalizeTabs:     true,
 		NormalizeNewlines: true,
 		TrimSpace:         true,
-	})
-	if err != nil {
-		t.Fatalf("RenderString must not fail for zero width: %v", err)
-	}
+	})), "RenderString must not fail for zero width")
 }
 
 func TestANSIResize_RewrapsOutput(t *testing.T) {
@@ -286,15 +261,11 @@ func TestANSIResize_RewrapsOutput(t *testing.T) {
 
 	source := []byte("Paragraph with **bold** and *em* and `code` and a long tail for wrapping behavior.")
 	narrow, err := r.Render(source)
-	if err != nil {
-		t.Fatalf("narrow Render failed: %v", err)
-	}
+	must.NoErr(t, err, "narrow Render failed")
 
 	r.Resize(40)
 	wide, err := r.Render(source)
-	if err != nil {
-		t.Fatalf("wide Render failed: %v", err)
-	}
+	must.NoErr(t, err, "wide Render failed")
 
 	narrowVisible := normalizeVisibleOutput(string(narrow))
 	wideVisible := normalizeVisibleOutput(string(wide))
@@ -371,9 +342,7 @@ func TestRenderTable_WrapsInsteadOfTruncating(t *testing.T) {
 				NormalizeNewlines: true,
 				TrimSpace:         true,
 			})
-			if err != nil {
-				t.Fatalf("RenderString error: %v", err)
-			}
+			must.NoErr(t, err, "RenderString error")
 
 			visible := normalizeVisibleOutput(got)
 			for _, want := range tt.contains {
@@ -398,9 +367,7 @@ func TestRenderTable_InsertsSeparatorsBetweenAllRows(t *testing.T) {
 		NormalizeNewlines: true,
 		TrimSpace:         true,
 	})
-	if err != nil {
-		t.Fatalf("RenderString error: %v", err)
-	}
+	must.NoErr(t, err, "RenderString error")
 
 	visible := normalizeVisibleOutput(got)
 	if !strings.Contains(visible, "┌") || !strings.Contains(visible, "┐") || !strings.Contains(visible, "└") || !strings.Contains(visible, "┘") {
@@ -424,9 +391,7 @@ func TestRenderTable_FallsBackToRecordsWhenCramped(t *testing.T) {
 		NormalizeNewlines: true,
 		TrimSpace:         true,
 	})
-	if err != nil {
-		t.Fatalf("RenderString error: %v", err)
-	}
+	must.NoErr(t, err, "RenderString error")
 
 	visible := normalizeVisibleOutput(got)
 	if strings.Contains(visible, "│") || strings.Contains(visible, "┼") {
@@ -452,9 +417,7 @@ func TestRenderTable_StylesHeadersAndBorders(t *testing.T) {
 		NormalizeNewlines: true,
 		TrimSpace:         true,
 	})
-	if err != nil {
-		t.Fatalf("RenderString error: %v", err)
-	}
+	must.NoErr(t, err, "RenderString error")
 
 	styles := newANSIStyles(testPalette)
 	if styles.tableHeader.prefix == "" || !strings.Contains(got, styles.tableHeader.prefix) {
@@ -485,9 +448,7 @@ func TestRenderTable_WrappedStyledCellKeepsStyleOnContinuationLines(t *testing.T
 	})
 
 	source := []byte("| Movie | Quote |\n|---|---|\n| **The Goonies** | Goonies never say die! |")
-	if _, err := r.Render(source); err != nil {
-		t.Fatalf("wide Render failed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(r.Render(source)), "wide Render failed")
 
 	// Simulate the terminal being resized narrow enough that the styled first
 	// column wraps across multiple physical table rows. Each continuation line
@@ -496,9 +457,7 @@ func TestRenderTable_WrappedStyledCellKeepsStyleOnContinuationLines(t *testing.T
 	// wrong colour.
 	r.Resize(26)
 	narrowBytes, err := r.Render(source)
-	if err != nil {
-		t.Fatalf("narrow Render failed: %v", err)
-	}
+	must.NoErr(t, err, "narrow Render failed")
 	narrow := string(narrowBytes)
 	visible := normalizeVisibleOutput(narrow)
 	if !strings.Contains(visible, "│ The") || !strings.Contains(visible, "│ Goonies") {
@@ -524,15 +483,11 @@ func TestRenderTable_WrappedPlainCellKeepsTextStyleOnContinuationLines(t *testin
 	})
 
 	source := []byte("| Year | Director | Genre | Quote |\n|---|---|---|---|\n| 1989 | Tim Burton | Superhero / Action | I’m Batman. |")
-	if _, err := r.Render(source); err != nil {
-		t.Fatalf("wide Render failed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(r.Render(source)), "wide Render failed")
 
 	r.Resize(43)
 	narrowBytes, err := r.Render(source)
-	if err != nil {
-		t.Fatalf("narrow Render failed: %v", err)
-	}
+	must.NoErr(t, err, "narrow Render failed")
 	narrow := string(narrowBytes)
 	visible := normalizeVisibleOutput(narrow)
 	if !strings.Contains(visible, "Superher") || !strings.Contains(visible, "│ o") {
@@ -566,9 +521,7 @@ func TestRenderCodeBlock_HasBackground(t *testing.T) {
 		NormalizeNewlines: true,
 		TrimSpace:         true,
 	})
-	if err != nil {
-		t.Fatalf("RenderString error: %v", err)
-	}
+	must.NoErr(t, err, "RenderString error")
 	if !strings.Contains(got, codeBgEsc) {
 		t.Fatalf("code block output should contain background escape %q", codeBgEsc)
 	}
@@ -671,9 +624,7 @@ func assertLinesWithinWidth(t *testing.T, rendered string, width int) {
 
 func TestANSIRenderSanitizesSourceTerminalControls(t *testing.T) {
 	rendered, err := NewANSI(Config{Width: 80}).Render([]byte("before\x1b[2Jafter\u009b2K\nnext\x07"))
-	if err != nil {
-		t.Fatalf("Render() error = %v", err)
-	}
+	must.NoErr(t, err, "Render() error")
 	if bytes.Contains(rendered, []byte("\x1b[2J")) || bytes.Contains(rendered, []byte("\x1b[2K")) {
 		t.Fatalf("rendered output retained source terminal controls: %q", rendered)
 	}
@@ -692,9 +643,7 @@ func TestCodeBlockForegroundContrast(t *testing.T) {
 		t.Run(tc.language, func(t *testing.T) {
 			r := NewANSI(Config{Palette: testPalette, Width: 80})
 			rendered, err := r.Render([]byte("```" + tc.language + "\n" + tc.source + "\n```"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			matches := rgb.FindAllSubmatch(rendered, -1)
 			if len(matches) == 0 {
 				t.Fatal("missing syntax foregrounds")

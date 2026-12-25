@@ -10,26 +10,21 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func notificationTestOrigin(t *testing.T, s *SQLiteStore, ctx context.Context, suffix string) NotificationOrigin {
 	t.Helper()
 	sub, err := s.UpsertPushSubscription(ctx, &PushSubscription{Endpoint: "https://push.invalid/" + suffix, KeyP256DH: "key", KeyAuth: "auth"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	origin := NotificationOrigin{SubscriptionID: sub.ID, WindowID: "window-" + suffix, DocumentID: "doc-" + suffix, Source: "/node/Test"}
-	if err = s.UpdateNotificationPresence(ctx, NotificationPresence{Version: 2, Source: origin.Source, SubscriptionID: sub.ID, WindowID: origin.WindowID, DocumentID: origin.DocumentID, Sequence: 1, ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.UpdateNotificationPresence(ctx, NotificationPresence{Version: 2, Source: origin.Source, SubscriptionID: sub.ID, WindowID: origin.WindowID, DocumentID: origin.DocumentID, Sequence: 1, ExpiresAt: time.Now().Add(time.Minute)}))
 	return origin
 }
 func admitNotificationTestRun(t *testing.T, s *SQLiteStore, ctx context.Context, sessionID, responseID string, turn *NotificationTurnAdmission, events ...AgentRun) ResponseRunLease {
 	t.Helper()
 	lease, err := s.AdmitResponseRun(ctx, ResponseRunAdmission{SessionID: sessionID, ResponseID: responseID, OwnerInstanceID: "owner", RunEpoch: 7, Turn: turn, AgentEvents: events})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return lease
 }
 func terminalNotificationTestRun(t *testing.T, s *SQLiteStore, ctx context.Context, lease ResponseRunLease, outcome ResponseRunState, extra func(*ResponseRunTerminal)) AttentionState {
@@ -39,17 +34,13 @@ func terminalNotificationTestRun(t *testing.T, s *SQLiteStore, ctx context.Conte
 		extra(&terminal)
 	}
 	a, err := s.FinalizeResponseRun(ctx, terminal)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return a
 }
 func notificationCount(t *testing.T, s *SQLiteStore, status string) int {
 	t.Helper()
 	var count int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM completion_push_outbox WHERE status=?`, status).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.db.QueryRow(`SELECT COUNT(*) FROM completion_push_outbox WHERE status=?`, status).Scan(&count))
 	return count
 }
 
@@ -152,9 +143,7 @@ func TestNotificationUnknownOrWrongSourceOriginFailsClosed(t *testing.T) {
 func putNotificationChild(t *testing.T, s *SQLiteStore, ctx context.Context, sid, parent, id string, generation int64, status string) AgentRun {
 	t.Helper()
 	event := AgentRun{ID: id, ParentSessionID: sid, ParentResponseID: parent, RunGeneration: generation, Status: status, OwnerInstanceID: "child-owner", UpdatedAt: time.Now(), NotifyWhenDone: true, NotifyOrigin: "serve"}
-	if err := s.PutAgentRun(ctx, event); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.PutAgentRun(ctx, event))
 	return event
 }
 
@@ -213,9 +202,7 @@ func TestNotificationDetachedOrUnprovenAgentNeverInherits(t *testing.T) {
 			}
 			a = putNotificationChild(t, s, ctx, sid, parent, "child", generation, "completed")
 			if mode == "collected" {
-				if err := s.CollectAgentRunGeneration(ctx, a.ID, a.RunGeneration, time.Now()); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, s.CollectAgentRunGeneration(ctx, a.ID, a.RunGeneration, time.Now()))
 				return
 			}
 			l = admitNotificationTestRun(t, s, ctx, sid, "wake", &NotificationTurnAdmission{PreviousResponseID: "human", AwaitedEvents: []AgentRun{a}}, a)
@@ -244,9 +231,7 @@ func TestNotificationFinalizationCandidateFailureRollsBackAttentionAndGeneration
 	terminalNotificationTestRun(t, s, ctx, l, ResponseRunCompleted, func(v *ResponseRunTerminal) { v.AwaitingAgentJoin = true; v.AwaitedEvents = []AgentRun{a} })
 	a = putNotificationChild(t, s, ctx, sid, "human", "child", 1, "completed")
 	l = admitNotificationTestRun(t, s, ctx, sid, "wake", &NotificationTurnAdmission{AwaitedEvents: []AgentRun{a}}, a)
-	if _, err := s.db.Exec(`CREATE TRIGGER reject_notification BEFORE INSERT ON completion_push_outbox BEGIN SELECT RAISE(ABORT,'injected candidate failure'); END`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.db.Exec(`CREATE TRIGGER reject_notification BEFORE INSERT ON completion_push_outbox BEGIN SELECT RAISE(ABORT,'injected candidate failure'); END`)))
 	terminal := ResponseRunTerminal{ResponseID: l.ResponseID, OwnerInstanceID: "owner", FencingToken: l.FencingToken, Outcome: ResponseRunCompleted, FinalRev: 2, DurableOutputCount: 1}
 	if _, err := s.FinalizeResponseRun(ctx, terminal); err == nil || !strings.Contains(err.Error(), "injected") {
 		t.Fatalf("candidate error swallowed: %v", err)
@@ -260,13 +245,9 @@ func TestNotificationFinalizationCandidateFailureRollsBackAttentionAndGeneration
 	if state != "running" {
 		t.Fatalf("terminal escaped rollback: %s", state)
 	}
-	if _, err := s.db.Exec(`DROP TRIGGER reject_notification`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.db.Exec(`DROP TRIGGER reject_notification`)))
 	first, err := s.FinalizeResponseRun(ctx, terminal)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	again, err := s.FinalizeResponseRun(ctx, terminal)
 	if err != nil || again.LatestAttentionSeq != first.LatestAttentionSeq || notificationCount(t, s, "pending") != 1 {
 		t.Fatalf("idempotency failed: %+v %v", again, err)
@@ -290,17 +271,13 @@ func TestNotificationCommittedSteeringTransfersOnlyHumans(t *testing.T) {
 			if mode == "synthetic" {
 				entry.Origin = engine.SteeringOriginJobNotification
 			}
-			if err := s.SavePendingSteering(ctx, entry); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.SavePendingSteering(ctx, entry))
 			pending, err := s.ListPendingSteering(ctx, sid)
 			if err != nil || len(pending) != 1 {
 				t.Fatal(err)
 			}
 			if mode == "withdrawn" {
-				if err := s.DeletePendingSteering(ctx, sid, "steer"); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, s.DeletePendingSteering(ctx, sid, "steer"))
 			}
 			fence := ResponseRunFence{ResponseID: l.ResponseID, OwnerInstanceID: "owner", FencingToken: l.FencingToken}
 			if mode == "human-fenced-out" {
@@ -308,16 +285,10 @@ func TestNotificationCommittedSteeringTransfersOnlyHumans(t *testing.T) {
 			}
 			if mode == "rush" {
 				op, err := s.AdmitRush(ContextWithNotificationOrigin(ctx, other), RushOperation{SessionID: sid, RequestID: "rush", SourceResponseID: l.ResponseID, SourceEpoch: 7, Fence: 1, ReplacementResponseID: l.ResponseID}, pending)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				op, err = s.AdvanceRush(ctx, op, RushStarting, "")
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err = s.CommitRushInitialInput(WithResponseRunFence(ctx, fence), op, []*Message{NewMessage(sid, msg, -1)}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
+				must.NoErr(t, must.ErrOf(s.CommitRushInitialInput(WithResponseRunFence(ctx, fence), op, []*Message{NewMessage(sid, msg, -1)})))
 			} else if mode != "queued" && mode != "withdrawn" {
 				_, err := s.AppendMessagesWithTranscriptRev(WithResponseRunFence(ctx, fence), sid, []*Message{NewMessage(sid, msg, -1)})
 				if mode == "human-fenced-out" {
@@ -353,20 +324,14 @@ func TestNotificationCancelStopsHandoffAndNeverNewerTurn(t *testing.T) {
 	o := notificationTestOrigin(t, s, ctx, "owner")
 	l := admitNotificationTestRun(t, s, ctx, sid, "old", &NotificationTurnAdmission{Human: true, Origin: o})
 	terminalNotificationTestRun(t, s, ctx, l, ResponseRunCompleted, func(v *ResponseRunTerminal) { v.PendingClientCalls = true; v.PendingClientCallIDs = []string{"call"} })
-	if err := s.CancelNotificationTurn(ctx, "old"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.CancelNotificationTurn(ctx, "old"))
 	l = admitNotificationTestRun(t, s, ctx, sid, "new", &NotificationTurnAdmission{Human: true, Origin: o})
 	terminalNotificationTestRun(t, s, ctx, l, ResponseRunCompleted, nil)
-	if err := s.CancelNotificationTurn(ctx, "old"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.CancelNotificationTurn(ctx, "old"))
 	if notificationCount(t, s, "pending") != 1 {
 		t.Fatal("old Stop canceled newer human")
 	}
-	if err := s.CancelNotificationTurn(ctx, "new"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.CancelNotificationTurn(ctx, "new"))
 	if notificationCount(t, s, "pending") != 0 {
 		t.Fatal("settled cancellation failed")
 	}
@@ -380,19 +345,11 @@ func TestNotificationQueuedSteeringCapturesOriginBeforePresenceExpires(t *testin
 	msg := core.UserText("incorporated later")
 	msg.ClientMessageID = "late-steer"
 	e := PendingSteering{SessionID: sid, ID: msg.ClientMessageID, Message: msg, Origin: engine.SteeringOriginUser, NotificationOrigin: &next}
-	if err := s.SavePendingSteering(ctx, e); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`UPDATE notification_presence SET expires_at=1 WHERE window_id=?`, next.WindowID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.SavePendingSteering(ctx, e))
+	must.NoErr(t, must.ErrOf(s.db.Exec(`UPDATE notification_presence SET expires_at=1 WHERE window_id=?`, next.WindowID)))
 	// Durable enqueue retries must not revalidate or erase an accepted origin.
-	if err := s.SavePendingSteering(ctx, e); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.AppendMessagesWithTranscriptRev(WithResponseRunFence(ctx, ResponseRunFence{ResponseID: l.ResponseID, OwnerInstanceID: "owner", FencingToken: l.FencingToken}), sid, []*Message{NewMessage(sid, msg, -1)}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.SavePendingSteering(ctx, e))
+	must.NoErr(t, must.ErrOf(s.AppendMessagesWithTranscriptRev(WithResponseRunFence(ctx, ResponseRunFence{ResponseID: l.ResponseID, OwnerInstanceID: "owner", FencingToken: l.FencingToken}), sid, []*Message{NewMessage(sid, msg, -1)})))
 	terminalNotificationTestRun(t, s, ctx, l, ResponseRunCompleted, nil)
 	var sub string
 	if err := s.db.QueryRow(`SELECT subscription_id FROM completion_push_outbox WHERE status='pending'`).Scan(&sub); err != nil || sub != next.SubscriptionID {

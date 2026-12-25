@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestOpenStoreZeroPathsUsesEnvWithoutTouchingDefault(t *testing.T) {
@@ -13,15 +15,9 @@ func TestOpenStoreZeroPathsUsesEnvWithoutTouchingDefault(t *testing.T) {
 	override := filepath.Join(t.TempDir(), "env", "memory.db")
 	t.Setenv("TERM_LLM_MEMORY_DB", override)
 	store, err := OpenStore(Paths{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(override); err != nil {
-		t.Fatalf("env memory DB was not opened: %v", err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, store.Close())
+	must.NoErr(t, must.ErrOf(os.Stat(override)), "env memory DB was not opened")
 	if _, err := os.Stat(defaultPath); !os.IsNotExist(err) {
 		t.Fatalf("default memory DB was touched: %v", err)
 	}

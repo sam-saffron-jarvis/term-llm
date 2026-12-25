@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/mcp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMCPStatusReportsStaticAuthWithoutSecrets(t *testing.T) {
@@ -19,15 +20,11 @@ func TestMCPStatusReportsStaticAuthWithoutSecrets(t *testing.T) {
 	cfg := &mcp.Config{Servers: map[string]mcp.ServerConfig{
 		"static": {Type: "http", URL: "https://mcp.example/mcp", Headers: map[string]string{"Authorization": "Bearer must-not-print"}},
 	}}
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cfg.Save())
 	var output bytes.Buffer
 	cmd := &cobra.Command{}
 	cmd.SetOut(&output)
-	if err := mcpStatus(cmd, []string{"static"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mcpStatus(cmd, []string{"static"}))
 	got := output.String()
 	if !strings.Contains(got, "authentication: not needed") || strings.Contains(got, "must-not-print") {
 		t.Fatalf("status output = %q", got)
@@ -40,9 +37,7 @@ func TestMCPRunArgCompletionDoesNotStartServerOnCacheMiss(t *testing.T) {
 
 	marker := filepath.Join(configHome, "server-started")
 	script := filepath.Join(configHome, "start-server.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\necho started > \"$1\"\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(script, []byte("#!/bin/sh\necho started > \"$1\"\n"), 0755))
 
 	cfg := &mcp.Config{Servers: map[string]mcp.ServerConfig{
 		"demo": {
@@ -50,9 +45,7 @@ func TestMCPRunArgCompletionDoesNotStartServerOnCacheMiss(t *testing.T) {
 			Args:    []string{marker},
 		},
 	}}
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cfg.Save())
 
 	completions, directive := MCPRunArgCompletion(nil, []string{"demo"}, "")
 	if len(completions) != 0 {
@@ -62,9 +55,7 @@ func TestMCPRunArgCompletionDoesNotStartServerOnCacheMiss(t *testing.T) {
 		t.Fatalf("directive = %v, want %v", directive, cobra.ShellCompDirectiveNoFileComp)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		if err != nil {
-			t.Fatalf("stat marker: %v", err)
-		}
+		must.NoErr(t, err, "stat marker")
 		t.Fatalf("expected completion not to start server, but marker %q was created", marker)
 	}
 }
@@ -72,9 +63,7 @@ func TestMCPRunArgCompletionDoesNotStartServerOnCacheMiss(t *testing.T) {
 func TestMCPRunArgCompletionUsesCachedTools(t *testing.T) {
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
-	if err := os.MkdirAll(filepath.Join(configHome, "term-llm"), 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(configHome, "term-llm"), 0755))
 
 	mcp.CacheTools("demo", []mcp.ToolSpec{
 		{
@@ -110,9 +99,7 @@ func TestMCPRunIsErrorRendersThenFails(t *testing.T) {
 		IsError: true,
 	}
 	var output bytes.Buffer
-	if err := renderMCPToolResult(&output, result); err != nil {
-		t.Fatalf("renderMCPToolResult() error = %v", err)
-	}
+	must.NoErr(t, renderMCPToolResult(&output, result), "renderMCPToolResult() error")
 	if !strings.Contains(output.String(), "tool failed usefully") {
 		t.Fatalf("rendered output = %q, want useful error content", output.String())
 	}
@@ -127,9 +114,7 @@ func TestRenderMCPToolResultImageOnly(t *testing.T) {
 		ImageData: &core.ToolImageData{MediaType: "image/png", Base64: "aGVsbG8="},
 	}}}
 	var output bytes.Buffer
-	if err := renderMCPToolResult(&output, result); err != nil {
-		t.Fatalf("renderMCPToolResult() error = %v", err)
-	}
+	must.NoErr(t, renderMCPToolResult(&output, result), "renderMCPToolResult() error")
 	if !strings.Contains(output.String(), `"type": "image_data"`) || !strings.Contains(output.String(), `"base64": "aGVsbG8="`) {
 		t.Fatalf("rendered image output = %q", output.String())
 	}
@@ -159,9 +144,7 @@ func TestParseValue(t *testing.T) {
 func TestReadFileArg(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.txt")
-	if err := os.WriteFile(path, []byte("file contents here"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("file contents here"), 0644))
 
 	got, err := readFileArg(path)
 	if err != nil {
@@ -244,13 +227,9 @@ func TestMCPAddCommand(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			cmd := newMCPAddTestCommand()
 			cmd.SetArgs(append([]string{"local", "--"}, command...))
-			if err := cmd.Execute(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, cmd.Execute())
 			cfg, err := mcp.LoadConfig()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			server, ok := cfg.Servers["local"]
 			if !ok || server.Command != command[0] || server.TransportType() != "stdio" {
 				t.Fatalf("saved server = %+v", server)
@@ -297,38 +276,26 @@ func TestMCPAddCommandPreservesConfig(t *testing.T) {
 	cfg := &mcp.Config{Servers: map[string]mcp.ServerConfig{
 		"existing": {Command: "original", Args: []string{"mcp"}},
 	}}
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cfg.Save())
 	path, err := mcp.DefaultConfigPath()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cmd := newMCPAddTestCommand()
 	cmd.SetArgs([]string{"existing", "--", "replacement"})
 	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Fatalf("duplicate error = %v", err)
 	}
 	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !bytes.Equal(before, after) {
 		t.Fatal("duplicate registration changed config")
 	}
 	cmd = newMCPAddTestCommand()
 	cmd.SetArgs([]string{"new", "--", "another"})
-	if err := cmd.Execute(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cmd.Execute())
 	loaded, err := mcp.LoadConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(loaded.Servers) != 2 || loaded.Servers["existing"].Command != "original" || !slices.Equal(loaded.Servers["existing"].Args, []string{"mcp"}) {
 		t.Fatalf("existing server not preserved: %+v", loaded.Servers)
 	}

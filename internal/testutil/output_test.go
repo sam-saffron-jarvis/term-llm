@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func writeContaining(writes [][]byte, marker []byte, start int) int {
@@ -18,9 +20,7 @@ func writeContaining(writes [][]byte, marker []byte, start int) int {
 
 func TestTerminalOutputHarnessCapturesWriteBoundaries(t *testing.T) {
 	harness := NewTerminalOutputHarness()
-	if err := harness.RunCommands(tea.Println("first"), tea.Println("second")); err != nil {
-		t.Fatalf("RunCommands() error = %v", err)
-	}
+	must.NoErr(t, harness.RunCommands(tea.Println("first"), tea.Println("second")), "RunCommands() error")
 
 	writes := harness.Writes()
 	firstWrite := writeContaining(writes, []byte("first"), 0)

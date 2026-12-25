@@ -7,51 +7,42 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNewSetupLazilyBuildsPromptMetadata(t *testing.T) {
 	origWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer func() { _ = os.Chdir(origWD) }()
 
 	tmp := t.TempDir()
-	if err := os.Chdir(tmp); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chdir(tmp))
 
 	t.Setenv("HOME", tmp)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, ".config"))
 	t.Setenv("CODEX_HOME", filepath.Join(tmp, ".codex"))
 
 	skillDir := filepath.Join(tmp, ".skills", "test-skill")
-	if err := os.MkdirAll(skillDir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(`---
+	must.NoErr(t, os.MkdirAll(skillDir, 0755))
+	must.NoErr(t, os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(`---
 name: test-skill
 description: "A test skill"
 ---
 
 # Test Skill
-`), 0644); err != nil {
-		t.Fatal(err)
-	}
+`), 0644))
 
-	setup, err := NewSetup(&config.SkillsConfig{
+	setup, err := NewSetupWithOptions(&config.SkillsConfig{
 		Enabled:               true,
 		AutoInvoke:            true,
 		MetadataBudgetTokens:  8000,
 		MaxVisibleSkills:      8,
 		IncludeProjectSkills:  true,
 		IncludeEcosystemPaths: false,
-	})
-	if err != nil {
-		t.Fatalf("NewSetup() error = %v", err)
-	}
+	}, SetupOptions{})
+	must.NoErr(t, err, "NewSetupWithOptions() error")
 	if setup == nil {
-		t.Fatal("NewSetup() = nil, want non-nil")
+		t.Fatal("NewSetupWithOptions() = nil, want non-nil")
 	}
 
 	if setup.XML != "" {
@@ -70,9 +61,7 @@ description: "A test skill"
 		t.Fatal("HasSkillsXML() = true before metadata generation, want false")
 	}
 
-	if err := setup.EnsurePromptMetadata(); err != nil {
-		t.Fatalf("EnsurePromptMetadata() error = %v", err)
-	}
+	must.NoErr(t, setup.EnsurePromptMetadata(), "EnsurePromptMetadata() error")
 	if !setup.HasSkillsXML() {
 		t.Fatal("HasSkillsXML() = false, want true after metadata generation")
 	}
@@ -92,43 +81,31 @@ description: "A test skill"
 
 func TestNewSetupReturnsNilWhenNoValidSkillsExist(t *testing.T) {
 	origWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer func() { _ = os.Chdir(origWD) }()
 
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, ".config"))
 	t.Setenv("CODEX_HOME", filepath.Join(tmp, ".codex"))
-	if err := os.Mkdir(filepath.Join(tmp, ".git"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(tmp, ".skills", "broken"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(tmp, ".skills", "broken", "SKILL.md"), []byte(`---
+	must.NoErr(t, os.Mkdir(filepath.Join(tmp, ".git"), 0755))
+	must.NoErr(t, os.MkdirAll(filepath.Join(tmp, ".skills", "broken"), 0755))
+	must.NoErr(t, os.WriteFile(filepath.Join(tmp, ".skills", "broken", "SKILL.md"), []byte(`---
 name: Broken
 ---
-`), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(tmp); err != nil {
-		t.Fatal(err)
-	}
+`), 0644))
+	must.NoErr(t, os.Chdir(tmp))
 
-	setup, err := NewSetup(&config.SkillsConfig{
+	setup, err := NewSetupWithOptions(&config.SkillsConfig{
 		Enabled:               true,
 		AutoInvoke:            true,
 		MetadataBudgetTokens:  8000,
 		MaxVisibleSkills:      8,
 		IncludeProjectSkills:  true,
 		IncludeEcosystemPaths: false,
-	})
-	if err != nil {
-		t.Fatalf("NewSetup() error = %v", err)
-	}
+	}, SetupOptions{})
+	must.NoErr(t, err, "NewSetupWithOptions() error")
 	if setup != nil {
-		t.Fatalf("NewSetup() = %#v, want nil when no valid skills are available", setup)
+		t.Fatalf("NewSetupWithOptions() = %#v, want nil when no valid skills are available", setup)
 	}
 }

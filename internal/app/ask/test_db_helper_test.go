@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 var (
@@ -38,9 +39,7 @@ func seedAskSessionDB(t *testing.T, dst string) string {
 		}
 		askTestDBTemplateData, askTestDBTemplateErr = os.ReadFile(src)
 	})
-	if askTestDBTemplateErr != nil {
-		t.Fatalf("build session DB template: %v", askTestDBTemplateErr)
-	}
+	must.NoErr(t, askTestDBTemplateErr, "build session DB template")
 	if err := os.WriteFile(dst, askTestDBTemplateData, 0o600); err != nil {
 		t.Fatalf("seed session DB %s: %v", dst, err)
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/llm/providers/clibin"
 	rp "github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestEstimateTokens(t *testing.T) {
@@ -150,13 +151,10 @@ func TestCompactionPromptGuardsAgainstInventedStopRequest(t *testing.T) {
 	provider := mockprovider.NewMockProvider("test")
 	provider.AddTextResponse("Summary.")
 
-	_, err := Compact(context.Background(), provider, "test-model", "", []core.Message{
+	must.NoErr(t, must.ErrOf(Compact(context.Background(), provider, "test-model", "", []core.Message{
 		core.UserText("please continue building the repro"),
 		core.AssistantText("I'll keep going."),
-	}, engine.DefaultCompactionConfig())
-	if err != nil {
-		t.Fatalf("Compact failed: %v", err)
-	}
+	}, engine.DefaultCompactionConfig())), "Compact failed")
 	if len(provider.Requests) != 1 {
 		t.Fatalf("provider requests = %d, want 1", len(provider.Requests))
 	}
@@ -338,9 +336,7 @@ func TestSoftCompactUsesBriefPromptAndReportsUsage(t *testing.T) {
 		core.UserText("please continue"),
 		core.AssistantText("working"),
 	}, engine.DefaultCompactionConfig())
-	if err != nil {
-		t.Fatalf("SoftCompact failed: %v", err)
-	}
+	must.NoErr(t, err, "SoftCompact failed")
 	if len(provider.Requests) != 1 {
 		t.Fatalf("provider requests = %d, want 1", len(provider.Requests))
 	}
@@ -372,9 +368,7 @@ func TestSoftCompactFallsBackToHardWhenBriefEmpty(t *testing.T) {
 		core.UserText("please continue"),
 		core.AssistantText("working"),
 	}, engine.DefaultCompactionConfig())
-	if err != nil {
-		t.Fatalf("SoftCompact fallback failed: %v", err)
-	}
+	must.NoErr(t, err, "SoftCompact fallback failed")
 	if len(provider.Requests) != 2 {
 		t.Fatalf("provider requests = %d, want soft brief + hard fallback", len(provider.Requests))
 	}
@@ -425,9 +419,7 @@ func TestCompactRetainsRawRecentSuffixOutsideSummaryHelper(t *testing.T) {
 	config.RecentRawTokenBudget = 2_000
 
 	result, err := Compact(context.Background(), provider, "test-model", "", messages, config)
-	if err != nil {
-		t.Fatalf("Compact failed: %v", err)
-	}
+	must.NoErr(t, err, "Compact failed")
 	if len(provider.Requests) != 1 {
 		t.Fatalf("provider requests = %d, want 1", len(provider.Requests))
 	}
@@ -490,9 +482,7 @@ func TestSoftCompactAvoidsPreviousTurnsOverlapWithRawSuffix(t *testing.T) {
 	config.RecentRawTokenBudget = 2_000
 
 	result, err := SoftCompact(context.Background(), provider, "test-model", "system", messages, config)
-	if err != nil {
-		t.Fatalf("SoftCompact failed: %v", err)
-	}
+	must.NoErr(t, err, "SoftCompact failed")
 	helperText := requestMessagesText(provider.Requests[0].Messages)
 	if !strings.Contains(helperText, "older durable user goal") || !strings.Contains(helperText, "older durable assistant state") {
 		t.Fatalf("helper request missing older prefix:\n%s", helperText)
@@ -527,9 +517,7 @@ func TestCompactSplitRawSuffixDoesNotStartWithToolResult(t *testing.T) {
 	config.RecentRawTokenBudget = 80
 
 	result, err := Compact(context.Background(), provider, "test-model", "", messages, config)
-	if err != nil {
-		t.Fatalf("Compact failed: %v", err)
-	}
+	must.NoErr(t, err, "Compact failed")
 	if len(result.NewMessages) < 3 {
 		t.Fatalf("new messages too short: %#v", result.NewMessages)
 	}
@@ -556,9 +544,7 @@ func TestCompactRawSuffixCanBeDisabled(t *testing.T) {
 		core.AssistantText("older answer"),
 		core.UserText("recent user should not be raw"),
 	}, config)
-	if err != nil {
-		t.Fatalf("Compact failed: %v", err)
-	}
+	must.NoErr(t, err, "Compact failed")
 	if len(result.NewMessages) != 2 {
 		t.Fatalf("new messages = %d, want summary + ack when raw suffix disabled", len(result.NewMessages))
 	}
@@ -952,9 +938,7 @@ func TestCompactReportsUsage(t *testing.T) {
 	})
 
 	result, err := Compact(context.Background(), provider, "test-model", "", []core.Message{core.UserText("hello")}, engine.DefaultCompactionConfig())
-	if err != nil {
-		t.Fatalf("Compact failed: %v", err)
-	}
+	must.NoErr(t, err, "Compact failed")
 	if result.Usage.InputTokens != 484 || result.Usage.OutputTokens != 1200 || result.Usage.CachedInputTokens != 200000 || result.Usage.CacheWriteTokens != 32 {
 		t.Fatalf("usage = %+v, want compaction helper usage", result.Usage)
 	}
@@ -972,10 +956,7 @@ func TestCompactUsesProviderInputLimit(t *testing.T) {
 	config := engine.DefaultCompactionConfig()
 	config.InputLimit = 50_000 // Provider-specific limit
 
-	_, err := Compact(context.Background(), provider, "test-model", "", messages, config)
-	if err != nil {
-		t.Fatalf("Compact failed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(Compact(context.Background(), provider, "test-model", "", messages, config)), "Compact failed")
 	// Verify it didn't crash — the InputLimit was used instead of canonical
 }
 
@@ -992,10 +973,7 @@ func TestCompactClampsOutputTokens(t *testing.T) {
 	config.SummaryTokenBudget = 10_000
 
 	// Use a model with small output limit (GPT-3.5: 4096)
-	_, err := Compact(context.Background(), provider, "gpt-3.5-turbo", "", messages, config)
-	if err != nil {
-		t.Fatalf("Compact failed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(Compact(context.Background(), provider, "gpt-3.5-turbo", "", messages, config)), "Compact failed")
 
 	// The budget should have been clamped to the model's output limit
 	if provider.Requests[0].MaxOutputTokens != 4_096 {
@@ -1028,9 +1006,7 @@ func TestCompactRecompactsAlreadyCompacted(t *testing.T) {
 
 	config := engine.DefaultCompactionConfig()
 	result, err := Compact(context.Background(), provider, "test-model", "sys", messages, config)
-	if err != nil {
-		t.Fatalf("Compact failed: %v", err)
-	}
+	must.NoErr(t, err, "Compact failed")
 
 	// The LLM request should have included the previous summary
 	foundPrevSummary := false
@@ -1103,9 +1079,7 @@ func TestCompactSanitizesOrphanedToolCalls(t *testing.T) {
 	}
 
 	result, err := Compact(context.Background(), provider, "test-model", "system prompt", messages, engine.DefaultCompactionConfig())
-	if err != nil {
-		t.Fatalf("Compact failed: %v", err)
-	}
+	must.NoErr(t, err, "Compact failed")
 
 	if len(provider.Requests) == 0 {
 		t.Fatal("expected provider request to be recorded")
@@ -1146,9 +1120,7 @@ func TestCompactEndToEnd(t *testing.T) {
 
 	config := engine.DefaultCompactionConfig()
 	result, err := Compact(context.Background(), provider, "test-model", "You are a helpful assistant.", messages, config)
-	if err != nil {
-		t.Fatalf("Compact failed: %v", err)
-	}
+	must.NoErr(t, err, "Compact failed")
 
 	if result.Summary == "" {
 		t.Error("summary should not be empty")
@@ -1244,9 +1216,7 @@ func TestCompactNoSystemPrompt(t *testing.T) {
 
 	config := engine.DefaultCompactionConfig()
 	result, err := Compact(context.Background(), provider, "test-model", "", messages, config)
-	if err != nil {
-		t.Fatalf("Compact failed: %v", err)
-	}
+	must.NoErr(t, err, "Compact failed")
 
 	// Without system prompt the compacted transcript still starts with the summary.
 	if result.NewMessages[0].Role != core.RoleUser {
@@ -1266,10 +1236,7 @@ func TestCompactMaxOutputTokens(t *testing.T) {
 	config := engine.DefaultCompactionConfig()
 	config.SummaryTokenBudget = 5_000
 
-	_, err := Compact(context.Background(), provider, "test-model", "", messages, config)
-	if err != nil {
-		t.Fatalf("Compact failed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(Compact(context.Background(), provider, "test-model", "", messages, config)), "Compact failed")
 
 	if len(provider.Requests) == 0 {
 		t.Fatal("expected provider request to be recorded")
@@ -1289,10 +1256,7 @@ func TestCompactMaxOutputTokensDefault(t *testing.T) {
 	}
 
 	config := engine.DefaultCompactionConfig()
-	_, err := Compact(context.Background(), provider, "test-model", "", messages, config)
-	if err != nil {
-		t.Fatalf("Compact failed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(Compact(context.Background(), provider, "test-model", "", messages, config)), "Compact failed")
 
 	if provider.Requests[0].MaxOutputTokens != 10_000 {
 		t.Errorf("MaxOutputTokens = %d, want 10000 (default)", provider.Requests[0].MaxOutputTokens)
@@ -1313,10 +1277,7 @@ func TestCompactAppendsSafeUserMessage(t *testing.T) {
 			core.AssistantText("hi there"),
 		}
 
-		_, err := Compact(context.Background(), provider, "test-model", "", messages, config)
-		if err != nil {
-			t.Fatalf("Compact failed: %v", err)
-		}
+		must.NoErr(t, must.ErrOf(Compact(context.Background(), provider, "test-model", "", messages, config)), "Compact failed")
 
 		req := provider.Requests[0]
 		// Last message should be the compaction prompt (user)
@@ -1345,10 +1306,7 @@ func TestCompactAppendsSafeUserMessage(t *testing.T) {
 			core.UserText("thanks"),
 		}
 
-		_, err := Compact(context.Background(), provider, "test-model", "", messages, config)
-		if err != nil {
-			t.Fatalf("Compact failed: %v", err)
-		}
+		must.NoErr(t, must.ErrOf(Compact(context.Background(), provider, "test-model", "", messages, config)), "Compact failed")
 
 		req := provider.Requests[0]
 		lastMsg := req.Messages[len(req.Messages)-1]
@@ -1388,10 +1346,7 @@ func TestCompactAppendsSafeUserMessage(t *testing.T) {
 			},
 		}
 
-		_, err := Compact(context.Background(), provider, "test-model", "", messages, config)
-		if err != nil {
-			t.Fatalf("Compact failed: %v", err)
-		}
+		must.NoErr(t, must.ErrOf(Compact(context.Background(), provider, "test-model", "", messages, config)), "Compact failed")
 
 		req := provider.Requests[0]
 		lastMsg := req.Messages[len(req.Messages)-1]
@@ -1582,25 +1537,6 @@ func TestEffortVariantsFor(t *testing.T) {
 	}
 }
 
-func TestExpandWithEffortVariants(t *testing.T) {
-	models := []string{"gpt-5", "claude-sonnet-4-5"}
-	expanded := ExpandWithEffortVariants(models)
-
-	// gpt-5 + 5 variants + claude-sonnet-4-5 (no variants) = 7
-	if len(expanded) != 7 {
-		t.Errorf("ExpandWithEffortVariants returned %d entries, want 7", len(expanded))
-	}
-	if expanded[0] != "gpt-5" {
-		t.Errorf("first entry should be base model, got %q", expanded[0])
-	}
-	if expanded[1] != "gpt-5-minimal" {
-		t.Errorf("second entry should be gpt-5-minimal, got %q", expanded[1])
-	}
-	if expanded[6] != "claude-sonnet-4-5" {
-		t.Errorf("last entry should be claude-sonnet-4-5, got %q", expanded[6])
-	}
-}
-
 type helperCapabilityProvider struct {
 	*mockprovider.MockProvider
 	isolated  core.Provider
@@ -1643,13 +1579,10 @@ func TestHandoverDisablesProviderForkWhenBoundaryIsNotExplicitlyAllowed(t *testi
 		forked:       mockprovider.NewMockProvider("forked").AddTextResponse("wrong path"),
 	}
 
-	_, err := Handover(context.Background(), live, "test-model", "system", "", []core.Message{
+	must.NoErr(t, must.ErrOf(Handover(context.Background(), live, "test-model", "system", "", []core.Message{
 		core.UserText("request"),
 		core.AssistantText("settled response"),
-	}, "source", "target", engine.DefaultCompactionConfig(), engine.HandoverOptions{AllowProviderFork: false})
-	if err != nil {
-		t.Fatalf("Handover: %v", err)
-	}
+	}, "source", "target", engine.DefaultCompactionConfig(), engine.HandoverOptions{AllowProviderFork: false})), "Handover")
 	if live.forkCalls != 0 {
 		t.Fatalf("fork capability called %d times, want zero", live.forkCalls)
 	}
@@ -1666,7 +1599,7 @@ func TestHandoverDoesNotForkWithPendingToolCall(t *testing.T) {
 		forked:       mockprovider.NewMockProvider("forked").AddTextResponse("wrong path"),
 	}
 
-	_, err := Handover(context.Background(), live, "test-model", "system", "", []core.Message{
+	must.NoErr(t, must.ErrOf(Handover(context.Background(), live, "test-model", "system", "", []core.Message{
 		core.UserText("request"),
 		{
 			Role: core.RoleAssistant,
@@ -1675,10 +1608,7 @@ func TestHandoverDoesNotForkWithPendingToolCall(t *testing.T) {
 				{Type: core.PartToolCall, ToolCall: &core.ToolCall{ID: "pending", Name: "initiate_handover"}},
 			},
 		},
-	}, "source", "target", engine.DefaultCompactionConfig(), engine.HandoverOptions{AllowProviderFork: true})
-	if err != nil {
-		t.Fatalf("Handover: %v", err)
-	}
+	}, "source", "target", engine.DefaultCompactionConfig(), engine.HandoverOptions{AllowProviderFork: true})), "Handover")
 	if live.forkCalls != 0 {
 		t.Fatalf("fork capability called %d times with pending tool call", live.forkCalls)
 	}
@@ -1709,9 +1639,7 @@ func TestHandoverEndToEnd(t *testing.T) {
 
 	config := engine.DefaultCompactionConfig()
 	result, err := Handover(context.Background(), provider, "test-model", "You are a planner.", "You are a developer.", messages, "planner", "developer", config, engine.HandoverOptions{AllowProviderFork: true})
-	if err != nil {
-		t.Fatalf("Handover failed: %v", err)
-	}
+	must.NoErr(t, err, "Handover failed")
 
 	if result.Document == "" {
 		t.Error("handover document should not be empty")
@@ -1849,9 +1777,7 @@ func TestCompactRetainsAudioMediaAndSummarizesKinds(t *testing.T) {
 	config.RecentRawTurns = 1
 	config.RecentRawTokenBudget = 80
 	result, err := Compact(context.Background(), provider, "test-model", "", messages, config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	found := false
 	for _, message := range core.SanitizeToolHistory(result.NewMessages) {
 		for _, part := range message.Parts {

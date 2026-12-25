@@ -16,6 +16,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type codeTestTool struct {
@@ -41,9 +42,7 @@ func newFastSettleCodeEngine() *Engine {
 func admitTestCell(t *testing.T, e *Engine) *nestedCell {
 	t.Helper()
 	c, err := e.admitCodeCell(context.Background(), "outer", corestream.Sender{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(c.Close)
 	return c
 }
@@ -140,9 +139,7 @@ func TestCodeModeActualLifetimeQuarantine(t *testing.T) {
 		}
 	}
 	next, err := e.admitCodeCell(context.Background(), "third", corestream.Sender{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	next.Close()
 }
 func TestCodeModeChildConcurrencyAndEvents(t *testing.T) {
@@ -169,9 +166,7 @@ func TestCodeModeChildConcurrencyAndEvents(t *testing.T) {
 	}})
 	events := make(chan core.Event, 64)
 	c, err := e.admitCodeCell(context.Background(), "outer", corestream.NewSender(context.Background(), events))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer c.Close()
 	done := make(chan error, 8)
 	for range 8 {
@@ -185,9 +180,7 @@ func TestCodeModeChildConcurrencyAndEvents(t *testing.T) {
 	}
 	close(release)
 	for range 8 {
-		if err := <-done; err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, <-done)
 	}
 	if maxActive.Load() > 4 {
 		t.Fatal("child limit", maxActive.Load())
@@ -238,21 +231,15 @@ func TestCodeModeResultLimitHonestOutcome(t *testing.T) {
 func TestCodeModeSpawnAgentReceiptSurvivesOutputRedaction(t *testing.T) {
 	e := newCodeEngine()
 	receipt := core.SpawnAgentReceipt{ID: "child", Status: "running"}
-	if err := e.RegisterTool(codeTestTool{name: "spawn_agent", run: func(context.Context, json.RawMessage) (core.ToolOutput, error) {
+	must.NoErr(t, e.RegisterTool(codeTestTool{name: "spawn_agent", run: func(context.Context, json.RawMessage) (core.ToolOutput, error) {
 		return core.ToolOutput{Content: "private", SpawnAgentReceipt: &receipt, ContentParts: []core.ToolContentPart{{Type: core.ToolContentPartText, Text: "private"}}}, nil
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	}}))
 	ctx := context.Background()
 	events := make(chan core.Event, 8)
 	c, err := e.admitCodeCell(ctx, "outer", corestream.NewSender(ctx, events))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer c.Close()
-	if _, err := c.Call(ctx, "spawn_agent", json.RawMessage(`{}`)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(c.Call(ctx, "spawn_agent", json.RawMessage(`{}`))))
 	close(events)
 	for ev := range events {
 		if ev.Type != core.EventToolExecEnd {

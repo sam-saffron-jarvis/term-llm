@@ -9,6 +9,7 @@ import (
 
 	appext "github.com/term-llm/term-llm/internal/app/extensions"
 	"github.com/term-llm/term-llm/internal/extensions"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRecordReviewOutcomes(t *testing.T) {
@@ -26,9 +27,7 @@ func TestRecordReviewOutcomes(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := &Pending{Plan: plan}
-			if err := p.StartReview(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, p.StartReview())
 			p.RecordReview(tc.review, tc.err)
 			var busy *BusyError
 			if err := p.StartReview(); !errors.As(err, &busy) {
@@ -42,9 +41,7 @@ func TestRecordReviewOutcomes(t *testing.T) {
 			if tc.risky != errors.As(err, &applyErr) {
 				t.Fatalf("CheckApply = %v", err)
 			}
-			if err := p.CheckApply(true, false); err != nil {
-				t.Fatalf("accepted risk: %v", err)
-			}
+			must.NoErr(t, p.CheckApply(true, false), "accepted risk")
 		})
 	}
 }
@@ -61,9 +58,7 @@ func TestStoreExpiresAndEvicts(t *testing.T) {
 	for i := 0; i < MaxPending+2; i++ {
 		now = now.Add(time.Second)
 		id, err := s.Add(&Pending{Plan: &extensions.Plan{}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		ids = append(ids, id)
 	}
 	if s.Len() != MaxPending {
@@ -72,9 +67,7 @@ func TestStoreExpiresAndEvicts(t *testing.T) {
 	if err := s.With(ids[0], func(*Pending) error { return nil }); !errors.Is(err, ErrPlanGone) {
 		t.Fatal("oldest plan was not evicted")
 	}
-	if err := s.With(ids[len(ids)-1], func(*Pending) error { return nil }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.With(ids[len(ids)-1], func(*Pending) error { return nil }))
 }
 
 func TestCancelledReviewCanRestart(t *testing.T) {
@@ -84,9 +77,7 @@ func TestCancelledReviewCanRestart(t *testing.T) {
 	if p.Reviewed || p.Risky() {
 		t.Fatalf("cancelled review recorded: %+v", p)
 	}
-	if err := p.StartReview(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.StartReview())
 }
 
 func TestStoreKeepsPlansUnderReview(t *testing.T) {
@@ -103,7 +94,5 @@ func TestStoreKeepsPlansUnderReview(t *testing.T) {
 		t.Fatalf("evicted a plan under review: %v", err)
 	}
 	now = now.Add(PlanTTL * 2)
-	if err := s.With(ids[0], func(*Pending) error { return nil }); err != nil {
-		t.Fatalf("plan under review expired: %v", err)
-	}
+	must.NoErr(t, s.With(ids[0], func(*Pending) error { return nil }), "plan under review expired")
 }

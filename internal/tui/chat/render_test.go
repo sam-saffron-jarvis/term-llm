@@ -18,6 +18,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/ui"
 )
@@ -261,9 +262,7 @@ func TestViewAltScreen_SubagentProgressRebuildsViewportContent(t *testing.T) {
 	m.streamRenderMinInterval = 0
 
 	args, err := json.Marshal(tools.SpawnAgentArgs{AgentName: "reviewer", Prompt: "review the code"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	m.tracker.HandleToolStart("call-1", "spawn_agent", "reviewer", args)
 
 	_ = m.View().Content
@@ -305,9 +304,7 @@ func TestUpdate_SubagentProgressBeforeToolStartIsBackfilled(t *testing.T) {
 	})
 
 	args, err := json.Marshal(tools.SpawnAgentArgs{AgentName: "reviewer", Prompt: "review the code"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, _ = m.Update(streamEventMsg{event: ui.ToolStartEvent("call-early", "spawn_agent", "reviewer", args)})
 
 	seg := ui.FindSegmentByCallID(m.tracker, "call-early")
@@ -331,13 +328,9 @@ func TestUpdate_MultipleSubagentsWithOutOfOrderProgressAllRender(t *testing.T) {
 	m.streaming = true
 
 	argsOne, err := json.Marshal(tools.SpawnAgentArgs{AgentName: "codebase", Prompt: "inspect one"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	argsTwo, err := json.Marshal(tools.SpawnAgentArgs{AgentName: "reviewer", Prompt: "inspect two"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	_, _ = m.Update(streamEventMsg{event: ui.ToolStartEvent("call-1", "spawn_agent", "codebase", argsOne)})
 	_, _ = m.Update(SubagentProgressMsg{CallID: "call-1", Event: tools.SubagentEvent{Type: tools.SubagentEventText, Text: "output from first agent"}})
@@ -466,9 +459,7 @@ func TestUpdate_StreamError_PreservesAltScreenStreamingContent(t *testing.T) {
 	if m.streaming {
 		t.Fatal("streaming should be false after stream error")
 	}
-	if m.err != nil {
-		t.Fatal("stream error should be transient footer state, not durable m.err")
-	}
+	must.NoErr(t, m.err, "stream error should be transient footer state, not durable m.err")
 	if !strings.Contains(ui.StripANSI(m.viewCache.completedStream), "partial streamed answer") {
 		t.Fatalf("completedStream should preserve partial content, got %q", m.viewCache.completedStream)
 	}
@@ -724,9 +715,7 @@ func TestActiveIsolatedSkillRun_AltScreenFollowsBottom(t *testing.T) {
 		"skill-1": {ID: "skill-1", Name: "review", Agent: "reviewer", Status: "running", StartedAt: time.Now(), TrackerCallID: callID},
 	}
 	args, err := json.Marshal(map[string]string{"agent_name": "reviewer", "prompt": "Review changes"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	m.tracker.HandleToolStart(callID, tools.SpawnAgentToolName, "reviewer", args)
 	ui.HandleSubagentProgress(m.tracker, m.subagentTracker, callID, tools.SubagentEvent{Type: tools.SubagentEventInit})
 	_ = m.View()
@@ -955,7 +944,7 @@ func TestViewAltScreen_ViewportHeightAccountsForMultilineFooter(t *testing.T) {
 	m := newTestChatModel(true)
 	m.setTextareaValue("line one\nline two\nline three\nline four")
 
-	footerHeight := lipgloss.Height(m.renderInputInline())
+	footerHeight := lipgloss.Height(m.buildFooterLayout().view)
 	if footerHeight <= 4 {
 		t.Fatalf("expected multiline footer height > 4, got %d", footerHeight)
 	}
@@ -1412,7 +1401,7 @@ func TestStreamEventDiffFlushUsesOrderedCommandComposition(t *testing.T) {
 	)
 	m.streaming = true
 
-	_, cmd := m.Update(streamEventMsg{event: ui.DiffEvent("a.txt", "old", "new", 1)})
+	_, cmd := m.Update(streamEventMsg{event: ui.DiffEventWithOperation("a.txt", "old", "new", 1, "")})
 	if cmd == nil {
 		t.Fatal("expected command from diff flush during streaming")
 	}
@@ -1766,7 +1755,7 @@ func TestRenderInputInline_ShowsPendingSteering(t *testing.T) {
 	m.pendingSteeringText = "stop doing that"
 	m.width = 80
 
-	output := m.renderInputInline()
+	output := m.buildFooterLayout().view
 	stripped := ui.StripANSI(output)
 
 	if !strings.Contains(stripped, "⏳") {
@@ -1787,7 +1776,7 @@ func TestRenderInputInline_ShowsPendingSteeringStack(t *testing.T) {
 	m.selectedSteering = 1
 	m.width = 80
 
-	output := m.renderInputInline()
+	output := m.buildFooterLayout().view
 	stripped := ui.StripANSI(output)
 
 	if !strings.Contains(stripped, "first") || !strings.Contains(stripped, "second") {
@@ -1806,7 +1795,7 @@ func TestPendingSteeringHidesUnavailableRush(t *testing.T) {
 	m.engine = engine.NewEngine(mockprovider.NewMockProvider("mock"), nil)
 	m.setPendingSteering("one", "hello")
 	m.width = 100
-	output := ui.StripANSI(m.renderInputInline())
+	output := ui.StripANSI(m.buildFooterLayout().view)
 	for _, unwanted := range []string{"Rush unavailable", "provider_resume_unverified", "Esc to steer"} {
 		if strings.Contains(output, unwanted) {
 			t.Fatalf("unavailable action shown: %q", output)
@@ -1828,7 +1817,7 @@ func TestRenderInputInline_ShowsInterruptNotice(t *testing.T) {
 	m.interruptNotice = "✕ cancelled current response — draft restored below"
 	m.width = 80
 
-	output := m.renderInputInline()
+	output := m.buildFooterLayout().view
 	stripped := ui.StripANSI(output)
 
 	if !strings.Contains(stripped, "cancelled current response") {
@@ -1841,7 +1830,7 @@ func TestRenderInputInline_ShowsQueuedReasoningEffort(t *testing.T) {
 	m.pendingStreamModelSwitch = &pendingStreamModelSwitch{provider: "openai", model: "gpt-5.4-xhigh"}
 	m.width = 80
 
-	output := m.renderInputInline()
+	output := m.buildFooterLayout().view
 	stripped := ui.StripANSI(output)
 
 	if !strings.Contains(stripped, "reasoning effort xhigh queued") {
@@ -1858,7 +1847,7 @@ func TestRenderInputInline_HidesAppliedQueuedReasoningEffort(t *testing.T) {
 	m.markPendingStreamModelSwitchApplied("gpt-5.4-xhigh")
 	m.width = 80
 
-	output := m.renderInputInline()
+	output := m.buildFooterLayout().view
 	stripped := ui.StripANSI(output)
 
 	if strings.Contains(stripped, "reasoning effort xhigh active for current run") || strings.Contains(stripped, "persists after response") {
@@ -1889,7 +1878,7 @@ func TestRenderInputInline_HidesPendingWhenEmpty(t *testing.T) {
 	m.pendingSteeringText = ""
 	m.width = 80
 
-	output := m.renderInputInline()
+	output := m.buildFooterLayout().view
 	stripped := ui.StripANSI(output)
 
 	if strings.Contains(stripped, "⏳") {
@@ -1905,7 +1894,7 @@ func TestRenderInputInline_TruncatesLongSteering(t *testing.T) {
 	m.width = 40
 	m.pendingSteeringText = strings.Repeat("x", 100)
 
-	output := m.renderInputInline()
+	output := m.buildFooterLayout().view
 	stripped := ui.StripANSI(output)
 
 	if !strings.Contains(stripped, "…") {
@@ -2011,9 +2000,7 @@ func TestRenderStreamingInline_ExpandedPendingShellTool(t *testing.T) {
 	m.tracker.SetExpanded(true)
 
 	args, err := json.Marshal(tools.ShellArgs{Command: "git status --short", Description: "Check repo status"})
-	if err != nil {
-		t.Fatalf("marshal shell args: %v", err)
-	}
+	must.NoErr(t, err, "marshal shell args")
 	m.tracker.HandleToolStart("call-1", "shell", "Check repo status", args)
 
 	plain := ui.StripANSI(m.renderStreamingInline())
@@ -2031,9 +2018,7 @@ func TestChatCtrlETogglesCompleteNestedSubagentCallsDuringStream(t *testing.T) {
 	m.streaming = true
 
 	args, err := json.Marshal(tools.SpawnAgentArgs{AgentName: "reviewer", Prompt: "review the code"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, _ = m.Update(streamEventMsg{event: ui.ToolStartEvent("spawn-1", "spawn_agent", "reviewer", args)})
 	for i := 1; i <= 7; i++ {
 		callID := "nested-" + strconv.Itoa(i)
@@ -2079,9 +2064,7 @@ func TestChatVerboseTextOnlySubagentStaysVisuallyBounded(t *testing.T) {
 	m.streaming = true
 
 	args, err := json.Marshal(tools.SpawnAgentArgs{AgentName: "reviewer"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, _ = m.Update(streamEventMsg{event: ui.ToolStartEvent("spawn-text", "spawn_agent", "reviewer", args)})
 	verbose := strings.Repeat("long subagent prose ", 2000) + "THE-END"
 	_, _ = m.Update(SubagentProgressMsg{CallID: "spawn-text", Event: tools.SubagentEvent{

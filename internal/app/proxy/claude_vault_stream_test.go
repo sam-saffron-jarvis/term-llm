@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestClaudeSharedStreamsAndRevocationCancels(t *testing.T) {
@@ -26,13 +28,9 @@ func TestClaudeSharedStreamsAndRevocationCancels(t *testing.T) {
 	scope := claudeSharedTestCallerScope(t, f.service, f.service.snap.routes[0], f.token)
 	conn, reader := f.native(t)
 	body := `{"model":"fixture"}`
-	if _, err := fmt.Fprintf(conn, "POST /v1/messages HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", claudeAPIHost, f.access, len(body), body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(fmt.Fprintf(conn, "POST /v1/messages HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", claudeAPIHost, f.access, len(body), body)))
 	response, err := http.ReadResponse(reader, &http.Request{Method: http.MethodPost})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer response.Body.Close()
 	if response.StatusCode != 200 || !strings.HasPrefix(response.Header.Get("Content-Type"), "text/event-stream") {
 		t.Fatal("shared account failed SSE admission", response.StatusCode)
@@ -45,9 +43,7 @@ func TestClaudeSharedStreamsAndRevocationCancels(t *testing.T) {
 	err = f.service.store.updateGrants(scope.caller, nil, f.service.snap, nil)
 	f.service.cancelCallerSockets(scope.caller)
 	f.service.mu.Unlock()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	select {
 	case <-vendorDone:
 	case <-time.After(5 * time.Second):

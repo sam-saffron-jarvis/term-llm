@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestParseDataURL(t *testing.T) {
@@ -34,9 +36,7 @@ func TestParseDataURL(t *testing.T) {
 
 func TestDecodeUploadedFile_AllowsWrappedBase64(t *testing.T) {
 	raw, err := DecodeFile("hello.txt", "aGVs\r\nbG8=")
-	if err != nil {
-		t.Fatalf("DecodeFile() error = %v", err)
-	}
+	must.NoErr(t, err, "DecodeFile() error")
 	if string(raw) != "hello" {
 		t.Fatalf("DecodeFile() = %q, want hello", string(raw))
 	}
@@ -60,9 +60,7 @@ func TestSaveBytesWithLimitUsesPrivateUploadsDir(t *testing.T) {
 	dataHome := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dataHome)
 	path, err := SaveBytesWithLimit("../notes.txt", []byte("hello"), 5)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if filepath.Dir(path) != filepath.Join(dataHome, "term-llm", "uploads") {
 		t.Fatalf("path = %q", path)
 	}
@@ -87,9 +85,7 @@ func TestNormalizeMediaTypeUsesTextEvidence(t *testing.T) {
 
 func TestResizeImageForLLMRefusesImagesAbove50Megapixels(t *testing.T) {
 	raw, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4//8/AwAI/AL+KDvV3wAAAABJRU5ErkJggg==")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	binary.BigEndian.PutUint32(raw[16:20], 10_000)
 	binary.BigEndian.PutUint32(raw[20:24], 5_001)
 	binary.BigEndian.PutUint32(raw[29:33], crc32.ChecksumIEEE(raw[12:29]))
@@ -117,9 +113,7 @@ func TestImageDisplayDimensionsAppliesEXIFOrientation(t *testing.T) {
 func makeOrientation6JPEG(t *testing.T, width, height int) []byte {
 	t.Helper()
 	var encoded bytes.Buffer
-	if err := jpeg.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, width, height)), &jpeg.Options{Quality: 80}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, jpeg.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, width, height)), &jpeg.Options{Quality: 80}))
 	raw := encoded.Bytes()
 	exif := []byte{'E', 'x', 'i', 'f', 0, 0, 'M', 'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0}
 	segmentLength := len(exif) + 2

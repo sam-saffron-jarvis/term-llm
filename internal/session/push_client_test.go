@@ -5,24 +5,20 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestPushSubscriptionClientKindDefaultsAndUpserts(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := openTestStore(t, path)
 	ctx := context.Background()
 	var canonicalID string
 	for _, kind := range []string{"", PushClientApp, PushClientBrowser, PushClientApp, ""} {
 		sub, err := store.UpsertPushSubscription(ctx, &PushSubscription{
 			Endpoint: "https://push.example/client", KeyP256DH: "key", KeyAuth: "auth", ClientKind: kind,
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		want := kind
 		if want == "" {
 			want = PushClientBrowser
@@ -47,14 +43,10 @@ func TestPushSubscriptionClientKindDefaultsAndUpserts(t *testing.T) {
 		t.Fatalf("legacy save = %+v, %v", legacy, err)
 	}
 	app := &PushSubscription{Endpoint: "https://push.example/app", KeyP256DH: "key", KeyAuth: "auth", ClientKind: PushClientApp}
-	if err := store.SavePushSubscription(ctx, app); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.SavePushSubscription(ctx, app))
 	// Reopening read-only must detect the new column rather than use the legacy fallback.
 	reader, err := NewSQLiteStore(Config{Enabled: true, Path: path, ReadOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer reader.Close()
 	got, err := reader.GetPushSubscription(ctx, app.ID)
 	if err != nil || got == nil || got.ClientKind != PushClientApp {
@@ -63,16 +55,10 @@ func TestPushSubscriptionClientKindDefaultsAndUpserts(t *testing.T) {
 }
 
 func TestPushSubscriptionClientKindRejectsInvalidUpserts(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := newTestStore(t)
 	ctx := context.Background()
 	existing := &PushSubscription{Endpoint: "https://push.example/existing", KeyP256DH: "key", KeyAuth: "auth", ClientKind: PushClientApp}
-	if err := store.SavePushSubscription(ctx, existing); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.SavePushSubscription(ctx, existing))
 	for _, kind := range []string{"APP", "native", " app ", " "} {
 		t.Run(kind, func(t *testing.T) {
 			for _, endpoint := range []string{existing.Endpoint, "https://push.example/new"} {

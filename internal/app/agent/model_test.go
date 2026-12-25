@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func fastCfg() *config.Config {
@@ -35,10 +36,64 @@ func TestResolveModelOverride(t *testing.T) {
 
 func TestApplyModelOverrideFast(t *testing.T) {
 	cfg := fastCfg()
-	if err := ApplyModelOverride(cfg, "fast"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ApplyModelOverride(cfg, "fast"))
 	if cfg.DefaultProvider != "small" {
 		t.Fatalf("provider = %q", cfg.DefaultProvider)
+	}
+}
+
+func TestResolveModelOverrideUsesExplicitProviderTypeFallback(t *testing.T) {
+	cfg := &config.Config{
+		DefaultProvider: "custom-llm",
+		Providers: map[string]config.ProviderConfig{
+			"custom-llm": {Type: config.ProviderTypeAnthropic},
+		},
+	}
+
+	provider, model, resolved, err := ResolveModelOverride(cfg, "fast")
+	must.NoErr(t, err, "ResolveModelOverride")
+	if !resolved {
+		t.Fatalf("resolved = false, want true")
+	}
+	if provider != "custom-llm" || model != "claude-haiku-4-5" {
+		t.Fatalf("provider/model = %q/%q, want custom-llm/claude-haiku-4-5", provider, model)
+	}
+}
+
+func TestApplyModelOverrideAcceptsProviderModelFormat(t *testing.T) {
+	cfg := &config.Config{
+		DefaultProvider: "primary",
+		Providers: map[string]config.ProviderConfig{
+			"primary": {Type: config.ProviderTypeOpenAI, Model: "primary-model"},
+			"remote":  {Type: config.ProviderTypeOpenAI},
+		},
+	}
+
+	must.NoErr(t, ApplyModelOverride(cfg, "remote:requested-model"), "ApplyModelOverride")
+	if cfg.DefaultProvider != "remote" {
+		t.Fatalf("DefaultProvider = %q, want remote", cfg.DefaultProvider)
+	}
+	if got := cfg.Providers["remote"].Model; got != "requested-model" {
+		t.Fatalf("remote model = %q, want requested-model", got)
+	}
+	if got := cfg.Providers["primary"].Model; got != "primary-model" {
+		t.Fatalf("primary model = %q, want unchanged primary-model", got)
+	}
+}
+
+func TestApplyModelOverridePreservesUnknownProviderColonModelName(t *testing.T) {
+	cfg := &config.Config{
+		DefaultProvider: "local",
+		Providers: map[string]config.ProviderConfig{
+			"local": {Type: config.ProviderTypeOllama, Model: "old-model"},
+		},
+	}
+
+	must.NoErr(t, ApplyModelOverride(cfg, "tagged-model:7b"), "ApplyModelOverride")
+	if cfg.DefaultProvider != "local" {
+		t.Fatalf("DefaultProvider = %q, want local", cfg.DefaultProvider)
+	}
+	if got := cfg.Providers["local"].Model; got != "tagged-model:7b" {
+		t.Fatalf("local model = %q, want tagged-model:7b", got)
 	}
 }

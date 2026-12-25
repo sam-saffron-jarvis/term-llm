@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func fixture(t *testing.T) (dir, home string) {
@@ -26,28 +27,20 @@ func fixture(t *testing.T) (dir, home string) {
 	t.Setenv("TERM_LLM_CREDENTIALS_DIR", "")
 	t.Setenv("PATH", filepath.Join(home, "empty-path"))
 	dir, err := config.GetConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return dir, home
 }
 
 func put(t *testing.T, path, text string, mode os.FileMode) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(text), mode); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	must.NoErr(t, os.WriteFile(path, []byte(text), mode))
 }
 
 func read(t *testing.T, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(data)
 }
 
@@ -75,13 +68,9 @@ func TestInspectMissingReadOnly(t *testing.T) {
 	bin := filepath.Join(home, ".local", "bin", "claude")
 	put(t, bin, fmt.Sprintf("#!/bin/sh\ntouch %q\n", marker), 0o700)
 	var output bytes.Buffer
-	if err := InspectJSON(t.Context(), &output); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, InspectJSON(t.Context(), &output))
 	var st inspection
-	if err := json.Unmarshal(output.Bytes(), &st); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(output.Bytes(), &st))
 	if st.ConfigState != "missing" || st.SchemaVersion != 1 || st.DefaultProvider != "" || len(st.Providers) != 4 {
 		t.Fatalf("unexpected inspection: %+v", st)
 	}
@@ -111,31 +100,21 @@ func TestInspectConfigClassification(t *testing.T) {
 			path := filepath.Join(dir, tc.filename)
 			switch tc.name {
 			case "directory":
-				if err := os.MkdirAll(path, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(path, 0o700))
 			case "symlink", "dangling":
 				other := filepath.Join(home, "elsewhere.yaml")
 				if tc.name == "symlink" {
 					put(t, other, "{}", 0o600)
 				}
-				if err := os.MkdirAll(dir, 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(other, path); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(dir, 0o700))
+				must.NoErr(t, os.Symlink(other, path))
 			default:
 				put(t, path, tc.text, 0o600)
 			}
 			var output bytes.Buffer
-			if err := InspectJSON(t.Context(), &output); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, InspectJSON(t.Context(), &output))
 			var st inspection
-			if err := json.Unmarshal(output.Bytes(), &st); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(output.Bytes(), &st))
 			if st.ConfigState != tc.want || strings.Contains(output.String(), "secret-canary") {
 				t.Fatalf("unexpected inspect result: %s", &output)
 			}
@@ -164,13 +143,9 @@ func TestOAuthStatus(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			put(t, chatgpt, fmt.Sprintf(`{"access_token":%q,"refresh_token":%q,"expires_at":%d}`, tc.token, tc.refresh, time.Now().Add(tc.expires).Unix()), 0o600)
 			var output bytes.Buffer
-			if err := InspectJSON(t.Context(), &output); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, InspectJSON(t.Context(), &output))
 			var st inspection
-			if err := json.Unmarshal(output.Bytes(), &st); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(output.Bytes(), &st))
 			if st.Providers[2].State != tc.want || !st.Providers[2].Enabled || st.Providers[3].State != "needs_sign_in" || !st.Providers[3].Enabled || strings.Contains(output.String(), "canary") {
 				t.Fatalf("unexpected oauth state: %s", &output)
 			}
@@ -180,9 +155,7 @@ func TestOAuthStatus(t *testing.T) {
 	if p := inspect(t.Context()).Providers[3]; p.State != "credentials_found" || !strings.Contains(p.Reason, "not verified") {
 		t.Fatal(p)
 	}
-	if err := os.Chmod(grok, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chmod(grok, 0o644))
 	if p := inspect(t.Context()).Providers[3]; p.State != "unavailable" {
 		t.Fatal(p)
 	}
@@ -204,9 +177,7 @@ func TestApplyCreateNoClobberAndNormalDefaults(t *testing.T) {
 		t.Fatalf("stat = %v, %v", info, err)
 	}
 	cfg, err := config.LoadWithoutCredentials()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cfg.DefaultProvider != "claude-bin" || !cfg.ProviderDeclared("claude-bin") || cfg.ProviderDeclared("grok") {
 		t.Fatalf("inconsistent loaded provider configuration")
 	}
@@ -276,9 +247,7 @@ unknown_future_field: [alpha, beta]
 		t.Fatalf("could not load expected provider settings: %v", err)
 	}
 	before, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	expectApply(t, defaultOnly, "")
 	after, err := os.Stat(path)
 	if err != nil || !os.SameFile(before, after) {
@@ -339,32 +308,22 @@ func TestCommitRejectsStaleSnapshots(t *testing.T) {
 				path = filepath.Join(dir, alternateConfig)
 			}
 			if change == "alternate" {
-				if err := os.MkdirAll(dir, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(dir, 0o700))
 			} else {
 				put(t, path, "old: true\n", 0o600)
 			}
 			root, err := openConfigDir(dir)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer root.Close()
 			snapshot, err := readSnapshot(root)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			switch change {
 			case "edit":
 				put(t, path, "new: true\n", 0o600)
 			case "symlink":
-				if err := os.Remove(path); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Remove(path))
 				canary := filepath.Join(home, "never-written.yaml")
-				if err := os.Symlink(canary, path); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Symlink(canary, path))
 				defer func() {
 					if _, err := os.Stat(canary); !errors.Is(err, os.ErrNotExist) {
 						t.Fatalf("canary was written: %v", err)
@@ -377,9 +336,7 @@ func TestCommitRejectsStaleSnapshots(t *testing.T) {
 				}
 				put(t, filepath.Join(dir, other), "new: true\n", 0o600)
 			case "dir swap":
-				if err := os.Rename(dir, dir+".moved"); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Rename(dir, dir+".moved"))
 				put(t, path, "new: true\n", 0o600)
 			}
 			if code := commitConfig(root, dir, snapshot, []byte("overwrite: no\n")); code != "config_changed" {

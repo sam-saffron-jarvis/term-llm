@@ -81,23 +81,6 @@ type MoneySummary struct {
 	Providers  []MoneyBreakdown   `json:"providers"`
 }
 
-// BuildMoneySummary summarizes all supplied frozen rows for this calendar month.
-// Caller must supply complete history (or durable rollup equivalents), not a
-// paginated or retention-truncated request list. Unknown, corrupt and overflowing
-// evidence remains unmeasured, never zero. Future rows are excluded; timezone defaults UTC.
-func BuildMoneySummary(now time.Time, settings routeconfig.MoneySettings, records []moneytimeline.MoneyRecord) (MoneySummary, error) {
-	builder, err := NewMoneySummaryBuilder(now, settings)
-	if err != nil {
-		return MoneySummary{}, err
-	}
-	for _, record := range records {
-		if err := builder.Add(record); err != nil {
-			return MoneySummary{}, err
-		}
-	}
-	return builder.Finish(), nil
-}
-
 // MoneySummaryBuilder accumulates one calendar month. The store feeds it directly
 // from SQL rows. Memory is proportional to attribution groups and price sources,
 // not monthly request count.

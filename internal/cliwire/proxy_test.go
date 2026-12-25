@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestServerCapturesDecryptedHTTPSStreams(t *testing.T) {
@@ -26,23 +28,15 @@ func TestServerCapturesDecryptedHTTPSStreams(t *testing.T) {
 
 	upstreamCA := filepath.Join(t.TempDir(), "upstream.pem")
 	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: upstream.Certificate().Raw})
-	if err := os.WriteFile(upstreamCA, certPEM, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(upstreamCA, certPEM, 0o600))
 	traceRoot := filepath.Join(t.TempDir(), "wire")
 	server, err := StartWithAdditionalCA(traceRoot, "test-bin", upstreamCA)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	proxyURL, err := url.Parse(server.ProxyURL())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	caPEM, err := os.ReadFile(server.CAPath())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM(caPEM) {
 		t.Fatal("wire CA bundle contained no certificates")
@@ -50,40 +44,30 @@ func TestServerCapturesDecryptedHTTPSStreams(t *testing.T) {
 	transport := &http.Transport{Proxy: http.ProxyURL(proxyURL), TLSClientConfig: &tls.Config{RootCAs: roots}}
 	client := &http.Client{Transport: transport}
 	resp, err := client.Post(upstream.URL+"/v1/messages", "application/json", strings.NewReader(`{"prompt":"WIRE_MARKER"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	body, err := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := string(body); got != `response:{"prompt":"WIRE_MARKER"}` {
 		t.Fatalf("response = %q", got)
 	}
 	transport.CloseIdleConnections()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := server.Stop(ctx); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, server.Stop(ctx))
 
 	matches, err := filepath.Glob(filepath.Join(server.TraceDir(), "connections", "*-request.bin"))
 	if err != nil || len(matches) != 1 {
 		t.Fatalf("request captures = %v, err = %v", matches, err)
 	}
 	request, err := os.ReadFile(matches[0])
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(request), "POST /v1/messages") || !strings.Contains(string(request), "WIRE_MARKER") {
 		t.Fatalf("request capture did not contain decrypted request: %q", request)
 	}
 	responses, _ := filepath.Glob(filepath.Join(server.TraceDir(), "connections", "*-response.bin"))
 	response, err := os.ReadFile(responses[0])
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(response), "response:") {
 		t.Fatalf("response capture did not contain decrypted response: %q", response)
 	}
@@ -96,10 +80,8 @@ func TestServerCapturesDecryptedHTTPSStreams(t *testing.T) {
 }
 
 func TestServerRequiresProxyAuthentication(t *testing.T) {
-	server, err := Start(t.TempDir(), "test-bin")
-	if err != nil {
-		t.Fatal(err)
-	}
+	server, err := StartWithAdditionalCA(t.TempDir(), "test-bin", "")
+	must.NoErr(t, err)
 	defer server.Stop(context.Background())
 	proxyURL, _ := url.Parse(server.ProxyURL())
 	proxyURL.User = nil
@@ -120,7 +102,7 @@ func TestStartRejectsSymlinkTraceRoot(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	if _, err := Start(link, "test-bin"); err == nil {
+	if _, err := StartWithAdditionalCA(link, "test-bin", ""); err == nil {
 		t.Fatal("expected symlink trace root rejection")
 	}
 }
@@ -128,9 +110,7 @@ func TestStartRejectsSymlinkTraceRoot(t *testing.T) {
 func assertPrivateMode(t *testing.T, path string, want os.FileMode) {
 	t.Helper()
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := info.Mode().Perm(); got != want {
 		t.Fatalf("%s mode = %o, want %o", path, got, want)
 	}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCodeModeGlobalBudgetRetainsUndeliveredText(t *testing.T) {
@@ -35,9 +36,7 @@ func TestCodeModeGlobalBudgetRetainsUndeliveredText(t *testing.T) {
 			want := strings.Repeat("é🐈", 5000)
 			literal, _ := json.Marshal(want)
 			result, err := e.ExecCodeMode(ctx, "text("+string(literal)+")", 10*time.Second, tc.tokens)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !result.HasMoreOutput {
 				t.Fatalf("first observation must retain the undelivered tail: %+v", result)
 			}
@@ -47,9 +46,7 @@ func TestCodeModeGlobalBudgetRetainsUndeliveredText(t *testing.T) {
 					t.Fatal("script output did not drain")
 				}
 				raw, err := json.Marshal(core.CodeModeEnvelopeFor(result, "budget-observer"))
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				parts := append([]core.ToolContentPart(nil), result.Parts...)
 				parts = append(parts, core.ToolContentPart{Type: core.ToolContentPartText, Text: "\n" + string(raw)})
 				output := e.applyToolOutputTruncation(core.ToolOutput{Content: string(raw), ContentParts: parts, PreserveJSON: true, IsError: result.IsError})
@@ -66,9 +63,7 @@ func TestCodeModeGlobalBudgetRetainsUndeliveredText(t *testing.T) {
 					break
 				}
 				result, err = e.WaitCodeMode(ctx, result.CellID, time.Second, tc.tokens)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			if got.String() != want {
 				t.Fatalf("lost/duplicated text: got %d bytes, want %d", got.Len(), len(want))

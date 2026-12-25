@@ -21,6 +21,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/llm/providers/mcpcontent"
 	"github.com/term-llm/term-llm/internal/mcphttp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestReviewProviderEnvRefusesOverridesButKeepsAmbientNetwork(t *testing.T) {
@@ -68,22 +69,14 @@ func TestReplaceHomeEnv(t *testing.T) {
 
 func TestReviewSpillBoundedReadInvalidUTF8Progress(t *testing.T) {
 	p := fixtureProvider(t)
-	if err := prepareRoot(p.root); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.newSessionDir(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, prepareRoot(p.root))
+	must.NoErr(t, p.newSessionDir())
 	id, err := p.spill(string(bytes.Repeat([]byte{0x80}, 10000)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	offset := 0
 	for offset < 10000 {
-		out, err := p.readSpill(id, offset)
-		if err != nil {
-			t.Fatal(err)
-		}
+		out, err := readSpill(p.state.SessionDir, id, offset, p.outputBudget.LoadAsInt())
+		must.NoErr(t, err)
 		if !utf8.ValidString(out) || len(out) > resultBudget {
 			t.Fatal("invalid output budget")
 		}
@@ -97,32 +90,22 @@ func TestReviewSpillBoundedReadInvalidUTF8Progress(t *testing.T) {
 	// A sparse multi-gigabyte store entry must not be read wholesale for one chunk.
 	path := filepath.Join(p.state.SessionDir, "spills", id)
 	file, err := os.OpenFile(path, os.O_RDWR, 0600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := file.Truncate(2 << 30); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, file.Truncate(2<<30))
 	file.Close()
-	out, err := p.readSpill(id, 0)
+	out, err := readSpill(p.state.SessionDir, id, 0, p.outputBudget.LoadAsInt())
 	if err != nil || len(out) > resultBudget {
 		t.Fatalf("bounded read: %v", err)
 	}
 }
 func TestReviewPromptIsSpilledOnceAcrossTextBlocks(t *testing.T) {
 	p := fixtureProvider(t)
-	if err := prepareRoot(p.root); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.newSessionDir(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, prepareRoot(p.root))
+	must.NoErr(t, p.newSessionDir())
 	req := request(strings.Repeat("a", 110000))
 	req.Messages[1].Parts = append(req.Messages[1].Parts, core.Part{Type: core.PartImage, ImageData: &core.ToolImageData{MediaType: "image/png", Base64: "AAAA"}}, core.Part{Type: core.PartText, Text: strings.Repeat("b", 110000)})
 	blocks, err := p.promptBlocks(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	size := 0
 	for _, block := range blocks {
 		size += len(block.Text)
@@ -154,9 +137,7 @@ func TestFormatResultKeepsToolPartOrder(t *testing.T) {
 		{Type: core.ToolContentPartAudioData, AudioData: &core.ToolAudioData{MediaType: "audio/wav", Base64: "ZA=="}},
 	}}
 	result, err := p.formatResult(output, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var got []string
 	for _, part := range result.Parts {
 		if part.Type == mcphttp.ContentPartImage {
@@ -176,9 +157,7 @@ func TestFormatResultKeepsToolPartOrder(t *testing.T) {
 	p.outputBudget.Store(200)
 	output.ContentParts[0].Text = strings.Repeat("x", 1000)
 	result, err = p.formatResult(output, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(result.Parts) != 3 || result.Parts[0].Text != result.Content || !strings.Contains(result.Content, "read_spill") ||
 		result.Parts[1].Type != mcphttp.ContentPartImage || result.Parts[2].Type != mcphttp.ContentPartImage {
 		t.Fatalf("spilled Parts = %+v, want budgeted text then images", result.Parts)
@@ -188,17 +167,11 @@ func TestFormatResultKeepsToolPartOrder(t *testing.T) {
 func setupBridge(t *testing.T) (*Provider, *handler) {
 	t.Helper()
 	p := fixtureProvider(t)
-	if err := prepareRoot(p.root); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.newSessionDir(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, prepareRoot(p.root))
+	must.NoErr(t, p.newSessionDir())
 	req := request("bridge")
 	req.Tools = []core.ToolSpec{{Name: "echo", Schema: map[string]any{"type": "object"}}}
-	if err := p.prepareBridge(req); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.prepareBridge(req))
 	ctx, cancel := context.WithCancel(context.Background())
 	p.active = &turn{req: req, sessionID: "bridge-session", sessionDir: p.state.SessionDir, ctx: ctx, cancelTools: cancel, send: stream.NewSender(ctx, make(chan core.Event, 16)), registered: map[string]bool{"echo": true, "read_spill": true}, permissions: map[string]string{}, seen: map[string]bool{}, running: map[string]bool{}, cancelSignal: make(chan struct{}, 1)}
 	return p, &handler{provider: p}
@@ -220,9 +193,7 @@ func callBridge(t *testing.T, p *Provider, name string, args, meta any) string {
 func bridgeRPC(t *testing.T, p *Provider, method string, params any) string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(p.state.SessionDir, "config", "mcp_config.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var config struct {
 		Servers map[string]struct {
 			URL     string            `json:"serverUrl"`
@@ -239,9 +210,7 @@ func bridgeRPC(t *testing.T, p *Provider, method string, params any) string {
 		request.Header.Set(k, v)
 	}
 	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer response.Body.Close()
 	output, _ := io.ReadAll(response.Body)
 	return string(output)
@@ -249,9 +218,7 @@ func bridgeRPC(t *testing.T, p *Provider, method string, params any) string {
 func TestReviewBridgeConversationPermissionAndReadSpillFlush(t *testing.T) {
 	p, h := setupBridge(t)
 	id, err := p.spill("full spill text")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	args := map[string]any{"id": id, "offset": 0}
 	for _, meta := range []any{map[string]any{}, map[string]any{"antigravity.google/conversation_id": "wrong"}} {
 		if out := callBridge(t, p, "read_spill", args, meta); !strings.Contains(out, "inactive conversation") {
@@ -300,22 +267,14 @@ func TestReviewBridgeConversationPermissionAndReadSpillFlush(t *testing.T) {
 }
 func TestReviewOwnerlessGCAndMissingCLIWarning(t *testing.T) {
 	p := fixtureProvider(t)
-	if err := prepareRoot(p.root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, prepareRoot(p.root))
 	dir := filepath.Join(p.root, "sessions", "old-ephemeral")
-	if err := privateDir(dir); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, privateDir(dir))
 	state := providerState{Format: "acp", SessionID: "gone-native", SessionDir: dir}
 	data, _ := json.Marshal(state)
-	if err := os.WriteFile(filepath.Join(dir, "term-llm-state.json"), data, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "term-llm-state.json"), data, 0600))
 	old := time.Now().Add(-2 * ownerlessRetention)
-	if err := os.Chtimes(dir, old, old); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chtimes(dir, old, old))
 	p.auxiliary = func(ctx context.Context, _ string, _ ...string) *exec.Cmd {
 		return exec.CommandContext(ctx, "definitely-not-an-installed-agy")
 	}

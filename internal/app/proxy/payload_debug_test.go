@@ -16,14 +16,13 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/fileprivacy"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func debugForTest(t *testing.T, perStream, total int64) *payloadDebugger {
 	t.Helper()
 	d, err := openPayloadDebugger(Options{DebugPayloadDir: filepath.Join(t.TempDir(), "payloads"), DebugPayloadMaxBytes: perStream, DebugPayloadMaxTotalBytes: total})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() {
 		if err := d.Close(); err != nil {
 			t.Error(err)
@@ -34,9 +33,7 @@ func debugForTest(t *testing.T, perStream, total int64) *payloadDebugger {
 func debugManifest(t *testing.T, c *payloadCapture) payloadManifest {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(c.dir, "manifest.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var m payloadManifest
 	if err := json.Unmarshal(data, &m); err != nil {
 		t.Fatalf("manifest: %v (%s)", err, data)
@@ -70,7 +67,7 @@ func TestPayloadDebugDisabledAndPrivateDirectory(t *testing.T) {
 	if _, err := openPayloadDebugger(Options{DebugPayloadDir: d.root}); err == nil {
 		t.Fatal("concurrent debug owner accepted")
 	}
-	if err := filepath.WalkDir(d.root, func(path string, entry os.DirEntry, err error) error {
+	must.NoErr(t, filepath.WalkDir(d.root, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -82,9 +79,7 @@ func TestPayloadDebugDisabledAndPrivateDirectory(t *testing.T) {
 			return fileprivacy.CheckDir(st)
 		}
 		return fileprivacy.CheckFile(st)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 }
 
 func TestPayloadDebugStreamsRemainByteExactAndBounded(t *testing.T) {
@@ -116,9 +111,7 @@ func TestPayloadDebugStreamsRemainByteExactAndBounded(t *testing.T) {
 	}
 	for name, want := range map[string][]byte{"request.body": requestBody, "response.body": responseBody} {
 		b, err := os.ReadFile(filepath.Join(c.dir, name))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if !bytes.Equal(b, want[:8]) {
 			t.Fatalf("capture prefix changed: %q", b)
 		}
@@ -132,9 +125,7 @@ func TestPayloadDebugStreamsRemainByteExactAndBounded(t *testing.T) {
 			return err
 		}
 		b, e := os.ReadFile(path)
-		if e != nil {
-			t.Fatal(e)
-		}
+		must.NoErr(t, e)
 		if bytes.Contains(b, []byte("DO-NOT-CAPTURE")) {
 			t.Fatal("captured a query/header")
 		}
@@ -171,9 +162,7 @@ func TestPayloadDebugReadAndCaptureErrorsDoNotChangeTransport(t *testing.T) {
 		t.Fatalf("read error changed: %v", err)
 	}
 	c.observe("request.body", []byte("first"), false, false, false)
-	if err := c.manifest.Streams["request.body"].file.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, c.manifest.Streams["request.body"].file.Close())
 	c.observe("request.body", []byte("next"), false, false, false)
 	c.finish(rec)
 	m := debugManifest(t, c)
@@ -206,9 +195,7 @@ func TestPayloadDebugWebsocketAndConcurrentShutdown(t *testing.T) {
 		t.Fatal("frames changed", err)
 	}
 	clientFrames := []byte{0x81, 0x82, 1, 2, 3, 4, 5, 6}
-	if _, err := duplex.Write(clientFrames); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(duplex.Write(clientFrames)))
 	if !bytes.Equal(raw.Buffer.Bytes(), clientFrames) {
 		t.Fatal("client frames changed")
 	}
@@ -255,13 +242,9 @@ func TestPayloadDebugServiceCapturesJSONAndReportedModel(t *testing.T) {
 	}
 	id := out.Header().Get("X-Term-LLM-Proxy-Request-ID")
 	data, err := os.ReadFile(filepath.Join(s.payloadDebug.root, id, "manifest.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var m payloadManifest
-	if err := json.Unmarshal(data, &m); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(data, &m))
 	if m.Model != "reported-model" || m.Usage == nil || m.Usage.Usage.Input != 11 || m.Usage.Usage.CacheWrite != 2 {
 		t.Fatalf("missing model/usage: %s", data)
 	}
@@ -295,9 +278,7 @@ func TestPayloadDebugDoesNotBufferSSEUntilCompletion(t *testing.T) {
 	req, _ := http.NewRequest("GET", srv.URL+"/r/stream", nil)
 	req.Header.Set("X-Local", "Local "+token)
 	response, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer response.Body.Close()
 	chunk := make([]byte, len(first))
 	if _, err := io.ReadFull(response.Body, chunk); err != nil || string(chunk) != first {
@@ -309,18 +290,14 @@ func TestPayloadDebugDoesNotBufferSSEUntilCompletion(t *testing.T) {
 		t.Fatal("first chunk not captured while stream is open", err)
 	}
 	unblock.Do(func() { close(release) })
-	if _, err := io.ReadAll(response.Body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(io.ReadAll(response.Body)))
 	<-done
 }
 
 func TestPayloadDebugOpenFailureReleasesArchiveAndStore(t *testing.T) {
 	root := t.TempDir()
 	admin := filepath.Join(root, "admin")
-	if err := os.WriteFile(admin, []byte(strings.Repeat("a", 64)), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(admin, []byte(strings.Repeat("a", 64)), 0600))
 	opts := Options{Auth: "token", StateDir: filepath.Join(root, "state"), AdminTokenFile: admin, DebugPayloadDir: filepath.Join(root, "captures"), ConfigFile: filepath.Join(root, "missing.yaml")}
 	if s, err := Open(opts); err == nil {
 		s.Close()
@@ -328,33 +305,21 @@ func TestPayloadDebugOpenFailureReleasesArchiveAndStore(t *testing.T) {
 	}
 	opts.ConfigFile = ""
 	s, err := Open(opts)
-	if err != nil {
-		t.Fatalf("failed startup retained resources: %v", err)
-	}
+	must.NoErr(t, err, "failed startup retained resources")
 	if s.payloadDebug == nil {
 		t.Fatal("capture not enabled through options")
 	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 	d, err := openPayloadDebugger(opts)
-	if err != nil {
-		t.Fatalf("service shutdown retained archive lock: %v", err)
-	}
-	if err := d.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err, "service shutdown retained archive lock")
+	must.NoErr(t, d.Close())
 }
 
 func TestPayloadDebugRejectsPublicArchiveWithoutChangingPermissions(t *testing.T) {
 	root := t.TempDir()
-	if err := os.Chmod(root, 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chmod(root, 0755))
 	info, err := os.Stat(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if fileprivacy.CheckDir(info) == nil {
 		t.Skip("platform does not use Unix directory permission bits")
 	}
@@ -362,9 +327,7 @@ func TestPayloadDebugRejectsPublicArchiveWithoutChangingPermissions(t *testing.T
 		t.Fatal("accepted public archive")
 	}
 	after, err := os.Stat(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if after.Mode().Perm() != info.Mode().Perm() {
 		t.Fatal("silently changed existing directory permissions")
 	}

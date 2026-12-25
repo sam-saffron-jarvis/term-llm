@@ -15,6 +15,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/requestmeta"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestRequestInsightsForwardPersistExport(t *testing.T) {
@@ -45,8 +47,7 @@ func TestRequestInsightsForwardPersistExport(t *testing.T) {
 			req.Trailer = http.Header{"X-Safe-Trailer": nil}
 			req.ContentLength = -1
 			req.Body = &lateTrailerBody{Reader: strings.NewReader(input), trailer: req.Trailer}
-			w := httptest.NewRecorder()
-			s.ServeHTTP(w, req)
+			w := webtest.Serve(s.ServeHTTP, req)
 			if w.Code != 200 || w.Body.String() != output {
 				t.Fatalf("response changed %d %s", w.Code, w.Body.String())
 			}
@@ -115,8 +116,7 @@ func TestRequestObservationSentinelAndUnreadCustody(t *testing.T) {
 	r.Usage = "auto"
 	configure(t, s, Config{Routes: []Route{r}}, map[string]material{"key": {Value: "test-key"}})
 	ar := s.snap.routes[0]
-	req := httptest.NewRequest("POST", "/test/responses", strings.NewReader(`{"model":"test"}`))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON("POST", "/test/responses", `{"model":"test"}`)
 	observer := observeRequestBody(req.Body, req, ar, "responses")
 	if observer == nil || observer.Finalize().State != "not_observed" {
 		t.Fatal("unread request claimed observed")
@@ -202,16 +202,12 @@ func TestRequestInsightsEarlyResponseWithLateRead(t *testing.T) {
 
 func TestReviewRequestInsightsBedrockARNFixture(t *testing.T) {
 	raw, err := os.ReadFile("../../llm/testdata/anthropic_golden/bedrock_arn_model/turn1.bedrock.request.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var fixture struct {
 		RawPath string          `json:"raw_path"`
 		Body    json.RawMessage `json:"body"`
 	}
-	if err := json.Unmarshal(raw, &fixture); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &fixture))
 	for _, anthropic := range []bool{true, false} {
 		t.Run(fmt.Sprint(anthropic), func(t *testing.T) {
 			body := string(fixture.Body)
@@ -232,11 +228,9 @@ func TestReviewRequestInsightsBedrockARNFixture(t *testing.T) {
 			route := route("test", "/test/", up.URL, "X-Caller-Key", "key")
 			route.Usage = "auto"
 			configure(t, s, Config{Routes: []Route{route}}, map[string]material{"key": {Value: "fixture-key"}})
-			req := httptest.NewRequest("POST", "/test"+fixture.RawPath, strings.NewReader(body))
-			req.Header.Set("Content-Type", "application/json")
+			req := webtest.JSON("POST", "/test"+fixture.RawPath, body)
 			req.Header.Set("X-Caller-Key", "Local "+caller(t, s, route.Name))
-			w := httptest.NewRecorder()
-			s.ServeHTTP(w, req)
+			w := webtest.Serve(s.ServeHTTP, req)
 			records, _, err := s.store.records(nil, 10)
 			if err != nil || len(records) != 1 || w.Code != 200 || w.Body.String() != string(wire) {
 				t.Fatal(records, err, w.Code)

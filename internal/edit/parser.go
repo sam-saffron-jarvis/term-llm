@@ -1,7 +1,6 @@
 package edit
 
 import (
-	"fmt"
 	"strings"
 )
 
@@ -36,25 +35,6 @@ const (
 	StateInDiff                       // Accumulating unified diff content
 	StateInAbout                      // Inside [ABOUT] block
 )
-
-func (s ParserState) String() string {
-	switch s {
-	case StateIdle:
-		return "idle"
-	case StateInFile:
-		return "in-file"
-	case StateInSearch:
-		return "in-search"
-	case StateInReplace:
-		return "in-replace"
-	case StateInDiff:
-		return "in-diff"
-	case StateInAbout:
-		return "in-about"
-	default:
-		return "unknown"
-	}
-}
 
 // SearchReplaceEdit represents a single search/replace edit.
 type SearchReplaceEdit struct {
@@ -172,16 +152,6 @@ func (p *StreamParser) Finish() error {
 	}
 
 	return nil
-}
-
-// State returns the current parser state.
-func (p *StreamParser) State() ParserState {
-	return p.state
-}
-
-// CurrentFile returns the path of the file currently being parsed.
-func (p *StreamParser) CurrentFile() string {
-	return p.currentFile
 }
 
 // IsHalted returns true if parsing was halted due to an error.
@@ -514,58 +484,4 @@ func (p *StreamParser) processInAbout(line, trimmed string) error {
 	}
 
 	return nil
-}
-
-// halt stops parsing with the given error.
-func (p *StreamParser) halt(err error) {
-	p.halted = true
-	p.haltError = err
-}
-
-// Reset resets the parser to initial state.
-func (p *StreamParser) Reset() {
-	p.state = StateIdle
-	p.buffer.Reset()
-	p.lineBuffer = nil
-	p.currentFile = ""
-	p.currentFormat = FormatUnknown
-	p.currentSearch.Reset()
-	p.currentReplace.Reset()
-	p.currentDiff = nil
-	p.fileEdits = nil
-	p.aboutContent.Reset()
-	p.halted = false
-	p.haltError = nil
-}
-
-// PartialSearch returns the search content accumulated so far (for error reporting).
-func (p *StreamParser) PartialSearch() string {
-	return p.currentSearch.String()
-}
-
-// PartialReplace returns the replace content accumulated so far.
-func (p *StreamParser) PartialReplace() string {
-	return p.currentReplace.String()
-}
-
-// PartialDiff returns the diff lines accumulated so far.
-func (p *StreamParser) PartialDiff() []string {
-	return p.currentDiff
-}
-
-// ParseError represents an error during parsing with context.
-type ParseError struct {
-	FilePath    string
-	Format      Format
-	Search      string // For search/replace format
-	DiffContext string // For unified diff format
-	Reason      string
-}
-
-func (e *ParseError) Error() string {
-	if e.Format == FormatSearchReplace {
-		return fmt.Sprintf("edit failed for %s: %s\nsearch: %s",
-			e.FilePath, e.Reason, truncateForError(e.Search, 100))
-	}
-	return fmt.Sprintf("edit failed for %s: %s", e.FilePath, e.Reason)
 }

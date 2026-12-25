@@ -10,6 +10,8 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func allowedDiscoveryServer(t *testing.T) *serveServer {
@@ -36,11 +38,8 @@ func allowedDiscoveryServer(t *testing.T) *serveServer {
 
 func TestHandleModelsFiltersProviderAllowedModels(t *testing.T) {
 	srv := allowedDiscoveryServer(t)
-	rr := httptest.NewRecorder()
-	srv.handleModels(rr, httptest.NewRequest(http.MethodGet, "/v1/models?provider=corp", nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body: %s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleModels, httptest.NewRequest(http.MethodGet, "/v1/models?provider=corp", nil))
+	webtest.Status(t, rr, http.StatusOK)
 	var result struct {
 		Data []struct {
 			ID                   string   `json:"id"`
@@ -48,9 +47,7 @@ func TestHandleModelsFiltersProviderAllowedModels(t *testing.T) {
 			DefaultReasoningMode string   `json:"default_reasoning_effort"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil {
-		t.Fatalf("json decode: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &result), "json decode")
 	if len(result.Data) != 1 || result.Data[0].ID != "upstream/model-high" {
 		t.Fatalf("models = %#v, want the pinned allowed effort only", result.Data)
 	}
@@ -71,19 +68,14 @@ func TestHandleModelsListsAllowedModelsWhenConfiguredDefaultIsBlocked(t *testing
 			Model: "blocked", Models: []string{"blocked"}, AllowedModels: []string{"allowed"},
 		}},
 	}}
-	rr := httptest.NewRecorder()
-	srv.handleModels(rr, httptest.NewRequest(http.MethodGet, "/v1/models?provider=debug", nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body: %s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleModels, httptest.NewRequest(http.MethodGet, "/v1/models?provider=debug", nil))
+	webtest.Status(t, rr, http.StatusOK)
 	var result struct {
 		Data []struct {
 			ID string `json:"id"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil {
-		t.Fatalf("json decode: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &result), "json decode")
 	if len(result.Data) != 1 || result.Data[0].ID != "allowed" {
 		t.Fatalf("models = %#v, want the allowed model despite a blocked default", result.Data)
 	}
@@ -91,11 +83,8 @@ func TestHandleModelsListsAllowedModelsWhenConfiguredDefaultIsBlocked(t *testing
 
 func TestHandleProvidersFiltersProviderAllowedModels(t *testing.T) {
 	srv := allowedDiscoveryServer(t)
-	rr := httptest.NewRecorder()
-	srv.handleProviders(rr, httptest.NewRequest(http.MethodGet, "/v1/providers", nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body: %s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleProviders, httptest.NewRequest(http.MethodGet, "/v1/providers", nil))
+	webtest.Status(t, rr, http.StatusOK)
 	var result struct {
 		Data []struct {
 			Name         string   `json:"name"`
@@ -103,9 +92,7 @@ func TestHandleProvidersFiltersProviderAllowedModels(t *testing.T) {
 			DefaultModel string   `json:"default_model"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil {
-		t.Fatalf("json decode: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &result), "json decode")
 	for _, provider := range result.Data {
 		if provider.Name != "corp" {
 			continue
@@ -124,11 +111,8 @@ func TestHandleProvidersFiltersProviderAllowedModels(t *testing.T) {
 func TestHandleModelsDoesNotRestoreFilteredDefaultEffort(t *testing.T) {
 	srv := allowedDiscoveryServer(t)
 	srv.setCachedModelsForProvider("corp", []core.ModelInfo{{ID: "upstream/model-high", ReasoningEfforts: []string{"low"}, DefaultReasoningEffort: "low"}})
-	rr := httptest.NewRecorder()
-	srv.handleModels(rr, httptest.NewRequest(http.MethodGet, "/v1/models?provider=corp", nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleModels, httptest.NewRequest(http.MethodGet, "/v1/models?provider=corp", nil))
+	webtest.Status(t, rr, http.StatusOK)
 	var result struct {
 		Data []struct {
 			ID      string   `json:"id"`
@@ -136,9 +120,7 @@ func TestHandleModelsDoesNotRestoreFilteredDefaultEffort(t *testing.T) {
 			Default string   `json:"default_reasoning_effort"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &result))
 	if len(result.Data) != 1 || result.Data[0].Default != "" {
 		t.Fatalf("blocked default reasoning effort survived filtering: %+v", result.Data)
 	}

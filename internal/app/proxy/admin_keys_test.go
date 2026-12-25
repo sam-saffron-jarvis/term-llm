@@ -10,6 +10,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 type issuedAdminKey struct {
@@ -19,13 +22,9 @@ type issuedAdminKey struct {
 
 func proxyResponse[T any](t *testing.T, w *httptest.ResponseRecorder, status int) T {
 	t.Helper()
-	if w.Code != status {
-		t.Fatalf("got %d, want %d: %s", w.Code, status, w.Body)
-	}
+	webtest.Status(t, w, status)
 	var out T
-	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
-		t.Fatalf("invalid JSON: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &out), "invalid JSON")
 	return out
 }
 
@@ -97,9 +96,7 @@ func TestBrowserAdminKeyCascadeIsSelectiveAndAtomic(t *testing.T) {
 	old := createMachineClient(t, s, key.Token, "Already revoked", nil, "").Client
 	keep := createMachineClient(t, s, other.Token, "Unrelated", nil, "").Client
 	manual, _, err := s.store.createCaller("Browser", nil, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	proxyResponse[map[string]bool](t, manageRequest(s, "DELETE", "clients/"+old.ID, key.Token, nil), 200)
 	for _, c := range []Caller{a, b, keep, manual} {
 		seedManageEnrollment(t, s, c.ID, "fixture")

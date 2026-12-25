@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 var emptySessionDBFixture struct {
@@ -37,11 +39,7 @@ func seedSessionTestDB(t *testing.T, path string) string {
 		}
 		emptySessionDBFixture.data, emptySessionDBFixture.err = os.ReadFile(source)
 	})
-	if emptySessionDBFixture.err != nil {
-		t.Fatalf("create empty session fixture: %v", emptySessionDBFixture.err)
-	}
-	if err := os.WriteFile(path, emptySessionDBFixture.data, 0o600); err != nil {
-		t.Fatalf("seed session database: %v", err)
-	}
+	must.NoErr(t, emptySessionDBFixture.err, "create empty session fixture")
+	must.NoErr(t, os.WriteFile(path, emptySessionDBFixture.data, 0o600), "seed session database")
 	return path
 }

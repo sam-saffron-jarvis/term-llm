@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type testSSEEvent struct {
@@ -127,9 +128,7 @@ func TestSSEDecoderNext(t *testing.T) {
 				}
 				return
 			}
-			if gotErr != nil {
-				t.Fatalf("unexpected error: %v", gotErr)
-			}
+			must.NoErr(t, gotErr)
 		})
 	}
 }

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCountAllRunChangesMetadataOnly(t *testing.T) {
@@ -30,23 +32,17 @@ func TestCountAllRunChangesMetadataOnly(t *testing.T) {
 		{SessionID: "session", RunID: "orphan-run", Path: "/work/orphan", BeforeMissing: true, After: []byte("orphan\n")},
 		{SessionID: "other", RunID: "run-1", Path: "/work/other", BeforeMissing: true, After: []byte("other\n")},
 	} {
-		if _, err := recordTestChange(ctx, store, rec); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(recordTestChange(ctx, store, rec)))
 	}
-	if _, err := store.db.Exec(`UPDATE file_changes SET provenance='legacy_unverified' WHERE path='/work/unverified';
-		DELETE FROM filetrack_runs WHERE run_id='orphan-run'`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.Exec(`UPDATE file_changes SET provenance='legacy_unverified' WHERE path='/work/unverified';
+		DELETE FROM filetrack_runs WHERE run_id='orphan-run'`)))
 	changes, err := store.ListRecentRunChanges(ctx, "session", -1)
 	if err != nil || len(changes) != 5 {
 		t.Fatalf("all-run changes = %#v, %v, want 5", changes, err)
 	}
 	// Even an absent blobs table cannot affect the startup count. It counts
 	// attributed paths regardless of content retention, not renderable blobs.
-	if _, err := store.db.Exec(`DROP TABLE blobs`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.Exec(`DROP TABLE blobs`)))
 	if got, err := store.CountAllRunChanges(ctx, "session"); err != nil || got != len(changes) {
 		t.Fatalf("metadata-only count = %d, %v, want %d", got, err, len(changes))
 	}
@@ -61,19 +57,15 @@ func TestCountAllRunChangesMetadataOnly(t *testing.T) {
 func TestAllRunChangesAvoidRunIDPlaceholders(t *testing.T) {
 	store := openTestStore(t, Options{})
 	ctx := context.Background()
-	if _, err := recordTestChange(ctx, store, ChangeRecord{
+	must.NoErr(t, must.ErrOf(recordTestChange(ctx, store, ChangeRecord{
 		SessionID: "session", RunID: "run-1", Path: "/work/file", BeforeMissing: true, After: []byte("file\n"),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})))
 	// More than SQLite's default 32766 variable limit. Large run histories
 	// must not generate a placeholder per run for an all-turn refresh.
-	if _, err := store.db.Exec(`WITH RECURSIVE runs(n) AS (
+	must.NoErr(t, must.ErrOf(store.db.Exec(`WITH RECURSIVE runs(n) AS (
 		VALUES(2) UNION ALL SELECT n+1 FROM runs WHERE n<33000
 	) INSERT INTO filetrack_runs(session_id, run_id, ordinal, started_at)
-		SELECT 'session', 'run-' || n, n, CURRENT_TIMESTAMP FROM runs`); err != nil {
-		t.Fatal(err)
-	}
+		SELECT 'session', 'run-' || n, n, CURRENT_TIMESTAMP FROM runs`)))
 	changes, err := store.ListRecentRunChanges(ctx, "session", -1)
 	if err != nil || len(changes) != 1 || changes[0].Adds != 1 || changes[0].SnapshotSeq != 1 {
 		t.Fatalf("all-run changes = %#v, %v", changes, err)

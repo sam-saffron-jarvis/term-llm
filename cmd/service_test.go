@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestServiceLaunchParsing(t *testing.T) {
@@ -45,9 +47,7 @@ func TestServiceLaunchParsing(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if s.Auth != tc.auth || s.URL != tc.url {
 				t.Fatalf("got %+v", s)
 			}
@@ -76,9 +76,7 @@ func TestServiceIndependentControlFlags(t *testing.T) {
 		{"install", "register-only"}, {"status", "json"}, {"start", "no-enable"}, {"restart", "no-enable"}, {"stop", "keep-enabled"},
 	} {
 		child, _, err := serviceCmd.Find([]string{tc.command})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		flag := child.Flags().Lookup(tc.flag)
 		if flag == nil || flag.DefValue != "false" {
 			t.Fatalf("%s missing default-false --%s", tc.command, tc.flag)

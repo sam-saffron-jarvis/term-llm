@@ -8,6 +8,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestIsImagePasteAttempt(t *testing.T) {
@@ -41,9 +42,7 @@ func TestHandleKeyMsg_PastedImageAttachesToComposer(t *testing.T) {
 	orig := readClipboardImage
 	readClipboardImage = func() ([]byte, error) {
 		data, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7ZQz8AAAAASUVORK5CYII=")
-		if err != nil {
-			t.Fatalf("failed to decode png fixture: %v", err)
-		}
+		must.NoErr(t, err, "failed to decode png fixture")
 		return data, nil
 	}
 	defer func() { readClipboardImage = orig }()
@@ -65,9 +64,7 @@ func TestHandlePasteMsg_EmptyPasteAttachesImageFromClipboard(t *testing.T) {
 	orig := readClipboardImage
 	readClipboardImage = func() ([]byte, error) {
 		data, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7ZQz8AAAAASUVORK5CYII=")
-		if err != nil {
-			t.Fatalf("failed to decode png fixture: %v", err)
-		}
+		must.NoErr(t, err, "failed to decode png fixture")
 		return data, nil
 	}
 	defer func() { readClipboardImage = orig }()

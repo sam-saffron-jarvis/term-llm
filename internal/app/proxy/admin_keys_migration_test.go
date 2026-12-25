@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Older fixtures reconstructed from the fresh schema also need the v8 secret
@@ -35,22 +36,16 @@ CREATE INDEX requests_route ON requests(route,seq);
 
 func TestAdminKeySchemaV6Migration(t *testing.T) {
 	ctx := context.Background()
-	if err := sqliteutil.ValidateMigrations(migrations, 2, schemaVersion, true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, sqliteutil.ValidateMigrations(migrations, 2, schemaVersion, true))
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db.SetMaxOpenConns(1)
 	st := &store{db: db}
 	t.Cleanup(func() { _ = st.close() })
 	execProxySQL(t, st, proxySchemaV5)
 	execProxySQL(t, st, "INSERT INTO callers(id,name,hash,created) VALUES('legacy','Legacy',?,1); INSERT INTO grants VALUES('legacy','route','exact');", hashToken("sk-tlp-synthetic-legacy"))
 	before, err := sqliteutil.SchemaSignature(ctx, db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	failure := errors.New("synthetic version 6 callback failure")
 	err = sqliteutil.WithImmediateMigrationTx(ctx, db, func(tx sqliteutil.Executor) error {
 		if err := migrations[4].Up(tx); err != nil {
@@ -68,15 +63,11 @@ func TestAdminKeySchemaV6Migration(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(after, before) || proxyCount(t, st, "PRAGMA user_version") != 5 {
 		t.Fatalf("migration rollback changed v5: %v", err)
 	}
-	if err := st.initialize(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, st.initialize())
 	if proxyCount(t, st, "PRAGMA user_version") != schemaVersion {
 		t.Fatal("migration retry did not publish marker")
 	}
-	if err := st.prepareStatements(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, st.prepareStatements())
 	original, err := st.authorize("sk-tlp-synthetic-legacy", activeRoute{Route: Route{Name: "route"}, authority: "exact"})
 	if err != nil || original.ID != "legacy" {
 		t.Fatalf("legacy token lost: %v", err)
@@ -90,9 +81,7 @@ func TestAdminKeySchemaV6Migration(t *testing.T) {
 	}
 	fresh := testService(t)
 	want, err := sqliteutil.SchemaSignature(ctx, fresh.store.db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got, err := sqliteutil.SchemaSignature(ctx, db)
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("fresh and migrated schema differ: %v\ngot %v\nwant %v", err, got, want)
@@ -101,16 +90,12 @@ func TestAdminKeySchemaV6Migration(t *testing.T) {
 
 func execProxySQL(t *testing.T, st *store, query string, args ...any) {
 	t.Helper()
-	if _, err := st.db.Exec(query, args...); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(st.db.Exec(query, args...)))
 }
 
 func proxyCount(t *testing.T, st *store, query string, args ...any) int {
 	t.Helper()
 	var n int
-	if err := st.db.QueryRow(query, args...).Scan(&n); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, st.db.QueryRow(query, args...).Scan(&n))
 	return n
 }

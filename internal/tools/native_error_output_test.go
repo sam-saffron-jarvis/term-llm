@@ -11,6 +11,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNativeToolInvalidArgsAreErrors(t *testing.T) {
@@ -34,13 +35,9 @@ func TestNativeToolInvalidArgsAreErrors(t *testing.T) {
 func TestNativeToolFailuresAreErrors(t *testing.T) {
 	dir := t.TempDir()
 	textPath := filepath.Join(dir, "sample.txt")
-	if err := os.WriteFile(textPath, []byte("original text\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(textPath, []byte("original text\n"), 0600))
 	binaryPath := filepath.Join(dir, "binary.bin")
-	if err := os.WriteFile(binaryPath, []byte{0, 1, 2}, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(binaryPath, []byte{0, 1, 2}, 0600))
 	imagePath := filepath.Join(dir, "sample.png")
 	writeTestPNG(t, imagePath)
 	missing := filepath.Join(dir, "missing.png")
@@ -80,9 +77,7 @@ func TestNativeToolFailuresAreErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			raw, err := json.Marshal(tt.args)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			out, err := tt.tool.Execute(context.Background(), raw)
 			if err != nil || !out.IsError || !strings.Contains(out.Content, tt.want) {
 				t.Fatalf("Execute() = %+v, %v; want IsError and %q", out, err, tt.want)
@@ -95,9 +90,7 @@ func TestNativeToolWarningsPreserveStatus(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sample.txt")
 	const content = "Error [EXECUTION_FAILED]: this is file content, not a tool failure"
-	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(content), 0600))
 	tests := []struct {
 		tool core.Tool
 		args map[string]any
@@ -129,9 +122,7 @@ func TestNativeToolWarningsPreserveStatus(t *testing.T) {
 func TestGrepHelperFailuresAreErrors(t *testing.T) {
 	requireGoFallback(t)
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "sample.txt"), []byte("needle\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "sample.txt"), []byte("needle\n"), 0600))
 	for _, intent := range []string{"", "find relevant matches"} {
 		t.Run("intent="+intent, func(t *testing.T) {
 			tool, _ := newIntentTool(t, newScoringFake(), nil)

@@ -17,6 +17,7 @@ import (
 
 	runapproval "github.com/term-llm/term-llm/internal/app/runtime/approval"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -32,10 +33,8 @@ func TestRunServeWithProductionBootSmoke(t *testing.T) {
 	t.Setenv("TERM_LLM_SERVE_TOKEN", "")
 	t.Setenv("TERM_LLM_SERVE_PUBLIC_URL", "")
 	configDir := filepath.Join(root, "config", "term-llm")
-	if err := os.MkdirAll(configDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(`default_provider: debug
+	must.NoErr(t, os.MkdirAll(configDir, 0o700))
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(`default_provider: debug
 providers:
   debug:
     model: debug
@@ -49,9 +48,7 @@ serve:
   web_push:
     vapid_public_key: fixture-public
     vapid_private_key: fixture-private
-`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+`), 0o600))
 	options := func(t *testing.T, listener net.Listener) (Options, serveDeps) {
 		t.Helper()
 		port := listener.Addr().(*net.TCPAddr).Port
@@ -71,9 +68,7 @@ serve:
 		return opts, deps
 	}
 	failureListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = failureListener.Close() })
 	failureOptions, failureDeps := options(t, failureListener)
 	failureOptions.ToolMap = []string{"malformed"}
@@ -92,9 +87,7 @@ serve:
 	boot := func(t *testing.T, platforms ...string) *runningServe {
 		t.Helper()
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		opts, deps := options(t, listener)
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
@@ -149,9 +142,7 @@ serve:
 	do := func(t *testing.T, server *runningServe, method, path, body string, authorize bool) *http.Response {
 		t.Helper()
 		req, err := http.NewRequest(method, server.baseURL+path, strings.NewReader(body))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if authorize {
 			req.Header.Set("Authorization", "Bearer t")
 		}
@@ -175,9 +166,7 @@ serve:
 		t.Helper()
 		defer response.Body.Close()
 		var result listResponse
-		if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.NewDecoder(response.Body).Decode(&result))
 		if response.StatusCode != http.StatusOK || result.Object != "list" {
 			t.Fatalf("list response = status %d body %#v", response.StatusCode, result)
 		}

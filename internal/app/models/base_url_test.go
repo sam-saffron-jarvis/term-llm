@@ -13,6 +13,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNativeModelListerBaseURL(t *testing.T) {
@@ -36,12 +37,8 @@ func TestNativeModelListerBaseURL(t *testing.T) {
 			defer server.Close()
 			cfg := config.ProviderConfig{Type: kind, BaseURL: server.URL + "/proxy/v1//", ResolvedAPIKey: "test", Headers: map[string]string{"X-Tenant": "test-tenant"}}
 			lister, err := newModelLister(string(kind), kind, cfg, true)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := lister.ListModels(context.Background()); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
+			must.NoErr(t, must.ErrOf(lister.ListModels(context.Background())))
 			if requests == 0 {
 				t.Fatal("no request reached configured endpoint")
 			}
@@ -65,9 +62,7 @@ func TestCompatibleModelCommandSharesScopedCatalog(t *testing.T) {
 				Headers: map[string]string{"X-Tenant": "test-tenant", "Authorization": "ignored"},
 			}}}
 			options := Options{Provider: "work", LoadConfig: func() (*config.Config, error) { return cfg, nil }}
-			if err := options.Run(nil, nil); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, options.Run(nil, nil))
 			if got := llm.GetProviderCompletions("work:", false, cfg); !slices.Equal(got, []string{"work:private-model"}) {
 				t.Fatalf("completion did not reuse explicit catalog: %v", got)
 			}

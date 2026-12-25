@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestParseProviderModel(t *testing.T) {
@@ -106,9 +107,7 @@ func TestParseProviderModel(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			must.NoErr(t, err)
 			if provider != tc.wantProvider {
 				t.Fatalf("provider=%q, want %q", provider, tc.wantProvider)
 			}

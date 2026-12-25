@@ -6,22 +6,19 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRootReadGrant(t *testing.T) {
 	p := NewToolPermissions()
-	if err := p.AddReadDir(string(filepath.Separator)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.AddReadDir(string(filepath.Separator)))
 	target := filepath.Join(string(filepath.Separator), "etc", "hosts")
 	if !p.isPathInDirs(target, p.ReadDirs) {
 		t.Fatalf("root did not contain %s", target)
 	}
 	base := t.TempDir()
 	sibling := base + "-other"
-	if err := p.AddReadDir(base); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.AddReadDir(base))
 	if p.isPathInDirs(sibling, []string{base}) {
 		t.Fatal("sibling escaped normal root")
 	}
@@ -35,12 +32,8 @@ func TestWorkspaceNoneRebind(t *testing.T) {
 	cfg.ShellWorkingDir = first
 	cfg.Workspace = "none"
 	r, err := NewLocalToolRegistry(&cfg, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := r.SetBaseDirWithContext(context.Background(), second); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, r.SetBaseDirWithContext(context.Background(), second))
 	if got := r.BaseDir(); got != second {
 		t.Fatalf("base=%q", got)
 	}
@@ -51,19 +44,13 @@ func TestWorkspaceNoneRebind(t *testing.T) {
 func TestWorkspaceNoneChild(t *testing.T) {
 	root := NewApprovalManager(NewToolPermissions())
 	workspace := t.TempDir()
-	if err := root.SetPrimaryWorkspace(workspace); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, root.SetPrimaryWorkspace(workspace))
 	child := NewApprovalManager(NewToolPermissions())
 	child.WorkspacePolicy = "none"
-	if err := child.SetParent(root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, child.SetParent(root))
 	called := false
 	root.WorkspacePromptFunc = func(string) (WorkspaceApprovalResult, error) { called = true; return WorkspaceApprovalResult{}, nil }
-	if err := child.EnsurePrimaryWorkspaceAccess(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, child.EnsurePrimaryWorkspaceAccess(context.Background()))
 	if called {
 		t.Fatal("inherited workspace prompted")
 	}

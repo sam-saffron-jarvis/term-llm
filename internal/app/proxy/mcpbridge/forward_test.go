@@ -16,6 +16,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func testBinding(server, caller string) Binding {
@@ -107,9 +110,7 @@ func TestForwardMethodCheckAndAllowHeader(t *testing.T) {
 			req := httptest.NewRequest(method, "/mcp/srv1/", nil)
 			f.Serve(rr, req, b, h)
 
-			if rr.Code != http.StatusMethodNotAllowed {
-				t.Fatalf("status = %d, want 405", rr.Code)
-			}
+			webtest.Status(t, rr, http.StatusMethodNotAllowed)
 			if got := rr.Header().Get("Allow"); got != "POST, DELETE" {
 				t.Fatalf("Allow = %q, want %q", got, "POST, DELETE")
 			}
@@ -139,9 +140,7 @@ func TestForwardExactResourcePathAndDynamicTransportSwap(t *testing.T) {
 	// Supply a client with a CookieJar and no Transport yet, then swap Transport
 	// after NewForwarder and before first use (mirrors test transport setup).
 	jar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	client := &http.Client{Jar: jar}
 	f := NewForwarder(client, 1<<20, 5*time.Second, 8)
 	client.Transport = up.Client().Transport
@@ -150,8 +149,7 @@ func TestForwardExactResourcePathAndDynamicTransportSwap(t *testing.T) {
 	for _, wantPath := range []string{"/v1/mcp", "/v1/mcp/", "/v1/a%2Fb/mcp"} {
 		rec := &recordedCall{}
 		rr := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPost, "/mcp/srv1/?should_not=copy", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
-		req.Header.Set("Content-Type", "application/json")
+		req := webtest.JSON(http.MethodPost, "/mcp/srv1/?should_not=copy", `{"jsonrpc":"2.0","id":1,"method":"ping"}`)
 		req.Header.Set("Accept", "application/json, text/event-stream")
 		req.Header.Set("Authorization", "Bearer caller-secret")
 
@@ -236,9 +234,7 @@ func TestForwardOutboundHeaderAllowlistAndLimits(t *testing.T) {
 		req.Trailer = http.Header{"X-Smuggled-Trailer": []string{"bad"}}
 
 		f.Serve(rr, req, b, testHooks(up.URL+"/mcp", "upstream-access", b, nil))
-		if rr.Code != http.StatusOK {
-			t.Fatalf("status = %d body=%s", rr.Code, rr.Body.String())
-		}
+		webtest.Status(t, rr, http.StatusOK)
 		if seenHeaders.Get("Authorization") != "Bearer upstream-access" {
 			t.Fatalf("Authorization = %q", seenHeaders.Get("Authorization"))
 		}
@@ -272,9 +268,7 @@ func TestForwardOutboundHeaderAllowlistAndLimits(t *testing.T) {
 		}
 		rr32 := httptest.NewRecorder()
 		f.Serve(rr32, req32, b, testHooks(up.URL+"/mcp", "tok", b, nil))
-		if rr32.Code != http.StatusOK {
-			t.Fatalf("32 params status = %d, want 200", rr32.Code)
-		}
+		webtest.Status(t, rr32, http.StatusOK, "32 params")
 
 		req33 := httptest.NewRequest(http.MethodPost, "/mcp/srv1/", strings.NewReader(`{}`))
 		for i := 0; i < 33; i++ {
@@ -282,9 +276,7 @@ func TestForwardOutboundHeaderAllowlistAndLimits(t *testing.T) {
 		}
 		rr33 := httptest.NewRecorder()
 		f.Serve(rr33, req33, b, testHooks(up.URL+"/mcp", "tok", b, nil))
-		if rr33.Code != http.StatusRequestHeaderFieldsTooLarge {
-			t.Fatalf("33 params status = %d, want 431", rr33.Code)
-		}
+		webtest.Status(t, rr33, http.StatusRequestHeaderFieldsTooLarge, "33 params")
 		if upstreamHits.Load() != before+1 {
 			t.Fatalf("33 params dispatched upstream")
 		}
@@ -297,9 +289,7 @@ func TestForwardOutboundHeaderAllowlistAndLimits(t *testing.T) {
 		req.Header.Set("Mcp-Param-B", strings.Repeat("b", 4096))
 		rr := httptest.NewRecorder()
 		f.Serve(rr, req, b, testHooks(up.URL+"/mcp", "tok", b, nil))
-		if rr.Code != http.StatusRequestHeaderFieldsTooLarge {
-			t.Fatalf("oversize params status = %d, want 431", rr.Code)
-		}
+		webtest.Status(t, rr, http.StatusRequestHeaderFieldsTooLarge, "oversize params")
 		if upstreamHits.Load() != before {
 			t.Fatalf("oversize params dispatched upstream")
 		}
@@ -362,9 +352,7 @@ func TestForwardBodyLimitChunkedAndContentLength(t *testing.T) {
 	rr = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPost, "/mcp/srv1/", strings.NewReader(strings.Repeat("x", 65)))
 	f.Serve(rr, req, b, h)
-	if rr.Code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("65-byte Content-Length: code=%d, want 413", rr.Code)
-	}
+	webtest.Status(t, rr, http.StatusRequestEntityTooLarge, "65-byte Content-Length")
 	if acquireHits.Load() != 1 || upstreamHits.Load() != 1 {
 		t.Fatalf("oversize Content-Length called acquire=%d upstream=%d", acquireHits.Load(), upstreamHits.Load())
 	}
@@ -374,9 +362,7 @@ func TestForwardBodyLimitChunkedAndContentLength(t *testing.T) {
 	req = httptest.NewRequest(http.MethodPost, "/mcp/srv1/", io.NopCloser(strings.NewReader(strings.Repeat("x", 65))))
 	req.ContentLength = -1
 	f.Serve(rr, req, b, h)
-	if rr.Code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("65-byte chunked: code=%d, want 413", rr.Code)
-	}
+	webtest.Status(t, rr, http.StatusRequestEntityTooLarge, "65-byte chunked")
 	if acquireHits.Load() != 1 || upstreamHits.Load() != 1 {
 		t.Fatalf("oversize chunked called acquire=%d upstream=%d", acquireHits.Load(), upstreamHits.Load())
 	}
@@ -441,9 +427,7 @@ func TestForwardResponseSanitizationAndStatusMapping(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/mcp/srv1/", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call"}`))
 		f.Serve(rr, req, b, h)
 
-		if rr.Code != http.StatusServiceUnavailable {
-			t.Fatalf("code = %d, want 503", rr.Code)
-		}
+		webtest.Status(t, rr, http.StatusServiceUnavailable)
 		if upstreamHits.Load() != 1 {
 			t.Fatalf("upstreamHits = %d, want 1 (no replay)", upstreamHits.Load())
 		}
@@ -474,9 +458,7 @@ func TestForwardResponseSanitizationAndStatusMapping(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/mcp/srv1/", strings.NewReader(`{}`))
 		f.Serve(rr, req, b, testHooks(up.URL+"/mcp", secretToken, b, nil))
 
-		if rr.Code != http.StatusForbidden {
-			t.Fatalf("code = %d, want 403", rr.Code)
-		}
+		webtest.Status(t, rr, http.StatusForbidden)
 		if rr.Header().Get("WWW-Authenticate") != "" {
 			t.Fatalf("WWW-Authenticate leaked: %q", rr.Header().Get("WWW-Authenticate"))
 		}
@@ -503,9 +485,7 @@ func TestForwardResponseSanitizationAndStatusMapping(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/mcp/srv1/", strings.NewReader(`{}`))
 		f.Serve(rr, req, b, testHooks(up.URL+"/mcp", secretToken, b, nil))
 
-		if rr.Code != http.StatusForbidden {
-			t.Fatalf("code = %d, want 403", rr.Code)
-		}
+		webtest.Status(t, rr, http.StatusForbidden)
 		if rr.Header().Get("WWW-Authenticate") != "" {
 			t.Fatalf("WWW-Authenticate leaked")
 		}
@@ -531,9 +511,7 @@ func TestForwardResponseSanitizationAndStatusMapping(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/mcp/srv1/", strings.NewReader(`{}`))
 		f.Serve(rr, req, b, testHooks(up.URL+"/mcp", secretToken, b, nil))
 
-		if rr.Code != http.StatusBadGateway {
-			t.Fatalf("code = %d, want 502", rr.Code)
-		}
+		webtest.Status(t, rr, http.StatusBadGateway)
 		if redirectTargetHits.Load() != 0 {
 			t.Fatalf("redirect target was followed")
 		}
@@ -592,9 +570,7 @@ func TestForwardResponseSanitizationAndStatusMapping(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/mcp/srv1/", strings.NewReader(`{}`))
 		f.Serve(rr, req, b, testHooks(up.URL+"/mcp", secretToken, b, nil))
 
-		if rr.Code != http.StatusOK {
-			t.Fatalf("code = %d", rr.Code)
-		}
+		webtest.Status(t, rr, http.StatusOK)
 		if ct := rr.Header().Get("Content-Type"); ct != "application/json; charset=utf-8" {
 			t.Fatalf("Content-Type = %q", ct)
 		}
@@ -636,9 +612,7 @@ func TestForwardUnbufferedSSEAndMidStreamCancellation(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/mcp/srv1/", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call"}`))
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	resp, err := srv.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
@@ -771,9 +745,7 @@ func TestForwardCancelDuringRefreshHeadersAndWildcardScoping(t *testing.T) {
 		case <-time.After(3 * time.Second):
 			t.Fatal("targeted request not canceled")
 		}
-		if rr11.Code != http.StatusServiceUnavailable {
-			t.Fatalf("canceled request code = %d, want 503", rr11.Code)
-		}
+		webtest.Status(t, rr11, http.StatusServiceUnavailable, "canceled request")
 
 		// Other two must still be alive until released.
 		select {
@@ -791,9 +763,7 @@ func TestForwardCancelDuringRefreshHeadersAndWildcardScoping(t *testing.T) {
 		case <-time.After(3 * time.Second):
 			t.Fatal("wildcard caller cancel did not cancel srv2/caller1")
 		}
-		if rr21.Code != http.StatusServiceUnavailable {
-			t.Fatalf("wildcard canceled request code = %d, want 503", rr21.Code)
-		}
+		webtest.Status(t, rr21, http.StatusServiceUnavailable, "wildcard canceled request")
 		select {
 		case <-done12:
 			t.Fatal("srv1/caller2 was unexpectedly canceled by caller1 wildcard")
@@ -807,9 +777,7 @@ func TestForwardCancelDuringRefreshHeadersAndWildcardScoping(t *testing.T) {
 		case <-time.After(3 * time.Second):
 			t.Fatal("surviving request did not complete")
 		}
-		if rr12.Code != http.StatusOK {
-			t.Fatalf("surviving request code = %d, want 200", rr12.Code)
-		}
+		webtest.Status(t, rr12, http.StatusOK, "surviving request")
 	})
 }
 
@@ -860,9 +828,7 @@ func TestForwardHooksValidationNoDeadlockAndNoReplay(t *testing.T) {
 			Acquire: func(context.Context) (Target, error) { return Target{}, errors.New("refresh failed") },
 			Valid:   func(Binding) bool { return true },
 		})
-		if rr.Code != http.StatusServiceUnavailable {
-			t.Fatalf("acquire error code = %d, want 503", rr.Code)
-		}
+		webtest.Status(t, rr, http.StatusServiceUnavailable, "acquire error")
 
 		rr = httptest.NewRecorder()
 		wrongBinding := b
@@ -974,9 +940,7 @@ func TestForwardConcurrencySaturationFailFast(t *testing.T) {
 	// 5th concurrent request from caller1 fails fast with 503.
 	rrOver := httptest.NewRecorder()
 	f.Serve(rrOver, httptest.NewRequest(http.MethodPost, "/mcp/srv1/", strings.NewReader(`{}`)), b1, testHooks(up.URL+"/mcp", "tok", b1, nil))
-	if rrOver.Code != http.StatusServiceUnavailable {
-		t.Fatalf("per-caller saturation got %d, want 503", rrOver.Code)
-	}
+	webtest.Status(t, rrOver, http.StatusServiceUnavailable, "per-caller saturation")
 
 	// Another caller (caller2) is still admitted while caller1 is saturated.
 	wg.Add(1)
@@ -1019,9 +983,7 @@ func TestForwardConcurrencySaturationFailFast(t *testing.T) {
 	b3 := testBinding("srv2", "caller3")
 	rrGlobal := httptest.NewRecorder()
 	f2.Serve(rrGlobal, httptest.NewRequest(http.MethodPost, "/mcp/srv2/", strings.NewReader(`{}`)), b3, testHooks(up2.URL+"/mcp", "tok", b3, nil))
-	if rrGlobal.Code != http.StatusServiceUnavailable {
-		t.Fatalf("global saturation got %d, want 503", rrGlobal.Code)
-	}
+	webtest.Status(t, rrGlobal, http.StatusServiceUnavailable, "global saturation")
 	close(release2)
 	wg.Wait()
 }

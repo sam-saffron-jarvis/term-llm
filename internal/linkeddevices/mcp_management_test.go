@@ -12,13 +12,13 @@ import (
 	"github.com/term-llm/term-llm/internal/linkeddevices"
 	"github.com/term-llm/term-llm/internal/linkeddevices/testdevice"
 	"github.com/term-llm/term-llm/internal/peerbroker"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestMCPManagementOnConnectedDevice(t *testing.T) {
 	b, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer b.Close()
 	broker := httptest.NewServer(b)
 	defer broker.Close()
@@ -41,22 +41,16 @@ func TestMCPManagementOnConnectedDevice(t *testing.T) {
 		w.WriteHeader(204)
 	})}
 	runtime, err := linkeddevices.New(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runtime.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	sas := make(chan string, 1)
 	device, err := testdevice.New(testdevice.Config{StatePath: t.TempDir() + "/device.json", Endpoint: linkedDevicesLoopbackEndpoint(), OnSAS: func(code string) { sas <- code }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pairRuntimeDevice(t, ctx, runtime, device, sas)
 	session, err := device.Connect(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer session.Close()
 	id := runtime.Status().Devices[0].ID
 	ownerPath := "/v1/linked-devices/devices/" + id + "/mcp-management"
@@ -66,23 +60,16 @@ func TestMCPManagementOnConnectedDevice(t *testing.T) {
 		if peer {
 			req = linkeddevices.WithDevicePrincipal(req, linkeddevices.DevicePrincipal{DeviceID: id, Scope: linkeddevices.ScopeWebV1, ManageMCP: true})
 		}
-		rr := httptest.NewRecorder()
-		runtime.Handler().ServeHTTP(rr, req)
-		if rr.Code != want {
-			t.Fatalf("owner API: %d, want %d", rr.Code, want)
-		}
+		rr := webtest.Serve(runtime.Handler().ServeHTTP, req)
+		webtest.Status(t, rr, want, "owner API")
 	}
 	peer := func(method, path string, want int) {
 		t.Helper()
 		req, err := http.NewRequestWithContext(ctx, method, "http://peer/mount"+path, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		req.Header.Set("X-Manage-MCP", "true")
 		res, err := session.HTTPClient().Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer res.Body.Close()
 		if res.StatusCode != want {
 			t.Fatalf("%s %s: %d, want %d", method, path, res.StatusCode, want)
@@ -91,16 +78,12 @@ func TestMCPManagementOnConnectedDevice(t *testing.T) {
 	check := func(enabled bool) context.Context {
 		t.Helper()
 		res, err := session.HTTPClient().Get("http://peer/mount/v1/capabilities")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer res.Body.Close()
 		var caps struct {
 			Linked map[string]any `json:"linked_devices"`
 		}
-		if err := json.NewDecoder(res.Body).Decode(&caps); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.NewDecoder(res.Body).Decode(&caps))
 		if caps.Linked["mcp_manage"] != enabled || caps.Linked["owner_controls"] != false {
 			t.Fatalf("unexpected capabilities: %+v", caps)
 		}
@@ -144,43 +127,29 @@ func TestMCPManagementOnConnectedDevice(t *testing.T) {
 		t.Fatal("re-enabling resurrected a prior lifetime")
 	}
 	session.Close()
-	if second.Err() != nil {
-		t.Fatal("peer disconnect revoked its grant")
-	}
-	if err := runtime.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, second.Err(), "peer disconnect revoked its grant")
+	must.NoErr(t, runtime.Close())
 	if second.Err() == nil {
 		t.Fatal("host shutdown left flow lifetime active")
 	}
 	reopened, err := linkeddevices.New(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer reopened.Close()
 	if ds := reopened.Status().Devices; len(ds) != 1 || ds[0].ID != id || !ds[0].ManageMCP {
 		t.Fatalf("permission lost on restart: %+v", ds)
 	}
-	if err := reopened.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, reopened.Start())
 	afterRestart, err := device.Connect(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer afterRestart.Close()
 	response, err := afterRestart.HTTPClient().Get("http://peer/mount/v1/capabilities")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	response.Body.Close()
 	third := <-lifetimes
 	if third == nil || third.Err() != nil {
 		t.Fatal("missing grant after restart")
 	}
-	if err := reopened.Revoke(ctx, id); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, reopened.Revoke(ctx, id))
 	if third.Err() == nil {
 		t.Fatal("device revoke left pending flow lifetime active")
 	}

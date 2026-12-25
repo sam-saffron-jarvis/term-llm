@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/pion/webrtc/v4"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type pairConfig struct {
@@ -76,32 +78,24 @@ func newPair(t *testing.T, cfg pairConfig) *pair {
 		epCfg = *cfg.endpoint
 	}
 	srvEP, err := NewEndpoint(epCfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = srvEP.Close() })
 	cliEP, err := NewEndpoint(epCfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = cliEP.Close() })
 
 	srv, err := NewServer(ServerConfig{
 		Handler: cfg.handler, SessionGate: cfg.gate, Authorize: cfg.authorize, Limits: cfg.limits,
 		OnClose: cfg.onClose, Observer: cfg.observer, Now: cfg.now, Logf: t.Logf, testOnBackpressure: cfg.testOnBackpressure,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	srvEP.Serve(t.Context(), srv)
 
 	p := &pair{srvEP: srvEP, cliEP: cliEP, frames: make(chan *Frame, 64), closed: make(chan struct{})}
 	opened := make(chan struct{})
 	if cfg.rawLabel != "" {
 		p.raw, err = cliEP.PeerConnection().CreateDataChannel(cfg.rawLabel, cfg.rawInit)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		p.raw.OnOpen(func() { close(opened) })
 		p.raw.OnClose(func() { close(p.closed) })
 		p.raw.OnMessage(func(msg webrtc.DataChannelMessage) {
@@ -114,26 +108,16 @@ func newPair(t *testing.T, cfg pairConfig) *pair {
 		})
 	} else {
 		p.client, err = cliEP.NewClient(ClientConfig{Limits: cfg.limits})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 
 	offer, err := cliEP.CreateOffer(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	answer, err := srvEP.AcceptOffer(ctx, offer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cliEP.AcceptAnswer(answer); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, cliEP.AcceptAnswer(answer))
 	if p.client != nil {
-		if err := p.client.WaitOpen(ctx); err != nil {
-			t.Fatalf("wait open: %v", err)
-		}
+		must.NoErr(t, p.client.WaitOpen(ctx), "wait open")
 	} else {
 		select {
 		case <-opened:
@@ -150,12 +134,8 @@ func (p *pair) sendRaw(t *testing.T, f *Frame) {
 	t.Helper()
 	f.Version = ProtocolVersion
 	b, err := json.Marshal(f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := p.raw.SendText(string(b)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, p.raw.SendText(string(b)))
 }
 
 // collect reads frames for id until response_end.
@@ -210,9 +190,7 @@ func TestBridgeStreamsSSEWithSanitisedRequest(t *testing.T) {
 	req.Header.Set("Proxy-Authorization", "Basic x")
 	req.Header.Set("X-Custom", "kept")
 	resp, err := p.httpClient().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "text/event-stream" {
 		t.Fatalf("status %d header %v", resp.StatusCode, resp.Header)
@@ -260,9 +238,7 @@ func TestBridgeCancellationReachesHandler(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "/wait", nil)
 		resp, err := p.httpClient().Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer resp.Body.Close()
 		cancel()
 		if _, err := io.ReadAll(resp.Body); !errors.Is(err, context.Canceled) {
@@ -273,9 +249,7 @@ func TestBridgeCancellationReachesHandler(t *testing.T) {
 	t.Run("body close", func(t *testing.T) {
 		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "/wait", nil)
 		resp, err := p.httpClient().Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		_ = resp.Body.Close()
 		waitSignal(t, cancelled)
 	})
@@ -319,14 +293,10 @@ func TestBridgeSessionGateAndRouteAuthorization(t *testing.T) {
 		t.Helper()
 		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
 		resp, err := p.httpClient().Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer resp.Body.Close()
 		b, err := io.ReadAll(resp.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return resp.StatusCode, string(b), resp.Header
 	}
 
@@ -392,9 +362,7 @@ func TestBridgeRejectsUnsafeRequests(t *testing.T) {
 	// A frame over the bridge frame limit (below the transport's message
 	// limit) is a protocol violation that closes the channel.
 	big := strings.Repeat("a", 16<<10)
-	if err := p.raw.SendText(`{"version":1,"type":"request","id":"big","method":"GET","path":"/` + big + `"}`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.raw.SendText(`{"version":1,"type":"request","id":"big","method":"GET","path":"/`+big+`"}`))
 	select {
 	case <-p.closed:
 	case <-time.After(10 * time.Second):
@@ -460,9 +428,7 @@ func TestBridgeLargeBodyUnderBackpressure(t *testing.T) {
 	p := newPair(t, pairConfig{handler: handler, limits: limits})
 	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "/big", nil)
 	resp, err := p.httpClient().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer resp.Body.Close()
 	h := sha256.New()
 	n, err := io.Copy(h, resp.Body)

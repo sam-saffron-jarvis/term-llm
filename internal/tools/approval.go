@@ -985,10 +985,6 @@ func (m *ApprovalManager) checkPathApprovalNoPrompt(toolName, path, absPath stri
 	return Cancel, false, nil
 }
 
-func (m *ApprovalManager) addGuardianExactShell(command, workDir string) {
-	m.addGuardianExactShellScoped(command, workDir, "local")
-}
-
 func (m *ApprovalManager) addGuardianExactShellScoped(command, workDir, scope string) {
 	root := m.root()
 	if root == nil {
@@ -1490,10 +1486,6 @@ func (m *ApprovalManager) CheckSharedShellApprovalWithContext(ctx context.Contex
 	default:
 		return Cancel, nil
 	}
-}
-
-func (m *ApprovalManager) guardianApprovalContext(command, workDir string) string {
-	return m.guardianApprovalContextScoped(command, workDir, "local")
 }
 
 func (m *ApprovalManager) guardianApprovalContextScoped(command, workDir, scope string) string {
@@ -2062,18 +2054,6 @@ func matchAnyPatternSingle(patterns []string, command string) bool {
 	return false
 }
 
-// matchPattern checks if a command matches a glob pattern.
-// For compound commands, it uses two-level decomposition:
-//  1. Split on sequential operators (&&, ||, ;) — each segment must match.
-//  2. Within each segment, split on pipes (|) — the first command must match
-//     the pattern, and every remaining pipe target must also match.
-func matchPattern(pattern, command string) bool {
-	if validateShellApprovalPattern(pattern) != nil {
-		return false
-	}
-	return matchPatternValidated(pattern, command)
-}
-
 // matchPatternValidated matches a pattern that has already passed
 // validateShellApprovalPattern.
 func matchPatternValidated(pattern, command string) bool {
@@ -2158,81 +2138,6 @@ func matchPatternSingle(pattern, command string) bool {
 	}
 
 	return wildcard || len(commandParts) == len(checkParts)
-}
-
-// splitShellCommands splits a shell command string on unquoted operators
-// (&&, ||, ;, |) into individual sub-command strings. Tracks quoting state
-// (single quotes, double quotes, backslash escapes) to avoid splitting inside
-// quoted arguments.
-func splitShellCommands(input string) []string {
-	var commands []string
-	var current strings.Builder
-	inSingle := false
-	inDouble := false
-	escaped := false
-	runes := []rune(input)
-
-	for i := 0; i < len(runes); i++ {
-		r := runes[i]
-		switch {
-		case escaped:
-			current.WriteRune(r)
-			escaped = false
-		case inSingle:
-			current.WriteRune(r)
-			if r == '\'' {
-				inSingle = false
-			}
-		case inDouble:
-			current.WriteRune(r)
-			switch r {
-			case '"':
-				inDouble = false
-			case '\\':
-				escaped = true
-			}
-		default:
-			switch {
-			case r == '\'':
-				inSingle = true
-				current.WriteRune(r)
-			case r == '"':
-				inDouble = true
-				current.WriteRune(r)
-			case r == '\\':
-				escaped = true
-				current.WriteRune(r)
-			case r == ';':
-				if s := strings.TrimSpace(current.String()); s != "" {
-					commands = append(commands, s)
-				}
-				current.Reset()
-			case r == '&' && i+1 < len(runes) && runes[i+1] == '&':
-				if s := strings.TrimSpace(current.String()); s != "" {
-					commands = append(commands, s)
-				}
-				current.Reset()
-				i++ // skip second &
-			case r == '|' && i+1 < len(runes) && runes[i+1] == '|':
-				if s := strings.TrimSpace(current.String()); s != "" {
-					commands = append(commands, s)
-				}
-				current.Reset()
-				i++ // skip second |
-			case r == '|':
-				if s := strings.TrimSpace(current.String()); s != "" {
-					commands = append(commands, s)
-				}
-				current.Reset()
-			default:
-				current.WriteRune(r)
-			}
-		}
-	}
-	if s := strings.TrimSpace(current.String()); s != "" {
-		commands = append(commands, s)
-	}
-	return commands
 }
 
 // splitSequentialCommands splits on sequential operators (&&, ||, ;) but

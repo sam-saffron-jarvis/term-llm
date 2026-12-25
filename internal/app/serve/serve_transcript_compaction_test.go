@@ -11,6 +11,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 const compactedTranscriptSummary = "[Context Compaction]\nsummary"
@@ -23,9 +25,7 @@ func newCompactedTranscript(t *testing.T, turns int) (*serveServer, *session.Ses
 	ctx := context.Background()
 	add := func(message core.Message) {
 		t.Helper()
-		if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, message, -1)); err != nil {
-			t.Fatalf("AddMessage: %v", err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, message, -1)), "AddMessage")
 	}
 	compacted := []session.Message{*session.NewMessage(sess.ID, core.UserText(compactedTranscriptSummary), -1)}
 	for i := range turns {
@@ -36,9 +36,7 @@ func newCompactedTranscript(t *testing.T, turns int) (*serveServer, *session.Ses
 			compacted = append(compacted, *hidden)
 		}
 	}
-	if err := store.CompactMessages(ctx, sess.ID, compacted); err != nil {
-		t.Fatalf("CompactMessages: %v", err)
-	}
+	must.NoErr(t, store.CompactMessages(ctx, sess.ID, compacted), "CompactMessages")
 	add(core.AssistantText("after the compaction"))
 	return srv, sess
 }
@@ -97,15 +95,10 @@ func TestTranscriptBodiesLoadCompactionTurnWithoutItsHiddenCopies(t *testing.T) 
 
 	// A page can hold the compaction and turns that are not next to it.
 	ids := fmt.Sprintf("%d,%d", sideload.Bodies.Messages[0].ID, sideload.Bodies.Messages[summary].ID)
-	rec := httptest.NewRecorder()
-	srv.handleSessionByID(rec, httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/transcript/bodies?ids="+ids, nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("bodies status=%d body=%s", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/transcript/bodies?ids="+ids, nil))
+	webtest.Status(t, rec, http.StatusOK, "bodies")
 	var bodies transcriptBodiesResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &bodies); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &bodies))
 	visible, hidden := splitCompactedBodies(t, bodies.Messages)
 	want := []string{"question-00", "answer-00", compactedTranscriptSummary, "after the compaction"}
 	if !slices.Equal(visible, want) || hidden != 1 {

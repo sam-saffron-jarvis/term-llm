@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	memorydb "github.com/term-llm/term-llm/internal/memory"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 var (
@@ -41,9 +42,7 @@ func runFragmentsDelete(args []string) error {
 func openTestMemoryStore(t *testing.T, dbPath string) *memorydb.Store {
 	t.Helper()
 	store, err := memorydb.NewStore(memorydb.Config{Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore() error = %v", err)
-	}
+	must.NoErr(t, err, "NewStore() error")
 	return store
 }
 
@@ -51,9 +50,7 @@ func setStdin(t *testing.T, content string) {
 	t.Helper()
 	old := os.Stdin
 	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("os.Pipe() error = %v", err)
-	}
+	must.NoErr(t, err, "os.Pipe() error")
 	if _, err := w.WriteString(content); err != nil {
 		_ = w.Close()
 		_ = r.Close()
@@ -76,9 +73,7 @@ func firstFragmentRowID(t *testing.T, dbPath string) int64 {
 	defer store.Close()
 
 	frags, err := store.ListFragments(context.Background(), memorydb.ListOptions{Agent: "jarvis"})
-	if err != nil {
-		t.Fatalf("ListFragments() error = %v", err)
-	}
+	must.NoErr(t, err, "ListFragments() error")
 	if len(frags) == 0 {
 		t.Fatal("expected fragment list, got none")
 	}
@@ -89,17 +84,13 @@ func TestMemoryFragmentsAddCreatesFragment(t *testing.T) {
 	dbPath := setupMemoryFragmentsTest(t)
 	testFragmentsAddContent = "hello world"
 
-	if err := runFragmentsAdd([]string{"fragments/notes/foo.md"}); err != nil {
-		t.Fatalf("runMemoryFragmentsAdd() error = %v", err)
-	}
+	must.NoErr(t, runFragmentsAdd([]string{"fragments/notes/foo.md"}), "runMemoryFragmentsAdd() error")
 
 	store := openTestMemoryStore(t, dbPath)
 	defer store.Close()
 
 	frag, err := store.GetFragment(context.Background(), "jarvis", "fragments/notes/foo.md")
-	if err != nil {
-		t.Fatalf("GetFragment() error = %v", err)
-	}
+	must.NoErr(t, err, "GetFragment() error")
 	if frag == nil {
 		t.Fatal("expected fragment, got nil")
 	}
@@ -112,9 +103,7 @@ func TestMemoryFragmentsAddConflict(t *testing.T) {
 	dbPath := setupMemoryFragmentsTest(t)
 	testFragmentsAddContent = "first"
 
-	if err := runFragmentsAdd([]string{"fragments/notes/foo.md"}); err != nil {
-		t.Fatalf("runMemoryFragmentsAdd() error = %v", err)
-	}
+	must.NoErr(t, runFragmentsAdd([]string{"fragments/notes/foo.md"}), "runMemoryFragmentsAdd() error")
 
 	testFragmentsAddContent = "second"
 	err := runFragmentsAdd([]string{"fragments/notes/foo.md"})
@@ -129,9 +118,7 @@ func TestMemoryFragmentsAddConflict(t *testing.T) {
 	defer store.Close()
 
 	frag, err := store.GetFragment(context.Background(), "jarvis", "fragments/notes/foo.md")
-	if err != nil {
-		t.Fatalf("GetFragment() error = %v", err)
-	}
+	must.NoErr(t, err, "GetFragment() error")
 	if frag == nil {
 		t.Fatal("expected fragment, got nil")
 	}
@@ -144,22 +131,16 @@ func TestMemoryFragmentsUpdateModifiesContent(t *testing.T) {
 	dbPath := setupMemoryFragmentsTest(t)
 	testFragmentsAddContent = "original"
 
-	if err := runFragmentsAdd([]string{"fragments/notes/foo.md"}); err != nil {
-		t.Fatalf("runMemoryFragmentsAdd() error = %v", err)
-	}
+	must.NoErr(t, runFragmentsAdd([]string{"fragments/notes/foo.md"}), "runMemoryFragmentsAdd() error")
 
 	testFragmentsUpdateContent = "updated"
-	if err := runFragmentsUpdate([]string{"fragments/notes/foo.md"}); err != nil {
-		t.Fatalf("runMemoryFragmentsUpdate() error = %v", err)
-	}
+	must.NoErr(t, runFragmentsUpdate([]string{"fragments/notes/foo.md"}), "runMemoryFragmentsUpdate() error")
 
 	store := openTestMemoryStore(t, dbPath)
 	defer store.Close()
 
 	frag, err := store.GetFragment(context.Background(), "jarvis", "fragments/notes/foo.md")
-	if err != nil {
-		t.Fatalf("GetFragment() error = %v", err)
-	}
+	must.NoErr(t, err, "GetFragment() error")
 	if frag == nil {
 		t.Fatal("expected fragment, got nil")
 	}
@@ -185,24 +166,18 @@ func TestUpdateFragmentByNumericID(t *testing.T) {
 	dbPath := setupMemoryFragmentsTest(t)
 	testFragmentsAddContent = "original"
 
-	if err := runFragmentsAdd([]string{"fragments/notes/foo.md"}); err != nil {
-		t.Fatalf("runMemoryFragmentsAdd() error = %v", err)
-	}
+	must.NoErr(t, runFragmentsAdd([]string{"fragments/notes/foo.md"}), "runMemoryFragmentsAdd() error")
 
 	rowID := firstFragmentRowID(t, dbPath)
 
 	testFragmentsUpdateContent = "updated"
-	if err := runFragmentsUpdate([]string{fmt.Sprintf("%d", rowID)}); err != nil {
-		t.Fatalf("runMemoryFragmentsUpdate() error = %v", err)
-	}
+	must.NoErr(t, runFragmentsUpdate([]string{fmt.Sprintf("%d", rowID)}), "runMemoryFragmentsUpdate() error")
 
 	store := openTestMemoryStore(t, dbPath)
 	defer store.Close()
 
 	frag, err := store.GetFragment(context.Background(), "jarvis", "fragments/notes/foo.md")
-	if err != nil {
-		t.Fatalf("GetFragment() error = %v", err)
-	}
+	must.NoErr(t, err, "GetFragment() error")
 	if frag == nil {
 		t.Fatal("expected fragment, got nil")
 	}
@@ -228,23 +203,17 @@ func TestDeleteFragmentByNumericID(t *testing.T) {
 	dbPath := setupMemoryFragmentsTest(t)
 	testFragmentsAddContent = "original"
 
-	if err := runFragmentsAdd([]string{"fragments/notes/foo.md"}); err != nil {
-		t.Fatalf("runMemoryFragmentsAdd() error = %v", err)
-	}
+	must.NoErr(t, runFragmentsAdd([]string{"fragments/notes/foo.md"}), "runMemoryFragmentsAdd() error")
 
 	rowID := firstFragmentRowID(t, dbPath)
 
-	if err := runFragmentsDelete([]string{fmt.Sprintf("%d", rowID)}); err != nil {
-		t.Fatalf("runMemoryFragmentsDelete() error = %v", err)
-	}
+	must.NoErr(t, runFragmentsDelete([]string{fmt.Sprintf("%d", rowID)}), "runMemoryFragmentsDelete() error")
 
 	store := openTestMemoryStore(t, dbPath)
 	defer store.Close()
 
 	frag, err := store.GetFragment(context.Background(), "jarvis", "fragments/notes/foo.md")
-	if err != nil {
-		t.Fatalf("GetFragment() error = %v", err)
-	}
+	must.NoErr(t, err, "GetFragment() error")
 	if frag != nil {
 		t.Fatalf("expected fragment to be deleted")
 	}
@@ -266,21 +235,15 @@ func TestMemoryFragmentsDeleteRemovesFragment(t *testing.T) {
 	dbPath := setupMemoryFragmentsTest(t)
 	testFragmentsAddContent = "original"
 
-	if err := runFragmentsAdd([]string{"fragments/notes/foo.md"}); err != nil {
-		t.Fatalf("runMemoryFragmentsAdd() error = %v", err)
-	}
+	must.NoErr(t, runFragmentsAdd([]string{"fragments/notes/foo.md"}), "runMemoryFragmentsAdd() error")
 
-	if err := runFragmentsDelete([]string{"fragments/notes/foo.md"}); err != nil {
-		t.Fatalf("runMemoryFragmentsDelete() error = %v", err)
-	}
+	must.NoErr(t, runFragmentsDelete([]string{"fragments/notes/foo.md"}), "runMemoryFragmentsDelete() error")
 
 	store := openTestMemoryStore(t, dbPath)
 	defer store.Close()
 
 	frag, err := store.GetFragment(context.Background(), "jarvis", "fragments/notes/foo.md")
-	if err != nil {
-		t.Fatalf("GetFragment() error = %v", err)
-	}
+	must.NoErr(t, err, "GetFragment() error")
 	if frag != nil {
 		t.Fatalf("expected fragment to be deleted")
 	}
@@ -303,17 +266,13 @@ func TestMemoryFragmentsAddReadsStdin(t *testing.T) {
 	testFragmentsAddContent = ""
 	setStdin(t, "stdin add")
 
-	if err := runFragmentsAdd([]string{"fragments/notes/stdin.md"}); err != nil {
-		t.Fatalf("runMemoryFragmentsAdd() error = %v", err)
-	}
+	must.NoErr(t, runFragmentsAdd([]string{"fragments/notes/stdin.md"}), "runMemoryFragmentsAdd() error")
 
 	store := openTestMemoryStore(t, dbPath)
 	defer store.Close()
 
 	frag, err := store.GetFragment(context.Background(), "jarvis", "fragments/notes/stdin.md")
-	if err != nil {
-		t.Fatalf("GetFragment() error = %v", err)
-	}
+	must.NoErr(t, err, "GetFragment() error")
 	if frag == nil {
 		t.Fatal("expected fragment, got nil")
 	}
@@ -326,23 +285,17 @@ func TestMemoryFragmentsUpdateReadsStdin(t *testing.T) {
 	dbPath := setupMemoryFragmentsTest(t)
 	testFragmentsAddContent = "original"
 
-	if err := runFragmentsAdd([]string{"fragments/notes/stdin-update.md"}); err != nil {
-		t.Fatalf("runMemoryFragmentsAdd() error = %v", err)
-	}
+	must.NoErr(t, runFragmentsAdd([]string{"fragments/notes/stdin-update.md"}), "runMemoryFragmentsAdd() error")
 
 	testFragmentsUpdateContent = ""
 	setStdin(t, "stdin update")
-	if err := runFragmentsUpdate([]string{"fragments/notes/stdin-update.md"}); err != nil {
-		t.Fatalf("runMemoryFragmentsUpdate() error = %v", err)
-	}
+	must.NoErr(t, runFragmentsUpdate([]string{"fragments/notes/stdin-update.md"}), "runMemoryFragmentsUpdate() error")
 
 	store := openTestMemoryStore(t, dbPath)
 	defer store.Close()
 
 	frag, err := store.GetFragment(context.Background(), "jarvis", "fragments/notes/stdin-update.md")
-	if err != nil {
-		t.Fatalf("GetFragment() error = %v", err)
-	}
+	must.NoErr(t, err, "GetFragment() error")
 	if frag == nil {
 		t.Fatal("expected fragment, got nil")
 	}

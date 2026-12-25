@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLastTurnChangesUseLatestRun(t *testing.T) {
@@ -12,9 +14,7 @@ func TestLastTurnChangesUseLatestRun(t *testing.T) {
 	ctx := context.Background()
 	record := func(rec ChangeRecord) {
 		t.Helper()
-		if _, err := recordTestChange(ctx, store, rec); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(recordTestChange(ctx, store, rec)))
 	}
 
 	record(ChangeRecord{SessionID: "session", RunID: "run-1", Path: "/work/old.txt", Before: []byte("old\n"), After: []byte("first\n")})
@@ -22,16 +22,12 @@ func TestLastTurnChangesUseLatestRun(t *testing.T) {
 	record(ChangeRecord{SessionID: "session", RunID: "run-2", Path: "/work/current.txt", Before: []byte("one\n"), After: []byte("one\ntwo\n")})
 
 	changes, err := store.ListRecentRunChanges(ctx, "session", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(changes) != 1 || changes[0].Path != "/work/current.txt" || changes[0].Kind != KindCreate || changes[0].Adds != 2 {
 		t.Fatalf("last turn changes = %#v", changes)
 	}
 	content, err := store.GetRecentRunFileDiffContent(ctx, "session", "/work/current.txt", 1, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if content == nil || len(content.Before) != 0 || string(content.After) != "one\ntwo\n" {
 		t.Fatalf("last turn content = %#v", content)
 	}
@@ -43,41 +39,29 @@ func TestLastTurnChangesUseLatestRun(t *testing.T) {
 func TestLastTurnChangesIncludeRunInProgress(t *testing.T) {
 	store := openTestStore(t, Options{})
 	ctx := context.Background()
-	if _, err := recordTestChange(ctx, store, ChangeRecord{
+	must.NoErr(t, must.ErrOf(recordTestChange(ctx, store, ChangeRecord{
 		SessionID: "session", RunID: "run-1", Path: "/work/test.txt",
 		BeforeMissing: true, After: []byte("123"),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.RecordRunStart(ctx, RunRecord{SessionID: "session", RunID: "run-2"}); err != nil {
-		t.Fatal(err)
-	}
+	})))
+	must.NoErr(t, store.RecordRunStart(ctx, RunRecord{SessionID: "session", RunID: "run-2"}))
 
 	changes, err := store.ListRecentRunChanges(ctx, "session", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(changes) != 0 {
 		t.Fatalf("new in-progress turn fell back to prior changes: %#v", changes)
 	}
 
-	if _, err := recordTestChange(ctx, store, ChangeRecord{
+	must.NoErr(t, must.ErrOf(recordTestChange(ctx, store, ChangeRecord{
 		SessionID: "session", RunID: "run-2", Path: "/work/test.txt",
 		Before: []byte("123"), After: []byte("234"),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})))
 	changes, err = store.ListRecentRunChanges(ctx, "session", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(changes) != 1 || changes[0].Path != "/work/test.txt" || changes[0].Kind != KindModify || changes[0].Adds != 1 || changes[0].Dels != 1 {
 		t.Fatalf("in-progress last turn changes = %#v", changes)
 	}
 	content, err := store.GetRecentRunFileDiffContent(ctx, "session", "/work/test.txt", 1, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if content == nil || string(content.Before) != "123" || string(content.After) != "234" {
 		t.Fatalf("in-progress last turn content = %#v", content)
 	}
@@ -88,11 +72,9 @@ func TestRecentRunChangesCoverRollingWindow(t *testing.T) {
 	ctx := context.Background()
 	record := func(runID, path string, before, after []byte) {
 		t.Helper()
-		if _, err := recordTestChange(ctx, store, ChangeRecord{
+		must.NoErr(t, must.ErrOf(recordTestChange(ctx, store, ChangeRecord{
 			SessionID: "session", RunID: runID, Path: path, Before: before, After: after,
-		}); err != nil {
-			t.Fatal(err)
-		}
+		})))
 	}
 
 	record("run-1", "/work/old.txt", []byte("old\n"), []byte("older\n"))
@@ -101,9 +83,7 @@ func TestRecentRunChangesCoverRollingWindow(t *testing.T) {
 	record("run-4", "/work/shared.txt", []byte("two\n"), []byte("four\n"))
 
 	changes, err := store.ListRecentRunChanges(ctx, "session", 3)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(changes) != 2 {
 		t.Fatalf("recent changes = %#v, want two entries", changes)
 	}
@@ -123,16 +103,12 @@ func TestRecentRunChangesCoverRollingWindow(t *testing.T) {
 
 	record("run-5", "/work/shared.txt", []byte("four\n"), []byte("five\n"))
 	content, err := store.GetRecentRunFileDiffContent(ctx, "session", "/work/shared.txt", 3, 4)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if content == nil || string(content.Before) != "base\n" || string(content.After) != "four\n" {
 		t.Fatalf("pinned recent shared content = %#v", content)
 	}
 	content, err = store.GetRecentRunFileDiffContent(ctx, "session", "/work/shared.txt", 3, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if content == nil || string(content.Before) != "two\n" || string(content.After) != "five\n" {
 		t.Fatalf("latest recent shared content = %#v", content)
 	}
@@ -146,15 +122,11 @@ func TestRecentRunChangesOmitWindowNetNoOp(t *testing.T) {
 		{SessionID: "session", RunID: "run-2", Path: "/work/other.txt", BeforeMissing: true, After: []byte("other\n")},
 		{SessionID: "session", RunID: "run-3", Path: "/work/file.txt", Before: []byte("changed\n"), After: []byte("base\n")},
 	} {
-		if _, err := recordTestChange(ctx, store, rec); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(recordTestChange(ctx, store, rec)))
 	}
 
 	changes, err := store.ListRecentRunChanges(ctx, "session", 3)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(changes) != 1 || changes[0].Path != "/work/other.txt" {
 		t.Fatalf("recent changes = %#v, want only other.txt", changes)
 	}
@@ -163,9 +135,7 @@ func TestRecentRunChangesOmitWindowNetNoOp(t *testing.T) {
 func TestOpenMigratesRunIdentityColumn(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history.db")
 	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = db.Exec(`
 		CREATE TABLE schema_version (version INTEGER NOT NULL);
 		INSERT INTO schema_version(version) VALUES (1);
@@ -182,38 +152,26 @@ func TestOpenMigratesRunIdentityColumn(t *testing.T) {
 			('historical',1,'/work/direct','modify','write_file'),
 			('historical',2,'/work/shell','modify','shell'),
 			('historical',3,'/work/custom','modify','custom_tool');`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, db.Close())
 
 	store, err := Open(path, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	rows, err := store.db.Query(`SELECT tool_name, provenance FROM file_changes WHERE session_id='historical' ORDER BY seq`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer rows.Close()
 	want := []struct{ tool, provenance string }{{"write_file", ProvenanceDirect}, {"shell", ProvenanceLegacyUnverified}, {"custom_tool", ProvenanceLegacyUnverified}}
 	for i := 0; rows.Next(); i++ {
 		var tool, provenance string
-		if err := rows.Scan(&tool, &provenance); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, rows.Scan(&tool, &provenance))
 		if i >= len(want) || tool != want[i].tool || provenance != want[i].provenance {
 			t.Fatalf("migration row %d = %q/%q, want %+v", i, tool, provenance, want[i])
 		}
 	}
-	if _, err := recordTestChange(context.Background(), store, ChangeRecord{
+	must.NoErr(t, must.ErrOf(recordTestChange(context.Background(), store, ChangeRecord{
 		SessionID: "session", RunID: "run", Path: "/work/file", BeforeMissing: true, After: []byte("x\n"),
-	}); err != nil {
-		t.Fatalf("record after migration: %v", err)
-	}
+	})), "record after migration")
 	changes, err := store.ListRecentRunChanges(context.Background(), "session", 1)
 	if err != nil || len(changes) != 1 {
 		t.Fatalf("last turn after migration = %#v, %v", changes, err)
@@ -223,9 +181,7 @@ func TestOpenMigratesRunIdentityColumn(t *testing.T) {
 func TestOpenRepairsPartiallyAppliedRunIdentityMigration(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history.db")
 	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = db.Exec(`
 		CREATE TABLE schema_version (version INTEGER NOT NULL);
 		INSERT INTO schema_version(version) VALUES (1);
@@ -238,16 +194,10 @@ func TestOpenRepairsPartiallyAppliedRunIdentityMigration(t *testing.T) {
 			is_binary INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			run_id TEXT, UNIQUE(session_id, seq)
 		);`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, db.Close())
 	store, err := Open(path, Options{})
-	if err != nil {
-		t.Fatalf("open partially migrated store: %v", err)
-	}
+	must.NoErr(t, err, "open partially migrated store")
 	defer store.Close()
 	var version int
 	if err := store.db.QueryRow("SELECT version FROM schema_version").Scan(&version); err != nil || version != schemaVersion {
@@ -258,13 +208,9 @@ func TestOpenRepairsPartiallyAppliedRunIdentityMigration(t *testing.T) {
 func TestLastTurnIgnoresLegacyRowsWithoutRunIdentity(t *testing.T) {
 	store := openTestStore(t, Options{})
 	ctx := context.Background()
-	if _, err := recordTestChange(ctx, store, ChangeRecord{SessionID: "session", Path: "/work/legacy.txt", BeforeMissing: true, After: []byte("legacy\n")}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(recordTestChange(ctx, store, ChangeRecord{SessionID: "session", Path: "/work/legacy.txt", BeforeMissing: true, After: []byte("legacy\n")})))
 	changes, err := store.ListRecentRunChanges(ctx, "session", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(changes) != 0 {
 		t.Fatalf("legacy rows flooded last turn: %#v", changes)
 	}

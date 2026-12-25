@@ -115,20 +115,6 @@ func HubDelegationEnviron() []string {
 	return env
 }
 
-// resetHubDelegationForTest clears the in-process config and returns a
-// restore function.
-func resetHubDelegationForTest() func() {
-	hubDelegationCfg.Lock()
-	prevURL, prevNode, prevToken, prevFromEnv := hubDelegationCfg.url, hubDelegationCfg.nodeID, hubDelegationCfg.token, hubDelegationCfg.tokenFromEnv
-	hubDelegationCfg.url, hubDelegationCfg.nodeID, hubDelegationCfg.token, hubDelegationCfg.tokenFromEnv = "", "", "", false
-	hubDelegationCfg.Unlock()
-	return func() {
-		hubDelegationCfg.Lock()
-		hubDelegationCfg.url, hubDelegationCfg.nodeID, hubDelegationCfg.token, hubDelegationCfg.tokenFromEnv = prevURL, prevNode, prevToken, prevFromEnv
-		hubDelegationCfg.Unlock()
-	}
-}
-
 // hubDelegationCtxKey carries the id of the hub delegation a tool execution
 // belongs to. The jobs-v2 runner sets it from the job's hub_delegation label,
 // so chaining is anchored in hub-written provenance rather than in a

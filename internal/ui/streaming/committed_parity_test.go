@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCommittedRenderedMatchesDirectAtStreamingBoundaries(t *testing.T) {
@@ -140,15 +142,11 @@ func newCommittedParityRenderer(t testing.TB, w *bytes.Buffer, partial bool) *St
 			newTestMarkdownRenderer(testRenderWidth),
 			[]StreamRendererOption{WithPartialRendering()},
 		)
-		if err != nil {
-			t.Fatalf("NewRendererWithOptions failed: %v", err)
-		}
+		must.NoErr(t, err, "NewRendererWithOptions failed")
 		return sr
 	}
 	sr, err := NewRenderer(w, newTestMarkdownRenderer(testRenderWidth))
-	if err != nil {
-		t.Fatalf("NewRenderer failed: %v", err)
-	}
+	must.NoErr(t, err, "NewRenderer failed")
 	return sr
 }
 

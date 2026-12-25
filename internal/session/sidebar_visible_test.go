@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // createSidebarVisibilityFixture stores sessions newest-first in the given
@@ -27,7 +29,7 @@ func createSidebarVisibilityFixture(t *testing.T, store *SQLiteStore, rows []str
 }
 
 func TestListSidebarVisibleFillsPagesWithRenderedSessions(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	createSidebarVisibilityFixture(t, store, []struct {
 		id     string
@@ -46,9 +48,7 @@ func TestListSidebarVisibleFillsPagesWithRenderedSessions(t *testing.T) {
 	})
 
 	all, err := store.List(ctx, ListOptions{Limit: 100, SortByActivity: true, SidebarVisible: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Mirrors the client rule: terminal sessions only as chats, every other
 	// origin regardless of mode.
 	if want := []string{"web-chat", "tui-chat", "telegram-chat", "web-ask"}; !reflect.DeepEqual(summaryIDs(all), want) {
@@ -56,29 +56,23 @@ func TestListSidebarVisibleFillsPagesWithRenderedSessions(t *testing.T) {
 	}
 
 	page, err := store.List(ctx, ListOptions{Limit: 2, SortByActivity: true, SidebarVisible: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if want := []string{"web-chat", "tui-chat"}; !reflect.DeepEqual(summaryIDs(page), want) {
 		t.Fatalf("first visible page = %v, want %v", summaryIDs(page), want)
 	}
 
 	unfiltered, err := store.List(ctx, ListOptions{Limit: 2, SortByActivity: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if want := []string{"ask-1", "ask-2"}; !reflect.DeepEqual(summaryIDs(unfiltered), want) {
 		t.Fatalf("unfiltered page = %v, want %v (filter must stay opt-in)", summaryIDs(unfiltered), want)
 	}
 }
 
 func TestProjectSidebarVisibleCountsAndPagesOnlyRenderedSessions(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	project := &Project{Name: "Alpha", CanonicalDir: filepath.Join(t.TempDir(), "alpha")}
-	if err := store.CreateProject(ctx, project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, project))
 	createSidebarVisibilityFixture(t, store, []struct {
 		id     string
 		mode   SessionMode
@@ -92,15 +86,11 @@ func TestProjectSidebarVisibleCountsAndPagesOnlyRenderedSessions(t *testing.T) {
 		{"np-chat", ModeChat, OriginWeb},
 	})
 	for _, id := range []string{"p-ask-1", "p-chat-1", "p-ask-2", "p-chat-2"} {
-		if _, err := store.BindSessionWorkspace(ctx, id, SessionWorkspaceBinding{ProjectID: project.ID, CWD: project.CanonicalDir}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(store.BindSessionWorkspace(ctx, id, SessionWorkspaceBinding{ProjectID: project.ID, CWD: project.CanonicalDir})))
 	}
 
 	groups, err := store.Sidebar(ctx, SidebarOptions{PerProject: 1, SidebarVisible: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var projectGroup, noProjectGroup *SidebarGroup
 	for i := range groups {
 		switch {
@@ -118,13 +108,9 @@ func TestProjectSidebarVisibleCountsAndPagesOnlyRenderedSessions(t *testing.T) {
 	}
 
 	cursor, err := DecodeProjectSessionCursor(projectGroup.NextCursor)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	next, err := store.List(ctx, ListOptions{ProjectID: project.ID, ProjectCursor: &cursor, Limit: 10, SortByActivity: true, SidebarVisible: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if want := []string{"p-chat-2"}; !reflect.DeepEqual(summaryIDs(next), want) {
 		t.Fatalf("next project page = %v, want %v", summaryIDs(next), want)
 	}

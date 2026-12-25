@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // lifetimeSocket connects a client through the proxy to an upstream that runs
@@ -44,9 +46,7 @@ func lifetimeSocket(t *testing.T, usage string, respond func(up *websocket.Conn,
 
 	header := http.Header{"X-Local": {"Local " + caller(t, s, "ws")}}
 	client, _, err := (&websocket.Dialer{NetDialContext: dial}).Dial("ws://local/local/responses", header)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = client.Close() })
 	return s, client
 }
@@ -100,9 +100,7 @@ func TestWebSocketResponseOutlastsRequestTimeout(t *testing.T) {
 		if err := readResponse(client); err != nil {
 			t.Fatalf("response cut off after %v: %v", time.Since(started), err)
 		}
-		if err := readUntil(client, "codex.rate_limits"); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, readUntil(client, "codex.rate_limits"))
 		if _, _, err := client.ReadMessage(); err == nil {
 			t.Fatal("unexpected message")
 		}
@@ -121,9 +119,7 @@ func TestWebSocketAnswersEveryRequest(t *testing.T) {
 		_, client := lifetimeSocket(t, "auto", respondFor(25))
 		started := time.Now()
 		for range 3 {
-			if err := sendEvent(client, `{"type":"response.create"}`); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, sendEvent(client, `{"type":"response.create"}`))
 		}
 		for i := range 3 {
 			if err := readUntil(client, "response.completed"); err != nil {
@@ -165,9 +161,7 @@ func TestWebSocketRetiresBetweenResponses(t *testing.T) {
 		synctest.Wait()
 		// Every response is on record, however many a connection carries.
 		var recorded int
-		if err := s.store.db.QueryRow("SELECT count(*) FROM requests WHERE outcome='complete'").Scan(&recorded); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, s.store.db.QueryRow("SELECT count(*) FROM requests WHERE outcome='complete'").Scan(&recorded))
 		if recorded != responses || responses < 200 {
 			t.Errorf("recorded %d of %d responses", recorded, responses)
 		}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/providerhttp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // recordingTransport captures the outgoing request (before it is redirected
@@ -59,9 +60,7 @@ func TestYouComSearcherKeyless(t *testing.T) {
 	})
 
 	results, err := searcher.Search(context.Background(), "  hello  ", 5)
-	if err != nil {
-		t.Fatalf("Search error = %v", err)
-	}
+	must.NoErr(t, err, "Search error")
 	req := <-requests
 	if req.Method != http.MethodGet {
 		t.Errorf("method = %s, want GET", req.Method)
@@ -99,9 +98,7 @@ func TestYouComSearcherKeyed(t *testing.T) {
 	})
 
 	results, err := searcher.Search(context.Background(), "hello", 2)
-	if err != nil {
-		t.Fatalf("Search error = %v", err)
-	}
+	must.NoErr(t, err, "Search error")
 	req := <-requests
 	body := <-bodies
 	if req.Method != http.MethodPost {
@@ -117,9 +114,7 @@ func TestYouComSearcherKeyed(t *testing.T) {
 		t.Errorf("Content-Type = %q, want application/json", got)
 	}
 	var decoded map[string]any
-	if err := json.Unmarshal(body, &decoded); err != nil {
-		t.Fatalf("decode body: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(body, &decoded), "decode body")
 	if decoded["query"] != "hello" || decoded["count"] != float64(2) {
 		t.Errorf("body = %#v, want query hello and count 2", decoded)
 	}
@@ -142,9 +137,7 @@ func TestYouComSearcherMaxResults(t *testing.T) {
 			searcher, requests, _ := newRecordingYouCom(t, "", func(w http.ResponseWriter, _ *http.Request) {
 				fmt.Fprint(w, `{"results":{"web":[]}}`)
 			})
-			if _, err := searcher.Search(context.Background(), "hello", tt.requested); err != nil {
-				t.Fatalf("Search error = %v", err)
-			}
+			must.NoErr(t, must.ErrOf(searcher.Search(context.Background(), "hello", tt.requested)), "Search error")
 			if got := (<-requests).URL.Query().Get("count"); got != tt.wantCount {
 				t.Fatalf("count = %s, want %s", got, tt.wantCount)
 			}
@@ -192,9 +185,7 @@ func TestNewSearcherYouComNeedsNoKey(t *testing.T) {
 		t.Fatalf("Available error = %v, want nil (keyless)", err)
 	}
 	searcher, err := NewSearcher(cfg)
-	if err != nil {
-		t.Fatalf("NewSearcher error = %v", err)
-	}
+	must.NoErr(t, err, "NewSearcher error")
 	yc, ok := searcher.(*YouComSearcher)
 	if !ok {
 		t.Fatalf("searcher = %T, want *YouComSearcher", searcher)
@@ -205,9 +196,7 @@ func TestNewSearcherYouComNeedsNoKey(t *testing.T) {
 
 	t.Setenv("YDC_API_KEY", "env-key")
 	searcher, err = NewSearcher(cfg)
-	if err != nil {
-		t.Fatalf("NewSearcher error = %v", err)
-	}
+	must.NoErr(t, err, "NewSearcher error")
 	if got := searcher.(*YouComSearcher).apiKey; got != "env-key" {
 		t.Fatalf("apiKey = %q, want env-key from YDC_API_KEY", got)
 	}

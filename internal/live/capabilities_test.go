@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestConfigCapabilitiesDirectResolvesDefaultsAndCopiesVoices(t *testing.T) {
@@ -86,9 +87,7 @@ func TestConfigCapabilitiesGeminiUsesPCMDefaults(t *testing.T) {
 func TestCapabilitiesAreJSONSafeAndContextIsAuthoritative(t *testing.T) {
 	capabilities := ConfigCapabilities(config.LiveConfig{})
 	encoded, err := json.Marshal(capabilities)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, field := range []string{`"provider"`, `"model"`, `"voice"`, `"voices"`, `"can_set_voice"`} {
 		if !strings.Contains(string(encoded), field) {
 			t.Fatalf("capability JSON %s missing %s", encoded, field)

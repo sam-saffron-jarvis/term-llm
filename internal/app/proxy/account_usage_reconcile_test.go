@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAccountFailureRemovesUsageBinding(t *testing.T) {
@@ -26,9 +28,7 @@ func TestAccountFailureRemovesUsageBinding(t *testing.T) {
 			}
 			if p := nativeProviderForKind(tc.kind); p != nil {
 				f, err := s.nativeForwarder(p)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				s.transport.RegisterProtocol("https", nativeUsageTestTransport(func(r *http.Request) (*http.Response, error) {
 					if r.URL.String() != p.tokenURL {
 						t.Errorf("unexpected synthetic request: %s", r.URL.Path)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/credentials"
 	"github.com/term-llm/term-llm/internal/oauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func cleanupPathFixture(t *testing.T, filename string) (string, string, func()) {
@@ -22,19 +23,13 @@ func cleanupPathFixture(t *testing.T, filename string) (string, string, func()) 
 	first, second := t.TempDir(), t.TempDir()
 	payload := []byte(`{"access_token":"expired","refresh_token":"same-refresh","expires_at":1,"account_id":"acct_1"}`)
 	for _, dir := range []string{first, second} {
-		if err := os.WriteFile(filepath.Join(dir, filename), payload, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, filename), payload, 0o600))
 	}
 	configDir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
-	if err := os.MkdirAll(configDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o700))
 	selectDir := func(dir string) {
 		t.Helper()
-		if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(fmt.Sprintf("credentials_dir: %q\n", dir)), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(fmt.Sprintf("credentials_dir: %q\n", dir)), 0o600))
 	}
 	selectDir(first)
 	t.Cleanup(func() {
@@ -57,9 +52,7 @@ func cleanupPathFixture(t *testing.T, filename string) (string, string, func()) 
 func TestChatGPTInvalidRefreshCleanupPinsYAMLPath(t *testing.T) {
 	_, _, edit := cleanupPathFixture(t, "chatgpt_oauth.json")
 	creds, err := credentials.GetChatGPTCredentials()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	oldTransport := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = oldTransport })
 	http.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -88,9 +81,7 @@ func (c switchingInvalidGrokClient) RefreshToken(context.Context, string) (*oaut
 func TestGrokInvalidRefreshCleanupPinsYAMLPath(t *testing.T) {
 	_, _, edit := cleanupPathFixture(t, "grok_oauth.json")
 	creds, err := credentials.GetGrokCredentials()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	oldClient := grokOAuthClient
 	t.Cleanup(func() { grokOAuthClient = oldClient })
 	grokOAuthClient = switchingInvalidGrokClient{fakeGrokOAuthAPI: &fakeGrokOAuthAPI{}, edit: edit}

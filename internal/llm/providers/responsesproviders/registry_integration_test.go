@@ -23,6 +23,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/providers/responses"
 	rp "github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
 	"github.com/term-llm/term-llm/internal/openaiapi"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestChatGPTContextEngineUsesScopedAccountCeiling(t *testing.T) {
@@ -30,10 +31,8 @@ func TestChatGPTContextEngineUsesScopedAccountCeiling(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	defer rp.RegisterChatGPTContextConfig(nil)
 	rp.RegisterChatGPTContextConfig(map[string]config.ProviderConfig{"work": {Type: config.ProviderTypeChatGPT, ContextWindow: 600000, ModelConfigs: []config.ProviderModelConfig{{ID: "gpt-6-astra", Alias: "astra"}}}})
-	if err := rp.SaveChatGPTModelsCacheForTest(rp.ChatGPTModelsCacheForTest{AccountID: "test", FetchedAt: time.Now(), ClientVersion: rp.ChatGPTModelsClientVersionForTest, Models: []core.ModelInfo{{ID: "gpt-6-astra", BackendContext: 272000, MaxContext: 400000}}}); err != nil {
-		t.Fatal(err)
-	}
-	provider := rp.NewChatGPTProviderWithCreds(&credentials.ChatGPTCredentials{AccountID: "test", AccessToken: "test", ExpiresAt: time.Now().Add(time.Hour).Unix()}, "gpt-6-astra")
+	must.NoErr(t, rp.SaveChatGPTModelsCacheForTest(rp.ChatGPTModelsCacheForTest{AccountID: "test", FetchedAt: time.Now(), ClientVersion: rp.ChatGPTModelsClientVersionForTest, Models: []core.ModelInfo{{ID: "gpt-6-astra", BackendContext: 272000, MaxContext: 400000}}}))
+	provider := rp.NewChatGPTProviderWithCredsAndOptions(&credentials.ChatGPTCredentials{AccountID: "test", AccessToken: "test", ExpiresAt: time.Now().Add(time.Hour).Unix()}, "gpt-6-astra", rp.ChatGPTProviderOptions{})
 	eng := engine.NewEngine(provider, engine.NewToolRegistry())
 	eng.ConfigureContextManagement(provider, "work", "astra-high", true)
 	if got := eng.InputLimit(); got != 400000 {
@@ -48,11 +47,11 @@ func TestChatGPTListModelsFallsBackToStaticCatalogOnColdFailure(t *testing.T) {
 	(*rp.ChatGPTHTTPClientForTest) = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		return nil, errors.New("offline")
 	})}
-	provider := rp.NewChatGPTProviderWithCreds(&credentials.ChatGPTCredentials{
+	provider := rp.NewChatGPTProviderWithCredsAndOptions(&credentials.ChatGPTCredentials{
 		AccessToken: "test-token",
 		AccountID:   "test-account",
 		ExpiresAt:   time.Now().Add(time.Hour).Unix(),
-	}, "gpt-5.6-sol")
+	}, "gpt-5.6-sol", rp.ChatGPTProviderOptions{})
 
 	models, fresh, err := provider.ListModelsWithFreshness(context.Background())
 	if err != nil || fresh {
@@ -66,13 +65,11 @@ func TestChatGPTListModelsFallsBackToStaticCatalogOnColdFailure(t *testing.T) {
 func TestChatGPTCachedCatalogDrivesModelsAndContextLimit(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if err := rp.SaveChatGPTModelsCacheForTest(rp.ChatGPTModelsCacheForTest{
+	must.NoErr(t, rp.SaveChatGPTModelsCacheForTest(rp.ChatGPTModelsCacheForTest{
 		FetchedAt:     time.Now(),
 		ClientVersion: rp.ChatGPTModelsClientVersionForTest,
 		Models:        []core.ModelInfo{{ID: "account-preview", InputLimit: 333_000}},
-	}); err != nil {
-		t.Fatalf("save cache: %v", err)
-	}
+	}), "save cache")
 	ids := ProviderModelIDs("chatgpt")
 	if len(ids) != 1 || ids[0] != "account-preview" {
 		t.Fatalf("ProviderModelIDs(chatgpt) = %v", ids)
@@ -98,9 +95,7 @@ func TestChatGPTModelSuffixes(t *testing.T) {
 		{ID: "literal-ultrafast"},
 		{ID: "legacy", AdditionalSpeedTiers: []string{"ULTRAFAST"}},
 	}
-	if err := rp.SaveChatGPTModelsCacheForTest(rp.ChatGPTModelsCacheForTest{ClientVersion: rp.ChatGPTModelsClientVersionForTest, FetchedAt: time.Now(), Models: models}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rp.SaveChatGPTModelsCacheForTest(rp.ChatGPTModelsCacheForTest{ClientVersion: rp.ChatGPTModelsClientVersionForTest, FetchedAt: time.Now(), Models: models}))
 	for _, tc := range []struct{ input, model, effort, tier string }{
 		{"gpt-reserve-low", "gpt-reserve", "low", ""},
 		{"gpt-reserve-low-fast", "gpt-reserve", "low", ServiceTierFast},
@@ -118,7 +113,7 @@ func TestChatGPTModelSuffixes(t *testing.T) {
 		{"gpt-reserve-low-ultrafast", "gpt-reserve-low-ultrafast", "", ""},
 	} {
 		t.Run(tc.input, func(t *testing.T) {
-			p := rp.NewChatGPTProviderWithCreds(&credentials.ChatGPTCredentials{}, tc.input)
+			p := rp.NewChatGPTProviderWithCredsAndOptions(&credentials.ChatGPTCredentials{}, tc.input, rp.ChatGPTProviderOptions{})
 			model, effort, tier := rp.ChatGPTModelEffortTierForTest(p)
 			if model != tc.model || effort != tc.effort || tier != tc.tier {
 				t.Fatalf("got (%s, %s, %s), want (%s, %s, %s)", model, effort, tier, tc.model, tc.effort, tc.tier)
@@ -181,9 +176,7 @@ func TestChatGPTModelSuffixes(t *testing.T) {
 			t.Fatalf("unexpected request with a fresh model catalog: %s %s", req.Method, req.URL)
 		}
 		captured = responses.ResponsesRequest{}
-		if err := json.NewDecoder(req.Body).Decode(&captured); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.NewDecoder(req.Body).Decode(&captured))
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{}}\n\ndata: [DONE]\n\n"))}, nil
 	})}
 	for _, tc := range []struct {
@@ -205,9 +198,7 @@ func TestChatGPTModelSuffixes(t *testing.T) {
 			p := rp.NewChatGPTProviderWithCredsAndOptions(&credentials.ChatGPTCredentials{AccessToken: "test", ExpiresAt: time.Now().Add(time.Hour).Unix()}, tc.selection, rp.ChatGPTProviderOptions{ServiceTier: tc.defaultTier})
 			tc.req.Messages = []core.Message{core.UserText("hi")}
 			stream, err := p.Stream(context.Background(), tc.req)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Close()
 			drainStreamToDone(t, stream)
 			if captured.Model != tc.wireModel || captured.Reasoning.Effort != tc.effort || captured.ServiceTier != tc.tier {
@@ -251,9 +242,7 @@ func TestCopilotListModelsFetchesLiveModelsAndCachesThem(t *testing.T) {
 	provider := rp.CopilotProviderForTest(&credentials.CopilotCredentials{AccessToken: "oauth-token"}, "https://api.githubcopilot.com", "session-token", time.Now().Add(time.Hour))
 
 	models, err := provider.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels: %v", err)
-	}
+	must.NoErr(t, err, "ListModels")
 	if len(models) != 3 {
 		t.Fatalf("models len = %d, want 3", len(models))
 	}
@@ -310,10 +299,8 @@ func TestGrokCatalogAuthenticatedFilteringBoundsAndCache(t *testing.T) {
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}
 	creds := &credentials.GrokCredentials{AccessToken: "access", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour).Unix(), AccountID: "acct_1"}
-	if err := credentials.SaveGrokCredentials(creds); err != nil {
-		t.Fatal(err)
-	}
-	provider := rp.NewGrokProviderWithCreds(creds, "grok-4.6")
+	must.NoErr(t, credentials.SaveGrokCredentials(creds))
+	provider := rp.NewGrokProviderWithCredsAndOptions(creds, "grok-4.6", rp.GrokProviderOptions{})
 	if got := InputLimitForProviderModel("grok", "grok-4.6-high"); got != 192_000 {
 		t.Fatalf("static Grok fallback input limit = %d, want 192000", got)
 	}
@@ -363,13 +350,9 @@ func TestGrokStaticReasoningEffortsMatchCanonicalMetadata(t *testing.T) {
 
 func TestConfiguredGrokAliasUsesNativeProvider(t *testing.T) {
 	rp.IsolateGrokLLMTestEnvForTest(t)
-	if err := credentials.SaveGrokCredentials(&credentials.GrokCredentials{AccessToken: "access", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour).Unix(), AccountID: "acct_1"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, credentials.SaveGrokCredentials(&credentials.GrokCredentials{AccessToken: "access", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour).Unix(), AccountID: "acct_1"}))
 	provider, err := createProviderFromConfig("personal-grok", &config.ProviderConfig{Type: config.ProviderTypeGrok, Model: "grok-4.6"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, ok := provider.(*rp.GrokProvider); !ok {
 		t.Fatalf("configured type grok created %T", provider)
 	}
@@ -396,9 +379,7 @@ func TestGrokProviderReplaysEncryptedReasoningThroughToolLoopWithoutServerState(
 	var payloads []map[string]any
 	(*rp.GrokHTTPClientForTest) = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		var payload map[string]any
-		if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.NewDecoder(req.Body).Decode(&payload))
 		payloads = append(payloads, payload)
 		switch len(payloads) {
 		case 1:
@@ -434,7 +415,7 @@ func TestGrokProviderReplaysEncryptedReasoningThroughToolLoopWithoutServerState(
 	})}
 
 	creds := &credentials.GrokCredentials{AccessToken: "access", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour).Unix(), AccountID: "acct_1"}
-	provider := rp.NewGrokProviderWithCreds(creds, "grok-4.6")
+	provider := rp.NewGrokProviderWithCredsAndOptions(creds, "grok-4.6", rp.GrokProviderOptions{})
 	rp.ResetGrokResponsesClientForTest(provider, creds, "must-not-send")
 	tool := &countingTool{}
 	registry := engine.NewToolRegistry()
@@ -446,13 +427,9 @@ func TestGrokProviderReplaysEncryptedReasoningThroughToolLoopWithoutServerState(
 		Tools:    []core.ToolSpec{tool.Spec()},
 		MaxTurns: 4,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
-	if err := drainStreamErr(t, stream); err != nil {
-		t.Fatalf("tool loop stream: %v", err)
-	}
+	must.NoErr(t, drainStreamErr(t, stream), "tool loop stream")
 	if tool.calls.Load() != 1 {
 		t.Fatalf("tool executions = %d, want 1", tool.calls.Load())
 	}
@@ -523,15 +500,13 @@ func TestGrokEncryptedContent400IsNotRetriedByOuterProvider(t *testing.T) {
 		}, nil
 	})}
 	creds := &credentials.GrokCredentials{AccessToken: "access", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour).Unix(), AccountID: "acct_1"}
-	provider := WrapWithRetry(rp.NewGrokProviderWithCreds(creds, "grok-4.6"), RetryConfig{
+	provider := WrapWithRetry(rp.NewGrokProviderWithCredsAndOptions(creds, "grok-4.6", rp.GrokProviderOptions{}), RetryConfig{
 		MaxAttempts: 3,
 		BaseBackoff: time.Nanosecond,
 		MaxBackoff:  time.Nanosecond,
 	})
 	stream, err := provider.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("continue")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	streamErr := drainStreamErr(t, stream)
 	if streamErr == nil || !strings.Contains(streamErr.Error(), "encrypted_content") {
@@ -548,7 +523,7 @@ func TestGrokEncryptedContent400IsNotRetriedByOuterProvider(t *testing.T) {
 // Undeclared suffixes stay part of the model ID.
 func TestOpenAIProviderConfigDeclaredEffortSuffixForCustomProvider(t *testing.T) {
 	rp.ClearOpenAIEndpointEnvForTest(t)
-	// Mirrors registerModelLimits on config load.
+	// Mirrors bootstrap.RegisterModelLimits on config load.
 	RegisterConfigReasoningEfforts([]ConfigModelReasoningEfforts{{
 		Provider: "responses-custom",
 		Model:    "vendor-model",
@@ -590,13 +565,9 @@ func TestOpenAIProviderConfigDeclaredEffortSuffixForCustomProvider(t *testing.T)
 			created, err := createProviderFromConfig("responses-custom", &config.ProviderConfig{
 				Type: config.ProviderTypeOpenAI, APIKey: "test-key", Model: tc.providerModel, BaseURL: server.URL,
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			stream, err := created.Stream(context.Background(), core.Request{Model: tc.requestModel, Messages: []core.Message{core.UserText("hello")}, ReasoningEffort: tc.requestEffort})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			drainStreamToDone(t, stream)
 			stream.Close()
 
@@ -623,9 +594,7 @@ func TestCreateOpenAIProviderFromConfigUsesBaseURLAndHeaders(t *testing.T) {
 		BaseURL:        "https://gateway.example/v1/",
 		Headers:        map[string]string{"OpenAI-Organization": "org-config"},
 	})
-	if err != nil {
-		t.Fatalf("createProviderFromConfig: %v", err)
-	}
+	must.NoErr(t, err, "createProviderFromConfig")
 	openai, ok := provider.(*rp.OpenAIProvider)
 	if !ok {
 		t.Fatalf("provider = %T", provider)
@@ -674,15 +643,11 @@ func TestOpenAIProviderRequestEncryptedReasoning(t *testing.T) {
 				Type: config.ProviderTypeOpenAI, APIKey: "test-key", Model: "muse-wonder",
 				BaseURL: server.URL, RequestEncryptedReasoning: tc.option,
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			provider := created.(*rp.OpenAIProvider)
 			messages := []core.Message{core.UserText("hello")}
 			stream, err := provider.Stream(context.Background(), core.Request{Messages: messages})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			drainStreamToDone(t, stream)
 			stream.Close()
 
@@ -691,9 +656,7 @@ func TestOpenAIProviderRequestEncryptedReasoning(t *testing.T) {
 				Type: core.PartText, Text: "answer", ReasoningItemID: "rs_saved", ReasoningEncryptedContent: "enc_saved",
 			}}}, core.UserText("follow up"))
 			stream, err = provider.Stream(context.Background(), core.Request{Messages: messages})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			drainStreamToDone(t, stream)
 			stream.Close()
 
@@ -793,9 +756,7 @@ func TestOpenAIProviderUsePreviousResponseID(t *testing.T) {
 					Type: config.ProviderTypeOpenAI, APIKey: "test-key", Model: "muse-wonder",
 					BaseURL: server.URL, UseWebSocket: useWebSocket, UsePreviousResponseID: tc.option,
 				})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				provider := created.(*rp.OpenAIProvider)
 				defer func() { rp.OpenAIResponsesClientForTest(provider).CloseWebSocket() }()
 				messages := []core.Message{core.UserText("old question"), {Role: core.RoleAssistant, Parts: []core.Part{{
@@ -803,9 +764,7 @@ func TestOpenAIProviderUsePreviousResponseID(t *testing.T) {
 				}}}, core.UserText("hello")}
 				for range 2 {
 					stream, err := provider.Stream(context.Background(), core.Request{Messages: messages})
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					drainStreamToDone(t, stream)
 					stream.Close()
 					messages = append(messages, core.AssistantText("answer"), core.UserText("follow up"))
@@ -852,9 +811,7 @@ func TestOpenCodeGoListModelsMergesLiveCatalog(t *testing.T) {
 	})}
 	provider := rp.NewOpenCodeGoProviderForTest("test-key", "chat-model", rp.OpenCodeGoBaseURLForTest, server.URL+"/catalog", client)
 	models, err := provider.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels: %v", err)
-	}
+	must.NoErr(t, err, "ListModels")
 	if len(models) != 7 { // deprecated-model is intentionally hidden
 		t.Fatalf("models = %#v, want seven active models", models)
 	}
@@ -928,24 +885,22 @@ func TestGetCachedOpenCodeGoModelsForAPIKeyReadsDiskCache(t *testing.T) {
 		{ModelInfo: core.ModelInfo{ID: "retired-model"}, Deprecated: true},
 		{ModelInfo: core.ModelInfo{ID: ""}},
 	}
-	if err := rp.WriteCachedOpenCodeGoModelsForTest(cacheKey, models); err != nil {
-		t.Fatalf("write cache: %v", err)
-	}
+	must.NoErr(t, rp.WriteCachedOpenCodeGoModelsForTest(cacheKey, models), "write cache")
 
 	// No provider has been constructed for this scope; completion must still
 	// read the on-disk cache directly, and priming the scope must make its
 	// reasoning efforts visible to the provider-aware effort helpers.
-	got := rp.GetCachedOpenCodeGoModelsForAPIKey("fresh-key")
-	if strings.Join(got, ",") != "active-model" {
-		t.Fatalf("GetCachedOpenCodeGoModelsForAPIKey(fresh-key) = %v, want [active-model]", got)
+	got := rp.CachedOpenCodeGoModelInfosForScope("fresh-key", "", nil)
+	if len(got) != 1 || got[0].ID != "active-model" {
+		t.Fatalf("CachedOpenCodeGoModelInfosForScope(fresh-key) = %+v, want [active-model]", got)
 	}
 	rp.PrimeOpenCodeGoCatalogScopeForTest("fresh-key", "")
 	if efforts := ReasoningEffortsForProviderModel("opencode-go", "active-model"); strings.Join(efforts, ",") != "low,medium,high" {
 		t.Fatalf("ReasoningEffortsForProviderModel(active-model) = %v, want low/medium/high", efforts)
 	}
 
-	if got := rp.GetCachedOpenCodeGoModelsForAPIKey("other-key"); got != nil {
-		t.Fatalf("GetCachedOpenCodeGoModelsForAPIKey(other-key) = %v, want nil", got)
+	if got := rp.CachedOpenCodeGoModelInfosForScope("other-key", "", nil); got != nil {
+		t.Fatalf("CachedOpenCodeGoModelInfosForScope(other-key) = %+v, want nil", got)
 	}
 }
 
@@ -958,9 +913,7 @@ func TestOpenCodeGoCompletionRevealsCachedReasoningEfforts(t *testing.T) {
 		{ModelInfo: core.ModelInfo{ID: "gemini-model", ReasoningEfforts: []string{"low", "medium", "high"}}, Protocol: rp.OpenCodeGoProtocolGeminiForTest},
 		{ModelInfo: core.ModelInfo{ID: "chat-model", ReasoningEfforts: []string{"high", "max"}}, Protocol: rp.OpenCodeGoProtocolChatForTest},
 	}
-	if err := rp.WriteCachedOpenCodeGoModelsForTest(cacheKey, models); err != nil {
-		t.Fatalf("write cache: %v", err)
-	}
+	must.NoErr(t, rp.WriteCachedOpenCodeGoModelsForTest(cacheKey, models), "write cache")
 
 	providerCfg := config.ProviderConfig{Type: config.ProviderTypeOpenCodeGo, APIKey: apiKey}
 	for name, cfg := range map[string]*config.Config{
@@ -997,9 +950,7 @@ func TestOpenCodeGoCompletionRevealsCachedReasoningEfforts(t *testing.T) {
 	gatewayModels := []rp.OpenCodeGoModelForTest{
 		{ModelInfo: core.ModelInfo{ID: "gateway-model", ReasoningEfforts: []string{"low", "high"}}, Protocol: rp.OpenCodeGoProtocolGeminiForTest},
 	}
-	if err := rp.WriteCachedOpenCodeGoModelsForTest(rp.OpenCodeGoCatalogScopeForTest(apiKey, gatewayBase), gatewayModels); err != nil {
-		t.Fatalf("write gateway cache: %v", err)
-	}
+	must.NoErr(t, rp.WriteCachedOpenCodeGoModelsForTest(rp.OpenCodeGoCatalogScopeForTest(apiKey, gatewayBase), gatewayModels), "write gateway cache")
 	gatewayCfg := &config.Config{Providers: map[string]config.ProviderConfig{
 		"opencode-go": {Type: config.ProviderTypeOpenCodeGo, APIKey: apiKey, BaseURL: gatewayBase},
 	}}
@@ -1088,9 +1039,7 @@ func TestZenListModelsIncludesReasoningEfforts(t *testing.T) {
 
 	provider := &rp.ZenProvider{OpenAICompatProvider: opencompat.NewOpenAICompatProvider(modelsServer.URL, "", "", rp.ZenDisplayNameForTest)}
 	models, err := provider.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels() error = %v", err)
-	}
+	must.NoErr(t, err, "ListModels() error")
 
 	if len(models) != 2 {
 		t.Fatalf("expected only paid models, got %+v", models)

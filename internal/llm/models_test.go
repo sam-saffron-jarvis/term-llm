@@ -230,34 +230,6 @@ func TestProviderAliasResolvesConfigLimits(t *testing.T) {
 	}
 }
 
-func TestExpandWithEffortVariantsSkipsAlreadySuffixed(t *testing.T) {
-	t.Parallel()
-
-	models := []string{"gpt-5.4", "gpt-5.4-high", "gpt-5.2-low", "claude-sonnet-4-6"}
-	expanded := ExpandWithEffortVariants(models)
-
-	// gpt-5.4 should get variants
-	if !containsModelID(expanded, "gpt-5.4-low") {
-		t.Error("expected gpt-5.4-low in expanded list")
-	}
-	if !containsModelID(expanded, "gpt-5.4-high") {
-		t.Error("expected gpt-5.4-high in expanded list")
-	}
-
-	// gpt-5.4-high should NOT get nested variants like gpt-5.4-high-low
-	if containsModelID(expanded, "gpt-5.4-high-low") {
-		t.Error("unexpected nested variant gpt-5.4-high-low")
-	}
-	if containsModelID(expanded, "gpt-5.2-low-medium") {
-		t.Error("unexpected nested variant gpt-5.2-low-medium")
-	}
-
-	// claude-sonnet-4-6 should not get variants (not gpt-5 prefix)
-	if containsModelID(expanded, "claude-sonnet-4-6-low") {
-		t.Error("unexpected variant for non-gpt-5 model")
-	}
-}
-
 // TestEffortVariantLimitsMatchBase verifies that effort-suffixed models
 // (e.g., gpt-5.4-high) resolve to the same limits as their base model in
 // ProviderModels via the prefix tables. This catches drift between the two
@@ -466,43 +438,6 @@ func TestProviderAliasResolvesReasoningEfforts(t *testing.T) {
 	want := []string{"minimal", "low", "medium", "high", "xhigh"}
 	if !equalSlice(got, want) {
 		t.Fatalf("alias efforts = %v, want %v", got, want)
-	}
-}
-
-func TestDedupeEffortVariants(t *testing.T) {
-	t.Parallel()
-
-	// claude-bin curated list has base + effort-suffixed aliases; the
-	// suffixed ones should be dropped when the base is present.
-	in := []string{
-		"opus", "opus-low", "opus-medium", "opus-high", "opus-xhigh", "opus-max",
-		"sonnet", "sonnet-low", "sonnet-medium", "sonnet-high",
-		"haiku",
-	}
-	got := DedupeEffortVariants(in)
-	want := []string{"opus", "sonnet", "haiku"}
-	if len(got) != len(want) {
-		t.Fatalf("DedupeEffortVariants: got %v, want %v", got, want)
-	}
-	for i, id := range want {
-		if got[i] != id {
-			t.Errorf("index %d: got %q, want %q", i, got[i], id)
-		}
-	}
-
-	// Effort-suffixed entries without a base are preserved (e.g. some
-	// provider might expose only the suffixed variant).
-	in2 := []string{"gpt-5.4-high", "gpt-5.4-mini"}
-	got2 := DedupeEffortVariants(in2)
-	if len(got2) != 2 || got2[0] != "gpt-5.4-high" || got2[1] != "gpt-5.4-mini" {
-		t.Errorf("expected both entries preserved, got %v", got2)
-	}
-
-	// Unrelated "-high"/"-low"/etc. suffixes without a base are preserved.
-	in3 := []string{"claude-sonnet-4-6", "gpt-5.4"}
-	got3 := DedupeEffortVariants(in3)
-	if len(got3) != 2 {
-		t.Errorf("expected both entries preserved, got %v", got3)
 	}
 }
 

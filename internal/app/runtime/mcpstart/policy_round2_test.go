@@ -10,14 +10,13 @@ import (
 
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMCPPolicyImplicitStartupFiltersButExplicitRequestFails(t *testing.T) {
 	mcptest.WriteConfig(t, map[string]mcp.ServerConfig{"denied": {Command: "must-not-start"}})
 	root := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
-	if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte("mcp: {servers: {denied: {agents: []}}}"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "config.yaml"), []byte("mcp: {servers: {denied: {agents: []}}}"), 0600))
 	var warnings bytes.Buffer
 	manager, err := EnableMCPServersWithFeedback(context.Background(), "denied,removed", nil, &warnings, &MCPOptions{ImplicitSelection: true})
 	if err != nil || manager != nil {
@@ -39,20 +38,14 @@ func TestMCPPolicyRestoreReportsLoadedAndSkipsEmptySelection(t *testing.T) {
 			mcptest.WriteConfig(t, map[string]mcp.ServerConfig{"open": {Command: "must-not-start"}})
 			root := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
 			if failure == "connections" {
-				if err := os.WriteFile(filepath.Join(root, "mcp.json"), []byte("{invalid"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(filepath.Join(root, "mcp.json"), []byte("{invalid"), 0600))
 			}
 			if failure == "policy" {
-				if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte("mcp: {servers: null}"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(filepath.Join(root, "config.yaml"), []byte("mcp: {servers: null}"), 0600))
 			}
 			var warnings bytes.Buffer
 			prepared, err := PrepareSelection("", "open,removed", false, &warnings, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			cleaned, loaded := prepared.Active, prepared.Loaded
 			if failure == "none" {
 				if !loaded || cleaned != "open" {

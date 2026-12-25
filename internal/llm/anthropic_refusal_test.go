@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/providers/anthropic"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // A refusal is an HTTP 200 with no content. It must surface as an error with
@@ -35,14 +36,10 @@ func TestAnthropicRefusalIsReported(t *testing.T) {
 				fmt.Fprint(w, "data: {\"type\":\"message_stop\"}\n\n")
 			}))
 			defer server.Close()
-			provider, err := anthropic.NewAnthropicProviderWithBaseURL("key", "claude-opus-5-6", anthropic.AnthropicCredAPIKey, server.URL)
-			if err != nil {
-				t.Fatal(err)
-			}
+			provider, err := anthropic.NewAnthropicProviderWithOptions("key", "claude-opus-5-6", anthropic.AnthropicCredAPIKey, anthropic.AnthropicProviderOptions{BaseURL: server.URL})
+			must.NoErr(t, err)
 			stream, err := engine.NewEngine(WrapWithRetry(provider, DefaultRetryConfig()), nil).Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hi")}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Close()
 			var got error
 			inputTokens := 0

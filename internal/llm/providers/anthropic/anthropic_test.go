@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	llmstream "github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -20,9 +21,7 @@ import (
 func newAnthropicTestProvider(t *testing.T, baseURL, model string) *AnthropicProvider {
 	t.Helper()
 	client, err := newAnthropicClient("test-key", baseURL, nil)
-	if err != nil {
-		t.Fatalf("newAnthropicClient: %v", err)
-	}
+	must.NoErr(t, err, "newAnthropicClient")
 	return &AnthropicProvider{client: client, model: model}
 }
 
@@ -106,7 +105,7 @@ func TestParseModel1m(t *testing.T) {
 func TestParseModelCombined1mThinking(t *testing.T) {
 	t.Parallel()
 
-	// Test the full chain as used in NewAnthropicProvider:
+	// Test the full chain as used in NewAnthropicProviderWithOptions:
 	// strip -thinking first, then strip -1m
 	tests := []struct {
 		input        string
@@ -190,9 +189,9 @@ func TestAnthropicRequestModelAndEffort(t *testing.T) {
 			if tt.provider != nil {
 				p = tt.provider
 			}
-			gotModel, gotEffort := p.requestModelAndEffort(tt.req)
-			if gotModel != tt.wantModel || gotEffort != tt.wantEffort {
-				t.Fatalf("requestModelAndEffort = (%q, %q), want (%q, %q)", gotModel, gotEffort, tt.wantModel, tt.wantEffort)
+			spec := p.requestSpec(tt.req)
+			if spec.model != tt.wantModel || spec.effort != tt.wantEffort {
+				t.Fatalf("requestSpec = (%q, %q), want (%q, %q)", spec.model, spec.effort, tt.wantModel, tt.wantEffort)
 			}
 		})
 	}
@@ -202,10 +201,8 @@ func TestNewAnthropicProviderWithExplicitAPIKey(t *testing.T) {
 	// Clear env to isolate test
 	t.Setenv("ANTHROPIC_API_KEY", "")
 
-	provider, err := NewAnthropicProvider("sk-test-key-123", "claude-sonnet-4-5", "")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	provider, err := NewAnthropicProviderWithOptions("sk-test-key-123", "claude-sonnet-4-5", "", AnthropicProviderOptions{})
+	must.NoErr(t, err)
 	if provider.Credential() != "api_key" {
 		t.Fatalf("credential=%q, want %q", provider.Credential(), "api_key")
 	}
@@ -214,10 +211,8 @@ func TestNewAnthropicProviderWithExplicitAPIKey(t *testing.T) {
 func TestNewAnthropicProviderWithEnvAPIKey(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "sk-env-key-456")
 
-	provider, err := NewAnthropicProvider("", "claude-sonnet-4-5", "")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	provider, err := NewAnthropicProviderWithOptions("", "claude-sonnet-4-5", "", AnthropicProviderOptions{})
+	must.NoErr(t, err)
 	if provider.Credential() != "env" {
 		t.Fatalf("credential=%q, want %q", provider.Credential(), "env")
 	}
@@ -226,10 +221,8 @@ func TestNewAnthropicProviderWithEnvAPIKey(t *testing.T) {
 func TestNewAnthropicProviderExplicitKeyOverridesEnv(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "sk-env-key")
 
-	provider, err := NewAnthropicProvider("sk-explicit-key", "claude-sonnet-4-5", "")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	provider, err := NewAnthropicProviderWithOptions("sk-explicit-key", "claude-sonnet-4-5", "", AnthropicProviderOptions{})
+	must.NoErr(t, err)
 	if provider.Credential() != "api_key" {
 		t.Fatalf("credential=%q, want %q (explicit key should override env)", provider.Credential(), "api_key")
 	}
@@ -252,9 +245,7 @@ func TestToolCallAccumulatorInputJSONDelta(t *testing.T) {
 	}
 
 	var payload map[string]string
-	if err := json.Unmarshal(final.Arguments, &payload); err != nil {
-		t.Fatalf("failed to unmarshal args: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(final.Arguments, &payload), "failed to unmarshal args")
 
 	if payload["file_path"] != "main.go" {
 		t.Fatalf("file_path=%q", payload["file_path"])
@@ -282,9 +273,7 @@ func TestToolCallAccumulatorFallbackArgs(t *testing.T) {
 	}
 
 	var payload map[string]string
-	if err := json.Unmarshal(final.Arguments, &payload); err != nil {
-		t.Fatalf("failed to unmarshal args: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(final.Arguments, &payload), "failed to unmarshal args")
 
 	if payload["new_string"] != "b" {
 		t.Fatalf("new_string=%q", payload["new_string"])
@@ -525,13 +514,9 @@ func TestAnthropicThinkingBlockExposesReplayFields(t *testing.T) {
 	block := &anthropicThinkingBlock{Type: "thinking", Signature: "sig-x", Thinking: "reasoning text"}
 
 	raw, err := json.Marshal(block)
-	if err != nil {
-		t.Fatalf("marshal thinking block: %v", err)
-	}
+	must.NoErr(t, err, "marshal thinking block")
 	var wire map[string]string
-	if err := json.Unmarshal(raw, &wire); err != nil {
-		t.Fatalf("unmarshal thinking block: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &wire), "unmarshal thinking block")
 	if wire["type"] != "thinking" {
 		t.Fatalf("type = %q, want %q", wire["type"], "thinking")
 	}
@@ -620,12 +605,10 @@ func TestHandleAnthropicStartBlockContent_TextBlockEmitsTextDelta(t *testing.T) 
 	events := make(chan core.Event, 1)
 	acc := newToolCallAccumulator()
 
-	if err := handleAnthropicStartBlockContent(llmstream.NewSender(context.Background(), events), anthropicResponseBlock{
+	must.NoErr(t, handleAnthropicStartBlockContent(llmstream.NewSender(context.Background(), events), anthropicResponseBlock{
 		Type: "text",
 		Text: "hello from start block",
-	}, 0, acc); err != nil {
-		t.Fatalf("handleAnthropicStartBlockContent error: %v", err)
-	}
+	}, 0, acc), "handleAnthropicStartBlockContent error")
 
 	select {
 	case ev := <-events:
@@ -644,14 +627,12 @@ func TestHandleAnthropicStartBlockContent_ToolUseStartsAccumulator(t *testing.T)
 	events := make(chan core.Event, 1)
 	acc := newToolCallAccumulator()
 
-	if err := handleAnthropicStartBlockContent(llmstream.NewSender(context.Background(), events), anthropicResponseBlock{
+	must.NoErr(t, handleAnthropicStartBlockContent(llmstream.NewSender(context.Background(), events), anthropicResponseBlock{
 		Type:  "tool_use",
 		ID:    "call-1",
 		Name:  "read_file",
 		Input: json.RawMessage(`{"path":"README.md"}`),
-	}, 1, acc); err != nil {
-		t.Fatalf("handleAnthropicStartBlockContent error: %v", err)
-	}
+	}, 1, acc), "handleAnthropicStartBlockContent error")
 
 	call, ok := acc.Finish(1)
 	if !ok {
@@ -670,9 +651,7 @@ func TestHandleAnthropicStartBlockContent_ToolUseStartsAccumulator(t *testing.T)
 func TestEmitReasoningDelta_ProducesReasoningEvent(t *testing.T) {
 	events := make(chan core.Event, 1)
 
-	if err := emitReasoningDelta(llmstream.NewSender(context.Background(), events), "thinking chunk", "sig-123"); err != nil {
-		t.Fatalf("emitReasoningDelta error: %v", err)
-	}
+	must.NoErr(t, emitReasoningDelta(llmstream.NewSender(context.Background(), events), "thinking chunk", "sig-123"), "emitReasoningDelta error")
 
 	select {
 	case ev := <-events:
@@ -696,9 +675,7 @@ func TestEmitReasoningDelta_ProducesReasoningEvent(t *testing.T) {
 func TestEmitReasoningDelta_SignatureOnlyIsEncrypted(t *testing.T) {
 	events := make(chan core.Event, 1)
 
-	if err := emitReasoningDelta(llmstream.NewSender(context.Background(), events), "", "sig-only"); err != nil {
-		t.Fatalf("emitReasoningDelta error: %v", err)
-	}
+	must.NoErr(t, emitReasoningDelta(llmstream.NewSender(context.Background(), events), "", "sig-only"), "emitReasoningDelta error")
 
 	select {
 	case ev := <-events:
@@ -1116,18 +1093,14 @@ data: {"type":"message_stop"}
 				Messages: []core.Message{core.UserText("test")},
 				Search:   true,
 			})
-			if err != nil {
-				t.Fatalf("streamWithSearch error: %v", err)
-			}
+			must.NoErr(t, err, "streamWithSearch error")
 			defer stream.Close()
 
 			var execStarts, execEnds int
 			var textContent string
 			for {
 				ev, err := stream.Recv()
-				if err != nil {
-					t.Fatalf("Recv error: %v", err)
-				}
+				must.NoErr(t, err, "Recv error")
 				switch ev.Type {
 				case core.EventToolExecStart:
 					if ev.ToolName != "web_search" {
@@ -1203,9 +1176,7 @@ func TestAnthropicStreamsRejectMissingMessageStop(t *testing.T) {
 				Messages: []core.Message{core.UserText("test")},
 				Search:   tt.search,
 			})
-			if err != nil {
-				t.Fatalf("Stream() error: %v", err)
-			}
+			must.NoErr(t, err, "Stream() error")
 			defer stream.Close()
 
 			var sawPartial, sawError, sawDone, sawSuccessfulToolEnd, sawFailedToolEnd bool
@@ -1214,9 +1185,7 @@ func TestAnthropicStreamsRejectMissingMessageStop(t *testing.T) {
 				if errors.Is(recvErr, io.EOF) {
 					break
 				}
-				if recvErr != nil {
-					t.Fatalf("Recv() error: %v", recvErr)
-				}
+				must.NoErr(t, recvErr, "Recv() error")
 				if event.Type == tt.wantEvent {
 					sawPartial = true
 				}
@@ -1327,9 +1296,7 @@ func TestAnthropicStreamCloseDoesNotDeadlockWhenConsumerStopsDraining(t *testing
 	stream, err := provider.Stream(context.Background(), core.Request{
 		Messages: []core.Message{{Role: core.RoleUser, Parts: []core.Part{{Type: core.PartText, Text: "hi"}}}},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error: %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 
 	// Read just one event, then stop draining.
 	stream.Recv()
@@ -1379,9 +1346,7 @@ func TestAnthropicStreamSerializesReasoningEffort(t *testing.T) {
 			var body map[string]json.RawMessage
 
 			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-					t.Fatalf("decode request: %v", err)
-				}
+				must.NoErr(t, json.NewDecoder(r.Body).Decode(&body), "decode request")
 				w.Header().Set("Content-Type", "text/event-stream")
 				fmt.Fprint(w, minimalAnthropicSSE())
 			}))
@@ -1393,16 +1358,12 @@ func TestAnthropicStreamSerializesReasoningEffort(t *testing.T) {
 				Messages:        []core.Message{core.UserText("hello")},
 				ReasoningEffort: tt.reqEffort,
 			})
-			if err != nil {
-				t.Fatalf("Stream() error: %v", err)
-			}
+			must.NoErr(t, err, "Stream() error")
 			defer stream.Close()
 
 			for {
 				ev, err := stream.Recv()
-				if err != nil {
-					t.Fatalf("Recv() error: %v", err)
-				}
+				must.NoErr(t, err, "Recv() error")
 				if ev.Type == core.EventDone {
 					break
 				}
@@ -1415,9 +1376,7 @@ func TestAnthropicStreamSerializesReasoningEffort(t *testing.T) {
 			var outputConfig struct {
 				Effort string `json:"effort"`
 			}
-			if err := json.Unmarshal(rawOutput, &outputConfig); err != nil {
-				t.Fatalf("decode output_config: %v", err)
-			}
+			must.NoErr(t, json.Unmarshal(rawOutput, &outputConfig), "decode output_config")
 			if outputConfig.Effort != tt.wantEffort {
 				t.Errorf("output_config.effort = %q, want %q", outputConfig.Effort, tt.wantEffort)
 			}
@@ -1429,9 +1388,7 @@ func TestAnthropicStreamOmitsOutputConfigWhenEffortEmpty(t *testing.T) {
 	var body map[string]json.RawMessage
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&body), "decode request")
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprint(w, minimalAnthropicSSE())
 	}))
@@ -1442,16 +1399,12 @@ func TestAnthropicStreamOmitsOutputConfigWhenEffortEmpty(t *testing.T) {
 	stream, err := provider.Stream(context.Background(), core.Request{
 		Messages: []core.Message{core.UserText("hello")},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error: %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	for {
 		ev, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("Recv() error: %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 		if ev.Type == core.EventDone {
 			break
 		}

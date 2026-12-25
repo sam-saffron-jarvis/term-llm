@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/uploads"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Exercise the actual web-v1 request/frame budget, not localhost HTTP with a
@@ -25,9 +26,7 @@ func TestLinkedComposerPhotoAcrossPeer(t *testing.T) {
 	_, _ = random.Read(img.Pix)
 	var buf bytes.Buffer
 	enc := png.Encoder{CompressionLevel: png.NoCompression}
-	if err := enc.Encode(&buf, img); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, enc.Encode(&buf, img))
 	raw := buf.Bytes()
 	if len(raw) < 128<<10 {
 		t.Fatalf("fixture too small: %d", len(raw))
@@ -38,9 +37,7 @@ func TestLinkedComposerPhotoAcrossPeer(t *testing.T) {
 	for offset := 0; offset < len(raw); offset += chunk {
 		end := min(offset+chunk, len(raw))
 		req, err := http.NewRequest(http.MethodPost, "http://peer/chat/v1/linked-uploads", bytes.NewReader(raw[offset:end]))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		req.Header.Set("Content-Type", "image/png")
 		req.Header.Set("X-Term-LLM-Upload-Offset", strconv.Itoa(offset))
 		if offset == 0 {
@@ -50,9 +47,7 @@ func TestLinkedComposerPhotoAcrossPeer(t *testing.T) {
 			req.Header.Set("X-Term-LLM-Upload-Token", token)
 		}
 		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if end == len(raw) {
 			err = json.NewDecoder(resp.Body).Decode(&ref)
 			resp.Body.Close()
@@ -74,9 +69,7 @@ func TestLinkedComposerPhotoAcrossPeer(t *testing.T) {
 		t.Fatalf("stored photo did not round-trip: %v", err)
 	}
 	prompt, err := json.Marshal(map[string]any{"stream": true, "input": []any{map[string]any{"type": "message", "role": "user", "content": []any{map[string]string{"type": "input_upload", "upload_id": ref.UploadID}}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	response := assertPeerResponse(t, client, http.MethodPost, "/chat/v1/responses", bytes.NewReader(prompt), http.StatusOK, "text/event-stream", "response.completed")
 	if strings.Contains(response, "event: response.failed") {
 		t.Fatal("chat send failed")

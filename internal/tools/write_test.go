@@ -10,32 +10,25 @@ import (
 
 	"github.com/term-llm/term-llm/internal/diff"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestWriteFileTool_NewSmallFileEmitsDiff(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "new.go")
-	expectedPath, err := resolveToolPath(path, true)
-	if err != nil {
-		t.Fatalf("failed to resolve expected path: %v", err)
-	}
+	expectedPath, err := resolveToolPathInBase(path, true, "")
+	must.NoErr(t, err, "failed to resolve expected path")
 	content := "package main\n\nfunc main() {}\n"
 
 	tool := NewWriteFileTool(nil)
 	args, err := json.Marshal(WriteFileArgs{Path: path, Content: content})
-	if err != nil {
-		t.Fatalf("failed to marshal args: %v", err)
-	}
+	must.NoErr(t, err, "failed to marshal args")
 
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 
 	written, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("failed to read written file: %v", err)
-	}
+	must.NoErr(t, err, "failed to read written file")
 	if string(written) != content {
 		t.Fatalf("written content = %q, want %q", string(written), content)
 	}
@@ -68,19 +61,13 @@ func TestWriteFileTool_NewLargeFileSkipsDiff(t *testing.T) {
 
 	tool := NewWriteFileTool(nil)
 	args, err := json.Marshal(WriteFileArgs{Path: path, Content: content})
-	if err != nil {
-		t.Fatalf("failed to marshal args: %v", err)
-	}
+	must.NoErr(t, err, "failed to marshal args")
 
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 
 	written, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("failed to read written file: %v", err)
-	}
+	must.NoErr(t, err, "failed to read written file")
 	if string(written) != content {
 		t.Fatalf("written content length = %d, want %d", len(written), len(content))
 	}
@@ -94,24 +81,16 @@ func TestWriteFileTool_ExistingSmallOverwriteEmitsDiff(t *testing.T) {
 	path := filepath.Join(dir, "existing.txt")
 	oldContent := "old\ncontent\n"
 	newContent := "new\ncontent\n"
-	if err := os.WriteFile(path, []byte(oldContent), 0644); err != nil {
-		t.Fatalf("failed to create existing file: %v", err)
-	}
-	expectedPath, err := resolveToolPath(path, true)
-	if err != nil {
-		t.Fatalf("failed to resolve expected path: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(oldContent), 0644), "failed to create existing file")
+	expectedPath, err := resolveToolPathInBase(path, true, "")
+	must.NoErr(t, err, "failed to resolve expected path")
 
 	tool := NewWriteFileTool(nil)
 	args, err := json.Marshal(WriteFileArgs{Path: path, Content: newContent})
-	if err != nil {
-		t.Fatalf("failed to marshal args: %v", err)
-	}
+	must.NoErr(t, err, "failed to marshal args")
 
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 
 	if len(output.Diffs) != 1 {
 		t.Fatalf("expected one diff, got %d: %#v", len(output.Diffs), output.Diffs)

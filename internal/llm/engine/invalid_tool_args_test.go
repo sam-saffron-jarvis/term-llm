@@ -14,6 +14,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/llm/providers/responses"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type recordingWriteTool struct {
@@ -85,9 +86,7 @@ func TestInvalidToolArgsRecovery_ContinuesToSuccessfulRetry(t *testing.T) {
 
 	e := NewEngine(p, nil)
 	writeTool := &recordingWriteTool{}
-	if err := e.RegisterTool(writeTool); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.RegisterTool(writeTool))
 
 	var persisted []core.Message
 	e.SetTurnCompletedCallback(func(_ context.Context, _ int, msgs []core.Message, _ core.TurnMetrics) error {
@@ -100,9 +99,7 @@ func TestInvalidToolArgsRecovery_ContinuesToSuccessfulRetry(t *testing.T) {
 		Tools:    []core.ToolSpec{writeTool.Spec()},
 		MaxTurns: 5,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer st.Close()
 
 	var events []core.Event
@@ -180,18 +177,14 @@ func TestInvalidToolArgsRecovery_MixedBatchPreservesOrder(t *testing.T) {
 
 	e := NewEngine(p, nil)
 	writeTool := &recordingWriteTool{}
-	if err := e.RegisterTool(writeTool); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.RegisterTool(writeTool))
 	st, err := e.Stream(t.Context(), core.Request{
 		Messages:          []core.Message{core.UserText("go")},
 		Tools:             []core.ToolSpec{writeTool.Spec()},
 		ParallelToolCalls: true,
 		MaxTurns:          3,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer st.Close()
 	var events []core.Event
 	drainLifecycleEvents(t, st, &events)
@@ -228,9 +221,7 @@ func TestInvalidToolArgsLoopGuard(t *testing.T) {
 
 	e := NewEngine(p, nil)
 	writeTool := &recordingWriteTool{}
-	if err := e.RegisterTool(writeTool); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.RegisterTool(writeTool))
 
 	var persisted []core.Message
 	e.SetTurnCompletedCallback(func(_ context.Context, _ int, msgs []core.Message, _ core.TurnMetrics) error {
@@ -243,17 +234,15 @@ func TestInvalidToolArgsLoopGuard(t *testing.T) {
 		Tools:    []core.ToolSpec{writeTool.Spec()},
 		MaxTurns: 10,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer st.Close()
 
 	gotErr := drainStreamErr(t, st)
-	if !IsInvalidToolArgsLoopError(gotErr) {
+	var loopErr *core.InvalidToolArgsLoopError
+	if !errors.As(gotErr, &loopErr) {
 		t.Fatalf("expected InvalidToolArgsLoopError, got %T: %v", gotErr, gotErr)
 	}
-	var loopErr *InvalidToolArgsLoopError
-	if !errors.As(gotErr, &loopErr) || loopErr.ConsecutiveTurns != 3 || loopErr.LastToolName != "write_file" {
+	if loopErr.ConsecutiveTurns != 3 || loopErr.LastToolName != "write_file" {
 		t.Fatalf("loopErr = %+v", loopErr)
 	}
 	if len(p.RecordedRequests()) != 3 {
@@ -286,17 +275,13 @@ func TestInvalidToolArgsLoopGuardResetsAfterValidTurn(t *testing.T) {
 
 	e := NewEngine(p, nil)
 	writeTool := &recordingWriteTool{}
-	if err := e.RegisterTool(writeTool); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.RegisterTool(writeTool))
 	st, err := e.Stream(t.Context(), core.Request{
 		Messages: []core.Message{core.UserText("go")},
 		Tools:    []core.ToolSpec{writeTool.Spec()},
 		MaxTurns: 10,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer st.Close()
 
 	var events []core.Event
@@ -319,9 +304,7 @@ func TestInvalidToolArgsDefenseInDepthRawBytes(t *testing.T) {
 
 	e := NewEngine(p, nil)
 	writeTool := &recordingWriteTool{}
-	if err := e.RegisterTool(writeTool); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.RegisterTool(writeTool))
 	var snapshotErr error
 	e.SetAssistantSnapshotCallback(func(_ context.Context, _ int, msg core.Message) error {
 		if _, err := json.Marshal(msg.Parts); err != nil {
@@ -334,16 +317,12 @@ func TestInvalidToolArgsDefenseInDepthRawBytes(t *testing.T) {
 		Tools:    []core.ToolSpec{writeTool.Spec()},
 		MaxTurns: 4,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer st.Close()
 	var events []core.Event
 	drainLifecycleEvents(t, st, &events)
 
-	if snapshotErr != nil {
-		t.Fatalf("snapshot json.Marshal failed: %v", snapshotErr)
-	}
+	must.NoErr(t, snapshotErr, "snapshot json.Marshal failed")
 	if writeTool.calls.Load() != 0 {
 		t.Fatalf("write_file should not have executed on raw invalid JSON")
 	}
@@ -364,7 +343,7 @@ func (p *responsesTestProvider) Capabilities() core.Capabilities {
 func (p *responsesTestProvider) Stream(ctx context.Context, req core.Request) (core.Stream, error) {
 	return p.client.Stream(ctx, responses.ResponsesRequest{
 		Model:  "gpt-test",
-		Input:  responses.BuildResponsesInput(req.Messages),
+		Input:  responses.BuildResponsesInputWithFilePolicy(req.Messages, nil),
 		Stream: true,
 	}, false)
 }
@@ -425,9 +404,7 @@ func TestInvalidToolArgsResponsesEndToEnd(t *testing.T) {
 	}
 	e := NewEngine(&responsesTestProvider{client: client}, nil)
 	writeTool := &recordingWriteTool{}
-	if err := e.RegisterTool(writeTool); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.RegisterTool(writeTool))
 
 	var totalOutputTokens int
 	st, err := e.Stream(t.Context(), core.Request{
@@ -435,9 +412,7 @@ func TestInvalidToolArgsResponsesEndToEnd(t *testing.T) {
 		Tools:    []core.ToolSpec{writeTool.Spec()},
 		MaxTurns: 5,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer st.Close()
 
 	var events []core.Event
@@ -471,9 +446,7 @@ func TestInvalidToolArgsResponsesEndToEnd(t *testing.T) {
 			Output    string `json:"output"`
 		} `json:"input"`
 	}
-	if err := json.Unmarshal(secondRequestBody, &reqPayload); err != nil {
-		t.Fatalf("unmarshal second request: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(secondRequestBody, &reqPayload), "unmarshal second request")
 	var sawSanitizedCall, sawCorrectiveOutput bool
 	for _, item := range reqPayload.Input {
 		if item.Type == "function_call" && item.CallID == "call_trunc" {

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	rendermarkdown "github.com/term-llm/term-llm/internal/render/markdown"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const testRenderWidth = 80
@@ -32,9 +33,7 @@ func newTestMarkdownRenderer(width int) rendermarkdown.Renderer {
 func testRenderer(t *testing.T, w *bytes.Buffer) *StreamRenderer {
 	t.Helper()
 	sr, err := NewRenderer(w, newTestMarkdownRenderer(testRenderWidth))
-	if err != nil {
-		t.Fatalf("failed to create renderer: %v", err)
-	}
+	must.NoErr(t, err, "failed to create renderer")
 	return sr
 }
 
@@ -43,9 +42,7 @@ func renderFull(t *testing.T, input string) string {
 	t.Helper()
 	var buf bytes.Buffer
 	sr, err := NewRenderer(&buf, newTestMarkdownRenderer(testRenderWidth))
-	if err != nil {
-		t.Fatalf("failed to create renderer: %v", err)
-	}
+	must.NoErr(t, err, "failed to create renderer")
 	sr.Write([]byte(input))
 	sr.Close()
 	return buf.String()
@@ -56,9 +53,7 @@ func renderChunked(t *testing.T, input string) string {
 	t.Helper()
 	var buf bytes.Buffer
 	sr, err := NewRenderer(&buf, newTestMarkdownRenderer(testRenderWidth))
-	if err != nil {
-		t.Fatalf("failed to create renderer: %v", err)
-	}
+	must.NoErr(t, err, "failed to create renderer")
 	for i := 0; i < len(input); i++ {
 		sr.Write([]byte{input[i]})
 	}
@@ -71,9 +66,7 @@ func renderRandomChunks(t *testing.T, input string, maxChunkSize int) string {
 	t.Helper()
 	var buf bytes.Buffer
 	sr, err := NewRenderer(&buf, newTestMarkdownRenderer(testRenderWidth))
-	if err != nil {
-		t.Fatalf("failed to create renderer: %v", err)
-	}
+	must.NoErr(t, err, "failed to create renderer")
 	pos := 0
 	for pos < len(input) {
 		chunkSize := rand.Intn(maxChunkSize) + 1
@@ -311,9 +304,7 @@ func TestChunkingInvariant_SingleByteChunks(t *testing.T) {
 func TestNewRenderer(t *testing.T) {
 	var buf bytes.Buffer
 	sr, err := NewRenderer(&buf, newTestMarkdownRenderer(testRenderWidth))
-	if err != nil {
-		t.Fatalf("NewRenderer failed: %v", err)
-	}
+	must.NoErr(t, err, "NewRenderer failed")
 	if sr == nil {
 		t.Fatal("NewRenderer returned nil")
 	}
@@ -550,19 +541,13 @@ func TestTableCommitUsesBlockLocalRenderWhenSafe(t *testing.T) {
 	var buf bytes.Buffer
 	renderer := &recordingRenderer{}
 	sr, err := NewRenderer(&buf, renderer)
-	if err != nil {
-		t.Fatalf("NewRenderer failed: %v", err)
-	}
+	must.NoErr(t, err, "NewRenderer failed")
 
-	if _, err := sr.Write([]byte("# Results\n\n")); err != nil {
-		t.Fatalf("write heading: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(sr.Write([]byte("# Results\n\n"))), "write heading")
 	renderer.resetCalls()
 
 	table := "| size | time |\n| ---: | ---: |\n| 32 | 1ms |\n\n"
-	if _, err := sr.Write([]byte(table)); err != nil {
-		t.Fatalf("write table: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(sr.Write([]byte(table))), "write table")
 	if len(renderer.calls) != 1 {
 		t.Fatalf("table render calls = %d, want 1", len(renderer.calls))
 	}
@@ -575,14 +560,10 @@ func TestPseudoTableCommitUsesFullDocumentRender(t *testing.T) {
 	var buf bytes.Buffer
 	renderer := &recordingRenderer{}
 	sr, err := NewRenderer(&buf, renderer)
-	if err != nil {
-		t.Fatalf("NewRenderer failed: %v", err)
-	}
+	must.NoErr(t, err, "NewRenderer failed")
 
 	input := "Alpha beta\nuse `a | b` to pipe\n\n"
-	if _, err := sr.Write([]byte(input)); err != nil {
-		t.Fatalf("write prose containing pipe: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(sr.Write([]byte(input))), "write prose containing pipe")
 	if len(renderer.calls) != 2 {
 		t.Fatalf("render calls = %d, want 2", len(renderer.calls))
 	}
@@ -594,9 +575,7 @@ func TestPseudoTableCommitUsesFullDocumentRender(t *testing.T) {
 func TestApplyRenderedSnapshot_NonResettableWriterErrorsOnPrefixChange(t *testing.T) {
 	writer := &nonResettableWriter{}
 	sr, err := NewRenderer(writer, newTestMarkdownRenderer(testRenderWidth))
-	if err != nil {
-		t.Fatalf("failed to create renderer: %v", err)
-	}
+	must.NoErr(t, err, "failed to create renderer")
 
 	sr.lastRendered = []byte("prefix-value")
 
@@ -620,20 +599,14 @@ func TestApplyRenderedSnapshot_NonResettableWriterErrorsOnPrefixChange(t *testin
 func TestApplyRenderedSnapshotPreservesPreviousSnapshot(t *testing.T) {
 	var buf bytes.Buffer
 	sr, err := NewRenderer(&buf, newTestMarkdownRenderer(testRenderWidth))
-	if err != nil {
-		t.Fatalf("failed to create renderer: %v", err)
-	}
+	must.NoErr(t, err, "failed to create renderer")
 
 	initial := make([]byte, len("committed"), 64)
 	copy(initial, "committed")
-	if err := sr.applyRenderedSnapshot(initial, false); err != nil {
-		t.Fatalf("apply initial snapshot: %v", err)
-	}
+	must.NoErr(t, sr.applyRenderedSnapshot(initial, false), "apply initial snapshot")
 	previous := sr.RenderedSnapshot()
 
-	if err := sr.applyRenderedSnapshot([]byte("commitment"), false); err != nil {
-		t.Fatalf("apply changed snapshot: %v", err)
-	}
+	must.NoErr(t, sr.applyRenderedSnapshot([]byte("commitment"), false), "apply changed snapshot")
 	if got := string(previous); got != "committed" {
 		t.Fatalf("previous snapshot mutated to %q", got)
 	}
@@ -642,21 +615,15 @@ func TestApplyRenderedSnapshotPreservesPreviousSnapshot(t *testing.T) {
 func TestApplyRenderedSnapshot_ChangedPrefixShorterSnapshotRewritesOutput(t *testing.T) {
 	var buf bytes.Buffer
 	sr, err := NewRenderer(&buf, newTestMarkdownRenderer(testRenderWidth))
-	if err != nil {
-		t.Fatalf("failed to create renderer: %v", err)
-	}
+	must.NoErr(t, err, "failed to create renderer")
 
 	original := []byte("abcdef")
 	sr.lastRendered = append(sr.lastRendered[:0], original...)
 	sr.renderedLen = len(original)
-	if _, err := buf.Write(original); err != nil {
-		t.Fatalf("failed to seed output: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(buf.Write(original)), "failed to seed output")
 
 	err = sr.applyRenderedSnapshot([]byte("ab"), false)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	if buf.String() != "ab" {
 		t.Fatalf("expected resettable output to be rewritten, got %q", buf.String())
@@ -672,25 +639,19 @@ func TestApplyRenderedSnapshot_ChangedPrefixShorterSnapshotRewritesOutput(t *tes
 func TestApplyRenderedSnapshot_ChangedPrefixLongerSnapshotRewritesOutput(t *testing.T) {
 	var buf bytes.Buffer
 	sr, err := NewRenderer(&buf, newTestMarkdownRenderer(testRenderWidth))
-	if err != nil {
-		t.Fatalf("failed to create renderer: %v", err)
-	}
+	must.NoErr(t, err, "failed to create renderer")
 
 	original := []byte("prefix-value")
 	sr.lastRendered = append(sr.lastRendered[:0], original...)
 	sr.renderedLen = len(original)
-	if _, err := buf.Write(original); err != nil {
-		t.Fatalf("failed to seed output: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(buf.Write(original)), "failed to seed output")
 
 	// The new snapshot differs in the middle and is longer.
 	// Incremental append is not safe here because bytes before len(original)
 	// also changed.
 	next := []byte("prefix-updated-value")
 	err = sr.applyRenderedSnapshot(next, false)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	if buf.String() != string(next) {
 		t.Fatalf("expected rewritten output %q, got %q", string(next), buf.String())

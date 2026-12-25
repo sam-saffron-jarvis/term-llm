@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -22,21 +23,15 @@ func TestLoopWorkspaceApprovalTransport(t *testing.T) {
 
 	workspace := t.TempDir()
 	path := filepath.Join(workspace, "fixture.txt")
-	if err := os.WriteFile(path, []byte("fixture"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("fixture"), 0o644))
 	permissions := tools.NewToolPermissions()
-	if err := permissions.AddReadDir(workspace); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, permissions.AddReadDir(workspace))
 
 	t.Run("unattended auto fails closed", func(t *testing.T) {
 		mgr := tools.NewApprovalManager(permissions)
 		mgr.SetApprovalMode(tools.ModeAuto)
 		mgr.SetAutoHeadless(true)
-		if err := mgr.SetPrimaryWorkspace(workspace); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, mgr.SetPrimaryWorkspace(workspace))
 		mgr.WorkspacePromptFunc = loopWorkspaceApprovalTransport(tools.ModeAuto)
 		guardianCalls := 0
 		mgr.SetPolicyReviewFunc(func(context.Context, tools.PolicyReviewRequest) (tools.PolicyDecision, error) {
@@ -56,9 +51,7 @@ func TestLoopWorkspaceApprovalTransport(t *testing.T) {
 	t.Run("explicit yolo bypasses callback", func(t *testing.T) {
 		mgr := tools.NewApprovalManager(permissions)
 		mgr.SetApprovalMode(tools.ModeYolo)
-		if err := mgr.SetPrimaryWorkspace(workspace); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, mgr.SetPrimaryWorkspace(workspace))
 		promptCalls := 0
 		mgr.WorkspacePromptFunc = func(string) (tools.WorkspaceApprovalResult, error) {
 			promptCalls++

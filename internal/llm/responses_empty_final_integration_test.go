@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestResponsesEmptyFinalAfterTool(t *testing.T) {
@@ -54,9 +55,7 @@ func TestResponsesEmptyFinalAfterTool(t *testing.T) {
 			}, "gpt-test", responsesproviders.ChatGPTProviderOptions{BaseURL: server.URL})
 			defer provider.ResetConversation()
 			registry := engine.NewToolRegistry()
-			if err := registry.Register(tool); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, registry.Register(tool))
 			e := engine.NewEngine(provider, registry)
 			e.SetStallGuard(engine.StallGuardOptions{Policy: func(string, string) engine.StallGuardPolicy {
 				return engine.StallGuardPolicy{MaxNudges: 1}
@@ -86,9 +85,7 @@ func TestResponsesEmptyFinalAfterTool(t *testing.T) {
 				Model:    "gpt-test", MaxTurns: 4, Tools: []core.ToolSpec{tool.Spec()},
 				ToolChoice: core.ToolChoice{Mode: core.ToolChoiceAuto},
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Close()
 			drainStream(t, stream)
 			if finalCallbacks != 1 || !slices.Equal(replay, tc.finalItems) {

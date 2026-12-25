@@ -3,13 +3,14 @@ package promptcache
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 type fixture struct {
@@ -19,14 +20,8 @@ type fixture struct {
 }
 
 func newFixture(t *testing.T) *fixture {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	if err := store.Create(t.Context(), &session.Session{ID: "chat", Provider: "anthropic", Model: "claude-opus-5-6"}); err != nil {
-		t.Fatal(err)
-	}
+	store := sessiontest.New(t)
+	must.NoErr(t, store.Create(t.Context(), &session.Session{ID: "chat", Provider: "anthropic", Model: "claude-opus-5-6"}))
 	f := &fixture{T: t, store: store, clock: time.UnixMilli(1_000_000)}
 	previous := now
 	now = func() time.Time { return f.clock }
@@ -44,9 +39,7 @@ func (f *fixture) request(pause time.Duration, defaultMode string) bool {
 func (f *fixture) command(value string) Status {
 	f.Helper()
 	status, err := Command(f.Context(), f.store, "chat", "auto", true, value, 120_400)
-	if err != nil {
-		f.Fatal(err)
-	}
+	must.NoErr(f, err)
 	return status
 }
 

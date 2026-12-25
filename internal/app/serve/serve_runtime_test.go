@@ -19,6 +19,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -29,19 +31,13 @@ func TestServeRuntimeCloseContextNilWithSpawnRunner(t *testing.T) {
 
 func TestServeRuntimeNewSessionDoesNotPersistDaemonCWD(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	rt := &serveRuntime{store: store, provider: mockprovider.NewMockProvider("mock"), defaultModel: "mock-model"}
 	if !rt.ensurePersistedSession(ctx, "serve-no-cwd", []core.Message{core.UserText("hello")}) {
 		t.Fatal("ensurePersistedSession failed")
 	}
 	sess, err := store.Get(ctx, "serve-no-cwd")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if sess.CWD != "" || sess.WorktreeDir != "" || sess.Origin != session.OriginWeb {
 		t.Fatalf("serve session directory state = cwd %q worktree %q origin %q", sess.CWD, sess.WorktreeDir, sess.Origin)
 	}
@@ -144,13 +140,9 @@ func TestServeRuntimePropagatesToolManagerBaseDirToLLMRequest(t *testing.T) {
 	toolConfig := tools.DefaultToolConfig()
 	toolConfig.Enabled = nil
 	toolMgr, err := tools.NewToolManager(&toolConfig, &config.Config{})
-	if err != nil {
-		t.Fatalf("NewToolManager: %v", err)
-	}
+	must.NoErr(t, err, "NewToolManager")
 	workingDir := t.TempDir()
-	if err := toolMgr.SetBaseDir(workingDir); err != nil {
-		t.Fatalf("SetBaseDir: %v", err)
-	}
+	must.NoErr(t, toolMgr.SetBaseDir(workingDir), "SetBaseDir")
 
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("done")
 	rt := &serveRuntime{
@@ -163,9 +155,7 @@ func TestServeRuntimePropagatesToolManagerBaseDirToLLMRequest(t *testing.T) {
 	_, err = rt.Run(context.Background(), false, false,
 		[]core.Message{core.UserText("hello")},
 		core.Request{WorkingDir: t.TempDir()})
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
+	must.NoErr(t, err, "Run")
 
 	if len(provider.Requests) != 1 {
 		t.Fatalf("provider requests = %d, want 1", len(provider.Requests))
@@ -295,9 +285,7 @@ func TestServeRuntimeDoesNotDuplicateSurfaceOwnedPlatformContext(t *testing.T) {
 		platformMessages: agents.PlatformMessagesConfig{Chat: platformText},
 	}
 	input := []core.Message{llm.PlatformContextMessage(platformText), core.UserText("hello")}
-	if _, err := rt.Run(context.Background(), false, false, input, core.Request{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(rt.Run(context.Background(), false, false, input, core.Request{})))
 	requests := provider.RecordedRequests()
 	if len(requests) != 1 {
 		t.Fatalf("requests = %d, want 1", len(requests))
@@ -324,9 +312,7 @@ func TestServeRuntimeHonorsTimeGroundingOptOut(t *testing.T) {
 		provider: provider, engine: engine.NewEngine(provider, nil), store: store, defaultModel: "mock",
 		settings: &SessionSettings{TimeGrounding: false},
 	}
-	if _, err := rt.Run(ctx, true, false, []core.Message{core.UserText("question")}, core.Request{SessionID: "timeless"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(rt.Run(ctx, true, false, []core.Message{core.UserText("question")}, core.Request{SessionID: "timeless"})))
 	for _, request := range provider.RecordedRequests() {
 		for _, message := range request.Messages {
 			if strings.Contains(core.MessageText(message), "Conversation started at") {
@@ -335,9 +321,7 @@ func TestServeRuntimeHonorsTimeGroundingOptOut(t *testing.T) {
 		}
 	}
 	stored, err := store.GetMessages(ctx, "timeless", 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for i := range stored {
 		if llm.IsConversationStartMessage(stored[i].ToLLMMessage()) {
 			t.Fatalf("opted-out runtime persisted time grounding: %#v", stored)
@@ -349,22 +333,14 @@ func TestServeRuntimeFirstTurnAddsStartAfterPreseededDeveloperContext(t *testing
 	ctx := context.Background()
 	store := newServeRuntimeTestStore()
 	sess := &session.Session{ID: "preseeded-start", Provider: "mock", Model: "mock", Status: session.StatusActive}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.Message{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: "preseeded context"}}}, -1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.Message{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: "preseeded context"}}}, -1)))
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("answer")
 	rt := &serveRuntime{provider: provider, engine: engine.NewEngine(provider, nil), store: store, defaultModel: "mock", settings: &SessionSettings{TimeGrounding: true}}
-	if _, err := rt.Run(ctx, true, false, []core.Message{core.UserText("question")}, core.Request{SessionID: sess.ID}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(rt.Run(ctx, true, false, []core.Message{core.UserText("question")}, core.Request{SessionID: sess.ID})))
 
 	stored, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	startCount := 0
 	for i := range stored {
 		if llm.IsConversationStartMessage(stored[i].ToLLMMessage()) {
@@ -413,9 +389,7 @@ func TestServeRuntimeBorrowedEnginePreservesProviderConversation(t *testing.T) {
 func TestServeRuntimeOwnedEngineResetsStatelessConversation(t *testing.T) {
 	provider := &resetTrackingProvider{MockProvider: mockprovider.NewMockProvider("mock").AddTextResponse("ok")}
 	rt := &serveRuntime{provider: provider, engine: engine.NewEngine(provider, nil), defaultModel: "mock-model"}
-	if _, err := rt.Run(context.Background(), false, false, []core.Message{core.UserText("hello")}, core.Request{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(rt.Run(context.Background(), false, false, []core.Message{core.UserText("hello")}, core.Request{})))
 	if provider.resets != 1 {
 		t.Fatalf("owned provider resets = %d, want 1", provider.resets)
 	}
@@ -470,9 +444,7 @@ func TestServeRuntimeRunsOnlyWhenItsSessionCanPersist(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("RunWithEvents() error = %v", err)
-			}
+			must.NoErr(t, err, "RunWithEvents() error")
 			if got := result.Text.String(); got != "ok" {
 				t.Fatalf("result text = %q, want ok", got)
 			}
@@ -1005,11 +977,7 @@ func (p *serveRuntimePersistentProvider) Stream(ctx context.Context, req core.Re
 
 func TestServeRuntimeRestoresProviderStateFromSessionStore(t *testing.T) {
 	ctx := context.Background()
-	sqlStore, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer sqlStore.Close()
+	sqlStore := sessiontest.New(t)
 	store := session.NewLoggingStore(sqlStore, t.Logf)
 
 	newRuntime := func(provider *serveRuntimePersistentProvider) *serveRuntime {
@@ -1023,21 +991,17 @@ func TestServeRuntimeRestoresProviderStateFromSessionStore(t *testing.T) {
 	}
 
 	firstProvider := &serveRuntimePersistentProvider{}
-	if _, err := newRuntime(firstProvider).Run(ctx, true, false,
+	must.NoErr(t, must.ErrOf(newRuntime(firstProvider).Run(ctx, true, false,
 		[]core.Message{serveRuntimeTextMessage(core.RoleUser, "first question")},
-		core.Request{SessionID: "sess-persistent-provider", Model: "sonnet"}); err != nil {
-		t.Fatalf("first Run: %v", err)
-	}
+		core.Request{SessionID: "sess-persistent-provider", Model: "sonnet"})), "first Run")
 	if len(firstProvider.received) != 1 || len(firstProvider.received[0]) != 1 {
 		t.Fatalf("first provider received = %#v, want the initial user message only", firstProvider.received)
 	}
 
 	secondProvider := &serveRuntimePersistentProvider{}
-	if _, err := newRuntime(secondProvider).Run(ctx, true, false,
+	must.NoErr(t, must.ErrOf(newRuntime(secondProvider).Run(ctx, true, false,
 		[]core.Message{serveRuntimeTextMessage(core.RoleUser, "second question")},
-		core.Request{SessionID: "sess-persistent-provider", Model: "sonnet"}); err != nil {
-		t.Fatalf("second Run: %v", err)
-	}
+		core.Request{SessionID: "sess-persistent-provider", Model: "sonnet"})), "second Run")
 	if secondProvider.importCalls != 1 {
 		t.Fatalf("provider state import calls = %d, want 1", secondProvider.importCalls)
 	}
@@ -1060,9 +1024,7 @@ func TestServeRuntimeRestoresProviderStateFromSessionStore(t *testing.T) {
 func TestServeRuntimePersistSnapshotUpdatesUserTurns(t *testing.T) {
 	store := newServeRuntimeTestStore()
 	sess := &session.Session{ID: "sess-snapshot-turns", Status: session.StatusActive}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "Create() error")
 	rt := &serveRuntime{store: store, sessionMeta: sess}
 
 	snapshot := []core.Message{
@@ -1075,9 +1037,7 @@ func TestServeRuntimePersistSnapshotUpdatesUserTurns(t *testing.T) {
 	}
 
 	stored, err := store.Get(context.Background(), sess.ID)
-	if err != nil {
-		t.Fatalf("Get() error = %v", err)
-	}
+	must.NoErr(t, err, "Get() error")
 	if stored.UserTurns != 2 {
 		t.Fatalf("stored UserTurns = %d, want 2", stored.UserTurns)
 	}
@@ -1090,21 +1050,15 @@ func TestServeRuntimePersistSnapshotUpdatesUserTurns(t *testing.T) {
 }
 
 func TestServeRuntimePersistSnapshotDoesNotPublishPendingAssistantBoundary(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	sess := &session.Session{ID: "sess-snapshot-boundary", Status: session.StatusActive}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess))
 	rt := &serveRuntime{store: store, sessionMeta: sess}
 	run := newResponseRun("resp-snapshot-boundary", sess.ID, "", "test", time.Now().Unix(), nil)
 	ctx := withResponseRunContext(context.Background(), run)
 	initial := []core.Message{serveRuntimeTextMessage(core.RoleUser, "question")}
-	if !rt.persistInitialSnapshot(ctx, sess.ID, initial) {
-		t.Fatal("persistInitialSnapshot returned false")
+	if !rt.persistSnapshotWithInitialBoundary(ctx, sess.ID, initial, false, true) {
+		t.Fatal("persistSnapshotWithInitialBoundary returned false")
 	}
 	if boundary := run.boundary.CompletedSnapshot(); !boundary.Durable || boundary.DurableAnchorID <= 0 {
 		t.Fatalf("initial boundary = %#v, want durable user row", boundary)
@@ -1124,15 +1078,9 @@ func TestServeRuntimePersistSnapshotDoesNotPublishPendingAssistantBoundary(t *te
 
 func TestServeRuntimeRoundTripsCodeModeRecallOutput(t *testing.T) {
 	ctx := t.Context()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	sess := &session.Session{ID: "script-recall", Status: session.StatusActive}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 
 	const body = "recalled passage"
 	const status = `{"status":"completed"}`
@@ -1160,9 +1108,7 @@ func TestServeRuntimeRoundTripsCodeModeRecallOutput(t *testing.T) {
 func TestServeRuntimeAppendMessagesIncrementsUserTurns(t *testing.T) {
 	store := newServeRuntimeTestStore()
 	sess := &session.Session{ID: "sess-append-turns", Status: session.StatusActive}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "Create() error")
 	rt := &serveRuntime{store: store, sessionMeta: sess}
 
 	result := rt.appendMessagesDetailed(context.Background(), sess.ID, []core.Message{
@@ -1177,9 +1123,7 @@ func TestServeRuntimeAppendMessagesIncrementsUserTurns(t *testing.T) {
 		t.Fatalf("IncrementUserTurns calls = %d, want 2", store.incrementCalls)
 	}
 	stored, err := store.Get(context.Background(), sess.ID)
-	if err != nil {
-		t.Fatalf("Get() error = %v", err)
-	}
+	must.NoErr(t, err, "Get() error")
 	if stored.UserTurns != 2 {
 		t.Fatalf("stored UserTurns = %d, want 2", stored.UserTurns)
 	}
@@ -1252,9 +1196,7 @@ func TestServeRuntimeRunPersistsTurnMetricsAndContextEstimate(t *testing.T) {
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceAuto},
 		MaxTurns:   4,
 	})
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	must.NoErr(t, err, "Run() error")
 	if got := result.Text.String(); got != "done" {
 		t.Fatalf("result text = %q, want done", got)
 	}
@@ -1271,9 +1213,7 @@ func TestServeRuntimeRunPersistsTurnMetricsAndContextEstimate(t *testing.T) {
 		t.Fatalf("context cached input tokens = %d, want 103", got)
 	}
 	stored, err := store.Get(context.Background(), "sess-metrics")
-	if err != nil {
-		t.Fatalf("Get() error = %v", err)
-	}
+	must.NoErr(t, err, "Get() error")
 	if stored.LLMTurns != 2 {
 		t.Fatalf("stored LLMTurns = %d, want 2", stored.LLMTurns)
 	}
@@ -1303,9 +1243,7 @@ func TestServeRuntimeRunPersistsTurnMetricsAndContextEstimate(t *testing.T) {
 func TestServeRuntimePersistSnapshotPreservesParentDeadline(t *testing.T) {
 	store := newServeRuntimeTestStore()
 	sess := &session.Session{ID: "sess-snapshot-deadline", Status: session.StatusActive}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "Create() error")
 	var remaining time.Duration
 	store.replaceMessagesHook = func(ctx context.Context, sessionID string, messages []session.Message) error {
 		deadline, ok := ctx.Deadline()
@@ -1330,9 +1268,7 @@ func TestServeRuntimePersistSnapshotPreservesParentDeadline(t *testing.T) {
 func TestServeRuntimeAppendMessagesPreservesParentDeadline(t *testing.T) {
 	store := newServeRuntimeTestStore()
 	sess := &session.Session{ID: "sess-append-deadline", Status: session.StatusActive}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "Create() error")
 	var remaining time.Duration
 	store.addMessageHook = func(ctx context.Context, sessionID string, msg *session.Message) error {
 		deadline, ok := ctx.Deadline()
@@ -1346,7 +1282,7 @@ func TestServeRuntimeAppendMessagesPreservesParentDeadline(t *testing.T) {
 	defer cancel()
 	rt := &serveRuntime{store: store, sessionMeta: sess}
 
-	written := rt.appendMessages(parentCtx, sess.ID, []core.Message{serveRuntimeTextMessage(core.RoleAssistant, "hello")}, 1)
+	written := rt.appendMessagesDetailed(parentCtx, sess.ID, []core.Message{serveRuntimeTextMessage(core.RoleAssistant, "hello")}, 1).Written
 	if written != 1 {
 		t.Fatalf("written = %d, want 1", written)
 	}
@@ -1494,9 +1430,7 @@ func TestServeRuntimeInterruptCancelMarksResponseRunCancellationRequested(t *tes
 
 	rt.engine.QueueSteering(engine.QueuedSteering{ID: "msg-earlier-queued", Message: core.UserText("earlier queued")})
 	action, _, err := rt.InterruptMessage(context.Background(), core.UserText("/stop"), "/stop", "msg-stop", nil, interruptDeliveryAuto)
-	if err != nil {
-		t.Fatalf("InterruptMessage: %v", err)
-	}
+	must.NoErr(t, err, "InterruptMessage")
 	if action != engine.InterruptCancel {
 		t.Fatalf("action = %v, want cancel", action)
 	}
@@ -1586,9 +1520,7 @@ func (p *serveRuntimeInspectStoreProvider) Capabilities() core.Capabilities {
 }
 func (p *serveRuntimeInspectStoreProvider) Stream(ctx context.Context, req core.Request) (core.Stream, error) {
 	msgs, err := p.store.GetMessages(ctx, p.sessionID, 0, 0)
-	if err != nil {
-		p.t.Fatalf("GetMessages() error = %v", err)
-	}
+	must.NoErr(p.t, err, "GetMessages() error")
 	if len(msgs) != 1 || msgs[0].Role != core.RoleUser || msgs[0].TextContent != "slow prompt" {
 		p.t.Fatalf("messages before provider stream = %+v, want durable user prompt", msgs)
 	}
@@ -1609,9 +1541,7 @@ func TestServeRuntimePersistsInputBeforeFirstProviderEvent(t *testing.T) {
 	result, err := rt.RunWithEvents(context.Background(), true, false, []core.Message{serveRuntimeTextMessage(core.RoleUser, "slow prompt")}, core.Request{
 		SessionID: "sess-slow",
 	}, func(ev core.Event) error { return nil })
-	if err != nil {
-		t.Fatalf("RunWithEvents() error = %v", err)
-	}
+	must.NoErr(t, err, "RunWithEvents() error")
 	if got := result.Text.String(); got != "ok" {
 		t.Fatalf("result text = %q, want ok", got)
 	}
@@ -1667,9 +1597,7 @@ func TestServeRuntimeRefusesRunWhenInitialSnapshotFails(t *testing.T) {
 	}
 
 	result, err := run()
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	must.NoErr(t, err, "Run() error")
 	if got := result.Text.String(); got != "done" {
 		t.Fatalf("result text = %q, want %q", got, "done")
 	}
@@ -1679,9 +1607,7 @@ func TestServeRuntimeRefusesRunWhenInitialSnapshotFails(t *testing.T) {
 	}
 
 	msgs, err := store.GetMessages(context.Background(), "sess-1", 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages() error = %v", err)
-	}
+	must.NoErr(t, err, "GetMessages() error")
 	if len(msgs) != 6 {
 		t.Fatalf("stored message count = %d, want 6", len(msgs))
 	}
@@ -1736,9 +1662,7 @@ func TestServeRuntimeSuccessfulRunSkipsFinalSnapshotRewrite(t *testing.T) {
 		DebugRaw:    false,
 		Temperature: 0,
 	})
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	must.NoErr(t, err, "Run() error")
 	if got := result.Text.String(); got != "done" {
 		t.Fatalf("result text = %q, want %q", got, "done")
 	}
@@ -1748,9 +1672,7 @@ func TestServeRuntimeSuccessfulRunSkipsFinalSnapshotRewrite(t *testing.T) {
 	}
 
 	msgs, err := store.GetMessages(context.Background(), "sess-no-rewrite", 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages() error = %v", err)
-	}
+	must.NoErr(t, err, "GetMessages() error")
 	if len(msgs) != 6 {
 		t.Fatalf("stored message count = %d, want 6", len(msgs))
 	}
@@ -1806,9 +1728,7 @@ func TestServeRuntimeLaterTurnsStayAppendOnlyOnceHistoryPersisted(t *testing.T) 
 	}
 
 	msgs, err := store.GetMessages(context.Background(), "sess-append-next-turn", 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages() error = %v", err)
-	}
+	must.NoErr(t, err, "GetMessages() error")
 	if len(msgs) != 10 {
 		t.Fatalf("stored message count = %d, want 10", len(msgs))
 	}
@@ -1823,9 +1743,7 @@ func TestServeRuntimeLaterTurnsStayAppendOnlyOnceHistoryPersisted(t *testing.T) 
 func TestServeRuntimeAppendOnlyTurnFallsBackToSnapshotAfterAssistantUpdateFailure(t *testing.T) {
 	store := newServeRuntimeTestStore()
 	sess := &session.Session{ID: "sess-append-reconcile", Status: session.StatusActive}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "Create() error")
 	seeded := []core.Message{
 		serveRuntimeTextMessage(core.RoleUser, "previous user"),
 		serveRuntimeTextMessage(core.RoleAssistant, "previous assistant"),
@@ -1834,9 +1752,7 @@ func TestServeRuntimeAppendOnlyTurnFallsBackToSnapshotAfterAssistantUpdateFailur
 	for _, msg := range seeded {
 		seededMessages = append(seededMessages, *session.NewMessage(sess.ID, msg, -1))
 	}
-	if err := store.ReplaceMessages(context.Background(), sess.ID, seededMessages); err != nil {
-		t.Fatalf("ReplaceMessages() error = %v", err)
-	}
+	must.NoErr(t, store.ReplaceMessages(context.Background(), sess.ID, seededMessages), "ReplaceMessages() error")
 	store.replaceCalls = 0
 	store.updateFailures[1] = errors.New("transient update failure")
 
@@ -1867,9 +1783,7 @@ func TestServeRuntimeAppendOnlyTurnFallsBackToSnapshotAfterAssistantUpdateFailur
 		DebugRaw:    false,
 		Temperature: 0,
 	})
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	must.NoErr(t, err, "Run() error")
 	if got := result.Text.String(); got != "done" {
 		t.Fatalf("result text = %q, want %q", got, "done")
 	}
@@ -1882,9 +1796,7 @@ func TestServeRuntimeAppendOnlyTurnFallsBackToSnapshotAfterAssistantUpdateFailur
 	}
 
 	msgs, err := store.GetMessages(context.Background(), sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages() error = %v", err)
-	}
+	must.NoErr(t, err, "GetMessages() error")
 	if len(msgs) != 6 {
 		t.Fatalf("stored message count = %d, want 6", len(msgs))
 	}
@@ -1927,9 +1839,7 @@ func TestServeRuntimeFinalSnapshotReconcilesEarlierAssistantUpdateFailure(t *tes
 		DebugRaw:    false,
 		Temperature: 0,
 	})
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	must.NoErr(t, err, "Run() error")
 	if got := result.Text.String(); got != "done" {
 		t.Fatalf("result text = %q, want %q", got, "done")
 	}
@@ -1939,9 +1849,7 @@ func TestServeRuntimeFinalSnapshotReconcilesEarlierAssistantUpdateFailure(t *tes
 	}
 
 	msgs, err := store.GetMessages(context.Background(), "sess-reconcile-update-failure", 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages() error = %v", err)
-	}
+	must.NoErr(t, err, "GetMessages() error")
 	if len(msgs) != 6 {
 		t.Fatalf("stored message count = %d, want 6", len(msgs))
 	}
@@ -1959,9 +1867,7 @@ func TestServeRuntimeCompactionCallbackUpdatesActiveContext(t *testing.T) {
 
 	store := newServeRuntimeTestStore()
 	sess := &session.Session{ID: "sess-runtime-compact", Status: session.StatusActive, CompactionSeq: -1}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "Create() error")
 
 	provider := &serveRuntimeCompactionProvider{}
 	eng := engine.NewEngine(provider, nil)
@@ -1996,9 +1902,7 @@ func TestServeRuntimeCompactionCallbackUpdatesActiveContext(t *testing.T) {
 		Model:     "compact-runtime",
 		Tools:     []core.ToolSpec{{Name: "dummy", Schema: map[string]any{"type": "object"}}},
 	})
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	must.NoErr(t, err, "Run() error")
 	if len(provider.calls) < 2 {
 		t.Fatalf("provider calls = %d, want brief + continuation", len(provider.calls))
 	}
@@ -2031,9 +1935,7 @@ func TestServeRuntimeCompactionCallbackUpdatesActiveContext(t *testing.T) {
 	}
 
 	refreshed, err := store.Get(context.Background(), "sess-runtime-compact")
-	if err != nil {
-		t.Fatalf("Get() error = %v", err)
-	}
+	must.NoErr(t, err, "Get() error")
 	boundary, ok := rt.pendingCompactions.Take()
 	if !ok || boundary.Sequence != refreshed.CompactionSeq || boundary.Count != refreshed.CompactionCount {
 		t.Fatalf("pending compaction = %+v, %v; want %d/%d", boundary, ok, refreshed.CompactionSeq, refreshed.CompactionCount)
@@ -2042,9 +1944,7 @@ func TestServeRuntimeCompactionCallbackUpdatesActiveContext(t *testing.T) {
 		t.Fatalf("pending compaction facts = %+v", info)
 	}
 	active, err := session.LoadActiveMessages(context.Background(), store, refreshed)
-	if err != nil {
-		t.Fatalf("LoadActiveMessages() error = %v", err)
-	}
+	must.NoErr(t, err, "LoadActiveMessages() error")
 	if len(active) == 0 {
 		t.Fatal("active messages empty after compaction")
 	}
@@ -2068,16 +1968,12 @@ func TestServeRuntimeCompactionErrorFallbackPreservesPreCompactionScrollback(t *
 
 	ctx := context.Background()
 	rawStore, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore() error = %v", err)
-	}
+	must.NoErr(t, err, "NewSQLiteStore() error")
 	defer rawStore.Close()
 	store := session.NewLoggingStore(rawStore, func(string, ...any) {})
 
 	sess := &session.Session{ID: "sess-runtime-compact-error", Status: session.StatusActive, CompactionSeq: -1, Model: "compact-runtime-error"}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create() error")
 
 	streamErr := errors.New("stream failed after compaction")
 	provider := &serveRuntimeCompactionErrorProvider{finalErr: streamErr}
@@ -2112,9 +2008,7 @@ func TestServeRuntimeCompactionErrorFallbackPreservesPreCompactionScrollback(t *
 	}
 
 	msgs, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages() error = %v", err)
-	}
+	must.NoErr(t, err, "GetMessages() error")
 	var foundStale, foundPartial bool
 	for _, msg := range msgs {
 		if msg.TextContent == staleText {
@@ -2132,16 +2026,12 @@ func TestServeRuntimeCompactionErrorFallbackPreservesPreCompactionScrollback(t *
 	}
 
 	refreshed, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get() error = %v", err)
-	}
+	must.NoErr(t, err, "Get() error")
 	if !session.HasCompactionBoundary(refreshed) {
 		t.Fatalf("compaction boundary was cleared: %+v", refreshed)
 	}
 	active, err := session.LoadActiveMessages(ctx, store, refreshed)
-	if err != nil {
-		t.Fatalf("LoadActiveMessages() error = %v", err)
-	}
+	must.NoErr(t, err, "LoadActiveMessages() error")
 	activeText := ""
 	for _, msg := range active {
 		activeText += msg.TextContent + "\n"
@@ -2157,16 +2047,12 @@ func TestServeRuntimeCompactionErrorFallbackPreservesPreCompactionScrollback(t *
 func TestServeRuntimeReplaceHistoryPreservesPersistedMessagesBeforeEarlyFailure(t *testing.T) {
 	store := newServeRuntimeTestStore()
 	sess := &session.Session{ID: "sess-replace", Status: session.StatusActive}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "Create() error")
 	staleMessages := []session.Message{
 		*session.NewMessage("sess-replace", serveRuntimeTextMessage(core.RoleUser, "stale user"), -1),
 		*session.NewMessage("sess-replace", serveRuntimeTextMessage(core.RoleAssistant, "stale assistant"), -1),
 	}
-	if err := store.ReplaceMessages(context.Background(), "sess-replace", staleMessages); err != nil {
-		t.Fatalf("ReplaceMessages() error = %v", err)
-	}
+	must.NoErr(t, store.ReplaceMessages(context.Background(), "sess-replace", staleMessages), "ReplaceMessages() error")
 
 	providerErr := errors.New("provider startup failed")
 	provider := &serveRuntimeErrorProvider{err: providerErr}
@@ -2195,9 +2081,7 @@ func TestServeRuntimeReplaceHistoryPreservesPersistedMessagesBeforeEarlyFailure(
 	}
 
 	msgs, err := store.GetMessages(context.Background(), "sess-replace", 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages() error = %v", err)
-	}
+	must.NoErr(t, err, "GetMessages() error")
 	if len(msgs) != 2 {
 		t.Fatalf("stored message count = %d, want 2 preserved messages", len(msgs))
 	}
@@ -2287,9 +2171,7 @@ func (p *serveRuntimeSnapshotErrProvider) Stream(ctx context.Context, req core.R
 func TestServeRuntimeSnapshotPersistsAssistantOnMidTurnError(t *testing.T) {
 	store := newServeRuntimeTestStore()
 	sess := &session.Session{ID: "sess-mid-err", Status: session.StatusActive}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "Create() error")
 
 	providerErr := errors.New("mid-turn stream failure")
 	provider := &serveRuntimeSnapshotErrProvider{err: providerErr}
@@ -2321,9 +2203,7 @@ func TestServeRuntimeSnapshotPersistsAssistantOnMidTurnError(t *testing.T) {
 	}
 
 	msgs, err := store.GetMessages(context.Background(), "sess-mid-err", 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages() error = %v", err)
-	}
+	must.NoErr(t, err, "GetMessages() error")
 	var assistant *session.Message
 	for i := range msgs {
 		if msgs[i].Role == core.RoleAssistant {
@@ -2357,9 +2237,7 @@ func TestServeRuntimeSnapshotPersistsAssistantOnMidTurnError(t *testing.T) {
 func TestServeRuntimeSnapshotCallbackPreservesEngineDeadline(t *testing.T) {
 	store := newServeRuntimeTestStore()
 	sess := &session.Session{ID: "sess-mid-err-deadline", Status: session.StatusActive}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "Create() error")
 	var remaining time.Duration
 	store.addMessageHook = func(ctx context.Context, sessionID string, msg *session.Message) error {
 		deadline, ok := ctx.Deadline()
@@ -2443,9 +2321,7 @@ func TestServeRuntimePersistsPartialAssistantTextOnErrorBeforeCallbacks(t *testi
 	}
 
 	msgs, err := store.GetMessages(context.Background(), "sess-partial-err", 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages() error = %v", err)
-	}
+	must.NoErr(t, err, "GetMessages() error")
 	if len(msgs) != 2 {
 		t.Fatalf("stored message count = %d, want 2: %+v", len(msgs), msgs)
 	}
@@ -2458,9 +2334,7 @@ func TestServeRuntimePersistsPartialAssistantTextOnErrorBeforeCallbacks(t *testi
 	if msgs[1].ResponseID != run.id {
 		t.Fatalf("partial response_id = %q, want %q", msgs[1].ResponseID, run.id)
 	}
-	if _, terminalErr := run.fail(map[string]any{"error": map[string]any{"message": disconnectErr.Error()}}, "server_error", disconnectErr.Error()); terminalErr != nil {
-		t.Fatalf("terminal fail: %v", terminalErr)
-	}
+	must.NoErr(t, must.ErrOf(run.fail(map[string]any{"error": map[string]any{"message": disconnectErr.Error()}}, "server_error", disconnectErr.Error())), "terminal fail")
 	if !run.durableHandoff || run.durableOutputCount != 1 || run.finalRev <= 0 {
 		t.Fatalf("terminal handoff = valid:%v count:%d rev:%d", run.durableHandoff, run.durableOutputCount, run.finalRev)
 	}
@@ -2504,21 +2378,13 @@ func TestServeRuntimeTerminalHandoffPersistsTaggedPartialOutput(t *testing.T) {
 				run.mu.Lock()
 				run.cancelRequested = true
 				run.mu.Unlock()
-				if _, err := run.finishCancelled(map[string]any{"response": map[string]any{"id": run.id}}); err != nil {
-					t.Fatalf("finish cancelled: %v", err)
-				}
+				must.NoErr(t, must.ErrOf(run.finishCancelled(map[string]any{"response": map[string]any{"id": run.id}})), "finish cancelled")
 			} else {
-				if runErr != nil {
-					t.Fatalf("run error: %v", runErr)
-				}
-				if err := run.complete(map[string]any{"response": map[string]any{"id": run.id}}, result.Usage, result.SessionUsage); err != nil {
-					t.Fatalf("complete: %v", err)
-				}
+				must.NoErr(t, runErr, "run error")
+				must.NoErr(t, run.complete(map[string]any{"response": map[string]any{"id": run.id}}, result.Usage, result.SessionUsage), "complete")
 			}
 			messages, err := store.GetMessages(context.Background(), sessionID, 0, 0)
-			if err != nil {
-				t.Fatalf("GetMessages: %v", err)
-			}
+			must.NoErr(t, err, "GetMessages")
 			var assistant *session.Message
 			for i := range messages {
 				if messages[i].Role == core.RoleAssistant {
@@ -2542,16 +2408,12 @@ func TestServeRuntimePlatformTransitionSurvivesEvictionWithoutReinjection(t *tes
 		ID: sessionID, Provider: "mock", Model: "test-model", Mode: session.ModeChat,
 		Origin: session.OriginTUI, UserTurns: 2, CreatedAt: time.Now(), UpdatedAt: time.Now(),
 	}
-	if err := store.Create(context.Background(), meta); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), meta))
 	for _, message := range []core.Message{
 		llm.PlatformContextMessage("web context"), core.UserText("web turn"), core.AssistantText("web answer"),
 		llm.PlatformContextMessage("tui context"), core.UserText("tui turn"), core.AssistantText("tui answer"),
 	} {
-		if err := store.AddMessage(context.Background(), sessionID, session.NewMessage(sessionID, message, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(context.Background(), sessionID, session.NewMessage(sessionID, message, -1)))
 	}
 
 	run := func(answer, prompt string) {
@@ -2562,9 +2424,7 @@ func TestServeRuntimePlatformTransitionSurvivesEvictionWithoutReinjection(t *tes
 			store: store, platform: "web", platformMessages: agents.PlatformMessagesConfig{Web: "web context", Chat: "tui context"},
 			defaultModel: "test-model",
 		}
-		if _, err := rt.Run(context.Background(), true, false, []core.Message{core.UserText(prompt)}, core.Request{SessionID: sessionID}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(rt.Run(context.Background(), true, false, []core.Message{core.UserText(prompt)}, core.Request{SessionID: sessionID})))
 	}
 	run("third answer", "back on web")
 	if got, err := store.Get(context.Background(), sessionID); err != nil || got.Origin != session.OriginWeb {
@@ -2574,9 +2434,7 @@ func TestServeRuntimePlatformTransitionSurvivesEvictionWithoutReinjection(t *tes
 	run("fourth answer", "still on web")
 
 	messages, err := store.GetMessages(context.Background(), sessionID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	webCount := 0
 	for _, message := range messages {
 		providerMessage := message.ToLLMMessage()
@@ -2616,9 +2474,7 @@ func TestServeRuntimeRun_DoesNotReinjectPlatformMessageWhenHistoryRestoredFromSt
 	_, err := rt1.Run(context.Background(), true, false,
 		[]core.Message{serveRuntimeTextMessage(core.RoleUser, "hello")},
 		core.Request{SessionID: sessionID})
-	if err != nil {
-		t.Fatalf("rt1.Run() error = %v", err)
-	}
+	must.NoErr(t, err, "rt1.Run() error")
 	if rt1.lastInjectedPlatform != "web" {
 		t.Fatalf("rt1.lastInjectedPlatform = %q, want web", rt1.lastInjectedPlatform)
 	}
@@ -2646,9 +2502,7 @@ func TestServeRuntimeRun_DoesNotReinjectPlatformMessageWhenHistoryRestoredFromSt
 	_, err = rt2.Run(context.Background(), true, false,
 		[]core.Message{serveRuntimeTextMessage(core.RoleUser, "follow-up")},
 		core.Request{SessionID: sessionID})
-	if err != nil {
-		t.Fatalf("rt2.Run() error = %v", err)
-	}
+	must.NoErr(t, err, "rt2.Run() error")
 
 	if len(provider2.Requests) != 1 {
 		t.Fatalf("provider2 request count = %d, want 1", len(provider2.Requests))
@@ -2677,9 +2531,7 @@ func TestServeRuntimeRun_InterruptedRunLeavesOrphanedUserMessageInStore(t *testi
 	// Seed the store to simulate a session interrupted mid-run.
 	// Completed turn: user1 → asst1. Orphaned turn: user2 (no assistant reply).
 	sess := &session.Session{ID: sessionID, Status: session.StatusInterrupted}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("Create session: %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "Create session")
 	seeded := []core.Message{
 		{Role: core.RoleUser, Parts: []core.Part{{Type: core.PartText, Text: "first message"}}},
 		{Role: core.RoleAssistant, Parts: []core.Part{{Type: core.PartText, Text: "first reply"}}},
@@ -2705,9 +2557,7 @@ func TestServeRuntimeRun_InterruptedRunLeavesOrphanedUserMessageInStore(t *testi
 	_, err := rt.Run(context.Background(), true, false,
 		[]core.Message{serveRuntimeTextMessage(core.RoleUser, "new message after interrupt")},
 		core.Request{SessionID: sessionID})
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	must.NoErr(t, err, "Run() error")
 
 	if len(provider.Requests) != 1 {
 		t.Fatalf("provider request count = %d, want 1", len(provider.Requests))
@@ -2722,9 +2572,7 @@ func TestServeRuntimeRun_InterruptedRunLeavesOrphanedUserMessageInStore(t *testi
 	}
 
 	storedMsgs, err := store.GetMessages(context.Background(), sessionID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages() error = %v", err)
-	}
+	must.NoErr(t, err, "GetMessages() error")
 	wantStored := []struct {
 		role core.Role
 		text string
@@ -2770,12 +2618,8 @@ func TestServeRuntimeRun_AllowsRepeatedIdenticalUserMessageWithoutIdempotency(t 
 
 	input := []core.Message{serveRuntimeTextMessage(core.RoleUser, userMsg)}
 
-	if _, err := rt.Run(context.Background(), true, false, input, core.Request{SessionID: sessionID}); err != nil {
-		t.Fatalf("first Run() error = %v", err)
-	}
-	if _, err := rt.Run(context.Background(), true, false, input, core.Request{SessionID: sessionID}); err != nil {
-		t.Fatalf("second Run() error = %v", err)
-	}
+	must.NoErr(t, must.ErrOf(rt.Run(context.Background(), true, false, input, core.Request{SessionID: sessionID})), "first Run() error")
+	must.NoErr(t, must.ErrOf(rt.Run(context.Background(), true, false, input, core.Request{SessionID: sessionID})), "second Run() error")
 
 	if len(provider.Requests) != 2 {
 		t.Fatalf("provider request count = %d, want 2 for intentional repeated text", len(provider.Requests))
@@ -2805,13 +2649,9 @@ func TestServeResponseRun_IdempotencyKeyReusesExistingRun(t *testing.T) {
 	options := startResponseRunOptions{idempotencyKey: idempotencyKey}
 
 	run1, err := srv.startResponseRun(rt, true, false, input, llmReq, sessionID, options)
-	if err != nil {
-		t.Fatalf("first startResponseRun() error = %v", err)
-	}
+	must.NoErr(t, err, "first startResponseRun() error")
 	run2, err := srv.startResponseRun(rt, true, false, input, llmReq, sessionID, options)
-	if err != nil {
-		t.Fatalf("second startResponseRun() error = %v", err)
-	}
+	must.NoErr(t, err, "second startResponseRun() error")
 	if run1 != run2 {
 		t.Fatalf("duplicate idempotency key returned run %p (%s), want original %p (%s)", run2, run2.id, run1, run1.id)
 	}

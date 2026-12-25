@@ -10,6 +10,7 @@ import (
 	"github.com/term-llm/term-llm/internal/codemode"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestScriptControlErrorEventMatchesOutcome(t *testing.T) {
@@ -24,7 +25,7 @@ func TestScriptControlErrorEventMatchesOutcome(t *testing.T) {
 					e := newCodeEngine()
 					t.Cleanup(e.CloseCodeMode)
 					if failure != "unregistered" {
-						if err := e.RegisterTool(codeTestTool{name: name, run: func(_ context.Context, args json.RawMessage) (core.ToolOutput, error) {
+						must.NoErr(t, e.RegisterTool(codeTestTool{name: name, run: func(_ context.Context, args json.RawMessage) (core.ToolOutput, error) {
 							switch failure {
 							case "validation":
 								var decoded map[string]any
@@ -34,9 +35,7 @@ func TestScriptControlErrorEventMatchesOutcome(t *testing.T) {
 							default:
 								return core.ToolOutput{}, errors.New("script control failure")
 							}
-						}}); err != nil {
-							t.Fatal(err)
-						}
+						}}))
 					}
 					if failure == "denied" {
 						e.SetAllowedToolsFilter([]string{})

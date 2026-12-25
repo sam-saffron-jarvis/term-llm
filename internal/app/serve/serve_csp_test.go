@@ -11,14 +11,15 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/serve/csp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 var inlineScriptPattern = regexp.MustCompile(`<script>([^<]*)</script>`)
 
 func shellResponse(t *testing.T, s *serveServer, target string) *httptest.ResponseRecorder {
 	t.Helper()
-	w := httptest.NewRecorder()
-	s.handleUI(w, httptest.NewRequest(http.MethodGet, target, nil))
+	w := webtest.Serve(s.handleUI, httptest.NewRequest(http.MethodGet, target, nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("%s: status %d", target, w.Code)
 	}
@@ -36,7 +37,9 @@ func TestShellCSPHeadersPerMode(t *testing.T) {
 		{csp.ModeOff, false, csp.Baseline},
 		{csp.ModeEnforce, false, ""},
 	} {
-		s := &serveServer{cfg: serveServerConfig{ui: true, basePath: "/chat"}, csp: csp.NewHost(tc.mode)}
+		host, err := csp.Configure(string(tc.mode), "", nil)
+		must.NoErr(t, err)
+		s := &serveServer{cfg: serveServerConfig{ui: true, basePath: "/chat"}, csp: host}
 		w := shellResponse(t, s, "/")
 		policy := w.Header().Get(csp.HeaderReportOnly)
 		if tc.mode == csp.ModeEnforce {
@@ -74,21 +77,13 @@ func cspExtensionFixture(t *testing.T) *serveExtensions {
 	e := extensionFixture(t)
 	root := e.manager.Status().Directory
 	manifest := "title: Dracula\nformat_version: 1\ncss: style.css\njs: main.js\npermissions:\n  connect: [https://api.example.com]\n  img: [https://img.example.com]\n  font: [https://fonts.example.com]\n"
-	if err := os.WriteFile(filepath.Join(root, "dracula", "extension.yaml"), []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "dracula", "extension.yaml"), []byte(manifest), 0o644))
 	disabled := filepath.Join(root, "unused")
-	if err := os.MkdirAll(disabled, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(disabled, 0o755))
 	for n, b := range map[string]string{"extension.yaml": "title: Unused\nformat_version: 1\ncss: s.css\npermissions:\n  connect: [https://disabled.example.com]\n", "s.css": "a{}"} {
-		if err := os.WriteFile(filepath.Join(disabled, n), []byte(b), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(disabled, n), []byte(b), 0o644))
 	}
-	if err := e.reload(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.reload())
 	return e
 }
 
@@ -114,8 +109,7 @@ func TestShellCSPIncludesEnabledExtensionHosts(t *testing.T) {
 	// The authorized variant splices extension links; hashes must still cover the final page.
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
 	r.Header.Set("Authorization", "Bearer secret")
-	w := httptest.NewRecorder()
-	s.handleUI(w, r)
+	w := webtest.Serve(s.handleUI, r)
 	if !strings.Contains(w.Body.String(), "data-extension") {
 		t.Fatal("authorized shell lacks extension links")
 	}
@@ -128,32 +122,27 @@ func TestShellCSPIncludesEnabledExtensionHosts(t *testing.T) {
 
 func TestCSPReportEndpointIsPublicAndFeedsExtensionStatus(t *testing.T) {
 	e := cspExtensionFixture(t)
-	s := &serveServer{cfg: serveServerConfig{ui: true, basePath: "/chat", requireAuth: true, token: "secret"}, extensions: e, csp: csp.NewHost(csp.ModeReportOnly)}
+	host, err := csp.Configure(string(csp.ModeReportOnly), "", nil)
+	must.NoErr(t, err)
+	s := &serveServer{cfg: serveServerConfig{ui: true, basePath: "/chat", requireAuth: true, token: "secret"}, extensions: e, csp: host}
 	e.manager.SetCSPStatus(func() any { return s.csp.Status() })
 	handler := s.httpHandler()
 	generation := e.manager.Status().Generation
 	report := `{"csp-report":{"document-uri":"http://example.com/chat/s/1","effective-directive":"connect-src","blocked-uri":"https://evil.example.com/x?secret=1","source-file":"http://example.com/chat/extensions/` + generation + `/dracula/main.js"}}`
 	req := httptest.NewRequest(http.MethodPost, "/chat/v1/csp-report", strings.NewReader(report))
 	req.Header.Set("Content-Type", "application/csp-report")
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-	if w.Code != http.StatusNoContent {
-		t.Fatalf("report without credentials: status %d %s", w.Code, w.Body)
-	}
+	w := webtest.Serve(handler.ServeHTTP, req)
+	webtest.Status(t, w, http.StatusNoContent, "report without credentials")
 	// A report about another site's document is dropped.
 	forged := httptest.NewRequest(http.MethodPost, "/chat/v1/csp-report", strings.NewReader(strings.Replace(report, "example.com/chat", "attacker.example/chat", 1)))
 	forged.Header.Set("Content-Type", "application/csp-report")
 	handler.ServeHTTP(httptest.NewRecorder(), forged)
 
 	status := httptest.NewRequest(http.MethodGet, "/chat/admin/extensions/status", nil)
-	w = httptest.NewRecorder()
-	handler.ServeHTTP(w, status)
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("status must stay authenticated: %d", w.Code)
-	}
+	w = webtest.Serve(handler.ServeHTTP, status)
+	webtest.Status(t, w, http.StatusUnauthorized, "status must stay authenticated")
 	status.Header.Set("Authorization", "Bearer secret")
-	w = httptest.NewRecorder()
-	handler.ServeHTTP(w, status)
+	w = webtest.Serve(handler.ServeHTTP, status)
 	var body struct {
 		Entries []struct {
 			ID          string              `json:"id"`

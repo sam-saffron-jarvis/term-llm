@@ -5,6 +5,7 @@ import (
 	"github.com/term-llm/term-llm/internal/app/proxy/moneytimeline"
 	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
 	"github.com/term-llm/term-llm/internal/app/proxy/routeconfig"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"testing"
 	"time"
 )
@@ -54,9 +55,7 @@ func TestMoneyPlanAPIEquivalentSummaryRejectsInvalidEvidence(t *testing.T) {
 		t.Fatalf("known zero comparison mislabeled: %+v, %v", s.Month, err)
 	}
 	data, err := json.Marshal(emptyMoneyPeriod())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil || fields["api_equivalent_totals"] != nil || string(fields["api_equivalent_covered"]) != "0" || string(fields["api_equivalent_unpriced"]) != "0" {
 		t.Fatalf("unexpected period JSON contract: %s, %v", data, err)

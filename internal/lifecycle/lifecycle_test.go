@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestEventV1GoldenJSON(t *testing.T) {
@@ -17,9 +19,7 @@ func TestEventV1GoldenJSON(t *testing.T) {
 	}, Snapshot{State: Blocked, SessionID: " session-123 ", Title: " Testing\nHerdr ", Message: "Waiting\n  for approval"})
 
 	encoded, err := json.Marshal(event)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := `{"schema_version":1,"producer":"term-llm","kind":"state","sequence":1700000000000000001,"timestamp":"2026-08-28T18:05:06.123456789Z","state":"blocked","message":"Waiting for approval","session_id":"session-123","pid":4242,"cwd":"/work/project","resume_argv":["/usr/local/bin/term-llm","chat","--resume=session-123"]}`
 	if event.Title != "Testing Herdr" {
 		t.Fatalf("event title = %q, want normalized internal title", event.Title)
@@ -36,9 +36,7 @@ func TestReleaseEventV1GoldenJSON(t *testing.T) {
 		CWD:      "/tmp",
 	}, Snapshot{State: Working, SessionID: "session-a", Message: "Generating"})
 	encoded, err := json.Marshal(event)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := `{"schema_version":1,"producer":"term-llm","kind":"release","sequence":8,"timestamp":"2026-08-29T01:02:03Z","state":"","message":"","session_id":"session-a","pid":99,"cwd":"/tmp"}`
 	if string(encoded) != want {
 		t.Fatalf("release JSON = %s\nwant         = %s", encoded, want)

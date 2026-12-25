@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -30,9 +31,7 @@ func TestJobAskUserFailsFastWithoutHumanAuthorization(t *testing.T) {
 		Platform: runpkg.PlatformJob, ProviderInstance: provider, Tools: tools.AskUserToolName,
 		Prompt: "Ask before proceeding", Cwd: t.TempDir(), DeferSession: true,
 	}, eventSinkFunc(nil))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer env.Close()
 	if env.runtime.platform != "jobs" {
 		t.Fatalf("job platform=%q", env.runtime.platform)
@@ -43,9 +42,7 @@ func TestJobAskUserFailsFastWithoutHumanAuthorization(t *testing.T) {
 	toolCtx, _, _ := env.runtime.prepareRunContext(ctx, tools.CollaborativeShellRunBinding{}, &req)
 	raw, _ := json.Marshal(args)
 	output, err := tools.NewAskUserTool().Execute(toolCtx, raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if output.TrustedUserInput != "" || !strings.Contains(output.Content, unavailableMessage) {
 		t.Fatalf("background output must report unavailable input without an answer: %+v", output)
 	}
@@ -53,9 +50,7 @@ func TestJobAskUserFailsFastWithoutHumanAuthorization(t *testing.T) {
 		t.Fatalf("background failure became trusted approval: role=%s text=%q", role, text)
 	}
 	result, err := env.RunWithEvents(ctx, false, false, env.inputMessages, env.llmReq, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if ctx.Err() != nil {
 		t.Fatalf("job waited for input: %v", ctx.Err())
 	}

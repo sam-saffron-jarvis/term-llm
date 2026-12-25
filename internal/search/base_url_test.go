@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestFactoryBaseURLRequests(t *testing.T) {
@@ -112,13 +113,9 @@ func TestFactoryBaseURLRequests(t *testing.T) {
 					cfg.Search.DuckDuckGo.BaseURL = raw
 				}
 				searcher, err := NewSearcher(cfg)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				_, err = searcher.Search(context.Background(), query, 3)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if called != 1 {
 					t.Fatalf("requests=%d", called)
 				}
@@ -139,9 +136,7 @@ func TestFactoryBaseURLFailures(t *testing.T) {
 	defer server.Close()
 	cfg := &config.Config{Search: config.SearchConfig{Provider: "exa", Exa: config.SearchExaConfig{APIKey: "test", BaseURL: server.URL + "/proxy"}}}
 	searcher, err := NewSearcher(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err = searcher.Search(context.Background(), "query", 2); err == nil || !strings.Contains(err.Error(), "429") {
 		t.Fatalf("error=%v", err)
 	}

@@ -15,18 +15,26 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/credentials"
 	"github.com/term-llm/term-llm/internal/openaiapi"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestTranscribeWithConfig_ChatGPTDispatchesToOAuthBackend(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	audio := filepath.Join(t.TempDir(), "memo.ogg")
-	if err := os.WriteFile(audio, []byte("audio-bytes"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(audio, []byte("audio-bytes"), 0o600))
 	cfg := &config.Config{Transcription: config.TranscriptionConfig{Model: "ignored-model"}}
 	_, err := TranscribeWithConfig(context.Background(), cfg, audio, "en", "chatgpt")
 	if err == nil || !strings.Contains(err.Error(), "ChatGPT transcription is not configured") {
 		t.Fatalf("TranscribeWithConfig error = %v, want ChatGPT OAuth setup guidance", err)
+	}
+}
+
+func TestTranscribeWithConfig_WhisperCLIOnlyWorksInTheCommand(t *testing.T) {
+	cfg := &config.Config{Transcription: config.TranscriptionConfig{Provider: "whisper-cli"}}
+	_, err := TranscribeWithConfig(context.Background(), cfg, "memo.ogg", "", "")
+	// Telegram looks for "not configured" to tell setup problems from failed transcriptions.
+	if err == nil || !strings.Contains(err.Error(), "not configured — whisper-cli only works with the transcribe command") {
+		t.Fatalf("TranscribeWithConfig error = %v, want setup guidance", err)
 	}
 }
 
@@ -42,15 +50,9 @@ func TestTranscribeWithConfig_UsesResolvedURLForBuiltins(t *testing.T) {
 	}
 
 	audioFile, err := os.CreateTemp(t.TempDir(), "audio-*.wav")
-	if err != nil {
-		t.Fatalf("CreateTemp failed: %v", err)
-	}
-	if _, err := audioFile.WriteString("not really audio"); err != nil {
-		t.Fatalf("write temp audio: %v", err)
-	}
-	if err := audioFile.Close(); err != nil {
-		t.Fatalf("close temp audio: %v", err)
-	}
+	must.NoErr(t, err, "CreateTemp failed")
+	must.NoErr(t, must.ErrOf(audioFile.WriteString("not really audio")), "write temp audio")
+	must.NoErr(t, audioFile.Close(), "close temp audio")
 
 	tests := []struct {
 		name             string
@@ -126,9 +128,7 @@ func TestTranscribeWithConfig_UsesResolvedURLForBuiltins(t *testing.T) {
 			}
 
 			text, err := TranscribeWithConfig(context.Background(), tt.cfg, audioFile.Name(), "", tt.providerOverride)
-			if err != nil {
-				t.Fatalf("TranscribeWithConfig failed: %v", err)
-			}
+			must.NoErr(t, err, "TranscribeWithConfig failed")
 			if text != "ok" {
 				t.Fatalf("text = %q, want %q", text, "ok")
 			}
@@ -151,15 +151,9 @@ func TestTranscribeWithConfig_ElevenLabsPassesTimestampOptions(t *testing.T) {
 	}
 
 	audioFile, err := os.CreateTemp(t.TempDir(), "audio-*.mp3")
-	if err != nil {
-		t.Fatalf("CreateTemp failed: %v", err)
-	}
-	if _, err := audioFile.WriteString("not really audio"); err != nil {
-		t.Fatalf("write temp audio: %v", err)
-	}
-	if err := audioFile.Close(); err != nil {
-		t.Fatalf("close temp audio: %v", err)
-	}
+	must.NoErr(t, err, "CreateTemp failed")
+	must.NoErr(t, must.ErrOf(audioFile.WriteString("not really audio")), "write temp audio")
+	must.NoErr(t, audioFile.Close(), "close temp audio")
 
 	var requestBody string
 	defaultHTTPClient = &http.Client{
@@ -182,9 +176,7 @@ func TestTranscribeWithConfig_ElevenLabsPassesTimestampOptions(t *testing.T) {
 			"elevenlabs": {ResolvedAPIKey: "test-key"},
 		},
 	}, audioFile.Name(), "", "elevenlabs")
-	if err != nil {
-		t.Fatalf("TranscribeWithConfig failed: %v", err)
-	}
+	must.NoErr(t, err, "TranscribeWithConfig failed")
 	for _, want := range []string{"timestamps_granularity", "word", "no_verbatim", "true", "tag_audio_events", "false"} {
 		if !strings.Contains(requestBody, want) {
 			t.Fatalf("request body missing %q: %s", want, requestBody)
@@ -207,15 +199,9 @@ func TestTranscribeWithConfig_TruncatesImplausiblyLongTranscript(t *testing.T) {
 	}
 
 	audioFile, err := os.CreateTemp(t.TempDir(), "audio-*.wav")
-	if err != nil {
-		t.Fatalf("CreateTemp failed: %v", err)
-	}
-	if _, err := audioFile.WriteString("not really audio"); err != nil {
-		t.Fatalf("write temp audio: %v", err)
-	}
-	if err := audioFile.Close(); err != nil {
-		t.Fatalf("close temp audio: %v", err)
-	}
+	must.NoErr(t, err, "CreateTemp failed")
+	must.NoErr(t, must.ErrOf(audioFile.WriteString("not really audio")), "write temp audio")
+	must.NoErr(t, audioFile.Close(), "close temp audio")
 
 	// 351 words for 1 minute of audio exceeds 350 WPM cap
 	longTranscript := strings.TrimSpace(strings.Repeat("word ", 351))
@@ -234,9 +220,7 @@ func TestTranscribeWithConfig_TruncatesImplausiblyLongTranscript(t *testing.T) {
 			"openai": {ResolvedAPIKey: "test-key"},
 		},
 	}, audioFile.Name(), "", "openai")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	// Should be truncated to 350 words (ceil(1 minute * 350 WPM))
 	wordCount := len(strings.Fields(result))
 	if wordCount != 350 {
@@ -254,9 +238,7 @@ func TestTranscribeWithConfig_OpenAIUsesSharedEndpoint(t *testing.T) {
 	probeAudioDuration = func(context.Context, string) (time.Duration, error) { return time.Minute, nil }
 
 	audioPath := filepath.Join(t.TempDir(), "audio.wav")
-	if err := os.WriteFile(audioPath, []byte("not really audio"), 0o600); err != nil {
-		t.Fatalf("write audio: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(audioPath, []byte("not really audio"), 0o600), "write audio")
 
 	tests := []struct {
 		name     string
@@ -323,9 +305,7 @@ func TestTranscribeWithConfig_OpenAIUsesSharedEndpoint(t *testing.T) {
 				}, nil
 			})}
 
-			if _, err := TranscribeWithConfig(context.Background(), tt.cfg, audioPath, "", "openai"); err != nil {
-				t.Fatalf("TranscribeWithConfig: %v", err)
-			}
+			must.NoErr(t, must.ErrOf(TranscribeWithConfig(context.Background(), tt.cfg, audioPath, "", "openai")), "TranscribeWithConfig")
 			if got == nil {
 				t.Fatal("no request sent")
 			}
@@ -340,9 +320,7 @@ func TestTranscribeWithConfig_OpenAIUsesSharedEndpoint(t *testing.T) {
 func TestChatGPTTranscriptionUsesDedicatedBaseURL(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	audio := filepath.Join(t.TempDir(), "memo.ogg")
-	if err := os.WriteFile(audio, []byte("audio"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(audio, []byte("audio"), 0o600))
 	cfg := &config.Config{Providers: map[string]config.ProviderConfig{"chatgpt": {BaseURL: "not-an-http-url"}}}
 	_, err := TranscribeWithConfig(context.Background(), cfg, audio, "", "chatgpt")
 	if err == nil || !strings.Contains(err.Error(), "ChatGPT transcription is not configured") {
@@ -365,9 +343,7 @@ func TestTranscriptionLocalRoutingAndLazyPrecedence(t *testing.T) {
 	probeAudioDuration = func(context.Context, string) (time.Duration, error) { return time.Minute, nil }
 	t.Cleanup(func() { probeAudioDuration = oldProbe })
 	file := filepath.Join(t.TempDir(), "audio.wav")
-	if err := os.WriteFile(file, []byte("audio"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(file, []byte("audio"), 0600))
 	paths := make(chan string, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseMultipartForm(1 << 20); err != nil {
@@ -391,9 +367,7 @@ func TestTranscriptionLocalRoutingAndLazyPrecedence(t *testing.T) {
 				cfg.Transcription.ElevenLabs.APIKey = "feature-key"
 				want = "/prefix/speech-to-text"
 			}
-			if _, err := TranscribeWithConfig(context.Background(), cfg, file, "", kind); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(TranscribeWithConfig(context.Background(), cfg, file, "", kind)))
 			if got := <-paths; got != want {
 				t.Fatalf("path = %q, want %q", got, want)
 			}
@@ -422,9 +396,7 @@ func TestTranscriptionLocalRoutingAndLazyPrecedence(t *testing.T) {
 				if kind == "elevenlabs" {
 					want = "/legacy/speech-to-text"
 				}
-				if _, err := TranscribeWithConfig(context.Background(), cfg, file, "", kind); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(TranscribeWithConfig(context.Background(), cfg, file, "", kind)))
 				if got := <-paths; got != want {
 					t.Fatalf("path = %q, want %q", got, want)
 				}
@@ -436,9 +408,7 @@ func TestTranscriptionLocalRoutingAndLazyPrecedence(t *testing.T) {
 func TestTranscriptionNamedProviderRequiresEndpoint(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "")
 	file := filepath.Join(t.TempDir(), "audio.wav")
-	if err := os.WriteFile(file, []byte("audio"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(file, []byte("audio"), 0600))
 	old := defaultHTTPClient
 	defaultHTTPClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		t.Error("unexpected HTTP request")
@@ -466,9 +436,7 @@ func TestTranscriptionExplicitEmptyRootDoesNotUsePublicFallback(t *testing.T) {
 	t.Setenv("XI_API_KEY", "")
 	t.Setenv("MISTRAL_API_KEY", "")
 	file := filepath.Join(t.TempDir(), "audio.wav")
-	if err := os.WriteFile(file, []byte("audio"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(file, []byte("audio"), 0600))
 	old := defaultHTTPClient
 	defaultHTTPClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		t.Error("unexpected HTTP request")
@@ -497,9 +465,7 @@ func TestTranscriptionDoesNotReuseForeignProviderKey(t *testing.T) {
 	t.Setenv("ELEVENLABS_API_KEY", "")
 	t.Setenv("XI_API_KEY", "")
 	file := filepath.Join(t.TempDir(), "audio.wav")
-	if err := os.WriteFile(file, []byte("audio"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(file, []byte("audio"), 0600))
 	old := defaultHTTPClient
 	defaultHTTPClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		t.Error("foreign provider key must not reach a public endpoint")
@@ -518,9 +484,7 @@ func TestTranscriptionDoesNotReuseForeignProviderKey(t *testing.T) {
 
 func TestTranscriptionScopedHeadersPreserveMultipartDialect(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "audio.wav")
-	if err := os.WriteFile(file, []byte("audio"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(file, []byte("audio"), 0600))
 	oldProbe := probeAudioDuration
 	probeAudioDuration = func(context.Context, string) (time.Duration, error) { return time.Minute, nil }
 	t.Cleanup(func() { probeAudioDuration = oldProbe })
@@ -573,9 +537,7 @@ func TestTranscriptionScopedHeadersPreserveMultipartDialect(t *testing.T) {
 			cfg.Transcription.OpenAI.Headers = feature
 			cfg.Transcription.Venice.Headers = feature
 			cfg.Transcription.ElevenLabs.Headers = feature
-			if _, err := TranscribeWithConfig(context.Background(), cfg, file, "", kind); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(TranscribeWithConfig(context.Background(), cfg, file, "", kind)))
 		})
 	}
 }
@@ -584,9 +546,7 @@ func TestOpenAITranscriptionOverrideSkipsUnusedProviderSecrets(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "platform-key")
 	t.Setenv("OPENAI_ORG_ID", "platform-org")
 	file := filepath.Join(t.TempDir(), "audio.wav")
-	if err := os.WriteFile(file, []byte("audio"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(file, []byte("audio"), 0600))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/feature/audio/transcriptions" || r.Header.Get("X-Route") != "feature" || r.Header.Get("X-Inherit") != "" || r.Header.Get("Authorization") != "Bearer feature-key" || r.Header.Get("OpenAI-Organization") != "platform-org" {
 			t.Errorf("unexpected overridden request: %s (%v)", r.URL.Path, r.Header)
@@ -603,21 +563,15 @@ func TestOpenAITranscriptionOverrideSkipsUnusedProviderSecrets(t *testing.T) {
 	cfg.Transcription.OpenAI.BaseURL = server.URL + "/feature/"
 	cfg.Transcription.OpenAI.APIKey = "$(printf feature-key)"
 	cfg.Transcription.OpenAI.Headers = map[string]string{"X-Route": "feature"}
-	if _, err := TranscribeWithConfig(context.Background(), cfg, file, "", "openai"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(TranscribeWithConfig(context.Background(), cfg, file, "", "openai")))
 }
 
 func TestChatGPTTranscriptionSendsOnlyDedicatedHeaders(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("OPENAI_ORG_ID", "platform-org")
-	if err := credentials.SaveChatGPTCredentials(&credentials.ChatGPTCredentials{AccessToken: "oauth-token", AccountID: "account", ExpiresAt: time.Now().Add(time.Hour).Unix()}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, credentials.SaveChatGPTCredentials(&credentials.ChatGPTCredentials{AccessToken: "oauth-token", AccountID: "account", ExpiresAt: time.Now().Add(time.Hour).Unix()}))
 	file := filepath.Join(t.TempDir(), "audio.wav")
-	if err := os.WriteFile(file, []byte("audio"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(file, []byte("audio"), 0600))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/dictation/transcribe" || r.Header.Get("X-Gateway") != "feature" || r.Header.Get("X-Codex") != "" || r.Header.Get("Authorization") != "Bearer oauth-token" || r.Header.Get("ChatGPT-Account-ID") != "account" || r.Header.Get("OpenAI-Organization") != "" {
 			t.Errorf("unexpected ChatGPT multipart request: %s, %v", r.URL, r.Header)
@@ -631,9 +585,7 @@ func TestChatGPTTranscriptionSendsOnlyDedicatedHeaders(t *testing.T) {
 	cfg := &config.Config{Providers: map[string]config.ProviderConfig{"chatgpt": {BaseURL: srv.URL + "/codex", Headers: map[string]string{"X-Codex": "$(exit 7)"}}}}
 	cfg.Transcription.ChatGPT.BaseURL = srv.URL + "/dictation"
 	cfg.Transcription.ChatGPT.Headers = map[string]string{"X-Gateway": "$(printf feature)", "ChatGPT-Account-ID": "bad"}
-	if _, err := TranscribeWithConfig(context.Background(), cfg, file, "", "chatgpt"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(TranscribeWithConfig(context.Background(), cfg, file, "", "chatgpt")))
 }
 
 func TestOpenAITranscriptionKeylessLegacyFallsBackWithOnlyFeatureHeaders(t *testing.T) {
@@ -645,9 +597,7 @@ func TestOpenAITranscriptionKeylessLegacyFallsBackWithOnlyFeatureHeaders(t *test
 	}}}
 	cfg.Transcription.OpenAI.Headers = map[string]string{"X-Feature": "$(printf feature)"}
 	endpoint, key, err := openAITranscriptionTarget(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if endpoint.BaseURL != openaiapi.DefaultBaseURL || key != "platform-key" || len(endpoint.Headers) != 1 || endpoint.Headers["X-Feature"] != "feature" {
 		t.Fatalf("unexpected public fallback: %v, key %q", endpoint, key)
 	}
@@ -661,9 +611,7 @@ func TestChatGPTTranscriptionUsesCodexRootOnlyForInheritance(t *testing.T) {
 	} {
 		cfg.Transcription.ChatGPT.BaseURL = tc.override
 		endpoint, err := chatGPTTranscriptionEndpoint(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if endpoint.BaseURL != tc.wantRoot || endpoint.Headers["X-Codex"] != tc.wantHeader {
 			t.Errorf("override %q: unexpected endpoint %+v", tc.override, endpoint)
 		}
@@ -677,9 +625,7 @@ func TestOpenAITranscriptionFeatureKeyWinsAtMatchingNativeRoot(t *testing.T) {
 	cfg.Transcription.OpenAI.BaseURL = "https://gateway.example/v1"
 	cfg.Transcription.OpenAI.APIKey = "feature-key"
 	endpoint, key, err := openAITranscriptionTarget(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if key != "feature-key" || endpoint.Headers["X-Route"] != "native" {
 		t.Fatalf("unexpected selected OpenAI connection: %v, key %q", endpoint, key)
 	}

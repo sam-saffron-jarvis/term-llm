@@ -16,6 +16,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type nativeScriptTurn struct {
@@ -89,9 +90,7 @@ func TestNativeStrategyOrchestratesDiscoveryWithoutTopLevelSchemaMutation(t *tes
 		{events: []core.Event{{Type: core.EventTextDelta, Text: "done"}}},
 	}}
 	eng := engine.NewEngine(provider, nil)
-	if _, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "auto", Strategy: "auto", Threshold: 24}, manager, eng); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Mode: "auto", Strategy: "auto", Threshold: 24}, manager, eng)))
 	stream, err := eng.Stream(context.Background(), core.Request{
 		EnableToolDiscovery: true,
 		SessionID:           "native",
@@ -99,9 +98,7 @@ func TestNativeStrategyOrchestratesDiscoveryWithoutTopLevelSchemaMutation(t *tes
 		Messages:            []core.Message{core.UserText("perform the special action")},
 		MaxTurns:            3,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 
 	if len(provider.requests) != 3 {
@@ -158,9 +155,7 @@ func TestNativeHistoryDoesNotRestoreEvictedTools(t *testing.T) {
 	provider := &nativeScriptProvider{supported: true}
 	eng := engine.NewEngine(provider, nil)
 	planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "native", MaxActiveTools: 1}, manager, eng)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	snapshot := manager.CatalogueSnapshot()
 	if snapshot == nil || len(snapshot.Tools) < 2 {
 		t.Fatal("expected at least two catalogue tools")
@@ -223,9 +218,7 @@ func TestNativeNamespaceCallRejectsUnselectedSibling(t *testing.T) {
 		{events: []core.Event{{Type: core.EventToolCall, Tool: &core.ToolCall{ID: "sibling-1", Namespace: "federation", ChildName: "realistic_operation_00", Arguments: json.RawMessage(`{}`)}}}},
 	}}
 	eng := engine.NewEngine(provider, nil)
-	if _, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "native"}, manager, eng); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "native"}, manager, eng)))
 	stream, err := eng.Stream(context.Background(), core.Request{
 		EnableToolDiscovery: true,
 		SessionID:           "unselected-sibling",
@@ -233,9 +226,7 @@ func TestNativeNamespaceCallRejectsUnselectedSibling(t *testing.T) {
 		Messages:            []core.Message{core.UserText("act")},
 		MaxTurns:            3,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	var gotErr error
 	for {
@@ -269,13 +260,9 @@ func TestNativeAutoFallbackOccursOnceBeforeSideEffects(t *testing.T) {
 		{events: []core.Event{{Type: core.EventTextDelta, Text: "done"}}},
 	}}
 	eng := engine.NewEngine(provider, nil)
-	if _, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "auto"}, manager, eng); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "auto"}, manager, eng)))
 	stream, err := eng.Stream(context.Background(), core.Request{EnableToolDiscovery: true, SessionID: "fallback", Model: "native-model", Messages: []core.Message{core.UserText("act")}, MaxTurns: 4})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 	if len(provider.requests) != 4 || provider.requests[0].NativeToolDiscovery == nil || !hasTool(provider.requests[1].Tools, ToolSearchName) {
 		t.Fatalf("fallback requests = %#v", provider.requests)
@@ -295,13 +282,9 @@ func TestAutoStrategyUsesPortableWithoutProvenNativeCapability(t *testing.T) {
 	provider := &nativeScriptProvider{supported: false}
 	eng := engine.NewEngine(provider, nil)
 	planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "auto"}, manager, eng)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req := core.Request{SessionID: "qwen-like", Model: "qwen"}
-	if _, err := planner.BeginRun(context.Background(), provider, &req, "qwen-run"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(planner.BeginRun(context.Background(), provider, &req, "qwen-run")))
 	defer planner.EndRun("qwen-run")
 	if req.NativeToolDiscovery != nil || !hasTool(req.Tools, ToolSearchName) {
 		t.Fatalf("auto fallback surface native=%v tools=%v", req.NativeToolDiscovery != nil, toolNames(req.Tools))
@@ -322,13 +305,9 @@ func TestChatGPTLunaAutoStrategyResolvesNative(t *testing.T) {
 	)
 	eng := engine.NewEngine(provider, nil)
 	planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "auto", Strategy: "auto", Threshold: 24}, manager, eng)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req := core.Request{SessionID: "luna", Model: "gpt-5.6-luna-medium"}
-	if _, err := planner.BeginRun(context.Background(), provider, &req, "luna-run"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(planner.BeginRun(context.Background(), provider, &req, "luna-run")))
 	defer planner.EndRun("luna-run")
 	if req.NativeToolDiscovery == nil || hasTool(req.Tools, ToolSearchName) {
 		t.Fatalf("Luna auto surface native=%v tools=%v", req.NativeToolDiscovery != nil, toolNames(req.Tools))
@@ -344,9 +323,7 @@ func TestNativeReplayStaleSchemaIsInvalidatedAndReset(t *testing.T) {
 	provider := &nativeScriptProvider{supported: true}
 	eng := engine.NewEngine(provider, nil)
 	planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "native"}, manager, eng)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	snapshot := manager.CatalogueSnapshot()
 	var spec core.ToolSpec
 	for _, tool := range snapshot.Tools {
@@ -360,9 +337,7 @@ func TestNativeReplayStaleSchemaIsInvalidatedAndReset(t *testing.T) {
 		{Type: core.PartDiscoveryOutput, DiscoveryOutput: &core.ToolDiscoveryOutput{CallID: "search-old", CatalogueGen: snapshot.Generation - 1, Tools: []core.DiscoveredTool{{Spec: spec, SchemaHash: "stale-hash"}}}},
 	}}}}
 	resetReason, err := planner.BeginRun(context.Background(), provider, &req, "stale-run")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer planner.EndRun("stale-run")
 	if !strings.Contains(resetReason, "schema changed") {
 		t.Fatalf("reset reason = %q", resetReason)
@@ -382,9 +357,7 @@ func TestNativeReplayOldGenerationReResolvesCurrentCatalogue(t *testing.T) {
 	provider := &nativeScriptProvider{supported: true}
 	eng := engine.NewEngine(provider, nil)
 	planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "native"}, manager, eng)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	snapshot := manager.CatalogueSnapshot()
 	var selected core.DiscoveredTool
 	for _, tool := range snapshot.Tools {
@@ -399,9 +372,7 @@ func TestNativeReplayOldGenerationReResolvesCurrentCatalogue(t *testing.T) {
 		{Type: core.PartDiscoveryOutput, DiscoveryOutput: output},
 	}}}}
 	resetReason, err := planner.BeginRun(context.Background(), provider, &req, "old-generation-run")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer planner.EndRun("old-generation-run")
 	if resetReason != "" {
 		t.Fatalf("unchanged schema forced reset: %q", resetReason)
@@ -422,21 +393,13 @@ func TestNativeSearchCannotLoadDeniedTool(t *testing.T) {
 	eng := engine.NewEngine(provider, nil)
 	eng.SetAllowedToolsFilter([]string{})
 	planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "native"}, manager, eng)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req := core.Request{SessionID: "denied", Model: "native-model"}
-	if _, err := planner.BeginRun(context.Background(), provider, &req, "denied-run"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(planner.BeginRun(context.Background(), provider, &req, "denied-run")))
 	defer planner.EndRun("denied-run")
-	if _, err := planner.PrepareTurn(context.Background(), provider, &req, "denied-run", 0, 3); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(planner.PrepareTurn(context.Background(), provider, &req, "denied-run", 0, 3)))
 	output, err := planner.ResolveNativeToolDiscovery(context.Background(), "denied-run", core.ToolDiscoveryCall{ID: "search", Arguments: json.RawMessage(`{"tool_names":["special_action"]}`)})
-	if err != nil {
-		t.Fatalf("denied search failed the run: %v", err)
-	}
+	must.NoErr(t, err, "denied search failed the run")
 	if output.CallID != "search" || len(output.Tools) != 0 {
 		t.Fatalf("denied search output = %#v, want an empty result for call search", output)
 	}
@@ -448,13 +411,9 @@ func TestNativeFallbackRejectedAfterCommit(t *testing.T) {
 	provider := &nativeScriptProvider{supported: true}
 	eng := engine.NewEngine(provider, nil)
 	planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "auto"}, manager, eng)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req := core.Request{SessionID: "committed", Model: "native-model"}
-	if _, err := planner.BeginRun(context.Background(), provider, &req, "committed-run"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(planner.BeginRun(context.Background(), provider, &req, "committed-run")))
 	defer planner.EndRun("committed-run")
 	if fallback, _ := planner.FallbackNativeToolDiscovery("committed-run", errors.New("late failure"), true); fallback {
 		t.Fatal("native fallback succeeded after a committed side effect")
@@ -466,13 +425,9 @@ func TestForcedNativeUnsupportedProviderFailsClearly(t *testing.T) {
 	manager := startDiscoveryTestManager(t)
 	provider := &nativeScriptProvider{supported: false, turns: []nativeScriptTurn{{events: []core.Event{{Type: core.EventTextDelta, Text: "unexpected"}}}}}
 	eng := engine.NewEngine(provider, nil)
-	if _, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "native"}, manager, eng); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "native"}, manager, eng)))
 	stream, err := eng.Stream(context.Background(), core.Request{EnableToolDiscovery: true, Model: "unsupported", Messages: []core.Message{core.UserText("act")}, MaxTurns: 3})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	var gotErr error
 	for {
@@ -508,9 +463,7 @@ func TestNativeForcedToolSearchKeepsDiscoveryAndDoesNotRepeat(t *testing.T) {
 		{events: []core.Event{{Type: core.EventTextDelta, Text: "done"}}},
 	}}
 	eng := engine.NewEngine(provider, nil)
-	if _, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "native"}, manager, eng); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "native"}, manager, eng)))
 	stream, err := eng.Stream(context.Background(), core.Request{
 		EnableToolDiscovery: true,
 		SessionID:           "forced-native",
@@ -520,9 +473,7 @@ func TestNativeForcedToolSearchKeepsDiscoveryAndDoesNotRepeat(t *testing.T) {
 		ToolChoice:          core.ToolChoice{Mode: core.ToolChoiceName, Name: ToolSearchName},
 		MaxTurns:            4,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 
 	if len(provider.requests) != 3 {
@@ -558,9 +509,7 @@ func TestNativeDiscoveryResolvesQualifiedToolNames(t *testing.T) {
 				{events: []core.Event{{Type: core.EventTextDelta, Text: "loaded"}}},
 			}}
 			eng := engine.NewEngine(provider, nil)
-			if _, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "native"}, manager, eng); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "native"}, manager, eng)))
 			stream, err := eng.Stream(context.Background(), core.Request{
 				EnableToolDiscovery: true,
 				SessionID:           "qualified",
@@ -568,9 +517,7 @@ func TestNativeDiscoveryResolvesQualifiedToolNames(t *testing.T) {
 				Messages:            []core.Message{core.UserText("load it")},
 				MaxTurns:            4,
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			drainStream(t, stream)
 			if len(provider.requests) != 2 {
 				t.Fatalf("provider requests = %d, want 2", len(provider.requests))
@@ -604,9 +551,7 @@ func TestNativeForcedToolSearchWithinSmallTurnBudget(t *testing.T) {
 		{events: []core.Event{{Type: core.EventTextDelta, Text: "done"}}},
 	}}
 	eng := engine.NewEngine(provider, nil)
-	if _, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "native"}, manager, eng); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "native"}, manager, eng)))
 	stream, err := eng.Stream(context.Background(), core.Request{
 		EnableToolDiscovery: true,
 		SessionID:           "forced-small",
@@ -616,9 +561,7 @@ func TestNativeForcedToolSearchWithinSmallTurnBudget(t *testing.T) {
 		ToolChoice:          core.ToolChoice{Mode: core.ToolChoiceName, Name: ToolSearchName},
 		MaxTurns:            3,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 	if len(provider.requests) != 3 {
 		t.Fatalf("provider requests = %d, want 3", len(provider.requests))
@@ -635,9 +578,7 @@ func drainNativeStream(t *testing.T, stream core.Stream) {
 		if errors.Is(err, io.EOF) {
 			return
 		}
-		if err != nil {
-			t.Fatalf("stream: %v", err)
-		}
+		must.NoErr(t, err, "stream")
 		if event.Type == core.EventError && event.Err != nil {
 			t.Fatalf("stream error event: %v", event.Err)
 		}
@@ -671,9 +612,7 @@ func TestNativeDiscoveryWithCommentaryTextContinuesRun(t *testing.T) {
 		{events: []core.Event{{Type: core.EventTextDelta, Text: "done"}}},
 	}}
 	eng := engine.NewEngine(provider, nil)
-	if _, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "native"}, manager, eng); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "native"}, manager, eng)))
 	stream, err := eng.Stream(context.Background(), core.Request{
 		EnableToolDiscovery: true,
 		SessionID:           "commentary",
@@ -681,9 +620,7 @@ func TestNativeDiscoveryWithCommentaryTextContinuesRun(t *testing.T) {
 		Messages:            []core.Message{core.UserText("perform the special action")},
 		MaxTurns:            4,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainNativeStream(t, stream)
 
 	if len(provider.requests) != 3 {
@@ -708,9 +645,7 @@ func TestNativeDiscoveryUnknownToolNameKeepsRunGoing(t *testing.T) {
 		{events: []core.Event{{Type: core.EventTextDelta, Text: "done"}}},
 	}}
 	eng := engine.NewEngine(provider, nil)
-	if _, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "native"}, manager, eng); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "native"}, manager, eng)))
 	stream, err := eng.Stream(context.Background(), core.Request{
 		EnableToolDiscovery: true,
 		SessionID:           "unknown-name",
@@ -718,9 +653,7 @@ func TestNativeDiscoveryUnknownToolNameKeepsRunGoing(t *testing.T) {
 		Messages:            []core.Message{core.UserText("perform the special action")},
 		MaxTurns:            6,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainNativeStream(t, stream)
 
 	if len(provider.requests) != 4 {
@@ -745,21 +678,13 @@ func TestNativeDiscoveryGuessedToolNameSearchesItsWords(t *testing.T) {
 	provider := &nativeScriptProvider{supported: true}
 	eng := engine.NewEngine(provider, nil)
 	planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "native"}, manager, eng)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req := core.Request{SessionID: "guessed", Model: "native-model"}
-	if _, err := planner.BeginRun(context.Background(), provider, &req, "guessed-run"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(planner.BeginRun(context.Background(), provider, &req, "guessed-run")))
 	defer planner.EndRun("guessed-run")
-	if _, err := planner.PrepareTurn(context.Background(), provider, &req, "guessed-run", 0, 5); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(planner.PrepareTurn(context.Background(), provider, &req, "guessed-run", 0, 5)))
 	output, err := planner.ResolveNativeToolDiscovery(context.Background(), "guessed-run", core.ToolDiscoveryCall{ID: "search", Arguments: json.RawMessage(`{"tool_names":["mcp__federation__special_action_v2"]}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !hasDiscoveredTool(output, "federation__special_action") {
 		t.Fatalf("guessed-name output = %#v, want federation__special_action", output.Tools)
 	}

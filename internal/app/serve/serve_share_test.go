@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -18,6 +17,9 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/share"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 type serveSharePublisherMock struct {
@@ -71,42 +73,29 @@ func (m *serveSharePublisherMock) Update(context.Context, string, share.Request)
 
 func newServeShareFixture(t *testing.T) (*serveServer, int64) {
 	t.Helper()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.New(t)
 	now := time.Now().UTC()
 	sess := &session.Session{
 		ID: "share-session", Name: "Share test", Provider: "mock", Model: "model",
 		Mode: session.ModeChat, Origin: session.OriginWeb, CreatedAt: now, UpdatedAt: now,
 		UserTurns: 4, LLMTurns: 4, ToolCalls: 8, InputTokens: 100, OutputTokens: 50,
 	}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess))
 	for _, message := range []core.Message{
 		core.UserText("private prompt"),
 		core.AssistantText("shareable answer"),
 		core.UserText("later prompt"),
 	} {
-		if err := store.AddMessage(context.Background(), sess.ID, session.NewMessage(sess.ID, message, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(context.Background(), sess.ID, session.NewMessage(sess.ID, message, -1)))
 	}
 	messages, err := store.GetMessages(context.Background(), sess.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return &serveServer{store: store}, messages[1].ID
 }
 
 func serveShareRequest(t *testing.T, server *serveServer, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/share-session/shares", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	server.handleSessionByID(rr, req)
+	rr := webtest.Serve(server.handleSessionByID, webtest.JSON(http.MethodPost, "/v1/sessions/share-session/shares", body))
 	return rr
 }
 
@@ -115,9 +104,7 @@ func TestCreateSessionShareResponseUsesTextOnlyExport(t *testing.T) {
 	mock := &serveSharePublisherMock{}
 	server.sharing.PublisherFactory = func() (share.Publisher, error) { return mock, nil }
 	rr := serveShareRequest(t, server, `{"anchor_message_id":`+formatInt64(anchor)+`,"scope":"response","public":true}`)
-	if rr.Code != http.StatusCreated {
-		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusCreated)
 	if mock.visibility != share.VisibilityPublic || !strings.Contains(mock.description, "assistant response") {
 		t.Fatalf("share request: visibility=%v description=%q", mock.visibility, mock.description)
 	}
@@ -149,9 +136,7 @@ func TestCreateSessionShareExplainsGitHubCLIDependency(t *testing.T) {
 		return nil, share.NewError(share.ErrorDependencyMissing, "GitHub sharing requires the gh CLI; install it from https://cli.github.com")
 	}
 	rr := serveShareRequest(t, server, `{"anchor_message_id":`+formatInt64(anchor)+`,"scope":"conversation"}`)
-	if rr.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusServiceUnavailable)
 	if !strings.Contains(rr.Body.String(), "requires the gh CLI") || !strings.Contains(rr.Body.String(), "cli.github.com") {
 		t.Fatalf("dependency guidance missing: %s", rr.Body.String())
 	}
@@ -164,8 +149,7 @@ func TestGenericCapabilitiesDoesNotInvokeSharingHelper(t *testing.T) {
 		called = true
 		return nil, errors.New("must not run")
 	}
-	rr := httptest.NewRecorder()
-	server.handleCapabilities(rr, httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil))
+	rr := webtest.Serve(server.handleCapabilities, httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil))
 	if rr.Code != http.StatusOK || called || strings.Contains(rr.Body.String(), `"sharing"`) {
 		t.Fatalf("status=%d helperCalled=%v body=%s", rr.Code, called, rr.Body.String())
 	}
@@ -186,22 +170,16 @@ func TestSharingCapabilitiesAreAuthenticatedCuratedAndNoStore(t *testing.T) {
 		server.sharing.HandleCapabilities(server, w, r)
 	})
 
-	unauthorized := httptest.NewRecorder()
-	handler(unauthorized, httptest.NewRequest(http.MethodGet, "/v1/sharing/capabilities", nil))
-	if unauthorized.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthorized status=%d", unauthorized.Code)
-	}
+	unauthorized := webtest.Serve(handler, httptest.NewRequest(http.MethodGet, "/v1/sharing/capabilities", nil))
+	webtest.Status(t, unauthorized, http.StatusUnauthorized, "unauthorized")
 	req := httptest.NewRequest(http.MethodGet, "/v1/sharing/capabilities", nil)
 	req.Header.Set("Authorization", "Bearer secret")
-	rr := httptest.NewRecorder()
-	handler(rr, req)
+	rr := webtest.Serve(handler, req)
 	if rr.Code != http.StatusOK || rr.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("status=%d cache=%q body=%s", rr.Code, rr.Header().Get("Cache-Control"), rr.Body.String())
 	}
 	var response sharing.CapabilitiesResponse
-	if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &response))
 	if !response.Enabled || response.Provider.ID != "acme" || response.DefaultVisibility != share.VisibilityPrivate || response.Help != "Sign in to Acme." {
 		t.Fatalf("response=%+v", response)
 	}
@@ -229,9 +207,7 @@ func TestSharingProviderCachesCapabilitiesAndInvalidatesWhenConfigChanges(t *tes
 	request := func() string {
 		rr := httptest.NewRecorder()
 		server.sharing.HandleCapabilities(server, rr, httptest.NewRequest(http.MethodGet, "/v1/sharing/capabilities", nil))
-		if rr.Code != http.StatusOK {
-			t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
-		}
+		webtest.Status(t, rr, http.StatusOK)
 		return rr.Body.String()
 	}
 	if body := request(); !strings.Contains(body, `"id":"first"`) {
@@ -290,9 +266,7 @@ func TestSharingProviderSingleflightsConcurrentCapabilities(t *testing.T) {
 	<-publisher.started
 	close(publisher.release)
 	for i := 0; i < callers; i++ {
-		if err := <-errorsCh; err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, <-errorsCh)
 	}
 	if factoryCalls.Load() != 1 || publisher.calls.Load() != 1 {
 		t.Fatalf("factory calls=%d capabilities calls=%d", factoryCalls.Load(), publisher.calls.Load())
@@ -313,9 +287,7 @@ func TestCreateSessionShareUsesCustomProviderWithoutPersistenceOrGistFields(t *t
 	}}
 	server.sharing.PublisherFactory = func() (share.Publisher, error) { return mock, nil }
 	rr := serveShareRequest(t, server, `{"anchor_message_id":`+formatInt64(anchor)+`,"scope":"conversation","visibility":"private"}`)
-	if rr.Code != http.StatusCreated {
-		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusCreated)
 	body := rr.Body.String()
 	for _, forbidden := range []string{"gist_id", "gist_url", "preview_url", `"public"`} {
 		if strings.Contains(body, forbidden) {
@@ -379,9 +351,7 @@ func TestCreateSessionShareRejectsInvalidAnchorAndMethodBeforeStartingProvider(t
 	if rr.Code != http.StatusBadRequest || called {
 		t.Fatalf("anchor status=%d helperCalled=%v body=%s", rr.Code, called, rr.Body.String())
 	}
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/share-session/shares", nil)
-	rr = httptest.NewRecorder()
-	server.handleSessionByID(rr, req)
+	rr = webtest.Serve(server.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/share-session/shares", nil))
 	if rr.Code != http.StatusMethodNotAllowed || rr.Header().Get("Allow") != "POST" {
 		t.Fatalf("method status=%d allow=%q", rr.Code, rr.Header().Get("Allow"))
 	}

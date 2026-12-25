@@ -18,35 +18,29 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"gopkg.in/yaml.v3"
 )
 
 func TestFileSecretCompilesAcrossOrigins(t *testing.T) {
 	s := testService(t)
 	file := filepath.Join(t.TempDir(), "key")
-	if err := os.WriteFile(file, []byte("file-held-private\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(file, []byte("file-held-private\n"), 0600))
 	c := fixtureProviders(Config{Routes: []Route{
 		route("one", "/one/", "https://one.example.test/", "X-Local", "key"),
 		route("two", "/two/", "https://two.example.test/", "X-Local", "key"),
 	}, Secrets: map[string]SecretRef{"key": {File: file}}})
 	secrets, err := resolveSecrets(c, nil, s.opts.AdminTokenFile, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	snap, err := compile(fixtureProviders(c), 1, secrets)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, r := range snap.routes {
 		if r.headers.Get("X-Upstream-Key") != "Real file-held-private" {
 			t.Fatal("secret not substituted")
 		}
 	}
-	if err := os.WriteFile(file, []byte("\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(file, []byte("\n"), 0600))
 	if _, err := resolveSecrets(c, nil, s.opts.AdminTokenFile, true); err == nil {
 		t.Fatal("empty credential accepted")
 	}
@@ -109,9 +103,7 @@ func TestAuthorityCanonicalizationAndRotationPreserveGrants(t *testing.T) {
 	if s.snap.routes[0].authority != old {
 		t.Fatal("equivalent scope or routine rotation changed fingerprint")
 	}
-	if _, err := s.store.authorize(token, s.snap.routes[0]); err != nil {
-		t.Fatal("canonical/rotation change lost grants", err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.authorize(token, s.snap.routes[0])), "canonical/rotation change lost grants")
 }
 func strPtr(s string) *string { return &s }
 
@@ -137,9 +129,7 @@ func TestSecretCreateReplaceAndGrantEditing(t *testing.T) {
 	put := func(value string, replace bool) *httptest.ResponseRecorder {
 		return adminRequest(s, "PUT", "secrets", map[string]any{"name": "key", "value": value, "replace": replace}, cookie, csrf)
 	}
-	if rr := put("original", false); rr.Code != 200 {
-		t.Fatal(rr.Body.String())
-	}
+	webtest.Status(t, put("original", false), 200)
 	revision := s.snap.revision
 	if rr := put("accidental overwrite", false); rr.Code != 409 || s.snap.revision != revision || s.snap.secrets["key"].Value != "original" {
 		t.Fatal("duplicate create overwrote secret", rr.Body.String())
@@ -147,52 +137,30 @@ func TestSecretCreateReplaceAndGrantEditing(t *testing.T) {
 	a := route("a", "/a/", "https://example.test/base/", "X-Local", "key")
 	b := route("b", "/b/", "https://example.test/other/", "X-Local", "key")
 	rr := adminRequest(s, "PUT", "config", map[string]any{"revision": s.snap.revision, "routes": []Route{a, b}}, cookie, csrf)
-	if rr.Code != 200 {
-		t.Fatal(rr.Body.String())
-	}
+	webtest.Status(t, rr, 200)
 	c, token, err := s.store.createCaller("editable", []string{"a"}, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rr := put("rotated", true); rr.Code != 200 {
-		t.Fatal(rr.Body.String())
-	}
-	if _, err := s.store.authorize(token, s.snap.routes[0]); err != nil {
-		t.Fatal("routine rotation revoked grant")
-	}
+	must.NoErr(t, err)
+	webtest.Status(t, put("rotated", true), 200)
+	must.NoErr(t, must.ErrOf(s.store.authorize(token, s.snap.routes[0])), "routine rotation revoked grant")
 	edit := func(grants []string, revision int64) *httptest.ResponseRecorder {
 		return adminRequest(s, "PUT", "callers", map[string]any{"id": c.ID, "grants": grants, "revision": revision}, cookie, csrf)
 	}
-	if rr := edit([]string{"b"}, s.snap.revision-1); rr.Code != 409 {
-		t.Fatal("stale grants edit accepted")
-	}
-	if rr := edit([]string{"a", "unknown"}, s.snap.revision); rr.Code != 400 {
-		t.Fatal("unknown grant accepted")
-	}
-	if _, err := s.store.authorize(token, s.snap.routes[0]); err != nil {
-		t.Fatal("failed edit did not roll back")
-	}
-	if rr := edit([]string{"b"}, s.snap.revision); rr.Code != 200 {
-		t.Fatal(rr.Body.String())
-	}
+	webtest.Status(t, edit([]string{"b"}, s.snap.revision-1), 409, "stale grants edit accepted")
+	webtest.Status(t, edit([]string{"a", "unknown"}, s.snap.revision), 400, "unknown grant accepted")
+	must.NoErr(t, must.ErrOf(s.store.authorize(token, s.snap.routes[0])), "failed edit did not roll back")
+	webtest.Status(t, edit([]string{"b"}, s.snap.revision), 200)
 	if _, err := s.store.authorize(token, s.snap.routes[0]); err == nil {
 		t.Fatal("removed grant still allowed")
 	}
-	if _, err := s.store.authorize(token, s.snap.routes[1]); err != nil {
-		t.Fatal("edited grant required token reissue", err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.authorize(token, s.snap.routes[1])), "edited grant required token reissue")
 	var hash string
 	s.store.db.QueryRow("SELECT hash FROM callers WHERE id=?", c.ID).Scan(&hash)
 	if hash != hashToken(token) {
 		t.Fatal("edit changed token hash")
 	}
 	rr = adminRequest(s, "DELETE", "callers", map[string]string{"id": c.ID}, cookie, csrf)
-	if rr.Code != 200 {
-		t.Fatal(rr.Body.String())
-	}
-	if rr := edit([]string{"a"}, s.snap.revision); rr.Code != 400 {
-		t.Fatal("revoked caller granted new access")
-	}
+	webtest.Status(t, rr, 200)
+	webtest.Status(t, edit([]string{"a"}, s.snap.revision), 400, "revoked caller granted new access")
 }
 
 func TestSlashPrefixedPathsAndFullLocalFilters(t *testing.T) {
@@ -201,9 +169,7 @@ func TestSlashPrefixedPathsAndFullLocalFilters(t *testing.T) {
 	s := testService(t)
 	configure(t, s, Config{Routes: []Route{route("r", "/local/", up.URL, "X-Local", "key")}}, map[string]material{"key": boundMaterial(t, up.URL, "real")})
 	token := caller(t, s, "r")
-	if rr := call(s, "GET", "/local/v1/item?private=never-log", "X-Local", token, nil); rr.Code != 200 {
-		t.Fatal(rr.Code)
-	}
+	webtest.Status(t, call(s, "GET", "/local/v1/item?private=never-log", "X-Local", token, nil), 200)
 	for _, path := range []string{"/v1/", "/local/v1/"} {
 		rows, _, err := s.store.records(url.Values{"path": {path}}, 50)
 		if err != nil || len(rows) != 1 || rows[0].Path != "/v1/item" || rows[0].LocalPrefix != "/local/" {
@@ -211,9 +177,7 @@ func TestSlashPrefixedPathsAndFullLocalFilters(t *testing.T) {
 		}
 	}
 	legacy := Record{ID: "legacy", Path: "v1/old", Outcome: "unknown"}
-	if err := s.store.start(context.Background(), &legacy); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.start(context.Background(), &legacy))
 	rows, _, err := s.store.records(url.Values{"path": {"/v1/old"}}, 50)
 	if err != nil || len(rows) != 1 || rows[0].Path != "/v1/old" {
 		t.Fatal("legacy path not normalized", rows, err)
@@ -221,22 +185,14 @@ func TestSlashPrefixedPathsAndFullLocalFilters(t *testing.T) {
 }
 
 func TestGrantSchemaMigrationIsFailClosedAndPreservesCaller(t *testing.T) {
-	if err := sqliteutil.ValidateMigrations(migrations, 2, schemaVersion, true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, sqliteutil.ValidateMigrations(migrations, 2, schemaVersion, true))
 	s := testService(t)
 	// Faithful synthetic fixture of the initial feature's v1 schema and data.
-	if _, err := s.store.db.Exec(removeProxyV14 + removeProxyV13 + removeProxyV12 + removeProxyV10 + removeProxyV7 + removeProxyV6 + "DROP TABLE accounts; DROP TABLE money_history; DROP TABLE money_settings; ALTER TABLE grants RENAME COLUMN authority TO origin; PRAGMA user_version=1;"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec(removeProxyV14+removeProxyV13+removeProxyV12+removeProxyV10+removeProxyV7+removeProxyV6+"DROP TABLE accounts; DROP TABLE money_history; DROP TABLE money_settings; ALTER TABLE grants RENAME COLUMN authority TO origin; PRAGMA user_version=1;")))
 	token := "sk-tlp-synthetic-original-token"
 	_, err := s.store.db.Exec("INSERT INTO callers(id,name,hash,created) VALUES('legacy','Legacy',?,1);INSERT INTO grants VALUES('legacy','route','https://example.test:443')", hashToken(token))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.store.initialize(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, s.store.initialize())
 	var grants int
 	var hash string
 	s.store.db.QueryRow("SELECT count(*) FROM grants").Scan(&grants)
@@ -245,17 +201,11 @@ func TestGrantSchemaMigrationIsFailClosedAndPreservesCaller(t *testing.T) {
 		t.Fatal("migration retained unsafe grants or changed caller")
 	}
 	fresh, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer fresh.Close()
-	if _, err = fresh.Exec(schema); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(fresh.Exec(schema)))
 	want, err := sqliteutil.SchemaSignature(context.Background(), fresh)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got, err := sqliteutil.SchemaSignature(context.Background(), s.store.db)
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("fresh/migrated schema mismatch %v\n%v\n%v", err, got, want)
@@ -270,19 +220,11 @@ func TestCompatibleFileModeGrantsRemainButMissingRoutesNeverResurrect(t *testing
 	configure(t, s, Config{Routes: []Route{a, b}}, materials)
 	token := caller(t, s, "a", "b")
 	next, err := compile(fixtureProviders(Config{Routes: []Route{a}}), s.snap.revision+1, materials)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = s.store.saveConfig(next, true); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.store.authorize(token, next.routes[0]); err != nil {
-		t.Fatal("compatible file-mode grant lost", err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, s.store.saveConfig(next, true))
+	must.NoErr(t, must.ErrOf(s.store.authorize(token, next.routes[0])), "compatible file-mode grant lost")
 	configure(t, s, Config{Routes: []Route{a, b}}, materials)
-	if _, err := s.store.authorize(token, s.snap.routes[0]); err != nil {
-		t.Fatal("compatible grant lost after returning to UI")
-	}
+	must.NoErr(t, must.ErrOf(s.store.authorize(token, s.snap.routes[0])), "compatible grant lost after returning to UI")
 	if _, err := s.store.authorize(token, s.snap.routes[1]); err == nil {
 		t.Fatal("route absent in file mode resurrected its grant")
 	}
@@ -320,24 +262,16 @@ func TestCallerRevocationAndRouteChangesAffectOnlyNewRequests(t *testing.T) {
 			req, _ := http.NewRequestWithContext(ctx, "GET", server.URL+"/r/events", nil)
 			req.Header.Set("X-Local", "Local "+token)
 			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer resp.Body.Close()
 			reader := bufio.NewReader(resp.Body)
-			if _, err = reader.ReadString('\n'); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(reader.ReadString('\n')))
 			cookie, csrf := loginAdmin(t, s)
 			switch action {
 			case "revoke":
 				callers, err := s.store.callers()
-				if err != nil {
-					t.Fatal(err)
-				}
-				if rr := adminRequest(s, "DELETE", "callers", map[string]string{"id": callers[0].ID}, cookie, csrf); rr.Code != 200 {
-					t.Fatal(rr.Body.String())
-				}
+				must.NoErr(t, err)
+				webtest.Status(t, adminRequest(s, "DELETE", "callers", map[string]string{"id": callers[0].ID}, cookie, csrf), 200)
 			case "disable":
 				r.Enabled = false
 				if rr := adminRequest(s, "PUT", "config", map[string]any{"revision": s.snap.revision, "routes": []Route{r}}, cookie, csrf); rr.Code != 200 {
@@ -379,9 +313,7 @@ func TestGrantMigrationRollsBackAndRetries(t *testing.T) {
  PRAGMA user_version=1;
  INSERT INTO grants VALUES('legacy','route','https://example.test:443');
  CREATE TRIGGER stop_grant_migration BEFORE DELETE ON grants BEGIN SELECT RAISE(FAIL,'synthetic fault'); END;`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if err := s.store.initialize(); err == nil {
 		t.Fatal("failed migration reported success")
 	}
@@ -392,12 +324,8 @@ func TestGrantMigrationRollsBackAndRetries(t *testing.T) {
 	if err := s.store.db.QueryRow("SELECT count(origin) FROM grants").Scan(&count); err != nil || count != 1 {
 		t.Fatal("schema/data did not roll back", count, err)
 	}
-	if _, err = s.store.db.Exec("DROP TRIGGER stop_grant_migration"); err != nil {
-		t.Fatal(err)
-	}
-	if err = s.store.initialize(); err != nil {
-		t.Fatal("migration retry failed", err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("DROP TRIGGER stop_grant_migration")))
+	must.NoErr(t, s.store.initialize(), "migration retry failed")
 	if err := s.store.db.QueryRow("SELECT count(authority) FROM grants").Scan(&count); err != nil || count != 0 {
 		t.Fatal("unsafe grants survived retry", count, err)
 	}
@@ -407,34 +335,22 @@ func TestStoredSecretRotationDoesNotImplicitlyReloadFileSecrets(t *testing.T) {
 	s := testService(t)
 	cookie, csrf := loginAdmin(t, s)
 	rr := adminRequest(s, "PUT", "secrets", map[string]string{"name": "stored", "value": "stored-old"}, cookie, csrf)
-	if rr.Code != 200 {
-		t.Fatal(rr.Body.String())
-	}
+	webtest.Status(t, rr, 200)
 	file := filepath.Join(t.TempDir(), "file-key")
-	if err := os.WriteFile(file, []byte("file-old"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(file, []byte("file-old"), 0600))
 	c := Config{Routes: []Route{route("file-route", "/file/", "https://example.test/", "X-Local", "file")}, Secrets: map[string]SecretRef{"file": {File: file}, "stored": {Stored: "stored"}}}
 	data, err := yaml.Marshal(fixtureProviders(c))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	config := filepath.Join(t.TempDir(), "proxy.yaml")
-	if err := os.WriteFile(config, data, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(config, data, 0600))
 	s.opts.ConfigFile = config
 	rr = adminRequest(s, "POST", "reload", nil, cookie, csrf)
-	if rr.Code != 200 {
-		t.Fatal(rr.Body.String())
-	}
+	webtest.Status(t, rr, 200)
 	state := proxyResponse[struct{ Providers []adminProviderInfo }](t, adminRequest(s, "GET", "state", nil, cookie, csrf), 200)
 	if len(state.Providers) != 1 || state.Providers[0].Status != "grey" || state.Providers[0].Reason != "" {
 		t.Fatalf("file-backed secret missing from provider health: %+v", state.Providers)
 	}
-	if err := os.WriteFile(file, []byte("file-new"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(file, []byte("file-new"), 0600))
 	rr = adminRequest(s, "PUT", "secrets", map[string]any{"name": "stored", "value": "stored-new", "replace": true}, cookie, csrf)
 	if rr.Code != 200 || s.snap.secrets["file"].Value != "file-old" || s.snap.secrets["stored"].Value != "stored-new" {
 		t.Fatal("stored rotation implicitly reloaded file", rr.Body.String())
@@ -447,17 +363,13 @@ func TestStoredSecretRotationDoesNotImplicitlyReloadFileSecrets(t *testing.T) {
 
 func TestOriginCanonicalIPAndCaseSensitiveZones(t *testing.T) {
 	a, err := Origin("https://[2001:0db8:0:0:0:0:0:1]:0443/")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	b, err := Origin("https://[2001:db8::1]/")
 	if err != nil || a != b {
 		t.Fatal("equivalent IP origins differ", a, b, err)
 	}
 	one, err := Origin("http://[fe80::1%25eth0]/")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	other, err := Origin("http://[fe80::1%25ETH0]/")
 	if err != nil || one == other {
 		t.Fatal("different IPv6 zones collapsed", one, other, err)

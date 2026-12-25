@@ -452,13 +452,6 @@ type CommandSuggestion struct {
 	Likelihood  int    `json:"likelihood"` // 1-10, how likely this matches user intent
 }
 
-// EditToolCall represents a single edit tool call (find/replace).
-type EditToolCall struct {
-	FilePath  string `json:"file_path"`
-	OldString string `json:"old_string"`
-	NewString string `json:"new_string"`
-}
-
 // ModelInfo represents a model available from a provider.
 type ModelInfo struct {
 	InputModalities          []string `json:"input_modalities,omitempty"`
@@ -641,11 +634,6 @@ func MessageAttachmentSummary(msg Message) string {
 		return ""
 	}
 	return "[" + strings.Join(summaries, ", ") + " attached]"
-}
-
-// UserImageMessage creates a user message with an image and an optional text caption.
-func UserImageMessage(mediaType, base64Data, caption string) Message {
-	return UserImageMessageWithPath(mediaType, base64Data, "", caption)
 }
 
 // UserImageMessageWithPath creates a user message with an image, an optional local

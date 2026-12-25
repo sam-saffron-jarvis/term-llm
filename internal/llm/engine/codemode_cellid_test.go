@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session/codecelldb"
 	_ "github.com/term-llm/term-llm/internal/sqlitedriver"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // forcedCellIDs substitutes deterministic candidates while running the real retry loop.
@@ -104,9 +105,7 @@ func TestCodeModeCellIDReservationErrorUsesDebugLogger(t *testing.T) {
 	ctx := asyncCodeContext("test", "spawn")
 	for _, err := range []error{core.ErrCodeModeCellSessionMissing, errors.New("injected reservation error")} {
 		e.SetCodeModeCellIDReserver(func(context.Context, string, string) (bool, error) { return false, err })
-		if _, err := e.codeModeSessions.mintCellID(ctx, "test"); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(e.codeModeSessions.mintCellID(ctx, "test")))
 	}
 	if len(logger.names) != 1 || logger.names[0] != "code_mode_cell_id_reservation_failed" {
 		t.Fatalf("expected only real reservation failure in debug log: %v", logger.names)
@@ -117,16 +116,12 @@ func TestCodeModeCellIDAfterEngineReplacementAndDBReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sessions.db")
 	open := func() *sql.DB {
 		db, err := sql.Open("sqlite", path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		t.Cleanup(func() { _ = db.Close() })
 		return db
 	}
 	db := open()
-	if _, err := db.Exec(`CREATE TABLE sessions (id TEXT PRIMARY KEY); INSERT INTO sessions VALUES ('session');` + codecelldb.SchemaV82); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(`CREATE TABLE sessions (id TEXT PRIMARY KEY); INSERT INTO sessions VALUES ('session');`+codecelldb.SchemaV82)))
 	ctx := asyncCodeContext("session", "spawn")
 	spawn := func(db *sql.DB, candidates ...string) core.CodeModeCallResult {
 		t.Helper()
@@ -145,9 +140,7 @@ func TestCodeModeCellIDAfterEngineReplacementAndDBReopen(t *testing.T) {
 	}
 	spawn(db, "s0001")
 	spawn(db, "s0001", "s0002")
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, db.Close())
 	spawn(open(), "s0001", "s0002", "s0003")
 }
 

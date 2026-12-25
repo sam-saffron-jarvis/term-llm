@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type failAfterNReadCloser struct {
@@ -79,14 +80,10 @@ func TestReadURLToolExecuteLimitsBodyReadBeforeTruncating(t *testing.T) {
 	}
 
 	args, err := json.Marshal(map[string]string{"url": "example.com/article"})
-	if err != nil {
-		t.Fatalf("marshal args: %v", err)
-	}
+	must.NoErr(t, err, "marshal args")
 
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 	if got, want := len(capturedTargetURLs), 1; got != want {
 		t.Fatalf("expected %d target preflight request, got %d (%v)", want, got, capturedTargetURLs)
 	}
@@ -150,14 +147,10 @@ func TestReadURLToolExecuteTruncatesByRunes(t *testing.T) {
 	}
 
 	args, err := json.Marshal(map[string]string{"url": "example.com/article"})
-	if err != nil {
-		t.Fatalf("marshal args: %v", err)
-	}
+	must.NoErr(t, err, "marshal args")
 
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 	if !utf8.ValidString(out.Content) {
 		t.Fatalf("expected valid UTF-8 output")
 	}
@@ -199,9 +192,7 @@ func TestReadURLToolExecuteRejectsPrivateHosts(t *testing.T) {
 			}
 
 			args, err := json.Marshal(map[string]string{"url": rawURL})
-			if err != nil {
-				t.Fatalf("marshal args: %v", err)
-			}
+			must.NoErr(t, err, "marshal args")
 
 			_, err = tool.Execute(context.Background(), args)
 			if err == nil || !strings.Contains(err.Error(), "url host is not allowed") {
@@ -234,9 +225,7 @@ func TestReadURLToolExecuteRejectsHostsResolvingToPrivateIPs(t *testing.T) {
 	}
 
 	args, err := json.Marshal(map[string]string{"url": "https://intranet.example.com/status"})
-	if err != nil {
-		t.Fatalf("marshal args: %v", err)
-	}
+	must.NoErr(t, err, "marshal args")
 
 	_, err = tool.Execute(context.Background(), args)
 	if err == nil || !strings.Contains(err.Error(), "url host is not allowed") {
@@ -277,9 +266,7 @@ func TestReadURLToolExecuteRejectsRedirectsToBlockedHosts(t *testing.T) {
 	}
 
 	args, err := json.Marshal(map[string]string{"url": "https://example.com/article"})
-	if err != nil {
-		t.Fatalf("marshal args: %v", err)
-	}
+	must.NoErr(t, err, "marshal args")
 
 	_, err = tool.Execute(context.Background(), args)
 	if err == nil || !strings.Contains(err.Error(), "url host is not allowed") {
@@ -347,14 +334,10 @@ func TestReadURLToolExecuteFollowsAllowedRedirectsBeforeJinaFetch(t *testing.T) 
 	}
 
 	args, err := json.Marshal(map[string]string{"url": "https://example.com/start"})
-	if err != nil {
-		t.Fatalf("marshal args: %v", err)
-	}
+	must.NoErr(t, err, "marshal args")
 
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 	if got, want := capturedJinaURL, "https://r.jina.ai/https://www.example.com/article"; got != want {
 		t.Fatalf("expected Jina fetch URL %q, got %q", want, got)
 	}
@@ -416,9 +399,7 @@ func TestReadURLDelegatesOnlyReaderRequestAndRefusesRedirect(t *testing.T) {
 	}))
 	defer reader.Close()
 	root := reader.URL + "/reader"
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Token: token}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Token: token}}))
 	tool := NewReadURLToolWithJinaBaseURL(func() (string, error) { return root, nil })
 	// Intercept only the target resolution, so no DNS or real target egress is
 	// possible, while the Reader HTTP request still exercises real client I/O.

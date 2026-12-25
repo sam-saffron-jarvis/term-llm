@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/term-llm/term-llm/internal/llm/providerusage"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCursorAgentAccessTokenPrefersAgentAndFallsBackToCursorAgent(t *testing.T) {
@@ -41,9 +42,7 @@ func TestCursorAgentAccessTokenPrefersAgentAndFallsBackToCursorAgent(t *testing.
 	}
 
 	token, err := cursorAgentAccessToken(context.Background())
-	if err != nil {
-		t.Fatalf("cursorAgentAccessToken: %v", err)
-	}
+	must.NoErr(t, err, "cursorAgentAccessToken")
 	if token != "secret-token" {
 		t.Fatalf("token = %q", token)
 	}
@@ -72,9 +71,7 @@ func TestCursorAgentAccessTokenUsesCredentialStoreForRedactedStatus(t *testing.T
 	cursorUsageStoredToken = func() (string, error) { return "stored-token", nil }
 
 	token, err := cursorAgentAccessToken(context.Background())
-	if err != nil {
-		t.Fatalf("cursorAgentAccessToken: %v", err)
-	}
+	must.NoErr(t, err, "cursorAgentAccessToken")
 	if token != "stored-token" {
 		t.Fatalf("token = %q", token)
 	}
@@ -82,13 +79,9 @@ func TestCursorAgentAccessTokenUsesCredentialStoreForRedactedStatus(t *testing.T
 
 func TestCursorAgentAccessTokenFromFile(t *testing.T) {
 	path := t.TempDir() + "/auth.json"
-	if err := os.WriteFile(path, []byte(`{"accessToken":"file-token","refreshToken":"not-read"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(`{"accessToken":"file-token","refreshToken":"not-read"}`), 0o600))
 	token, err := cursorAgentAccessTokenFromFiles([]string{t.TempDir() + "/missing.json", path})
-	if err != nil {
-		t.Fatalf("cursorAgentAccessTokenFromFiles: %v", err)
-	}
+	must.NoErr(t, err, "cursorAgentAccessTokenFromFiles")
 	if token != "file-token" {
 		t.Fatalf("token = %q", token)
 	}
@@ -147,18 +140,14 @@ func TestFetchCursorBinUsageAndWrite(t *testing.T) {
 	cursorUsageClient = server.Client()
 
 	raw, report, err := fetchCursorBinUsage(context.Background(), "secret-token")
-	if err != nil {
-		t.Fatalf("fetchCursorBinUsage: %v", err)
-	}
+	must.NoErr(t, err, "fetchCursorBinUsage")
 	if !json.Valid(raw) {
 		t.Fatal("raw response is not JSON")
 	}
 
 	var out bytes.Buffer
 	now := time.Date(2026, 8, 17, 0, 0, 0, 0, time.UTC)
-	if err := writeCursorBinUsageWithOptions(&out, report, now, providerusage.FormatOptions{ASCII: true}); err != nil {
-		t.Fatalf("writeCursorBinUsageWithOptions: %v", err)
-	}
+	must.NoErr(t, writeCursorBinUsageWithOptions(&out, report, now, providerusage.FormatOptions{ASCII: true}), "writeCursorBinUsageWithOptions")
 	for _, want := range []string{
 		"Cursor", "Plan usage", "25% used", "125 of 500 used · 375 remaining",
 		"Spend limit", "10% used", "10 of 100 used · 90 remaining", "Resets in 15d",
@@ -227,9 +216,7 @@ func TestRunCursorBinUsageJSON(t *testing.T) {
 	cursorUsageClient = server.Client()
 
 	var out bytes.Buffer
-	if err := runCursorBinUsage(context.Background(), &out, true); err != nil {
-		t.Fatalf("runCursorBinUsage: %v", err)
-	}
+	must.NoErr(t, runCursorBinUsage(context.Background(), &out, true), "runCursorBinUsage")
 	if !strings.Contains(out.String(), `"totalPercentUsed": 12.5`) {
 		t.Fatalf("unexpected JSON output:\n%s", out.String())
 	}
@@ -240,18 +227,10 @@ func TestValidateCursorBinUsageFlags(t *testing.T) {
 	command.Flags().String("provider", "", "")
 	command.Flags().Bool("json", false, "")
 	command.Flags().String("since", "", "")
-	if err := command.Flags().Set("provider", "cursor-bin"); err != nil {
-		t.Fatal(err)
-	}
-	if err := command.Flags().Set("json", "true"); err != nil {
-		t.Fatal(err)
-	}
-	if err := validateCursorBinUsageFlags(command); err != nil {
-		t.Fatalf("provider and JSON flags should be valid: %v", err)
-	}
-	if err := command.Flags().Set("since", "20260801"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, command.Flags().Set("provider", "cursor-bin"))
+	must.NoErr(t, command.Flags().Set("json", "true"))
+	must.NoErr(t, validateCursorBinUsageFlags(command), "provider and JSON flags should be valid")
+	must.NoErr(t, command.Flags().Set("since", "20260801"))
 	if err := validateCursorBinUsageFlags(command); err == nil || !strings.Contains(err.Error(), "--since") {
 		t.Fatalf("error = %v", err)
 	}

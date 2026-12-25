@@ -10,6 +10,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/classify"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // recordingEscalationLogger captures escalation records for assertions.
@@ -502,9 +503,7 @@ func TestFallbackReviewerEscalation(t *testing.T) {
 			}
 			decision, err := reviewer.Review(ctx, tc.request)
 			if tc.wantErr == "" {
-				if err != nil {
-					t.Fatalf("err = %v", err)
-				}
+				must.NoErr(t, err)
 			} else if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("err = %v, want containing %q", err, tc.wantErr)
 			}

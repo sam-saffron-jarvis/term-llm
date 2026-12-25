@@ -8,6 +8,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/llm/providers/anthropic"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -54,9 +55,7 @@ func TestBedrockTruncatedFrameIsIncomplete(t *testing.T) {
 	target, _ := url.Parse(ts.URL)
 	p := newRedirectedBedrockProvider("us.anthropic.claude-sonnet-4-6", nil, target, &bedrockTransport{region: "us-west-2", bearerToken: "test-token"})
 	stream, err := p.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hi")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	events := drainGoldenStream(t, stream)
 	if len(events) < 2 || events[0].Type != core.EventTextDelta || events[0].Text != "partial" {
 		t.Fatalf("events = %+v, want partial text first", events)
@@ -84,14 +83,10 @@ func TestBedrockConfiguredHeaders(t *testing.T) {
 	defer ts.Close()
 	target, _ := url.Parse(ts.URL)
 	headers, err := anthropic.NewExtraHeaders(map[string]string{"anthropic-beta": "beta-a, beta-b", "X-Gateway-Tag": "team-1"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	p := newRedirectedBedrockProvider("us.anthropic.claude-sonnet-4-6-1m", headers, target, &bedrockTransport{region: "us-west-2", credentials: staticBedrockCreds{}})
 	stream, err := p.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hi")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainGoldenStream(t, stream)
 
 	if v := gotHeader.Values("Anthropic-Beta"); len(v) != 0 {
@@ -145,10 +140,8 @@ func TestBedrockModelMapAliasThinkingMode(t *testing.T) {
 		"profile": "arn:aws:bedrock:us-west-2:1:application-inference-profile/x",
 	}
 	for model, wantAdaptive := range map[string]bool{"fast-thinking": false, "big-thinking": true, "profile-thinking": false, "claude-sonnet-4-6-thinking": true} {
-		p, err := New(model, "us-west-2", "", "AKID", "secret", "", modelMap, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		p, err := NewWithBaseURL(model, "us-west-2", "", "AKID", "secret", "", modelMap, nil, "")
+		must.NoErr(t, err)
 		d := p.inner.Details()
 		if d.Adaptive != wantAdaptive || (d.ThinkingBudget > 0) == wantAdaptive {
 			t.Errorf("%s: adaptive=%v budget=%d, want adaptive %v", model, d.Adaptive, d.ThinkingBudget, wantAdaptive)
@@ -161,15 +154,13 @@ func TestBedrockBearerTokenSkipsBrokenProfile(t *testing.T) {
 	t.Setenv("AWS_CONFIG_FILE", filepath.Join(t.TempDir(), "none"))
 	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(t.TempDir(), "none"))
 	t.Setenv("AWS_BEARER_TOKEN_BEDROCK", "bedrock-api-key")
-	p, err := New("claude-sonnet-4-6", "eu-west-1", "missing-profile", "", "", "", nil, nil)
-	if err != nil {
-		t.Fatalf("bearer token provider creation failed: %v", err)
-	}
+	p, err := NewWithBaseURL("claude-sonnet-4-6", "eu-west-1", "missing-profile", "", "", "", nil, nil, "")
+	must.NoErr(t, err, "bearer token provider creation failed")
 	if p.region != "eu-west-1" {
 		t.Fatalf("region = %q", p.region)
 	}
 	t.Setenv("AWS_BEARER_TOKEN_BEDROCK", "")
-	if _, err := New("claude-sonnet-4-6", "eu-west-1", "missing-profile", "", "", "", nil, nil); err == nil {
+	if _, err := NewWithBaseURL("claude-sonnet-4-6", "eu-west-1", "missing-profile", "", "", "", nil, nil, ""); err == nil {
 		t.Fatal("missing explicit profile without bearer token should fail")
 	}
 }
@@ -199,17 +190,13 @@ func TestBedrockRequestModelResolvesThroughModelMap(t *testing.T) {
 	http.DefaultTransport = goldenRedirectTransport{target: target, base: original.(*http.Transport).Clone()}
 	t.Cleanup(func() { http.DefaultTransport = original })
 
-	p, err := New("claude-haiku", "us-west-2", "", "AKID", "secret", "", map[string]string{"claude-haiku": arn}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	p, err := NewWithBaseURL("claude-haiku", "us-west-2", "", "AKID", "secret", "", map[string]string{"claude-haiku": arn}, nil, "")
+	must.NoErr(t, err)
 	send := func(requested string) {
 		t.Helper()
 		gotPath, gotBody = "", nil
 		stream, err := p.Stream(context.Background(), core.Request{Model: requested, Messages: []core.Message{core.UserText("hi")}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		drainGoldenStream(t, stream)
 	}
 	wantPath := "/model/" + url.QueryEscape(arn) + "/invoke-with-response-stream"

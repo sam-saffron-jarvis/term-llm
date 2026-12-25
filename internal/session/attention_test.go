@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func newAttentionTestStore(t *testing.T) (*SQLiteStore, context.Context, string) {
@@ -23,16 +24,10 @@ func newFileAttentionTestStore(t *testing.T) (*SQLiteStore, context.Context, str
 
 func newAttentionTestStoreAt(t *testing.T, path string) (*SQLiteStore, context.Context, string) {
 	t.Helper()
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := openTestStore(t, path)
 	ctx := context.Background()
 	id := NewID()
-	if err := store.Create(ctx, &Session{ID: id, Provider: "test", Model: "test", Origin: OriginWeb, CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &Session{ID: id, Provider: "test", Model: "test", Origin: OriginWeb, CreatedAt: time.Now(), UpdatedAt: time.Now()}))
 	return store, ctx, id
 }
 
@@ -40,37 +35,27 @@ func admitAttentionRun(t *testing.T, store *SQLiteStore, ctx context.Context, se
 	t.Helper()
 	lease, err := store.AdmitResponseRun(ctx, ResponseRunAdmission{ResponseID: responseID, SessionID: sessionID,
 		RunEpoch: time.Now().UnixNano(), OwnerInstanceID: owner, StartedRev: startedRev, StartedAt: time.Now(), LeaseDuration: time.Minute})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return lease
 }
 
 func TestAttentionSequencePreventsLateAcknowledgementFromClearingNewRun(t *testing.T) {
 	store, ctx, sessionID := newAttentionTestStore(t)
 	storeID, err := store.StoreInstanceID(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	firstLease := admitAttentionRun(t, store, ctx, sessionID, "resp_first", "owner", 1)
 	first, err := store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: "resp_first", OwnerInstanceID: "owner",
 		FencingToken: firstLease.FencingToken, Outcome: ResponseRunCompleted, FinalRev: 2, DurableOutputCount: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	secondLease := admitAttentionRun(t, store, ctx, sessionID, "resp_second", "owner", 2)
 	second, err := store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: "resp_second", OwnerInstanceID: "owner",
 		FencingToken: secondLease.FencingToken, Outcome: ResponseRunFailed, FinalRev: 3})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if second.LatestAttentionSeq <= first.LatestAttentionSeq {
 		t.Fatalf("markers did not advance: first=%d second=%d", first.LatestAttentionSeq, second.LatestAttentionSeq)
 	}
 	state, err := store.MarkAttentionSeen(ctx, sessionID, storeID, first.LatestAttentionSeq)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !state.Unseen || state.SeenThroughSeq != first.LatestAttentionSeq || state.LatestAttentionSeq != second.LatestAttentionSeq {
 		t.Fatalf("late acknowledgement cleared newer marker: %+v", state)
 	}
@@ -90,14 +75,10 @@ func TestResponseRunFenceIsAtomicWithTranscriptWriteAndCheckpoint(t *testing.T) 
 		FencingToken: lease.FencingToken, DurableOutputCount: 1})
 	first := &Message{Role: core.RoleAssistant, TextContent: "durable", Sequence: -1, ResponseID: "resp_fenced"}
 	rev, err := store.AddMessageWithTranscriptRev(fencedCtx, sessionID, first)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	state, err := store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: "resp_fenced", OwnerInstanceID: "owner",
 		FencingToken: lease.FencingToken, Outcome: ResponseRunCompleted})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if state.FinalRev != rev {
 		t.Fatalf("atomic checkpoint final_rev=%d, want %d", state.FinalRev, rev)
 	}
@@ -116,9 +97,7 @@ func TestResponseRunFenceIsAtomicWithTranscriptWriteAndCheckpoint(t *testing.T) 
 		t.Fatalf("rolled-back batch mutated IDs: %#v", batch)
 	}
 	messages, err := store.GetMessages(ctx, sessionID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(messages) != 1 || messages[0].TextContent != "durable" {
 		t.Fatalf("stale transcript write committed: %+v", messages)
 	}
@@ -126,25 +105,13 @@ func TestResponseRunFenceIsAtomicWithTranscriptWriteAndCheckpoint(t *testing.T) 
 
 func TestSharedStoreRecoveryFencesOtherProcessTranscriptWriter(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sessions.db")
-	ownerStore, err := NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ownerStore.Close()
-	recoveryStore, err := NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer recoveryStore.Close()
+	ownerStore := openTestStore(t, path)
+	recoveryStore := openTestStore(t, path)
 	ctx := context.Background()
 	sessionID := NewID()
-	if err := ownerStore.Create(ctx, &Session{ID: sessionID, Provider: "test", Model: "test", CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ownerStore.Create(ctx, &Session{ID: sessionID, Provider: "test", Model: "test", CreatedAt: time.Now(), UpdatedAt: time.Now()}))
 	lease := admitAttentionRun(t, ownerStore, ctx, sessionID, "resp_shared", "process-one", 0)
-	if _, err := ownerStore.db.ExecContext(ctx, `UPDATE serve_response_lifecycle SET lease_expires_at=? WHERE response_id=?`, time.Now().Add(-time.Minute).UnixMilli(), "resp_shared"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(ownerStore.db.ExecContext(ctx, `UPDATE serve_response_lifecycle SET lease_expires_at=? WHERE response_id=?`, time.Now().Add(-time.Minute).UnixMilli(), "resp_shared")))
 	if recovered, err := recoveryStore.RecoverExpiredResponseRuns(ctx, 10); err != nil || len(recovered) != 1 {
 		t.Fatalf("shared-store recovery = %+v, %v", recovered, err)
 	}
@@ -186,10 +153,8 @@ func TestAdmitResponseRunRejectsForeignTurnOwner(t *testing.T) {
 			name: "finalized lease releases the session",
 			prepare: func(t *testing.T, store *SQLiteStore, ctx context.Context, sessionID string) {
 				lease := admitAttentionRun(t, store, ctx, sessionID, "resp_a", "owner-a", 0)
-				if _, err := store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: "resp_a",
-					OwnerInstanceID: "owner-a", FencingToken: lease.FencingToken, Outcome: ResponseRunCompleted}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: "resp_a",
+					OwnerInstanceID: "owner-a", FencingToken: lease.FencingToken, Outcome: ResponseRunCompleted})))
 			},
 			owner: "owner-b",
 		},
@@ -197,10 +162,8 @@ func TestAdmitResponseRunRejectsForeignTurnOwner(t *testing.T) {
 			name: "expired foreign lease stops blocking",
 			prepare: func(t *testing.T, store *SQLiteStore, ctx context.Context, sessionID string) {
 				admitAttentionRun(t, store, ctx, sessionID, "resp_a", "owner-a", 0)
-				if _, err := store.db.ExecContext(ctx, `UPDATE serve_response_lifecycle SET lease_expires_at = ?
-					WHERE response_id = ?`, time.Now().Add(-time.Minute).UnixMilli(), "resp_a"); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `UPDATE serve_response_lifecycle SET lease_expires_at = ?
+					WHERE response_id = ?`, time.Now().Add(-time.Minute).UnixMilli(), "resp_a")))
 			},
 			owner: "owner-b",
 		},
@@ -222,18 +185,14 @@ func TestAdmitResponseRunRejectsForeignTurnOwner(t *testing.T) {
 					t.Fatalf("admission error = %v, want %v", err, testCase.wantErr)
 				}
 				var count int
-				if err := store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM serve_response_lifecycle
-					WHERE response_id = ?`, "resp_b").Scan(&count); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM serve_response_lifecycle
+					WHERE response_id = ?`, "resp_b").Scan(&count))
 				if count != 0 {
 					t.Fatalf("rejected admission left %d lifecycle rows", count)
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("admission error = %v, want nil", err)
-			}
+			must.NoErr(t, err, "admission error")
 		})
 	}
 }
@@ -277,14 +236,10 @@ func TestLoggingStorePreservesTurnOwnedSentinel(t *testing.T) {
 func TestGetAttentionBatchChunksBeyondSQLiteVariableLimit(t *testing.T) {
 	store, ctx, firstID := newAttentionTestStore(t)
 	lastID := NewID()
-	if err := store.Create(ctx, &Session{ID: lastID, Provider: "test", Model: "test", CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &Session{ID: lastID, Provider: "test", Model: "test", CreatedAt: time.Now(), UpdatedAt: time.Now()}))
 	for index, id := range []string{firstID, lastID} {
-		if _, err := store.db.ExecContext(ctx, `INSERT INTO session_attention(session_id,latest_attention_seq,response_id,outcome,updated_at)
-			VALUES(?,?,?,?,?)`, id, index+1, fmt.Sprintf("resp-%d", index), ResponseRunCompleted, time.Now().UnixMilli()); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `INSERT INTO session_attention(session_id,latest_attention_seq,response_id,outcome,updated_at)
+			VALUES(?,?,?,?,?)`, id, index+1, fmt.Sprintf("resp-%d", index), ResponseRunCompleted, time.Now().UnixMilli())))
 	}
 	ids := make([]string, 0, 501)
 	ids = append(ids, firstID)
@@ -293,9 +248,7 @@ func TestGetAttentionBatchChunksBeyondSQLiteVariableLimit(t *testing.T) {
 	}
 	ids = append(ids, lastID)
 	states, err := store.GetAttentionBatch(ctx, ids)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(states) != 2 || states[lastID].LatestAttentionSeq != 2 {
 		t.Fatalf("chunked attention states = %+v", states)
 	}
@@ -317,9 +270,7 @@ func TestCancelledAttentionRequiresDurableOutput(t *testing.T) {
 			lease := admitAttentionRun(t, store, ctx, sessionID, "resp_cancel", "owner", 7)
 			state, err := store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: "resp_cancel", OwnerInstanceID: "owner",
 				FencingToken: lease.FencingToken, Outcome: ResponseRunCancelled, FinalRev: test.finalRev, DurableOutputCount: test.outputs})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if state.Unseen != test.want {
 				t.Fatalf("unseen=%v, want %v: %+v", state.Unseen, test.want, state)
 			}
@@ -330,9 +281,7 @@ func TestCancelledAttentionRequiresDurableOutput(t *testing.T) {
 func TestOwnerCanFinalizeAfterLeaseExpiryBeforeOrphanCAS(t *testing.T) {
 	store, ctx, sessionID := newAttentionTestStore(t)
 	lease := admitAttentionRun(t, store, ctx, sessionID, "resp_grace", "owner", 1)
-	if _, err := store.db.ExecContext(ctx, `UPDATE serve_response_lifecycle SET lease_expires_at=? WHERE response_id=?`, time.Now().Add(-time.Second).UnixMilli(), "resp_grace"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `UPDATE serve_response_lifecycle SET lease_expires_at=? WHERE response_id=?`, time.Now().Add(-time.Second).UnixMilli(), "resp_grace")))
 	state, err := store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: "resp_grace", OwnerInstanceID: "owner",
 		FencingToken: lease.FencingToken, Outcome: ResponseRunCompleted, FinalRev: 2})
 	if err != nil || !state.Unseen || state.Outcome != ResponseRunCompleted {
@@ -346,19 +295,15 @@ func TestOwnTranscriptRevIsRecordedOnlyForCommittedWrites(t *testing.T) {
 		t.Fatal("own revision reported before any write")
 	}
 	rev, err := store.AddMessageWithTranscriptRev(ctx, sessionID, &Message{Role: core.RoleUser, TextContent: "mine", Sequence: -1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if own, ok := store.OwnTranscriptRev(sessionID); !ok || own != rev {
 		t.Fatalf("own revision after commit = %d,%v want %d", own, ok, rev)
 	}
 	// A write rejected by the fence rolls back its revision bump; it must not
 	// leave an own-revision that a later foreign write could coincide with.
 	lease := admitAttentionRun(t, store, ctx, sessionID, "resp_lost", "owner", 0)
-	if _, err := store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: "resp_lost", OwnerInstanceID: "owner",
-		FencingToken: lease.FencingToken, Outcome: ResponseRunCancelled}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: "resp_lost", OwnerInstanceID: "owner",
+		FencingToken: lease.FencingToken, Outcome: ResponseRunCancelled})))
 	fencedCtx := WithResponseRunFence(ctx, ResponseRunFence{ResponseID: "resp_lost", OwnerInstanceID: "owner", FencingToken: lease.FencingToken})
 	if _, err := store.AddMessageWithTranscriptRev(fencedCtx, sessionID, &Message{Role: core.RoleAssistant, TextContent: "late", Sequence: -1}); !errors.Is(err, ErrResponseRunLeaseLost) {
 		t.Fatalf("fenced write after loss = %v", err)
@@ -371,13 +316,9 @@ func TestOwnTranscriptRevIsRecordedOnlyForCommittedWrites(t *testing.T) {
 func TestExpiredRunRecoveryFencesLateOwner(t *testing.T) {
 	store, ctx, sessionID := newAttentionTestStore(t)
 	lease := admitAttentionRun(t, store, ctx, sessionID, "resp_orphan", "dead-owner", 4)
-	if _, err := store.db.ExecContext(ctx, `UPDATE serve_response_lifecycle SET lease_expires_at=? WHERE response_id=?`, time.Now().Add(-time.Minute).UnixMilli(), "resp_orphan"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `UPDATE serve_response_lifecycle SET lease_expires_at=? WHERE response_id=?`, time.Now().Add(-time.Minute).UnixMilli(), "resp_orphan")))
 	recovered, err := store.RecoverExpiredResponseRuns(ctx, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(recovered) != 1 || recovered[0].Outcome != ResponseRunOrphaned || !recovered[0].Unseen {
 		t.Fatalf("recovered = %+v", recovered)
 	}
@@ -396,25 +337,17 @@ func TestExpiredRunRecoveryFencesLateOwner(t *testing.T) {
 func TestAttentionSnapshotIncludesCompleteSetsAndStablePagination(t *testing.T) {
 	store, ctx, sessionID := newAttentionTestStore(t)
 	lease := admitAttentionRun(t, store, ctx, sessionID, "resp_done", "owner", 0)
-	if _, err := store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: "resp_done", OwnerInstanceID: "owner", FencingToken: lease.FencingToken, Outcome: ResponseRunCompleted, FinalRev: 1}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: "resp_done", OwnerInstanceID: "owner", FencingToken: lease.FencingToken, Outcome: ResponseRunCompleted, FinalRev: 1})))
 	other := NewID()
-	if err := store.Create(ctx, &Session{ID: other, Provider: "test", Model: "test", Origin: OriginWeb, CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &Session{ID: other, Provider: "test", Model: "test", Origin: OriginWeb, CreatedAt: time.Now(), UpdatedAt: time.Now()}))
 	_ = admitAttentionRun(t, store, ctx, other, "resp_running", "owner", 0)
 	unseen, err := store.ListAttention(ctx, AttentionListOptions{Kind: AttentionKindUnseen, Limit: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if unseen.ProtocolVersion != 1 || len(unseen.Items) != 1 || unseen.Items[0].SessionID != sessionID || unseen.Items[0].SessionNumber <= 0 {
 		t.Fatalf("unseen page = %+v", unseen)
 	}
 	running, err := store.ListAttention(ctx, AttentionListOptions{Kind: AttentionKindRunning, Limit: 1, SnapshotVersion: unseen.SnapshotVersion})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(running.Items) != 1 || running.Items[0].SessionID != other || running.Items[0].SessionNumber <= 0 || running.StoreInstanceID != unseen.StoreInstanceID {
 		t.Fatalf("running page = %+v", running)
 	}
@@ -424,16 +357,12 @@ func TestResponseInteractionRequiredIsLevelTriggeredAndFenced(t *testing.T) {
 	store, ctx, sessionID := newAttentionTestStore(t)
 	lease := admitAttentionRun(t, store, ctx, sessionID, "resp_input", "owner", 0)
 	since := time.Now().UTC().Add(-time.Minute)
-	if err := store.SetResponseRunInteractionState(ctx, ResponseRunInteractionState{
+	must.NoErr(t, store.SetResponseRunInteractionState(ctx, ResponseRunInteractionState{
 		ResponseID: "resp_input", OwnerInstanceID: "owner", FencingToken: lease.FencingToken,
 		Revision: 4, Count: 2, Kinds: []string{"approval.shell", "ask_user"}, RequiredSince: since,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	page, err := store.ListAttention(ctx, AttentionListOptions{Kind: AttentionKindInputRequired, Limit: 10})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if page.ProtocolVersion != 2 || len(page.Items) != 1 {
 		t.Fatalf("input-required page = %+v", page)
 	}
@@ -443,11 +372,9 @@ func TestResponseInteractionRequiredIsLevelTriggeredAndFenced(t *testing.T) {
 		t.Fatalf("input-required item = %+v", item)
 	}
 	// An older asynchronous projection cannot clear a newer prompt set.
-	if err := store.SetResponseRunInteractionState(ctx, ResponseRunInteractionState{
+	must.NoErr(t, store.SetResponseRunInteractionState(ctx, ResponseRunInteractionState{
 		ResponseID: "resp_input", OwnerInstanceID: "owner", FencingToken: lease.FencingToken, Revision: 3,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	page, err = store.ListAttention(ctx, AttentionListOptions{Kind: AttentionKindInputRequired, Limit: 10})
 	if err != nil || len(page.Items) != 1 || page.Items[0].PendingInteractionCount != 2 {
 		t.Fatalf("stale projection changed level: %+v, %v", page, err)
@@ -457,10 +384,8 @@ func TestResponseInteractionRequiredIsLevelTriggeredAndFenced(t *testing.T) {
 	}); !errors.Is(err, ErrResponseRunLeaseLost) {
 		t.Fatalf("stale owner error = %v", err)
 	}
-	if _, err := store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: "resp_input", OwnerInstanceID: "owner",
-		FencingToken: lease.FencingToken, Outcome: ResponseRunCompleted}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: "resp_input", OwnerInstanceID: "owner",
+		FencingToken: lease.FencingToken, Outcome: ResponseRunCompleted})))
 	page, err = store.ListAttention(ctx, AttentionListOptions{Kind: AttentionKindInputRequired, Limit: 10})
 	if err != nil || len(page.Items) != 0 {
 		t.Fatalf("terminal run remained input-required: %+v, %v", page, err)
@@ -470,16 +395,10 @@ func TestResponseInteractionRequiredIsLevelTriggeredAndFenced(t *testing.T) {
 func TestReadOnlyStoreDoesNotAdvertiseDurableAttention(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sessions.db")
 	writable, err := NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := writable.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, writable.Close())
 	readOnly, err := NewSQLiteStore(Config{Enabled: true, Path: path, ReadOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer readOnly.Close()
 	if _, ok := AsAttentionStore(readOnly); ok {
 		t.Fatal("read-only store advertised attention writes")
@@ -499,19 +418,11 @@ func TestAttentionReseenAfterLifecycleRetention(t *testing.T) {
 	store, ctx, id := newAttentionTestStore(t)
 	lease := admitAttentionRun(t, store, ctx, id, "retained", "owner", 0)
 	latest, err := store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: "retained", OwnerInstanceID: "owner", FencingToken: lease.FencingToken, Outcome: ResponseRunCompleted, FinalRev: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.MarkAttentionSeenFrom(ctx, id, latest.StoreInstanceID, latest.LatestAttentionSeq, AttentionSourceWeb); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(store.MarkAttentionSeenFrom(ctx, id, latest.StoreInstanceID, latest.LatestAttentionSeq, AttentionSourceWeb)))
 	// Retention prunes seen terminal lifecycle rows, including the latest.
-	if _, err := store.db.ExecContext(ctx, `DELETE FROM serve_response_lifecycle WHERE session_id = ?`, id); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.MarkAttentionUnseen(ctx, id, latest.StoreInstanceID, latest.LatestAttentionSeq); err != nil {
-		t.Fatalf("unseen after retention: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `DELETE FROM serve_response_lifecycle WHERE session_id = ?`, id)))
+	must.NoErr(t, must.ErrOf(store.MarkAttentionUnseen(ctx, id, latest.StoreInstanceID, latest.LatestAttentionSeq)), "unseen after retention")
 	seen, err := store.MarkAttentionSeenFrom(ctx, id, latest.StoreInstanceID, latest.LatestAttentionSeq, AttentionSourceManual)
 	if err != nil || seen.Unseen || seen.SeenThroughSeq != latest.LatestAttentionSeq {
 		t.Fatalf("re-seen after retention = %+v, %v", seen, err)
@@ -530,9 +441,7 @@ func TestAttentionManualUnseenRevisions(t *testing.T) {
 				lease := admitAttentionRun(t, store, ctx, id, response, "owner", int64(i))
 				var err error
 				latest, err = store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: response, OwnerInstanceID: "owner", FencingToken: lease.FencingToken, Outcome: ResponseRunCompleted, FinalRev: int64(i + 1)})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			if _, err := store.MarkAttentionUnseen(ctx, id, latest.StoreInstanceID, latest.LatestAttentionSeq); !errors.Is(err, ErrAttentionConflict) {
 				t.Fatalf("not-yet-seen unseen: %v", err)
@@ -582,9 +491,7 @@ func TestAttentionSeenSources(t *testing.T) {
 			store, ctx, id := newAttentionTestStore(t)
 			lease := admitAttentionRun(t, store, ctx, id, "source", "owner", 0)
 			latest, err := store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: "source", OwnerInstanceID: "owner", FencingToken: lease.FencingToken, Outcome: ResponseRunCompleted})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			state, err := store.MarkAttentionSeenFrom(ctx, id, latest.StoreInstanceID, latest.LatestAttentionSeq, source)
 			want := source
 			if source == "invalid" {

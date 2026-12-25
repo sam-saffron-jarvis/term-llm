@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func newApprovalAutoTestManager(perms *ToolPermissions) *ApprovalManager {
@@ -21,13 +22,9 @@ func newApprovalAutoTestManager(perms *ToolPermissions) *ApprovalManager {
 
 func TestApprovalManagerAutoReviewerHandlesUnmatchedRead(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "guardian-read.txt")
-	if err := os.WriteFile(path, []byte("hello"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("hello"), 0o600))
 	path, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	mgr := newApprovalAutoTestManager(NewToolPermissions())
 	mgr.SetApprovalMode(ModeAuto)
 	reviewCalls := 0
@@ -74,13 +71,9 @@ func TestApprovalManagerAutoReviewerHandlesUnmatchedRead(t *testing.T) {
 
 func TestApprovalManagerAutoReadDenialIsTerminal(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "secret.txt")
-	if err := os.WriteFile(path, []byte("secret"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("secret"), 0o600))
 	path, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	mgr := newApprovalAutoTestManager(NewToolPermissions())
 	mgr.SetApprovalMode(ModeAuto)
 	mgr.SetPolicyReviewFunc(func(context.Context, PolicyReviewRequest) (PolicyDecision, error) {
@@ -108,13 +101,9 @@ func TestApprovalManagerAutoReadDenialIsTerminal(t *testing.T) {
 
 func TestApprovalManagerAutoReviewerHandlesUnmatchedWrite(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "write.txt")
-	if err := os.WriteFile(path, []byte("before"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("before"), 0o600))
 	path, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	mgr := newApprovalAutoTestManager(NewToolPermissions())
 	mgr.SetApprovalMode(ModeAuto)
 	mgr.SetPolicyReviewFunc(func(_ context.Context, req PolicyReviewRequest) (PolicyDecision, error) {
@@ -139,9 +128,7 @@ func TestApprovalManagerAutoReviewerHandlesUnmatchedWrite(t *testing.T) {
 
 func TestApprovalManagerAutoReviewerReceivesDirectorySelector(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	mgr := newApprovalAutoTestManager(NewToolPermissions())
 	mgr.SetApprovalMode(ModeAuto)
 	mgr.SetPolicyReviewFunc(func(_ context.Context, req PolicyReviewRequest) (PolicyDecision, error) {
@@ -159,13 +146,9 @@ func TestApprovalManagerAutoReviewerReceivesDirectorySelector(t *testing.T) {
 func TestApprovalManagerAutoPathFastPathSkipsReviewer(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "allowed.txt")
-	if err := os.WriteFile(path, []byte("ok"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("ok"), 0o600))
 	perms := NewToolPermissions()
-	if err := perms.AddReadDir(dir); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, perms.AddReadDir(dir))
 	mgr := newApprovalAutoTestManager(perms)
 	mgr.SetApprovalMode(ModeAuto)
 	mgr.SetPolicyReviewFunc(func(context.Context, PolicyReviewRequest) (PolicyDecision, error) {
@@ -180,13 +163,9 @@ func TestApprovalManagerAutoPathFastPathSkipsReviewer(t *testing.T) {
 
 func TestApprovalManagerAutoPathHeadlessFailuresDeny(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "blocked.txt")
-	if err := os.WriteFile(path, []byte("blocked"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("blocked"), 0o600))
 	path, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, tt := range []struct {
 		name   string
 		review func(context.Context, PolicyReviewRequest) (PolicyDecision, error)
@@ -217,9 +196,7 @@ func TestApprovalManagerAutoPathHeadlessFailuresDeny(t *testing.T) {
 func TestApprovalManagerApprovalModeParentInheritance(t *testing.T) {
 	parent := newApprovalAutoTestManager(NewToolPermissions())
 	child := newApprovalAutoTestManager(NewToolPermissions())
-	if err := child.SetParent(parent); err != nil {
-		t.Fatalf("SetParent: %v", err)
-	}
+	must.NoErr(t, child.SetParent(parent), "SetParent")
 	if child.ApprovalMode() != ModePrompt {
 		t.Fatalf("initial mode = %v, want prompt", child.ApprovalMode())
 	}
@@ -236,9 +213,7 @@ func TestApprovalManagerApprovalModeParentInheritance(t *testing.T) {
 func TestApprovalManagerAutoReviewerOnlyAfterDeterministicMiss(t *testing.T) {
 	perms := NewToolPermissions()
 	perms.ShellAllow = []string{"git status *"}
-	if err := perms.CompileShellPatterns(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, perms.CompileShellPatterns())
 	mgr := newApprovalAutoTestManager(perms)
 	mgr.SetApprovalMode(ModeAuto)
 	calls := 0
@@ -296,9 +271,7 @@ func TestApprovalManagerLazyTranscriptSupplierSkipsFastPaths(t *testing.T) {
 	t.Run("deterministic allow", func(t *testing.T) {
 		perms := NewToolPermissions()
 		perms.ShellAllow = []string{"git status *"}
-		if err := perms.CompileShellPatterns(); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, perms.CompileShellPatterns())
 		mgr := newApprovalAutoTestManager(perms)
 		mgr.SetApprovalMode(ModeAuto)
 		mgr.SetPolicyReviewFunc(func(ctx context.Context, req PolicyReviewRequest) (PolicyDecision, error) {
@@ -368,9 +341,7 @@ func TestApprovalManagerGuardianCircuitBreakerTripsRootAndLocallyAutoChild(t *te
 		return PolicyDecision{Allowed: false, Rationale: "blocked"}, nil
 	}, nil)
 	child := newApprovalAutoTestManager(NewToolPermissions())
-	if err := child.SetParent(root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, child.SetParent(root))
 	child.SetApprovalMode(ModeAuto)
 	warnings := 0
 	root.GuardianEventFunc = func(event GuardianEvent) {
@@ -518,13 +489,9 @@ func TestApprovalManagerNestedChildFindsRootGuardianCallbacks(t *testing.T) {
 		return PolicyDecision{Allowed: true, Rationale: "ok"}, nil
 	}, nil)
 	child := newApprovalAutoTestManager(NewToolPermissions())
-	if err := child.SetParent(root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, child.SetParent(root))
 	grandchild := newApprovalAutoTestManager(NewToolPermissions())
-	if err := grandchild.SetParent(child); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, grandchild.SetParent(child))
 	if outcome, err := grandchild.CheckShellApproval("echo nested", t.TempDir()); err != nil || outcome != ProceedAlways {
 		t.Fatalf("nested approval = %v, %v", outcome, err)
 	}
@@ -545,9 +512,7 @@ func TestApprovalTranscriptUsesCanonicalTrustedUserText(t *testing.T) {
 
 func TestShellApprovalTranscriptIncludesToolCallsResultsAndApprovalRole(t *testing.T) {
 	args, err := json.Marshal(map[string]string{"command": "cat .env"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	msgs := []core.Message{
 		{Role: core.RoleUser, ApprovalRole: "parent_agent_task", Parts: []core.Part{{Type: core.PartText, Text: "inspect env"}}},
 		{Role: core.RoleAssistant, Parts: []core.Part{{Type: core.PartToolCall, ToolCall: &core.ToolCall{ID: "call-1", Name: "shell", Arguments: args}}}},
@@ -598,9 +563,7 @@ func TestApprovalManagerGuardianContradictoryAllowIsTerminalAndCounts(t *testing
 func TestApprovalManagerGuardianReceivesApprovalContext(t *testing.T) {
 	writeDir := t.TempDir()
 	perms := NewToolPermissions()
-	if err := perms.AddWriteDir(writeDir); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, perms.AddWriteDir(writeDir))
 	mgr := newApprovalAutoTestManager(perms)
 	mgr.SetApprovalMode(ModeAuto)
 	var got PolicyReviewRequest

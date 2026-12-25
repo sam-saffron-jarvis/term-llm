@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // The fuzz runner retries a target once when Go's fuzzing coordinator reports a
@@ -39,16 +41,12 @@ func TestFuzzRunnerRetriesShutdownDeadlineButNotRealFindings(t *testing.T) {
 			tempDir := t.TempDir()
 			statePath := filepath.Join(tempDir, "go-call-count")
 			for _, module := range []string{"runtime", "renderer"} {
-				if err := os.MkdirAll(filepath.Join(tempDir, "internal", "terminal", module), 0o755); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(filepath.Join(tempDir, "internal", "terminal", module), 0o755))
 			}
 			// $0 stays the harness, so place it where the script resolves the
 			// owned terminal modules relative to itself.
 			harnessPath := filepath.Join(tempDir, "scripts", "fuzz-harness.sh")
-			if err := os.MkdirAll(filepath.Dir(harnessPath), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(filepath.Dir(harnessPath), 0o755))
 			writeExecutable(t, harnessPath, `#!/bin/bash
 set -eu
 fuzz_script=$1
@@ -94,9 +92,7 @@ source "$fuzz_script"
 				t.Errorf("retry notices = %d, want retry = %v:\n%s", retries, testCase.wantRetry, output)
 			}
 			state, err := os.ReadFile(statePath)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if got := strings.TrimSpace(string(state)); got != testCase.wantCalls {
 				t.Errorf("go invocations = %s, want %s:\n%s", got, testCase.wantCalls, output)
 			}

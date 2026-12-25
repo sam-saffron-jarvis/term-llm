@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // databaseFixture creates a database at path and runs the supplied statements.
@@ -178,9 +180,7 @@ func TestDatabaseCheckDetectsAndRebuildsDriftedFTSIndex(t *testing.T) {
 		t.Fatalf("expected a fixable warning, got %+v", finding)
 	}
 
-	if err := finding.Fix(ctx); err != nil {
-		t.Fatalf("rebuild index: %v", err)
-	}
+	must.NoErr(t, finding.Fix(ctx), "rebuild index")
 
 	if remaining := runDatabaseCheck(t, target); len(remaining) != 0 {
 		t.Fatalf("expected the rebuild to resolve the drift, got %+v", remaining)
@@ -193,18 +193,14 @@ func TestOpenReadOnlyRejectsWrites(t *testing.T) {
 	databaseFixture(t, path, `CREATE TABLE notes (id INTEGER PRIMARY KEY)`)
 
 	db, err := openReadOnly(ctx, path)
-	if err != nil {
-		t.Fatalf("open read-only: %v", err)
-	}
+	must.NoErr(t, err, "open read-only")
 	defer db.Close()
 
 	if _, err := db.ExecContext(ctx, `INSERT INTO notes(id) VALUES (1)`); err == nil {
 		t.Fatal("expected a read-only connection to reject writes")
 	}
 	var count int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM notes`).Scan(&count); err != nil {
-		t.Fatalf("read-only query: %v", err)
-	}
+	must.NoErr(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM notes`).Scan(&count), "read-only query")
 }
 
 func TestDiffSignaturesDescribesBothDirections(t *testing.T) {
@@ -273,9 +269,7 @@ func TestCountRowsRejectsUnsafeTableNames(t *testing.T) {
 	databaseFixture(t, path, `CREATE TABLE notes (id INTEGER PRIMARY KEY)`)
 
 	db, err := openReadOnly(context.Background(), path)
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
+	must.NoErr(t, err, "open")
 	defer db.Close()
 
 	if _, err := countRows(context.Background(), db, `notes"; DROP TABLE notes; --`); err == nil {

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestClaudeSubprocessConcurrentPipesAndSteering(t *testing.T) {
@@ -27,9 +28,7 @@ func TestClaudeSubprocessConcurrentPipesAndSteering(t *testing.T) {
 	p := NewClaudeBinProvider("sonnet", nil)
 	p.RequestInlineFlush()
 	events := make(chan core.Event, 8)
-	if err := p.runClaudeCommand(ctx, nil, "", strings.Repeat("p", 512<<10), "", false, eventSender{ctx: ctx, ch: events}, false, false); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.runClaudeCommand(ctx, nil, "", strings.Repeat("p", 512<<10), "", false, eventSender{ctx: ctx, ch: events}, false, false))
 	close(events)
 	if e := <-events; e.Text != "done" || p.inlineFlushRequested() {
 		t.Fatalf("text=%q, pending steering=%t", e.Text, p.inlineFlushRequested())
@@ -50,9 +49,7 @@ func TestClaudeSubprocessStdinFailureReapsProcess(t *testing.T) {
 			t.Setenv("CLAUDE_TEST_PID_FILE", pidPath)
 			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 			script := "#!/bin/sh\necho $$ > \"$CLAUDE_TEST_PID_FILE\"\n" + tc.script + "\n"
-			if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0755); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0755))
 			old := claudeStartupLimit
 			claudeStartupLimit = time.Second
 			t.Cleanup(func() { claudeStartupLimit = old })
@@ -64,9 +61,7 @@ func TestClaudeSubprocessStdinFailureReapsProcess(t *testing.T) {
 				t.Fatalf("expected %q, got %v", tc.want, err)
 			}
 			raw, err := os.ReadFile(pidPath)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
 			if err != nil || pid <= 0 || !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
 				t.Fatalf("subprocess %q not reaped", raw)
@@ -85,12 +80,10 @@ func TestClaudeSubprocessLingeringAfterResult(t *testing.T) {
 		{"descendant holding stdout", "sleep 60 & exit 0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := runFakeClaudeCommand(t, `#!/bin/sh
+			must.NoErr(t, runFakeClaudeCommand(t, `#!/bin/sh
 read -r prompt
 echo '{"type":"result","result":"done"}'
-`+tc.after+"\n"); err != nil {
-				t.Fatalf("terminal result lost: %v", err)
-			}
+`+tc.after+"\n"), "terminal result lost")
 		})
 	}
 	err := runFakeClaudeCommand(t, `#!/bin/sh
@@ -140,9 +133,7 @@ sleep 60 &
 echo '{"type":"streamlined_text","text":"ready"}'
 wait
 `
-	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0755))
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()

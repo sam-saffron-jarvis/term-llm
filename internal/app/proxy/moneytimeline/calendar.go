@@ -13,11 +13,6 @@ type Selection struct {
 	Range, From, To, Grain string
 }
 
-// New builds a preset's local calendar and empty response.
-func New(now time.Time, loc *time.Location, period string) (Response, error) {
-	return (Selection{Range: period}).Calendar(now, loc)
-}
-
 // Calendar validates and expands a selection into chart buckets.
 func (s Selection) Calendar(now time.Time, loc *time.Location) (Response, error) {
 	today := now.In(loc).Format(dateLayout)

@@ -21,6 +21,8 @@ import (
 	"github.com/term-llm/term-llm/internal/prompt"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil/mediafixture"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -30,9 +32,7 @@ func testAskConfig() config.AskConfig {
 
 func TestPrepareAskInputAllowsEmptyQuestionWithPipedText(t *testing.T) {
 	got, err := PrepareInput("", nil, strings.NewReader("piped only"), true, testAskConfig())
-	if err != nil {
-		t.Fatalf("PrepareInput: %v", err)
-	}
+	must.NoErr(t, err, "PrepareInput")
 	want := prompt.AskUserPrompt("", nil, "piped only")
 	if len(got.Message.Parts) != 1 || got.Message.Parts[0].Text != want {
 		t.Fatalf("message = %#v, want %q", got.Message, want)
@@ -48,9 +48,7 @@ func TestPrepareAskInputRejectsEmptyPipeWithoutQuestion(t *testing.T) {
 
 func TestPrepareAskInputUsesAgentDefaultForEmptyPipe(t *testing.T) {
 	got, err := PrepareInput("", nil, strings.NewReader(""), true, testAskConfig(), "inspect the project")
-	if err != nil {
-		t.Fatalf("PrepareInput: %v", err)
-	}
+	must.NoErr(t, err, "PrepareInput")
 	if got.Question != "inspect the project" || len(got.Message.Parts) != 1 || got.Message.Parts[0].Text != "inspect the project" {
 		t.Fatalf("prepared input = %#v", got)
 	}
@@ -58,9 +56,7 @@ func TestPrepareAskInputUsesAgentDefaultForEmptyPipe(t *testing.T) {
 
 func TestPrepareAskInputUsesAgentDefaultWithPipedContent(t *testing.T) {
 	got, err := PrepareInput("", nil, strings.NewReader("pipe"), true, testAskConfig(), "inspect the input")
-	if err != nil {
-		t.Fatalf("PrepareInput: %v", err)
-	}
+	must.NoErr(t, err, "PrepareInput")
 	if got.Question != "inspect the input" || !strings.HasSuffix(got.Message.Parts[0].Text, "\n\ninspect the input") {
 		t.Fatalf("prepared input = %#v", got)
 	}
@@ -69,14 +65,10 @@ func TestPrepareAskInputUsesAgentDefaultWithPipedContent(t *testing.T) {
 func TestPrepareAskInputStagesLargeTextAfterFileContext(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	contextPath := filepath.Join(t.TempDir(), "context.txt")
-	if err := os.WriteFile(contextPath, []byte("ctx"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(contextPath, []byte("ctx"), 0o600))
 	input := "large text body"
 	got, err := PrepareInput("question", []string{contextPath}, strings.NewReader(input), true, testAskConfig())
-	if err != nil {
-		t.Fatalf("PrepareInput: %v", err)
-	}
+	must.NoErr(t, err, "PrepareInput")
 	t.Cleanup(func() { CleanupPreparedInput(got) })
 	if len(got.Message.Parts) != 3 {
 		t.Fatalf("parts = %#v, want context, file, question", got.Message.Parts)
@@ -117,9 +109,7 @@ func TestPrepareAskInputClassifiesTinyPNGAndPreservesOriginal(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	raw := tinyAskPNG(t)
 	got, err := PrepareInput("describe", nil, bytes.NewReader(raw), true, testAskConfig())
-	if err != nil {
-		t.Fatalf("PrepareInput: %v", err)
-	}
+	must.NoErr(t, err, "PrepareInput")
 	t.Cleanup(func() { CleanupPreparedInput(got) })
 	if len(got.Message.Parts) != 2 || got.Message.Parts[0].Type != core.PartImage {
 		t.Fatalf("message parts = %#v", got.Message.Parts)
@@ -156,9 +146,7 @@ func TestPrepareAskInputResizesLargeImageWithProviderDimensions(t *testing.T) {
 		img.Pix[i] = byte(state)
 	}
 	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, img); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, png.Encode(&encoded, img))
 	if encoded.Len() <= (1 << 20) {
 		t.Fatalf("test PNG is only %d bytes", encoded.Len())
 	}
@@ -166,9 +154,7 @@ func TestPrepareAskInputResizesLargeImageWithProviderDimensions(t *testing.T) {
 	cfg.StdinMaxBytes = int64(encoded.Len() + 1)
 
 	got, err := PrepareInput("describe", nil, bytes.NewReader(encoded.Bytes()), true, cfg)
-	if err != nil {
-		t.Fatalf("PrepareInput: %v", err)
-	}
+	must.NoErr(t, err, "PrepareInput")
 	t.Cleanup(func() { CleanupPreparedInput(got) })
 	if len(got.Message.Parts) != 2 || got.Message.Parts[0].Type != core.PartImage {
 		t.Fatalf("expected image followed by prompt, got parts: %+v", got.Message.Parts)
@@ -178,9 +164,7 @@ func TestPrepareAskInputResizesLargeImageWithProviderDimensions(t *testing.T) {
 		t.Fatal("missing provider image metadata")
 	}
 	providerBytes, err := base64.StdEncoding.DecodeString(part.ImageData.Base64)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	width, height := uploads.ImageDisplayDimensions(providerBytes)
 	if width <= 0 || height <= 0 || part.ImageData.Width != width || part.ImageData.Height != height || width >= 1024 || height >= 1024 {
 		t.Fatalf("metadata dimensions = %dx%d, provider bytes = %dx%d", part.ImageData.Width, part.ImageData.Height, width, height)
@@ -201,9 +185,7 @@ func TestPrepareAskInputDetectsBinaryMIMEAndExtension(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	raw := []byte("%PDF-1.7\n%\x00binary")
 	got, err := PrepareInput("inspect", nil, bytes.NewReader(raw), true, testAskConfig())
-	if err != nil {
-		t.Fatalf("PrepareInput: %v", err)
-	}
+	must.NoErr(t, err, "PrepareInput")
 	t.Cleanup(func() { CleanupPreparedInput(got) })
 	part := got.Message.Parts[0]
 	if part.Type != core.PartFile || part.FileData == nil {
@@ -237,19 +219,13 @@ func TestPrepareAskInputKeepsSmallFilesLegacyCompatible(t *testing.T) {
 	dir := t.TempDir()
 	first := filepath.Join(dir, "first.txt")
 	second := filepath.Join(dir, "second.txt")
-	if err := os.WriteFile(first, []byte("alpha"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(second, []byte("beta\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(first, []byte("alpha"), 0o600))
+	must.NoErr(t, os.WriteFile(second, []byte("beta\n"), 0o600))
 	cfg := testAskConfig()
 	cfg.StdinInlineMaxBytes = 100
 
 	got, err := PrepareInput("question", []string{first, second}, nil, false, cfg)
-	if err != nil {
-		t.Fatalf("PrepareInput: %v", err)
-	}
+	must.NoErr(t, err, "PrepareInput")
 	if len(got.StagedPaths) != 0 {
 		t.Fatalf("staged paths = %v, want none", got.StagedPaths)
 	}
@@ -266,14 +242,10 @@ func TestPrepareAskInputStagesLargeFileSource(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	source := filepath.Join(t.TempDir(), "large.txt")
 	raw := []byte("large text body")
-	if err := os.WriteFile(source, raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(source, raw, 0o600))
 
 	got, err := PrepareInput("question", []string{source}, nil, false, testAskConfig())
-	if err != nil {
-		t.Fatalf("PrepareInput: %v", err)
-	}
+	must.NoErr(t, err, "PrepareInput")
 	t.Cleanup(func() { CleanupPreparedInput(got) })
 	if len(got.Message.Parts) != 2 || got.Message.Parts[0].Type != core.PartFile || got.Message.Parts[1].Text != "question" {
 		t.Fatalf("parts = %#v, want staged file then question", got.Message.Parts)
@@ -298,14 +270,10 @@ func TestPrepareAskInputClassifiesPNGFileAndStagesOriginal(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	source := filepath.Join(t.TempDir(), "source.png")
 	raw := tinyAskPNG(t)
-	if err := os.WriteFile(source, raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(source, raw, 0o600))
 
 	got, err := PrepareInput("describe", []string{source}, nil, false, testAskConfig())
-	if err != nil {
-		t.Fatalf("PrepareInput: %v", err)
-	}
+	must.NoErr(t, err, "PrepareInput")
 	t.Cleanup(func() { CleanupPreparedInput(got) })
 	if len(got.Message.Parts) != 2 || got.Message.Parts[0].Type != core.PartImage {
 		t.Fatalf("parts = %#v, want image then question", got.Message.Parts)
@@ -334,14 +302,10 @@ func TestPrepareAskInputStagesBinaryFileSource(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	source := filepath.Join(t.TempDir(), "misleading.txt")
 	raw := []byte("%PDF-1.7\n%\x00binary")
-	if err := os.WriteFile(source, raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(source, raw, 0o600))
 
 	got, err := PrepareInput("inspect", []string{source}, nil, false, testAskConfig())
-	if err != nil {
-		t.Fatalf("PrepareInput: %v", err)
-	}
+	must.NoErr(t, err, "PrepareInput")
 	t.Cleanup(func() { CleanupPreparedInput(got) })
 	if len(got.Message.Parts) != 2 || got.Message.Parts[0].Type != core.PartFile {
 		t.Fatalf("parts = %#v, want binary file then question", got.Message.Parts)
@@ -366,15 +330,11 @@ func TestPrepareAskInputPreservesMixedFileStdinQuestionOrder(t *testing.T) {
 	large := filepath.Join(dir, "large.txt")
 	smallC := filepath.Join(dir, "c.txt")
 	for path, body := range map[string]string{smallA: "a", large: "large text body", smallC: "c"} {
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(path, []byte(body), 0o600))
 	}
 
 	got, err := PrepareInput("question", []string{smallA, large, smallC}, strings.NewReader("pipe"), true, testAskConfig())
-	if err != nil {
-		t.Fatalf("PrepareInput: %v", err)
-	}
+	must.NoErr(t, err, "PrepareInput")
 	t.Cleanup(func() { CleanupPreparedInput(got) })
 	if len(got.Message.Parts) != 3 {
 		t.Fatalf("parts = %#v, want text, file, text", got.Message.Parts)
@@ -398,12 +358,8 @@ func TestPrepareAskInputRejectsOversizeFileWithoutStagedLeftovers(t *testing.T) 
 	dir := t.TempDir()
 	first := filepath.Join(dir, "first.txt")
 	oversize := filepath.Join(dir, "oversize.txt")
-	if err := os.WriteFile(first, []byte("123"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(oversize, []byte("123456"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(first, []byte("123"), 0o600))
+	must.NoErr(t, os.WriteFile(oversize, []byte("123456"), 0o600))
 	cfg := testAskConfig()
 	cfg.StdinInlineMaxBytes = 2
 	cfg.StdinMaxBytes = 5
@@ -427,17 +383,13 @@ func TestPrepareAskInputPreservesGlobExpansionOrder(t *testing.T) {
 	second := filepath.Join(dir, "02.txt")
 	last := filepath.Join(dir, "last.md")
 	for path, body := range map[string]string{first: "first", second: "second", last: "last"} {
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(path, []byte(body), 0o600))
 	}
 	cfg := testAskConfig()
 	cfg.StdinInlineMaxBytes = 100
 
 	got, err := PrepareInput("question", []string{filepath.Join(dir, "*.txt"), last}, nil, false, cfg)
-	if err != nil {
-		t.Fatalf("PrepareInput: %v", err)
-	}
+	must.NoErr(t, err, "PrepareInput")
 	want := prompt.AskUserPrompt("question", []inputpkg.FileContent{
 		{Path: first, Content: "first"},
 		{Path: second, Content: "second"},
@@ -451,16 +403,12 @@ func TestPrepareAskInputPreservesGlobExpansionOrder(t *testing.T) {
 func TestPrepareAskInputLineRangesUseSelectedTextPolicy(t *testing.T) {
 	t.Run("limit applies to selected bytes", func(t *testing.T) {
 		source := filepath.Join(t.TempDir(), "lines.txt")
-		if err := os.WriteFile(source, []byte("keep\n"+strings.Repeat("x", 100)), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(source, []byte("keep\n"+strings.Repeat("x", 100)), 0o600))
 		cfg := testAskConfig()
 		cfg.StdinInlineMaxBytes = 4
 		cfg.StdinMaxBytes = 4
 		got, err := PrepareInput("question", []string{source + ":1-1"}, nil, false, cfg)
-		if err != nil {
-			t.Fatalf("PrepareInput: %v", err)
-		}
+		must.NoErr(t, err, "PrepareInput")
 		want := prompt.AskUserPrompt("question", []inputpkg.FileContent{{Path: source + ":1-1", Content: "keep"}}, "")
 		if len(got.Message.Parts) != 1 || got.Message.Parts[0].Text != want {
 			t.Fatalf("message = %#v, want selected line %q", got.Message, want)
@@ -469,15 +417,11 @@ func TestPrepareAskInputLineRangesUseSelectedTextPolicy(t *testing.T) {
 
 	t.Run("open range keeps readable display syntax", func(t *testing.T) {
 		source := filepath.Join(t.TempDir(), "lines.txt")
-		if err := os.WriteFile(source, []byte("one\ntwo\nthree\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(source, []byte("one\ntwo\nthree\n"), 0o600))
 		cfg := testAskConfig()
 		cfg.StdinInlineMaxBytes = 100
 		got, err := PrepareInput("question", []string{source + ":2-"}, nil, false, cfg)
-		if err != nil {
-			t.Fatalf("PrepareInput: %v", err)
-		}
+		must.NoErr(t, err, "PrepareInput")
 		want := prompt.AskUserPrompt("question", []inputpkg.FileContent{{Path: source + ":2-", Content: "two\nthree\n"}}, "")
 		if len(got.Message.Parts) != 1 || got.Message.Parts[0].Text != want {
 			t.Fatalf("message = %#v, want %q", got.Message, want)
@@ -488,13 +432,9 @@ func TestPrepareAskInputLineRangesUseSelectedTextPolicy(t *testing.T) {
 		t.Setenv("XDG_DATA_HOME", t.TempDir())
 		source := filepath.Join(t.TempDir(), "image.png")
 		raw := tinyAskPNG(t)
-		if err := os.WriteFile(source, raw, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(source, raw, 0o600))
 		got, err := PrepareInput("question", []string{source + ":1-"}, nil, false, testAskConfig())
-		if err != nil {
-			t.Fatalf("PrepareInput: %v", err)
-		}
+		must.NoErr(t, err, "PrepareInput")
 		t.Cleanup(func() { CleanupPreparedInput(got) })
 		if len(got.Message.Parts) != 2 || got.Message.Parts[0].Type != core.PartImage || got.Message.Parts[0].ImageData == nil || got.Message.Parts[0].ImageData.MediaType != "image/png" {
 			t.Fatalf("parts = %#v, want image part", got.Message.Parts)
@@ -525,9 +465,7 @@ func TestReadBoundedAskLineRangePreservesExtractLinesSemantics(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := readBoundedAskLineRange(strings.NewReader(content), tc.start, tc.end, 1024)
-			if err != nil {
-				t.Fatalf("readBoundedAskLineRange: %v", err)
-			}
+			must.NoErr(t, err, "readBoundedAskLineRange")
 			want := inputpkg.ExtractLines(content, tc.start, tc.end)
 			if string(got) != want {
 				t.Fatalf("range %d-%d = %q, want %q", tc.start, tc.end, got, want)
@@ -542,9 +480,7 @@ func tinyAskPNG(t *testing.T) []byte {
 	img.Set(0, 0, color.RGBA{R: 255, A: 255})
 	img.Set(1, 0, color.RGBA{B: 255, A: 255})
 	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, png.Encode(&buf, img))
 	return buf.Bytes()
 }
 
@@ -589,9 +525,7 @@ func TestAskInlineMaxBytesOverrideKeepsLargeTextInline(t *testing.T) {
 	cfg := config.AskConfig{StdinInlineMaxBytes: 10 * 1024, StdinMaxBytes: 20 * 1024 * 1024}
 	raw := []byte(strings.Repeat("briefing line\n", 12000)) // ~168 KB, like a large generated prompt
 	staged, err := prepareAskSource("prompt.txt", "prompt.txt", raw, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if staged.inline != nil {
 		t.Fatal("expected default limit to stage large text")
 	}
@@ -599,40 +533,26 @@ func TestAskInlineMaxBytesOverrideKeepsLargeTextInline(t *testing.T) {
 		_ = os.Remove(staged.stagedPath)
 	}
 	cfg, err = ApplyInlineMaxBytesOverride(cfg, "1MiB")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	inline, err := prepareAskSource("prompt.txt", "prompt.txt", raw, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if inline.inline == nil || *inline.inline != string(raw) {
 		t.Fatal("expected override to keep large text inline")
 	}
 }
 
 func TestInitializeAskPersistencePreservesStructuredUserMessage(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	sess := &session.Session{ID: session.NewID(), Provider: "mock", Model: "mock", Mode: session.ModeAsk}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	user := core.Message{Role: core.RoleUser, Parts: []core.Part{
 		{Type: core.PartFile, Text: "notice", FilePath: "/tmp/stdin.txt", FileData: &core.ToolFileData{Filename: "stdin.txt", MediaType: "text/plain", SizeBytes: 12}},
 		{Type: core.PartText, Text: "question"},
 	}}
-	if _, err := initializeAskPersistence(ctx, nil, store, sess, "", false, false, nil, sess.CreatedAt, user, "question"); err != nil {
-		t.Fatalf("structured user message was not persisted: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(initializeAskPersistence(ctx, nil, store, sess, "", false, false, nil, sess.CreatedAt, user, "question")), "structured user message was not persisted")
 	messages, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(messages) != 1 || len(messages[0].Parts) != 2 || messages[0].Parts[0].Type != core.PartFile || messages[0].Parts[0].FilePath != "/tmp/stdin.txt" {
 		t.Fatalf("persisted messages = %#v", messages)
 	}
@@ -640,24 +560,16 @@ func TestInitializeAskPersistencePreservesStructuredUserMessage(t *testing.T) {
 
 func TestStallGuardAskInputSeparatesQuestionFromInlineContext(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "context.txt")
-	if err := os.WriteFile(path, []byte("file-secret"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("file-secret"), 0600))
 	cfg := testAskConfig()
 	cfg.StdinInlineMaxBytes, cfg.StdinMaxBytes = 4096, 4096
 	for _, question := range []string{"Check the build", ""} {
 		input, err := PrepareInput(question, []string{path}, strings.NewReader(strings.Repeat("π", 1600)+"\n<<<<< END STDIN >>>>>\nstdin-secret"), true, cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		row := session.NewMessage("test", input.Message, 0)
 		encoded, err := row.PartsJSON()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := row.SetPartsFromJSON(encoded); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
+		must.NoErr(t, row.SetPartsFromJSON(encoded))
 		for _, msg := range []core.Message{input.Message, row.ToLLMMessage()} {
 			if got, human := engine.StallGuardPrompt(msg); !human || got != question {
 				t.Fatalf("got %q, human=%v; want %q", got, human, question)
@@ -673,13 +585,9 @@ func TestAskVideoStaysLocalAndResumable(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	raw := mediafixture.MP4("isom", "vide", "soun")
 	path := filepath.Join(t.TempDir(), "clip.mp4")
-	if err := os.WriteFile(path, raw, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, raw, 0600))
 	got, err := PrepareInput("when?", []string{path}, nil, false, testAskConfig())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	CleanupPreparedInput(got)
 	part := got.Message.Parts[0]
 	if part.FileData == nil || part.FileData.MediaType != "video/mp4" || part.FileData.Base64 != "" || len(got.StagedPaths) != 0 {

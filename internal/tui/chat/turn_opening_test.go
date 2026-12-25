@@ -2,7 +2,6 @@ package chat
 
 import (
 	"context"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -12,6 +11,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -37,20 +38,12 @@ func TestResumedChatSendsOneSystemPrompt(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = store.Close() })
+			store := sessiontest.New(t)
 			sess := &session.Session{ID: session.NewID(), Provider: "mock", ProviderKey: "mock", Model: "mock-model", Mode: session.ModeChat, Origin: session.OriginTUI}
-			if err := store.Create(t.Context(), sess); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(t.Context(), sess))
 			save := func(messages []core.Message) {
 				for _, message := range messages {
-					if err := store.AddMessage(t.Context(), sess.ID, session.NewMessage(sess.ID, message, -1)); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, store.AddMessage(t.Context(), sess.ID, session.NewMessage(sess.ID, message, -1)))
 				}
 			}
 			save(test.saved)
@@ -89,9 +82,7 @@ func TestResumedChatSendsOneSystemPrompt(t *testing.T) {
 func resumedChatRequests(t *testing.T, store *session.SQLiteStore, id, instructions string, messages []string) [][]core.Message {
 	t.Helper()
 	sess, err := store.Get(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	provider := mockprovider.NewMockProvider("mock")
 	for range messages {
 		provider.AddTextResponse("Done.")

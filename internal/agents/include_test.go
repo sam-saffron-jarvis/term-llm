@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestExpandFileIncludes_BasicRelative(t *testing.T) {
@@ -18,9 +20,7 @@ func TestExpandFileIncludes_BasicRelative(t *testing.T) {
 		MaxDepth:      10,
 		AllowAbsolute: true,
 	})
-	if err != nil {
-		t.Fatalf("ExpandFileIncludes() error = %v", err)
-	}
+	must.NoErr(t, err, "ExpandFileIncludes() error")
 
 	want := "before\nincluded content\nafter"
 	if out != want {
@@ -38,9 +38,7 @@ func TestExpandFileIncludes_NestedAndWhitespace(t *testing.T) {
 		MaxDepth:      10,
 		AllowAbsolute: true,
 	})
-	if err != nil {
-		t.Fatalf("ExpandFileIncludes() error = %v", err)
-	}
+	must.NoErr(t, err, "ExpandFileIncludes() error")
 	if out != "A->B" {
 		t.Fatalf("ExpandFileIncludes() = %q, want %q", out, "A->B")
 	}
@@ -56,9 +54,7 @@ func TestExpandFileIncludes_AbsolutePathAllowed(t *testing.T) {
 		MaxDepth:      10,
 		AllowAbsolute: true,
 	})
-	if err != nil {
-		t.Fatalf("ExpandFileIncludes() error = %v", err)
-	}
+	must.NoErr(t, err, "ExpandFileIncludes() error")
 	if out != "abs" {
 		t.Fatalf("ExpandFileIncludes() = %q, want %q", out, "abs")
 	}
@@ -71,9 +67,7 @@ func TestExpandFileIncludes_MissingFileLeavesDirectiveUnchanged(t *testing.T) {
 		MaxDepth:      10,
 		AllowAbsolute: true,
 	})
-	if err != nil {
-		t.Fatalf("ExpandFileIncludes() error = %v", err)
-	}
+	must.NoErr(t, err, "ExpandFileIncludes() error")
 	if out != "{{file:nope.md}}" {
 		t.Fatalf("ExpandFileIncludes() = %q, want %q", out, "{{file:nope.md}}")
 	}

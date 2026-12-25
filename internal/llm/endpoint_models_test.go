@@ -14,6 +14,7 @@ import (
 	"github.com/term-llm/term-llm/internal/cache"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestUsesEndpointModelCatalog(t *testing.T) {
@@ -123,9 +124,7 @@ func TestRefreshEndpointModelsIfStaleFetchesAndCaches(t *testing.T) {
 		Model:          "configured",
 	}
 	for range 2 {
-		if err := RefreshEndpointModelsIfStale(context.Background(), providerCfg); err != nil {
-			t.Fatalf("RefreshEndpointModelsIfStale: %v", err)
-		}
+		must.NoErr(t, RefreshProviderEndpointModelsIfStale(context.Background(), "openai", providerCfg), "RefreshProviderEndpointModelsIfStale")
 	}
 	if got := requests.Load(); got != 1 {
 		t.Fatalf("model requests = %d, want 1 (fresh cache reused)", got)
@@ -163,12 +162,8 @@ func TestRefreshCompatibleCatalogIgnoresUnneededChatURL(t *testing.T) {
 		Type: config.ProviderTypeOpenAICompat, BaseURL: server.URL + "/v1",
 		URL: "$(touch " + marker + ")", Headers: map[string]string{"X-Tenant": "tenant"},
 	}
-	if err := pc.ResolveCredentials("work"); err != nil {
-		t.Fatal(err)
-	}
-	if err := RefreshProviderEndpointModelsIfStale(t.Context(), "work", pc); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, pc.ResolveCredentials("work"))
+	must.NoErr(t, RefreshProviderEndpointModelsIfStale(t.Context(), "work", pc))
 	if got := GetCachedEndpointModels(pc); !equalSlice(got, []string{"scoped"}) {
 		t.Fatalf("cache = %v", got)
 	}
@@ -214,9 +209,7 @@ func TestPublicScopedCatalogsKeepBundledFallbackAndEfforts(t *testing.T) {
 	} {
 		t.Run(string(tc.kind), func(t *testing.T) {
 			t.Setenv("XDG_CACHE_HOME", t.TempDir())
-			if err := cache.WriteModelCache(string(tc.kind), []string{"foreign-catalog-model"}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, cache.WriteModelCache(string(tc.kind), []string{"foreign-catalog-model"}))
 			pc := config.ProviderConfig{Type: tc.kind, APIKey: "profile-key", Headers: map[string]string{"X-Tenant": "team"}}
 			if UsesEndpointModelCatalog("work", pc) || !UsesScopedEndpointCatalog("work", pc) {
 				t.Fatal("expected public root with scoped live cache")
@@ -250,6 +243,25 @@ func TestOpenRouterAttributionDoesNotMakePublicCatalogPrivate(t *testing.T) {
 	}
 }
 
+// GetCachedEndpointModels is the ID-only form for already typed configs.
+func GetCachedEndpointModels(pc config.ProviderConfig) []string {
+	return delegatedModelIDs(CachedEndpointModelInfos(endpointModelProviderName(pc), pc), "")
+}
+
+func endpointModelProviderName(pc config.ProviderConfig) string {
+	if pc.Type == "" {
+		return "openai"
+	}
+	return string(pc.Type)
+}
+
+// RefreshEndpointCacheSync stores models fetched with the supplied connection.
+func RefreshEndpointCacheSync(pc config.ProviderConfig, models []core.ModelInfo) {
+	if pc, err := ResolveModelDiscoveryConfig(endpointModelProviderName(pc), pc); err == nil {
+		writeEndpointCatalog(endpointModelCacheKey(pc), models)
+	}
+}
+
 func TestEndpointModelListerDoesNotReevaluateResolvedHeaders(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	marker := filepath.Join(t.TempDir(), "executed")
@@ -263,16 +275,10 @@ func TestEndpointModelListerDoesNotReevaluateResolvedHeaders(t *testing.T) {
 	}))
 	defer server.Close()
 	pc := config.ProviderConfig{Type: config.ProviderTypeOpenAICompat, BaseURL: server.URL, Headers: map[string]string{"X-Tenant": "${CATALOG_TEST_TENANT}"}}
-	if err := pc.ResolveForInference(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, pc.ResolveForInference())
 	lister, err := NewEndpointModelLister("work", pc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := lister.ListModels(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(lister.ListModels(t.Context())))
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatalf("a resolved header was evaluated again: %v", err)
 	}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/restart"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type stopGateFunc func(context.Context, StopReview) (bool, string)
@@ -44,9 +45,7 @@ func newStallFixture(t *testing.T, maxNudges int, gate StopGate) *stallFixture {
 	t.Helper()
 	tool := &countingTool{}
 	registry := NewToolRegistry()
-	if err := registry.Register(tool); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, registry.Register(tool))
 	p := &fakeProvider{}
 	e := NewEngine(p, registry)
 	e.SetStallGuard(StallGuardOptions{Gate: gate, Policy: func(string, string) StallGuardPolicy {
@@ -65,9 +64,7 @@ func newStallFixture(t *testing.T, maxNudges int, gate StopGate) *stallFixture {
 func (f *stallFixture) run(t *testing.T) {
 	t.Helper()
 	s, err := f.e.Stream(context.Background(), f.req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer s.Close()
 	done := 0
 	for {
@@ -460,16 +457,12 @@ func TestStallGuardCheckpointSurvivesCompactionAndRestart(t *testing.T) {
 	}
 	coordinator := &restart.Coordinator{}
 	root, release, err := coordinator.Root(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer release()
 	ctx, closeTask := coordinator.NewTask(root)
 	defer closeTask()
 	stop, err := coordinator.Bind(t.Context(), func(context.Context) error { return errors.New("fixture exec") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	f.e.SetTurnCompletedCallback(func(_ context.Context, _ int, msgs []core.Message, _ core.TurnMetrics) error {
 		for _, msg := range msgs {
@@ -480,9 +473,7 @@ func TestStallGuardCheckpointSurvivesCompactionAndRestart(t *testing.T) {
 		return nil
 	})
 	stream, err := f.e.Stream(ctx, f.req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	saved := readSuspension(t, stream)
 	if saved.Turn != 2 || saved.StallGuard == nil || saved.StallGuard.UserRequest != "Check the build" ||
 		saved.StallGuard.ToolsThisRun != 1 || saved.StallGuard.NudgesUsed != 1 || !saved.StallGuard.NudgedSinceLastTool {
@@ -490,13 +481,9 @@ func TestStallGuardCheckpointSurvivesCompactionAndRestart(t *testing.T) {
 	}
 	// Restoration uses the serialized execution state, not the rewritten history.
 	encoded, err := json.Marshal(saved)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var frozen core.Continuation
-	if err := json.Unmarshal(encoded, &frozen); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(encoded, &frozen))
 	resumed := newStallFixture(t, 2, stopGateFunc(func(context.Context, StopReview) (bool, string) {
 		t.Error("stop was reviewed again without any intervening tool")
 		return true, "unfinished"

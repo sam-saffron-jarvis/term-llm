@@ -14,6 +14,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGeminiSetupRedactsReflectedCloseReason(t *testing.T) {
@@ -82,9 +83,7 @@ func TestGeminiProviderProtocolMediaTranscriptsAndDelegation(t *testing.T) {
 			{Role: RoleAssistant, Text: "earlier answer"},
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pcm, ok := session.(PCMSession)
 	if !ok {
 		t.Fatalf("session = %T, want PCMSession", session)
@@ -105,9 +104,7 @@ func TestGeminiProviderProtocolMediaTranscriptsAndDelegation(t *testing.T) {
 	}
 	setupPayload := <-clientMessages
 	var setup geminiSetupMessage
-	if err := json.Unmarshal(setupPayload, &setup); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(setupPayload, &setup))
 	if setup.Setup.Model != "models/"+config.DefaultLiveGeminiModel || setup.Setup.GenerationConfig.ResponseModalities[0] != "AUDIO" {
 		t.Fatalf("setup = %+v", setup.Setup)
 	}
@@ -124,9 +121,7 @@ func TestGeminiProviderProtocolMediaTranscriptsAndDelegation(t *testing.T) {
 		t.Fatalf("tool name = %q", got)
 	}
 	var history geminiClientMessage
-	if err := json.Unmarshal(<-clientMessages, &history); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(<-clientMessages, &history))
 	if history.ClientContent == nil || !history.ClientContent.TurnComplete || len(history.ClientContent.Turns) != 2 || history.ClientContent.Turns[1].Role != "model" {
 		t.Fatalf("history = %+v", history.ClientContent)
 	}
@@ -135,13 +130,9 @@ func TestGeminiProviderProtocolMediaTranscriptsAndDelegation(t *testing.T) {
 	}
 
 	conn := <-serverConn
-	if err := pcm.SendPCM(context.Background(), []byte{1, 0, 2, 0}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, pcm.SendPCM(context.Background(), []byte{1, 0, 2, 0}))
 	var input geminiClientMessage
-	if err := json.Unmarshal(<-clientMessages, &input); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(<-clientMessages, &input))
 	if input.RealtimeInput == nil || input.RealtimeInput.Audio.MIMEType != "audio/pcm;rate=16000" || string(input.RealtimeInput.Audio.Data) != string([]byte{1, 0, 2, 0}) {
 		t.Fatalf("PCM input = %+v", input.RealtimeInput)
 	}
@@ -178,28 +169,18 @@ func TestGeminiProviderProtocolMediaTranscriptsAndDelegation(t *testing.T) {
 	if delegation.Kind != EventDelegationCreated || delegation.DelegationID != "call_1" || delegation.Text != "inspect the repository" {
 		t.Fatalf("delegation = %+v", delegation)
 	}
-	if err := session.AppendDelegation(context.Background(), "call_1", DelegationChunk{Channel: ChannelQuiet, Text: "Running tests"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, session.AppendDelegation(context.Background(), "call_1", DelegationChunk{Channel: ChannelQuiet, Text: "Running tests"}))
 	// Progress is stale by the time the single tool response is sent.
 	for _, chunk := range []DelegationChunk{
 		{Channel: ChannelQuiet, Text: "[STATUS] Running shell (4.0s).", Progress: true},
 		{Channel: ChannelSpeakable, Text: "[PROGRESS] Still working.", Progress: true},
 	} {
-		if err := session.AppendDelegation(context.Background(), "call_1", chunk); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, session.AppendDelegation(context.Background(), "call_1", chunk))
 	}
-	if err := session.AppendDelegation(context.Background(), "call_1", DelegationChunk{Channel: ChannelSpeakable, Text: "All tests passed"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := session.(DelegationCompletionSession).CompleteDelegation(context.Background(), "call_1"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, session.AppendDelegation(context.Background(), "call_1", DelegationChunk{Channel: ChannelSpeakable, Text: "All tests passed"}))
+	must.NoErr(t, session.(DelegationCompletionSession).CompleteDelegation(context.Background(), "call_1"))
 	var result geminiClientMessage
-	if err := json.Unmarshal(<-clientMessages, &result); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(<-clientMessages, &result))
 	responses := result.ToolResponse.FunctionResponses
 	if len(responses) != 1 || responses[0].ID != "call_1" || !strings.Contains(responses[0].Response["result"].(string), "All tests passed") {
 		t.Fatalf("tool response = %+v", result.ToolResponse)
@@ -223,13 +204,9 @@ func TestGeminiProviderProtocolMediaTranscriptsAndDelegation(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if err := session.Close(ctx); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, session.Close(ctx))
 	var ending geminiClientMessage
-	if err := json.Unmarshal(<-clientMessages, &ending); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(<-clientMessages, &ending))
 	if ending.RealtimeInput == nil || !ending.RealtimeInput.AudioStreamEnd {
 		t.Fatalf("close message = %+v", ending)
 	}
@@ -257,21 +234,17 @@ func TestGeminiSessionCloseUnblocksSaturatedEvents(t *testing.T) {
 
 	endpoint := "ws" + strings.TrimPrefix(server.URL, "http")
 	conn, _, err := websocket.DefaultDialer.Dial(endpoint, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	session := newGeminiSession(conn)
+	must.NoErr(t, err)
+	session := newGeminiSessionWithDiagnostics(conn, nil)
 	for range cap(session.events) {
 		session.events <- Event{Kind: EventUserTranscript, Text: "queued"}
 	}
 	go session.run()
 
 	remote := <-serverConn
-	if err := remote.WriteJSON(map[string]any{"toolCall": map[string]any{"functionCalls": []any{map[string]any{
+	must.NoErr(t, remote.WriteJSON(map[string]any{"toolCall": map[string]any{"functionCalls": []any{map[string]any{
 		"id": "blocked_call", "name": geminiDelegationTool, "args": map[string]any{"input": "blocked"},
-	}}}}); err != nil {
-		t.Fatal(err)
-	}
+	}}}}))
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		session.mu.Lock()
@@ -292,9 +265,7 @@ func TestGeminiSessionCloseUnblocksSaturatedEvents(t *testing.T) {
 	go func() { results <- session.Close(ctx) }()
 	go func() { results <- session.Close(ctx) }()
 	for range 2 {
-		if err := <-results; err != nil {
-			t.Fatalf("Close: %v", err)
-		}
+		must.NoErr(t, <-results, "Close")
 	}
 	select {
 	case <-serverDone:
@@ -324,7 +295,7 @@ func TestGeminiSessionCloseUnblocksSaturatedEvents(t *testing.T) {
 }
 
 func TestGeminiSessionInterruptionReplacesQueuedPCMBeforeNewAudio(t *testing.T) {
-	session := newGeminiSession(nil)
+	session := newGeminiSessionWithDiagnostics(nil, nil)
 	for i := range cap(session.pcmFrames) {
 		session.pcmFrames <- PCMFrame{Audio: []byte{byte(i), 0}}
 	}
@@ -474,9 +445,7 @@ func TestGeminiProviderSetupUsesDefaultDeadlineAndStopsCancellationOnHandoff(t *
 	beforeStart := time.Now()
 	session, err := provider.Start(ctx, "", SessionOptions{})
 	afterStart := time.Now()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer func() {
 		closeCtx, closeCancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer closeCancel()
@@ -499,11 +468,9 @@ func TestGeminiProviderSetupUsesDefaultDeadlineAndStopsCancellationOnHandoff(t *
 	cancel()
 	conn := <-serverConn
 	<-setupSent
-	if err := conn.WriteJSON(map[string]any{
+	must.NoErr(t, conn.WriteJSON(map[string]any{
 		"serverContent": map[string]any{"inputTranscription": map[string]any{"text": "still connected"}},
-	}); err != nil {
-		t.Fatalf("write after Start context cancellation: %v", err)
-	}
+	}), "write after Start context cancellation")
 	if event := receiveEvent(t, session.Events()); event.Kind != EventUserTranscript || event.Text != "still connected" {
 		t.Fatalf("event after Start context cancellation = %+v", event)
 	}
@@ -518,9 +485,7 @@ func TestGeminiProviderReadinessURLAndFrameValidation(t *testing.T) {
 	}
 
 	url, err := geminiLiveURL(config.DefaultLiveGeminiBaseURL, "secret + value")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.HasPrefix(url, "wss://generativelanguage.googleapis.com/") || !strings.Contains(url, "key=secret+%2B+value") {
 		t.Fatalf("URL = %q", url)
 	}
@@ -528,7 +493,7 @@ func TestGeminiProviderReadinessURLAndFrameValidation(t *testing.T) {
 		t.Fatal("invalid scheme accepted")
 	}
 
-	session := newGeminiSession(nil)
+	session := newGeminiSessionWithDiagnostics(nil, nil)
 	if err := session.SendPCM(context.Background(), []byte{1}); err == nil {
 		t.Fatal("odd PCM frame accepted")
 	}

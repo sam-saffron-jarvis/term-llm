@@ -3,11 +3,12 @@ package sessions
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 type trackingAutotitleStore struct {
@@ -28,11 +29,7 @@ func (s *trackingAutotitleStore) UpdateGeneratedTitle(ctx context.Context, id, s
 
 func TestUpdateAutotitleDoesNotClobberConcurrentSessionMetadata(t *testing.T) {
 	ctx := context.Background()
-	sqlStore, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	t.Cleanup(func() { _ = sqlStore.Close() })
+	sqlStore := sessiontest.New(t)
 
 	original := &session.Session{
 		ID:        session.NewID(),
@@ -43,18 +40,12 @@ func TestUpdateAutotitleDoesNotClobberConcurrentSessionMetadata(t *testing.T) {
 		CreatedAt: time.Now().Add(-time.Hour),
 		UpdatedAt: time.Now().Add(-time.Hour),
 	}
-	if err := sqlStore.Create(ctx, original); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, sqlStore.Create(ctx, original), "Create")
 
 	stale, err := sqlStore.Get(ctx, original.ID)
-	if err != nil {
-		t.Fatalf("Get stale candidate: %v", err)
-	}
+	must.NoErr(t, err, "Get stale candidate")
 	concurrent, err := sqlStore.Get(ctx, original.ID)
-	if err != nil {
-		t.Fatalf("Get concurrent session: %v", err)
-	}
+	must.NoErr(t, err, "Get concurrent session")
 	concurrent.Name = "Manual title"
 	concurrent.TitleSource = session.TitleSourceUser
 	concurrent.Pinned = true
@@ -62,19 +53,13 @@ func TestUpdateAutotitleDoesNotClobberConcurrentSessionMetadata(t *testing.T) {
 	concurrent.Status = session.StatusInterrupted
 	concurrent.Goal = session.NewGoal("Preserve this goal", 1200, time.Now())
 	concurrent.UpdatedAt = time.Now()
-	if err := sqlStore.Update(ctx, concurrent); err != nil {
-		t.Fatalf("concurrent Update: %v", err)
-	}
+	must.NoErr(t, sqlStore.Update(ctx, concurrent), "concurrent Update")
 	// Pin state is owned by the narrow pin path; Update never writes it.
-	if _, err := sqlStore.SetSessionPinned(ctx, original.ID, true); err != nil {
-		t.Fatalf("concurrent SetSessionPinned: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(sqlStore.SetSessionPinned(ctx, original.ID, true)), "concurrent SetSessionPinned")
 
 	store := &trackingAutotitleStore{SQLiteStore: sqlStore}
 	generatedAt := time.Now().UTC().Truncate(time.Second)
-	if err := UpdateAutotitle(ctx, store, stale, "Generated short", "Generated long", generatedAt, 7); err != nil {
-		t.Fatalf("UpdateAutotitle: %v", err)
-	}
+	must.NoErr(t, UpdateAutotitle(ctx, store, stale, "Generated short", "Generated long", generatedAt, 7), "UpdateAutotitle")
 
 	if store.generatedTitleCalls != 1 {
 		t.Fatalf("UpdateGeneratedTitle calls = %d, want 1", store.generatedTitleCalls)
@@ -84,9 +69,7 @@ func TestUpdateAutotitleDoesNotClobberConcurrentSessionMetadata(t *testing.T) {
 	}
 
 	loaded, err := sqlStore.Get(ctx, original.ID)
-	if err != nil {
-		t.Fatalf("Get updated session: %v", err)
-	}
+	must.NoErr(t, err, "Get updated session")
 	if loaded.GeneratedShortTitle != "Generated short" || loaded.GeneratedLongTitle != "Generated long" || loaded.TitleBasisMsgSeq != 7 {
 		t.Fatalf("generated title fields not persisted: %#v", loaded)
 	}
@@ -120,9 +103,7 @@ func TestUpdateAutotitlePreservesManualTitleSourceInFallbackStore(t *testing.T) 
 	store := &recordingAutotitleStore{NoopStore: &session.NoopStore{}}
 	generatedAt := time.Now().UTC()
 
-	if err := UpdateAutotitle(context.Background(), store, sess, "generated short", "generated long", generatedAt, 3); err != nil {
-		t.Fatalf("UpdateAutotitle: %v", err)
-	}
+	must.NoErr(t, UpdateAutotitle(context.Background(), store, sess, "generated short", "generated long", generatedAt, 3), "UpdateAutotitle")
 	if store.updated == nil {
 		t.Fatal("fallback store was not updated")
 	}

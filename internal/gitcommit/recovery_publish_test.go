@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type publishRecoveryFixture struct {
@@ -36,12 +38,8 @@ func newPublishRecoveryFixture(t *testing.T, splitPushURL bool) publishRecoveryF
 
 func recoveryWrite(t *testing.T, root, path, contents string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, path), []byte(contents), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(root, path), []byte(contents), 0o644))
 }
 
 func recoveryCommitFile(t *testing.T, root, path string) string {
@@ -109,9 +107,7 @@ func TestRecoveryPublishFetchesExactPushDestination(t *testing.T) {
 	if got, err := os.ReadFile(filepath.Join(f.repo.gitDir, "FETCH_HEAD")); err != nil || string(got) != "previous fetch\n" {
 		t.Fatalf("FETCH_HEAD changed: %q, %v", got, err)
 	}
-	if err := f.repo.ValidateRecovery(context.Background(), src); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, f.repo.ValidateRecovery(context.Background(), src))
 	if got := gitTest(t, f.bare, "rev-parse", "refs/heads/release"); got != remote {
 		t.Fatalf("remote changed: %s", got)
 	}
@@ -164,9 +160,7 @@ func TestRecoveryPublishRejectsStaleWithoutChangingCheckout(t *testing.T) {
 			wt := filepath.Join(t.TempDir(), "linked")
 			gitTest(t, f.repo.root, "worktree", "add", "--detach", wt, src.HeadOID)
 			other, err := Open(context.Background(), wt)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if err := other.ValidateRecovery(context.Background(), *src); !IsKind(err, ErrStale) {
 				t.Fatalf("different checkout accepted: %v", err)
 			}
@@ -293,9 +287,7 @@ func recoveryHook(t *testing.T, dir, name, body string) {
 		t.Skip("shell Git hook fixture")
 	}
 	path := filepath.Join(dir, "hooks", name)
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755))
 }
 
 func TestRecoveryPublishKeepsCandidateOnFreshRejection(t *testing.T) {

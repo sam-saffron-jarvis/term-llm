@@ -156,14 +156,6 @@ func resolveCachedValue(raw string) (string, error) {
 	return result.value, result.err
 }
 
-// ResetCredentialCache clears memoized deferred credentials for tests.
-// Production processes must restart to pick up rotated secrets.
-func ResetCredentialCache() {
-	credentialCacheMu.Lock()
-	credentialCache = map[string]*credentialResolution{}
-	credentialCacheMu.Unlock()
-}
-
 // GeminiKey returns the Gemini Live credential.
 func (c LiveConfig) GeminiKey() CredentialRef {
 	return Cred(c.Gemini.APIKey, "GEMINI_API_KEY", "GOOGLE_API_KEY")

@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestPlaceholderMode(t *testing.T) {
@@ -191,9 +193,7 @@ command: ["cmd", "$PORT"]`)
 func TestScanDir_SkipsNonDirs(t *testing.T) {
 	dir := t.TempDir()
 	// Create a regular file (not a directory) - should be skipped
-	if err := os.WriteFile(filepath.Join(dir, "notadir"), []byte("x"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "notadir"), []byte("x"), 0600))
 	writeWidget(t, dir, "real", `title: R
 command: ["cmd", "$PORT"]`)
 	manifests, errs := ScanDir(dir)
@@ -208,10 +208,6 @@ command: ["cmd", "$PORT"]`)
 func writeWidget(t *testing.T, base, id, yaml string) {
 	t.Helper()
 	d := filepath.Join(base, id)
-	if err := os.MkdirAll(d, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(d, "widget.yaml"), []byte(yaml), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(d, 0755))
+	must.NoErr(t, os.WriteFile(filepath.Join(d, "widget.yaml"), []byte(yaml), 0644))
 }

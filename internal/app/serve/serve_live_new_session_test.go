@@ -1,13 +1,11 @@
 package serve
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"regexp"
 	"strings"
@@ -19,6 +17,9 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -39,7 +40,7 @@ type voiceNewSessionHarness struct {
 // rather than assumed.
 func newVoiceNewSessionHarness(t *testing.T, sourceID string, agentNames ...string) *voiceNewSessionHarness {
 	t.Helper()
-	store := newSessionDirectoryTestStore(t)
+	store := sessiontest.New(t)
 	srv := newTestServeServer()
 	srv.store = store
 	srv.projectsEnabled = true
@@ -61,13 +62,9 @@ func newVoiceNewSessionHarness(t *testing.T, sourceID string, agentNames ...stri
 	record := newLiveSession("call-new-session", sourceID)
 	record.capabilities = live.ConfigCapabilities(config.LiveConfig{})
 	record.providerSession = audio
-	if err := srv.registerLiveSession(record); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.registerLiveSession(record))
 	subscription, err := srv.ensureEventBroker().Subscribe(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return &voiceNewSessionHarness{server: srv, store: store, record: record, audio: audio, events: subscription}
 }
 
@@ -76,9 +73,7 @@ func newVoiceNewSessionHarness(t *testing.T, sourceID string, agentNames ...stri
 func (h *voiceNewSessionHarness) project(t *testing.T, name string) session.Project {
 	t.Helper()
 	project := session.Project{Name: name, CanonicalDir: t.TempDir()}
-	if err := h.store.CreateProject(context.Background(), &project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.store.CreateProject(context.Background(), &project))
 	return project
 }
 
@@ -132,9 +127,7 @@ func (h *voiceNewSessionHarness) changedBindings() []string {
 func (h *voiceNewSessionHarness) messageCount(t *testing.T, sessionID string) int {
 	t.Helper()
 	messages, err := h.store.GetMessages(context.Background(), sessionID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return len(messages)
 }
 
@@ -143,9 +136,7 @@ func (h *voiceNewSessionHarness) messageCount(t *testing.T, sessionID string) in
 func durableSessionIDs(t *testing.T, srv *serveServer) []string {
 	t.Helper()
 	entries, err := srv.sessionDirectory(context.Background(), sessionDirectoryQuery{Limit: sessionDirectoryMaxLimit})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ids := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		ids = append(ids, entry.ID)
@@ -169,9 +160,7 @@ func TestLiveNewSessionCreatesAndBindsAConversationTheBrowserWouldRecognise(t *t
 		before := h.messageCount(t, source.ID)
 
 		content, err := h.start(t, `{}`)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var result struct {
 			SessionID     string `json:"session_id"`
 			SessionNumber int64  `json:"session_number"`
@@ -232,16 +221,12 @@ func TestLiveNewSessionCreatesAndBindsAConversationTheBrowserWouldRecognise(t *t
 		h := newVoiceNewSessionHarness(t, "voice-unprojected")
 		h.conversation(t, &session.Session{ID: "voice-unprojected", GeneratedShortTitle: "Loose work"})
 		content, err := h.start(t, `{}`)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var result struct {
 			SessionID string `json:"session_id"`
 			Project   string `json:"project"`
 		}
-		if err := json.Unmarshal([]byte(content), &result); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(content), &result))
 		row, err := h.store.Get(context.Background(), result.SessionID)
 		if err != nil || row == nil {
 			t.Fatalf("created row = %#v, %v", row, err)
@@ -333,15 +318,11 @@ func TestLiveNewSessionInheritsTheBoundConversationsModel(t *testing.T) {
 			h.conversation(t, &source)
 
 			content, err := h.start(t, tc.args)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var result struct {
 				SessionID string `json:"session_id"`
 			}
-			if err := json.Unmarshal([]byte(content), &result); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal([]byte(content), &result))
 			row, err := h.store.Get(context.Background(), result.SessionID)
 			if err != nil || row == nil {
 				t.Fatalf("created row = %#v, %v", row, err)
@@ -395,17 +376,13 @@ func TestLiveNewSessionResolvesNamedProjectsAndAgents(t *testing.T) {
 			})
 
 			content, err := h.start(t, tc.args)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var result struct {
 				SessionID string `json:"session_id"`
 				Project   string `json:"project"`
 				Agent     string `json:"agent"`
 			}
-			if err := json.Unmarshal([]byte(content), &result); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal([]byte(content), &result))
 			if result.Project != tc.wantProject {
 				t.Fatalf("project = %q, want %q", result.Project, tc.wantProject)
 			}
@@ -513,9 +490,7 @@ func TestLiveNewSessionReportsAConversationItCouldNotBind(t *testing.T) {
 		t.Fatalf("error does not name the created conversation: %q", err)
 	}
 	var number int64
-	if _, scanErr := fmt.Sscanf(match[1], "%d", &number); scanErr != nil {
-		t.Fatal(scanErr)
-	}
+	must.NoErr(t, must.ErrOf(fmt.Sscanf(match[1], "%d", &number)))
 	created, getErr := h.store.GetByNumber(context.Background(), number)
 	if getErr != nil || created == nil {
 		t.Fatalf("the conversation the error names does not exist: %#v, %v", created, getErr)
@@ -588,7 +563,7 @@ func TestHandleCreateWebSessionStillAnswersAsItAlwaysDid(t *testing.T) {
 			return runtime, nil
 		})
 		t.Cleanup(manager.Close)
-		store := newSessionDirectoryTestStore(t)
+		store := sessiontest.New(t)
 		return &serveServer{cfg: serveServerConfig{ui: true}, store: store, sessionMgr: manager, startupDir: t.TempDir(), projectsEnabled: true}, store
 	}
 	for _, tc := range []struct {
@@ -604,16 +579,12 @@ func TestHandleCreateWebSessionStillAnswersAsItAlwaysDid(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, _ := newServer(t)
-			request := httptest.NewRequest(http.MethodPost, "/v1/sessions", bytes.NewReader([]byte(tc.body)))
-			request.Header.Set("Content-Type", "application/json")
+			request := webtest.JSON(http.MethodPost, "/v1/sessions", tc.body)
 			if tc.firstParty {
 				request.Header.Set("X-Term-LLM-UI-Version", "test")
 			}
-			response := httptest.NewRecorder()
-			srv.handleCreateWebSession(response, request)
-			if response.Code != tc.status {
-				t.Fatalf("status = %d, want %d: %s", response.Code, tc.status, response.Body.String())
-			}
+			response := webtest.Serve(srv.handleCreateWebSession, request)
+			webtest.Status(t, response, tc.status)
 			var payload struct {
 				Error struct {
 					Code string `json:"code"`
@@ -636,11 +607,9 @@ func TestHandleCreateWebSessionStillAnswersAsItAlwaysDid(t *testing.T) {
 	}
 
 	t.Run("missing session persistence", func(t *testing.T) {
-		request := httptest.NewRequest(http.MethodPost, "/v1/sessions", bytes.NewReader([]byte(`{}`)))
-		request.Header.Set("Content-Type", "application/json")
+		request := webtest.JSON(http.MethodPost, "/v1/sessions", `{}`)
 		request.Header.Set("X-Term-LLM-UI-Version", "test")
-		response := httptest.NewRecorder()
-		(&serveServer{}).handleCreateWebSession(response, request)
+		response := webtest.Serve((&serveServer{}).handleCreateWebSession, request)
 		if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "session persistence is unavailable") {
 			t.Fatalf("status = %d body = %s", response.Code, response.Body.String())
 		}
@@ -650,31 +619,19 @@ func TestHandleCreateWebSessionStillAnswersAsItAlwaysDid(t *testing.T) {
 		srv, store := newServer(t)
 		root := t.TempDir()
 		project := session.Project{Name: "Usable", CanonicalDir: root}
-		if err := store.CreateProject(context.Background(), &project); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.CreateProject(context.Background(), &project))
 		subscription, err := srv.ensureEventBroker().Subscribe(nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		body, err := json.Marshal(createWebSessionRequest{ProjectID: project.ID, Model: "chosen-model"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		request := httptest.NewRequest(http.MethodPost, "/v1/sessions", bytes.NewReader(body))
-		request.Header.Set("Content-Type", "application/json")
+		must.NoErr(t, err)
+		request := webtest.JSON(http.MethodPost, "/v1/sessions", string(body))
 		request.Header.Set("X-Term-LLM-UI-Version", "test")
-		response := httptest.NewRecorder()
-		srv.handleCreateWebSession(response, request)
-		if response.Code != http.StatusCreated {
-			t.Fatalf("status = %d body = %s", response.Code, response.Body.String())
-		}
+		response := webtest.Serve(srv.handleCreateWebSession, request)
+		webtest.Status(t, response, http.StatusCreated)
 		var payload struct {
 			Session webSessionEntry `json:"session"`
 		}
-		if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(response.Body.Bytes(), &payload))
 		persisted, err := store.Get(context.Background(), payload.Session.ID)
 		if err != nil || persisted == nil || persisted.ProjectID != project.ID || persisted.Model != "chosen-model" {
 			t.Fatalf("persisted = %+v, %v", persisted, err)
@@ -700,7 +657,7 @@ func TestHandleCreateWebSessionStillAnswersAsItAlwaysDid(t *testing.T) {
 // endpoint renders as a workspace error, or a status the endpoint can send as-is.
 func TestCreateWebSessionClassifiesFailuresForBothCallers(t *testing.T) {
 	ctx := context.Background()
-	store := newSessionDirectoryTestStore(t)
+	store := sessiontest.New(t)
 	srv := newTestServeServer()
 	srv.store = store
 	srv.projectsEnabled = true
@@ -718,12 +675,8 @@ func TestCreateWebSessionClassifiesFailuresForBothCallers(t *testing.T) {
 	// is written, as the workspace error the browser already renders.
 	gone := t.TempDir()
 	project := session.Project{Name: "Vanished", CanonicalDir: gone}
-	if err := store.CreateProject(ctx, &project); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.RemoveAll(gone); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, &project))
+	must.NoErr(t, os.RemoveAll(gone))
 	if _, err := srv.createWebSession(ctx, createWebSessionRequest{ProjectID: project.ID}); err == nil {
 		t.Fatal("a vanished project started a conversation")
 	} else {

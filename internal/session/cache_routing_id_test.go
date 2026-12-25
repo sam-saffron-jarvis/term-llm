@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCacheRoutingIDMigrationV74(t *testing.T) {
@@ -18,14 +19,10 @@ func TestCacheRoutingIDMigrationV74(t *testing.T) {
 	openFresh := func(path string) *sql.DB {
 		t.Helper()
 		db, err := sql.Open("sqlite", path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		db.SetMaxOpenConns(1)
 		t.Cleanup(func() { _ = db.Close() })
-		if err := initSchema(db); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, initSchema(db))
 		return db
 	}
 	fresh := openFresh(filepath.Join(t.TempDir(), "fresh.db"))
@@ -33,25 +30,19 @@ func TestCacheRoutingIDMigrationV74(t *testing.T) {
 	upgrade := openFresh(path)
 	// Synthetic v73 fixture: remove the only v74 schema change and pin the
 	// released marker so opening this database exercises the upgrade path.
-	if _, err := upgrade.Exec(`ALTER TABLE sessions DROP COLUMN cache_routing_id;
+	must.NoErr(t, must.ErrOf(upgrade.Exec(`ALTER TABLE sessions DROP COLUMN cache_routing_id;
 		UPDATE schema_version SET version = 73;
 		INSERT INTO sessions(id,name,provider,model,created_at,updated_at)
-		VALUES('legacy','preserved','mock','mock',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`); err != nil {
-		t.Fatal(err)
-	}
+		VALUES('legacy','preserved','mock','mock',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`)))
 	ro, err := NewSQLiteStore(Config{Path: path, ReadOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer ro.Close()
 	row, err := ro.Get(ctx, "legacy")
 	if err != nil || row == nil || row.Name != "preserved" || row.CacheRoutingID != "" || ro.hasCacheRoutingID {
 		t.Fatalf("read-only v73 session = %#v, err = %v", row, err)
 	}
-	if _, err := upgrade.Exec(`CREATE TRIGGER fail_publish BEFORE UPDATE ON schema_version
-		BEGIN SELECT RAISE(ABORT, 'injected marker failure'); END`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(upgrade.Exec(`CREATE TRIGGER fail_publish BEFORE UPDATE ON schema_version
+		BEGIN SELECT RAISE(ABORT, 'injected marker failure'); END`)))
 	if err := initSchema(upgrade); err == nil || !strings.Contains(err.Error(), "injected marker failure") {
 		t.Fatalf("migration error = %v, want marker failure", err)
 	}
@@ -62,12 +53,8 @@ func TestCacheRoutingIDMigrationV74(t *testing.T) {
 	if exists, err := sqliteutil.ColumnExists(upgrade, "sessions", "cache_routing_id"); err != nil || exists {
 		t.Fatalf("column after rollback exists = %v, err = %v", exists, err)
 	}
-	if _, err := upgrade.Exec(`DROP TRIGGER fail_publish`); err != nil {
-		t.Fatal(err)
-	}
-	if err := initSchema(upgrade); err != nil {
-		t.Fatalf("retry migration: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(upgrade.Exec(`DROP TRIGGER fail_publish`)))
+	must.NoErr(t, initSchema(upgrade), "retry migration")
 	var name, routingID string
 	if err := upgrade.QueryRow(`SELECT name,cache_routing_id FROM sessions WHERE id='legacy'`).Scan(&name, &routingID); err != nil || name != "preserved" || routingID != "" {
 		t.Fatalf("migrated name/routing ID = %q/%q, err = %v", name, routingID, err)
@@ -76,13 +63,9 @@ func TestCacheRoutingIDMigrationV74(t *testing.T) {
 		t.Fatalf("migrated marker = %d, err = %v", marker, err)
 	}
 	want, err := sqliteutil.SchemaSignature(ctx, fresh)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got, err := sqliteutil.SchemaSignature(ctx, upgrade)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !slices.Equal(got, want) || !slices.Contains(got, `column|sessions|cache_routing_id|TEXT|1|true:''|0`) {
 		t.Fatal("v74 migration did not create the same not-null, empty-default cache routing ID column as a fresh schema")
 	}
@@ -95,26 +78,18 @@ func TestRenamePromptCacheKeyMigrationV75(t *testing.T) {
 	open := func(name string) *sql.DB {
 		t.Helper()
 		db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), name))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		db.SetMaxOpenConns(1)
 		t.Cleanup(func() { _ = db.Close() })
-		if err := initSchema(db); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, initSchema(db))
 		return db
 	}
 	fresh, upgrade := open("fresh.db"), open("upgrade.db")
-	if _, err := upgrade.Exec(`ALTER TABLE sessions RENAME COLUMN cache_routing_id TO prompt_cache_key;
+	must.NoErr(t, must.ErrOf(upgrade.Exec(`ALTER TABLE sessions RENAME COLUMN cache_routing_id TO prompt_cache_key;
 		UPDATE schema_version SET version = 74;
 		INSERT INTO sessions(id,name,provider,model,created_at,updated_at,prompt_cache_key)
-		VALUES('forked','kept','mock','mock',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,'parent-session')`); err != nil {
-		t.Fatal(err)
-	}
-	if err := initSchema(upgrade); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
+		VALUES('forked','kept','mock','mock',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,'parent-session')`)))
+	must.NoErr(t, initSchema(upgrade), "migrate")
 	var routingID string
 	if err := upgrade.QueryRow(`SELECT cache_routing_id FROM sessions WHERE id='forked'`).Scan(&routingID); err != nil || routingID != "parent-session" {
 		t.Fatalf("renamed routing ID = %q, err = %v", routingID, err)
@@ -124,13 +99,9 @@ func TestRenamePromptCacheKeyMigrationV75(t *testing.T) {
 		t.Fatalf("marker = %d, err = %v", marker, err)
 	}
 	want, err := sqliteutil.SchemaSignature(ctx, fresh)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got, err := sqliteutil.SchemaSignature(ctx, upgrade)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !slices.Equal(got, want) {
 		t.Fatalf("renamed schema differs from fresh schema:\n got %v\nwant %v", got, want)
 	}
@@ -139,28 +110,16 @@ func TestRenamePromptCacheKeyMigrationV75(t *testing.T) {
 func TestCreateBranchInheritsCacheRoutingID(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := NewSQLiteStore(Config{Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := openTestStore(t, path)
 	root := &Session{ID: "root-session", Provider: "mock", Model: "mock"}
-	if err := store.Create(ctx, root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, root))
 	opts := CreateBranchOptions{IdempotencyKey: "same-branch"}
 	child, err := store.CreateBranch(ctx, root.ID, opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	grandchild, err := store.CreateBranch(ctx, child.Session.ID, CreateBranchOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ro, err := NewSQLiteStore(Config{Path: path, ReadOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer ro.Close()
 	checkRoutingID := func(store *SQLiteStore, id, want string) *Session {
 		t.Helper()
@@ -174,22 +133,16 @@ func TestCreateBranchInheritsCacheRoutingID(t *testing.T) {
 	checkRoutingID(ro, child.Session.ID, root.ID)
 	checkRoutingID(ro, grandchild.Session.ID, root.ID)
 	child.Session.CacheRoutingID, child.Session.Name = "", "updated"
-	if err := store.Update(ctx, child.Session); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(ctx, child.Session))
 	checkRoutingID(store, child.Session.ID, root.ID)
 	child.Session.CacheRoutingID = "unrelated-session"
 	child.Session.LastTotalTokens = 100
-	if err := store.UpdateWithContextEstimate(ctx, child.Session); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.UpdateWithContextEstimate(ctx, child.Session))
 	checkRoutingID(store, child.Session.ID, root.ID)
 
 	// Simulate a legacy/administrative change to the source's effective routing ID.
 	// Replay must return the already-created child, not re-inherit from the source.
-	if _, err := store.db.Exec(`UPDATE sessions SET cache_routing_id='different' WHERE id=?`, root.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.Exec(`UPDATE sessions SET cache_routing_id='different' WHERE id=?`, root.ID)))
 	replay, err := store.CreateBranch(ctx, root.ID, opts)
 	if err != nil || !replay.Reused || replay.Session == nil || replay.Session.ID != child.Session.ID || replay.Session.CacheRoutingID != root.ID || replay.Session.Name != "updated" {
 		t.Fatalf("replay = %+v, err = %v, want original child and routing ID", replay, err)
@@ -198,7 +151,7 @@ func TestCreateBranchInheritsCacheRoutingID(t *testing.T) {
 
 func TestApplyCompactionRotatesStoredCacheRoutingID(t *testing.T) {
 	ctx := t.Context()
-	base := newContextStateTestStore(t)
+	base := openTestStore(t, ":memory:")
 	// Exercise the production wrapper and ensure it forwards the result routing ID.
 	store := NewLoggingStore(base, nil)
 	sess := seedContextStateSession(t, ctx, store)
@@ -226,17 +179,13 @@ func TestCompactionCacheRoutingIDRollsBackWithBoundary(t *testing.T) {
 	ctx := t.Context()
 	store, sess := newBranchTestStore(t)
 	row := *NewMessage(sess.ID, core.UserText("summary"), -1)
-	if err := store.CompactMessages(ctx, sess.ID, []Message{row}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CompactMessages(ctx, sess.ID, []Message{row}))
 	before, err := store.Get(ctx, sess.ID)
 	if err != nil || before.CacheRoutingID == "" {
 		t.Fatalf("first compaction: session = %+v, error = %v", before, err)
 	}
-	if _, err := store.db.Exec(`CREATE TRIGGER reject_cache_rotation BEFORE UPDATE OF cache_routing_id ON sessions
-		BEGIN SELECT RAISE(ABORT, 'injected cache rotation failure'); END`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.Exec(`CREATE TRIGGER reject_cache_rotation BEFORE UPDATE OF cache_routing_id ON sessions
+		BEGIN SELECT RAISE(ABORT, 'injected cache rotation failure'); END`)))
 	result := &engine.CompactionResult{NewMessages: []core.Message{core.UserText("second summary")}}
 	if _, _, _, err := ApplyCompaction(ctx, store, before, nil, result); err == nil || !strings.Contains(err.Error(), "injected cache rotation failure") {
 		t.Fatalf("ApplyCompaction: error = %v, want injected failure", err)
@@ -254,9 +203,7 @@ func TestCompactionCacheRoutingIDRollsBackWithBoundary(t *testing.T) {
 func TestApplyCompactionWithoutCacheRoutingIDColumn(t *testing.T) {
 	ctx := t.Context()
 	store, sess := newBranchTestStore(t)
-	if _, err := store.db.Exec(`ALTER TABLE sessions DROP COLUMN cache_routing_id`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.Exec(`ALTER TABLE sessions DROP COLUMN cache_routing_id`)))
 	// Writable stores normally migrate first; exercise the compatibility guard
 	// against an actual missing column rather than only toggling the feature flag.
 	store.hasCacheRoutingID = false

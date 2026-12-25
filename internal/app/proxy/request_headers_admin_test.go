@@ -6,6 +6,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func assertRequestHeaderRules(t *testing.T, s *Service, cookie *http.Cookie, csrf string, want []string) {
@@ -35,18 +38,12 @@ func TestStripRequestHeadersAdminLifecycle(t *testing.T) {
 	configure(t, s, Config{Routes: []Route{r}}, s.snap.secrets)
 	token := caller(t, s, r.Name)
 	money := MoneySettings{Timezone: "Australia/Sydney"}
-	if w := adminRequest(s, "PUT", "money", money, cookie, csrf); w.Code != http.StatusOK {
-		t.Fatal(w.Code, w.Body)
-	}
+	webtest.Status(t, adminRequest(s, "PUT", "money", money, cookie, csrf), http.StatusOK)
 	old, discoveries := s.snap, lookups
 	want := []string{"X-Edge-Trace", "x-internal-*"}
 	payload := map[string]any{"revision": old.revision, "strip_request_headers": want}
-	if w := adminRequest(s, "PUT", "strip-request-headers", payload, nil, ""); w.Code != http.StatusUnauthorized {
-		t.Fatal(w.Code, w.Body)
-	}
-	if w := adminRequest(s, "PUT", "strip-request-headers", payload, cookie, ""); w.Code != http.StatusForbidden {
-		t.Fatal(w.Code, w.Body)
-	}
+	webtest.Status(t, adminRequest(s, "PUT", "strip-request-headers", payload, nil, ""), http.StatusUnauthorized)
+	webtest.Status(t, adminRequest(s, "PUT", "strip-request-headers", payload, cookie, ""), http.StatusForbidden)
 	saved := proxyResponse[map[string]int64](t, adminRequest(s, "PUT", "strip-request-headers", payload, cookie, csrf), http.StatusOK)
 	if saved["revision"] != old.revision+1 || s.snap.revision != saved["revision"] || lookups != discoveries {
 		t.Fatalf("save returned %v; old revision=%d, discovery calls=%d (was %d)", saved, old.revision, lookups, discoveries)
@@ -54,15 +51,12 @@ func TestStripRequestHeadersAdminLifecycle(t *testing.T) {
 	if s.snap.routes[0].target.String() != old.routes[0].target.String() || s.snap.routes[0].headers.Get("X-Upstream-Key") != "Real fixture-secret" || len(old.config.StripRequestHeaders) != 0 {
 		t.Fatal("save changed the pinned upstream, upstream credential or previous snapshot")
 	}
-	if _, err := s.store.authorize(token, s.snap.routes[0]); err != nil {
-		t.Fatalf("save invalidated caller grant: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.authorize(token, s.snap.routes[0])), "save invalidated caller grant")
 	assertMoneySettingsViews(t, s, money)
 	assertRequestHeaderRules(t, s, cookie, csrf, want)
-	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/_proxy/client/v2/providers", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
-	s.ServeHTTP(w, req)
+	w := webtest.Serve(s.ServeHTTP, req)
 	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "strip_request_headers") || strings.Contains(w.Body.String(), want[0]) {
 		t.Fatalf("client discovery: %d %s", w.Code, w.Body)
 	}
@@ -98,13 +92,9 @@ func TestStripRequestHeadersAdminLifecycle(t *testing.T) {
 	}
 	assertRequestHeaderRules(t, s, cookie, csrf, want)
 	execProxySQL(t, s.store, "DROP TRIGGER reject_header_rules")
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 	restarted, err := Open(s.opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer restarted.Close()
 	cookie, csrf = loginAdmin(t, restarted)
 	assertRequestHeaderRules(t, restarted, cookie, csrf, want)
@@ -127,9 +117,7 @@ func TestStripRequestHeadersOtherAdminWriters(t *testing.T) {
 			_, req = previewImport(t, s, cookie, csrf, "replace", body)
 		}
 		w := adminRequest(s, "POST", "import", req, cookie, csrf)
-		if w.Code != status {
-			t.Fatalf("import: %d %s", w.Code, w.Body)
-		}
+		webtest.Status(t, w, status, "import")
 	}
 	importYAML("routes: []\nstrip_request_headers: [X-Edge, 'X-Internal-*']\n", http.StatusOK)
 	want := []string{"X-Edge", "X-Internal-*"}

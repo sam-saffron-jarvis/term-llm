@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestParseVibeModelOptions(t *testing.T) {
@@ -31,9 +32,7 @@ func TestVibeListedModels(t *testing.T) {
 		}
 	}
 	models, err := vibeListedModels(json.RawMessage(`[{"id":"model","currentValue":"glm-5-3","options":[{"value":"mistral-large-4-0-3","name":"Mistral Large"},{"value":"glm-5-3"},{"value":"glm-5-3"},{"value":"bad id"}]}]`))
-	if err != nil {
-		t.Fatalf("vibeListedModels: %v", err)
-	}
+	must.NoErr(t, err, "vibeListedModels")
 	if len(models) != 2 || models[0].ID != "mistral-large-4-0-3" || models[0].DisplayName != "Mistral Large" || models[1].ID != "glm-5-3" {
 		t.Fatalf("models = %+v", models)
 	}
@@ -50,9 +49,7 @@ func installFakeVibeACPWithModels(t *testing.T) string {
 	}
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	binDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(binDir, vibeACPBinary), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(binDir, vibeACPBinary), []byte(script), 0o755))
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	logPath := filepath.Join(t.TempDir(), "vibe.log")
 	t.Setenv("VIBE_FAKE_LOG", logPath)
@@ -65,18 +62,14 @@ func TestVibeBinListModelsReadsLiveCatalogAndCachesIt(t *testing.T) {
 
 	p := NewVibeBinProvider("", nil)
 	models, err := p.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels: %v", err)
-	}
+	must.NoErr(t, err, "ListModels")
 	if len(models) != 2 || models[0].ID != "mistral-large-4-0-3" || models[0].DisplayName != "Mistral Large" || models[1].ID != "glm-5-3" {
 		t.Fatalf("models = %+v", models)
 	}
 
 	// The listing must not send a prompt; only the ACP handshake runs.
 	log, err := os.ReadFile(logPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Contains(string(log), `"method":"session/prompt"`) {
 		t.Fatalf("ListModels sent a prompt:\n%s", log)
 	}
@@ -105,7 +98,5 @@ func TestRefreshVibeBinModelsIfStaleSkipsFreshCache(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("PATH", t.TempDir()) // no vibe-acp: any spawn would fail
 	RefreshVibeBinCacheSync([]core.ModelInfo{{ID: "glm-5-3"}})
-	if err := RefreshVibeBinModelsIfStale(context.Background(), "", nil); err != nil {
-		t.Fatalf("fresh cache must not trigger a vibe-acp spawn: %v", err)
-	}
+	must.NoErr(t, RefreshVibeBinModelsIfStale(context.Background(), "", nil), "fresh cache must not trigger a vibe-acp spawn")
 }

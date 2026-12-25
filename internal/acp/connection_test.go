@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type testHandler struct {
@@ -112,9 +114,7 @@ func TestConnectionHandlesBidirectionalTrafficAndOutOfOrderResponses(t *testing.
 		}
 	}()
 	wg.Wait()
-	if err := <-agentErr; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, <-agentErr)
 	if first.Method != "first" || second.Method != "second" {
 		t.Fatalf("results = %+v %+v", first, second)
 	}
@@ -140,9 +140,7 @@ func TestConnectionPreservesNotificationOrderBeforeResponse(t *testing.T) {
 		fmt.Fprintf(agentSide, `{"jsonrpc":"2.0","id":%s,"result":{}}`+"\n", request.ID)
 	}()
 
-	if err := conn.Call(context.Background(), "prompt", map[string]any{}, &struct{}{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, conn.Call(context.Background(), "prompt", map[string]any{}, &struct{}{}))
 	handler.mu.Lock()
 	defer handler.mu.Unlock()
 	if got := strings.Join(handler.notifications, ","); got != "one,two" {
@@ -173,12 +171,10 @@ func TestConnectionCallAfterWriteFiresBeforeResponse(t *testing.T) {
 	var result struct {
 		OK bool `json:"ok"`
 	}
-	if err := conn.CallAfterWrite(context.Background(), "prompt", map[string]any{}, &result, func() {
+	must.NoErr(t, conn.CallAfterWrite(context.Background(), "prompt", map[string]any{}, &result, func() {
 		hooked = true
 		close(wrote)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if !hooked {
 		t.Fatal("afterWrite hook was not called")
 	}
@@ -205,9 +201,7 @@ func TestConnectionSupportsFramesLargerThanScannerDefault(t *testing.T) {
 	var result struct {
 		Value string `json:"value"`
 	}
-	if err := conn.Call(context.Background(), "large", nil, &result); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, conn.Call(context.Background(), "large", nil, &result))
 	if result.Value != large {
 		t.Fatalf("large result length = %d", len(result.Value))
 	}
@@ -275,9 +269,7 @@ func TestConnectionEOFUnblocksPendingCalls(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- conn.Call(context.Background(), "wait", nil, &struct{}{}) }()
 	reader := bufio.NewReader(agentSide)
-	if _, err := reader.ReadBytes('\n'); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(reader.ReadBytes('\n')))
 	agentSide.Close()
 	if err := <-done; !errors.Is(err, io.EOF) {
 		t.Fatalf("call error = %v, want EOF", err)
@@ -305,9 +297,7 @@ func TestConnectionDeliversResponseQueuedBeforeEOF(t *testing.T) {
 	var result struct {
 		OK bool `json:"ok"`
 	}
-	if err := conn.Call(context.Background(), "last", nil, &result); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, conn.Call(context.Background(), "last", nil, &result))
 	if !result.OK {
 		t.Fatalf("result = %+v", result)
 	}

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func fixtureCollector(t *testing.T) collector {
@@ -18,12 +20,8 @@ func fixtureCollector(t *testing.T) collector {
 	root := t.TempDir()
 	write := func(name, value string) {
 		path := filepath.Join(root, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(value), 0644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0755))
+		must.NoErr(t, os.WriteFile(path, []byte(value), 0644))
 	}
 	write("etc/os-release", "PRETTY_NAME=TestOS\nVERSION_ID=1\n")
 	write("proc/sys/kernel/osrelease", "6.1-test\n")

@@ -5,6 +5,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/providers/opencompat"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type countingSchemaValue struct {
@@ -26,17 +27,13 @@ func TestToolSchemaJSONCacheReusesImmutableSchema(t *testing.T) {
 	specs := []core.ToolSpec{{Name: "cached", Description: "cached schema", Schema: schema}}
 
 	compatTools, err := opencompat.BuildCompatTools(specs)
-	if err != nil {
-		t.Fatalf("buildCompatTools first call: %v", err)
-	}
+	must.NoErr(t, err, "buildCompatTools first call")
 	if len(compatTools) != 1 || len(compatTools[0].Function.Parameters) == 0 {
 		t.Fatalf("buildCompatTools returned empty parameters: %#v", compatTools)
 	}
 
 	compatTools, err = opencompat.BuildCompatTools(specs)
-	if err != nil {
-		t.Fatalf("buildCompatTools second call: %v", err)
-	}
+	must.NoErr(t, err, "buildCompatTools second call")
 	if len(compatTools) != 1 || len(compatTools[0].Function.Parameters) == 0 {
 		t.Fatalf("buildCompatTools returned empty cached parameters: %#v", compatTools)
 	}
@@ -44,42 +41,4 @@ func TestToolSchemaJSONCacheReusesImmutableSchema(t *testing.T) {
 	if marshalCount != 1 {
 		t.Fatalf("schema marshaled %d times, want 1", marshalCount)
 	}
-}
-
-func TestToolSchemaJSONCacheIsBounded(t *testing.T) {
-	resetToolSchemaJSONCacheForTest(t)
-
-	for i := 0; i < maxToolSchemaJSONCacheEntries+10; i++ {
-		schema := map[string]interface{}{"type": "object", "x-index": i}
-		if _, err := cachedToolSchemaJSON(schema); err != nil {
-			t.Fatalf("cachedToolSchemaJSON(%d): %v", i, err)
-		}
-	}
-
-	toolSchemaJSONCache.mu.Lock()
-	entryCount := len(toolSchemaJSONCache.entries)
-	orderCount := len(toolSchemaJSONCache.order)
-	toolSchemaJSONCache.mu.Unlock()
-
-	if entryCount != maxToolSchemaJSONCacheEntries || orderCount != maxToolSchemaJSONCacheEntries {
-		t.Fatalf("cache size = entries %d order %d, want %d", entryCount, orderCount, maxToolSchemaJSONCacheEntries)
-	}
-}
-
-func resetToolSchemaJSONCacheForTest(t *testing.T) {
-	t.Helper()
-
-	toolSchemaJSONCache.mu.Lock()
-	oldEntries := toolSchemaJSONCache.entries
-	oldOrder := toolSchemaJSONCache.order
-	toolSchemaJSONCache.entries = make(map[uintptr]*toolSchemaJSONCacheEntry)
-	toolSchemaJSONCache.order = nil
-	toolSchemaJSONCache.mu.Unlock()
-
-	t.Cleanup(func() {
-		toolSchemaJSONCache.mu.Lock()
-		toolSchemaJSONCache.entries = oldEntries
-		toolSchemaJSONCache.order = oldOrder
-		toolSchemaJSONCache.mu.Unlock()
-	})
 }

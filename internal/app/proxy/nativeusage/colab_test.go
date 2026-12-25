@@ -1,6 +1,10 @@
 package nativeusage
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+)
 
 func TestDecodeColab(t *testing.T) {
 	for _, tt := range []struct{ body, detail string }{
@@ -8,9 +12,7 @@ func TestDecodeColab(t *testing.T) {
 		{`{"currentBalance":0,"consumptionRateHourly":0,"assignmentsCount":0}`, "0.00 CU left · 0.00 CU/hr · 0 active"},
 	} {
 		r, err := DecodeColab([]byte(tt.body))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		w := r.Groups[0].Windows[0]
 		if !w.PercentUnknown || w.Detail != tt.detail || w.ResetsAt != nil {
 			t.Errorf("unexpected reading: %+v", w)

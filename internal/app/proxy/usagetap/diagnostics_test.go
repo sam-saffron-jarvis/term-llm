@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestResponseDiagnosticsFamilies(t *testing.T) {
@@ -112,9 +114,7 @@ func TestAnthropicDiagnosticCounters(t *testing.T) {
 	// Exercise repository-captured wire evidence rather than inventing fields.
 	for _, fixture := range []string{"tool_adaptive/turn1.response", "search/turn1.response", "search_tools_adaptive/turn1.response"} {
 		raw, err := os.ReadFile("../../../llm/testdata/anthropic_golden/" + fixture)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 
 		p := New(Messages, SSE)
 		p.Feed(raw)

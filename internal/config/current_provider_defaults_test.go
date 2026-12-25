@@ -1,6 +1,10 @@
 package config
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+)
 
 func TestCurrentProviderDefaultsLoadWithoutAnExplicitModel(t *testing.T) {
 	for _, tc := range []struct{ name, model string }{
@@ -13,9 +17,7 @@ func TestCurrentProviderDefaultsLoadWithoutAnExplicitModel(t *testing.T) {
 				t.Setenv("XDG_CONFIG_HOME", home)
 				writeTestConfig(t, home, "default_provider: "+tc.name+"\n"+block)
 				cfg, err := loadUnresolved()
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				pc := cfg.Providers[tc.name]
 				if pc.Model != tc.model || pc.FastModel != "gpt-6-luna" {
 					t.Fatalf("loaded %s defaults: model=%q fast=%q", tc.name, pc.Model, pc.FastModel)
@@ -36,9 +38,7 @@ func TestCurrentProviderDefaultsPreserveExplicitSelections(t *testing.T) {
 			// Deliberately retained older selections must not be silently upgraded.
 			writeTestConfig(t, home, "default_provider: "+provider+"\nproviders:\n  "+provider+":\n    model: gpt-5.4-high\n    fast_model: gpt-5.4-mini\n")
 			cfg, err := loadUnresolved()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			pc := cfg.Providers[provider]
 			if pc.Model != "gpt-5.4-high" || pc.FastModel != "gpt-5.4-mini" {
 				t.Fatalf("operator selection overwritten: model=%q fast=%q", pc.Model, pc.FastModel)

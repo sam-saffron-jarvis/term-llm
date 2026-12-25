@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRouteRulesRedirectPolicy(t *testing.T) {
@@ -65,24 +67,18 @@ func TestRouteRulesWebSocketSelectedCredentials(t *testing.T) {
 	}))
 	defer proxy.Close()
 	conn, err := net.Dial("tcp", strings.TrimPrefix(proxy.URL, "http://"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 	_, _ = fmt.Fprintf(conn, "GET %sgemini/socket HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nX-Goog-Api-Key: %s\r\nX-Api-Key: %s\r\nAuthorization: Bearer %s\r\n\r\n", r.LocalPrefix, token, token, token)
 	reader := bufio.NewReader(conn)
 	resp, err := http.ReadResponse(reader, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if resp.StatusCode != 101 {
 		t.Fatalf("WS status: %d", resp.StatusCode)
 	}
 	wire := []byte{0x88, 0x02, 0x03, 0xe8}
-	if _, err := conn.Write(wire); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(conn.Write(wire)))
 	got := make([]byte, len(wire))
 	if _, err := io.ReadFull(reader, got); err != nil || string(got) != string(wire) {
 		t.Fatalf("WS wire changed: %v %v", got, err)
@@ -112,14 +108,10 @@ func TestRouteRulesValidateAllAccountDestinations(t *testing.T) {
 	compileAccount := func() *snapshot {
 		t.Helper()
 		snap, err := compile(fixtureProviders(Config{Routes: []Route{r}}), 1, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return snap
 	}
-	if err := s.validateAccounts(compileAccount()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.validateAccounts(compileAccount()))
 	r.Rules[2].Upstream = "https://untrusted.invalid/base"
 	if err := s.validateAccounts(compileAccount()); err == nil {
 		t.Fatal("last destination escaped account origin scope")

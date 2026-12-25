@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/agents/gist"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type fakeGistClient struct {
@@ -75,9 +76,7 @@ func TestGitHubPublisherReadinessProbe(t *testing.T) {
 			request := commandTestRequest()
 			request.Visibility = VisibilityUnlisted
 			result, err := publisher.Create(context.Background(), request)
-			if err != nil {
-				t.Fatalf("Create error=%v", err)
-			}
+			must.NoErr(t, err, "Create error")
 			if result.Ready != test.wantReady || requests != test.wantRequests || client.createCalls != 1 {
 				t.Fatalf("result=%+v requests=%d createCalls=%d", result, requests, client.createCalls)
 			}
@@ -101,9 +100,7 @@ func TestGitHubPublisherUpdateUsesStoredVisibilityAndProbesPrimaryPreview(t *tes
 	request := commandTestRequest()
 	request.Visibility = VisibilityPublic // Existing Gist visibility is immutable.
 	result, err := publisher.Update(context.Background(), "abc123", request)
-	if err != nil {
-		t.Fatalf("Update: %v", err)
-	}
+	must.NoErr(t, err, "Update")
 	if result.Visibility != VisibilityUnlisted || !result.Ready || result.URL != server.URL || result.SourceURL != gist.GetURL("abc123") {
 		t.Fatalf("result=%+v", result)
 	}

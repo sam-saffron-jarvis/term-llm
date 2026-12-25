@@ -3,14 +3,14 @@ package filetrack
 import (
 	"context"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAllRunDiffsPreservePinnedVisibility(t *testing.T) {
 	store := openTestStore(t, Options{})
 	ctx := context.Background()
-	if err := store.RecordRunStart(ctx, RunRecord{SessionID: "session", RunID: "future"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.RecordRunStart(ctx, RunRecord{SessionID: "session", RunID: "future"}))
 	pngBase := []byte("\x89PNG\r\n\x1a\nbaseline")
 	pngOne := []byte("\x89PNG\r\n\x1a\none")
 	pngTwo := []byte("\x89PNG\r\n\x1a\ntwo")
@@ -23,16 +23,12 @@ func TestAllRunDiffsPreservePinnedVisibility(t *testing.T) {
 		{SessionID: "session", RunID: "future", Path: "/work/new.md", BeforeMissing: true, After: []byte("new\n")},
 		{SessionID: "session", RunID: "run-1", Path: "/work/file.md", Before: []byte("two\n"), After: []byte("latest\n")},
 	} {
-		if _, err := recordTestChange(ctx, store, rec); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(recordTestChange(ctx, store, rec)))
 	}
 	// Snapshot run membership comes from historical rows, not today's run
 	// registry. A pre-registered future run and later edits in the SAME run
 	// must not leak into the snapshot; neither may rows without run IDs.
-	if _, err := store.db.Exec(`DELETE FROM filetrack_runs WHERE run_id='run-1'`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.Exec(`DELETE FROM filetrack_runs WHERE run_id='run-1'`)))
 	const snapshot = 3
 	for _, runs := range []int{-1, -3, 0, 1, 3} {
 		content, err := store.GetRecentRunFileDiffContent(ctx, "session", "/work/file.md", runs, snapshot)
@@ -74,9 +70,7 @@ func TestAllRunObservationsRegisterRunsAndExcludeLegacy(t *testing.T) {
 		{SessionID: "session", Classification: ObservationUnclaimed, CreatedCount: 99},
 		{SessionID: "other", RunID: "other-run", Classification: ObservationUnclaimed, CreatedCount: 88},
 	} {
-		if _, err := store.RecordFilesystemObservation(ctx, obs); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(store.RecordFilesystemObservation(ctx, obs)))
 		if obs.RunID != "" {
 			var count int
 			if err := store.db.QueryRow(`SELECT COUNT(*) FROM filetrack_runs WHERE session_id=? AND run_id=?`, obs.SessionID, obs.RunID).Scan(&count); err != nil || count != 1 {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/gitcommit"
 	runpkg "github.com/term-llm/term-llm/internal/run"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 var commitWorkflowRepoTemplate string
@@ -85,17 +86,11 @@ func (f *fakeRunner) RunChild(_ context.Context, request runpkg.ChildRunRequest,
 func setup(t *testing.T) (string, gitcommit.RepositoryState) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "repo")
-	if err := os.CopyFS(dir, os.DirFS(commitWorkflowRepoTemplate)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.CopyFS(dir, os.DirFS(commitWorkflowRepoTemplate)))
 	repo, err := gitcommit.Open(context.Background(), dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	state, err := repo.Inspect(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return dir, state
 }
 
@@ -105,9 +100,7 @@ func TestPlanScopeUsesHostOverlayAndValidatesPaths(t *testing.T) {
 	payload, _ := json.Marshal(ScopeProposal{Mode: ScopeSelected, IncludePaths: []string{"base.txt"}, Summary: "base only"})
 	runner := &fakeRunner{output: string(payload)}
 	proposal, meta, err := New().PlanScope(context.Background(), Request{CheckoutDir: dir, AgentName: "custom", Intent: "only base", ExpectedFingerprint: state.Fingerprint, ExpectedStatusToken: state.StatusToken, Runner: runner})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if proposal.Mode != ScopeSelected || meta.AgentSource != "test" {
 		t.Fatalf("proposal=%+v meta=%+v", proposal, meta)
 	}
@@ -126,14 +119,10 @@ func TestDraftMessageIsStagedOnlyAndEmptyFails(t *testing.T) {
 	dir, state := setup(t)
 	repo, _ := gitcommit.Open(context.Background(), dir)
 	staged, err := repo.Stage(context.Background(), gitcommit.StageRequest{Mode: gitcommit.StageAll, StatusToken: state.StatusToken}, state.Fingerprint)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	runner := &fakeRunner{output: "Change base behavior\n\nExplain it."}
 	message, _, err := New().DraftMessage(context.Background(), Request{CheckoutDir: dir, ExpectedFingerprint: staged.Fingerprint, Runner: runner})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if message != runner.output || runner.request.Kind != runpkg.ChildRunCommitDraft || runner.request.OutputTool.Param != "message" || !runner.request.SkipOnComplete {
 		t.Fatalf("message=%q request=%+v", message, runner.request)
 	}

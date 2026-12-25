@@ -63,12 +63,6 @@ type SetupOptions struct {
 	ProjectDir string
 }
 
-// NewSetup initializes the skills system from config.
-// Returns nil if skills are disabled or no skills are available.
-func NewSetup(cfg *config.SkillsConfig) (*Setup, error) {
-	return NewSetupWithOptions(cfg, SetupOptions{})
-}
-
 // NewSetupWithOptions initializes the skills system from config.
 // Returns nil if skills are disabled or no skills are available.
 func NewSetupWithOptions(cfg *config.SkillsConfig, opts SetupOptions) (*Setup, error) {

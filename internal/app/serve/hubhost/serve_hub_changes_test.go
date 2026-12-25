@@ -7,12 +7,13 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func getHubChanges(t *testing.T, h http.Handler, query string) (int, uint64) {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/changes"+query, nil))
+	rec := webtest.Serve(h.ServeHTTP, httptest.NewRequest(http.MethodGet, "/api/changes"+query, nil))
 	var body struct {
 		Version uint64 `json:"version"`
 	}

@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"path/filepath"
-	"strings"
 )
 
 // GitRepoInfo contains information about a git repository.
@@ -44,22 +43,6 @@ func GetGitRepoID(root string) string {
 	h.Write([]byte(absRoot))
 	// Use first 16 bytes (32 hex chars) for reasonable uniqueness without excessive length
 	return hex.EncodeToString(h.Sum(nil)[:16])
-}
-
-// IsPathInRepo checks if the given path is under the specified repository root.
-func IsPathInRepo(path, repoRoot string) bool {
-	absPath, err := filepath.Abs(path)
-	if err != nil {
-		return false
-	}
-
-	absRoot, err := filepath.Abs(repoRoot)
-	if err != nil {
-		return false
-	}
-
-	// Check if path starts with repo root
-	return strings.HasPrefix(absPath, absRoot+string(filepath.Separator)) || absPath == absRoot
 }
 
 // GetRelativePath returns the path relative to the repo root, or the original path if not in repo.

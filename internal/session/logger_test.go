@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type responseRunStartErrorStore struct {
@@ -66,9 +68,7 @@ func TestLoggingStoreIgnoresContextCancellation(t *testing.T) {
 func TestLoggingStoreTimedRenewalLogsUnexpectedErrorOnce(t *testing.T) {
 	store, ctx, sid := newAttentionTestStore(t)
 	lease, err := store.AdmitResponseRun(ctx, ResponseRunAdmission{Timed: true, SessionID: sid, ResponseID: "response", OwnerInstanceID: "owner"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var warnings []string
 	timing, ok := AsResponseRunTimingStore(NewLoggingStore(store, func(format string, args ...any) { warnings = append(warnings, fmt.Sprintf(format, args...)) }))
 	if !ok {
@@ -85,9 +85,7 @@ func TestLoggingStoreTimedRenewalLogsUnexpectedErrorOnce(t *testing.T) {
 	if err != nil || renewed.Active == nil || *renewed.Active != *sample {
 		t.Fatalf("timed renewal did not pass through: %+v %v", renewed.Active, err)
 	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Close())
 	for range 2 {
 		if _, err := timing.RenewTimedResponseRunLease(ctx, lease.ResponseID, "owner", lease.FencingToken, sample); err == nil {
 			t.Fatal("renewal on closed store succeeded")

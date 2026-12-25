@@ -7,6 +7,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/modelpolicy"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // TestCodeModeBindingCaptureConcurrentWithWiring exercises the documented
@@ -20,9 +21,7 @@ func TestCodeModeBindingCaptureConcurrentWithWiring(t *testing.T) {
 	cfg.Workspace = "none"
 	cfg.Enabled = []string{SpawnAgentToolName, QueueAgentToolName, WaitForJobsToolName, UpdatePlanToolName, ReadFileToolName}
 	manager, err := NewToolManager(&cfg, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	registry := manager.Registry
 	live := registry.GetSpawnAgentTool()
 	if live == nil {

@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func testEscalation() Escalation {
@@ -26,9 +28,7 @@ func testEscalation() Escalation {
 func readEscalationLines(t *testing.T, path string) []map[string]any {
 	t.Helper()
 	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	text := strings.TrimSuffix(string(raw), "\n")
 	if text == "" {
 		t.Fatal("escalation log is empty")
@@ -52,9 +52,7 @@ func TestFileEscalationLoggerAppendsJSONLines(t *testing.T) {
 	logger.warn = func(message string) { warnings = append(warnings, message) }
 
 	for i := 0; i < 3; i++ {
-		if err := logger.LogEscalation(testEscalation()); err != nil {
-			t.Fatalf("LogEscalation: %v", err)
-		}
+		must.NoErr(t, logger.LogEscalation(testEscalation()), "LogEscalation")
 	}
 	records := readEscalationLines(t, path)
 	if len(records) != 3 {
@@ -72,9 +70,7 @@ func TestFileEscalationLoggerAppendsJSONLines(t *testing.T) {
 		t.Fatalf("warnings = %v", warnings)
 	}
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if perm := info.Mode().Perm(); perm != 0o600 {
 		t.Fatalf("permissions = %o, want 600", perm)
 	}
@@ -90,17 +86,11 @@ func TestFileEscalationLoggerRefusesNonRegularFiles(t *testing.T) {
 	}{
 		{"symlink", func(t *testing.T, path string) {
 			target := path + ".target"
-			if err := os.WriteFile(target, nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(target, path); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(target, nil, 0o600))
+			must.NoErr(t, os.Symlink(target, path))
 		}},
 		{"directory", func(t *testing.T, path string) {
-			if err := os.MkdirAll(path, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(path, 0o700))
 		}},
 		{"empty path", func(*testing.T, string) {}},
 	} {
@@ -126,18 +116,14 @@ func TestFileEscalationLoggerRefusesNonRegularFiles(t *testing.T) {
 			}
 			if tc.name == "symlink" {
 				target, err := os.ReadFile(path + ".target")
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if len(target) != 0 {
 					t.Fatalf("wrote through a symlink: %q", target)
 				}
 			}
 			if tc.name == "directory" {
 				entries, err := os.ReadDir(path)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if len(entries) != 0 {
 					t.Fatalf("wrote inside a directory used as the log path: %v", entries)
 				}
@@ -178,7 +164,5 @@ func TestFileEscalationLoggerConcurrentAppendsStayIntact(t *testing.T) {
 
 func TestFileEscalationLoggerNilSafe(t *testing.T) {
 	var logger *FileEscalationLogger
-	if err := logger.LogEscalation(testEscalation()); err != nil {
-		t.Fatalf("nil logger: %v", err)
-	}
+	must.NoErr(t, logger.LogEscalation(testEscalation()), "nil logger")
 }

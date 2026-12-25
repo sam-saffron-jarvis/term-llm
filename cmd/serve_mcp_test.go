@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -32,9 +33,7 @@ func TestResolveServeMCPApprovalModeAcceptsNormalizedParentFlagAndDetectsCrossLe
 	serveFlags.Approval = "auto"
 	parentApproval.Changed = true
 	got, err := resolveServeMCPApprovalMode(serveMCPCmd, &config.Config{Serve: config.ServeConfig{MCP: config.ServeMCPConfig{ApprovalMode: "prompt"}}}, &serveMCPFlags)
-	if err != nil {
-		t.Fatalf("resolve parent-normalized approval: %v", err)
-	}
+	must.NoErr(t, err, "resolve parent-normalized approval")
 	if got.Mode != tools.ModeAuto || got.Source != approvalModeSourceCLI {
 		t.Fatalf("resolved = {%v %s}, want CLI auto", got.Mode, got.Source)
 	}
@@ -109,12 +108,8 @@ func TestServeMCPApprovalArbitrationContract(t *testing.T) {
 			}
 			serveFlags.Approval, serveFlags.Auto, serveFlags.Yolo = "", false, false
 			serveMCPFlags.Approval, serveMCPFlags.Auto, serveMCPFlags.Yolo = "", false, false
-			if err := serveCmd.ParseFlags(tc.parent); err != nil {
-				t.Fatal(err)
-			}
-			if err := serveMCPCmd.ParseFlags(tc.child); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, serveCmd.ParseFlags(tc.parent))
+			must.NoErr(t, serveMCPCmd.ParseFlags(tc.child))
 			cfg := &config.Config{Approval: config.ApprovalConfig{DefaultMode: tc.globalMode}}
 			cfg.Serve.ApprovalMode, cfg.Serve.MCP.ApprovalMode = tc.serveMode, tc.mcpMode
 			got, err := resolveServeMCPApprovalMode(serveMCPCmd, cfg, &serveMCPFlags)

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	githubcopilot "github.com/term-llm/term-llm/internal/copilot"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestWriteCopilotUsageTextShowsAICreditSummary(t *testing.T) {
@@ -30,9 +31,7 @@ func TestWriteCopilotUsageTextShowsAICreditSummary(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	if err := writeCopilotUsageText(&out, report); err != nil {
-		t.Fatalf("writeCopilotUsageText: %v", err)
-	}
+	must.NoErr(t, writeCopilotUsageText(&out, report), "writeCopilotUsageText")
 	got := out.String()
 	for _, want := range []string{
 		"GitHub Copilot Usage - AI Credits",

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNewOutputValidatorRejectsSchemasItCannotEnforce(t *testing.T) {
@@ -46,9 +48,7 @@ func TestOutputValidatorNamesViolationWithoutSubmittedValues(t *testing.T) {
 			},
 		}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, tc := range []struct{ args, want string }{
 		{`{}`, `at the root (required: missing properties: ["result"])`},
 		{`{"result":{}}`, `at /properties/result (required: missing properties: ["labels"])`},

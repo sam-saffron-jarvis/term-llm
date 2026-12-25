@@ -14,6 +14,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	memorydb "github.com/term-llm/term-llm/internal/memory"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestFableCorrectedWriteCanCompleteBatch(t *testing.T) {
@@ -21,21 +22,13 @@ func TestFableCorrectedWriteCanCompleteBatch(t *testing.T) {
 	opts, writer := nativeMineFixture(t, provider)
 	ctx := context.Background()
 	sess := &session.Session{ID: "corrected", Agent: "assistant", Status: session.StatusComplete}
-	if err := writer.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, writer.Create(ctx, sess))
 	for _, msg := range []core.Message{core.UserText("A durable fact"), core.AssistantText("Confirmed")} {
-		if err := writer.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, writer.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)))
 	}
-	if err := Mine(opts); err != nil {
-		t.Fatalf("corrected retry still failed: %v", err)
-	}
+	must.NoErr(t, Mine(opts), "corrected retry still failed")
 	store, err := opts.OpenStore()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	state, _ := store.GetState(ctx, sess.ID)
 	if state == nil || state.LastMinedOffset != 2 {
@@ -54,9 +47,7 @@ func TestFableOrdinaryToolValidationIsNotSecretRejection(t *testing.T) {
 
 func TestFableCustomMatchPreservesOtherRecentFacts(t *testing.T) {
 	p, err := newMemoryProtection(config.MemoryConfig{Secrets: config.MemorySecretsConfig{Patterns: []string{`private-local-[0-9]+`}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	prior := "# Projects\n\nUnrelated retained fact.\n\n# Credentials\n\nprivate-local-123456\n\n# Preferences\n\nAnother retained fact."
 	var input recentInput
 	(&recentEditor{Protection: p}).open(recentFile{Content: prior, Exists: true}, recentState{}, &input, time.Now())
@@ -70,13 +61,9 @@ func TestFableImageInputIsRedactedAndConsumed(t *testing.T) {
 	opts, _ := nativeMineFixture(t, mockprovider.NewMockProvider("fable-regression"))
 	ctx := context.Background()
 	store, err := memorydb.NewStore(memorydb.Config{Path: filepath.Join(t.TempDir(), "memory.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
-	if err := store.RecordImage(ctx, &memorydb.ImageRecord{Agent: "assistant", Prompt: "A landscape " + nativeSyntheticSecret, OutputPath: "/synthetic/image.png", Provider: "fixture"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.RecordImage(ctx, &memorydb.ImageRecord{Agent: "assistant", Prompt: "A landscape " + nativeSyntheticSecret, OutputPath: "/synthetic/image.png", Provider: "fixture"}))
 	count, err := opts.Env.mineGeneratedImages(ctx, store)
 	if err != nil || count != 1 {
 		t.Fatalf("image detector permanently blocks progress: %v", err)
@@ -99,23 +86,15 @@ func TestFableUnresolvedSessionDoesNotBlockOtherSessionsOrImages(t *testing.T) {
 	// Session number descending means bad (created second) is visited first.
 	for _, id := range []string{"good-session", "bad-session"} {
 		sess := &session.Session{ID: id, Agent: "assistant", Status: session.StatusComplete}
-		if err := writer.Create(ctx, sess); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, writer.Create(ctx, sess))
 		for _, msg := range []core.Message{core.UserText("Durable evidence"), core.AssistantText("Confirmed")} {
-			if err := writer.AddMessage(ctx, id, session.NewMessage(id, msg, -1)); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, writer.AddMessage(ctx, id, session.NewMessage(id, msg, -1)))
 		}
 	}
 	store, err := opts.OpenStore()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
-	if err := store.RecordImage(ctx, &memorydb.ImageRecord{Agent: "assistant", Prompt: "An unrelated safe image", OutputPath: "/synthetic/image.png", Provider: "fixture"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.RecordImage(ctx, &memorydb.ImageRecord{Agent: "assistant", Prompt: "An unrelated safe image", OutputPath: "/synthetic/image.png", Provider: "fixture"}))
 	if err := Mine(opts); err == nil {
 		t.Fatal("unresolved rejection was silently reported as complete")
 	}
@@ -130,9 +109,7 @@ func TestFableUnresolvedSessionDoesNotBlockOtherSessionsOrImages(t *testing.T) {
 func TestFableRejectedCountAndSamePathCorrection(t *testing.T) {
 	ctx := context.Background()
 	store, err := memorydb.NewStore(memorydb.Config{Path: filepath.Join(t.TempDir(), "memory.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	c := newMemoryExtractionCollector()
 	tool := &memoryCreateFragmentTool{store: store, agent: "assistant", collector: c, protection: defaultProtection}
@@ -141,15 +118,11 @@ func TestFableRejectedCountAndSamePathCorrection(t *testing.T) {
 		t.Fatal("secret accepted")
 	}
 	// A different accepted path must NOT resolve rejected evidence.
-	if _, err := tool.Execute(ctx, json.RawMessage(`{"path":"fragments/other.md","content":"Safe other fact"}`)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(ctx, json.RawMessage(`{"path":"fragments/other.md","content":"Safe other fact"}`))))
 	if c.pendingError() == nil {
 		t.Fatal("unrelated write cleared rejection")
 	}
-	if _, err := tool.Execute(ctx, json.RawMessage(`{"path":"fragments/retry.md","content":"Corrected safe fact"}`)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(ctx, json.RawMessage(`{"path":"fragments/retry.md","content":"Corrected safe fact"}`))))
 	result := c.result("done")
 	if c.pendingError() != nil || result.Rejected != 1 || result.Created != 2 {
 		t.Fatal("corrected retry or rejection stats incorrect")
@@ -159,17 +132,11 @@ func TestFableRejectedCountAndSamePathCorrection(t *testing.T) {
 func TestFableOwnerCanAcceptNoisyFactsAndOptOut(t *testing.T) {
 	for _, disable := range [][]string{{"named-credential"}, {"all"}} {
 		p, err := newMemoryProtection(config.MemoryConfig{Secrets: config.MemorySecretsConfig{Disable: disable}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := p.check("Password: kept in the team vault"); err != nil {
-			t.Fatal("owner could not allow location memory")
-		}
+		must.NoErr(t, err)
+		must.NoErr(t, p.check("Password: kept in the team vault"), "owner could not allow location memory")
 	}
 	p, err := newMemoryProtection(config.MemoryConfig{Secrets: config.MemorySecretsConfig{Disable: []string{"cli-user"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if p.check("docker run --user service:group image") != nil || p.check(nativeSyntheticSecret) == nil {
 		t.Fatal("disabling one detector altered others")
 	}
@@ -191,9 +158,7 @@ func TestFablePolicyHasNoArbitraryRuleCaps(t *testing.T) {
 	for i := range patterns {
 		patterns[i] = strings.Repeat("x", 2048)
 	}
-	if _, err := newMemoryProtection(config.MemoryConfig{Secrets: config.MemorySecretsConfig{Patterns: patterns}}); err != nil {
-		t.Fatal("trusted owner rules hit obsolete arbitrary caps")
-	}
+	must.NoErr(t, must.ErrOf(newMemoryProtection(config.MemoryConfig{Secrets: config.MemorySecretsConfig{Patterns: patterns}})), "trusted owner rules hit obsolete arbitrary caps")
 	if _, err := newMemoryProtection(config.MemoryConfig{ExcludePaths: []string{"["}}); err == nil {
 		t.Fatal("invalid glob accepted")
 	}
@@ -202,22 +167,16 @@ func TestFablePolicyHasNoArbitraryRuleCaps(t *testing.T) {
 func TestFableCorrectedRetryMayMatchExistingSafeContent(t *testing.T) {
 	ctx := context.Background()
 	store, err := memorydb.NewStore(memorydb.Config{Path: filepath.Join(t.TempDir(), "memory.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
-	if err := store.CreateFragment(ctx, &memorydb.Fragment{Agent: "assistant", Path: "fragments/existing.md", Content: "Existing safe fact"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateFragment(ctx, &memorydb.Fragment{Agent: "assistant", Path: "fragments/existing.md", Content: "Existing safe fact"}))
 	c := newMemoryExtractionCollector()
 	tool := &memoryUpdateFragmentTool{store: store, agent: "assistant", collector: c, protection: defaultProtection}
 	args, _ := json.Marshal(map[string]string{"path": "fragments/existing.md", "content": nativeSyntheticSecret})
 	if _, err := tool.Execute(ctx, args); err == nil {
 		t.Fatal("secret accepted")
 	}
-	if _, err := tool.Execute(ctx, json.RawMessage(`{"path":"fragments/existing.md","content":"Existing safe fact"}`)); err != nil {
-		t.Fatalf("genuine idempotent correction failed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(ctx, json.RawMessage(`{"path":"fragments/existing.md","content":"Existing safe fact"}`))), "genuine idempotent correction failed")
 	result := c.result("done")
 	if c.pendingError() != nil || result.Updated != 0 || result.Skipped != 1 || result.Rejected != 1 || len(result.AffectedPaths) != 1 {
 		t.Fatal("unchanged accepted correction misrepresented or unresolved")

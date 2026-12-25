@@ -57,9 +57,9 @@ func TestFindSafeBoundary(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := FindSafeBoundary(tt.text)
+			got := FindSafeBoundaryIncremental(tt.text, 0)
 			if got != tt.want {
-				t.Errorf("FindSafeBoundary() = %d, want %d", got, tt.want)
+				t.Errorf("FindSafeBoundaryIncremental() = %d, want %d", got, tt.want)
 				if got >= 0 && got <= len(tt.text) {
 					t.Errorf("  prefix: %q", tt.text[:got])
 				}
@@ -86,8 +86,8 @@ func TestIsInCodeBlock(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			if got := isInCodeBlock(tc.text, tc.pos); got != tc.want {
-				t.Errorf("isInCodeBlock(%q, %d) = %v, want %v", tc.text, tc.pos, got, tc.want)
+			if got := isInCodeBlockFast(tc.text, tc.pos); got != tc.want {
+				t.Errorf("isInCodeBlockFast(%q, %d) = %v, want %v", tc.text, tc.pos, got, tc.want)
 			}
 		})
 	}
@@ -216,9 +216,9 @@ func TestCountCodeFences(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := countCodeFences(tt.text)
+			got := countCodeFencesFast(tt.text)
 			if got != tt.want {
-				t.Errorf("countCodeFences(%q) = %d, want %d", tt.text, got, tt.want)
+				t.Errorf("countCodeFencesFast(%q) = %d, want %d", tt.text, got, tt.want)
 			}
 		})
 	}

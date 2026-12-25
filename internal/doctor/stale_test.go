@@ -6,14 +6,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestStaleCheckOrphanedJournal(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "foo.db-wal")
-	if err := os.WriteFile(path, []byte("orphaned"), 0o600); err != nil {
-		t.Fatalf("write orphaned journal: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("orphaned"), 0o600), "write orphaned journal")
 
 	check := StaleCheck{DataDir: dir}
 	findings := check.Run(context.Background())
@@ -24,9 +24,7 @@ func TestStaleCheckOrphanedJournal(t *testing.T) {
 	if finding.Fix == nil {
 		t.Fatal("orphaned journal finding has no fix")
 	}
-	if err := finding.Fix(context.Background()); err != nil {
-		t.Fatalf("remove orphaned journal: %v", err)
-	}
+	must.NoErr(t, finding.Fix(context.Background()), "remove orphaned journal")
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("journal still exists after fix; stat error = %v", err)
 	}
@@ -38,9 +36,7 @@ func TestStaleCheckLargeWAL(t *testing.T) {
 	dbPath := filepath.Join(dir, "bar.db")
 	staleTempDB(t, ctx, dbPath, `CREATE TABLE t(x)`)
 	walPath := dbPath + "-wal"
-	if err := os.WriteFile(walPath, make([]byte, 2048), 0o600); err != nil {
-		t.Fatalf("write large WAL: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(walPath, make([]byte, 2048), 0o600), "write large WAL")
 
 	check := StaleCheck{DataDir: dir, WALWarnBytes: 1024}
 	finding := staleFindingContaining(t, check.Run(ctx), "bar.db write-ahead log")
@@ -55,12 +51,8 @@ func TestStaleCheckLargeWAL(t *testing.T) {
 func TestStaleCheckLeftoverInstallLock(t *testing.T) {
 	configDir := t.TempDir()
 	path := filepath.Join(configDir, "services", "web", "install.lock")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatalf("create service directory: %v", err)
-	}
-	if err := os.WriteFile(path, nil, 0o600); err != nil {
-		t.Fatalf("write install lock: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o700), "create service directory")
+	must.NoErr(t, os.WriteFile(path, nil, 0o600), "write install lock")
 
 	check := StaleCheck{ConfigDir: configDir}
 	finding := staleFindingContaining(t, check.Run(context.Background()), "leftover install lock")
@@ -70,9 +62,7 @@ func TestStaleCheckLeftoverInstallLock(t *testing.T) {
 	if finding.Fix == nil {
 		t.Fatal("leftover lock finding has no fix")
 	}
-	if err := finding.Fix(context.Background()); err != nil {
-		t.Fatalf("remove install lock: %v", err)
-	}
+	must.NoErr(t, finding.Fix(context.Background()), "remove install lock")
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("install lock still exists after fix; stat error = %v", err)
 	}
@@ -104,9 +94,7 @@ func TestStaleCheckOrphanRows(t *testing.T) {
 	if finding.Fix == nil {
 		t.Fatal("orphan-row finding has no fix")
 	}
-	if err := finding.Fix(ctx); err != nil {
-		t.Fatalf("delete orphan rows: %v", err)
-	}
+	must.NoErr(t, finding.Fix(ctx), "delete orphan rows")
 
 	for _, finding := range check.Run(ctx) {
 		if strings.Contains(finding.Title, "children without a parent") {
@@ -118,18 +106,14 @@ func TestStaleCheckOrphanRows(t *testing.T) {
 func staleTempDB(t *testing.T, ctx context.Context, path string, statements ...string) {
 	t.Helper()
 	db, err := openReadWrite(ctx, path)
-	if err != nil {
-		t.Fatalf("open temporary database: %v", err)
-	}
+	must.NoErr(t, err, "open temporary database")
 	for _, statement := range statements {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
 			db.Close()
 			t.Fatalf("execute %q: %v", statement, err)
 		}
 	}
-	if err := db.Close(); err != nil {
-		t.Fatalf("close temporary database: %v", err)
-	}
+	must.NoErr(t, db.Close(), "close temporary database")
 }
 
 func staleFindingContaining(t *testing.T, findings []Finding, text string) Finding {

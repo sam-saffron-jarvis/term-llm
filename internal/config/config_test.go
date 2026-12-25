@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLiveControlPlaneSelectorCompatibility(t *testing.T) {
@@ -32,15 +34,9 @@ func TestLiveControlPlaneSelectorCompatibility(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			if tc.yaml != "" {
 				dir, err := GetConfigDir()
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.MkdirAll(dir, 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(tc.yaml), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
+				must.NoErr(t, os.MkdirAll(dir, 0o755))
+				must.NoErr(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(tc.yaml), 0o600))
 			}
 			cfg, err := Load()
 			if tc.wantErr != "" {
@@ -49,9 +45,7 @@ func TestLiveControlPlaneSelectorCompatibility(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if cfg.Live.ControlPlane != tc.want {
 				t.Fatalf("control_plane = %q, want %q", cfg.Live.ControlPlane, tc.want)
 			}
@@ -62,9 +56,7 @@ func TestLiveControlPlaneSelectorCompatibility(t *testing.T) {
 func TestLiveClassifyDefaultsAndValidation(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !cfg.Live.Classify.LogDecisions || !cfg.Live.Classify.LogState {
 		t.Fatalf("live classify defaults = %+v", cfg.Live.Classify)
 	}
@@ -85,28 +77,18 @@ func TestFileTrackingDefaultsEnabledAndLoadsExplicitDisable(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !cfg.FileTracking.Enabled {
 		t.Fatal("file_tracking.enabled did not default to true")
 	}
 
 	configDir, err := GetConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte("file_tracking:\n  enabled: false\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(configDir, 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte("file_tracking:\n  enabled: false\n"), 0o600))
 
 	cfg, err = Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cfg.FileTracking.Enabled {
 		t.Fatal("explicit file_tracking.enabled=false was ignored")
 	}
@@ -115,26 +97,16 @@ func TestFileTrackingDefaultsEnabledAndLoadsExplicitDisable(t *testing.T) {
 func TestServeProjectsConfigDefaultsEnabledAndLoadsExplicitDisable(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !cfg.Serve.Projects.Enabled {
 		t.Fatal("serve.projects.enabled did not default to true")
 	}
 	configDir, err := GetConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte("serve:\n  projects:\n    enabled: false\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(configDir, 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte("serve:\n  projects:\n    enabled: false\n"), 0o600))
 	cfg, err = Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cfg.Serve.Projects.Enabled {
 		t.Fatal("explicit serve.projects.enabled=false was ignored")
 	}
@@ -143,33 +115,21 @@ func TestServeProjectsConfigDefaultsEnabledAndLoadsExplicitDisable(t *testing.T)
 func TestServeAutoTitleDefaultsEnabledAndPreservesExplicitDisable(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !cfg.Serve.AutoTitle {
 		t.Fatal("serve.auto_title did not default to true")
 	}
 	configDir, err := GetConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte("serve:\n  auto_title: false\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(configDir, 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte("serve:\n  auto_title: false\n"), 0o600))
 	cfg, err = Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cfg.Serve.AutoTitle {
 		t.Fatal("explicit serve.auto_title=false was ignored")
 	}
 	encoded, err := yaml.Marshal(ServeConfig{AutoTitle: false})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(encoded), "auto_title: false") {
 		t.Fatalf("explicit false omitted from YAML: %s", encoded)
 	}
@@ -183,35 +143,23 @@ func TestWriteFileAtomicallyFollowsFinalPathSymlink(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target.yaml")
 	link := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(target, []byte("old\n"), 0o600); err != nil {
-		t.Fatalf("seed target: %v", err)
-	}
-	if err := os.Symlink("target.yaml", link); err != nil {
-		t.Fatalf("create symlink: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(target, []byte("old\n"), 0o600), "seed target")
+	must.NoErr(t, os.Symlink("target.yaml", link), "create symlink")
 
-	if err := WriteFileAtomically(link, []byte("new\n"), 0o644); err != nil {
-		t.Fatalf("atomic write via symlink: %v", err)
-	}
+	must.NoErr(t, WriteFileAtomically(link, []byte("new\n"), 0o644), "atomic write via symlink")
 
 	linkInfo, err := os.Lstat(link)
-	if err != nil {
-		t.Fatalf("lstat link: %v", err)
-	}
+	must.NoErr(t, err, "lstat link")
 	if linkInfo.Mode()&os.ModeSymlink == 0 {
 		t.Fatalf("expected config path to remain a symlink, got mode %s", linkInfo.Mode())
 	}
 	data, err := os.ReadFile(target)
-	if err != nil {
-		t.Fatalf("read target: %v", err)
-	}
+	must.NoErr(t, err, "read target")
 	if string(data) != "new\n" {
 		t.Fatalf("target content = %q, want new", string(data))
 	}
 	targetInfo, err := os.Stat(target)
-	if err != nil {
-		t.Fatalf("stat target: %v", err)
-	}
+	must.NoErr(t, err, "stat target")
 	if got := targetInfo.Mode().Perm(); got != 0o600 {
 		t.Fatalf("expected target mode 0600 to be preserved, got %o", got)
 	}
@@ -258,19 +206,13 @@ func TestLoad_GuardianClassifyAllShell(t *testing.T) {
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir config dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755), "mkdir config dir")
 	configYAML := `guardian:
   classify_all_shell: true
 `
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600), "write config")
 	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
+	must.NoErr(t, err, "Load")
 	if !cfg.Guardian.ClassifyAllShell {
 		t.Fatal("guardian.classify_all_shell = false, want true")
 	}
@@ -281,9 +223,7 @@ func TestLoad_ProviderUseWebSocket(t *testing.T) {
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir config dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755), "mkdir config dir")
 
 	configYAML := `default_provider: openai
 providers:
@@ -293,14 +233,10 @@ providers:
   chatgpt:
     model: gpt-5.5-medium
 `
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600), "write config")
 
 	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
+	must.NoErr(t, err, "Load")
 	if !cfg.Providers["openai"].UseWebSocket {
 		t.Fatal("openai use_websocket = false, want true")
 	}
@@ -314,9 +250,7 @@ func TestLoad_MarksProvidersPresentOnlyFromDefaults(t *testing.T) {
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir config dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755), "mkdir config dir")
 	configYAML := `default_provider: chatgpt
 providers:
   openai:
@@ -327,14 +261,10 @@ providers:
     type: openai_compatible
     url: http://localhost:1234/v1
 `
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600), "write config")
 
 	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
+	must.NoErr(t, err, "Load")
 	for name, wantDefaultsOnly := range map[string]bool{"openai": false, "work-llm": false, "anthropic": true, "gemini": true} {
 		pc, ok := cfg.Providers[name]
 		if !ok {
@@ -357,9 +287,7 @@ func TestLoad_ProviderUseWebSocketExplicitFalseOverridesDefault(t *testing.T) {
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir config dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755), "mkdir config dir")
 
 	configYAML := `default_provider: openai
 providers:
@@ -370,14 +298,10 @@ providers:
     model: gpt-5.5-medium
     use_websocket: false
 `
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600), "write config")
 
 	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
+	must.NoErr(t, err, "Load")
 	if cfg.Providers["openai"].UseWebSocket {
 		t.Fatal("openai use_websocket = true, want explicit false")
 	}
@@ -396,9 +320,7 @@ func TestLoad_OnlyResolvesDefaultProviderCredentials(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "sk-anthropic-test")
 
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir config dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755), "mkdir config dir")
 
 	configYAML := `default_provider: openai
 providers:
@@ -407,23 +329,17 @@ providers:
   anthropic:
     model: claude-sonnet-4-6
 `
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600), "write config")
 
 	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
+	must.NoErr(t, err, "Load")
 	if got := cfg.Providers["openai"].ResolvedAPIKey; got != "sk-openai-test" {
 		t.Fatalf("openai ResolvedAPIKey = %q, want %q", got, "sk-openai-test")
 	}
 	if got := cfg.Providers["anthropic"].ResolvedAPIKey; got != "" {
 		t.Fatalf("anthropic ResolvedAPIKey = %q before resolution, want empty", got)
 	}
-	if err := cfg.ResolveProviderCredentials("anthropic"); err != nil {
-		t.Fatalf("ResolveProviderCredentials(anthropic): %v", err)
-	}
+	must.NoErr(t, cfg.ResolveProviderCredentials("anthropic"), "ResolveProviderCredentials(anthropic)")
 	if got := cfg.Providers["anthropic"].ResolvedAPIKey; got != "sk-anthropic-test" {
 		t.Fatalf("anthropic ResolvedAPIKey = %q, want %q", got, "sk-anthropic-test")
 	}
@@ -435,9 +351,7 @@ func TestLoad_PreservesProviderEnvKeyCase(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir config dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755), "mkdir config dir")
 
 	configYAML := `default_provider: claude-bin
 providers:
@@ -447,14 +361,10 @@ providers:
       IS_SANDBOX: "1"
       MY_AUTH_TOKEN: file:///tmp/oauth.json#access_token
 `
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600), "write config")
 
 	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
+	must.NoErr(t, err, "Load")
 
 	providerCfg, ok := cfg.Providers["claude-bin"]
 	if !ok {
@@ -482,9 +392,7 @@ func TestSetServeTelegramConfig_PreservesProviderEnvKeyCase(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir config dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755), "mkdir config dir")
 
 	configPath := filepath.Join(configDir, "config.yaml")
 	configYAML := `default_provider: claude-bin
@@ -495,18 +403,12 @@ providers:
       CLAUDE_CODE_OAUTH_TOKEN: sk-ant-oat01-original
       IS_SANDBOX: "1"
 `
-	if err := os.WriteFile(configPath, []byte(configYAML), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(configPath, []byte(configYAML), 0o600), "write config")
 
-	if err := SetServeTelegramConfig(TelegramServeConfig{Token: "telegram-token"}); err != nil {
-		t.Fatalf("SetServeTelegramConfig: %v", err)
-	}
+	must.NoErr(t, SetServeTelegramConfig(TelegramServeConfig{Token: "telegram-token"}), "SetServeTelegramConfig")
 
 	written, err := os.ReadFile(configPath)
-	if err != nil {
-		t.Fatalf("read config: %v", err)
-	}
+	must.NoErr(t, err, "read config")
 	got := string(written)
 	for _, want := range []string{"CLAUDE_CODE_OAUTH_TOKEN: sk-ant-oat01-original", "IS_SANDBOX:", "telegram-token"} {
 		if !strings.Contains(got, want) {
@@ -521,9 +423,7 @@ providers:
 
 	// Verify the round-trip Load also returns the uppercase keys.
 	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load after save: %v", err)
-	}
+	must.NoErr(t, err, "Load after save")
 	if got := cfg.Providers["claude-bin"].Env["CLAUDE_CODE_OAUTH_TOKEN"]; got != "sk-ant-oat01-original" {
 		t.Fatalf("loaded CLAUDE_CODE_OAUTH_TOKEN = %q", got)
 	}
@@ -535,26 +435,18 @@ providers:
 func TestWriteFileAtomically_ReplacesExistingFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(path, []byte("old\n"), 0o644); err != nil {
-		t.Fatalf("write old config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("old\n"), 0o644), "write old config")
 
-	if err := writeFileAtomically(path, []byte("new\n"), 0o600); err != nil {
-		t.Fatalf("writeFileAtomically: %v", err)
-	}
+	must.NoErr(t, writeFileAtomically(path, []byte("new\n"), 0o600), "writeFileAtomically")
 
 	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read config: %v", err)
-	}
+	must.NoErr(t, err, "read config")
 	if string(got) != "new\n" {
 		t.Fatalf("config = %q, want %q", got, "new\n")
 	}
 
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatalf("stat config: %v", err)
-	}
+	must.NoErr(t, err, "stat config")
 	// Windows has no POSIX mode bits; os.Chmod only toggles read-only there.
 	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("config mode = %o, want %o", info.Mode().Perm(), 0o600)
@@ -568,17 +460,11 @@ func TestWriteFileAtomically_CreateTempFailureLeavesExistingFileUntouched(t *tes
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(path, []byte("original\n"), 0o600); err != nil {
-		t.Fatalf("write original config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("original\n"), 0o600), "write original config")
 
-	if err := os.Chmod(dir, 0o555); err != nil {
-		t.Fatalf("chmod dir read-only: %v", err)
-	}
+	must.NoErr(t, os.Chmod(dir, 0o555), "chmod dir read-only")
 	defer func() {
-		if err := os.Chmod(dir, 0o755); err != nil {
-			t.Fatalf("restore dir permissions: %v", err)
-		}
+		must.NoErr(t, os.Chmod(dir, 0o755), "restore dir permissions")
 	}()
 
 	err := writeFileAtomically(path, []byte("updated\n"), 0o600)
@@ -590,9 +476,7 @@ func TestWriteFileAtomically_CreateTempFailureLeavesExistingFileUntouched(t *tes
 	}
 
 	got, readErr := os.ReadFile(path)
-	if readErr != nil {
-		t.Fatalf("read original config: %v", readErr)
-	}
+	must.NoErr(t, readErr, "read original config")
 	if string(got) != "original\n" {
 		t.Fatalf("config changed on failure: got %q want %q", got, "original\n")
 	}
@@ -605,9 +489,7 @@ func TestResolveProviderCredentials_ExpandsEnvMap(t *testing.T) {
 			"IS_SANDBOX": "$CLAUDE_TEST_FLAG",
 		},
 	}
-	if err := resolveProviderCredentials("claude-bin", cfg); err != nil {
-		t.Fatalf("resolveProviderCredentials: %v", err)
-	}
+	must.NoErr(t, resolveProviderCredentials("claude-bin", cfg), "resolveProviderCredentials")
 	if got := cfg.Env["IS_SANDBOX"]; got != "1" {
 		t.Fatalf("env expansion = %q, want %q", got, "1")
 	}
@@ -616,23 +498,17 @@ func TestResolveProviderCredentials_ExpandsEnvMap(t *testing.T) {
 func TestResolveProviderCredentials_ResolvesLazyEnvMapForInference(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "oauth.json")
-	if err := os.WriteFile(path, []byte(`{"access_token":"secret-token"}`), 0o600); err != nil {
-		t.Fatalf("write file: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(`{"access_token":"secret-token"}`), 0o600), "write file")
 	cfg := &ProviderConfig{
 		Env: map[string]string{
 			"MY_AUTH_TOKEN": "file://" + path + "#access_token",
 		},
 	}
-	if err := resolveProviderCredentials("claude-bin", cfg); err != nil {
-		t.Fatalf("resolveProviderCredentials: %v", err)
-	}
+	must.NoErr(t, resolveProviderCredentials("claude-bin", cfg), "resolveProviderCredentials")
 	if !cfg.needsLazyResolution {
 		t.Fatal("expected lazy resolution to be enabled for file:// env value")
 	}
-	if err := cfg.ResolveForInference(); err != nil {
-		t.Fatalf("ResolveForInference: %v", err)
-	}
+	must.NoErr(t, cfg.ResolveForInference(), "ResolveForInference")
 	if got := cfg.Env["MY_AUTH_TOKEN"]; got != "secret-token" {
 		t.Fatalf("resolved env value = %q, want %q", got, "secret-token")
 	}
@@ -736,9 +612,7 @@ func TestDescribeCredentialSource_ZenNoKey(t *testing.T) {
 func TestResolveProviderCredentialsOpenCodeGoTrimsKey(t *testing.T) {
 	t.Setenv("OPENCODE_API_KEY", "  go-env-key\n")
 	cfg := &ProviderConfig{Type: ProviderTypeOpenCodeGo}
-	if err := resolveProviderCredentials("opencode-go", cfg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, resolveProviderCredentials("opencode-go", cfg))
 	if cfg.ResolvedAPIKey != "go-env-key" {
 		t.Fatalf("ResolvedAPIKey = %q, want trimmed key", cfg.ResolvedAPIKey)
 	}
@@ -1087,9 +961,7 @@ func TestToolDiscoveryDefaultsAndValidation(t *testing.T) {
 	if err := (&Config{ToolDiscovery: ToolDiscoveryConfig{Mode: "auto", Threshold: -1}}).ValidateToolDiscovery(); err == nil || !strings.Contains(err.Error(), "non-negative") {
 		t.Fatalf("negative threshold error = %v", err)
 	}
-	if err := (&Config{ToolDiscovery: ToolDiscoveryConfig{Mode: "auto", MaxActiveTools: 0}}).ValidateToolDiscovery(); err != nil {
-		t.Fatalf("zero max_active_tools default sentinel rejected: %v", err)
-	}
+	must.NoErr(t, (&Config{ToolDiscovery: ToolDiscoveryConfig{Mode: "auto", MaxActiveTools: 0}}).ValidateToolDiscovery(), "zero max_active_tools default sentinel rejected")
 	if err := (&Config{ToolDiscovery: ToolDiscoveryConfig{Mode: "auto", MaxActiveTools: -1}}).ValidateToolDiscovery(); err == nil || !strings.Contains(err.Error(), "max_active_tools") {
 		t.Fatalf("negative max active tools error = %v", err)
 	}
@@ -1202,9 +1074,7 @@ func TestLoadReasoningExplicitFalseOverridesDefaults(t *testing.T) {
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir config dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755), "mkdir config dir")
 
 	configYAML := `default_provider: openai
 providers:
@@ -1214,14 +1084,10 @@ reasoning:
   extract_titles: false
   persist_summaries: false
 `
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600), "write config")
 
 	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
+	must.NoErr(t, err, "Load")
 	resolved := cfg.ResolveReasoning("chat")
 	if resolved.ExtractTitles {
 		t.Fatal("loaded extract_titles=false should override default true")
@@ -1368,22 +1234,16 @@ func TestLoadBlankChatGPTProviderUsesDefaultModel(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir config dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755), "mkdir config dir")
 
 	configYAML := `default_provider: chatgpt
 providers:
   chatgpt: {}
 `
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600), "write config")
 
 	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
+	must.NoErr(t, err, "Load")
 	if got := cfg.Providers["chatgpt"].Model; got != "gpt-6.1-sol-medium" {
 		t.Fatalf("providers.chatgpt.model = %q, want %q", got, "gpt-6.1-sol-medium")
 	}
@@ -1396,9 +1256,7 @@ func TestLoadProviderFileUploadConfig(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "test-key")
 
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir config dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755), "mkdir config dir")
 
 	configYAML := `default_provider: openai
 providers:
@@ -1411,14 +1269,10 @@ providers:
         - text/csv
       max_text_embed_bytes: 5678
 `
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600), "write config")
 
 	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
+	must.NoErr(t, err, "Load")
 	fu := cfg.Providers["openai"].FileUpload
 	if fu == nil {
 		t.Fatal("file_upload config was not loaded")
@@ -1443,9 +1297,7 @@ func TestLoadProviderModelObjectConfigs(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir config dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755), "mkdir config dir")
 
 	configYAML := `default_provider: custom
 providers:
@@ -1468,14 +1320,10 @@ providers:
         vision_via: gemini:gemini-2.5-pro
       - another-upstream-model
 `
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600), "write config")
 
 	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
+	must.NoErr(t, err, "Load")
 	pc := cfg.Providers["custom"]
 	if got := pc.Models; len(got) != 6 || got[0] != "friendly-name" || got[1] != "another-upstream-model" || got[2] != "friendly-name-none" || got[3] != "friendly-name-low" || got[4] != "friendly-name-high" || got[5] != "friendly-name-max" {
 		t.Fatalf("Models = %#v, want aliases/string entries plus configured effort variants", got)
@@ -1583,9 +1431,7 @@ func TestLoadRejectsUnsupportedDefaultReasoningEffort(t *testing.T) {
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir config dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755), "mkdir config dir")
 	configYAML := `default_provider: custom
 providers:
   custom:
@@ -1597,9 +1443,7 @@ providers:
         reasoning_efforts: [none, high]
         default_reasoning_effort: max
 `
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600), "write config")
 
 	_, err := Load()
 	if err == nil || !strings.Contains(err.Error(), `default_reasoning_effort "max" is not listed`) {
@@ -1642,18 +1486,12 @@ func TestSave_QuotesSpecialYAMLValues(t *testing.T) {
 		},
 	}
 
-	if err := Save(cfg); err != nil {
-		t.Fatalf("Save failed: %v", err)
-	}
+	must.NoErr(t, Save(cfg), "Save failed")
 
 	path, err := GetConfigPath()
-	if err != nil {
-		t.Fatalf("GetConfigPath failed: %v", err)
-	}
+	must.NoErr(t, err, "GetConfigPath failed")
 	content, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read saved config: %v", err)
-	}
+	must.NoErr(t, err, "read saved config")
 
 	var parsed map[string]any
 	if err := yaml.Unmarshal(content, &parsed); err != nil {
@@ -1735,9 +1573,7 @@ func TestApprovalModesAreOptionalAndValidated(t *testing.T) {
 	}
 
 	blank := &Config{}
-	if err := blank.ValidateApprovalModes(); err != nil {
-		t.Fatalf("blank config validation failed: %v", err)
-	}
+	must.NoErr(t, blank.ValidateApprovalModes(), "blank config validation failed")
 	if blank.Approval.DefaultMode != "" || blank.Chat.ApprovalMode != "" || blank.Ask.ApprovalMode != "" || blank.Edit.ApprovalMode != "" || blank.Exec.ApprovalMode != "" || blank.Loop.ApprovalMode != "" || blank.Serve.ApprovalMode != "" || blank.Serve.MCP.ApprovalMode != "" {
 		t.Fatalf("blank approval values were materialized: %#v", blank)
 	}
@@ -1746,9 +1582,7 @@ func TestApprovalModesAreOptionalAndValidated(t *testing.T) {
 		Approval: ApprovalConfig{DefaultMode: "prompt"},
 		Chat:     ChatConfig{ApprovalMode: "auto"},
 	}
-	if err := valid.ValidateApprovalModes(); err != nil {
-		t.Fatalf("valid config rejected: %v", err)
-	}
+	must.NoErr(t, valid.ValidateApprovalModes(), "valid config rejected")
 
 	invalid := &Config{Serve: ServeConfig{MCP: ServeMCPConfig{ApprovalMode: "yolo"}}}
 	if err := invalid.ValidateApprovalModes(); err == nil || !strings.Contains(err.Error(), `invalid serve.mcp.approval_mode "yolo": expected prompt or auto`) {
@@ -1760,9 +1594,7 @@ func TestLiveDefaultsAreOffAndChatGPTBacked(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cfg.Live.Enabled {
 		t.Fatal("live.enabled must default to false")
 	}
@@ -1796,17 +1628,11 @@ func TestLiveConfigOverridesAndValidation(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", configDir)
 
 	dir := filepath.Join(configDir, "term-llm")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o755))
 	contents := "live:\n  enabled: true\n  idle_timeout: 45s\n  instructions: be brief\n  chatgpt:\n    model: gpt-live-next\n    voice: maple\n"
-	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(contents), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(contents), 0o600))
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !cfg.Live.Enabled || cfg.Live.Instructions != "be brief" {
 		t.Fatalf("live config = %#v", cfg.Live)
 	}
@@ -1841,23 +1667,15 @@ func TestLiveConfigOverridesAndValidation(t *testing.T) {
 func TestLiveGeminiConfigDefaultsSensitiveKeyAndValidation(t *testing.T) {
 	configDir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configDir)
-	if err := os.MkdirAll(filepath.Join(configDir, "term-llm"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(configDir, "term-llm"), 0o755))
 	contents := "live:\n  enabled: true\n  provider: gemini\n  gemini:\n    api_key: gemini-test-key\n"
-	if err := os.WriteFile(filepath.Join(configDir, "term-llm", "config.yaml"), []byte(contents), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "term-llm", "config.yaml"), []byte(contents), 0o600))
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cfg.Live.Provider != LiveProviderGemini || cfg.Live.Gemini.APIKey != "gemini-test-key" || cfg.Live.Gemini.Model != DefaultLiveGeminiModel || cfg.Live.Gemini.Voice != DefaultLiveGeminiVoice || cfg.Live.Gemini.BaseURL != DefaultLiveGeminiBaseURL {
 		t.Fatalf("unexpected Gemini config: %#v", cfg.Live.Gemini)
 	}
-	if err := cfg.ValidateLive(); err != nil {
-		t.Fatalf("Gemini config rejected: %v", err)
-	}
+	must.NoErr(t, cfg.ValidateLive(), "Gemini config rejected")
 	foundSensitive := false
 	for _, spec := range ConfigKeySpecs() {
 		if spec.Path == "live.gemini.api_key" {
@@ -1873,17 +1691,11 @@ func TestLiveOpenAIConfig(t *testing.T) {
 	configDir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configDir)
 	dir := filepath.Join(configDir, "term-llm")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o755))
 	contents := "live:\n  enabled: true\n  provider: openai\n  openai:\n    api_key: sk-test\n  chatgpt:\n    voice: not-an-openai-voice\n"
-	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(contents), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(contents), 0o600))
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cfg.Live.Provider != LiveProviderOpenAI || cfg.Live.OpenAI.APIKey != "sk-test" || cfg.Live.OpenAI.Model != DefaultLiveOpenAIModel || cfg.Live.OpenAI.Voice != DefaultLiveOpenAIVoice || cfg.Live.OpenAI.BaseURL != DefaultLiveOpenAIBaseURL {
 		t.Fatalf("unexpected OpenAI config: %#v", cfg.Live)
 	}
@@ -1920,9 +1732,7 @@ func TestLiveOpenAITransportAndVoices(t *testing.T) {
 				t.Fatalf("quartz validation = %v, realtime=%v", err, tc.realtime)
 			}
 			cfg.Voice = " cedar "
-			if err := cfg.ValidateVoice(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, cfg.ValidateVoice())
 			if cfg.ResolvedVoice() != "cedar" {
 				t.Fatalf("resolved voice = %q", cfg.ResolvedVoice())
 			}
@@ -1953,33 +1763,21 @@ func TestLoad_ProviderHeaders(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	t.Setenv("TEST_ANTHROPIC_WORKSPACE", "wrkspc_test")
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir config dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755), "mkdir config dir")
 	secretPath := filepath.Join(configDir, "header.json")
-	if err := os.WriteFile(secretPath, []byte(`{"value":"lazy-secret"}`), 0o600); err != nil {
-		t.Fatalf("write secret: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(secretPath, []byte(`{"value":"lazy-secret"}`), 0o600), "write secret")
 	configYAML := `providers:
   anthropic:
     headers:
       Anthropic-Workspace-Id: ${TEST_ANTHROPIC_WORKSPACE}
       X-Gateway-Token: file://` + secretPath + `#value
 `
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600), "write config")
 	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
+	must.NoErr(t, err, "Load")
 	providerCfg := cfg.Providers["anthropic"]
-	if err := resolveProviderCredentials("anthropic", &providerCfg); err != nil {
-		t.Fatalf("resolveProviderCredentials: %v", err)
-	}
-	if err := providerCfg.ResolveForInference(); err != nil {
-		t.Fatalf("ResolveForInference: %v", err)
-	}
+	must.NoErr(t, resolveProviderCredentials("anthropic", &providerCfg), "resolveProviderCredentials")
+	must.NoErr(t, providerCfg.ResolveForInference(), "ResolveForInference")
 	// Header names are case-insensitive, so config key lowercasing is harmless.
 	got := map[string]string{}
 	for k, v := range providerCfg.Headers {
@@ -2030,38 +1828,26 @@ func TestValidateProviderCompatibility_HeadersOnlyForSupportedProviders(t *testi
 func writeTestConfig(t *testing.T, configHome, content string) string {
 	t.Helper()
 	dir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatalf("mkdir config dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o755), "mkdir config dir")
 	path := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(content), 0o600), "write config")
 	return path
 }
 
 func TestClaudeBinThinkingSummariesOptOutLoads(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	path, err := GetConfigPath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	content := `providers:
   claude-bin:
     thinking_summaries: false
   claude-work:
     type: claude-bin
 `
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(content), 0o600))
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := cfg.Providers["claude-bin"].ThinkingSummaries; got == nil || *got {
 		t.Fatalf("explicit opt-out = %v, want false", got)
 	}
@@ -2073,12 +1859,8 @@ func TestClaudeBinThinkingSummariesOptOutLoads(t *testing.T) {
 func TestResponsesProviderOptionsLoadAndSave(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	path, err := GetConfigPath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	content := `default_provider: muse_wonder
 providers:
   muse_wonder:
@@ -2093,9 +1875,7 @@ providers:
   omitted:
     type: openai
 `
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(content), 0o600))
 	check := func(cfg *Config) {
 		t.Helper()
 		if got := cfg.Providers["muse_wonder"].UsePreviousResponseID; got == nil || *got {
@@ -2118,16 +1898,10 @@ providers:
 		}
 	}
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	check(cfg)
-	if err := Save(cfg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Save(cfg))
 	cfg, err = Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	check(cfg)
 }

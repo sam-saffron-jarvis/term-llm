@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"errors"
 	"io"
-	"strings"
 )
 
 // DecoderOptions configures a Decoder.
@@ -110,18 +109,9 @@ func (d *Decoder) missingDoneError() error {
 	return &StreamIncompleteError{Transport: d.transport, Terminal: d.terminal}
 }
 
-// ReadLine reads one SSE line, trimming the line terminator. eof reports that
-// the input ended while reading it.
-func ReadLine(reader *bufio.Reader) (line string, eof bool, err error) {
-	lineBytes, eof, err := ReadLineBytes(reader)
-	if err != nil {
-		return "", false, err
-	}
-	return string(lineBytes), eof, nil
-}
-
-// ReadLineBytes is like ReadLine but returns bytes that may alias the reader's
-// buffer and are valid only until the next read.
+// ReadLineBytes reads one SSE line, trimming the line terminator. The returned
+// bytes may alias the reader's buffer and are valid only until the next read.
+// eof reports that the input ended while reading it.
 func ReadLineBytes(reader *bufio.Reader) (line []byte, eof bool, err error) {
 	var owned []byte
 	for {
@@ -164,60 +154,8 @@ var (
 	DoneData   = []byte("[DONE]")
 )
 
-// ReadEvent reads one complete SSE event (up to a blank line) and returns its
-// event type and newline-joined data.
-func ReadEvent(reader *bufio.Reader) (eventType, data string, eof bool, err error) {
-	var dataBuilder strings.Builder
-	dataLines := 0
-
-	appendData := func(value []byte) {
-		if dataLines == 0 {
-			data = string(value)
-			dataLines = 1
-			return
-		}
-		if dataLines == 1 {
-			dataBuilder.WriteString(data)
-			data = ""
-		}
-		dataBuilder.WriteByte('\n')
-		dataBuilder.Write(value)
-		dataLines++
-	}
-
-	for {
-		line, lineEOF, err := ReadLineBytes(reader)
-		if err != nil {
-			return "", "", false, err
-		}
-		if len(line) == 0 {
-			if dataLines > 1 {
-				data = dataBuilder.String()
-			}
-			return eventType, data, lineEOF, nil
-		}
-		if i := bytes.IndexByte(line, ':'); i >= 0 {
-			field, value := line[:i], line[i+1:]
-			if len(value) > 0 && value[0] == ' ' {
-				value = value[1:]
-			}
-			switch {
-			case bytes.Equal(field, EventField):
-				eventType = string(value)
-			case bytes.Equal(field, DataField):
-				appendData(value)
-			}
-		}
-		if lineEOF {
-			if dataLines > 1 {
-				data = dataBuilder.String()
-			}
-			return eventType, data, true, nil
-		}
-	}
-}
-
-// ReadEventBytes is like ReadEvent but returns data as a byte slice.
+// ReadEventBytes reads one complete SSE event (up to a blank line) and returns
+// its event type and newline-joined data bytes.
 func ReadEventBytes(reader *bufio.Reader) (eventType string, data []byte, eof bool, err error) {
 	for {
 		line, lineEOF, err := ReadLineBytes(reader)

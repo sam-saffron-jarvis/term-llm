@@ -42,22 +42,6 @@ func LoadModelHistory() ([]ModelHistoryEntry, error) {
 	return loadModelHistoryLocked(path)
 }
 
-// RecordModelUse adds or bumps a "provider:model" entry to the front of the
-// history list, deduplicating and capping at maxModelHistoryEntries.
-func RecordModelUse(providerModel string) error {
-	providerModel = strings.TrimSpace(providerModel)
-	if providerModel == "" {
-		return nil
-	}
-
-	path, err := modelHistoryPath()
-	if err != nil {
-		return err
-	}
-
-	return recordModelUseAtPath(path, providerModel)
-}
-
 func recordModelUseAtPath(path, providerModel string) error {
 	modelHistoryMu.Lock()
 	defer modelHistoryMu.Unlock()

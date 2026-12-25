@@ -14,6 +14,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/credentials"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const delegatedGrokTestRoot = "https://proxy.example.test/grok"
@@ -23,13 +24,11 @@ func TestDelegatedGrokProvider(t *testing.T) {
 	if !runProxyCatalogTestInChild(t) {
 		return
 	}
-	if err := proxyclient.Register([]proxyclient.Binding{
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{
 		{Root: delegatedGrokTestRoot, Kind: "grok", Token: delegatedGrokTestToken},
 		{Root: delegatedGrokTestRoot + "-other", Kind: "grok", Token: delegatedGrokTestToken},
 		{Root: delegatedGrokTestRoot + "-chatgpt", Kind: "chatgpt", Token: "not-grok"},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	t.Run("cache", testDelegatedGrokCatalog)
 	t.Run("stream", testDelegatedGrokStream)
 }
@@ -46,12 +45,8 @@ func testDelegatedGrokCatalog(t *testing.T) {
 	ctx := context.Background()
 	baseURL := delegatedGrokTestRoot
 	creds := &credentials.GrokCredentials{AccessToken: "local-access", RefreshToken: "local-refresh", AccountID: "local-account", ExpiresAt: time.Now().Add(time.Hour).Unix()}
-	if err := credentials.SaveGrokCredentials(creds); err != nil {
-		t.Fatal(err)
-	}
-	if err := saveGrokModelsCache(grokModelsCache{AccountID: creds.AccountID, Models: []ModelInfo{{ID: "direct"}}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, credentials.SaveGrokCredentials(creds))
+	must.NoErr(t, saveGrokModelsCache(grokModelsCache{AccountID: creds.AccountID, Models: []ModelInfo{{ID: "direct"}}}))
 
 	calls, status := 0, http.StatusOK
 	setGrokCatalogTransport(t, func(req *http.Request) (*http.Response, error) {
@@ -86,9 +81,7 @@ func testDelegatedGrokCatalog(t *testing.T) {
 		t.Fatalf("invalid binding or cache read made %d network requests", calls)
 	}
 	for range 2 {
-		if err := RefreshDelegatedGrokModelsIfStale(ctx, " "+baseURL+"/ "); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, RefreshDelegatedGrokModelsIfStale(ctx, " "+baseURL+"/ "))
 	}
 	if calls != 1 {
 		t.Fatalf("refresh made %d requests, want 1", calls)
@@ -109,20 +102,12 @@ func testDelegatedGrokCatalog(t *testing.T) {
 	}
 
 	scope, _, err := delegatedGrokCatalog(baseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := scope.save(grokModelsCache{Models: models, FetchedAt: time.Now().Add(-grokModelsCacheTTL - time.Second)}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, scope.save(grokModelsCache{Models: models, FetchedAt: time.Now().Add(-grokModelsCacheTTL - time.Second)}))
 	path, err := scope.path()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Contains(path, delegatedGrokTestToken) || bytes.Contains(data, []byte(delegatedGrokTestToken)) {
 		t.Fatal("cache persisted the caller token")
 	}
@@ -135,9 +120,7 @@ func testDelegatedGrokCatalog(t *testing.T) {
 	}
 	assertCached(baseURL, "model-2", false)
 	status = http.StatusOK
-	if err := RefreshDelegatedGrokModelsIfStale(ctx, baseURL); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, RefreshDelegatedGrokModelsIfStale(ctx, baseURL))
 	assertCached(baseURL, "model-4", true)
 }
 
@@ -145,9 +128,7 @@ func testDelegatedGrokStream(t *testing.T) {
 	isolateGrokLLMTestEnv(t)
 	ctx := context.Background()
 	provider, err := NewGrokProviderWithOptions("new-grok-high", GrokProviderOptions{BaseURL: delegatedGrokTestRoot})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	type wireRequest struct {
 		Model     string                  `json:"model"`
 		MaxOutput int                     `json:"max_output_tokens"`
@@ -168,9 +149,7 @@ func testDelegatedGrokStream(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(catalog))}, nil
 		case delegatedGrokTestRoot + "/responses":
 			captured = wireRequest{}
-			if err := json.NewDecoder(req.Body).Decode(&captured); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.NewDecoder(req.Body).Decode(&captured))
 			return grokSSE(`event: response.completed`, `data: {"type":"response.completed","response":{}}`, `data: [DONE]`), nil
 		default:
 			t.Fatalf("unexpected URL: %s", req.URL)
@@ -188,9 +167,7 @@ func testDelegatedGrokStream(t *testing.T) {
 		{model: "grok-4.6-high", wantModel: "grok-4.6", wantEffort: "high", wantLimit: 3000},
 	} {
 		stream, err := provider.Stream(ctx, Request{Model: tc.model, ReasoningEffort: tc.explicit, MaxOutputTokens: 3000, Messages: []Message{UserText("hello")}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		drainStreamToDone(t, stream)
 		if captured.Model != tc.wantModel || captured.Reasoning.Effort != tc.wantEffort || captured.MaxOutput != tc.wantLimit {
 			t.Fatalf("request for %q = %+v; want model %q, effort %q, limit %d", tc.model, captured, tc.wantModel, tc.wantEffort, tc.wantLimit)

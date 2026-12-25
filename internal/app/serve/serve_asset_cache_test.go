@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/serveui"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func uiBuildAsset(t *testing.T, name string) string {
@@ -58,11 +59,8 @@ func TestUIAssetCachingPolicy(t *testing.T) {
 		}
 		for _, tt := range tests {
 			t.Run(base+tt.path, func(t *testing.T) {
-				recorder := httptest.NewRecorder()
-				handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, base+tt.path, nil))
-				if recorder.Code != tt.status {
-					t.Fatalf("status=%d want %d", recorder.Code, tt.status)
-				}
+				recorder := webtest.Serve(handler.ServeHTTP, httptest.NewRequest(http.MethodGet, base+tt.path, nil))
+				webtest.Status(t, recorder, tt.status)
 				if recorder.Header().Get("Cache-Control") != tt.cache {
 					t.Fatalf("cache=%q want %q", recorder.Header().Get("Cache-Control"), tt.cache)
 				}

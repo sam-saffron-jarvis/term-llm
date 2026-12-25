@@ -3,6 +3,8 @@ package share
 import (
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func assetCapabilities(types ...string) Capabilities {
@@ -15,9 +17,7 @@ func assetCapabilities(types ...string) Capabilities {
 }
 
 func TestValidateCapabilitiesAssetMediaTypes(t *testing.T) {
-	if err := ValidateCapabilities(assetCapabilities("image/png", "image/jpeg")); err != nil {
-		t.Fatalf("valid asset types rejected: %v", err)
-	}
+	must.NoErr(t, ValidateCapabilities(assetCapabilities("image/png", "image/jpeg")), "valid asset types rejected")
 	if !assetCapabilities("image/png").SupportsAssetMediaType(" Image/PNG ") {
 		t.Fatal("asset media type lookup is not normalized")
 	}
@@ -40,7 +40,5 @@ func TestValidateRequestAcceptsAssetFiles(t *testing.T) {
 		{Name: "session.md", MediaType: "text/markdown; charset=utf-8", Role: "transcript", Content: []byte("![x](assets/a.png)")},
 		{Name: "assets/a.png", MediaType: "image/png", Role: RoleAsset, Content: []byte{0x89, 'P', 'N', 'G'}},
 	}}
-	if err := ValidateRequest(req); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ValidateRequest(req))
 }

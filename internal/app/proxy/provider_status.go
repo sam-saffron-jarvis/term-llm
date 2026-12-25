@@ -10,11 +10,6 @@ import (
 	"github.com/term-llm/term-llm/internal/proxyprofile"
 )
 
-func providerStatus(id string, routes []activeRoute, accounts map[string]AccountInfo, secrets map[string]material) (string, string) {
-	sum := providerhealth.Evaluate(nil, providerRouteSpecs(id, routes, secrets, accounts, nil), accountStatesMap(accounts))
-	return sum.Status, sum.Reason
-}
-
 func accountStatesMap(accounts map[string]AccountInfo) map[string]providerhealth.AccountState {
 	out := make(map[string]providerhealth.AccountState, len(accounts))
 	for name, a := range accounts {
@@ -233,10 +228,6 @@ type adminProviderInfo struct {
 	ConfigYAML         string                             `json:"config_yaml,omitempty"`
 	Testable           bool                               `json:"testable,omitempty"`
 	providerhealth.Summary
-}
-
-func (s *snapshot) adminProviders(accounts []AccountInfo) ([]adminProviderInfo, []adminRouteInfo) {
-	return s.adminProvidersWithHealth(accounts, nil, nil)
 }
 
 func (s *snapshot) adminProvidersWithHealth(accounts []AccountInfo, identities map[string]string, health *providerhealth.Tracker) ([]adminProviderInfo, []adminRouteInfo) {

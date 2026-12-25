@@ -6,23 +6,21 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestParseConfigOverlay(t *testing.T) {
 	t.Setenv("TEST_MCP_BIN", "/usr/local/bin/my-mcp")
 	t.Setenv("TEST_MCP_HOST", "mcp.internal")
 	t.Setenv("TEST_MCP_EMPTY", "")
-	if err := os.Unsetenv("TEST_MCP_UNSET"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Unsetenv("TEST_MCP_UNSET"))
 
 	dir := t.TempDir()
 	writeDoc := func(name, body string) string {
 		t.Helper()
 		p := filepath.Join(dir, name)
-		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(p, []byte(body), 0o600))
 		return p
 	}
 
@@ -264,9 +262,7 @@ func TestParseConfigOverlay(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			must.NoErr(t, err)
 			if tc.wantNil {
 				if got != nil {
 					t.Fatalf("expected nil overlay, got %+v", got)
@@ -288,9 +284,7 @@ func TestParseConfigOverlay(t *testing.T) {
 
 func TestParseConfigOverlayEmbeddedEnvAndHeaders(t *testing.T) {
 	t.Setenv("TEST_MCP_TOKEN", "secret")
-	if err := os.Unsetenv("TEST_MCP_UNSET"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Unsetenv("TEST_MCP_UNSET"))
 	cases := []struct {
 		name        string
 		doc         string
@@ -334,9 +328,7 @@ func TestParseConfigOverlayEmbeddedEnvAndHeaders(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			must.NoErr(t, err)
 			server := got.Servers["s"]
 			if tc.wantEnv != nil && !reflect.DeepEqual(server.Env, tc.wantEnv) {
 				t.Errorf("Env = %v, want %v", server.Env, tc.wantEnv)
@@ -363,22 +355,14 @@ func TestManagerOverlayMergeCollisionStrictAndReload(t *testing.T) {
 		xdg := t.TempDir()
 		t.Setenv("XDG_CONFIG_HOME", xdg)
 		cfgDir := filepath.Join(xdg, "term-llm")
-		if err := os.MkdirAll(cfgDir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(cfgDir, "mcp.json"), []byte(`{"servers":{"global":{"command":"g-mcp"}}}`), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(cfgDir, 0o755))
+		must.NoErr(t, os.WriteFile(filepath.Join(cfgDir, "mcp.json"), []byte(`{"servers":{"global":{"command":"g-mcp"}}}`), 0o600))
 
 		overlay, err := ParseConfigOverlay([]string{`{"mcpServers":{"overlay":{"command":"o-mcp"}}}`}, false)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		mgr := NewUnloadedManager()
 		mgr.SetConfigOverlay(overlay)
-		if err := mgr.LoadConfig(); err != nil {
-			t.Fatalf("first LoadConfig: %v", err)
-		}
+		must.NoErr(t, mgr.LoadConfig(), "first LoadConfig")
 		if got := mgr.Config().ServerNames(); !reflect.DeepEqual(got, []string{"global", "overlay"}) {
 			t.Fatalf("first ServerNames = %v", got)
 		}
@@ -389,9 +373,7 @@ func TestManagerOverlayMergeCollisionStrictAndReload(t *testing.T) {
 			t.Fatal("expected StrictConfig=false")
 		}
 		// Reloading a second time must keep the overlay.
-		if err := mgr.LoadConfig(); err != nil {
-			t.Fatalf("second LoadConfig: %v", err)
-		}
+		must.NoErr(t, mgr.LoadConfig(), "second LoadConfig")
 		if got := mgr.Config().ServerNames(); !reflect.DeepEqual(got, []string{"global", "overlay"}) {
 			t.Fatalf("second ServerNames = %v", got)
 		}
@@ -401,17 +383,11 @@ func TestManagerOverlayMergeCollisionStrictAndReload(t *testing.T) {
 		xdg := t.TempDir()
 		t.Setenv("XDG_CONFIG_HOME", xdg)
 		cfgDir := filepath.Join(xdg, "term-llm")
-		if err := os.MkdirAll(cfgDir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(cfgDir, "mcp.json"), []byte(`{"servers":{"shared":{"command":"g-mcp"}}}`), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(cfgDir, 0o755))
+		must.NoErr(t, os.WriteFile(filepath.Join(cfgDir, "mcp.json"), []byte(`{"servers":{"shared":{"command":"g-mcp"}}}`), 0o600))
 
 		overlay, err := ParseConfigOverlay([]string{`{"mcpServers":{"shared":{"command":"o-mcp"}}}`}, false)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		mgr := NewUnloadedManager()
 		mgr.SetConfigOverlay(overlay)
 		err = mgr.LoadConfig()
@@ -427,22 +403,14 @@ func TestManagerOverlayMergeCollisionStrictAndReload(t *testing.T) {
 		xdg := t.TempDir()
 		t.Setenv("XDG_CONFIG_HOME", xdg)
 		cfgDir := filepath.Join(xdg, "term-llm")
-		if err := os.MkdirAll(cfgDir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(cfgDir, "mcp.json"), []byte(`{broken json`), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(cfgDir, 0o755))
+		must.NoErr(t, os.WriteFile(filepath.Join(cfgDir, "mcp.json"), []byte(`{broken json`), 0o600))
 
 		overlay, err := ParseConfigOverlay([]string{`{"mcpServers":{"only":{"command":"only-mcp"}}}`}, true)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		mgr := NewUnloadedManager()
 		mgr.SetConfigOverlay(overlay)
-		if err := mgr.LoadConfig(); err != nil {
-			t.Fatalf("strict LoadConfig should skip malformed mcp.json: %v", err)
-		}
+		must.NoErr(t, mgr.LoadConfig(), "strict LoadConfig should skip malformed mcp.json")
 		if !mgr.StrictConfig() {
 			t.Fatal("expected StrictConfig=true")
 		}
@@ -455,33 +423,21 @@ func TestManagerOverlayMergeCollisionStrictAndReload(t *testing.T) {
 		xdg := t.TempDir()
 		t.Setenv("XDG_CONFIG_HOME", xdg)
 		cfgDir := filepath.Join(xdg, "term-llm")
-		if err := os.MkdirAll(cfgDir, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(cfgDir, 0o755))
 		policyCfg := "mcp:\n  servers:\n    secret:\n      agents: [trusted-agent]\n"
-		if err := os.WriteFile(filepath.Join(cfgDir, "config.yaml"), []byte(policyCfg), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(cfgDir, "config.yaml"), []byte(policyCfg), 0o600))
 
 		overlay, err := ParseConfigOverlay([]string{`{"mcpServers":{"secret":{"command":"secret-mcp"}}}`}, true)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 
 		allowedMgr := NewUnloadedManager(WithPolicyIdentity("trusted-agent"))
 		allowedMgr.SetConfigOverlay(overlay)
-		if err := allowedMgr.LoadConfig(); err != nil {
-			t.Fatal(err)
-		}
-		if err := allowedMgr.ValidateSelection([]string{"secret"}); err != nil {
-			t.Fatalf("trusted agent should be allowed after SetConfigOverlay: %v", err)
-		}
+		must.NoErr(t, allowedMgr.LoadConfig())
+		must.NoErr(t, allowedMgr.ValidateSelection([]string{"secret"}), "trusted agent should be allowed after SetConfigOverlay")
 
 		deniedMgr := NewUnloadedManager(WithPolicyIdentity("other-agent"))
 		deniedMgr.SetConfigOverlay(overlay)
-		if err := deniedMgr.LoadConfig(); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, deniedMgr.LoadConfig())
 		if err := deniedMgr.ValidateSelection([]string{"secret"}); err == nil {
 			t.Fatal("untrusted agent should be denied after SetConfigOverlay")
 		}

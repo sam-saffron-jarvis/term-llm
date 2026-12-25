@@ -14,14 +14,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestInstallScriptResolvesLatestReleaseWithoutGitHubAPI(t *testing.T) {
 	t.Parallel()
 	data, err := os.ReadFile("install.sh")
-	if err != nil {
-		t.Fatalf("read install.sh: %v", err)
-	}
+	must.NoErr(t, err, "read install.sh")
 	script := string(data)
 	for _, want := range []string{
 		`latest_url="https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/latest"`,
@@ -107,9 +107,7 @@ func newInstallerFixture(t *testing.T, archive []byte) *installerFixture {
 	t.Helper()
 	root := t.TempDir()
 	for _, dir := range []string{"home", "tools", "tmp", "fixtures"} {
-		if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(filepath.Join(root, dir), 0o700))
 	}
 	f := &installerFixture{root: root}
 	f.write(t, "tools/curl", []byte(installerCurlStub), 0o700)
@@ -130,9 +128,7 @@ func newInstallerFixture(t *testing.T, archive []byte) *installerFixture {
 
 func (f *installerFixture) write(t *testing.T, path string, data []byte, mode os.FileMode) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(f.root, path), data, mode); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(f.root, path), data, mode))
 }
 
 func (f *installerFixture) run(t *testing.T, shell string, args ...string) (string, error) {
@@ -178,9 +174,7 @@ func installerArchive(t *testing.T, members ...installerTarMember) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	gz, err := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tw := tar.NewWriter(gz)
 	for _, member := range members {
 		size := int64(len(member.body))
@@ -188,23 +182,15 @@ func installerArchive(t *testing.T, members ...installerTarMember) []byte {
 			size = member.size
 		}
 		header := &tar.Header{Name: member.name, Mode: 0o755, Typeflag: member.kind, Linkname: member.link, Size: size}
-		if err := tw.WriteHeader(header); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, tw.WriteHeader(header))
 		var source io.Reader = strings.NewReader(member.body)
 		if member.size != 0 {
 			source = installerZeros{}
 		}
-		if _, err := io.CopyN(tw, source, size); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(io.CopyN(tw, source, size)))
 	}
-	if err := tw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := gz.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tw.Close())
+	must.NoErr(t, gz.Close())
 	return buf.Bytes()
 }
 
@@ -232,9 +218,7 @@ func TestInstallerValidInstallDoesNotExecuteBinary(t *testing.T) {
 				t.Skipf("%s unavailable", tarCommand)
 			}
 			f := newInstallerFixture(t, archive)
-			if err := os.Symlink(path, filepath.Join(f.root, "tools/tar")); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.Symlink(path, filepath.Join(f.root, "tools/tar")))
 			// Accept binary-mode checksums, CRLF, and unrelated malformed entries.
 			f.write(t, "fixtures/checksums.txt", []byte(fmt.Sprintf("unrelated malformed entry\r\n%X *%s\r\n", digest, installerTestAsset)), 0o600)
 			output, err := f.run(t, "sh") // Exercise the latest-release redirect too.
@@ -335,9 +319,7 @@ func TestInstallerRejectsUnsafeArchives(t *testing.T) {
 				t.Run(name, func(t *testing.T) {
 					t.Parallel()
 					f := newInstallerFixture(t, archive)
-					if err := os.Symlink(path, filepath.Join(f.root, "tools/tar")); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, os.Symlink(path, filepath.Join(f.root, "tools/tar")))
 					f.requireFailure(t, "Error:", "--version", "1.2.3")
 				})
 			}
@@ -359,9 +341,7 @@ func TestInstallerReportsMissingDependenciesBeforeDownload(t *testing.T) {
 				if err != nil {
 					t.Skipf("%s unavailable", dependency)
 				}
-				if err := os.Symlink(path, filepath.Join(f.root, "tools", dependency)); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Symlink(path, filepath.Join(f.root, "tools", dependency)))
 			}
 			// Only expose the stub curl and dependencies that are not under test.
 			f.env[1] = "PATH=" + filepath.Join(f.root, "tools")
@@ -419,24 +399,16 @@ func TestInstallerEnforcesSizeBounds(t *testing.T) {
 	t.Run("compressed archive", func(t *testing.T) {
 		t.Parallel()
 		f := newInstallerFixture(t, nil)
-		if err := os.Truncate(filepath.Join(f.root, "fixtures/archive.tar.gz"), 134217729); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.Truncate(filepath.Join(f.root, "fixtures/archive.tar.gz"), 134217729))
 		f.requireFailure(t, "Failed to download release asset", "--version", "1.2.3")
 	})
 	t.Run("decompressed archive", func(t *testing.T) {
 		t.Parallel()
 		var buf bytes.Buffer
 		gz, err := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := io.CopyN(gz, installerZeros{}, 536870913); err != nil {
-			t.Fatal(err)
-		}
-		if err := gz.Close(); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
+		must.NoErr(t, must.ErrOf(io.CopyN(gz, installerZeros{}, 536870913)))
+		must.NoErr(t, gz.Close())
 		f := newInstallerFixture(t, buf.Bytes())
 		f.requireFailure(t, "oversized decompressed archive", "--version", "1.2.3")
 	})

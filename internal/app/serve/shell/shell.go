@@ -3,10 +3,11 @@ package shell
 import (
 	"context"
 	"errors"
-	"github.com/term-llm/term-llm/internal/app/serve/protocol"
 	"io"
 	"sync"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/app/serve/protocol"
 )
 
 const (
@@ -342,10 +343,6 @@ func (s *Shell) Snapshot(offset int64) OutputSnapshot {
 		Reset: reset, BaseOffset: s.baseOffset, NextOffset: visibleNextOffset,
 		DataOffset: offset, Data: data, Exited: s.exited, ExitCode: s.exitCode, Changed: s.changed,
 	}
-}
-
-func (s *Shell) write(data []byte) error {
-	return s.writeFrom(writeBrowser, data)
 }
 
 func (s *Shell) Resize(cols, rows int) error {

@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestOpenRouterManagementKeyIsLazyAndSeparateFromInference(t *testing.T) {
@@ -14,17 +16,11 @@ func TestOpenRouterManagementKeyIsLazyAndSeparateFromInference(t *testing.T) {
 	marker := filepath.Join(dir, "management-key-resolved")
 	reference := "$(touch " + shellPath(marker) + "; printf management-secret)"
 	configDir := filepath.Join(dir, "term-llm")
-	if err := os.MkdirAll(configDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o700))
 	contents := fmt.Sprintf("default_provider: openrouter\nproviders:\n  openrouter:\n    management_key: %q\n", reference)
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(contents), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(contents), 0o600))
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	provider, err := cfg.GetResolvedProviderConfig("openrouter")
 	if err != nil || provider == nil {
 		t.Fatalf("resolve provider: %v", err)
@@ -32,9 +28,7 @@ func TestOpenRouterManagementKeyIsLazyAndSeparateFromInference(t *testing.T) {
 	if provider.ManagementKey != reference {
 		t.Fatal("management credential reference was not preserved")
 	}
-	if err := provider.ResolveForInference(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, provider.ResolveForInference())
 	if provider.ResolvedAPIKey != "inference-key" {
 		t.Fatal("inference must use the regular API key")
 	}

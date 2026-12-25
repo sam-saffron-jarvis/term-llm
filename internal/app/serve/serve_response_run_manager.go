@@ -118,14 +118,6 @@ type responseRunTimer struct {
 	stopped    bool
 }
 
-func newResponseRunTimer(timeout time.Duration) (context.Context, *responseRunTimer) {
-	return newResponseRunTimerFrom(context.Background(), timeout, realResponseRunClock{})
-}
-
-func newResponseRunTimerWithClock(timeout time.Duration, clock responseRunClock) (context.Context, *responseRunTimer) {
-	return newResponseRunTimerFrom(context.Background(), timeout, clock)
-}
-
 func newResponseRunTimerFrom(parent context.Context, timeout time.Duration, clock responseRunClock) (context.Context, *responseRunTimer) {
 	if parent == nil {
 		parent = context.Background()
@@ -811,10 +803,6 @@ func (m *responseRunManager) get(id string) (*responseRun, bool) {
 	return run, ok
 }
 
-func (m *responseRunManager) trySetActiveRun(sessionID, runID string) bool {
-	return m.trySetActiveRunIf(sessionID, runID, nil)
-}
-
 // trySetActiveRunIf fences a continuation against a newer completed turn while
 // holding the same boundary that protects active-run admission and release.
 func (m *responseRunManager) trySetActiveRunIf(sessionID, runID string, check func() bool) bool {
@@ -988,8 +976,6 @@ func stringValue(v any) string {
 	s, _ := v.(string)
 	return s
 }
-
-var appendJSONString = wire.AppendJSONString
 
 func mapValue(v any) map[string]any {
 	m, _ := v.(map[string]any)

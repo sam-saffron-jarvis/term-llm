@@ -1,6 +1,10 @@
 package config
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+)
 
 func TestLoadKeenableSearchConfig(t *testing.T) {
 	configHome := t.TempDir()
@@ -14,9 +18,7 @@ func TestLoadKeenableSearchConfig(t *testing.T) {
     api_key: youcom-key
 `)
 	cfg, err := loadUnresolved()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cfg.Search.Provider != "keenable" || cfg.Search.YouCom.APIKey != "youcom-key" {
 		t.Fatalf("search config = %+v", cfg.Search)
 	}

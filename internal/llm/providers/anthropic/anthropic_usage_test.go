@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestStreamUsageTotals(t *testing.T) {
@@ -61,12 +62,8 @@ func TestStreamUsageTotals(t *testing.T) {
 				`{"type":"message_delta","usage":` + tt.delta + `}`,
 			} {
 				var ev anthropicStreamEvent
-				if err := json.Unmarshal([]byte(raw), &ev); err != nil {
-					t.Fatal(err)
-				}
-				if err := state.handle(ev); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, json.Unmarshal([]byte(raw), &ev))
+				must.NoErr(t, state.handle(ev))
 			}
 			if *state.lastUsage != tt.want {
 				t.Errorf("usage = %+v, want %+v", *state.lastUsage, tt.want)

@@ -14,6 +14,8 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/requesthistory"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func seedPaginationRecords(t *testing.T, s *store, count int) {
@@ -31,28 +33,20 @@ func seedPaginationRecords(t *testing.T, s *store, count int) {
 		if i%3 == 0 {
 			r.Route = "three"
 		}
-		if err := s.start(context.Background(), &r); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, s.start(context.Background(), &r))
 		r.Ended, r.Outcome = r.Started+1, "complete"
 		if i%4 == 0 {
 			r.Outcome = "failed"
 		}
-		if err := s.finish(r); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, s.finish(r))
 	}
 }
 
 func decodeNumberedPage(t *testing.T, rr *httptest.ResponseRecorder) requestPage {
 	t.Helper()
-	if rr.Code != http.StatusOK {
-		t.Fatalf("numbered response %d: %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK, "numbered")
 	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(rr.Body.Bytes(), &fields); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &fields))
 	for _, key := range []string{"requests", "next", "total", "page", "page_size"} {
 		if _, ok := fields[key]; !ok {
 			t.Errorf("missing numbered response field %q: %s", key, rr.Body.String())
@@ -62,9 +56,7 @@ func decodeNumberedPage(t *testing.T, rr *httptest.ResponseRecorder) requestPage
 		t.Error("requests must be an array, including for an empty history")
 	}
 	var page requestPage
-	if err := json.Unmarshal(rr.Body.Bytes(), &page); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &page))
 	return page
 }
 
@@ -115,9 +107,7 @@ func TestNumberedRequestPages(t *testing.T) {
 					first := int64(count) - (page-1)*test.size
 					rows := int(min(first, test.size))
 					stored, err := s.store.recordsPage(context.Background(), nil, test.page, test.size)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					checkNumberedPage(t, stored, int64(count), page, test.size, rows, first)
 					query := fmt.Sprintf("requests?page=%d", test.page)
 					if test.size != requesthistory.DefaultPageSize {
@@ -158,9 +148,7 @@ func TestNumberedRequestFilterTotals(t *testing.T) {
 	} {
 		t.Run(test.query, func(t *testing.T) {
 			q, err := url.ParseQuery(test.query)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			legacy, _, err := s.store.records(q, 100)
 			if err != nil || len(legacy) != int(test.total) {
 				t.Fatalf("legacy filter rows=%d want=%d err=%v", len(legacy), test.total, err)
@@ -168,9 +156,7 @@ func TestNumberedRequestFilterTotals(t *testing.T) {
 			var combined []Record
 			for page := int64(1); ; page++ {
 				stored, err := s.store.recordsPage(context.Background(), q, page, 7)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				api := decodeNumberedPage(t, adminRequest(s, "GET", fmt.Sprintf("requests?%s&page=%d&page_size=7", test.query, page), nil, cookie, csrf))
 				if stored.Total != test.total || api.Total != test.total || !reflect.DeepEqual(api, stored) {
 					t.Fatalf("filter totals or records disagree: store=%+v API=%+v", stored, api)
@@ -201,9 +187,7 @@ func TestRequestsFilterByProvider(t *testing.T) {
 	routes = append(routes, Route{Name: "old-name", Provider: "work", LocalPrefix: "/work/", Upstream: "https://work.example.test", Enabled: true})
 	configure(t, s, Config{Routes: routes}, nil)
 	for i, name := range []string{"jina", "jina-reader", "old-name", "hubspot", "jina"} {
-		if err := s.store.start(context.Background(), &Record{ID: strconv.Itoa(i), Route: name, Outcome: "unknown"}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, s.store.start(context.Background(), &Record{ID: strconv.Itoa(i), Route: name, Outcome: "unknown"}))
 	}
 	cookie, csrf := loginAdmin(t, s)
 	for _, test := range []struct{ query, routes string }{
@@ -242,9 +226,7 @@ func TestNumberedRequestInvalidInputs(t *testing.T) {
 	} {
 		t.Run(query, func(t *testing.T) {
 			rr := adminRequest(s, "GET", "requests?"+query, nil, cookie, csrf)
-			if rr.Code != http.StatusBadRequest {
-				t.Fatalf("invalid query returned %d: %s", rr.Code, rr.Body.String())
-			}
+			webtest.Status(t, rr, http.StatusBadRequest, "invalid query")
 		})
 	}
 	for _, test := range []struct{ page, size int64 }{{0, 25}, {-1, 25}, {1, 0}, {1, 101}, {1, math.MaxInt64}} {
@@ -262,9 +244,7 @@ func TestNumberedRequestActiveUnknownCounts(t *testing.T) {
 	seedPaginationRecords(t, s.store, 2)
 	for _, id := range []string{"active-a", "active-b", "old-unknown"} {
 		r := Record{ID: id, Outcome: "unknown"}
-		if err := s.store.start(context.Background(), &r); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, s.store.start(context.Background(), &r))
 	}
 	s.active.Store("active-a", true)
 	s.active.Store("active-b", true)
@@ -313,20 +293,14 @@ func TestNumberedPaginationPreservesCursorAndExport(t *testing.T) {
 	} {
 		t.Run(test.path, func(t *testing.T) {
 			rr := adminRequest(s, "GET", test.path, nil, cookie, csrf)
-			if rr.Code != http.StatusOK {
-				t.Fatalf("legacy response %d: %s", rr.Code, rr.Body.String())
-			}
+			webtest.Status(t, rr, http.StatusOK, "legacy")
 			var fields map[string]json.RawMessage
-			if err := json.Unmarshal(rr.Body.Bytes(), &fields); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &fields))
 			if len(fields) != 2 || fields["requests"] == nil || fields["next"] == nil {
 				t.Fatalf("legacy response shape changed: %s", rr.Body.String())
 			}
 			var result requestPage
-			if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &result))
 			if len(result.Requests) != test.count || result.Next != test.next || result.Requests[0].Seq != test.first {
 				t.Fatalf("legacy rows=%d next=%d first=%d", len(result.Requests), result.Next, result.Requests[0].Seq)
 			}
@@ -343,9 +317,7 @@ func TestNumberedRequestSnapshotDuringAdmission(t *testing.T) {
 	// An independent WAL connection can commit even while the reader holds its
 	// snapshot, unlike writes through the store's single-connection pool.
 	writer, err := openStore(s.opts.StateDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer writer.close()
 	done := make(chan error, 1)
 	go func() {
@@ -365,9 +337,7 @@ func TestNumberedRequestSnapshotDuringAdmission(t *testing.T) {
 	}()
 	for i := 0; i < 100; i++ {
 		page, err := s.store.recordsPage(context.Background(), nil, 1, 25)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		// No deletions or rolled-back inserts: count equals the newest sequence.
 		if len(page.Requests) != int(min(page.Total, 25)) || page.Requests[0].Seq != page.Total {
 			t.Fatalf("count and rows came from different snapshots: total=%d rows=%+v", page.Total, page.Requests)

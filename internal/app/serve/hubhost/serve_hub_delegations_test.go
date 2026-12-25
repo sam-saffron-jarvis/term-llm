@@ -13,6 +13,8 @@ import (
 	"time"
 
 	apphub "github.com/term-llm/term-llm/internal/app/serve/hub"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 
 	"github.com/term-llm/term-llm/internal/app/serve/wire"
 
@@ -177,8 +179,7 @@ func delegationRequest(method, path, nodeID, token string, payload any) *http.Re
 	var req *http.Request
 	if payload != nil {
 		data, _ := json.Marshal(payload)
-		req = httptest.NewRequest(method, path, strings.NewReader(string(data)))
-		req.Header.Set("Content-Type", "application/json")
+		req = webtest.JSON(method, path, string(data))
 	} else {
 		req = httptest.NewRequest(method, path, nil)
 	}
@@ -193,8 +194,7 @@ func delegationRequest(method, path, nodeID, token string, payload any) *http.Re
 
 func createDelegation(t *testing.T, s *hubServer, nodeID, token string, payload map[string]any) (*httptest.ResponseRecorder, hub.Delegation) {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, delegationRequest(http.MethodPost, "/api/delegations", nodeID, token, payload))
+	rec := webtest.Serve(s.handler().ServeHTTP, delegationRequest(http.MethodPost, "/api/delegations", nodeID, token, payload))
 	var resp struct {
 		Delegation hub.Delegation `json:"delegation"`
 	}
@@ -222,9 +222,7 @@ func TestHubDelegationAuthMatrix(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			rec, _ := createDelegation(t, s, tc.nodeID, tc.token, payload)
-			if rec.Code != tc.want {
-				t.Fatalf("status = %d, want %d (body %q)", rec.Code, tc.want, rec.Body.String())
-			}
+			webtest.Status(t, rec, tc.want)
 		})
 	}
 }
@@ -236,9 +234,7 @@ func TestHubDelegationCreateHappyPath(t *testing.T) {
 		"prompt":      "summarize the build failures",
 		"model":       "haiku",
 	})
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("status = %d body=%q", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusCreated)
 	if d.ID == "" || d.Status != hub.DelegationStatusRunning {
 		t.Fatalf("delegation = %+v", d)
 	}
@@ -304,14 +300,10 @@ func TestHubDelegationPolicyDeny(t *testing.T) {
 	}
 
 	rec, _ = createDelegation(t, s, "alpha", "alpha-token", map[string]any{"target_node": "alpha", "prompt": "x"})
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("self-delegation: %d %q", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusBadRequest, "self-delegation")
 
 	rec, _ = createDelegation(t, s, "alpha", "alpha-token", map[string]any{"target_node": "ghost-node", "prompt": "x"})
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("unknown target: %d %q", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusNotFound, "unknown target")
 }
 
 func TestHubDelegationCwdConfinement(t *testing.T) {
@@ -322,13 +314,9 @@ func TestHubDelegationCwdConfinement(t *testing.T) {
 		t.Fatalf("escape cwd: %d %q", rec.Code, rec.Body.String())
 	}
 	rec, _ = createDelegation(t, s, "alpha", "alpha-token", map[string]any{"target_node": "beta", "prompt": "x", "cwd": "/work/../etc"})
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("dot-dot cwd: %d %q", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusBadRequest, "dot-dot cwd")
 	rec, _ = createDelegation(t, s, "alpha", "alpha-token", map[string]any{"target_node": "gamma", "prompt": "x", "cwd": "/work/sub/dir"})
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("nested cwd: %d %q", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusCreated, "nested cwd")
 	runner, _ := fake.lastJobBody["runner_config"].(map[string]any)
 	if runner["cwd"] != "/work/sub/dir" {
 		t.Fatalf("cwd = %v", runner["cwd"])
@@ -347,9 +335,7 @@ func TestHubDelegationParentDepthAndLoops(t *testing.T) {
 	rec, child := createDelegation(t, s, "beta", "beta-token", map[string]any{
 		"target_node": "gamma", "prompt": "child", "parent_delegation_id": root.ID,
 	})
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("chained create: %d %q", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusCreated, "chained create")
 	if child.Depth != 2 || strings.Join(child.Chain, ",") != "alpha,beta,gamma" {
 		t.Fatalf("child depth/chain = %d %v", child.Depth, child.Chain)
 	}
@@ -358,17 +344,13 @@ func TestHubDelegationParentDepthAndLoops(t *testing.T) {
 	rec, _ = createDelegation(t, s, "beta", "beta-token", map[string]any{
 		"target_node": "gamma", "prompt": "x", "parent_delegation_id": "dlg_nope",
 	})
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("unknown parent: %d %q", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusBadRequest, "unknown parent")
 
 	// Only the node the parent targeted may chain on it.
 	rec, _ = createDelegation(t, s, "alpha", "alpha-token", map[string]any{
 		"target_node": "gamma", "prompt": "x", "parent_delegation_id": root.ID,
 	})
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("parent ownership: %d %q", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusForbidden, "parent ownership")
 
 	// Loop refusal: root chain is alpha->beta, so beta may not delegate back
 	// to alpha under that parent.
@@ -385,9 +367,7 @@ func TestHubDelegationParentDepthAndLoops(t *testing.T) {
 		Status: hub.DelegationStatusRunning, Depth: hub.DefaultDelegationMaxDepth,
 		Chain: []string{"x1", "x2", "alpha"}, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 	}
-	if err := s.delegations.Add(deep); err != nil {
-		t.Fatalf("seed deep parent: %v", err)
-	}
+	must.NoErr(t, s.delegations.Add(deep), "seed deep parent")
 	rec, _ = createDelegation(t, s, "alpha", "alpha-token", map[string]any{
 		"target_node": "gamma", "prompt": "x", "parent_delegation_id": "dlg_deep",
 	})
@@ -401,11 +381,8 @@ func TestHubDelegationStatusRefreshAndList(t *testing.T) {
 	_, d := createDelegation(t, s, "alpha", "alpha-token", map[string]any{"target_node": "beta", "prompt": "x"})
 
 	// Still running on the target.
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, delegationRequest(http.MethodGet, "/api/delegations/"+d.ID, "alpha", "alpha-token", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status GET: %d %q", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(s.handler().ServeHTTP, delegationRequest(http.MethodGet, "/api/delegations/"+d.ID, "alpha", "alpha-token", nil))
+	webtest.Status(t, rec, http.StatusOK, "status GET")
 	var resp struct {
 		Delegation hub.Delegation `json:"delegation"`
 	}
@@ -417,15 +394,13 @@ func TestHubDelegationStatusRefreshAndList(t *testing.T) {
 	// Target finishes; the Hub dashboard list refresh folds the result into the
 	// ledger too, so artifact links/images appear without opening an item route.
 	fake.setRun("succeeded", "![art](/chat/files/art.svg)", "")
-	rec = httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/delegations", nil))
+	rec = webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/api/delegations", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), hub.DelegationStatusSucceeded) || !strings.Contains(rec.Body.String(), "/chat/files/art.svg") {
 		t.Fatalf("dashboard list refresh: %d %q", rec.Code, rec.Body.String())
 	}
 
 	// Item polling also returns the refreshed terminal result.
-	rec = httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, delegationRequest(http.MethodGet, "/api/delegations/"+d.ID, "alpha", "alpha-token", nil))
+	rec = webtest.Serve(s.handler().ServeHTTP, delegationRequest(http.MethodGet, "/api/delegations/"+d.ID, "alpha", "alpha-token", nil))
 	_ = json.Unmarshal(rec.Body.Bytes(), &resp)
 	if resp.Delegation.Status != hub.DelegationStatusSucceeded || resp.Delegation.Response != "![art](/chat/files/art.svg)" {
 		t.Fatalf("refreshed = %+v", resp.Delegation)
@@ -436,8 +411,7 @@ func TestHubDelegationStatusRefreshAndList(t *testing.T) {
 	}
 
 	// Same-origin browser GET (no node auth) may read; the list carries no tokens.
-	rec = httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/delegations", nil))
+	rec = webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/api/delegations", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), d.ID) {
 		t.Fatalf("list: %d %q", rec.Code, rec.Body.String())
 	}
@@ -446,17 +420,11 @@ func TestHubDelegationStatusRefreshAndList(t *testing.T) {
 	}
 
 	// Failed node auth must not fall back to the browser path.
-	rec = httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, delegationRequest(http.MethodGet, "/api/delegations", "alpha", "wrong", nil))
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("bad node auth fallback: %d", rec.Code)
-	}
+	rec = webtest.Serve(s.handler().ServeHTTP, delegationRequest(http.MethodGet, "/api/delegations", "alpha", "wrong", nil))
+	webtest.Status(t, rec, http.StatusUnauthorized, "bad node auth fallback")
 
-	rec = httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/delegations/dlg_missing", nil))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("missing id: %d", rec.Code)
-	}
+	rec = webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/api/delegations/dlg_missing", nil))
+	webtest.Status(t, rec, http.StatusNotFound, "missing id")
 }
 
 func TestHubDelegationCancel(t *testing.T) {
@@ -464,17 +432,11 @@ func TestHubDelegationCancel(t *testing.T) {
 	_, d := createDelegation(t, s, "alpha", "alpha-token", map[string]any{"target_node": "beta", "prompt": "x"})
 
 	// Only the originating node may cancel.
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, delegationRequest(http.MethodPost, "/api/delegations/"+d.ID+"/cancel", "beta", "beta-token", nil))
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("non-origin cancel: %d %q", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(s.handler().ServeHTTP, delegationRequest(http.MethodPost, "/api/delegations/"+d.ID+"/cancel", "beta", "beta-token", nil))
+	webtest.Status(t, rec, http.StatusForbidden, "non-origin cancel")
 
-	rec = httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, delegationRequest(http.MethodPost, "/api/delegations/"+d.ID+"/cancel", "alpha", "alpha-token", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("origin cancel: %d %q", rec.Code, rec.Body.String())
-	}
+	rec = webtest.Serve(s.handler().ServeHTTP, delegationRequest(http.MethodPost, "/api/delegations/"+d.ID+"/cancel", "alpha", "alpha-token", nil))
+	webtest.Status(t, rec, http.StatusOK, "origin cancel")
 	fake.mu.Lock()
 	cancelled := append([]string(nil), fake.cancelled...)
 	fake.mu.Unlock()
@@ -484,16 +446,10 @@ func TestHubDelegationCancel(t *testing.T) {
 
 	// Once terminal, cancelling again conflicts.
 	fake.setRun("cancelled", "", "cancelled by user")
-	rec = httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, delegationRequest(http.MethodGet, "/api/delegations/"+d.ID, "alpha", "alpha-token", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("refresh after cancel: %d", rec.Code)
-	}
-	rec = httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, delegationRequest(http.MethodPost, "/api/delegations/"+d.ID+"/cancel", "alpha", "alpha-token", nil))
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("cancel terminal: %d %q", rec.Code, rec.Body.String())
-	}
+	rec = webtest.Serve(s.handler().ServeHTTP, delegationRequest(http.MethodGet, "/api/delegations/"+d.ID, "alpha", "alpha-token", nil))
+	webtest.Status(t, rec, http.StatusOK, "refresh after cancel")
+	rec = webtest.Serve(s.handler().ServeHTTP, delegationRequest(http.MethodPost, "/api/delegations/"+d.ID+"/cancel", "alpha", "alpha-token", nil))
+	webtest.Status(t, rec, http.StatusConflict, "cancel terminal")
 }
 
 func TestHubDelegationInFlightCaps(t *testing.T) {
@@ -502,18 +458,14 @@ func TestHubDelegationInFlightCaps(t *testing.T) {
 	// beta's policy caps in-flight delegations at 1; the fake target reports
 	// the first run still running, so the second create must be refused.
 	rec, _ := createDelegation(t, s, "alpha", "alpha-token", map[string]any{"target_node": "beta", "prompt": "first"})
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("first create: %d %q", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusCreated, "first create")
 	rec, _ = createDelegation(t, s, "gamma", "gamma-token", map[string]any{"target_node": "beta", "prompt": "second"})
 	if rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), "in flight") {
 		t.Fatalf("capped create: %d %q", rec.Code, rec.Body.String())
 	}
 	// Other targets are unaffected by beta's cap.
 	rec, _ = createDelegation(t, s, "alpha", "alpha-token", map[string]any{"target_node": "gamma", "prompt": "third"})
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("other target: %d %q", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusCreated, "other target")
 }
 
 func TestHubDelegationAgentModelPolicy(t *testing.T) {
@@ -529,9 +481,7 @@ func TestHubDelegationAgentModelPolicy(t *testing.T) {
 	// "*" accepts plain agent names but never path-like ones.
 	rec, _ = createDelegation(t, s, "alpha", "alpha-token", map[string]any{
 		"target_node": "anyagent", "prompt": "x", "agent_name": "reviewer"})
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("wildcard agent: %d %q", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusCreated, "wildcard agent")
 	for _, agent := range []string{"../evil", "skills/custom-agent", ".hidden", `..\evil`, "~root"} {
 		rec, _ = createDelegation(t, s, "alpha", "alpha-token", map[string]any{
 			"target_node": "anyagent", "prompt": "x", "agent_name": agent})
@@ -543,9 +493,7 @@ func TestHubDelegationAgentModelPolicy(t *testing.T) {
 	// Path-like names work when listed exactly.
 	rec, _ = createDelegation(t, s, "alpha", "alpha-token", map[string]any{
 		"target_node": "pathy", "prompt": "x", "agent_name": "skills/custom-agent"})
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("exact path agent: %d %q", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusCreated, "exact path agent")
 
 	// Model overrides: refused without allowed_models, exact match enforced.
 	rec, _ = createDelegation(t, s, "alpha", "alpha-token", map[string]any{
@@ -555,9 +503,7 @@ func TestHubDelegationAgentModelPolicy(t *testing.T) {
 	}
 	rec, _ = createDelegation(t, s, "alpha", "alpha-token", map[string]any{
 		"target_node": "beta", "prompt": "x", "model": "gpt-x"})
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("disallowed model: %d %q", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusForbidden, "disallowed model")
 }
 
 func TestHubDelegationReadScoping(t *testing.T) {
@@ -568,26 +514,20 @@ func TestHubDelegationReadScoping(t *testing.T) {
 	}
 
 	// A node that is neither origin nor target must not see the record.
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, delegationRequest(http.MethodGet, "/api/delegations", "gamma", "gamma-token", nil))
+	rec := webtest.Serve(s.handler().ServeHTTP, delegationRequest(http.MethodGet, "/api/delegations", "gamma", "gamma-token", nil))
 	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), d.ID) {
 		t.Fatalf("foreign list: %d %q", rec.Code, rec.Body.String())
 	}
-	rec = httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, delegationRequest(http.MethodGet, "/api/delegations/"+d.ID, "gamma", "gamma-token", nil))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("foreign item should 404: %d %q", rec.Code, rec.Body.String())
-	}
+	rec = webtest.Serve(s.handler().ServeHTTP, delegationRequest(http.MethodGet, "/api/delegations/"+d.ID, "gamma", "gamma-token", nil))
+	webtest.Status(t, rec, http.StatusNotFound, "foreign item should 404")
 
 	// Origin and target both may read item and see it in their list.
 	for _, creds := range [][2]string{{"alpha", "alpha-token"}, {"beta", "beta-token"}} {
-		rec = httptest.NewRecorder()
-		s.handler().ServeHTTP(rec, delegationRequest(http.MethodGet, "/api/delegations/"+d.ID, creds[0], creds[1], nil))
+		rec = webtest.Serve(s.handler().ServeHTTP, delegationRequest(http.MethodGet, "/api/delegations/"+d.ID, creds[0], creds[1], nil))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("party read %s: %d %q", creds[0], rec.Code, rec.Body.String())
 		}
-		rec = httptest.NewRecorder()
-		s.handler().ServeHTTP(rec, delegationRequest(http.MethodGet, "/api/delegations", creds[0], creds[1], nil))
+		rec = webtest.Serve(s.handler().ServeHTTP, delegationRequest(http.MethodGet, "/api/delegations", creds[0], creds[1], nil))
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), d.ID) {
 			t.Fatalf("party list %s: %d", creds[0], rec.Code)
 		}
@@ -603,9 +543,7 @@ func TestHubDelegationTargetTokenRedactedFromErrors(t *testing.T) {
 	// Job creation fails with a body reflecting the Authorization header; the
 	// hub's error response must never carry the target token back.
 	rec, _ := createDelegation(t, s, "alpha", "alpha-token", map[string]any{"target_node": "beta", "prompt": "x"})
-	if rec.Code != http.StatusBadGateway {
-		t.Fatalf("status = %d %q", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusBadGateway)
 	if strings.Contains(rec.Body.String(), "beta-token") {
 		t.Fatalf("error leaked the target token: %q", rec.Body.String())
 	}
@@ -623,9 +561,7 @@ func TestHubDelegationTargetTokenRedactedFromLedger(t *testing.T) {
 	// Create succeeds, trigger fails reflecting the Authorization header: the
 	// orphan audit record must store the redacted error.
 	rec, _ := createDelegation(t, s, "alpha", "alpha-token", map[string]any{"target_node": "beta", "prompt": "x"})
-	if rec.Code != http.StatusBadGateway {
-		t.Fatalf("status = %d %q", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusBadGateway)
 	if strings.Contains(rec.Body.String(), "beta-token") {
 		t.Fatalf("error leaked the target token: %q", rec.Body.String())
 	}
@@ -648,9 +584,7 @@ func TestHubDelegationTriggerFailureKeepsJobPollable(t *testing.T) {
 	fake.mu.Unlock()
 
 	rec, _ := createDelegation(t, s, "alpha", "alpha-token", map[string]any{"target_node": "beta", "prompt": "x"})
-	if rec.Code != http.StatusBadGateway {
-		t.Fatalf("status = %d %q", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusBadGateway)
 	records, err := s.delegations.List()
 	if err != nil || len(records) != 1 {
 		t.Fatalf("ledger records = %v (%v)", records, err)
@@ -666,11 +600,8 @@ func TestHubDelegationTriggerFailureKeepsJobPollable(t *testing.T) {
 	fake.mu.Unlock()
 	fake.setRun("succeeded", "resumed", "")
 
-	rec = httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, delegationRequest(http.MethodGet, "/api/delegations/"+d.ID, "alpha", "alpha-token", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("refresh: %d %q", rec.Code, rec.Body.String())
-	}
+	rec = webtest.Serve(s.handler().ServeHTTP, delegationRequest(http.MethodGet, "/api/delegations/"+d.ID, "alpha", "alpha-token", nil))
+	webtest.Status(t, rec, http.StatusOK, "refresh")
 	var resp struct {
 		Delegation hub.Delegation `json:"delegation"`
 	}
@@ -687,9 +618,7 @@ func TestHubDelegationCancelDiscoversRunAfterLostTriggerResponse(t *testing.T) {
 	fake.mu.Unlock()
 
 	rec, _ := createDelegation(t, s, "alpha", "alpha-token", map[string]any{"target_node": "beta", "prompt": "x"})
-	if rec.Code != http.StatusBadGateway {
-		t.Fatalf("create with lost trigger response: %d %q", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusBadGateway, "create with lost trigger")
 	records, err := s.delegations.List()
 	if err != nil || len(records) != 1 {
 		t.Fatalf("ledger records = %v (%v)", records, err)
@@ -700,11 +629,8 @@ func TestHubDelegationCancelDiscoversRunAfterLostTriggerResponse(t *testing.T) {
 	fake.jobRuns[d.JobID] = "run-for-" + d.JobID
 	fake.mu.Unlock()
 
-	rec = httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, delegationRequest(http.MethodPost, "/api/delegations/"+d.ID+"/cancel", "alpha", "alpha-token", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("cancel: %d %q", rec.Code, rec.Body.String())
-	}
+	rec = webtest.Serve(s.handler().ServeHTTP, delegationRequest(http.MethodPost, "/api/delegations/"+d.ID+"/cancel", "alpha", "alpha-token", nil))
+	webtest.Status(t, rec, http.StatusOK, "cancel")
 	fake.mu.Lock()
 	cancelled := append([]string(nil), fake.cancelled...)
 	fake.mu.Unlock()
@@ -717,11 +643,8 @@ func TestHubDelegationRefreshUsesExactRunID(t *testing.T) {
 	_, d := createDelegation(t, s, "alpha", "alpha-token", map[string]any{"target_node": "beta", "prompt": "x"})
 	fake.setRun("succeeded", "done", "")
 
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, delegationRequest(http.MethodGet, "/api/delegations/"+d.ID, "alpha", "alpha-token", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("refresh: %d %q", rec.Code, rec.Body.String())
-	}
+	rec := webtest.Serve(s.handler().ServeHTTP, delegationRequest(http.MethodGet, "/api/delegations/"+d.ID, "alpha", "alpha-token", nil))
+	webtest.Status(t, rec, http.StatusOK, "refresh")
 	var resp struct {
 		Delegation hub.Delegation `json:"delegation"`
 	}
@@ -801,14 +724,10 @@ func TestCheckDelegationCapsRecoversMissingTargetRecords(t *testing.T) {
 	if !ok {
 		t.Fatal("target node beta missing from registry")
 	}
-	if err := s.checkDelegationCaps(t.Context(), origin, target); err != nil {
-		t.Fatalf("checkDelegationCaps: %v", err)
-	}
+	must.NoErr(t, s.checkDelegationCaps(t.Context(), origin, target), "checkDelegationCaps")
 
 	records, err := s.delegations.List()
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
+	must.NoErr(t, err, "List")
 	for _, d := range records {
 		if d.Status != hub.DelegationStatusError {
 			t.Fatalf("delegation %q status = %q, want %q", d.ID, d.Status, hub.DelegationStatusError)
@@ -819,9 +738,7 @@ func TestCheckDelegationCapsRecoversMissingTargetRecords(t *testing.T) {
 	}
 
 	total, byOrigin, byTarget, err := s.delegations.ActiveCounts()
-	if err != nil {
-		t.Fatalf("ActiveCounts: %v", err)
-	}
+	must.NoErr(t, err, "ActiveCounts")
 	if total != 0 || byOrigin[origin.ID] != 0 || byTarget["gone"] != 0 {
 		t.Fatalf("active counts after recovery = total=%d byOrigin=%v byTarget=%v, want all cleared", total, byOrigin, byTarget)
 	}

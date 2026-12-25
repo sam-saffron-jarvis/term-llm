@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestDashboardFaviconTerminalGrid(t *testing.T) {
@@ -18,13 +20,9 @@ func TestDashboardFaviconTerminalGrid(t *testing.T) {
 		t.Fatal("unterminated favicon URL")
 	}
 	svg, err := url.PathUnescape(encoded)
-	if err != nil {
-		t.Fatalf("decode favicon: %v", err)
-	}
+	must.NoErr(t, err, "decode favicon")
 	var root struct{ XMLName xml.Name }
-	if err := xml.Unmarshal([]byte(svg), &root); err != nil {
-		t.Fatalf("parse favicon SVG: %v", err)
-	}
+	must.NoErr(t, xml.Unmarshal([]byte(svg), &root), "parse favicon SVG")
 	if root.XMLName.Local != "svg" {
 		t.Fatalf("favicon root = %q, want svg", root.XMLName.Local)
 	}

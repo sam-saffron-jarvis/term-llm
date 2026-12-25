@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/tools/agentctx"
 	"github.com/term-llm/term-llm/internal/tools/agentwake"
@@ -21,9 +22,7 @@ func newWatchHostTool(t *testing.T, store session.AgentRunStore) core.Tool {
 	cfg := tools.DefaultToolConfig()
 	cfg.Enabled = []string{tools.SpawnAgentToolName}
 	manager, err := tools.NewToolManager(&cfg, &config.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	manager.GetSpawnAgentTool().SetRunner(&serveWaitStoreRunner{store: store})
 	waitTool, ok := manager.Registry.Get(tools.WaitAgentToolName)
 	if !ok {
@@ -34,24 +33,18 @@ func newWatchHostTool(t *testing.T, store session.AgentRunStore) core.Tool {
 
 func putRunningWatchTarget(t *testing.T, store *session.SQLiteStore, id string) {
 	t.Helper()
-	if err := store.PutAgentRun(context.Background(), session.AgentRun{
+	must.NoErr(t, store.PutAgentRun(context.Background(), session.AgentRun{
 		ID: id, ParentSessionID: "wake-parent", AgentName: "developer", RunGeneration: 1,
 		Status: "running", OwnerInstanceID: "remote:1:1", UpdatedAt: time.Now(),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 }
 
 func callWaitWatch(t *testing.T, tool core.Tool, ctx context.Context, id string) core.ToolOutput {
 	t.Helper()
 	args, err := json.Marshal(map[string]any{"agent_ids": []string{id}, "mode": "watch", "return_when": "any"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	out, err := tool.Execute(ctx, args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return out
 }
 
@@ -59,9 +52,7 @@ func TestAPIOnlyServeHostDoesNotInstallWatchWakeOrRegisterWatches(t *testing.T) 
 	srv, store, _ := newAgentWakeFixture(t, mockprovider.NewMockProvider("debug"))
 	srv.cfg.ui = false
 	rt, err := srv.createRequestRuntime(context.Background(), serveRuntimeRequest{SessionID: "wake-parent"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if rt.completionWake != nil {
 		t.Fatal("API-only runtime installed a web wake callback without a UI delivery host")
 	}
@@ -83,9 +74,7 @@ func TestAPIOnlyServeHostDoesNotInstallWatchWakeOrRegisterWatches(t *testing.T) 
 func TestWebWatchHostRequiresStreamedResponseRunOwnership(t *testing.T) {
 	srv, store, _ := newAgentWakeFixture(t, mockprovider.NewMockProvider("debug"))
 	rt, err := srv.createRequestRuntime(context.Background(), serveRuntimeRequest{SessionID: "wake-parent"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if rt.completionWake == nil {
 		t.Fatal("Web UI runtime lacks parent wake ownership")
 	}

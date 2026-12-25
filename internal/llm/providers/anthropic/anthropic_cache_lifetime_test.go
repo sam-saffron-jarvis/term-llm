@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCacheLifetimeOnTheWire(t *testing.T) {
@@ -28,14 +29,10 @@ func TestCacheLifetimeOnTheWire(t *testing.T) {
 	}))
 	defer server.Close()
 	target, err := url.Parse(server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Only Anthropic's own API gets a longer lifetime, so keep its URL.
 	client, err := newAnthropicClient("test-key", anthropicDefaultBaseURL, &http.Client{Transport: goldenRedirectTransport{target, http.DefaultTransport}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	provider := &AnthropicProvider{client: client, model: "claude-opus-5-6"}
 	if !provider.Capabilities().ExtendedPromptCache {
 		t.Fatal("first-party provider doesn't offer a 1-hour cache")
@@ -55,9 +52,7 @@ func TestCacheLifetimeOnTheWire(t *testing.T) {
 			},
 			Tools: []core.ToolSpec{{Name: "read", Schema: map[string]any{"type": "object"}}},
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer stream.Close()
 		var usage core.Usage
 		for {
@@ -65,9 +60,7 @@ func TestCacheLifetimeOnTheWire(t *testing.T) {
 			if err == io.EOF {
 				return usage
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if event.Use != nil {
 				usage.Add(*event.Use)
 			}

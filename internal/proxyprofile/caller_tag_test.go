@@ -3,6 +3,8 @@ package proxyprofile
 import (
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCallerTagRoundTrip(t *testing.T) {
@@ -10,9 +12,7 @@ func TestCallerTagRoundTrip(t *testing.T) {
 	for _, tag := range []string{"", "abcd", "2", "A1.b_c-d", strings.Repeat("a", 64)} {
 		t.Run(tag, func(t *testing.T) {
 			raw, err := TagCallerToken(secret, tag)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			want := secret
 			if tag != "" {
 				want += "." + tag

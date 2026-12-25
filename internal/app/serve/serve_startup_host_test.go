@@ -16,6 +16,7 @@ import (
 
 	runapproval "github.com/term-llm/term-llm/internal/app/runtime/approval"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -83,9 +84,7 @@ func TestRunServeWithOwnsInjectedListenerAcrossEarlyFailures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			writeServeContractConfig(t, tc.config)
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			t.Cleanup(func() { _ = listener.Close() })
 			opts := serveRuntimeFixtureOptions()
 			opts.Token = "contract-token"
@@ -160,9 +159,7 @@ serve:
 			// port. Startup owns the listener as soon as runServeWith begins.
 			for attempt := 0; attempt < 3; attempt++ {
 				listener, err := net.Listen("tcp", "127.0.0.1:0")
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				port := listener.Addr().(*net.TCPAddr).Port
 				opts := serveRuntimeFixtureOptions()
 				opts.Port, opts.Token, opts.DisableWidgets, opts.DisableExtensions = port, "contract-token", true, true

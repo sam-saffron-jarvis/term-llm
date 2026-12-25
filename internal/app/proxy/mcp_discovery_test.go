@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestMCPV2DiscoveryAdvertisesApprovedServersToCapableCallers(t *testing.T) {
@@ -26,22 +28,15 @@ func TestMCPV2DiscoveryAdvertisesApprovedServersToCapableCallers(t *testing.T) {
 		if capable {
 			req.Header.Set(proxyprofile.ClassificationDiscoveryHeader, proxyprofile.MCPDiscoveryCapability)
 		}
-		w := httptest.NewRecorder()
-		s.ServeHTTP(w, req)
-		if w.Code != http.StatusOK {
-			t.Fatalf("discovery status = %d: %s", w.Code, w.Body.String())
-		}
+		w := webtest.Serve(s.ServeHTTP, req)
+		webtest.Status(t, w, http.StatusOK, "discovery")
 		var raw map[string]json.RawMessage
-		if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &raw))
 		var out struct {
 			Providers  []json.RawMessage `json:"providers"`
 			MCPServers []mcpEntry        `json:"mcp_servers"`
 		}
-		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &out))
 		if !capable {
 			if _, present := raw["mcp_servers"]; present {
 				t.Fatal("legacy discovery included mcp_servers")

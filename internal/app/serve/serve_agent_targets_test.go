@@ -3,13 +3,14 @@ package serve
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -51,20 +52,14 @@ func TestSessionMessageEntriesProjectPointInTimeAgentTargets(t *testing.T) {
 
 func TestSessionChildrenProjectCurrentAssignmentAndHandle(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	for _, s := range []*session.Session{
 		{ID: "parent", Provider: "debug", Model: "fast"},
 		{ID: "other", Provider: "debug", Model: "fast"},
 		{ID: "child", Provider: "debug", Model: "fast", ParentID: "parent", Agent: "jarvis"},
 		{ID: "plain", Provider: "debug", Model: "fast", ParentID: "parent", Agent: "developer"},
 	} {
-		if err := store.Create(ctx, s); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(ctx, s))
 	}
 	run := session.AgentRun{ID: "child", ParentSessionID: "parent", AgentName: "jarvis", Label: "Review races", RunGeneration: 1, Status: "running", OwnerInstanceID: "x", UpdatedAt: time.Now()}
 	handle, err := store.CreateAgentRunWithHandle(ctx, run, session.NewAgentHandle)
@@ -73,9 +68,7 @@ func TestSessionChildrenProjectCurrentAssignmentAndHandle(t *testing.T) {
 	}
 	srv := &serveServer{store: store}
 	first, err := srv.projectSessionChildren(ctx, "parent")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	byID := map[string]childRunProjection{}
 	for _, item := range first.Items {
 		byID[item.SessionID] = item
@@ -86,13 +79,9 @@ func TestSessionChildrenProjectCurrentAssignmentAndHandle(t *testing.T) {
 	if got := byID["plain"]; got.Label != "" || got.Handle != "" {
 		t.Fatalf("legacy child projection = %+v", got)
 	}
-	if err := store.SetAgentRunLabel(ctx, "child", 1, "Fix queued steering"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.SetAgentRunLabel(ctx, "child", 1, "Fix queued steering"))
 	second, err := srv.projectSessionChildren(ctx, "parent")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if second.ETag == first.ETag {
 		t.Fatal("assignment change did not invalidate the child projection")
 	}

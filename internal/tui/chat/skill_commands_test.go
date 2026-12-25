@@ -10,6 +10,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/skills"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -68,9 +69,7 @@ Skill compact
 	if !m.isSlashCommandLike("/Review internal/config") {
 		t.Fatal("mixed-case skill invocation was not recognized")
 	}
-	if _, err := m.skillShowText("Review"); err != nil {
-		t.Fatalf("mixed-case /skills show lookup failed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(m.skillShowText("Review")), "mixed-case /skills show lookup failed")
 	if m.isSlashCommandLike("/rev internal/config") {
 		t.Fatal("skill prefix should not execute")
 	}
@@ -189,18 +188,12 @@ Use the helper.
 	})
 	toolConfig := tools.DefaultToolConfig()
 	localRegistry, err := tools.NewLocalToolRegistry(&toolConfig, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	m := newTestChatModel(false)
 	m.toolMgr = &tools.ToolManager{Registry: localRegistry}
 	activation, err := skills.NewActivator(registry).Activate(skills.ActivationRequest{Name: "helper", Origin: skills.SkillActivationUser})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := m.registerSkillActivationTools(activation); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, m.registerSkillActivationTools(activation))
 	m.applySkillAllowedTools(activation)
 	if _, ok := m.engine.Tools().Get("scoped_helper"); !ok {
 		t.Fatal("skill tool was not registered with engine")
@@ -300,9 +293,7 @@ Work with $ARGUMENTS.
 	})
 	toolConfig := tools.DefaultToolConfig()
 	localRegistry, err := tools.NewLocalToolRegistry(&toolConfig, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	m := newTestChatModel(false)
 	m.toolMgr = &tools.ToolManager{Registry: localRegistry}
 	m.SetSkillsSetup(&skills.Setup{Registry: registry})
@@ -358,12 +349,8 @@ func chatTestSkillRegistry(t *testing.T, manifests map[string]string) *skills.Re
 	root := t.TempDir()
 	for name, manifest := range manifests {
 		dir := filepath.Join(root, ".skills", name)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(manifest), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(dir, 0o755))
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(manifest), 0o644))
 	}
 	registry, err := skills.NewRegistry(skills.RegistryConfig{
 		AutoInvoke:            true,
@@ -371,9 +358,7 @@ func chatTestSkillRegistry(t *testing.T, manifests map[string]string) *skills.Re
 		IncludeEcosystemPaths: false,
 		ProjectDir:            root,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return registry
 }
 

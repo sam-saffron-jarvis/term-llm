@@ -8,19 +8,16 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestInteractiveDiagnosticsOpenFailureWarnsBeforeUIAndDiscards(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "occupied")
-	if err := os.WriteFile(path, []byte("not a directory"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("not a directory"), 0600))
 	t.Setenv("XDG_DATA_HOME", path)
 	var startup bytes.Buffer
 	closeLog, err := startInteractiveDiagnostics(&startup)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer closeLog()
 	if !strings.Contains(startup.String(), "discarding background diagnostics") || !runtimeoutput.Active() {
 		t.Fatalf("startup warning = %q, active = %v", startup.String(), runtimeoutput.Active())

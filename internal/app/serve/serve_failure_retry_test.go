@@ -7,6 +7,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestFailureReconciliationRetriesIncrementalWrites(t *testing.T) {
@@ -15,19 +16,13 @@ func TestFailureReconciliationRetriesIncrementalWrites(t *testing.T) {
 			ctx := context.Background()
 			_, store := newServeProjectTestServer(t)
 			sess := &session.Session{ID: session.NewID(), Mode: session.ModeChat}
-			if err := store.Create(ctx, sess); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(ctx, sess))
 			base := []core.Message{core.UserText("old question"), core.AssistantText("old answer")}
 			for _, msg := range base {
-				if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)))
 			}
 			prefix, err := store.GetMessages(ctx, sess.ID, 0, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			rt := &serveRuntime{store: store}
 			input := []core.Message{core.UserText("new question")}
 			if mode == "partial initial append" {
@@ -38,23 +33,17 @@ func TestFailureReconciliationRetriesIncrementalWrites(t *testing.T) {
 			if mode == "pending output" || mode == "assistant update" {
 				p.initialPersisted = true
 				for _, msg := range input {
-					if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)))
 				}
 			}
 			if mode == "partial initial append" {
-				if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, input[0], -1)); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, input[0], -1)))
 				p.initialAppendedIdx = 1
 			}
 			var assistantID int64
 			if mode == "assistant update" {
 				msg := session.NewMessage(sess.ID, core.AssistantText("partial"), -1)
-				if err := store.AddMessage(ctx, sess.ID, msg); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.AddMessage(ctx, sess.ID, msg))
 				assistantID = msg.ID
 				p.pendingAssistantIdx = 0
 				p.pendingAssistantMsgID = msg.ID
@@ -64,9 +53,7 @@ func TestFailureReconciliationRetriesIncrementalWrites(t *testing.T) {
 			}
 			p.reconcileFailure(ctx, ctx, errors.New("stream failed"), "", func() {})
 			stored, err := store.GetMessages(ctx, sess.ID, 0, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			assertDurableMessagePrefix(t, prefix, stored)
 			if len(stored) != len(base)+len(input)+1 {
 				t.Fatalf("recovery duplicated or dropped messages: %+v", stored)

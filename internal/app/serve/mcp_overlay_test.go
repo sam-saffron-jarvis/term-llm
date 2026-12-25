@@ -16,6 +16,7 @@ import (
 	"github.com/term-llm/term-llm/internal/mcp"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestExecRunnerPicksUpMCPOverlay(t *testing.T) {
@@ -24,9 +25,7 @@ func TestExecRunnerPicksUpMCPOverlay(t *testing.T) {
 	mcptest.WriteConfig(t, map[string]mcp.ServerConfig{})
 
 	exe, err := os.Executable()
-	if err != nil {
-		t.Fatalf("os.Executable: %v", err)
-	}
+	must.NoErr(t, err, "os.Executable")
 	overlayPath := filepath.Join(t.TempDir(), "ci-mcp.json")
 	payload, err := json.Marshal(map[string]any{
 		"mcpServers": map[string]mcp.ServerConfig{
@@ -36,17 +35,11 @@ func TestExecRunnerPicksUpMCPOverlay(t *testing.T) {
 			},
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(overlayPath, payload, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.WriteFile(overlayPath, payload, 0o600))
 
 	overlay, err := mcp.ParseConfigOverlay([]string{overlayPath}, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	cfg := &config.Config{
 		DefaultProvider: "mock",
@@ -80,9 +73,7 @@ func TestExecRunnerPicksUpMCPOverlay(t *testing.T) {
 	if !llmReq.EnableToolDiscovery {
 		t.Fatal("expected EnableToolDiscovery=true for overlay-only exec run")
 	}
-	if _, err := env.RunWithEvents(context.Background(), false, false, []core.Message{core.UserText("hi")}, llmReq, nil); err != nil {
-		t.Fatalf("RunWithEvents failed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(env.RunWithEvents(context.Background(), false, false, []core.Message{core.UserText("hi")}, llmReq, nil)), "RunWithEvents failed")
 
 	reqs := provider.RecordedRequests()
 	if len(reqs) != 2 {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/deviceflow"
 	"github.com/term-llm/term-llm/internal/oauth"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func copilotSetupCredentials(accountID, endpoint string) deviceflow.Credentials {
@@ -80,9 +81,7 @@ func TestCopilotSetupProvisionsAccountRouteAndReconnects(t *testing.T) {
 	if got = run(reconnect, outcome{creds: copilotSetupCredentials("2002", creds.Endpoint)}); got.Status != "failed" || got.Error != "Sign in to the original GitHub account, or create a separate route" {
 		t.Fatalf("different GitHub user: %+v", got)
 	}
-	if w := adminRequest(s, "DELETE", "accounts", accountInput{Name: "copilot"}, admin, csrf); w.Code != 200 {
-		t.Fatalf("signout: %d", w.Code)
-	}
+	webtest.Status(t, adminRequest(s, "DELETE", "accounts", accountInput{Name: "copilot"}, admin, csrf), 200, "signout")
 	if got = run(reconnect, outcome{creds: creds}); got.Status != "connected" {
 		t.Fatalf("reconnect after sign-out: %+v", got)
 	}

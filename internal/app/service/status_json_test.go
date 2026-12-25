@@ -22,6 +22,7 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/spf13/cobra"
 	"github.com/term-llm/term-llm/internal/passkeyauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/userservice"
 )
 
@@ -30,9 +31,7 @@ const statusTestSecret = "must-not-appear-in-json"
 func statusFixture(t *testing.T, platform string) (serviceEnvironment, userservice.Spec) {
 	t.Helper()
 	home := isolatedServiceHome(t)
-	if err := os.Chmod(home, 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chmod(home, 0700))
 	e := serviceEnvironment{home: home, root: filepath.Join(home, "config", "term-llm", "services"), native: userservice.Native{OS: platform, Home: home, ConfigHome: filepath.Join(home, "config"), UID: 501}}
 	e.native.Run = func(_ context.Context, name string, args ...string) ([]byte, error) {
 		joined := strings.Join(args, " ")
@@ -58,13 +57,9 @@ func statusFixture(t *testing.T, platform string) (serviceEnvironment, userservi
 
 func saveStatusFixture(t *testing.T, e serviceEnvironment, spec userservice.Spec, native bool) {
 	t.Helper()
-	if err := userservice.Save(e.specPath(spec.Kind), spec); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, userservice.Save(e.specPath(spec.Kind), spec))
 	if native {
-		if _, err := e.native.Install(spec, e.specPath(spec.Kind)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(e.native.Install(spec, e.specPath(spec.Kind))))
 	}
 }
 
@@ -79,12 +74,8 @@ func TestServiceStatusJSONStates(t *testing.T) {
 					want, installed, managed, registered = "not_installed", false, false, false
 				case "unmanaged":
 					want, installed, managed = "unmanaged", false, false
-					if err := os.MkdirAll(filepath.Dir(e.native.Path("web")), 0700); err != nil {
-						t.Fatal(err)
-					}
-					if err := os.WriteFile(e.native.Path("web"), []byte(statusTestSecret), 0600); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, os.MkdirAll(filepath.Dir(e.native.Path("web")), 0700))
+					must.NoErr(t, os.WriteFile(e.native.Path("web"), []byte(statusTestSecret), 0600))
 				case "not registered":
 					want, registered = "not_registered", false
 				case "running healthy", "running unhealthy":
@@ -165,14 +156,10 @@ func TestServiceStatusJSONStates(t *testing.T) {
 					saveStatusFixture(t, e, spec, registered)
 				}
 				if name == "bad spec" {
-					if err := userservice.WritePrivate(e.specPath("web"), []byte(`{"invalid":"`+statusTestSecret+`"}`)); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, userservice.WritePrivate(e.specPath("web"), []byte(`{"invalid":"`+statusTestSecret+`"}`)))
 				}
 				if name == "unowned definition" {
-					if err := os.WriteFile(e.native.Path("web"), []byte(statusTestSecret), 0600); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, os.WriteFile(e.native.Path("web"), []byte(statusTestSecret), 0600))
 				}
 				now := time.Date(2026, 11, 7, 9, 0, 0, 0, time.UTC)
 				report := buildServiceStatus(context.Background(), e, []string{"web"}, now, nil)
@@ -210,9 +197,7 @@ func TestServiceStatusJSONStates(t *testing.T) {
 					t.Fatalf("enrollment=%q want %q", entry.Enrollment, enrollment)
 				}
 				data, err := json.Marshal(report)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				for _, secret := range []string{statusTestSecret, "OPENAI_API_KEY", "environment", "auth_file"} {
 					if bytes.Contains(data, []byte(secret)) {
 						t.Fatalf("status leaked %q", secret)
@@ -222,9 +207,7 @@ func TestServiceStatusJSONStates(t *testing.T) {
 					t.Fatalf("incorrect envelope: %+v", report)
 				}
 				var decoded map[string]any
-				if err := json.Unmarshal(data, &decoded); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, json.Unmarshal(data, &decoded))
 				fields := decoded["services"].([]any)[0].(map[string]any)
 				for _, key := range []string{"installed", "managed", "registered", "running", "autostart", "healthy", "health_error", "error", "binary", "url", "host", "port", "base_path", "auth", "enrollment", "pid", "spec_path", "native_path"} {
 					if _, ok := fields[key]; !ok {
@@ -239,21 +222,13 @@ func TestServiceStatusJSONStates(t *testing.T) {
 func enrollStatusCredential(t *testing.T, path string) {
 	t.Helper()
 	store, err := passkeyauth.OpenStore(passkeyauth.StoreOptions{Path: path, RPID: "localhost"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	publicKey, err := cbor.Marshal(map[int]any{1: 2, 3: -7, -1: 1, -2: key.X.FillBytes(make([]byte, 32)), -3: key.Y.FillBytes(make([]byte, 32))})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = store.CommitFirstCredential(webauthn.Credential{ID: []byte(statusTestSecret), PublicKey: publicKey, Flags: webauthn.CredentialFlags{UserPresent: true, UserVerified: true}}, statusTestSecret)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }
 
 func TestServiceStatusJSONCommand(t *testing.T) {
@@ -262,14 +237,10 @@ func TestServiceStatusJSONCommand(t *testing.T) {
 		cmd := &cobra.Command{}
 		var output bytes.Buffer
 		cmd.SetOut(&output)
-		if err := (App{}).StatusJSON(cmd, args); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, (App{}).StatusJSON(cmd, args))
 		dec := json.NewDecoder(&output)
 		var report serviceStatusReport
-		if err := dec.Decode(&report); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, dec.Decode(&report))
 		want := []string{"web", "hub"}
 		if len(args) == 1 {
 			want = args
@@ -296,13 +267,9 @@ func TestServiceStatusJSONCommand(t *testing.T) {
 	var output bytes.Buffer
 	cmd := &cobra.Command{}
 	cmd.SetOut(&output)
-	if err := (App{}).StatusJSON(cmd, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, (App{}).StatusJSON(cmd, nil))
 	var report serviceStatusReport
-	if err := json.Unmarshal(output.Bytes(), &report); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(output.Bytes(), &report))
 	if len(report.Services) != 2 || report.Services[0].State != "error" {
 		t.Fatalf("%s", output.String())
 	}
@@ -364,9 +331,7 @@ func TestServiceStatusJSONSerializationExample(t *testing.T) {
 		}},
 	}
 	data, err := json.Marshal(report)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	const want = `{"schema_version":1,"generated_at":"2026-11-07T09:00:00Z","uid":501,"platform":"darwin","services":[{"kind":"web","installed":true,"managed":true,"registered":true,"state":"ready","running":true,"pid":1234,"autostart":false,"binary":"/opt/term-llm/bin/term-llm","url":"http://127.0.0.1:8765/","host":"127.0.0.1","port":8765,"base_path":"","auth":"bearer","enrollment":"not_required","healthy":true,"health_error":"","spec_path":"/Users/example/.config/term-llm/services/web/service.json","native_path":"/Users/example/Library/LaunchAgents/com.term-llm.web.plist","last_exit_code":0,"error":""}]}`
 	if string(data) != want {
 		t.Fatalf("JSON contract changed:\ngot  %s\nwant %s", data, want)
@@ -378,17 +343,13 @@ func TestServiceStatusEnrollmentErrorIsSanitized(t *testing.T) {
 	e, spec := statusFixture(t, "linux")
 	spec.Auth = "passkey"
 	saveStatusFixture(t, e, spec, true)
-	if err := os.WriteFile(spec.AuthFile, []byte(statusTestSecret), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(spec.AuthFile, []byte(statusTestSecret), 0600))
 	entry := inspectServiceStatus(context.Background(), e, "web")
 	if entry.State != "error" || entry.Enrollment != "" || entry.Error == "" {
 		t.Fatalf("%+v", entry)
 	}
 	data, err := json.Marshal(entry)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if bytes.Contains(data, []byte(statusTestSecret)) {
 		t.Fatal("leaked corrupt credential contents")
 	}
@@ -396,12 +357,8 @@ func TestServiceStatusEnrollmentErrorIsSanitized(t *testing.T) {
 
 func TestServiceStatusLeavesUnmanagedFilesUntouched(t *testing.T) {
 	e, _ := statusFixture(t, "darwin")
-	if err := os.MkdirAll(filepath.Dir(e.native.Path("web")), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(e.native.Path("web"), []byte(statusTestSecret), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(e.native.Path("web")), 0700))
+	must.NoErr(t, os.WriteFile(e.native.Path("web"), []byte(statusTestSecret), 0600))
 	e.native.Run = func(context.Context, string, ...string) ([]byte, error) {
 		t.Fatal("unmanaged status contacted native manager")
 		return nil, nil

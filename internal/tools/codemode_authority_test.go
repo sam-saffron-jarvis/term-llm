@@ -10,14 +10,13 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCodeModeAuthorityKeepsOriginalDirectoryAndMode(t *testing.T) {
 	d1, d2 := t.TempDir(), t.TempDir()
 	for dir, value := range map[string]string{d1: "original", d2: "later"} {
-		if err := os.WriteFile(filepath.Join(dir, "file"), []byte(value), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "file"), []byte(value), 0600))
 	}
 	config := DefaultToolConfig()
 	config.Enabled = []string{CodeExecToolName, ReadFileToolName}
@@ -25,15 +24,11 @@ func TestCodeModeAuthorityKeepsOriginalDirectoryAndMode(t *testing.T) {
 	config.ReadDirs = []string{d1, d2}
 	config.Workspace = "none"
 	manager, err := NewToolManager(&config, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	root := manager.ApprovalMgr
 	root.SetApprovalMode(ModePrompt)
 	authority, err := manager.Registry.captureCodeModeAuthority(context.Background(), core.CodeModeCellRef{SessionID: "original", CellID: "cell", Ctx: context.Background()}, []string{ReadFileToolName}, func(core.CodeModeCellRef) CodeModePrompts { return CodeModePrompts{} })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tool, ok := authority.Tool(ReadFileToolName)
 	if !ok {
 		t.Fatal("missing read")
@@ -53,9 +48,7 @@ func TestCodeModeAuthorityKeepsOriginalDirectoryAndMode(t *testing.T) {
 	}
 	root.SetApprovalMode(ModeYolo)
 	authority, err = manager.Registry.captureCodeModeAuthority(context.Background(), core.CodeModeCellRef{SessionID: "original", CellID: "other", Ctx: context.Background()}, []string{ReadFileToolName}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tool, _ = authority.Tool(ReadFileToolName)
 	root.SetApprovalMode(ModePrompt)
 	if tool.(*ReadFileTool).approval.ApprovalMode() != ModePrompt {
@@ -81,9 +74,7 @@ func TestCodeModeApprovalTransportLockPolicy(t *testing.T) {
 	cfg := DefaultToolConfig()
 	cfg.Enabled = []string{ReadFileToolName}
 	manager, err := NewToolManager(&cfg, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, tc := range []struct {
 		name   string
 		binder func(core.CodeModeCellRef) CodeModePrompts
@@ -95,9 +86,7 @@ func TestCodeModeApprovalTransportLockPolicy(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, err := manager.Registry.captureCodeModeAuthority(context.Background(), core.CodeModeCellRef{SessionID: "serial", Ctx: context.Background()}, []string{ReadFileToolName}, tc.binder)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			tool, _ := a.Tool(ReadFileToolName)
 			shared := tool.(*ReadFileTool).approval.PromptLock() == manager.ApprovalMgr.PromptLock()
 			if shared != tc.shared {

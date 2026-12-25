@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"io"
 	"sync"
 	"testing"
@@ -35,17 +36,13 @@ func TestSimpleConversationalRunPersistsFileTrackingBoundary(t *testing.T) {
 	recorder := &capturingFileRunLifecycle{}
 	engine.SetFileTrackingRunLifecycle(recorder)
 	stream, err := engine.Stream(context.Background(), core.Request{SessionID: "session", Messages: []core.Message{core.UserText("hi")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for {
 		event, recvErr := stream.Recv()
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatal(recvErr)
-		}
+		must.NoErr(t, recvErr)
 		if event.Type == core.EventDone {
 			break
 		}
@@ -76,13 +73,9 @@ func TestSyncToolFileTrackingContext(t *testing.T) {
 				SessionID: "session", Messages: []core.Message{core.UserText("write a file")},
 				Tools: []core.ToolSpec{tool.Spec()}, ParallelToolCalls: parallel,
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Close()
-			if err := drainStreamErr(t, stream); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, drainStreamErr(t, stream))
 			recorder.mu.Lock()
 			defer recorder.mu.Unlock()
 			if len(recorder.starts) != 1 || len(recorder.completes) != 1 || recorder.starts[0] != recorder.completes[0] {

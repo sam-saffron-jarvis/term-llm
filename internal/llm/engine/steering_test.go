@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"testing"
 	"time"
 )
@@ -98,9 +99,7 @@ func TestRushWaitsUntilCancelledToolActuallyExits(t *testing.T) {
 			case <-time.After(3 * time.Second):
 				t.Fatal("actual completion did not settle")
 			}
-			if err := e.WaitSteeringSettlement(context.Background(), owner); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, e.WaitSteeringSettlement(context.Background(), owner))
 			e.ReleaseSteeringFreeze(owner, false)
 		})
 	}

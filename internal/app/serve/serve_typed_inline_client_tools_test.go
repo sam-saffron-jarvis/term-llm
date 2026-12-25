@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"runtime"
 	"strings"
@@ -17,6 +16,8 @@ import (
 	"github.com/term-llm/term-llm/internal/linkeddevices"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 type typedInlinePageProvider struct {
@@ -78,16 +79,12 @@ func TestTypedInlinePageToolResponseProtocol(t *testing.T) {
 	defer cancel()
 	body := `{"input":"ping my phone","client_message_id":"typed-inline-1","stream":true,"tools":[{"type":"function","name":"webmcp__ping","description":"ping","parameters":{"type":"object"}}]}`
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/v1/responses", strings.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Term-LLM-UI-Version", "test")
 	req.Header.Set("session_id", "typed-inline-phone")
 	resp, err := ts.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(resp.Body)
@@ -111,21 +108,15 @@ func TestTypedInlinePageToolResponseProtocol(t *testing.T) {
 			Name      string `json:"name"`
 			Arguments string `json:"arguments"`
 		}
-		if err := json.Unmarshal([]byte(data), &payload); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(data), &payload))
 		if payload.CallID != "call_phone" || payload.Name != "webmcp__ping" || payload.Arguments != `{"message":"hello"}` {
 			t.Fatalf("request: %+v", payload)
 		}
 		resultReq, err := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/v1/responses/"+id+"/client_tool_calls/call_phone/result", strings.NewReader(`{"output":"pong from phone"}`))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		resultReq.Header.Set("Content-Type", "application/json")
 		resultResp, err := ts.Client().Do(resultReq)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		resultResp.Body.Close()
 		if resultResp.StatusCode != http.StatusOK {
 			t.Fatalf("result status %d", resultResp.StatusCode)
@@ -168,9 +159,7 @@ func TestTypedInlinePageToolCancellationAndScope(t *testing.T) {
 		}
 	}
 	srv := &serveServer{responseRuns: newServeResponseRunManager()}
-	if err := srv.responseRuns.create(run); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.responseRuns.create(run))
 	defer srv.responseRuns.Close()
 	run.mu.Lock()
 	run.typedClientTools = runner
@@ -180,13 +169,11 @@ func TestTypedInlinePageToolCancellationAndScope(t *testing.T) {
 		t.Fatalf("recovery snapshot pending inline tools = %#v", pending)
 	}
 	post := func(id, callID, body string, devices ...linkeddevices.DevicePrincipal) int {
-		req := httptest.NewRequest(http.MethodPost, "/v1/responses/"+id+"/client_tool_calls/"+url.PathEscape(callID)+"/result", strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
+		req := webtest.JSON(http.MethodPost, "/v1/responses/"+id+"/client_tool_calls/"+url.PathEscape(callID)+"/result", body)
 		if len(devices) != 0 {
 			req = linkeddevices.WithDevicePrincipal(req, devices[0])
 		}
-		rr := httptest.NewRecorder()
-		srv.handleResponseByID(rr, req)
+		rr := webtest.Serve(srv.handleResponseByID, req)
 		return rr.Code
 	}
 	if code := post("resp_other", "call/scoped", `{"output":"wrong"}`); code != http.StatusNotFound {
@@ -213,9 +200,7 @@ func TestTypedInlinePageToolCancellationAndScope(t *testing.T) {
 	}
 	select {
 	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	case <-deadline:
 		t.Fatal("no tool result")
 	}
@@ -303,15 +288,11 @@ func TestLinkedTypedInlineToolOverPeer(t *testing.T) {
 			defer cancel()
 			body := `{"input":"ping my phone","client_message_id":"linked-inline-1","stream":true,"tools":[{"type":"function","name":"webmcp__ping","parameters":{"type":"object"}}]}`
 			r, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://peer/deep/mount/v1/responses", strings.NewReader(body))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			r.Header.Set("Content-Type", "application/json")
 			r.Header.Set("X-Term-LLM-UI-Version", "test")
 			resp, err := client.Do(r)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer resp.Body.Close()
 			id := resp.Header.Get("x-response-id")
 			if resp.StatusCode != http.StatusOK || id == "" {
@@ -328,8 +309,7 @@ func TestLinkedTypedInlineToolOverPeer(t *testing.T) {
 				t.Helper()
 				r := linkedLiveRequest(http.MethodPost, path, `{"output":"not this device"}`, device, lifetime)
 				r.Header.Set("Content-Type", "application/json")
-				w := httptest.NewRecorder()
-				srv.httpHandler().ServeHTTP(w, r)
+				w := webtest.Serve(srv.httpHandler().ServeHTTP, r)
 				if w.Code != http.StatusNotFound {
 					t.Fatalf("device %q answer = %d: %s", device, w.Code, w.Body.String())
 				}

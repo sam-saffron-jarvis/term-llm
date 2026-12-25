@@ -409,16 +409,6 @@ func lineSimilarity(a, b string) float64 {
 	return textmatch.LineSimilarity(a, b)
 }
 
-// levenshteinDistance computes edit distance between two strings.
-func levenshteinDistance(a, b string) int {
-	return textmatch.LevenshteinDistance(a, b)
-}
-
-// LineRangeToByteRange converts one-indexed line numbers to byte offsets.
-func LineRangeToByteRange(content string, startLine, endLine int) (int, int) {
-	return lineRangeToByteRange(content, startLine, endLine)
-}
-
 // lineRangeToByteRange converts 1-indexed line numbers to byte offsets.
 func lineRangeToByteRange(content string, startLine, endLine int) (int, int) {
 	lines := strings.Split(content, "\n")
@@ -478,14 +468,4 @@ func truncateString(s string, maxLen int) string {
 		return s
 	}
 	return s[:maxLen-3] + "..."
-}
-
-func min(nums ...int) int {
-	m := nums[0]
-	for _, n := range nums[1:] {
-		if n < m {
-			m = n
-		}
-	}
-	return m
 }

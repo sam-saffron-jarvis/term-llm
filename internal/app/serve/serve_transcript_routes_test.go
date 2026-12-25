@@ -24,16 +24,14 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
 func TestHandleSessionMessages_ReturnsStructuredParts(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	ctx := context.Background()
 	sess := &session.Session{
@@ -45,9 +43,7 @@ func TestHandleSessionMessages_ReturnsStructuredParts(t *testing.T) {
 		UpdatedAt: time.Now(),
 		Status:    session.StatusActive,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	// Message with text + multiple tool calls (the case that was lossy before)
 	msg := session.NewMessage("sess-parts", core.Message{
@@ -59,18 +55,12 @@ func TestHandleSessionMessages_ReturnsStructuredParts(t *testing.T) {
 			{Type: core.PartToolActivity, ToolActivity: &core.ToolActivity{ID: "ws-native", Name: core.WebSearchToolName, Info: "(discourse news)", Arguments: json.RawMessage(`{"query":"discourse news"}`), Status: core.ToolActivityCompleted}},
 		},
 	}, -1)
-	if err := store.AddMessage(ctx, "sess-parts", msg); err != nil {
-		t.Fatalf("AddMessage: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, "sess-parts", msg), "AddMessage")
 
 	srv := &serveServer{store: store}
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-parts/messages", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rr.Code)
-	}
+	rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-parts/messages", nil))
+	webtest.Status(t, rr, http.StatusOK)
 
 	var body struct {
 		Messages []struct {
@@ -88,9 +78,7 @@ func TestHandleSessionMessages_ReturnsStructuredParts(t *testing.T) {
 			} `json:"parts"`
 		} `json:"messages"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body), "decode")
 
 	if len(body.Messages) != 1 {
 		t.Fatalf("message count = %d, want 1", len(body.Messages))
@@ -126,12 +114,7 @@ func TestHandleSessionMessages_ReturnsStructuredParts(t *testing.T) {
 }
 
 func TestHandleSessionMessages_DefaultPagination(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	ctx := context.Background()
 	sess := &session.Session{
@@ -143,9 +126,7 @@ func TestHandleSessionMessages_DefaultPagination(t *testing.T) {
 		UpdatedAt: time.Now(),
 		Status:    session.StatusActive,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 	var latestVisibleID int64
 	for i := 0; i < sessionMessagesPageSize+5; i++ {
 		msg := session.NewMessage("sess-page", core.UserText(fmt.Sprintf("msg-%03d", i)), -1)
@@ -158,11 +139,8 @@ func TestHandleSessionMessages_DefaultPagination(t *testing.T) {
 	srv := &serveServer{store: store}
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-page/messages", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rr.Code)
-	}
+	rr := webtest.Serve(srv.handleSessionByID, req)
+	webtest.Status(t, rr, http.StatusOK)
 
 	var body struct {
 		LastResponseID string `json:"lastResponseId"`
@@ -175,9 +153,7 @@ func TestHandleSessionMessages_DefaultPagination(t *testing.T) {
 		HasMore    bool `json:"has_more"`
 		NextOffset int  `json:"next_offset"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body), "decode")
 	if len(body.Messages) != sessionMessagesPageSize {
 		t.Fatalf("message count = %d, want %d", len(body.Messages), sessionMessagesPageSize)
 	}
@@ -201,11 +177,8 @@ func TestHandleSessionMessages_DefaultPagination(t *testing.T) {
 	}
 
 	req = httptest.NewRequest(http.MethodGet, fmt.Sprintf("/v1/sessions/sess-page/messages?limit=%d&offset=%d", sessionMessagesPageSize, sessionMessagesPageSize), nil)
-	rr = httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("page 2 status = %d, want 200", rr.Code)
-	}
+	rr = webtest.Serve(srv.handleSessionByID, req)
+	webtest.Status(t, rr, http.StatusOK, "page 2")
 	body = struct {
 		LastResponseID string `json:"lastResponseId"`
 		Messages       []struct {
@@ -217,9 +190,7 @@ func TestHandleSessionMessages_DefaultPagination(t *testing.T) {
 		HasMore    bool `json:"has_more"`
 		NextOffset int  `json:"next_offset"`
 	}{}
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode page 2: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body), "decode page 2")
 	if len(body.Messages) != 5 {
 		t.Fatalf("page 2 message count = %d, want 5", len(body.Messages))
 	}
@@ -238,12 +209,7 @@ func TestHandleSessionMessages_DefaultPagination(t *testing.T) {
 }
 
 func TestHandleSessionMessages_TailPagination(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	ctx := context.Background()
 	sess := &session.Session{
@@ -255,9 +221,7 @@ func TestHandleSessionMessages_TailPagination(t *testing.T) {
 		UpdatedAt: time.Now(),
 		Status:    session.StatusActive,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 	for i := 0; i < sessionMessagesPageSize+5; i++ {
 		msg := session.NewMessage("sess-tail", core.UserText(fmt.Sprintf("msg-%03d", i)), -1)
 		if err := store.AddMessage(ctx, "sess-tail", msg); err != nil {
@@ -280,15 +244,10 @@ func TestHandleSessionMessages_TailPagination(t *testing.T) {
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-tail/messages?tail=1&limit=50", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("tail status = %d, want 200", rr.Code)
-	}
+	rr := webtest.Serve(srv.handleSessionByID, req)
+	webtest.Status(t, rr, http.StatusOK, "tail")
 	var body messagePage
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode tail: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body), "decode tail")
 	if len(body.Messages) != 50 {
 		t.Fatalf("tail message count = %d, want 50", len(body.Messages))
 	}
@@ -312,15 +271,10 @@ func TestHandleSessionMessages_TailPagination(t *testing.T) {
 	}
 
 	req = httptest.NewRequest(http.MethodGet, fmt.Sprintf("/v1/sessions/sess-tail/messages?before_seq=%d&limit=50", body.NextBeforeSeq), nil)
-	rr = httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("older page status = %d, want 200", rr.Code)
-	}
+	rr = webtest.Serve(srv.handleSessionByID, req)
+	webtest.Status(t, rr, http.StatusOK, "older page")
 	var older messagePage
-	if err := json.Unmarshal(rr.Body.Bytes(), &older); err != nil {
-		t.Fatalf("decode older page: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &older), "decode older page")
 	if len(older.Messages) != 50 {
 		t.Fatalf("older page message count = %d, want 50", len(older.Messages))
 	}
@@ -339,12 +293,7 @@ func TestHandleSessionMessages_TailPagination(t *testing.T) {
 }
 
 func TestHandleSessionMessages_IncludesCompactionMetadata(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	ctx := context.Background()
 	sess := &session.Session{
@@ -356,28 +305,19 @@ func TestHandleSessionMessages_IncludesCompactionMetadata(t *testing.T) {
 		UpdatedAt: time.Now(),
 		Status:    session.StatusActive,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("old prompt"), -1)); err != nil {
-		t.Fatalf("AddMessage old: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("old prompt"), -1)), "AddMessage old")
 	compactionTail := session.NewMessage(sess.ID, core.AssistantText("recent answer"), -1)
 	compactionTail.CompactionTail = true
-	if err := store.CompactMessages(ctx, sess.ID, []session.Message{
+	must.NoErr(t, store.CompactMessages(ctx, sess.ID, []session.Message{
 		*session.NewMessage(sess.ID, core.UserText("[Context Compaction]\ninternal summary"), -1),
 		*compactionTail,
-	}); err != nil {
-		t.Fatalf("CompactMessages: %v", err)
-	}
+	}), "CompactMessages")
 
 	srv := &serveServer{store: store}
 	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-compact-page/messages?tail=1&limit=1", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSessionByID, req)
+	webtest.Status(t, rr, http.StatusOK)
 
 	var body struct {
 		Messages []struct {
@@ -390,9 +330,7 @@ func TestHandleSessionMessages_IncludesCompactionMetadata(t *testing.T) {
 		CompactionSeq   *int `json:"compaction_seq"`
 		CompactionCount int  `json:"compaction_count"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body), "decode")
 	if body.CompactionSeq == nil || *body.CompactionSeq != 1 {
 		if body.CompactionSeq == nil {
 			t.Fatalf("compaction_seq missing, want 1; body=%s", rr.Body.String())
@@ -408,12 +346,7 @@ func TestHandleSessionMessages_IncludesCompactionMetadata(t *testing.T) {
 }
 
 func TestHandleSessionMessages_OmitsCompactionMetadataWhenUncompacted(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	ctx := context.Background()
 	sess := &session.Session{
@@ -425,20 +358,12 @@ func TestHandleSessionMessages_OmitsCompactionMetadataWhenUncompacted(t *testing
 		UpdatedAt: time.Now(),
 		Status:    session.StatusActive,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("hello"), -1)); err != nil {
-		t.Fatalf("AddMessage: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, core.UserText("hello"), -1)), "AddMessage")
 
 	srv := &serveServer{store: store}
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-uncompact-page/messages", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-uncompact-page/messages", nil))
+	webtest.Status(t, rr, http.StatusOK)
 	if strings.Contains(rr.Body.String(), "compaction_seq") || strings.Contains(rr.Body.String(), "compaction_count") {
 		t.Fatalf("uncompacted session should omit compaction metadata, got body=%s", rr.Body.String())
 	}
@@ -446,21 +371,14 @@ func TestHandleSessionMessages_OmitsCompactionMetadataWhenUncompacted(t *testing
 
 func TestHandleSessionMessages_IncludesOrientationCorrectImageParts(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	ctx := context.Background()
 	sess := &session.Session{
 		ID: "sess-image", Provider: "mock", Model: "mock-model",
 		Mode: session.ModeChat, CreatedAt: time.Now(), UpdatedAt: time.Now(), Status: session.StatusActive,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	rawImage := makeOrientation6JPEG(t, 400, 200)
 	content, err := json.Marshal([]map[string]any{
@@ -470,28 +388,18 @@ func TestHandleSessionMessages_IncludesOrientationCorrectImageParts(t *testing.T
 		},
 		{"type": "input_text", "text": "describe this"},
 	})
-	if err != nil {
-		t.Fatalf("marshal content: %v", err)
-	}
+	must.NoErr(t, err, "marshal content")
 	parsed, err := parseUserMessageContent(content)
-	if err != nil {
-		t.Fatalf("parseUserMessageContent: %v", err)
-	}
+	must.NoErr(t, err, "parseUserMessageContent")
 	msg := session.NewMessage("sess-image", parsed, -1)
-	if err := store.AddMessage(ctx, "sess-image", msg); err != nil {
-		t.Fatalf("AddMessage: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, "sess-image", msg), "AddMessage")
 
 	outputDir := t.TempDir()
 	srv := &serveServer{store: store, cfgRef: &config.Config{}}
 	srv.cfgRef.Image.OutputDir = outputDir
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-image/messages", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rr.Code)
-	}
+	rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-image/messages", nil))
+	webtest.Status(t, rr, http.StatusOK)
 
 	var body struct {
 		Messages []struct {
@@ -506,9 +414,7 @@ func TestHandleSessionMessages_IncludesOrientationCorrectImageParts(t *testing.T
 			} `json:"parts"`
 		} `json:"messages"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body), "decode")
 
 	if len(body.Messages) != 1 {
 		t.Fatalf("message count = %d, want 1", len(body.Messages))
@@ -536,12 +442,8 @@ func TestHandleSessionMessages_IncludesOrientationCorrectImageParts(t *testing.T
 		t.Fatalf("part[1] = %+v, want trailing text part", m.Parts[1])
 	}
 
-	imgReq := httptest.NewRequest(http.MethodGet, m.Parts[0].ImageURL, nil)
-	imgRR := httptest.NewRecorder()
-	srv.handleImage(imgRR, imgReq)
-	if imgRR.Code != http.StatusOK {
-		t.Fatalf("image status = %d, want 200", imgRR.Code)
-	}
+	imgRR := webtest.Serve(srv.handleImage, httptest.NewRequest(http.MethodGet, m.Parts[0].ImageURL, nil))
+	webtest.Status(t, imgRR, http.StatusOK, "image")
 	if got := imgRR.Body.Bytes(); !bytes.Equal(got, rawImage) {
 		t.Fatalf("image body differs from persisted orientation-6 JPEG")
 	}
@@ -549,13 +451,9 @@ func TestHandleSessionMessages_IncludesOrientationCorrectImageParts(t *testing.T
 
 func TestSessionMessageImageDimensionsPrefersInlineBase64AndAppliesEXIF(t *testing.T) {
 	fallback, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(onePixelPNGDataURL, "data:image/png;base64,"))
-	if err != nil {
-		t.Fatalf("decode PNG fallback: %v", err)
-	}
+	must.NoErr(t, err, "decode PNG fallback")
 	fallbackPath := filepath.Join(t.TempDir(), "fallback.png")
-	if err := os.WriteFile(fallbackPath, fallback, 0o600); err != nil {
-		t.Fatalf("write PNG fallback: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(fallbackPath, fallback, 0o600), "write PNG fallback")
 	rotated := makeOrientation6JPEG(t, 400, 200)
 	part := core.Part{
 		Type:      core.PartImage,
@@ -569,21 +467,14 @@ func TestSessionMessageImageDimensionsPrefersInlineBase64AndAppliesEXIF(t *testi
 }
 
 func TestHandleSessionMessages_OmitsToolResults(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	ctx := context.Background()
 	sess := &session.Session{
 		ID: "sess-tr", Provider: "mock", Model: "mock-model",
 		Mode: session.ModeChat, CreatedAt: time.Now(), UpdatedAt: time.Now(), Status: session.StatusActive,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	msg := session.NewMessage("sess-tr", core.Message{
 		Role: core.RoleUser,
@@ -592,26 +483,18 @@ func TestHandleSessionMessages_OmitsToolResults(t *testing.T) {
 			{Type: core.PartToolResult, ToolResult: &core.ToolResult{ID: "call-1", Content: "verbose tool output"}},
 		},
 	}, -1)
-	if err := store.AddMessage(ctx, "sess-tr", msg); err != nil {
-		t.Fatalf("AddMessage: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, "sess-tr", msg), "AddMessage")
 
 	srv := &serveServer{store: store}
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-tr/messages", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rr.Code)
-	}
+	rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-tr/messages", nil))
+	webtest.Status(t, rr, http.StatusOK)
 
 	var body struct {
 		Messages []struct {
 			Parts []struct{ Type string } `json:"parts"`
 		} `json:"messages"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body), "decode")
 
 	if len(body.Messages) != 1 {
 		t.Fatalf("message count = %d, want 1", len(body.Messages))
@@ -643,9 +526,7 @@ func TestTranscriptReloadPreservesImageToolOutput(t *testing.T) {
 			dir := t.TempDir()
 			srv.cfgRef = &config.Config{Image: config.ImageConfig{OutputDir: dir}}
 			data := makeOrientation6JPEG(t, 8, 4)
-			if err := os.WriteFile(filepath.Join(dir, "sample.jpg"), data, 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(dir, "sample.jpg"), data, 0600))
 			cfg := &tools.ToolConfig{BaseDir: dir}
 			var tool core.Tool = tools.NewViewImageTool(nil, cfg)
 			if name == tools.ShowImageToolName {
@@ -656,9 +537,7 @@ func TestTranscriptReloadPreservesImageToolOutput(t *testing.T) {
 				t.Fatalf("execute: %v, %s", err, out.Content)
 			}
 			msg := session.NewMessage(sess.ID, core.ToolResultMessageFromOutput("img", name, out, nil), -1)
-			if err := store.AddMessage(t.Context(), sess.ID, msg); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.AddMessage(t.Context(), sess.ID, msg))
 			_, items, err := store.(session.TranscriptIndexer).GetTranscriptIndex(t.Context(), sess.ID)
 			if err != nil || len(items) != 1 || items[0].Flags&session.TranscriptFlagEmptyBody != 0 {
 				t.Errorf("expected a visible image result in the index: %+v, %v", items, err)
@@ -702,27 +581,18 @@ func TestTranscriptReloadPreservesImageToolOutput(t *testing.T) {
 }
 
 func TestHandleSessionMessages_IncludesToolResultImages(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	ctx := context.Background()
 	sess := &session.Session{
 		ID: "sess-tool-image", Provider: "mock", Model: "mock-model",
 		Mode: session.ModeChat, CreatedAt: time.Now(), UpdatedAt: time.Now(), Status: session.StatusActive,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	imgDir := t.TempDir()
 	imgPath := filepath.Join(imgDir, "generated.png")
-	if err := os.WriteFile(imgPath, []byte("image-data"), 0644); err != nil {
-		t.Fatalf("write image: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(imgPath, []byte("image-data"), 0644), "write image")
 
 	assistant := session.NewMessage("sess-tool-image", core.Message{
 		Role: core.RoleAssistant,
@@ -735,26 +605,18 @@ func TestHandleSessionMessages_IncludesToolResultImages(t *testing.T) {
 			},
 		}},
 	}, -1)
-	if err := store.AddMessage(ctx, "sess-tool-image", assistant); err != nil {
-		t.Fatalf("AddMessage assistant: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, "sess-tool-image", assistant), "AddMessage assistant")
 	toolResult := session.NewMessage("sess-tool-image", core.ToolResultMessageFromOutput("call-img", "image_generate", core.ToolOutput{
 		Content: "Generated image successfully.",
 		Images:  []string{imgPath},
 	}, nil), -1)
-	if err := store.AddMessage(ctx, "sess-tool-image", toolResult); err != nil {
-		t.Fatalf("AddMessage tool result: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, "sess-tool-image", toolResult), "AddMessage tool result")
 
 	srv := &serveServer{store: store, cfgRef: &config.Config{}}
 	srv.cfgRef.Image.OutputDir = imgDir
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-tool-image/messages", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rr.Code)
-	}
+	rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-tool-image/messages", nil))
+	webtest.Status(t, rr, http.StatusOK)
 
 	var body struct {
 		Messages []struct {
@@ -767,9 +629,7 @@ func TestHandleSessionMessages_IncludesToolResultImages(t *testing.T) {
 			} `json:"parts"`
 		} `json:"messages"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body), "decode")
 	if len(body.Messages) != 2 {
 		t.Fatalf("message count = %d, want 2", len(body.Messages))
 	}
@@ -789,65 +649,44 @@ func TestHandleSessionMessages_IncludesToolResultImages(t *testing.T) {
 }
 
 func TestHandleSessionMessages_OmitsSystemAndDeveloperMessages(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	ctx := context.Background()
 	sess := &session.Session{
 		ID: "sess-sys", Provider: "mock", Model: "mock-model",
 		Mode: session.ModeChat, CreatedAt: time.Now(), UpdatedAt: time.Now(), Status: session.StatusActive,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	// Add a system message (as persisted by TUI chat sessions)
 	sysMsg := session.NewMessage("sess-sys", core.SystemText("You are a helpful assistant."), -1)
-	if err := store.AddMessage(ctx, "sess-sys", sysMsg); err != nil {
-		t.Fatalf("AddMessage(system): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, "sess-sys", sysMsg), "AddMessage(system)")
 	// Add a developer message (platform developer prompt, persisted with role=developer)
 	devMsg := session.NewMessage("sess-sys", core.Message{
 		Role:  core.RoleDeveloper,
 		Parts: []core.Part{{Type: core.PartText, Text: "You are Jarvis, a personal AI assistant."}},
 	}, -1)
-	if err := store.AddMessage(ctx, "sess-sys", devMsg); err != nil {
-		t.Fatalf("AddMessage(developer): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, "sess-sys", devMsg), "AddMessage(developer)")
 	// Add a user message
 	userMsg := session.NewMessage("sess-sys", core.UserText("hello"), -1)
-	if err := store.AddMessage(ctx, "sess-sys", userMsg); err != nil {
-		t.Fatalf("AddMessage(user): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, "sess-sys", userMsg), "AddMessage(user)")
 	// Add an assistant message
 	assistantMsg := session.NewMessage("sess-sys", core.Message{
 		Role:  core.RoleAssistant,
 		Parts: []core.Part{{Type: core.PartText, Text: "hi there"}},
 	}, -1)
-	if err := store.AddMessage(ctx, "sess-sys", assistantMsg); err != nil {
-		t.Fatalf("AddMessage(assistant): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, "sess-sys", assistantMsg), "AddMessage(assistant)")
 
 	srv := &serveServer{store: store}
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-sys/messages", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rr.Code)
-	}
+	rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-sys/messages", nil))
+	webtest.Status(t, rr, http.StatusOK)
 
 	var body struct {
 		Messages []struct {
 			Role string `json:"role"`
 		} `json:"messages"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body), "decode")
 
 	if len(body.Messages) != 2 {
 		t.Fatalf("message count = %d, want 2 (system+developer should be filtered)", len(body.Messages))
@@ -865,9 +704,7 @@ func TestHandleSessionMessages_OmitsSystemAndDeveloperMessages(t *testing.T) {
 func TestRun_PersistsInjectedSystemPromptInHistoryAndStore(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "sessions.db")
 	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	must.NoErr(t, err, "NewStore")
 	defer store.Close()
 
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("hi there")
@@ -881,9 +718,7 @@ func TestRun_PersistsInjectedSystemPromptInHistoryAndStore(t *testing.T) {
 
 	ctx := context.Background()
 	_, err = rt.Run(ctx, true, false, []core.Message{core.UserText("hello")}, core.Request{SessionID: "persist-system"})
-	if err != nil {
-		t.Fatalf("Run failed: %v", err)
-	}
+	must.NoErr(t, err, "Run failed")
 
 	if len(rt.history) != 3 {
 		t.Fatalf("history len = %d, want 3", len(rt.history))
@@ -893,9 +728,7 @@ func TestRun_PersistsInjectedSystemPromptInHistoryAndStore(t *testing.T) {
 	}
 
 	msgs, err := store.GetMessages(ctx, "persist-system", 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages")
 	if len(msgs) != 3 {
 		t.Fatalf("stored message count = %d, want 3", len(msgs))
 	}
@@ -905,12 +738,7 @@ func TestRun_PersistsInjectedSystemPromptInHistoryAndStore(t *testing.T) {
 }
 
 func TestEnsurePersistedSession_RestoresHistory(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	ctx := context.Background()
 	sess := &session.Session{
@@ -922,9 +750,7 @@ func TestEnsurePersistedSession_RestoresHistory(t *testing.T) {
 		UpdatedAt: time.Now(),
 		Status:    session.StatusActive,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	msgs := []session.Message{
 		*session.NewMessage("restore-test", core.UserText("hello"), -1),
@@ -933,9 +759,7 @@ func TestEnsurePersistedSession_RestoresHistory(t *testing.T) {
 			Parts: []core.Part{{Type: core.PartText, Text: "hi there"}},
 		}, -1),
 	}
-	if err := store.ReplaceMessages(ctx, "restore-test", msgs); err != nil {
-		t.Fatalf("ReplaceMessages: %v", err)
-	}
+	must.NoErr(t, store.ReplaceMessages(ctx, "restore-test", msgs), "ReplaceMessages")
 
 	// Simulate a fresh runtime with empty history
 	rt := &serveRuntime{
@@ -963,12 +787,7 @@ func TestEnsurePersistedSession_RestoresHistory(t *testing.T) {
 }
 
 func TestEnsurePersistedSession_RestoresHistoryWhenMetadataAlreadyLoaded(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	ctx := context.Background()
 	sess := &session.Session{
@@ -980,15 +799,11 @@ func TestEnsurePersistedSession_RestoresHistoryWhenMetadataAlreadyLoaded(t *test
 		UpdatedAt: time.Now(),
 		Status:    session.StatusActive,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if err := store.ReplaceMessages(ctx, sess.ID, []session.Message{
+	must.NoErr(t, store.Create(ctx, sess), "Create")
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, []session.Message{
 		*session.NewMessage(sess.ID, core.UserText("persisted question"), -1),
 		*session.NewMessage(sess.ID, core.AssistantText("persisted answer"), -1),
-	}); err != nil {
-		t.Fatalf("ReplaceMessages: %v", err)
-	}
+	}), "ReplaceMessages")
 
 	// Metadata-only request setup can run before the first post-restart turn.
 	rt := &serveRuntime{
@@ -1009,12 +824,7 @@ func TestEnsurePersistedSession_RestoresHistoryWhenMetadataAlreadyLoaded(t *test
 }
 
 func TestEnsurePersistedSession_SkipsRestoreWhenHistoryExists(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	ctx := context.Background()
 	sess := &session.Session{
@@ -1026,13 +836,9 @@ func TestEnsurePersistedSession_SkipsRestoreWhenHistoryExists(t *testing.T) {
 		UpdatedAt: time.Now(),
 		Status:    session.StatusActive,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 	dbMsg := session.NewMessage("skip-restore", core.UserText("db message"), -1)
-	if err := store.ReplaceMessages(ctx, "skip-restore", []session.Message{*dbMsg}); err != nil {
-		t.Fatalf("ReplaceMessages: %v", err)
-	}
+	must.NoErr(t, store.ReplaceMessages(ctx, "skip-restore", []session.Message{*dbMsg}), "ReplaceMessages")
 
 	// Runtime already has history — should NOT overwrite
 	existing := []core.Message{core.UserText("existing")}
@@ -1106,10 +912,7 @@ func newTestServeServer(responses ...string) *serveServer {
 // doResponses sends a non-streaming /v1/responses request and returns the parsed response body.
 func doResponses(t *testing.T, srv *serveServer, bodyJSON string) (int, map[string]any) {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(bodyJSON))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleResponses(rr, req)
+	rr := webtest.Serve(srv.handleResponses, webtest.JSON(http.MethodPost, "/v1/responses", bodyJSON))
 	var result map[string]any
 	if rr.Body.Len() > 0 {
 		_ = json.Unmarshal(rr.Body.Bytes(), &result)
@@ -1120,14 +923,12 @@ func doResponses(t *testing.T, srv *serveServer, bodyJSON string) (int, map[stri
 // doResponsesFirstParty sends a non-streaming first-party UI request.
 func doResponsesFirstParty(t *testing.T, srv *serveServer, bodyJSON string, sessionID ...string) (int, map[string]any) {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(bodyJSON))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/responses", bodyJSON)
 	req.Header.Set("X-Term-LLM-UI-Version", "test")
 	if len(sessionID) > 0 && sessionID[0] != "" {
 		req.Header.Set("session_id", sessionID[0])
 	}
-	rr := httptest.NewRecorder()
-	srv.handleResponses(rr, req)
+	rr := webtest.Serve(srv.handleResponses, req)
 	var result map[string]any
 	if rr.Body.Len() > 0 {
 		_ = json.Unmarshal(rr.Body.Bytes(), &result)
@@ -1138,13 +939,11 @@ func doResponsesFirstParty(t *testing.T, srv *serveServer, bodyJSON string, sess
 // doResponsesWithHeader sends a non-streaming /v1/responses request with a session_id header.
 func doResponsesWithHeader(t *testing.T, srv *serveServer, bodyJSON, sessionID string) (int, map[string]any) {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(bodyJSON))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/responses", bodyJSON)
 	if sessionID != "" {
 		req.Header.Set("session_id", sessionID)
 	}
-	rr := httptest.NewRecorder()
-	srv.handleResponses(rr, req)
+	rr := webtest.Serve(srv.handleResponses, req)
 	var result map[string]any
 	if rr.Body.Len() > 0 {
 		_ = json.Unmarshal(rr.Body.Bytes(), &result)
@@ -1201,12 +1000,7 @@ func waitForServeCondition(t *testing.T, timeout time.Duration, fn func() bool, 
 }
 
 func TestHandleResponses_UIAskUserResumeSurvivesDisconnect(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	provider := mockprovider.NewMockProvider("mock")
 	provider.AddToolCall("call_ask_1", tools.AskUserToolName, map[string]any{
@@ -1258,20 +1052,14 @@ func TestHandleResponses_UIAskUserResumeSurvivesDisconnect(t *testing.T) {
 		return len(rt.pendingAskUserPrompts()) == 1
 	}, "pending ask_user prompt")
 
-	stateReq := httptest.NewRequest(http.MethodGet, "/v1/sessions/resume-session/state", nil)
-	stateRR := httptest.NewRecorder()
-	srv.handleSessionByID(stateRR, stateReq)
-	if stateRR.Code != http.StatusOK {
-		t.Fatalf("state status = %d, want 200", stateRR.Code)
-	}
+	stateRR := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/resume-session/state", nil))
+	webtest.Status(t, stateRR, http.StatusOK, "state")
 	var stateBody struct {
 		ActiveRun        bool                `json:"active_run"`
 		ActiveResponseID string              `json:"active_response_id"`
 		PendingAskUser   *serveAskUserPrompt `json:"pending_ask_user"`
 	}
-	if err := json.Unmarshal(stateRR.Body.Bytes(), &stateBody); err != nil {
-		t.Fatalf("decode state: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(stateRR.Body.Bytes(), &stateBody), "decode state")
 	if !stateBody.ActiveRun {
 		t.Fatal("expected active_run=true while ask_user is pending")
 	}
@@ -1312,13 +1100,8 @@ func TestHandleResponses_UIAskUserResumeSurvivesDisconnect(t *testing.T) {
 	}
 
 	submitBody := `{"call_id":"call_ask_1","answers":[{"question_index":0,"header":"Theme","selected":"Dark","is_custom":false}]}`
-	submitReq := httptest.NewRequest(http.MethodPost, "/v1/sessions/resume-session/ask_user", strings.NewReader(submitBody))
-	submitReq.Header.Set("Content-Type", "application/json")
-	submitRR := httptest.NewRecorder()
-	srv.handleSessionByID(submitRR, submitReq)
-	if submitRR.Code != http.StatusOK {
-		t.Fatalf("submit status = %d, body=%s", submitRR.Code, submitRR.Body.String())
-	}
+	submitRR := webtest.Serve(srv.handleSessionByID, webtest.JSON(http.MethodPost, "/v1/sessions/resume-session/ask_user", submitBody))
+	webtest.Status(t, submitRR, http.StatusOK, "submit")
 
 	waitForServeCondition(t, time.Second, func() bool {
 		if rt.hasActiveRun() {
@@ -1351,20 +1134,14 @@ func TestHandleSessionState_ConsumesDeferredUIRunError(t *testing.T) {
 	srv := &serveServer{sessionMgr: mgr}
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-state/state", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("first state status = %d", rr.Code)
-	}
+	rr := webtest.Serve(srv.handleSessionByID, req)
+	webtest.Status(t, rr, http.StatusOK, "first state")
 	if !strings.Contains(rr.Body.String(), "resume failed") {
 		t.Fatalf("expected first state response to include deferred error, got %s", rr.Body.String())
 	}
 
-	rr2 := httptest.NewRecorder()
-	srv.handleSessionByID(rr2, req)
-	if rr2.Code != http.StatusOK {
-		t.Fatalf("second state status = %d", rr2.Code)
-	}
+	rr2 := webtest.Serve(srv.handleSessionByID, req)
+	webtest.Status(t, rr2, http.StatusOK, "second state")
 	if strings.Contains(rr2.Body.String(), "resume failed") {
 		t.Fatalf("expected deferred error to be consumed, got %s", rr2.Body.String())
 	}
@@ -1392,12 +1169,8 @@ func TestHandleSessionState_ReturnsModelAndEffortFromRuntime(t *testing.T) {
 	mgr.mu.Unlock()
 
 	srv := &serveServer{sessionMgr: mgr}
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-model/state", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d", rr.Code)
-	}
+	rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-model/state", nil))
+	webtest.Status(t, rr, http.StatusOK)
 	body := rr.Body.String()
 	if !strings.Contains(body, `"model":"gpt-5.6-terra"`) {
 		t.Errorf("expected model from sessionMeta in state, got %s", body)
@@ -1428,11 +1201,8 @@ func TestHandleSessionState_ExposesPendingSteering(t *testing.T) {
 
 	srv := &serveServer{sessionMgr: mgr}
 	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-steer/state", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d", rr.Code)
-	}
+	rr := webtest.Serve(srv.handleSessionByID, req)
+	webtest.Status(t, rr, http.StatusOK)
 	body := rr.Body.String()
 	if !strings.Contains(body, `"pending_steering"`) {
 		t.Fatalf("expected pending_steering in body, got %s", body)
@@ -1442,8 +1212,7 @@ func TestHandleSessionState_ExposesPendingSteering(t *testing.T) {
 	}
 
 	// Peek must be non-destructive: a subsequent call should still see it.
-	rr2 := httptest.NewRecorder()
-	srv.handleSessionByID(rr2, req)
+	rr2 := webtest.Serve(srv.handleSessionByID, req)
 	if !strings.Contains(rr2.Body.String(), `"text":"hi there"`) {
 		t.Fatalf("expected pending_steering to survive repeated peeks, got %s", rr2.Body.String())
 	}
@@ -1455,12 +1224,7 @@ func TestHandleSessionState_ExposesPendingSteering(t *testing.T) {
 }
 
 func TestHandleSessionState_FallsBackToDBWhenRuntimeNotLoaded(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("store: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	sess := &session.Session{
 		ID:              "sess-db-fallback",
@@ -1471,9 +1235,7 @@ func TestHandleSessionState_FallsBackToDBWhenRuntimeNotLoaded(t *testing.T) {
 		Origin:          session.OriginWeb,
 		Goal:            session.NewGoal("persisted objective", 500, time.Now()),
 	}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("create session: %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "create session")
 
 	mgr := newServeSessionManager(time.Minute, 10, func(ctx context.Context) (*serveRuntime, error) {
 		return &serveRuntime{}, nil
@@ -1481,12 +1243,8 @@ func TestHandleSessionState_FallsBackToDBWhenRuntimeNotLoaded(t *testing.T) {
 	defer mgr.Close()
 
 	srv := &serveServer{sessionMgr: mgr, store: store}
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-db-fallback/state", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d", rr.Code)
-	}
+	rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-db-fallback/state", nil))
+	webtest.Status(t, rr, http.StatusOK)
 	body := rr.Body.String()
 	if !strings.Contains(body, `"model":"gpt-5"`) {
 		t.Errorf("expected model from DB fallback in state, got %s", body)
@@ -1503,12 +1261,7 @@ func TestHandleSessionState_FallsBackToDBWhenRuntimeNotLoaded(t *testing.T) {
 }
 
 func TestHandleSessionState_NormalizesSuffixedModelWithExplicitEffort(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("store: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	sess := &session.Session{
 		ID:              "sess-normalize-effort",
@@ -1518,9 +1271,7 @@ func TestHandleSessionState_NormalizesSuffixedModelWithExplicitEffort(t *testing
 		Mode:            session.ModeChat,
 		Origin:          session.OriginWeb,
 	}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("create session: %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "create session")
 
 	mgr := newServeSessionManager(time.Minute, 10, func(ctx context.Context) (*serveRuntime, error) {
 		return &serveRuntime{}, nil
@@ -1528,12 +1279,8 @@ func TestHandleSessionState_NormalizesSuffixedModelWithExplicitEffort(t *testing
 	defer mgr.Close()
 
 	srv := &serveServer{sessionMgr: mgr, store: store}
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-normalize-effort/state", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d", rr.Code)
-	}
+	rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-normalize-effort/state", nil))
+	webtest.Status(t, rr, http.StatusOK)
 	body := rr.Body.String()
 	if !strings.Contains(body, `"model":"gpt-5.5"`) {
 		t.Errorf("expected canonical model in state, got %s", body)
@@ -1547,12 +1294,7 @@ func TestHandleSessionState_NormalizesSuffixedModelWithExplicitEffort(t *testing
 }
 
 func TestHandleSessionState_DoesNotBlockWhileRunHoldsRuntimeMutex(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("store: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	sess := &session.Session{
 		ID:              "sess-busy",
@@ -1562,9 +1304,7 @@ func TestHandleSessionState_DoesNotBlockWhileRunHoldsRuntimeMutex(t *testing.T) 
 		Mode:            session.ModeChat,
 		Origin:          session.OriginWeb,
 	}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("create session: %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "create session")
 
 	rt := &serveRuntime{
 		providerKey:  "openai",
@@ -1597,18 +1337,14 @@ func TestHandleSessionState_DoesNotBlockWhileRunHoldsRuntimeMutex(t *testing.T) 
 
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
-		req := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/state", nil)
-		rr := httptest.NewRecorder()
-		srv.handleSessionByID(rr, req)
+		rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/state", nil))
 		done <- rr
 	}()
 
 	select {
 	case rr := <-done:
 		releaseLock()
-		if rr.Code != http.StatusOK {
-			t.Fatalf("status = %d", rr.Code)
-		}
+		webtest.Status(t, rr, http.StatusOK)
 		body := rr.Body.String()
 		if !strings.Contains(body, `"model":"gpt-5"`) {
 			t.Errorf("expected model from DB fallback while rt.mu held, got %s", body)
@@ -1658,18 +1394,14 @@ func TestHandleResponses_NonStreamingResponseIDCanBeFetchedAndReplayed(t *testin
 	}
 
 	statusResp, err := ts.Client().Get(ts.URL + "/v1/responses/" + responseID)
-	if err != nil {
-		t.Fatalf("get response by id failed: %v", err)
-	}
+	must.NoErr(t, err, "get response by id failed")
 	statusBody, _ := io.ReadAll(statusResp.Body)
 	statusResp.Body.Close()
 	if statusResp.StatusCode != http.StatusOK {
 		t.Fatalf("status code = %d, want 200 (body=%s)", statusResp.StatusCode, string(statusBody))
 	}
 	var snapshot map[string]any
-	if err := json.Unmarshal(statusBody, &snapshot); err != nil {
-		t.Fatalf("unmarshal response snapshot: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(statusBody, &snapshot), "unmarshal response snapshot")
 	if got, _ := snapshot["id"].(string); got != responseID {
 		t.Fatalf("snapshot id = %q, want %q", got, responseID)
 	}
@@ -1678,9 +1410,7 @@ func TestHandleResponses_NonStreamingResponseIDCanBeFetchedAndReplayed(t *testin
 	}
 
 	eventsResp, err := ts.Client().Get(ts.URL + "/v1/responses/" + responseID + "/events")
-	if err != nil {
-		t.Fatalf("get response events failed: %v", err)
-	}
+	must.NoErr(t, err, "get response events failed")
 	defer eventsResp.Body.Close()
 	if eventsResp.StatusCode != http.StatusOK {
 		eventsBody, _ := io.ReadAll(eventsResp.Body)
@@ -1701,9 +1431,7 @@ func TestHandleResponses_NonStreamingResponseIDCanBeFetchedAndReplayed(t *testin
 		}
 
 		var payload map[string]any
-		if err := json.Unmarshal([]byte(data), &payload); err != nil {
-			t.Fatalf("unmarshal SSE payload: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(data), &payload), "unmarshal SSE payload")
 		switch eventName {
 		case "response.created":
 			sawCreated = true
@@ -1772,12 +1500,7 @@ func TestHandleResponses_UnknownPreviousResponseIDReturnsError(t *testing.T) {
 }
 
 func TestHandleResponses_UnknownPreviousResponseIDDoesNotOverwriteHistory(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	factory := func(ctx context.Context) (*serveRuntime, error) {
 		provider := mockprovider.NewMockProvider("mock").AddTextResponse("ok")
@@ -1810,9 +1533,7 @@ func TestHandleResponses_UnknownPreviousResponseIDDoesNotOverwriteHistory(t *tes
 
 	// Verify messages were persisted
 	msgs, err := store.GetMessages(context.Background(), "protect-me", 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages")
 	originalCount := len(msgs)
 	if originalCount < 2 {
 		t.Fatalf("expected at least 2 persisted messages, got %d", originalCount)
@@ -1828,9 +1549,7 @@ func TestHandleResponses_UnknownPreviousResponseIDDoesNotOverwriteHistory(t *tes
 
 	// Verify persisted history is unchanged
 	msgs2, err := store.GetMessages(context.Background(), "protect-me", 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages after bad request: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages after bad request")
 	if len(msgs2) != originalCount {
 		t.Fatalf("persisted messages changed: was %d, now %d", originalCount, len(msgs2))
 	}
@@ -1996,12 +1715,7 @@ func TestHandleResponses_FreshConversationResetPreservesPreviousResponseIDsWhenR
 }
 
 func TestHandleResponses_FreshConversationBusySessionDoesNotOverwritePersistedRuntimeMetadata(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	factory := func(ctx context.Context) (*serveRuntime, error) {
 		provider := mockprovider.NewMockProvider("mock")
@@ -2036,9 +1750,7 @@ func TestHandleResponses_FreshConversationBusySessionDoesNotOverwritePersistedRu
 	}
 
 	sess, err := store.Get(context.Background(), "fresh-reset-metadata")
-	if err != nil {
-		t.Fatalf("Get before busy reset: %v", err)
-	}
+	must.NoErr(t, err, "Get before busy reset")
 	if sess == nil {
 		t.Fatal("expected persisted session before busy reset")
 	}
@@ -2060,9 +1772,7 @@ func TestHandleResponses_FreshConversationBusySessionDoesNotOverwritePersistedRu
 	}
 
 	sess, err = store.Get(context.Background(), "fresh-reset-metadata")
-	if err != nil {
-		t.Fatalf("Get after busy reset: %v", err)
-	}
+	must.NoErr(t, err, "Get after busy reset")
 	if sess == nil {
 		t.Fatal("expected persisted session after busy reset")
 	}
@@ -2180,12 +1890,7 @@ func TestHandleResponses_PreviousResponseIDFunctionCallOutputUsesPriorToolName(t
 }
 
 func TestHandleResponses_PreviousResponseIDFunctionCallOutputUsesPersistedToolNameAfterRuntimeRecreation(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	var created atomic.Int32
 	providers := map[int32]*mockprovider.MockProvider{}
@@ -2264,12 +1969,7 @@ func TestHandleResponses_PreviousResponseIDFunctionCallOutputUsesPersistedToolNa
 }
 
 func TestHandleResponses_PreviousResponseIDRestoresPersistedProviderAfterRuntimeRecreation(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	var defaultCreates atomic.Int32
 	var otherCreates atomic.Int32
@@ -2315,9 +2015,7 @@ func TestHandleResponses_PreviousResponseIDRestoresPersistedProviderAfterRuntime
 	}
 
 	sess, err := store.Get(context.Background(), "provider-chain")
-	if err != nil {
-		t.Fatalf("Get session: %v", err)
-	}
+	must.NoErr(t, err, "Get session")
 	if sess == nil {
 		t.Fatal("expected persisted session")
 	}
@@ -2366,12 +2064,7 @@ func TestHandleResponses_PreviousResponseIDRestoresPersistedProviderAfterRuntime
 }
 
 func TestHandleResponses_ChainedRequestWithoutModelSwapRemainsPinnedToPersistedRuntime(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	var mu sync.Mutex
 	providers := map[string]*mockprovider.MockProvider{}
@@ -2436,12 +2129,7 @@ func TestHandleResponses_ChainedRequestWithoutModelSwapRemainsPinnedToPersistedR
 }
 
 func TestHandleResponses_ModelSwapNaiveSuccessCommitsTargetRuntime(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	var mu sync.Mutex
 	providers := map[string]*mockprovider.MockProvider{}
@@ -2558,9 +2246,7 @@ func TestHandleResponses_ModelSwapNaiveSuccessCommitsTargetRuntime(t *testing.T)
 		t.Fatalf("replacement runtime lost agent tether: current=%#v ok=%v", currentRuntime, ok)
 	}
 	storedMessages, err := store.GetMessages(context.Background(), "swap-naive", 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages after swap: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages after swap")
 	markerIndex := -1
 	for i, msg := range storedMessages {
 		if msg.Role == core.RoleEvent {
@@ -2596,12 +2282,7 @@ func TestHandleResponses_ModelSwapNaiveSuccessCommitsTargetRuntime(t *testing.T)
 }
 
 func TestHandleResponses_ModelSwapNaiveFailureFallsBackToHandover(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	var mu sync.Mutex
 	providersByCreate := map[string][]*mockprovider.MockProvider{}
@@ -2686,9 +2367,7 @@ func TestHandleResponses_ModelSwapNaiveFailureFallsBackToHandover(t *testing.T) 
 	}
 
 	storedMessages, err := store.GetMessages(context.Background(), "swap-handover", 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages after handover swap: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages after handover swap")
 	markerIndex := -1
 	for i, msg := range storedMessages {
 		if marker, ok := core.ParseModelSwapMarker(msg.ToLLMMessage()); ok {
@@ -2704,12 +2383,7 @@ func TestHandleResponses_ModelSwapNaiveFailureFallsBackToHandover(t *testing.T) 
 }
 
 func TestHandleResponses_ModelSwapFallbackFailureRollsBackRuntimeButPreservesDurableHistory(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	var mu sync.Mutex
 	providersByCreate := map[string][]*mockprovider.MockProvider{}
@@ -2787,9 +2461,7 @@ func TestHandleResponses_ModelSwapFallbackFailureRollsBackRuntimeButPreservesDur
 		t.Fatalf("runtime handover usage after rollback = %+v, want 11 input/3 output", current.cumulativeUsage)
 	}
 	storedMessages, err := store.GetMessages(context.Background(), "swap-fail", 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages after failed swap: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages after failed swap")
 	if !sessionMessagesContainText(storedMessages, "hello") || !sessionMessagesContainText(storedMessages, "old-1") || !sessionMessagesContainText(storedMessages, "continue") {
 		t.Fatalf("rollback lost original conversation or durable trigger input: %#v", storedMessages)
 	}
@@ -2851,12 +2523,7 @@ func requestContainsText(req core.Request, needle string) bool {
 // so later chained requests resume on the new provider instead of jumping back
 // to stale DB metadata.
 func TestHandleResponses_FreshConversationReusedSessionIDUpdatesPersistedProvider(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	var defaultCreates atomic.Int32
 	var otherCreates atomic.Int32
@@ -2910,9 +2577,7 @@ func TestHandleResponses_FreshConversationReusedSessionIDUpdatesPersistedProvide
 	}
 
 	sess, err := store.Get(context.Background(), "provider-reuse")
-	if err != nil {
-		t.Fatalf("Get session: %v", err)
-	}
+	must.NoErr(t, err, "Get session")
 	if sess == nil {
 		t.Fatal("expected persisted session")
 	}
@@ -2947,12 +2612,7 @@ func TestHandleResponses_FreshConversationReusedSessionIDUpdatesPersistedProvide
 // should fall back to the server default provider rather than inheriting the
 // persisted provider from the prior conversation.
 func TestHandleResponses_FreshConversationWithoutProviderUsesDefaultNotPersistedProvider(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	var defaultCreates atomic.Int32
 	var otherCreates atomic.Int32
@@ -3015,9 +2675,7 @@ func TestHandleResponses_FreshConversationWithoutProviderUsesDefaultNotPersisted
 	}
 
 	sess, err := store.Get(context.Background(), "provider-default-reuse")
-	if err != nil {
-		t.Fatalf("Get session after implicit default: %v", err)
-	}
+	must.NoErr(t, err, "Get session after implicit default")
 	if sess == nil {
 		t.Fatal("expected persisted session after implicit default request")
 	}
@@ -3051,9 +2709,7 @@ func TestHandleResponses_FreshConversationWithoutProviderUsesDefaultNotPersisted
 func TestFreshProviderRequest_ConcurrentReplace(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "sessions.db")
 	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	must.NoErr(t, err, "NewStore")
 	defer store.Close()
 
 	newRuntime := func(providerName string) *serveRuntime {
@@ -3090,9 +2746,7 @@ func TestFreshProviderRequest_ConcurrentReplace(t *testing.T) {
 
 	// Seed a session with the "default" provider.
 	_, err = manager.GetOrCreate(context.Background(), "race-session")
-	if err != nil {
-		t.Fatalf("seed session: %v", err)
-	}
+	must.NoErr(t, err, "seed session")
 
 	// Launch concurrent replacement requests with different providers.
 	const goroutines = 10
@@ -3105,7 +2759,7 @@ func TestFreshProviderRequest_ConcurrentReplace(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			provName := fmt.Sprintf("provider-%d", idx%2)
-			rt, _, rerr := srv.runtimeForFreshProviderRequest(context.Background(), "race-session", provName)
+			rt, _, rerr := srv.runtimeForFreshAgentProviderRequest(context.Background(), "race-session", provName, "")
 			errs[idx] = rerr
 			if rt != nil {
 				providers[idx] = runtimeProviderKey(rt)
@@ -3178,9 +2832,7 @@ func TestHandleResponses_NoPreviousResponseIDStartsFresh(t *testing.T) {
 
 	// Verify that the current runtime only saw the fresh request.
 	rt, err := srv.sessionMgr.GetOrCreate(context.Background(), "same-session")
-	if err != nil {
-		t.Fatalf("GetOrCreate: %v", err)
-	}
+	must.NoErr(t, err, "GetOrCreate")
 	provider := rt.provider.(*mockprovider.MockProvider)
 	if len(provider.Requests) != 1 {
 		t.Fatalf("expected 1 provider request on the fresh runtime, got %d", len(provider.Requests))
@@ -3228,15 +2880,11 @@ func TestStreamResponses_IncludesResponseIDAndSessionUsage(t *testing.T) {
 	srv := newTestServeServer("streamed response")
 	defer srv.sessionMgr.Close()
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses",
-		strings.NewReader(`{"input":"hi","stream":true}`))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleResponses(rr, req)
+	req := webtest.JSON(http.MethodPost, "/v1/responses",
+		`{"input":"hi","stream":true}`)
+	rr := webtest.Serve(srv.handleResponses, req)
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rr.Code)
-	}
+	webtest.Status(t, rr, http.StatusOK)
 
 	// Parse SSE events to find response.completed
 	var completedData map[string]any
@@ -3249,9 +2897,7 @@ func TestStreamResponses_IncludesResponseIDAndSessionUsage(t *testing.T) {
 		} else if strings.HasPrefix(line, "data: ") {
 			data := strings.TrimPrefix(line, "data: ")
 			if currentEvent == "response.completed" && data != "[DONE]" {
-				if err := json.Unmarshal([]byte(data), &completedData); err != nil {
-					t.Fatalf("parse response.completed data: %v", err)
-				}
+				must.NoErr(t, json.Unmarshal([]byte(data), &completedData), "parse response.completed data")
 			}
 		}
 	}
@@ -3317,16 +2963,12 @@ func TestStreamResponses_FailedRunDoesNotBecomeLatestResponseID(t *testing.T) {
 	defer ts.Close()
 
 	firstReq, err := http.NewRequest(http.MethodPost, ts.URL+"/v1/responses", strings.NewReader(`{"input":"first","stream":true}`))
-	if err != nil {
-		t.Fatalf("new first request: %v", err)
-	}
+	must.NoErr(t, err, "new first request")
 	firstReq.Header.Set("Content-Type", "application/json")
 	firstReq.Header.Set("session_id", "busy-session")
 
 	firstResp, err := ts.Client().Do(firstReq)
-	if err != nil {
-		t.Fatalf("first stream request failed: %v", err)
-	}
+	must.NoErr(t, err, "first stream request failed")
 	defer firstResp.Body.Close()
 
 	firstScanner := bufio.NewScanner(firstResp.Body)
@@ -3340,9 +2982,7 @@ func TestStreamResponses_FailedRunDoesNotBecomeLatestResponseID(t *testing.T) {
 			t.Fatal("first stream completed before first text delta")
 		}
 		var payload map[string]any
-		if err := json.Unmarshal([]byte(data), &payload); err != nil {
-			t.Fatalf("unmarshal first SSE payload: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(data), &payload), "unmarshal first SSE payload")
 		switch eventName {
 		case "response.created":
 			response, _ := payload["response"].(map[string]any)
@@ -3358,16 +2998,12 @@ firstStreamBusy:
 	}
 
 	secondReq, err := http.NewRequest(http.MethodPost, ts.URL+"/v1/responses", strings.NewReader(`{"input":"second","stream":true}`))
-	if err != nil {
-		t.Fatalf("new second request: %v", err)
-	}
+	must.NoErr(t, err, "new second request")
 	secondReq.Header.Set("Content-Type", "application/json")
 	secondReq.Header.Set("session_id", "busy-session")
 
 	secondResp, err := ts.Client().Do(secondReq)
-	if err != nil {
-		t.Fatalf("second stream request failed: %v", err)
-	}
+	must.NoErr(t, err, "second stream request failed")
 	defer secondResp.Body.Close()
 
 	secondScanner := bufio.NewScanner(secondResp.Body)
@@ -3384,9 +3020,7 @@ firstStreamBusy:
 			break
 		}
 		var payload map[string]any
-		if err := json.Unmarshal([]byte(data), &payload); err != nil {
-			t.Fatalf("unmarshal second SSE payload: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(data), &payload), "unmarshal second SSE payload")
 		switch eventName {
 		case "response.created":
 			response, _ := payload["response"].(map[string]any)
@@ -3424,9 +3058,7 @@ firstStreamBusy:
 			break
 		}
 		var payload map[string]any
-		if err := json.Unmarshal([]byte(data), &payload); err != nil {
-			t.Fatalf("unmarshal completed first SSE payload: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(data), &payload), "unmarshal completed first SSE payload")
 		if eventName == "response.completed" {
 			sawCompleted = true
 		}
@@ -3480,9 +3112,8 @@ func TestStreamResponses_AskUserRoundTrip(t *testing.T) {
 	}
 
 	sessionID := "sess-ask-user"
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses",
-		strings.NewReader(`{"input":"hi","stream":true}`))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/responses",
+		`{"input":"hi","stream":true}`)
 	req.Header.Set("session_id", sessionID)
 	rr := httptest.NewRecorder()
 
@@ -3503,22 +3134,16 @@ func TestStreamResponses_AskUserRoundTrip(t *testing.T) {
 		return pendingReady
 	}, "timed out waiting for pending ask_user prompt")
 
-	submitReq := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+sessionID+"/ask_user",
-		strings.NewReader(`{"call_id":"call-ask","answers":[{"selected":"Blue","is_custom":false}]}`))
-	submitReq.Header.Set("Content-Type", "application/json")
-	submitRR := httptest.NewRecorder()
-	srv.handleSessionByID(submitRR, submitReq)
-	if submitRR.Code != http.StatusOK {
-		t.Fatalf("ask_user submit status = %d, body = %s", submitRR.Code, submitRR.Body.String())
-	}
+	submitReq := webtest.JSON(http.MethodPost, "/v1/sessions/"+sessionID+"/ask_user",
+		`{"call_id":"call-ask","answers":[{"selected":"Blue","is_custom":false}]}`)
+	submitRR := webtest.Serve(srv.handleSessionByID, submitReq)
+	webtest.Status(t, submitRR, http.StatusOK, "ask_user submit")
 
 	var submitBody struct {
 		Summary string                `json:"summary"`
 		Answers []tools.AskUserAnswer `json:"answers"`
 	}
-	if err := json.Unmarshal(submitRR.Body.Bytes(), &submitBody); err != nil {
-		t.Fatalf("decode ask_user submit response: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(submitRR.Body.Bytes(), &submitBody), "decode ask_user submit response")
 	if submitBody.Summary != "Color: Blue" {
 		t.Fatalf("summary = %q, want %q", submitBody.Summary, "Color: Blue")
 	}
@@ -3532,9 +3157,7 @@ func TestStreamResponses_AskUserRoundTrip(t *testing.T) {
 		t.Fatal("timed out waiting for streaming response to finish")
 	}
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("stream status = %d, want 200", rr.Code)
-	}
+	webtest.Status(t, rr, http.StatusOK, "stream")
 
 	var sawPrompt bool
 	var sawCompleted bool
@@ -3554,9 +3177,7 @@ func TestStreamResponses_AskUserRoundTrip(t *testing.T) {
 		switch currentEvent {
 		case "response.ask_user.prompt":
 			sawPrompt = true
-			if err := json.Unmarshal([]byte(data), &promptData); err != nil {
-				t.Fatalf("decode ask_user prompt: %v", err)
-			}
+			must.NoErr(t, json.Unmarshal([]byte(data), &promptData), "decode ask_user prompt")
 		case "response.completed":
 			if data != "[DONE]" {
 				sawCompleted = true
@@ -3583,9 +3204,7 @@ func TestStreamResponses_AskUserRoundTrip(t *testing.T) {
 				continue
 			}
 			var parsed tools.AskUserResult
-			if err := json.Unmarshal([]byte(part.ToolResult.Content), &parsed); err != nil {
-				t.Fatalf("decode tool result content: %v", err)
-			}
+			must.NoErr(t, json.Unmarshal([]byte(part.ToolResult.Content), &parsed), "decode tool result content")
 			toolResult = &parsed
 		}
 	}

@@ -12,6 +12,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/term-llm/term-llm/internal/termimage"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -730,12 +731,8 @@ func writeChatTestPNG(t *testing.T) string {
 	}
 
 	f, err := os.CreateTemp(t.TempDir(), "chat-image-*.png")
-	if err != nil {
-		t.Fatalf("create temp image: %v", err)
-	}
+	must.NoErr(t, err, "create temp image")
 	defer f.Close()
-	if err := png.Encode(f, img); err != nil {
-		t.Fatalf("encode temp image: %v", err)
-	}
+	must.NoErr(t, png.Encode(f, img), "encode temp image")
 	return f.Name()
 }

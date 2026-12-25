@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type measuredHost struct{ started chan struct{} }
@@ -48,9 +50,7 @@ func TestManySessionLightweightMemory(t *testing.T) {
 		budget := NewSessionBudget()
 		for range cellsPerSession {
 			c, err := StartCell(context.Background(), CellSpec{Input: Input{Code: `await tools.hold({})`}, Names: []string{"hold"}, Host: h, Memory: budget})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			cells = append(cells, c)
 		}
 	}
@@ -126,9 +126,7 @@ func TestBudgetMemoryGrowthAndReclaim(t *testing.T) {
 func TestAggregateMemoryFailureOnlyAffectsOwningCell(t *testing.T) {
 	small := &Budget{limit: 8 << 20, parent: processMemory}
 	cell, err := StartCell(context.Background(), CellSpec{Memory: small, Input: Input{Code: `const a=[];for(let i=0;i<100;i++)a.push('x'.repeat(1024*1024));store('bad',true)`}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result := waitCellDone(t, cell)
 	if result.Status != "failed" || !strings.Contains(result.Error, "memory_limit: aggregate") || result.StateCommitted {
 		t.Fatalf("aggregate OOM: %+v", result)
@@ -137,9 +135,7 @@ func TestAggregateMemoryFailureOnlyAffectsOwningCell(t *testing.T) {
 		t.Fatalf("OOM leaked %d bytes", small.used)
 	}
 	other, err := StartCell(context.Background(), CellSpec{Memory: NewSessionBudget(), Input: Input{Code: `return 'unaffected'`}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if result := waitCellDone(t, other); result.Status != "completed" {
 		t.Fatalf("OOM crossed session: %+v", result)
 	}

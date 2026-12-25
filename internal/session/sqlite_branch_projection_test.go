@@ -5,25 +5,20 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestBranchParentProjectionsKeepDelegationSeparate(t *testing.T) {
 	ctx := context.Background()
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	source := &Session{ID: "projection-source", Name: "projection phrase", Provider: "mock", Model: "mock", Mode: ModeChat}
-	if err := store.Create(ctx, source); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, source))
 	anchor := addBranchTestMessage(t, store, source.ID, core.UserText("projection phrase"))
 	result, err := store.CreateBranch(ctx, source.ID, CreateBranchOptions{AnchorMessageID: anchor.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	child := result.Session
 	delegated := &Session{ID: "projection-delegated", ParentID: source.ID, Name: "projection phrase", Provider: "mock", Model: "mock", Mode: ModeChat}
-	if err := store.Create(ctx, delegated); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, delegated))
 	check := func(projection, id, parent string, number int64) {
 		t.Helper()
 		wantID, wantNumber := "", int64(0)
@@ -56,9 +51,7 @@ func TestBranchParentProjectionsKeepDelegationSeparate(t *testing.T) {
 		check("list", row.ID, row.BranchParentSessionID, row.BranchParentNumber)
 	}
 	grouped, err := store.Sidebar(ctx, SidebarOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var found bool
 	for _, group := range grouped {
 		for _, row := range group.Sessions {
@@ -80,15 +73,11 @@ func TestBranchParentProjectionsKeepDelegationSeparate(t *testing.T) {
 
 func TestBranchParentProjectionWithoutBranchTable(t *testing.T) {
 	ctx := context.Background()
-	store := newProjectTestStore(t)
-	if _, err := store.db.ExecContext(ctx, "DROP TABLE session_branches"); err != nil {
-		t.Fatal(err)
-	}
+	store := openTestStore(t, ":memory:")
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, "DROP TABLE session_branches")))
 	store.hasSessionBranches = false // Same feature detection result as an older read-only store.
 	sess := &Session{ID: "old-store", Name: "old projection", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	row, err := store.Get(ctx, sess.ID)
 	if err != nil || row == nil || row.BranchParentSessionID != "" || row.BranchParentNumber != 0 {
 		t.Fatalf("get: %+v %v", row, err)
@@ -97,9 +86,7 @@ func TestBranchParentProjectionWithoutBranchTable(t *testing.T) {
 	if err != nil || len(rows) != 1 || rows[0].BranchParentSessionID != "" || rows[0].BranchParentNumber != 0 {
 		t.Fatalf("list: %+v %v", rows, err)
 	}
-	if _, err := store.Sidebar(ctx, SidebarOptions{}); err != nil {
-		t.Fatalf("sidebar: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(store.Sidebar(ctx, SidebarOptions{})), "sidebar")
 	if matches, err := store.Search(ctx, SearchOptions{Query: "old projection"}); err != nil || len(matches) != 1 {
 		t.Fatalf("search: %+v %v", matches, err)
 	}

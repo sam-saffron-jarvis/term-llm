@@ -13,37 +13,28 @@ import (
 
 	"github.com/term-llm/term-llm/internal/filelock"
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func oldOwnerlessProfile(t *testing.T, p *Provider, name string) string {
 	t.Helper()
 	dir := filepath.Join(p.root, "sessions", name)
-	if err := privateDir(dir); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, privateDir(dir))
 	state := providerState{Format: "acp", SessionID: name, SessionDir: dir}
 	data, _ := json.Marshal(state)
-	if err := writePrivate(filepath.Join(dir, "term-llm-state.json"), data); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, writePrivate(filepath.Join(dir, "term-llm-state.json"), data))
 	old := time.Now().Add(-2 * ownerlessRetention)
-	if err := os.Chtimes(dir, old, old); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chtimes(dir, old, old))
 	return dir
 }
 
 func TestOwnerlessGCSkipsEphemeralAndThrottlesAcrossProviders(t *testing.T) {
 	p := fixtureProvider(t)
-	if err := prepareRoot(p.root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, prepareRoot(p.root))
 	dir := oldOwnerlessProfile(t, p, "old-profile")
 	p.ephemeral = true
 	p.gcOwnerless(context.Background())
-	if _, err := os.Stat(dir); err != nil {
-		t.Fatal("ephemeral request collected other profiles")
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(dir)), "ephemeral request collected other profiles")
 	p.ephemeral = false
 	calls := 0
 	p.auxiliary = func(ctx context.Context, _ string, args ...string) *exec.Cmd {
@@ -65,9 +56,7 @@ func TestOwnerlessGCSkipsEphemeralAndThrottlesAcrossProviders(t *testing.T) {
 	if calls != 1 {
 		t.Fatal("GC was not throttled across provider instances")
 	}
-	if _, err := os.Stat(dir); err != nil {
-		t.Fatal("throttled scan still collected profiles")
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(dir)), "throttled scan still collected profiles")
 	other.timers = &manualClock{now: time.Now().Add(2 * time.Hour)}
 	other.gcOwnerless(context.Background())
 	if calls != 2 {
@@ -79,44 +68,30 @@ func TestOwnerlessGCSilentlySkipsBusyLocks(t *testing.T) {
 	for _, lock := range []string{"owner", "native"} {
 		t.Run(lock, func(t *testing.T) {
 			p := fixtureProvider(t)
-			if err := prepareRoot(p.root); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, prepareRoot(p.root))
 			dir := oldOwnerlessProfile(t, p, "busy-profile")
 			lockPath := filepath.Join(dir, "owner.lock")
 			if lock == "native" {
-				if err := privateDir(filepath.Join(p.root, "locks")); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, privateDir(filepath.Join(p.root, "locks")))
 				lockPath = filepath.Join(p.root, "locks", "busy-profile.lock")
 			}
 			release, err := filelock.TryLock(lockPath)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer release()
 			old := time.Now().Add(-2 * ownerlessRetention)
-			if err := os.Chtimes(dir, old, old); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.Chtimes(dir, old, old))
 			logDir := t.TempDir()
 			closeLog, err := runtimeoutput.Start(logDir)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer closeLog()
 			p.auxiliary = func(context.Context, string, ...string) *exec.Cmd {
 				t.Fatal("GC cleaned an active profile")
 				return nil
 			}
 			p.gcOwnerless(context.Background())
-			if _, err := os.Stat(dir); err != nil {
-				t.Fatal("GC removed active profile")
-			}
+			must.NoErr(t, must.ErrOf(os.Stat(dir)), "GC removed active profile")
 			data, err := os.ReadFile(filepath.Join(logDir, "tui.log"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if len(data) != 0 {
 				t.Fatalf("GC warned on ordinary lock contention: %s", data)
 			}
@@ -126,9 +101,7 @@ func TestOwnerlessGCSilentlySkipsBusyLocks(t *testing.T) {
 
 func TestPrepareNeutralConcurrentFirstRun(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "neutral")
-	if err := privateDir(dir); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, privateDir(dir))
 	const count = 16
 	start := make(chan struct{})
 	results := make(chan error, count)
@@ -141,17 +114,13 @@ func TestPrepareNeutralConcurrentFirstRun(t *testing.T) {
 	wg.Wait()
 	close(results)
 	for err := range results {
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil || len(entries) != 1 || entries[0].Name() != ".git" {
 		t.Fatalf("neutral boundary contaminated: %v, %v", entries, err)
 	}
-	if _, err := os.Stat(dir + ".lock"); err != nil {
-		t.Fatal("neutral lock was not outside the repository")
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(dir+".lock")), "neutral lock was not outside the repository")
 }
 
 func TestModelEffortDisplaySuffixIsCaseInsensitive(t *testing.T) {

@@ -6,50 +6,36 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestTryLockDoesNotWaitForHeldLock(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "resource.lock")
 	unlock, err := TryLock(path)
-	if err != nil {
-		t.Fatalf("first TryLock: %v", err)
-	}
+	must.NoErr(t, err, "first TryLock")
 	if _, err := TryLock(path); !errors.Is(err, ErrContended) {
 		t.Fatalf("second TryLock: got %v, want ErrContended", err)
 	}
-	if err := unlock(); err != nil {
-		t.Fatalf("unlock: %v", err)
-	}
+	must.NoErr(t, unlock(), "unlock")
 	unlockAgain, err := TryLock(path)
-	if err != nil {
-		t.Fatalf("TryLock after release: %v", err)
-	}
-	if err := unlockAgain(); err != nil {
-		t.Fatalf("second unlock: %v", err)
-	}
+	must.NoErr(t, err, "TryLock after release")
+	must.NoErr(t, unlockAgain(), "second unlock")
 }
 
 func TestLockReleaseAndReacquire(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "resource.lock")
 	unlock, err := Lock(path)
-	if err != nil {
-		t.Fatalf("first Lock: %v", err)
-	}
+	must.NoErr(t, err, "first Lock")
 	if info, err := os.Stat(path); err != nil {
 		t.Fatalf("stat lock file: %v", err)
 	} else if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
 		t.Fatalf("lock file permissions = %o, want no group/other access", info.Mode().Perm())
 	}
-	if err := unlock(); err != nil {
-		t.Fatalf("first unlock: %v", err)
-	}
+	must.NoErr(t, unlock(), "first unlock")
 	unlockAgain, err := Lock(path)
-	if err != nil {
-		t.Fatalf("reacquire after release: %v", err)
-	}
-	if err := unlockAgain(); err != nil {
-		t.Fatalf("second unlock: %v", err)
-	}
+	must.NoErr(t, err, "reacquire after release")
+	must.NoErr(t, unlockAgain(), "second unlock")
 	if err := unlock(); err == nil {
 		t.Fatal("double unlock unexpectedly succeeded")
 	}

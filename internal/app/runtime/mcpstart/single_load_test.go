@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMCPPolicyStartupConvenienceLoadsOnlyOnce(t *testing.T) {
@@ -30,9 +31,7 @@ func TestMCPPolicyStartupConvenienceLoadsOnlyOnce(t *testing.T) {
 			}}
 			provider := mockprovider.NewMockProvider("mock")
 			manager, err := EnableMCPServersWithFeedback(context.Background(), "selected", engine.NewEngine(provider, nil), io.Discard, opts)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer manager.StopAll()
 			if loads != 1 || manager != loadedManager {
 				t.Fatalf("loads=%d, reused manager=%v", loads, manager == loadedManager)
@@ -60,15 +59,9 @@ func TestMCPPolicyPreparedSelectionRechecksRevocationWithoutReloadingConnections
 	root := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
 	loads := 0
 	prepared, err := PrepareSelection("", "selected", false, io.Discard, func(manager *mcp.Manager) error { loads++; return manager.LoadConfig() })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(filepath.Join(root, "mcp.json")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte("mcp: {servers: {selected: {agents: []}}}"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.Remove(filepath.Join(root, "mcp.json")))
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "config.yaml"), []byte("mcp: {servers: {selected: {agents: []}}}"), 0600))
 	manager, err := prepared.Enable(context.Background(), nil, io.Discard, nil)
 	if err != nil || manager != nil || loads != 1 || !prepared.Loaded || prepared.Active != "" || prepared.Durable != "" {
 		t.Fatalf("revocation=%+v manager=%v loads=%d error=%v", prepared, manager, loads, err)

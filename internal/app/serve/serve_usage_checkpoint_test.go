@@ -10,6 +10,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 // toolLoopUsageProvider stands in for claude-bin: one provider turn runs the
@@ -75,7 +77,7 @@ func (g gatedTool) Execute(ctx context.Context, _ json.RawMessage) (core.ToolOut
 // A delegated claude-bin run is one long provider turn. Its tokens must reach
 // the session row, and so the Activity sheet, while it is still working.
 func TestActivityShowsLiveChildTokensDuringProviderToolLoop(t *testing.T) {
-	store := newActiveTestStore(t)
+	store := sessiontest.New(t)
 	createActiveTestSession(t, store, "parent", "")
 	createActiveTestSession(t, store, "child", "parent")
 	calls := []core.Usage{
@@ -94,9 +96,7 @@ func TestActivityShowsLiveChildTokensDuringProviderToolLoop(t *testing.T) {
 	run, err := srv.startResponseRun(rt, true, false, []core.Message{core.UserText("work")}, core.Request{
 		SessionID: "child", Tools: []core.ToolSpec{tool.Spec()},
 	}, "child", startResponseRunOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var reported core.Usage
 	for i, call := range calls {
 		select {

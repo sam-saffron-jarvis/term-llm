@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/hub"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestHubAttentionCollectorInstallsBothKindsAtomically(t *testing.T) {
@@ -47,34 +49,24 @@ func TestHubAttentionCollectorInstallsBothKindsAtomically(t *testing.T) {
 	defer server.Close()
 
 	node := hub.Node{ID: "alpha", Name: "Alpha", URL: server.URL + "/ui"}
-	if err := node.Normalize(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, node.Normalize())
 	projection, err := hub.OpenAttentionProjectionStore(filepath.Join(t.TempDir(), "attention.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer projection.Close()
 	srv := newHubServer(nil, nil)
 	srv.attentionStore = projection
-	if err := srv.collectNodeAttention(context.Background(), node); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.collectNodeAttention(context.Background(), node))
 	if runningConditional {
 		t.Fatal("collector reused the unseen validator for the running representation")
 	}
 	activities, syncs, err := projection.List(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(activities) != 2 || len(syncs) != 1 || syncs[0].ETag != unseenETag || activities[0].SessionNumber <= 0 || activities[1].SessionNumber <= 0 {
 		t.Fatalf("projection = %+v, sync=%+v", activities, syncs)
 	}
 	// A global snapshot that has not changed may short-circuit on the first
 	// (unseen) representation without clearing the prior complete projection.
-	if err := srv.collectNodeAttention(context.Background(), node); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.collectNodeAttention(context.Background(), node))
 	activities, _, _ = projection.List(context.Background())
 	if len(activities) != 2 {
 		t.Fatalf("304 cleared cached projection: %+v", activities)
@@ -100,19 +92,13 @@ func TestHubAttentionCollectorIncludesProtocolV2InputRequired(t *testing.T) {
 	}))
 	defer server.Close()
 	node := hub.Node{ID: "alpha", Name: "Alpha", URL: server.URL + "/chat"}
-	if err := node.Normalize(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, node.Normalize())
 	projection, err := hub.OpenAttentionProjectionStore(filepath.Join(t.TempDir(), "attention.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer projection.Close()
 	srv := newHubServer(nil, nil)
 	srv.attentionStore = projection
-	if err := srv.collectNodeAttention(context.Background(), node); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.collectNodeAttention(context.Background(), node))
 	activities, _, err := projection.List(context.Background())
 	if err != nil || len(activities) != 1 {
 		t.Fatalf("activities = %+v, %v", activities, err)
@@ -154,23 +140,15 @@ func TestHubAttentionCollectorRetriesSnapshotDriftWithoutInstallingPartialState(
 	defer server.Close()
 
 	node := hub.Node{ID: "alpha", Name: "Alpha", URL: server.URL + "/ui"}
-	if err := node.Normalize(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, node.Normalize())
 	projection, err := hub.OpenAttentionProjectionStore(filepath.Join(t.TempDir(), "attention.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer projection.Close()
 	srv := newHubServer(nil, nil)
 	srv.attentionStore = projection
-	if err := srv.collectNodeAttention(context.Background(), node); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.collectNodeAttention(context.Background(), node))
 	activities, _, err := projection.List(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if unseenRequests != 2 || len(activities) != 2 {
 		t.Fatalf("requests=%d activities=%+v", unseenRequests, activities)
 	}
@@ -205,9 +183,7 @@ func TestHubAttentionDedupPrefersHealthyDeterministicRoute(t *testing.T) {
 
 func TestHubAttentionAPIKeepsExactCountsWhenInboxIsBounded(t *testing.T) {
 	projection, err := hub.OpenAttentionProjectionStore(filepath.Join(t.TempDir(), "attention.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer projection.Close()
 	now := time.Now().UTC()
 	activities := []hub.SessionActivity{
@@ -217,16 +193,11 @@ func TestHubAttentionAPIKeepsExactCountsWhenInboxIsBounded(t *testing.T) {
 		{SessionID: "blocked", SessionNumber: 24, Kind: "input_required", PendingInteractionCount: 1,
 			PendingInteractionKinds: []string{"approval.workspace"}, InteractionRequiredSince: now},
 	}
-	if err := projection.ReplaceNode(context.Background(), "alpha", "store-a", "etag", activities); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, projection.ReplaceNode(context.Background(), "alpha", "store-a", "etag", activities))
 	srv := newHubServer(nil, nil)
 	srv.attentionStore = projection
-	recorder := httptest.NewRecorder()
-	srv.handleHubAttention(recorder, httptest.NewRequest(http.MethodGet, "/api/attention?limit=1", nil))
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
-	}
+	recorder := webtest.Serve(srv.handleHubAttention, httptest.NewRequest(http.MethodGet, "/api/attention?limit=1", nil))
+	webtest.Status(t, recorder, http.StatusOK)
 	var response struct {
 		TotalRunning       int                     `json:"total_running"`
 		TotalInputRequired int                     `json:"total_input_required"`
@@ -235,9 +206,7 @@ func TestHubAttentionAPIKeepsExactCountsWhenInboxIsBounded(t *testing.T) {
 		InputRequired      []hubInputRequiredItem  `json:"input_required"`
 		Inbox              []hubAttentionInboxItem `json:"inbox"`
 	}
-	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(recorder.Body.Bytes(), &response))
 	if response.TotalRunning != 1 || response.TotalInputRequired != 1 || response.TotalUnseen != 2 || !response.HasMore ||
 		len(response.InputRequired) != 1 || response.InputRequired[0].SessionID != "blocked" ||
 		response.InputRequired[0].ResumePath != "/node/alpha/chat/24" || len(response.Inbox) != 1 ||

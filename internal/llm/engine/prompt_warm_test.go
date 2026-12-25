@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/cachewarm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // warmProvider offers to warm every request.
@@ -81,9 +82,7 @@ func TestEngineWarmsPromptsOnlyBetweenTurns(t *testing.T) {
 					SessionID: "chat", Model: "selected", MaxTurns: tc.maxTurns,
 					Messages: []core.Message{core.UserText("go")}, Tools: []core.ToolSpec{minuteTool{}.Spec()},
 				})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer stream.Close()
 				for {
 					if _, err := stream.Recv(); err != nil {
@@ -134,9 +133,7 @@ func TestEngineDoesNotWarmACompactedPrompt(t *testing.T) {
 					Model: "warm-compaction-" + name[:5], MaxTurns: 5, Tools: registry.AllSpecs(),
 					Messages: []core.Message{core.UserText("first"), core.AssistantText("answer"), core.UserText("go")},
 				})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer stream.Close()
 				for {
 					if _, err := stream.Recv(); err == io.EOF {
@@ -175,9 +172,7 @@ func TestEngineSharesTheKeepaliveLimitWithinABatch(t *testing.T) {
 			Model: "selected", MaxTurns: 5, ParallelToolCalls: true,
 			Messages: []core.Message{core.UserText("go")}, Tools: []core.ToolSpec{tool.Spec()},
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer stream.Close()
 		for {
 			if _, err := stream.Recv(); err == io.EOF {
@@ -219,9 +214,7 @@ func TestEngineReportsWarmingForTheSwitchedModel(t *testing.T) {
 			SessionID: "chat", Model: "previous", MaxTurns: 5,
 			Messages: []core.Message{core.UserText("go")}, Tools: []core.ToolSpec{minuteTool{}.Spec()},
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer stream.Close()
 		var warmed []core.Event
 		for {
@@ -229,9 +222,7 @@ func TestEngineReportsWarmingForTheSwitchedModel(t *testing.T) {
 			if err == io.EOF {
 				break
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if event.Type == core.EventCacheKeepalive {
 				warmed = append(warmed, event)
 			}

@@ -64,11 +64,6 @@ func getBuiltinAgents() []*Agent {
 	return agents
 }
 
-// GetBuiltinAgentNames returns the names of all built-in agents.
-func GetBuiltinAgentNames() []string {
-	return builtinAgentNames
-}
-
 // IsBuiltinAgent checks if an agent name is a built-in.
 func IsBuiltinAgent(name string) bool {
 	for _, n := range builtinAgentNames {

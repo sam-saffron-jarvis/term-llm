@@ -10,6 +10,7 @@ import (
 	"github.com/term-llm/term-llm/internal/app/runtime/bootstrap"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNamedGeminiCatalogEfforts(t *testing.T) {
@@ -19,9 +20,7 @@ func TestNamedGeminiCatalogEfforts(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", home)
 	dir := filepath.Join(home, "term-llm")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0700))
 	yaml := fmt.Sprintf(`provider_discovery: config
 default_provider: Team-lab
 providers:
@@ -30,13 +29,9 @@ providers:
     model: %s
     models: [%s, %s-medium, %s]
 `, model, model, model, unknown)
-	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yaml), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yaml), 0600))
 	cfg, err := bootstrap.LoadConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { bootstrap.RegisterModelLimits(&config.Config{}) })
 	if cfg.Providers[provider].Type != config.ProviderTypeGemini {
 		t.Fatalf("missing configured Gemini provider %q", provider)

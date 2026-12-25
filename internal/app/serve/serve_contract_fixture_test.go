@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func writeServeContractConfig(t *testing.T, content string) {
@@ -15,10 +17,6 @@ func writeServeContractConfig(t *testing.T, content string) {
 	t.Setenv("TERM_LLM_SERVE_TOKEN", "")
 	t.Setenv("TERM_LLM_SERVE_PUBLIC_URL", "")
 	dir := filepath.Join(home, "config", "term-llm")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o700))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(content), 0o600))
 }

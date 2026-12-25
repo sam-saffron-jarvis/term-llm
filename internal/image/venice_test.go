@@ -8,6 +8,14 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+)
+
+const (
+	veniceGenerateEndpoint  = veniceBaseURL + "/image/generate"
+	veniceEditEndpoint      = veniceBaseURL + "/image/edit"
+	veniceMultiEditEndpoint = veniceBaseURL + "/image/multi-edit"
 )
 
 func TestNewVeniceProviderTrimsAPIKey(t *testing.T) {
@@ -92,17 +100,13 @@ func TestVeniceRequestOptions(t *testing.T) {
 					wantEndpoint := veniceGenerateEndpoint
 					if mode == "single-edit" && tc.wantQuality == "" {
 						wantEndpoint = veniceEditEndpoint
-						if err := r.ParseMultipartForm(1 << 20); err != nil {
-							t.Fatal(err)
-						}
+						must.NoErr(t, r.ParseMultipartForm(1<<20))
 						defer r.MultipartForm.RemoveAll()
 						for key, values := range r.MultipartForm.Value {
 							fields[key] = values[0]
 						}
 						file, _, err := r.FormFile("image")
-						if err != nil {
-							t.Fatal(err)
-						}
+						must.NoErr(t, err)
 						defer file.Close()
 						data, err := io.ReadAll(file)
 						if err != nil || string(data) != "input-image" {
@@ -112,9 +116,7 @@ func TestVeniceRequestOptions(t *testing.T) {
 						if r.Header.Get("Content-Type") != "application/json" {
 							t.Error("missing JSON content type")
 						}
-						if err := json.NewDecoder(r.Body).Decode(&fields); err != nil {
-							t.Fatal(err)
-						}
+						must.NoErr(t, json.NewDecoder(r.Body).Decode(&fields))
 						if mode != "generate" {
 							wantEndpoint = veniceMultiEditEndpoint
 							wantCount := 1
@@ -174,9 +176,7 @@ func TestVeniceRequestOptions(t *testing.T) {
 					}
 					result, err = p.Edit(context.Background(), EditRequest{Prompt: "test prompt", InputImages: inputs, Size: tc.size, AspectRatio: tc.ratio, Quality: tc.quality})
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if calls != 1 || string(result.Data) != "\x89PNG\r\n\x1a\noutput-image" || result.MimeType != "image/png" {
 					t.Fatalf("calls=%d result=%+v", calls, result)
 				}
@@ -248,9 +248,7 @@ func TestVeniceResponseImageFormats(t *testing.T) {
 					}
 					return
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if result.MimeType != tc.wantMIME || string(result.Data) != tc.data {
 					t.Fatalf("result = %+v, want MIME %s and original data", result, tc.wantMIME)
 				}

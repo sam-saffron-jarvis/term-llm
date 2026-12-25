@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -20,14 +21,10 @@ func TestAskAttachmentGrantsAreExactAndStructured(t *testing.T) {
 	attached := filepath.Join(root, "attached.bin")
 	sibling := filepath.Join(root, "sibling.bin")
 	for _, path := range []string{attached, sibling} {
-		if err := os.WriteFile(path, []byte("data"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(path, []byte("data"), 0o600))
 	}
 	outside := filepath.Join(t.TempDir(), "outside.bin")
-	if err := os.WriteFile(outside, []byte("outside"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(outside, []byte("outside"), 0o600))
 	link := filepath.Join(root, "escaped.bin")
 	if err := os.Symlink(outside, link); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
@@ -37,9 +34,7 @@ func TestAskAttachmentGrantsAreExactAndStructured(t *testing.T) {
 	engine := engine.NewEngine(mockprovider.NewMockProvider("mock"), nil)
 	settings := appserve.SessionSettings{AutoTools: []string{tools.ReadFileToolName, tools.ViewImageToolName}}
 	toolMgr, err := settings.SetupToolManager(cfg, engine)
-	if err != nil {
-		t.Fatalf("SetupToolManager: %v", err)
-	}
+	must.NoErr(t, err, "SetupToolManager")
 	defer toolMgr.ApprovalMgr.Close()
 	messages := []core.Message{
 		{Role: core.RoleUser, Parts: []core.Part{

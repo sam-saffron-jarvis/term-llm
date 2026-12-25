@@ -13,13 +13,17 @@ import (
 	progressive "github.com/term-llm/term-llm/internal/app/runtime/progressive"
 	servejobs "github.com/term-llm/term-llm/internal/app/serve/jobs"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
+
+func newJobsV2Manager(dbPath string, workers int, llmExec servejobs.LLMExecutor) (*jobsV2Manager, error) {
+	return newJobsV2ManagerWithNotifier(dbPath, workers, llmExec, nil)
+}
 
 func TestJobsV2OnceProgramRunLifecycle(t *testing.T) {
 	mgr, err := newJobsV2Manager(":memory:", 1, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager failed: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager failed")
 	defer func() { _ = mgr.Close() }()
 
 	srv := &serveServer{jobsV2: mgr}
@@ -35,36 +39,23 @@ func TestJobsV2OnceProgramRunLifecycle(t *testing.T) {
 		"timeout_seconds":30
 	}`
 
-	req := httptest.NewRequest(http.MethodPost, "/v2/jobs", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.jobsHTTP().Jobs(rr, req)
-	if rr.Code != http.StatusCreated {
-		t.Fatalf("create status = %d, want %d body=%s", rr.Code, http.StatusCreated, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.jobsHTTP().Jobs, webtest.JSON(http.MethodPost, "/v2/jobs", body))
+	webtest.Status(t, rr, http.StatusCreated, "create")
 
 	var created jobsV2Job
-	if err := json.Unmarshal(rr.Body.Bytes(), &created); err != nil {
-		t.Fatalf("decode create response: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &created), "decode create response")
 	if created.ID == "" {
 		t.Fatalf("missing job id")
 	}
 
 	waitForServeCondition(t, 8*time.Second, func() bool {
-		listReq := httptest.NewRequest(http.MethodGet, "/v2/runs?job_id="+created.ID, nil)
-		listRR := httptest.NewRecorder()
-		srv.jobsHTTP().Runs(listRR, listReq)
-		if listRR.Code != http.StatusOK {
-			t.Fatalf("runs status = %d, want 200 body=%s", listRR.Code, listRR.Body.String())
-		}
+		listRR := webtest.Serve(srv.jobsHTTP().Runs, httptest.NewRequest(http.MethodGet, "/v2/runs?job_id="+created.ID, nil))
+		webtest.Status(t, listRR, http.StatusOK, "runs")
 
 		var listResp struct {
 			Data []jobsV2Run `json:"data"`
 		}
-		if err := json.Unmarshal(listRR.Body.Bytes(), &listResp); err != nil {
-			t.Fatalf("decode runs list: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal(listRR.Body.Bytes(), &listResp), "decode runs list")
 		if len(listResp.Data) > 0 {
 			run := listResp.Data[0]
 			if run.Status == jobsV2RunSucceeded {
@@ -77,16 +68,10 @@ func TestJobsV2OnceProgramRunLifecycle(t *testing.T) {
 		return false
 	}, "one-off job run to succeed")
 
-	jobReq := httptest.NewRequest(http.MethodGet, "/v2/jobs/"+created.ID, nil)
-	jobRR := httptest.NewRecorder()
-	srv.jobsHTTP().JobByID(jobRR, jobReq)
-	if jobRR.Code != http.StatusOK {
-		t.Fatalf("job get status = %d, want 200", jobRR.Code)
-	}
+	jobRR := webtest.Serve(srv.jobsHTTP().JobByID, httptest.NewRequest(http.MethodGet, "/v2/jobs/"+created.ID, nil))
+	webtest.Status(t, jobRR, http.StatusOK, "job get")
 	var job jobsV2Job
-	if err := json.Unmarshal(jobRR.Body.Bytes(), &job); err != nil {
-		t.Fatalf("decode job: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(jobRR.Body.Bytes(), &job), "decode job")
 	if job.Enabled {
 		t.Fatalf("once job should auto-disable after scheduling")
 	}
@@ -123,32 +108,22 @@ func TestJobsV2RunsSummaryOmitsOutputPayload(t *testing.T) {
 		TriggerType:   jobsV2TriggerManual,
 		TriggerConfig: json.RawMessage(`{}`),
 	})
-	if err != nil {
-		t.Fatalf("create job: %v", err)
-	}
+	must.NoErr(t, err, "create job")
 
 	run, err := mgr.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatalf("trigger job: %v", err)
-	}
+	must.NoErr(t, err, "trigger job")
 	completed := waitJobsV2HostCompletion(t, completions)
 	if completed.ID != run.ID {
 		t.Fatalf("completed run ID = %q, want %q", completed.ID, run.ID)
 	}
 
 	srv := &serveServer{jobsV2: mgr}
-	listReq := httptest.NewRequest(http.MethodGet, "/v2/runs?summary=1&job_id="+job.ID, nil)
-	listRR := httptest.NewRecorder()
-	srv.jobsHTTP().Runs(listRR, listReq)
-	if listRR.Code != http.StatusOK {
-		t.Fatalf("summary runs status = %d, want 200 body=%s", listRR.Code, listRR.Body.String())
-	}
+	listRR := webtest.Serve(srv.jobsHTTP().Runs, httptest.NewRequest(http.MethodGet, "/v2/runs?summary=1&job_id="+job.ID, nil))
+	webtest.Status(t, listRR, http.StatusOK, "summary runs")
 	var listResp struct {
 		Data []jobsV2Run `json:"data"`
 	}
-	if err := json.Unmarshal(listRR.Body.Bytes(), &listResp); err != nil {
-		t.Fatalf("decode summary runs list: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(listRR.Body.Bytes(), &listResp), "decode summary runs list")
 	if len(listResp.Data) != 1 {
 		t.Fatalf("summary runs len = %d, want 1", len(listResp.Data))
 	}
@@ -160,16 +135,10 @@ func TestJobsV2RunsSummaryOmitsOutputPayload(t *testing.T) {
 		t.Fatalf("summary lost metadata: %+v", summary)
 	}
 
-	summaryDetailReq := httptest.NewRequest(http.MethodGet, "/v2/runs/"+run.ID+"?summary=true", nil)
-	summaryDetailRR := httptest.NewRecorder()
-	srv.jobsHTTP().RunByID(summaryDetailRR, summaryDetailReq)
-	if summaryDetailRR.Code != http.StatusOK {
-		t.Fatalf("summary detail status = %d, want 200 body=%s", summaryDetailRR.Code, summaryDetailRR.Body.String())
-	}
+	summaryDetailRR := webtest.Serve(srv.jobsHTTP().RunByID, httptest.NewRequest(http.MethodGet, "/v2/runs/"+run.ID+"?summary=true", nil))
+	webtest.Status(t, summaryDetailRR, http.StatusOK, "summary detail")
 	var summaryDetail jobsV2Run
-	if err := json.Unmarshal(summaryDetailRR.Body.Bytes(), &summaryDetail); err != nil {
-		t.Fatalf("decode summary detail: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(summaryDetailRR.Body.Bytes(), &summaryDetail), "decode summary detail")
 	if summaryDetail.Stdout != "" || summaryDetail.Stderr != "" || summaryDetail.Thinking != "" || summaryDetail.Response != "" {
 		t.Fatalf("summary detail included output payloads: stdout=%d stderr=%d thinking=%d response=%d", len(summaryDetail.Stdout), len(summaryDetail.Stderr), len(summaryDetail.Thinking), len(summaryDetail.Response))
 	}
@@ -177,16 +146,10 @@ func TestJobsV2RunsSummaryOmitsOutputPayload(t *testing.T) {
 		t.Fatalf("summary detail lost status metadata: %+v", summaryDetail)
 	}
 
-	detailReq := httptest.NewRequest(http.MethodGet, "/v2/runs/"+run.ID, nil)
-	detailRR := httptest.NewRecorder()
-	srv.jobsHTTP().RunByID(detailRR, detailReq)
-	if detailRR.Code != http.StatusOK {
-		t.Fatalf("detail run status = %d, want 200 body=%s", detailRR.Code, detailRR.Body.String())
-	}
+	detailRR := webtest.Serve(srv.jobsHTTP().RunByID, httptest.NewRequest(http.MethodGet, "/v2/runs/"+run.ID, nil))
+	webtest.Status(t, detailRR, http.StatusOK, "detail run")
 	var detail jobsV2Run
-	if err := json.Unmarshal(detailRR.Body.Bytes(), &detail); err != nil {
-		t.Fatalf("decode detail run: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(detailRR.Body.Bytes(), &detail), "decode detail run")
 	if detail.Stdout != payload || detail.Stderr != payload || detail.Thinking != payload || detail.Response != payload {
 		t.Fatalf("detail run did not preserve full payloads")
 	}
@@ -194,9 +157,7 @@ func TestJobsV2RunsSummaryOmitsOutputPayload(t *testing.T) {
 
 func TestJobsV2ManualTriggerAndCancel(t *testing.T) {
 	mgr, err := newJobsV2Manager(":memory:", 1, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager failed: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager failed")
 	defer func() { _ = mgr.Close() }()
 
 	srv := &serveServer{jobsV2: mgr}
@@ -210,40 +171,23 @@ func TestJobsV2ManualTriggerAndCancel(t *testing.T) {
 		"trigger_config":{},
 		"timeout_seconds":30
 	}`
-	req := httptest.NewRequest(http.MethodPost, "/v2/jobs", strings.NewReader(createBody))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.jobsHTTP().Jobs(rr, req)
-	if rr.Code != http.StatusCreated {
-		t.Fatalf("create status = %d, want 201 body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.jobsHTTP().Jobs, webtest.JSON(http.MethodPost, "/v2/jobs", createBody))
+	webtest.Status(t, rr, http.StatusCreated, "create")
 	var job jobsV2Job
-	if err := json.Unmarshal(rr.Body.Bytes(), &job); err != nil {
-		t.Fatalf("decode job: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &job), "decode job")
 
-	triggerReq := httptest.NewRequest(http.MethodPost, "/v2/jobs/"+job.ID+"/trigger", nil)
-	triggerRR := httptest.NewRecorder()
-	srv.jobsHTTP().JobByID(triggerRR, triggerReq)
-	if triggerRR.Code != http.StatusAccepted {
-		t.Fatalf("trigger status = %d, want 202 body=%s", triggerRR.Code, triggerRR.Body.String())
-	}
+	triggerRR := webtest.Serve(srv.jobsHTTP().JobByID, httptest.NewRequest(http.MethodPost, "/v2/jobs/"+job.ID+"/trigger", nil))
+	webtest.Status(t, triggerRR, http.StatusAccepted, "trigger")
 	var run jobsV2Run
-	if err := json.Unmarshal(triggerRR.Body.Bytes(), &run); err != nil {
-		t.Fatalf("decode run: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(triggerRR.Body.Bytes(), &run), "decode run")
 
 	waitForServeCondition(t, 3*time.Second, func() bool {
 		current, err := mgr.GetRun(run.ID)
 		return err == nil && (current.Status == jobsV2RunRunning || current.Status == jobsV2RunClaimed)
 	}, "run to start")
 
-	cancelReq := httptest.NewRequest(http.MethodPost, "/v2/runs/"+run.ID+"/cancel", nil)
-	cancelRR := httptest.NewRecorder()
-	srv.jobsHTTP().RunByID(cancelRR, cancelReq)
-	if cancelRR.Code != http.StatusOK {
-		t.Fatalf("cancel status = %d, want 200 body=%s", cancelRR.Code, cancelRR.Body.String())
-	}
+	cancelRR := webtest.Serve(srv.jobsHTTP().RunByID, httptest.NewRequest(http.MethodPost, "/v2/runs/"+run.ID+"/cancel", nil))
+	webtest.Status(t, cancelRR, http.StatusOK, "cancel")
 
 	// Allow generous time for: SIGKILL delivery → process exit → WaitDelay pipe
 	// drain → cmd.Output() return → ctx.Err() check → finishRun DB write → poll.
@@ -255,9 +199,7 @@ func TestJobsV2ManualTriggerAndCancel(t *testing.T) {
 
 func TestJobsV2CreateDefaultsEnabledWhenOmitted(t *testing.T) {
 	mgr, err := newJobsV2Manager(":memory:", 0, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager failed: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager failed")
 	defer func() { _ = mgr.Close() }()
 
 	srv := &serveServer{jobsV2: mgr}
@@ -269,17 +211,10 @@ func TestJobsV2CreateDefaultsEnabledWhenOmitted(t *testing.T) {
 		"trigger_config":{}
 	}`
 
-	req := httptest.NewRequest(http.MethodPost, "/v2/jobs", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.jobsHTTP().Jobs(rr, req)
-	if rr.Code != http.StatusCreated {
-		t.Fatalf("create status = %d, want 201 body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.jobsHTTP().Jobs, webtest.JSON(http.MethodPost, "/v2/jobs", body))
+	webtest.Status(t, rr, http.StatusCreated, "create")
 	var job jobsV2Job
-	if err := json.Unmarshal(rr.Body.Bytes(), &job); err != nil {
-		t.Fatalf("decode job: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &job), "decode job")
 	if !job.Enabled {
 		t.Fatalf("created job should default enabled=true when enabled is omitted")
 	}
@@ -287,9 +222,7 @@ func TestJobsV2CreateDefaultsEnabledWhenOmitted(t *testing.T) {
 
 func TestJobsV2CreateRespectsExplicitDisabled(t *testing.T) {
 	mgr, err := newJobsV2Manager(":memory:", 0, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager failed: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager failed")
 	defer func() { _ = mgr.Close() }()
 
 	srv := &serveServer{jobsV2: mgr}
@@ -302,17 +235,10 @@ func TestJobsV2CreateRespectsExplicitDisabled(t *testing.T) {
 		"trigger_config":{}
 	}`
 
-	req := httptest.NewRequest(http.MethodPost, "/v2/jobs", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.jobsHTTP().Jobs(rr, req)
-	if rr.Code != http.StatusCreated {
-		t.Fatalf("create status = %d, want 201 body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.jobsHTTP().Jobs, webtest.JSON(http.MethodPost, "/v2/jobs", body))
+	webtest.Status(t, rr, http.StatusCreated, "create")
 	var job jobsV2Job
-	if err := json.Unmarshal(rr.Body.Bytes(), &job); err != nil {
-		t.Fatalf("decode job: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &job), "decode job")
 	if job.Enabled {
 		t.Fatalf("created job should respect explicit enabled=false")
 	}
@@ -320,9 +246,7 @@ func TestJobsV2CreateRespectsExplicitDisabled(t *testing.T) {
 
 func TestJobsV2PatchPreservesEnabledWhenOmitted(t *testing.T) {
 	mgr, err := newJobsV2Manager(":memory:", 0, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager failed: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager failed")
 	defer func() { _ = mgr.Close() }()
 
 	srv := &serveServer{jobsV2: mgr}
@@ -334,21 +258,12 @@ func TestJobsV2PatchPreservesEnabledWhenOmitted(t *testing.T) {
 		TriggerType:   jobsV2TriggerManual,
 		TriggerConfig: json.RawMessage(`{}`),
 	})
-	if err != nil {
-		t.Fatalf("CreateJob failed: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob failed")
 
-	req := httptest.NewRequest(http.MethodPatch, "/v2/jobs/"+created.ID, strings.NewReader(`{"name":"renamed"}`))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.jobsHTTP().JobByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("patch status = %d, want 200 body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.jobsHTTP().JobByID, webtest.JSON(http.MethodPatch, "/v2/jobs/"+created.ID, `{"name":"renamed"}`))
+	webtest.Status(t, rr, http.StatusOK, "patch")
 	var job jobsV2Job
-	if err := json.Unmarshal(rr.Body.Bytes(), &job); err != nil {
-		t.Fatalf("decode job: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &job), "decode job")
 	if !job.Enabled {
 		t.Fatalf("patch without enabled should preserve enabled=true")
 	}
@@ -359,9 +274,7 @@ func TestJobsV2PatchPreservesEnabledWhenOmitted(t *testing.T) {
 
 func TestJobsV2PatchRespectsExplicitDisabled(t *testing.T) {
 	mgr, err := newJobsV2Manager(":memory:", 0, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager failed: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager failed")
 	defer func() { _ = mgr.Close() }()
 
 	srv := &serveServer{jobsV2: mgr}
@@ -373,21 +286,12 @@ func TestJobsV2PatchRespectsExplicitDisabled(t *testing.T) {
 		TriggerType:   jobsV2TriggerManual,
 		TriggerConfig: json.RawMessage(`{}`),
 	})
-	if err != nil {
-		t.Fatalf("CreateJob failed: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob failed")
 
-	req := httptest.NewRequest(http.MethodPatch, "/v2/jobs/"+created.ID, strings.NewReader(`{"enabled":false}`))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.jobsHTTP().JobByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("patch status = %d, want 200 body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.jobsHTTP().JobByID, webtest.JSON(http.MethodPatch, "/v2/jobs/"+created.ID, `{"enabled":false}`))
+	webtest.Status(t, rr, http.StatusOK, "patch")
 	var job jobsV2Job
-	if err := json.Unmarshal(rr.Body.Bytes(), &job); err != nil {
-		t.Fatalf("decode job: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &job), "decode job")
 	if job.Enabled {
 		t.Fatalf("patch should respect explicit enabled=false")
 	}
@@ -395,9 +299,7 @@ func TestJobsV2PatchRespectsExplicitDisabled(t *testing.T) {
 
 func TestJobsV2RunEventsEndpoint(t *testing.T) {
 	mgr, err := newJobsV2Manager(":memory:", 1, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager failed: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager failed")
 	defer func() { _ = mgr.Close() }()
 
 	srv := &serveServer{jobsV2: mgr}
@@ -411,28 +313,15 @@ func TestJobsV2RunEventsEndpoint(t *testing.T) {
 		"trigger_config":{},
 		"timeout_seconds":30
 	}`
-	req := httptest.NewRequest(http.MethodPost, "/v2/jobs", strings.NewReader(createBody))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.jobsHTTP().Jobs(rr, req)
-	if rr.Code != http.StatusCreated {
-		t.Fatalf("create status = %d, want 201 body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.jobsHTTP().Jobs, webtest.JSON(http.MethodPost, "/v2/jobs", createBody))
+	webtest.Status(t, rr, http.StatusCreated, "create")
 	var job jobsV2Job
-	if err := json.Unmarshal(rr.Body.Bytes(), &job); err != nil {
-		t.Fatalf("decode job: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &job), "decode job")
 
-	triggerReq := httptest.NewRequest(http.MethodPost, "/v2/jobs/"+job.ID+"/trigger", nil)
-	triggerRR := httptest.NewRecorder()
-	srv.jobsHTTP().JobByID(triggerRR, triggerReq)
-	if triggerRR.Code != http.StatusAccepted {
-		t.Fatalf("trigger status = %d, want 202 body=%s", triggerRR.Code, triggerRR.Body.String())
-	}
+	triggerRR := webtest.Serve(srv.jobsHTTP().JobByID, httptest.NewRequest(http.MethodPost, "/v2/jobs/"+job.ID+"/trigger", nil))
+	webtest.Status(t, triggerRR, http.StatusAccepted, "trigger")
 	var run jobsV2Run
-	if err := json.Unmarshal(triggerRR.Body.Bytes(), &run); err != nil {
-		t.Fatalf("decode run: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(triggerRR.Body.Bytes(), &run), "decode run")
 
 	// The run row becomes terminal before the worker appends the timeline
 	// event. Wait for the event the endpoint is about to read.
@@ -449,18 +338,12 @@ func TestJobsV2RunEventsEndpoint(t *testing.T) {
 		return false
 	}, "succeeded run event")
 
-	eventsReq := httptest.NewRequest(http.MethodGet, "/v2/runs/"+run.ID+"/events", nil)
-	eventsRR := httptest.NewRecorder()
-	srv.jobsHTTP().RunByID(eventsRR, eventsReq)
-	if eventsRR.Code != http.StatusOK {
-		t.Fatalf("events status = %d, want 200 body=%s", eventsRR.Code, eventsRR.Body.String())
-	}
+	eventsRR := webtest.Serve(srv.jobsHTTP().RunByID, httptest.NewRequest(http.MethodGet, "/v2/runs/"+run.ID+"/events", nil))
+	webtest.Status(t, eventsRR, http.StatusOK, "events")
 	var eventsResp struct {
 		Data []jobsV2RunEvent `json:"data"`
 	}
-	if err := json.Unmarshal(eventsRR.Body.Bytes(), &eventsResp); err != nil {
-		t.Fatalf("decode events: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(eventsRR.Body.Bytes(), &eventsResp), "decode events")
 	if len(eventsResp.Data) == 0 {
 		t.Fatalf("expected run events")
 	}
@@ -508,9 +391,7 @@ func TestJobsV2LLMProgressiveRunStoresEnvelopeAndProgressEvents(t *testing.T) {
 			},
 		}, nil
 	})
-	if err != nil {
-		t.Fatalf("newJobsV2Manager failed: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager failed")
 	defer func() { _ = mgr.Close() }()
 
 	job, err := mgr.CreateJob(jobsV2Job{
@@ -527,14 +408,10 @@ func TestJobsV2LLMProgressiveRunStoresEnvelopeAndProgressEvents(t *testing.T) {
 		TriggerConfig:  json.RawMessage(`{}`),
 		TimeoutSeconds: 30,
 	})
-	if err != nil {
-		t.Fatalf("CreateJob failed: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob failed")
 
 	run, err := mgr.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatalf("TriggerJob failed: %v", err)
-	}
+	must.NoErr(t, err, "TriggerJob failed")
 
 	waitForServeCondition(t, 5*time.Second, func() bool {
 		current, err := mgr.GetRun(run.ID)
@@ -548,9 +425,7 @@ func TestJobsV2LLMProgressiveRunStoresEnvelopeAndProgressEvents(t *testing.T) {
 	// Response should be the human-readable output from progressiveOutputText.
 	// With no FinalResponse or FallbackText, it falls back to JSON-marshaled progress state.
 	var progressState map[string]any
-	if err := json.Unmarshal([]byte(run.Response), &progressState); err != nil {
-		t.Fatalf("response is not progress JSON: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(run.Response), &progressState), "response is not progress JSON")
 	if got := progressState["step"]; got != "draft" {
 		t.Fatalf("progress step = %#v, want %q", got, "draft")
 	}
@@ -562,9 +437,7 @@ func TestJobsV2LLMProgressiveRunStoresEnvelopeAndProgressEvents(t *testing.T) {
 	}
 
 	events, _, err := mgr.ListRunEvents(run.ID, 0, 100, 0)
-	if err != nil {
-		t.Fatalf("ListRunEvents failed: %v", err)
-	}
+	must.NoErr(t, err, "ListRunEvents failed")
 
 	foundProgressUpdate := false
 	for _, ev := range events {
@@ -591,9 +464,7 @@ func TestJobsV2_ProgressiveLLM_FinalResponseProse(t *testing.T) {
 			},
 		}, nil
 	})
-	if err != nil {
-		t.Fatalf("newJobsV2Manager failed: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager failed")
 	defer func() { _ = mgr.Close() }()
 
 	job, err := mgr.CreateJob(jobsV2Job{
@@ -610,14 +481,10 @@ func TestJobsV2_ProgressiveLLM_FinalResponseProse(t *testing.T) {
 		TriggerConfig:  json.RawMessage(`{}`),
 		TimeoutSeconds: 30,
 	})
-	if err != nil {
-		t.Fatalf("CreateJob failed: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob failed")
 
 	run, err := mgr.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatalf("TriggerJob failed: %v", err)
-	}
+	must.NoErr(t, err, "TriggerJob failed")
 
 	waitForServeCondition(t, 5*time.Second, func() bool {
 		current, err := mgr.GetRun(run.ID)
@@ -647,9 +514,7 @@ func TestJobsV2ManagerWrapperKeepsNilExecutorFailure(t *testing.T) {
 		}{status: status, errText: errText}
 		return nil
 	})
-	if err != nil {
-		t.Fatalf("newJobsV2ManagerWithNotifier: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2ManagerWithNotifier")
 	defer func() { _ = mgr.Close() }()
 
 	job, err := mgr.CreateJob(jobsV2Job{
@@ -660,13 +525,9 @@ func TestJobsV2ManagerWrapperKeepsNilExecutorFailure(t *testing.T) {
 		TriggerType:   jobsV2TriggerManual,
 		TriggerConfig: json.RawMessage(`{}`),
 	})
-	if err != nil {
-		t.Fatalf("CreateJob: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob")
 	run, err := mgr.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatalf("TriggerJob: %v", err)
-	}
+	must.NoErr(t, err, "TriggerJob")
 
 	select {
 	case got := <-notifications:
@@ -677,9 +538,7 @@ func TestJobsV2ManagerWrapperKeepsNilExecutorFailure(t *testing.T) {
 		t.Fatal("nil-executor completion notification was not called")
 	}
 	stored, err := mgr.GetRun(run.ID)
-	if err != nil {
-		t.Fatalf("GetRun: %v", err)
-	}
+	must.NoErr(t, err, "GetRun")
 	if stored.Status != jobsV2RunFailed || stored.Error != "llm runner is not configured" {
 		t.Fatalf("stored run = status %q error %q, want failed nil-executor error", stored.Status, stored.Error)
 	}

@@ -13,6 +13,8 @@ import (
 
 	"github.com/pion/turn/v5"
 	"github.com/pion/webrtc/v4"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // countingPacketConn counts bytes crossing the TURN server's client-facing
@@ -41,9 +43,7 @@ func (c *countingPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 func startLocalTestTURN(t *testing.T) (webrtc.ICEServer, *countingPacketConn) {
 	t.Helper()
 	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen local test TURN: %v", err)
-	}
+	must.NoErr(t, err, "listen local test TURN")
 	counted := &countingPacketConn{PacketConn: pc}
 	secret := make([]byte, 16)
 	_, _ = rand.Read(secret)
@@ -66,9 +66,7 @@ func startLocalTestTURN(t *testing.T) (webrtc.ICEServer, *countingPacketConn) {
 			},
 		}},
 	})
-	if err != nil {
-		t.Fatalf("start local test TURN: %v", err)
-	}
+	must.NoErr(t, err, "start local test TURN")
 	t.Cleanup(func() { _ = srv.Close() })
 	return webrtc.ICEServer{
 		URLs:       []string{fmt.Sprintf("turn:%s?transport=udp", pc.LocalAddr())},
@@ -95,9 +93,7 @@ func TestBridgeRelayOnlyThroughLocalTestTURN(t *testing.T) {
 
 	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "/relay", nil)
 	resp, err := p.httpClient().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got, err := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	if err != nil || !bytes.Equal(got, payload) {
@@ -146,9 +142,7 @@ func TestSelectedPairReportsHostCandidatesWithoutTURN(t *testing.T) {
 		t.Fatalf("unexpected direct pair %+v", s)
 	}
 	ep, err := NewEndpoint(EndpointConfig{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer ep.Close()
 	if _, ok, err := ep.SelectedPair(); ok || err != nil {
 		t.Fatalf("unconnected endpoint reported a pair: ok=%v err=%v", ok, err)

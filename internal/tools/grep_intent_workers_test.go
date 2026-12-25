@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/greprerank"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestIntentBusyReturnsOrdinaryOutputWithoutExpansion(t *testing.T) {
@@ -36,9 +37,7 @@ func TestIntentBusyReturnsOrdinaryOutputWithoutExpansion(t *testing.T) {
 		for {
 			r := greprerank.New(nil, "", greprerank.Options{})
 			a, err := r.Begin(context.Background())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, err = greprerank.RunAttempt(context.Background(), a, func(context.Context, func(string)) (string, error) { return "prefix", nil }, func(context.Context, string) (string, error) { return "", greprerank.ErrSkipped }, func(s string) string { return s })
 			if !errors.Is(err, greprerank.ErrBusy) {
 				break
@@ -52,9 +51,7 @@ func TestIntentBusyReturnsOrdinaryOutputWithoutExpansion(t *testing.T) {
 	for range greprerank.MaxSearchWorkers {
 		r := greprerank.New(nil, "", greprerank.Options{Budget: 10 * time.Millisecond})
 		a, err := r.Begin(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		_, err = greprerank.RunAttempt(context.Background(), a, func(_ context.Context, publish func(string)) (string, error) {
 			exited.Add(1)
 			defer exited.Done()

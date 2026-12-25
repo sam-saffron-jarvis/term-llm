@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestConfiguredGeminiCredentialScope(t *testing.T) {
@@ -38,9 +39,7 @@ func TestConfiguredGeminiCredentialScope(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if p.apiKey != tc.key {
 				t.Fatal("provider used a different credential source")
 			}
@@ -68,17 +67,13 @@ func TestConfiguredProvidersRequests(t *testing.T) {
 				cfg.Music.Venice.BaseURL = s.URL + "/proxy/"
 				cfg.Music.Venice.Headers = map[string]string{"X-Gateway": "local"}
 				p, err := NewConfiguredVeniceProvider(cfg, "key")
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				_, _ = p.Generate(context.Background(), Request{Prompt: "hi"})
 			} else {
 				cfg.Music.ElevenLabs.BaseURL = s.URL + "/proxy/"
 				cfg.Music.ElevenLabs.Headers = map[string]string{"X-Gateway": "local", "Xi-Api-Key": "spoof", "Accept": "spoof"}
 				p, err := NewConfiguredElevenLabsProvider(cfg, "key")
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				_, _ = p.Generate(context.Background(), Request{Prompt: "hi"})
 			}
 			want := "/proxy/audio/queue"
@@ -106,9 +101,7 @@ func TestConfiguredGeminiAliasHeaders(t *testing.T) {
 		"gemini-music": {Type: config.ProviderTypeGemini, APIKey: "alias-key", BaseURL: server.URL + "/gateway", Headers: map[string]string{"X-Gateway": "${TEST_LYRIA_GATEWAY}", "X-Goog-Api-Key": "spoof"}},
 	}}
 	p, err := NewConfiguredGeminiProvider(cfg, "gemini-music")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result, err := p.Generate(context.Background(), Request{Prompt: "bell"})
 	if err != nil || string(result.Data) != "music" {
 		t.Fatalf("result = %v, error = %v", result, err)
@@ -142,9 +135,7 @@ func TestVeniceMusicSkipsHeadersOnSignedOutput(t *testing.T) {
 	cfg.Music.Venice.BaseURL = server.URL + "/proxy"
 	cfg.Music.Venice.Headers = map[string]string{"X-Gateway": "local"}
 	p, err := NewConfiguredVeniceProvider(cfg, "key")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result, err := p.Generate(context.Background(), Request{Prompt: "bell"})
 	if err != nil || string(result.Data) != "audio" {
 		t.Fatalf("result = %v, error = %v", result, err)

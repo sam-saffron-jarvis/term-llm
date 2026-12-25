@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // writePromptLLMAgent writes an agent whose preferred provider differs from the
@@ -20,15 +21,9 @@ func writePromptLLMAgent(t *testing.T) (string, *config.Config) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	root := t.TempDir()
 	agentDir := filepath.Join(root, "llm-probe")
-	if err := os.MkdirAll(agentDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte("name: llm-probe\nprovider: preferred\nmodel: preferred-model\nskills: none\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "system.md"), []byte("llm={{provider_model}} provider={{provider}} model={{model}}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(agentDir, 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte("name: llm-probe\nprovider: preferred\nmodel: preferred-model\nskills: none\n"), 0o644))
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "system.md"), []byte("llm={{provider_model}} provider={{provider}} model={{model}}\n"), 0o644))
 	cfg := &config.Config{
 		DefaultProvider: "preferred",
 		Providers: map[string]config.ProviderConfig{
@@ -67,9 +62,7 @@ func TestCmdRunnerPreparePromptUsesSelectedProviderAndModel(t *testing.T) {
 				Cwd:              t.TempDir(),
 				DeferSession:     true,
 			}, nil)
-			if err != nil {
-				t.Fatalf("prepare: %v", err)
-			}
+			must.NoErr(t, err, "prepare")
 			defer env.Close()
 			if !strings.Contains(env.settings.SystemPrompt, tc.want) {
 				t.Fatalf("SystemPrompt = %q, want it to contain %q", env.settings.SystemPrompt, tc.want)
@@ -81,13 +74,9 @@ func TestCmdRunnerPreparePromptUsesSelectedProviderAndModel(t *testing.T) {
 func TestResolveSettingsActiveLLMWinsOverAgentPreference(t *testing.T) {
 	xdg := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", xdg)
-	if err := os.MkdirAll(filepath.Join(xdg, "term-llm"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(xdg, "term-llm"), 0o755))
 	userAgents := "shared rule\n\n[[[claude-bin]]]\nclaude-bin only rule\n"
-	if err := os.WriteFile(filepath.Join(xdg, "term-llm", "AGENTS.md"), []byte(userAgents), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(xdg, "term-llm", "AGENTS.md"), []byte(userAgents), 0o644))
 	agent := &agents.Agent{Name: "probe", Provider: "chatgpt", Model: "gpt-pref", AgentsMd: "true", SystemPrompt: "llm={{provider_model}}"}
 
 	for _, tc := range []struct {
@@ -102,9 +91,7 @@ func TestResolveSettingsActiveLLMWinsOverAgentPreference(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			settings, err := ResolveSettingsInDir(&config.Config{}, agent, CLIFlags{ActiveProvider: tc.activeProvider, ActiveModel: tc.activeModel}, "", "", "", 0, 10, t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !strings.Contains(settings.SystemPrompt, tc.wantLLM) {
 				t.Fatalf("SystemPrompt = %q, want %q", settings.SystemPrompt, tc.wantLLM)
 			}

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestLinkedGoalEditDuringTurnStartupReportsBusy(t *testing.T) {
@@ -18,9 +19,7 @@ func TestLinkedGoalEditDuringTurnStartupReportsBusy(t *testing.T) {
 	r := linkedPolicyRequest("PATCH", "/v1/sessions/"+run.sessionID+"/runtime/goal", `{"objective":"summarize the plan"}`, policyTestPrincipal("two"))
 	w := httptest.NewRecorder()
 	s.handleSessionRuntimeGoal(w, r, run.sessionID)
-	if w.Code != http.StatusConflict {
-		t.Fatalf("startup goal = %d %s", w.Code, w.Body.String())
-	}
+	webtest.Status(t, w, http.StatusConflict, "startup goal")
 	sess, err := s.store.Get(t.Context(), run.sessionID)
 	if err != nil || sess.Goal != nil {
 		t.Fatalf("startup changed goal: %+v, %v", sess, err)

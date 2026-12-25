@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestProxyProvidersOnlyRoutesListedProviders(t *testing.T) {
@@ -47,9 +48,7 @@ image:
     base_url: https://local-openai.example.test/v1
 `)
 			cfg, err := LoadWithoutCredentials()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			for _, id := range tt.want {
 				endpoint := unavailableProxyEndpoint(root, id)
 				if id == "work" {
@@ -121,13 +120,9 @@ func TestProxyProvidersSavePreservesSelection(t *testing.T) {
 	for _, selection := range [][]string{nil, {}, {"chatgpt"}} {
 		home := t.TempDir()
 		t.Setenv("XDG_CONFIG_HOME", home)
-		if err := Save(&Config{Proxy: ProxyConfig{URL: "https://proxy-save-selection.example.test", Token: "file:///proxy-token", Providers: selection}}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, Save(&Config{Proxy: ProxyConfig{URL: "https://proxy-save-selection.example.test", Token: "file:///proxy-token", Providers: selection}}))
 		file, err := readFileSettings(filepath.Join(home, "term-llm", "config.yaml"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var p ProxyConfig
 		if err := p.readProviderSelection(file); err != nil || !reflect.DeepEqual(p.Providers, selection) {
 			t.Fatalf("saved list = %#v, want %#v; err = %v", p.Providers, selection, err)
@@ -141,9 +136,7 @@ func TestProxyProvidersSavePreservesSelection(t *testing.T) {
 func TestProxyProvidersRefusesToSaveMaterializedFeatureCredentials(t *testing.T) {
 	stubEmptyProxyDiscovery(t)
 	cfg := Config{Proxy: ProxyConfig{URL: "https://proxy-save-feature.example.test", Token: strings.Repeat("s", 40), Providers: []string{"elevenlabs"}}}
-	if err := cfg.materializeProxy(nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cfg.materializeProxy(nil))
 	if err := Save(&cfg); err == nil || !strings.Contains(err.Error(), "materialized proxy") {
 		t.Fatalf("should refuse to save rewritten feature endpoints, got %v", err)
 	}

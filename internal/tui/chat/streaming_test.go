@@ -22,6 +22,8 @@ import (
 	"github.com/term-llm/term-llm/internal/runboundary"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tooldiscovery"
 	"github.com/term-llm/term-llm/internal/tools/sessionrecall"
 	"github.com/term-llm/term-llm/internal/ui"
@@ -312,9 +314,7 @@ func TestDeferredBoundaryDoesNotClobberPostCompactionStreamingContext(t *testing
 	m.pendingAssistantTextSet = true
 	result := &engine.CompactionResult{NewMessages: []core.Message{core.UserText("[Context Compaction]\nsummary")}}
 
-	if err := m.streamCompactionCallback(m.sess, 3)(context.Background(), result); err != nil {
-		t.Fatalf("compaction callback: %v", err)
-	}
+	must.NoErr(t, m.streamCompactionCallback(m.sess, 3)(context.Background(), result), "compaction callback")
 	if m.pendingAssistantMsgID != 0 || m.pendingAssistantTextSet {
 		t.Fatalf("pre-boundary assistant identity survived callback: id=%d text_set=%v", m.pendingAssistantMsgID, m.pendingAssistantTextSet)
 	}
@@ -366,9 +366,7 @@ func TestOpenTurnResetsBaselineWhenMutatingPrefix(t *testing.T) {
 			m.engine.SetContextEstimateBaseline(100_000, len(baseMessages))
 			tt.setup(m)
 
-			if _, err := m.openTurn(m.newUserTurn([]core.Part{{Type: core.PartText, Text: "next"}}, "next"), "next"); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(m.openTurn(m.newUserTurn([]core.Part{{Type: core.PartText, Text: "next"}}, "next"), "next")))
 
 			if total, count := m.engine.ContextEstimateBaseline(); total != 0 || count != 0 {
 				t.Fatalf("ContextEstimateBaseline() = (%d, %d), want (0, 0)", total, count)
@@ -707,22 +705,21 @@ func TestSteeringDuringToolTurnDoesNotDoublePersist(t *testing.T) {
 
 	dbPath := filepath.Join(t.TempDir(), "sessions.db")
 	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	must.NoErr(t, err, "NewStore")
 	defer store.Close()
 
 	sess := &session.Session{ID: "steer-dedup", CreatedAt: time.Now()}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("Create session: %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "Create session")
 
 	m := newTestChatModel(false)
 	m.engine = eng
 	m.store = store
 	m.sess = sess
 
-	m.setupStreamPersistenceCallbacks(time.Now())
+	assistantSnapshot, responseCompleted, turnCompleted := m.streamPersistenceCallbacks(time.Now())
+	m.engine.SetAssistantSnapshotCallback(assistantSnapshot)
+	m.engine.SetResponseCompletedCallback(responseCompleted)
+	m.engine.SetTurnCompletedCallback(turnCompleted)
 	t.Cleanup(m.clearStreamCallbacks)
 
 	eng.Steer("reconsider this")
@@ -733,9 +730,7 @@ func TestSteeringDuringToolTurnDoesNotDoublePersist(t *testing.T) {
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceAuto},
 		MaxTurns:   3,
 	})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 
 	sawSteering := false
@@ -744,9 +739,7 @@ func TestSteeringDuringToolTurnDoesNotDoublePersist(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 		if ev.Type == core.EventSteering {
 			sawSteering = true
 			userMsg := &session.Message{
@@ -757,9 +750,7 @@ func TestSteeringDuringToolTurnDoesNotDoublePersist(t *testing.T) {
 				CreatedAt:   time.Now(),
 				Sequence:    -1,
 			}
-			if err := store.AddMessage(context.Background(), sess.ID, userMsg); err != nil {
-				t.Fatalf("UI handler AddMessage: %v", err)
-			}
+			must.NoErr(t, store.AddMessage(context.Background(), sess.ID, userMsg), "UI handler AddMessage")
 		}
 	}
 	if !sawSteering {
@@ -768,14 +759,10 @@ func TestSteeringDuringToolTurnDoesNotDoublePersist(t *testing.T) {
 
 	// Close joins the engine's producer, including its synchronous persistence
 	// callbacks; a sleep cannot provide a stronger settlement guarantee.
-	if err := stream.Close(); err != nil {
-		t.Fatalf("Close: %v", err)
-	}
+	must.NoErr(t, stream.Close(), "Close")
 
 	msgs, err := store.GetMessages(context.Background(), sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages")
 
 	userRows := 0
 	var userTexts []string
@@ -797,9 +784,7 @@ func TestListenForStreamEventsSync_CancelledClosedStreamUsesInterruptedCleanup(t
 	store := &mockStore{}
 	sess := &session.Session{ID: "stream-cancel-closed", CreatedAt: time.Now()}
 	userMsg := session.NewMessage(sess.ID, core.UserText("hello"), -1)
-	if err := store.AddMessage(context.Background(), sess.ID, userMsg); err != nil {
-		t.Fatalf("AddMessage(user): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(context.Background(), sess.ID, userMsg), "AddMessage(user)")
 
 	m := newTestChatModel(false)
 	m.store = store
@@ -847,21 +832,12 @@ func TestListenForStreamEventsSync_CancelledClosedStreamUsesInterruptedCleanup(t
 }
 
 func TestUpdate_StreamErrorSalvagesPartialAssistantReply(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	sess := &session.Session{ID: "stream-error-salvage", CreatedAt: time.Now()}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("Create session: %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "Create session")
 	userMsg := session.NewMessage(sess.ID, core.UserText("hello"), -1)
-	if err := store.AddMessage(context.Background(), sess.ID, userMsg); err != nil {
-		t.Fatalf("AddMessage(user): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(context.Background(), sess.ID, userMsg), "AddMessage(user)")
 
 	m := newTestChatModel(false)
 	m.store = store
@@ -883,9 +859,7 @@ func TestUpdate_StreamErrorSalvagesPartialAssistantReply(t *testing.T) {
 	}
 
 	persisted, err := store.GetMessages(context.Background(), sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages")
 	if len(persisted) != 2 {
 		t.Fatalf("persisted message count = %d, want 2", len(persisted))
 	}
@@ -898,29 +872,16 @@ func TestUpdate_StreamErrorSalvagesPartialAssistantReply(t *testing.T) {
 }
 
 func TestUpdate_StreamErrorUpdatesPendingAssistantFallbackRow(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	sess := &session.Session{ID: "stream-error-pending", CreatedAt: time.Now()}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("Create session: %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "Create session")
 	userMsg := session.NewMessage(sess.ID, core.UserText("hello"), -1)
-	if err := store.AddMessage(context.Background(), sess.ID, userMsg); err != nil {
-		t.Fatalf("AddMessage(user): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(context.Background(), sess.ID, userMsg), "AddMessage(user)")
 	pendingMsg := session.NewMessage(sess.ID, core.AssistantText("draft"), -1)
-	if err := store.AddMessage(context.Background(), sess.ID, pendingMsg); err != nil {
-		t.Fatalf("AddMessage(pending): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(context.Background(), sess.ID, pendingMsg), "AddMessage(pending)")
 	persisted, err := store.GetMessages(context.Background(), sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages(before): %v", err)
-	}
+	must.NoErr(t, err, "GetMessages(before)")
 	if len(persisted) != 2 {
 		t.Fatalf("precondition persisted message count = %d, want 2", len(persisted))
 	}
@@ -946,9 +907,7 @@ func TestUpdate_StreamErrorUpdatesPendingAssistantFallbackRow(t *testing.T) {
 	}
 
 	persisted, err = store.GetMessages(context.Background(), sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages(after): %v", err)
-	}
+	must.NoErr(t, err, "GetMessages(after)")
 	if len(persisted) != 2 {
 		t.Fatalf("persisted message count = %d, want 2 (update existing pending row, not duplicate)", len(persisted))
 	}
@@ -961,34 +920,19 @@ func TestUpdate_StreamErrorUpdatesPendingAssistantFallbackRow(t *testing.T) {
 }
 
 func TestUpdate_StreamErrorUsesCurrentTurnSnapshotAfterToolTurn(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	sess := &session.Session{ID: "stream-error-current-turn", CreatedAt: time.Now()}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("Create session: %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "Create session")
 	userMsg := session.NewMessage(sess.ID, core.UserText("hello"), -1)
-	if err := store.AddMessage(context.Background(), sess.ID, userMsg); err != nil {
-		t.Fatalf("AddMessage(user): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(context.Background(), sess.ID, userMsg), "AddMessage(user)")
 	completedAssistant := session.NewMessage(sess.ID, core.AssistantText("first turn"), -1)
-	if err := store.AddMessage(context.Background(), sess.ID, completedAssistant); err != nil {
-		t.Fatalf("AddMessage(completed assistant): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(context.Background(), sess.ID, completedAssistant), "AddMessage(completed assistant)")
 	pendingMsg := session.NewMessage(sess.ID, core.AssistantText("stale second"), -1)
-	if err := store.AddMessage(context.Background(), sess.ID, pendingMsg); err != nil {
-		t.Fatalf("AddMessage(pending): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(context.Background(), sess.ID, pendingMsg), "AddMessage(pending)")
 
 	persisted, err := store.GetMessages(context.Background(), sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages(before): %v", err)
-	}
+	must.NoErr(t, err, "GetMessages(before)")
 	if len(persisted) != 3 {
 		t.Fatalf("precondition persisted message count = %d, want 3", len(persisted))
 	}
@@ -1012,9 +956,7 @@ func TestUpdate_StreamErrorUsesCurrentTurnSnapshotAfterToolTurn(t *testing.T) {
 	_, _ = m.Update(streamEventMsg{event: ui.ErrorEvent(errors.New("boom"))})
 
 	persisted, err = store.GetMessages(context.Background(), sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages(after): %v", err)
-	}
+	must.NoErr(t, err, "GetMessages(after)")
 	if len(persisted) != 3 {
 		t.Fatalf("persisted message count = %d, want 3", len(persisted))
 	}
@@ -1036,41 +978,24 @@ func TestUpdate_StreamErrorUsesCurrentTurnSnapshotAfterToolTurn(t *testing.T) {
 }
 
 func TestUpdate_StreamErrorReloadsPersistedToolTurnBeforeNextPrompt(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	sess := &session.Session{ID: "stream-error-reload-tool-turn", CreatedAt: time.Now()}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("Create session: %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "Create session")
 	userMsg := session.NewMessage(sess.ID, core.UserText("hello"), -1)
-	if err := store.AddMessage(context.Background(), sess.ID, userMsg); err != nil {
-		t.Fatalf("AddMessage(user): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(context.Background(), sess.ID, userMsg), "AddMessage(user)")
 	completedAssistant := session.NewMessage(sess.ID, core.Message{Role: core.RoleAssistant, Parts: []core.Part{
 		{Type: core.PartText, Text: "first turn before tool"},
 		{Type: core.PartToolCall, ToolCall: &core.ToolCall{ID: "call-1", Name: "read_file", Arguments: json.RawMessage(`{"path":"main.go"}`)}},
 	}}, -1)
-	if err := store.AddMessage(context.Background(), sess.ID, completedAssistant); err != nil {
-		t.Fatalf("AddMessage(completed assistant): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(context.Background(), sess.ID, completedAssistant), "AddMessage(completed assistant)")
 	toolResult := session.NewMessage(sess.ID, core.ToolResultMessage("call-1", "read_file", "tool output", nil), -1)
-	if err := store.AddMessage(context.Background(), sess.ID, toolResult); err != nil {
-		t.Fatalf("AddMessage(tool result): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(context.Background(), sess.ID, toolResult), "AddMessage(tool result)")
 	pendingMsg := session.NewMessage(sess.ID, core.AssistantText("stale second"), -1)
-	if err := store.AddMessage(context.Background(), sess.ID, pendingMsg); err != nil {
-		t.Fatalf("AddMessage(pending): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(context.Background(), sess.ID, pendingMsg), "AddMessage(pending)")
 
 	persisted, err := store.GetMessages(context.Background(), sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages(before): %v", err)
-	}
+	must.NoErr(t, err, "GetMessages(before)")
 	if len(persisted) != 4 {
 		t.Fatalf("precondition persisted message count = %d, want 4", len(persisted))
 	}
@@ -1227,19 +1152,11 @@ func TestStreamEventCoalescerMergesTextAndPreservesOrder(t *testing.T) {
 
 func TestCompletedToolPersistenceAdvancesDurableRunBoundary(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	sess := &session.Session{ID: "stream-boundary", Provider: "mock", ProviderKey: "mock", Model: "mock", Status: session.StatusActive}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	user := session.NewMessage(sess.ID, core.UserText("question"), -1)
-	if err := store.AddMessage(ctx, sess.ID, user); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, user))
 
 	m := newTestChatModel(false)
 	m.store, m.sess = store, sess
@@ -1247,33 +1164,23 @@ func TestCompletedToolPersistenceAdvancesDurableRunBoundary(t *testing.T) {
 	m.runBoundary = runboundary.New("stream-run", []core.Message{core.UserText("question")}, user.ID, true, runboundary.ProviderContext{})
 	_, responseCompleted, turnCompleted := m.streamPersistenceCallbacks(time.Now())
 	assistant := core.Message{Role: core.RoleAssistant, Parts: []core.Part{{Type: core.PartToolCall, ToolCall: &core.ToolCall{ID: "call-1", Name: "read_file"}}}}
-	if err := responseCompleted(ctx, 0, assistant, core.TurnMetrics{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, responseCompleted(ctx, 0, assistant, core.TurnMetrics{}))
 	tool := core.ToolResultMessage("call-1", "read_file", "result", nil)
-	if err := turnCompleted(ctx, 0, []core.Message{tool}, core.TurnMetrics{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, turnCompleted(ctx, 0, []core.Message{tool}, core.TurnMetrics{}))
 
 	boundary := m.runBoundary.CompletedSnapshot()
 	if !boundary.Durable || boundary.DurableAnchorID <= user.ID {
 		t.Fatalf("durable boundary = %#v, model anchor=%d", boundary, m.activeBranchAnchorID)
 	}
 	rows, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(rows) != 3 || rows[len(rows)-1].ID != boundary.DurableAnchorID || rows[len(rows)-1].Role != core.RoleTool {
 		t.Fatalf("persisted rows = %#v", rows)
 	}
 
 	finalAssistant := core.AssistantText("final answer")
-	if err := responseCompleted(ctx, 1, finalAssistant, core.TurnMetrics{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := turnCompleted(ctx, 1, nil, core.TurnMetrics{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, responseCompleted(ctx, 1, finalAssistant, core.TurnMetrics{}))
+	must.NoErr(t, turnCompleted(ctx, 1, nil, core.TurnMetrics{}))
 	finalBoundary := m.runBoundary.CompletedSnapshot()
 	if !finalBoundary.Durable || finalBoundary.DurableAnchorID <= boundary.DurableAnchorID || len(finalBoundary.Messages) == 0 || finalBoundary.Messages[len(finalBoundary.Messages)-1].Role != core.RoleAssistant {
 		t.Fatalf("final assistant boundary = %#v", finalBoundary)
@@ -1376,9 +1283,7 @@ func TestBeginUserResponseKeepsRunClockSeparateFromGoalElapsed(t *testing.T) {
 	}
 
 	assistantSnapshot, _, _ := m.streamPersistenceCallbacks(m.streamStartTime)
-	if err := assistantSnapshot(context.Background(), 0, core.AssistantText("working")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, assistantSnapshot(context.Background(), 0, core.AssistantText("working")))
 	if len(store.added) != 1 {
 		t.Fatalf("persisted messages = %d, want 1", len(store.added))
 	}
@@ -1401,9 +1306,7 @@ func TestRunnerStreamPropagatesDiscoveryOptIn(t *testing.T) {
 			m := newTestChatModel(false)
 			if enabled {
 				planner, err := tooldiscovery.NewPlanner(m.config.ToolDiscovery, mcp.NewManagerWithConfig(&mcp.Config{}), m.engine)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				m.discoveryPlanner = planner
 			}
 			runner := &capturingChatRunner{requests: make(chan runpkg.Request, 1)}
@@ -1433,28 +1336,20 @@ func TestRunnerStreamPropagatesDiscoveryOptIn(t *testing.T) {
 func TestSysadminRecallTerminalFirstTurn(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	agentsRegistry, err := agents.NewRegistry(agents.RegistryConfig{UseBuiltin: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	a, err := agentsRegistry.Get("sysadmin")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, enabled := range []bool{false, true} {
 		m := newTestChatModel(false)
 		agent := *a
 		agent.SessionHistory = enabled
 		m.SetCurrentAgent(&agent)
 		m.sess = &session.Session{ID: session.NewID(), Agent: "sysadmin", Origin: session.OriginTUI, Mode: session.ModeChat, CompactionSeq: -1}
-		m.store = testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "sessions.db"))
-		if err := m.store.Create(t.Context(), m.sess); err != nil {
-			t.Fatal(err)
-		}
+		m.store = sessiontest.New(t)
+		must.NoErr(t, m.store.Create(t.Context(), m.sess))
 		p := mockprovider.NewMockProvider("mock").WithCapabilities(core.Capabilities{ToolCalls: true}).AddTextResponse("done")
 		reg := engine.NewToolRegistry()
-		if err := reg.Register(sessionrecall.New(core.SessionSearchToolName)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, reg.Register(sessionrecall.New(core.SessionSearchToolName)))
 		m.provider, m.engine = p, engine.NewEngine(p, reg)
 		_ = m.startStream("hello")()
 		select {
@@ -1467,4 +1362,15 @@ func TestSysadminRecallTerminalFirstTurn(t *testing.T) {
 			t.Fatalf("session_history=%v did not control first-turn search", enabled)
 		}
 	}
+}
+
+func (m *Model) buildMessagesForContextEstimate() []core.Message {
+	m.contextEstimateMu.Lock()
+	if m.streaming && len(m.streamingContextMessages) > 0 {
+		messages := copyLLMMessages(m.streamingContextMessages)
+		m.contextEstimateMu.Unlock()
+		return messages
+	}
+	m.contextEstimateMu.Unlock()
+	return m.buildMessages()
 }

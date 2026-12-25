@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 var recentNow = time.Date(2026, 12, 24, 1, 45, 0, 0, time.UTC)
@@ -44,9 +46,7 @@ func rawEdits(t *testing.T, edits ...any) []json.RawMessage {
 	out := make([]json.RawMessage, len(edits))
 	for i, edit := range edits {
 		data, err := json.Marshal(edit)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		out[i] = data
 	}
 	return out

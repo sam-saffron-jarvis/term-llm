@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"golang.org/x/oauth2"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRetireInstallerSealsAndDeletesOnlyThatDevice(t *testing.T) {
@@ -17,15 +19,11 @@ func TestRetireInstallerSealsAndDeletesOnlyThatDevice(t *testing.T) {
 	const endpoint = "https://remote.example/tools"
 	signIn := func(c *Coordinator) {
 		t.Helper()
-		if _, err := c.store.Update(endpoint, func(*Session) (*Session, error) {
+		must.NoErr(t, must.ErrOf(c.store.Update(endpoint, func(*Session) (*Session, error) {
 			return &Session{Endpoint: endpoint, Config: OAuth2Config{ClientID: "client"}, Token: &oauth2.Token{AccessToken: "test"}}, nil
-		}); err != nil {
-			t.Fatal(err)
-		}
+		})))
 	}
-	if err := RetireInstaller("never-signed-in"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, RetireInstaller("never-signed-in"))
 	if _, err := os.Stat(filepath.Join(config, "term-llm", "mcp-linked")); !os.IsNotExist(err) {
 		t.Fatalf("retiring an unused installer created state: %v", err)
 	}
@@ -39,9 +37,7 @@ func TestRetireInstallerSealsAndDeletesOnlyThatDevice(t *testing.T) {
 	old.flows[flow.ID] = &flowRecord{flow: flow, callback: make(chan callbackResult, 1), ready: make(chan struct{}), done: make(chan struct{}), cancel: cancelFlow, callbackState: "state"}
 	old.byEndpoint[endpoint], old.byState["state"] = flow.ID, flow.ID
 
-	if err := RetireInstaller("retire-one"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, RetireInstaller("retire-one"))
 	if !old.Retired() || flowCtx.Err() == nil {
 		t.Fatal("retired coordinator left a usable store or pending sign-in")
 	}

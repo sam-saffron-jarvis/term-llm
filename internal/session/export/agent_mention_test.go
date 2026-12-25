@@ -6,6 +6,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestExportsKeepAgentMentionContextHidden(t *testing.T) {
@@ -18,9 +19,7 @@ func TestExportsKeepAgentMentionContextHidden(t *testing.T) {
 
 	markdown := ToMarkdown(sess, messages, Options{})
 	html, err := ToHTML(sess, messages, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for name, output := range map[string]string{"markdown": markdown, "html": html} {
 		if strings.Contains(output, "hidden-delegation-sentinel") || !strings.Contains(output, "@agent:codebase") {
 			t.Fatalf("%s export leaked hidden context or lost visible text: %q", name, output)

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/providerspec"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func collectStructLeafPaths(t reflect.Type, scope, prefix string, out map[schemaFieldKey]reflect.Type) {
@@ -197,13 +198,9 @@ func TestClientConfigSchemaKindsPrimaryAndMetadata(t *testing.T) {
 
 	// Verify JSON wire shape preserves min: 0 and exact top-level keys.
 	raw, err := json.Marshal(schema)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var decoded map[string]any
-	if err := json.Unmarshal(raw, &decoded); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &decoded))
 	for _, key := range []string{"fields", "limits", "effort_suggestions", "provider_types", "own_loop_types"} {
 		if _, ok := decoded[key]; !ok {
 			t.Errorf("schema JSON missing top-level key %q", key)
@@ -301,13 +298,9 @@ func configWithScalarValue(t *testing.T, scope, path string, val any) ClientProv
 	}
 	setNestedMapValue(target, strings.Split(path, "."), val)
 	raw, err := json.Marshal(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var cfg ClientProviderConfig
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &cfg))
 	return cfg
 }
 

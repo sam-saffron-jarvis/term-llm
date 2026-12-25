@@ -11,6 +11,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestToolResultDurationSequential(t *testing.T) {
@@ -41,9 +42,7 @@ func TestToolResultDurationSequential(t *testing.T) {
 					return core.TextOutput("ok"), nil
 				}
 			}}
-			if err := e.RegisterTool(tool); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, e.RegisterTool(tool))
 			calls = append(calls, core.ToolCall{ID: tc.name, Name: tc.name, Arguments: json.RawMessage(`{}`)})
 		}
 		ctx := context.Background()
@@ -73,12 +72,10 @@ func TestToolResultDurationExcludesTerminalEventBackpressure(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		e := newCodeEngine()
 		const name = reliableWaitForJobsTerminalName
-		if err := e.RegisterTool(codeTestTool{name: name, run: func(context.Context, json.RawMessage) (core.ToolOutput, error) {
+		must.NoErr(t, e.RegisterTool(codeTestTool{name: name, run: func(context.Context, json.RawMessage) (core.ToolOutput, error) {
 			time.Sleep(2 * time.Second)
 			return core.TextOutput("done"), nil
-		}}); err != nil {
-			t.Fatal(err)
-		}
+		}}))
 		ctx := context.Background()
 		events := make(chan core.Event)
 		finished := make(chan toolCallOutcome, 1)
@@ -100,12 +97,10 @@ func TestToolResultDurationExcludesTerminalEventBackpressure(t *testing.T) {
 func TestToolResultDurationSyncBridgePersistence(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		e := NewEngine(&inlineSyncToolProvider{inline: true}, nil)
-		if err := e.RegisterTool(codeTestTool{name: "test_tool", run: func(context.Context, json.RawMessage) (core.ToolOutput, error) {
+		must.NoErr(t, e.RegisterTool(codeTestTool{name: "test_tool", run: func(context.Context, json.RawMessage) (core.ToolOutput, error) {
 			time.Sleep(1200 * time.Millisecond)
 			return core.TextOutput("done"), nil
-		}}); err != nil {
-			t.Fatal(err)
-		}
+		}}))
 		var result *core.ToolResult
 		e.SetTurnCompletedCallback(func(_ context.Context, _ int, messages []core.Message, _ core.TurnMetrics) error {
 			for _, msg := range messages {
@@ -118,9 +113,7 @@ func TestToolResultDurationSyncBridgePersistence(t *testing.T) {
 			return nil
 		})
 		req := core.Request{Messages: []core.Message{core.UserText("use tool")}, Tools: e.Tools().AllSpecs()}
-		if err := e.runLoop(context.Background(), req, corestream.Sender{}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, e.runLoop(context.Background(), req, corestream.Sender{}))
 		if result == nil || result.DurationMs != 1200 {
 			t.Fatalf("persisted sync result = %+v, want duration_ms=1200", result)
 		}
@@ -130,16 +123,12 @@ func TestToolResultDurationSyncBridgePersistence(t *testing.T) {
 func TestToolResultDurationNestedAudit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		e := newCodeEngine()
-		if err := e.RegisterTool(codeTestTool{name: "hold", run: func(context.Context, json.RawMessage) (core.ToolOutput, error) {
+		must.NoErr(t, e.RegisterTool(codeTestTool{name: "hold", run: func(context.Context, json.RawMessage) (core.ToolOutput, error) {
 			time.Sleep(3 * time.Second)
 			return core.TextOutput("ok"), nil
-		}}); err != nil {
-			t.Fatal(err)
-		}
+		}}))
 		cell := admitTestCell(t, e)
-		if _, err := cell.Call(context.Background(), "hold", json.RawMessage(`{}`)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(cell.Call(context.Background(), "hold", json.RawMessage(`{}`))))
 		audit := cell.Outcomes()
 		if len(audit) != 1 || audit[0].DurationMs != 3000 {
 			t.Fatalf("nested audit = %+v, want 3000 ms", audit)
@@ -160,9 +149,7 @@ func TestToolResultDurationPersistenceAndProviderProjection(t *testing.T) {
 		t.Fatalf("provider messages include invocation duration: %s", raw)
 	}
 	var saved core.Message
-	if err := json.Unmarshal(marshalDurationTestJSON(t, message), &saved); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(marshalDurationTestJSON(t, message), &saved))
 	if got := saved.Parts[0].ToolResult; got.DurationMs != 3500 || len(got.ChildCalls) != 1 || got.ChildCalls[0].DurationMs != 2000 {
 		t.Fatalf("lost timing in transcript round trip: %+v", got)
 	}
@@ -171,8 +158,6 @@ func TestToolResultDurationPersistenceAndProviderProjection(t *testing.T) {
 func marshalDurationTestJSON(t *testing.T, value any) []byte {
 	t.Helper()
 	encoded, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return encoded
 }

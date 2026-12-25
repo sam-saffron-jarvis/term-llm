@@ -5,13 +5,12 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNewSearcherDefaultsToExaMCP(t *testing.T) {
 	searcher, err := NewSearcher(&config.Config{})
-	if err != nil {
-		t.Fatalf("NewSearcher returned error: %v", err)
-	}
+	must.NoErr(t, err, "NewSearcher returned error")
 	if _, ok := searcher.(*ExaMCPClient); !ok {
 		t.Fatalf("NewSearcher returned %T, want *ExaMCPClient", searcher)
 	}
@@ -22,9 +21,7 @@ func TestNewSearcherExaMCPDoesNotRequireAPIKey(t *testing.T) {
 	cfg.Search.Provider = "exa_mcp"
 
 	searcher, err := NewSearcher(cfg)
-	if err != nil {
-		t.Fatalf("NewSearcher returned error: %v", err)
-	}
+	must.NoErr(t, err, "NewSearcher returned error")
 	if _, ok := searcher.(*ExaMCPClient); !ok {
 		t.Fatalf("NewSearcher returned %T, want *ExaMCPClient", searcher)
 	}

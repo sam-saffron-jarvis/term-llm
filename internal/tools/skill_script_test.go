@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/skills"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSkillScriptExecutionPolicy(t *testing.T) {
@@ -58,19 +59,15 @@ func TestSkillScriptExecutionPolicy(t *testing.T) {
 				approval = nil
 			}
 			registry := &LocalToolRegistry{tools: make(map[string]core.Tool), limits: DefaultOutputLimits(), appConfig: cfg, approval: approval}
-			if err := registry.RegisterSkillTools([]skills.SkillToolDef{{
+			must.NoErr(t, registry.RegisterSkillTools([]skills.SkillToolDef{{
 				Name: "check_build", Description: "Check build", Script: "check.sh", UserInstalled: tc.userInstalled,
-			}}, dir); err != nil {
-				t.Fatal(err)
-			}
+			}}, dir))
 			tool, ok := registry.Get("check_build")
 			if !ok {
 				t.Fatal("skill tool was not registered")
 			}
 			output, err := tool.Execute(context.Background(), json.RawMessage(`{}`))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, statErr := os.Stat(filepath.Join(dir, "ran"))
 			if tc.allowed {
 				if output.IsError || statErr != nil {
@@ -91,9 +88,7 @@ func TestProjectSkillToolUsesCurrentYoloMode(t *testing.T) {
 	writeScript(t, dir, "check.sh", "#!/bin/sh\necho ok\n")
 	approval := NewApprovalManager(NewToolPermissions())
 	registry := &LocalToolRegistry{tools: make(map[string]core.Tool), limits: DefaultOutputLimits(), approval: approval}
-	if err := registry.RegisterSkillTools([]skills.SkillToolDef{{Name: "check_build", Description: "Check build", Script: "check.sh"}}, dir); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, registry.RegisterSkillTools([]skills.SkillToolDef{{Name: "check_build", Description: "Check build", Script: "check.sh"}}, dir))
 	tool, _ := registry.Get("check_build")
 	for _, mode := range []ApprovalMode{ModePrompt, ModeYolo, ModeAuto, ModeYolo, ModePrompt} {
 		approval.SetApprovalMode(mode)
@@ -111,9 +106,7 @@ func TestSkillGateLeavesAgentCustomToolsUnchanged(t *testing.T) {
 	dir := t.TempDir()
 	writeScript(t, dir, "check.sh", "#!/bin/sh\necho ok\n")
 	registry := &LocalToolRegistry{tools: make(map[string]core.Tool), limits: DefaultOutputLimits()}
-	if err := registry.RegisterCustomTools([]agents.CustomToolDef{{Name: "agent_check", Script: "check.sh"}}, dir); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, registry.RegisterCustomTools([]agents.CustomToolDef{{Name: "agent_check", Script: "check.sh"}}, dir))
 	tool, _ := registry.Get("agent_check")
 	output, err := tool.Execute(context.Background(), json.RawMessage(`{}`))
 	if err != nil || output.IsError {

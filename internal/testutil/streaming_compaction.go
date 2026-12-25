@@ -1,12 +1,12 @@
 package testutil
 
 import (
-	"path/filepath"
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 type StreamingCompactionCallbacks struct {
@@ -26,7 +26,7 @@ func CheckStreamingCompaction(t *testing.T, callbacks func(session.Store, *sessi
 	}{{"carry", false}, {"concurrent_append", true}} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
-			store := NewSessionInputStore(t, filepath.Join(t.TempDir(), "sessions.db"))
+			store := sessiontest.New(t)
 			sess := &session.Session{ID: session.NewID(), CompactionSeq: -1}
 			if err := store.Create(ctx, sess); err != nil {
 				t.Fatal(err)

@@ -10,19 +10,14 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func newTranscriptTestStore(t *testing.T) (*SQLiteStore, *Session) {
 	t.Helper()
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := openTestStore(t, ":memory:")
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "Create")
 	return store, sess
 }
 
@@ -30,16 +25,10 @@ func requireTranscriptRevIncrease(t *testing.T, store TranscriptIndexer, session
 	t.Helper()
 	ctx := context.Background()
 	before, err := store.TranscriptRev(ctx, sessionID)
-	if err != nil {
-		t.Fatalf("TranscriptRev before: %v", err)
-	}
-	if err := mutate(); err != nil {
-		t.Fatalf("mutate transcript: %v", err)
-	}
+	must.NoErr(t, err, "TranscriptRev before")
+	must.NoErr(t, mutate(), "mutate transcript")
 	after, err := store.TranscriptRev(ctx, sessionID)
-	if err != nil {
-		t.Fatalf("TranscriptRev after: %v", err)
-	}
+	must.NoErr(t, err, "TranscriptRev after")
 	if after <= before {
 		t.Fatalf("transcript rev did not increase: before=%d after=%d", before, after)
 	}
@@ -49,16 +38,10 @@ func requireTranscriptRevIncrease(t *testing.T, store TranscriptIndexer, session
 func TestSQLiteStoreReadOnlyDoesNotReportBatchTranscriptCapability(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sessions.db")
 	writable, err := NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := writable.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, writable.Close())
 	readOnly, err := NewSQLiteStore(Config{Enabled: true, Path: path, ReadOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer readOnly.Close()
 	if SupportsBatchTranscriptWriter(readOnly) {
 		t.Fatal("read-only SQLite store reported writable batch capability")
@@ -69,21 +52,15 @@ func TestSQLiteStoreAppendMessagesWithTranscriptRevAtomicBoundary(t *testing.T) 
 	store, sess := newTranscriptTestStore(t)
 	ctx := context.Background()
 	before, err := store.TranscriptRev(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SavePendingSteering(ctx, PendingSteering{SessionID: sess.ID, ID: "client-1", Message: core.UserText("hello")}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, store.SavePendingSteering(ctx, PendingSteering{SessionID: sess.ID, ID: "client-1", Message: core.UserText("hello")}))
 	rows := []*Message{
 		NewMessage(sess.ID, core.Message{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: "activity"}}}, -1),
 		NewMessage(sess.ID, core.UserText("hello"), -1),
 	}
 	rows[1].ClientMessageID = "client-1"
 	rev, err := store.AppendMessagesWithTranscriptRev(ctx, sess.ID, rows)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if rev != before+1 {
 		t.Fatalf("revision = %d, want %d", rev, before+1)
 	}
@@ -104,9 +81,7 @@ func TestSQLiteStoreAppendMessagesWithTranscriptRevPreservesCompleteOrderedSuffi
 	store, sess := newTranscriptTestStore(t)
 	ctx := context.Background()
 	for _, id := range []string{"client-a", "client-b"} {
-		if err := store.SavePendingSteering(ctx, PendingSteering{SessionID: sess.ID, ID: id, Message: core.UserText(id)}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.SavePendingSteering(ctx, PendingSteering{SessionID: sess.ID, ID: id, Message: core.UserText(id)}))
 	}
 	messages := []core.Message{
 		{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: "platform"}}},
@@ -123,13 +98,9 @@ func TestSQLiteStoreAppendMessagesWithTranscriptRevPreservesCompleteOrderedSuffi
 		rows[i] = NewMessage(sess.ID, messages[i], -1)
 	}
 	before, err := store.TranscriptRev(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rev, err := store.AppendMessagesWithTranscriptRev(ctx, sess.ID, rows)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if rev != before+1 {
 		t.Fatalf("revision=%d before=%d", rev, before)
 	}
@@ -142,9 +113,7 @@ func TestSQLiteStoreAppendMessagesWithTranscriptRevPreservesCompleteOrderedSuffi
 		}
 	}
 	loaded, err := LoadActiveMessages(ctx, store, sess)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(loaded) != len(messages) || len(loaded[2].Parts) != 2 || loaded[2].Parts[1].Type != core.PartImage {
 		t.Fatalf("loaded suffix lost order or multimodal parts: %#v", loaded)
 	}
@@ -162,9 +131,7 @@ func TestSQLiteStoreAppendMessagesWithTranscriptRevRollsBackWholeSuffix(t *testi
 	store, sess := newTranscriptTestStore(t)
 	ctx := context.Background()
 	before, err := store.TranscriptRev(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rows := []*Message{
 		NewMessage(sess.ID, core.Message{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: "must roll back"}}}, -1),
 		NewMessage(sess.ID, core.Message{Role: core.RoleUser, ClientMessageID: "duplicate", Parts: []core.Part{{Type: core.PartText, Text: "one"}}}, -1),
@@ -256,15 +223,11 @@ func TestSQLiteStoreTranscriptIndexAndBodiesUseDurableIdentity(t *testing.T) {
 		NewMessage(sess.ID, core.Message{Role: core.RoleEvent}, -1),
 	}
 	for _, msg := range messages {
-		if err := store.AddMessage(ctx, sess.ID, msg); err != nil {
-			t.Fatalf("AddMessage: %v", err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, msg), "AddMessage")
 	}
 
 	rev, items, err := store.GetTranscriptIndex(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("GetTranscriptIndex: %v", err)
-	}
+	must.NoErr(t, err, "GetTranscriptIndex")
 	if rev != int64(len(messages)) {
 		t.Fatalf("rev=%d want %d", rev, len(messages))
 	}
@@ -288,9 +251,7 @@ func TestSQLiteStoreTranscriptIndexAndBodiesUseDurableIdentity(t *testing.T) {
 		{StartSeq: items[2].Seq, StartID: items[2].ID, EndSeq: items[2].Seq, EndID: items[2].ID},
 		{StartSeq: items[0].Seq, StartID: items[0].ID, EndSeq: items[0].Seq, EndID: items[0].ID},
 	})
-	if err != nil {
-		t.Fatalf("GetMessagesByTranscriptRanges: %v", err)
-	}
+	must.NoErr(t, err, "GetMessagesByTranscriptRanges")
 	if bodyRev != rev {
 		t.Fatalf("body rev=%d index rev=%d", bodyRev, rev)
 	}
@@ -312,31 +273,23 @@ func TestSQLiteStoreTranscriptHidesGoalSteeringRows(t *testing.T) {
 	quoted := NewMessage(sess.ID, core.Message{Role: core.RoleUser, Parts: core.UserText(legacyText).Parts, ClientMessageID: "client-quote"}, -1)
 	answer := NewMessage(sess.ID, core.AssistantText("done"), -1)
 	for _, msg := range []*Message{real, marked, legacy, quoted, answer} {
-		if err := store.AddMessage(ctx, sess.ID, msg); err != nil {
-			t.Fatalf("AddMessage: %v", err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, msg), "AddMessage")
 	}
 
 	_, items, err := store.GetTranscriptIndex(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("GetTranscriptIndex: %v", err)
-	}
+	must.NoErr(t, err, "GetTranscriptIndex")
 	if len(items) != 3 || items[0].ID != real.ID || items[1].ID != quoted.ID || items[2].ID != answer.ID {
 		t.Fatalf("visible transcript items = %#v", items)
 	}
 	_, bodies, err := store.GetMessagesByTranscriptRanges(ctx, sess.ID, []TranscriptRange{{
 		StartSeq: real.Sequence, StartID: real.ID, EndSeq: answer.Sequence, EndID: answer.ID,
 	}})
-	if err != nil {
-		t.Fatalf("GetMessagesByTranscriptRanges: %v", err)
-	}
+	must.NoErr(t, err, "GetMessagesByTranscriptRanges")
 	if len(bodies) != 3 || bodies[0].ID != real.ID || bodies[1].ID != quoted.ID || bodies[2].ID != answer.ID {
 		t.Fatalf("visible transcript bodies = %#v", bodies)
 	}
 	loaded, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages")
 	if len(loaded) != 5 || !loaded[1].IsGoalSteering() || loaded[1].TextContent != "" || !loaded[2].IsGoalSteering() || loaded[3].IsGoalSteering() {
 		t.Fatalf("persisted goal steering classification = %#v", loaded)
 	}
@@ -357,9 +310,7 @@ func TestSQLiteResponseRunStartStateMatchesTranscriptSnapshot(t *testing.T) {
 		*NewMessage(sess.ID, core.AssistantText("retained answer"), -1),
 	}
 	compacted[1].CompactionTail = true
-	if err := store.CompactMessages(ctx, sess.ID, compacted); err != nil {
-		t.Fatalf("CompactMessages: %v", err)
-	}
+	must.NoErr(t, store.CompactMessages(ctx, sess.ID, compacted), "CompactMessages")
 	for _, message := range []*Message{
 		NewMessage(sess.ID, core.Message{Role: core.RoleEvent, Parts: []core.Part{{Type: core.PartText, Text: "visible event"}}}, -1),
 		NewMessage(sess.ID, core.Message{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: "provider context"}}}, -1),
@@ -372,9 +323,7 @@ func TestSQLiteResponseRunStartStateMatchesTranscriptSnapshot(t *testing.T) {
 	assertMatchesSnapshot := func() ResponseRunStartState {
 		t.Helper()
 		snapshot, err := store.GetTranscriptSnapshot(ctx, sess.ID)
-		if err != nil {
-			t.Fatalf("GetTranscriptSnapshot: %v", err)
-		}
+		must.NoErr(t, err, "GetTranscriptSnapshot")
 		var wantBoundary int64
 		for i := len(snapshot.Items) - 1; i >= 0; i-- {
 			item := snapshot.Items[i]
@@ -390,9 +339,7 @@ func TestSQLiteResponseRunStartStateMatchesTranscriptSnapshot(t *testing.T) {
 			}
 		}
 		state, err := store.GetResponseRunStartState(ctx, sess.ID)
-		if err != nil {
-			t.Fatalf("GetResponseRunStartState: %v", err)
-		}
+		must.NoErr(t, err, "GetResponseRunStartState")
 		if state.Rev != snapshot.Rev ||
 			state.CompactionSeq != snapshot.CompactionSeq ||
 			state.CompactionCount != snapshot.CompactionCount ||
@@ -410,49 +357,29 @@ func TestSQLiteResponseRunStartStateMatchesTranscriptSnapshot(t *testing.T) {
 		Type:       core.PartToolResult,
 		ToolResult: &core.ToolResult{ID: "call-latest", Name: "shell", Content: "done"},
 	}}}, -1)
-	if err := store.AddMessage(ctx, sess.ID, tool); err != nil {
-		t.Fatalf("AddMessage(tool): %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, tool), "AddMessage(tool)")
 	if state := assertMatchesSnapshot(); state.DurableBoundaryID != tool.ID {
 		t.Fatalf("boundary = %d, want latest tool row %d", state.DurableBoundaryID, tool.ID)
 	}
 }
 
 func TestSQLiteResponseRunStartStateDoesNotQueueBehindWriter(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := newTestStore(t)
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "Create")
 	tx, err := store.db.Begin()
-	if err != nil {
-		t.Fatalf("begin writer transaction: %v", err)
-	}
+	must.NoErr(t, err, "begin writer transaction")
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	if _, err := store.GetResponseRunStartState(ctx, sess.ID); err != nil {
-		t.Fatalf("start-state read queued behind occupied writer connection: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(store.GetResponseRunStartState(ctx, sess.ID)), "start-state read queued behind occupied writer connection")
 	cancel()
-	if err := tx.Rollback(); err != nil {
-		t.Fatalf("rollback writer transaction: %v", err)
-	}
+	must.NoErr(t, tx.Rollback(), "rollback writer transaction")
 
 	readTx, err := store.readDB.Begin()
-	if err != nil {
-		t.Fatalf("begin transcript read transaction: %v", err)
-	}
+	must.NoErr(t, err, "begin transcript read transaction")
 	ctx, cancel = context.WithTimeout(context.Background(), time.Second)
-	if _, err := store.GetResponseRunStartState(ctx, sess.ID); err != nil {
-		t.Fatalf("start-state read queued behind occupied transcript reader: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(store.GetResponseRunStartState(ctx, sess.ID)), "start-state read queued behind occupied transcript reader")
 	cancel()
-	if err := readTx.Rollback(); err != nil {
-		t.Fatalf("rollback transcript read transaction: %v", err)
-	}
+	must.NoErr(t, readTx.Rollback(), "rollback transcript read transaction")
 }
 
 func TestSQLiteResponseRunStartStateCompatibilityAndErrors(t *testing.T) {
@@ -485,9 +412,7 @@ func TestSQLiteResponseRunStartStateCompatibilityAndErrors(t *testing.T) {
 		store.hasCompactionCount = false
 		store.hasMessageCompactionTail = false
 		state, err := store.GetResponseRunStartState(context.Background(), sess.ID)
-		if err != nil {
-			t.Fatalf("GetResponseRunStartState: %v", err)
-		}
+		must.NoErr(t, err, "GetResponseRunStartState")
 		if state.CompactionSeq != -1 || state.CompactionCount != 0 {
 			t.Fatalf("legacy compaction state = %#v, want sequence -1 count 0", state)
 		}
@@ -503,13 +428,9 @@ func TestSQLiteCompactionPreservesResponseIdentity(t *testing.T) {
 	}
 	messages[1].ResponseID = "resp-compaction-identity"
 	messages[1].AssistantSegmentOrdinal = 0
-	if err := store.CompactMessages(ctx, sess.ID, messages); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CompactMessages(ctx, sess.ID, messages))
 	snapshot, err := store.GetTranscriptSnapshot(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	found := false
 	for _, item := range snapshot.Items {
 		if item.ResponseID == "resp-compaction-identity" && item.AssistantSegmentOrdinal == 0 {
@@ -537,15 +458,11 @@ func TestSQLiteStoreTranscriptIndexMatchesPlanResultDisplayVisibility(t *testing
 		}}}, -1),
 	}
 	for _, msg := range messages {
-		if err := store.AddMessage(ctx, sess.ID, msg); err != nil {
-			t.Fatalf("AddMessage: %v", err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, msg), "AddMessage")
 	}
 
 	_, items, err := store.GetTranscriptIndex(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("GetTranscriptIndex: %v", err)
-	}
+	must.NoErr(t, err, "GetTranscriptIndex")
 	if got := items[2].Flags & TranscriptFlagEmptyBody; got != 0 {
 		t.Fatalf("inferred update_plan result flagged empty: flags=%d", items[2].Flags)
 	}
@@ -557,13 +474,9 @@ func TestSQLiteStoreTranscriptIndexIncludesAskUserResultBody(t *testing.T) {
 		Type:       core.PartToolResult,
 		ToolResult: &core.ToolResult{ID: "call-ask", Name: "ask_user", Content: `{"answers":[{"header":"Choice","selected":"A"}]}`},
 	}}}, -1)
-	if err := store.AddMessage(context.Background(), sess.ID, msg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(context.Background(), sess.ID, msg))
 	_, items, err := store.GetTranscriptIndex(context.Background(), sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(items) != 1 || items[0].Flags&TranscriptFlagEmptyBody != 0 {
 		t.Fatalf("ask_user result index = %#v, want materialized body", items)
 	}
@@ -588,9 +501,7 @@ func TestSQLiteStoreTranscriptSnapshotIsCoherentDuringConcurrentWrites(t *testin
 
 	for i := 0; i < writes; i++ {
 		snapshot, err := store.GetTranscriptSnapshot(ctx, sess.ID)
-		if err != nil {
-			t.Fatalf("GetTranscriptSnapshot: %v", err)
-		}
+		must.NoErr(t, err, "GetTranscriptSnapshot")
 		if snapshot.Rev != int64(len(snapshot.Items)) {
 			t.Fatalf("incoherent snapshot: rev=%d rows=%d", snapshot.Rev, len(snapshot.Items))
 		}
@@ -602,9 +513,7 @@ func TestSQLiteStoreTranscriptSnapshotIsCoherentDuringConcurrentWrites(t *testin
 	default:
 	}
 	final, err := store.GetTranscriptSnapshot(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if final.Rev != writes || len(final.Items) != writes {
 		t.Fatalf("final snapshot rev=%d rows=%d want=%d", final.Rev, len(final.Items), writes)
 	}
@@ -617,26 +526,18 @@ func TestSQLiteStoreTranscriptRewriteRetiresIDs(t *testing.T) {
 		*NewMessage(sess.ID, core.UserText("one"), 0),
 		*NewMessage(sess.ID, core.AssistantText("two"), 1),
 	}
-	if err := store.ReplaceMessages(ctx, sess.ID, original); err != nil {
-		t.Fatalf("ReplaceMessages original: %v", err)
-	}
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, original), "ReplaceMessages original")
 	_, before, err := store.GetTranscriptIndex(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	oldSecondID := before[1].ID
 
 	rewrite := []Message{
 		*NewMessage(sess.ID, core.UserText("one"), 0),
 		*NewMessage(sess.ID, core.AssistantText("changed"), 1),
 	}
-	if err := store.ReplaceMessages(ctx, sess.ID, rewrite); err != nil {
-		t.Fatalf("ReplaceMessages rewrite: %v", err)
-	}
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, rewrite), "ReplaceMessages rewrite")
 	_, after, err := store.GetTranscriptIndex(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if after[0].ID != before[0].ID {
 		t.Fatalf("surviving prefix ID changed: before=%d after=%d", before[0].ID, after[0].ID)
 	}
@@ -654,14 +555,10 @@ func TestSQLiteStoreTranscriptPersistsResponseScopedAssistantIdentity(t *testing
 	assistant.SegmentStartSequence = 11
 	assistant.SegmentEndSequence = 17
 	message := NewMessage(sess.ID, assistant, -1)
-	if err := store.AddMessage(ctx, sess.ID, message); err != nil {
-		t.Fatalf("AddMessage: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, message), "AddMessage")
 
 	snapshot, err := store.GetTranscriptSnapshot(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("GetTranscriptSnapshot: %v", err)
-	}
+	must.NoErr(t, err, "GetTranscriptSnapshot")
 	if len(snapshot.Items) != 1 {
 		t.Fatalf("items=%d want 1", len(snapshot.Items))
 	}
@@ -672,9 +569,7 @@ func TestSQLiteStoreTranscriptPersistsResponseScopedAssistantIdentity(t *testing
 	_, bodies, err := store.GetMessagesByTranscriptRanges(ctx, sess.ID, []TranscriptRange{{
 		StartSeq: item.Seq, StartID: item.ID, EndSeq: item.Seq, EndID: item.ID,
 	}})
-	if err != nil {
-		t.Fatalf("GetMessagesByTranscriptRanges: %v", err)
-	}
+	must.NoErr(t, err, "GetMessagesByTranscriptRanges")
 	if len(bodies) != 1 {
 		t.Fatalf("bodies=%d want 1", len(bodies))
 	}

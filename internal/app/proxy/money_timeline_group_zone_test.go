@@ -13,6 +13,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/moneytimeline"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestTimelineAPIByModel(t *testing.T) {
@@ -59,9 +60,7 @@ func TestTimelineAPIByModel(t *testing.T) {
 		t.Fatalf("timeline status %d: %s", w.Code, w.Body.String())
 	}
 	var got moneytimeline.Response
-	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &got))
 	if got.Timezone != "Australia/Sydney" {
 		t.Fatalf("wrong timezone: %q", got.Timezone)
 	}
@@ -104,9 +103,7 @@ func TestTimelineTimezoneChangesBucketsNotMoneySettings(t *testing.T) {
 	s := testService(t)
 	setTimelineZone(t, s, "UTC")
 	loc, err := time.LoadLocation("Asia/Kolkata")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	midnight := time.Date(2026, 11, 17, 18, 30, 0, 0, time.UTC) // Nov 18 in Kolkata
 	now := midnight.Add(90 * time.Minute)
 	for id, at := range map[string]time.Time{"previous": midnight.Add(-time.Millisecond), "current": midnight} {
@@ -114,17 +111,13 @@ func TestTimelineTimezoneChangesBucketsNotMoneySettings(t *testing.T) {
 	}
 	ctx := context.Background()
 	today, err := s.moneyTimeline(ctx, now, "today", "total", loc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !today.Start.Equal(midnight) || len(today.Buckets) != 2 || today.Buckets[0].Label != "2026-11-18 00:00 +0530" ||
 		len(today.Buckets[0].Series) != 1 || today.Buckets[0].Series[0].UnknownCost != 1 || len(today.Buckets[1].Series) != 0 {
 		t.Fatalf("wrong hourly bins in browser timezone: %+v", today)
 	}
 	week, err := s.moneyTimeline(ctx, now, "7d", "total", loc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	previous, current := week.Buckets[5], week.Buckets[6]
 	if previous.Label != "2026-11-17" || current.Label != "2026-11-18" || !current.Start.Equal(midnight) ||
 		len(previous.Series) != 1 || previous.Series[0].UnknownCost != 1 || len(current.Series) != 1 || current.Series[0].UnknownCost != 1 {

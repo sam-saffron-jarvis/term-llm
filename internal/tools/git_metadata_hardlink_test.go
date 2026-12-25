@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/image"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGitMetadataSecurity_HardlinkAliasesDoNotMutateMetadata(t *testing.T) {
@@ -18,9 +19,7 @@ func TestGitMetadataSecurity_HardlinkAliasesDoNotMutateMetadata(t *testing.T) {
 				t.Skipf("hardlinks unavailable: %v", err)
 			}
 			manager := NewApprovalManager(NewToolPermissions())
-			if err := manager.permissions.AddWriteDir(root); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, manager.permissions.AddWriteDir(root))
 			if toolName == ImageGenerateToolName {
 				tool := NewImageGenerateTool(manager, nil, "", nil, "", "")
 				args := ImageGenerateArgs{OutputPath: alias, Prompt: "hardlink isolation fixture"}

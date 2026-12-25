@@ -8,6 +8,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 var extensionLinkPattern = regexp.MustCompile(`<link rel="stylesheet" data-extension="dracula" href="(extensions/[^"]+)">`)
@@ -18,8 +21,7 @@ func extensionShell(t *testing.T, s *serveServer, target string, authorize bool)
 	if authorize {
 		r.Header.Set("Authorization", "Bearer secret")
 	}
-	w := httptest.NewRecorder()
-	s.handleUI(w, r)
+	w := webtest.Serve(s.handleUI, r)
 	if w.Code != http.StatusOK {
 		t.Fatalf("%s: status %d", target, w.Code)
 	}
@@ -49,8 +51,7 @@ func TestIndexLinksExtensionStylesheetsBeforeFirstPaint(t *testing.T) {
 	s.registerExtensionRoutes(mux)
 	asset := httptest.NewRequest(http.MethodGet, "/"+match[1], nil)
 	asset.AddCookie(&http.Cookie{Name: "term_llm_token", Value: "secret"})
-	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, asset)
+	w := webtest.Serve(mux.ServeHTTP, asset)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "#282a36") {
 		t.Fatalf("linked asset: %d %s", w.Code, w.Body)
 	}
@@ -78,12 +79,8 @@ func TestIndexExtensionStylesheetsFollowReloads(t *testing.T) {
 
 	// The rendered shell is cached; edits must still produce the new generation.
 	css := filepath.Join(e.manager.Status().Directory, "dracula", "style.css")
-	if err := os.WriteFile(css, []byte("body { background: #000; }"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.reload(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(css, []byte("body { background: #000; }"), 0o644))
+	must.NoErr(t, e.reload())
 	after := extensionLinkPattern.FindStringSubmatch(extensionShell(t, s, "/session-1", false))
 	if after == nil || after[1] == before[1] || !strings.Contains(after[1], e.manager.Status().Generation) {
 		t.Fatalf("stylesheet did not follow reload: before %v after %v", before, after)
@@ -91,9 +88,7 @@ func TestIndexExtensionStylesheetsFollowReloads(t *testing.T) {
 
 	e.flagSet = true
 	e.enabledFlag = nil
-	if err := e.reload(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.reload())
 	if strings.Contains(extensionShell(t, s, "/", false), "data-extension") {
 		t.Fatal("disabled extension is still linked")
 	}
@@ -102,12 +97,8 @@ func TestIndexExtensionStylesheetsFollowReloads(t *testing.T) {
 func TestIndexAnnouncesJSOnlyExtensions(t *testing.T) {
 	e := extensionFixture(t)
 	manifest := filepath.Join(e.manager.Status().Directory, "dracula", "extension.yaml")
-	if err := os.WriteFile(manifest, []byte("title: Dracula\nformat_version: 1\njs: main.js\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.reload(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(manifest, []byte("title: Dracula\nformat_version: 1\njs: main.js\n"), 0o644))
+	must.NoErr(t, e.reload())
 	s := &serveServer{cfg: serveServerConfig{ui: true, basePath: "/chat", requireAuth: true, token: "secret"}, extensions: e}
 	for _, tc := range []struct {
 		url        string
@@ -136,13 +127,9 @@ func TestIndexAnnouncesExtensionIconSprites(t *testing.T) {
 		"extension.yaml": "title: Dracula\nformat_version: 1\ncss: style.css\nicons: icons.svg\n",
 		"icons.svg":      `<svg xmlns="http://www.w3.org/2000/svg"><symbol id="send" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol></svg>`,
 	} {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(root, name), []byte(body), 0o644))
 	}
-	if err := e.reload(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.reload())
 	s := &serveServer{cfg: serveServerConfig{ui: true, basePath: "/chat", requireAuth: true, token: "secret"}, extensions: e}
 	generation := e.manager.Status().Generation
 	want := `<meta name="term-llm-extension-icons" data-extension="dracula" data-symbols="send" content="extensions/` + generation + `/dracula/icons.svg">`
@@ -156,8 +143,7 @@ func TestIndexAnnouncesExtensionIconSprites(t *testing.T) {
 	s.registerExtensionRoutes(mux)
 	asset := httptest.NewRequest(http.MethodGet, "/extensions/"+generation+"/dracula/icons.svg", nil)
 	asset.AddCookie(&http.Cookie{Name: "term_llm_token", Value: "secret"})
-	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, asset)
+	w := webtest.Serve(mux.ServeHTTP, asset)
 	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/svg+xml" {
 		t.Fatalf("sprite asset: %d %q", w.Code, w.Header().Get("Content-Type"))
 	}

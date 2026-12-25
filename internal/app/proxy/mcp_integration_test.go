@@ -14,13 +14,12 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/secretbox"
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMCPMigrationV15(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	st := &store{db: db}
@@ -32,13 +31,9 @@ func TestMCPMigrationV15(t *testing.T) {
 		t.Fatal("failed migration leaked a table or moved marker")
 	}
 	execProxySQL(t, st, "DROP TABLE mcp_approvals")
-	if err := st.initialize(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, st.initialize())
 	got, err := sqliteutil.SchemaSignature(t.Context(), db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want, err := sqliteutil.SchemaSignature(t.Context(), testService(t).store.db)
 	if err != nil || !reflect.DeepEqual(got, want) || proxyCount(t, st, "SELECT count(*) FROM grants WHERE route='legacy'") != 1 {
 		t.Fatal("v14 migration changed grants or differs from fresh database", err)
@@ -48,25 +43,19 @@ func (d *demoBridge) request(method, path string, in any, want int) []byte {
 	d.t.Helper()
 	data, _ := json.Marshal(in)
 	r, err := http.NewRequestWithContext(d.t.Context(), method, demoOrigin+"/_proxy/api/"+path, bytes.NewReader(data))
-	if err != nil {
-		d.t.Fatal(err)
-	}
+	must.NoErr(d.t, err)
 	r.Header.Set("Origin", demoOrigin)
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer "+d.admin)
 	r.Header.Set("X-CSRF-Token", d.csrf)
 	resp, err := d.browser.Do(r)
-	if err != nil {
-		d.t.Fatal("admin request failed")
-	}
+	must.NoErr(d.t, err, "admin request failed")
 	defer resp.Body.Close()
 	if resp.StatusCode != want {
 		d.t.Fatalf("%s: got %d want %d", path, resp.StatusCode, want)
 	}
 	out, err := io.ReadAll(resp.Body)
-	if err != nil {
-		d.t.Fatal(err)
-	}
+	must.NoErr(d.t, err)
 	return out
 }
 func TestMCPIsolationAndCustody(t *testing.T) {
@@ -78,9 +67,7 @@ func TestMCPIsolationAndCustody(t *testing.T) {
 	caller := v.Approved[0]
 	var metadata string
 	var secret, grant []byte
-	if err := s.store.db.QueryRow("SELECT data,secret,token FROM mcp_servers").Scan(&metadata, &secret, &grant); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.db.QueryRow("SELECT data,secret,token FROM mcp_servers").Scan(&metadata, &secret, &grant))
 	exported := d.request("GET", "export", nil, 200)
 	if !bytes.Contains(exported, []byte("omitted")) || bytes.Contains(exported, []byte(demoResource)) {
 		t.Fatal("portable configuration included remote MCP")
@@ -115,14 +102,10 @@ func TestMCPIsolationAndCustody(t *testing.T) {
 		other.Close()
 		t.Fatal("concurrent writer opened exclusive MCP state")
 	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 	opts := d.opts
 	opts.ConfigFile = filepath.Join(t.TempDir(), "proxy.yaml")
-	if err := os.WriteFile(opts.ConfigFile, []byte("routes: []\nproviders: {}\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(opts.ConfigFile, []byte("routes: []\nproviders: {}\n"), 0600))
 	if other, err := Open(opts); err == nil {
 		other.Close()
 		t.Fatal("operator file overwrote MCP store")
@@ -132,18 +115,14 @@ func TestMCPIsolationAndCustody(t *testing.T) {
 	opts = d.opts
 	opts.PublicURL = "https://changed.example.com"
 	other, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	views, err := other.mcp.Views()
 	other.Close()
 	if err != nil || len(views) != 1 || views[0].BlockedReason != "origin_changed" {
 		t.Fatal("silently rebound registration to different callback")
 	}
 	key := secretbox.KeyPath(opts.StateDir)
-	if err := os.Remove(key); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(key))
 	if other, err := Open(d.opts); err == nil {
 		other.Close()
 		t.Fatal("accepted missing custody key")

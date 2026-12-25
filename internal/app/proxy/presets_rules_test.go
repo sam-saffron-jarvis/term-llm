@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func openCodeGoPreset(t *testing.T) routePreset {
@@ -39,18 +41,14 @@ func TestOpenCodeGoPresetRules(t *testing.T) {
 		}
 	}
 	data, err := json.Marshal(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var decoded routePreset
 	if err := json.Unmarshal(data, &decoded); err != nil || !reflect.DeepEqual(p, decoded) {
 		t.Fatalf("preset JSON roundtrip: %s: %v", data, err)
 	}
 	r := presetRoute(p, "")
 	snap, err := compile(fixtureProviders(Config{Routes: []Route{r}}), 1, map[string]material{"key": boundMaterial(t, want[0].Upstream, "one-vendor-key")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(snap.config.Routes) != 1 || len(snap.routes) != 1 || len(snap.routes[0].rules) != 3 {
 		t.Fatalf("preset did not compile as one logical route: %+v", snap)
 	}

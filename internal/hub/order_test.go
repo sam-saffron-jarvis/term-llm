@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func orderNodes(ids ...string) []Node {
@@ -24,18 +26,14 @@ func orderNodes(ids ...string) []Node {
 func arrangedIDs(t *testing.T, s *NodeOrderStore, nodes []Node) []string {
 	t.Helper()
 	arranged, err := s.Arrange(nodes)
-	if err != nil {
-		t.Fatalf("Arrange: %v", err)
-	}
+	must.NoErr(t, err, "Arrange")
 	return nodeIDs(arranged)
 }
 
 func savedOrder(t *testing.T, path string) nodeOrderFile {
 	t.Helper()
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var file nodeOrderFile
 	if err := json.Unmarshal(data, &file); err != nil {
 		t.Fatalf("saved order is not JSON: %v\n%s", err, data)
@@ -61,9 +59,7 @@ func TestNodeOrderFirstListingFreezesRegistryOrderPrivately(t *testing.T) {
 	}
 	if runtime.GOOS != "windows" {
 		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if info.Mode().Perm() != 0o600 {
 			t.Fatalf("order file mode = %v, want 0600", info.Mode().Perm())
 		}
@@ -97,9 +93,7 @@ func TestNodeOrderAbsentNodesKeepTheirPlace(t *testing.T) {
 	// the others are rearranged; its slot stays reserved.
 	present := orderNodes("alpha", "gamma", "delta")
 	committed, err := s.Reorder(present, []string{"delta", "alpha", "gamma"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !slices.Equal(committed, []string{"delta", "alpha", "gamma"}) {
 		t.Fatalf("committed = %v, want only listed nodes in their new order", committed)
 	}
@@ -128,9 +122,7 @@ func TestNodeOrderReorderPermutesOnlyListedSlots(t *testing.T) {
 			nodes := orderNodes("alpha", "beta", "gamma", "delta")
 			arrangedIDs(t, s, nodes)
 			committed, err := s.Reorder(nodes, tc.listed)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !slices.Equal(committed, tc.want) {
 				t.Fatalf("committed = %v, want %v", committed, tc.want)
 			}
@@ -175,23 +167,17 @@ func TestNodeOrderRejectsInvalidRequestsWithoutWriting(t *testing.T) {
 func TestNodeOrderUnchangedReorderWritesNothing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "node-order.json")
 	compact := []byte(`{"version":1,"node_ids":["beta","alpha"]}`)
-	if err := os.WriteFile(path, compact, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, compact, 0o600))
 	s := NewNodeOrderStore(path)
 	nodes := orderNodes("alpha", "beta")
 	for _, listed := range [][]string{{"beta", "alpha"}, {"alpha"}} {
 		committed, err := s.Reorder(nodes, listed)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if !slices.Equal(committed, []string{"beta", "alpha"}) {
 			t.Fatalf("committed = %v", committed)
 		}
 	}
-	if _, err := s.Arrange(nodes); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.Arrange(nodes)))
 	if data, _ := os.ReadFile(path); string(data) != string(compact) {
 		t.Fatalf("unchanged order rewrote the file: %s", data)
 	}
@@ -208,9 +194,7 @@ func TestNodeOrderUnreadableFileFallsBackAndIsReplacedByAReorder(t *testing.T) {
 	for name, content := range cases {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "node-order.json")
-			if err := os.WriteFile(path, content, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, content, 0o600))
 			s := NewNodeOrderStore(path)
 			nodes := orderNodes("alpha", "beta", "gamma")
 			arranged, err := s.Arrange(nodes)
@@ -225,9 +209,7 @@ func TestNodeOrderUnreadableFileFallsBackAndIsReplacedByAReorder(t *testing.T) {
 			}
 
 			committed, err := s.Reorder(nodes, []string{"gamma", "alpha", "beta"})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !slices.Equal(committed, []string{"gamma", "alpha", "beta"}) {
 				t.Fatalf("committed = %v", committed)
 			}
@@ -243,9 +225,7 @@ func TestNodeOrderUnreadableFileFallsBackAndIsReplacedByAReorder(t *testing.T) {
 
 func TestNodeOrderIgnoresInvalidAndRepeatedSavedIDs(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "node-order.json")
-	if err := os.WriteFile(path, []byte(`{"version":1,"node_ids":["gamma","../x","","gamma","alpha"],"future":true}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(`{"version":1,"node_ids":["gamma","../x","","gamma","alpha"],"future":true}`), 0o600))
 	s := NewNodeOrderStore(path)
 	if got := arrangedIDs(t, s, orderNodes("alpha", "beta", "gamma")); !slices.Equal(got, []string{"gamma", "alpha", "beta"}) {
 		t.Fatalf("listing = %v", got)
@@ -278,9 +258,7 @@ func TestNodeOrderRetentionDropsLowestRankedAbsentIDsFirst(t *testing.T) {
 		ids = append(ids, fmt.Sprintf("old-%04d", i))
 	}
 	data, _ := json.Marshal(nodeOrderFile{Version: 1, NodeIDs: ids})
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, data, 0o600))
 	s := NewNodeOrderStore(path)
 	// Two new nodes and one returning node exceed the cap by two: the two
 	// lowest-ranked absent IDs go, while present nodes all stay.
@@ -309,35 +287,21 @@ func TestNodeOrderWritesArePrivateAndReplaceSymlinks(t *testing.T) {
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "node-order.json")
-	if err := os.WriteFile(path, []byte(`{"version":1,"node_ids":["beta","alpha"]}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(`{"version":1,"node_ids":["beta","alpha"]}`), 0o644))
 	s := NewNodeOrderStore(path)
 	nodes := orderNodes("alpha", "beta")
-	if _, err := s.Reorder(nodes, []string{"alpha", "beta"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.Reorder(nodes, []string{"alpha", "beta"})))
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf("mode after rewrite = %v, want 0600", info.Mode().Perm())
 	}
 
 	target := filepath.Join(dir, "elsewhere.json")
-	if err := os.WriteFile(target, []byte(`{"version":1,"node_ids":["beta","alpha"]}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(target, path); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Reorder(nodes, []string{"alpha", "beta"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(target, []byte(`{"version":1,"node_ids":["beta","alpha"]}`), 0o644))
+	must.NoErr(t, os.Remove(path))
+	must.NoErr(t, os.Symlink(target, path))
+	must.NoErr(t, must.ErrOf(s.Reorder(nodes, []string{"alpha", "beta"})))
 	if data, _ := os.ReadFile(target); string(data) != `{"version":1,"node_ids":["beta","alpha"]}` {
 		t.Fatalf("write followed the symlink: %s", data)
 	}

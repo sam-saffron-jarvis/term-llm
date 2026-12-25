@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/modelsdev"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const modelsDevFixture = `{
@@ -54,14 +55,10 @@ func newDirectoryFetcher(t *testing.T, body string) *PricingFetcher {
 // binary was built beats the table compiled into it.
 func TestModelsDevDirectoryOverridesBundledPricing(t *testing.T) {
 	fetcher := newDirectoryFetcher(t, modelsDevFixture)
-	if err := fetcher.RefreshModelsDevPricing(context.Background()); err != nil {
-		t.Fatalf("RefreshModelsDevPricing() error = %v", err)
-	}
+	must.NoErr(t, fetcher.RefreshModelsDevPricing(context.Background()), "RefreshModelsDevPricing() error")
 
 	pricing, err := fetcher.GetPricingLocal("gpt-5.6-sol-max")
-	if err != nil {
-		t.Fatalf("GetPricingLocal() error = %v", err)
-	}
+	must.NoErr(t, err, "GetPricingLocal() error")
 	// Effort suffixes resolve, and a context tier reprices the whole request.
 	if pricing.InputCostPerToken != 4.0/1_000_000 || pricing.OutputCostPerToken != 20.0/1_000_000 {
 		t.Fatalf("directory rates = %+v", pricing)
@@ -73,9 +70,7 @@ func TestModelsDevDirectoryOverridesBundledPricing(t *testing.T) {
 
 	// A reseller listing the same model must not claim the bare name.
 	cost, err := fetcher.CalculateCostLocal(UsageEntry{Model: "claude-opus-5", InputTokens: 1_000_000})
-	if err != nil {
-		t.Fatalf("CalculateCostLocal() error = %v", err)
-	}
+	must.NoErr(t, err, "CalculateCostLocal() error")
 	if math.Abs(cost-5) > 1e-9 {
 		t.Fatalf("cost = %v, want the first-party $5", cost)
 	}
@@ -100,15 +95,9 @@ func TestModelsDevRefreshHonoursCacheAndStaysOffline(t *testing.T) {
 			"cached-model": map[string]any{"cost": map[string]any{"input": 1, "output": 2}},
 		}}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(cacheFile, cached, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := fetcher.RefreshModelsDevPricing(context.Background()); err != nil {
-		t.Fatalf("RefreshModelsDevPricing() error = %v", err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.WriteFile(cacheFile, cached, 0o644))
+	must.NoErr(t, fetcher.RefreshModelsDevPricing(context.Background()), "RefreshModelsDevPricing() error")
 	// The fresh cache was kept, not replaced by the server fixture.
 	pricing, err := fetcher.GetPricingLocal("cached-model")
 	if err != nil || pricing.InputCostPerToken != 1e-06 {
@@ -117,29 +106,19 @@ func TestModelsDevRefreshHonoursCacheAndStaysOffline(t *testing.T) {
 
 	// Once it ages out, the directory is refetched.
 	var envelope map[string]json.RawMessage
-	if err := json.Unmarshal(cached, &envelope); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(cached, &envelope))
 	envelope["fetched_at"], _ = json.Marshal(time.Now().Add(-modelsdev.TTL - time.Minute))
 	stale, _ := json.Marshal(envelope)
-	if err := os.WriteFile(cacheFile, stale, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := fetcher.RefreshModelsDevPricing(context.Background()); err != nil {
-		t.Fatalf("RefreshModelsDevPricing() error = %v", err)
-	}
+	must.NoErr(t, os.WriteFile(cacheFile, stale, 0o644))
+	must.NoErr(t, fetcher.RefreshModelsDevPricing(context.Background()), "RefreshModelsDevPricing() error")
 	shared := modelsdev.NewClient(fetcher.cacheDir, nil)
-	if err := shared.Load(); err != nil {
-		t.Fatalf("refresh did not rewrite the shared cache: %v", err)
-	}
+	must.NoErr(t, shared.Load(), "refresh did not rewrite the shared cache")
 	if _, _, ok := shared.Lookup("anthropic", "claude-opus-5"); !ok {
 		t.Fatal("refreshed shared catalog missing first-party model")
 	}
 
 	// An incompatible snapshot is discarded rather than trusted.
-	if err := os.WriteFile(cacheFile, []byte(`{"version":999,"entries":{"stale-model":{"input_cost_per_token":9e-06}}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(cacheFile, []byte(`{"version":999,"entries":{"stale-model":{"input_cost_per_token":9e-06}}}`), 0o644))
 	modelsDevStore = &modelsDevPricing{}
 	if _, err := fetcher.GetPricingLocal("stale-model"); err == nil {
 		t.Fatal("a projection from an older build must not be used")
@@ -151,13 +130,9 @@ func TestModelsDevRefreshHonoursCacheAndStaysOffline(t *testing.T) {
 // dominate an agent's bill, so first-party providers claim it first.
 func TestModelsDevPrefersFirstPartyRates(t *testing.T) {
 	fetcher := newDirectoryFetcher(t, modelsDevFixture)
-	if err := fetcher.RefreshModelsDevPricing(context.Background()); err != nil {
-		t.Fatalf("RefreshModelsDevPricing() error = %v", err)
-	}
+	must.NoErr(t, fetcher.RefreshModelsDevPricing(context.Background()), "RefreshModelsDevPricing() error")
 	pricing, err := fetcher.GetPricingLocal("claude-opus-5")
-	if err != nil {
-		t.Fatalf("GetPricingLocal() error = %v", err)
-	}
+	must.NoErr(t, err, "GetPricingLocal() error")
 	if pricing.CacheReadInputTokenCost != 0.5/1_000_000 || pricing.CacheCreationInputTokenCost != 6.25/1_000_000 {
 		t.Fatalf("bare name resolved to a reseller: %+v", pricing)
 	}
@@ -165,9 +140,7 @@ func TestModelsDevPrefersFirstPartyRates(t *testing.T) {
 	// rates it does not publish fall back to the known card rather than reading
 	// as free.
 	qualified, err := fetcher.GetPricingLocal("some-reseller/claude-opus-5")
-	if err != nil {
-		t.Fatalf("qualified reseller lookup: %v", err)
-	}
+	must.NoErr(t, err, "qualified reseller lookup")
 	if qualified.InputCostPerToken != 50.0/1_000_000 || qualified.CacheReadInputTokenCost == 0 {
 		t.Fatalf("qualified reseller lookup = %+v", qualified)
 	}
@@ -179,13 +152,9 @@ func TestModelsDevKeepsBundledCacheRatesWhenTheCatalogOmitsThem(t *testing.T) {
 	fetcher := newDirectoryFetcher(t, `{"anthropic": {"models": {
 		"opus": {"cost": {"input": 5, "output": 25}}
 	}}}`)
-	if err := fetcher.RefreshModelsDevPricing(context.Background()); err != nil {
-		t.Fatalf("RefreshModelsDevPricing() error = %v", err)
-	}
+	must.NoErr(t, fetcher.RefreshModelsDevPricing(context.Background()), "RefreshModelsDevPricing() error")
 	pricing, err := fetcher.GetPricingLocal("opus")
-	if err != nil {
-		t.Fatalf("GetPricingLocal() error = %v", err)
-	}
+	must.NoErr(t, err, "GetPricingLocal() error")
 	if pricing.InputCostPerToken != 5.0/1_000_000 {
 		t.Fatalf("directory rate ignored: %+v", pricing)
 	}
@@ -198,13 +167,9 @@ func TestModelsDevKeepsBundledCacheRatesWhenTheCatalogOmitsThem(t *testing.T) {
 
 func TestModelsDevUsageDiskReloadPreservesContextTier(t *testing.T) {
 	fetcher := newDirectoryFetcher(t, modelsDevFixture)
-	if err := fetcher.RefreshModelsDevPricing(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, fetcher.RefreshModelsDevPricing(context.Background()))
 	before, err := fetcher.GetPricingLocal("gpt-5.6-sol-max")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Simulate a new process: discard the derived in-memory projection, then
 	// load only the shared disk catalog. ModelPricing's json:"-" fields must be
 	// reconstructed from the source tier rather than lost in a projection cache.
@@ -213,9 +178,7 @@ func TestModelsDevUsageDiskReloadPreservesContextTier(t *testing.T) {
 	reloaded.cacheDir = fetcher.cacheDir
 	reloaded.httpClient = &http.Client{Transport: rejectModelsDevNetwork{t: t}}
 	after, err := reloaded.GetPricingLocal("gpt-5.6-sol-max")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if before != after || after.TieredThreshold != 272_000 || !after.WholeRequestTier ||
 		after.InputCostPerTokenAbove200k != 8.0/1_000_000 ||
 		after.OutputCostPerTokenAbove200k != 30.0/1_000_000 ||
@@ -250,9 +213,7 @@ func TestPublishedOneHourWritePriceBeatsTheMultiple(t *testing.T) {
 	}
 	// LiteLLM publishes the same price under its own key.
 	fetcher := NewPricingFetcher()
-	if err := fetcher.parseData([]byte(`{"m":{"input_cost_per_token":1e-6,"cache_creation_input_token_cost_above_1hr":1.5e-6}}`)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, fetcher.parseData([]byte(`{"m":{"input_cost_per_token":1e-6,"cache_creation_input_token_cost_above_1hr":1.5e-6}}`)))
 	if got := calculateCostWithPricing(withAggregate(entry), fetcher.cache["m"]); math.Abs(got-1.5) > 1e-9 {
 		t.Fatalf("LiteLLM one-hour writes cost %g, want 1.5", got)
 	}

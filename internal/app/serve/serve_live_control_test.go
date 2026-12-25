@@ -20,6 +20,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -70,9 +72,7 @@ func TestLiveSwitchResolverOutcomeMatrixAndRestrictedTools(t *testing.T) {
 			setup: func(h *controlLaneHarness) {
 				createDirectorySession(t, h.store, &session.Session{ID: "resolver-busy", GeneratedShortTitle: "Busy target"})
 				other := newLiveSession("other-call", "resolver-busy")
-				if err := h.server.registerLiveSession(other); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, h.server.registerLiveSession(other))
 				h.agent.AddToolCall("switch", tools.LiveSwitchSessionToolName, map[string]any{"session": "resolver-busy"}).AddTextResponse("refused")
 			},
 			want: livecontrol.SwitchRefused,
@@ -93,9 +93,7 @@ func TestLiveSwitchResolverOutcomeMatrixAndRestrictedTools(t *testing.T) {
 			setup: func(h *controlLaneHarness) {
 				createDirectorySession(t, h.store, &session.Session{ID: "resolver-refused-directory", GeneratedShortTitle: "Busy candidate"})
 				other := newLiveSession("other-refusal-call", "resolver-refused-directory")
-				if err := h.server.registerLiveSession(other); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, h.server.registerLiveSession(other))
 				h.agent.
 					AddToolCall("directory", tools.SessionDirectoryToolName, map[string]any{"query": "busy"}).
 					AddToolCall("switch", tools.LiveSwitchSessionToolName, map[string]any{"session": "resolver-refused-directory"}).
@@ -182,16 +180,12 @@ func TestLiveDelegatedTurnCarriesNoControlToolSchemas(t *testing.T) {
 	defer cancel()
 	s := newTestServeServer()
 	runtime, _, err := s.runtimeForRequest(ctx, "no-control-tools")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	runtime.provider.(*mockprovider.MockProvider).AddTextResponse("the work is done")
 	record := newLiveSession("call-no-control-tools", "no-control-tools")
 	record.capabilities = live.ConfigCapabilities(config.LiveConfig{})
 	delegator := &serveLiveDelegator{server: s, live: record}
-	if err := delegator.Run(ctx, live.DelegationRequest{Input: "list the files"}, func(live.DelegationChunk) {}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, delegator.Run(ctx, live.DelegationRequest{Input: "list the files"}, func(live.DelegationChunk) {}))
 	assertNoControlToolSchemas(t, runtime.provider.(*mockprovider.MockProvider).RecordedRequests())
 	for _, name := range controlToolNames() {
 		if _, registered := runtime.engine.Tools().Get(name); registered {
@@ -226,15 +220,11 @@ func TestLiveResumedRunCarriesNoControlToolSchemas(t *testing.T) {
 	t.Cleanup(func() { srv.responseRuns.Close(); srv.sessionMgr.Close() })
 	saved := webReloadFixture(t, "live_resume_control", "mock")
 	runtime, _, err := srv.runtimeForProviderModelRequest(ctx, saved.View.SessionID, saved.Provider, saved.Engine.Request.Model)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	runtime.provider.(*mockprovider.MockProvider).AddTextResponse("resumed answer")
 	record := newLiveSession("call-resume-control", saved.View.SessionID)
 	record.capabilities = live.ConfigCapabilities(config.LiveConfig{})
-	if err := srv.registerLiveSession(record); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.registerLiveSession(record))
 	// The fixture's checkpoint carries no tools; the resumed request is rebuilt from
 	// it, so anything that reattaches control tools would be visible here.
 	for _, name := range controlToolNames() {
@@ -250,9 +240,7 @@ func TestLiveResumedRunCarriesNoControlToolSchemas(t *testing.T) {
 		return nil
 	}
 	run, err := srv.startResponseRun(runtime, saved.Stateful, false, nil, request, saved.View.SessionID, options)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	select {
 	case <-run.settled:
 	case <-ctx.Done():
@@ -333,7 +321,7 @@ func (d *recordingLiveDelegator) assertSessionLaneUntouched(t *testing.T) {
 func newControlLaneHarness(t *testing.T, sourceID string) *controlLaneHarness {
 	t.Helper()
 	ctx := context.Background()
-	store := newSessionDirectoryTestStore(t)
+	store := sessiontest.New(t)
 	createDirectorySession(t, store, &session.Session{ID: sourceID, GeneratedShortTitle: "Voice work"})
 	addDirectoryMessage(t, store, sourceID, "the work in progress")
 	srv := newTestServeServer()
@@ -351,9 +339,7 @@ func newControlLaneHarness(t *testing.T, sourceID string) *controlLaneHarness {
 	record.capabilities = live.ConfigCapabilities(config.LiveConfig{})
 	record.providerSession = provider
 	record.voiceSession = &liveVoiceControlStub{voice: "cove"}
-	if err := srv.registerLiveSession(record); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.registerLiveSession(record))
 	delegator := &recordingLiveDelegator{}
 	controller := live.NewController(live.ControllerOptions{
 		Session:       provider,
@@ -415,9 +401,7 @@ func (h *controlLaneHarness) answer(t *testing.T) string {
 func (h *controlLaneHarness) messageCount(t *testing.T, sessionID string) int {
 	t.Helper()
 	messages, err := h.store.GetMessages(context.Background(), sessionID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return len(messages)
 }
 
@@ -951,9 +935,7 @@ func TestLiveControlProviderWiringReachesTheConfiguredProvider(t *testing.T) {
 	s := &serveServer{cfgRef: cfg}
 
 	provider, err := s.newLiveControlProvider(context.Background(), "wiring-session")
-	if err != nil {
-		t.Fatalf("resolve the configured routing provider: %v", err)
-	}
+	must.NoErr(t, err, "resolve the configured routing provider")
 	// The debug provider carries its variant in its name, so this one assertion covers
 	// both arguments: the provider named in live.control_provider received the model
 	// named in live.control_model, and neither was dropped.
@@ -1162,9 +1144,7 @@ func TestLiveSessionLaneInstallsNoSessionControlBindings(t *testing.T) {
 	// conversation can be configured with, so its binding is what lets such a turn act
 	// on the call driving it — the behaviour that existed before the control plane.
 	out, err := (&tools.LiveSettingsTool{}).Execute(ctx, json.RawMessage(`{"voice":"maple"}`))
-	if err != nil {
-		t.Fatalf("the session lane lost its own call's settings: %v", err)
-	}
+	must.NoErr(t, err, "the session lane lost its own call's settings")
 	if !strings.Contains(out.Content, "maple") {
 		t.Fatalf("settings result = %q", out.Content)
 	}
@@ -1187,16 +1167,14 @@ func TestLiveControlAuthorityIsInstalledOnlyWithTheControlPlane(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := newTestServeServer()
 			s.cfgRef = &config.Config{Live: tc.live}
-			s.store = newSessionDirectoryTestStore(t)
+			s.store = sessiontest.New(t)
 			record := newLiveSession("call-authority-gate", "gate-session")
 			record.capabilities = live.ConfigCapabilities(config.LiveConfig{})
 
 			ctx := s.withLiveControlAuthority(context.Background(), record, "gate-session")
 			_, err := (&tools.SessionDirectoryTool{}).Execute(ctx, json.RawMessage(`{}`))
 			if tc.allowed {
-				if err != nil {
-					t.Fatalf("the control plane could not read the directory: %v", err)
-				}
+				must.NoErr(t, err, "the control plane could not read the directory")
 				return
 			}
 			if !isPermissionDenied(err) {
@@ -1300,7 +1278,7 @@ func TestLiveRequestWithoutARouterRunsInTheSessionLane(t *testing.T) {
 func TestLiveRouterRequestWithoutABoundSessionFallsOpen(t *testing.T) {
 	ctx := context.Background()
 	s := newTestServeServer()
-	s.store = newSessionDirectoryTestStore(t)
+	s.store = sessiontest.New(t)
 	unbound := newLiveSession("call-unbound", "")
 	router := &serveLiveControlExecutor{server: s, live: unbound}
 	if _, err := router.Route(ctx, live.RouteRequest{Input: "list the sessions"}); err == nil {
@@ -1357,9 +1335,7 @@ func TestLiveRequestSwitchesWhileATaskRuns(t *testing.T) {
 
 func TestStartLiveControllerInstallsAgentRouterForSelectorAndLegacyTrue(t *testing.T) {
 	legacy, err := config.ParseLiveControlPlane(true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for name, plane := range map[string]config.LiveControlPlane{
 		"agent":       config.LiveControlPlaneAgent,
 		"legacy true": legacy,
@@ -1367,7 +1343,7 @@ func TestStartLiveControllerInstallsAgentRouterForSelectorAndLegacyTrue(t *testi
 		t.Run(name, func(t *testing.T) {
 			srv := newTestServeServer()
 			srv.cfgRef = &config.Config{Live: config.LiveConfig{ControlPlane: plane}}
-			srv.store = newSessionDirectoryTestStore(t)
+			srv.store = sessiontest.New(t)
 			createDirectorySession(t, srv.store, &session.Session{ID: "controller-agent", GeneratedShortTitle: "Controller agent"})
 			called := make(chan struct{}, 1)
 			agent := mockprovider.NewMockProvider("router-agent").AddToolCall("handoff", livecontrol.PassToWorkspaceToolName, map[string]any{"request": "ordinary work"})
@@ -1380,9 +1356,7 @@ func TestStartLiveControllerInstallsAgentRouterForSelectorAndLegacyTrue(t *testi
 			}
 			provider := &stubLiveSession{events: make(chan live.Event, 8), closed: make(chan struct{})}
 			record := newLiveSession("agent-controller", "controller-agent")
-			if err := srv.registerLiveSession(record); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, srv.registerLiveSession(record))
 			if !srv.startLiveController(record, provider) {
 				t.Fatal("controller did not start")
 			}
@@ -1404,7 +1378,7 @@ func TestStartLiveControllerInstallsAgentRouterForSelectorAndLegacyTrue(t *testi
 // chat turn would do.
 func TestLiveHandledDelegationIsAnsweredWithoutAChatTurn(t *testing.T) {
 	harness := newLiveTestHarness(t, "the model must never run")
-	store := newSessionDirectoryTestStore(t)
+	store := sessiontest.New(t)
 	harness.server.store = store
 	// The control plane is opt-in, so the production path this test drives only
 	// wires a router when it is switched on.
@@ -1424,9 +1398,7 @@ func TestLiveHandledDelegationIsAnsweredWithoutAChatTurn(t *testing.T) {
 	}
 	conn := <-harness.conns
 	delegation := `{"type":"delegation.created","item":{"id":"item_control","type":"delegation","target":"client","content":[{"type":"input_text","text":"which session is about the reflow decision?"}]}}`
-	if err := conn.WriteMessage(websocket.TextMessage, []byte(delegation)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, conn.WriteMessage(websocket.TextMessage, []byte(delegation)))
 
 	message := harness.waitForInbound(t, "the answer", func(message string) bool {
 		return strings.Contains(message, "delegation.context.append") && strings.Contains(message, "Reflow decisions")
@@ -1446,9 +1418,7 @@ func TestLiveHandledDelegationIsAnsweredWithoutAChatTurn(t *testing.T) {
 		t.Fatal("a handled request started a response run")
 	}
 	messages, err := store.GetMessages(context.Background(), "control-e2e", 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(messages) != 1 {
 		t.Fatalf("a handled request wrote to the transcript: %d messages", len(messages))
 	}
@@ -1461,7 +1431,7 @@ func TestLiveHandledDelegationIsAnsweredWithoutAChatTurn(t *testing.T) {
 // surface had before triage existed, and it is what a host gets until it opts in.
 func TestLiveControlPlaneOffRunsEverythingInTheSessionLane(t *testing.T) {
 	harness := newLiveTestHarness(t, "I cannot move this call.")
-	store := newSessionDirectoryTestStore(t)
+	store := sessiontest.New(t)
 	harness.server.store = store
 	stopLiveHarnessLifecycle(t, harness.server)
 	createDirectorySession(t, store, &session.Session{ID: "control-off", GeneratedShortTitle: "Reflow decisions"})
@@ -1481,9 +1451,7 @@ func TestLiveControlPlaneOffRunsEverythingInTheSessionLane(t *testing.T) {
 	}
 	conn := <-harness.conns
 	delegation := `{"type":"delegation.created","item":{"id":"item_off","type":"delegation","target":"client","content":[{"type":"input_text","text":"switch to the reflow session"}]}}`
-	if err := conn.WriteMessage(websocket.TextMessage, []byte(delegation)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, conn.WriteMessage(websocket.TextMessage, []byte(delegation)))
 
 	// The session lane answers, which is the whole point: the request became a chat
 	// turn rather than being triaged away from one.

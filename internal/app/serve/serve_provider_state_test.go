@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 type recordingStateImporter struct {
@@ -52,40 +53,23 @@ func (s *failingParentStateStore) LoadProviderState(ctx context.Context, id, key
 func setupTipForkProviderStateFixture(t *testing.T) (*session.SQLiteStore, *session.Session, session.BranchResult) {
 	t.Helper()
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{
-		Enabled: true,
-		Path:    filepath.Join(t.TempDir(), "sessions.db"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.New(t)
 
 	parent := &session.Session{ID: "parent-sess", Provider: "claude-bin", ProviderKey: "claude-bin", Model: "opus", Status: session.StatusComplete}
-	if err := store.Create(ctx, parent); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, parent))
 	u1 := session.NewMessage(parent.ID, core.UserText("hello"), -1)
-	if err := store.AddMessage(ctx, parent.ID, u1); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, parent.ID, u1))
 	a1 := session.NewMessage(parent.ID, core.AssistantText("world"), -1)
-	if err := store.AddMessage(ctx, parent.ID, a1); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, parent.ID, a1))
 	parentState, _ := json.Marshal(map[string]any{
 		"session_id":        "claude-native-1",
 		"owner":             parent.ID,
 		"messages_sent":     2,
 		"transcript_digest": "digest-turn-1",
 	})
-	if err := store.SaveProviderState(ctx, parent.ID, "claude-bin", parentState); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.SaveProviderState(ctx, parent.ID, "claude-bin", parentState))
 	child, err := store.CreateBranch(ctx, parent.ID, session.CreateBranchOptions{AnchorMessageID: a1.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return store, parent, child
 }
 
@@ -108,9 +92,7 @@ func TestRestoreProviderStateValidatesParentFreshnessForTipFork(t *testing.T) {
 		"messages_sent":     4,
 		"transcript_digest": "digest-turn-2",
 	})
-	if err := store.SaveProviderState(ctx, parent.ID, "claude-bin", advancedParent); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.SaveProviderState(ctx, parent.ID, "claude-bin", advancedParent))
 	staleImporter := &recordingStateImporter{MockProvider: mockprovider.NewMockProvider("claude-bin")}
 	staleRT := &serveRuntime{store: store, provider: staleImporter, providerKey: "claude-bin"}
 	staleRT.restoreProviderState(ctx, child.Session.ID)
@@ -152,9 +134,7 @@ func TestRestoreProviderStateBlocksForkWhenParentIsMidTurnWithUnchangedStateRow(
 		// IsBranchParentAtForkTip is forwarded through the decorator.
 		loggedStore := session.NewLoggingStore(store, nil)
 		// Simulate parent starting turn 2: user message persisted, provider state row NOT updated yet.
-		if err := store.AddMessage(ctx, parent.ID, session.NewMessage(parent.ID, core.UserText("parent turn 2 started"), -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, parent.ID, session.NewMessage(parent.ID, core.UserText("parent turn 2 started"), -1)))
 		importer := &recordingStateImporter{MockProvider: mockprovider.NewMockProvider("claude-bin")}
 		rt := &serveRuntime{store: loggedStore, provider: importer, providerKey: "claude-bin"}
 		rt.restoreProviderState(ctx, child.Session.ID)

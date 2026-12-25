@@ -15,6 +15,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/sidequestion"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestNoAuthSideQuestionBrowserBoundary(t *testing.T) {
@@ -45,14 +47,10 @@ func TestNoAuthSideQuestionBrowserBoundary(t *testing.T) {
 				return rt, nil
 			})
 			defer manager.Close()
-			if _, err := manager.GetOrCreate(context.Background(), "main"); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(manager.GetOrCreate(context.Background(), "main")))
 			s, store := newServeProjectTestServer(t)
 			meta := &session.Session{ID: "main", Provider: "mock", ProviderKey: "mock", Model: "m"}
-			if err := store.Create(context.Background(), meta); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(context.Background(), meta))
 			s.sessionMgr = manager
 			s.cfg = serveServerConfig{host: "127.0.0.1", basePath: "/ui", corsOrigins: tc.cors}
 			h := appserver.GuardHost(s.httpHandler(), s.cfg.host, s.cfg.publicURL)
@@ -66,8 +64,7 @@ func TestNoAuthSideQuestionBrowserBoundary(t *testing.T) {
 			if tc.site != "" {
 				r.Header.Set("Sec-Fetch-Site", tc.site)
 			}
-			w := httptest.NewRecorder()
-			h.ServeHTTP(w, r)
+			w := webtest.Serve(h.ServeHTTP, r)
 			if w.Code != tc.want {
 				t.Errorf("status = %d, want %d; body = %s", w.Code, tc.want, w.Body.String())
 			}
@@ -100,9 +97,7 @@ func TestNoAuthProjectBrowserBoundary(t *testing.T) {
 			s.cfg = serveServerConfig{hubURL: tc.hubURL, requireAuth: tc.bearer, token: "synthetic-test-token"}
 			dir := t.TempDir()
 			body, err := json.Marshal(projectCreateRequest{Path: dir, Name: "synthetic project"})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			r := httptest.NewRequest(http.MethodPost, "http://localhost:8080/v1/projects", strings.NewReader(string(body)))
 			r.Header.Set("Content-Type", "text/plain")
 			r.Header.Set("Origin", tc.origin)
@@ -110,19 +105,14 @@ func TestNoAuthProjectBrowserBoundary(t *testing.T) {
 			if tc.bearer {
 				r.Header.Set("Authorization", "Bearer synthetic-test-token")
 			}
-			w := httptest.NewRecorder()
-			s.httpHandler().ServeHTTP(w, r)
+			w := webtest.Serve(s.httpHandler().ServeHTTP, r)
 			if w.Code != tc.want {
 				t.Errorf("status = %d, want %d; body = %s", w.Code, tc.want, w.Body.String())
 			}
 			resolved, err := resolveProjectPath(dir)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			project, err := store.GetProjectByCanonicalDir(context.Background(), resolved.CanonicalDir)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if got, want := project != nil, tc.want == http.StatusCreated; got != want {
 				t.Errorf("project persisted = %v, want %v", got, want)
 			}
@@ -132,9 +122,7 @@ func TestNoAuthProjectBrowserBoundary(t *testing.T) {
 
 func TestNoAuthJobsOnlyBrowserBoundary(t *testing.T) {
 	manager, err := newJobsV2Manager(":memory:", 0, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer manager.Close()
 	s := &serveServer{jobsV2: manager, cfg: serveServerConfig{basePath: "/ui"}}
 	for _, crossSite := range []bool{true, false} {
@@ -143,8 +131,7 @@ func TestNoAuthJobsOnlyBrowserBoundary(t *testing.T) {
 			r.Header.Set("Origin", "https://untrusted.example")
 			r.Header.Set("Sec-Fetch-Site", "cross-site")
 		}
-		w := httptest.NewRecorder()
-		s.httpHandler().ServeHTTP(w, r)
+		w := webtest.Serve(s.httpHandler().ServeHTTP, r)
 		want := http.StatusBadRequest // A local client reaches the missing-job lookup.
 		if crossSite {
 			want = http.StatusForbidden

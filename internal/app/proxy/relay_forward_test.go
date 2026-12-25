@@ -10,6 +10,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func relayClient(t *testing.T, s *Service, name, value string) issuedBrowserCaller {
@@ -35,8 +38,7 @@ func relayRequest(s *Service, token, method, path string, body io.Reader, edit f
 	if edit != nil {
 		edit(req)
 	}
-	w := httptest.NewRecorder()
-	s.ServeHTTP(w, req)
+	w := webtest.Serve(s.ServeHTTP, req)
 	return w
 }
 
@@ -215,8 +217,7 @@ func TestRelayBrowserHeadersAndRedirectStatuses(t *testing.T) {
 		}
 		r := httptest.NewRequest("GET", "/legacy/posts.json", nil)
 		r.Header.Set("Authorization", "Bearer "+token)
-		legacy := httptest.NewRecorder()
-		s.ServeHTTP(legacy, r)
+		legacy := webtest.Serve(s.ServeHTTP, r)
 		if legacy.Code != tc.want || legacy.Header().Get("Content-Security-Policy") == "sandbox" || legacy.Header().Get("Cache-Control") == "no-store" {
 			t.Errorf("legacy upstream %d: %d %+v", tc.status, legacy.Code, legacy.Header())
 		}
@@ -236,9 +237,7 @@ func TestRelayHistoricalPathFiltersAndExport(t *testing.T) {
 	w := relayRequest(s, a.Token, "GET", path, strings.NewReader("not-exported-body"), func(req *http.Request) {
 		req.Header.Set("Api-Username", "not-exported-spoofed-header")
 	})
-	if w.Code != 204 {
-		t.Fatalf("request failed: %d %s", w.Code, w.Body)
-	}
+	webtest.Status(t, w, 204, "request failed")
 	long := relayRequest(s, a.Token, "GET", "/t/"+strings.Repeat("x", 2050), nil, nil)
 	records, _, err := s.store.records(url.Values{"id": {long.Header().Get("X-Term-LLM-Proxy-Request-ID")}}, 1)
 	if err != nil || len(records) != 1 || len(records[0].Path) != 2048 {
@@ -267,9 +266,7 @@ func TestLegacyRelayHistoryKeepsRuleWithoutInventingPath(t *testing.T) {
 	s := testService(t)
 	for _, pattern := range []string{"=/posts.json", "(denied)"} {
 		rec := Record{ID: pattern, Method: "GET", Path: pattern, LegacyRelayPath: true}
-		if err := s.store.start(t.Context(), &rec); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, s.store.start(t.Context(), &rec))
 		rows, _, err := s.store.records(url.Values{"id": {rec.ID}}, 1)
 		want := pattern
 		if pattern != "(denied)" {

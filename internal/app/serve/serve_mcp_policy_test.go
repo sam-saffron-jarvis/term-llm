@@ -20,17 +20,16 @@ import (
 	"github.com/term-llm/term-llm/internal/mcp"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func writeServePolicy(t *testing.T, body string) {
 	t.Helper()
 	dir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(body), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0700))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(body), 0600))
 }
 
 func TestMCPPolicySessionSurfaces(t *testing.T) {
@@ -39,22 +38,17 @@ func TestMCPPolicySessionSurfaces(t *testing.T) {
 		t.Run(identity, func(t *testing.T) {
 			writeServeMCPConfig(t, map[string]mcp.ServerConfig{"restricted": server})
 			writeServePolicy(t, "mcp: {servers: {restricted: {agents: [migration-data]}}}")
-			store := newServeMCPTestStore(t)
+			store := sessiontest.Open(t, ":memory:")
 			srv, created := newServeMCPHandlerTestServer(t, store)
 			rt, err := srv.sessionMgr.GetOrCreate(context.Background(), "policy-session")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			rt.mcpIdentity = identity
 			body := bytes.NewBufferString(`{"enabled":["restricted"]}`)
 			request := httptest.NewRequest(http.MethodPatch, "/v1/sessions/policy-session/mcp", body)
 			request.Header.Set("Content-Type", "application/json")
-			rr := httptest.NewRecorder()
-			srv.handleSessionByID(rr, request)
+			rr := webtest.Serve(srv.handleSessionByID, request)
 			if identity == "migration-data" {
-				if rr.Code != http.StatusOK {
-					t.Fatalf("allowed PATCH=%d: %s", rr.Code, rr.Body.String())
-				}
+				webtest.Status(t, rr, http.StatusOK, "allowed PATCH")
 				response := decodeServeMCPResponse(t, rr)
 				if len(response.Servers) != 1 || len(response.Enabled) != 1 {
 					t.Fatalf("allowed list=%+v", response)
@@ -78,35 +72,25 @@ func TestMCPPolicySessionSurfaces(t *testing.T) {
 func TestMCPPolicyPersistedSelectionCleanup(t *testing.T) {
 	writeServeMCPConfig(t, map[string]mcp.ServerConfig{"restricted": {}, "orphan": {}})
 	writeServePolicy(t, "mcp: {servers: {restricted: {agents: [migration-data]}, orphan: {agents: []}}}")
-	store := newServeMCPTestStore(t)
+	store := sessiontest.Open(t, ":memory:")
 	sess := &session.Session{ID: "persisted-policy", Agent: "migration-data", MCP: "restricted,orphan", CreatedAt: time.Now(), UpdatedAt: time.Now()}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess))
 	srv, _ := newServeMCPHandlerTestServer(t, store)
 	// An arbitrary stored agent name cannot itself confer an identity.
 	state, err := srv.configuredMCPState(context.Background(), sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(state.Servers) != 0 || len(state.Enabled) != 0 {
 		t.Fatalf("fallback leaked restricted servers: %+v", state)
 	}
 	saved, err := store.Get(context.Background(), sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if saved.MCP != "restricted,orphan" {
 		t.Fatalf("read-only fallback changed selection: %q", saved.MCP)
 	}
 	saved.MCP = "restricted,orphan"
-	if err := store.Update(context.Background(), saved); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(context.Background(), saved))
 	rt := &serveRuntime{}
-	if err := srv.applyPersistedMCPSelectionLocked(context.Background(), sess.ID, rt); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.applyPersistedMCPSelectionLocked(context.Background(), sess.ID, rt))
 	if rt.mcpSetting != "" {
 		t.Fatalf("restore resurrected restricted selection: %q", rt.mcpSetting)
 	}
@@ -122,13 +106,9 @@ func TestMCPPolicyRunnerOwnIdentity(t *testing.T) {
 	root := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm", "agents")
 	for _, name := range []string{"migration-data", "other"} {
 		dir := filepath.Join(root, name)
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(dir, 0700))
 		// Both definitions self-assert the allowed name; only the lookup counts.
-		if err := os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: migration-data\nagents_md: false\nskills: none\nmcp:\n  - name: restricted\n"), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: migration-data\nagents_md: false\nskills: none\nmcp:\n  - name: restricted\n"), 0600))
 	}
 	cfg := &config.Config{DefaultProvider: "mock", Providers: map[string]config.ProviderConfig{"mock": {Model: "mock-model"}}}
 	for _, platform := range []string{runpkg.PlatformConsole, runpkg.PlatformJob} {
@@ -146,9 +126,7 @@ func TestMCPPolicyRunnerOwnIdentity(t *testing.T) {
 						}
 						continue
 					}
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					if env.runtime.mcpIdentity != "migration-data" {
 						t.Fatalf("identity=%q", env.runtime.mcpIdentity)
 					}
@@ -168,29 +146,23 @@ func TestMCPPolicyDeleteReaddKeepsPolicy(t *testing.T) {
 	writeServePolicy(t, "mcp: {servers: {restricted: {agents: []}}}")
 	policyPath := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm", "config.yaml")
 	before, err := os.ReadFile(policyPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, remove := range []bool{true, false} {
-		if err := mcp.UpdateConfig(func(cfg *mcp.Config) error {
+		must.NoErr(t, mcp.UpdateConfig(func(cfg *mcp.Config) error {
 			if remove {
 				delete(cfg.Servers, "restricted")
 			} else {
 				cfg.Servers["restricted"] = mcp.ServerConfig{Command: "replacement"}
 			}
 			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 	}
 	after, _ := os.ReadFile(policyPath)
 	if !bytes.Equal(before, after) {
 		t.Fatal("mcp.json update modified policy")
 	}
 	manager := mcp.NewManager()
-	if err := manager.LoadConfig(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.LoadConfig())
 	var denied *mcp.PermissionError
 	if err := manager.Enable(context.Background(), "restricted"); !errors.As(err, &denied) {
 		t.Fatalf("re-add lifted restriction: %v", err)
@@ -199,9 +171,7 @@ func TestMCPPolicyDeleteReaddKeepsPolicy(t *testing.T) {
 	path, _ := mcp.DefaultConfigPath()
 	data, _ := os.ReadFile(path)
 	var connections map[string]any
-	if err := json.Unmarshal(data, &connections); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(data, &connections))
 	if strings.Contains(string(data), "agents") {
 		t.Fatal("policy leaked into mcp.json")
 	}
@@ -210,22 +180,16 @@ func TestMCPPolicyDeleteReaddKeepsPolicy(t *testing.T) {
 func TestMCPPolicyReloadUnregistersTools(t *testing.T) {
 	writeServeMCPConfig(t, map[string]mcp.ServerConfig{"restricted": newServeMCPHTTPTestServer(t)})
 	writeServePolicy(t, "{}")
-	store := newServeMCPTestStore(t)
+	store := sessiontest.Open(t, ":memory:")
 	srv, _ := newServeMCPHandlerTestServer(t, store)
 	rt, err := srv.sessionMgr.GetOrCreate(context.Background(), "revoked-tools")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := rt.applyMCPSelectionLocked(context.Background(), []string{"restricted"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, rt.applyMCPSelectionLocked(context.Background(), []string{"restricted"}))
 	if _, exists := rt.engine.Tools().Get("restricted__greet"); !exists {
 		t.Fatal("missing initial wrapper")
 	}
 	writeServePolicy(t, "mcp: {servers: {restricted: {agents: []}}}")
-	if err := rt.refreshMCPManagerLocked(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rt.refreshMCPManagerLocked())
 	if _, exists := rt.engine.Tools().Get("restricted__greet"); exists {
 		t.Fatal("revocation left executable wrapper registered")
 	}
@@ -241,10 +205,8 @@ func TestMCPPolicyRuntimeAdmissionReturns403(t *testing.T) {
 	})
 	defer manager.Close()
 	srv := &serveServer{sessionMgr: manager}
-	request := httptest.NewRequest(http.MethodPatch, "/v1/sessions/denied-admission/mcp", strings.NewReader(`{"enabled":["restricted"]}`))
-	request.Header.Set("Content-Type", "application/json")
-	response := httptest.NewRecorder()
-	srv.handleSessionByID(response, request)
+	request := webtest.JSON(http.MethodPatch, "/v1/sessions/denied-admission/mcp", `{"enabled":["restricted"]}`)
+	response := webtest.Serve(srv.handleSessionByID, request)
 	if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), `"permission_error"`) {
 		t.Fatalf("admission response=%d: %s", response.Code, response.Body.String())
 	}
@@ -253,18 +215,14 @@ func TestMCPPolicyRuntimeAdmissionReturns403(t *testing.T) {
 func TestMCPPolicyCleanPersistedSelectionNormalizesAndDropsUnknown(t *testing.T) {
 	writeServeMCPConfig(t, map[string]mcp.ServerConfig{"a": {}, "z": {}, "denied": {}})
 	writeServePolicy(t, "mcp: {servers: {denied: {agents: []}}}")
-	store := newServeMCPTestStore(t)
+	store := sessiontest.Open(t, ":memory:")
 	sess := &session.Session{ID: "normalize-policy", MCP: " z, a,z,removed,denied,a ", CreatedAt: time.Now(), UpdatedAt: time.Now()}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess))
 	srv, _ := newServeMCPHandlerTestServer(t, store)
 	rt := &serveRuntime{}
 	for i := 0; i < 2; i++ {
 		names, err := srv.cleanPersistedMCPSelection(context.Background(), sess, rt)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if len(names) != 2 || names[0] != "a" || names[1] != "z" {
 			t.Fatalf("non-normalized return: %v", names)
 		}

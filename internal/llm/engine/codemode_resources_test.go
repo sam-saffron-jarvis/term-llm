@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/codemode"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCodeModeMergedStateLimitIsAtomicAndMetadataBounded(t *testing.T) {
@@ -45,9 +46,7 @@ func TestCodeModeTerminalRetentionIsBounded(t *testing.T) {
 	var ids []string
 	for range codemode.MaxTerminalCells + 2 {
 		r, err := e.ExecCodeMode(ctx, `text('bounded')`, time.Second, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		r = awaitCodeModeTerminal(t, e, ctx, r)
 		ids = append(ids, r.CellID)
 		waitCodeModeSlotIdle(t, e)
@@ -126,9 +125,7 @@ func TestLegacyCodeModeCannotBypassAsyncAdmissionAndToolBudgets(t *testing.T) {
 	t.Cleanup(e.CloseCodeMode)
 	ctx := asyncCodeContext("mixed", "spawn")
 	legacy, err := e.admitCodeCell(ctx, "legacy", corestream.Sender{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	busy, _ := e.ExecCodeMode(ctx, `return 'bypass'`, time.Millisecond, 0)
 	if busy.Status != "busy" {
 		t.Fatalf("async bypassed legacy lane: %+v", busy)
@@ -190,9 +187,7 @@ func TestCodeModeNinthCompletionKeepsUnreadOutput(t *testing.T) {
 	t.Cleanup(e.CloseCodeMode)
 	ctx := asyncCodeContext("unread-retention", "spawn")
 	first, err := e.ExecCodeMode(ctx, `text('x'.repeat(1000))`, time.Second, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for first.Status != "completed" {
 		first, err = e.WaitCodeMode(ctx, first.CellID, time.Second, 1)
 		if err != nil || first.IsError {
@@ -206,9 +201,7 @@ func TestCodeModeNinthCompletionKeepsUnreadOutput(t *testing.T) {
 	var drainedID string
 	for i := 0; i < codemode.MaxTerminalCells; i++ {
 		r, err := e.ExecCodeMode(ctx, `text('drained')`, time.Second, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		r = awaitCodeModeTerminal(t, e, ctx, r)
 		if i == 0 {
 			drainedID = r.CellID

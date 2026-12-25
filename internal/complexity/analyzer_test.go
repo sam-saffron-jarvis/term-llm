@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAnalyzeCountingRulesAndInitializers(t *testing.T) {
@@ -105,9 +107,7 @@ func analyzeSource(t *testing.T, source string) map[string]Function {
 	writeTestFile(t, root, "go.mod", "module example.com/root\n\ngo 1.25\n")
 	writeTestFile(t, root, "p/source.go", source)
 	report, err := Analyze(root, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got := map[string]Function{}
 	for _, fn := range report.Functions {
 		got[fn.Name] = fn
@@ -130,9 +130,7 @@ func TestAnalyzeScopeGeneratedTestsNestedAndStableOrder(t *testing.T) {
 	writeTestFile(t, root, "nested/n.go", "package nested\nfunc N() {}\n")
 
 	prod, err := Analyze(root, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(prod.Functions) != 3 {
 		t.Fatalf("production functions = %#v", prod.Functions)
 	}
@@ -143,9 +141,7 @@ func TestAnalyzeScopeGeneratedTestsNestedAndStableOrder(t *testing.T) {
 		t.Fatalf("unstable/wrong traversal: %#v", prod.Functions)
 	}
 	all, err := Analyze(root, Options{IncludeTests: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(all.Functions) != 4 || !all.Functions[0].Test {
 		t.Fatalf("test split = %#v", all.Functions)
 	}
@@ -164,10 +160,6 @@ func TestAnalyzeMalformedSourceFails(t *testing.T) {
 func writeTestFile(t *testing.T, root, name, content string) {
 	t.Helper()
 	path := filepath.Join(root, name)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	must.NoErr(t, os.WriteFile(path, []byte(content), 0o644))
 }

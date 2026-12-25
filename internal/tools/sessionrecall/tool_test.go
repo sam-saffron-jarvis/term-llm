@@ -3,32 +3,25 @@ package sessionrecall
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/session/recall"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestSessionRecallAdmissionAndRecheck(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	ctx := core.ContextWithSessionID(t.Context(), "live")
 	chat := func(id, agent, txt string) *session.Session {
 		s := &session.Session{ID: id, Origin: session.OriginWeb, Mode: session.ModeChat, Agent: agent, CompactionSeq: -1}
-		if err := store.Create(ctx, s); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(ctx, s))
 		for _, text := range []string{txt, "Make it five instead."} {
 			m := session.NewMessage(id, core.Message{Role: core.RoleUser, Parts: []core.Part{{Type: core.PartText, Text: text}}}, -1)
-			if err := store.AddMessage(ctx, id, m); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.AddMessage(ctx, id, m))
 		}
 		return s
 	}
@@ -97,9 +90,7 @@ func TestSessionRecallAdmissionAndRecheck(t *testing.T) {
 		t.Fatalf("correction missing: %s", text)
 	}
 	summary := session.NewMessage(live.ID, core.Message{Role: core.RoleUser, Parts: []core.Part{{Type: core.PartText, Text: "[Context Compaction]\nInternal context only"}}}, -1)
-	if err := store.CompactMessages(ctx, live.ID, []session.Message{*summary}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CompactMessages(ctx, live.ID, []session.Message{*summary}))
 	check(normal, search, `"query"`, `"scope"`)
 	check(normal, read, `"tools"`, `"session_id"`)
 	check(personal, search, `"current"`, "")
@@ -113,15 +104,11 @@ func TestSessionRecallAdmissionAndRecheck(t *testing.T) {
 		}
 	}
 	other.Archived = true
-	if err := store.Update(ctx, other); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(ctx, other))
 	if text := call(personal, read, at); !strings.Contains(text, "unavailable") {
 		t.Fatalf("archived: %s", text)
 	}
-	if err := store.ClearCompactionBoundary(ctx, "live"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.ClearCompactionBoundary(ctx, "live"))
 	if _, ok := read.RecallSpec(normal, "live"); ok {
 		t.Fatal("cleared boundary retained access")
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/modelpolicy"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCodeModeJobsAuthorityFreezesConfiguredClientAndModelPolicy(t *testing.T) {
@@ -51,9 +52,7 @@ func TestCodeModeJobsAuthorityFreezesConfiguredClientAndModelPolicy(t *testing.T
 	cfg := DefaultToolConfig()
 	cfg.Enabled = []string{QueueAgentToolName, WaitForJobsToolName}
 	manager, err := NewToolManager(&cfg, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	registry := manager.Registry
 	client := newJobsBackedAgentClient(server.URL, "")
 	queue := NewQueueAgentToolWithClient(client, manager.ApprovalMgr, &cfg)
@@ -104,9 +103,7 @@ func TestCodeModeJobsAuthorityFreezesConfiguredClientAndModelPolicy(t *testing.T
 		t.Fatalf("nested queue = %s", out.Content)
 	}
 	var result QueueAgentResult
-	if err := json.Unmarshal([]byte(out.Content), &result); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(out.Content), &result))
 	if result.JobID != "job-bound" || result.RunID != "run-bound" {
 		t.Fatalf("nested queue result = %+v", result)
 	}

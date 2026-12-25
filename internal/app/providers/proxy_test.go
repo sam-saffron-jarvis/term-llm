@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestProxyDiagnosticsNeverProbeLocalLoginOrPrintScopedToken(t *testing.T) {
@@ -35,9 +36,7 @@ func TestProxyDiagnosticsNeverProbeLocalLoginOrPrintScopedToken(t *testing.T) {
 		t.Fatal("credential in provider metadata", err)
 	}
 	var out bytes.Buffer
-	if err := showProviderDetails(Options{Stdout: &out}, "openai", list); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, showProviderDetails(Options{Stdout: &out}, "openai", list))
 	if !strings.Contains(out.String(), "grants/connectivity not checked") || strings.Contains(out.String(), token) {
 		t.Fatal("misleading/secret-bearing detail", out.String())
 	}

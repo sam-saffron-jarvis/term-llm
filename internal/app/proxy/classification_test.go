@@ -20,6 +20,8 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/providerhttp"
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 var classifierIDs = []string{"typesafe", "openai-decisions", "cloudflare-clef"}
@@ -150,13 +152,9 @@ func TestClassificationDiscoveryNegotiatesWithoutChangingGrants(t *testing.T) {
 	configure(t, s, cfg, nil)
 
 	client, token, err := s.store.createCaller("mixed client", []string{"openai", "exa", "typesafe", "jev-work"}, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Simulate a disabled route that was granted while enabled.
-	if err := s.store.changeProviderGrants(t.Context(), client.ID, map[string]string{"cloudflare-clef": s.snap.routes[4].authority}, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.changeProviderGrants(t.Context(), client.ID, map[string]string{"cloudflare-clef": s.snap.routes[4].authority}, nil))
 	query := func(token string, capabilities []string, wantStatus int, wantIDs []string, wantClassifyDefault bool) {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodGet, "/_proxy/client/v2/providers", nil)
@@ -164,8 +162,7 @@ func TestClassificationDiscoveryNegotiatesWithoutChangingGrants(t *testing.T) {
 		for _, capability := range capabilities {
 			r.Header.Add("X-Term-LLM-Proxy-Capabilities", capability)
 		}
-		w := httptest.NewRecorder()
-		s.ServeHTTP(w, r)
+		w := webtest.Serve(s.ServeHTTP, r)
 		if w.Code != wantStatus || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Vary") != "X-Term-LLM-Proxy-Capabilities" {
 			t.Fatalf("unexpected discovery response: %d %v %s", w.Code, w.Header(), w.Body.String())
 		}
@@ -202,9 +199,7 @@ func TestClassificationDiscoveryNegotiatesWithoutChangingGrants(t *testing.T) {
 	configure(t, s, cfg, nil)
 	query(token, []string{"classification, classification-default"}, 200, optedIn, false)
 	query("wrong-token", []string{"classification"}, 401, nil, false)
-	if err := s.store.changeProviderGrants(t.Context(), client.ID, map[string]string{"typesafe": ""}, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.changeProviderGrants(t.Context(), client.ID, map[string]string{"typesafe": ""}, nil))
 	query(token, []string{"classification, classification-default"}, 200, legacy, false)
 
 	// An unprofiled custom inference provider keeps its old family and is not
@@ -242,18 +237,14 @@ func TestClassificationBackendsThroughProxy(t *testing.T) {
 			}))
 			defer up.Close()
 			var cfg Config
-			if err := addProvider(&cfg, providerCreateInput{Name: tc.name, Preset: tc.id, Secret: "key", Routes: []providerRouteInput{{Name: tc.name, Upstream: up.URL + tc.base, AllowHTTP: true}}}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, addProvider(&cfg, providerCreateInput{Name: tc.name, Preset: tc.id, Secret: "key", Routes: []providerRouteInput{{Name: tc.name, Upstream: up.URL + tc.base, AllowHTTP: true}}}))
 			cfg.Defaults = map[string]string{"classify": tc.name}
 			configure(t, s, cfg, map[string]material{"key": {Value: "vendor-" + tc.id}})
 			server := httptest.NewServer(s)
 			defer server.Close()
 			r := cfg.Routes[0]
 			client, token, err := s.store.createCaller("classifier", []string{r.Name}, s.snap)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			backend := loadManagedClassifier(t, tc.id, server.URL, token, up.URL+"/wrong-direct-root")
 			models, err := backend.ListModels(t.Context())
 			if err != nil || len(models.Models) == 0 || models.Models[0].Name != tc.models[0] {
@@ -282,9 +273,7 @@ func TestClassificationBackendsThroughProxy(t *testing.T) {
 					}
 				}
 			}
-			if err := s.store.changeProviderGrants(t.Context(), client.ID, map[string]string{r.Name: ""}, nil); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.store.changeProviderGrants(t.Context(), client.ID, map[string]string{r.Name: ""}, nil))
 			_, err = backend.Classify(t.Context(), req)
 			var status *providerhttp.StatusError
 			if !errors.As(err, &status) || status.StatusCode != http.StatusUnauthorized {
@@ -302,9 +291,7 @@ func loadManagedClassifier(t *testing.T, id, proxyURL, token, directURL string) 
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", home)
 	dir := filepath.Join(home, "term-llm")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0700))
 	p, _ := proxyprofile.ByID(id)
 	// The local endpoint points at our own fixture so even a regression cannot
 	// contact a real vendor. Successful calls must use the discovered route.
@@ -317,21 +304,13 @@ classify:
       base_url: %s
       api_key: unused-direct-key
 `, proxyURL, token, p.ClassifyProvider, directURL)
-	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(body), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(body), 0600))
 	cfg, err := config.LoadWithoutCredentials()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	provider, err := cfg.Classify.ResolveProvider("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	backend, err := backends.Open(provider, backends.Overrides{}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return backend
 }
 

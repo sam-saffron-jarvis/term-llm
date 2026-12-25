@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func openRouterTestOptions() OpenRouterOptions {
@@ -58,9 +60,7 @@ func TestOpenRouterAnalytics(t *testing.T) {
 	o := openRouterTestOptions()
 	o.APIKey = func() (string, error) { return "", errors.New("secret-error") }
 	report, err := fetchOpenRouterUsage(context.Background(), o, s.Client(), s.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if report.Status != "complete" || report.Totals.Requests != 6 || report.Totals.InputTokens != 300 || report.Totals.OutputTokens != 60 || report.Totals.CostUSD != 5 {
 		t.Fatalf("bad report: %+v", report)
 	}
@@ -96,9 +96,7 @@ func TestOpenRouterFallback(t *testing.T) {
 			o := openRouterTestOptions()
 			o.APIKey = func() (string, error) { return "regular-secret", nil }
 			report, err := fetchOpenRouterUsage(context.Background(), o, s.Client(), s.URL)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if report.Status != "summary_only" || report.Totals != nil || report.KeyUsage.Scope != "key" || report.KeyUsage.BYOKUsage != nil {
 				t.Fatalf("bad fallback: %+v", report)
 			}
@@ -262,14 +260,10 @@ func TestOpenRouterOverflowAndDeterminism(t *testing.T) {
 	}))
 	defer s.Close()
 	first, err := fetchOpenRouterUsage(context.Background(), openRouterTestOptions(), s.Client(), s.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rows[0], rows[2] = rows[2], rows[0]
 	second, err := fetchOpenRouterUsage(context.Background(), openRouterTestOptions(), s.Client(), s.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !reflect.DeepEqual(first, second) {
 		t.Fatal("row ordering changed aggregate")
 	}
@@ -365,9 +359,7 @@ func TestOpenRouterWeightedCacheHitPercent(t *testing.T) {
 	}))
 	defer s.Close()
 	r, err := fetchOpenRouterUsage(context.Background(), openRouterTestOptions(), s.Client(), s.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if r.Totals.CacheHitPercent == nil || *r.Totals.CacheHitPercent != 90 {
 		t.Fatalf("weighted cache: %+v", r.Totals)
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/app/proxy/providercheck"
 	"github.com/term-llm/term-llm/internal/app/proxy/providerhealth"
 	"github.com/term-llm/term-llm/internal/app/proxy/providerplan"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestProviderDraftBeforeCreateAndEdit(t *testing.T) {
@@ -41,9 +42,7 @@ func TestProviderDraftBeforeCreateAndEdit(t *testing.T) {
 		if strings.Contains(w.Body.String(), "draft-credential") || strings.Contains(w.Body.String(), "private error") {
 			t.Fatal("draft response leaked upstream content")
 		}
-		if w.Code != want {
-			t.Fatalf("HTTP %d: %s", w.Code, w.Body)
-		}
+		webtest.Status(t, w, want)
 		if want == 200 {
 			return proxyResponse[providercheck.Result](t, w, want)
 		}

@@ -16,6 +16,8 @@ import (
 	"github.com/term-llm/term-llm/internal/app/serve/liveclient"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/live"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 // recordingLiveProvider captures the SessionOptions a start produced, so a test
@@ -69,13 +71,8 @@ func (h *clientDelegationHarness) start(t *testing.T, body map[string]any) (int,
 		body["sdp"] = browserOffer
 	}
 	payload, err := json.Marshal(body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := httptest.NewRequest(http.MethodPost, "/v1/live/sessions", strings.NewReader(string(payload)))
-	request.Header.Set("Content-Type", "application/json")
-	recorder := httptest.NewRecorder()
-	h.srv.handleLiveSessions(recorder, request)
+	must.NoErr(t, err)
+	recorder := webtest.Serve(h.srv.handleLiveSessions, webtest.JSON(http.MethodPost, "/v1/live/sessions", string(payload)))
 	var decoded map[string]any
 	if recorder.Body.Len() > 0 {
 		_ = json.Unmarshal(recorder.Body.Bytes(), &decoded)
@@ -114,10 +111,7 @@ func (h *clientDelegationHarness) postResult(t *testing.T, liveID, delegationID,
 func postLiveDelegationResult(t *testing.T, srv *serveServer, liveID, delegationID, body string) (int, map[string]any) {
 	t.Helper()
 	path := "/v1/live/sessions/" + liveID + "/delegations/" + delegationID + "/result"
-	request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
-	request.Header.Set("Content-Type", "application/json")
-	recorder := httptest.NewRecorder()
-	srv.handleLiveSessionByID(recorder, request)
+	recorder := webtest.Serve(srv.handleLiveSessionByID, webtest.JSON(http.MethodPost, path, body))
 	var decoded map[string]any
 	if recorder.Body.Len() > 0 {
 		_ = json.Unmarshal(recorder.Body.Bytes(), &decoded)
@@ -336,23 +330,17 @@ func TestLiveClientDelegationRequestReplaysAfterACursor(t *testing.T) {
 	after := strconv.Itoa(requested[0].Sequence - 1)
 	url := stream.URL + "/v1/live/sessions/" + liveID + "/events?after=" + after
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	request.Header.Set("Accept", "text/event-stream")
 	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer response.Body.Close()
 
 	reader := bufio.NewReader(response.Body)
 	seen := false
 	for !seen {
 		line, err := reader.ReadString('\n')
-		if err != nil {
-			t.Fatalf("read event stream: %v", err)
-		}
+		must.NoErr(t, err, "read event stream")
 		line = strings.TrimRight(line, "\r\n")
 		if strings.HasPrefix(line, "data: ") && strings.Contains(line, `"delegation_id":"item_replay"`) &&
 			strings.Contains(line, `"input":"skip this track"`) {
@@ -385,9 +373,7 @@ func TestLiveClientDelegationResendsWhilePending(t *testing.T) {
 	if outcome := record.completeClientDelegation("item_resend", "", liveclient.DelegationResult{Output: "done"}); outcome != liveDelegationResultAccepted {
 		t.Fatalf("result outcome = %v", outcome)
 	}
-	if err := <-done; err != nil {
-		t.Fatalf("Run = %v", err)
-	}
+	must.NoErr(t, <-done, "Run")
 	// A retired delegation stops being republished; otherwise a finished request
 	// would keep arriving on the device forever.
 	before := len(requestedDelegations(record))
@@ -461,17 +447,13 @@ func TestLiveClientDelegationStaysBoundToTheSessionItStartedIn(t *testing.T) {
 		t.Fatalf("requested session = %v", requested[0].Data["session_id"])
 	}
 
-	if _, err := srv.rebindLiveSession(record, liveSwitchTarget{SessionID: "switch-target", Number: 7, Title: "Target"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(srv.rebindLiveSession(record, liveSwitchTarget{SessionID: "switch-target", Number: 7, Title: "Target"})))
 	// The in-flight request keeps the session it was published with, so a client
 	// that answers it with that id is accepted rather than refused as inconsistent.
 	if outcome := record.completeClientDelegation("item_bound", "switch-source", liveclient.DelegationResult{Output: "ok"}); outcome != liveDelegationResultAccepted {
 		t.Fatalf("in-flight result outcome = %v", outcome)
 	}
-	if err := <-done; err != nil {
-		t.Fatalf("Run = %v", err)
-	}
+	must.NoErr(t, <-done, "Run")
 
 	next := runClientDelegation(t, delegator, live.DelegationRequest{ID: "item_after", Input: "play blues"})
 	requested = waitForRequestedDelegations(t, record, 2)
@@ -481,9 +463,7 @@ func TestLiveClientDelegationStaysBoundToTheSessionItStartedIn(t *testing.T) {
 	if outcome := record.completeClientDelegation("item_after", "", liveclient.DelegationResult{Output: "ok"}); outcome != liveDelegationResultAccepted {
 		t.Fatalf("second result outcome = %v", outcome)
 	}
-	if err := <-next; err != nil {
-		t.Fatalf("second Run = %v", err)
-	}
+	must.NoErr(t, <-next, "second Run")
 }
 
 func TestLiveDelegationResultIsIdempotentAndFirstWriterWins(t *testing.T) {
@@ -552,16 +532,12 @@ func TestLiveDelegationResultRejectsNonPostAndUnknownSubpaths(t *testing.T) {
 	liveID, _ := harness.startClient(t, "method-session", "")
 
 	request := httptest.NewRequest(http.MethodGet, "/v1/live/sessions/"+liveID+"/delegations/item_1/result", nil)
-	recorder := httptest.NewRecorder()
-	harness.srv.handleLiveSessionByID(recorder, request)
-	if recorder.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("GET status = %d, want 405", recorder.Code)
-	}
+	recorder := webtest.Serve(harness.srv.handleLiveSessionByID, request)
+	webtest.Status(t, recorder, http.StatusMethodNotAllowed, "GET")
 
 	for _, path := range []string{"/delegations/item_1", "/delegations/", "/delegations/item_1/results"} {
 		request = httptest.NewRequest(http.MethodPost, "/v1/live/sessions/"+liveID+path, strings.NewReader(`{"output":"ok"}`))
-		recorder = httptest.NewRecorder()
-		harness.srv.handleLiveSessionByID(recorder, request)
+		recorder = webtest.Serve(harness.srv.handleLiveSessionByID, request)
 		if recorder.Code != http.StatusNotFound {
 			t.Fatalf("%s status = %d, want 404", path, recorder.Code)
 		}
@@ -617,9 +593,7 @@ func newClientDelegationUnit(t *testing.T, sessionID string) (*serveServer, *liv
 	srv := newTestServeServer()
 	record := newLiveSession("live_"+sessionID, sessionID)
 	record.delegationMode = liveDelegationModeClient
-	if err := srv.registerLiveSession(record); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.registerLiveSession(record))
 	return srv, record
 }
 
@@ -750,9 +724,7 @@ func TestLiveClientDelegationWaitsForABusySessionThroughTheController(t *testing
 // against must all be the same value.
 func TestLiveClientDelegationRefusesARebindBetweenTheBusyCheckAndThePublish(t *testing.T) {
 	srv, record := newClientDelegationUnit(t, "snapshot-source")
-	if _, err := srv.rebindLiveSession(record, liveSwitchTarget{SessionID: "snapshot-target", Number: 3, Title: "Target"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(srv.rebindLiveSession(record, liveSwitchTarget{SessionID: "snapshot-target", Number: 3, Title: "Target"})))
 	// "snapshot-source" is the stale snapshot a Run would be holding.
 	if _, err := record.beginClientDelegation("item_stale", "snapshot-source", "play jazz"); err == nil {
 		t.Fatal("a stale binding snapshot was published to the device")

@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -82,9 +83,7 @@ func TestApplyResolvedApprovalModeInteractiveFailureWarnsOnceAndFallsBack(t *tes
 	var warnings bytes.Buffer
 	resolved := runapproval.ResolvedMode{Mode: tools.ModeAuto, Source: runapproval.ModeSourceBuiltinDefault}
 
-	if err := ApplyResolvedMode(&config.Config{DefaultProvider: "mock", Providers: map[string]config.ProviderConfig{"mock": {FastModel: "mock-fast"}}}, mgr, resolved, runapproval.RuntimeOptions{WarningWriter: &warnings}); err != nil {
-		t.Fatalf("ApplyResolvedMode() error = %v", err)
-	}
+	must.NoErr(t, ApplyResolvedMode(&config.Config{DefaultProvider: "mock", Providers: map[string]config.ProviderConfig{"mock": {FastModel: "mock-fast"}}}, mgr, resolved, runapproval.RuntimeOptions{WarningWriter: &warnings}), "ApplyResolvedMode() error")
 	if mgr.ApprovalMode() != tools.ModePrompt {
 		t.Fatalf("actual mode = %v, want prompt fallback", mgr.ApprovalMode())
 	}
@@ -104,9 +103,7 @@ func TestApplyResolvedApprovalModePromptPreparationFailureWarnsOnce(t *testing.T
 	var warnings bytes.Buffer
 	resolved := runapproval.ResolvedMode{Mode: tools.ModePrompt, Source: runapproval.ModeSourceSession}
 
-	if err := ApplyResolvedMode(&config.Config{DefaultProvider: "mock", Providers: map[string]config.ProviderConfig{"mock": {FastModel: "mock-fast"}}}, mgr, resolved, runapproval.RuntimeOptions{PrepareCallbacks: true, WarningWriter: &warnings}); err != nil {
-		t.Fatalf("ApplyResolvedMode() error = %v", err)
-	}
+	must.NoErr(t, ApplyResolvedMode(&config.Config{DefaultProvider: "mock", Providers: map[string]config.ProviderConfig{"mock": {FastModel: "mock-fast"}}}, mgr, resolved, runapproval.RuntimeOptions{PrepareCallbacks: true, WarningWriter: &warnings}), "ApplyResolvedMode() error")
 	if mgr.ApprovalMode() != tools.ModePrompt {
 		t.Fatalf("actual mode = %v, want prompt", mgr.ApprovalMode())
 	}
@@ -137,9 +134,7 @@ func TestInstallGuardianReviewerCallbacksDoesNotActivateModeButSupportsLaterAuto
 	mgr := tools.NewApprovalManager(tools.NewToolPermissions())
 	cfg := &config.Config{DefaultProvider: "mock", Providers: map[string]config.ProviderConfig{"mock": {Model: "mock-model", FastModel: "mock-fast"}}}
 
-	if err := installGuardianReviewerCallbacks(cfg, mgr, true); err != nil {
-		t.Fatalf("installGuardianReviewerCallbacks: %v", err)
-	}
+	must.NoErr(t, installGuardianReviewerCallbacks(cfg, mgr, true), "installGuardianReviewerCallbacks")
 	if mgr.ApprovalMode() != tools.ModePrompt {
 		t.Fatalf("mode = %v, want prompt", mgr.ApprovalMode())
 	}
@@ -167,12 +162,8 @@ func TestInstallGuardianReviewerCallbacksAppliesConfiguredTimeout(t *testing.T) 
 		Providers:       map[string]config.ProviderConfig{"mock": {Model: "mock-model", FastModel: "mock-fast"}},
 	}
 
-	if err := installGuardianReviewerCallbacks(cfg, mgr, true); err != nil {
-		t.Fatalf("installGuardianReviewerCallbacks: %v", err)
-	}
-	if _, err := mgr.ReviewPolicy(context.Background(), tools.PolicyReviewRequest{Command: "echo ok"}); err != nil {
-		t.Fatalf("PolicyReviewFunc: %v", err)
-	}
+	must.NoErr(t, installGuardianReviewerCallbacks(cfg, mgr, true), "installGuardianReviewerCallbacks")
+	must.NoErr(t, must.ErrOf(mgr.ReviewPolicy(context.Background(), tools.PolicyReviewRequest{Command: "echo ok"})), "PolicyReviewFunc")
 	assertDeadlineNear(t, provider.deadline, provider.ok, 7*time.Second)
 }
 
@@ -182,13 +173,9 @@ func TestInstallGuardianReviewerCallbacksUsesDefaultTimeoutWhenUnset(t *testing.
 	mgr := tools.NewApprovalManager(tools.NewToolPermissions())
 	cfg := &config.Config{DefaultProvider: "mock", Providers: map[string]config.ProviderConfig{"mock": {Model: "mock-model", FastModel: "mock-fast"}}}
 
-	if err := installGuardianReviewerCallbacks(cfg, mgr, true); err != nil {
-		t.Fatalf("installGuardianReviewerCallbacks: %v", err)
-	}
+	must.NoErr(t, installGuardianReviewerCallbacks(cfg, mgr, true), "installGuardianReviewerCallbacks")
 	defer mgr.Close()
-	if _, err := mgr.ReviewPolicy(context.Background(), tools.PolicyReviewRequest{Command: "echo ok"}); err != nil {
-		t.Fatalf("PolicyReviewFunc: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(mgr.ReviewPolicy(context.Background(), tools.PolicyReviewRequest{Command: "echo ok"})), "PolicyReviewFunc")
 	assertDeadlineNear(t, provider.deadline, provider.ok, coreguardian.DefaultTimeout)
 }
 
@@ -225,9 +212,7 @@ func TestInstallGuardianReviewerCallbacksRunsParallelReviewsConcurrently(t *test
 	})
 	mgr := tools.NewApprovalManager(tools.NewToolPermissions())
 	cfg := &config.Config{DefaultProvider: "mock", Providers: map[string]config.ProviderConfig{"mock": {Model: "mock-model", FastModel: "mock-fast"}}}
-	if err := installGuardianReviewerCallbacks(cfg, mgr, true); err != nil {
-		t.Fatalf("installGuardianReviewerCallbacks: %v", err)
-	}
+	must.NoErr(t, installGuardianReviewerCallbacks(cfg, mgr, true), "installGuardianReviewerCallbacks")
 	if got := factoryCalls.Load(); got != 1 {
 		t.Fatalf("provider factory calls at install = %d, want one eager primary", got)
 	}
@@ -259,9 +244,7 @@ func TestInstallGuardianReviewerCallbacksRunsParallelReviewsConcurrently(t *test
 	}
 	close(release)
 	for i := 0; i < guardianReviewerPoolSize; i++ {
-		if err := <-errs; err != nil {
-			t.Fatalf("PolicyReviewFunc: %v", err)
-		}
+		must.NoErr(t, <-errs, "PolicyReviewFunc")
 	}
 	mgr.Close()
 	if got := cleaned.Load(); got != guardianReviewerPoolSize {
@@ -281,12 +264,8 @@ func TestInstallGuardianReviewerCallbacksCleansReplacedPool(t *testing.T) {
 	})
 	mgr := tools.NewApprovalManager(tools.NewToolPermissions())
 	cfg := &config.Config{DefaultProvider: "mock", Providers: map[string]config.ProviderConfig{"mock": {FastModel: "mock-fast"}}}
-	if err := installGuardianReviewerCallbacks(cfg, mgr, false); err != nil {
-		t.Fatalf("first install: %v", err)
-	}
-	if err := installGuardianReviewerCallbacks(cfg, mgr, false); err != nil {
-		t.Fatalf("second install: %v", err)
-	}
+	must.NoErr(t, installGuardianReviewerCallbacks(cfg, mgr, false), "first install")
+	must.NoErr(t, installGuardianReviewerCallbacks(cfg, mgr, false), "second install")
 	if got := cleaned.Load(); got != 1 {
 		t.Fatalf("cleanup after replacement = %d, want 1", got)
 	}
@@ -319,9 +298,7 @@ func TestInstallGuardianReviewerCallbacksUsesDefaultProviderFastModelWhenGuardia
 		},
 	}
 
-	if err := installGuardianReviewerCallbacks(cfg, mgr, true); err != nil {
-		t.Fatalf("installGuardianReviewerCallbacks: %v", err)
-	}
+	must.NoErr(t, installGuardianReviewerCallbacks(cfg, mgr, true), "installGuardianReviewerCallbacks")
 	if gotName != "configured-default" || gotModel != "default-fast" {
 		t.Fatalf("factory called with (%q, %q), want (configured-default, default-fast)", gotName, gotModel)
 	}
@@ -339,12 +316,8 @@ func TestInstallGuardianReviewerCallbacksUsesDedicatedProviderInstance(t *testin
 	mgr := tools.NewApprovalManager(tools.NewToolPermissions())
 	cfg := &config.Config{DefaultProvider: "claude-bin", Providers: map[string]config.ProviderConfig{"claude-bin": {Type: config.ProviderTypeClaudeBin, Model: "sonnet", FastModel: "haiku"}}}
 
-	if err := installGuardianReviewerCallbacks(cfg, mgr, true); err != nil {
-		t.Fatalf("installGuardianReviewerCallbacks: %v", err)
-	}
-	if _, err := mgr.ReviewPolicy(context.Background(), tools.PolicyReviewRequest{Command: "echo ok"}); err != nil {
-		t.Fatalf("PolicyReviewFunc: %v", err)
-	}
+	must.NoErr(t, installGuardianReviewerCallbacks(cfg, mgr, true), "installGuardianReviewerCallbacks")
+	must.NoErr(t, must.ErrOf(mgr.ReviewPolicy(context.Background(), tools.PolicyReviewRequest{Command: "echo ok"})), "PolicyReviewFunc")
 	if gotName != "claude-bin" || gotModel != "haiku" {
 		t.Fatalf("factory called with (%q, %q), want (claude-bin, haiku)", gotName, gotModel)
 	}
@@ -374,18 +347,14 @@ func TestApplyResolvedApprovalModeWiresClassifyAllShell(t *testing.T) {
 	provider := mockprovider.NewMockProvider("guardian").AddTextResponse(`{"risk_level":"low","user_authorization":"high","outcome":"allow","rationale":"safe"}`)
 	withGuardianProviderFactory(t, func(*config.Config, string, string) (core.Provider, error) { return provider, nil })
 	perms := tools.NewToolPermissions()
-	if err := perms.AddShellPattern("git status"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, perms.AddShellPattern("git status"))
 	mgr := tools.NewApprovalManager(perms)
 	cfg := &config.Config{
 		DefaultProvider: "active",
 		Guardian:        config.GuardianConfig{ClassifyAllShell: true},
 		Providers:       map[string]config.ProviderConfig{"active": {Model: "main", FastModel: "fast"}},
 	}
-	if err := ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{}); err != nil {
-		t.Fatalf("ApplyResolvedMode: %v", err)
-	}
+	must.NoErr(t, ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{}), "ApplyResolvedMode")
 	if outcome, err := mgr.CheckShellApproval("git status", t.TempDir()); err != nil || outcome != tools.ProceedAlways {
 		t.Fatalf("classified narrow pattern = %v, %v", outcome, err)
 	}
@@ -409,9 +378,7 @@ func TestInstallGuardianReviewerCallbacksExplicitProviderDoesNotHopToFastProvide
 		},
 	}
 	mgr := tools.NewApprovalManager(tools.NewToolPermissions())
-	if err := installGuardianReviewerCallbacks(cfg, mgr, false); err != nil {
-		t.Fatalf("installGuardianReviewerCallbacks: %v", err)
-	}
+	must.NoErr(t, installGuardianReviewerCallbacks(cfg, mgr, false), "installGuardianReviewerCallbacks")
 	// fast_model belongs to fast_provider; pinning main must not send it there.
 	if gotName != "main" || gotModel != "large" {
 		t.Fatalf("factory target = %s:%s, want main:large", gotName, gotModel)
@@ -567,9 +534,7 @@ func TestResolveGuardianTargetIgnoresRuntimeProviderOverride(t *testing.T) {
 	cfg.ApplyOverrides("weak", "weak-chat")
 
 	got, err := resolveGuardianTarget(cfg)
-	if err != nil {
-		t.Fatalf("resolveGuardianTarget() error = %v", err)
-	}
+	must.NoErr(t, err, "resolveGuardianTarget() error")
 	want := guardianTarget{Provider: "trusted", Model: "trusted-fast"}
 	if got != want {
 		t.Fatalf("target = %#v, want %#v", got, want)

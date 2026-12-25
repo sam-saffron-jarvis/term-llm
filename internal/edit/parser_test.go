@@ -3,6 +3,8 @@ package edit
 import (
 	"errors"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestStreamParser_SearchReplace(t *testing.T) {
@@ -48,14 +50,10 @@ func TestStreamParser_SearchReplace(t *testing.T) {
 	}
 
 	for _, chunk := range chunks {
-		if err := parser.Feed(chunk); err != nil {
-			t.Fatalf("Feed error: %v", err)
-		}
+		must.NoErr(t, parser.Feed(chunk), "Feed error")
 	}
 
-	if err := parser.Finish(); err != nil {
-		t.Fatalf("Finish error: %v", err)
-	}
+	must.NoErr(t, parser.Finish(), "Finish error")
 
 	if fileStartPath != "test.go" {
 		t.Errorf("expected file path 'test.go', got %q", fileStartPath)
@@ -111,12 +109,8 @@ second new
 	}
 
 	parser := NewStreamParser(callbacks)
-	if err := parser.Feed(input); err != nil {
-		t.Fatalf("Feed error: %v", err)
-	}
-	if err := parser.Finish(); err != nil {
-		t.Fatalf("Finish error: %v", err)
-	}
+	must.NoErr(t, parser.Feed(input), "Feed error")
+	must.NoErr(t, parser.Finish(), "Finish error")
 
 	if len(edits) != 2 {
 		t.Fatalf("expected 2 edits, got %d", len(edits))
@@ -165,12 +159,8 @@ func TestStreamParser_UnifiedDiff(t *testing.T) {
 	}
 
 	parser := NewStreamParser(callbacks)
-	if err := parser.Feed(input); err != nil {
-		t.Fatalf("Feed error: %v", err)
-	}
-	if err := parser.Finish(); err != nil {
-		t.Fatalf("Finish error: %v", err)
-	}
+	must.NoErr(t, parser.Feed(input), "Feed error")
+	must.NoErr(t, parser.Finish(), "Finish error")
 
 	if !fileComplete {
 		t.Error("expected OnFileComplete to be called")
@@ -245,12 +235,8 @@ new b
 	}
 
 	parser := NewStreamParser(callbacks)
-	if err := parser.Feed(input); err != nil {
-		t.Fatalf("Feed error: %v", err)
-	}
-	if err := parser.Finish(); err != nil {
-		t.Fatalf("Finish error: %v", err)
-	}
+	must.NoErr(t, parser.Feed(input), "Feed error")
+	must.NoErr(t, parser.Finish(), "Finish error")
 
 	if len(files) != 2 {
 		t.Fatalf("expected 2 files, got %d", len(files))
@@ -281,39 +267,13 @@ func TestStreamParser_ChunkedInput(t *testing.T) {
 
 	// Feed one character at a time
 	for _, ch := range input {
-		if err := parser.Feed(string(ch)); err != nil {
-			t.Fatalf("Feed error: %v", err)
-		}
+		must.NoErr(t, parser.Feed(string(ch)), "Feed error")
 	}
 
-	if err := parser.Finish(); err != nil {
-		t.Fatalf("Finish error: %v", err)
-	}
+	must.NoErr(t, parser.Finish(), "Finish error")
 
 	if searchContent != "old" {
 		t.Errorf("expected search 'old', got %q", searchContent)
-	}
-}
-
-func TestStreamParser_Reset(t *testing.T) {
-	parser := NewStreamParser(ParserCallbacks{})
-
-	// Parse something first
-	parser.Feed("[FILE: test.go]\n")
-	parser.Feed("<<<<<<< SEARCH\n")
-
-	if parser.State() != StateInSearch {
-		t.Errorf("expected StateInSearch before reset, got %v", parser.State())
-	}
-
-	parser.Reset()
-
-	if parser.State() != StateIdle {
-		t.Errorf("expected StateIdle after reset, got %v", parser.State())
-	}
-
-	if parser.CurrentFile() != "" {
-		t.Errorf("expected empty current file after reset, got %q", parser.CurrentFile())
 	}
 }
 
@@ -330,26 +290,6 @@ func TestFormat_String(t *testing.T) {
 	for _, tt := range tests {
 		if got := tt.format.String(); got != tt.want {
 			t.Errorf("Format(%d).String() = %q, want %q", tt.format, got, tt.want)
-		}
-	}
-}
-
-func TestParserState_String(t *testing.T) {
-	tests := []struct {
-		state ParserState
-		want  string
-	}{
-		{StateIdle, "idle"},
-		{StateInFile, "in-file"},
-		{StateInSearch, "in-search"},
-		{StateInReplace, "in-replace"},
-		{StateInDiff, "in-diff"},
-		{StateInAbout, "in-about"},
-	}
-
-	for _, tt := range tests {
-		if got := tt.state.String(); got != tt.want {
-			t.Errorf("ParserState(%d).String() = %q, want %q", tt.state, got, tt.want)
 		}
 	}
 }
@@ -384,18 +324,14 @@ This is the about text
 that spans multiple lines
 `
 
-	if err := parser.Feed(input); err != nil {
-		t.Fatalf("Feed error: %v", err)
-	}
+	must.NoErr(t, parser.Feed(input), "Feed error")
 
 	// Before Finish, about content should be empty (not yet flushed)
 	if aboutContent != "" {
 		t.Errorf("expected empty about content before Finish, got %q", aboutContent)
 	}
 
-	if err := parser.Finish(); err != nil {
-		t.Fatalf("Finish error: %v", err)
-	}
+	must.NoErr(t, parser.Finish(), "Finish error")
 
 	// After Finish, incomplete about should be flushed
 	expected := "This is the about text\nthat spans multiple lines"

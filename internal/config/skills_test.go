@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestProjectSkillScriptToolsDefaultsAndLoad(t *testing.T) {
@@ -22,30 +24,18 @@ func TestProjectSkillScriptToolsDefaultsAndLoad(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			path, err := GetConfigPath()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
+			must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o700))
+			must.NoErr(t, os.WriteFile(path, []byte(tc.content), 0o600))
 			cfg, err := Load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if cfg.Skills.AllowProjectScriptTools != tc.want {
 				t.Fatalf("AllowProjectScriptTools = %t, want %t", cfg.Skills.AllowProjectScriptTools, tc.want)
 			}
 			// An unrelated config edit must preserve this security setting.
-			if _, err := SetAgentPreference("developer", "provider", "debug"); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(SetAgentPreference("developer", "provider", "debug")))
 			roundTrip, err := Load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if roundTrip.Skills.AllowProjectScriptTools != tc.want {
 				t.Fatalf("round-trip AllowProjectScriptTools = %t, want %t", roundTrip.Skills.AllowProjectScriptTools, tc.want)
 			}
@@ -75,30 +65,18 @@ func TestProjectSkillCodeModulesDefaultsAndLoad(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			path, err := GetConfigPath()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
+			must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o700))
+			must.NoErr(t, os.WriteFile(path, []byte(tc.content), 0o600))
 			cfg, err := Load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if cfg.Skills.AllowProjectCodeModules != tc.want {
 				t.Fatalf("AllowProjectCodeModules = %t, want %t", cfg.Skills.AllowProjectCodeModules, tc.want)
 			}
 			// An unrelated config edit must preserve this security setting.
-			if _, err := SetAgentPreference("developer", "provider", "debug"); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(SetAgentPreference("developer", "provider", "debug")))
 			roundTrip, err := Load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if roundTrip.Skills.AllowProjectCodeModules != tc.want {
 				t.Fatalf("round-trip AllowProjectCodeModules = %t, want %t", roundTrip.Skills.AllowProjectCodeModules, tc.want)
 			}
@@ -112,20 +90,12 @@ func TestProjectSkillCodeModulesDefaultsAndLoad(t *testing.T) {
 func TestAllowProjectCodeModulesIsolatedFromScriptTools(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	path, err := GetConfigPath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o700))
 	content := "skills:\n  allow_project_code_modules: true\n  allow_project_script_tools: false\n"
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(content), 0o600))
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !cfg.Skills.AllowProjectCodeModules {
 		t.Fatal("AllowProjectCodeModules should be true")
 	}

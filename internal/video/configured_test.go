@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/venice"
 )
 
@@ -48,27 +49,19 @@ func TestConfiguredProviderRequests(t *testing.T) {
 	cfg.Image.Venice.BaseURL = s.URL + "/proxy/"
 	cfg.Image.Venice.Headers = map[string]string{"x-gateway": "feature", "x-suppressed": "", "Authorization": "spoof", "Content-Type": "spoof"}
 	p, err := NewConfiguredVeniceProvider(cfg, "key")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctx := context.Background()
 	req := Request{Model: "synthetic", Prompt: "test"}
-	if _, err := p.Quote(ctx, req); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(p.Quote(ctx, req)))
 	job, err := p.Queue(ctx, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if r, err := p.Retrieve(ctx, *job, false, false); err != nil || r.Done || r.Status != "PROCESSING" {
 		t.Fatalf("pending retrieval = %v, error = %v", r, err)
 	}
 	if r, err := p.Retrieve(ctx, *job, false, false); err != nil || !r.Done || string(r.Data) != "video" {
 		t.Fatalf("completed retrieval = %v, error = %v", r, err)
 	}
-	if err := p.Complete(ctx, *job); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.Complete(ctx, *job))
 }
 
 func TestVeniceVideoCatalogSeparatesHeaderSelectedTenants(t *testing.T) {
@@ -84,30 +77,18 @@ func TestVeniceVideoCatalogSeparatesHeaderSelectedTenants(t *testing.T) {
 	cfg.Image.Venice.BaseURL = s.URL
 	cfg.Image.Venice.Headers = map[string]string{"X-Gateway": "first"}
 	endpoint, err := cfg.ResolveFeatureEndpoint("venice", "image.venice.base_url", cfg.Image.Venice.BaseURL, venice.BaseURL, cfg.Image.Venice.Headers)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	models, err := venice.FetchMediaModels(context.Background(), endpoint.Client(s.Client()), "key", endpoint.BaseURL, "video")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := venice.StoreMediaModels(venice.CatalogScope(endpoint, "key"), "video", models); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, venice.StoreMediaModels(venice.CatalogScope(endpoint, "key"), "video", models))
 	p, err := NewConfiguredVeniceProvider(cfg, "key")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req := Request{Model: "synthetic", Duration: "5s"}
 	if err := p.ValidateRequest(req); err == nil || !strings.Contains(err.Error(), "cached constraints") {
 		t.Fatalf("expected matching cache to reject duration, got %v", err)
 	}
 	cfg.Image.Venice.Headers["X-Gateway"] = "second"
 	p, err = NewConfiguredVeniceProvider(cfg, "key")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := p.ValidateRequest(req); err != nil {
-		t.Fatalf("another tenant's cache rejected duration: %v", err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, p.ValidateRequest(req), "another tenant's cache rejected duration")
 }

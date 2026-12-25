@@ -12,17 +12,15 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGuardianActionMessagesAreConsistent(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "review.txt")
-	if err := os.WriteFile(path, []byte("secret"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("secret"), 0o600))
 	path, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	tests := []struct {
 		name   string
@@ -104,9 +102,7 @@ func TestGuardianActionMessagesAreConsistent(t *testing.T) {
 
 func TestDeniedPathToolOutputIsMarkedError(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "denied.txt")
-	if err := os.WriteFile(path, []byte("secret"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("secret"), 0o600))
 	mgr := newApprovalAutoTestManager(NewToolPermissions())
 	mgr.SetApprovalMode(ModeAuto)
 	mgr.SetPolicyReviewFunc(func(context.Context, PolicyReviewRequest) (PolicyDecision, error) {
@@ -114,13 +110,9 @@ func TestDeniedPathToolOutputIsMarkedError(t *testing.T) {
 	}, nil)
 	tool := NewReadFileTool(mgr, OutputLimits{MaxBytes: 1024})
 	args, err := json.Marshal(ReadFileArgs{Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute: %v", err)
-	}
+	must.NoErr(t, err, "Execute")
 	if !output.IsError || !strings.Contains(output.Content, "guardian denied this action") {
 		t.Fatalf("denied output = %#v, want IsError Guardian denial", output)
 	}
@@ -263,9 +255,7 @@ func TestGuardianConcurrentParentChildDenialsTripOnce(t *testing.T) {
 	root := newApprovalAutoTestManager(NewToolPermissions())
 	root.SetApprovalMode(ModeAuto)
 	child := newApprovalAutoTestManager(NewToolPermissions())
-	if err := child.SetParent(root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, child.SetParent(root))
 	const reviews = 8
 	started := make(chan struct{}, reviews)
 	release := make(chan struct{})
@@ -353,16 +343,10 @@ func TestGuardianShellPatternFilteringBySource(t *testing.T) {
 	t.Run("session and ancestor", func(t *testing.T) {
 		root := newApprovalAutoTestManager(NewToolPermissions())
 		root.SetApprovalMode(ModeAuto)
-		if err := root.ApproveShellPattern("python *"); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, root.ApproveShellPattern("python *"))
 		child := newApprovalAutoTestManager(NewToolPermissions())
-		if err := child.SetParent(root); err != nil {
-			t.Fatal(err)
-		}
-		if err := child.ApproveShellPattern("node *"); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, child.SetParent(root))
+		must.NoErr(t, child.ApproveShellPattern("node *"))
 		for _, command := range []string{"python script.py", "node script.js"} {
 			if _, ok := child.checkShellApprovalNoPrompt(command, ""); ok {
 				t.Fatalf("session/ancestor pattern approved %q in auto", command)
@@ -404,13 +388,11 @@ func TestGuardianClassifyAllShellAndExactApprovals(t *testing.T) {
 		t.Fatal("classify_all_shell suspended exact configured script")
 	}
 	workDir := t.TempDir()
-	if err := mgr.shellCache.AddCommand("node exact.js", workDir); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.shellCache.AddCommand("node exact.js", workDir))
 	if _, ok := mgr.checkShellApprovalNoPrompt("node exact.js", workDir); !ok {
 		t.Fatal("classify_all_shell suspended exact session command")
 	}
-	mgr.addGuardianExactShell("ruby exact.rb", workDir)
+	mgr.addGuardianExactShellScoped("ruby exact.rb", workDir, "local")
 	if _, ok := mgr.checkShellApprovalNoPrompt("ruby exact.rb", workDir); !ok {
 		t.Fatal("classify_all_shell suspended exact Guardian command")
 	}
@@ -428,9 +410,7 @@ func TestGuardianPatternFilteringPreservesModesAndCompoundBoundaries(t *testing.
 		t.Fatalf("yolo changed = %v, %v", outcome, err)
 	}
 	mgr.SetApprovalMode(ModePrompt)
-	if err := mgr.ApproveShellPattern("python *"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.ApproveShellPattern("python *"))
 	mgr.SetApprovalMode(ModeAuto)
 	if _, ok := mgr.checkShellApprovalNoPrompt("git status && python x.py", ""); ok {
 		t.Fatal("patterns from configured and session sources were unioned")

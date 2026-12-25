@@ -13,6 +13,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const metadataCredentials = `{"AccessKeyId":"metadata-id","SecretAccessKey":"metadata-secret","Token":"metadata-token","Expiration":"2030-01-02T03:04:05Z"}`
@@ -46,17 +48,13 @@ func TestIMDSv2(t *testing.T) {
 	o := testOptions(t, map[string]string{"AWS_EC2_METADATA_SERVICE_ENDPOINT": server.URL}, "", "")
 	o.HTTPClient = server.Client()
 	r, err := Resolve(context.Background(), o)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if calls.Load() != 0 {
 		t.Fatal("IMDS not lazy")
 	}
 	for i := 0; i < 2; i++ {
 		c, err := r.Credentials.Retrieve(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if c.AccessKeyID != "metadata-id" || c.SessionToken != "metadata-token" || c.Source != "ec2 imds" || !c.CanExpire {
 			t.Error("wrong metadata credentials")
 		}
@@ -108,9 +106,7 @@ func TestIMDSFailureAndNoV1Fallback(t *testing.T) {
 			o.IMDSEndpoint = server.URL
 			o.HTTPClient = server.Client()
 			r, err := Resolve(context.Background(), o)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, err = r.Credentials.Retrieve(context.Background())
 			if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "no AWS credentials found") {
 				t.Errorf("error = %v", err)
@@ -130,9 +126,7 @@ func TestIMDSDisabled(t *testing.T) {
 		return nil, nil
 	})}
 	r, err := Resolve(context.Background(), o)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = r.Credentials.Retrieve(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "AWS_EC2_METADATA_DISABLED") {
 		t.Error(err)
@@ -165,26 +159,20 @@ func TestContainerCredentials(t *testing.T) {
 				}
 				if tokenFile {
 					file := filepath.Join(t.TempDir(), "token")
-					if err := os.WriteFile(file, []byte("file-token"), 0600); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, os.WriteFile(file, []byte("file-token"), 0600))
 					env["AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE"] = file
 				}
 				o := testOptions(t, env, "", "")
 				o.ContainerHost = server.URL
 				o.HTTPClient = server.Client()
 				r, err := Resolve(context.Background(), o)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if calls.Load() != 0 {
 					t.Fatal("container not lazy")
 				}
 				for i := 0; i < 2; i++ {
 					c, err := r.Credentials.Retrieve(context.Background())
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					if c.AccessKeyID != "metadata-id" || c.SessionToken != "metadata-token" || c.Source != "ecs container" || !c.CanExpire {
 						t.Error("wrong container credentials")
 					}
@@ -238,9 +226,7 @@ func TestContainerFailureNeverLeaks(t *testing.T) {
 		o := testOptions(t, map[string]string{"AWS_CONTAINER_CREDENTIALS_FULL_URI": server.URL}, "", "")
 		o.HTTPClient = server.Client()
 		r, err := Resolve(context.Background(), o)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		_, err = r.Credentials.Retrieve(context.Background())
 		if err == nil {
 			t.Error("expected error")
@@ -293,9 +279,7 @@ func TestMetadataRedirectNotFollowed(t *testing.T) {
 	o := testOptions(t, map[string]string{"AWS_CONTAINER_CREDENTIALS_FULL_URI": source.URL, "AWS_CONTAINER_AUTHORIZATION_TOKEN": "SECRET-KEY"}, "", "")
 	o.HTTPClient = source.Client()
 	r, err := Resolve(context.Background(), o)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = r.Credentials.Retrieve(context.Background())
 	if err == nil || calls.Load() != 0 {
 		t.Error("redirect followed", err, calls.Load())
@@ -317,9 +301,7 @@ func TestPinnedContainerClientRejectsDisallowedPeer(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok")) }))
 	defer ts.Close()
 	resp, err = client.Get(ts.URL)
-	if err != nil {
-		t.Fatalf("loopback request: %v", err)
-	}
+	must.NoErr(t, err, "loopback request")
 	resp.Body.Close()
 }
 

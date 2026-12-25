@@ -16,6 +16,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/testutil/mediafixture"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"golang.org/x/sys/unix"
 )
 
@@ -26,30 +27,20 @@ func TestInspectMediaCancelsRunningDecoder(t *testing.T) {
 	}
 	bin := t.TempDir()
 	fifo := filepath.Join(bin, "started")
-	if err := unix.Mkfifo(fifo, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, unix.Mkfifo(fifo, 0600))
 	ready, err := os.OpenFile(fifo, os.O_RDONLY|unix.O_NONBLOCK, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer ready.Close()
 	// Keep a writer open so the asynchronous read waits for a message instead
 	// of seeing EOF before the synthetic decoder has started.
 	writer, err := os.OpenFile(fifo, os.O_WRONLY|unix.O_NONBLOCK, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer writer.Close()
 	// The non-blocking open only avoids waiting for a writer. Reads must block:
 	// Darwin does not poll FIFOs, so a non-blocking read returns EAGAIN.
-	if err := unix.SetNonblock(int(ready.Fd()), false); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, unix.SetNonblock(int(ready.Fd()), false))
 	script := fmt.Sprintf("#!/bin/sh\nprintf . > %q\nexec %q 60\n", fifo, sleep)
-	if err := os.WriteFile(filepath.Join(bin, "ffprobe"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(bin, "ffprobe"), []byte(script), 0700))
 	t.Setenv("PATH", bin)
 	writeInspectMediaFile(t, filepath.Join(bin, "sound.wav"), mediafixture.WAV())
 	tool := newFixtureInspectTool(bin)
@@ -73,9 +64,7 @@ func TestInspectMediaCancelsRunningDecoder(t *testing.T) {
 	defer timer.Stop()
 	select {
 	case err := <-started:
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	case r := <-done:
 		t.Fatalf("decoder did not start: %s, %v", r.out.Content, r.err)
 	case <-timer.C:

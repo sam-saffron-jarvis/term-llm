@@ -194,11 +194,6 @@ func startMCPServersWithFeedback(ctx context.Context, manager *mcp.Manager, serv
 	return started, warned, nil
 }
 
-func CheckMCPServerFailures(manager *mcp.Manager, serverNames []string, feedback io.Writer, animate bool) error {
-	_, _, err := checkMCPServerFailuresWithBestEffort(manager, serverNames, nil, feedback, animate, false)
-	return err
-}
-
 // WaitForMCPStartup waits for each requested server to leave the starting state.
 // The extra bound protects callers if a transport never returns after its own deadline.
 func WaitForMCPStartup(ctx context.Context, manager interface {

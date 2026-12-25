@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestPrivateDirRejectsInsecureLeaf(t *testing.T) {
@@ -15,12 +17,8 @@ func TestPrivateDirRejectsInsecureLeaf(t *testing.T) {
 	base := t.TempDir()
 
 	open := filepath.Join(base, "open")
-	if err := os.Mkdir(open, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(open, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(open, 0o700))
+	must.NoErr(t, os.Chmod(open, 0o755))
 	if _, err := OpenGrantStore(filepath.Join(open, "grants.json")); err == nil || !strings.Contains(err.Error(), "too open") {
 		t.Fatalf("0755 state dir accepted: %v", err)
 	}
@@ -32,13 +30,9 @@ func TestPrivateDirRejectsInsecureLeaf(t *testing.T) {
 	}
 
 	real := filepath.Join(base, "real")
-	if err := os.Mkdir(real, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(real, 0o700))
 	link := filepath.Join(base, "link")
-	if err := os.Symlink(real, link); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Symlink(real, link))
 	if _, err := OpenGrantStore(filepath.Join(link, "grants.json")); err == nil || !strings.Contains(err.Error(), "symlink") {
 		t.Fatalf("symlinked state dir accepted: %v", err)
 	}
@@ -46,15 +40,9 @@ func TestPrivateDirRejectsInsecureLeaf(t *testing.T) {
 	// Shared ancestors (like t.TempDir's parents or /tmp) are not inspected;
 	// a private leaf under a 0755 parent is fine.
 	shared := filepath.Join(base, "shared")
-	if err := os.Mkdir(shared, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(shared, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := OpenGrantStore(filepath.Join(shared, "leaf", "grants.json")); err != nil {
-		t.Fatalf("private leaf under shared parent rejected: %v", err)
-	}
+	must.NoErr(t, os.Mkdir(shared, 0o755))
+	must.NoErr(t, os.Chmod(shared, 0o755))
+	must.NoErr(t, must.ErrOf(OpenGrantStore(filepath.Join(shared, "leaf", "grants.json"))), "private leaf under shared parent rejected")
 }
 
 func TestReadPrivateFileRejectsSymlinkAndSwap(t *testing.T) {
@@ -63,14 +51,10 @@ func TestReadPrivateFileRejectsSymlinkAndSwap(t *testing.T) {
 	}
 	dir := filepath.Join(t.TempDir(), "state")
 	path := filepath.Join(dir, "host.key")
-	if _, err := LoadOrCreateIdentity(path); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(LoadOrCreateIdentity(path)))
 
 	link := filepath.Join(dir, "linked.key")
-	if err := os.Symlink(path, link); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Symlink(path, link))
 	if _, err := LoadOrCreateIdentity(link); err == nil || !strings.Contains(err.Error(), "not a regular file") {
 		t.Fatalf("symlinked key accepted: %v", err)
 	}
@@ -78,9 +62,7 @@ func TestReadPrivateFileRejectsSymlinkAndSwap(t *testing.T) {
 	// Replace the inspected file with a different private file between
 	// Lstat and Open: the descriptor no longer matches.
 	other := filepath.Join(dir, "other.key")
-	if _, err := LoadOrCreateIdentity(other); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(LoadOrCreateIdentity(other)))
 	testHookAfterLstat = func(p string) {
 		if p == path {
 			if err := os.Rename(other, path); err != nil {
@@ -94,9 +76,7 @@ func TestReadPrivateFileRejectsSymlinkAndSwap(t *testing.T) {
 	}
 
 	// Swap to a symlink: O_NOFOLLOW refuses to open it.
-	if err := os.Symlink(filepath.Join(dir, "absent"), other); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Symlink(filepath.Join(dir, "absent"), other))
 	testHookAfterLstat = func(p string) {
 		if p == path {
 			if err := os.Rename(other, path); err != nil {

@@ -5,19 +5,16 @@ import (
 	"testing"
 
 	planpkg "github.com/term-llm/term-llm/internal/plan"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSQLitePlanSnapshotLifecycle(t *testing.T) {
 	store, err := NewStore(Config{Enabled: true, Path: t.TempDir() + "/sessions.db"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "mock", Model: "mock", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	planStore, ok := store.(PlanSnapshotStore)
 	if !ok {
 		t.Fatal("SQLite store does not implement PlanSnapshotStore")
@@ -39,75 +36,49 @@ func TestSQLitePlanSnapshotLifecycle(t *testing.T) {
 	if err != nil || version != 2 || !got.Equal(second) {
 		t.Fatalf("LoadPlanSnapshot = %#v version=%d err=%v", got, version, err)
 	}
-	if err := planStore.DeletePlanSnapshot(ctx, sess.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, planStore.DeletePlanSnapshot(ctx, sess.ID))
 	if _, version, err := planStore.LoadPlanSnapshot(ctx, sess.ID); err != nil || version != 0 {
 		t.Fatalf("load after clear version=%d err=%v", version, err)
 	}
 }
 
 func TestSQLitePlanSnapshotDiscardsInvalidStoredSnapshot(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: t.TempDir() + "/sessions.db"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := openTestStore(t, t.TempDir()+"/sessions.db")
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "mock", Model: "mock", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.db.ExecContext(ctx, `
+	must.NoErr(t, store.Create(ctx, sess))
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `
 		INSERT INTO session_plans (session_id, snapshot, version)
 		VALUES (?, ?, 3)
-	`, sess.ID, `{"plan":[{"step":"broken","status":"unknown"}]}`); err != nil {
-		t.Fatal(err)
-	}
+	`, sess.ID, `{"plan":[{"step":"broken","status":"unknown"}]}`)))
 
 	snapshot, version, err := store.LoadPlanSnapshot(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("LoadPlanSnapshot should recover from invalid stored state: %v", err)
-	}
+	must.NoErr(t, err, "LoadPlanSnapshot should recover from invalid stored state")
 	if version != 0 || len(snapshot.Plan) != 0 {
 		t.Fatalf("LoadPlanSnapshot = %#v version=%d, want empty", snapshot, version)
 	}
 	var rows int
-	if err := store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM session_plans WHERE session_id = ?`, sess.ID).Scan(&rows); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM session_plans WHERE session_id = ?`, sess.ID).Scan(&rows))
 	if rows != 0 {
 		t.Fatalf("invalid plan row remains: %d", rows)
 	}
 }
 
 func TestSQLiteConditionalPlanCleanupPreservesNewerSnapshot(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: t.TempDir() + "/sessions.db"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := openTestStore(t, t.TempDir()+"/sessions.db")
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "mock", Model: "mock", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	newer := planpkg.Snapshot{Plan: []planpkg.Step{{Step: "New valid plan", Status: planpkg.StatusInProgress}}}
 	raw, err := newer.CanonicalJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.db.ExecContext(ctx, `
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `
 		INSERT INTO session_plans (session_id, snapshot, version)
 		VALUES (?, ?, 4)
-	`, sess.ID, string(raw)); err != nil {
-		t.Fatal(err)
-	}
+	`, sess.ID, string(raw))))
 
 	deleted, err := store.deletePlanSnapshotVersion(ctx, sess.ID, 3)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if deleted {
 		t.Fatal("cleanup for stale version deleted a newer snapshot")
 	}
@@ -119,22 +90,14 @@ func TestSQLiteConditionalPlanCleanupPreservesNewerSnapshot(t *testing.T) {
 
 func TestSQLitePlanSnapshotCascadesWithSessionDelete(t *testing.T) {
 	store, err := NewStore(Config{Enabled: true, Path: t.TempDir() + "/sessions.db"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "mock", Model: "mock", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	planStore := store.(PlanSnapshotStore)
-	if _, err := planStore.SavePlanSnapshot(ctx, sess.ID, planpkg.Snapshot{Plan: []planpkg.Step{{Step: "Work", Status: planpkg.StatusPending}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Delete(ctx, sess.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(planStore.SavePlanSnapshot(ctx, sess.ID, planpkg.Snapshot{Plan: []planpkg.Step{{Step: "Work", Status: planpkg.StatusPending}}})))
+	must.NoErr(t, store.Delete(ctx, sess.ID))
 	if _, version, err := planStore.LoadPlanSnapshot(ctx, sess.ID); err != nil || version != 0 {
 		t.Fatalf("cascaded load version=%d err=%v", version, err)
 	}

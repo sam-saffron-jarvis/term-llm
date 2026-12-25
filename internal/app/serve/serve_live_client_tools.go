@@ -103,13 +103,6 @@ func (e *liveClientToolRequest) abandonLocked() {
 	e.done = nil
 }
 
-// beginClientToolRequest registers one round of calls and publishes it. The round
-// names the session of the delegation that made it even if the call has since
-// moved: the turn it continues stays in the session it started in.
-func (l *liveSession) beginClientToolRequest(requestID, sessionID, responseID string, calls []liveclient.ToolCall, deadline ...time.Time) (<-chan struct{}, error) {
-	return l.beginClientToolRequestForContext(context.Background(), requestID, sessionID, responseID, calls, deadline...)
-}
-
 func (l *liveSession) beginClientToolRequestForContext(ctx context.Context, requestID, sessionID, responseID string, calls []liveclient.ToolCall, deadline ...time.Time) (<-chan struct{}, error) {
 	expires := time.Now().Add(liveClientDelegationTimeout)
 	if len(deadline) > 0 {

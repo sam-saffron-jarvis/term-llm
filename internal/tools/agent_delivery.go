@@ -72,11 +72,6 @@ func AgentLifecycleMessage(events []session.AgentRun, allDone bool, watches ...s
 	return agentnotice.Message(events, allDone, watches...)
 }
 
-// AcknowledgeAgentEvents acknowledges only the offered generations after success.
-func AcknowledgeAgentEvents(ctx context.Context, store session.AgentRunDeliveryStore, records []session.AgentRun) error {
-	return agentdelivery.AcknowledgeEvents(ctx, store, records, deliveryHooks())
-}
-
 func agentRunOwnerGone(record session.AgentRun) bool {
 	if record.OwnerInstanceID == agentrun.CurrentOwner() {
 		_, live := processAgentEntries.Load(record.ID)

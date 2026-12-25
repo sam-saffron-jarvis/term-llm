@@ -136,6 +136,7 @@ func (s *serveServer) handleAnthropicMessages(w http.ResponseWriter, r *http.Req
 		ParallelToolCalls:   true,
 		Search:              search,
 		ForceExternalSearch: runtime.forceExternalSearch,
+		MaxTurns:            runtime.maxTurns,
 		ToolMap:             runtime.toolMap,
 		Debug:               runtime.debug,
 		DebugRaw:            runtime.debugRaw,

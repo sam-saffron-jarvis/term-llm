@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/credentials"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func resetChatGPTStrictRejections(t *testing.T) {
@@ -35,18 +36,14 @@ type strictFallbackServer struct {
 func (s *strictFallbackServer) roundTrip(t *testing.T) roundTripFunc {
 	return func(req *http.Request) (*http.Response, error) {
 		body, err := io.ReadAll(req.Body)
-		if err != nil {
-			t.Fatalf("read request: %v", err)
-		}
+		must.NoErr(t, err, "read request")
 		var payload struct {
 			Tools []struct {
 				Name   string `json:"name"`
 				Strict bool   `json:"strict"`
 			} `json:"tools"`
 		}
-		if err := json.Unmarshal(body, &payload); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal(body, &payload), "decode request")
 		strict := map[string]bool{}
 		for _, tool := range payload.Tools {
 			strict[tool.Name] = tool.Strict
@@ -177,16 +174,12 @@ func TestChatGPTStreamResendsNonStrictWhenStrictSchemaRejected(t *testing.T) {
 			chatGPTHTTPClient = &http.Client{Transport: server.roundTrip(t)}
 
 			call, err := runStrictFallbackStream(t)
-			if err != nil {
-				t.Fatalf("stream should recover from the strict rejection, got %v", err)
-			}
+			must.NoErr(t, err, "stream should recover from the strict rejection")
 			if call == nil || call.Name != "bad_tool" {
 				t.Fatalf("expected bad_tool call after resend, got %#v", call)
 			}
 			var args map[string]any
-			if err := json.Unmarshal(call.Arguments, &args); err != nil {
-				t.Fatalf("decode args: %v", err)
-			}
+			must.NoErr(t, json.Unmarshal(call.Arguments, &args), "decode args")
 			if v, ok := args["note"]; !ok || v != nil {
 				t.Fatalf("non-strict resend must pass the model's nulls through unchanged, got %s", call.Arguments)
 			}
@@ -209,9 +202,7 @@ func TestChatGPTStreamResendsNonStrictWhenStrictSchemaRejected(t *testing.T) {
 
 			// The rejection is remembered: the next request keeps the good tool
 			// strict and does not try the rejected schema again.
-			if _, err := runStrictFallbackStream(t); err != nil {
-				t.Fatalf("second stream: %v", err)
-			}
+			must.NoErr(t, must.ErrOf(runStrictFallbackStream(t)), "second stream")
 			if len(server.requests) != 3 {
 				t.Fatalf("requests = %d, want one more request without a rejection", len(server.requests))
 			}
@@ -280,12 +271,8 @@ func TestChatGPTStreamUnnamedStrictRejectionDisablesUpgradedTools(t *testing.T) 
 	}}
 	chatGPTHTTPClient = &http.Client{Transport: server.roundTrip(t)}
 
-	if _, err := runStrictFallbackStream(t); err != nil {
-		t.Fatalf("stream should recover from the unnamed rejection, got %v", err)
-	}
-	if _, err := runStrictFallbackStream(t); err != nil {
-		t.Fatalf("second stream: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(runStrictFallbackStream(t)), "stream should recover from the unnamed rejection")
+	must.NoErr(t, must.ErrOf(runStrictFallbackStream(t)), "second stream")
 	if len(server.requests) != 3 {
 		t.Fatalf("requests = %d, want rejected request, resend, then a clean request", len(server.requests))
 	}

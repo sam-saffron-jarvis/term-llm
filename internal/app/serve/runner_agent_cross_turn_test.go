@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/term-llm/term-llm/internal/app/runtime"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -32,26 +33,20 @@ func TestFreshCmdRunnerWaitsForDetachedResultOnNextTurn(t *testing.T) {
 	cfg := &config.Config{DefaultProvider: "mock", Providers: map[string]config.ProviderConfig{"mock": {Model: "mock-model"}}, Sessions: config.SessionsConfig{Enabled: true, Path: path}}
 	ctx := core.ContextWithSessionID(context.Background(), "parent")
 	firstStore, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	owner := &runtime.AgentHostOwner{}
 	prepare := func(store session.Store, own *runtime.AgentHostOwner) *cmdRunEnvironment {
 		t.Helper()
 		runner := newCmdRunner(cfg, cmdRunnerOptions{Store: store, Tools: "spawn_agent", ToolsSet: true, AgentOwner: own}).(*cmdRunner)
 		env, err := runner.prepare(ctx, runpkg.Request{Platform: runpkg.PlatformConsole, SessionID: "parent", ProviderInstance: mockprovider.NewMockProvider("mock"), Cwd: t.TempDir(), DeferSession: true}, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return env
 	}
 	first := prepare(firstStore, owner)
 	child := &blockingChildRunner{entered: make(chan struct{}), release: make(chan struct{})}
 	first.runtime.toolMgr.GetSpawnAgentTool().SetRunner(&persistedBlockingChildRunner{blockingChildRunner: child, store: firstStore})
 	spawn, err := first.runtime.toolMgr.GetSpawnAgentTool().Execute(ctx, json.RawMessage(`{"agent_name":"developer","prompt":"work","wait":0}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var result tools.SpawnAgentResult
 	if err := json.Unmarshal([]byte(spawn.Content), &result); err != nil || result.AgentID == "" || result.Status != "running" && result.Status != "queued" {
 		t.Fatalf("first turn = %s, %v", spawn.Content, err)
@@ -61,16 +56,10 @@ func TestFreshCmdRunnerWaitsForDetachedResultOnNextTurn(t *testing.T) {
 	close(child.release)
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if err := owner.Shutdown(shutdownCtx); err != nil {
-		t.Fatal(err)
-	}
-	if err := firstStore.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, owner.Shutdown(shutdownCtx))
+	must.NoErr(t, firstStore.Close())
 	secondStore, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer secondStore.Close()
 	second := prepare(secondStore, nil)
 	defer second.Close()

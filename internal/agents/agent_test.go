@@ -9,13 +9,12 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/modelpolicy"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAgentAllowedModels(t *testing.T) {
 	agent := &Agent{Name: "reviewer", AllowedModels: []string{"openai:gpt-5.6-sol", "anthropic:*"}}
-	if err := agent.Validate(); err != nil {
-		t.Fatalf("Validate() error = %v", err)
-	}
+	must.NoErr(t, agent.Validate(), "Validate() error")
 	for _, tc := range []struct {
 		provider string
 		model    string
@@ -36,9 +35,7 @@ func TestAgentAllowedModels(t *testing.T) {
 			t.Errorf("denial should name the allowed selections: %v", err)
 		}
 	}
-	if err := (modelpolicy.Policy{}).Check("reviewer", "openai", "anything"); err != nil {
-		t.Fatalf("unset allowlist should allow any model: %v", err)
-	}
+	must.NoErr(t, (modelpolicy.Policy{}).Check("reviewer", "openai", "anything"), "unset allowlist should allow any model")
 }
 
 func TestAgentAllowedModelsRejectsMalformedEntry(t *testing.T) {
@@ -75,9 +72,7 @@ func TestLoadFromDir(t *testing.T) {
 	// Create temp directory with agent files
 	tmpDir := t.TempDir()
 	agentDir := filepath.Join(tmpDir, "test-agent")
-	if err := os.MkdirAll(agentDir, 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(agentDir, 0755))
 
 	// Write agent.yaml
 	agentYAML := `name: test-agent
@@ -97,21 +92,15 @@ max_turns: 10
 mcp:
   - name: filesystem
 `
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(agentYAML), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(agentYAML), 0644))
 
 	// Write system.md
 	systemMD := "You are a helpful assistant for {{git_repo}}."
-	if err := os.WriteFile(filepath.Join(agentDir, "system.md"), []byte(systemMD), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "system.md"), []byte(systemMD), 0644))
 
 	// Load agent
 	agent, err := LoadFromDir(agentDir, SourceUser)
-	if err != nil {
-		t.Fatalf("LoadFromDir: %v", err)
-	}
+	must.NoErr(t, err, "LoadFromDir")
 
 	// Verify fields
 	if agent.Name != "test-agent" {
@@ -152,20 +141,14 @@ mcp:
 func TestLoadFromDir_MinimalConfig(t *testing.T) {
 	tmpDir := t.TempDir()
 	agentDir := filepath.Join(tmpDir, "minimal")
-	if err := os.MkdirAll(agentDir, 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(agentDir, 0755))
 
 	// Minimal agent.yaml (no name, uses directory name)
 	agentYAML := `description: "Minimal agent"`
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(agentYAML), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(agentYAML), 0644))
 
 	agent, err := LoadFromDir(agentDir, SourceLocal)
-	if err != nil {
-		t.Fatalf("LoadFromDir: %v", err)
-	}
+	must.NoErr(t, err, "LoadFromDir")
 
 	// Name should be derived from directory
 	if agent.Name != "minimal" {
@@ -490,27 +473,19 @@ func TestLoadFromPath(t *testing.T) {
 	// Create temp agent directory
 	tmpDir := t.TempDir()
 	agentDir := filepath.Join(tmpDir, "test-path-agent")
-	if err := os.MkdirAll(agentDir, 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(agentDir, 0755))
 
 	agentYAML := `name: path-agent
 description: "Agent loaded from path"
 max_turns: 5
 `
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(agentYAML), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(agentYAML), 0644))
 
 	systemMD := "You are a path-loaded agent."
-	if err := os.WriteFile(filepath.Join(agentDir, "system.md"), []byte(systemMD), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "system.md"), []byte(systemMD), 0644))
 
 	agent, err := LoadFromPath(agentDir)
-	if err != nil {
-		t.Fatalf("LoadFromPath: %v", err)
-	}
+	must.NoErr(t, err, "LoadFromPath")
 
 	if agent.Name != "path-agent" {
 		t.Errorf("Name = %q, want %q", agent.Name, "path-agent")
@@ -537,31 +512,21 @@ func TestLoadFromPath_Relative(t *testing.T) {
 	// Create a temp dir and an agent inside it
 	tmpDir := t.TempDir()
 	agentDir := filepath.Join(tmpDir, "rel-agent")
-	if err := os.MkdirAll(agentDir, 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(agentDir, 0755))
 
 	agentYAML := `name: rel-agent
 description: "Relative path agent"
 `
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(agentYAML), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(agentYAML), 0644))
 
 	// Change to tmpDir so we can use a relative path
 	origDir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer os.Chdir(origDir)
-	if err := os.Chdir(tmpDir); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chdir(tmpDir))
 
 	agent, err := LoadFromPath("./rel-agent")
-	if err != nil {
-		t.Fatalf("LoadFromPath with relative path: %v", err)
-	}
+	must.NoErr(t, err, "LoadFromPath with relative path")
 
 	if agent.Name != "rel-agent" {
 		t.Errorf("Name = %q, want %q", agent.Name, "rel-agent")
@@ -598,19 +563,13 @@ func TestLoadFromPath_DerivesNameFromDir(t *testing.T) {
 	// agent.yaml without a name field — name derived from directory
 	tmpDir := t.TempDir()
 	agentDir := filepath.Join(tmpDir, "my-custom-agent")
-	if err := os.MkdirAll(agentDir, 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(agentDir, 0755))
 
 	agentYAML := `description: "No name field"`
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(agentYAML), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(agentYAML), 0644))
 
 	agent, err := LoadFromPath(agentDir)
-	if err != nil {
-		t.Fatalf("LoadFromPath: %v", err)
-	}
+	must.NoErr(t, err, "LoadFromPath")
 
 	if agent.Name != "my-custom-agent" {
 		t.Errorf("Name = %q, want %q (derived from directory)", agent.Name, "my-custom-agent")
@@ -844,9 +803,7 @@ func TestValidateCustomTools(t *testing.T) {
 					}
 				}
 			} else {
-				if err != nil {
-					t.Fatalf("unexpected error: %v", err)
-				}
+				must.NoErr(t, err)
 			}
 		})
 	}

@@ -198,10 +198,6 @@ func compileHeaders(r Route, secrets map[string]material) (http.Header, error) {
 	})
 }
 
-func routeAuthority(r Route, origin string, u *url.URL) string {
-	return routeScope(r).Destination(r.Upstream, origin, u)
-}
-
 func routeScope(r Route) grantscope.Scope {
 	scope := grantscope.Scope{Account: r.Account, WebSocket: r.WebSocket, Allow: r.Allow, Rules: make([]grantscope.HeaderRule, 0, len(r.SetHeaders))}
 	for key, v := range r.SetHeaders {

@@ -13,6 +13,14 @@ import (
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
 )
 
+func finishRequestMoney(in pricing.MoneyInput, route providerplan.Route, observed *usagetap.ObservedUsage, rates []pricing.MoneyRate) pricing.Money {
+	return finishRequestMoneyUsingCatalog(in, route, observed, rates, nil)
+}
+
+func finishRequestMoneyUsingCatalog(in pricing.MoneyInput, route providerplan.Route, observed *usagetap.ObservedUsage, rates []pricing.MoneyRate, catalog catalogMoney) pricing.Money {
+	return finishRequestMoneyWithEvidence(in, route, observed, rates, catalog, moneyRequestEvidence{})
+}
+
 func offlineObserved(model, tier string, input, read, output int64) usagetap.ObservedUsage {
 	return usagetap.ObservedUsage{Protocol: usagetap.Responses, Usage: usagetap.Usage{Model: model, Tier: tier, Input: input, CachedInput: read, CacheWrite: 0, Output: output, Reasoning: -1, Total: input + output, Source: usagetap.Reported, Turns: 1}}
 }

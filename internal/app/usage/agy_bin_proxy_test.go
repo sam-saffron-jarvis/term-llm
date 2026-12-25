@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func stubUsageConfig(t *testing.T, cfg *config.Config) {
@@ -51,9 +52,7 @@ func TestAgyBinUsageUsesConfiguredProxyBinding(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	root := server.URL + "/shared"
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: proxyclient.AgyNativeKind, Token: usageProxyTestToken}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: proxyclient.AgyNativeKind, Token: usageProxyTestToken}}))
 	stubUsageConfig(t, &config.Config{Providers: map[string]config.ProviderConfig{
 		"agy-bin": {Env: map[string]string{"TERM_LLM_AGY_PROXY_ROOT": root}},
 	}})
@@ -87,14 +86,10 @@ cat <<'USAGE'
 ` + string(safeUsageFixture) + `
 USAGE
 `
-	if err := os.WriteFile(filepath.Join(fixtureDir, "agy"), []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(fixtureDir, "agy"), []byte(script), 0o700))
 
 	var out bytes.Buffer
-	if err := runAgyBinUsage(context.Background(), &out, false); err != nil {
-		t.Fatalf("runAgyBinUsage: %v", err)
-	}
+	must.NoErr(t, runAgyBinUsage(context.Background(), &out, false), "runAgyBinUsage")
 	for _, want := range []string{"Live through credential proxy", "Gemini Models", "25% used"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("output missing %q:\n%s", want, &out)
@@ -138,15 +133,9 @@ func TestUsageCLIRoutesNamedBoundAgyAlias(t *testing.T) {
 	cfgDir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", cfgDir)
 	termDir := filepath.Join(cfgDir, "term-llm")
-	if err := os.MkdirAll(termDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(termDir, "config.yaml"), []byte("providers:\n  work-agy:\n    type: agy-bin\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: proxyclient.AgyNativeKind, Token: usageProxyTestToken}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(termDir, 0o700))
+	must.NoErr(t, os.WriteFile(filepath.Join(termDir, "config.yaml"), []byte("providers:\n  work-agy:\n    type: agy-bin\n"), 0o600))
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: proxyclient.AgyNativeKind, Token: usageProxyTestToken}}))
 	stubUsageConfig(t, &config.Config{Providers: map[string]config.ProviderConfig{
 		"work-agy": {Type: config.ProviderTypeAgyBin, ProxyBinding: root},
 	}})
@@ -162,9 +151,7 @@ func TestUsageCLIRoutesNamedBoundAgyAlias(t *testing.T) {
 	cmd.SetOut(&out)
 	opts := NewOptions()
 	opts.Provider = "work-agy"
-	if err := opts.Run(cmd, nil); err != nil {
-		t.Fatalf("named agy-bin alias usage failed: %v", err)
-	}
+	must.NoErr(t, opts.Run(cmd, nil), "named agy-bin alias usage failed")
 	if gotRoot != root || !strings.Contains(out.String(), "Live through credential proxy") {
 		t.Fatalf("gotRoot=%q out=%s", gotRoot, out.String())
 	}
@@ -180,9 +167,7 @@ func (w tokenEchoWriter) Write([]byte) (int, error) {
 func stubAgyProxyUsage(t *testing.T, command func(context.Context, *config.ProviderConfig) ([]byte, error)) {
 	t.Helper()
 	root := "https://proxy.example.test/agy"
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: proxyclient.AgyNativeKind, Token: usageProxyTestToken}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: proxyclient.AgyNativeKind, Token: usageProxyTestToken}}))
 	stubUsageConfig(t, &config.Config{Providers: map[string]config.ProviderConfig{"agy-bin": {ProxyBinding: root}}})
 	stubAgyUsage(t, command)
 }

@@ -17,7 +17,6 @@ type (
 	OAIChatResponse   = oaiChatResponse
 	OAIStreamOptions  = oaiStreamOptions
 	OAIModelsResponse = oaiModelsResponse
-	OAIToolCall       = oaiToolCall
 	CompatToolState   = compatToolState
 )
 

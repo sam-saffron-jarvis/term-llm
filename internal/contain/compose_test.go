@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestReadComposeInfoHintsAndLabels(t *testing.T) {
@@ -44,13 +46,9 @@ services:
     labels:
       - org.term-llm.contain.service=worker
 `)
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, data, 0o644))
 	info, err := ReadComposeInfo(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if info.Invalid {
 		t.Fatalf("compose invalid: %s", info.InvalidReason)
 	}
@@ -89,25 +87,17 @@ services:
 
 func TestReadComposeInfoFallbacksAndInvalid(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "compose.yaml")
-	if err := os.WriteFile(path, []byte("services:\n  api:\n    image: alpine\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("services:\n  api:\n    image: alpine\n"), 0o644))
 	info, err := ReadComposeInfo(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if info.DefaultService() != "app" || info.Shell() != "/bin/sh" {
 		t.Fatalf("fallbacks = service %q shell %q", info.DefaultService(), info.Shell())
 	}
 
 	bad := filepath.Join(t.TempDir(), "bad.yaml")
-	if err := os.WriteFile(bad, []byte("services: ["), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(bad, []byte("services: ["), 0o644))
 	badInfo, err := ReadComposeInfo(bad)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !badInfo.Invalid || badInfo.InvalidReason == "" {
 		t.Fatalf("badInfo = %+v", badInfo)
 	}

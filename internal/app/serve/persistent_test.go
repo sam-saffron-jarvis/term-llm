@@ -13,6 +13,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestPersistentAdmissionAndProjection(t *testing.T) {
@@ -20,9 +22,7 @@ func TestPersistentAdmissionAndProjection(t *testing.T) {
 	rt := &serveRuntime{engine: engine.NewEngine(mockprovider.NewMockProvider("mock"), nil), maxTurns: 3}
 	req := responsesCreateRequest{Persistent: true, Model: "gpt-6.3-astra", MaxOutputTokens: 200}
 	fingerprint, err := responseRequestFingerprint(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req.ReasoningEffort = "high" // inherited during session resolution, after admission
 	got := s.buildResponsesLLMRequest(req, rt, "s", true)
 	if got.Persistent == nil || got.ReasoningEffort != "" || got.MaxTurns != 3 || got.MaxOutputTokens != 200 {
@@ -38,9 +38,7 @@ func TestPersistentAdmissionAndProjection(t *testing.T) {
 	}
 	for _, raw := range []string{`{"reasoning_effort":"high"}`, `{"reasoning":{"mode":"pro"}}`, `{"truncation":"auto"}`, `{"multi_agent":{"enabled":true}}`, `{"branch":true}`} {
 		req := responsesCreateRequest{Persistent: true}
-		if err := json.Unmarshal([]byte(raw), &req); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(raw), &req))
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest("POST", "/v1/responses", nil)
 		if _, _, stop := s.validateResponsesAdmissionRequest(w, r, r.Context(), &req, []core.Message{core.UserText("check")}, new(bool)); !stop || w.Code != 400 || !strings.Contains(w.Body.String(), "persistent") {
@@ -60,7 +58,7 @@ func TestPersistentRunnerRejectsUnattendedPasses(t *testing.T) {
 			t.Errorf("unexpected admission: %v", err)
 		}
 	}
-	store := newGoalTestStore(t)
+	store := sessiontest.Open(t, ":memory:")
 	createGoalTestSession(t, store, "active", session.NewGoal("task", 20, time.Now()))
 	rt := &serveRuntime{goalStore: store}
 	_, err := rt.runWithGoalPasses(context.Background(), true, false, nil, core.Request{SessionID: "active", Persistent: core.NewPersistentTurn()}, nil, nil)

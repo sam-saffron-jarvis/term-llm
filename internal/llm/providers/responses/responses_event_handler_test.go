@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestResponsesDoneTextCompletesPartialAndUnstreamedParts(t *testing.T) {
@@ -19,9 +20,7 @@ func TestResponsesDoneTextCompletesPartialAndUnstreamedParts(t *testing.T) {
 	_, err := handler.HandleJSONEvent([]byte(`{
 		"type":"response.output_text.delta","output_index":0,"delta":"hel"
 	}`), "response.output_text.delta", send)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = handler.HandleJSONEvent([]byte(`{
 		"type":"response.output_item.done","output_index":0,
 		"item":{"type":"message","role":"assistant","content":[
@@ -29,9 +28,7 @@ func TestResponsesDoneTextCompletesPartialAndUnstreamedParts(t *testing.T) {
 			{"type":"output_text","text":" world"}
 		]}
 	}`), "response.output_item.done", send)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	want := []string{"hel", "lo", " world"}
 	for i, text := range want {
@@ -47,20 +44,16 @@ func TestResponsesDoneTextMismatchDoesNotHideLaterParts(t *testing.T) {
 	events := make(chan Event, 3)
 	send := stream.NewSender(context.Background(), events)
 
-	if _, err := handler.HandleJSONEvent([]byte(`{
+	must.NoErr(t, must.ErrOf(handler.HandleJSONEvent([]byte(`{
 		"type":"response.output_text.delta","output_index":0,"delta":"abc"
-	}`), "response.output_text.delta", send); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := handler.HandleJSONEvent([]byte(`{
+	}`), "response.output_text.delta", send)))
+	must.NoErr(t, must.ErrOf(handler.HandleJSONEvent([]byte(`{
 		"type":"response.output_item.done","output_index":0,
 		"item":{"type":"message","role":"assistant","content":[
 			{"type":"output_text","text":"abd"},
 			{"type":"output_text","text":"later"}
 		]}
-	}`), "response.output_item.done", send); err != nil {
-		t.Fatal(err)
-	}
+	}`), "response.output_item.done", send)))
 
 	if event := <-events; event.Type != EventTextDelta || event.Text != "abc" {
 		t.Fatalf("streamed event = %+v", event)
@@ -80,17 +73,13 @@ func TestResponsesDoneTextUsesItemIDAcrossOutputIndexDrift(t *testing.T) {
 	events := make(chan Event, 2)
 	send := stream.NewSender(context.Background(), events)
 
-	if _, err := handler.HandleJSONEvent([]byte(`{
+	must.NoErr(t, must.ErrOf(handler.HandleJSONEvent([]byte(`{
 		"type":"response.output_text.delta","item_id":"msg_1","output_index":0,"delta":"complete"
-	}`), "response.output_text.delta", send); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := handler.HandleJSONEvent([]byte(`{
+	}`), "response.output_text.delta", send)))
+	must.NoErr(t, must.ErrOf(handler.HandleJSONEvent([]byte(`{
 		"type":"response.output_item.done","output_index":1,
 		"item":{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"output_text","text":"complete"}]}
-	}`), "response.output_item.done", send); err != nil {
-		t.Fatal(err)
-	}
+	}`), "response.output_item.done", send)))
 
 	if event := <-events; event.Type != EventTextDelta || event.Text != "complete" {
 		t.Fatalf("streamed event = %+v", event)
@@ -119,12 +108,8 @@ func TestResponsesTextBuildersDoNotAliasReusedOutputIndex(t *testing.T) {
 		var envelope struct {
 			Type string `json:"type"`
 		}
-		if err := json.Unmarshal([]byte(data), &envelope); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := handler.HandleJSONEvent([]byte(data), envelope.Type, send); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(data), &envelope))
+		must.NoErr(t, must.ErrOf(handler.HandleJSONEvent([]byte(data), envelope.Type, send)))
 	}
 
 	for i, want := range []string{"first", "second", " late", " anonymous", " more", "third"} {
@@ -147,16 +132,12 @@ func TestResponsesDoneTextDoesNotDuplicateSameItemDelta(t *testing.T) {
 	_, err := handler.HandleJSONEvent([]byte(`{
 		"type":"response.output_text.delta","output_index":0,"delta":"complete"
 	}`), "response.output_text.delta", send)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = handler.HandleJSONEvent([]byte(`{
 		"type":"response.output_item.done","output_index":0,
 		"item":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"complete"}]}
 	}`), "response.output_item.done", send)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if event := <-events; event.Type != EventTextDelta || event.Text != "complete" {
 		t.Fatalf("text event = %+v", event)
 	}
@@ -172,19 +153,15 @@ func TestResponsesDuplicateDoneItemDoesNotRepeatSuffix(t *testing.T) {
 	events := make(chan Event, 3)
 	send := stream.NewSender(context.Background(), events)
 
-	if _, err := handler.HandleJSONEvent([]byte(`{
+	must.NoErr(t, must.ErrOf(handler.HandleJSONEvent([]byte(`{
 		"type":"response.output_text.delta","item_id":"msg_1","output_index":0,"delta":"first"
-	}`), "response.output_text.delta", send); err != nil {
-		t.Fatal(err)
-	}
+	}`), "response.output_text.delta", send)))
 	done := []byte(`{
 		"type":"response.output_item.done","output_index":0,
 		"item":{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"output_text","text":"first more"}]}
 	}`)
 	for i := 0; i < 2; i++ {
-		if _, err := handler.HandleJSONEvent(done, "response.output_item.done", send); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(handler.HandleJSONEvent(done, "response.output_item.done", send)))
 	}
 
 	for i, want := range []string{"first", " more"} {
@@ -277,9 +254,7 @@ func TestResponsesUsageSeparatesCacheReadsAndWrites(t *testing.T) {
 			}
 		}
 	}`), "response.completed", stream.NewSender(context.Background(), events))
-	if err != nil {
-		t.Fatalf("HandleJSONEvent() error = %v", err)
-	}
+	must.NoErr(t, err, "HandleJSONEvent() error")
 	if !completed {
 		t.Fatal("HandleJSONEvent() completed = false")
 	}
@@ -411,9 +386,7 @@ func TestResponsesEventHandlerEmitsNeutralDiscoveryCall(t *testing.T) {
 	events := make(chan Event, 2)
 	send := stream.NewSender(context.Background(), events)
 	data := []byte(`{"type":"response.output_item.done","output_index":0,"item":{"type":"tool_search_call","execution":"client","call_id":"search-1","status":"completed","arguments":{"tool_names":["federation__shipping_eta"]}}}`)
-	if _, err := handler.HandleJSONEvent(data, "response.output_item.done", send); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(handler.HandleJSONEvent(data, "response.output_item.done", send)))
 	select {
 	case event := <-events:
 		if event.Type != EventDiscoveryCall || event.DiscoveryCall == nil {
@@ -435,12 +408,8 @@ func TestResponsesEventHandlerPreservesNativeNamespaceFunctionCallIdentity(t *te
 	events := make(chan Event, 3)
 	send := stream.NewSender(context.Background(), events)
 	data := []byte(`{"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","call_id":"call-1","namespace":"federation","name":"shipping_eta","arguments":"{\"order\":\"42\"}"}}`)
-	if _, err := handler.HandleJSONEvent(data, "response.output_item.done", send); err != nil {
-		t.Fatal(err)
-	}
-	if err := handler.Finish(send); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(handler.HandleJSONEvent(data, "response.output_item.done", send)))
+	must.NoErr(t, handler.Finish(send))
 	event := <-events
 	if event.Type != EventToolCall || event.Tool == nil {
 		t.Fatalf("event = %#v", event)
@@ -458,9 +427,7 @@ func TestResponsesCompletedTerminationReason(t *testing.T) {
 	if err != nil || !done {
 		t.Fatalf("terminal = %v, %v", done, err)
 	}
-	if err := handler.Finish(send); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, handler.Finish(send))
 	event := <-events
 	if event.Type != EventDone || event.TerminationReason != "completed" {
 		t.Fatalf("completion = %+v", event)

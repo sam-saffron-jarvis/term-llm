@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -120,9 +121,7 @@ func TestAskViewImage_ScreenStates(t *testing.T) {
 	<-toolDone
 	wg.Wait()
 
-	if streamErr != nil {
-		t.Fatalf("Stream error: %v", streamErr)
-	}
+	must.NoErr(t, streamErr, "Stream error")
 
 	// Verify final output
 	testutil.AssertContains(t, output, "beautiful sunset")

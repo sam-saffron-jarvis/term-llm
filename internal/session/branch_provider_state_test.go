@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCreateBranchTipForkInheritsForkSafeProviderStateOnly(t *testing.T) {
@@ -63,9 +64,7 @@ func TestCreateBranchTipForkInheritsForkSafeProviderStateOnly(t *testing.T) {
 
 	// Tip fork: copies fork-safe agy-bin and claude-bin only.
 	tipBranch, err := store.CreateBranch(ctx, source.ID, CreateBranchOptions{AnchorMessageID: a2.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	gotAgy, err := store.LoadProviderState(ctx, tipBranch.Session.ID, "agy-bin")
 	if err != nil || string(gotAgy) != string(agyState) {
 		t.Fatalf("tip agy-bin state = %q, %v; want %q", gotAgy, err, agyState)
@@ -75,9 +74,7 @@ func TestCreateBranchTipForkInheritsForkSafeProviderStateOnly(t *testing.T) {
 		t.Fatalf("tip claude-bin state = %q, %v", gotClaudeRaw, err)
 	}
 	var gotClaude map[string]any
-	if err := json.Unmarshal(gotClaudeRaw, &gotClaude); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(gotClaudeRaw, &gotClaude))
 	if gotClaude["fork_session"] != true || gotClaude["owner"] != source.ID || gotClaude["session_id"] != "claude-native-1" {
 		t.Fatalf("tip claude-bin state missing fork_session/owner: %+v", gotClaude)
 	}
@@ -90,9 +87,7 @@ func TestCreateBranchTipForkInheritsForkSafeProviderStateOnly(t *testing.T) {
 
 	// Mid-conversation fork (at a1, before turn two): must NOT copy any provider state.
 	midBranch, err := store.CreateBranch(ctx, source.ID, CreateBranchOptions{AnchorMessageID: a1.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, key := range []string{"agy-bin", "claude-bin"} {
 		state, err := store.LoadProviderState(ctx, midBranch.Session.ID, key)
 		if err != nil || len(state) != 0 {
@@ -102,9 +97,7 @@ func TestCreateBranchTipForkInheritsForkSafeProviderStateOnly(t *testing.T) {
 
 	// Empty fork (AnchorMessageID == 0) and user-only prefix without assistant: must NOT copy.
 	emptyBranch, err := store.CreateBranch(ctx, source.ID, CreateBranchOptions{AnchorMessageID: 0})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if state, err := store.LoadProviderState(ctx, emptyBranch.Session.ID, "agy-bin"); err != nil || len(state) != 0 {
 		t.Fatalf("empty branch inherited agy-bin state: %q (%v)", state, err)
 	}

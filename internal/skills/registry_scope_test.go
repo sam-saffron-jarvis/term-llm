@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const scopeTestManifest = `---
@@ -50,9 +52,7 @@ func TestSkillToolDiscoveryScope(t *testing.T) {
 					registry, err := NewRegistry(RegistryConfig{
 						AutoInvoke: true, IncludeProjectSkills: true, IncludeEcosystemPaths: true, ProjectDir: project,
 					})
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					if lookup == "listed" {
 						// Exercise both the list cache and metadata-to-full reload.
 						for range 2 {
@@ -67,9 +67,7 @@ func TestSkillToolDiscoveryScope(t *testing.T) {
 					}
 					for _, origin := range []SkillActivationOrigin{SkillActivationModel, SkillActivationUser} {
 						activation, err := NewActivator(registry).Activate(ActivationRequest{Name: "helper", Origin: origin})
-						if err != nil {
-							t.Fatal(err)
-						}
+						must.NoErr(t, err)
 						if activation.Skill.UserInstalled != userInstalled || len(activation.ToolDefs) != 1 || activation.ToolDefs[0].UserInstalled != userInstalled {
 							t.Fatalf("activation lost scope: skill=%+v tools=%+v", activation.Skill, activation.ToolDefs)
 						}
@@ -95,16 +93,10 @@ func TestProjectSkillToolsDoNotInheritShadowedUserTrust(t *testing.T) {
 	registry, err := NewRegistry(RegistryConfig{
 		AutoInvoke: true, IncludeProjectSkills: true, IncludeEcosystemPaths: true, ProjectDir: project,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := registry.List(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(registry.List()))
 	activation, err := NewActivator(registry).Activate(ActivationRequest{Name: "helper", Origin: SkillActivationModel})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if activation.BaseDir != projectSkill || activation.ToolDefs[0].UserInstalled {
 		t.Fatalf("project skill inherited user trust: %+v", activation)
 	}
@@ -112,12 +104,8 @@ func TestProjectSkillToolsDoNotInheritShadowedUserTrust(t *testing.T) {
 
 func writeScopeManifest(t *testing.T, dir string) {
 	t.Helper()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(scopeTestManifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(scopeTestManifest), 0o644))
 }
 
 func TestSkillLookupCannotEscapeSearchRoots(t *testing.T) {
@@ -130,15 +118,11 @@ func TestSkillLookupCannotEscapeSearchRoots(t *testing.T) {
 	registry, err := NewRegistry(RegistryConfig{
 		AutoInvoke: true, IncludeProjectSkills: true, IncludeEcosystemPaths: true, ProjectDir: project,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// This resolves to the project fixture only from the deeper user config
 	// search root. Joining it before validation would incorrectly grant trust.
 	const escapeName = "../../../../project/.skills/helper"
-	if _, err := os.Stat(filepath.Join(home, "config", "term-llm", "skills", escapeName, "SKILL.md")); err != nil {
-		t.Fatalf("escape lookup must resolve to the project fixture: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(filepath.Join(home, "config", "term-llm", "skills", escapeName, "SKILL.md"))), "escape lookup must resolve to the project fixture")
 	for _, name := range []string{escapeName, "../helper", "helper/../helper", "helper/", `..\helper`, ".", ".."} {
 		t.Run(name, func(t *testing.T) {
 			skill, err := registry.Get(name)

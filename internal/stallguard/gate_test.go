@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/classify"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	planpkg "github.com/term-llm/term-llm/internal/plan"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type fakeBackend func(context.Context, classify.Request) (*classify.Response, error)
@@ -35,9 +36,7 @@ func TestGateRequestAndStateCaps(t *testing.T) {
 		if _, ok := ctx.Deadline(); !ok {
 			t.Error("classifier context has no deadline")
 		}
-		if err := req.Validate(); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, req.Validate())
 		q := req.Questions["turn_complete"]
 		if req.Model != "test-classifier" || len(req.Questions) != 1 || q.Type != classify.TypeNoul || len(req.Images) != 0 {
 			t.Fatalf("bad request: %+v", req)
@@ -47,9 +46,7 @@ func TestGateRequestAndStateCaps(t *testing.T) {
 			t.Fatalf("criteria = %+v, err = %v", criteria, err)
 		}
 		var s reviewState
-		if err := json.Unmarshal(req.State, &s); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(req.State, &s))
 		if s.UserRequest != strings.Repeat("α", 1500) || s.FinalText != strings.Repeat("界", 1500) || s.FinalTextChars != utf8.RuneCountInString(r.FinalText) ||
 			s.ToolsThisRun != 7 || s.LastTool != (toolState{Name: "shell", Error: true}) || len(s.OpenPlanSteps) != planpkg.MaxSteps || s.OpenPlanSteps[0] != strings.Repeat("ö", planpkg.MaxStepRunes) {
 			t.Fatalf("bad review state: %+v", s)

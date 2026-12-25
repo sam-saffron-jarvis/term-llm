@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSettingsValidationAndComments(t *testing.T) {
@@ -14,9 +16,7 @@ func TestSettingsValidationAndComments(t *testing.T) {
 		}
 	}
 	b, err := SettingsBytes([]byte("# my themes\nenabled: [one] # order\n"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(b), "# my themes") || !strings.Contains(string(b), "# order") {
 		t.Fatalf("lost comments: %s", b)
 	}
@@ -25,9 +25,7 @@ func TestSettingsValidationAndComments(t *testing.T) {
 		t.Fatalf("empty list: %+v %v", s, err)
 	}
 	dir := t.TempDir()
-	if err := WriteSettings(dir, b); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, WriteSettings(dir, b))
 	got, exists, err := ReadSettings(dir)
 	if err != nil || !exists || string(got) != string(b) {
 		t.Fatal("settings roundtrip failed")
@@ -37,12 +35,8 @@ func TestSettingsCannotFollowMainConfigSymlink(t *testing.T) {
 	dir := t.TempDir()
 	main := filepath.Join(t.TempDir(), "config.yaml")
 	original := []byte("sensitive: unchanged\n")
-	if err := os.WriteFile(main, original, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(main, filepath.Join(dir, SettingsFile)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(main, original, 0600))
+	must.NoErr(t, os.Symlink(main, filepath.Join(dir, SettingsFile)))
 	if _, _, err := ReadSettings(dir); err == nil {
 		t.Fatal("read followed symlink")
 	}

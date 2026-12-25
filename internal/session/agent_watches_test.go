@@ -6,19 +6,15 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func newWatchSessionStore(t *testing.T, parent string) *SQLiteStore {
 	t.Helper()
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { store.Close() })
+	store := newTestStore(t)
 	ctx := context.Background()
-	if err := store.Create(ctx, &Session{ID: parent, Provider: "test", Model: "test", Origin: OriginWeb, Status: StatusActive, CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &Session{ID: parent, Provider: "test", Model: "test", Origin: OriginWeb, Status: StatusActive, CreatedAt: time.Now(), UpdatedAt: time.Now()}))
 	return store
 }
 
@@ -33,9 +29,7 @@ func watchFixtureRun(id, parent, status string) AgentRun {
 func TestAgentWatchStoreDurableRoundTripAndValidation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sessions.db")
 	store, err := NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	watch := AgentWatch{
@@ -43,9 +37,7 @@ func TestAgentWatchStoreDurableRoundTripAndValidation(t *testing.T) {
 		FailFast: true, Note: "  preserve note  ", OwnerInstanceID: "host:1:1", CreatedAt: now, UpdatedAt: now,
 		Targets: []AgentWatchTarget{{ChildSessionID: "child-a", RunGeneration: 3, Position: 0}, {ChildSessionID: "child-b", RunGeneration: 1, Position: 1}},
 	}
-	if err := store.CreateAgentWatch(ctx, watch); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateAgentWatch(ctx, watch))
 	var awaited int
 	if err := store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM notification_awaited_agents`).Scan(&awaited); err != nil || awaited != 0 {
 		t.Fatalf("watch wrote notification_awaited_agents: %d %v", awaited, err)
@@ -61,13 +53,9 @@ func TestAgentWatchStoreDurableRoundTripAndValidation(t *testing.T) {
 			t.Fatalf("invalid watch %s accepted", invalid.ID)
 		}
 	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Close())
 	store, err = NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	listed, err := store.ListAgentWatches(ctx, "parent")
 	if err != nil || len(listed) != 1 {
@@ -78,9 +66,7 @@ func TestAgentWatchStoreDurableRoundTripAndValidation(t *testing.T) {
 		t.Fatalf("reloaded watch = %+v", got)
 	}
 	// The default state/mode and timestamps are normalized on creation.
-	if err := store.CreateAgentWatch(ctx, AgentWatch{ID: "defaults", ParentSessionID: "parent", Targets: []AgentWatchTarget{{ChildSessionID: "child-c"}}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateAgentWatch(ctx, AgentWatch{ID: "defaults", ParentSessionID: "parent", Targets: []AgentWatchTarget{{ChildSessionID: "child-c"}}}))
 	listed, err = store.ListAgentWatches(ctx, "parent")
 	if err != nil || len(listed) != 2 {
 		t.Fatalf("default watch = %+v err=%v", listed, err)
@@ -93,25 +79,15 @@ func TestAgentWatchAdmissionAcknowledgesOnlyOnCompletedSettlement(t *testing.T) 
 	rowA := watchFixtureRun("child-a", "parent", "completed")
 	rowB := watchFixtureRun("child-b", "parent", "running")
 	for _, row := range []AgentRun{rowA, rowB} {
-		if err := store.PutAgentRun(ctx, row); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.PutAgentRun(ctx, row))
 	}
 	watch := AgentWatch{ID: "watch-any", ParentSessionID: "parent", Mode: AgentWatchModeAny, Note: "keep", Targets: []AgentWatchTarget{{ChildSessionID: "child-a", RunGeneration: 1}, {ChildSessionID: "child-b", RunGeneration: 1}}}
-	if err := store.CreateAgentWatch(ctx, watch); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateAgentWatch(ctx, watch))
 	claim := []AgentWatchClaim{{WatchID: watch.ID}}
 	lease, err := store.AdmitResponseRun(ctx, ResponseRunAdmission{ResponseID: "resp-fail", SessionID: "parent", OwnerInstanceID: "owner", RunEpoch: 1, AgentEvents: []AgentRun{rowA}, AgentWatches: claim})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM notification_awaited_agents`).Scan(new(int)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: "resp-fail", OwnerInstanceID: "owner", FencingToken: lease.FencingToken, Outcome: ResponseRunFailed, EndedAt: time.Now().UTC(), AgentWatches: claim}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM notification_awaited_agents`).Scan(new(int)))
+	must.NoErr(t, must.ErrOf(store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: "resp-fail", OwnerInstanceID: "owner", FencingToken: lease.FencingToken, Outcome: ResponseRunFailed, EndedAt: time.Now().UTC(), AgentWatches: claim})))
 	watches, _ := store.ListAgentWatches(ctx, "parent")
 	gotA, _ := store.GetAgentRun(ctx, rowA.ID)
 	if len(watches) != 1 || watches[0].State != AgentWatchStatePending || !gotA.NotifiedAt.IsZero() {
@@ -119,12 +95,8 @@ func TestAgentWatchAdmissionAcknowledgesOnlyOnCompletedSettlement(t *testing.T) 
 	}
 	// Provider failure leaves the durable wake pending for retry.
 	lease, err = store.AdmitResponseRun(ctx, ResponseRunAdmission{ResponseID: "resp-ok", SessionID: "parent", OwnerInstanceID: "owner", RunEpoch: 2, AgentEvents: []AgentRun{rowA}, AgentWatches: claim})
-	if err != nil {
-		t.Fatalf("retry admission after failed provider turn: %v", err)
-	}
-	if _, err := store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: "resp-ok", OwnerInstanceID: "owner", FencingToken: lease.FencingToken, Outcome: ResponseRunCompleted, EndedAt: time.Now().UTC(), AgentWatches: claim}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err, "retry admission after failed provider turn")
+	must.NoErr(t, must.ErrOf(store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: "resp-ok", OwnerInstanceID: "owner", FencingToken: lease.FencingToken, Outcome: ResponseRunCompleted, EndedAt: time.Now().UTC(), AgentWatches: claim})))
 	watches, _ = store.ListAgentWatches(ctx, "parent")
 	gotA, _ = store.GetAgentRun(ctx, rowA.ID)
 	if len(watches) != 1 || watches[0].State != AgentWatchStateNotified || watches[0].NotifiedAt.IsZero() || gotA.NotifiedAt.IsZero() {
@@ -145,28 +117,18 @@ func TestAgentWatchAdmissionRejectsInvalidatedWake(t *testing.T) {
 			done := watchFixtureRun("child-a", "parent", "completed")
 			running := watchFixtureRun("child-b", "parent", "running")
 			for _, row := range []AgentRun{done, running} {
-				if err := store.PutAgentRun(ctx, row); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.PutAgentRun(ctx, row))
 			}
 			watch := AgentWatch{ID: "watch", ParentSessionID: "parent", Mode: AgentWatchModeAny, Targets: []AgentWatchTarget{{ChildSessionID: "child-a", RunGeneration: 1}, {ChildSessionID: "child-b", RunGeneration: 1}}}
-			if err := store.CreateAgentWatch(ctx, watch); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.CreateAgentWatch(ctx, watch))
 			events := []AgentRun{done}
 			switch operation {
 			case "collect":
-				if err := store.CollectAgentRunGeneration(ctx, done.ID, 1, time.Now()); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.CollectAgentRunGeneration(ctx, done.ID, 1, time.Now()))
 			case "suppress-event":
-				if err := store.SuppressAgentEvents(ctx, events); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.SuppressAgentEvents(ctx, events))
 			case "suppress-watch":
-				if err := store.SuppressAgentWatches(ctx, "parent"); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.SuppressAgentWatches(ctx, "parent"))
 			case "retire-watch":
 				if ok, err := store.RetireAgentWatch(ctx, watch.ID, "parent"); err != nil || !ok {
 					t.Fatalf("retire = %v %v", ok, err)
@@ -176,13 +138,9 @@ func TestAgentWatchAdmissionRejectsInvalidatedWake(t *testing.T) {
 				next.RunGeneration = 2
 				next.Status = "running"
 				next.StopReason = ""
-				if err := store.PutAgentRun(ctx, next); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.PutAgentRun(ctx, next))
 			case "archive":
-				if err := store.Update(ctx, &Session{ID: "parent", Archived: true, UpdatedAt: time.Now()}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.Update(ctx, &Session{ID: "parent", Archived: true, UpdatedAt: time.Now()}))
 			case "missing-event":
 				events = nil
 			}
@@ -198,27 +156,17 @@ func TestAgentWatchAcknowledgementSkipsSupersededGeneration(t *testing.T) {
 	store := newWatchSessionStore(t, "parent")
 	ctx := context.Background()
 	done := watchFixtureRun("child", "parent", "completed")
-	if err := store.PutAgentRun(ctx, done); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(ctx, done))
 	watch := AgentWatch{ID: "watch", ParentSessionID: "parent", Mode: AgentWatchModeAny, Targets: []AgentWatchTarget{{ChildSessionID: "child", RunGeneration: 1}}}
-	if err := store.CreateAgentWatch(ctx, watch); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateAgentWatch(ctx, watch))
 	lease, err := store.AdmitResponseRun(ctx, ResponseRunAdmission{ResponseID: "wake", SessionID: "parent", OwnerInstanceID: "owner", RunEpoch: 1, AgentEvents: []AgentRun{done}, AgentWatches: []AgentWatchClaim{{WatchID: watch.ID}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	next := done
 	next.RunGeneration = 2
 	next.Status = "running"
 	next.StopReason = ""
-	if err := store.PutAgentRun(ctx, next); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: "wake", OwnerInstanceID: "owner", FencingToken: lease.FencingToken, Outcome: ResponseRunCompleted, EndedAt: time.Now().UTC(), AgentWatches: []AgentWatchClaim{{WatchID: watch.ID}}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(ctx, next))
+	must.NoErr(t, must.ErrOf(store.FinalizeResponseRun(ctx, ResponseRunTerminal{ResponseID: "wake", OwnerInstanceID: "owner", FencingToken: lease.FencingToken, Outcome: ResponseRunCompleted, EndedAt: time.Now().UTC(), AgentWatches: []AgentWatchClaim{{WatchID: watch.ID}}})))
 	watches, err := store.ListAgentWatches(ctx, "parent")
 	if err != nil || len(watches) != 1 || watches[0].State != AgentWatchStatePending {
 		t.Fatalf("superseded watch acknowledged: %+v %v", watches, err)
@@ -229,9 +177,7 @@ func TestAgentWatchSuppressionScopesAndRecurses(t *testing.T) {
 	store := newWatchSessionStore(t, "parent")
 	ctx := context.Background()
 	now := time.Now().UTC()
-	if err := store.PutAgentRun(ctx, AgentRun{ID: "child", ParentSessionID: "parent", AgentName: "developer", RunGeneration: 1, Status: "running", OwnerInstanceID: "remote:1:1", UpdatedAt: now}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(ctx, AgentRun{ID: "child", ParentSessionID: "parent", AgentName: "developer", RunGeneration: 1, Status: "running", OwnerInstanceID: "remote:1:1", UpdatedAt: now}))
 	for _, watch := range []AgentWatch{
 		{ID: "parent-stop", ParentSessionID: "parent", ParentResponseID: "resp-stop", Mode: AgentWatchModeAll, CreatedAt: now, UpdatedAt: now, Targets: []AgentWatchTarget{{ChildSessionID: "child"}}},
 		{ID: "parent-other", ParentSessionID: "parent", ParentResponseID: "resp-other", Mode: AgentWatchModeAll, CreatedAt: now, UpdatedAt: now, Targets: []AgentWatchTarget{{ChildSessionID: "earlier-child"}}},
@@ -239,19 +185,13 @@ func TestAgentWatchSuppressionScopesAndRecurses(t *testing.T) {
 		{ID: "child-stop", ParentSessionID: "child", Mode: AgentWatchModeAll, CreatedAt: now, UpdatedAt: now, Targets: []AgentWatchTarget{{ChildSessionID: "grandchild"}}},
 		{ID: "other-session", ParentSessionID: "elsewhere", Mode: AgentWatchModeAll, CreatedAt: now, UpdatedAt: now, Targets: []AgentWatchTarget{{ChildSessionID: "other-child"}}},
 	} {
-		if err := store.CreateAgentWatch(ctx, watch); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.CreateAgentWatch(ctx, watch))
 	}
-	if err := store.SuppressAgentWakesForTurn(ctx, "parent", "resp-stop"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.SuppressAgentWakesForTurn(ctx, "parent", "resp-stop"))
 	state := map[string]bool{}
 	for _, parent := range []string{"parent", "child", "elsewhere"} {
 		watches, err := store.ListAgentWatches(ctx, parent)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for _, watch := range watches {
 			state[watch.ID] = watch.WakeSuppressed
 		}
@@ -259,15 +199,11 @@ func TestAgentWatchSuppressionScopesAndRecurses(t *testing.T) {
 	if !state["parent-stop"] || !state["parent-running"] || state["parent-other"] || state["child-stop"] || state["other-session"] {
 		t.Fatalf("turn suppression state = %+v", state)
 	}
-	if err := store.SuppressPendingAgentWakes(ctx, "parent"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.SuppressPendingAgentWakes(ctx, "parent"))
 	state = map[string]bool{}
 	for _, parent := range []string{"parent", "child", "elsewhere"} {
 		watches, err := store.ListAgentWatches(ctx, parent)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for _, watch := range watches {
 			state[watch.ID] = watch.WakeSuppressed
 		}

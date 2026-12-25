@@ -18,7 +18,6 @@ import (
 
 const (
 	chatGPTImageGenerateEndpoint = "https://chatgpt.com/backend-api/codex/images/generations"
-	chatGPTImageEditEndpoint     = "https://chatgpt.com/backend-api/codex/images/edits"
 	chatGPTImageQualityAuto      = "auto"
 	chatGPTImageBackgroundAuto   = "auto"
 )
@@ -36,18 +35,6 @@ type ChatGPTProvider struct {
 	model            string
 	generateEndpoint string
 	editEndpoint     string
-}
-
-// NewChatGPTProvider builds a ChatGPT image provider. The user must already be
-// logged in with ChatGPT OAuth; image generation never starts an interactive
-// authentication flow.
-func NewChatGPTProvider(model string) (*ChatGPTProvider, error) {
-	return NewChatGPTProviderWithBaseURL(model, strings.TrimSuffix(chatGPTImageGenerateEndpoint, "/images/generations"))
-}
-
-// NewChatGPTProviderWithBaseURL resolves delegated authentication before local login.
-func NewChatGPTProviderWithBaseURL(model, baseURL string) (*ChatGPTProvider, error) {
-	return newChatGPTProviderWithEndpoint(model, providerhttp.Endpoint{BaseURL: baseURL})
 }
 
 func newChatGPTProviderWithEndpoint(model string, endpoint providerhttp.Endpoint) (*ChatGPTProvider, error) {

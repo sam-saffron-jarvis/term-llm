@@ -8,6 +8,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/credentials"
 	"github.com/term-llm/term-llm/internal/oauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGrokDeviceLoginEventsAndPersistence(t *testing.T) {
@@ -38,9 +39,7 @@ func TestGrokDeviceLoginEventsAndPersistence(t *testing.T) {
 	if err := LoginGrokDevice(ctx, func(event DeviceCodeEvent) error { cancel(); return emit(event) }); !errors.Is(err, context.Canceled) || credentials.GrokCredentialsExist() {
 		t.Fatalf("expected cancellation without credential save, got err=%v", err)
 	}
-	if err := LoginGrokDevice(context.Background(), emit); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, LoginGrokDevice(context.Background(), emit))
 	stored, err := credentials.GetGrokCredentials()
 	if err != nil || stored.AccountID != "acct_1" || calls != 2 || humanOutput.Len() != 0 {
 		t.Fatalf("expected credentials and events without human output, got err=%v events=%d output=%q", err, calls, humanOutput.String())

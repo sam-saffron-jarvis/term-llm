@@ -15,6 +15,9 @@ import (
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestUploadedFileRemainsVisibleAfterPersistence(t *testing.T) {
@@ -30,31 +33,17 @@ func TestUploadedFileRemainsVisibleAfterPersistence(t *testing.T) {
 			t.Run(tc.name+"/"+display, func(t *testing.T) {
 				t.Setenv("XDG_DATA_HOME", t.TempDir())
 				content, err := json.Marshal([]map[string]string{{"type": "input_file", "filename": tc.name, "file_data": "data:" + tc.mime + ";base64," + base64.StdEncoding.EncodeToString(tc.raw)}})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				parsed, err := parseUserMessageContent(content)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				parsed.DisplayText = display
-				store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer store.Close()
+				store := sessiontest.New(t)
 				ctx := context.Background()
 				sess := &session.Session{ID: "upload", Provider: "mock", Model: "mock", Mode: session.ModeChat, CreatedAt: time.Now(), UpdatedAt: time.Now(), Status: session.StatusActive}
-				if err := store.Create(ctx, sess); err != nil {
-					t.Fatal(err)
-				}
-				if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, parsed, -1)); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.Create(ctx, sess))
+				must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, parsed, -1)))
 				stored, err := store.GetMessages(ctx, sess.ID, 0, 0)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				part := stored[0].Parts[0]
 				if part.FileData == nil || part.FileData.Base64 != base64.StdEncoding.EncodeToString(tc.raw) {
 					t.Fatalf("upload data lost: %#v", part)
@@ -64,15 +53,10 @@ func TestUploadedFileRemainsVisibleAfterPersistence(t *testing.T) {
 					t.Fatalf("saved bytes = %q, err = %v", raw, err)
 				}
 				srv := &serveServer{store: store}
-				rr := httptest.NewRecorder()
-				srv.handleSessionByID(rr, httptest.NewRequest(http.MethodGet, "/v1/sessions/upload/messages", nil))
-				if rr.Code != http.StatusOK {
-					t.Fatalf("status %d: %s", rr.Code, rr.Body.String())
-				}
+				rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/upload/messages", nil))
+				webtest.Status(t, rr, http.StatusOK)
 				var body sessionMessagesResponse
-				if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body))
 				if len(body.Messages) != 1 {
 					t.Fatalf("messages: %#v", body.Messages)
 				}
@@ -95,8 +79,7 @@ func TestUploadedFileRemainsVisibleAfterPersistence(t *testing.T) {
 						t.Errorf("kind = %q, want %q", p.Kind, filePartKindUpload)
 					}
 					// The projected URL must serve the stored bytes unchanged.
-					download := httptest.NewRecorder()
-					srv.handleUpload(download, httptest.NewRequest(http.MethodGet, p.FileURL, nil))
+					download := webtest.Serve(srv.handleUpload, httptest.NewRequest(http.MethodGet, p.FileURL, nil))
 					if download.Code != http.StatusOK || download.Body.String() != string(tc.raw) {
 						t.Errorf("download %s status=%d body=%q", p.FileURL, download.Code, download.Body.String())
 					}
@@ -116,9 +99,7 @@ func TestUploadedFileRemainsVisibleAfterPersistence(t *testing.T) {
 				// even for an attachment-only interjection with no display text.
 				run := newResponseRun("resp-file", sess.ID, "", "mock", 1, nil)
 				err = srv.appendResponseSteering(nil, run, &responseRunStreamState{}, core.Event{SteeringID: "file-steering", Text: display, Message: stored[0].ToLLMMessage()})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				recovery := run.recoveryPayloadLocked()
 				messages := recovery["messages"].([]map[string]any)
 				atts, _ := messages[0]["attachments"].([]map[string]any)
@@ -146,31 +127,18 @@ func TestEmbeddedMentionChipIsReference(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	const body = "embedded reference body"
 	embedded := llm.FormatEmbeddedFileText("docs/notes.md", "text/markdown", body)
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	sess := &session.Session{ID: "mention", Provider: "mock", Model: "mock", Mode: session.ModeChat, CreatedAt: time.Now(), UpdatedAt: time.Now(), Status: session.StatusActive}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	msg := core.Message{Role: core.RoleUser, Parts: []core.Part{{Type: core.PartText, Text: embedded}}}
-	if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)))
 
 	srv := &serveServer{store: store}
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, httptest.NewRequest(http.MethodGet, "/v1/sessions/mention/messages", nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/mention/messages", nil))
+	webtest.Status(t, rr, http.StatusOK)
 	var response sessionMessagesResponse
-	if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &response))
 	if len(response.Messages) != 1 {
 		t.Fatalf("messages: %#v", response.Messages)
 	}

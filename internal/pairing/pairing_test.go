@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type testClock struct{ nowTime time.Time }
@@ -21,22 +23,14 @@ func newTestHost(t *testing.T) (*Host, *Identity, *testClock) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "private")
 	hostID, err := LoadOrCreateIdentity(filepath.Join(dir, "host.key"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	store, err := OpenGrantStore(filepath.Join(dir, "grants.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	device, err := GenerateIdentity()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	clock := &testClock{nowTime: time.Unix(1_800_000_000, 0)}
 	host, err := NewHost(hostID, store, HostOptions{Broker: "https://broker.example", HostLabel: "desk", BasePath: "/chat", Now: clock.now})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return host, device, clock
 }
 func invitationID() string     { return B64(bytes.Repeat([]byte{0x42}, InvitationIDSize)).String() }
@@ -48,35 +42,21 @@ const fingerprintB = "11:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:D
 func TestPairingV2AndTransport(t *testing.T) {
 	host, device, clock := newTestHost(t)
 	link, err := host.NewPairingForInvitation(invitationID(), "cap_1", clock.nowTime.Add(10*time.Minute))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	parsed, err := ParseLink(link.String())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	attempt, err := StartPairing(parsed, device, "phone", clock.nowTime)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pending, err := host.VerifyPairRequest(jsonRoundTrip(t, attempt.Request()).(*PairRequest))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if pending.SAS != attempt.SAS() {
 		t.Fatalf("SAS mismatch %q != %q", pending.SAS, attempt.SAS())
 	}
-	if err := host.Approve(context.Background(), pending, ApproverFunc(func(context.Context, PairingPrompt) (bool, error) { return true, nil })); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, host.Approve(context.Background(), pending, ApproverFunc(func(context.Context, PairingPrompt) (bool, error) { return true, nil })))
 	answer, grant, err := host.CompletePairing(pending, &Person{ID: "alice", Name: "Alice", Email: "alice@example.com"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	paired, err := attempt.VerifyAnswer(jsonRoundTrip(t, answer).(*PairAnswer))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if grant.ApprovedBy == nil || grant.ApprovedBy.ID != "alice" || !bytes.Contains(stateForGrant(t, grant), []byte(`"approved_by"`)) {
 		t.Fatalf("approver missing: %+v", grant)
 	}
@@ -91,9 +71,7 @@ func TestPairingV2AndTransport(t *testing.T) {
 		t.Fatal("raw reconnect capability was not hashed in grant")
 	}
 	state, err := os.ReadFile(host.Grants().Path())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if bytes.Contains(state, []byte(B64(paired.ReconnectCapability).String())) {
 		t.Fatal("grant state contains raw reconnect capability")
 	}
@@ -101,38 +79,22 @@ func TestPairingV2AndTransport(t *testing.T) {
 		t.Fatalf("grant state must be non-expiring state schema v1: %s", state)
 	}
 	hello, err := NewTransportHello(device, paired.HostKey, paired.DeviceID, paired.ReconnectCapability)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	challenge, err := host.NewTransportChallenge(jsonRoundTrip(t, hello).(*TransportHello))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	transport, err := StartTransport(challenge, paired.HostKey, device, paired.DeviceID, testSDP(fingerprintA), clock.nowTime)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	verified, err := host.VerifyTransport(jsonRoundTrip(t, transport.Request()).(*TransportRequest))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	transportAnswer, err := host.AnswerTransport(verified, testSDP(fingerprintB))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := transport.VerifyAnswer(jsonRoundTrip(t, transportAnswer).(*TransportAnswer)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(transport.VerifyAnswer(jsonRoundTrip(t, transportAnswer).(*TransportAnswer))))
 	stored, err := host.Grants().Get(grant.DeviceID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if stored.LastSeenAt == nil {
 		t.Fatal("transport did not update last seen")
 	}
-	if err := host.Grants().Revoke(grant.DeviceID, clock.nowTime); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, host.Grants().Revoke(grant.DeviceID, clock.nowTime))
 	if _, err := host.Grants().Authorize(grant.DeviceID, device.PublicKey()); !errors.Is(err, ErrRevoked) {
 		t.Fatalf("authorize after revoke: %v", err)
 	}
@@ -146,9 +108,7 @@ func TestMACBeforeDuplicateAndDuplicateBurn(t *testing.T) {
 	link, _ := host.NewPairingForInvitation(invitationID(), "", clock.nowTime.Add(time.Minute))
 	attempt, _ := StartPairing(link, device, "phone", clock.nowTime)
 	pending, err := host.VerifyPairRequest(attempt.Request())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	bad := *attempt.Request()
 	bad.MAC = bytes.Repeat([]byte{0}, MACSize)
 	if _, err := host.VerifyPairRequest(&bad); !errors.Is(err, ErrBadMAC) {
@@ -185,9 +145,7 @@ func TestBrokerURLRequiresHTTPSExceptLoopback(t *testing.T) {
 func TestStrictPairLink(t *testing.T) {
 	host, _, clock := newTestHost(t)
 	link, err := host.NewPairingForInvitation(invitationID(), "invite_cap", clock.nowTime.Add(time.Minute))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	raw := link.String()
 	if !strings.HasPrefix(raw, "termllm://pair?v=2&b=") || !strings.Contains(raw, "&h=") || !strings.Contains(raw, "&i=") || !strings.Contains(raw, "&e=") || !strings.Contains(raw, "&n=") || !strings.Contains(raw, "#s=") || !strings.Contains(raw, "&c=") {
 		t.Fatalf("wrong link contract: %s", raw)
@@ -212,22 +170,16 @@ func TestStrictPairLink(t *testing.T) {
 func jsonRoundTrip(t *testing.T, value any) any {
 	t.Helper()
 	data, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	out, err := DecodeMessage(data)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return out
 }
 
 func stateForGrant(t *testing.T, g Grant) []byte {
 	t.Helper()
 	b, err := json.Marshal(g)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var decoded Grant
 	if err := json.Unmarshal(b, &decoded); err != nil || decoded.ApprovedBy == nil || *decoded.ApprovedBy != *g.ApprovedBy {
 		t.Fatalf("grant roundtrip: %+v %v", decoded, err)

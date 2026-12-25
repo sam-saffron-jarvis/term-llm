@@ -1194,16 +1194,6 @@ type Config struct {
 	ReadOnly         bool   `mapstructure:"-"`                  // Open DB in read-only mode (skip schema init/cleanup)
 }
 
-// DefaultConfig returns the default session configuration.
-func DefaultConfig() Config {
-	return Config{
-		Enabled:    true,
-		MaxAgeDays: 0, // Never auto-delete
-		MaxCount:   0, // Unlimited
-		Path:       "",
-	}
-}
-
 // GetDataDir returns the XDG data directory for term-llm.
 // Uses $XDG_DATA_HOME if set, otherwise ~/.local/share
 func GetDataDir() (string, error) {

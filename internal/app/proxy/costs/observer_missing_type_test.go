@@ -8,6 +8,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/providerplan"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestUsageObserverMissingContentType(t *testing.T) {
@@ -22,17 +23,13 @@ func TestUsageObserverMissingContentType(t *testing.T) {
 			var got usagetap.ObservedUsage
 			NewUsageObserver(providerplan.Route{Usage: "auto"}, resp, func(u usagetap.ObservedUsage) { got = u })
 			forwarded, err := io.ReadAll(resp.Body)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if canceled {
 				// Native clients may close immediately after response.completed.
 				// Keep the reported counts, without claiming transport completion.
 				cancel()
 			}
-			if err := resp.Body.Close(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, resp.Body.Close())
 			cancel()
 			wantSource := usagetap.Reported
 			if canceled {

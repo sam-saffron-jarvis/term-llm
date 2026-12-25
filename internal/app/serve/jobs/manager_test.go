@@ -9,14 +9,13 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/serve/wire"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNewJobsV2ManagerLimitsFileBackedDBConnections(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "jobs_v2.db")
 	mgr, err := newJobsV2Manager(dbPath, 0, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager failed: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager failed")
 	defer func() { _ = mgr.Close() }()
 
 	if got := mgr.db.Stats().MaxOpenConnections; got != 1 {
@@ -27,9 +26,7 @@ func TestNewJobsV2ManagerLimitsFileBackedDBConnections(t *testing.T) {
 func TestNewJobsV2ManagerReconcilesSkippedMisfiresBeforeSchedulerStarts(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "jobs_v2.db")
 	db, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatalf("sql.Open: %v", err)
-	}
+	must.NoErr(t, err, "sql.Open")
 	if err := InitSchema(context.Background(), db); err != nil {
 		_ = db.Close()
 		t.Fatalf("execJobsV2Schema: %v", err)
@@ -40,31 +37,23 @@ func TestNewJobsV2ManagerReconcilesSkippedMisfiresBeforeSchedulerStarts(t *testi
 		_ = db.Close()
 		t.Fatalf("insert startup job: %v", err)
 	}
-	if err := db.Close(); err != nil {
-		t.Fatalf("close seed database: %v", err)
-	}
+	must.NoErr(t, db.Close(), "close seed database")
 
 	startedAt := time.Now().UTC()
 	mgr, err := newJobsV2Manager(dbPath, 0, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager")
 	defer func() { _ = mgr.Close() }()
 	// Give the zero-delay scheduler pass enough time to expose an ordering bug:
 	// without synchronous reconciliation it would enqueue the stale run.
 	time.Sleep(100 * time.Millisecond)
 
 	job, err := mgr.GetJob("startup_skip")
-	if err != nil {
-		t.Fatalf("GetJob: %v", err)
-	}
+	must.NoErr(t, err, "GetJob")
 	if job.NextRunAt == nil || !job.NextRunAt.After(startedAt) {
 		t.Fatalf("next_run_at = %v, want after startup %v", job.NextRunAt, startedAt)
 	}
 	var runs int
-	if err := mgr.db.QueryRow(`SELECT COUNT(*) FROM job_runs_v2 WHERE job_id = 'startup_skip'`).Scan(&runs); err != nil {
-		t.Fatalf("count startup runs: %v", err)
-	}
+	must.NoErr(t, mgr.db.QueryRow(`SELECT COUNT(*) FROM job_runs_v2 WHERE job_id = 'startup_skip'`).Scan(&runs), "count startup runs")
 	if runs != 0 {
 		t.Fatalf("startup created %d stale runs, want 0", runs)
 	}
@@ -76,9 +65,7 @@ func timePointer(value time.Time) *time.Time {
 
 func TestJobsV2RecoverRunsCancelsCancelRequestedRuns(t *testing.T) {
 	mgr, err := newJobsV2Manager(":memory:", 0, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager failed: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager failed")
 	defer func() { _ = mgr.Close() }()
 
 	job, err := mgr.CreateJob(Job{
@@ -89,29 +76,19 @@ func TestJobsV2RecoverRunsCancelsCancelRequestedRuns(t *testing.T) {
 		TriggerType:   TriggerManual,
 		TriggerConfig: json.RawMessage(`{}`),
 	})
-	if err != nil {
-		t.Fatalf("CreateJob failed: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob failed")
 
 	run, err := mgr.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatalf("TriggerJob failed: %v", err)
-	}
+	must.NoErr(t, err, "TriggerJob failed")
 
 	startedAt := time.Now().UTC().Add(-time.Second)
 	_, err = mgr.db.Exec(`UPDATE job_runs_v2 SET status = ?, started_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, RunCancelRequested, startedAt, run.ID)
-	if err != nil {
-		t.Fatalf("mark cancel_requested failed: %v", err)
-	}
+	must.NoErr(t, err, "mark cancel_requested failed")
 
-	if err := mgr.recoverRuns(); err != nil {
-		t.Fatalf("recoverRuns failed: %v", err)
-	}
+	must.NoErr(t, mgr.recoverRuns(), "recoverRuns failed")
 
 	recovered, err := mgr.GetRun(run.ID)
-	if err != nil {
-		t.Fatalf("GetRun failed: %v", err)
-	}
+	must.NoErr(t, err, "GetRun failed")
 	if recovered.Status != RunCancelled {
 		t.Fatalf("status = %s, want %s", recovered.Status, RunCancelled)
 	}
@@ -122,9 +99,7 @@ func TestJobsV2RecoverRunsCancelsCancelRequestedRuns(t *testing.T) {
 
 func TestJobsV2RecoverRunsMarksInterruptedRunsFailed(t *testing.T) {
 	mgr, err := newJobsV2Manager(":memory:", 0, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager failed: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager failed")
 	defer func() { _ = mgr.Close() }()
 
 	job, err := mgr.CreateJob(Job{
@@ -135,33 +110,19 @@ func TestJobsV2RecoverRunsMarksInterruptedRunsFailed(t *testing.T) {
 		TriggerType:   TriggerManual,
 		TriggerConfig: json.RawMessage(`{}`),
 	})
-	if err != nil {
-		t.Fatalf("CreateJob failed: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob failed")
 
 	claimed, err := mgr.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatalf("TriggerJob claimed failed: %v", err)
-	}
+	must.NoErr(t, err, "TriggerJob claimed failed")
 	runningID := "run_" + wire.RandomSuffix()
 	queuedID := "run_" + wire.RandomSuffix()
-	if _, err := mgr.db.Exec(`INSERT INTO job_runs_v2 (id, job_id, attempt, trigger, scheduled_for, status, created_at, updated_at) VALUES (?, ?, 1, 'manual', CURRENT_TIMESTAMP, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`, runningID, job.ID, RunQueued); err != nil {
-		t.Fatalf("insert running run failed: %v", err)
-	}
-	if _, err := mgr.db.Exec(`INSERT INTO job_runs_v2 (id, job_id, attempt, trigger, scheduled_for, status, created_at, updated_at) VALUES (?, ?, 1, 'manual', CURRENT_TIMESTAMP, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`, queuedID, job.ID, RunQueued); err != nil {
-		t.Fatalf("insert queued run failed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(mgr.db.Exec(`INSERT INTO job_runs_v2 (id, job_id, attempt, trigger, scheduled_for, status, created_at, updated_at) VALUES (?, ?, 1, 'manual', CURRENT_TIMESTAMP, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`, runningID, job.ID, RunQueued)), "insert running run failed")
+	must.NoErr(t, must.ErrOf(mgr.db.Exec(`INSERT INTO job_runs_v2 (id, job_id, attempt, trigger, scheduled_for, status, created_at, updated_at) VALUES (?, ?, 1, 'manual', CURRENT_TIMESTAMP, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`, queuedID, job.ID, RunQueued)), "insert queued run failed")
 
-	if _, err := mgr.db.Exec(`UPDATE job_runs_v2 SET status = ?, response = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, RunClaimed, "partial claimed", claimed.ID); err != nil {
-		t.Fatalf("mark claimed failed: %v", err)
-	}
-	if _, err := mgr.db.Exec(`UPDATE job_runs_v2 SET status = ?, response = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, RunRunning, "partial running", runningID); err != nil {
-		t.Fatalf("mark running failed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(mgr.db.Exec(`UPDATE job_runs_v2 SET status = ?, response = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, RunClaimed, "partial claimed", claimed.ID)), "mark claimed failed")
+	must.NoErr(t, must.ErrOf(mgr.db.Exec(`UPDATE job_runs_v2 SET status = ?, response = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, RunRunning, "partial running", runningID)), "mark running failed")
 
-	if err := mgr.recoverRuns(); err != nil {
-		t.Fatalf("recoverRuns failed: %v", err)
-	}
+	must.NoErr(t, mgr.recoverRuns(), "recoverRuns failed")
 
 	for _, tc := range []struct {
 		id       string
@@ -189,9 +150,7 @@ func TestJobsV2RecoverRunsMarksInterruptedRunsFailed(t *testing.T) {
 	}
 
 	stillQueued, err := mgr.GetRun(queuedID)
-	if err != nil {
-		t.Fatalf("GetRun queued failed: %v", err)
-	}
+	must.NoErr(t, err, "GetRun queued failed")
 	if stillQueued.Status != RunQueued {
 		t.Fatalf("queued status = %s, want %s", stillQueued.Status, RunQueued)
 	}
@@ -199,9 +158,7 @@ func TestJobsV2RecoverRunsMarksInterruptedRunsFailed(t *testing.T) {
 
 func TestJobsV2RecoverRunsSchedulesRetryForInterruptedRun(t *testing.T) {
 	mgr, err := newJobsV2Manager(":memory:", 0, nil)
-	if err != nil {
-		t.Fatalf("newJobsV2Manager failed: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2Manager failed")
 	defer func() { _ = mgr.Close() }()
 
 	job, err := mgr.CreateJob(Job{
@@ -213,51 +170,35 @@ func TestJobsV2RecoverRunsSchedulesRetryForInterruptedRun(t *testing.T) {
 		TriggerConfig: json.RawMessage(`{}`),
 		RetryPolicy:   json.RawMessage(`{"max_attempts":2,"initial_delay":"1ms"}`),
 	})
-	if err != nil {
-		t.Fatalf("CreateJob failed: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob failed")
 
 	run, err := mgr.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatalf("TriggerJob failed: %v", err)
-	}
-	if _, err := mgr.db.Exec(`UPDATE job_runs_v2 SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, RunRunning, run.ID); err != nil {
-		t.Fatalf("mark running failed: %v", err)
-	}
+	must.NoErr(t, err, "TriggerJob failed")
+	must.NoErr(t, must.ErrOf(mgr.db.Exec(`UPDATE job_runs_v2 SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, RunRunning, run.ID)), "mark running failed")
 
-	if err := mgr.recoverRuns(); err != nil {
-		t.Fatalf("recoverRuns failed: %v", err)
-	}
+	must.NoErr(t, mgr.recoverRuns(), "recoverRuns failed")
 
 	recovered, err := mgr.GetRun(run.ID)
-	if err != nil {
-		t.Fatalf("GetRun failed: %v", err)
-	}
+	must.NoErr(t, err, "GetRun failed")
 	if recovered.Status != RunFailed {
 		t.Fatalf("status = %s, want %s", recovered.Status, RunFailed)
 	}
 
 	rows, err := mgr.db.Query(`SELECT attempt, trigger, status FROM job_runs_v2 WHERE job_id = ? AND id <> ?`, job.ID, run.ID)
-	if err != nil {
-		t.Fatalf("query retry runs: %v", err)
-	}
+	must.NoErr(t, err, "query retry runs")
 	defer rows.Close()
 	var retryCount int
 	for rows.Next() {
 		var attempt int
 		var trigger string
 		var status string
-		if err := rows.Scan(&attempt, &trigger, &status); err != nil {
-			t.Fatalf("scan retry run: %v", err)
-		}
+		must.NoErr(t, rows.Scan(&attempt, &trigger, &status), "scan retry run")
 		retryCount++
 		if attempt != 2 || trigger != "retry" || RunStatus(status) != RunQueued {
 			t.Fatalf("retry run = attempt %d trigger %q status %s", attempt, trigger, status)
 		}
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("retry rows err: %v", err)
-	}
+	must.NoErr(t, rows.Err(), "retry rows err")
 	if retryCount != 1 {
 		t.Fatalf("retry count = %d, want 1", retryCount)
 	}
@@ -266,9 +207,7 @@ func TestJobsV2RecoverRunsSchedulesRetryForInterruptedRun(t *testing.T) {
 func newJobsV2ManagerWithoutLoops(t *testing.T) *Manager {
 	t.Helper()
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatalf("sql.Open failed: %v", err)
-	}
+	must.NoErr(t, err, "sql.Open failed")
 	db.SetMaxOpenConns(1)
 	if err := InitSchema(context.Background(), db); err != nil {
 		_ = db.Close()
@@ -337,9 +276,7 @@ func TestJobsV2InjectedRunnerAndNotifierDriveExecution(t *testing.T) {
 	mgr, err := NewManager(":memory:", 1, map[RunnerType]Runner{
 		RunnerProgram: runner,
 	}, notify)
-	if err != nil {
-		t.Fatalf("newJobsV2ManagerWithRunners: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2ManagerWithRunners")
 	defer func() { _ = mgr.Close() }()
 
 	job, err := mgr.CreateJob(Job{
@@ -350,13 +287,9 @@ func TestJobsV2InjectedRunnerAndNotifierDriveExecution(t *testing.T) {
 		TriggerType:   TriggerManual,
 		TriggerConfig: json.RawMessage(`{}`),
 	})
-	if err != nil {
-		t.Fatalf("CreateJob: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob")
 	run, err := mgr.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatalf("TriggerJob: %v", err)
-	}
+	must.NoErr(t, err, "TriggerJob")
 
 	select {
 	case calledJob := <-runnerJobs:
@@ -383,16 +316,12 @@ func TestJobsV2InjectedRunnerAndNotifierDriveExecution(t *testing.T) {
 	}
 
 	stored, err := mgr.GetRun(run.ID)
-	if err != nil {
-		t.Fatalf("GetRun: %v", err)
-	}
+	must.NoErr(t, err, "GetRun")
 	if stored.Status != RunSucceeded || stored.Stdout != wantResult.Stdout || stored.Stderr != wantResult.Stderr || stored.Thinking != wantResult.Thinking || stored.Response != wantResult.Response || stored.SessionID != wantResult.SessionID || stored.TurnCount != wantResult.TurnCount || stored.InputTokens != wantResult.InputTokens || stored.OutputTokens != wantResult.OutputTokens || stored.ExitReason != wantResult.ExitReason {
 		t.Fatalf("stored run did not preserve injected result: %+v", stored)
 	}
 	events, _, err := mgr.ListRunEvents(run.ID, 0, 100, 0)
-	if err != nil {
-		t.Fatalf("ListRunEvents: %v", err)
-	}
+	must.NoErr(t, err, "ListRunEvents")
 	foundPhase := false
 	for _, event := range events {
 		if event.EventType == "phase" && event.Message == "injected runner" {
@@ -407,20 +336,14 @@ func TestJobsV2InjectedRunnerAndNotifierDriveExecution(t *testing.T) {
 func TestJobsV2DatabaseHasOneLiveRecoveryOwner(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "jobs.db")
 	first, err := newJobsV2Manager(path, 0, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer first.Close()
 	if second, err := newJobsV2Manager(path, 0, nil); err == nil {
 		second.Close()
 		t.Fatal("second manager could recover a live owner's database")
 	}
-	if err := first.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, first.Close())
 	next, err := newJobsV2Manager(path, 0, nil)
-	if err != nil {
-		t.Fatal("closed owner retained lock:", err)
-	}
+	must.NoErr(t, err, "closed owner retained lock")
 	defer next.Close()
 }

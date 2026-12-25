@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGeminiModelsIncludeSupportedTTSModels(t *testing.T) {
@@ -31,9 +33,7 @@ func TestGeminiProviderGenerateSingleSpeakerWAV(t *testing.T) {
 			t.Fatalf("x-goog-api-key = %q", got)
 		}
 		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Fatalf("decode body: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&body), "decode body")
 		if body["model"] != "gemini-3.1-flash-tts-preview" {
 			t.Fatalf("model = %#v", body["model"])
 		}
@@ -64,9 +64,7 @@ func TestGeminiProviderGenerateSingleSpeakerWAV(t *testing.T) {
 	provider.client = server.Client()
 
 	result, err := provider.Generate(context.Background(), Request{Input: "hello", ResponseFormat: "wav"})
-	if err != nil {
-		t.Fatalf("Generate error: %v", err)
-	}
+	must.NoErr(t, err, "Generate error")
 	if result.MimeType != "audio/wav" || result.Format != "wav" {
 		t.Fatalf("result = %#v", result)
 	}
@@ -78,9 +76,7 @@ func TestGeminiProviderGenerateSingleSpeakerWAV(t *testing.T) {
 func TestGeminiProviderGenerateMultiSpeakerPCM(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Fatalf("decode body: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&body), "decode body")
 		config := body["generationConfig"].(map[string]any)
 		speech := config["speechConfig"].(map[string]any)
 		multi := speech["multiSpeakerVoiceConfig"].(map[string]any)
@@ -112,9 +108,7 @@ func TestGeminiProviderGenerateMultiSpeakerPCM(t *testing.T) {
 		Speaker2:       "Jane",
 		Voice2:         "Puck",
 	})
-	if err != nil {
-		t.Fatalf("Generate error: %v", err)
-	}
+	must.NoErr(t, err, "Generate error")
 	if string(result.Data) != "\x01\x02\x03\x04" {
 		t.Fatalf("Data = %q", result.Data)
 	}

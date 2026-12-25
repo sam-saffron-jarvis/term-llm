@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -21,6 +20,9 @@ import (
 	"github.com/term-llm/term-llm/internal/runboundary"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/sidequestion"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -51,9 +53,7 @@ func TestReplaceHistoryFailureRestoresSideQuestionState(t *testing.T) {
 		return mockprovider.NewMockProvider("mock").AddTextResponse("old answer"), nil
 	}
 	events, _, startErr := rt.startSideQuestion(sideQuestionStart{Question: "old side"})
-	if startErr != nil {
-		t.Fatal(startErr)
-	}
+	must.NoErr(t, startErr)
 	for range events {
 	}
 	_, err := rt.Run(context.Background(), true, true, []core.Message{core.UserText("replacement")}, core.Request{Model: "m"})
@@ -89,9 +89,7 @@ func TestServeSideQuestionIsEphemeralAndToolless(t *testing.T) {
 	rt.sideProviderFactory = func(_, _ string) (core.Provider, error) { return provider, nil }
 
 	events, _, err := rt.startSideQuestion(sideQuestionStart{Question: "clarify"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for range events {
 	}
 	view := rt.sideQuestion.View()
@@ -166,13 +164,9 @@ func newServeSideLaneRuntime(t *testing.T) (*serveRuntime, *serveForkableProvide
 	t.Helper()
 	toolCfg := tools.DefaultToolConfig()
 	toolMgr, err := tools.NewToolManager(&toolCfg, &config.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	workingDir := t.TempDir()
-	if err := toolMgr.SetBaseDir(workingDir); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, toolMgr.SetBaseDir(workingDir))
 	history := []core.Message{core.UserText("main question"), core.AssistantText("main answer")}
 	live := &serveForkableProvider{
 		MockProvider:    mockprovider.NewMockProvider("live"),
@@ -195,9 +189,7 @@ func TestServeSideQuestionBranchesTheBoundaryAndReusesTheLane(t *testing.T) {
 	rt, live, replay := newServeSideLaneRuntime(t)
 
 	events, _, err := rt.startSideQuestion(sideQuestionStart{Question: "clarify"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for range events {
 	}
 	if live.forks != 1 {
@@ -227,9 +219,7 @@ func TestServeSideQuestionBranchesTheBoundaryAndReusesTheLane(t *testing.T) {
 	}
 
 	events, _, err = rt.startSideQuestion(sideQuestionStart{Question: "follow up"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for range events {
 	}
 	if live.forks != 1 {
@@ -272,9 +262,7 @@ func TestServeSideQuestionLaneIsDroppedByBoundaryInvalidation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			rt, live, _ := newServeSideLaneRuntime(t)
 			events, _, err := rt.startSideQuestion(sideQuestionStart{Question: "clarify"})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			for range events {
 			}
 			lane := rt.sideQuestion.Lane()
@@ -314,9 +302,7 @@ func TestServeSideQuestionSeesInFlightWorkDuringAnInlineToolLoopRun(t *testing.T
 	// step 2, with no turn boundary in between.
 	ctx := context.Background()
 	for _, step := range []string{"step 1 done", "step 1 done, step 2 done"} {
-		if err := persistence.assistantSnapshot(ctx, 0, core.AssistantText(step)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, persistence.assistantSnapshot(ctx, 0, core.AssistantText(step)))
 	}
 	anchor := rt.sideQuestion.Anchor()
 	if joined := messageTextOf(anchor.Messages); !strings.Contains(joined, "step 2 done") {
@@ -330,9 +316,7 @@ func TestServeSideQuestionSeesInFlightWorkDuringAnInlineToolLoopRun(t *testing.T
 
 	rt.setActiveInterrupt(&runtimeInterruptState{done: make(chan struct{})})
 	events, _, err := rt.startSideQuestion(sideQuestionStart{Question: "what step are we on?"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for range events {
 	}
 	requests := replay.RecordedRequests()
@@ -358,14 +342,10 @@ func TestServeSideQuestionKeepsProviderIdentityWhileARunIsInFlight(t *testing.T)
 	// Establish a lane from a settled boundary. The terminal event (not just
 	// stream closure) must leave the lane ready for an immediate follow-up.
 	events, _, err := rt.startSideQuestion(sideQuestionStart{Question: "clarify"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var terminal bool
 	for event := range events {
-		if event.Err != nil {
-			t.Fatal(event.Err)
-		}
+		must.NoErr(t, event.Err)
 		if event.Result != nil {
 			terminal = true
 			break
@@ -391,9 +371,7 @@ func TestServeSideQuestionKeepsProviderIdentityWhileARunIsInFlight(t *testing.T)
 	// The established lane must still recognise itself and continue its session.
 	rt.setActiveInterrupt(&runtimeInterruptState{done: make(chan struct{})})
 	events, _, err = rt.startSideQuestion(sideQuestionStart{Question: "follow up"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for range events {
 	}
 	if live.forks != 1 {
@@ -436,9 +414,7 @@ func TestServeSideQuestionReplayKeepsTheProjectDirectory(t *testing.T) {
 			tc.prepare(rt)
 
 			events, _, err := rt.startSideQuestion(sideQuestionStart{Question: "what step are we on?"})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			for range events {
 			}
 			requests := replay.RecordedRequests()
@@ -493,9 +469,7 @@ func TestServeSideQuestionAnchorCarriesTheDurableBranchPoint(t *testing.T) {
 	// A lane created afterwards carries whatever the anchor holds.
 	rt.refreshSideQuestionSnapshot(rt.sideQuestionBoundary(rt.history, 123, true))
 	events, _, err := rt.startSideQuestion(sideQuestionStart{Question: "clarify"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for range events {
 	}
 	lane := rt.sideQuestion.Lane()
@@ -541,9 +515,7 @@ func TestServeSideQuestionReplaysWhileAMainRunIsActive(t *testing.T) {
 	rt.setActiveInterrupt(&runtimeInterruptState{done: make(chan struct{})})
 
 	events, _, err := rt.startSideQuestion(sideQuestionStart{Question: "clarify"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for range events {
 	}
 	if live.forks != 0 {
@@ -568,9 +540,7 @@ func TestServeSideQuestionPreservesMainPrefixAndDeduplicatesRuntimeContext(t *te
 	rt.refreshSideQuestionSnapshot(sidequestion.Anchor{Messages: mainPrefix})
 
 	events, _, err := rt.startSideQuestion(sideQuestionStart{Question: "side question"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for range events {
 	}
 	got := provider.Requests[0].Messages
@@ -601,9 +571,7 @@ func TestServeSideQuestionClearHistoryInvalidatesActiveGeneration(t *testing.T) 
 	rt.configureSideQuestionContext()
 	rt.sideProviderFactory = func(_, _ string) (core.Provider, error) { return provider, nil }
 	events, _, err := rt.startSideQuestion(sideQuestionStart{Question: "question"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	waitForServeCondition(t, time.Second, func() bool {
 		return provider.startCount() == 1
 	}, "side question provider to start")
@@ -624,9 +592,7 @@ func TestServeSideUsageSurvivesPrivateHistoryClear(t *testing.T) {
 	rt.sideProviderFactory = func(_, _ string) (core.Provider, error) { return provider, nil }
 
 	events, _, err := rt.startSideQuestion(sideQuestionStart{Question: "question"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for range events {
 	}
 	rt.sideQuestion.ClearHistory()
@@ -646,9 +612,7 @@ func TestServeSideQuestionCWDContextDoesNotBreakBoundaryFork(t *testing.T) {
 	// Idle side question should still take TurnFork because CWD context is only
 	// injected on the replay path.
 	events, _, err := rt.startSideQuestion(sideQuestionStart{Question: "forked question"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for range events {
 	}
 	if live.forks != 1 {
@@ -669,9 +633,7 @@ func TestServeSideQuestionCWDContextDoesNotBreakBoundaryFork(t *testing.T) {
 		rt.interruptMu.Unlock()
 	}()
 	events, _, err = rt.startSideQuestion(sideQuestionStart{Question: "replayed question"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for range events {
 	}
 	reqs := replay.RecordedRequests()
@@ -694,9 +656,7 @@ func TestServeSideFollowUpRefreshesMainContextAndKeepsPrivateHistoryChronologica
 	rt.refreshSideQuestionSnapshot(sidequestion.Anchor{Messages: []core.Message{core.UserText("main one"), core.AssistantText("main answer one")}})
 
 	events, _, err := rt.startSideQuestion(sideQuestionStart{Question: "first side question"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for range events {
 	}
 	rt.refreshSideQuestionSnapshot(sidequestion.Anchor{Messages: []core.Message{
@@ -704,9 +664,7 @@ func TestServeSideFollowUpRefreshesMainContextAndKeepsPrivateHistoryChronologica
 		core.UserText("main two"), core.AssistantText("main answer two"),
 	}})
 	events, _, err = rt.startSideQuestion(sideQuestionStart{Question: "second side question"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for range events {
 	}
 
@@ -745,15 +703,12 @@ func TestServeSideQuestionEndpointsRecoverCancelAndClear(t *testing.T) {
 		return rt, nil
 	})
 	defer manager.Close()
-	if _, err := manager.GetOrCreate(context.Background(), "main"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(manager.GetOrCreate(context.Background(), "main")))
 	s := &serveServer{sessionMgr: manager}
 
 	body, _ := json.Marshal(sideQuestionStart{Question: "question"})
 	req := httptest.NewRequest(http.MethodPost, "/api/sessions/main/side-question", bytes.NewReader(body))
-	rr := httptest.NewRecorder()
-	s.handleSideQuestion(rr, req)
+	rr := webtest.Serve(s.handleSideQuestion, req)
 	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), "done") {
 		t.Fatalf("POST status/body = %d %q", rr.Code, rr.Body.String())
 	}
@@ -765,16 +720,14 @@ func TestServeSideQuestionEndpointsRecoverCancelAndClear(t *testing.T) {
 	}
 
 	req = httptest.NewRequest(http.MethodGet, "/api/sessions/main/side-question", nil)
-	rr = httptest.NewRecorder()
-	s.handleSideQuestion(rr, req)
+	rr = webtest.Serve(s.handleSideQuestion, req)
 	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), "answer") {
 		t.Fatalf("GET status/body = %d %q", rr.Code, rr.Body.String())
 	}
 
 	for _, suffix := range []string{"active", "history", "history"} {
 		req = httptest.NewRequest(http.MethodDelete, "/api/sessions/main/side-question/"+suffix, nil)
-		rr = httptest.NewRecorder()
-		s.handleSideQuestion(rr, req)
+		rr = webtest.Serve(s.handleSideQuestion, req)
 		if rr.Code != http.StatusNoContent {
 			t.Fatalf("DELETE %s status = %d", suffix, rr.Code)
 		}
@@ -794,9 +747,7 @@ func TestServeSideQuestionRejectsToolAttemptFromHistory(t *testing.T) {
 	rt := &serveRuntime{providerKey: "mock", defaultModel: "m"}
 	rt.sideProviderFactory = func(_, _ string) (core.Provider, error) { return provider, nil }
 	events, _, err := rt.startSideQuestion(sideQuestionStart{Question: "do it"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for range events {
 	}
 	view := rt.sideQuestion.View()
@@ -865,9 +816,7 @@ func TestServeSideQuestionForksAtCurrentCompletedToolBoundary(t *testing.T) {
 	}
 
 	events, _, err := rt.startSideQuestion(sideQuestionStart{Question: "what did the tool show?"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for range events {
 	}
 	if len(sideProvider.Requests) != 1 {
@@ -888,9 +837,7 @@ func TestServeSideQuestionForksAtCurrentCompletedToolBoundary(t *testing.T) {
 	}
 
 	close(mainProvider.release)
-	if err := <-mainDone; err != nil {
-		t.Fatalf("main run failed: %v", err)
-	}
+	must.NoErr(t, <-mainDone, "main run failed")
 }
 
 func TestServeSideQuestionSendsHeadersBeforeFirstEvent(t *testing.T) {
@@ -900,9 +847,7 @@ func TestServeSideQuestionSendsHeadersBeforeFirstEvent(t *testing.T) {
 		return rt, nil
 	})
 	defer manager.Close()
-	if _, err := manager.GetOrCreate(context.Background(), "main"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(manager.GetOrCreate(context.Background(), "main")))
 	s := &serveServer{sessionMgr: manager}
 	server := httptest.NewServer(http.HandlerFunc(s.handleSideQuestion))
 	defer server.Close()
@@ -910,15 +855,11 @@ func TestServeSideQuestionSendsHeadersBeforeFirstEvent(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL+"/api/sessions/main/side-question", strings.NewReader(`{"question":"q"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// The provider never produces an event, so headers can only arrive if the
 	// handler sends them before waiting on the model.
 	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("headers did not arrive while the model was silent: %v", err)
-	}
+	must.NoErr(t, err, "headers did not arrive while the model was silent")
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "text/event-stream" {
 		t.Fatalf("status/content-type = %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
@@ -957,9 +898,7 @@ func TestServeSideQuestionConcurrencyAndCancellationAreIndependent(t *testing.T)
 	rt := &serveRuntime{providerKey: "blocking", defaultModel: "m"}
 	rt.sideProviderFactory = func(_, _ string) (core.Provider, error) { return provider, nil }
 	events, _, err := rt.startSideQuestion(sideQuestionStart{Question: "first"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, _, err := rt.startSideQuestion(sideQuestionStart{Question: "second"}); err == nil || !strings.Contains(err.Error(), "already running") {
 		t.Fatalf("second side start error = %v", err)
 	}
@@ -978,15 +917,9 @@ func TestServeSideQuestionConcurrencyAndCancellationAreIndependent(t *testing.T)
 
 func TestServeSideQuestionGetDoesNotHydrateFreshRuntime(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	meta := &session.Session{ID: "persisted-get", Provider: "mock", ProviderKey: "mock", Model: "m", CreatedAt: time.Now(), UpdatedAt: time.Now()}
-	if err := store.Create(ctx, meta); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, meta))
 	created := 0
 	manager := newServeSessionManager(time.Minute, 4, func(context.Context) (*serveRuntime, error) {
 		created++
@@ -995,11 +928,8 @@ func TestServeSideQuestionGetDoesNotHydrateFreshRuntime(t *testing.T) {
 	defer manager.Close()
 	s := &serveServer{sessionMgr: manager, store: store}
 
-	rr := httptest.NewRecorder()
-	s.handleSideQuestion(rr, httptest.NewRequest(http.MethodGet, "/api/sessions/persisted-get/side-question", nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("GET status/body = %d %q", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(s.handleSideQuestion, httptest.NewRequest(http.MethodGet, "/api/sessions/persisted-get/side-question", nil))
+	webtest.Status(t, rr, http.StatusOK, "GET")
 	if created != 0 {
 		t.Fatalf("GET created %d runtimes, want none", created)
 	}
@@ -1010,22 +940,14 @@ func TestServeSideQuestionGetDoesNotHydrateFreshRuntime(t *testing.T) {
 
 func TestServeSideQuestionHydratesPersistedHistoryOnFreshRuntime(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	meta := &session.Session{
 		ID: "persisted", Provider: "mock", ProviderKey: "mock", Model: "persisted-model",
 		ReasoningEffort: "high", CreatedAt: time.Now(), UpdatedAt: time.Now(),
 	}
-	if err := store.Create(ctx, meta); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, meta))
 	for _, msg := range []core.Message{core.UserText("persisted fact"), core.AssistantText("persisted answer")} {
-		if err := store.AddMessage(ctx, meta.ID, session.NewMessage(meta.ID, msg, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, meta.ID, session.NewMessage(meta.ID, msg, -1)))
 	}
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("side answer")
 	manager := newServeSessionManager(time.Minute, 4, func(context.Context) (*serveRuntime, error) {
@@ -1037,11 +959,8 @@ func TestServeSideQuestionHydratesPersistedHistoryOnFreshRuntime(t *testing.T) {
 	s := &serveServer{sessionMgr: manager, store: store}
 
 	body := bytes.NewBufferString(`{"question":"what was persisted?","model":"browser-override","reasoning_effort":"low"}`)
-	rr := httptest.NewRecorder()
-	s.handleSideQuestion(rr, httptest.NewRequest(http.MethodPost, "/api/sessions/persisted/side-question", body))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("POST status/body = %d %q", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(s.handleSideQuestion, httptest.NewRequest(http.MethodPost, "/api/sessions/persisted/side-question", body))
+	webtest.Status(t, rr, http.StatusOK, "POST")
 	if len(provider.Requests) != 1 {
 		t.Fatalf("requests = %d", len(provider.Requests))
 	}
@@ -1066,26 +985,16 @@ func TestServeSideQuestionHydratesPersistedHistoryOnFreshRuntime(t *testing.T) {
 
 func TestServeSideQuestionColdHydrationUsesActiveCompactionBoundary(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	meta := &session.Session{ID: "compacted-side", Provider: "mock", ProviderKey: "mock", Model: "m", CreatedAt: time.Now(), UpdatedAt: time.Now(), CompactionSeq: -1}
-	if err := store.Create(ctx, meta); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, meta))
 	for _, msg := range []core.Message{core.UserText("obsolete fact"), core.AssistantText("obsolete answer")} {
-		if err := store.AddMessage(ctx, meta.ID, session.NewMessage(meta.ID, msg, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, meta.ID, session.NewMessage(meta.ID, msg, -1)))
 	}
-	if err := store.CompactMessages(ctx, meta.ID, []session.Message{
+	must.NoErr(t, store.CompactMessages(ctx, meta.ID, []session.Message{
 		*session.NewMessage(meta.ID, core.UserText("active summary"), -1),
 		*session.NewMessage(meta.ID, core.AssistantText("summary ack"), -1),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("answer")
 	manager := newServeSessionManager(time.Minute, 4, func(context.Context) (*serveRuntime, error) {
 		rt := &serveRuntime{providerKey: "mock", defaultModel: "m", store: store}
@@ -1095,11 +1004,8 @@ func TestServeSideQuestionColdHydrationUsesActiveCompactionBoundary(t *testing.T
 	defer manager.Close()
 	s := &serveServer{sessionMgr: manager, store: store}
 	body := bytes.NewBufferString(`{"question":"what is active?"}`)
-	rr := httptest.NewRecorder()
-	s.handleSideQuestion(rr, httptest.NewRequest(http.MethodPost, "/api/sessions/compacted-side/side-question", body))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("POST status/body = %d %q", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(s.handleSideQuestion, httptest.NewRequest(http.MethodPost, "/api/sessions/compacted-side/side-question", body))
+	webtest.Status(t, rr, http.StatusOK, "POST")
 	joined := messageTextForTest(provider.Requests[0].Messages)
 	if strings.Contains(joined, "obsolete fact") || !strings.Contains(joined, "active summary") {
 		t.Fatalf("side request ignored compaction boundary: %q", joined)
@@ -1116,11 +1022,7 @@ func messageTextForTest(messages []core.Message) string {
 }
 
 func TestServeSideQuestionRejectsNonexistentSession(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	manager := newServeSessionManager(time.Minute, 4, func(context.Context) (*serveRuntime, error) {
 		return &serveRuntime{}, nil
 	})
@@ -1137,8 +1039,7 @@ func TestServeSideQuestionRejectsNonexistentSession(t *testing.T) {
 		if method == http.MethodDelete {
 			path += "/history"
 		}
-		rr := httptest.NewRecorder()
-		s.handleSideQuestion(rr, httptest.NewRequest(method, path, body))
+		rr := webtest.Serve(s.handleSideQuestion, httptest.NewRequest(method, path, body))
 		if rr.Code != http.StatusNotFound {
 			t.Fatalf("%s status = %d, want 404", method, rr.Code)
 		}
@@ -1192,9 +1093,7 @@ func TestServeSideQuestionDisconnectCancelsProvider(t *testing.T) {
 	})
 	defer manager.Close()
 	rt, err := manager.GetOrCreate(context.Background(), "main")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	body := bytes.NewBufferString(`{"question":"question"}`)
 	request := httptest.NewRequest(http.MethodPost, "/api/sessions/main/side-question", body)
 	writer := &failingSideResponseWriter{}
@@ -1240,9 +1139,7 @@ func TestServeSideQuestionSlowClientWriteCancelsProvider(t *testing.T) {
 	})
 	defer manager.Close()
 	rt, err := manager.GetOrCreate(context.Background(), "main")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	writer := &deadlineBlockingSideResponseWriter{release: make(chan struct{})}
 	request := httptest.NewRequest(
 		http.MethodPost,
@@ -1358,9 +1255,7 @@ func TestServeSideQuestionLiveResponseDropsDiscardedAttempt(t *testing.T) {
 	rt.sideProviderFactory = func(_, _ string) (core.Provider, error) { return provider, nil }
 
 	events, _, err := rt.startSideQuestion(sideQuestionStart{Question: "question"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	select {
 	case <-provider.paused:
 	case <-time.After(time.Second):
@@ -1433,9 +1328,7 @@ func TestServeSideQuestionTerminalEventSurvivesBackpressure(t *testing.T) {
 	rt.configureSideQuestionContext()
 	rt.sideProviderFactory = func(_, _ string) (core.Provider, error) { return burstSideProvider{}, nil }
 	events, _, err := rt.startSideQuestion(sideQuestionStart{Question: "question"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	done := rt.sideQuestion.Done()
 	select {
 	case <-done:
@@ -1459,9 +1352,7 @@ func TestServeSideQuestionCancelDoesNotOverlapStubbornRestart(t *testing.T) {
 	rt.configureSideQuestionContext()
 	rt.sideProviderFactory = func(_, _ string) (core.Provider, error) { return provider, nil }
 	events, _, err := rt.startSideQuestion(sideQuestionStart{Question: "first"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	waitForServeCondition(t, time.Second, func() bool {
 		return provider.startCount() == 1
 	}, "side question provider to start")
@@ -1486,9 +1377,7 @@ func holdSideQuestion(t *testing.T, rt *serveRuntime) func() {
 	old := rt.sideProviderFactory
 	rt.sideProviderFactory = func(_, _ string) (core.Provider, error) { return blockingSideProvider{}, nil }
 	events, _, err := rt.startSideQuestion(sideQuestionStart{Question: "hold"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return func() {
 		rt.sideQuestion.CancelActive()
 		for range events {

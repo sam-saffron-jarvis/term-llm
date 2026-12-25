@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRegistryList(t *testing.T) {
@@ -15,9 +17,7 @@ func TestRegistryList(t *testing.T) {
 
 	// Create a skill
 	skillDir := filepath.Join(tmpDir, "skills", "test-skill")
-	if err := os.MkdirAll(skillDir, 0755); err != nil {
-		t.Fatalf("failed to create skill dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(skillDir, 0755), "failed to create skill dir")
 
 	content := `---
 name: test-skill
@@ -26,18 +26,14 @@ description: "A test skill"
 
 # Test Skill
 `
-	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0644); err != nil {
-		t.Fatalf("failed to write SKILL.md: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0644), "failed to write SKILL.md")
 
 	// Create registry with custom search path
 	registry, err := NewRegistry(RegistryConfig{
 		IncludeProjectSkills:  false,
 		IncludeEcosystemPaths: false,
 	})
-	if err != nil {
-		t.Fatalf("failed to create registry: %v", err)
-	}
+	must.NoErr(t, err, "failed to create registry")
 	// Replace search paths with only the test directory
 	registry.searchPaths = []searchPath{{
 		path:   filepath.Join(tmpDir, "skills"),
@@ -46,9 +42,7 @@ description: "A test skill"
 
 	// List skills
 	skills, err := registry.List()
-	if err != nil {
-		t.Fatalf("failed to list skills: %v", err)
-	}
+	must.NoErr(t, err, "failed to list skills")
 
 	if len(skills) != 1 {
 		t.Fatalf("expected 1 skill, got %d", len(skills))
@@ -63,40 +57,30 @@ func TestRegistryInvalidSkillDoesNotWriteToStderr(t *testing.T) {
 	tmpDir := t.TempDir()
 	skillsDir := filepath.Join(tmpDir, "skills")
 	invalidDir := filepath.Join(skillsDir, "md_solve_tickets")
-	if err := os.MkdirAll(invalidDir, 0o755); err != nil {
-		t.Fatalf("create invalid skill dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(invalidDir, 0o755), "create invalid skill dir")
 	content := `---
 name: md_solve_tickets
 description: "Uses a legacy underscore name"
 ---
 `
-	if err := os.WriteFile(filepath.Join(invalidDir, "SKILL.md"), []byte(content), 0o644); err != nil {
-		t.Fatalf("write invalid skill: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(invalidDir, "SKILL.md"), []byte(content), 0o644), "write invalid skill")
 
 	registry, err := NewRegistry(RegistryConfig{
 		IncludeProjectSkills:  false,
 		IncludeEcosystemPaths: false,
 	})
-	if err != nil {
-		t.Fatalf("NewRegistry: %v", err)
-	}
+	must.NoErr(t, err, "NewRegistry")
 	registry.searchPaths = []searchPath{{path: skillsDir, source: SourceClaude}}
 
 	stderr := captureStderr(t, func() {
 		hasAny, err := registry.HasAnySkill()
-		if err != nil {
-			t.Fatalf("HasAnySkill: %v", err)
-		}
+		must.NoErr(t, err, "HasAnySkill")
 		if hasAny {
 			t.Fatal("HasAnySkill reported an invalid skill")
 		}
 
 		listed, err := registry.List()
-		if err != nil {
-			t.Fatalf("List: %v", err)
-		}
+		must.NoErr(t, err, "List")
 		if len(listed) != 0 {
 			t.Fatalf("List returned %d invalid skills", len(listed))
 		}
@@ -111,9 +95,7 @@ func captureStderr(t *testing.T, fn func()) string {
 
 	original := os.Stderr
 	reader, writer, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("create stderr pipe: %v", err)
-	}
+	must.NoErr(t, err, "create stderr pipe")
 	os.Stderr = writer
 	defer func() {
 		os.Stderr = original
@@ -122,13 +104,9 @@ func captureStderr(t *testing.T, fn func()) string {
 	}()
 
 	fn()
-	if err := writer.Close(); err != nil {
-		t.Fatalf("close stderr writer: %v", err)
-	}
+	must.NoErr(t, writer.Close(), "close stderr writer")
 	output, err := io.ReadAll(reader)
-	if err != nil {
-		t.Fatalf("read stderr: %v", err)
-	}
+	must.NoErr(t, err, "read stderr")
 	return string(output)
 }
 
@@ -137,9 +115,7 @@ func TestRegistryGet(t *testing.T) {
 
 	// Create a skill
 	skillDir := filepath.Join(tmpDir, "skills", "get-test")
-	if err := os.MkdirAll(skillDir, 0755); err != nil {
-		t.Fatalf("failed to create skill dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(skillDir, 0755), "failed to create skill dir")
 
 	content := `---
 name: get-test
@@ -148,17 +124,13 @@ description: "Testing Get method"
 
 # Body content for Get test
 `
-	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0644); err != nil {
-		t.Fatalf("failed to write SKILL.md: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0644), "failed to write SKILL.md")
 
 	registry, err := NewRegistry(RegistryConfig{
 		IncludeProjectSkills:  false,
 		IncludeEcosystemPaths: false,
 	})
-	if err != nil {
-		t.Fatalf("failed to create registry: %v", err)
-	}
+	must.NoErr(t, err, "failed to create registry")
 	// Replace search paths with only the test directory
 	registry.searchPaths = []searchPath{{
 		path:   filepath.Join(tmpDir, "skills"),
@@ -167,9 +139,7 @@ description: "Testing Get method"
 
 	// Get the skill
 	skill, err := registry.Get("get-test")
-	if err != nil {
-		t.Fatalf("failed to get skill: %v", err)
-	}
+	must.NoErr(t, err, "failed to get skill")
 
 	if skill.Name != "get-test" {
 		t.Errorf("expected name 'get-test', got %q", skill.Name)
@@ -188,9 +158,7 @@ func TestRegistryGetByMismatchedFrontmatterName(t *testing.T) {
 	tmpDir := t.TempDir()
 	skillsDir := filepath.Join(tmpDir, "skills")
 	skillDir := filepath.Join(skillsDir, "directory-name")
-	if err := os.MkdirAll(skillDir, 0755); err != nil {
-		t.Fatalf("failed to create skill dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(skillDir, 0755), "failed to create skill dir")
 
 	content := `---
 name: frontmatter-name
@@ -199,34 +167,26 @@ description: "Directory and frontmatter names differ"
 
 # Loaded by canonical frontmatter name
 `
-	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0644); err != nil {
-		t.Fatalf("failed to write SKILL.md: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0644), "failed to write SKILL.md")
 
 	registry, err := NewRegistry(RegistryConfig{
 		IncludeProjectSkills:  false,
 		IncludeEcosystemPaths: false,
 	})
-	if err != nil {
-		t.Fatalf("failed to create registry: %v", err)
-	}
+	must.NoErr(t, err, "failed to create registry")
 	registry.searchPaths = []searchPath{{
 		path:   skillsDir,
 		source: SourceCodex,
 	}}
 
 	listed, err := registry.List()
-	if err != nil {
-		t.Fatalf("failed to list skills: %v", err)
-	}
+	must.NoErr(t, err, "failed to list skills")
 	if len(listed) != 1 || listed[0].Name != "frontmatter-name" {
 		t.Fatalf("expected listed frontmatter-name skill, got %#v", listed)
 	}
 
 	skill, err := registry.Get("frontmatter-name")
-	if err != nil {
-		t.Fatalf("failed to get skill by frontmatter name: %v", err)
-	}
+	must.NoErr(t, err, "failed to get skill by frontmatter name")
 	if skill.SourcePath != skillDir {
 		t.Errorf("expected source path %q, got %q", skillDir, skill.SourcePath)
 	}
@@ -241,9 +201,7 @@ func TestRegistryGetFallsBackWhenCachedListMetadataPathStale(t *testing.T) {
 	lowDir := filepath.Join(tmpDir, "low")
 	for _, base := range []string{highDir, lowDir} {
 		skillDir := filepath.Join(base, "same-skill")
-		if err := os.MkdirAll(skillDir, 0o755); err != nil {
-			t.Fatalf("mkdir skill dir: %v", err)
-		}
+		must.NoErr(t, os.MkdirAll(skillDir, 0o755), "mkdir skill dir")
 	}
 
 	highContent := `---
@@ -260,41 +218,29 @@ description: "Low priority version"
 
 # Low
 `
-	if err := os.WriteFile(filepath.Join(highDir, "same-skill", "SKILL.md"), []byte(highContent), 0o644); err != nil {
-		t.Fatalf("write high skill: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(lowDir, "same-skill", "SKILL.md"), []byte(lowContent), 0o644); err != nil {
-		t.Fatalf("write low skill: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(highDir, "same-skill", "SKILL.md"), []byte(highContent), 0o644), "write high skill")
+	must.NoErr(t, os.WriteFile(filepath.Join(lowDir, "same-skill", "SKILL.md"), []byte(lowContent), 0o644), "write low skill")
 
 	registry, err := NewRegistry(RegistryConfig{
 		IncludeProjectSkills:  false,
 		IncludeEcosystemPaths: false,
 	})
-	if err != nil {
-		t.Fatalf("NewRegistry: %v", err)
-	}
+	must.NoErr(t, err, "NewRegistry")
 	registry.searchPaths = []searchPath{
 		{path: highDir, source: SourceUser},
 		{path: lowDir, source: SourceCodex},
 	}
 
 	listed, err := registry.List()
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
+	must.NoErr(t, err, "List")
 	if len(listed) != 1 || listed[0].Description != "High priority version" {
 		t.Fatalf("List = %#v, want high-priority skill", listed)
 	}
 
-	if err := os.RemoveAll(filepath.Join(highDir, "same-skill")); err != nil {
-		t.Fatalf("remove high skill: %v", err)
-	}
+	must.NoErr(t, os.RemoveAll(filepath.Join(highDir, "same-skill")), "remove high skill")
 
 	skill, err := registry.Get("same-skill")
-	if err != nil {
-		t.Fatalf("Get after cached path removal: %v", err)
-	}
+	must.NoErr(t, err, "Get after cached path removal")
 	if skill.Description != "Low priority version" {
 		t.Fatalf("Get description = %q, want low priority fallback", skill.Description)
 	}
@@ -309,58 +255,44 @@ func TestRegistryGetFallsBackWhenCachedLoadedPathStale(t *testing.T) {
 	lowDir := filepath.Join(tmpDir, "low")
 	for _, base := range []string{highDir, lowDir} {
 		skillDir := filepath.Join(base, "same-skill")
-		if err := os.MkdirAll(skillDir, 0o755); err != nil {
-			t.Fatalf("mkdir skill dir: %v", err)
-		}
+		must.NoErr(t, os.MkdirAll(skillDir, 0o755), "mkdir skill dir")
 	}
 
-	if err := os.WriteFile(filepath.Join(highDir, "same-skill", "SKILL.md"), []byte(`---
+	must.NoErr(t, os.WriteFile(filepath.Join(highDir, "same-skill", "SKILL.md"), []byte(`---
 name: same-skill
 description: "High priority loaded version"
 ---
 
 # High
-`), 0o644); err != nil {
-		t.Fatalf("write high skill: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(lowDir, "same-skill", "SKILL.md"), []byte(`---
+`), 0o644), "write high skill")
+	must.NoErr(t, os.WriteFile(filepath.Join(lowDir, "same-skill", "SKILL.md"), []byte(`---
 name: same-skill
 description: "Low priority fallback version"
 ---
 
 # Low
-`), 0o644); err != nil {
-		t.Fatalf("write low skill: %v", err)
-	}
+`), 0o644), "write low skill")
 
 	registry, err := NewRegistry(RegistryConfig{
 		IncludeProjectSkills:  false,
 		IncludeEcosystemPaths: false,
 	})
-	if err != nil {
-		t.Fatalf("NewRegistry: %v", err)
-	}
+	must.NoErr(t, err, "NewRegistry")
 	registry.searchPaths = []searchPath{
 		{path: highDir, source: SourceUser},
 		{path: lowDir, source: SourceCodex},
 	}
 
 	loaded, err := registry.Get("same-skill")
-	if err != nil {
-		t.Fatalf("initial Get: %v", err)
-	}
+	must.NoErr(t, err, "initial Get")
 	if !loaded.IsLoaded() || loaded.Description != "High priority loaded version" {
 		t.Fatalf("initial Get = %#v, want loaded high-priority skill", loaded)
 	}
 
-	if err := os.RemoveAll(filepath.Join(highDir, "same-skill")); err != nil {
-		t.Fatalf("remove high skill: %v", err)
-	}
+	must.NoErr(t, os.RemoveAll(filepath.Join(highDir, "same-skill")), "remove high skill")
 
 	skill, err := registry.Get("same-skill")
-	if err != nil {
-		t.Fatalf("Get after loaded path removal: %v", err)
-	}
+	must.NoErr(t, err, "Get after loaded path removal")
 	if skill.Description != "Low priority fallback version" {
 		t.Fatalf("Get description = %q, want low priority fallback", skill.Description)
 	}
@@ -373,9 +305,7 @@ func TestRegistryListReturnsDefensiveCopies(t *testing.T) {
 	tmpDir := t.TempDir()
 	skillsDir := filepath.Join(tmpDir, "skills")
 	skillDir := filepath.Join(skillsDir, "copy-test")
-	if err := os.MkdirAll(skillDir, 0o755); err != nil {
-		t.Fatalf("mkdir skill dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(skillDir, 0o755), "mkdir skill dir")
 	content := `---
 name: copy-test
 description: "Original description"
@@ -397,23 +327,17 @@ x-extra:
     - one
 ---
 `
-	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0o644); err != nil {
-		t.Fatalf("write skill: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0o644), "write skill")
 
 	registry, err := NewRegistry(RegistryConfig{
 		IncludeProjectSkills:  false,
 		IncludeEcosystemPaths: false,
 	})
-	if err != nil {
-		t.Fatalf("NewRegistry: %v", err)
-	}
+	must.NoErr(t, err, "NewRegistry")
 	registry.searchPaths = []searchPath{{path: skillsDir, source: SourceUser}}
 
 	first, err := registry.List()
-	if err != nil {
-		t.Fatalf("first List: %v", err)
-	}
+	must.NoErr(t, err, "first List")
 	first[0].Name = "mutated"
 	first[0].Description = "Mutated description"
 	first[0].Metadata["owner"] = "mallory"
@@ -421,9 +345,7 @@ x-extra:
 	first[0].Tools[0].Input["properties"].(map[string]any)["message"].(map[string]any)["type"] = "integer"
 
 	second, err := registry.List()
-	if err != nil {
-		t.Fatalf("second List: %v", err)
-	}
+	must.NoErr(t, err, "second List")
 	if second[0].Name != "copy-test" {
 		t.Fatalf("cached Name = %q, want original", second[0].Name)
 	}
@@ -447,9 +369,7 @@ func TestRegistryListCacheInvalidatesLowercaseSkillMD(t *testing.T) {
 	tmpDir := t.TempDir()
 	skillsDir := filepath.Join(tmpDir, "skills")
 	skillDir := filepath.Join(skillsDir, "lowercase-test")
-	if err := os.MkdirAll(skillDir, 0o755); err != nil {
-		t.Fatalf("mkdir skill dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(skillDir, 0o755), "mkdir skill dir")
 	writeSkill := func(description string) {
 		t.Helper()
 		content := fmt.Sprintf(`---
@@ -457,9 +377,7 @@ name: lowercase-test
 description: %q
 ---
 `, description)
-		if err := os.WriteFile(filepath.Join(skillDir, "skill.md"), []byte(content), 0o644); err != nil {
-			t.Fatalf("write skill.md: %v", err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(skillDir, "skill.md"), []byte(content), 0o644), "write skill.md")
 	}
 	writeSkill("First description")
 
@@ -467,15 +385,11 @@ description: %q
 		IncludeProjectSkills:  false,
 		IncludeEcosystemPaths: false,
 	})
-	if err != nil {
-		t.Fatalf("NewRegistry: %v", err)
-	}
+	must.NoErr(t, err, "NewRegistry")
 	registry.searchPaths = []searchPath{{path: skillsDir, source: SourceUser}}
 
 	first, err := registry.List()
-	if err != nil {
-		t.Fatalf("first List: %v", err)
-	}
+	must.NoErr(t, err, "first List")
 	if len(first) != 1 || first[0].Description != "First description" {
 		t.Fatalf("first List = %#v", first)
 	}
@@ -483,9 +397,7 @@ description: %q
 	writeSkill("Updated lowercase description with a different size")
 
 	second, err := registry.List()
-	if err != nil {
-		t.Fatalf("second List: %v", err)
-	}
+	must.NoErr(t, err, "second List")
 	if len(second) != 1 || second[0].Description != "Updated lowercase description with a different size" {
 		t.Fatalf("second List = %#v, want updated lowercase skill metadata", second)
 	}
@@ -496,9 +408,7 @@ func TestRegistryGetNotFound(t *testing.T) {
 		IncludeProjectSkills:  false,
 		IncludeEcosystemPaths: false,
 	})
-	if err != nil {
-		t.Fatalf("failed to create registry: %v", err)
-	}
+	must.NoErr(t, err, "failed to create registry")
 
 	_, err = registry.Get("nonexistent-skill")
 	if err == nil {
@@ -515,9 +425,7 @@ func TestRegistryPrecedence(t *testing.T) {
 
 	for _, dir := range []string{highPrioDir, lowPrioDir} {
 		skillDir := filepath.Join(dir, "same-skill")
-		if err := os.MkdirAll(skillDir, 0755); err != nil {
-			t.Fatalf("failed to create skill dir: %v", err)
-		}
+		must.NoErr(t, os.MkdirAll(skillDir, 0755), "failed to create skill dir")
 	}
 
 	// High priority skill
@@ -526,9 +434,7 @@ name: same-skill
 description: "High priority version"
 ---
 `
-	if err := os.WriteFile(filepath.Join(highPrioDir, "same-skill", "SKILL.md"), []byte(highContent), 0644); err != nil {
-		t.Fatalf("failed to write high priority SKILL.md: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(highPrioDir, "same-skill", "SKILL.md"), []byte(highContent), 0644), "failed to write high priority SKILL.md")
 
 	// Low priority skill
 	lowContent := `---
@@ -536,18 +442,14 @@ name: same-skill
 description: "Low priority version"
 ---
 `
-	if err := os.WriteFile(filepath.Join(lowPrioDir, "same-skill", "SKILL.md"), []byte(lowContent), 0644); err != nil {
-		t.Fatalf("failed to write low priority SKILL.md: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(lowPrioDir, "same-skill", "SKILL.md"), []byte(lowContent), 0644), "failed to write low priority SKILL.md")
 
 	// Create registry with high priority first
 	registry, err := NewRegistry(RegistryConfig{
 		IncludeProjectSkills:  false,
 		IncludeEcosystemPaths: false,
 	})
-	if err != nil {
-		t.Fatalf("failed to create registry: %v", err)
-	}
+	must.NoErr(t, err, "failed to create registry")
 	// Replace search paths in priority order
 	registry.searchPaths = []searchPath{
 		{path: highPrioDir, source: SourceUser},
@@ -556,9 +458,7 @@ description: "Low priority version"
 
 	// List skills
 	skills, err := registry.List()
-	if err != nil {
-		t.Fatalf("failed to list skills: %v", err)
-	}
+	must.NoErr(t, err, "failed to list skills")
 
 	if len(skills) != 1 {
 		t.Fatalf("expected 1 skill (first wins), got %d", len(skills))
@@ -579,26 +479,20 @@ func TestRegistryListBySource(t *testing.T) {
 
 	// Create a skill in user scope
 	userDir := filepath.Join(tmpDir, "user-skills", "user-skill")
-	if err := os.MkdirAll(userDir, 0755); err != nil {
-		t.Fatalf("failed to create user skill dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(userDir, 0755), "failed to create user skill dir")
 
 	content := `---
 name: user-skill
 description: "A user skill"
 ---
 `
-	if err := os.WriteFile(filepath.Join(userDir, "SKILL.md"), []byte(content), 0644); err != nil {
-		t.Fatalf("failed to write SKILL.md: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(userDir, "SKILL.md"), []byte(content), 0644), "failed to write SKILL.md")
 
 	registry, err := NewRegistry(RegistryConfig{
 		IncludeProjectSkills:  false,
 		IncludeEcosystemPaths: false,
 	})
-	if err != nil {
-		t.Fatalf("failed to create registry: %v", err)
-	}
+	must.NoErr(t, err, "failed to create registry")
 	// Replace search paths with only the test directory
 	registry.searchPaths = []searchPath{{
 		path:   filepath.Join(tmpDir, "user-skills"),
@@ -607,9 +501,7 @@ description: "A user skill"
 
 	// List by user source
 	userSkills, err := registry.ListBySource(SourceUser)
-	if err != nil {
-		t.Fatalf("failed to list user skills: %v", err)
-	}
+	must.NoErr(t, err, "failed to list user skills")
 
 	if len(userSkills) != 1 {
 		t.Errorf("expected 1 user skill, got %d", len(userSkills))
@@ -617,9 +509,7 @@ description: "A user skill"
 
 	// List by local source (should be empty)
 	localSkills, err := registry.ListBySource(SourceLocal)
-	if err != nil {
-		t.Fatalf("failed to list local skills: %v", err)
-	}
+	must.NoErr(t, err, "failed to list local skills")
 
 	if len(localSkills) != 0 {
 		t.Errorf("expected 0 local skills, got %d", len(localSkills))
@@ -632,26 +522,20 @@ func TestRegistryReload(t *testing.T) {
 
 	// Create initial skill
 	skillDir := filepath.Join(skillsDir, "initial-skill")
-	if err := os.MkdirAll(skillDir, 0755); err != nil {
-		t.Fatalf("failed to create skill dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(skillDir, 0755), "failed to create skill dir")
 
 	content := `---
 name: initial-skill
 description: "Initial skill"
 ---
 `
-	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0644); err != nil {
-		t.Fatalf("failed to write SKILL.md: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0644), "failed to write SKILL.md")
 
 	registry, err := NewRegistry(RegistryConfig{
 		IncludeProjectSkills:  false,
 		IncludeEcosystemPaths: false,
 	})
-	if err != nil {
-		t.Fatalf("failed to create registry: %v", err)
-	}
+	must.NoErr(t, err, "failed to create registry")
 	// Replace search paths with only the test directory
 	registry.searchPaths = []searchPath{{
 		path:   skillsDir,
@@ -666,24 +550,18 @@ description: "Initial skill"
 
 	// Get the skill to cache it
 	_, err = registry.Get("initial-skill")
-	if err != nil {
-		t.Fatalf("failed to get initial-skill: %v", err)
-	}
+	must.NoErr(t, err, "failed to get initial-skill")
 
 	// Add new skill
 	newSkillDir := filepath.Join(skillsDir, "new-skill")
-	if err := os.MkdirAll(newSkillDir, 0755); err != nil {
-		t.Fatalf("failed to create new skill dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(newSkillDir, 0755), "failed to create new skill dir")
 
 	newContent := `---
 name: new-skill
 description: "New skill"
 ---
 `
-	if err := os.WriteFile(filepath.Join(newSkillDir, "SKILL.md"), []byte(newContent), 0644); err != nil {
-		t.Fatalf("failed to write new SKILL.md: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(newSkillDir, "SKILL.md"), []byte(newContent), 0644), "failed to write new SKILL.md")
 
 	// List notices the search path changed and refreshes its metadata cache.
 	// So we expect 2 skills now
@@ -694,9 +572,7 @@ description: "New skill"
 
 	// But Get cache should still have the old skill
 	skill, err := registry.Get("initial-skill")
-	if err != nil {
-		t.Fatalf("failed to get initial-skill from cache: %v", err)
-	}
+	must.NoErr(t, err, "failed to get initial-skill from cache")
 	if skill.Name != "initial-skill" {
 		t.Errorf("expected cached skill name 'initial-skill', got %q", skill.Name)
 	}
@@ -705,9 +581,7 @@ description: "New skill"
 	testSearchPaths := registry.searchPaths
 
 	// Reload clears the cache (and rebuilds search paths from config)
-	if err := registry.Reload(); err != nil {
-		t.Fatalf("failed to reload: %v", err)
-	}
+	must.NoErr(t, registry.Reload(), "failed to reload")
 
 	// Restore the test search paths after reload
 	registry.searchPaths = testSearchPaths
@@ -723,9 +597,7 @@ func TestCreateSkillDir(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	err := CreateSkillDir(tmpDir, "my-new-skill")
-	if err != nil {
-		t.Fatalf("failed to create skill dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create skill dir")
 
 	// Check SKILL.md was created
 	skillPath := filepath.Join(tmpDir, "my-new-skill", "SKILL.md")
@@ -735,9 +607,7 @@ func TestCreateSkillDir(t *testing.T) {
 
 	// Parse the created skill
 	skill, err := LoadFromDir(filepath.Join(tmpDir, "my-new-skill"), SourceLocal, true)
-	if err != nil {
-		t.Fatalf("failed to load created skill: %v", err)
-	}
+	must.NoErr(t, err, "failed to load created skill")
 
 	if skill.Name != "my-new-skill" {
 		t.Errorf("expected name 'my-new-skill', got %q", skill.Name)
@@ -749,9 +619,7 @@ func TestCopySkill(t *testing.T) {
 
 	// Create source skill
 	srcDir := filepath.Join(tmpDir, "src", "original-skill")
-	if err := os.MkdirAll(srcDir, 0755); err != nil {
-		t.Fatalf("failed to create src skill dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(srcDir, 0755), "failed to create src skill dir")
 
 	srcContent := `---
 name: original-skill
@@ -760,40 +628,26 @@ description: "Original skill"
 
 # Original instructions
 `
-	if err := os.WriteFile(filepath.Join(srcDir, "SKILL.md"), []byte(srcContent), 0644); err != nil {
-		t.Fatalf("failed to write source SKILL.md: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(srcDir, "SKILL.md"), []byte(srcContent), 0644), "failed to write source SKILL.md")
 
 	// Create references directory
 	refsDir := filepath.Join(srcDir, "references")
-	if err := os.MkdirAll(refsDir, 0755); err != nil {
-		t.Fatalf("failed to create references dir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(refsDir, "guide.md"), []byte("# Guide"), 0644); err != nil {
-		t.Fatalf("failed to write reference file: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(refsDir, 0755), "failed to create references dir")
+	must.NoErr(t, os.WriteFile(filepath.Join(refsDir, "guide.md"), []byte("# Guide"), 0644), "failed to write reference file")
 
 	// Load source skill
 	srcSkill, err := LoadFromDir(srcDir, SourceUser, true)
-	if err != nil {
-		t.Fatalf("failed to load source skill: %v", err)
-	}
+	must.NoErr(t, err, "failed to load source skill")
 
 	// Copy to destination
 	destDir := filepath.Join(tmpDir, "dest")
-	if err := os.MkdirAll(destDir, 0755); err != nil {
-		t.Fatalf("failed to create dest dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(destDir, 0755), "failed to create dest dir")
 
-	if err := CopySkill(srcSkill, destDir, "copied-skill"); err != nil {
-		t.Fatalf("failed to copy skill: %v", err)
-	}
+	must.NoErr(t, CopySkill(srcSkill, destDir, "copied-skill"), "failed to copy skill")
 
 	// Verify copied skill
 	copiedSkill, err := LoadFromDir(filepath.Join(destDir, "copied-skill"), SourceUser, true)
-	if err != nil {
-		t.Fatalf("failed to load copied skill: %v", err)
-	}
+	must.NoErr(t, err, "failed to load copied skill")
 
 	if copiedSkill.Name != "copied-skill" {
 		t.Errorf("expected name 'copied-skill', got %q", copiedSkill.Name)
@@ -919,19 +773,13 @@ func TestRegistryConcurrentGetListAndReload(t *testing.T) {
 	skillsDir := filepath.Join(tmpDir, "skills")
 	for _, name := range []string{"alpha", "beta", "gamma"} {
 		dir := filepath.Join(skillsDir, name)
-		if err := os.MkdirAll(dir, 0755); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(dir, 0755))
 		content := fmt.Sprintf("---\nname: %s\ndescription: %s skill\n---\n\n# %s\n", name, name, name)
-		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(content), 0644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(content), 0644))
 	}
 
 	registry, err := NewRegistry(RegistryConfig{IncludeProjectSkills: false, IncludeEcosystemPaths: false})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	registry.searchPaths = []searchPath{{path: skillsDir, source: SourceUser}}
 
 	var wg sync.WaitGroup

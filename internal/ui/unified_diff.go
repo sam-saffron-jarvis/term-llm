@@ -18,11 +18,6 @@ func PrintUnifiedDiff(filePath, oldContent, newContent string) {
 	printUnifiedDiffInternal(filePath, oldContent, newContent, false)
 }
 
-// PrintUnifiedDiffMulti prints a diff with filename header (for multi-file edits)
-func PrintUnifiedDiffMulti(filePath, oldContent, newContent string) {
-	printUnifiedDiffInternal(filePath, oldContent, newContent, true)
-}
-
 func printUnifiedDiffInternal(filePath, oldContent, newContent string, _ bool) {
 	if oldContent == newContent {
 		return
@@ -189,11 +184,6 @@ func printUnifiedDiffInternal(filePath, oldContent, newContent string, _ bool) {
 
 	// Flush any remaining buffered removals
 	flushRemovals()
-}
-
-// HasDiff returns true if old and new content are different
-func HasDiff(oldContent, newContent string) bool {
-	return oldContent != newContent
 }
 
 // maxDiffLines is the maximum number of diff lines to render inline
@@ -585,11 +575,6 @@ func wrapWordDiffLine(lineNumWidth int, lineNum int, prefix byte, prefixColor st
 	return wrapDiffChunks(content, contentWidth, lineNumWidth, lineNum, buildLine, getActiveAnsiCodesWithBg)
 }
 
-// stripAnsi preserves the package-local test helper name while production code uses StripANSI.
-func stripAnsi(s string) string {
-	return StripANSI(s)
-}
-
 func wrapDiffChunks(content string, contentWidth, lineNumWidth, lineNum int, buildLine func(string, string) string, activeCodes func(string) string) string {
 	var b strings.Builder
 	remaining := content
@@ -694,14 +679,6 @@ func diffSegmentHeader(operation string) string {
 		return "Create:"
 	}
 	return "Edit:"
-}
-
-// RenderDiffSegment renders a unified diff as a string for inline display.
-// Returns empty string if no changes or on error.
-// The width parameter is used for wrapping long lines.
-// The startLine parameter is the 1-indexed line number where the edit starts (0 = use diff header).
-func RenderDiffSegment(filePath, oldContent, newContent string, width int, startLine int) string {
-	return RenderDiffSegmentWithOperation(filePath, oldContent, newContent, width, startLine, "")
 }
 
 // RenderDiffSegmentWithOperation renders a unified diff with an optional operation-specific header.

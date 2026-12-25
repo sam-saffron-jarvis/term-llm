@@ -1795,7 +1795,8 @@ func DescribeCredentialSource(name string, cfg *ProviderConfig) (string, bool) {
 }
 
 // describeAnthropicCredential walks the Anthropic credential cascade and returns
-// a description of which source will be used. Mirrors the logic in NewAnthropicProvider.
+// a description of which source will be used. Mirrors the logic in
+// NewAnthropicProviderWithOptions.
 func describeAnthropicCredential(cfg *ProviderConfig) (string, bool) {
 	// 1. Explicit API key from config
 	apiKey := expandEnv(cfg.APIKey)

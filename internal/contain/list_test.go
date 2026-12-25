@@ -3,6 +3,8 @@ package contain
 import (
 	"context"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestListReconciliation(t *testing.T) {
@@ -17,9 +19,7 @@ func TestListReconciliation(t *testing.T) {
 {"Names":"scratch_1","State":"running","Status":"Up","Labels":{"org.term-llm.contain":"true","org.term-llm.contain.name":"scratch","org.term-llm.contain.config_dir":"/old/path","org.term-llm.contain.service":"app"}}
 `)}
 	entries, err := List(context.Background(), r, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got := map[string]ListEntry{}
 	for _, e := range entries {
 		got[e.Name] = e

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/copybuf"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func assertClearedCopyBuffer(t *testing.T, b []byte) {
@@ -27,14 +28,10 @@ func assertClearedCopyBuffer(t *testing.T, b []byte) {
 func TestCopyBufferPoolsAreServiceLocalAndConcurrencyBounded(t *testing.T) {
 	dir := t.TempDir()
 	admin := filepath.Join(dir, "admin")
-	if err := os.WriteFile(admin, bytes.Repeat([]byte("a"), 64), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(admin, bytes.Repeat([]byte("a"), 64), 0600))
 	for _, limit := range []int{0, 2} {
 		s, err := Open(Options{Auth: "token", StateDir: filepath.Join(t.TempDir(), "state"), AdminTokenFile: admin, MaxConcurrent: limit})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		t.Cleanup(func() { s.Close() })
 		if s.copyBuffers.Capacity() != s.opts.MaxConcurrent || s.copyBuffers.Retained() != 0 {
 			t.Fatal("service did not create a lazy, concurrency-bounded pool")

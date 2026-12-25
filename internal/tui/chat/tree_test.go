@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/runboundary"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -144,17 +145,14 @@ func attachBlockingMainRun(t *testing.T, m *Model) *MainRunManager {
 		providerMessages = append(providerMessages, m.messages[i].ToLLMMessage())
 	}
 	boundary := runboundary.New("test-boundary", providerMessages, anchorID, anchorID > 0, runboundary.ProviderContext{})
-	_, err := manager.Start(m.SessionID(), MainRunExecution{
+	must.NoErr(t, must.ErrOf(manager.Start(m.SessionID(), MainRunExecution{
 		Execute: func(ctx context.Context, _ func(ui.StreamEvent)) error {
 			<-ctx.Done()
 			return ctx.Err()
 		},
 		AnchorMessageID: anchorID,
 		Boundary:        boundary,
-	})
-	if err != nil {
-		t.Fatalf("start main run: %v", err)
-	}
+	})), "start main run")
 	m.SetMainRunManager(manager)
 	t.Cleanup(func() { manager.Close(time.Second) })
 	return manager
@@ -668,9 +666,7 @@ func TestTreeCurrentPathSelectionDoesNotRelaunchAndClearsAttention(t *testing.T)
 	manager := NewMainRunManager(t.Context())
 	defer manager.Close(time.Second)
 	snapshot, err := manager.Start(m.sess.ID, MainRunExecution{Execute: func(context.Context, func(ui.StreamEvent)) error { return nil }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	<-snapshot.Done
 	m.SetMainRunManager(manager)
 	if !manager.Status(m.sess.ID).Unvisited {
@@ -707,9 +703,7 @@ func TestTreeMarksActivePathsGreenAndRefreshesWhileOpen(t *testing.T) {
 			return ctx.Err()
 		}
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	m.SetMainRunManager(manager)
 	updated, _ := m.cmdTree(nil)
 	m = updated.(*Model)

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type record struct {
@@ -24,19 +26,13 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "ledger.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db.SetMaxOpenConns(1)
 	_, err = db.Exec(`CREATE TABLE requests(seq INTEGER PRIMARY KEY,id TEXT UNIQUE,started,caller,route,method,path,outcome,data);CREATE TABLE money_history(request_id TEXT PRIMARY KEY,started,caller,route,data);`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	prep := func(q string) *sql.Stmt {
 		st, err := db.Prepare(q)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return st
 	}
 	s := &fixture{Writer: New(db,
@@ -67,16 +63,12 @@ func (s *fixture) close() error {
 }
 func execSQL(t *testing.T, s *fixture, q string) {
 	t.Helper()
-	if _, err := s.db.Exec(q); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.db.Exec(q)))
 }
 func count(t *testing.T, s *fixture, q string) int {
 	t.Helper()
 	var n int
-	if err := s.db.QueryRow(q).Scan(&n); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.db.QueryRow(q).Scan(&n))
 	return n
 }
 
@@ -85,9 +77,7 @@ func count(t *testing.T, s *fixture, q string) int {
 func ledgerBacklog(t *testing.T, s *fixture) func() {
 	t.Helper()
 	conn, err := s.db.Conn(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { conn.Close() })
 	return func() { conn.Close() }
 }
@@ -111,9 +101,7 @@ func TestLedgerMixedBatchRejectionIsolation(t *testing.T) {
 	s := newFixture(t)
 	ctx := t.Context()
 	prior := record{Pair: Pair{ID: "prior"}}
-	if err := s.start(ctx, &prior); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.start(ctx, &prior))
 	prior.Outcome = "complete"
 	execSQL(t, s, `CREATE TRIGGER reject_money BEFORE INSERT ON money_history WHEN NEW.request_id='reject' BEGIN SELECT RAISE(FAIL,'reject'); END`)
 	release := ledgerBacklog(t, s)
@@ -141,15 +129,11 @@ func TestLedgerMixedBatchRejectionIsolation(t *testing.T) {
 	default:
 	}
 	release()
-	if err := <-finish; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, <-finish)
 	if err := <-reject; err == nil {
 		t.Fatal("money rejection ignored")
 	}
-	if err := <-accept; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, <-accept)
 	if bad.Seq != 0 || canceled.Seq != 0 || good.Seq <= prior.Seq {
 		t.Fatal(bad.Seq, canceled.Seq, good.Seq)
 	}
@@ -178,9 +162,7 @@ func TestLedgerCommitFailureIsNotAcknowledged(t *testing.T) {
 	if good.Seq != 0 || bad.Seq != 0 || count(t, s, "SELECT count(*) FROM requests") != 0 || count(t, s, "SELECT count(*) FROM money_history") != 0 {
 		t.Fatal("failed COMMIT leaked rows or sequence")
 	}
-	if err := s.start(ctx, &good); err != nil {
-		t.Fatalf("writer unusable after failed COMMIT: %v", err)
-	}
+	must.NoErr(t, s.start(ctx, &good), "writer unusable after failed COMMIT")
 }
 
 func TestLedgerCloseUnblocksFullQueue(t *testing.T) {
@@ -195,9 +177,7 @@ func TestLedgerCloseUnblocksFullQueue(t *testing.T) {
 		done = append(done, submitAsync(start))
 	}
 	waitLedger(t, func() bool { return len(s.queue) == cap(s.queue) })
-	if err := s.close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.close())
 	for _, ch := range done {
 		if <-ch == nil {
 			t.Fatal("acknowledged closed write")
@@ -217,9 +197,7 @@ func TestLedgerClaimedMiddleCanceled(t *testing.T) {
 	middle, cancel := context.WithCancel(ctx)
 	cancel()
 	conn, err := s.db.Conn(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer conn.Close()
 	batch := []*operation{{ctx: ctx, pair: Pair{ID: "first"}}, {ctx: middle, pair: Pair{ID: "middle"}}, {ctx: ctx, pair: Pair{ID: "last"}}}
 	for _, w := range batch {
@@ -241,9 +219,7 @@ func TestLedgerFinishBySeqAndFallback(t *testing.T) {
 	s := newFixture(t)
 	ctx := t.Context()
 	first := record{Pair: Pair{ID: "by-seq", Path: "/v1/chat/completions"}}
-	if err := s.start(ctx, &first); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.start(ctx, &first))
 	if first.Seq <= 0 {
 		t.Fatalf("expected positive seq, got %d", first.Seq)
 	}
@@ -258,19 +234,13 @@ func TestLedgerFinishBySeqAndFallback(t *testing.T) {
 	first.Pair.Seq = first.Seq
 	first.Pair.Outcome = "complete"
 	first.Pair.Data = `{"ok":true}`
-	if err := s.Finish(ctx, first.Pair); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Finish(ctx, first.Pair))
 	// Zero seq falls back to finishStmt (WHERE id=?).
 	second := record{Pair: Pair{ID: "by-id", Path: "/v1/messages"}}
-	if err := s.start(ctx, &second); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.start(ctx, &second))
 	second.Pair.Seq = 0
 	second.Pair.Outcome = "complete"
-	if err := s.Finish(ctx, second.Pair); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Finish(ctx, second.Pair))
 	if count(t, s, "SELECT count(*) FROM requests WHERE outcome='complete'") != 2 {
 		t.Fatal("expected both terminal writes to commit")
 	}

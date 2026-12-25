@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/exchange"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNativeUsageColabRelay(t *testing.T) {
@@ -29,9 +30,7 @@ func TestNativeUsageColabRelay(t *testing.T) {
 		}
 		return nativeUsageFixture(200, `{"currentBalance":1,"consumptionRateHourly":0,"assignmentsCount":0}`), nil
 	}))
-	if _, err := s.requestNativeUsage(t.Context(), func() bool { return true }, "colab", "test-access", ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.requestNativeUsage(t.Context(), func() bool { return true }, "colab", "test-access", "")))
 	// A JWT relay targeting the same origin must not start minting on a timer.
 	refresh := cfg.Exchanges["colab"]
 	cfg.Exchanges["colab"] = exchange.Config{

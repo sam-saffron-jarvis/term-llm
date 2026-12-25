@@ -6,9 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
-// TestResolveToolPath_TildeExpanded verifies that resolveToolPath correctly
+// TestResolveToolPath_TildeExpanded verifies that resolveToolPathInBase correctly
 // expands a bare ~ to the user's home directory.
 func TestResolveToolPath_TildeExpanded(t *testing.T) {
 	t.Parallel()
@@ -21,12 +23,10 @@ func TestResolveToolPath_TildeExpanded(t *testing.T) {
 	if err != nil {
 		t.Skip("cannot canonicalize home dir")
 	}
-	got, err := resolveToolPath("~", false)
-	if err != nil {
-		t.Fatalf("resolveToolPath(~) returned error: %v", err)
-	}
+	got, err := resolveToolPathInBase("~", false, "")
+	must.NoErr(t, err, "resolveToolPathInBase(~) returned error")
 	if got != home {
-		t.Errorf("resolveToolPath(~) = %q, want canonical home %q", got, home)
+		t.Errorf("resolveToolPathInBase(~) = %q, want canonical home %q", got, home)
 	}
 }
 
@@ -43,11 +43,9 @@ func TestResolveToolPath_TildeSlashExpanded(t *testing.T) {
 		t.Skip("cannot canonicalize home dir")
 	}
 	// Use a subpath that is guaranteed to exist so canonicalizePath doesn't fail.
-	got, err := resolveToolPath("~/", false)
-	if err != nil {
-		t.Fatalf("resolveToolPath(~/) returned error: %v", err)
-	}
+	got, err := resolveToolPathInBase("~/", false, "")
+	must.NoErr(t, err, "resolveToolPathInBase(~/) returned error")
 	if got != home {
-		t.Errorf("resolveToolPath(~/) = %q, want canonical home %q", got, home)
+		t.Errorf("resolveToolPathInBase(~/) = %q, want canonical home %q", got, home)
 	}
 }

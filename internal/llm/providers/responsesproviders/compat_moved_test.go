@@ -19,6 +19,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/providers/responses"
 	rp "github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const testWebSearchCallRaw = `{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"example"}}`
@@ -94,9 +95,7 @@ func TestCompactUsesIsolatedProviderConversationState(t *testing.T) {
 		core.AssistantText("hi"),
 		core.UserText("please summarize"),
 	}, engine.DefaultCompactionConfig())
-	if err != nil {
-		t.Fatalf("Compact failed: %v", err)
-	}
+	must.NoErr(t, err, "Compact failed")
 	if !strings.Contains(result.Summary, "<PREVIOUS_TURNS>") || !strings.Contains(result.Summary, "<SUMMARY_AND_NEXT_ACTIONS>") || !strings.Contains(result.Summary, "summary") {
 		t.Fatalf("summary missing structured compaction content:\n%s", result.Summary)
 	}
@@ -127,9 +126,7 @@ func TestHandoverUsesForkedProviderConversationState(t *testing.T) {
 		core.UserText("prepare handover"),
 		core.AssistantText("ready to hand over"),
 	}, "source", "target", engine.DefaultCompactionConfig(), engine.HandoverOptions{AllowProviderFork: true})
-	if err != nil {
-		t.Fatalf("Handover failed: %v", err)
-	}
+	must.NoErr(t, err, "Handover failed")
 	if result.Document != "handover doc" {
 		t.Fatalf("document = %q, want %q", result.Document, "handover doc")
 	}
@@ -169,13 +166,10 @@ func TestHandoverForkDoesNotInheritOpenAIAdvancedOptions(t *testing.T) {
 		PromptCache: core.PromptCacheOptions{Mode: "explicit", TTL: "30m"},
 	})
 
-	_, err := Handover(context.Background(), provider, "gpt-5.6-sol", "current sys", "new sys", []core.Message{
+	must.NoErr(t, must.ErrOf(Handover(context.Background(), provider, "gpt-5.6-sol", "current sys", "new sys", []core.Message{
 		core.UserText("hello"),
 		core.AssistantText("ready to hand over"),
-	}, "source", "target", engine.DefaultCompactionConfig(), engine.HandoverOptions{AllowProviderFork: true})
-	if err != nil {
-		t.Fatalf("Handover failed: %v", err)
-	}
+	}, "source", "target", engine.DefaultCompactionConfig(), engine.HandoverOptions{AllowProviderFork: true})), "Handover failed")
 
 	select {
 	case req := <-captured:
@@ -193,14 +187,11 @@ func TestHandoverForkDoesNotInheritOpenAIAdvancedOptions(t *testing.T) {
 func TestHandoverFallsBackWhenTranscriptIsPastProviderBoundary(t *testing.T) {
 	provider, liveProvider, captured := newIsolatedResponsesProvider(t, "handover doc", "resp_handover")
 
-	_, err := Handover(context.Background(), provider, "gpt-5.2", "current sys", "new sys", []core.Message{
+	must.NoErr(t, must.ErrOf(Handover(context.Background(), provider, "gpt-5.2", "current sys", "new sys", []core.Message{
 		core.UserText("hello"),
 		core.AssistantText("hi"),
 		core.UserText("this turn has no provider response"),
-	}, "source", "target", engine.DefaultCompactionConfig(), engine.HandoverOptions{AllowProviderFork: true})
-	if err != nil {
-		t.Fatalf("Handover failed: %v", err)
-	}
+	}, "source", "target", engine.DefaultCompactionConfig(), engine.HandoverOptions{AllowProviderFork: true})), "Handover failed")
 	if rp.OpenAIResponsesClientForTest(liveProvider).LastResponseID != "resp_live" {
 		t.Fatalf("live LastResponseID = %q, want resp_live", rp.OpenAIResponsesClientForTest(liveProvider).LastResponseID)
 	}
@@ -244,16 +235,10 @@ func TestOpenAIHTTPInterruptThenResumeWithSeparateSteeringRows(t *testing.T) {
 	p := rp.NewOpenAIProviderForTest("", "gpt-4.1", &responses.ResponsesClient{BaseURL: server.URL, HTTPClient: server.Client()})
 	ctx, cancel := context.WithCancel(context.Background())
 	stream, err := p.Stream(ctx, core.Request{Messages: []core.Message{core.UserText("source")}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = stream.Recv(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(stream.Recv()))
 	cancel()
-	if err = stream.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, stream.Close())
 	select {
 	case <-cancelled:
 	case <-time.After(2 * time.Second):
@@ -264,9 +249,7 @@ func TestOpenAIHTTPInterruptThenResumeWithSeparateSteeringRows(t *testing.T) {
 	b := core.UserText("second steer")
 	b.ClientMessageID = "b"
 	next, err := p.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("source"), core.AssistantText("partial"), a, b}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for {
 		_, err = next.Recv()
 		if err != nil {
@@ -319,13 +302,11 @@ func TestResponsesProvidersGuardReplayedWebSearchOnTheWire(t *testing.T) {
 				}
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(sse)), Header: make(http.Header)}, nil
 			})}
-			provider := rp.NewChatGPTProviderWithCreds(&credentials.ChatGPTCredentials{
+			provider := rp.NewChatGPTProviderWithCredsAndOptions(&credentials.ChatGPTCredentials{
 				AccessToken: "test-token", AccountID: "test-account", ExpiresAt: time.Now().Add(time.Hour).Unix(),
-			}, "gpt-5.5-medium")
+			}, "gpt-5.5-medium", rp.ChatGPTProviderOptions{})
 			stream, err := provider.Stream(context.Background(), req)
-			if err != nil {
-				t.Fatalf("Stream: %v", err)
-			}
+			must.NoErr(t, err, "Stream")
 			defer stream.Close()
 			drainStreamToDone(t, stream)
 			return got
@@ -344,9 +325,7 @@ func TestResponsesProvidersGuardReplayedWebSearchOnTheWire(t *testing.T) {
 				BaseURL: ts.URL, GetAuthHeader: func() string { return "Bearer test-key" }, HTTPClient: ts.Client(),
 			})
 			stream, err := provider.Stream(context.Background(), req)
-			if err != nil {
-				t.Fatalf("Stream: %v", err)
-			}
+			must.NoErr(t, err, "Stream")
 			defer stream.Close()
 			drainStreamToDone(t, stream)
 			return got

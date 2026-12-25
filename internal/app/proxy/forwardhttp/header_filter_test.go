@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestHeaderFilterStrip(t *testing.T) {
@@ -35,9 +37,7 @@ func TestHeaderFilterStrip(t *testing.T) {
 				}
 			}
 			f, err := CompileHeaderFilter(tc.rules)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			h := original.Clone()
 			f.Strip(h)
 			if !reflect.DeepEqual(h, want) {
@@ -94,9 +94,7 @@ func TestHeaderFilterValidation(t *testing.T) {
 func TestHeaderFilterASCIIAndImmutableRules(t *testing.T) {
 	rules := []string{"X-KEY", "X-Edge-*"}
 	f, err := CompileHeaderFilter(rules)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if rules[0] != "X-KEY" || rules[1] != "X-Edge-*" {
 		t.Fatalf("compilation changed rule spelling: %v", rules)
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/codemode"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type codeModeLeasedRunner struct {
@@ -32,9 +33,7 @@ func codeModeClientsFixture(t *testing.T, name string) (context.Context, *core.C
 	t.Helper()
 	specs := []core.ToolSpec{{Name: name, Description: "original client schema", Schema: map[string]any{"type": "object", "properties": map[string]any{"message": map[string]any{"type": "string"}}}, OutputSchema: map[string]any{"type": "string"}}}
 	lease, err := core.NewClientToolLease(core.ClientToolBinding{ResponseID: "resp_original", SessionID: "session_original", UserID: "user_original", ClientID: "client_original", Generation: "page_original"}, specs)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	runner := codeModeLeasedRunner{lease: lease, run: func(ctx context.Context, call core.ToolCall) (core.ToolOutput, error) {
 		if err := core.BeginClientToolDispatch(ctx); err != nil {
 			return core.ToolOutput{}, err
@@ -113,9 +112,7 @@ func TestCodeModeClientCollisionsAndExactOrigin(t *testing.T) {
 	// A different response/client generation must produce different identity.
 	spec := clients.identities()["webmcp__phone"].spec
 	other, err := core.NewClientToolLease(core.ClientToolBinding{ResponseID: "resp_other", SessionID: "session_original", ClientID: "other_device", Generation: "other_page"}, []core.ToolSpec{spec})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	runner := codeModeLeasedRunner{lease: other}
 	otherCtx := core.ScopeClientToolRunner(core.ContextWithClientToolRunner(context.Background(), runner), []core.ToolSpec{spec})
 	otherClients, _ := captureCodeModeClients(otherCtx, nil)
@@ -152,9 +149,7 @@ func TestCodeModeClientActualCellCatalogueAndServerIndependence(t *testing.T) {
 	// Client offer is not server authority; exclude phone from the local list.
 	e.SetAllowedToolsFilter([]string{codemode.LegacyToolName, "server"})
 	cell, err := e.admitCodeCell(ctx, "outer", corestream.Sender{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer cell.Close()
 	if got := strings.Join(cell.Names(), ","); got != "phone,server" {
 		t.Fatalf("catalogue: %s", got)
@@ -190,9 +185,7 @@ func TestCodeModeClientActualCellPermitWaitExpiry(t *testing.T) {
 	ctx, lease := codeModeClientsFixture(t, "phone")
 	e := newCodeEngine()
 	cell, err := e.admitCodeCell(ctx, "outer", corestream.Sender{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer cell.Close()
 	for range cap(cell.permits) {
 		cell.permits <- struct{}{}
@@ -244,9 +237,7 @@ func TestCodeModeClientAsyncObservationTimeoutAndResponseEnd(t *testing.T) {
 		return core.TextOutput("survived"), nil
 	}})
 	first, err := e.ExecCodeMode(ctx, `try { await tools.phone({}) } catch(e) { text('device ended') } text((await tools.server({})).text)`, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	select {
 	case <-started:
 	case <-time.After(3 * time.Second):

@@ -3,6 +3,7 @@ package usage
 import (
 	"bytes"
 	"context"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -10,7 +11,13 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/providerusage"
+	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+func runAgyBinUsage(parent context.Context, out io.Writer, jsonOutput bool) error {
+	return runAgyBinUsageFor(parent, nil, proxyclient.AgyNativeKind, out, jsonOutput)
+}
 
 const agyUsageFixture = `{
   "conversation_id":"",
@@ -35,9 +42,7 @@ const agyUsageFixture = `{
 
 func TestParseAgyBinUsageOutput(t *testing.T) {
 	raw, report, err := parseAgyBinUsageOutput([]byte(agyUsageFixture))
-	if err != nil {
-		t.Fatalf("parseAgyBinUsageOutput: %v", err)
-	}
+	must.NoErr(t, err, "parseAgyBinUsageOutput")
 	if !bytes.Contains(raw, []byte(`"gemini-weekly"`)) {
 		t.Fatalf("raw data = %s", raw)
 	}
@@ -87,14 +92,10 @@ func TestParseAgyBinUsageOutputRequiresZeroTokenCommand(t *testing.T) {
 
 func TestWriteAgyBinUsage(t *testing.T) {
 	_, report, err := parseAgyBinUsageOutput([]byte(agyUsageFixture))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var out bytes.Buffer
 	now := time.Date(2026, 8, 17, 12, 0, 0, 0, time.UTC)
-	if err := writeAgyBinUsageWithOptions(&out, report, now, providerusage.FormatOptions{ASCII: true}); err != nil {
-		t.Fatalf("writeAgyBinUsageWithOptions: %v", err)
-	}
+	must.NoErr(t, writeAgyBinUsageWithSource(&out, report, now, providerusage.FormatOptions{ASCII: true}, "Live from agy"), "writeAgyBinUsageWithSource")
 	for _, want := range []string{
 		"Antigravity", "Live from agy", "Gemini Models", "5 hour window", "40% used",
 		"Resets in 2h", "1 week window", "25% used", "Claude and GPT models", "0% used",
@@ -122,9 +123,7 @@ func TestRunAgyBinUsageJSON(t *testing.T) {
 	stubUsageConfig(t, &config.Config{})
 	stubOfficialUsage(t)
 	var out bytes.Buffer
-	if err := runAgyBinUsage(context.Background(), &out, true); err != nil {
-		t.Fatalf("runAgyBinUsage: %v", err)
-	}
+	must.NoErr(t, runAgyBinUsage(context.Background(), &out, true), "runAgyBinUsage")
 	if !strings.Contains(out.String(), `"groups": [`) || strings.Contains(out.String(), `"num_turns"`) {
 		t.Fatalf("unexpected JSON output:\n%s", out.String())
 	}
@@ -135,18 +134,10 @@ func TestValidateAgyBinUsageFlags(t *testing.T) {
 	command.Flags().String("provider", "", "")
 	command.Flags().Bool("json", false, "")
 	command.Flags().String("since", "", "")
-	if err := command.Flags().Set("provider", "agy-bin"); err != nil {
-		t.Fatal(err)
-	}
-	if err := command.Flags().Set("json", "true"); err != nil {
-		t.Fatal(err)
-	}
-	if err := validateAgyBinUsageFlags(command); err != nil {
-		t.Fatalf("provider and JSON flags should be valid: %v", err)
-	}
-	if err := command.Flags().Set("since", "20260801"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, command.Flags().Set("provider", "agy-bin"))
+	must.NoErr(t, command.Flags().Set("json", "true"))
+	must.NoErr(t, validateAgyBinUsageFlags(command), "provider and JSON flags should be valid")
+	must.NoErr(t, command.Flags().Set("since", "20260801"))
 	if err := validateAgyBinUsageFlags(command); err == nil || !strings.Contains(err.Error(), "--since") {
 		t.Fatalf("error = %v", err)
 	}

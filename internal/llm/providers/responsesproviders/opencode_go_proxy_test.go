@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestScopedOpenCodeGoRoutesEveryNativeProtocolWithItsOwnAuth(t *testing.T) {
@@ -46,9 +47,7 @@ func testScopedOpenCodeGoProtocols(t *testing.T, name, separator string) {
 	}))
 	defer gateway.Close()
 	root := gateway.URL + "/" + name
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Token: "scoped-family", RelatedRoots: map[string]string{"opencode-go-messages": root + separator + "messages", "opencode-go-gemini": root + separator + "gemini"}}, {Root: root + separator + "messages", Token: "scoped-family"}, {Root: root + separator + "gemini", Token: "scoped-family"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Token: "scoped-family", RelatedRoots: map[string]string{"opencode-go-messages": root + separator + "messages", "opencode-go-gemini": root + separator + "gemini"}}, {Root: root + separator + "messages", Token: "scoped-family"}, {Root: root + separator + "gemini", Token: "scoped-family"}}))
 	provider := newOpenCodeGoProvider("scoped-family", "", root, "", gateway.Client())
 	provider.catalog.store(map[string]opencodeGoModel{
 		"chat-model":      {ModelInfo: ModelInfo{ID: "chat-model"}, Protocol: opencodeGoProtocolChat, Available: true},
@@ -94,9 +93,7 @@ func TestScopedOpenCodeGoMissingProtocolBindingFailsClosed(t *testing.T) {
 				b.Root = origin + b.Root
 				bindings = append(bindings, b)
 			}
-			if err := proxyclient.Register(bindings); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, proxyclient.Register(bindings))
 			messages, gemini, err := openCodeGoProtocolRoots(root)
 			if err == nil || !strings.Contains(err.Error(), tc.missing) || messages != "" || gemini != "" {
 				t.Fatalf("missing protocol root did not fail closed: %q, %q, %v", messages, gemini, err)
@@ -117,9 +114,7 @@ func TestScopedOpenCodeGoUsesExplicitProtocolRoots(t *testing.T) {
 	for _, suffix := range []string{"/messages", "/gemini", "-messages", "-gemini"} {
 		bindings = append(bindings, proxyclient.Binding{Root: root + suffix, Token: "scoped"})
 	}
-	if err := proxyclient.Register(bindings); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register(bindings))
 	messages, gemini, err := openCodeGoProtocolRoots(root)
 	if err != nil || messages != root+"/messages" || gemini != root+"/gemini" {
 		t.Fatalf("nested roots not preferred: %q, %q, %v", messages, gemini, err)
@@ -140,9 +135,7 @@ func TestScopedOpenCodeGoCannotBorrowAncestorProtocolRoots(t *testing.T) {
 	for _, suffix := range []string{"/messages", "/gemini", "-messages", "-gemini"} {
 		bindings = append(bindings, proxyclient.Binding{Root: root + suffix, Token: "scoped"})
 	}
-	if err := proxyclient.Register(bindings); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register(bindings))
 	messages, gemini, err := openCodeGoProtocolRoots(root + "/household")
 	if err == nil || !strings.Contains(err.Error(), "not explicitly registered") || messages != "" || gemini != "" {
 		t.Fatalf("named provider borrowed its ancestor's protocol roots: %q, %q, %v", messages, gemini, err)

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestPayloadDebugAdminDecodedEventStream(t *testing.T) {
@@ -31,9 +33,7 @@ func TestPayloadDebugAdminDecodedEventStream(t *testing.T) {
 	}
 	const body = path + "/response.body"
 	const decoded = body + "?view=decoded&limit=125"
-	if out := adminRequest(s, "GET", decoded, nil, nil, ""); out.Code != 401 {
-		t.Fatalf("unauthenticated preview: %d", out.Code)
-	}
+	webtest.Status(t, adminRequest(s, "GET", decoded, nil, nil, ""), 401, "unauthenticated preview")
 	type page struct {
 		Encoding, Content string
 		Offset            int

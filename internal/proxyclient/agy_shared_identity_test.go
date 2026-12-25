@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 var (
@@ -59,30 +61,20 @@ func TestAgySharedSeedNativeEnvelope(t *testing.T) {
 		t.Skip("requires a supported native worker platform")
 	}
 	home, err := os.MkdirTemp(t.TempDir(), "private-")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	metadata := `{"access_placeholder":"` + agySharedTestAccess + `","refresh_placeholder":"` + agySharedTestRefresh + `","expires_in":3600,"scopes":"oidc-canary","vendor_credential":"vendor-canary"}`
 	identity, err := parseAgySharedIdentity([]byte(metadata))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.FixedZone("fixture", 3600))
-	if err := identity.seed(home, now); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, identity.seed(home, now))
 	path := filepath.Join(home, ".gemini", "antigravity-cli", agyCredentialFilename)
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var envelope struct {
 		AuthMethod string         `json:"auth_method"`
 		Token      map[string]any `json:"token"`
 	}
-	if err := json.Unmarshal(data, &envelope); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(data, &envelope))
 	if envelope.AuthMethod != "consumer" || len(envelope.Token) != 5 || envelope.Token["access_token"] != agySharedTestAccess || envelope.Token["refresh_token"] != agySharedTestRefresh || envelope.Token["token_type"] != "Bearer" || envelope.Token["expires_in"] != 3600.0 || envelope.Token["expiry"] != "2030-01-02T03:04:05Z" {
 		t.Fatal("seed did not match the native OAuth envelope")
 	}

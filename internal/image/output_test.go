@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSaveImageFileConcurrentCallsDoNotOverwrite(t *testing.T) {
@@ -16,9 +18,7 @@ func TestSaveImageFileConcurrentCallsDoNotOverwrite(t *testing.T) {
 	filename := "fixed-image.png"
 	originalPath := filepath.Join(outputDir, filename)
 	originalData := []byte("existing image")
-	if err := os.WriteFile(originalPath, originalData, 0644); err != nil {
-		t.Fatalf("write existing image: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(originalPath, originalData, 0644), "write existing image")
 
 	paths := make([]string, saveCount)
 	payloads := make([][]byte, saveCount)
@@ -40,9 +40,7 @@ func TestSaveImageFileConcurrentCallsDoNotOverwrite(t *testing.T) {
 	wg.Wait()
 
 	gotOriginal, err := os.ReadFile(originalPath)
-	if err != nil {
-		t.Fatalf("read existing image: %v", err)
-	}
+	must.NoErr(t, err, "read existing image")
 	if !bytes.Equal(gotOriginal, originalData) {
 		t.Fatalf("existing image contains %q, want %q", gotOriginal, originalData)
 	}

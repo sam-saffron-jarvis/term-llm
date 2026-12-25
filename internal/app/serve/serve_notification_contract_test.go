@@ -13,6 +13,8 @@ import (
 	webpush "github.com/SherClockHolmes/webpush-go"
 	appnotify "github.com/term-llm/term-llm/internal/app/notify"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestCompletionProducerToActualWorkerContract(t *testing.T) {
@@ -20,25 +22,17 @@ func TestCompletionProducerToActualWorkerContract(t *testing.T) {
 	if err != nil {
 		t.Skip("node required for real worker contract")
 	}
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	s := &serveServer{store: store, cfg: serveServerConfig{uiTitle: "Synthetic fixture node"}}
 	sub, err := store.UpsertPushSubscription(context.Background(), &session.PushSubscription{Endpoint: "https://example.invalid/never-sent", KeyP256DH: "key", KeyAuth: "auth"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	seedCompletionCandidate(t, s, store, "final", "session", sub.ID)
 	items, err := store.ClaimCompletionNotifications(context.Background(), "test", time.Now().Add(4*time.Second), 30*time.Second, 1)
 	if err != nil || len(items) != 1 {
 		t.Fatalf("durable candidates=%+v err=%v", items, err)
 	}
 	primary, err := s.completionNotificationPayload(context.Background(), items[0])
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Exercise the actual compact-retry producer too, including every owner/read field.
 	var compact []byte
 	calls := 0
@@ -59,18 +53,14 @@ func TestCompletionProducerToActualWorkerContract(t *testing.T) {
 	}{{"primary", primary}, {"compact", compact}} {
 		t.Run(tc.name, func(t *testing.T) {
 			var envelope completionPushPayload
-			if err := json.Unmarshal(tc.payload, &envelope); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(tc.payload, &envelope))
 			created, _ := time.Parse(time.RFC3339Nano, envelope.CreatedAt)
 			expires, _ := time.Parse(time.RFC3339Nano, envelope.ExpiresAt)
 			if expires.Sub(created) > 24*time.Hour {
 				t.Fatalf("wire expiry exceeds replay horizon: %s", expires.Sub(created))
 			}
 			fixture := filepath.Join(t.TempDir(), "completion.json")
-			if err := os.WriteFile(fixture, tc.payload, 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(fixture, tc.payload, 0600))
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
 			if output, err := exec.CommandContext(ctx, node, "-e", completionWorkerContract, fixture, filepath.Join("..", "..", "serveui", "static", "sw.js")).CombinedOutput(); err != nil {
@@ -82,16 +72,12 @@ func TestCompletionProducerToActualWorkerContract(t *testing.T) {
 				if !filepath.IsAbs(dir) {
 					t.Fatal("fixture export directory must be absolute")
 				}
-				if err := os.MkdirAll(dir, 0700); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(dir, 0700))
 				name := "completion.json"
 				if tc.name == "compact" {
 					name = "completion-compact.json"
 				}
-				if err := os.WriteFile(filepath.Join(dir, name), tc.payload, 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(filepath.Join(dir, name), tc.payload, 0600))
 			}
 		})
 	}

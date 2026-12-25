@@ -270,7 +270,7 @@ func TestRenderToolCallFromPart_FallsBackToExtractedArgsWhenToolInfoMissing(t *t
 		Arguments: json.RawMessage(`{"path":"main.go","old_text":"before","new_text":"after"}`),
 	}
 
-	rendered := StripANSI(RenderToolCallFromPart(call, 0, false))
+	rendered := StripANSI(RenderToolCallFromPartWithStatus(call, 0, false, ToolSuccess))
 	if !strings.Contains(rendered, "edit_file") {
 		t.Fatalf("expected tool name in rendered output, got %q", rendered)
 	}
@@ -548,7 +548,7 @@ func TestRenderImagesAndDiffsImageFallback(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "generated-cat.png")
 	seg := &Segment{Type: SegmentImage, ImagePath: path, Complete: true}
 
-	rendered := StripANSI(RenderImagesAndDiffs([]*Segment{seg}, 80))
+	rendered := StripANSI(RenderImagesAndDiffsWithRenderer([]*Segment{seg}, 80, nil))
 	if !strings.Contains(rendered, "[Generated image: "+path+"]") {
 		t.Fatalf("expected image fallback placeholder, got %q", rendered)
 	}
@@ -599,8 +599,8 @@ func TestSegmentSeparator_BlankLinesAroundToolRows(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := SegmentSeparator(tc.prev, tc.curr); got != tc.want {
-				t.Fatalf("SegmentSeparator(%v, %v) = %q, want %q", tc.prev, tc.curr, got, tc.want)
+			if got := SegmentSeparatorAfter(tc.prev, tc.curr, false); got != tc.want {
+				t.Fatalf("SegmentSeparatorAfter(%v, %v, false) = %q, want %q", tc.prev, tc.curr, got, tc.want)
 			}
 		})
 	}

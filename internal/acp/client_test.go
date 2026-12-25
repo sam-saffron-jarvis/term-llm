@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestClientLifecyclePreservesPromptMetadata(t *testing.T) {
@@ -51,29 +53,21 @@ func TestClientLifecyclePreservesPromptMetadata(t *testing.T) {
 	}()
 
 	init, err := client.Initialize(context.Background(), InitializeRequest{ProtocolVersion: ProtocolVersion1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if init.ProtocolVersion != ProtocolVersion1 || !init.AgentCapabilities.LoadSession || !init.AgentCapabilities.MCPCapabilities.HTTP {
 		t.Fatalf("initialize = %+v", init)
 	}
 	if len(init.AuthMethods) != 1 || init.AuthMethods[0].ID != "cached_token" {
 		t.Fatalf("auth methods = %+v", init.AuthMethods)
 	}
-	if err := client.Authenticate(context.Background(), AuthenticateRequest{MethodID: "cached_token"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.Authenticate(context.Background(), AuthenticateRequest{MethodID: "cached_token"}))
 	session, err := client.NewSession(context.Background(), NewSessionRequest{CWD: "/tmp", MCPServers: []MCPServer{}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	prompt, err := client.Prompt(context.Background(), PromptRequest{
 		SessionID: session.SessionID,
 		Prompt:    []ContentBlock{{Type: "text", Text: "hello"}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if prompt.StopReason != "end_turn" || !json.Valid(prompt.Meta) || string(prompt.Meta) == "null" {
 		t.Fatalf("prompt response = %+v", prompt)
 	}

@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 // LoadTermLLMUsage loads usage data from term-llm's own log files
@@ -101,33 +100,4 @@ func loadTermLLMFile(path string) ([]UsageEntry, []error) {
 	}
 
 	return entries, errors
-}
-
-// LoadTermLLMUsageForDateRange loads term-llm usage data for a specific date range
-// This is more efficient than loading all data and filtering, as it only reads
-// files within the date range.
-func LoadTermLLMUsageForDateRange(since, until time.Time) LoadResult {
-	var result LoadResult
-
-	usageDir := getUsageDir()
-	if _, err := os.Stat(usageDir); os.IsNotExist(err) {
-		result.MissingDirectories = append(result.MissingDirectories, usageDir)
-		return result
-	}
-
-	// Generate list of dates in range
-	for d := since; !d.After(until); d = d.AddDate(0, 0, 1) {
-		filename := d.Format("2006-01-02") + ".jsonl"
-		filePath := filepath.Join(usageDir, filename)
-
-		if _, err := os.Stat(filePath); os.IsNotExist(err) {
-			continue // File doesn't exist for this date, skip
-		}
-
-		entries, errs := loadTermLLMFile(filePath)
-		result.Entries = append(result.Entries, entries...)
-		result.Errors = append(result.Errors, errs...)
-	}
-
-	return result
 }

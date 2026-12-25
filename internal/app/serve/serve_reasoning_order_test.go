@@ -8,6 +8,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestWebHistoryPreservesThinkingAroundInlineTools(t *testing.T) {
@@ -23,13 +24,9 @@ func TestWebHistoryPreservesThinkingAroundInlineTools(t *testing.T) {
 	// Session parts are JSON: verify the representation survives save/reload,
 	// rather than only working with an in-memory engine message.
 	data, err := json.Marshal(msg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var restored session.Message
-	if err := json.Unmarshal(data, &restored); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(data, &restored))
 	entries := s.sessionMessageEntries([]session.Message{restored})
 	if len(entries) != 1 {
 		t.Fatalf("entries = %#v", entries)

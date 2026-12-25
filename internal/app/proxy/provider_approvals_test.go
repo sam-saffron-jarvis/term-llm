@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type issuedBrowserCaller struct {
@@ -51,14 +53,10 @@ func TestProviderApprovalDeltas(t *testing.T) {
 		assertApprovalGrants(t, s, c.Caller.ID, "api", "extra", "other")
 		patch(map[string]any{"id": "service", "approved": true}, map[string]any{"id": "extra", "approved": false})
 		assertApprovalGrants(t, s, c.Caller.ID, "api", "live", "other")
-		if _, err := s.store.authorize(c.Token, s.snap.routes[0]); err != nil {
-			t.Fatalf("approval changed the existing token: %v", err)
-		}
+		must.NoErr(t, must.ErrOf(s.store.authorize(c.Token, s.snap.routes[0])), "approval changed the existing token")
 		// Simulate an intervening authority change stored by another writer; do
 		// not rebind that untouched grant or discard its existing DB record.
-		if _, err := s.store.db.Exec("UPDATE grants SET authority='stored-authority' WHERE caller=? AND route='other'", c.Caller.ID); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(s.store.db.Exec("UPDATE grants SET authority='stored-authority' WHERE caller=? AND route='other'", c.Caller.ID)))
 		patch(map[string]any{"id": "service", "approved": false})
 		assertApprovalGrants(t, s, c.Caller.ID, "other")
 		if _, err := s.store.authorize(c.Token, s.snap.routes[2]); !errors.Is(err, sql.ErrNoRows) {
@@ -94,9 +92,7 @@ func TestProviderApprovalRejectsMalformedChanges(t *testing.T) {
 	configure(t, s, Config{Routes: []Route{approvalRoute("api", "service")}}, nil)
 	cookie, csrf := loginAdmin(t, s)
 	c, _, err := s.store.createCaller("keep", []string{"api"}, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, body := range []map[string]any{
 		{"provider_changes": nil},
 		{"providers": []string{"service"}},
@@ -186,9 +182,7 @@ func TestNativeSetupOperatorGrantsOnlyEnrollmentRoute(t *testing.T) {
 func TestProviderGroupingAccountKindCannotChangeAtSameRevision(t *testing.T) {
 	s := testService(t)
 	a := accountRecord{AccountInfo: AccountInfo{Name: "work", Kind: "chatgpt", State: "ready", Generation: 1}}
-	if err := s.store.replaceAccount(context.Background(), a, 0); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.replaceAccount(context.Background(), a, 0))
 	main := providerTestRoute(t, "chatgpt", a.Name)
 	sibling := providerTestRoute(t, "chatgpt-backend", a.Name)
 	configure(t, s, Config{Routes: []Route{main, sibling}}, nil)

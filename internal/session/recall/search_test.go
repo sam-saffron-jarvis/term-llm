@@ -3,7 +3,6 @@ package recall_test
 import (
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +12,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/session/recall"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 const searchFixtureEpoch = 1_600_000_000
@@ -25,11 +26,7 @@ type searchFixture struct {
 
 func newSearchFixture(t testing.TB, compacted bool) *searchFixture {
 	t.Helper()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "search.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.New(t)
 	f := &searchFixture{store: store, access: recall.Access{SessionID: "current", HistoryAgent: "jarvis"}}
 	f.chat(t, session.Session{ID: f.access.SessionID})
 	if compacted {
@@ -51,17 +48,13 @@ func (f *searchFixture) chat(t testing.TB, s session.Session) {
 	}
 	s.Provider, s.Model = "mock", "mock"
 	s.CreatedAt = time.Unix(searchFixtureEpoch, 0).UTC()
-	if err := f.store.Create(t.Context(), &s); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, f.store.Create(t.Context(), &s))
 }
 
 func (f *searchFixture) compact(t testing.TB) {
 	t.Helper()
 	m := session.NewMessage(f.access.SessionID, core.Message{Role: core.RoleUser, Parts: []core.Part{{Type: core.PartText, Text: "[Context Compaction] synthetic archive summary"}}}, 0)
-	if err := f.store.CompactMessages(t.Context(), f.access.SessionID, []session.Message{*m}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, f.store.CompactMessages(t.Context(), f.access.SessionID, []session.Message{*m}))
 	f.seq++
 }
 
@@ -75,9 +68,7 @@ func (f *searchFixture) addMessage(t testing.TB, id string, msg core.Message) *s
 	f.seq++
 	m := session.NewMessage(id, msg, f.seq)
 	m.CreatedAt = time.Unix(searchFixtureEpoch+int64(f.seq), 0).UTC()
-	if err := f.store.AddMessage(t.Context(), id, m); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, f.store.AddMessage(t.Context(), id, m))
 	return m
 }
 
@@ -106,9 +97,7 @@ func (f *searchFixture) call(t testing.TB, r recall.Request) searchReply {
 	t.Helper()
 	r.Tool = recall.Search
 	b, err := f.store.Recall(t.Context(), f.access, r)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	limit := r.MaxBytes
 	if limit == 0 || limit > recall.SearchBytes {
 		limit = recall.SearchBytes
@@ -248,13 +237,9 @@ func TestRecallSearchHistoryGroupsAndListings(t *testing.T) {
 	}
 	first := f.call(t, recall.Request{Scope: "history", SessionID: "one", Query: "needle", Limit: 1})
 	one, err := f.store.Get(t.Context(), "one")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	one.Archived = true
-	if err := f.store.Update(t.Context(), one); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, f.store.Update(t.Context(), one))
 	if out := f.call(t, recall.Request{Cursor: first.Next}); out.Error != "unavailable" {
 		t.Fatalf("revoked continuation = %+v", out)
 	}
@@ -276,13 +261,9 @@ func TestRecallSearchScopeVariantsAndRevocation(t *testing.T) {
 	}
 	f.compact(t)
 	current, err := f.store.Get(t.Context(), f.access.SessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	current.Share = &session.ShareState{GistID: "synthetic"}
-	if err := f.store.Update(t.Context(), current); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, f.store.Update(t.Context(), current))
 	for _, cursor := range []string{grouped.Next, listing.Next} {
 		if got := f.call(t, recall.Request{Cursor: cursor}); got.Error != "unavailable" || got.Sessions != nil {
 			t.Fatalf("revoked history continued = %+v", got)
@@ -341,9 +322,7 @@ func TestRecallSearchRejectsArgsAndStaleAnchor(t *testing.T) {
 		t.Fatalf("search cursor used for read = %s, %v", wrong, err)
 	}
 	last.Parts[0].Text, last.TextContent = "needle changed", "needle changed"
-	if err := f.store.UpdateMessage(t.Context(), f.access.SessionID, last); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, f.store.UpdateMessage(t.Context(), f.access.SessionID, last))
 	if got := f.call(t, recall.Request{Cursor: first.Next}); got.Error != "stale_cursor" {
 		t.Fatalf("changed anchor = %+v", got)
 	}
@@ -403,9 +382,7 @@ func TestRecallPersonalChatsAcrossSurfaces(t *testing.T) {
 	read("terminal", true)
 	read("job", false)
 	read("different", false)
-	if err := f.store.UpsertAuthor(t.Context(), session.Author{ID: "other", Name: "Other"}, false); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, f.store.UpsertAuthor(t.Context(), session.Author{ID: "other", Name: "Other"}, false))
 	read("terminal", false)
 	if got := f.call(t, recall.Request{Scope: "history"}); got.Error != "unavailable" {
 		t.Fatalf("automatic history on a store with attribution: %+v", got)

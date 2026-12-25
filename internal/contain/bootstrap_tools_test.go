@@ -8,44 +8,31 @@ import (
 	"github.com/term-llm/term-llm/internal/agents"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/contain"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
 func TestRenderedAgentBootstrapEnablesScriptBundleAndDirectTools(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	image, err := contain.SyncImage("agent", false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	dir := t.TempDir()
 	for source, target := range map[string]string{"bootstrap.yaml": "agent.yaml", "system.md": "system.md", "soul.md": "soul.md", "memory/palace.md": "memory/palace.md", "memory/recent.md": "memory/recent.md"} {
 		data, err := os.ReadFile(filepath.Join(image.Dir, "bootstrap", source))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		rendered, err := contain.RenderTemplateContent(data, contain.PlaceholderValues{"AGENT_NAME": "scaffold"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		path := filepath.Join(dir, target)
-		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, rendered, 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0700))
+		must.NoErr(t, os.WriteFile(path, rendered, 0600))
 	}
 	agent, err := agents.LoadFromDir(dir, agents.SourceUser)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cfg := tools.DefaultToolConfig()
 	cfg.Enabled = agent.Tools.Enabled
 	cfg.Workspace = "none"
 	manager, err := tools.NewToolManager(&cfg, &config.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer manager.ApprovalMgr.Close()
 	advertised := map[string]bool{}
 	for _, spec := range manager.Registry.GetSpecs() {

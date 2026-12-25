@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestOpenRouterFreeDefaultsPreserveSavedChoices(t *testing.T) {
@@ -17,20 +19,12 @@ func TestOpenRouterFreeDefaultsPreserveSavedChoices(t *testing.T) {
 			t.Setenv("OPENROUTER_API_KEY", "test-key")
 			if tc.saved != "" {
 				dir, err := GetConfigDir()
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.MkdirAll(dir, 0700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(tc.saved), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
+				must.NoErr(t, os.MkdirAll(dir, 0700))
+				must.NoErr(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(tc.saved), 0600))
 			}
 			cfg, err := Load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			p := cfg.Providers[cfg.DefaultProvider]
 			if cfg.DefaultProvider != tc.provider || p.Model != tc.model || p.FastModel != tc.fast {
 				t.Fatalf("got %s:%s (fast %s), want %s:%s (fast %s)", cfg.DefaultProvider, p.Model, p.FastModel, tc.provider, tc.model, tc.fast)

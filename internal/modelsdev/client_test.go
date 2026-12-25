@@ -12,17 +12,15 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func writeSnapshot(t *testing.T, dir string, at time.Time, body string) {
 	t.Helper()
 	catalog, err := Decode(strings.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := NewClient(dir, nil).save(catalog, at); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, NewClient(dir, nil).save(catalog, at))
 }
 
 func TestClientRefreshPersistsAndLoadsWithoutNetwork(t *testing.T) {
@@ -34,9 +32,7 @@ func TestClientRefreshPersistsAndLoadsWithoutNetwork(t *testing.T) {
 	})})
 	client.Endpoint = "https://catalog.example/api.json"
 	before := time.Now()
-	if err := client.Refresh(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.Refresh(context.Background()))
 	model, fetchedAt, ok := client.Lookup("anthropic", "claude-haiku-5-5")
 	if !ok || model.Name != "Claude Haiku 5.5" || fetchedAt.Before(before) || fetchedAt.After(time.Now()) {
 		t.Fatalf("lookup = %+v %v %v", model, fetchedAt, ok)
@@ -67,12 +63,8 @@ func TestClientRefreshPersistsAndLoadsWithoutNetwork(t *testing.T) {
 		t.Error("Load/Lookup/fresh Refresh must not fetch")
 		return nil, errors.New("network forbidden")
 	})})
-	if err := loaded.Load(); err != nil {
-		t.Fatal(err)
-	}
-	if err := loaded.Refresh(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, loaded.Load())
+	must.NoErr(t, loaded.Refresh(context.Background()))
 	persisted, persistedAt, found := loaded.Lookup("anthropic", "claude-haiku-5-5")
 	if !found || !persistedAt.Equal(fetchedAt) || *persisted.Cost.Input != 0.1 || *persisted.Cost.Tiers[0].CacheWrite != 0 || persisted.Cost.Tiers[0].CacheRead != nil || persisted.Cost.Tiers[0].Tier.Size != 100000 || persisted.Cost.Tiers[0].Tier.Type != "context" {
 		t.Fatalf("disk round trip = %+v at %v", persisted, persistedAt)
@@ -99,9 +91,7 @@ func TestClientRetainsLastGoodSnapshotOnFailure(t *testing.T) {
 			}
 			// Touching the file must not fabricate a fresh source timestamp.
 			now := time.Now()
-			if err := os.Chtimes(filepath.Join(dir, CacheFile), now, now); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.Chtimes(filepath.Join(dir, CacheFile), now, now))
 			if err := client.Refresh(context.Background()); err == nil {
 				t.Fatal("expected refresh failure")
 			}
@@ -109,9 +99,7 @@ func TestClientRetainsLastGoodSnapshotOnFailure(t *testing.T) {
 				t.Fatalf("last good snapshot lost: %v %v", at, ok)
 			}
 			reloaded := NewClient(dir, nil)
-			if err := reloaded.Load(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, reloaded.Load())
 			if _, at, ok := reloaded.Lookup("anthropic", "claude-haiku-5-5"); !ok || !at.Equal(old) {
 				t.Fatal("failed fetch overwrote disk snapshot")
 			}
@@ -122,17 +110,13 @@ func TestClientRetainsLastGoodSnapshotOnFailure(t *testing.T) {
 func TestClientLoadRejectsInvalidCacheWithoutReplacingSnapshot(t *testing.T) {
 	dir := t.TempDir()
 	client := NewClient(dir, fixtureClient(fixture))
-	if err := client.Refresh(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.Refresh(context.Background()))
 	for _, body := range []string{
 		`{"version":999,"fetched_at":"2026-01-01T00:00:00Z","catalog":{}}`,
 		`{"version":1,"catalog":{"p":{"models":{}}}}`,
 		`null`, `broken`,
 	} {
-		if err := os.WriteFile(filepath.Join(dir, CacheFile), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, CacheFile), []byte(body), 0o600))
 		if err := client.Load(); err == nil {
 			t.Fatalf("invalid disk snapshot accepted: %s", body)
 		}
@@ -176,19 +160,13 @@ func TestClientForceRefreshIgnoresTTL(t *testing.T) {
 	recent := time.Now().UTC().Add(-time.Minute)
 	writeSnapshot(t, dir, recent, `{"anthropic":{"models":{"older":{}}}}`)
 	client := NewClient(dir, fixtureClient(fixture))
-	if err := client.Refresh(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.Refresh(context.Background()))
 	if _, _, ok := client.Lookup("anthropic", "claude-haiku-5-5"); ok || !client.FetchedAt().Equal(recent) {
 		t.Fatal("Refresh fetched within TTL")
 	}
-	if err := client.ForceRefresh(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.ForceRefresh(context.Background()))
 	reloaded := NewClient(dir, nil)
-	if err := reloaded.Load(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, reloaded.Load())
 	for _, c := range []*Client{client, reloaded} {
 		if _, at, ok := c.Lookup("anthropic", "claude-haiku-5-5"); !ok || !at.After(recent) {
 			t.Fatalf("forced refresh did not replace the snapshot: %v %v", at, ok)
@@ -198,9 +176,7 @@ func TestClientForceRefreshIgnoresTTL(t *testing.T) {
 
 func TestClientPersistenceFailureKeepsFetchedSnapshot(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "not-a-directory")
-	if err := os.WriteFile(path, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, nil, 0o600))
 	client := NewClient(path, fixtureClient(fixture))
 	if err := client.Refresh(context.Background()); err == nil || !strings.Contains(err.Error(), "save models.dev cache") {
 		t.Fatalf("persistence error = %v", err)
@@ -212,9 +188,7 @@ func TestClientPersistenceFailureKeepsFetchedSnapshot(t *testing.T) {
 
 func TestProviderForAPI(t *testing.T) {
 	client := NewClient("", fixtureClient(fixture))
-	if err := client.Refresh(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.Refresh(context.Background()))
 	for _, endpoint := range []string{"https://api.anthropic.com/v1", "https://API.ANTHROPIC.COM/v1/"} {
 		if key, ok := client.ProviderForAPI(endpoint); !ok || key != "anthropic" {
 			t.Fatalf("ProviderForAPI(%q) = %q, %v", endpoint, key, ok)
@@ -242,9 +216,7 @@ func TestDiskCacheKeepsExplicitFreeAndMissingRates(t *testing.T) {
 	dir := t.TempDir()
 	writeSnapshot(t, dir, time.Now().UTC(), fixture)
 	client := NewClient(dir, nil)
-	if err := client.Load(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.Load())
 	free, _, _ := client.Lookup("anthropic", "free")
 	partial, _, _ := client.Lookup("anthropic", "partial")
 	unknown, _, _ := client.Lookup("anthropic", "unknown")
@@ -253,9 +225,7 @@ func TestDiskCacheKeepsExplicitFreeAndMissingRates(t *testing.T) {
 	}
 	// Assert persisted data carries a retrieval timestamp, not an expiry time.
 	body, err := os.ReadFile(filepath.Join(dir, CacheFile))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var snapshot diskSnapshot
 	if err := json.Unmarshal(body, &snapshot); err != nil || snapshot.FetchedAt.IsZero() {
 		t.Fatalf("source timestamp missing: %v", err)
@@ -274,9 +244,7 @@ func TestClientRejectsFutureSnapshotAndRefreshRecovers(t *testing.T) {
 		t.Fatal("future snapshot became visible")
 	}
 	before := time.Now()
-	if err := client.Refresh(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.Refresh(context.Background()))
 	if _, at, ok := client.Lookup("anthropic", "claude-haiku-5-5"); !ok || at.Before(before) || at.After(time.Now()) {
 		t.Fatalf("fresh retrieval did not replace future snapshot: %v %v", at, ok)
 	}

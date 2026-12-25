@@ -12,6 +12,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestAccountWebsocketCustodyAndAccountRevocation(t *testing.T) {
@@ -52,9 +55,7 @@ func TestAccountWebsocketCustodyAndAccountRevocation(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.ServeHTTP(w, r); close(done) }))
 			defer server.Close()
 			conn, err := net.Dial("tcp", strings.TrimPrefix(server.URL, "http://"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer conn.Close()
 			conn.SetDeadline(time.Now().Add(5 * time.Second))
 			fmt.Fprintf(conn, "GET /account/responses HTTP/1.1\r\nHost: local\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nAuthorization: Bearer %s\r\nChatGPT-Account-ID: placeholder\r\n\r\n", token)
@@ -64,12 +65,8 @@ func TestAccountWebsocketCustodyAndAccountRevocation(t *testing.T) {
 				t.Fatal("handshake", err)
 			}
 			wire := []byte{0x89, 0x80, 1, 2, 3, 4}
-			if _, err = conn.Write(wire); err != nil {
-				t.Fatal(err)
-			}
-			if _, err = io.ReadFull(reader, make([]byte, len(wire))); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(conn.Write(wire)))
+			must.NoErr(t, must.ErrOf(io.ReadFull(reader, make([]byte, len(wire)))))
 			if action == "needs_login" {
 				if _, err = s.ensureAccount(context.Background(), a.Name, a.Generation); err == nil {
 					t.Fatal("rejected refresh succeeded")
@@ -83,9 +80,7 @@ func TestAccountWebsocketCustodyAndAccountRevocation(t *testing.T) {
 					a.credentials.AccessToken = "synthetic-replacement-access"
 					rr = adminRequest(s, "PUT", "accounts", accountInput{Name: a.Name, Kind: a.Kind, Replace: true, Credentials: a.credentials}, cookie, csrf)
 				}
-				if rr.Code != 200 {
-					t.Fatal("account mutation", rr.Code, rr.Body.String())
-				}
+				webtest.Status(t, rr, 200, "account mutation")
 			}
 			if _, err = reader.ReadByte(); err == nil {
 				t.Fatal("account socket survived revocation")

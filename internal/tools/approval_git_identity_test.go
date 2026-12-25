@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Exercise the public approval path with approvals persisted by a different
@@ -17,17 +19,11 @@ func TestApprovalManager_GitIndirectionPersistedShellApproval(t *testing.T) {
 	runGitTestCommand(t, trusted, "worktree", "add", "--detach", linked, "HEAD")
 
 	approvals, err := LoadProjectApprovals(trusted)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := approvals.ApproveShellPattern("make *"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, approvals.ApproveShellPattern("make *"))
 
 	linkedGitFile, err := os.ReadFile(filepath.Join(linked, ".git"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, tc := range []struct {
 		name    string
 		gitFile []byte
@@ -37,9 +33,7 @@ func TestApprovalManager_GitIndirectionPersistedShellApproval(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			hostile := t.TempDir()
-			if err := os.WriteFile(filepath.Join(hostile, ".git"), tc.gitFile, 0o644); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(hostile, ".git"), tc.gitFile, 0o644))
 			// Prove Git accepts the forged .git file; rejection must come from
 			// approval identity validation, not an invalid Git fixture.
 			runGitTestCommand(t, hostile, "rev-parse", "--git-common-dir")

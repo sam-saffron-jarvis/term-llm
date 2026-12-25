@@ -135,13 +135,6 @@ func (t *Tracker) CommitToolCall(callID, name string, success bool) *Commit {
 	return commit
 }
 
-func (t *Tracker) latestState() map[string]any {
-	if t.latest == nil {
-		return nil
-	}
-	return cloneProgressState(t.latest.State)
-}
-
 func cloneProgressState(in map[string]any) map[string]any {
 	if in == nil {
 		return nil

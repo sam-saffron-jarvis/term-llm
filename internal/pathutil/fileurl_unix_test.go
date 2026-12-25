@@ -2,7 +2,11 @@
 
 package pathutil
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+)
 
 func TestParseLocalFileURLRejectsRemoteHost(t *testing.T) {
 	if _, _, err := ParseLocalFileURL("file://example.com/path"); err == nil {
@@ -12,9 +16,7 @@ func TestParseLocalFileURLRejectsRemoteHost(t *testing.T) {
 
 func TestParseLocalFileURLPreservesUnixPathAndFragment(t *testing.T) {
 	path, fragment, err := ParseLocalFileURL("file:///tmp/a%20b#models/default")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if path != "/tmp/a b" || fragment != "models/default" {
 		t.Fatalf("path=%q fragment=%q", path, fragment)
 	}
@@ -22,9 +24,7 @@ func TestParseLocalFileURLPreservesUnixPathAndFragment(t *testing.T) {
 
 func TestParseLocalFileURLDecodesAndRejectsEscapes(t *testing.T) {
 	path, fragment, err := ParseLocalFileURL("file:///tmp/a%23b#frag%20ment")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if path != "/tmp/a#b" || fragment != "frag ment" {
 		t.Fatalf("path=%q fragment=%q", path, fragment)
 	}

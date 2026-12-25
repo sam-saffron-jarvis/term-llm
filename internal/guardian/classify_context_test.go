@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestClassifyLongSessionStillReviewsRoutineCommand(t *testing.T) {
@@ -37,9 +39,7 @@ func TestClassifyLongSessionStillReviewsRoutineCommand(t *testing.T) {
 				Command: command, WorkDir: "/work", Transcript: transcript, ApprovalContext: tc.approvals,
 			})
 			var packet classifyPacket
-			if err := json.Unmarshal(captured.State, &packet); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(captured.State, &packet))
 			if packet.Action.Command != command {
 				t.Fatal("routine action was changed")
 			}
@@ -100,9 +100,7 @@ func TestClassifyContextShrinksToRemainingRequestBudget(t *testing.T) {
 		ApprovalContext: strings.Repeat("session_read_dir=\"/work\"\n", 5000),
 	})
 	var packet classifyPacket
-	if err := json.Unmarshal(captured.State, &packet); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(captured.State, &packet))
 	if packet.Action.Command != command || !packet.ApprovalContextTruncated {
 		t.Fatal("remaining-budget compaction changed the action or hid omitted context")
 	}

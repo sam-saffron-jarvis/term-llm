@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func recoveryTestCommit(t *testing.T, r *Repository, subject string, files map[string]string) string {
@@ -41,9 +43,7 @@ func TestPrepareRecoveryCleanLeavesOriginalCheckoutAlone(t *testing.T) {
 	src := recoveryTestDivergence(t, r, []map[string]string{{"local.txt": "first\n"}, {"local.txt": "second\n"}}, map[string]string{"remote.txt": "remote\n"})
 	hooks := t.TempDir()
 	writeTest(t, hooks, "pre-commit", "#!/bin/sh\nexit 40\n")
-	if err := os.Chmod(filepath.Join(hooks, "pre-commit"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chmod(filepath.Join(hooks, "pre-commit"), 0700))
 	writeTest(t, r.root, "untracked", "leave this alone\n")
 	gitTest(t, r.root, "add", "untracked")
 	gitTest(t, r.root, "config", "core.hooksPath", hooks)

@@ -3,6 +3,8 @@ package terminalpolicy
 import (
 	"os"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestInteractiveWith(t *testing.T) {
@@ -54,14 +56,10 @@ func TestInteractiveWith(t *testing.T) {
 
 func TestOutputInteractiveWith(t *testing.T) {
 	terminalOutput, err := os.CreateTemp(t.TempDir(), "terminal-output")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer terminalOutput.Close()
 	capturedOutput, err := os.CreateTemp(t.TempDir(), "captured-output")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer capturedOutput.Close()
 
 	isTerminal := func(fd int) bool { return fd == int(terminalOutput.Fd()) }

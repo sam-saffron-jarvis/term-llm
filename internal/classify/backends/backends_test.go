@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/classify/openai"
 	"github.com/term-llm/term-llm/internal/classify/typesafe"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestOpenDispatchesByProviderType(t *testing.T) {
@@ -25,13 +26,9 @@ func TestOpenDispatchesByProviderType(t *testing.T) {
 		config.ClassifyProviderCloudflare: func(b classify.Backend) bool { _, ok := b.(*cloudflare.Client); return ok },
 	} {
 		provider, err := cfg.ResolveProvider(name)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		backend, err := Open(provider, Overrides{}, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if !isWant(backend) {
 			t.Fatalf("%s backend = %T", name, backend)
 		}
@@ -44,21 +41,15 @@ func TestResolveAppliesProviderSettingsAndOverrides(t *testing.T) {
 	t.Setenv("OPENAI_PROJECT_ID", "")
 	cfg := config.ClassifyConfig{}
 	provider, err := cfg.ResolveProvider(config.ClassifyProviderOpenAI)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	conn, err := Resolve(provider, Overrides{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := Connection{Type: config.ClassifyProviderOpenAI, APIKey: "openai-key", BaseURL: config.DefaultOpenAIDecisionsBaseURL, Timeout: 10 * time.Second}
 	if !reflect.DeepEqual(conn, want) {
 		t.Fatalf("conn = %#v, want %#v", conn, want)
 	}
 	conn, err = Resolve(provider, Overrides{BaseURL: "https://proxy.example/v1", Timeout: time.Second})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if conn.BaseURL != "https://proxy.example/v1" || conn.Timeout != time.Second {
 		t.Fatalf("overrides not applied: %#v", conn)
 	}
@@ -82,14 +73,10 @@ func TestResolveWithholdsEnvKeyFromOverrideHost(t *testing.T) {
 		{config.ClassifyProviderCloudflare, "", "https://gateway.ai.cloudflare.com/v1/acc/gw/workers-ai", ""},
 	} {
 		provider, err := cfg.ResolveProvider(tc.name)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		provider.APIKey = tc.apiKey
 		conn, err := Resolve(provider, Overrides{BaseURL: tc.override})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if conn.APIKey != tc.want {
 			t.Fatalf("%s override %s: key %q, want %q", tc.name, tc.override, conn.APIKey, tc.want)
 		}
@@ -116,13 +103,9 @@ func TestResolveCloudflareAccountID(t *testing.T) {
 	t.Setenv("CLOUDFLARE_API_TOKEN", "cf-token")
 	t.Setenv("CLOUDFLARE_ACCOUNT_ID", "acc123")
 	provider, err := config.ClassifyConfig{}.ResolveProvider(config.ClassifyProviderCloudflare)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	conn, err := Resolve(provider, Overrides{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if conn.AccountID != "acc123" || conn.BaseURL != config.DefaultCloudflareClassifyBaseURL || conn.APIKey != "cf-token" {
 		t.Fatalf("conn = %#v", conn)
 	}
@@ -169,9 +152,7 @@ func TestResolveHeaders(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			provider, err := tt.cfg.ResolveProvider("")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			conn, err := Resolve(provider, Overrides{})
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
@@ -179,9 +160,7 @@ func TestResolveHeaders(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !reflect.DeepEqual(conn.Headers, tt.want) {
 				t.Fatalf("headers = %#v, want %#v", conn.Headers, tt.want)
 			}
@@ -192,9 +171,7 @@ func TestResolveHeaders(t *testing.T) {
 func TestResolvePassesImagesOptIn(t *testing.T) {
 	provider := config.ClassifyProviderConfig{Type: config.ClassifyProviderTypeSafe, APIKey: "k", BaseURL: "https://systemone.example", Images: config.ClassifyImagesInline}
 	conn, err := Resolve(provider, Overrides{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if conn.Images != config.ClassifyImagesInline {
 		t.Fatal("Resolve dropped images opt-in")
 	}
@@ -207,9 +184,7 @@ func TestOverrideDoesNotResolveUnselectedClassifierHeaders(t *testing.T) {
 		Headers: map[string]string{"X-Gateway": "$(exit 8)"},
 	}
 	conn, err := Resolve(provider, Overrides{BaseURL: "https://gateway.example/v1"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(conn.Headers) != 0 {
 		t.Fatalf("unexpected headers at independently overridden endpoint: %v", conn.Headers)
 	}
@@ -226,9 +201,7 @@ func TestResolveEquivalentOverrideRetainsEnvRootHeaders(t *testing.T) {
 		{"https://gateway.example/other", ""},
 	} {
 		conn, err := Resolve(provider, Overrides{BaseURL: tc.root})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if got := conn.Headers["X-Route"]; got != tc.want {
 			t.Errorf("override %q: route = %q, want %q", tc.root, got, tc.want)
 		}

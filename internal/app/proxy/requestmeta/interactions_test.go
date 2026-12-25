@@ -4,30 +4,27 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func observeInteractionsFixture(t *testing.T, method, root, endpoint, body string) Metadata {
 	t.Helper()
 	// The local alias and provider profile deliberately say nothing about the
 	// wire family. Pass the rewritten endpoint as the forwarding owner does.
-	req := httptest.NewRequest(method, "/gemini-paid"+endpoint+"?key=private-key", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(method, "/gemini-paid"+endpoint+"?key=private-key", body)
 	target, err := url.Parse("https://fixture.invalid" + root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	o := ForRequest(req.Body, req, target, strings.TrimPrefix(endpoint, "/"), "unrelated-profile", target.String())
 	got, err := io.ReadAll(o)
 	if err != nil || string(got) != body {
 		t.Fatalf("forwarded request differs: %v", err)
 	}
-	if err := o.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, o.Close())
 	return o.Finalize()
 }
 
@@ -57,9 +54,7 @@ func TestInteractionsRequestMetadata(t *testing.T) {
 		t.Run(tt.root+"+"+tt.endpoint, func(t *testing.T) {
 			m := observeInteractionsFixture(t, http.MethodPost, tt.root, tt.endpoint, body)
 			got, err := json.Marshal(m)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			const want = `{"state":"observed","protocol":"gemini_interactions","model":"lyria-3.5","reasoning_effort":"xhigh","reasoning_summary":"auto","output_limit":0,"service_tier":"standard","stream":false,"background":false}`
 			if string(got) != want {
 				t.Fatalf("metadata = %s, want %s", got, want)
@@ -92,8 +87,7 @@ func TestInteractionsEndpointEvidence(t *testing.T) {
 	if got := protocolFor(http.MethodPost, "/actual/other", "/interactions"); got != "" {
 		t.Fatalf("inconsistent path classified as %q", got)
 	}
-	req := httptest.NewRequest(http.MethodPost, "/interactions/other", strings.NewReader(`{"model":"lyria-3.5"}`))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/interactions/other", `{"model":"lyria-3.5"}`)
 	// Neither an alias nor the configured root's last segment is the endpoint.
 	target := &url.URL{Scheme: "https", Host: "fixture.invalid", Path: "/v1beta/interactions"}
 	o := ForRequest(req.Body, req, target, "other", "gemini_interactions", target.String())

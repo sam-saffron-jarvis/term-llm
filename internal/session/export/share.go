@@ -24,17 +24,11 @@ type ShareSelection struct {
 	Media []core.MediaArtifact
 }
 
-// SelectShareMessages validates anchorMessageID and returns an authoritative,
-// human-visible subset for a point-in-time share. Response shares contain only
-// the assistant's final answer and displayed images; conversation shares
+// SelectShare validates anchorMessageID and returns an authoritative,
+// human-visible subset for a point-in-time share plus the media artifacts
+// needed to render images in a response-only share. Response shares contain
+// only the assistant's final answer and displayed images; conversation shares
 // include the transcript up to and including the anchored row.
-func SelectShareMessages(messages []session.Message, anchorMessageID int64, scope session.ShareScope) ([]session.Message, error) {
-	selection, err := SelectShare(messages, anchorMessageID, scope)
-	return selection.Messages, err
-}
-
-// SelectShare is SelectShareMessages plus the media artifacts needed to
-// render images in a response-only share.
 func SelectShare(messages []session.Message, anchorMessageID int64, scope session.ShareScope) (ShareSelection, error) {
 	if anchorMessageID <= 0 {
 		return ShareSelection{}, ErrInvalidShareAnchor

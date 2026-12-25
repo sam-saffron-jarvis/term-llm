@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // turnContextFixture prepares the requests of one growing conversation.
@@ -23,16 +24,14 @@ type turnContextFixture struct {
 func newTurnContextFixture(t *testing.T) *turnContextFixture {
 	f := &turnContextFixture{Engine: newFastSettleCodeEngine(), t: t, ctx: asyncCodeContext("cached", "spawn"), gate: make(chan struct{})}
 	t.Cleanup(f.CloseCodeMode)
-	if err := f.RegisterTool(codeTestTool{name: "gate", run: func(ctx context.Context, _ json.RawMessage) (core.ToolOutput, error) {
+	must.NoErr(t, f.RegisterTool(codeTestTool{name: "gate", run: func(ctx context.Context, _ json.RawMessage) (core.ToolOutput, error) {
 		select {
 		case <-f.gate:
 			return core.TextOutput("open"), nil
 		case <-ctx.Done():
 			return core.ToolOutput{}, ctx.Err()
 		}
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	}}))
 	return f
 }
 

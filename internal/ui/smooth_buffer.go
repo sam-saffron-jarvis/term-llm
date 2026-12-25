@@ -163,17 +163,6 @@ func SmoothTick() tea.Cmd {
 	})
 }
 
-// extractWords extracts up to n words from content, chunking long words.
-// Returns (extracted, remaining).
-func extractWords(content string, n int) (string, string) {
-	if content == "" || n <= 0 {
-		return "", content
-	}
-
-	result, consumed := extractWordsFromBytes([]byte(content), n, false)
-	return result, content[consumed:]
-}
-
 func extractWordsFromBytes(content []byte, n int, holdIncompleteUTF8 bool) (string, int) {
 	if len(content) == 0 || n <= 0 {
 		return "", 0

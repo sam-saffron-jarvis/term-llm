@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"slices"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestExecRegistersLifecycleControls(t *testing.T) {
 	manager, err := NewToolManager(&ToolConfig{Enabled: []string{CodeExecToolName}}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer manager.ApprovalMgr.Close()
 	for _, name := range []string{CodeExecToolName, CodeWaitToolName, CodeCancelToolName} {
 		tool, ok := manager.Registry.Get(name)

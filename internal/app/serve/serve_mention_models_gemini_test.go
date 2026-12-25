@@ -14,6 +14,7 @@ import (
 	"github.com/term-llm/term-llm/internal/app/serve/modelcatalog"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGeminiMentionExplicitCatalogBypassesCaches(t *testing.T) {
@@ -49,9 +50,7 @@ func TestGeminiMentionDiscoveryRotatesInFlightScope(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "credential")
 	rotate := func(key string) {
 		t.Helper()
-		if err := os.WriteFile(path, []byte(key), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(path, []byte(key), 0600))
 	}
 	rotate("old")
 	started, release := make(chan struct{}, 1), make(chan struct{})
@@ -77,9 +76,7 @@ func TestGeminiMentionDiscoveryRotatesInFlightScope(t *testing.T) {
 	drain := sync.OnceFunc(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		if err := s.mentionSearch.CloseAndDrain(ctx, func() {}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, s.mentionSearch.CloseAndDrain(ctx, func() {}))
 	})
 	t.Cleanup(drain)
 	unblock := sync.OnceFunc(func() { close(release) })

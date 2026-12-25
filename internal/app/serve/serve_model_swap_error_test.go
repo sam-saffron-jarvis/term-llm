@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +15,9 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
-	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 // Exercise the first-party streaming route, not just the model-swap helpers:
@@ -34,11 +34,7 @@ func TestModelSwapAfterFailedResponse(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				ctx := context.Background()
-				store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { _ = store.Close() })
+				store := sessiontest.New(t)
 				source := mockprovider.NewMockProvider("old").AddTextResponse("previous answer").AddError(errors.New("Responses API error (cyber_policy): request rejected"))
 				target := mockprovider.NewMockProvider("new")
 				if fallback {
@@ -70,18 +66,12 @@ func TestModelSwapAfterFailedResponse(t *testing.T) {
 					t.Helper()
 					body["stream"] = true
 					raw, err := json.Marshal(body)
-					if err != nil {
-						t.Fatal(err)
-					}
-					req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(string(raw)))
-					req.Header.Set("Content-Type", "application/json")
+					must.NoErr(t, err)
+					req := webtest.JSON(http.MethodPost, "/v1/responses", string(raw))
 					req.Header.Set("X-Term-LLM-UI-Version", "test")
 					req.Header.Set("session_id", sessionID)
-					rr := httptest.NewRecorder()
-					srv.handleResponses(rr, req)
-					if rr.Code != http.StatusOK {
-						t.Fatalf("request failed: %d %s", rr.Code, rr.Body.String())
-					}
+					rr := webtest.Serve(srv.handleResponses, req)
+					webtest.Status(t, rr, http.StatusOK, "request failed")
 					run, ok := srv.responseRuns.get(rr.Header().Get("x-response-id"))
 					if !ok {
 						t.Fatalf("no admitted response: %s", rr.Body.String())
@@ -99,9 +89,7 @@ func TestModelSwapAfterFailedResponse(t *testing.T) {
 						}
 						if event == "response.completed" || event == "response.failed" {
 							var terminal map[string]any
-							if err := json.Unmarshal([]byte(data), &terminal); err != nil {
-								t.Fatal(err)
-							}
+							must.NoErr(t, json.Unmarshal([]byte(data), &terminal))
 							terminal["event"] = event
 							return terminal
 						}
@@ -119,9 +107,7 @@ func TestModelSwapAfterFailedResponse(t *testing.T) {
 					t.Fatalf("expected failed turn: %#v", failed)
 				}
 				stored, err := store.GetMessages(ctx, sessionID, 0, 0)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if len(stored) < 2 || stored[len(stored)-2].Role != core.RoleUser {
 					t.Fatalf("failed turn has unexpected tail: %#v", stored)
 				}
@@ -149,17 +135,13 @@ func TestModelSwapAfterFailedResponse(t *testing.T) {
 					t.Fatalf("model change after error failed: %#v", recovered)
 				}
 				sess, err := store.Get(ctx, sessionID)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if sess.ProviderKey != "new" || sess.Model != "new-model" {
 					t.Fatalf("model change not committed: %s/%s", sess.ProviderKey, sess.Model)
 				}
 				if !fallback {
 					messages, err := store.GetMessages(ctx, sessionID, 0, 0)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					foundError := false
 					for _, message := range messages {
 						if _, ok := llm.ParseRunErrorMarker(message.ToLLMMessage()); ok {

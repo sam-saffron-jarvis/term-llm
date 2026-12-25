@@ -14,6 +14,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type probeTransport func(*http.Request) (*http.Response, error)
@@ -28,13 +30,9 @@ func TestRunUpgradeSafetyProbe(t *testing.T) {
 		t.Skip("published self-upgrades target Linux and macOS")
 	}
 	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	original, err := os.ReadFile(exe)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	const payload = "#!/bin/sh\nprintf 'THIS PAYLOAD MUST NEVER RUN'\n"
 	validArchive := testReleaseArchive(t, []archiveTestEntry{{RepoName, tar.TypeReg, payload}})
 	for _, tc := range []struct {
@@ -51,13 +49,9 @@ func TestRunUpgradeSafetyProbe(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			probeExe := filepath.Join(dir, "probe")
-			if err := os.WriteFile(probeExe, original, 0o755); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(probeExe, original, 0o755))
 			archivePath := filepath.Join(dir, "fixture.tar.gz")
-			if err := os.WriteFile(archivePath, tc.archive, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(archivePath, tc.archive, 0o600))
 			checksumPayload := tc.checksum
 			if checksumPayload == nil {
 				checksumPayload = tc.archive
@@ -77,9 +71,7 @@ func TestRunUpgradeSafetyProbe(t *testing.T) {
 				t.Fatal("updater executed downloaded payload")
 			}
 			got, err := os.ReadFile(probeExe)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			want := original
 			if tc.wantErr == "" {
 				want = []byte(payload)
@@ -100,9 +92,7 @@ func TestRunUpgradeProbeProcess(t *testing.T) {
 		t.Skip("subprocess helper")
 	}
 	archive, err := os.ReadFile(os.Getenv("TERM_LLM_PROBE_ARCHIVE"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	manifest := os.Getenv("TERM_LLM_PROBE_MANIFEST")
 	http.DefaultTransport = probeTransport(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Scheme != "https" || req.URL.Host != "github.com" || !strings.HasPrefix(req.URL.Path, "/term-llm/term-llm/releases/download/v1.2.3/") {
@@ -117,9 +107,7 @@ func TestRunUpgradeProbeProcess(t *testing.T) {
 	err = RunUpgrade(context.Background(), "dev", "v1.2.3", os.Stdout, os.Stderr)
 	wantErr := os.Getenv("TERM_LLM_PROBE_ERROR")
 	if wantErr == "" {
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	} else if err == nil || !strings.Contains(err.Error(), wantErr) {
 		t.Fatalf("RunUpgrade() = %v, want error containing %q", err, wantErr)
 	}

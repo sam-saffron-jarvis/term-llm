@@ -22,7 +22,9 @@ import (
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/skills"
-	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -98,11 +100,8 @@ func TestServeSessionSkillsListingVisibilityCollisionAndOwnership(t *testing.T) 
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-a/skills", nil)
 	req.Header.Set("session_id", "sess-a")
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("GET skills status = %d body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSessionByID, req)
+	webtest.Status(t, rr, http.StatusOK, "GET skills")
 	var payload struct {
 		Skills []struct {
 			Name                string `json:"name"`
@@ -110,9 +109,7 @@ func TestServeSessionSkillsListingVisibilityCollisionAndOwnership(t *testing.T) 
 			CollidesWithBuiltin bool   `json:"collides_with_builtin"`
 		} `json:"skills"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &payload))
 	seen := map[string]struct {
 		execution string
 		collision bool
@@ -146,19 +143,12 @@ func TestServeSessionSkillsListingVisibilityCollisionAndOwnership(t *testing.T) 
 
 	foreign := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-a/skills", nil)
 	foreign.Header.Set("session_id", "sess-b")
-	foreignRR := httptest.NewRecorder()
-	srv.handleSessionByID(foreignRR, foreign)
-	if foreignRR.Code != http.StatusForbidden {
-		t.Fatalf("foreign session listing status = %d, want 403", foreignRR.Code)
-	}
-	foreignInvoke := httptest.NewRequest(http.MethodPost, "/v1/sessions/sess-a/skills/invoke", strings.NewReader(`{"name":"default"}`))
-	foreignInvoke.Header.Set("Content-Type", "application/json")
+	foreignRR := webtest.Serve(srv.handleSessionByID, foreign)
+	webtest.Status(t, foreignRR, http.StatusForbidden, "foreign session listing")
+	foreignInvoke := webtest.JSON(http.MethodPost, "/v1/sessions/sess-a/skills/invoke", `{"name":"default"}`)
 	foreignInvoke.Header.Set("session_id", "sess-b")
-	foreignInvokeRR := httptest.NewRecorder()
-	srv.handleSessionByID(foreignInvokeRR, foreignInvoke)
-	if foreignInvokeRR.Code != http.StatusForbidden {
-		t.Fatalf("foreign session invocation status = %d, want 403", foreignInvokeRR.Code)
-	}
+	foreignInvokeRR := webtest.Serve(srv.handleSessionByID, foreignInvoke)
+	webtest.Status(t, foreignInvokeRR, http.StatusForbidden, "foreign session invocation")
 }
 
 func TestServeSessionSkillsAuthorizeNumericSessionAlias(t *testing.T) {
@@ -170,19 +160,12 @@ func TestServeSessionSkillsAuthorizeNumericSessionAlias(t *testing.T) {
 	request := func(header, claimed string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, "/v1/sessions/1291/skills", nil)
 		req.Header.Set(header, claimed)
-		rr := httptest.NewRecorder()
-		srv.handleSessionByID(rr, req)
+		rr := webtest.Serve(srv.handleSessionByID, req)
 		return rr
 	}
-	if rr := request(requestSessionIDHeader, "1291"); rr.Code != http.StatusOK {
-		t.Fatalf("canonical numeric alias status = %d body=%s", rr.Code, rr.Body.String())
-	}
-	if rr := request(legacyRequestSessionIDHeader, "1291"); rr.Code != http.StatusOK {
-		t.Fatalf("legacy numeric alias status = %d body=%s", rr.Code, rr.Body.String())
-	}
-	if rr := request(requestSessionIDHeader, "1292"); rr.Code != http.StatusForbidden {
-		t.Fatalf("foreign numeric alias status = %d, want 403; body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, request(requestSessionIDHeader, "1291"), http.StatusOK, "canonical numeric alias")
+	webtest.Status(t, request(legacyRequestSessionIDHeader, "1291"), http.StatusOK, "legacy numeric alias")
+	webtest.Status(t, request(requestSessionIDHeader, "1292"), http.StatusForbidden, "foreign numeric alias")
 }
 
 func TestServeSessionSkillsUseSessionProjectAndProjectPrecedence(t *testing.T) {
@@ -194,13 +177,9 @@ func TestServeSessionSkillsUseSessionProjectAndProjectPrecedence(t *testing.T) {
 	writeSkill := func(baseDir, name, description string) {
 		t.Helper()
 		dir := filepath.Join(baseDir, name)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(dir, 0o755))
 		manifest := fmt.Sprintf("---\nname: %s\ndescription: %s\n---\nBody\n", name, description)
-		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(manifest), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(manifest), 0o644))
 	}
 	writeSkill(filepath.Join(configHome, "term-llm", "skills"), "shared", "User version")
 	projectA := filepath.Join(root, "project-a")
@@ -222,8 +201,7 @@ func TestServeSessionSkillsUseSessionProjectAndProjectPrecedence(t *testing.T) {
 	list := func(sessionID string) map[string]struct{ Description, Source string } {
 		req := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sessionID+"/skills", nil)
 		req.Header.Set("session_id", sessionID)
-		rr := httptest.NewRecorder()
-		srv.handleSessionByID(rr, req)
+		rr := webtest.Serve(srv.handleSessionByID, req)
 		if rr.Code != http.StatusOK {
 			t.Fatalf("list %s status=%d body=%s", sessionID, rr.Code, rr.Body.String())
 		}
@@ -234,9 +212,7 @@ func TestServeSessionSkillsUseSessionProjectAndProjectPrecedence(t *testing.T) {
 				Source      string `json:"source"`
 			} `json:"skills"`
 		}
-		if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &payload))
 		result := make(map[string]struct{ Description, Source string })
 		for _, item := range payload.Skills {
 			result[item.Name] = struct{ Description, Source string }{item.Description, item.Source}
@@ -271,26 +247,18 @@ func TestServeSessionSkillInvokeEnforcesPolicyAndStartsIsolatedRun(t *testing.T)
 	}
 
 	invoke := func(body string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "/v1/sessions/sess-a/skills/invoke", strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
+		req := webtest.JSON(http.MethodPost, "/v1/sessions/sess-a/skills/invoke", body)
 		req.Header.Set("session_id", "sess-a")
-		rr := httptest.NewRecorder()
-		srv.handleSessionByID(rr, req)
+		rr := webtest.Serve(srv.handleSessionByID, req)
 		return rr
 	}
 	denied := invoke(`{"name":"model-only"}`)
-	if denied.Code != http.StatusForbidden {
-		t.Fatalf("model-only invoke status = %d body=%s", denied.Code, denied.Body.String())
-	}
+	webtest.Status(t, denied, http.StatusForbidden, "model-only invoke")
 	badArgs := invoke(`{"name":"forked","arguments":"\"unterminated"}`)
-	if badArgs.Code != http.StatusBadRequest {
-		t.Fatalf("malformed args status = %d body=%s", badArgs.Code, badArgs.Body.String())
-	}
+	webtest.Status(t, badArgs, http.StatusBadRequest, "malformed args")
 
 	started := invoke(`{"name":"forked","arguments":"internal/config","client_message_id":"isolated-client-1"}`)
-	if started.Code != http.StatusAccepted {
-		t.Fatalf("isolated invoke status = %d body=%s", started.Code, started.Body.String())
-	}
+	webtest.Status(t, started, http.StatusAccepted, "isolated invoke")
 	var response struct {
 		Execution       string `json:"execution"`
 		RunID           string `json:"run_id"`
@@ -298,9 +266,7 @@ func TestServeSessionSkillInvokeEnforcesPolicyAndStartsIsolatedRun(t *testing.T)
 		ClientMessageID string `json:"client_message_id"`
 		EventsURL       string `json:"events_url"`
 	}
-	if err := json.Unmarshal(started.Body.Bytes(), &response); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(started.Body.Bytes(), &response))
 	if response.Execution != "isolated" || response.RunID == "" || response.ClientMessageID != "isolated-client-1" || response.EventsURL == "" {
 		t.Fatalf("isolated response = %#v", response)
 	}
@@ -340,11 +306,8 @@ func TestServeSessionSkillInvokeEnforcesPolicyAndStartsIsolatedRun(t *testing.T)
 
 	foreignCancel := httptest.NewRequest(http.MethodDelete, response.EventsURL, nil)
 	foreignCancel.Header.Set("session_id", "sess-b")
-	foreignCancelRR := httptest.NewRecorder()
-	srv.handleSessionByID(foreignCancelRR, foreignCancel)
-	if foreignCancelRR.Code != http.StatusForbidden {
-		t.Fatalf("foreign cancel status = %d, want 403", foreignCancelRR.Code)
-	}
+	foreignCancelRR := webtest.Serve(srv.handleSessionByID, foreignCancel)
+	webtest.Status(t, foreignCancelRR, http.StatusForbidden, "foreign cancel")
 }
 
 func TestServeSessionMainSkillStartsStructuredResponseAndRestoresToolPolicy(t *testing.T) {
@@ -359,36 +322,26 @@ func TestServeSessionMainSkillStartsStructuredResponseAndRestoresToolPolicy(t *t
 	defer manager.Close()
 	srv := &serveServer{store: store, sessionMgr: manager, skillsSetup: setup}
 	srv.ensureResponseRuns().setActiveRun("sess-main", "resp-existing")
-	busyReq := httptest.NewRequest(http.MethodPost, "/v1/sessions/sess-main/skills/invoke", strings.NewReader(`{"name":"default"}`))
-	busyReq.Header.Set("Content-Type", "application/json")
+	busyReq := webtest.JSON(http.MethodPost, "/v1/sessions/sess-main/skills/invoke", `{"name":"default"}`)
 	busyReq.Header.Set("session_id", "sess-main")
-	busyRR := httptest.NewRecorder()
-	srv.handleSessionByID(busyRR, busyReq)
-	if busyRR.Code != http.StatusConflict {
-		t.Fatalf("main skill during active response status = %d, want 409; body=%s", busyRR.Code, busyRR.Body.String())
-	}
+	busyRR := webtest.Serve(srv.handleSessionByID, busyReq)
+	webtest.Status(t, busyRR, http.StatusConflict, "main skill during active response")
 	srv.ensureResponseRuns().clearActiveRun("sess-main", "resp-existing")
 
-	missingIDReq := httptest.NewRequest(http.MethodPost, "/v1/sessions/sess-main/skills/invoke", strings.NewReader(`{"name":"default"}`))
-	missingIDReq.Header.Set("Content-Type", "application/json")
+	missingIDReq := webtest.JSON(http.MethodPost, "/v1/sessions/sess-main/skills/invoke", `{"name":"default"}`)
 	missingIDReq.Header.Set("session_id", "sess-main")
 	missingIDReq.Header.Set("X-Term-LLM-UI-Version", "test")
-	missingIDRR := httptest.NewRecorder()
-	srv.handleSessionByID(missingIDRR, missingIDReq)
+	missingIDRR := webtest.Serve(srv.handleSessionByID, missingIDReq)
 	if missingIDRR.Code != http.StatusBadRequest || !strings.Contains(missingIDRR.Body.String(), "client_message_id") {
 		t.Fatalf("first-party missing client ID status/body = %d %s", missingIDRR.Code, missingIDRR.Body.String())
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/sess-main/skills/invoke", strings.NewReader(`{"name":"default","arguments":"scope","client_message_id":"skill-client-1"}`))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/sessions/sess-main/skills/invoke", `{"name":"default","arguments":"scope","client_message_id":"skill-client-1"}`)
 	req.Header.Set("session_id", "sess-main")
 	req.Header.Set("X-Term-LLM-UI-Version", "test")
 	req.Header.Set("Idempotency-Key", "skill_skill-client-1")
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusAccepted {
-		t.Fatalf("main invoke status = %d body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSessionByID, req)
+	webtest.Status(t, rr, http.StatusAccepted, "main invoke")
 	var response struct {
 		Execution       string `json:"execution"`
 		ResponseID      string `json:"response_id"`
@@ -397,9 +350,7 @@ func TestServeSessionMainSkillStartsStructuredResponseAndRestoresToolPolicy(t *t
 		ClientMessageID string `json:"client_message_id"`
 		EventsURL       string `json:"events_url"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &response))
 	if response.Execution != "main" || response.ResponseID == "" || response.RunEpoch <= 0 || response.ClientMessageID != "skill-client-1" || response.EventsURL == "" {
 		t.Fatalf("main response = %#v", response)
 	}
@@ -410,8 +361,7 @@ func TestServeSessionMainSkillStartsStructuredResponseAndRestoresToolPolicy(t *t
 	}
 	replayReq := httptest.NewRequest(http.MethodPost, "/v1/sessions/sess-main/skills/invoke", strings.NewReader(`{"name":"default","arguments":"scope","client_message_id":"skill-client-1"}`))
 	replayReq.Header = req.Header.Clone()
-	replayRR := httptest.NewRecorder()
-	srv.handleSessionByID(replayRR, replayReq)
+	replayRR := webtest.Serve(srv.handleSessionByID, replayReq)
 	var replayResponse struct {
 		ResponseID string `json:"response_id"`
 	}
@@ -494,12 +444,10 @@ func TestServeSessionMainSkillStartsStructuredResponseAndRestoresToolPolicy(t *t
 		return engine.IsToolAllowed(tools.ReadFileToolName)
 	}, "main skill explicit-empty tool filter to be restored")
 
-	duplicateReq := httptest.NewRequest(http.MethodPost, "/v1/sessions/sess-main/skills/invoke", strings.NewReader(`{"name":"default","arguments":"scope","client_message_id":"skill-client-1"}`))
-	duplicateReq.Header.Set("Content-Type", "application/json")
+	duplicateReq := webtest.JSON(http.MethodPost, "/v1/sessions/sess-main/skills/invoke", `{"name":"default","arguments":"scope","client_message_id":"skill-client-1"}`)
 	duplicateReq.Header.Set("session_id", "sess-main")
 	duplicateReq.Header.Set("X-Term-LLM-UI-Version", "test")
-	duplicateRR := httptest.NewRecorder()
-	srv.handleSessionByID(duplicateRR, duplicateReq)
+	duplicateRR := webtest.Serve(srv.handleSessionByID, duplicateReq)
 	if duplicateRR.Code != http.StatusConflict || !strings.Contains(duplicateRR.Body.String(), `"type":"client_message_already_committed"`) {
 		t.Fatalf("duplicate main skill status/body = %d %s", duplicateRR.Code, duplicateRR.Body.String())
 	}
@@ -529,9 +477,7 @@ func (r *blockingServeSkillChildRunner) RunChild(ctx context.Context, request ru
 func TestServeSkillRunResultWaitsForParentTurnBoundary(t *testing.T) {
 	setup, _ := serveSkillTestSetup(t)
 	activation, err := skills.NewActivator(setup.Registry).Activate(skills.ActivationRequest{Name: "forked", Origin: skills.SkillActivationUser})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	store := newServeRuntimeTestStore()
 	store.sessions["sess-boundary"] = &session.Session{ID: "sess-boundary"}
 	srv := &serveServer{store: store, responseRuns: newServeResponseRunManager()}
@@ -569,17 +515,13 @@ func TestServeSkillRunResultWaitsForParentTurnBoundary(t *testing.T) {
 func TestServeSkillRunResultSerializesWithRuntimeAndUpdatesHistory(t *testing.T) {
 	setup, _ := serveSkillTestSetup(t)
 	activation, err := skills.NewActivator(setup.Registry).Activate(skills.ActivationRequest{Name: "forked", Origin: skills.SkillActivationUser})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	store := newServeRuntimeTestStore()
 	store.sessions["sess-runtime-boundary"] = &session.Session{ID: "sess-runtime-boundary"}
 	runtime := &serveRuntime{engine: engine.NewEngine(mockprovider.NewMockProvider("mock"), nil), store: store, history: []core.Message{core.UserText("parent")}, historyPersisted: true}
 	manager := newServeSessionManager(time.Minute, 4, func(context.Context) (*serveRuntime, error) { return runtime, nil })
 	defer manager.Close()
-	if _, err := manager.GetOrCreate(context.Background(), "sess-runtime-boundary"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(manager.GetOrCreate(context.Background(), "sess-runtime-boundary")))
 	srv := &serveServer{store: store, sessionMgr: manager}
 	run := newServeSkillRun("skill-runtime-boundary", "sess-runtime-boundary", "child-runtime", activation, func() {})
 	run.finish(runpkg.ChildRunResult{RunID: run.ID, ChildSessionID: run.ChildSessionID, Output: "runtime result", CompletedAt: time.Now()}, nil)
@@ -622,14 +564,10 @@ func TestServeSkillRunResultSerializesWithRuntimeAndUpdatesHistory(t *testing.T)
 // chat. The result must not pass for all of it when the next message is saved.
 func TestServeIsolatedSkillKeepsUnloadedChat(t *testing.T) {
 	setup, root := serveSkillTestSetup(t)
-	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "test.db"))
-	if err := store.Create(t.Context(), &session.Session{ID: "sess-reopened", CWD: root, Provider: "mock", Model: "mock-model"}); err != nil {
-		t.Fatal(err)
-	}
+	store := sessiontest.New(t)
+	must.NoErr(t, store.Create(t.Context(), &session.Session{ID: "sess-reopened", CWD: root, Provider: "mock", Model: "mock-model"}))
 	for _, message := range []core.Message{core.UserText("old question"), core.AssistantText("old answer")} {
-		if err := store.AddMessage(t.Context(), "sess-reopened", session.NewMessage("sess-reopened", message, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(t.Context(), "sess-reopened", session.NewMessage("sess-reopened", message, -1)))
 	}
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("new answer")
 	runtime := &serveRuntime{provider: provider, providerKey: "mock", engine: engine.NewEngine(provider, nil), store: store, defaultModel: "mock-model"}
@@ -638,23 +576,15 @@ func TestServeIsolatedSkillKeepsUnloadedChat(t *testing.T) {
 	putTestSession(manager, "sess-reopened", runtime)
 	srv := &serveServer{store: store, sessionMgr: manager, skillsSetup: setup}
 	srv.skillChildRunnerFactory = func(string, *serveRuntime) (runpkg.ChildRunner, error) { return &fakeServeSkillChildRunner{}, nil }
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/sess-reopened/skills/invoke", strings.NewReader(`{"name":"forked"}`))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/sessions/sess-reopened/skills/invoke", `{"name":"forked"}`)
 	req.Header.Set("session_id", "sess-reopened")
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusAccepted {
-		t.Fatalf("invoke: %d %s", rr.Code, rr.Body)
-	}
+	rr := webtest.Serve(srv.handleSessionByID, req)
+	webtest.Status(t, rr, http.StatusAccepted, "invoke")
 	srv.skillRunsWG.Wait()
 
-	if _, err := runtime.Run(t.Context(), true, false, []core.Message{core.UserText("new question")}, core.Request{SessionID: "sess-reopened"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(runtime.Run(t.Context(), true, false, []core.Message{core.UserText("new question")}, core.Request{SessionID: "sess-reopened"})))
 	rows, err := store.GetMessages(t.Context(), "sess-reopened", 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var chat []string
 	for _, row := range rows {
 		if row.Role == core.RoleUser || row.Role == core.RoleAssistant {
@@ -676,9 +606,7 @@ func TestServeIsolatedSkillKeepsUnloadedChat(t *testing.T) {
 func TestPersistServeSkillRunResultAtBoundaryStopsSafelyOnCancellation(t *testing.T) {
 	setup, _ := serveSkillTestSetup(t)
 	activation, err := skills.NewActivator(setup.Registry).Activate(skills.ActivationRequest{Name: "forked", Origin: skills.SkillActivationUser})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	store := newServeRuntimeTestStore()
 	store.sessions["sess-shutdown-boundary"] = &session.Session{ID: "sess-shutdown-boundary"}
 	srv := &serveServer{store: store, responseRuns: newServeResponseRunManager()}
@@ -816,9 +744,7 @@ func TestServeSkillRunDeleteRejectsEventsSubpath(t *testing.T) {
 	req := httptest.NewRequest(http.MethodDelete, "/v1/sessions/sess-route/skill-runs/skill-route/events", nil)
 	rr := httptest.NewRecorder()
 	srv.handleSessionSkillRun(rr, req, "sess-route", "skill-runs/skill-route/events")
-	if rr.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("DELETE events status = %d, want 405", rr.Code)
-	}
+	webtest.Status(t, rr, http.StatusMethodNotAllowed, "DELETE events")
 	run.mu.Lock()
 	defer run.mu.Unlock()
 	if run.Status != "running" {
@@ -868,12 +794,8 @@ func TestSkillsForServeSessionCachesSetupByDirectory(t *testing.T) {
 	}
 	otherRoot := t.TempDir()
 	otherSkillDir := filepath.Join(otherRoot, ".skills", "other")
-	if err := os.MkdirAll(otherSkillDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(otherSkillDir, "SKILL.md"), []byte("---\nname: other\ndescription: Other skill\n---\nOther body\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(otherSkillDir, 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(otherSkillDir, "SKILL.md"), []byte("---\nname: other\ndescription: Other skill\n---\nOther body\n"), 0o644))
 	other := srv.skillsForServeSession(&session.Session{ID: "other", CWD: otherRoot})
 	if other == nil || other == first {
 		t.Fatalf("different-directory setup cache = %p/%p", first, other)
@@ -893,14 +815,10 @@ func TestServeSkillRunCancelPreservesPartialOutputAndReplaysEvents(t *testing.T)
 		}},
 	}
 
-	invokeReq := httptest.NewRequest(http.MethodPost, "/v1/sessions/sess-cancel/skills/invoke", strings.NewReader(`{"name":"forked"}`))
-	invokeReq.Header.Set("Content-Type", "application/json")
+	invokeReq := webtest.JSON(http.MethodPost, "/v1/sessions/sess-cancel/skills/invoke", `{"name":"forked"}`)
 	invokeReq.Header.Set("session_id", "sess-cancel")
-	invokeRR := httptest.NewRecorder()
-	srv.handleSessionByID(invokeRR, invokeReq)
-	if invokeRR.Code != http.StatusAccepted {
-		t.Fatalf("invoke status = %d body=%s", invokeRR.Code, invokeRR.Body.String())
-	}
+	invokeRR := webtest.Serve(srv.handleSessionByID, invokeReq)
+	webtest.Status(t, invokeRR, http.StatusAccepted, "invoke")
 	var started struct {
 		RunID string `json:"run_id"`
 	}
@@ -916,19 +834,13 @@ func TestServeSkillRunCancelPreservesPartialOutputAndReplaysEvents(t *testing.T)
 	baseURL := "/v1/sessions/sess-cancel/skill-runs/" + started.RunID
 	foreignReq := httptest.NewRequest(http.MethodGet, baseURL, nil)
 	foreignReq.Header.Set("session_id", "other-session")
-	foreignRR := httptest.NewRecorder()
-	srv.handleSessionByID(foreignRR, foreignReq)
-	if foreignRR.Code != http.StatusForbidden {
-		t.Fatalf("foreign run snapshot status = %d, want 403", foreignRR.Code)
-	}
+	foreignRR := webtest.Serve(srv.handleSessionByID, foreignReq)
+	webtest.Status(t, foreignRR, http.StatusForbidden, "foreign run snapshot")
 
 	cancelReq := httptest.NewRequest(http.MethodDelete, baseURL, nil)
 	cancelReq.Header.Set("session_id", "sess-cancel")
-	cancelRR := httptest.NewRecorder()
-	srv.handleSessionByID(cancelRR, cancelReq)
-	if cancelRR.Code != http.StatusAccepted {
-		t.Fatalf("cancel status = %d body=%s", cancelRR.Code, cancelRR.Body.String())
-	}
+	cancelRR := webtest.Serve(srv.handleSessionByID, cancelReq)
+	webtest.Status(t, cancelRR, http.StatusAccepted, "cancel")
 	select {
 	case <-runner.finished:
 	case <-time.After(time.Second):
@@ -950,8 +862,7 @@ func TestServeSkillRunCancelPreservesPartialOutputAndReplaysEvents(t *testing.T)
 	replayReq := httptest.NewRequest(http.MethodGet, baseURL+"/events?after=1", nil)
 	replayReq.Header.Set("session_id", "sess-cancel")
 	replayReq.Header.Set("Accept", "text/event-stream")
-	replayRR := httptest.NewRecorder()
-	srv.handleSessionByID(replayRR, replayReq)
+	replayRR := webtest.Serve(srv.handleSessionByID, replayReq)
 	body := replayRR.Body.String()
 	if strings.Contains(body, "skill_run.created") || !strings.Contains(body, "skill_run.progress") || !strings.Contains(body, "skill_run.completed") {
 		t.Fatalf("event replay after sequence 1 = %s", body)
@@ -971,14 +882,10 @@ func TestServeSkillRunsCancelAndDrainOnShutdown(t *testing.T) {
 		}},
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/sess-stop/skills/invoke", strings.NewReader(`{"name":"forked"}`))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/sessions/sess-stop/skills/invoke", `{"name":"forked"}`)
 	req.Header.Set("session_id", "sess-stop")
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusAccepted {
-		t.Fatalf("invoke status = %d body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSessionByID, req)
+	webtest.Status(t, rr, http.StatusAccepted, "invoke")
 	select {
 	case <-runner.started:
 	case <-time.After(time.Second):
@@ -987,23 +894,17 @@ func TestServeSkillRunsCancelAndDrainOnShutdown(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if err := srv.stopServeSkillRuns(ctx); err != nil {
-		t.Fatalf("stop skill runs: %v", err)
-	}
+	must.NoErr(t, srv.stopServeSkillRuns(ctx), "stop skill runs")
 	select {
 	case <-runner.finished:
 	default:
 		t.Fatal("shutdown returned before child runner finished")
 	}
 
-	secondReq := httptest.NewRequest(http.MethodPost, "/v1/sessions/sess-stop/skills/invoke", strings.NewReader(`{"name":"forked"}`))
-	secondReq.Header.Set("Content-Type", "application/json")
+	secondReq := webtest.JSON(http.MethodPost, "/v1/sessions/sess-stop/skills/invoke", `{"name":"forked"}`)
 	secondReq.Header.Set("session_id", "sess-stop")
-	second := httptest.NewRecorder()
-	srv.handleSessionByID(second, secondReq)
-	if second.Code != http.StatusServiceUnavailable {
-		t.Fatalf("invoke after shutdown status = %d, want 503; body=%s", second.Code, second.Body.String())
-	}
+	second := webtest.Serve(srv.handleSessionByID, secondReq)
+	webtest.Status(t, second, http.StatusServiceUnavailable, "invoke after shutdown")
 }
 
 func serveSkillTestSetup(t *testing.T) (*skills.Setup, string) {
@@ -1027,12 +928,8 @@ func serveSkillTestSetup(t *testing.T) (*skills.Setup, string) {
 	}
 	for name, manifest := range manifests {
 		dir := filepath.Join(root, ".skills", name)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(manifest), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(dir, 0o755))
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(manifest), 0o644))
 	}
 	setup, err := skills.NewSetupWithOptions(&config.SkillsConfig{
 		Enabled:               true,

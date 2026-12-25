@@ -16,6 +16,7 @@ import (
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/testutil/mediafixture"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // codeHTMLBotSender validates the code/pre subset used by these fixtures. The
@@ -53,9 +54,7 @@ func TestTelegramPresentationDeliversEscapedCode(t *testing.T) {
 			const content = "Use `<div>` here\n\n```xml\n<item>A & B &amp;</item>\n```"
 			const want = "Use <code>&lt;div&gt;</code> here\n\n<pre>&lt;item&gt;A &amp; B &amp;amp;&lt;/item&gt;\n</pre>"
 			if final {
-				if err := p.finalizeText(context.Background(), content, false); err != nil {
-					t.Fatalf("final delivery failed: %v", err)
-				}
+				must.NoErr(t, p.finalizeText(context.Background(), content, false), "final delivery failed")
 			} else if !p.sendEdit(456, content, true) {
 				t.Fatal("streaming edit failed")
 			}
@@ -148,9 +147,7 @@ func TestTelegramAudioDispatch(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.mime+"/"+c.kind, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "source.bin")
-			if err := os.WriteFile(path, c.data, 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, c.data, 0600))
 			bot := &mediaBotSender{fakeBotSender: &fakeBotSender{}}
 			p := &telegramPresentation{bot: bot, chatID: 123}
 			p.deliverMedia(nil, []core.MediaArtifact{{SourcePath: path, MediaType: c.mime, Name: "/private/narration.bin", Caption: "A caption"}})
@@ -174,9 +171,7 @@ func TestTelegramNativeMediaFallbackReopens(t *testing.T) {
 	for mime, data := range map[string][]byte{"audio/mpeg": mediafixture.MP3(), "audio/mp4": mediafixture.MP4("M4A "), "audio/ogg": mediafixture.Ogg(true), "video/mp4": mediafixture.MP4("isom")} {
 		t.Run(mime, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "audio")
-			if err := os.WriteFile(path, data, 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, data, 0600))
 			bot := &mediaBotSender{fakeBotSender: &fakeBotSender{}, failNative: true}
 			p := &telegramPresentation{bot: bot}
 			p.deliverMedia(nil, []core.MediaArtifact{{SourcePath: path, MediaType: mime, Caption: "plain <caption>"}})
@@ -193,12 +188,8 @@ func TestTelegramNativeMediaFallbackReopens(t *testing.T) {
 }
 func TestTelegramAudioOversizeAndMissing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "large.mp3")
-	if err := os.WriteFile(path, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Truncate(path, 51<<20); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, nil, 0600))
+	must.NoErr(t, os.Truncate(path, 51<<20))
 	bot := &mediaBotSender{fakeBotSender: &fakeBotSender{}}
 	p := &telegramPresentation{bot: bot}
 	p.deliverMedia(nil, []core.MediaArtifact{{SourcePath: path, MediaType: "audio/mpeg"}, {SourcePath: "missing", MediaType: "audio/wav"}})
@@ -214,9 +205,7 @@ func TestTelegramFallbackRechecksFile(t *testing.T) {
 	for _, replacement := range []string{"oversized", "directory", "missing"} {
 		t.Run(replacement, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "recording.mp3")
-			if err := os.WriteFile(path, mediafixture.MP3(), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, mediafixture.MP3(), 0600))
 			attempts := 0
 			bot := &mediaBotSender{
 				fakeBotSender: &fakeBotSender{}, failNative: true,
@@ -224,20 +213,12 @@ func TestTelegramFallbackRechecksFile(t *testing.T) {
 				onNativeFailure: func() {
 					switch replacement {
 					case "oversized":
-						if err := os.Truncate(path, telegramMaxMediaUploadBytes+1); err != nil {
-							t.Fatal(err)
-						}
+						must.NoErr(t, os.Truncate(path, telegramMaxMediaUploadBytes+1))
 					case "directory":
-						if err := os.Remove(path); err != nil {
-							t.Fatal(err)
-						}
-						if err := os.Mkdir(path, 0700); err != nil {
-							t.Fatal(err)
-						}
+						must.NoErr(t, os.Remove(path))
+						must.NoErr(t, os.Mkdir(path, 0700))
 					case "missing":
-						if err := os.Remove(path); err != nil {
-							t.Fatal(err)
-						}
+						must.NoErr(t, os.Remove(path))
 					}
 				},
 			}

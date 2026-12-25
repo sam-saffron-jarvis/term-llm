@@ -21,6 +21,7 @@ import (
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/proxyclient"
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tooldiscovery"
 )
 
@@ -55,13 +56,9 @@ func newAnthropicChat(t *testing.T, id string, replies ...anthropicReply) *anthr
 	server := httptest.NewServer(http.HandlerFunc(c.serve))
 	t.Cleanup(server.Close)
 	route := server.URL + "/" + id
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: route, Token: "key"}}); err != nil {
-		t.Fatal(err)
-	}
-	provider, err := anthropic.NewAnthropicProviderWithBaseURL("key", "claude-opus-5-6", anthropic.AnthropicCredAPIKey, route)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: route, Token: "key"}}))
+	provider, err := anthropic.NewAnthropicProviderWithOptions("key", "claude-opus-5-6", anthropic.AnthropicCredAPIKey, anthropic.AnthropicProviderOptions{BaseURL: route})
+	must.NoErr(t, err)
 	c.provider = provider
 	c.restart()
 	return c
@@ -72,13 +69,9 @@ func newAnthropicChat(t *testing.T, id string, replies ...anthropicReply) *anthr
 func (c *anthropicChat) restart() {
 	c.t.Helper()
 	stored, err := json.Marshal(c.history)
-	if err != nil {
-		c.t.Fatal(err)
-	}
+	must.NoErr(c.t, err)
 	c.history = nil
-	if err := json.Unmarshal(stored, &c.history); err != nil {
-		c.t.Fatal(err)
-	}
+	must.NoErr(c.t, json.Unmarshal(stored, &c.history))
 	c.Engine = engine.NewEngine(c.provider, nil)
 	c.t.Cleanup(c.CloseCodeMode)
 	c.SetSessionRecords(&c.records)
@@ -109,9 +102,7 @@ func (c *anthropicChat) serve(w http.ResponseWriter, r *http.Request) {
 func (c *anthropicChat) register(tools ...core.Tool) {
 	c.t.Helper()
 	for _, registered := range tools {
-		if err := c.RegisterTool(registered); err != nil {
-			c.t.Fatal(err)
-		}
+		must.NoErr(c.t, c.RegisterTool(registered))
 	}
 }
 
@@ -119,9 +110,7 @@ func (c *anthropicChat) say(prompt string) {
 	c.t.Helper()
 	c.history = append(c.history, core.UserText(prompt))
 	stream, err := c.Stream(c.t.Context(), core.Request{SessionID: c.id, Messages: slices.Clone(c.history), Tools: c.Tools().AllSpecs(), EnableToolDiscovery: true, MaxTurns: 10})
-	if err != nil {
-		c.t.Fatal(err)
-	}
+	must.NoErr(c.t, err)
 	defer stream.Close()
 	for {
 		event, err := stream.Recv()
@@ -256,9 +245,7 @@ func TestAnthropicRequestsKeepCachedPrefixWithDeferredTools(t *testing.T) {
 		manager := mcp.NewManagerWithConfig(&mcp.Config{Servers: servers})
 		t.Cleanup(manager.StopAll)
 		c.register(connectTool{manager})
-		if _, err := tooldiscovery.NewPlanner(config.ToolDiscoveryConfig{}, manager, c.Engine); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(tooldiscovery.NewPlanner(config.ToolDiscoveryConfig{}, manager, c.Engine)))
 		if failures := manager.Ensure(t.Context(), names); len(failures) > 0 {
 			t.Fatal(failures)
 		}
@@ -273,11 +260,9 @@ func TestAnthropicRequestsKeepCachedPrefixWithDeferredTools(t *testing.T) {
 	connect("tracker") // a server that only a skill connected doesn't return
 	c.say("fourth")
 	// Compaction sends the conversation once more, when it is largest.
-	if _, err := c.CompactConversation(t.Context(), core.Request{SessionID: c.id, Messages: slices.Clone(c.history)}, engine.DefaultCompactionConfig(), func() (*engine.CompactionResult, error) {
+	must.NoErr(t, must.ErrOf(c.CompactConversation(t.Context(), core.Request{SessionID: c.id, Messages: slices.Clone(c.history)}, engine.DefaultCompactionConfig(), func() (*engine.CompactionResult, error) {
 		return nil, fmt.Errorf("compaction didn't continue the conversation")
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})))
 	c.checkPrefixes()
 
 	if got := c.messagesWith(0, "- tracker: 30 tools"); len(got) != 1 || !strings.Contains(got[0], "first") {

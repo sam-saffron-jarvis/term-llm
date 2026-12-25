@@ -6,6 +6,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestClientToolMailboxCancellationTombstone(t *testing.T) {
@@ -47,9 +49,7 @@ func TestClientFunctionToolFullOffer(t *testing.T) {
 			raw = `{"function":` + raw + `}`
 		}
 		var object map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(raw), &object); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(raw), &object))
 		spec, ok := ParseClientFunctionTool(object)
 		if !ok || spec.Name != "phone" || spec.Description != "device" || !spec.Strict || len(spec.AllowedCallers) != 1 || spec.Schema["type"] != "object" || spec.OutputSchema["type"] != "string" {
 			t.Fatalf("full offer lost: %+v", spec)
@@ -69,9 +69,7 @@ func TestClientLeaseRegistryBoundedRevocation(t *testing.T) {
 		t.Fatal("registry grew past bound")
 	}
 	registry.Revoke("other observer", 2)
-	if first.Check() != nil {
-		t.Fatal("unrelated owner revoked lease")
-	}
+	must.NoErr(t, first.Check(), "unrelated owner revoked lease")
 	registry.Revoke("owner gone", 1)
 	if first.Check() == nil {
 		t.Fatal("owner lease survived")
@@ -140,9 +138,7 @@ func TestClientMailboxExpiredPendingAndReceipt(t *testing.T) {
 				if got := box.Answer("original", "result"); got != ClientToolAnswerAccepted {
 					t.Fatalf("accept=%v", got)
 				}
-				if err := <-done; err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, <-done)
 				if got := box.Answer("original", "result"); got != ClientToolAnswerDuplicate {
 					t.Fatalf("active duplicate=%v", got)
 				}

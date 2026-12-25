@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/mitmca"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const claudeNativeModelFixturePlaceholder = "sk-ant-oat01-tlv2-test"
@@ -92,9 +93,7 @@ func TestClaudeNativeModelClientHTTPSProxy(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			innerCert, err := tc.innerSigner.Leaf(claudeNativeAPIHost)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var connectCalls, modelCalls atomic.Int32
 			proxy := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				connectCalls.Add(1)
@@ -102,20 +101,14 @@ func TestClaudeNativeModelClientHTTPSProxy(t *testing.T) {
 			}))
 			defer proxy.Close()
 			host, _, err := net.SplitHostPort(proxy.Listener.Addr().String())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			outerCert, err := outerCA.Leaf(host)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			proxy.TLS = &tls.Config{Certificates: []tls.Certificate{outerCert}}
 			proxy.Config.ErrorLog = log.New(io.Discard, "", 0)
 			proxy.StartTLS()
 			proxyURL, err := url.Parse(proxy.URL)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			client := newClaudeNativeModelClient(proxyURL, "claude-fixture", claudeNativeTestToken, innerRoots, tc.outerRoots, claudeNativeModelFixturePlaceholder)
 			defer client.CloseIdleConnections()
 			if _, ok := client.Transport.(interface{ Clone() *http.Transport }); ok {
@@ -145,9 +138,7 @@ func TestClaudeNativeModelClientHTTPSProxy(t *testing.T) {
 func newClaudeNativeModelFixtureCA(t *testing.T, name string) (*mitmca.Authority, *x509.CertPool) {
 	t.Helper()
 	ca, err := mitmca.New(name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM(ca.CertPEM()) {
 		t.Fatal("could not load fixture CA")
@@ -158,9 +149,7 @@ func newClaudeNativeModelFixtureCA(t *testing.T, name string) (*mitmca.Authority
 func newClaudeNativeModelFixtureRequest(t *testing.T) *http.Request {
 	t.Helper()
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://api.anthropic.com/v1/models?after_id=model%2Bfixture", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req.Header.Set("Anthropic-Version", "2023-06-01")
 	req.Header.Set("User-Agent", "claude-fixture")
 	for _, key := range []string{"Authorization", "Proxy-Authorization", "Cookie", "X-Api-Key", "X-Term-Llm-Proxy-App"} {

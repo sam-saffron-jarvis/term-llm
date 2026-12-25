@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type geminiImageRoundTripper func(*http.Request) (*http.Response, error)
@@ -63,14 +65,10 @@ func TestGeminiImageConfigSerialization(t *testing.T) {
 			}
 
 			data, err := json.Marshal(genCfg)
-			if err != nil {
-				t.Fatalf("marshal failed: %v", err)
-			}
+			must.NoErr(t, err, "marshal failed")
 
 			var m map[string]interface{}
-			if err := json.Unmarshal(data, &m); err != nil {
-				t.Fatalf("unmarshal failed: %v", err)
-			}
+			must.NoErr(t, json.Unmarshal(data, &m), "unmarshal failed")
 
 			_, hasConfig := m["imageConfig"]
 			if hasConfig != tt.wantConfig {
@@ -125,9 +123,7 @@ func TestGeminiProviderEditStreamsInlineImages(t *testing.T) {
 		},
 		Size: "2K",
 	})
-	if err != nil {
-		t.Fatalf("Edit returned error: %v", err)
-	}
+	must.NoErr(t, err, "Edit returned error")
 
 	if !streamedBody {
 		t.Fatal("expected edit request with inline images to stream request body")
@@ -150,9 +146,7 @@ func TestGeminiProviderEditStreamsInlineImages(t *testing.T) {
 		t.Fatalf("request body missing second image data: %s", body)
 	}
 	promptJSON, err := json.Marshal(prompt)
-	if err != nil {
-		t.Fatalf("Marshal(prompt): %v", err)
-	}
+	must.NoErr(t, err, "Marshal(prompt)")
 	if !strings.Contains(body, `"text":`+string(promptJSON)) {
 		t.Fatalf("request body missing escaped prompt: %s", body)
 	}
@@ -227,9 +221,7 @@ func TestTruncateBase64InJSON(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			raw, err := json.Marshal(tt.input)
-			if err != nil {
-				t.Fatalf("marshal failed: %v", err)
-			}
+			must.NoErr(t, err, "marshal failed")
 
 			result := truncateBase64InJSON(raw)
 

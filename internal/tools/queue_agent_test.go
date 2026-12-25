@@ -15,6 +15,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/modelpolicy"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestQueueAgentCreatesAndTriggersJobsBackedLLMJob(t *testing.T) {
@@ -26,9 +27,7 @@ func TestQueueAgentCreatesAndTriggersJobsBackedLLMJob(t *testing.T) {
 		case r.Method == http.MethodPost && r.URL.Path == "/v2/jobs":
 			sawCreate = true
 			var payload jobsV2AgentJobPayload
-			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-				t.Fatalf("decode create payload: %v", err)
-			}
+			must.NoErr(t, json.NewDecoder(r.Body).Decode(&payload), "decode create payload")
 			if string(payload.Labels) != QueueAgentEphemeralJobLabelsJSON {
 				t.Fatalf("labels = %s, want %s", string(payload.Labels), QueueAgentEphemeralJobLabelsJSON)
 			}
@@ -66,9 +65,7 @@ func TestQueueAgentCreatesAndTriggersJobsBackedLLMJob(t *testing.T) {
 	client := &jobsBackedAgentClient{baseURL: server.URL, httpClient: server.Client()}
 	tool := NewQueueAgentToolWithClient(client, nil)
 	out, err := tool.Execute(context.Background(), json.RawMessage(`{"agent_name":"developer","prompt":"do it","timeout":60,"model":"fast","cwd":"/tmp/work"}`))
-	if err != nil {
-		t.Fatalf("queue Execute() error = %v", err)
-	}
+	must.NoErr(t, err, "queue Execute() error")
 	var result QueueAgentResult
 	if err := json.Unmarshal([]byte(out.Content), &result); err != nil {
 		t.Fatalf("queue output is not JSON: %v; %s", err, out.Content)
@@ -182,9 +179,7 @@ func TestQueueAgentRecoversRunAfterLostTriggerResponse(t *testing.T) {
 			client := &jobsBackedAgentClient{baseURL: server.URL, httpClient: server.Client()}
 			tool := NewQueueAgentToolWithClient(client, nil)
 			out, err := tool.Execute(ctx, json.RawMessage(`{"agent_name":"developer","prompt":"do it","cwd":"/tmp/work"}`))
-			if err != nil {
-				t.Fatalf("queue Execute() error = %v", err)
-			}
+			must.NoErr(t, err, "queue Execute() error")
 			var result QueueAgentResult
 			if err := json.Unmarshal([]byte(out.Content), &result); err != nil {
 				t.Fatalf("queue output is not JSON: %v; %s", err, out.Content)
@@ -229,9 +224,7 @@ func TestQueueAgentPreservesJobIDWhenTriggerCannotBeReconciled(t *testing.T) {
 	tool := NewQueueAgentToolWithClient(client, nil)
 	tool.triggerReconcileTimeout = 20 * time.Millisecond
 	out, err := tool.Execute(context.Background(), json.RawMessage(`{"agent_name":"developer","prompt":"do it","cwd":"/tmp/work"}`))
-	if err != nil {
-		t.Fatalf("queue Execute() error = %v", err)
-	}
+	must.NoErr(t, err, "queue Execute() error")
 	var result struct {
 		JobID     string `json:"job_id"`
 		AgentName string `json:"agent_name"`
@@ -259,9 +252,7 @@ func TestQueueAgentNotifyWhenDonePersistsTrustedOrigin(t *testing.T) {
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/v2/jobs":
 			var payload jobsV2AgentJobPayload
-			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-				t.Fatalf("decode create payload: %v", err)
-			}
+			must.NoErr(t, json.NewDecoder(r.Body).Decode(&payload), "decode create payload")
 			if payload.RunnerConfig["notify_when_done"] != true {
 				t.Fatalf("notify_when_done = %#v, want true", payload.RunnerConfig["notify_when_done"])
 			}
@@ -287,9 +278,7 @@ func TestQueueAgentNotifyWhenDonePersistsTrustedOrigin(t *testing.T) {
 	tool := NewQueueAgentToolWithClient(client, nil)
 	ctx := ContextWithQueueAgentOrigin(context.Background(), QueueAgentOriginContext{Origin: QueueAgentOriginWeb, SessionID: "sess-web-1"})
 	out, err := tool.Execute(ctx, json.RawMessage(`{"agent_name":"developer","prompt":"do it","cwd":"/tmp/work","notify_when_done":true}`))
-	if err != nil {
-		t.Fatalf("queue Execute() error = %v", err)
-	}
+	must.NoErr(t, err, "queue Execute() error")
 	var result QueueAgentResult
 	if err := json.Unmarshal([]byte(out.Content), &result); err != nil {
 		t.Fatalf("queue output is not JSON: %v; %s", err, out.Content)
@@ -361,9 +350,7 @@ func TestWaitForJobsPollsUntilTerminal(t *testing.T) {
 	tool := NewWaitForJobsToolWithClient(client)
 	tool.pollIntervalOverride = 10 * time.Millisecond
 	out, err := tool.Execute(context.Background(), json.RawMessage(`{"job_ids":["job_123"],"poll_interval_seconds":1}`))
-	if err != nil {
-		t.Fatalf("wait Execute() error = %v", err)
-	}
+	must.NoErr(t, err, "wait Execute() error")
 	var results []QueuedJobResult
 	if err := json.Unmarshal([]byte(out.Content), &results); err != nil {
 		t.Fatalf("wait output is not JSON: %v; %s", err, out.Content)
@@ -435,9 +422,7 @@ func TestWaitForJobsPollsSpecificRunUntilTerminal(t *testing.T) {
 	tool := NewWaitForJobsToolWithClient(client)
 	tool.pollIntervalOverride = 10 * time.Millisecond
 	out, err := tool.Execute(context.Background(), json.RawMessage(`{"run_ids":["run_123"],"poll_interval_seconds":1}`))
-	if err != nil {
-		t.Fatalf("wait Execute() error = %v", err)
-	}
+	must.NoErr(t, err, "wait Execute() error")
 	var results []QueuedJobResult
 	if err := json.Unmarshal([]byte(out.Content), &results); err != nil {
 		t.Fatalf("wait output is not JSON: %v; %s", err, out.Content)
@@ -472,7 +457,7 @@ func TestWaitForRunReportsTerminalDetailFetchFailure(t *testing.T) {
 	defer server.Close()
 
 	client := &jobsBackedAgentClient{baseURL: server.URL, httpClient: server.Client()}
-	_, err := client.waitForRun(context.Background(), "run_123", time.Millisecond)
+	_, err := client.waitForRunWithProgress(context.Background(), "run_123", time.Millisecond, "", nil)
 	if err == nil || !strings.Contains(err.Error(), `run "run_123" reached terminal status "succeeded"`) || !strings.Contains(err.Error(), "HTTP 503") {
 		t.Fatalf("terminal detail fetch error = %v", err)
 	}
@@ -510,9 +495,7 @@ func TestWaitForJobsMarksPollingAndCancellationFailuresAsToolErrors(t *testing.T
 			tool := NewWaitForJobsToolWithClient(&jobsBackedAgentClient{baseURL: server.URL, httpClient: server.Client()})
 			tool.pollIntervalOverride = time.Millisecond
 			out, err := tool.Execute(test.ctx(), json.RawMessage(`{"run_ids":["run_123"]}`))
-			if err != nil {
-				t.Fatalf("Execute() error = %v", err)
-			}
+			must.NoErr(t, err, "Execute() error")
 			if !out.IsError {
 				t.Fatalf("poll failure returned successful tool output: %#v", out)
 			}
@@ -566,9 +549,7 @@ func TestWaitForJobsEmitsSanitizedCursorProgress(t *testing.T) {
 		}
 		events = append(events, event)
 	})
-	if _, err := tool.Execute(ctx, json.RawMessage(`{"run_ids":["run_progress"]}`)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(ctx, json.RawMessage(`{"run_ids":["run_progress"]}`))))
 	var starts, ends int
 	for _, event := range events {
 		switch event.Type {
@@ -615,9 +596,7 @@ func TestWaitForJobsPinsJobRunAfterResolution(t *testing.T) {
 	client := &jobsBackedAgentClient{baseURL: server.URL, httpClient: server.Client()}
 	tool := NewWaitForJobsToolWithClient(client)
 	tool.pollIntervalOverride = time.Millisecond
-	if _, err := tool.Execute(context.Background(), json.RawMessage(`{"job_ids":["job_1"]}`)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(context.Background(), json.RawMessage(`{"job_ids":["job_1"]}`))))
 	if listCalls.Load() != 1 || exactCalls.Load() != 1 {
 		t.Fatalf("list calls=%d exact calls=%d, want pinned exact polling", listCalls.Load(), exactCalls.Load())
 	}
@@ -648,9 +627,7 @@ func TestWaitForJobsMultipleRunsCollectsCompletedSibling(t *testing.T) {
 	defer cancel()
 
 	out, err := tool.Execute(ctx, json.RawMessage(`{"run_ids":["run_stalled","run_done"]}`))
-	if err != nil {
-		t.Fatalf("wait Execute() error = %v", err)
-	}
+	must.NoErr(t, err, "wait Execute() error")
 	var results []QueuedJobResult
 	if err := json.Unmarshal([]byte(out.Content), &results); err != nil {
 		t.Fatalf("wait output is not JSON: %v; %s", err, out.Content)
@@ -676,9 +653,7 @@ func TestQueueAgentSurfacesJobsErrorBody(t *testing.T) {
 	client := &jobsBackedAgentClient{baseURL: server.URL, httpClient: server.Client()}
 	tool := NewQueueAgentToolWithClient(client, nil)
 	out, err := tool.Execute(context.Background(), json.RawMessage(`{"agent_name":"developer","prompt":"do it","cwd":"/tmp/work"}`))
-	if err != nil {
-		t.Fatalf("queue Execute() error = %v", err)
-	}
+	must.NoErr(t, err, "queue Execute() error")
 	if !out.IsError || !strings.Contains(out.Content, "llm runner_config.cwd is required") {
 		t.Fatalf("output did not include jobs error body: %s", out.Content)
 	}
@@ -695,9 +670,7 @@ func TestWaitForJobsContextCancellationReturnsPartialError(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
 	out, err := tool.Execute(ctx, json.RawMessage(`{"job_ids":["job_123"],"poll_interval_seconds":1}`))
-	if err != nil {
-		t.Fatalf("wait Execute() error = %v", err)
-	}
+	must.NoErr(t, err, "wait Execute() error")
 	var results []QueuedJobResult
 	if err := json.Unmarshal([]byte(out.Content), &results); err != nil {
 		t.Fatalf("wait output is not JSON: %v; %s", err, out.Content)
@@ -710,9 +683,7 @@ func TestWaitForJobsContextCancellationReturnsPartialError(t *testing.T) {
 func writeJSON(t *testing.T, w http.ResponseWriter, value any) {
 	t.Helper()
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(value); err != nil {
-		t.Fatalf("encode response: %v", err)
-	}
+	must.NoErr(t, json.NewEncoder(w).Encode(value), "encode response")
 }
 
 func TestWaitForJobsDrainsTerminalProgressBeyondPollBudget(t *testing.T) {
@@ -781,7 +752,7 @@ func TestWaitForJobsBoundsTerminalProgressReplayAndMarksCountsTruncated(t *testi
 	client := &jobsBackedAgentClient{baseURL: server.URL, httpClient: server.Client()}
 	starts, done := 0, 0
 	truncated := false
-	_, err := client.waitForRunWithProgress(context.Background(), "run_bounded", time.Hour, "wait", func(_ string, event SubagentEvent) {
+	must.NoErr(t, must.ErrOf(client.waitForRunWithProgress(context.Background(), "run_bounded", time.Hour, "wait", func(_ string, event SubagentEvent) {
 		switch event.Type {
 		case SubagentEventToolStart:
 			starts++
@@ -789,10 +760,7 @@ func TestWaitForJobsBoundsTerminalProgressReplayAndMarksCountsTruncated(t *testi
 			done++
 			truncated = event.ProgressTruncated
 		}
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	})))
 	if starts != expected || done != 1 || !truncated {
 		t.Fatalf("starts=%d done=%d truncated=%v, want %d exact prefix events and explicit truncation", starts, done, truncated, expected)
 	}
@@ -822,15 +790,12 @@ func TestWaitForJobsBoundsProgressResponseBytes(t *testing.T) {
 	defer server.Close()
 	client := &jobsBackedAgentClient{baseURL: server.URL, httpClient: server.Client()}
 	done, truncated := 0, false
-	_, err := client.waitForRunWithProgress(context.Background(), "run_oversized", time.Hour, "wait", func(_ string, event SubagentEvent) {
+	must.NoErr(t, must.ErrOf(client.waitForRunWithProgress(context.Background(), "run_oversized", time.Hour, "wait", func(_ string, event SubagentEvent) {
 		if event.Type == SubagentEventDone {
 			done++
 			truncated = event.ProgressTruncated
 		}
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	})))
 	if eventRequests.Load() != 1 || done != 1 || !truncated {
 		t.Fatalf("requests=%d done=%d truncated=%v", eventRequests.Load(), done, truncated)
 	}
@@ -883,9 +848,7 @@ func TestQueueAgentDeniesBeforeCreatingJobAndCarriesParentPolicy(t *testing.T) {
 		calls++
 		if r.URL.Path == "/v2/jobs" {
 			var payload jobsV2AgentJobPayload
-			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.NewDecoder(r.Body).Decode(&payload))
 			inherited, ok := payload.RunnerConfig["model_policy"].(map[string]any)
 			if !ok || len(inherited["rules"].([]any)) != 1 {
 				t.Fatalf("inherited=%#v", payload.RunnerConfig["model_policy"])

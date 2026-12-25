@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func withResponsesWebSocketBaseBackoff(t *testing.T, backoff time.Duration) {
@@ -61,15 +63,11 @@ func TestResponsesClientForceHTTPBypassesConfiguredWebSocket(t *testing.T) {
 		Stream:    true,
 		ForceHTTP: true,
 	}, false)
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 	for {
 		event, recvErr := stream.Recv()
-		if recvErr != nil {
-			t.Fatalf("Recv() error = %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "Recv() error")
 		if event.Type == EventDone {
 			break
 		}
@@ -112,13 +110,9 @@ func TestResponsesWebSocketRequestOmitsTransportFields(t *testing.T) {
 		},
 	})
 	body, err := json.Marshal(wsReq)
-	if err != nil {
-		t.Fatalf("Marshal: %v", err)
-	}
+	must.NoErr(t, err, "Marshal")
 	var decoded map[string]any
-	if err := json.Unmarshal(body, &decoded); err != nil {
-		t.Fatalf("Unmarshal: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(body, &decoded), "Unmarshal")
 	if decoded["type"] != "response.create" {
 		t.Fatalf("type = %#v", decoded["type"])
 	}
@@ -197,9 +191,7 @@ func TestResponsesJSONEventType(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("responsesJSONEventType: %v", err)
-			}
+			must.NoErr(t, err, "responsesJSONEventType")
 			if got != tt.want {
 				t.Fatalf("type = %q, want %q", got, tt.want)
 			}
@@ -325,15 +317,11 @@ func TestResponsesWebSocketFinalCompletionRetainsIdleSessionConnection(t *testin
 			{Type: "message", Role: "user", Content: "two"},
 		}
 	}, false, 0)
-	if err != nil {
-		t.Fatalf("streamWebSocketPrepared: %v", err)
-	}
+	must.NoErr(t, err, "streamWebSocketPrepared")
 
 	for {
 		event, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 		if event.Type == EventDone {
 			break
 		}
@@ -341,9 +329,7 @@ func TestResponsesWebSocketFinalCompletionRetainsIdleSessionConnection(t *testin
 			t.Fatalf("stream error: %v", event.Err)
 		}
 	}
-	if err := stream.Close(); err != nil {
-		t.Fatalf("Close: %v", err)
-	}
+	must.NoErr(t, stream.Close(), "Close")
 
 	if fullInputCalls.Load() != 1 {
 		t.Fatalf("buildFullInput calls = %d, want 1 for fresh connection", fullInputCalls.Load())
@@ -494,18 +480,14 @@ func TestResponsesClientStreamWebSocket(t *testing.T) {
 		Stream:      true,
 		ServiceTier: ServiceTierFast,
 	}, false)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 
 	var text string
 	var usage *Usage
 	for {
 		event, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 		switch event.Type {
 		case EventTextDelta:
 			text += event.Text
@@ -593,17 +575,13 @@ func TestResponsesClientWebSocketFirstEventTimeoutIgnoresServerPingsAndFallsBack
 		Input:  []ResponsesInputItem{{Type: "message", Role: "user", Content: "hi"}},
 		Stream: true,
 	}, false)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 
 	var text string
 	for {
 		event, recvErr := stream.Recv()
-		if recvErr != nil {
-			t.Fatalf("Recv: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "Recv")
 		switch event.Type {
 		case EventTextDelta:
 			text += event.Text
@@ -704,9 +682,7 @@ func TestResponsesClientWebSocketServerPingsDoNotMaskApplicationIdleTimeout(t *t
 		Stream:         true,
 		ForceWebSocket: true,
 	}, false)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 
 	for {
@@ -795,9 +771,7 @@ func TestResponsesClientWebSocketRotatesIdleConnectionAtMaximumAge(t *testing.T)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	first, err := client.Stream(ctx, ResponsesRequest{Model: "gpt-test", SessionID: "session-x", Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "first"}}, Stream: true}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStreamToDone(t, first)
 	_ = first.Close()
 
@@ -812,9 +786,7 @@ func TestResponsesClientWebSocketRotatesIdleConnectionAtMaximumAge(t *testing.T)
 	client.wsMu.Unlock()
 
 	second, err := client.Stream(ctx, ResponsesRequest{Model: "gpt-test", SessionID: "session-x", Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "second"}}, Stream: true}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStreamToDone(t, second)
 	_ = second.Close()
 	if got := handshakes.Load(); got != 2 {
@@ -844,9 +816,7 @@ func TestResponsesClientWebSocketDifferentSessionUsesFreshConnection(t *testing.
 		stream, err := client.Stream(context.Background(), ResponsesRequest{
 			Model: "gpt-test", SessionID: fmt.Sprintf("session-%d", i), Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: text}}, Stream: true,
 		}, false)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		drainStreamToDone(t, stream)
 		_ = stream.Close()
 	}
@@ -941,13 +911,9 @@ func TestResponsesClientWebSocketApplicationFrameWhileIdleReconnects(t *testing.
 				Input:  []ResponsesInputItem{{Type: "message", Role: "user", Content: "first"}},
 				Stream: true,
 			}, false)
-			if err != nil {
-				t.Fatalf("first Stream: %v", err)
-			}
+			must.NoErr(t, err, "first Stream")
 			drainStreamToDone(t, first)
-			if err := first.Close(); err != nil {
-				t.Fatalf("close first stream: %v", err)
-			}
+			must.NoErr(t, first.Close(), "close first stream")
 
 			close(sendIdleFrame)
 			select {
@@ -968,13 +934,9 @@ func TestResponsesClientWebSocketApplicationFrameWhileIdleReconnects(t *testing.
 				},
 				Stream: true,
 			}, false)
-			if err != nil {
-				t.Fatalf("second Stream: %v", err)
-			}
+			must.NoErr(t, err, "second Stream")
 			drainStreamToDone(t, second)
-			if err := second.Close(); err != nil {
-				t.Fatalf("close second stream: %v", err)
-			}
+			must.NoErr(t, second.Close(), "close second stream")
 
 			var wireReq map[string]any
 			select {
@@ -1043,13 +1005,9 @@ func TestResponsesClientWebSocketTrailingFrameAfterCompletionReconnects(t *testi
 	}
 
 	first, err := client.Stream(ctx, request, false)
-	if err != nil {
-		t.Fatalf("first Stream: %v", err)
-	}
+	must.NoErr(t, err, "first Stream")
 	drainStreamToDone(t, first)
-	if err := first.Close(); err != nil {
-		t.Fatalf("close first stream: %v", err)
-	}
+	must.NoErr(t, first.Close(), "close first stream")
 	select {
 	case closeErr := <-firstConnectionClosed:
 		if closeErr == nil {
@@ -1060,13 +1018,9 @@ func TestResponsesClientWebSocketTrailingFrameAfterCompletionReconnects(t *testi
 	}
 
 	second, err := client.Stream(ctx, request, false)
-	if err != nil {
-		t.Fatalf("second Stream: %v", err)
-	}
+	must.NoErr(t, err, "second Stream")
 	drainStreamToDone(t, second)
-	if err := second.Close(); err != nil {
-		t.Fatalf("close second stream: %v", err)
-	}
+	must.NoErr(t, second.Close(), "close second stream")
 	if got := handshakeCount.Load(); got != 2 {
 		t.Fatalf("WebSocket handshakes = %d, want reconnect after trailing frame", got)
 	}
@@ -1136,13 +1090,9 @@ func TestResponsesClientWebSocketWriteFailureReconnectSendsFullState(t *testing.
 		Input:  []ResponsesInputItem{{Type: "message", Role: "user", Content: "first"}},
 		Stream: true,
 	}, false)
-	if err != nil {
-		t.Fatalf("first Stream: %v", err)
-	}
+	must.NoErr(t, err, "first Stream")
 	drainStreamToDone(t, first)
-	if err := first.Close(); err != nil {
-		t.Fatalf("close first stream: %v", err)
-	}
+	must.NoErr(t, first.Close(), "close first stream")
 
 	client.wsMu.Lock()
 	conn := client.wsConn
@@ -1153,9 +1103,7 @@ func TestResponsesClientWebSocketWriteFailureReconnectSendsFullState(t *testing.
 	if conn == nil {
 		t.Fatal("WebSocket connection was not retained after first stream")
 	}
-	if err != nil {
-		t.Fatalf("poison WebSocket write path: %v", err)
-	}
+	must.NoErr(t, err, "poison WebSocket write path")
 
 	second, err := client.Stream(ctx, ResponsesRequest{
 		Model: "gpt-test",
@@ -1166,15 +1114,11 @@ func TestResponsesClientWebSocketWriteFailureReconnectSendsFullState(t *testing.
 		},
 		Stream: true,
 	}, false)
-	if err != nil {
-		t.Fatalf("second Stream: %v", err)
-	}
+	must.NoErr(t, err, "second Stream")
 	retries := 0
 	for {
 		event, recvErr := second.Recv()
-		if recvErr != nil {
-			t.Fatalf("second Recv: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "second Recv")
 		switch event.Type {
 		case EventRetry:
 			retries++
@@ -1186,9 +1130,7 @@ func TestResponsesClientWebSocketWriteFailureReconnectSendsFullState(t *testing.
 	}
 
 secondDone:
-	if err := second.Close(); err != nil {
-		t.Fatalf("close second stream: %v", err)
-	}
+	must.NoErr(t, second.Close(), "close second stream")
 	if retries != 1 {
 		t.Fatalf("retry events = %d, want 1 for reused write failure", retries)
 	}
@@ -1246,15 +1188,11 @@ func TestResponsesClientWebSocketAuthRetryUsesFreshHeaderAndTimeout(t *testing.T
 		},
 	}
 	stream, err := client.Stream(context.Background(), ResponsesRequest{Model: "gpt-test", Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "hi"}}, Stream: true}, false)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 	for {
 		event, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 		if event.Type == EventDone {
 			break
 		}
@@ -1287,15 +1225,11 @@ func TestResponsesClientWebSocketFunctionCall(t *testing.T) {
 
 	client := &ResponsesClient{BaseURL: server.URL, UseWebSocket: true}
 	stream, err := client.Stream(context.Background(), ResponsesRequest{Model: "gpt-test", Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "hi"}}, Stream: true}, false)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 	for {
 		event, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 		switch event.Type {
 		case EventToolCall:
 			if event.Tool == nil || event.Tool.ID != "call_1" || event.Tool.Name != "lookup" || string(event.Tool.Arguments) != `{"q":"x"}` {
@@ -1330,16 +1264,12 @@ func TestResponsesClientWebSocketConnectFailureFallsBackToHTTP(t *testing.T) {
 
 	client := &ResponsesClient{BaseURL: server.URL, UseWebSocket: true}
 	stream, err := client.Stream(context.Background(), ResponsesRequest{Model: "gpt-test", Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "hi"}}, Stream: true}, false)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 	var text string
 	for {
 		event, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 		switch event.Type {
 		case EventTextDelta:
 			text += event.Text
@@ -1366,15 +1296,11 @@ func assertSecondStreamUsesHTTPFallbackOnly(t *testing.T, client *ResponsesClien
 	wsBefore := wsAttempts.Load()
 	httpBefore := httpAttempts.Load()
 	stream, err := client.Stream(context.Background(), ResponsesRequest{Model: "gpt-test", Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "again"}}, Stream: true}, false)
-	if err != nil {
-		t.Fatalf("second Stream: %v", err)
-	}
+	must.NoErr(t, err, "second Stream")
 	defer stream.Close()
 	for {
 		event, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("second Recv: %v", err)
-		}
+		must.NoErr(t, err, "second Recv")
 		switch event.Type {
 		case EventDone:
 			if got := wsAttempts.Load(); got != wsBefore {
@@ -1418,18 +1344,14 @@ func TestResponsesClientWebSocketReadFailureBeforeEventsRetriesWebSocketThenFall
 
 	client := &ResponsesClient{BaseURL: server.URL, UseWebSocket: true}
 	stream, err := client.Stream(context.Background(), ResponsesRequest{Model: "gpt-test", Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "hi"}}, Stream: true}, false)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 
 	var text string
 	var retries int
 	for {
 		event, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 		switch event.Type {
 		case EventRetry:
 			retries++
@@ -1482,18 +1404,14 @@ func TestResponsesClientWebSocketReadFailureBeforeEventsRetryCanRecover(t *testi
 
 	client := &ResponsesClient{BaseURL: server.URL, UseWebSocket: true}
 	stream, err := client.Stream(context.Background(), ResponsesRequest{Model: "gpt-test", Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "hi"}}, Stream: true}, false)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 
 	var text string
 	var retries int
 	for {
 		event, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 		switch event.Type {
 		case EventRetry:
 			retries++
@@ -1542,23 +1460,17 @@ func TestResponsesClientWebSocketReadFailureAfterEventsReturnsIncomplete(t *test
 
 	client := &ResponsesClient{BaseURL: server.URL, UseWebSocket: true}
 	stream, err := client.Stream(context.Background(), ResponsesRequest{Model: "gpt-test", Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "hi"}}, Stream: true}, false)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 
 	event, err := stream.Recv()
-	if err != nil {
-		t.Fatalf("first Recv: %v", err)
-	}
+	must.NoErr(t, err, "first Recv")
 	if event.Type != EventTextDelta || event.Text != "partial" {
 		t.Fatalf("first event = %#v, want partial text", event)
 	}
 
 	event, err = stream.Recv()
-	if err != nil {
-		t.Fatalf("second Recv returned transport error instead of EventError: %v", err)
-	}
+	must.NoErr(t, err, "second Recv returned transport error instead of EventError")
 	if event.Type != EventError || event.Err == nil {
 		t.Fatalf("second event = %#v, want error event", event)
 	}
@@ -1595,9 +1507,7 @@ func TestResponsesClientWebSocketMalformedCompletedReturnsIncomplete(t *testing.
 
 	client := &ResponsesClient{BaseURL: server.URL, UseWebSocket: true}
 	stream, err := client.Stream(context.Background(), ResponsesRequest{Model: "gpt-test", Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "hi"}}, Stream: true}, false)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 
 	event, err := stream.Recv()
@@ -1605,9 +1515,7 @@ func TestResponsesClientWebSocketMalformedCompletedReturnsIncomplete(t *testing.
 		t.Fatalf("first event = %#v, err=%v, want partial text", event, err)
 	}
 	event, err = stream.Recv()
-	if err != nil {
-		t.Fatalf("second Recv returned transport error instead of EventError: %v", err)
-	}
+	must.NoErr(t, err, "second Recv returned transport error instead of EventError")
 	if event.Type != EventError || event.Err == nil {
 		t.Fatalf("second event = %#v, want error event", event)
 	}
@@ -1643,15 +1551,11 @@ func TestResponsesClientWebSocketBackoffHonorsContextCancellation(t *testing.T) 
 	ctx, cancel := context.WithCancel(context.Background())
 	client := &ResponsesClient{BaseURL: server.URL, UseWebSocket: true}
 	stream, err := client.Stream(ctx, ResponsesRequest{Model: "gpt-test", Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "hi"}}, Stream: true}, false)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 
 	event, err := stream.Recv()
-	if err != nil {
-		t.Fatalf("first Recv: %v", err)
-	}
+	must.NoErr(t, err, "first Recv")
 	if event.Type != EventRetry {
 		t.Fatalf("first event = %#v, want retry", event)
 	}
@@ -1695,15 +1599,11 @@ func TestResponsesClientHTTPFallbackWithWebSocketOnlyServerStateSendsFullInput(t
 		Input:  []ResponsesInputItem{{Type: "message", Role: "user", Content: "full"}},
 		Stream: true,
 	}, false)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 	for {
 		event, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 		if event.Type == EventDone {
 			break
 		}
@@ -1759,18 +1659,14 @@ func TestResponsesClientWebSocketToolContinuationPreviousResponseRejectedRetries
 	lifetimeCtx := withResponsesWebSocketContinuationLifetime(runCtx)
 	firstCtx, cancelFirst := context.WithCancel(lifetimeCtx)
 	first, err := client.Stream(firstCtx, ResponsesRequest{Model: "gpt-test", SessionID: "session-x", Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "one"}}, Stream: true}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStreamToDone(t, first)
 	_ = first.Close()
 	cancelFirst()
 	secondCtx, cancelSecond := context.WithCancel(lifetimeCtx)
 	defer cancelSecond()
 	second, err := client.Stream(secondCtx, ResponsesRequest{Model: "gpt-test", SessionID: "session-x", Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "one"}, {Type: "function_call", CallID: "call_1", Name: "read_file", Arguments: "{}"}, {Type: "function_call_output", CallID: "call_1", Output: "contents"}}, Stream: true}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStreamToDone(t, second)
 	_ = second.Close()
 
@@ -1982,16 +1878,12 @@ func TestResponsesClientWebSocketUsesPreviousResponseIDWithoutLocalBaseline(t *t
 		},
 		Stream: true,
 	}, false)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 
 	for {
 		event, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 		if event.Type == EventDone {
 			break
 		}
@@ -2049,9 +1941,7 @@ func TestResponsesClientWebSocketReusesExactSocketOnlyForToolContinuation(t *tes
 	first, err := client.Stream(firstCtx, ResponsesRequest{
 		Model: "gpt-test", SessionID: "session-x", Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "inspect"}}, Stream: true,
 	}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStreamToDone(t, first)
 	_ = first.Close()
 	cancelFirst()
@@ -2065,9 +1955,7 @@ func TestResponsesClientWebSocketReusesExactSocketOnlyForToolContinuation(t *tes
 			{Type: "function_call_output", CallID: "call_1", Output: "contents"},
 		}, Stream: true,
 	}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStreamToDone(t, second)
 	_ = second.Close()
 
@@ -2135,15 +2023,11 @@ func TestResponsesClientWebSocketRejectsNonMatchingToolContinuationReuse(t *test
 
 			client := &ResponsesClient{BaseURL: server.URL, UseWebSocket: true, WebSocketServerState: true, DisableServerState: true}
 			first, err := client.Stream(context.Background(), ResponsesRequest{Model: "gpt-test", SessionID: "session-x", Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "first"}}, Stream: true}, false)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			drainStreamToDone(t, first)
 			_ = first.Close()
 			second, err := client.Stream(context.Background(), ResponsesRequest{Model: "gpt-test", SessionID: tt.secondSession, Input: tt.secondInput, Stream: true}, false)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			drainStreamToDone(t, second)
 			_ = second.Close()
 			if handshakes.Load() != 2 {
@@ -2245,14 +2129,10 @@ func TestResponsesClientWebSocketDisableServerStateSendsFullInput(t *testing.T) 
 		{{Type: "message", Role: "assistant", Content: "old"}, {Type: "message", Role: "user", Content: "two"}},
 	} {
 		stream, err := client.Stream(context.Background(), ResponsesRequest{Model: "gpt-test", Input: input, Stream: true}, false)
-		if err != nil {
-			t.Fatalf("Stream: %v", err)
-		}
+		must.NoErr(t, err, "Stream")
 		for {
 			event, err := stream.Recv()
-			if err != nil {
-				t.Fatalf("Recv: %v", err)
-			}
+			must.NoErr(t, err, "Recv")
 			if event.Type == EventDone {
 				break
 			}
@@ -2288,9 +2168,7 @@ func TestResponsesClientWebSocketContextCancel(t *testing.T) {
 	defer cancel()
 	client := &ResponsesClient{BaseURL: server.URL, UseWebSocket: true, WebSocketIdleTimeout: time.Second}
 	stream, err := client.Stream(ctx, ResponsesRequest{Model: "gpt-test", Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "hi"}}, Stream: true}, false)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	_, err = stream.Recv()
 	if err == nil {
 		t.Fatal("Recv error = nil, want cancellation")

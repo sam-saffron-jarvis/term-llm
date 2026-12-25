@@ -13,6 +13,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 // rejectUserMessageRows makes every later user-row insert into the session
@@ -20,13 +22,9 @@ import (
 func rejectUserMessageRows(t *testing.T, path string) {
 	t.Helper()
 	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
-	if _, err := db.Exec(`CREATE TRIGGER reject_user_rows BEFORE INSERT ON messages WHEN NEW.role = 'user' BEGIN SELECT RAISE(ABORT,'injected user row failure'); END`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(`CREATE TRIGGER reject_user_rows BEFORE INSERT ON messages WHEN NEW.role = 'user' BEGIN SELECT RAISE(ABORT,'injected user row failure'); END`)))
 }
 
 // A run whose user message was never stored must not reach the model: the
@@ -45,11 +43,7 @@ func TestRunStopsWhenUserMessageIsNotPersisted(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			path := filepath.Join(t.TempDir(), "sessions.db")
 			cfg := &config.Config{DefaultProvider: "mock", Providers: map[string]config.ProviderConfig{"mock": {Model: "mock-model"}}, Sessions: config.SessionsConfig{Enabled: true, Path: path}}
-			store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = store.Close() })
+			store := sessiontest.Open(t, path)
 			rejectUserMessageRows(t, path)
 
 			provider := mockprovider.NewMockProvider("mock").AddTextResponse("an answer for a lost turn")
@@ -72,9 +66,7 @@ func TestRunStopsWhenUserMessageIsNotPersisted(t *testing.T) {
 				t.Error("run reported success although its user message was not stored")
 			}
 			stored, err := store.Get(context.Background(), sessionID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if stored.UserTurns != 0 {
 				t.Errorf("user turns = %d, want 0 for an unstored user message", stored.UserTurns)
 			}
@@ -90,9 +82,7 @@ func TestRunStopsWhenUserMessageIsNotPersisted(t *testing.T) {
 // even though there are no new opening messages to count.
 func TestPersistInitialReportsFailedHistorySnapshotWithoutNewInput(t *testing.T) {
 	store := newServeRuntimeTestStore()
-	if err := store.Create(context.Background(), &session.Session{ID: "sess-resume"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), &session.Session{ID: "sess-resume"}))
 	store.replaceFailures[1] = errors.New("snapshot failed")
 	rt := &serveRuntime{store: store}
 	history := []core.Message{core.UserText("earlier"), core.AssistantText("answer")}
@@ -110,26 +100,16 @@ func TestPersistInitialReportsFailedHistorySnapshotWithoutNewInput(t *testing.T)
 // must not leave a prefix of its input in the transcript for a retry to repeat.
 func TestServeTurnOpeningCommitsAllOrNothing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.Open(t, path)
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("first answer").AddTextResponse("lost answer")
 	rt := &serveRuntime{provider: provider, providerKey: "mock", engine: engine.NewEngine(provider, nil), store: store, defaultModel: "mock-model"}
 	ctx := context.Background()
 	const sessionID = "sess-atomic-opening"
-	if _, err := rt.Run(ctx, true, false, []core.Message{core.UserText("hello")}, core.Request{SessionID: sessionID}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(rt.Run(ctx, true, false, []core.Message{core.UserText("hello")}, core.Request{SessionID: sessionID})))
 	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
-	if _, err := db.Exec(`CREATE TRIGGER reject_second_half BEFORE INSERT ON messages WHEN NEW.text_content = 'second half' BEGIN SELECT RAISE(ABORT,'injected row failure'); END`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(`CREATE TRIGGER reject_second_half BEFORE INSERT ON messages WHEN NEW.text_content = 'second half' BEGIN SELECT RAISE(ABORT,'injected row failure'); END`)))
 
 	_, err = rt.Run(ctx, true, false, []core.Message{core.UserText("first half"), core.UserText("second half")}, core.Request{SessionID: sessionID})
 	if !errors.Is(err, errServeSessionPersistence) {
@@ -139,9 +119,7 @@ func TestServeTurnOpeningCommitsAllOrNothing(t *testing.T) {
 		t.Fatalf("provider requests = %d, want only the first turn's", len(requests))
 	}
 	messages, err := store.GetMessages(ctx, sessionID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, message := range messages {
 		if message.TextContent == "first half" {
 			t.Fatal("refused turn left the first row of its opening in the transcript")

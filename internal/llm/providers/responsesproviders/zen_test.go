@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNormalizeZenModel(t *testing.T) {
@@ -71,9 +73,7 @@ func TestZenListModelsPreservesEnrichedCacheWhenPricingFails(t *testing.T) {
 
 	provider := &ZenProvider{OpenAICompatProvider: NewOpenAICompatProvider(modelsServer.URL, "", "", zenDisplayName)}
 	models, err := provider.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels() error = %v", err)
-	}
+	must.NoErr(t, err, "ListModels() error")
 	if len(models) != 1 || models[0].ID != "basic-model" {
 		t.Fatalf("fallback models = %+v, want [basic-model]", models)
 	}
@@ -114,9 +114,7 @@ func TestZenListModelsSurvivesCatalogFailure(t *testing.T) {
 
 	provider := &ZenProvider{OpenAICompatProvider: NewOpenAICompatProvider(modelsServer.URL, "", "", zenDisplayName)}
 	models, err := provider.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels() error = %v", err)
-	}
+	must.NoErr(t, err, "ListModels() error")
 	if len(models) != 1 || models[0].ID != "deepseek-v4-flash" {
 		t.Fatalf("models = %+v, want [deepseek-v4-flash]", models)
 	}

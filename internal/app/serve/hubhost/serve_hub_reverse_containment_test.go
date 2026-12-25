@@ -16,6 +16,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/term-llm/term-llm/internal/hub"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Observe a real socket write, without replacing network backpressure with a
@@ -78,9 +79,7 @@ func containmentHub(t *testing.T) (*hubServer, *httptest.Server, hub.Node, *webs
 	ts.Start()
 	t.Cleanup(ts.Close)
 	peer, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(ts.URL, "http")+"/api/connect?node_id="+node.ID, http.Header{"Authorization": {"Bearer token"}, hubNodeIDHeader: {node.ID}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = peer.Close() })
 	waitForReverseNode(t, s, node.ID)
 	s.reverse.mu.RLock()
@@ -141,9 +140,7 @@ func TestHubReverseContainmentQueuedCancellation(t *testing.T) {
 	s, ts, node, peer, c := containmentHub(t)
 	first := containmentStall(t, s, node, c, context.Background())
 	healthyPeer, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(ts.URL, "http")+"/api/connect?node_id=healthy", http.Header{"Authorization": {"Bearer good"}, hubNodeIDHeader: {"healthy"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer healthyPeer.Close()
 	waitForReverseNode(t, s, "healthy")
 	go func() {
@@ -153,17 +150,13 @@ func TestHubReverseContainmentQueuedCancellation(t *testing.T) {
 		}
 	}()
 	healthy, _ := s.registry.Lookup("healthy")
-	if err := containmentAwait(t, containmentDo(s, t.Context(), healthy, "/healthz", nil)); err != nil {
-		t.Fatalf("healthy reverse peer: %v", err)
-	}
+	must.NoErr(t, containmentAwait(t, containmentDo(s, t.Context(), healthy, "/healthz", nil)), "healthy reverse peer")
 	for _, path := range []string{"/healthz", "/api/nodes?view=sidebar"} {
 		controlCtx, controlCancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer controlCancel()
 		req, _ := http.NewRequestWithContext(controlCtx, http.MethodGet, ts.URL+path, nil)
 		resp, err := ts.Client().Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		_ = resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("%s status=%d", path, resp.StatusCode)
@@ -221,12 +214,8 @@ func TestHubReverseContainmentQueuedCancellation(t *testing.T) {
 	}()
 	// Draining the stall payload is cleanup, not the property under test; it
 	// takes under a second under -race on a fast host, so allow slow CI runners.
-	if err := containmentAwaitWithin(t, first, 15*time.Second); err != nil {
-		t.Fatal(err)
-	}
-	if err := containmentAwait(t, containmentDo(s, context.Background(), node, "/barrier", nil)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, containmentAwaitWithin(t, first, 15*time.Second))
+	must.NoErr(t, containmentAwait(t, containmentDo(s, context.Background(), node, "/barrier", nil)))
 	if path := <-paths; path != "/upload" {
 		t.Fatalf("first path=%q", path)
 	}
@@ -267,9 +256,7 @@ func TestHubReverseContainmentUndrainedBodyCancellation(t *testing.T) {
 	}()
 	req := httptest.NewRequest(http.MethodGet, "http://reverse.local/stream", nil).WithContext(ctx)
 	resp, err := s.reverse.do(ctx, node, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer resp.Body.Close()
 	c.pendingMu.Lock()
 	var pending *hubReversePending
@@ -326,12 +313,8 @@ func TestHubReverseContainmentBodyCloseWithoutFrames(t *testing.T) {
 	defer cancel()
 	req := httptest.NewRequest(http.MethodGet, "http://reverse.local/stream", nil).WithContext(ctx)
 	resp, err := s.reverse.do(ctx, node, req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := resp.Body.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, resp.Body.Close())
 	c.pendingMu.Lock()
 	count := len(c.pending)
 	c.pendingMu.Unlock()

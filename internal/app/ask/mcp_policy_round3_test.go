@@ -17,6 +17,8 @@ import (
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestMCPPolicyAskExplicitResumeRejectsWithoutPersisting(t *testing.T) {
@@ -28,29 +30,17 @@ func TestMCPPolicyAskExplicitResumeRejectsWithoutPersisting(t *testing.T) {
 			mcptest.WriteConfig(t, map[string]mcp.ServerConfig{"denied": {Command: "must-not-start"}})
 			db := seedAskSessionDB(t, filepath.Join(t.TempDir(), "sessions.db"))
 			body := fmt.Sprintf("default_provider: mock\nproviders: {mock: {model: mock-model}}\nsessions: {enabled: true, path: %q}\nskills: {enabled: false}\nmcp: {servers: {denied: {agents: []}}}\n", db)
-			if err := os.WriteFile(filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm", "config.yaml"), []byte(body), 0600); err != nil {
-				t.Fatal(err)
-			}
-			store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: db})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			must.NoErr(t, os.WriteFile(filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm", "config.yaml"), []byte(body), 0600))
+			store := sessiontest.Open(t, db)
 			ctx := context.Background()
 			target := &session.Session{ID: session.NewID(), MCP: "saved-selection", Status: session.StatusComplete, Provider: "mock", Model: "mock-model"}
 			other := &session.Session{ID: session.NewID()}
 			for _, sess := range []*session.Session{target, other} {
-				if err := store.Create(ctx, sess); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.Create(ctx, sess))
 			}
-			if err := store.SetCurrent(ctx, other.ID); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.SetCurrent(ctx, other.ID))
 			before, err := store.Get(ctx, target.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var output bytes.Buffer
 			deps := testDependencies(&output, &output)
 			deps.SessionStore.DBPath = db

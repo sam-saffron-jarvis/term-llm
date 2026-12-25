@@ -8,15 +8,16 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func assertMoneySettingsViews(t *testing.T, s *Service, want MoneySettings) {
 	t.Helper()
 	cookie, csrf := loginAdmin(t, s)
 	rr := adminRequest(s, "GET", "money", nil, cookie, csrf)
-	if rr.Code != 200 {
-		t.Fatal(rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, 200)
 	var got MoneySettings
 	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("GET money: %+v want %+v err %v", got, want, err)
@@ -43,44 +44,30 @@ func TestMoneySettingsConfigImportExportStateAndRestartAgree(t *testing.T) {
 	cookie, csrf := loginAdmin(t, s)
 	settings := MoneySettings{Timezone: "Australia/Sydney", Budget: &MoneyBudget{Currency: "AUD", LimitMicros: 40000000}, Rates: []MoneyRate{testMoneyRate()}}
 	revision := s.snap.revision
-	if rr := adminRequest(s, "PUT", "money", settings, cookie, csrf); rr.Code != 200 {
-		t.Fatal(rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, adminRequest(s, "PUT", "money", settings, cookie, csrf), 200)
 	if s.snap.revision != revision+1 {
 		t.Fatal("money edit did not invalidate stale config writers")
 	}
 	assertMoneySettingsViews(t, s, settings)
 	// A browser route-only save must preserve canonical table settings.
 	rr := adminRequest(s, "PUT", "config", map[string]any{"revision": s.snap.revision, "routes": []Route{}}, cookie, csrf)
-	if rr.Code != 200 {
-		t.Fatal(rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, 200)
 	assertMoneySettingsViews(t, s, settings)
 	settings.Budget.LimitMicros = 50000000
 	rr = adminRequest(s, "PUT", "config", map[string]any{"revision": s.snap.revision, "routes": []Route{}, "money": settings}, cookie, csrf)
-	if rr.Code != 200 {
-		t.Fatal(rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, 200)
 	assertMoneySettingsViews(t, s, settings)
 	settings.Timezone = "UTC"
 	exported, err := yaml.Marshal(Config{Routes: []Route{}, Money: settings})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, req := previewImport(t, s, cookie, csrf, "replace", string(exported))
 	rr = adminRequest(s, "POST", "import", req, cookie, csrf)
-	if rr.Code != 200 {
-		t.Fatal(rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, 200)
 	assertMoneySettingsViews(t, s, settings)
 	opts := s.opts
-	if err = s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 	next, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer next.Close()
 	assertMoneySettingsViews(t, next, settings)
 	// Export transfers the price evidence that is actually used on a fresh box.
@@ -88,26 +75,18 @@ func TestMoneySettingsConfigImportExportStateAndRestartAgree(t *testing.T) {
 	otherCookie, otherCSRF := loginAdmin(t, other)
 	_, req = previewImport(t, other, otherCookie, otherCSRF, "merge", string(exported))
 	rr = adminRequest(other, "POST", "import", req, otherCookie, otherCSRF)
-	if rr.Code != 200 {
-		t.Fatal(rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, 200)
 	assertMoneySettingsViews(t, other, settings)
 }
 func TestMoneySettingsAndConfigurationRollBackTogether(t *testing.T) {
 	s := testService(t)
 	cookie, csrf := loginAdmin(t, s)
 	before, err := s.currentMoneySettings(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	revision := s.snap.revision
 	var configBefore string
-	if err = s.store.db.QueryRow("SELECT data FROM configuration WHERE id=1").Scan(&configBefore); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.store.db.Exec("CREATE TRIGGER reject_settings BEFORE UPDATE ON money_settings BEGIN SELECT RAISE(ABORT,'synthetic'); END"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.db.QueryRow("SELECT data FROM configuration WHERE id=1").Scan(&configBefore))
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("CREATE TRIGGER reject_settings BEFORE UPDATE ON money_settings BEGIN SELECT RAISE(ABORT,'synthetic'); END")))
 	for _, path := range []string{"money", "config", "import"} {
 		t.Run(path, func(t *testing.T) {
 			settings := MoneySettings{Timezone: "UTC", Budget: &MoneyBudget{Currency: "USD", LimitMicros: 123}}
@@ -119,20 +98,14 @@ func TestMoneySettingsAndConfigurationRollBackTogether(t *testing.T) {
 			if path == "import" {
 				method = "POST"
 				raw, err := yaml.Marshal(Config{Routes: []Route{}, Money: settings})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				_, body = previewImport(t, s, cookie, csrf, "replace", string(raw))
 			}
 			rr := adminRequest(s, method, path, body, cookie, csrf)
-			if rr.Code != 503 {
-				t.Fatalf("failed settings commit reported success: %d %s", rr.Code, rr.Body.String())
-			}
+			webtest.Status(t, rr, 503, "failed settings commit reported success")
 			var configAfter string
 			var storedRevision int64
-			if err := s.store.db.QueryRow("SELECT revision,data FROM configuration WHERE id=1").Scan(&storedRevision, &configAfter); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.store.db.QueryRow("SELECT revision,data FROM configuration WHERE id=1").Scan(&storedRevision, &configAfter))
 			if configBefore != configAfter || storedRevision != revision || s.snap.revision != revision {
 				t.Fatal("config changed despite money rollback")
 			}
@@ -144,13 +117,9 @@ func TestMoneySettingsCanonicalTableOverridesLegacyStaleMirror(t *testing.T) {
 	s := testService(t)
 	canonical := MoneySettings{Timezone: "UTC", Budget: &MoneyBudget{Currency: "EUR", LimitMicros: 100}}
 	raw, err := json.Marshal(canonical)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Simulate the pre-fix split store. Readers must never export the stale mirror.
-	if _, err = s.store.db.Exec("UPDATE money_settings SET data=? WHERE id=1", string(raw)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("UPDATE money_settings SET data=? WHERE id=1", string(raw))))
 	assertMoneySettingsViews(t, s, canonical)
 	// File mode is deliberately a separate authority and never reads UI DB prices.
 	s.opts.ConfigFile = "operator-managed"
@@ -159,7 +128,5 @@ func TestMoneySettingsCanonicalTableOverridesLegacyStaleMirror(t *testing.T) {
 	rr := httptest.NewRecorder()
 	req := httptest.NewRequest("PUT", "/_proxy/api/money", nil)
 	s.moneyAPI(rr, req, "money")
-	if rr.Code != 409 {
-		t.Fatal("file mode accepted money write", rr.Code)
-	}
+	webtest.Status(t, rr, 409, "file mode accepted money write")
 }

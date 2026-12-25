@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMusicGeminiAccountAlias(t *testing.T) {
@@ -40,17 +42,11 @@ func TestMusicGeminiAccountAlias(t *testing.T) {
 		resetMediaFlags(t, musicCmd)
 		path := filepath.Join(t.TempDir(), "song.mp3")
 		out, _, err := runMediaCommand(t, musicCmd, "-p", "gemini-paid:lyria-3-clip-preview", "--model", "lyria-3-pro-preview", "--force-instrumental", "--json", "-o", path, "piano riff")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var result musicJSONResult
-		if err := json.Unmarshal([]byte(out), &result); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(out), &result))
 		var metadata struct{ Text []string }
-		if err := json.Unmarshal(result.Metadata, &metadata); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(result.Metadata, &metadata))
 		if result.Provider != "gemini-paid" || result.Model != "lyria-3-pro-preview" || result.Model != gotModel || !strings.Contains(gotInput, "Instrumental only, no vocals.") || result.Output == nil || result.Output.Path != path || !slices.Equal(metadata.Text, []string{"Lyrics"}) {
 			t.Fatalf("unexpected output: %s (prompt %q)", out, gotInput)
 		}
@@ -85,9 +81,7 @@ func TestMusicGeminiAccountAlias(t *testing.T) {
 		if !slices.Equal(models, []string{"gemini-paid:lyria-3.5"}) {
 			t.Fatalf("unexpected model completion: %v", models)
 		}
-		if err := musicCmd.Flags().Set("provider", "gemini-paid:lyria-3.5"); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, musicCmd.Flags().Set("provider", "gemini-paid:lyria-3.5"))
 		formats, _ := musicFormatCompletion(musicCmd, nil, "")
 		if !slices.Equal(formats, []string{"mp3", "wav"}) {
 			t.Fatalf("unexpected format completion: %v", formats)
@@ -111,9 +105,7 @@ func writeMusicGeminiConfig(t *testing.T, root string) {
 	t.Setenv("GEMINI_API_KEY", "test-unrelated-key")
 	t.Setenv("TEST_MUSIC_GEMINI_PAID_KEY", "test-paid-key")
 	path := filepath.Join(configHome, "term-llm", "config.yaml")
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0700))
 	cfg := fmt.Sprintf(`default_provider: gemini
 providers:
   gemini:
@@ -124,7 +116,5 @@ providers:
     base_url: %s/paid/v1beta/
     model: gemini-3.8-flash
 `, root)
-	if err := os.WriteFile(path, []byte(cfg), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(cfg), 0600))
 }

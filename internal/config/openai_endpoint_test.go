@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/openaiapi"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestConfigOpenAIEndpoint(t *testing.T) {
@@ -43,9 +44,7 @@ func TestConfigOpenAIEndpoint(t *testing.T) {
 			t.Setenv(openaiapi.EnvOrganization, "org-env")
 			t.Setenv(openaiapi.EnvProject, "")
 			got, err := (&Config{Providers: tt.providers}).OpenAIEndpoint()
-			if err != nil {
-				t.Fatalf("OpenAIEndpoint: %v", err)
-			}
+			must.NoErr(t, err, "OpenAIEndpoint")
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("OpenAIEndpoint() = %#v, want %#v", got, tt.want)
 			}

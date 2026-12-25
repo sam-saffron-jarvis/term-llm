@@ -99,9 +99,6 @@ type TextCollector struct {
 	done chan struct{}
 }
 
-// NewTextCollector returns an empty event text collector.
-func NewTextCollector() *TextCollector { return &TextCollector{} }
-
 // WrapEvents forwards events while collecting text and respecting discarded attempts.
 func (tc *TextCollector) WrapEvents(events <-chan ui.StreamEvent) <-chan ui.StreamEvent {
 	wrapped := make(chan ui.StreamEvent, 100)

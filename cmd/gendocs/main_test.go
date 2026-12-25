@@ -8,13 +8,12 @@ import (
 
 	"github.com/term-llm/term-llm/cmd"
 	"github.com/term-llm/term-llm/internal/docsgen"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestReferenceDocsUpToDate(t *testing.T) {
 	dir := filepath.Join("..", "..", "docs-site", "content", "reference")
-	if err := docsgen.Sync(dir, docsgen.Pages(cmd.ReferenceCommand()), true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, docsgen.Sync(dir, docsgen.Pages(cmd.ReferenceCommand()), true))
 }
 
 func TestSyncReportsDriftWithoutWriting(t *testing.T) {
@@ -22,9 +21,7 @@ func TestSyncReportsDriftWithoutWriting(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, page.Path)
 	stale := "before\n<!-- BEGIN GENERATED: example -->\nstale\n<!-- END GENERATED: example -->\nafter\n"
-	if err := os.WriteFile(path, []byte(stale), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(stale), 0600))
 	if err := docsgen.Sync(dir, []docsgen.Page{page}, true); err == nil || !strings.Contains(err.Error(), "run make docs") {
 		t.Fatalf("expected actionable drift error, got %v", err)
 	}
@@ -32,12 +29,8 @@ func TestSyncReportsDriftWithoutWriting(t *testing.T) {
 	if err != nil || string(contents) != stale {
 		t.Fatalf("check modified source: %q, %v", contents, err)
 	}
-	if err := docsgen.Sync(dir, []docsgen.Page{page}, false); err != nil {
-		t.Fatal(err)
-	}
-	if err := docsgen.Sync(dir, []docsgen.Page{page}, true); err != nil {
-		t.Fatalf("regenerated docs still drift: %v", err)
-	}
+	must.NoErr(t, docsgen.Sync(dir, []docsgen.Page{page}, false))
+	must.NoErr(t, docsgen.Sync(dir, []docsgen.Page{page}, true), "regenerated docs still drift")
 }
 
 func TestRenderRequiresOrderedMarkers(t *testing.T) {

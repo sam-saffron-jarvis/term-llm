@@ -10,18 +10,17 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/session"
-	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestSessionInputCoordinatorConcurrentRetryAndInterning(t *testing.T) {
 	c := NewSessionInputCoordinator()
-	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "test.db"))
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	binding := InputBinding("agent", "dir")
 	failed, err := c.Acquire(ctx, store, "session", binding)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 	if _, err := c.Acquire(cancelled, store, "session", binding); !errors.Is(err, context.Canceled) {
@@ -80,10 +79,10 @@ func TestSessionInputCoordinatorConcurrentRetryAndInterning(t *testing.T) {
 func TestSessionInputCoordinatorNamespacesAndFreshFailure(t *testing.T) {
 	c := NewSessionInputCoordinator()
 	path := filepath.Join(t.TempDir(), "test.db")
-	a := testutil.NewSessionInputStore(t, path)
-	b := testutil.NewSessionInputStore(t, path)
-	memA := testutil.NewSessionInputStore(t, ":memory:")
-	memB := testutil.NewSessionInputStore(t, ":memory:")
+	a := sessiontest.Open(t, path)
+	b := sessiontest.Open(t, path)
+	memA := sessiontest.Open(t, ":memory:")
+	memB := sessiontest.Open(t, ":memory:")
 	ctx := context.Background()
 	binding := InputBinding("", "")
 	ticket, _ := c.Acquire(ctx, a, "session", binding)
@@ -125,13 +124,11 @@ func TestSessionInputToolEquality(t *testing.T) {
 
 func TestSessionInputCoordinatorEditDuringElection(t *testing.T) {
 	c := NewSessionInputCoordinator()
-	store := testutil.NewSessionInputStore(t, filepath.Join(t.TempDir(), "test.db"))
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	binding := InputBinding("ada", "dir")
 	first, err := c.Acquire(ctx, store, "session", binding)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer first.Fail()
 	c.AgentChanged("ada")
 	// The first owner has already started. A later election may not steal its
@@ -155,9 +152,7 @@ func TestSessionInputCoordinatorEditDuringElection(t *testing.T) {
 	}
 	second.Finish(SessionInputSelection{Prompt: "edited"})
 	fresh, err := c.AcquireFresh(ctx, store, "session", binding)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer fresh.Fail()
 	if fresh.AgentEdited() {
 		t.Fatal("a fresh election on the already selected agent revision reset it again")

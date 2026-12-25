@@ -6,6 +6,8 @@ package qrcode
 import (
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestQRCodeMaxCapacity(t *testing.T) {
@@ -111,19 +113,13 @@ func TestQRCodeVersionCapacity(t *testing.T) {
 		var err error
 
 		n, err = New(numericData, test.level)
-		if err != nil {
-			t.Fatal(err.Error())
-		}
+		must.NoErr(t, err)
 
 		a, err = New(alphanumericData, test.level)
-		if err != nil {
-			t.Fatal(err.Error())
-		}
+		must.NoErr(t, err)
 
 		b, err = New(byteData, test.level)
-		if err != nil {
-			t.Fatal(err.Error())
-		}
+		must.NoErr(t, err)
 
 		if n.VersionNumber != test.version {
 			t.Fatalf("Test #%d numeric has version #%d, expected #%d", i,

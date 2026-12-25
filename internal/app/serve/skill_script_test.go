@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/skills"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -38,14 +39,10 @@ func TestDirectSkillScriptExecutionPolicy(t *testing.T) {
 		} {
 			t.Run(kind+"/"+tc.name, func(t *testing.T) {
 				dir := t.TempDir()
-				if err := os.WriteFile(filepath.Join(dir, "check.sh"), []byte("#!/bin/sh\necho ok\n"), 0o755); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(filepath.Join(dir, "check.sh"), []byte("#!/bin/sh\necho ok\n"), 0o755))
 				cfg := &config.Config{Skills: config.SkillsConfig{AllowProjectScriptTools: tc.optIn}}
 				manager, err := tools.NewToolManager(&tools.ToolConfig{BaseDir: dir}, cfg)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if tc.yolo {
 					manager.ApprovalMgr.SetApprovalMode(tools.ModeYolo)
 				}
@@ -56,9 +53,7 @@ func TestDirectSkillScriptExecutionPolicy(t *testing.T) {
 				} else {
 					err = setupServeMainSkillRequest(&serveRuntime{engine: eng, toolMgr: manager}, &skills.Activation{BaseDir: dir, ToolDefs: defs}, &core.Request{})
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				tool, ok := eng.Tools().Get("check_build")
 				if !ok {
 					t.Fatal("direct skill tool was not registered")

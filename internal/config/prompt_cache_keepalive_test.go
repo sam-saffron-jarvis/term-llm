@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func loadKeepalive(t *testing.T, yaml string) (*Config, error) {
@@ -41,9 +43,7 @@ func TestPromptCacheKeepalivePrecedence(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg, err := loadKeepalive(t, tc.yaml)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			policy := cfg.PromptCacheKeepalivePolicy()
 			for provider, want := range tc.want {
 				if got := policy(provider); !reflect.DeepEqual(got, want) {
@@ -138,18 +138,12 @@ providers:
   openai:
     prompt_cache_keepalive: true
 `
-	if _, err := loadKeepalive(t, existing); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(loadKeepalive(t, existing)))
 	save := func(cfg *Config) func(string) PromptCacheKeepalive {
 		t.Helper()
-		if err := Save(cfg); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, Save(cfg))
 		saved, err := LoadWithoutCredentials()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return saved.PromptCacheKeepalivePolicy()
 	}
 	on, off := new(true), new(false)
@@ -165,9 +159,7 @@ providers:
 
 	// A loaded config keeps its own values, and new ones win.
 	cfg, err := LoadWithoutCredentials()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cfg.PromptCacheKeepalive = &PromptCacheKeepalive{MaxRequests: 2}
 	policy = save(cfg)
 	if got := policy("chatgpt"); !reflect.DeepEqual(got, chatgpt) {
@@ -179,20 +171,12 @@ providers:
 }
 
 func TestSaveLeavesUnsetPromptCacheKeepaliveOut(t *testing.T) {
-	if _, err := loadKeepalive(t, "default_provider: openai\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := Save(&Config{DefaultProvider: "anthropic", Providers: map[string]ProviderConfig{"anthropic": {}}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(loadKeepalive(t, "default_provider: openai\n")))
+	must.NoErr(t, Save(&Config{DefaultProvider: "anthropic", Providers: map[string]ProviderConfig{"anthropic": {}}}))
 	path, err := GetConfigPath()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	saved, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Contains(string(saved), "keepalive") {
 		t.Errorf("saved:\n%s", saved)
 	}

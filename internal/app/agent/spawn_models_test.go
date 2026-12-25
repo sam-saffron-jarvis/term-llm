@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func configDiscoveryCatalog() SpawnModelCatalog {
@@ -95,9 +96,7 @@ func TestResolveSpawnModelRejectsProviderBlockedModel(t *testing.T) {
 	if strings.Contains(err.Error(), "gpt-5.6-luna") || strings.Contains(err.Error(), "gpt-5.4") {
 		t.Fatalf("provider denial enumerated a catalog: %v", err)
 	}
-	if _, err := catalog.ResolveSpawnModel(context.Background(), "chatgpt:gpt-allowed"); err != nil {
-		t.Fatalf("ResolveSpawnModel(allowed) = %v", err)
-	}
+	must.NoErr(t, must.ErrOf(catalog.ResolveSpawnModel(context.Background(), "chatgpt:gpt-allowed")), "ResolveSpawnModel(allowed)")
 }
 
 func TestResolveSpawnModelBoundsRecoverySuggestions(t *testing.T) {
@@ -179,18 +178,14 @@ func TestResolveSpawnModelUsesAgyCatalogBeforeCheckingAllowlist(t *testing.T) {
 	t.Setenv("TERM_LLM_CLI_WIRE_TRACE", "")
 	t.Setenv("TEST_ACCOUNT", "configured-account")
 	profile := filepath.Join(t.TempDir(), "profile")
-	if err := os.WriteFile(profile, []byte("configured-profile"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(profile, []byte("configured-profile"), 0o600))
 	script := `#!/bin/sh
 [ "$1" = models ] || exit 1
 [ "$TEST_SELECTED_ACCOUNT" = configured-account ] || exit 2
 [ "$TEST_PROFILE" = configured-profile ] || exit 3
 printf 'claude-opus-5-5-medium\tClaude Opus 5.5 (Medium)\nclaude-opus-5-5-high\tClaude Opus 5.5 (High)\n'
 `
-	if err := os.WriteFile(filepath.Join(bin, "agy"), []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(bin, "agy"), []byte(script), 0o700))
 	catalog := configDiscoveryCatalog()
 	pc := config.ProviderConfig{
 		AllowedModels: []string{"claude-opus-5-5-medium"},
@@ -213,9 +208,7 @@ printf 'claude-opus-5-5-medium\tClaude Opus 5.5 (Medium)\nclaude-opus-5-5-high\t
 	if got := pc.Env["TEST_PROFILE"]; got != "file://"+profile {
 		t.Errorf("shorthand resolution mutated the shared profile reference: %q", got)
 	}
-	if err := os.Remove(profile); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(profile))
 	const exact = "agy-bin:claude-opus-5-5-medium"
 	if got, err := catalog.ResolveSpawnModel(context.Background(), exact); err != nil || got != exact {
 		t.Fatalf("exact ID should skip discovery even with a missing profile: %q, %v", got, err)

@@ -11,7 +11,9 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -231,6 +233,16 @@ func TestModelSchedulesRenderTickWhenThrottledContentPending(t *testing.T) {
 	if !model.streamRenderTickPending {
 		t.Fatal("expected streamRenderTickPending=true after scheduling render tick")
 	}
+}
+
+func New(cfg *config.Config, provider core.Provider, engine *engine.Engine, providerKey string, modelName string, mcpManager *mcp.Manager, maxTurns int, forceExternalSearch bool, disableExternalWebFetch bool, searchEnabled bool, localTools []string, toolsStr string, mcpStr string, showStats bool, initialText string, store session.Store, sess *session.Session, altScreen bool, autoSendQueue []string, autoSendExitOnDone bool, textMode bool, agentName string, platformDeveloperMessage string, yolo bool, toolMgrs ...*tools.ToolManager) *Model {
+	requested := tools.ModePrompt
+	if yolo {
+		requested = tools.ModeYolo
+	} else if len(toolMgrs) > 0 && toolMgrs[0] != nil && toolMgrs[0].ApprovalMgr != nil {
+		requested = toolMgrs[0].ApprovalMgr.ApprovalMode()
+	}
+	return NewWithFastProviderAndApproval(cfg, provider, nil, engine, providerKey, modelName, mcpManager, maxTurns, forceExternalSearch, disableExternalWebFetch, searchEnabled, localTools, toolsStr, mcpStr, showStats, initialText, store, sess, altScreen, autoSendQueue, autoSendExitOnDone, textMode, agentName, platformDeveloperMessage, yolo, requested, toolMgrs...)
 }
 
 func newTestChatModel(altScreen bool) *Model {

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestEngineBoundsReplayOnlyFollowups(t *testing.T) {
@@ -28,9 +29,7 @@ func TestEngineBoundsReplayOnlyFollowups(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tool := &countingTool{}
 			registry := NewToolRegistry()
-			if err := registry.Register(tool); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, registry.Register(tool))
 			provider := &fakeProvider{}
 			e := NewEngine(provider, registry)
 			provider.script = func(n int, req core.Request) []core.Event {
@@ -75,9 +74,7 @@ func TestEngineBoundsReplayOnlyFollowups(t *testing.T) {
 				return nil
 			})
 			s, err := e.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("start")}, Tools: []core.ToolSpec{tool.Spec()}, MaxTurns: 7})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer s.Close()
 			var done, warnings int
 			var text string

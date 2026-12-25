@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/filetrack"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestSessionFileChangesAllTurnsLargeHistory(t *testing.T) {
@@ -18,18 +20,14 @@ func TestSessionFileChangesAllTurnsLargeHistory(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "history.db")
 	store, err := filetrack.Open(dbPath, filetrack.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { store.Close() })
 	srv := &serveServer{fileTrackStoreFn: func() *filetrack.Store { return store }}
 	record := func(rec filetrack.ChangeRecord) {
 		t.Helper()
 		rec.SessionID, rec.ToolName = "session", "write_file"
 		rec.Provenance, rec.ClaimCoverage, rec.BaselineState = filetrack.ProvenanceDirect, filetrack.CoverageComplete, filetrack.BaselineNormal
-		if _, err := store.RecordAttributedChange(ctx, rec); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(store.RecordAttributedChange(ctx, rec)))
 	}
 	pngBefore, pngAfter := "\x89PNG\r\n\x1a\nbefore", "\x89PNG\r\n\x1a\nafter"
 	record(filetrack.ChangeRecord{RunID: "run-1", Path: "/work/file.md", Before: []byte("before\n"), After: []byte("after\n")})
@@ -39,11 +37,9 @@ func TestSessionFileChangesAllTurnsLargeHistory(t *testing.T) {
 	// registry and visible history, so even pinned detail windows exceed it.
 	// Subsequent rows retain the same text endpoints; blobs need no copying.
 	db, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
-	if _, err := db.Exec(`WITH RECURSIVE runs(n) AS (
+	must.NoErr(t, must.ErrOf(db.Exec(`WITH RECURSIVE runs(n) AS (
 		VALUES(3) UNION ALL SELECT n+1 FROM runs WHERE n<33000
 	) INSERT INTO filetrack_runs(session_id,run_id,ordinal,started_at)
 		SELECT 'session','run-' || n,n,CURRENT_TIMESTAMP FROM runs;
@@ -51,17 +47,13 @@ func TestSessionFileChangesAllTurnsLargeHistory(t *testing.T) {
 		SELECT r.session_id,r.run_id,r.ordinal,c.path,c.kind,c.after_hash,c.after_hash,c.provenance,c.baseline_state,c.content_status,r.ordinal
 		FROM filetrack_runs r JOIN file_changes c ON c.session_id=r.session_id AND c.seq=1
 		WHERE r.session_id='session' AND r.ordinal>=3;
-		UPDATE filetrack_event_counters SET next_event_seq=33001 WHERE session_id='session'`); err != nil {
-		t.Fatal(err)
-	}
+		UPDATE filetrack_event_counters SET next_event_seq=33001 WHERE session_id='session'`)))
 	for _, obs := range []filetrack.FilesystemObservation{
 		{SessionID: "session", RunID: "run-33000", Classification: filetrack.ObservationMaterialized, CreatedCount: 2},
 		{SessionID: "session", Classification: filetrack.ObservationUnclaimed, CreatedCount: 99},
 		{SessionID: "other", RunID: "run-1", Classification: filetrack.ObservationUnclaimed, CreatedCount: 88},
 	} {
-		if _, err := store.RecordFilesystemObservation(ctx, obs); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(store.RecordFilesystemObservation(ctx, obs)))
 	}
 	base := "/v1/sessions/session/file-changes"
 	code, body := getSessionPath(t, srv, base+"?scope=all_turns")
@@ -106,8 +98,7 @@ func TestSessionFileChangesAllTurnsLargeHistory(t *testing.T) {
 			{"/work/image.png", "after", wantImage},
 		} {
 			req := httptest.NewRequest(http.MethodGet, base+"/content?scope=all_turns&path="+tc.path+"&side="+tc.side+snapshot, nil)
-			rr := httptest.NewRecorder()
-			srv.handleSessionByID(rr, req)
+			rr := webtest.Serve(srv.handleSessionByID, req)
 			if rr.Code != http.StatusOK || rr.Body.String() != tc.want {
 				t.Fatalf("%s %s snapshot=%q status=%d body=%q", tc.path, tc.side, snapshot, rr.Code, rr.Body.String())
 			}

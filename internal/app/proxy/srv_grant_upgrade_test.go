@@ -8,6 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 const (
@@ -59,9 +62,7 @@ func testSRVGrantUpgrade(t *testing.T, composite bool, oldOrigin, restartOrigin,
 			AccountInfo: AccountInfo{Name: account, Kind: "chatgpt", State: "ready", Generation: 1},
 			operator:    accountOperator{Origins: []string{srvUpgradeFirstOrigin, srvUpgradeStatic}},
 		}
-		if err := s.store.replaceAccount(t.Context(), a, 0); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, s.store.replaceAccount(t.Context(), a, 0))
 	}
 	r := Route{Name: "svc", LocalPrefix: "/svc/", Enabled: true, Upstream: upstream, Account: account,
 		SetHeaders: map[string]HeaderRule{"X-Upstream-Key": {Secret: "key", Prefix: "Real "}}}
@@ -77,24 +78,16 @@ func testSRVGrantUpgrade(t *testing.T, composite bool, oldOrigin, restartOrigin,
 	}
 	w := httptest.NewRecorder()
 	s.commitConfig(w, fixtureProviders(Config{Routes: []Route{r}}), s.snap.revision, nil)
-	if w.Code != http.StatusOK {
-		t.Fatalf("save DB-managed route: %d %s", w.Code, w.Body)
-	}
+	webtest.Status(t, w, http.StatusOK, "save DB-managed route")
 	client, token, err := s.store.createCaller("persisted client", []string{r.Name}, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	oldHash := srvUpgradeHistoricalHash(composite, oldOrigin, account)
 	execProxySQL(t, s.store, "UPDATE grants SET authority=? WHERE caller=? AND route=?", oldHash, client.ID, r.Name)
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 
 	resolved = restartOrigin + base
 	next, err := Open(s.opts)
-	if err != nil {
-		t.Fatalf("restart DB-managed proxy: %v", err)
-	}
+	must.NoErr(t, err, "restart DB-managed proxy")
 	t.Cleanup(func() { next.Close() })
 	if selected := next.snap.selectRoute(paths[0]); selected == nil || selected.target.String() != resolved || lookups != 2 {
 		t.Fatalf("restart did not pin the expected SRV answer %q (lookups: %d)", resolved, lookups)

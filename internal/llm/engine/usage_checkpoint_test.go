@@ -13,6 +13,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // usageGateTool lets a test hold a tool open and see how many have finished.
@@ -169,9 +170,7 @@ func TestUsageCheckpointsDuringProviderToolLoop(t *testing.T) {
 			})
 
 			stream, err := engine.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("test")}, Tools: []core.ToolSpec{tool.Spec()}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Close()
 			var usageEvents []core.Usage
 			for {

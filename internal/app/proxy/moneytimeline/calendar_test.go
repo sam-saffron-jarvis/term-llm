@@ -3,13 +3,17 @@ package moneytimeline
 import (
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+func New(now time.Time, loc *time.Location, period string) (Response, error) {
+	return (Selection{Range: period}).Calendar(now, loc)
+}
 
 func TestPreviousWindowMatchesElapsedSpan(t *testing.T) {
 	loc, err := time.LoadLocation("Australia/Sydney")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	at := func(month time.Month, day, hour, minute int) time.Time {
 		return time.Date(2026, month, day, hour, minute, 0, 0, loc)
 	}
@@ -27,9 +31,7 @@ func TestPreviousWindowMatchesElapsedSpan(t *testing.T) {
 	} {
 		t.Run(tc.period, func(t *testing.T) {
 			chart, err := New(now, loc, tc.period)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			start, end := chart.PreviousWindow()
 			if !start.Equal(tc.wantStart) || !end.Equal(tc.wantEnd) || end.Sub(start) != now.Sub(chart.Start) {
 				t.Fatalf("previous window %v–%v, want %v–%v", start, end, tc.wantStart, tc.wantEnd)
@@ -40,9 +42,7 @@ func TestPreviousWindowMatchesElapsedSpan(t *testing.T) {
 
 func TestTodayDSTBucketLabelsAndPriorEnd(t *testing.T) {
 	loc, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	at := func(month time.Month, day, hour, minute int) time.Time {
 		return time.Date(2026, month, day, hour, minute, 0, 0, loc)
 	}
@@ -60,9 +60,7 @@ func TestTodayDSTBucketLabelsAndPriorEnd(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			chart, err := New(tc.now, loc, "today")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if len(chart.Buckets) != tc.buckets || chart.Buckets[1].Label != tc.labels[0] || chart.Buckets[2].Label != tc.labels[1] {
 				t.Fatalf("unexpected hourly buckets: %+v", chart.Buckets)
 			}
@@ -83,9 +81,7 @@ func TestBucketIndexIncludesCurrentEnd(t *testing.T) {
 	start := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
 	now := start.Add(2 * time.Hour)
 	chart, err := New(now, time.UTC, "today")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(chart.Buckets) != 2 {
 		t.Fatalf("unexpected buckets at an exact hour: %+v", chart.Buckets)
 	}
@@ -105,14 +101,10 @@ func TestBucketIndexIncludesCurrentEnd(t *testing.T) {
 
 func TestCustomCalendarSkipsNonexistentMidnight(t *testing.T) {
 	loc, err := time.LoadLocation("America/Sao_Paulo")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sel := Selection{Range: "custom", From: "2018-11-03", To: "2018-11-05"}
 	chart, err := sel.Calendar(time.Date(2018, 11, 6, 12, 0, 0, 0, loc), loc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(chart.Buckets) != 3 || chart.Buckets[1].Label != "2018-11-04" || chart.Buckets[1].Start.Hour() != 1 || chart.Buckets[2].Start.Hour() != 0 {
 		t.Fatalf("midnight DST gap drifted: %+v", chart.Buckets)
 	}

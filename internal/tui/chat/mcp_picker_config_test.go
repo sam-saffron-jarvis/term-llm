@@ -16,6 +16,7 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMCPPolicyEmptySelectionCommandsUseStartupConfig(t *testing.T) {
@@ -24,9 +25,7 @@ func TestMCPPolicyEmptySelectionCommandsUseStartupConfig(t *testing.T) {
 	defer endpoint.Close()
 	mcptest.WriteConfig(t, map[string]mcp.ServerConfig{"available": {URL: endpoint.URL}})
 	manager := mcp.NewUnloadedManager()
-	if err := manager.LoadConfig(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.LoadConfig())
 	t.Cleanup(manager.StopAll)
 	model := newTestChatModel(false)
 	model.mcpManager = manager
@@ -35,9 +34,7 @@ func TestMCPPolicyEmptySelectionCommandsUseStartupConfig(t *testing.T) {
 	}
 	// Commands must use startup's snapshot, never reload config on picker open.
 	path := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm", "mcp.json")
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(path))
 	model.cmdMcp(nil)
 	if model.dialog.Type() != DialogMCPPicker {
 		t.Fatal("/mcp did not open the configured-server picker")
@@ -71,9 +68,7 @@ func TestMCPPolicyEmptySelectionCommandsUseStartupConfig(t *testing.T) {
 	for {
 		select {
 		case update := <-updates:
-			if update.Error != nil {
-				t.Fatal(update.Error)
-			}
+			must.NoErr(t, update.Error)
 			if update.Status == mcp.StatusReady {
 				return
 			}

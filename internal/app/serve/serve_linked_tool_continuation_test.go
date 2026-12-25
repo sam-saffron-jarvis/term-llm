@@ -17,6 +17,9 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestLinkedToolContinuationOwnership(t *testing.T) {
@@ -30,15 +33,11 @@ func TestLinkedToolContinuationOwnership(t *testing.T) {
 	run.status = "completed"
 	run.continuationResponseID = durableResponseIDForMessageID(42)
 	run.pendingClientCalls = wire.PendingClientCallsPayload([]core.ToolCall{{ID: callID, Name: "webmcp__ping"}})
-	if err := srv.responseRuns.create(run); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.responseRuns.create(run))
 	ownerRun := newResponseRun("resp_owner", "other-chat", "", "mock", 1, nil)
 	ownerRun.status = "completed"
 	ownerRun.pendingClientCalls = run.pendingClientCalls
-	if err := srv.responseRuns.create(ownerRun); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.responseRuns.create(ownerRun))
 	post := func(device, cursor, id string, want bool) {
 		t.Helper()
 		w := httptest.NewRecorder()
@@ -70,15 +69,9 @@ func TestLinkedToolContinuationAfterEvictionAndRestart(t *testing.T) {
 				AddTextResponse("incorporated linked results")
 			path := filepath.Join(t.TempDir(), "sessions.db")
 			newHost := func(createSession bool) *serveServer {
-				store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { _ = store.Close() })
+				store := sessiontest.Open(t, path)
 				if createSession {
-					if err := store.Create(t.Context(), &session.Session{ID: "wake-parent", Provider: "debug", ProviderKey: "debug", Model: "fast", Origin: session.OriginWeb, Status: session.StatusActive}); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, store.Create(t.Context(), &session.Session{ID: "wake-parent", Provider: "debug", ProviderKey: "debug", Model: "fast", Origin: session.OriginWeb, Status: session.StatusActive}))
 				}
 				factory := func(context.Context, serveRuntimeRequest) (*serveRuntime, error) {
 					return &serveRuntime{provider: provider, providerKey: "debug", engine: engine.NewEngine(provider, nil), store: store, defaultModel: "fast", platform: "web"}, nil
@@ -108,15 +101,12 @@ func TestLinkedToolContinuationAfterEvictionAndRestart(t *testing.T) {
 				var request struct {
 					ClientMessageID string `json:"client_message_id"`
 				}
-				if err := json.Unmarshal([]byte(body), &request); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, json.Unmarshal([]byte(body), &request))
 				r.Header.Set("Idempotency-Key", "key-"+request.ClientMessageID)
 				if len(instance) > 0 {
 					r.Header.Set(responseServerInstanceHeader, instance[0])
 				}
-				w := httptest.NewRecorder()
-				host.handleResponses(w, r)
+				w := webtest.Serve(host.handleResponses, r)
 				return w
 			}
 			origin := "phone"
@@ -124,9 +114,7 @@ func TestLinkedToolContinuationAfterEvictionAndRestart(t *testing.T) {
 				origin = ""
 			}
 			first := post(srv, origin, `{"input":"ping","stream":true,"client_message_id":"linked-first",`+tools+`}`, t.Context())
-			if first.Code != http.StatusOK {
-				t.Fatalf("first response: %d %s", first.Code, first.Body)
-			}
+			webtest.Status(t, first, http.StatusOK, "first")
 			run := waitNotificationNativeRun(t, srv, first.Header().Get("x-response-id"))
 			cursor, _ := run.snapshot()["continuation_response_id"].(string)
 			if _, ok := parseDurableResponseMessageID(cursor); !ok {
@@ -229,9 +217,7 @@ func TestLinkedToolContinuationAfterEvictionAndRestart(t *testing.T) {
 				if w := post(host, "phone", exact, t.Context()); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "client_message_already_committed") {
 					t.Fatalf("durable claim replay: %d %s", w.Code, w.Body)
 				}
-				if w := post(host, "other-phone", exact, t.Context()); w.Code != http.StatusNotFound {
-					t.Fatalf("foreign durable claim replay: %d %s", w.Code, w.Body)
-				}
+				webtest.Status(t, post(host, "other-phone", exact, t.Context()), http.StatusNotFound, "foreign durable claim replay")
 				if w := post(host, "phone", strings.Replace(exact, "linked pong", "changed output", 1), t.Context()); w.Code != http.StatusConflict || strings.Contains(w.Body.String(), "client_message_already_committed") {
 					t.Fatalf("changed-body replay: %d %s", w.Code, w.Body)
 				}

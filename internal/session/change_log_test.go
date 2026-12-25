@@ -3,25 +3,19 @@ package session
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSQLiteStoreChangeLogTailsExternalMutations(t *testing.T) {
 	ctx := context.Background()
-	store, err := NewSQLiteStore(Config{Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := newTestStore(t)
 
 	cursor, err := store.StoreChangeCursor(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cursor != 0 {
 		t.Fatalf("fresh cursor = %d, want 0", cursor)
 	}
@@ -31,54 +25,38 @@ func TestSQLiteStoreChangeLogTailsExternalMutations(t *testing.T) {
 		ID: "project-change-log", Name: "Initial", CanonicalDir: t.TempDir(),
 		CreatedAt: now, UpdatedAt: now, LastUsedAt: now,
 	}
-	if err := store.CreateProject(ctx, project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, project))
 	sess := &Session{
 		ID: "session-change-log", Provider: "test", Model: "model", Mode: ModeChat,
 		ProjectID: project.ID, CreatedAt: now, UpdatedAt: now, Status: StatusActive,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 
 	changes, err := store.ListStoreChanges(ctx, cursor, 100)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	assertStoreChangeKinds(t, changes, StoreChangeProjectCreated, StoreChangeSessionCreated)
 	for _, change := range changes {
 		cursor = change.Sequence
 	}
 
 	message := NewMessage(sess.ID, core.UserText("one durable turn"), -1)
-	if err := store.AddMessage(ctx, sess.ID, message); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, message))
 	changes, err = store.ListStoreChanges(ctx, cursor, 100)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	assertStoreChangeKinds(t, changes, StoreChangeSessionTranscriptChanged)
 	cursor = changes[0].Sequence
 
 	// Write SQL directly to model a TUI or another process sharing this DB. The
 	// triggers must preserve each transition without a session catalog scan.
-	if _, err := store.db.ExecContext(ctx, `
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `
 		UPDATE sessions
 		SET name = 'Renamed', transcript_rev = 7, message_count = 2,
 		    status = 'complete', project_id = NULL
-		WHERE id = ?`, sess.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.db.ExecContext(ctx, `UPDATE projects SET name = 'Renamed project' WHERE id = ?`, project.ID); err != nil {
-		t.Fatal(err)
-	}
+		WHERE id = ?`, sess.ID)))
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `UPDATE projects SET name = 'Renamed project' WHERE id = ?`, project.ID)))
 
 	changes, err = store.ListStoreChanges(ctx, cursor, 100)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	assertStoreChangeKinds(t, changes,
 		StoreChangeSessionMetadataChanged,
 		StoreChangeSessionTranscriptChanged,
@@ -96,23 +74,15 @@ func TestSQLiteStoreChangeLogTailsExternalMutations(t *testing.T) {
 		cursor = change.Sequence
 	}
 
-	if _, err := store.db.ExecContext(ctx, `UPDATE sessions SET agent = 'developer', tools = 'shell', mcp = 'browser' WHERE id = ?`, sess.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `UPDATE sessions SET agent = 'developer', tools = 'shell', mcp = 'browser' WHERE id = ?`, sess.ID)))
 	changes, err = store.ListStoreChanges(ctx, cursor, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	assertStoreChangeKinds(t, changes, StoreChangeSessionMetadataChanged)
 	cursor = changes[0].Sequence
 
-	if _, err := store.db.ExecContext(ctx, `DELETE FROM sessions WHERE id = ?`, sess.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `DELETE FROM sessions WHERE id = ?`, sess.ID)))
 	changes, err = store.ListStoreChanges(ctx, cursor, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	assertStoreChangeKinds(t, changes, StoreChangeSessionDeleted)
 	if len(changes) != 1 || changes[0].Sequence <= cursor {
 		t.Fatalf("delete changes = %#v after cursor %d", changes, cursor)
@@ -121,29 +91,17 @@ func TestSQLiteStoreChangeLogTailsExternalMutations(t *testing.T) {
 
 func TestSQLiteStoreChangeLogReportsTrimmedCursor(t *testing.T) {
 	ctx := context.Background()
-	store, err := NewSQLiteStore(Config{Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := newTestStore(t)
 
 	tx, err := store.db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	statement, err := tx.PrepareContext(ctx, `INSERT INTO session_change_log(kind) VALUES('test.change')`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for i := 0; i < 8_500; i++ {
-		if _, err := statement.ExecContext(ctx); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(statement.ExecContext(ctx)))
 	}
 	statement.Close()
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tx.Commit())
 
 	_, err = store.ListStoreChanges(ctx, 0, 100)
 	var cursorErr *StoreChangeCursorError
@@ -151,9 +109,7 @@ func TestSQLiteStoreChangeLogReportsTrimmedCursor(t *testing.T) {
 		t.Fatalf("trimmed cursor error = %#v", err)
 	}
 	var rows int
-	if err := store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM session_change_log`).Scan(&rows); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM session_change_log`).Scan(&rows))
 	if rows > 8_447 {
 		t.Fatalf("retained rows = %d, want bounded tail", rows)
 	}

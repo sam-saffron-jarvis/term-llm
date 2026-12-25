@@ -10,6 +10,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 type truthfulLifecycleRunner struct {
@@ -26,14 +28,8 @@ func (r *truthfulLifecycleRunner) SpawnAgentMaxTurns(string) int {
 func TestSpawnLifecycleReceiptsAreTruthfulAndConsistent(t *testing.T) {
 	root := t.TempDir()
 	childDir := filepath.Join(root, "child")
-	if err := os.Mkdir(childDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "session.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	must.NoErr(t, os.Mkdir(childDir, 0700))
+	store := sessiontest.New(t)
 	child := &lifecycleRunner{entered: make(chan string, 2), release: make(chan struct{})}
 	runner := &truthfulLifecycleRunner{persistentLifecycleRunner: &persistentLifecycleRunner{lifecycleRunner: child, store: store}, dir: root, maxTurns: 17}
 	tool := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2}, 0)
@@ -95,17 +91,11 @@ func TestSpawnLabelValidationAndIgnoredNotifyPolicy(t *testing.T) {
 	}
 	<-runner.entered
 	close(runner.release)
-	if err := tool.WaitForChildren(ctx, "label-parent"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tool.WaitForChildren(ctx, "label-parent"))
 }
 
 func TestLifecycleRecoveryCanSteerRunningSiblingButCannotRestartStoppedWork(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "session.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	runner := &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}
 	tool := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2}, 0)
 	tool.SetRunner(&persistentLifecycleRunner{lifecycleRunner: runner, store: store})
@@ -121,14 +111,10 @@ func TestLifecycleRecoveryCanSteerRunningSiblingButCannotRestartStoppedWork(t *t
 		t.Fatalf("recovery steer = %+v", steered)
 	}
 	close(runner.release)
-	if err := tool.WaitForChildren(ctx, "recovery-parent"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tool.WaitForChildren(ctx, "recovery-parent"))
 	for _, status := range []string{"interrupted", "cancelled", "failed"} {
 		record := session.AgentRun{ID: "stopped-" + status, ParentSessionID: "recovery-parent", AgentName: "developer", Status: status, StopReason: status, Started: true, RunGeneration: 1}
-		if err := store.PutAgentRun(ctx, record); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.PutAgentRun(ctx, record))
 		denied := lifecycleCall(t, control, recovery, `{"agent_id":"`+record.ID+`"}`)
 		if !denied.IsError || !strings.Contains(denied.Content, "explicit user confirmation") {
 			t.Fatalf("recovery restart %s = %+v", status, denied)
@@ -152,11 +138,7 @@ func TestLifecycleRecoveryCanSteerRunningSiblingButCannotRestartStoppedWork(t *t
 }
 
 func TestLifecycleScopeDefersCollectionUntilCommitAndPreservesMedia(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "session.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	artifactPath := filepath.Join(t.TempDir(), "result.png")
 	child := &mediaRunner{lifecycleRunner: &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}, path: artifactPath, reference: "0123456789abcdef0123456789abcdef"}
 	tool := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2}, 0)
@@ -165,9 +147,7 @@ func TestLifecycleScopeDefersCollectionUntilCommitAndPreservesMedia(t *testing.T
 	spawned := lifecycleResult(t, lifecycleCall(t, tool, base, `{"agent_name":"artist","prompt":"draw","wait":0}`))
 	<-child.entered
 	close(child.release)
-	if err := tool.WaitForChildren(base, "scope-parent"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tool.WaitForChildren(base, "scope-parent"))
 	waitTool := &agentControlTool{name: WaitAgentToolName, spawn: tool}
 	scoped, scope := WithAgentCollectionScope(base)
 	first := lifecycleCall(t, waitTool, scoped, `{"agent_ids":["`+spawned.AgentID+`"],"max_wait":0}`)
@@ -190,9 +170,7 @@ func TestLifecycleScopeDefersCollectionUntilCommitAndPreservesMedia(t *testing.T
 	if len(second.Media) != 1 || second.Media[0].Path() != artifactPath {
 		t.Fatalf("retry lost media: %+v", second.Media)
 	}
-	if err := scope.Commit(base, store); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, scope.Commit(base, store))
 	stored, err = store.GetAgentRun(base, spawned.AgentID)
 	if err != nil || stored.CollectedAt.IsZero() {
 		t.Fatalf("committed collection not durable: %+v %v", stored, err)

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func observe(t *testing.T, body, protocol, path, profile, upstream string) Metadata {
@@ -388,15 +390,11 @@ func TestHTTP1FlushesTrailersBeforeMetadataParsing(t *testing.T) {
 	defer upstream.Close()
 	o := newObserver(io.NopCloser(strings.NewReader(data)), -1, context.Background())
 	req, err := http.NewRequest(http.MethodPost, upstream.URL+"/responses", o)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req.ContentLength = -1
 	req.Trailer = http.Header{"X-Complete": {"yes"}}
 	resp, err := upstream.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatal(resp.Status)

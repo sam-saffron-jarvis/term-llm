@@ -9,6 +9,7 @@ import (
 	"github.com/term-llm/term-llm/internal/cache"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/providers/anthropic"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // anthropicModelCacheKey is the cache key of the public-API catalog.
@@ -17,14 +18,10 @@ const anthropicModelCacheKey = "anthropic"
 // The curated fallback must mirror the recorded live catalog so completion is
 // correct before the first refresh.
 func TestAnthropicStaticModelsMatchRecordedCatalog(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join(anthropicGoldenDir, "list_models", "models.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	data, err := os.ReadFile(filepath.Join("testdata", "anthropic_golden", "list_models", "models.json"))
+	must.NoErr(t, err)
 	var live []core.ModelInfo
-	if err := json.Unmarshal(data, &live); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(data, &live))
 	static := make(map[string]ModelEntry)
 	for _, entry := range ProviderModels["anthropic"] {
 		static[entry.ID] = entry
@@ -58,9 +55,7 @@ func withAnthropicCache(t *testing.T, models []core.ModelInfo) {
 				ReasoningEfforts: m.ReasoningEfforts, ReasoningModes: m.ReasoningModes,
 			})
 		}
-		if err := cache.WriteModelInfoCache(anthropicModelCacheKey, cached); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, cache.WriteModelInfoCache(anthropicModelCacheKey, cached))
 	}
 }
 

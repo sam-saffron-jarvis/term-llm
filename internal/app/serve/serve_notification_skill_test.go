@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestNotificationMainSkillHTTPAdmissionOwnsCompletion(t *testing.T) {
@@ -22,27 +23,18 @@ func TestNotificationMainSkillHTTPAdmissionOwnsCompletion(t *testing.T) {
 	s.cfgRef.Skills.Enabled = true
 	s.cfgRef.Skills.IncludeProjectSkills = true
 	rt.sessionMeta.CWD = root
-	if err := store.Update(context.Background(), rt.sessionMeta); err != nil {
-		t.Fatal(err)
-	}
-	if w := postNotificationNativePresence(t, s, origin); w.Code != http.StatusOK {
-		t.Fatalf("presence=%d %s", w.Code, w.Body.String())
-	}
+	must.NoErr(t, store.Update(context.Background(), rt.sessionMeta))
+	webtest.Status(t, postNotificationNativePresence(t, s, origin), http.StatusOK, "presence")
 	r := notificationNativeRequest(origin, "/v1/sessions/wake-parent/skills/invoke", `{"name":"default","arguments":"synthetic scope","client_message_id":"native-main-skill-1"}`)
-	w := httptest.NewRecorder()
-	s.handleSessionByID(w, r)
-	if w.Code != http.StatusAccepted {
-		t.Fatalf("main skill admission=%d %s", w.Code, w.Body.String())
-	}
+	w := webtest.Serve(s.handleSessionByID, r)
+	webtest.Status(t, w, http.StatusAccepted, "main skill admission")
 	var accepted struct {
 		Execution       string `json:"execution"`
 		ResponseID      string `json:"response_id"`
 		RunEpoch        int64  `json:"run_epoch"`
 		ClientMessageID string `json:"client_message_id"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &accepted); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &accepted))
 	if accepted.Execution != "main" || accepted.ResponseID == "" || accepted.RunEpoch <= 0 || accepted.ClientMessageID != "native-main-skill-1" {
 		t.Fatalf("main skill acceptance lost managed identity: %+v", accepted)
 	}
@@ -58,9 +50,7 @@ func TestNotificationMainSkillHTTPAdmissionOwnsCompletion(t *testing.T) {
 	// Verify this was the real skill path, not an ordinary human-response
 	// fixture that happened to produce a completion with the same owner.
 	messages, err := store.GetMessages(context.Background(), "wake-parent", 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, message := range messages {
 		for _, part := range message.Parts {
 			if p := part.SkillActivation; p != nil && p.Name == "default" && p.Execution == "main" && p.Origin == "user" && p.RawArguments == "synthetic scope" {
@@ -80,30 +70,21 @@ func TestNotificationIsolatedSkillHTTPAdmissionHasNoAutomaticCandidate(t *testin
 	s.cfgRef.Skills.Enabled = true
 	s.cfgRef.Skills.IncludeProjectSkills = true
 	rt.sessionMeta.CWD = root
-	if err := store.Update(context.Background(), rt.sessionMeta); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(context.Background(), rt.sessionMeta))
 	runner := &fakeServeSkillChildRunner{}
 	s.skillChildRunnerFactory = func(_ string, _ *serveRuntime) (runpkg.ChildRunner, error) { return runner, nil }
 	t.Cleanup(func() { s.stopServeSkillRuns(context.Background()) })
-	if w := postNotificationNativePresence(t, s, origin); w.Code != http.StatusOK {
-		t.Fatalf("presence=%d %s", w.Code, w.Body.String())
-	}
+	webtest.Status(t, postNotificationNativePresence(t, s, origin), http.StatusOK, "presence")
 	// Even a capability-negotiated request carrying the exact native owner
 	// cannot grant an isolated background skill automatic OS authority.
 	r := notificationNativeRequest(origin, "/v1/sessions/wake-parent/skills/invoke", `{"name":"forked","arguments":"synthetic scope","client_message_id":"native-isolated-skill-1"}`)
-	w := httptest.NewRecorder()
-	s.handleSessionByID(w, r)
-	if w.Code != http.StatusAccepted {
-		t.Fatalf("isolated skill admission=%d %s", w.Code, w.Body.String())
-	}
+	w := webtest.Serve(s.handleSessionByID, r)
+	webtest.Status(t, w, http.StatusAccepted, "isolated skill admission")
 	var accepted struct {
 		Execution string `json:"execution"`
 		RunID     string `json:"run_id"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &accepted); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &accepted))
 	if accepted.Execution != "isolated" || accepted.RunID == "" {
 		t.Fatalf("isolated skill acceptance=%+v", accepted)
 	}

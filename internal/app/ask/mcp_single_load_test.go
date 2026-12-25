@@ -18,6 +18,7 @@ import (
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type mcpLoadCheckingProvider struct {
@@ -49,20 +50,14 @@ func TestMCPPolicyAskLoadsSelectionOnce(t *testing.T) {
 			root := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
 			db := seedAskSessionDB(t, filepath.Join(t.TempDir(), "sessions.db"))
 			body := fmt.Sprintf("default_provider: mock\nproviders: {mock: {model: mock-model}}\nsessions: {enabled: true, path: %q}\nskills: {enabled: false}\nmcp: {servers: {selected: {agents: [single-load]}}}\n", db)
-			if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte(body), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(root, "config.yaml"), []byte(body), 0600))
 			dir := filepath.Join(root, "agents", "single-load")
-			if err := os.MkdirAll(dir, 0700); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(dir, 0700))
 			agent := "name: single-load\n"
 			if mode == "implicit" {
 				agent += "mcp: [{name: selected}]\n"
 			}
-			if err := os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte(agent), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte(agent), 0600))
 			opts := Options{Agent: "single-load", Text: true, Porcelain: true, MaxTurns: 5}
 			if mode == "explicit" || mode == "explicit-resume" {
 				opts.MCP, opts.Changed.MCP = "selected", true
@@ -71,21 +66,15 @@ func TestMCPPolicyAskLoadsSelectionOnce(t *testing.T) {
 			if mode == "resume" || mode == "explicit-resume" || mode == "failed-resume" {
 				var err error
 				store, err = session.NewSQLiteStore(session.Config{Enabled: true, Path: db})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer store.Close()
 				sess := &session.Session{ID: session.NewID(), Agent: "single-load", MCP: "selected", Provider: "mock", ProviderKey: "mock", Model: "mock-model", Mode: session.ModeAsk}
-				if err := store.Create(context.Background(), sess); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.Create(context.Background(), sess))
 				opts.Resume, opts.Changed.Resume, opts.Agent = sess.ID, true, ""
 			}
 			connections := filepath.Join(root, "mcp.json")
 			if mode == "failed-resume" {
-				if err := os.WriteFile(connections, []byte("{temporary"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(connections, []byte("{temporary"), 0600))
 			}
 			var output bytes.Buffer
 			deps := testDependencies(&output, &output)

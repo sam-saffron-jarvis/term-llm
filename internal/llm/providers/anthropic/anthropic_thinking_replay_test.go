@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func replayTestEnvelope(t *testing.T) string {
@@ -60,9 +61,7 @@ func TestAnthropicReplayLayout(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			replay, found := anthropicReplayFromParts(tc.parts)
 			got, err := json.Marshal(buildAnthropicAssistantBlocks(tc.parts, replay.Blocks, found))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if string(got) != tc.want {
 				t.Fatalf("blocks:\n got %s\nwant %s", got, tc.want)
 			}
@@ -115,9 +114,7 @@ func TestApplyAnthropicThinkingDefaults(t *testing.T) {
 		var call anthropicCall
 		applyAnthropicThinkingDefaults(params, &call)
 		got, err := json.Marshal(params.Thinking)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if string(got) != tc.want || (len(call.betas) == 1) != (tc.want == bound) {
 			t.Errorf("%s (%+v): thinking=%s betas=%v, want %s", tc.model, tc.thinking, got, call.betas, tc.want)
 		}

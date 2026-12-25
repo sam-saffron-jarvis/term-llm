@@ -10,14 +10,13 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
 func TestGoalCancelledBeforeRuntimeAdmissionWithoutStopHook(t *testing.T) {
 	dir, err := canonicalRootLeasePath(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Hold mutation admission so cancellation happens before runOnce owns the
 	// runtime and installs its normal child-sweep finalizer.
 	release, blocked := processRootCheckoutLeases.lease(dir).tryAcquireWrite(false)
@@ -39,9 +38,7 @@ func TestFencedTerminalStopKeepsEarlierResultsWithoutWaking(t *testing.T) {
 	_, store, rt := newAgentWakeFixture(t, mockprovider.NewMockProvider("debug"))
 	for _, id := range []string{"earlier", "current"} {
 		row := session.AgentRun{ID: id, ParentSessionID: "wake-parent", ParentResponseID: id + "-turn", Status: "completed", UpdatedAt: time.Now()}
-		if err := store.PutAgentRun(t.Context(), row); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.PutAgentRun(t.Context(), row))
 	}
 	ctx := session.WithResponseRunFence(t.Context(), session.ResponseRunFence{ResponseID: "current-turn", OwnerInstanceID: "tui-owner", FencingToken: 1})
 	await := rt.signalStoppedChildren(ctx, "wake-parent")
@@ -64,9 +61,7 @@ func TestHostedChildFollowupAdmissionFailureDoesNotUndoStartedRun(t *testing.T) 
 	handle := &childRunHandle{srv: srv, childSessionID: "wake-parent"}
 	turn := handle.runtimeTurn(env)
 	request := core.Request{SessionID: "wake-parent", Model: "fast"}
-	if _, err := turn(t.Context(), true, []core.Message{core.UserText("work")}, request, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(turn(t.Context(), true, []core.Message{core.UserText("work")}, request, nil)))
 	if provider.CurrentTurn() != 1 {
 		t.Fatal("child's own turn did not execute")
 	}
@@ -90,9 +85,7 @@ func TestDeletedAgentWakeParentDoesNotRetry(t *testing.T) {
 	provider := mockprovider.NewMockProvider("debug")
 	srv, store, _ := newAgentWakeFixture(t, provider)
 	putWakeRun(t, store, "completed")
-	if err := store.Delete(t.Context(), "wake-parent"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Delete(t.Context(), "wake-parent"))
 	if !srv.deliverAgentWake("wake-parent") {
 		t.Fatal("deleted parent treated as a transient delivery failure")
 	}

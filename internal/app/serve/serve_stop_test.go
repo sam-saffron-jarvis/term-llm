@@ -13,6 +13,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -42,9 +44,7 @@ func TestStopConversationAfterRuntimeReturns(t *testing.T) {
 			finish := sync.OnceFunc(func() { close(release) })
 			defer finish()
 			run, err := srv.startResponseRun(rt, true, false, []core.Message{core.UserText("answer")}, core.Request{SessionID: sid, Model: "fast"}, sid, startResponseRunOptions{onResult: func(serveRunResult, error) { close(here); <-release }})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			select {
 			case <-here:
 			case <-time.After(3 * time.Second):
@@ -59,9 +59,7 @@ func TestStopConversationAfterRuntimeReturns(t *testing.T) {
 				}
 			}
 			old := putWakeRun(t, store, "completed")
-			if _, err := srv.stopConversation(ctx, sid, target); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(srv.stopConversation(ctx, sid, target)))
 			finish()
 			waitActiveRunSettled(t, run)
 			waitForServeCondition(t, 3*time.Second, func() bool { return srv.responseRuns.steeringTransition(sid) == nil }, "conversation settlement")
@@ -96,16 +94,12 @@ func TestStopWinsOnEitherSideOfSteeringAdmission(t *testing.T) {
 			p := mockprovider.NewMockProvider("debug").AddToolCall("t", gate.Spec().Name, map[string]any{}).AddTextResponse("fresh")
 			srv, store, rt := newAgentWakeFixture(t, p)
 			defer release()
-			if err := rt.engine.RegisterTool(gate); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, rt.engine.RegisterTool(gate))
 			start := func(text string) (*responseRun, error) {
 				return srv.startResponseRun(rt, true, false, []core.Message{core.UserText(text)}, core.Request{SessionID: sid, Model: "fast", Tools: []core.ToolSpec{gate.Spec()}}, sid, startResponseRunOptions{uiSession: true})
 			}
 			run, err := start("original")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer run.cancelRun()
 			select {
 			case <-gate.entered:
@@ -115,17 +109,13 @@ func TestStopWinsOnEitherSideOfSteeringAdmission(t *testing.T) {
 			if _, _, err := rt.InterruptMessage(t.Context(), core.UserText("unsent text"), "unsent text", "guide", nil, interruptDeliverySteer); err != nil {
 				t.Fatal(err)
 			}
-			if err := srv.notifyQueuedAgentWebNotice(t.Context(), "run_1", sid, "job ended", core.JobNotificationProvenance{JobID: "job_1"}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, srv.notifyQueuedAgentWebNotice(t.Context(), "run_1", sid, "job ended", core.JobNotificationProvenance{JobID: "job_1"}))
 			rush := func(want int) {
 				t.Helper()
 				w := httptest.NewRecorder()
 				body := fmt.Sprintf(`{"request_id":"operation","expected_response_id":%q,"expected_run_epoch":%d}`, run.id, run.runEpoch)
 				srv.handleSteeringRush(w, httptest.NewRequest("POST", "/", strings.NewReader(body)), sid, "")
-				if w.Code != want {
-					t.Fatalf("rush: %d %s", w.Code, w.Body)
-				}
+				webtest.Status(t, w, want, "rush")
 			}
 			if !first {
 				rush(202)
@@ -136,9 +126,7 @@ func TestStopWinsOnEitherSideOfSteeringAdmission(t *testing.T) {
 			if _, err := srv.stopConversation(t.Context(), sid, stale); err == nil {
 				t.Fatal("stale Stop accepted")
 			}
-			if _, err := srv.stopConversation(t.Context(), sid, target); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(srv.stopConversation(t.Context(), sid, target)))
 			waitActiveRunSettled(t, run)
 			if first {
 				rush(409)
@@ -154,9 +142,7 @@ func TestStopWinsOnEitherSideOfSteeringAdmission(t *testing.T) {
 				t.Fatalf("recovery: %+v %v", rows, err)
 			}
 			next, err := start("unrelated")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			waitActiveRunSettled(t, next)
 			if _, err := srv.stopConversation(t.Context(), sid, stopTarget{ResponseID: run.id, Epoch: run.runEpoch}); err == nil {
 				t.Fatal("old response stopped a later generation")
@@ -186,9 +172,7 @@ func TestRemoveBeforeSteeringAdmission(t *testing.T) {
 	p := newGatedFirstTurnProvider(mockprovider.NewMockProvider("debug"))
 	srv, store, rt := newAgentWakeFixtureWithProvider(t, p)
 	run, err := srv.startResponseRun(rt, true, false, []core.Message{core.UserText("original")}, core.Request{SessionID: sid, Tools: []core.ToolSpec{(&echoTool{}).Spec()}}, sid, startResponseRunOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer run.cancelRun()
 	select {
 	case <-p.entered:
@@ -198,9 +182,7 @@ func TestRemoveBeforeSteeringAdmission(t *testing.T) {
 	path := "/v1/sessions/" + sid + "/steering"
 	w := httptest.NewRecorder()
 	srv.handleSessionSteeringCancel(w, httptest.NewRequest("DELETE", fmt.Sprintf("%s/late?expected_response_id=%s&expected_run_epoch=%d", path, run.id, run.runEpoch), nil), sid, "late")
-	if w.Code != 200 {
-		t.Fatalf("early Remove: %d %s", w.Code, w.Body)
-	}
+	webtest.Status(t, w, 200, "early Remove")
 	w = httptest.NewRecorder()
 	body := fmt.Sprintf(`{"client_message_id":"late","message":"too late","expected_response_id":%q,"expected_run_epoch":%d}`, run.id, run.runEpoch)
 	srv.handleSessionInterrupt(w, httptest.NewRequest("POST", path, strings.NewReader(body)), sid)

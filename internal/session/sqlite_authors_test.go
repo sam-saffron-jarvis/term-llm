@@ -10,6 +10,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAuthorsPersistenceAndStarter(t *testing.T) {
@@ -34,9 +35,7 @@ func TestAuthorsPersistenceAndStarter(t *testing.T) {
 			case "compact":
 				err = store.CompactMessages(ctx, sess.ID, []Message{*row})
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			rows, err := store.GetMessages(ctx, sess.ID, 0, 0)
 			if err != nil || len(rows) != 1 || rows[0].AuthorID != "alice" || rows[0].ToLLMMessage().AuthorID != "alice" {
 				t.Fatalf("rows=%+v err=%v", rows, err)
@@ -69,9 +68,7 @@ func TestAuthorsPersistenceAndStarter(t *testing.T) {
 		t.Fatalf("anonymous starter changed: %q", got.CreatedBy)
 	}
 	branch, err := store.CreateBranch(ctx, sess.ID, CreateBranchOptions{AnchorMessageID: anchor.ID, CreatedBy: "bob"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if branch.Session.CreatedBy != "bob" {
 		t.Fatalf("branch starter=%q", branch.Session.CreatedBy)
 	}
@@ -89,13 +86,9 @@ func TestAuthorDirectorySnapshotAndParticipantOrder(t *testing.T) {
 	store, sess := newBranchTestStore(t)
 	ctx := context.Background()
 	for _, a := range []Author{{ID: "alice", Name: "Old"}, {ID: "alice", Name: "Renamed", Email: "a@example.com"}} {
-		if err := store.UpsertAuthor(ctx, a, false); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.UpsertAuthor(ctx, a, false))
 	}
-	if err := store.UpsertAuthor(ctx, Author{ID: "alice", Name: "Stale device"}, true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.UpsertAuthor(ctx, Author{ID: "alice", Name: "Stale device"}, true))
 	got, err := store.GetAuthors(ctx, []string{"alice"})
 	if err != nil || got["alice"].Name != "Renamed" {
 		t.Fatalf("authors=%+v err=%v", got, err)
@@ -119,20 +112,14 @@ func TestAuthorDirectorySnapshotAndParticipantOrder(t *testing.T) {
 func authorV68Fixture(t *testing.T) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
-	if err := initSchema(db); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(db))
 	_, err = db.Exec(`DROP TRIGGER messages_created_by_insert; DROP INDEX idx_messages_session_author; DROP TABLE authors; ALTER TABLE messages DROP COLUMN author_id; ALTER TABLE sessions DROP COLUMN created_by; UPDATE schema_version SET version=68;
  INSERT INTO sessions(id,provider,model,created_at,updated_at) VALUES('legacy','mock','mock',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP);
  INSERT INTO messages(session_id,role,parts,text_content,sequence) VALUES('legacy','user','[]','preserve me',0);`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return db
 }
 
@@ -169,29 +156,19 @@ func TestAuthorMigrationV69PreservationRollbackRetryAndSignature(t *testing.T) {
 		t.Fatalf("starter column escaped rollback: %v %v", exists, err)
 	}
 	migrations = original
-	if err := initSchema(db); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(db))
 	var text, author, starter string
 	if err := db.QueryRow(`SELECT text_content,author_id,created_by FROM messages JOIN sessions ON sessions.id=messages.session_id`).Scan(&text, &author, &starter); err != nil || text != "preserve me" || author != "" || starter != "" {
 		t.Fatalf("preservation %q %q %q %v", text, author, starter, err)
 	}
 	fresh, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer fresh.Close()
-	if err := initSchema(fresh); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(fresh))
 	got, err := sqliteutil.SchemaSignature(context.Background(), db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want, err := sqliteutil.SchemaSignature(context.Background(), fresh)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("fresh/migrated schema differ\ngot=%v\nwant=%v", got, want)
 	}

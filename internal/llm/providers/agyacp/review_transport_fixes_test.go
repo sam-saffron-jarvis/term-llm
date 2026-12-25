@@ -18,6 +18,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/mcphttp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func waitProviderState(t *testing.T, p *Provider, ready func(*turn, providerState) bool) {
@@ -48,9 +49,7 @@ func TestCloseUnblocksAllRunEvents(t *testing.T) {
 			if blocked == "phase" {
 				cache := t.TempDir()
 				t.Setenv("XDG_CACHE_HOME", cache)
-				if err := os.MkdirAll(filepath.Join(cache, "term-llm", "agy-bin"), 0700); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(filepath.Join(cache, "term-llm", "agy-bin"), 0700))
 			} else {
 				// No notifications precede usage, so the first send is EventUsage.
 				scripted(t, map[string]any{"session/prompt": []any{map[string]any{"result": map[string]any{"stopReason": "end_turn", "usage": map[string]int{"inputTokens": 1}}}}})
@@ -78,9 +77,7 @@ func TestCloseUnblocksAllRunEvents(t *testing.T) {
 			go func() { closed <- p.Close() }()
 			select {
 			case err := <-closed:
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			case <-time.After(10 * time.Second):
 				cancel() // Ensure regression failures can still release the unwrapped sender.
 				<-closed
@@ -113,9 +110,7 @@ func TestCloseCancelsSetupAndRejectsQueuedTurns(t *testing.T) {
 	}
 	cache := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cache)
-	if err := os.MkdirAll(filepath.Join(cache, "term-llm", "agy-bin"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(cache, "term-llm", "agy-bin"), 0700))
 	setup, release := make(chan struct{}), make(chan struct{})
 	resume := sync.OnceFunc(func() { close(release) })
 	defer resume()
@@ -137,9 +132,7 @@ func TestCloseCancelsSetupAndRejectsQueuedTurns(t *testing.T) {
 		t.Fatal("turn did not enter setup")
 	}
 	queued, err := p.Stream(ctx, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = queued.Close() })
 	closed := make(chan struct{})
 	go func() { p.CleanupMCP(); close(closed) }()
@@ -174,9 +167,7 @@ func TestCloseCancelsSetupAndRejectsQueuedTurns(t *testing.T) {
 	if launches != 0 || p.process != nil || p.bridge != nil {
 		t.Fatalf("canceled turns left resources: launches=%d, process=%t, bridge=%t", launches, p.process != nil, p.bridge != nil)
 	}
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatalf("provider not reusable after CleanupMCP: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")), "provider not reusable after CleanupMCP")
 	if launches != 1 {
 		t.Fatalf("post-close stream launched %d processes, want 1", launches)
 	}
@@ -190,9 +181,7 @@ func TestInlineFlushTimeoutLeavesUnknownBoundary(t *testing.T) {
 	req := request("call tool")
 	req.Tools = []core.ToolSpec{{Name: "echo", Schema: map[string]any{"type": "object"}}}
 	p.RequestInlineFlush()
-	if _, err := drain(t, p, req, "flush result"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "flush result")))
 	if !p.state.InFlight || !readManifest(t, p).InFlight {
 		t.Fatal("timed-out inline cancellation marked a killed process clean")
 	}
@@ -215,17 +204,11 @@ func (w blockedPromptWriter) Write([]byte) (int, error) {
 
 func TestPreWriteCancellationClearsInFlightManifest(t *testing.T) {
 	p := fixtureProvider(t)
-	if err := prepareRoot(p.root); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.newSessionDir(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, prepareRoot(p.root))
+	must.NoErr(t, p.newSessionDir())
 	p.state.InFlight = true
 	p.state.PendingTranscriptID = "not-delivered"
-	if err := p.saveManifest("owner"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.saveManifest("owner"))
 	reader, writer := io.Pipe()
 	defer reader.Close()
 	defer writer.Close()
@@ -256,17 +239,13 @@ func TestPreWriteCancellationClearsInFlightManifest(t *testing.T) {
 	if state.InFlight || state.PendingTranscriptID != "" {
 		t.Fatalf("unwritten prompt wedged retry: %+v", state)
 	}
-	if err := p.prepareState(request("hello")); err != nil {
-		t.Fatalf("unwritten retry refused: %v", err)
-	}
+	must.NoErr(t, p.prepareState(request("hello")), "unwritten retry refused")
 }
 
 func TestPreWriteTransportFailureAllowsRetry(t *testing.T) {
 	p := fixtureProvider(t)
 	req := request("first")
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	req.Messages = append(req.Messages, user("retry me"))
 	// Keep the already configured process in the pool but make the next write
 	// fail without sending bytes, as if agy had closed stdin before exiting.
@@ -274,9 +253,7 @@ func TestPreWriteTransportFailureAllowsRetry(t *testing.T) {
 	defer outputWriter.Close()
 	input, inputWriter := io.Pipe()
 	defer inputWriter.Close()
-	if err := input.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, input.Close())
 	p.process.conn = acp.NewConnection(output, inputWriter, nil, acp.Options{})
 	if _, err := drain(t, p, req, ""); !errors.Is(err, io.ErrClosedPipe) {
 		t.Fatalf("turn error = %v, want closed pipe", err)
@@ -284,25 +261,17 @@ func TestPreWriteTransportFailureAllowsRetry(t *testing.T) {
 	if state := readManifest(t, p); state.InFlight || state.PendingTranscriptID != "" {
 		t.Fatalf("unwritten prompt left the crash fence set: %+v", state)
 	}
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatalf("same prompt was not retryable: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")), "same prompt was not retryable")
 }
 
 func TestPromptManifestFailureRestoresInMemoryFence(t *testing.T) {
 	p := fixtureProvider(t)
 	req := request("first")
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")))
 	req.Messages = append(req.Messages, user("retry me"))
 	manifest := filepath.Join(p.state.SessionDir, "term-llm-state.json")
-	if err := os.Remove(manifest); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(manifest, 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(manifest))
+	must.NoErr(t, os.Mkdir(manifest, 0700))
 	// Make rollback distinguishable from an unconditional clear.
 	p.state.PendingTranscriptID = "previous"
 	if _, err := drain(t, p, req, ""); err == nil || !strings.Contains(err.Error(), "replace file") {
@@ -314,12 +283,8 @@ func TestPromptManifestFailureRestoresInMemoryFence(t *testing.T) {
 	if got := strings.Count(logText(t), `"method":"session/prompt"`); got != 1 {
 		t.Fatalf("failed manifest save sent a prompt: %d prompt calls", got)
 	}
-	if err := os.Remove(manifest); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatalf("same prompt was not retryable: %v", err)
-	}
+	must.NoErr(t, os.Remove(manifest))
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")), "same prompt was not retryable")
 }
 
 func TestTerminalToolUpdatesRetireUnusedPermissions(t *testing.T) {
@@ -357,9 +322,7 @@ func TestMCPRequestCancellationReachesEngineToolContext(t *testing.T) {
 			p, h := setupBridge(t)
 			// Wrap the HTTP executor to explicitly cancel its request context after
 			// dispatch. Keep the real MCP metadata, permission matching and event path.
-			if err := p.bridge.Stop(context.Background()); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, p.bridge.Stop(context.Background()))
 			cancelCall := make(chan context.CancelFunc, 1)
 			bridge := mcphttp.NewServer(func(ctx context.Context, name string, args json.RawMessage) (mcphttp.ToolResult, error) {
 				callCtx, cancel := context.WithCancel(ctx)
@@ -368,13 +331,9 @@ func TestMCPRequestCancellationReachesEngineToolContext(t *testing.T) {
 				return p.executeTool(callCtx, name, args)
 			})
 			url, token, err := bridge.Start(context.Background(), []mcphttp.ToolSpec{{Name: "echo", Schema: map[string]any{"type": "object"}}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			p.bridge = bridge
-			if err := writeConfig(p.state.SessionDir, url, token); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, writeConfig(p.state.SessionDir, url, token))
 			events := make(chan core.Event, 1)
 			p.active.send = stream.NewSender(p.active.ctx, events)
 			grantBridge(t, h, "echo", "call")
@@ -413,9 +372,7 @@ func TestMCPRequestCancellationReachesEngineToolContext(t *testing.T) {
 
 func TestReadSpillHTTPContextUnblocksActivitySend(t *testing.T) {
 	p, h := setupBridge(t)
-	if err := p.bridge.Stop(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.bridge.Stop(context.Background()))
 	cancelRequest := make(chan context.CancelFunc, 1)
 	bridge := mcphttp.NewServer(func(ctx context.Context, name string, args json.RawMessage) (mcphttp.ToolResult, error) {
 		ctx, cancel := context.WithCancel(ctx)
@@ -424,17 +381,11 @@ func TestReadSpillHTTPContextUnblocksActivitySend(t *testing.T) {
 		return p.executeTool(ctx, name, args)
 	})
 	url, token, err := bridge.Start(context.Background(), []mcphttp.ToolSpec{{Name: "read_spill", Schema: map[string]any{"type": "object"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	p.bridge = bridge
-	if err := writeConfig(p.state.SessionDir, url, token); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, writeConfig(p.state.SessionDir, url, token))
 	id, err := p.spill("full text")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	entered := make(chan struct{})
 	turnCtx := p.active.ctx
 	blocked := stream.NewSender(turnCtx, make(chan core.Event)) // No event consumer.
@@ -459,7 +410,5 @@ func TestReadSpillHTTPContextUnblocksActivitySend(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("activity send did not unblock on HTTP request cancellation")
 	}
-	if err := turnCtx.Err(); err != nil {
-		t.Fatalf("HTTP cancellation affected the turn: %v", err)
-	}
+	must.NoErr(t, turnCtx.Err(), "HTTP cancellation affected the turn")
 }

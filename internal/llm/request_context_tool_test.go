@@ -10,6 +10,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type requestContextTestTool struct {
@@ -40,9 +41,7 @@ func drainContextTestStream(t *testing.T, stream core.Stream) {
 		if err == io.EOF {
 			return
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 }
 
@@ -53,9 +52,7 @@ func TestRequestContextToolUsesFinalCapabilityGates(t *testing.T) {
 		engine := engine.NewEngine(provider, nil)
 		engine.RegisterTool(tool)
 		stream, err := engine.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("work")}, Tools: []core.ToolSpec{tool.Spec()}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		drainContextTestStream(t, stream)
 		if tool.prepareCalls != 1 {
 			t.Fatalf("prepare calls = %d", tool.prepareCalls)
@@ -76,9 +73,7 @@ func TestRequestContextToolUsesFinalCapabilityGates(t *testing.T) {
 		engine.RegisterTool(tool)
 		engine.SetAllowedToolsFilter([]string{})
 		stream, err := engine.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("work")}, Tools: []core.ToolSpec{tool.Spec()}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		drainContextTestStream(t, stream)
 		if tool.prepareCalls != 0 {
 			t.Fatalf("prepare calls = %d, want 0", tool.prepareCalls)
@@ -91,9 +86,7 @@ func TestRequestContextToolUsesFinalCapabilityGates(t *testing.T) {
 		engine := engine.NewEngine(provider, nil)
 		engine.RegisterTool(tool)
 		stream, err := engine.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("work")}, Tools: []core.ToolSpec{tool.Spec()}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		drainContextTestStream(t, stream)
 		if tool.prepareCalls != 0 {
 			t.Fatalf("prepare calls = %d, want 0", tool.prepareCalls)
@@ -111,9 +104,7 @@ func TestRequestContextFailureDoesNotBlockStream(t *testing.T) {
 		Messages: []core.Message{core.UserText("work")},
 		Tools:    []core.ToolSpec{tool.Spec()},
 	})
-	if err != nil {
-		t.Fatalf("Stream returned optional context error: %v", err)
-	}
+	must.NoErr(t, err, "Stream returned optional context error")
 	drainContextTestStream(t, stream)
 	requests := provider.RecordedRequests()
 	if len(requests) != 1 || len(requests[0].Messages) != 1 || core.MessageText(requests[0].Messages[0]) != "work" {

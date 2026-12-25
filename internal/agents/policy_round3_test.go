@@ -4,28 +4,22 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMCPPolicyListedAgentsUseRegistryLookupNames(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	userRoot, err := GetUserAgentsDir()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	search := t.TempDir()
 	for _, entry := range []struct{ root, dir, declared string }{{userRoot, "trusted-lookup", "user-asserted"}, {search, "search-lookup", "search-asserted"}} {
 		dir := filepath.Join(entry.root, entry.dir)
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: "+entry.declared+"\n"), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(dir, 0700))
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: "+entry.declared+"\n"), 0600))
 	}
 	registry, err := NewRegistry(RegistryConfig{UseBuiltin: true, SearchPaths: []string{search}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, filtered := range []bool{false, true} {
 		var listed []*Agent
 		if filtered {
@@ -33,9 +27,7 @@ func TestMCPPolicyListedAgentsUseRegistryLookupNames(t *testing.T) {
 		} else {
 			listed, err = registry.List()
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var foundUser, foundSearch, foundBuiltin bool
 		for _, agent := range listed {
 			switch agent.Source {

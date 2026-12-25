@@ -8,6 +8,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	sharepkg "github.com/term-llm/term-llm/internal/share"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestShareAudioOmissionNotice(t *testing.T) {
@@ -43,9 +44,7 @@ func TestShareAudioOmissionNotice(t *testing.T) {
 			installCopyBackend(t, func(string) (clipboard.CopyMethod, error) { return clipboard.CopyMethodNative, nil })
 			_, cmd := m.startShare(shareRequest{publisher: publisher, capabilities: caps, visibility: sharepkg.VisibilityUnlisted, noTools: tc.noTools}, tc.update)
 			result := shareWorkResult(t, cmd)
-			if result.err != nil {
-				t.Fatal(result.err)
-			}
+			must.NoErr(t, result.err)
 			for _, file := range publisher.lastRequest.Files {
 				if strings.Contains(string(file.Content), "data:audio/") || strings.Contains(string(file.Content), "<audio controls") {
 					t.Fatal("TUI share embedded audio without consent")

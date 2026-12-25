@@ -5,15 +5,14 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAuthorCLIRequestBuildersUnchanged(t *testing.T) {
 	messages := []core.Message{core.SystemText("system"), core.UserText("question"), core.AssistantText("answer"), core.UserText("next")}
 	cursor := buildCursorPrompt(messages)
 	grok, err := buildGrokACPPrompt(messages)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for i := range messages {
 		messages[i].AuthorID = "AUTHOR_CANARY"
 	}

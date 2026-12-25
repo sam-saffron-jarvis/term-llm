@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 // Keep real runtime/skill observation and HTTP routing covered in root; the
@@ -20,15 +22,9 @@ func TestCommitHostPreservesRuntimeActivityBlockers(t *testing.T) {
 		for _, owner := range []string{"current session", "same checkout", "different checkout"} {
 			t.Run(activity+"/"+owner, func(t *testing.T) {
 				ctx := context.Background()
-				store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { store.Close() })
+				store := sessiontest.New(t)
 				dir := newCommitRepoForTest(t)
-				if err := store.Create(ctx, &session.Session{ID: "commit-session", CWD: dir}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.Create(ctx, &session.Session{ID: "commit-session", CWD: dir}))
 				id := "commit-session"
 				if owner != "current session" {
 					id = "other-session"
@@ -36,9 +32,7 @@ func TestCommitHostPreservesRuntimeActivityBlockers(t *testing.T) {
 					if owner == "different checkout" {
 						otherDir = newEmptyGitRepoForTest(t)
 					}
-					if err := store.Create(ctx, &session.Session{ID: id, Name: "Other work", CWD: otherDir}); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, store.Create(ctx, &session.Session{ID: id, Name: "Other work", CWD: otherDir}))
 				}
 				mgr := newServeSessionManager(time.Minute, 10, nil)
 				t.Cleanup(mgr.Close)
@@ -56,23 +50,18 @@ func TestCommitHostPreservesRuntimeActivityBlockers(t *testing.T) {
 					finish = func() { run.Status = "succeeded" }
 				}
 				status := func() *httptest.ResponseRecorder {
-					rr := httptest.NewRecorder()
-					srv.handleSessionByID(rr, httptest.NewRequest(http.MethodGet, "/v1/sessions/commit-session/commit/status", nil))
+					rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/commit-session/commit/status", nil))
 					return rr
 				}
 				rr := status()
 				if owner == "different checkout" {
-					if rr.Code != http.StatusOK {
-						t.Fatalf("unrelated checkout blocked: %d %s", rr.Code, rr.Body.String())
-					}
+					webtest.Status(t, rr, http.StatusOK, "unrelated checkout blocked")
 				} else {
 					if rr.Code != http.StatusConflict {
 						t.Fatalf("status = %d, want conflict: %s", rr.Code, rr.Body.String())
 					}
 					var body struct{ Error struct{ Message string } }
-					if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body))
 					want := "an active response"
 					if activity == "skill" {
 						want = "an active skill run"

@@ -3,30 +3,23 @@ package serve
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestServeForkUsesParentCacheRoutingIDOnEveryTurn(t *testing.T) {
 	ctx := t.Context()
-	store, err := session.NewSQLiteStore(session.Config{Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	const parentID = "parent-session"
-	if err := store.Create(ctx, &session.Session{ID: parentID, Provider: "mock", Model: "mock-model"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: parentID, Provider: "mock", Model: "mock-model"}))
 	branch, err := store.CreateBranch(ctx, parentID, session.CreateBranchOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	childID := branch.Session.ID
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("first answer").AddTextResponse("second answer")
 	rt := &serveRuntime{provider: provider, engine: engine.NewEngine(provider, nil), store: store, defaultModel: "mock-model"}
@@ -64,9 +57,7 @@ func TestServeRunUsesRotatedCacheRoutingIDAfterCompaction(t *testing.T) {
 	rt.autoCompact = true
 	sessionID := rt.sessionMeta.ID
 	req := core.Request{SessionID: sessionID, Tools: []core.ToolSpec{(&serveCompactionContextTool{}).Spec()}}
-	if _, err := rt.Run(ctx, true, false, []core.Message{core.UserText("continue task")}, req); err != nil {
-		t.Fatalf("compacting run: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(rt.Run(ctx, true, false, []core.Message{core.UserText("continue task")}, req)), "compacting run")
 	routingID := rt.sessionMeta.CacheRoutingID
 	if routingID == "" || routingID == sessionID || rt.sessionMeta.CompactionCount != 1 {
 		t.Fatalf("compacted runtime routing ID = %q, compaction count = %d", routingID, rt.sessionMeta.CompactionCount)
@@ -75,9 +66,7 @@ func TestServeRunUsesRotatedCacheRoutingIDAfterCompaction(t *testing.T) {
 	if err != nil || stored == nil || stored.CacheRoutingID != routingID {
 		t.Fatalf("Get: session = %+v, error = %v, want routing ID %q", stored, err, routingID)
 	}
-	if _, err := rt.Run(ctx, true, false, []core.Message{core.UserText("follow up")}, req); err != nil {
-		t.Fatalf("next run: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(rt.Run(ctx, true, false, []core.Message{core.UserText("follow up")}, req)), "next run")
 	requests := provider.RecordedRequests()
 	if len(requests) != 4 || requests[0].CacheRoutingID != "" || !requests[1].Ephemeral || requests[1].CacheRoutingID != "" {
 		t.Fatalf("expected original turn, isolated summary, retry, and next run; got %d requests", len(requests))

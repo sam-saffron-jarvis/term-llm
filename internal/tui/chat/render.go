@@ -1083,11 +1083,6 @@ func (m *Model) maybeFlushToScrollback() tea.Cmd {
 	return nil
 }
 
-// renderInputInline renders the input prompt for inline mode
-func (m *Model) renderInputInline() string {
-	return m.buildFooterLayout().view
-}
-
 // renderError renders the error message when m.err is set
 func (m *Model) renderError() string {
 	if m.err == nil {
@@ -2262,9 +2257,4 @@ func appendViewportContentLines(lines []string, delta string) []string {
 		lines = append(lines, parts[1:]...)
 	}
 	return lines
-}
-
-// GetBundledServers returns bundled MCP servers (wrapper for mcp package)
-func GetBundledServers() []mcp.BundledServer {
-	return mcp.GetBundledServers()
 }

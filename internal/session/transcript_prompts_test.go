@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/session/promptnav"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestTranscriptPromptsProjectionAndHiddenRows(t *testing.T) {
@@ -28,7 +29,7 @@ func TestTranscriptPromptsProjectionAndHiddenRows(t *testing.T) {
 	}
 
 	embeddedOnly := core.UserText(llm.FormatEmbeddedFileText("secret.txt", "text/plain", "do not leak embedded content"))
-	imageOnly := core.UserImageMessage("image/png", strings.Repeat("QUJD", 256), "")
+	imageOnly := core.UserImageMessageWithPath("image/png", strings.Repeat("QUJD", 256), "", "")
 	fileOnly := core.Message{
 		Role: core.RoleUser,
 		Parts: []core.Part{{
@@ -99,9 +100,7 @@ func TestTranscriptPromptsProjectionAndHiddenRows(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			page, err := reader.GetTranscriptPrompts(ctx, sess.ID, promptnav.Query{})
-			if err != nil {
-				t.Fatalf("GetTranscriptPrompts: %v", err)
-			}
+			must.NoErr(t, err, "GetTranscriptPrompts")
 			if !page.TotalExact || page.Total == nil || *page.Total != int64(len(wantSnippets)) {
 				t.Fatalf("total=%v exact=%v, want %d", page.Total, page.TotalExact, len(wantSnippets))
 			}
@@ -136,9 +135,7 @@ func TestTranscriptPromptsEmptyEdgeTotalsIncludeVisibleCursor(t *testing.T) {
 	ctx := context.Background()
 
 	leadingHidden := NewMessage(sess.ID, core.SystemText("sys"), -1)
-	if err := store.AddMessage(ctx, sess.ID, leadingHidden); err != nil {
-		t.Fatalf("AddMessage leading: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, leadingHidden), "AddMessage leading")
 
 	const totalPrompts = 100
 	var firstID, lastID int64
@@ -160,9 +157,7 @@ func TestTranscriptPromptsEmptyEdgeTotalsIncludeVisibleCursor(t *testing.T) {
 
 	// before=<first visible prompt> must still report total=100 (not 99!).
 	beforeFirst, err := store.GetTranscriptPrompts(ctx, sess.ID, promptnav.Query{BeforeID: firstID})
-	if err != nil {
-		t.Fatalf("BeforeID=first: %v", err)
-	}
+	must.NoErr(t, err, "BeforeID=first")
 	if len(beforeFirst.Prompts) != 0 || !beforeFirst.TotalExact || beforeFirst.Total == nil || *beforeFirst.Total != 100 || beforeFirst.Omitted == nil || *beforeFirst.Omitted != 100 {
 		t.Fatalf("beforeFirst = %+v (total=%v omitted=%v), want empty page with total=100 omitted=100", beforeFirst, beforeFirst.Total, beforeFirst.Omitted)
 	}
@@ -172,9 +167,7 @@ func TestTranscriptPromptsEmptyEdgeTotalsIncludeVisibleCursor(t *testing.T) {
 
 	// after=<last visible prompt> must still report total=100 (not 99!).
 	afterLast, err := store.GetTranscriptPrompts(ctx, sess.ID, promptnav.Query{AfterID: lastID})
-	if err != nil {
-		t.Fatalf("AfterID=last: %v", err)
-	}
+	must.NoErr(t, err, "AfterID=last")
 	if len(afterLast.Prompts) != 0 || !afterLast.TotalExact || afterLast.Total == nil || *afterLast.Total != 100 || afterLast.Omitted == nil || *afterLast.Omitted != 100 {
 		t.Fatalf("afterLast = %+v (total=%v omitted=%v), want empty page with total=100 omitted=100", afterLast, afterLast.Total, afterLast.Omitted)
 	}
@@ -184,9 +177,7 @@ func TestTranscriptPromptsEmptyEdgeTotalsIncludeVisibleCursor(t *testing.T) {
 
 	// before=<leading non-user row> also reports exact total=100.
 	beforeHidden, err := store.GetTranscriptPrompts(ctx, sess.ID, promptnav.Query{BeforeID: leadingHidden.ID})
-	if err != nil {
-		t.Fatalf("BeforeID=leadingHidden: %v", err)
-	}
+	must.NoErr(t, err, "BeforeID=leadingHidden")
 	if len(beforeHidden.Prompts) != 0 || !beforeHidden.TotalExact || *beforeHidden.Total != 100 || *beforeHidden.Omitted != 100 {
 		t.Fatalf("beforeHidden = %+v, want total=100", beforeHidden)
 	}
@@ -210,9 +201,7 @@ func TestTranscriptPrompts200AndBoundedCursorPagination(t *testing.T) {
 	}
 
 	tail, err := store.GetTranscriptPrompts(ctx, sess.ID, promptnav.Query{})
-	if err != nil {
-		t.Fatalf("tail GetTranscriptPrompts: %v", err)
-	}
+	must.NoErr(t, err, "tail GetTranscriptPrompts")
 	if !tail.TotalExact || *tail.Total != totalPrompts || *tail.Omitted != 60 {
 		t.Fatalf("tail counts: total=%v omitted=%v exact=%v", tail.Total, tail.Omitted, tail.TotalExact)
 	}
@@ -227,17 +216,13 @@ func TestTranscriptPrompts200AndBoundedCursorPagination(t *testing.T) {
 	}
 
 	clamped, err := store.GetTranscriptPrompts(ctx, sess.ID, promptnav.Query{Limit: 10_000_000})
-	if err != nil {
-		t.Fatalf("clamped GetTranscriptPrompts: %v", err)
-	}
+	must.NoErr(t, err, "clamped GetTranscriptPrompts")
 	if len(clamped.Prompts) != promptnav.MaxLimit || *clamped.Omitted != totalPrompts-promptnav.MaxLimit {
 		t.Fatalf("clamped len=%d omitted=%v", len(clamped.Prompts), clamped.Omitted)
 	}
 
 	earlier, err := store.GetTranscriptPrompts(ctx, sess.ID, promptnav.Query{BeforeID: tail.NextBefore, Limit: 200})
-	if err != nil {
-		t.Fatalf("before GetTranscriptPrompts: %v", err)
-	}
+	must.NoErr(t, err, "before GetTranscriptPrompts")
 	if !earlier.TotalExact || *earlier.Total != totalPrompts || *earlier.Omitted != 200 || earlier.HasMoreBefore || !earlier.HasMoreAfter {
 		t.Fatalf("earlier = %+v", earlier)
 	}
@@ -246,9 +231,7 @@ func TestTranscriptPrompts200AndBoundedCursorPagination(t *testing.T) {
 	}
 
 	middle, err := store.GetTranscriptPrompts(ctx, sess.ID, promptnav.Query{AfterID: earlier.NextAfter, Limit: 50})
-	if err != nil {
-		t.Fatalf("after GetTranscriptPrompts: %v", err)
-	}
+	must.NoErr(t, err, "after GetTranscriptPrompts")
 	if len(middle.Prompts) != 50 || *middle.Prompts[0].Ordinal != 61 || *middle.Prompts[49].Ordinal != 110 || !middle.HasMoreBefore || !middle.HasMoreAfter {
 		t.Fatalf("middle = %+v", middle)
 	}
@@ -269,25 +252,15 @@ func TestTranscriptPromptsPhysicalRowAndByteBudgetsEnsureProgressWithoutSkips(t 
 	u1 := NewMessage(sess.ID, core.UserText("Prompt A "+strings.Repeat("a", 80)), -1)
 	u2 := NewMessage(sess.ID, core.UserText("Prompt B "+strings.Repeat("b", 80)), -1)
 	u3 := NewMessage(sess.ID, core.UserText("Prompt C "+strings.Repeat("c", 80)), -1)
-	if err := store.AddMessage(ctx, sess.ID, u1); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, u1))
 	for i := 0; i < 30; i++ {
-		if err := store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, core.Message{Role: core.RoleTool, Parts: []core.Part{{Type: core.PartToolResult, ToolResult: &core.ToolResult{ID: fmt.Sprintf("c%d", i), Name: "shell", Content: "out"}}}}, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, core.Message{Role: core.RoleTool, Parts: []core.Part{{Type: core.PartToolResult, ToolResult: &core.ToolResult{ID: fmt.Sprintf("c%d", i), Name: "shell", Content: "out"}}}}, -1)))
 	}
-	if err := store.AddMessage(ctx, sess.ID, u2); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, u2))
 	for i := 0; i < 25; i++ {
-		if err := store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, core.StallGuardNudgeText(fmt.Sprintf("nudge %d", i)), -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, core.StallGuardNudgeText(fmt.Sprintf("nudge %d", i)), -1)))
 	}
-	if err := store.AddMessage(ctx, sess.ID, u3); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, u3))
 
 	// Physical row cap stops across tool/hidden stretches and advances cursor cleanly with zero skips.
 	origPageCap := promptnav.PageScanCap
@@ -338,9 +311,7 @@ func TestTranscriptPromptsPhysicalRowAndByteBudgetsEnsureProgressWithoutSkips(t 
 	})
 
 	p1, err := store.GetTranscriptPrompts(ctx, sess.ID, promptnav.Query{Limit: 10})
-	if err != nil {
-		t.Fatalf("byte-capped page 1: %v", err)
-	}
+	must.NoErr(t, err, "byte-capped page 1")
 	if len(p1.Prompts) != 1 || p1.Prompts[0].ID != u3.ID || !p1.HasMoreBefore || p1.TotalExact || p1.Total != nil {
 		t.Fatalf("byte-capped page 1 = %+v, want only u3 with unknown totals", p1)
 	}
@@ -369,9 +340,7 @@ func TestTranscriptPromptsPhysicalRowAndByteBudgetsEnsureProgressWithoutSkips(t 
 
 	// An oversized latest or middle row must not block the list or the previous jump.
 	huge := NewMessage(sess.ID, core.UserText("secret huge "+strings.Repeat("Z", 1500)), -1)
-	if err := store.AddMessage(ctx, sess.ID, huge); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, huge))
 	latest, err := store.GetTranscriptPrompts(ctx, sess.ID, promptnav.Query{Limit: 1})
 	if err != nil || latest.TotalExact || len(latest.Prompts) != 1 || latest.Prompts[0].ID != u3.ID {
 		t.Fatalf("oversized latest: %+v, err=%v", latest, err)
@@ -380,9 +349,7 @@ func TestTranscriptPromptsPhysicalRowAndByteBudgetsEnsureProgressWithoutSkips(t 
 		t.Fatalf("jump before oversized prompt: %d rows, err=%v", len(rows), err)
 	}
 	last := NewMessage(sess.ID, core.UserText("after"), -1)
-	if err := store.AddMessage(ctx, sess.ID, last); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, last))
 	for _, tc := range []struct {
 		query promptnav.Query
 		want  int64
@@ -401,12 +368,8 @@ func TestPromptBudgetsIncludeDenormalizedText(t *testing.T) {
 	store, sess := newTranscriptTestStore(t)
 	ctx := context.Background()
 	msg := NewMessage(sess.ID, core.UserText("short"), -1)
-	if err := store.AddMessage(ctx, sess.ID, msg); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.db.ExecContext(ctx, `UPDATE messages SET text_content = ? WHERE id = ?`, strings.Repeat("x", promptnav.SinglePromptMaxBytes), msg.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, msg))
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `UPDATE messages SET text_content = ? WHERE id = ?`, strings.Repeat("x", promptnav.SinglePromptMaxBytes), msg.ID)))
 	if page, err := store.GetTranscriptPrompts(ctx, sess.ID, promptnav.Query{}); err != nil || page.TotalExact || len(page.Prompts) != 0 {
 		t.Fatalf("oversized text_content page: %v", err)
 	}
@@ -465,17 +428,13 @@ func TestTranscriptPromptsAndJumpUseOrderedPhysicalIndexSeeks(t *testing.T) {
 	for _, tc := range queries {
 		t.Run(tc.name, func(t *testing.T) {
 			rows, err := store.transcriptReadDB().QueryContext(ctx, tc.sql, tc.args...)
-			if err != nil {
-				t.Fatalf("EXPLAIN QUERY PLAN: %v", err)
-			}
+			must.NoErr(t, err, "EXPLAIN QUERY PLAN")
 			defer rows.Close()
 			var plan []string
 			for rows.Next() {
 				var id, parent, notused int
 				var detail string
-				if err := rows.Scan(&id, &parent, &notused, &detail); err != nil {
-					t.Fatalf("scan plan: %v", err)
-				}
+				must.NoErr(t, rows.Scan(&id, &parent, &notused, &detail), "scan plan")
 				plan = append(plan, detail)
 			}
 			joined := strings.Join(plan, "\n")
@@ -507,17 +466,13 @@ func TestGetTranscriptPromptTurnParityAndBounds(t *testing.T) {
 	a2 := NewMessage(sess.ID, core.AssistantText("answer two"), -1)
 
 	for _, msg := range []*Message{u1, sys, devHidden, pathNote, a1, hiddenGoal, a1b, compTailUser, compTailAsst, u2, a2} {
-		if err := store.AddMessage(ctx, sess.ID, msg); err != nil {
-			t.Fatalf("AddMessage: %v", err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, msg), "AddMessage")
 	}
 
 	// Parity with canonical GetTranscriptSnapshot turn expansion for u1:
 	// includes u1, pathNote, a1, a1b; skips sys, devHidden, hiddenGoal; STOPS at compTailUser.
 	rev, msgs, err := store.GetTranscriptPromptTurn(ctx, sess.ID, u1.ID)
-	if err != nil {
-		t.Fatalf("GetTranscriptPromptTurn u1: %v", err)
-	}
+	must.NoErr(t, err, "GetTranscriptPromptTurn u1")
 	wantIDs := []int64{u1.ID, pathNote.ID, a1.ID, a1b.ID}
 	if rev <= 0 || len(msgs) != len(wantIDs) {
 		t.Fatalf("u1 turn len=%d rev=%d, want %d (%+v)", len(msgs), rev, len(wantIDs), msgs)
@@ -563,9 +518,7 @@ func TestGetTranscriptPromptTurnParityAndBounds(t *testing.T) {
 	promptnav.JumpMaxDecodedBytes = origBytes
 
 	// Malformed parts JSON inside the turn returns an explicit decode error (never swallowed).
-	if _, err := store.db.ExecContext(ctx, "UPDATE messages SET parts = '{malformed' WHERE id = ?", a2.ID); err != nil {
-		t.Fatalf("corrupt parts: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, "UPDATE messages SET parts = '{malformed' WHERE id = ?", a2.ID)), "corrupt parts")
 	if _, _, err := store.GetTranscriptPromptTurn(ctx, sess.ID, u2.ID); err == nil {
 		t.Fatal("malformed parts JSON inside turn was silently swallowed")
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"io"
 	"strings"
 	"testing"
@@ -38,9 +39,7 @@ func drainEngineStream(t *testing.T, stream core.Stream) *core.Event {
 		if err == io.EOF {
 			return execEnd
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventToolExecEnd {
 			execEnd = &event
 		}
@@ -92,9 +91,7 @@ func TestEngineAnswersInlineClientToolCallsThroughTheContextRunner(t *testing.T)
 			stream, err := engine.Stream(core.ContextWithClientToolRunner(ctx, testCase.runner), core.Request{
 				Messages: []core.Message{core.UserText("ping my phone")}, Tools: offered, MaxTurns: 2,
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Close()
 			execEnd := drainEngineStream(t, stream)
 			result, ok := provider.InlineToolResult(testCase.call.ID)
@@ -146,9 +143,7 @@ func TestEngineCountsInlineClientToolAsActiveExecution(t *testing.T) {
 	stream, err := engine.Stream(core.ContextWithClientToolRunner(ctx, runner), core.Request{
 		Messages: []core.Message{core.UserText("ping")}, Tools: []core.ToolSpec{{Name: "webmcp__ping"}}, MaxTurns: 2,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	drained := make(chan *core.Event, 1)
 	go func() { drained <- drainEngineStream(t, stream) }()
@@ -184,9 +179,7 @@ func TestEngineLeavesNonInlineClientToolCallsForTheCaller(t *testing.T) {
 	stream, err := engine.Stream(core.ContextWithClientToolRunner(ctx, runner), core.Request{
 		Messages: []core.Message{core.UserText("ping")}, Tools: []core.ToolSpec{{Name: "webmcp__ping"}}, MaxTurns: 2,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	if execEnd := drainEngineStream(t, stream); execEnd != nil {
 		t.Fatalf("passthrough call was executed: %+v", execEnd)

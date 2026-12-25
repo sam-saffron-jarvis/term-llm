@@ -7,7 +7,13 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+func SelectShareMessages(messages []session.Message, anchorMessageID int64, scope session.ShareScope) ([]session.Message, error) {
+	selection, err := SelectShare(messages, anchorMessageID, scope)
+	return selection.Messages, err
+}
 
 func shareTestMessage(id int64, sequence int, role core.Role, text, responseID string) session.Message {
 	var value core.Message
@@ -34,9 +40,7 @@ func TestSelectShareMessagesResponseAggregatesOnlyAnchoredResponse(t *testing.T)
 		shareTestMessage(5, 5, core.RoleAssistant, "other response", "response-b"),
 	}
 	selected, err := SelectShareMessages(messages, 4, session.ShareScopeResponse)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(selected) != 1 || selected[0].TextContent != "first\n\nsecond" {
 		t.Fatalf("selected = %#v", selected)
 	}
@@ -57,9 +61,7 @@ func TestSelectShareMessagesLegacyResponseStopsAtUser(t *testing.T) {
 		shareTestMessage(4, 4, core.RoleAssistant, "part two", ""),
 	}
 	selected, err := SelectShareMessages(messages, 4, session.ShareScopeResponse)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := selected[0].TextContent; got != "part one\n\npart two" {
 		t.Fatalf("response = %q", got)
 	}
@@ -75,9 +77,7 @@ func TestSelectShareMessagesConversationEndsAtAnchorAndFiltersInternalRows(t *te
 	messages[3].CompactionTail = true
 	messages = append(messages, shareTestMessage(5, 0, core.RoleDeveloper, "private platform instructions", ""))
 	selected, err := SelectShareMessages(messages, 2, session.ShareScopeConversation)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(selected) != 2 || selected[0].ID != 1 || selected[1].ID != 2 {
 		t.Fatalf("selected = %#v", selected)
 	}

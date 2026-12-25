@@ -11,6 +11,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAnthropicTerminationReason(t *testing.T) {
@@ -41,9 +42,7 @@ func TestAnthropicTerminationReason(t *testing.T) {
 				}))
 				defer server.Close()
 				s, err := newAnthropicTestProvider(t, server.URL, "claude-sonnet-4-6").Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hi")}, Search: search})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer s.Close()
 				var done, errorEvents int
 				var text string
@@ -52,9 +51,7 @@ func TestAnthropicTerminationReason(t *testing.T) {
 					if err == io.EOF {
 						break
 					}
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					switch ev.Type {
 					case core.EventDone:
 						done++

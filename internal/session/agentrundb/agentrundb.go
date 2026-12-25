@@ -121,8 +121,6 @@ func put(ctx context.Context, db execQuerier, a Run) error {
 	return nil
 }
 
-func Scan(row interface{ Scan(...any) error }) (Run, error) { return scan(row, false) }
-
 // columns optionally appends the read-only handle projection.
 func columns(handles bool) string {
 	if handles {

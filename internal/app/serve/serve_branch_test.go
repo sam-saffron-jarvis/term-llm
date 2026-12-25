@@ -15,34 +15,29 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestResponsesBranchCreatesChildAndContinuesWithoutChangingSource(t *testing.T) {
 	ctx := context.Background()
 	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	const sourceID = "serve-branch-source"
-	if err := store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", ProviderKey: "mock", Model: "mock-model", Status: session.StatusActive}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.ReplaceMessages(ctx, sourceID, []session.Message{
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", ProviderKey: "mock", Model: "mock-model", Status: session.StatusActive}))
+	must.NoErr(t, store.ReplaceMessages(ctx, sourceID, []session.Message{
 		*session.NewMessage(sourceID, core.UserText("first"), -1),
 		*session.NewMessage(sourceID, core.AssistantText("first answer"), -1),
 		*session.NewMessage(sourceID, core.UserText("second"), -1),
 		*session.NewMessage(sourceID, core.AssistantText("second answer"), -1),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	seed, _ := store.GetMessages(ctx, sourceID, 0, 0)
 	anchorID := durableResponseIDForMessageID(seed[1].ID)
 	mutationStore := store.(session.TranscriptUndoRedoStore)
 	state, err := mutationStore.TranscriptMutationState(ctx, sourceID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	provider := mockprovider.NewMockProvider("mock").
 		AddTurn(mockprovider.MockTurn{Text: "- The second attempt discovered a parser edge case.", Usage: core.Usage{InputTokens: 19, OutputTokens: 7}}).
@@ -54,19 +49,13 @@ func TestResponsesBranchCreatesChildAndContinuesWithoutChangingSource(t *testing
 		return rt, nil
 	})
 	defer manager.Close()
-	if _, err := manager.GetOrCreate(ctx, sourceID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(manager.GetOrCreate(ctx, sourceID)))
 	srv := &serveServer{sessionMgr: manager, store: store}
 	body := fmt.Sprintf(`{"input":"alternate question","stream":true,"previous_response_id":%q,"branch":true,"branch_context":{"mode":"notes"},"expected_rev":%d,"idempotency_key":"branch-request"}`, anchorID, state.Rev)
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/responses", body)
 	req.Header.Set("session_id", sourceID)
-	rr := httptest.NewRecorder()
-	srv.handleResponses(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status/body = %d %s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleResponses, req)
+	webtest.Status(t, rr, http.StatusOK)
 	childID := strings.TrimSpace(rr.Header().Get("x-session-id"))
 	if childID == "" || childID == sourceID {
 		t.Fatalf("x-session-id = %q", childID)
@@ -116,14 +105,10 @@ func TestResponsesBranchCreatesChildAndContinuesWithoutChangingSource(t *testing
 
 	// Retrying the same streamed branch request must resolve to the same child
 	// and replay the existing response run instead of calling the provider again.
-	retryReq := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
-	retryReq.Header.Set("Content-Type", "application/json")
+	retryReq := webtest.JSON(http.MethodPost, "/v1/responses", body)
 	retryReq.Header.Set("session_id", sourceID)
-	retryRR := httptest.NewRecorder()
-	srv.handleResponses(retryRR, retryReq)
-	if retryRR.Code != http.StatusOK {
-		t.Fatalf("retry status/body = %d %s", retryRR.Code, retryRR.Body.String())
-	}
+	retryRR := webtest.Serve(srv.handleResponses, retryReq)
+	webtest.Status(t, retryRR, http.StatusOK, "retry")
 	if retryChildID := strings.TrimSpace(retryRR.Header().Get("x-session-id")); retryChildID != childID {
 		t.Fatalf("retry x-session-id = %q, want %q", retryChildID, childID)
 	}
@@ -139,16 +124,10 @@ func TestResponsesBranchCreatesChildAndContinuesWithoutChangingSource(t *testing
 		t.Fatalf("child messages after retry = %d, want %d", len(retryMessages), len(childMessages))
 	}
 
-	treeReq := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+childID+"/tree", nil)
-	treeRR := httptest.NewRecorder()
-	srv.handleSessionByID(treeRR, treeReq)
-	if treeRR.Code != http.StatusOK {
-		t.Fatalf("tree status/body = %d %s", treeRR.Code, treeRR.Body.String())
-	}
+	treeRR := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/"+childID+"/tree", nil))
+	webtest.Status(t, treeRR, http.StatusOK, "tree")
 	var tree session.BranchTree
-	if err := json.Unmarshal(treeRR.Body.Bytes(), &tree); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(treeRR.Body.Bytes(), &tree))
 	if tree.RootSessionID != sourceID || tree.ActiveSessionID != childID || len(tree.Nodes) != 2 || tree.PathCount != 2 {
 		t.Fatalf("tree = %#v", tree)
 	}
@@ -166,28 +145,16 @@ func (p branchCheckpointProvider) Stream(ctx context.Context, req core.Request) 
 
 func TestResponsesTipBranchSeedsContextEstimateBeforeFirstTurn(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	const sourceID = "serve-tip-branch-source"
-	if err := store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", ProviderKey: "mock", Model: "mock-model"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", ProviderKey: "mock", Model: "mock-model"}))
 	for _, msg := range []core.Message{core.UserText("question"), core.AssistantText("answer")} {
-		if err := store.AddMessage(ctx, sourceID, session.NewMessage(sourceID, msg, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sourceID, session.NewMessage(sourceID, msg, -1)))
 	}
 	seed, err := store.GetMessages(ctx, sourceID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := [2]int{8400, 2}
-	if err := store.UpdateContextEstimate(ctx, sourceID, want[0], want[1], 32000); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.UpdateContextEstimate(ctx, sourceID, want[0], want[1], 32000))
 
 	atStream := make(chan [2]int, 1)
 	manager := newServeSessionManager(time.Minute, 10, func(context.Context) (*serveRuntime, error) {
@@ -205,13 +172,8 @@ func TestResponsesTipBranchSeedsContextEstimateBeforeFirstTurn(t *testing.T) {
 	defer manager.Close()
 	srv := &serveServer{sessionMgr: manager, store: store}
 	body := fmt.Sprintf(`{"input":"follow-up","previous_response_id":%q,"branch":true}`, durableResponseIDForMessageID(seed[1].ID))
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleResponses(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status/body = %d %s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleResponses, webtest.JSON(http.MethodPost, "/v1/responses", body))
+	webtest.Status(t, rr, http.StatusOK)
 	select {
 	case got := <-atStream:
 		if got != want {
@@ -225,20 +187,14 @@ func TestResponsesTipBranchSeedsContextEstimateBeforeFirstTurn(t *testing.T) {
 func TestPrepareBranchPathNoteOnceSurvivesCancellationAndDeduplicates(t *testing.T) {
 	ctx := context.Background()
 	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	const sourceID = "deduplicated-path-notes"
-	if err := store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", ProviderKey: "mock", Model: "mock-model"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.ReplaceMessages(ctx, sourceID, []session.Message{
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", ProviderKey: "mock", Model: "mock-model"}))
+	must.NoErr(t, store.ReplaceMessages(ctx, sourceID, []session.Message{
 		*session.NewMessage(sourceID, core.UserText("anchor"), -1),
 		*session.NewMessage(sourceID, core.AssistantText("important later finding"), -1),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	messages, _ := store.GetMessages(ctx, sourceID, 0, 0)
 	mock := mockprovider.NewMockProvider("mock").AddTurn(mockprovider.MockTurn{
 		Text:  "- Keep the later finding.",
@@ -305,34 +261,24 @@ func TestPrepareBranchPathNoteOnceSurvivesCancellationAndDeduplicates(t *testing
 
 func TestResponsesBranchKeepsStaleAndHeaderConflictSemantics(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	const sourceID = "serve-branch-conflict"
-	if err := store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", Model: "mock", Status: session.StatusActive}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.ReplaceMessages(ctx, sourceID, []session.Message{
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", Model: "mock", Status: session.StatusActive}))
+	must.NoErr(t, store.ReplaceMessages(ctx, sourceID, []session.Message{
 		*session.NewMessage(sourceID, core.UserText("one"), -1),
 		*session.NewMessage(sourceID, core.AssistantText("one answer"), -1),
 		*session.NewMessage(sourceID, core.UserText("two"), -1),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	messages, _ := store.GetMessages(ctx, sourceID, 0, 0)
 	staleID := durableResponseIDForMessageID(messages[0].ID)
 	srv := &serveServer{store: store}
 
 	request := func(body, header string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
+		req := webtest.JSON(http.MethodPost, "/v1/responses", body)
 		if header != "" {
 			req.Header.Set("session_id", header)
 		}
-		rr := httptest.NewRecorder()
-		srv.handleResponses(rr, req)
+		rr := webtest.Serve(srv.handleResponses, req)
 		return rr
 	}
 	withoutBranch := request(fmt.Sprintf(`{"input":"next","previous_response_id":%q}`, staleID), sourceID)
@@ -347,18 +293,10 @@ func TestResponsesBranchKeepsStaleAndHeaderConflictSemantics(t *testing.T) {
 
 func TestResponsesBranchSupportsEmptyAnchorAndRequiresAnchorField(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	const sourceID = "serve-empty-branch-source"
-	if err := store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", ProviderKey: "mock", Model: "mock-model", Status: session.StatusActive}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AddMessage(ctx, sourceID, session.NewMessage(sourceID, core.UserText("source stays here"), -1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", ProviderKey: "mock", Model: "mock-model", Status: session.StatusActive}))
+	must.NoErr(t, store.AddMessage(ctx, sourceID, session.NewMessage(sourceID, core.UserText("source stays here"), -1)))
 
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("fresh answer")
 	manager := newServeSessionManager(time.Minute, 10, func(context.Context) (*serveRuntime, error) {
@@ -369,23 +307,17 @@ func TestResponsesBranchSupportsEmptyAnchorAndRequiresAnchorField(t *testing.T) 
 	defer manager.Close()
 	srv := &serveServer{sessionMgr: manager, store: store}
 
-	missing := httptest.NewRecorder()
-	missingReq := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"input":"fresh question","stream":true,"branch":true}`))
-	missingReq.Header.Set("Content-Type", "application/json")
+	missingReq := webtest.JSON(http.MethodPost, "/v1/responses", `{"input":"fresh question","stream":true,"branch":true}`)
 	missingReq.Header.Set("session_id", sourceID)
-	srv.handleResponses(missing, missingReq)
+	missing := webtest.Serve(srv.handleResponses, missingReq)
 	if missing.Code != http.StatusBadRequest || !strings.Contains(missing.Body.String(), "requires previous_response_id") {
 		t.Fatalf("missing anchor status/body = %d %s", missing.Code, missing.Body.String())
 	}
 
-	rr := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"input":"fresh question","stream":true,"previous_response_id":"resp_msg_0","branch":true,"idempotency_key":"empty-branch"}`))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/responses", `{"input":"fresh question","stream":true,"previous_response_id":"resp_msg_0","branch":true,"idempotency_key":"empty-branch"}`)
 	req.Header.Set("session_id", sourceID)
-	srv.handleResponses(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("empty branch status/body = %d %s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleResponses, req)
+	webtest.Status(t, rr, http.StatusOK, "empty branch")
 	childID := strings.TrimSpace(rr.Header().Get("x-session-id"))
 	if childID == "" || childID == sourceID {
 		t.Fatalf("empty branch child ID = %q", childID)
@@ -394,9 +326,7 @@ func TestResponsesBranchSupportsEmptyAnchorAndRequiresAnchorField(t *testing.T) 
 		t.Fatalf("empty branch copied anchor header = %q, want empty", got)
 	}
 	childMessages, err := store.GetMessages(ctx, childID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(childMessages) != 2 || childMessages[0].TextContent != "fresh question" || childMessages[1].TextContent != "fresh answer" {
 		t.Fatalf("empty branch messages = %#v", childMessages)
 	}
@@ -409,17 +339,11 @@ func TestResponsesBranchSupportsEmptyAnchorAndRequiresAnchorField(t *testing.T) 
 func TestResponsesBranchRejectsActiveSourceBeforeCopy(t *testing.T) {
 	ctx := context.Background()
 	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	const sourceID = "serve-active-branch-source"
-	if err := store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", Model: "mock", Status: session.StatusActive}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AddMessage(ctx, sourceID, session.NewMessage(sourceID, core.AssistantText("durable answer"), -1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", Model: "mock", Status: session.StatusActive}))
+	must.NoErr(t, store.AddMessage(ctx, sourceID, session.NewMessage(sourceID, core.AssistantText("durable answer"), -1)))
 	messages, _ := store.GetMessages(ctx, sourceID, 0, 0)
 
 	manager := newServeSessionManager(time.Minute, 10, nil)
@@ -432,12 +356,10 @@ func TestResponsesBranchRejectsActiveSourceBeforeCopy(t *testing.T) {
 	putTestSession(manager, sourceID, runtime)
 	srv := &serveServer{sessionMgr: manager, store: store}
 
-	rr := httptest.NewRecorder()
 	body := fmt.Sprintf(`{"input":"alternate","stream":true,"previous_response_id":%q,"branch":true}`, durableResponseIDForMessageID(messages[0].ID))
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/responses", body)
 	req.Header.Set("session_id", sourceID)
-	srv.handleResponses(rr, req)
+	rr := webtest.Serve(srv.handleResponses, req)
 	if rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), "source work is active") {
 		t.Fatalf("active source status/body = %d %s", rr.Code, rr.Body.String())
 	}

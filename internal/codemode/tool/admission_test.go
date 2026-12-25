@@ -13,14 +13,13 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/skills"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func probeActivation(t *testing.T) *skills.Activation {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "index.mjs"), []byte("export const answer = 42;\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "index.mjs"), []byte("export const answer = 42;\n"), 0o600))
 	return &skills.Activation{
 		Skill: &skills.Skill{
 			Name:          "probe",
@@ -48,9 +47,7 @@ func awaitControlTerminal(t *testing.T, eng *engine.Engine, result core.CodeMode
 			return result
 		}
 		next, err := eng.WaitCodeMode(context.Background(), result.CellID, 2*time.Second, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		next.Parts = append(result.Parts, next.Parts...)
 		result = next
 	}
@@ -65,13 +62,9 @@ func TestAdmitSkillWithExecOnlyAndImportModule(t *testing.T) {
 	if got := OriginTrust(eng, activation, nil, nil); got == nil || !got() {
 		t.Fatal("spawn_script-only trust rejected an installed skill")
 	}
-	if err := AdmitSkill(eng, activation, func() bool { return true }); err != nil {
-		t.Fatalf("spawn_script-only admission: %v", err)
-	}
+	must.NoErr(t, AdmitSkill(eng, activation, func() bool { return true }), "spawn_script-only admission")
 	result, err := eng.ExecCodeMode(context.Background(), `const m=await import('skill:probe'); text(m.answer);`, 2*time.Second, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result = awaitControlTerminal(t, eng, result)
 	if result.Status != "completed" || !result.StateCommitted {
 		t.Fatalf("module cell: %+v", result)
@@ -88,9 +81,7 @@ func TestAdmitSkillLegacyCompatibilityPathStillAdmitted(t *testing.T) {
 	if got := OriginTrust(eng, activation, nil, nil); got == nil || !got() {
 		t.Fatal("legacy trust rejected an installed skill")
 	}
-	if err := AdmitSkill(eng, activation, func() bool { return true }); err != nil {
-		t.Fatalf("legacy admission: %v", err)
-	}
+	must.NoErr(t, AdmitSkill(eng, activation, func() bool { return true }), "legacy admission")
 }
 
 func TestAdmitSkillWithoutExecOrLegacyFailsClosed(t *testing.T) {

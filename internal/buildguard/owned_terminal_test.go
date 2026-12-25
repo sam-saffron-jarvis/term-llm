@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"runtime"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func repositoryRoot(t *testing.T) string {
@@ -86,9 +88,7 @@ func TestReleaseArchivesRetainOwnedModuleLicenses(t *testing.T) {
 		path := path
 		t.Run(path, func(t *testing.T) {
 			contents, err := os.ReadFile(filepath.Join(root, path))
-			if err != nil {
-				t.Fatalf("read retained license: %v", err)
-			}
+			must.NoErr(t, err, "read retained license")
 			if !bytes.Contains(contents, []byte("MIT License")) || !bytes.Contains(contents, []byte("THE SOFTWARE IS PROVIDED \"AS IS\"")) {
 				t.Fatalf("%s is not a complete retained MIT license", path)
 			}

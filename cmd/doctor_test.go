@@ -10,6 +10,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/doctor"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func doctorTestChecks(t *testing.T) []doctor.Check {
@@ -17,9 +18,7 @@ func doctorTestChecks(t *testing.T) []doctor.Check {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	checks, err := doctorChecks(&config.Config{})
-	if err != nil {
-		t.Fatalf("build checks: %v", err)
-	}
+	must.NoErr(t, err, "build checks")
 	return checks
 }
 
@@ -130,9 +129,7 @@ func TestDoctorChecksResolvePathsUnderTheDataDirectory(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 
 	checks, err := doctorChecks(&config.Config{})
-	if err != nil {
-		t.Fatalf("build checks: %v", err)
-	}
+	must.NoErr(t, err, "build checks")
 	for _, target := range doctorDatabaseTargets(t, checks) {
 		if !strings.HasPrefix(target.Path, dataDir) {
 			t.Fatalf("%s resolved to %s, which is outside %s", target.Name, target.Path, dataDir)
@@ -176,12 +173,8 @@ func TestDoctorChecksCoverEveryDocumentedArea(t *testing.T) {
 func TestValidateDoctorOnlyRejectsUnknownSelectors(t *testing.T) {
 	checks := doctorTestChecks(t)
 
-	if err := validateDoctorOnly([]string{"db", "stale"}, checks); err != nil {
-		t.Fatalf("known selectors must be accepted: %v", err)
-	}
-	if err := validateDoctorOnly(nil, checks); err != nil {
-		t.Fatalf("an empty selection must be accepted: %v", err)
-	}
+	must.NoErr(t, validateDoctorOnly([]string{"db", "stale"}, checks), "known selectors must be accepted")
+	must.NoErr(t, validateDoctorOnly(nil, checks), "an empty selection must be accepted")
 	err := validateDoctorOnly([]string{"databases"}, checks)
 	if err == nil {
 		t.Fatal("expected an unknown selector to be rejected")

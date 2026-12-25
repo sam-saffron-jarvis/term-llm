@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestParseConfigYAML(t *testing.T) {
@@ -16,9 +18,7 @@ nodes:
     url: https://edge.example.com
     base_path: /ui
 `))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(nodes) != 2 {
 		t.Fatalf("len(nodes) = %d, want 2", len(nodes))
 	}
@@ -38,9 +38,7 @@ nodes:
 
 func TestParseConfigJSON(t *testing.T) {
 	nodes, err := ParseConfig([]byte(`{"nodes":[{"name":"alpha","url":"http://127.0.0.1:8082/chat","token":"tkn"}]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(nodes) != 1 || nodes[0].ID != "alpha" || nodes[0].Token != "tkn" {
 		t.Fatalf("nodes = %+v", nodes)
 	}
@@ -67,29 +65,21 @@ func TestParseConfigRejectsBadURL(t *testing.T) {
 
 func TestStaticResolverReadsFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nodes.yaml")
-	if err := os.WriteFile(path, []byte("nodes:\n  - name: a\n    url: http://127.0.0.1:8081/chat\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("nodes:\n  - name: a\n    url: http://127.0.0.1:8081/chat\n"), 0o600))
 	r := NewStaticResolver(path)
 	if r.Source() != SourceConfig {
 		t.Errorf("Source = %q", r.Source())
 	}
 	nodes, err := r.Nodes()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(nodes) != 1 || nodes[0].ID != "a" {
 		t.Fatalf("nodes = %+v", nodes)
 	}
 
 	// Edits are picked up without restart: the file is re-read per call.
-	if err := os.WriteFile(path, []byte("nodes:\n  - name: a\n    url: http://127.0.0.1:8081/chat\n  - name: b\n    url: http://127.0.0.1:8082/chat\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("nodes:\n  - name: a\n    url: http://127.0.0.1:8081/chat\n  - name: b\n    url: http://127.0.0.1:8082/chat\n"), 0o600))
 	nodes, err = r.Nodes()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(nodes) != 2 {
 		t.Fatalf("after edit len(nodes) = %d, want 2", len(nodes))
 	}

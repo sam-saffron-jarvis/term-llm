@@ -3,6 +3,8 @@ package mentions
 import (
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestActiveTokenAt(t *testing.T) {
@@ -73,9 +75,7 @@ func TestParseSubmittedAgentsQuotingBoundariesAndDedupe(t *testing.T) {
 	input := `@agent:codebase x@agent:nope see。@agent:"name with spaces" ` +
 		`@agent:codebase @agent:unknown-valid @./agent:file`
 	got, err := ParseSubmittedAgents(input)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := []string{"codebase", "name with spaces", "codebase", "unknown-valid"}
 	if len(got) != len(want) {
 		t.Fatalf("ParseSubmittedAgents() = %#v, want names %#v", got, want)

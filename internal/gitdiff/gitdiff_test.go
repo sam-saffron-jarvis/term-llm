@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRepoScopes(t *testing.T) {
@@ -22,14 +24,10 @@ func TestRepoScopes(t *testing.T) {
 	runGit(t, root, "add", "tracked.txt")
 	writeGitFile(t, root, "tracked.txt", "working\nextra\n")
 	writeGitFile(t, root, "new.txt", "new\n")
-	if err := os.Remove(filepath.Join(root, "delete.txt")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(filepath.Join(root, "delete.txt")))
 
 	repo, err := Open(context.Background(), root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	tests := []struct {
 		scope Scope
@@ -50,17 +48,13 @@ func TestRepoScopes(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(string(tc.scope), func(t *testing.T) {
 			changes, err := repo.List(context.Background(), tc.scope)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if len(changes) != len(tc.want) {
 				t.Fatalf("changes = %#v, want %d", changes, len(tc.want))
 			}
 			for _, change := range changes {
 				rel, err := filepath.Rel(root, change.Path)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				want, ok := tc.want[filepath.ToSlash(rel)]
 				if !ok {
 					t.Fatalf("unexpected path %q", rel)
@@ -73,9 +67,7 @@ func TestRepoScopes(t *testing.T) {
 	}
 
 	content, err := repo.File(context.Background(), ScopeStaged, filepath.Join(root, "tracked.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if content == nil || !content.ContentAvailable || string(content.Before) != "base\n" || string(content.After) != "staged\n" {
 		t.Fatalf("staged content = %#v", content)
 	}
@@ -93,9 +85,7 @@ func TestRepoSupportsUnbornRepository(t *testing.T) {
 	runGit(t, root, "init")
 	writeGitFile(t, root, "new.txt", "new\n")
 	repo, err := Open(context.Background(), root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	changes, err := repo.List(context.Background(), ScopeUncommitted)
 	if err != nil || len(changes) != 1 || changes[0].Kind != "create" {
 		t.Fatalf("unborn changes = %#v, %v", changes, err)
@@ -120,9 +110,7 @@ func TestRepoRejectsOutsidePath(t *testing.T) {
 	root := t.TempDir()
 	runGit(t, root, "init")
 	repo, err := Open(context.Background(), root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := repo.File(context.Background(), ScopeUnstaged, filepath.Join(root, "..", "outside")); err == nil {
 		t.Fatal("outside path accepted")
 	}
@@ -139,10 +127,6 @@ func runGit(t *testing.T, root string, args ...string) {
 func writeGitFile(t *testing.T, root, name, content string) {
 	t.Helper()
 	path := filepath.Join(root, name)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	must.NoErr(t, os.WriteFile(path, []byte(content), 0o644))
 }

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestNativeUsageInFlightSurvivesMoneyEdit(t *testing.T) {
@@ -15,9 +17,7 @@ func TestNativeUsageInFlightSurvivesMoneyEdit(t *testing.T) {
 	source := s.nativeUsageSources()[0]
 	s.transport.RegisterProtocol("https", nativeUsageTestTransport(func(*http.Request) (*http.Response, error) {
 		rr := adminRequest(s, "PUT", "money", MoneySettings{Timezone: "UTC"}, cookie, csrf)
-		if rr.Code != 200 {
-			t.Fatalf("unrelated config edit: %d %s", rr.Code, rr.Body.String())
-		}
+		webtest.Status(t, rr, 200, "unrelated config edit")
 		return nativeUsageFixture(200, `{"data":{"is_management_key":false,"usage":4,"limit":10,"limit_remaining":6}}`), nil
 	}))
 	report, err := source.Fetch(t.Context())

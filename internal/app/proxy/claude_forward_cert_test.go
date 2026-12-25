@@ -8,19 +8,17 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestClaudeForwardCertificateRenewsLeafWithoutChangingTrust(t *testing.T) {
 	dir := claudeForwardPrivateTempDir(t)
 	ca, err := openClaudeForwardCA(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f := &claudeForwarder{ca: ca}
 	original, err := f.certificate(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Advance only the cache's expiry metadata, not wall time or certificate DER.
 	expiring := *original.Leaf
 	expiring.NotAfter = time.Now().Add(time.Hour)
@@ -53,14 +51,10 @@ func TestClaudeForwardCertificateRenewsLeafWithoutChangingTrust(t *testing.T) {
 		renewed = der
 	}
 	cert, err := x509.ParseCertificate(renewed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM([]byte(ca.certificatePEM))
-	if _, err := cert.Verify(x509.VerifyOptions{Roots: roots, DNSName: claudeAPIHost}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(cert.Verify(x509.VerifyOptions{Roots: roots, DNSName: claudeAPIHost})))
 	if !original.Leaf.NotAfter.After(time.Now().Add(24 * time.Hour)) {
 		t.Fatal("renewal mutated a certificate retained by an earlier handshake")
 	}
@@ -69,24 +63,16 @@ func TestClaudeForwardCertificateRenewsLeafWithoutChangingTrust(t *testing.T) {
 func TestClaudeForwardCertificateRejectsUnannouncedCAReplacement(t *testing.T) {
 	dir := claudeForwardPrivateTempDir(t)
 	ca, err := openClaudeForwardCA(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	f := &claudeForwarder{ca: ca}
 	first, err := f.certificate(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	expiring := *first.Leaf
 	expiring.NotAfter = time.Now().Add(time.Hour)
 	f.certificates.leaf.Leaf = &expiring
-	replacement, err := generateClaudeForwardCA()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, claudeForwardCAFile), replacement, 0600); err != nil {
-		t.Fatal(err)
-	}
+	replacement, err := claudeProxyProvider.generateCA()
+	must.NoErr(t, err)
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, claudeForwardCAFile), replacement, 0600))
 	if _, err := f.certificate(dir); err == nil {
 		t.Fatal("renewal silently replaced the CA workers trust")
 	}

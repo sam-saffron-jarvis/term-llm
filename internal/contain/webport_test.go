@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // envWebPortValue extracts the integer WEB_PORT value from rendered .env text.
@@ -78,17 +80,13 @@ func TestNextWebPortSkipsUsedAndUnavailable(t *testing.T) {
 func TestUsedWorkspaceWebPortsScansEnvFiles(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	root, err := ContainersRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	writeWorkspaceEnv(t, root, "alpha", "WEB_PORT=8081\nWEB_TOKEN=abc\n")
 	writeWorkspaceEnv(t, root, "beta", "WEB_TOKEN=def\nWEB_PORT=8090\n")
 	writeWorkspaceEnv(t, root, "gamma", "WEB_TOKEN=ghi\n") // no port
 
 	used, err := usedWorkspaceWebPorts()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !used[8081] || !used[8090] {
 		t.Fatalf("used = %v, want 8081 and 8090 present", used)
 	}
@@ -100,9 +98,7 @@ func TestUsedWorkspaceWebPortsScansEnvFiles(t *testing.T) {
 func TestDefaultWebPortSkipsWorkspaceClaimAndUnavailableHostPort(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	root, err := ContainersRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	writeWorkspaceEnv(t, root, "alpha", "WEB_PORT=8081\n")
 
 	ln, err := net.Listen("tcp", "127.0.0.1:8082")
@@ -113,9 +109,7 @@ func TestDefaultWebPortSkipsWorkspaceClaimAndUnavailableHostPort(t *testing.T) {
 	}
 
 	port, err := strconv.Atoi(defaultWebPort())
-	if err != nil {
-		t.Fatalf("defaultWebPort is not numeric: %v", err)
-	}
+	must.NoErr(t, err, "defaultWebPort is not numeric")
 	if port <= 8082 {
 		t.Fatalf("defaultWebPort = %d, want above workspace-claimed 8081 and unavailable 8082", port)
 	}
@@ -123,9 +117,7 @@ func TestDefaultWebPortSkipsWorkspaceClaimAndUnavailableHostPort(t *testing.T) {
 
 func TestHostPortAvailableDetectsBoundLoopbackPort(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer ln.Close()
 
 	port := ln.Addr().(*net.TCPAddr).Port
@@ -137,10 +129,6 @@ func TestHostPortAvailableDetectsBoundLoopbackPort(t *testing.T) {
 func writeWorkspaceEnv(t *testing.T, root, name, contents string) {
 	t.Helper()
 	dir := filepath.Join(root, name)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(contents), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, ".env"), []byte(contents), 0o600))
 }

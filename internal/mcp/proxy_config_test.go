@@ -16,6 +16,7 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/term-llm/term-llm/internal/config"
 	mcpoauth "github.com/term-llm/term-llm/internal/mcp/oauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAddProxyServersNaturalNamesFallbacksAndValidation(t *testing.T) {
@@ -142,13 +143,9 @@ func TestConfigSaveAndFormattingExcludeProxyServersAndCredentials(t *testing.T) 
 		"library": {URL: "https://runtime.example/mcp/library", Token: secret, Host: "public.example"},
 	})
 	path := filepath.Join(t.TempDir(), "mcp.json")
-	if err := cfg.SaveToPath(path); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cfg.SaveToPath(path))
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, forbidden := range []string{"library", "runtime.example", "public.example", secret} {
 		if strings.Contains(string(data), forbidden) {
 			t.Fatalf("saved mcp.json contains runtime proxy material %q:\n%s", forbidden, data)
@@ -158,16 +155,12 @@ func TestConfigSaveAndFormattingExcludeProxyServersAndCredentials(t *testing.T) 
 		t.Fatalf("saved mcp.json lost local server:\n%s", data)
 	}
 	loaded, err := LoadConfigFromPath(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := loaded.ServerNames(); !reflect.DeepEqual(got, []string{"local"}) {
 		t.Fatalf("reloaded servers = %v", got)
 	}
 	marshaled, err := json.Marshal(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, forbidden := range []string{"library", "runtime.example", "public.example", secret} {
 		if strings.Contains(string(marshaled), forbidden) {
 			t.Fatalf("json.Marshal(Config) contains runtime proxy material %q: %s", forbidden, marshaled)
@@ -190,16 +183,10 @@ func TestManagerSetProxyServersMergeOrderingCloneAndStrict(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", home)
 	cfgDir := filepath.Join(home, "term-llm")
-	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(cfgDir, "mcp.json"), []byte(`{"servers":{"library":{"command":"local-library"},"local":{"command":"local-only"}}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(cfgDir, 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(cfgDir, "mcp.json"), []byte(`{"servers":{"library":{"command":"local-library"},"local":{"command":"local-only"}}}`), 0o600))
 	overlay, err := ParseConfigOverlay([]string{`{"mcpServers":{"hubspot":{"command":"overlay-hubspot"}}}`}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	mgr := NewUnloadedManager()
 	mgr.SetConfigOverlay(overlay)
 	proxies := map[string]config.ProxyMCPServer{
@@ -208,9 +195,7 @@ func TestManagerSetProxyServersMergeOrderingCloneAndStrict(t *testing.T) {
 		"docs":    {URL: "https://docs.runtime/mcp", Token: "docs-secret", Host: "docs-public.example"},
 	}
 	mgr.SetProxyServers(proxies)
-	if err := mgr.LoadConfig(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.LoadConfig())
 	wantNames := []string{"docs", "hubspot", "library", "local", "proxy-hubspot", "proxy-library"}
 	if got := mgr.Config().ServerNames(); !reflect.DeepEqual(got, wantNames) {
 		t.Fatalf("first ServerNames = %v, want %v", got, wantNames)
@@ -229,9 +214,7 @@ func TestManagerSetProxyServersMergeOrderingCloneAndStrict(t *testing.T) {
 		}
 	}
 	// Subsequent loads retain the stored proxy definitions.
-	if err := mgr.LoadConfig(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.LoadConfig())
 	if got := mgr.Config().ServerNames(); !reflect.DeepEqual(got, wantNames) {
 		t.Fatalf("reload ServerNames = %v, want %v", got, wantNames)
 	}
@@ -252,15 +235,11 @@ func TestManagerSetProxyServersMergeOrderingCloneAndStrict(t *testing.T) {
 	}
 	// Strict overlays ignore runtime proxy definitions entirely.
 	strict, err := ParseConfigOverlay([]string{`{"mcpServers":{"only":{"command":"only-mcp"}}}`}, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	strictMgr := NewUnloadedManager()
 	strictMgr.SetConfigOverlay(strict)
 	strictMgr.SetProxyServers(proxies)
-	if err := strictMgr.LoadConfig(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, strictMgr.LoadConfig())
 	if got := strictMgr.Config().ServerNames(); !reflect.DeepEqual(got, []string{"only"}) {
 		t.Fatalf("strict ServerNames = %v, want [only]", got)
 	}

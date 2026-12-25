@@ -13,6 +13,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/term-llm/term-llm/internal/restart"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestWidgetWebSocketAllowsReloadAfterDisconnect(t *testing.T) {
@@ -34,9 +35,7 @@ func TestWidgetWebSocketAllowsReloadAfterDisconnect(t *testing.T) {
 	}))
 	defer upstream.Close()
 	target, err := url.Parse(upstream.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	m := &Manager{entries: map[string]*widgetEntry{
 		"socket": {
 			manifest: &Manifest{ID: "socket", Mount: "socket"},
@@ -59,9 +58,7 @@ func TestWidgetWebSocketAllowsReloadAfterDisconnect(t *testing.T) {
 	server.Start()
 	defer server.Close()
 	conn, _, err := (&websocket.Dialer{HandshakeTimeout: time.Second}).Dial("ws"+strings.TrimPrefix(server.URL, "http")+"/widgets/socket/", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer conn.Close()
 
 	exec := make(chan struct{}, 1)
@@ -69,9 +66,7 @@ func TestWidgetWebSocketAllowsReloadAfterDisconnect(t *testing.T) {
 		exec <- struct{}{}
 		return errors.New("fixture exec")
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	c.Request()
 	select {

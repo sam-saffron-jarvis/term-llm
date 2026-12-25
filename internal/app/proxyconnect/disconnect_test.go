@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/fileprivacy"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const (
@@ -28,26 +29,20 @@ type undoFixture struct {
 
 func writeTestFile(t *testing.T, path string, data []byte) {
 	t.Helper()
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, data, 0o600))
 }
 
 func marshalTestJSON(t *testing.T, value any) []byte {
 	t.Helper()
 	raw, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return raw
 }
 
 func readTestFile(t *testing.T, path string) []byte {
 	t.Helper()
 	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return raw
 }
 
@@ -58,9 +53,7 @@ func newUndoFixture(t *testing.T, version int, created bool) *undoFixture {
 	f := &undoFixture{home: t.TempDir(), settings: map[string]any{}}
 	f.dir = filepath.Join(f.home, ".claude")
 	f.path = filepath.Join(f.dir, "settings.json")
-	if err := os.Mkdir(f.dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(f.dir, 0o700))
 	env := map[string]any{}
 	if !created {
 		env["EDITOR"] = "vi"
@@ -112,9 +105,7 @@ func (f *undoFixture) save(t *testing.T) {
 func (f *undoFixture) disconnect(t *testing.T) string {
 	t.Helper()
 	var out bytes.Buffer
-	if err := Disconnect(Options{Home: f.home, Out: &out}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Disconnect(Options{Home: f.home, Out: &out}))
 	return out.String()
 }
 
@@ -152,9 +143,7 @@ func TestDisconnectLegacyPreservesUnrelatedEditsAndNativeCredentials(t *testing.
 				t.Fatalf("unexpected output: %q", out)
 			}
 			var restored map[string]any
-			if err := json.Unmarshal(readTestFile(t, f.path), &restored); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(readTestFile(t, f.path), &restored))
 			env = restored["env"].(map[string]any)
 			if env["EDITOR"] != "emacs" || env["LATER"] != "keep" || restored["model"] != "later-model" || restored["hooks"] == nil || restored["permissions"] == nil || restored["enabledPlugins"] == nil {
 				t.Fatal("undo lost unrelated settings")
@@ -229,16 +218,12 @@ func TestDisconnectNoReceiptIsReadOnly(t *testing.T) {
 		home := t.TempDir()
 		dir := filepath.Join(home, ".claude")
 		if hasClaudeDir {
-			if err := os.Mkdir(dir, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.Mkdir(dir, 0o700))
 			writeTestFile(t, filepath.Join(dir, "settings.json"), []byte("unowned settings, not even JSON"))
 			writeTestFile(t, filepath.Join(dir, claudeBackupName), []byte("unowned backup"))
 		}
 		for range 2 {
-			if err := Disconnect(Options{Home: home, Out: io.Discard}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, Disconnect(Options{Home: home, Out: io.Discard}))
 		}
 		if !hasClaudeDir {
 			assertAbsent(t, dir)
@@ -263,13 +248,9 @@ func TestDisconnectPreservesUnverifiableBackups(t *testing.T) {
 				f.record.OriginalSHA256, f.record.UpdatedSHA256 = "", ""
 				f.save(t)
 			case "symlink", "directory":
-				if err := os.Remove(backup); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Remove(backup))
 				if kind == "directory" {
-					if err := os.Mkdir(backup, 0o700); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, os.Mkdir(backup, 0o700))
 				} else {
 					target := filepath.Join(f.home, "third-party")
 					writeTestFile(t, target, f.original)
@@ -281,14 +262,10 @@ func TestDisconnectPreservesUnverifiableBackups(t *testing.T) {
 				if runtime.GOOS == "windows" {
 					t.Skip("POSIX permissions")
 				}
-				if err := os.Chmod(backup, 0o644); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Chmod(backup, 0o644))
 			}
 			before, err := os.Lstat(backup)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			f.disconnect(t)
 			after, err := os.Lstat(backup)
 			if err != nil || !os.SameFile(before, after) {
@@ -337,9 +314,7 @@ func TestDisconnectRefusesSymlinks(t *testing.T) {
 			if err := Disconnect(Options{Home: home, Out: io.Discard}); err == nil {
 				t.Fatal("undo accepted a symlink")
 			}
-			if _, err := os.Readlink(path); err != nil {
-				t.Fatal("undo removed symlink")
-			}
+			must.NoErr(t, must.ErrOf(os.Readlink(path)), "undo removed symlink")
 		})
 	}
 }
@@ -349,9 +324,7 @@ func TestDisconnectInterruptedIntentAndUpgrade(t *testing.T) {
 		for _, created := range []bool{false, true} {
 			f := newUndoFixture(t, version, created)
 			if created {
-				if err := os.Remove(f.path); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Remove(f.path))
 			} else {
 				writeTestFile(t, f.path, f.original)
 			}
@@ -377,9 +350,7 @@ func TestDisconnectInterruptedIntentAndUpgrade(t *testing.T) {
 	f.save(t)
 	f.disconnect(t)
 	var restored map[string]any
-	if err := json.Unmarshal(readTestFile(t, f.path), &restored); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(readTestFile(t, f.path), &restored))
 	env := restored["env"].(map[string]any)
 	if env[claudeBaseURLKey] != "https://previous.example.test" || env[claudeAuthTokenKey] != "synthetic-previous-token" || env["EDITOR"] != "vi" {
 		t.Fatal("interrupted native upgrade lost pre-v1 values")
@@ -428,9 +399,7 @@ func TestDisconnectRejectsInvalidEvidenceAndSettings(t *testing.T) {
 				if runtime.GOOS == "windows" {
 					t.Skip("POSIX permissions")
 				}
-				if err := os.Chmod(receiptPath, 0o644); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Chmod(receiptPath, 0o644))
 			case "settings-invalid":
 				writeTestFile(t, f.path, []byte("[not JSON"))
 			case "settings-duplicate":
@@ -439,9 +408,7 @@ func TestDisconnectRejectsInvalidEvidenceAndSettings(t *testing.T) {
 			case "env-not-object":
 				writeTestFile(t, f.path, []byte(`{"env":null}`))
 			case "missing-settings":
-				if err := os.Remove(f.path); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Remove(f.path))
 			}
 			before, _ := os.ReadFile(f.path)
 			receipt := readTestFile(t, receiptPath)
@@ -472,9 +439,7 @@ func TestDisconnectCompletedNativeUpgradeRestoresPreEnrollmentValues(t *testing.
 	f.save(t)
 	f.disconnect(t)
 	var restored map[string]any
-	if err := json.Unmarshal(readTestFile(t, f.path), &restored); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(readTestFile(t, f.path), &restored))
 	env := restored["env"].(map[string]any)
 	for key, value := range previous {
 		if env[key] != value {

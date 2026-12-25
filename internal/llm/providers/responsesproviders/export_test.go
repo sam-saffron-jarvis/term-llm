@@ -63,6 +63,14 @@ func SetOpenAIEffortForTest(p *OpenAIProvider, effort string) { p.effort = effor
 
 func OpenAIResponsesClientForTest(p *OpenAIProvider) *ResponsesClient { return p.responsesClient }
 
+func loadChatGPTModelsCache(expectedVersion string) (chatGPTModelsCache, error) {
+	return loadChatGPTModelsCacheForAccount(expectedVersion, "")
+}
+
+func saveChatGPTModelsCache(cache chatGPTModelsCache) error {
+	return saveChatGPTModelsCacheFile(chatGPTModelsCacheFile, cache)
+}
+
 func OpenAIEndpointForTest(p *OpenAIProvider) openaiapi.Endpoint { return p.endpoint }
 
 func GrokModelEffortForTest(p *GrokProvider) (model, effort string) { return p.model, p.effort }

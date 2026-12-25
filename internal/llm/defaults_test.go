@@ -25,7 +25,7 @@ func TestProviderConstructorsUseConfigDefaultModels(t *testing.T) {
 	if got := opencompat.NewXAIProvider("", "").Model(); got != config.DefaultProviderModel("xai") {
 		t.Fatalf("xai default model = %q, want %q", got, config.DefaultProviderModel("xai"))
 	}
-	if got := gemini.New("", "").Model(); got != config.DefaultProviderModel("gemini") {
+	if got := gemini.NewWithOptions("", "", gemini.Options{}).Model(); got != config.DefaultProviderModel("gemini") {
 		t.Fatalf("gemini default model = %q, want %q", got, config.DefaultProviderModel("gemini"))
 	}
 	if got := opencompat.NewVeniceProvider("", "").Model(); got != config.DefaultProviderModel("venice") {

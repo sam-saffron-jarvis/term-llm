@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestImageGenAutoApprove_SymlinkEscape(t *testing.T) {
@@ -29,36 +30,24 @@ func TestImageGenAutoApprove_SymlinkEscape(t *testing.T) {
 	tmpDir := t.TempDir()
 	// Resolve symlinks on tmpDir itself (macOS /var -> /private/var)
 	tmpDir, err := filepath.EvalSymlinks(tmpDir)
-	if err != nil {
-		t.Fatalf("failed to resolve tmpDir symlinks: %v", err)
-	}
+	must.NoErr(t, err, "failed to resolve tmpDir symlinks")
 
 	outputDir := filepath.Join(tmpDir, "outputDir")
 	outsideDir := filepath.Join(tmpDir, "outsideDir")
-	if err := os.MkdirAll(outputDir, 0755); err != nil {
-		t.Fatalf("mkdir outputDir: %v", err)
-	}
-	if err := os.MkdirAll(outsideDir, 0755); err != nil {
-		t.Fatalf("mkdir outsideDir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(outputDir, 0755), "mkdir outputDir")
+	must.NoErr(t, os.MkdirAll(outsideDir, 0755), "mkdir outsideDir")
 
 	// Create a real image in the output dir
 	realImage := filepath.Join(outputDir, "real.png")
-	if err := os.WriteFile(realImage, []byte("fake png data"), 0644); err != nil {
-		t.Fatalf("write real.png: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(realImage, []byte("fake png data"), 0644), "write real.png")
 
 	// Create a sensitive file outside the output dir
 	secretFile := filepath.Join(outsideDir, "secret.png")
-	if err := os.WriteFile(secretFile, []byte("sensitive data"), 0644); err != nil {
-		t.Fatalf("write secret.png: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(secretFile, []byte("sensitive data"), 0644), "write secret.png")
 
 	// Create a symlink inside the output dir pointing to the secret file
 	symlinkPath := filepath.Join(outputDir, "link.png")
-	if err := os.Symlink(secretFile, symlinkPath); err != nil {
-		t.Fatalf("create symlink: %v", err)
-	}
+	must.NoErr(t, os.Symlink(secretFile, symlinkPath), "create symlink")
 
 	// Set up an approval manager that denies everything not auto-approved.
 	// If the symlink escape works, the auto-approve logic will skip the
@@ -90,9 +79,7 @@ func TestImageGenAutoApprove_SymlinkEscape(t *testing.T) {
 	})
 
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 	if !strings.Contains(out.Content, "SYMLINK_ESCAPE") && !strings.Contains(out.Content, "access denied") {
 		t.Errorf("expected symlink escape denial, got: %s", out.Content)
 	}
@@ -108,9 +95,7 @@ func TestImageGenAutoApprove_SymlinkEscape(t *testing.T) {
 	})
 
 	out2, err := tool.Execute(context.Background(), args2)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 	if len(approvalRequested) > 0 {
 		t.Errorf("expected real file inside output dir to be auto-approved, but approval was requested for: %v", approvalRequested)
 	}
@@ -130,9 +115,7 @@ func TestImageGenerateToolRejectsInvalidImageOptions(t *testing.T) {
 	} {
 		raw, _ := json.Marshal(args)
 		out, err := tool.Execute(context.Background(), raw)
-		if err != nil {
-			t.Fatalf("Execute returned error: %v", err)
-		}
+		must.NoErr(t, err, "Execute returned error")
 		if !strings.Contains(out.Content, "INVALID_PARAMS") {
 			t.Fatalf("expected invalid params for %+v, got %q", args, out.Content)
 		}
@@ -156,9 +139,7 @@ func TestImageGenerateTool_RequiresApprovalForDefaultOutputDir(t *testing.T) {
 	tool := NewImageGenerateTool(mgr, cfg, "debug", nil, "", "")
 	args, _ := json.Marshal(ImageGenerateArgs{Prompt: "denied"})
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 	if !strings.Contains(strings.ToLower(out.Content), "access denied") {
 		t.Fatalf("expected output-dir permission denial, got: %s", out.Content)
 	}
@@ -167,9 +148,7 @@ func TestImageGenerateTool_RequiresApprovalForDefaultOutputDir(t *testing.T) {
 func TestImageGenerateTool_ServeModeReturnsArtifactInstructions(t *testing.T) {
 	tmpDir := t.TempDir()
 	tmpDir, err := filepath.EvalSymlinks(tmpDir)
-	if err != nil {
-		t.Fatalf("resolve tmpDir: %v", err)
-	}
+	must.NoErr(t, err, "resolve tmpDir")
 
 	cfg := &config.Config{
 		Image: config.ImageConfig{
@@ -183,9 +162,7 @@ func TestImageGenerateTool_ServeModeReturnsArtifactInstructions(t *testing.T) {
 
 	args, _ := json.Marshal(ImageGenerateArgs{Prompt: "a cat"})
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute error: %v", err)
-	}
+	must.NoErr(t, err, "Execute error")
 
 	// Web platform: model-facing text should describe the already-rendered
 	// artifact and keep a local path for follow-up edits, not invite markdown
@@ -224,9 +201,7 @@ func TestImageGenerateTool_ServeModeIgnoresShowImageFalse(t *testing.T) {
 	showImage := false
 	args, _ := json.Marshal(ImageGenerateArgs{Prompt: "a cat", ShowImage: &showImage})
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute error: %v", err)
-	}
+	must.NoErr(t, err, "Execute error")
 
 	if len(out.Images) != 1 || out.Images[0] == "" {
 		t.Fatalf("serve mode should always emit an image artifact, got %#v", out.Images)
@@ -239,9 +214,7 @@ func TestImageGenerateTool_ServeModeIgnoresShowImageFalse(t *testing.T) {
 func TestImageGenerateTool_ServeModeExplicitOutputPath(t *testing.T) {
 	tmpDir := t.TempDir()
 	tmpDir, err := filepath.EvalSymlinks(tmpDir)
-	if err != nil {
-		t.Fatalf("resolve tmpDir: %v", err)
-	}
+	must.NoErr(t, err, "resolve tmpDir")
 
 	explicitPath := filepath.Join(tmpDir, "custom-output.png")
 
@@ -257,9 +230,7 @@ func TestImageGenerateTool_ServeModeExplicitOutputPath(t *testing.T) {
 
 	args, _ := json.Marshal(ImageGenerateArgs{Prompt: "a cat", OutputPath: explicitPath})
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute error: %v", err)
-	}
+	must.NoErr(t, err, "Execute error")
 
 	// Should have no web URL in model-facing content. The explicit save path is
 	// still reported, while a generated copy under the output directory is exposed
@@ -278,9 +249,7 @@ func TestImageGenerateTool_ServeModeExplicitOutputPath(t *testing.T) {
 func TestImageGenerateTool_TelegramServeModeNoWebURL(t *testing.T) {
 	tmpDir := t.TempDir()
 	tmpDir, err := filepath.EvalSymlinks(tmpDir)
-	if err != nil {
-		t.Fatalf("resolve tmpDir: %v", err)
-	}
+	must.NoErr(t, err, "resolve tmpDir")
 
 	cfg := &config.Config{
 		Image: config.ImageConfig{
@@ -294,9 +263,7 @@ func TestImageGenerateTool_TelegramServeModeNoWebURL(t *testing.T) {
 
 	args, _ := json.Marshal(ImageGenerateArgs{Prompt: "a dog"})
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute error: %v", err)
-	}
+	must.NoErr(t, err, "Execute error")
 
 	// Telegram: no web URL, but the model still gets a local path for follow-up edits.
 	if strings.Contains(out.Content, "Generated image URL:") {
@@ -310,9 +277,7 @@ func TestImageGenerateTool_TelegramServeModeNoWebURL(t *testing.T) {
 func TestImageGenerateTool_NonServeModeNoDiskPathOnly(t *testing.T) {
 	tmpDir := t.TempDir()
 	tmpDir, err := filepath.EvalSymlinks(tmpDir)
-	if err != nil {
-		t.Fatalf("resolve tmpDir: %v", err)
-	}
+	must.NoErr(t, err, "resolve tmpDir")
 
 	cfg := &config.Config{
 		Image: config.ImageConfig{
@@ -324,9 +289,7 @@ func TestImageGenerateTool_NonServeModeNoDiskPathOnly(t *testing.T) {
 
 	args, _ := json.Marshal(ImageGenerateArgs{Prompt: "a dog"})
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute error: %v", err)
-	}
+	must.NoErr(t, err, "Execute error")
 
 	if !strings.Contains(out.Content, "Generated image saved to:") {
 		t.Errorf("expected 'saved to' with disk path in content, got:\n%s", out.Content)
@@ -346,9 +309,7 @@ func TestSetServeMode_SetsImageBaseURL(t *testing.T) {
 		Enabled: []string{ImageGenerateToolName},
 	}
 	registry, err := NewLocalToolRegistry(toolConfig, cfg, nil)
-	if err != nil {
-		t.Fatalf("NewLocalToolRegistry: %v", err)
-	}
+	must.NoErr(t, err, "NewLocalToolRegistry")
 
 	// Web platform: imageBaseURL set
 	registry.SetServeMode(true, "/ui/images/")
@@ -416,13 +377,9 @@ func TestImageGenerateTool_ServeModeStripsTerminalParams(t *testing.T) {
 
 func TestNestedShowImagePointsToShowMedia(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "input.png")
-	if err := os.WriteFile(path, []byte("image data"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("image data"), 0600))
 	args, err := json.Marshal(ShowImageArgs{FilePath: path})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctx := core.ContextWithNestedCodeModeCall(context.Background())
 	out, err := NewShowImageTool(nil).Execute(ctx, args)
 	if err != nil || out.IsError || len(out.Images) != 0 || !strings.Contains(out.Content, "not displayed. Call show_media") {
@@ -467,14 +424,10 @@ func TestImageGenAutoApprove_EvalSymlinksFailure(t *testing.T) {
 	// the output dir is never silently auto-approved.
 	tmpDir := t.TempDir()
 	tmpDir, err := filepath.EvalSymlinks(tmpDir)
-	if err != nil {
-		t.Fatalf("resolve tmpDir: %v", err)
-	}
+	must.NoErr(t, err, "resolve tmpDir")
 
 	outputDir := filepath.Join(tmpDir, "outputDir")
-	if err := os.MkdirAll(outputDir, 0755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(outputDir, 0755), "mkdir")
 
 	// Reference a non-existent file inside the output dir
 	nonexistent := filepath.Join(outputDir, "does-not-exist.png")
@@ -497,9 +450,7 @@ func TestImageGenAutoApprove_EvalSymlinksFailure(t *testing.T) {
 	})
 
 	out, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 
 	// Should NOT succeed - the file doesn't exist and should not be auto-approved
 	if !strings.Contains(out.Content, "FILE_NOT_FOUND") && !strings.Contains(out.Content, "PERMISSION_DENIED") {
@@ -517,9 +468,7 @@ func TestImageToolsDoNotCopyToClipboard(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "clipboard-called")
 	t.Setenv("CLIPBOARD_TEST_MARKER", marker)
 	for _, name := range []string{"wl-copy", "xclip", "osascript", "pbcopy"} {
-		if err := os.WriteFile(filepath.Join(binDir, name), []byte("#!/bin/sh\nprintf called > \"$CLIPBOARD_TEST_MARKER\"\n"), 0755); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(binDir, name), []byte("#!/bin/sh\nprintf called > \"$CLIPBOARD_TEST_MARKER\"\n"), 0755))
 	}
 	t.Setenv("PATH", binDir)
 
@@ -533,22 +482,16 @@ func TestImageToolsDoNotCopyToClipboard(t *testing.T) {
 				show := NewShowImageTool(nil)
 				show.serveMode = serveMode
 				inputPath := filepath.Join(outputDir, "input.png")
-				if err := os.WriteFile(inputPath, []byte("image data"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(inputPath, []byte("image data"), 0600))
 				for _, tool := range []core.Tool{generate, show} {
 					args := map[string]any{"prompt": "a cat", "file_path": inputPath}
 					if clipboardArg != "omitted" {
 						args["copy_to_clipboard"] = clipboardArg == "true"
 					}
 					raw, err := json.Marshal(args)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					out, err := tool.Execute(context.Background(), raw)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					if len(out.Images) == 0 {
 						t.Fatalf("%s did not return an image: %s", tool.Spec().Name, out.Content)
 					}

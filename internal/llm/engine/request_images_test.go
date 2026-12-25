@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/uploadstore"
 )
 
@@ -35,13 +36,9 @@ func frameRequest(t *testing.T, req core.Request, indirect bool) core.Request {
 	e := engine.NewEngine(provider, nil)
 	e.SetIndirectVision(indirect)
 	stream, err := e.Stream(t.Context(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
-	if _, err := core.CollectTextStream(stream, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(core.CollectTextStream(stream, nil)))
 	if len(provider.Requests) != 1 {
 		t.Fatalf("requests: %d", len(provider.Requests))
 	}
@@ -68,9 +65,7 @@ func TestStoredToolImageConversationIdentity(t *testing.T) {
 	before := frameRequest(t, core.Request{Messages: history}, false)
 	msg := session.Message{Role: core.RoleTool, Parts: history[2].Parts}
 	stored, err := msg.PartsJSONForStorage(true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(stored, "image_path") {
 		t.Errorf("stored frame has no path: %s", stored)
 	}
@@ -78,9 +73,7 @@ func TestStoredToolImageConversationIdentity(t *testing.T) {
 		t.Error("stored frame still contains base64")
 	}
 	reloaded := session.Message{Role: core.RoleTool}
-	if err := reloaded.SetPartsFromJSON(stored); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, reloaded.SetPartsFromJSON(stored))
 	history[2] = reloaded.ToLLMMessage()
 	original := core.CloneParts(history[2].Parts)
 	after := frameRequest(t, core.Request{Messages: history}, false)
@@ -95,9 +88,7 @@ func TestStoredToolImageConversationIdentity(t *testing.T) {
 			t.Fatal("no provider conversation")
 		}
 		b, err := json.Marshal(req.ProviderConversation.Messages)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return string(b)
 	}
 	if a, b := fingerprint(before), fingerprint(after); a != b {
@@ -113,9 +104,7 @@ func TestEngineStoredToolImages(t *testing.T) {
 		t.Fatal("save frame")
 	}
 	outside := filepath.Join(home, "private.jpg")
-	if err := os.WriteFile(outside, []byte("private"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(outside, []byte("private"), 0600))
 	missing := filepath.Join(filepath.Dir(path), "gone.jpg")
 	stored := func(path string) core.ToolContentPart {
 		return core.ToolContentPart{Type: core.ToolContentPartImageData, ImagePath: path}
@@ -209,9 +198,7 @@ func TestCompactionStoredToolImages(t *testing.T) {
 			}
 			provider := mockprovider.NewMockProvider("mock").AddTextResponse("summary")
 			cfg := engine.CompactionConfig{InputLimit: tc.limit, IndirectVision: tc.indirect, RecentRawTurns: -1}
-			if _, err := (engine.CompactionEnv{}).Compact(t.Context(), provider, "mock", "", history, cfg); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf((engine.CompactionEnv{}).Compact(t.Context(), provider, "mock", "", history, cfg)))
 			if len(provider.Requests) != 1 {
 				t.Fatalf("summary requests = %d, want one", len(provider.Requests))
 			}
@@ -228,9 +215,7 @@ func TestCompactionStoredToolImages(t *testing.T) {
 				t.Errorf("summary text = %q, want original summary followed by %q", got, tc.marker)
 			}
 			wire, err := json.Marshal(req.Messages)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if strings.Contains(string(wire), path) {
 				t.Error("summary leaked the stored path")
 			}

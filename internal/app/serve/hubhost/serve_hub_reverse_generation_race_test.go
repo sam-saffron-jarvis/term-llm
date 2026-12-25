@@ -14,14 +14,13 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/hub"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func (p *generationSecurityPeer) reconnect(t *testing.T, token string) *generationSecurityPeer {
 	t.Helper()
 	conn, _, err := p.dial(token)
-	if err != nil {
-		t.Fatalf("connect replacement peer: %v", err)
-	}
+	must.NoErr(t, err, "connect replacement peer")
 	fresh := &generationSecurityPeer{hub: p.hub, server: p.server, conn: conn, done: make(chan struct{}), pong: make(chan struct{}, 1)}
 	fresh.startReader(t)
 	fresh.observed(t) // pong processing proves the replacement was attached
@@ -56,9 +55,7 @@ func TestHubReverseGenerationRegistrationControls(t *testing.T) {
 	if _, _, err := p.hub.upsertHubNode(other); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.hub.removeHubNode(other.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.hub.removeHubNode(other.ID))
 	// Failed mutations also leave the original socket alone.
 	if err := p.hub.removeHubNode("missing-node"); err == nil {
 		t.Fatal("removing missing node succeeded")
@@ -260,9 +257,7 @@ func TestHubReverseGenerationQueuedWriterRevalidatesDynamicResolver(t *testing.T
 	t.Cleanup(p.server.Close)
 	fresh := p.reconnect(t, generationSecurityOldToken)
 	c, err := p.hub.reverse.connection(mustGenerationSecurityNode(t, p.hub))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	c.writeGate <- struct{}{}
 	done := make(chan error, 1)
 	go func() {

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Loading a config fills in built-in fast models and the proxy's client config,
@@ -80,15 +81,9 @@ func loadFastTargetConfig(t *testing.T, body string) *config.Config {
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
 	t.Setenv("GEMINI_API_KEY", "test-key")
 	t.Setenv("OPENAI_API_KEY", "test-key")
-	if err := os.MkdirAll(filepath.Join(home, "term-llm"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(home, "term-llm", "config.yaml"), []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(home, "term-llm"), 0o700))
+	must.NoErr(t, os.WriteFile(filepath.Join(home, "term-llm", "config.yaml"), []byte(body), 0o600))
 	cfg, err := config.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return cfg
 }

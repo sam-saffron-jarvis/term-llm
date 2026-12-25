@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -22,10 +23,8 @@ func TestChatRuntimeResumeKeepsActualModelHandoverAndCleanup(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	t.Chdir(t.TempDir())
 	cfgDir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
-	if err := os.MkdirAll(cfgDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(cfgDir, "config.yaml"), []byte(`default_provider: debug
+	must.NoErr(t, os.MkdirAll(cfgDir, 0700))
+	must.NoErr(t, os.WriteFile(filepath.Join(cfgDir, "config.yaml"), []byte(`default_provider: debug
 providers:
   debug:
     model: fast
@@ -35,27 +34,17 @@ skills:
   enabled: false
 chat:
   terminal_title: off
-`), 0600); err != nil {
-		t.Fatal(err)
-	}
+`), 0600))
 	dbPath := filepath.Join(t.TempDir(), "override.db")
 	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sess := &session.Session{ID: session.NewID(), Provider: "debug:fast", ProviderKey: "debug", Model: "fast", CWD: t.TempDir(), Mode: session.ModeChat, ApprovalMode: session.ApprovalModePrompt, Tools: tools.ReadFileToolName}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess))
+	must.NoErr(t, store.Close())
 	t.Cleanup(appserve.SwapProcessSessionInputs(appserve.NewSessionInputCoordinator()))
 	r := testInvocation()
 	r.user = &authoridentity.Selection{}
-	if err := r.user.Set("initial user"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, r.user.Set("initial user"))
 	r.opts.Provider = "debug:slow" // Resume must use the actual persisted model instead.
 	r.opts.Tools, r.opts.Changed.Tools = tools.ReadFileToolName, true
 	r.deps.SessionStore.DBPath = dbPath
@@ -69,13 +58,9 @@ chat:
 	carried := tools.ModeYolo
 	r.handoverApproval = &carried
 	rt, err := r.buildChatSessionRuntime(context.Background(), chatSessionLaunch{resumeRequested: true, resumeID: sess.ID}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(rt.cleanupResources)
-	if err := rt.model.SetUser("subsequent user"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rt.model.SetUser("subsequent user"))
 	if r.user.Name() != "subsequent user" {
 		t.Fatal("chat runtime did not bind invocation user selection")
 	}
@@ -88,9 +73,7 @@ chat:
 	// Workspace roots are canonicalized; temporary paths may contain symlinks
 	// (for example /var on macOS).
 	workspace, err := filepath.EvalSymlinks(sess.CWD)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if rt.toolMgr == nil || rt.toolMgr.BaseDir() != workspace || rt.model.CurrentAgentMentionEngine() == nil {
 		t.Fatalf("runtime lost workspace or live engine: manager=%v base=%q want=%q engine=%v", rt.toolMgr != nil, rt.toolMgr.BaseDir(), workspace, rt.model.CurrentAgentMentionEngine() != nil)
 	}

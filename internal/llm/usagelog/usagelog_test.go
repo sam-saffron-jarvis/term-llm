@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/usage"
 )
 
@@ -30,9 +31,7 @@ func TestFullyCachedWarmingIsLoggedAndLoaded(t *testing.T) {
 		t.Fatalf("log files = %v, %v", files, err)
 	}
 	line, err := os.ReadFile(files[0])
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(line), `"purpose":"cache_keepalive"`) {
 		t.Errorf("log entry = %s", line)
 	}

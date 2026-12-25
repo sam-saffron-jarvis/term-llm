@@ -10,6 +10,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCompatFactorySendsConfiguredHeaders(t *testing.T) {
@@ -35,15 +36,11 @@ func TestCompatFactorySendsConfiguredHeaders(t *testing.T) {
 				},
 			}
 			provider, err := Create(string(kind), cfg, Options{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			stream, err := provider.Stream(ctx, core.Request{Messages: []core.Message{core.UserText("hello")}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, _ = stream.Recv()
 			stream.Close()
 			var got http.Header

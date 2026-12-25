@@ -6,6 +6,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/lifecycle"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestOSCPolicyAndStateMapping(t *testing.T) {
@@ -72,16 +73,12 @@ func TestDeprecatedTerminalProgressEnablesOnlyAutoOSCCompatibility(t *testing.T)
 	rt := testRuntime(map[string]string{"TERM_PROGRAM": "ghostty"})
 	cfg := config.LifecycleConfig{Enabled: true, Adapters: []string{}, OSC: "off"}
 	_, report, err := discoverAll(cfg, true, rt)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !report.OSC.Enabled || !strings.Contains(report.OSC.Reason, "deprecated chat.terminal_progress") {
 		t.Fatalf("legacy OSC status = %#v", report.OSC)
 	}
 	_, report, err = discoverAll(cfg, false, rt)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if report.OSC.Enabled {
 		t.Fatalf("OSC enabled without compatibility setting: %#v", report.OSC)
 	}

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestWriteRootErrorSanitizesTerminalControls(t *testing.T) {
@@ -22,9 +24,7 @@ func TestRootHelpShowsExamplesAtBottom(t *testing.T) {
 	rootCmd.SetOut(&output)
 	t.Cleanup(func() { rootCmd.SetOut(oldOutput) })
 
-	if err := rootCmd.Help(); err != nil {
-		t.Fatalf("rootCmd.Help() error = %v", err)
-	}
+	must.NoErr(t, rootCmd.Help(), "rootCmd.Help() error")
 
 	help := output.String()
 	examplesHeading := "Examples:\n"

@@ -5,13 +5,13 @@ import (
 	"math"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRequestValidateAllowsImageOnly(t *testing.T) {
 	req := Request{Model: "m", Questions: validQuestions(), Images: []string{"data:image/png;base64,AA=="}}
-	if err := req.Validate(); err != nil {
-		t.Fatalf("image-only request rejected: %v", err)
-	}
+	must.NoErr(t, req.Validate(), "image-only request rejected")
 }
 
 func validQuestions() map[string]Question {
@@ -44,9 +44,7 @@ func TestRequestValidateErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			err := tt.req.Validate()
 			if tt.want == "" {
-				if err != nil {
-					t.Fatalf("Validate error = %v, want nil", err)
-				}
+				must.NoErr(t, err, "Validate error")
 				return
 			}
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
@@ -73,9 +71,7 @@ func TestAnswerRejectsNonFiniteScore(t *testing.T) {
 		}
 	}
 	finite := 1.5
-	if err := (Answer{Type: "score", Score: &finite}).Validate("tone"); err != nil {
-		t.Fatalf("finite score rejected: %v", err)
-	}
+	must.NoErr(t, (Answer{Type: "score", Score: &finite}).Validate("tone"), "finite score rejected")
 }
 
 func TestAnswerRequiredFields(t *testing.T) {
@@ -96,14 +92,10 @@ func TestAnswerRequiredFields(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var answer Answer
-			if err := json.Unmarshal([]byte(tt.body), &answer); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal([]byte(tt.body), &answer))
 			err := answer.Validate("q")
 			if tt.want == "" {
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			} else if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("validation = %v, want %q", err, tt.want)
 			}

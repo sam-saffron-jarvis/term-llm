@@ -239,10 +239,6 @@ type HubDelegateTool struct {
 
 func NewHubDelegateTool() *HubDelegateTool { return &HubDelegateTool{} }
 
-func NewHubDelegateToolWithClient(client *hubDelegationClient) *HubDelegateTool {
-	return &HubDelegateTool{client: client}
-}
-
 func (t *HubDelegateTool) SetModelPolicySource(source func() modelpolicy.Policy) {
 	t.modelPolicySource = source
 }
@@ -351,10 +347,6 @@ type HubCheckDelegationTool struct {
 }
 
 func NewHubCheckDelegationTool() *HubCheckDelegationTool { return &HubCheckDelegationTool{} }
-
-func NewHubCheckDelegationToolWithClient(client *hubDelegationClient) *HubCheckDelegationTool {
-	return &HubCheckDelegationTool{client: client}
-}
 
 func (t *HubCheckDelegationTool) Spec() core.ToolSpec {
 	return core.ToolSpec{

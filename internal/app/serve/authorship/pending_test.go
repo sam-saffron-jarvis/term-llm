@@ -7,6 +7,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type pendingAuthorStore struct {
@@ -29,9 +30,7 @@ func TestRestorePendingAuthors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			store := pendingAuthorStore{entries: []session.PendingSteering{{ID: "pending", OwnerKind: tc.owner, Message: core.Message{Role: core.RoleUser, AuthorID: tc.original}}}}
 			messages := []core.Message{{Role: core.RoleUser, ClientMessageID: "pending", AuthorID: "alice"}, {Role: core.RoleUser, ClientMessageID: "new", AuthorID: "alice"}}
-			if err := RestorePendingAuthors(context.Background(), store, "session", messages); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, RestorePendingAuthors(context.Background(), store, "session", messages))
 			if messages[0].AuthorID != tc.want || messages[1].AuthorID != "alice" {
 				t.Fatalf("authors=%+v", messages)
 			}
@@ -41,7 +40,5 @@ func TestRestorePendingAuthors(t *testing.T) {
 	if err := RestorePendingAuthors(context.Background(), pendingAuthorStore{err: sentinel}, "session", nil); !errors.Is(err, sentinel) {
 		t.Fatalf("lost read failure: %v", err)
 	}
-	if err := RestorePendingAuthors(context.Background(), nil, "session", nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, RestorePendingAuthors(context.Background(), nil, "session", nil))
 }

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/contain"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestContainResolverDiscoversWorkspaces(t *testing.T) {
@@ -30,9 +31,7 @@ func TestContainResolverDiscoversWorkspaces(t *testing.T) {
 	}
 
 	nodes, err := r.Nodes()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Workspaces without a provisioned token or readable .env are skipped.
 	if len(nodes) != 1 {
 		t.Fatalf("len(nodes) = %d, want 1: %+v", len(nodes), nodes)
@@ -66,9 +65,7 @@ func TestContainResolverDelegationWorkdir(t *testing.T) {
 		},
 	}
 	nodes, err := r.Nodes()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(nodes) != 2 {
 		t.Fatalf("len(nodes) = %d, want 2", len(nodes))
 	}

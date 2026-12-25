@@ -5,15 +5,13 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSQLiteStorePersistsWorktreeDir(t *testing.T) {
 	ctx := context.Background()
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := newTestStore(t)
 
 	worktreeDir := filepath.Join(t.TempDir(), "repo-wt")
 	sess := &Session{
@@ -27,14 +25,10 @@ func TestSQLiteStorePersistsWorktreeDir(t *testing.T) {
 		UpdatedAt:   time.Now(),
 		Status:      StatusActive,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	got, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
+	must.NoErr(t, err, "Get")
 	if got.WorktreeDir != worktreeDir {
 		t.Fatalf("Get WorktreeDir = %q, want %q", got.WorktreeDir, worktreeDir)
 	}
@@ -42,22 +36,16 @@ func TestSQLiteStorePersistsWorktreeDir(t *testing.T) {
 	updatedDir := filepath.Join(t.TempDir(), "repo-wt-2")
 	got.WorktreeDir = updatedDir
 	got.CWD = updatedDir
-	if err := store.Update(ctx, got); err != nil {
-		t.Fatalf("Update: %v", err)
-	}
+	must.NoErr(t, store.Update(ctx, got), "Update")
 
 	got, err = store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get after update: %v", err)
-	}
+	must.NoErr(t, err, "Get after update")
 	if got.WorktreeDir != updatedDir {
 		t.Fatalf("updated WorktreeDir = %q, want %q", got.WorktreeDir, updatedDir)
 	}
 
 	list, err := store.List(ctx, ListOptions{Limit: 10})
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
+	must.NoErr(t, err, "List")
 	if len(list) != 1 {
 		t.Fatalf("List len = %d, want 1", len(list))
 	}

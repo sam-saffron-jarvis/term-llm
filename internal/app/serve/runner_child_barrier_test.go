@@ -18,6 +18,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -98,16 +100,10 @@ func newChildBarrierFixture(t *testing.T, mock *mockprovider.MockProvider, grand
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.Open(t, dbPath)
 	seq := childBarrierTestSeq.Add(1)
 	parent := &session.Session{ID: fmt.Sprintf("barrier-parent-%d", seq), Provider: "mock", Model: "mock-model", Mode: session.ModeChat}
-	if err := store.Create(ctx, parent); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, parent))
 	childID := fmt.Sprintf("barrier-child-%d", seq)
 	cfg := &config.Config{
 		DefaultProvider: "mock",
@@ -230,9 +226,7 @@ func TestChildBarrierWaitsForGrandchildAndReportsFinalResponse(t *testing.T) {
 	close(grandchild.release)
 
 	got := <-done
-	if got.err != nil {
-		t.Fatalf("child run error = %v", got.err)
-	}
+	must.NoErr(t, got.err, "child run error")
 	if !strings.Contains(got.result.Response, "final report: grandchild delivered") {
 		t.Fatalf("child output = %q, want the lifecycle turn's report", got.result.Response)
 	}
@@ -280,9 +274,7 @@ func TestChildBarrierSkipsLifecycleTurnWhenResultsCollected(t *testing.T) {
 	f := newChildBarrierFixture(t, mock, grandchild)
 
 	result, err := f.runChild(t, 8)
-	if err != nil {
-		t.Fatalf("child run error = %v", err)
-	}
+	must.NoErr(t, err, "child run error")
 	if !strings.Contains(result.Response, "child: collected, done") {
 		t.Fatalf("child output = %q", result.Response)
 	}
@@ -324,9 +316,7 @@ func TestChildBarrierReserveTurnCannotSpawn(t *testing.T) {
 	// Two provider turns consume the whole allowance: the barrier turn runs on
 	// the lifecycle reserve.
 	result, err := f.runChild(t, 2)
-	if err != nil {
-		t.Fatalf("child run error = %v", err)
-	}
+	must.NoErr(t, err, "child run error")
 	if !strings.Contains(result.Response, "reserve report: results acknowledged") {
 		t.Fatalf("child output = %q, want the reserve turn's report", result.Response)
 	}
@@ -350,17 +340,13 @@ func TestResumedChildBarrierDeliversPendingResults(t *testing.T) {
 	grandchild := &barrierGrandchildRunner{output: "grandchild output"}
 	f := newChildBarrierFixture(t, mock, grandchild)
 	ctx := context.Background()
-	if err := f.store.Create(ctx, &session.Session{ID: f.childID, ParentID: f.parent.ID, IsSubagent: true, Provider: "mock", Model: "mock-model", Mode: session.ModeChat}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, f.store.Create(ctx, &session.Session{ID: f.childID, ParentID: f.parent.ID, IsSubagent: true, Provider: "mock", Model: "mock-model", Mode: session.ModeChat}))
 	pending := session.AgentRun{
 		ID: f.childID + "-pending", ParentSessionID: f.childID, AgentName: "developer", Prompt: "earlier work",
 		Status: "completed", StopReason: "completed", OwnerInstanceID: "another-host", RunGeneration: 1,
 		UpdatedAt: time.Now(),
 	}
-	if err := session.AsAgentRunStore(f.store).PutAgentRun(ctx, pending); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, session.AsAgentRunStore(f.store).PutAgentRun(ctx, pending))
 
 	result, err := f.runner.Run(ctx, runpkg.Request{
 		Platform: runpkg.PlatformConsole, SessionID: f.childID, ParentSessionID: f.parent.ID,
@@ -368,9 +354,7 @@ func TestResumedChildBarrierDeliversPendingResults(t *testing.T) {
 		Messages: []core.Message{core.UserText("please continue")}, Cwd: t.TempDir(),
 		ProviderInstance: mock, MaxTurns: 8, MaxTurnsSet: true,
 	}, eventSinkFunc(func(core.Event) {}))
-	if err != nil {
-		t.Fatalf("resumed child run error = %v", err)
-	}
+	must.NoErr(t, err, "resumed child run error")
 	if !strings.Contains(result.Response, "resumed final report: delivered pending result") {
 		t.Fatalf("resumed child output = %q, want the lifecycle turn's report", result.Response)
 	}
@@ -399,9 +383,7 @@ func TestChildBarrierRetriesFailedLifecycleTurn(t *testing.T) {
 	f := newChildBarrierFixture(t, mock, grandchild)
 
 	result, err := f.runChild(t, 8)
-	if err != nil {
-		t.Fatalf("child run error = %v", err)
-	}
+	must.NoErr(t, err, "child run error")
 	if !strings.Contains(result.Response, "delivered after retry") {
 		t.Fatalf("child output = %q, want the retried lifecycle turn's report", result.Response)
 	}
@@ -519,9 +501,7 @@ func TestChildBarrierBudgetTurnCanSpawnAgain(t *testing.T) {
 	f := newChildBarrierFixture(t, mock, grandchild)
 
 	result, err := f.runChild(t, 12)
-	if err != nil {
-		t.Fatalf("child run error = %v", err)
-	}
+	must.NoErr(t, err, "child run error")
 	if calls := grandchild.callCount(); calls != 2 {
 		t.Fatalf("grandchild runs = %d, want 2: a lifecycle turn with budget could not delegate", calls)
 	}
@@ -545,17 +525,13 @@ func TestHostedChildBarrierResetsStructuredOutputCapture(t *testing.T) {
 	f := newChildRunFixture(t, true)
 	ctx := context.Background()
 	childID := fmt.Sprintf("barrier-output-child-%d", childBarrierTestSeq.Add(1))
-	if err := f.store.Create(ctx, &session.Session{ID: childID, ParentID: f.parent.ID, IsSubagent: true, Provider: "debug", Model: "fast", Mode: session.ModeChat}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, f.store.Create(ctx, &session.Session{ID: childID, ParentID: f.parent.ID, IsSubagent: true, Provider: "debug", Model: "fast", Mode: session.ModeChat}))
 	pending := session.AgentRun{
 		ID: childID + "-pending", ParentSessionID: childID, AgentName: "developer", Prompt: "earlier work",
 		Status: "completed", StopReason: "completed", OwnerInstanceID: "another-host", RunGeneration: 1,
 		UpdatedAt: time.Now(),
 	}
-	if err := session.AsAgentRunStore(f.store).PutAgentRun(ctx, pending); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, session.AsAgentRunStore(f.store).PutAgentRun(ctx, pending))
 
 	handle := f.srv.ensureChildRuns().ChildRunStarted(childRunInfo{
 		ChildSessionID: childID, ParentSessionID: f.parent.ID, CallID: "spawn-struct", Agent: "drill-child", Prompt: "work",
@@ -572,20 +548,14 @@ func TestHostedChildBarrierResetsStructuredOutputCapture(t *testing.T) {
 		Prompt:         "report structured output",
 		HostOutputTool: outputTool,
 	}, sink)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer env.Close()
 
 	result, err := handle.Execute(ctx, env, sink)
-	if err != nil {
-		t.Fatalf("hosted child run error = %v", err)
-	}
+	must.NoErr(t, err, "hosted child run error")
 	agentCfg := &agents.Agent{OutputTool: agents.OutputToolConfig{Name: "set_output", Param: "content"}}
 	reported, completionErr := completeChildAgent(agentCfg, result, "", t.TempDir(), false)
-	if completionErr != nil {
-		t.Fatalf("completion hook error = %v", completionErr)
-	}
+	must.NoErr(t, completionErr, "completion hook error")
 	if strings.Contains(reported, "stale_structured_report") {
 		t.Fatalf("lifecycle turn reported the previous turn's capture: %q", reported)
 	}
@@ -615,9 +585,7 @@ func TestHostedChildBarrierRetainsRuntimeAndDeliversPendingResults(t *testing.T)
 	f := newChildRunFixture(t, true)
 	ctx := context.Background()
 	childID := fmt.Sprintf("barrier-hosted-child-%d", childBarrierTestSeq.Add(1))
-	if err := f.store.Create(ctx, &session.Session{ID: childID, ParentID: f.parent.ID, IsSubagent: true, Provider: "debug", Model: "fast", Mode: session.ModeChat}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, f.store.Create(ctx, &session.Session{ID: childID, ParentID: f.parent.ID, IsSubagent: true, Provider: "debug", Model: "fast", Mode: session.ModeChat}))
 	// A completed run from a previous generation whose result the child never
 	// saw: the barrier owes it a lifecycle turn.
 	pending := session.AgentRun{
@@ -625,9 +593,7 @@ func TestHostedChildBarrierRetainsRuntimeAndDeliversPendingResults(t *testing.T)
 		Status: "completed", StopReason: "completed", OwnerInstanceID: "another-host", RunGeneration: 1,
 		UpdatedAt: time.Now(),
 	}
-	if err := session.AsAgentRunStore(f.store).PutAgentRun(ctx, pending); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, session.AsAgentRunStore(f.store).PutAgentRun(ctx, pending))
 
 	handle := f.srv.ensureChildRuns().ChildRunStarted(childRunInfo{
 		ChildSessionID: childID, ParentSessionID: f.parent.ID, CallID: "spawn-hosted", Agent: "developer", Prompt: "work",
@@ -641,9 +607,7 @@ func TestHostedChildBarrierRetainsRuntimeAndDeliversPendingResults(t *testing.T)
 		Platform: runpkg.PlatformWeb, SessionID: childID, ParentSessionID: f.parent.ID, IsSubagent: true,
 		Persist: true, Cwd: t.TempDir(), ProviderInstance: mock,
 	}, sink)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer env.Close()
 
 	var closed atomic.Int32
@@ -657,9 +621,7 @@ func TestHostedChildBarrierRetainsRuntimeAndDeliversPendingResults(t *testing.T)
 	defer serveRuntimeClosedHook.Store(previousHook)
 
 	result, err := handle.Execute(ctx, env, sink)
-	if err != nil {
-		t.Fatalf("hosted child run error = %v", err)
-	}
+	must.NoErr(t, err, "hosted child run error")
 	if env.runtime == nil {
 		t.Fatal("hosted child dropped its runtime between turns")
 	}
@@ -680,9 +642,7 @@ func TestHostedChildBarrierRetainsRuntimeAndDeliversPendingResults(t *testing.T)
 		t.Fatalf("hosted barrier turn did not acknowledge the pending result: %+v", record)
 	}
 	messages, err := f.store.GetMessages(ctx, childID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	assistantTurns, noticeHidden := 0, true
 	for _, message := range messages {
 		if message.Role == core.RoleAssistant {

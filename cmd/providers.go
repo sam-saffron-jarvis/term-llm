@@ -3,13 +3,9 @@ package cmd
 import (
 	"github.com/spf13/cobra"
 	"github.com/term-llm/term-llm/internal/app/providers"
-	"github.com/term-llm/term-llm/internal/config"
 )
 
 var providersOptions providers.Options
-
-// ProviderInfo describes a provider for external consumption.
-type ProviderInfo = providers.Info
 
 var providersCmd = &cobra.Command{
 	Use:   "providers [name]",
@@ -38,8 +34,4 @@ func init() {
 
 func runProviders(_ *cobra.Command, args []string) error {
 	return providers.Run(providersOptions, args)
-}
-
-func buildProviderListWith(cfg *config.Config, hasLocalCredentials func(string) bool) []ProviderInfo {
-	return providers.BuildListWith(cfg, hasLocalCredentials)
 }

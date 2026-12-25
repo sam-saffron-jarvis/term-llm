@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func liveOwner() Owner {
@@ -23,20 +25,14 @@ func liveOwner() Owner {
 func beginAttempt(t *testing.T, c *Controller, owner Owner) (*http.Request, *http.Request, input) {
 	t.Helper()
 	v, err := c.load("test")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	api := httptest.NewRequest("POST", c.Origin+apiPath+"mcp/start", nil)
 	rec := httptest.NewRecorder()
 	result, err := c.start(rec, api, v, owner)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	auth := result.(map[string]any)
 	u, err := url.Parse(auth["authorization_url"].(string))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	callback := httptest.NewRequest("GET", v.callback()+"?"+url.Values{"code": {"one"}, "iss": {v.Issuer}, "state": {u.Query().Get("state")}}.Encode(), nil)
 	callback.URL.Scheme, callback.URL.Host = "", ""
 	for _, cookie := range rec.Result().Cookies() {
@@ -89,9 +85,7 @@ func TestReviewBoundToSpecificAttempt(t *testing.T) {
 	if callbackStatus(c, cb) != 303 || callbackStatus(c, cb) != 400 {
 		t.Fatal("callback must be single use")
 	}
-	if err := c.cancelAttempt(httptest.NewRecorder(), api, first, owner); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, c.cancelAttempt(httptest.NewRecorder(), api, first, owner))
 	api, cb, second := beginAttempt(t, c, owner)
 	if callbackStatus(c, cb) != 303 {
 		t.Fatal("second callback failed")
@@ -104,9 +98,7 @@ func TestReviewBoundToSpecificAttempt(t *testing.T) {
 	if !c.valid(b) {
 		t.Fatal("stale tab cleared existing approval")
 	}
-	if _, err := c.run(httptest.NewRecorder(), api, "confirm", second, owner); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(c.run(httptest.NewRecorder(), api, "confirm", second, owner)))
 	if c.valid(b) {
 		t.Fatal("approval survived sign-in replacement")
 	}
@@ -122,12 +114,8 @@ func TestRestartSupersedesPendingAttempt(t *testing.T) {
 	owner := liveOwner()
 	sameTab, firstCallback, first := beginAttempt(t, c, owner)
 	v, err := c.load("test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := c.start(httptest.NewRecorder(), sameTab, v, owner); err != nil {
-		t.Fatalf("same tab restart: %v", err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(c.start(httptest.NewRecorder(), sameTab, v, owner)), "same tab restart")
 	api, cb, latest := beginAttempt(t, c, owner)
 	if callbackStatus(c, firstCallback) != 400 {
 		t.Fatal("superseded callback accepted")
@@ -138,9 +126,7 @@ func TestRestartSupersedesPendingAttempt(t *testing.T) {
 	if _, err := c.run(httptest.NewRecorder(), api, "confirm", first, owner); !errors.Is(err, conflict) {
 		t.Fatalf("superseded confirm: %v", err)
 	}
-	if _, err := c.run(httptest.NewRecorder(), api, "confirm", latest, owner); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(c.run(httptest.NewRecorder(), api, "confirm", latest, owner)))
 }
 func TestLoginOwnerRevoked(t *testing.T) {
 	c, _ := connectedFixture(t, func(w http.ResponseWriter, r *http.Request) { t.Error("exchanged after logout") })
@@ -154,29 +140,19 @@ func TestLoginOwnerRevoked(t *testing.T) {
 func TestBlockedDraftAndInterruptedRefreshRecovery(t *testing.T) {
 	c, b := connectedFixture(t, func(w http.ResponseWriter, r *http.Request) { t.Error("unexpected network operation") })
 	draft, err := c.draft(t.Context(), input{ID: "second", Label: "Same resource"}, testMetadata("client_secret_basic"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	v, err := c.load(draft.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if err := c.blockChanged(t.Context(), v); err == nil {
 		t.Fatal("changed metadata accepted")
 	}
 	active, err := c.load(b.Server)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	active.Refreshing = true
-	if err := c.Write(context.Background(), func(tx *sql.Tx) error { return save(tx, active, false) }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, c.Write(context.Background(), func(tx *sql.Tx) error { return save(tx, active, false) }))
 	c.Close()
 	fresh, err := Open(c.Host, 0, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer fresh.Close()
 	views, err := fresh.Views()
 	if err != nil || len(views) != 2 || views[0].BlockedReason != "metadata_changed" || views[1].Status != "reconnect" {
@@ -185,9 +161,7 @@ func TestBlockedDraftAndInterruptedRefreshRecovery(t *testing.T) {
 	if fresh.valid(b) {
 		t.Fatal("interrupted token rotation left authority live")
 	}
-	if _, err := fresh.DB.Exec("UPDATE mcp_servers SET secret=NULL WHERE id='test'"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(fresh.DB.Exec("UPDATE mcp_servers SET secret=NULL WHERE id='test'")))
 	if err := fresh.recover(); err == nil {
 		t.Fatal("lost registered secret was treated as a draft")
 	}

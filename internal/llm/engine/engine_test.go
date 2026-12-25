@@ -8,6 +8,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"io"
 	"os"
 	"path/filepath"
@@ -69,9 +70,7 @@ func drainStream(t *testing.T, stream core.Stream) {
 		if err == io.EOF {
 			return
 		}
-		if err != nil {
-			t.Fatalf("Recv() error: %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 		if event.Type == core.EventError && event.Err != nil {
 			t.Fatalf("stream error event: %v", event.Err)
 		}
@@ -115,44 +114,14 @@ func slicesContain[T comparable](items []T, want T) bool {
 	return false
 }
 
-type concurrentCloseStream struct {
-	mu          sync.Mutex
-	calls       int
-	recvBlocked chan struct{}
-	releaseEOF  chan struct{}
-	closeOnce   sync.Once
+// buildAssistantMessage creates an assistant message with text, tool calls, and optional reasoning.
+func buildAssistantMessage(text string, toolCalls []core.ToolCall, reasoning string) core.Message {
+	return buildAssistantMessageWithReasoningMetadata(text, toolCalls, reasoning, nil, "", "", core.ReasoningKindUnknown)
 }
 
-func newConcurrentCloseStream() *concurrentCloseStream {
-	return &concurrentCloseStream{
-		recvBlocked: make(chan struct{}),
-		releaseEOF:  make(chan struct{}),
-	}
-}
-
-func (s *concurrentCloseStream) Recv() (core.Event, error) {
-	s.mu.Lock()
-	s.calls++
-	call := s.calls
-	s.mu.Unlock()
-
-	switch call {
-	case 1:
-		return core.Event{Type: core.EventTextDelta, Text: "hello"}, nil
-	case 2:
-		close(s.recvBlocked)
-		<-s.releaseEOF
-		return core.Event{}, io.EOF
-	default:
-		return core.Event{}, io.EOF
-	}
-}
-
-func (s *concurrentCloseStream) Close() error {
-	s.closeOnce.Do(func() {
-		close(s.releaseEOF)
-	})
-	return nil
+func (e *Engine) executeSingleToolCall(ctx context.Context, call core.ToolCall, send corestream.Sender, debug bool, debugRaw bool) ([]core.Message, error) {
+	outcome := e.executeSingleToolCallOutcomeSafe(ctx, call, send, debug, debugRaw)
+	return []core.Message{outcome.message()}, nil
 }
 
 type fakeProvider struct {
@@ -449,9 +418,7 @@ func TestEngineExternalSearchLoopsUntilNoToolCalls(t *testing.T) {
 	}
 
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	var text strings.Builder
@@ -465,9 +432,7 @@ func TestEngineExternalSearchLoopsUntilNoToolCalls(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		switch event.Type {
 		case core.EventError:
 			gotErr = event.Err
@@ -486,9 +451,7 @@ func TestEngineExternalSearchLoopsUntilNoToolCalls(t *testing.T) {
 		}
 	}
 
-	if gotErr != nil {
-		t.Fatalf("unexpected stream error: %v", gotErr)
-	}
+	must.NoErr(t, gotErr, "unexpected stream error")
 	// EventToolCall events are now emitted for all tool calls to preserve interleaving order
 	if toolEvents != 2 {
 		t.Fatalf("expected 2 tool call events, got %d", toolEvents)
@@ -551,9 +514,7 @@ func TestEngineDedupesToolCallsByID(t *testing.T) {
 	}
 
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	for {
@@ -561,9 +522,7 @@ func TestEngineDedupesToolCallsByID(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		if event.Type == core.EventError && event.Err != nil {
 			t.Fatalf("event error: %v", event.Err)
 		}
@@ -609,9 +568,7 @@ func TestEngineExecutesServerToolsSequentiallyWhenParallelToolCallsDisabled(t *t
 		}
 
 		stream, err := engine.Stream(context.Background(), req)
-		if err != nil {
-			t.Fatalf("stream error: %v", err)
-		}
+		must.NoErr(t, err, "stream error")
 		defer stream.Close()
 
 		for {
@@ -619,9 +576,7 @@ func TestEngineExecutesServerToolsSequentiallyWhenParallelToolCallsDisabled(t *t
 			if err == io.EOF {
 				break
 			}
-			if err != nil {
-				t.Fatalf("recv error: %v", err)
-			}
+			must.NoErr(t, err, "recv error")
 			if event.Type == core.EventError && event.Err != nil {
 				t.Fatalf("event error: %v", event.Err)
 			}
@@ -665,9 +620,7 @@ func TestEngineToolTimeoutOutputMarksToolEndNonSuccessButContinuesLoop(t *testin
 	}
 
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	var gotToolEnd bool
@@ -678,9 +631,7 @@ func TestEngineToolTimeoutOutputMarksToolEndNonSuccessButContinuesLoop(t *testin
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		switch event.Type {
 		case core.EventToolExecEnd:
 			if event.ToolCallID == "call-1" {
@@ -690,9 +641,7 @@ func TestEngineToolTimeoutOutputMarksToolEndNonSuccessButContinuesLoop(t *testin
 		case core.EventTextDelta:
 			text.WriteString(event.Text)
 		case core.EventError:
-			if event.Err != nil {
-				t.Fatalf("unexpected event error: %v", event.Err)
-			}
+			must.NoErr(t, event.Err, "unexpected event error")
 		}
 	}
 
@@ -761,9 +710,7 @@ func TestEngineToolOutputIsErrorMarksToolExecEndFailed(t *testing.T) {
 		Tools:      []core.ToolSpec{tool.Spec()},
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceAuto},
 	})
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	var gotToolEnd bool
@@ -773,9 +720,7 @@ func TestEngineToolOutputIsErrorMarksToolExecEndFailed(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		if event.Type == core.EventToolExecEnd && event.ToolCallID == "call-1" {
 			gotToolEnd = true
 			toolSuccess = event.ToolSuccess
@@ -820,9 +765,7 @@ func TestEngineToolWithTimeoutStringInContentIsNotMarkedFailed(t *testing.T) {
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceAuto},
 	}
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	var toolSuccess bool
@@ -832,9 +775,7 @@ func TestEngineToolWithTimeoutStringInContentIsNotMarkedFailed(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		if event.Type == core.EventToolExecEnd && event.ToolCallID == "call-1" {
 			gotToolEnd = true
 			toolSuccess = event.ToolSuccess
@@ -871,9 +812,7 @@ func TestEngineExternalSearchStopsAfterMaxLoops(t *testing.T) {
 	}
 
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	var gotErr error
@@ -882,9 +821,7 @@ func TestEngineExternalSearchStopsAfterMaxLoops(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		if event.Type == core.EventError && event.Err != nil {
 			gotErr = event.Err
 		}
@@ -935,9 +872,7 @@ func TestEngineForceExternalSearchDisablesNativeProviderSearch(t *testing.T) {
 	}
 
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	for {
@@ -945,9 +880,7 @@ func TestEngineForceExternalSearchDisablesNativeProviderSearch(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 	}
 
 	if len(provider.calls) != 1 {
@@ -995,18 +928,14 @@ func TestEngineNativeSearchRemovesPrepopulatedExternalSearchTools(t *testing.T) 
 			{Name: "other_tool", Schema: map[string]any{"type": "object"}},
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	for {
 		_, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	if len(provider.calls) != 1 {
 		t.Fatalf("provider calls = %d", len(provider.calls))
@@ -1050,9 +979,7 @@ func TestEngineDisableExternalWebFetchWithNativeSearch(t *testing.T) {
 	}
 
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	for {
@@ -1060,9 +987,7 @@ func TestEngineDisableExternalWebFetchWithNativeSearch(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 	}
 
 	if len(provider.calls) != 1 {
@@ -1109,9 +1034,7 @@ func TestEngineDisableExternalWebFetchStillAllowsExternalSearch(t *testing.T) {
 	}
 
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	for {
@@ -1119,9 +1042,7 @@ func TestEngineDisableExternalWebFetchStillAllowsExternalSearch(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 	}
 
 	if len(provider.calls) != 1 {
@@ -1367,9 +1288,7 @@ func TestEngineParallelToolExecution(t *testing.T) {
 
 	start := time.Now()
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	for {
@@ -1377,9 +1296,7 @@ func TestEngineParallelToolExecution(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		if event.Type == core.EventError && event.Err != nil {
 			t.Fatalf("event error: %v", event.Err)
 		}
@@ -1444,9 +1361,7 @@ func TestEngineParallelToolExecutionRespectsDefaultLimit(t *testing.T) {
 		ParallelToolCalls: true,
 		ToolChoice:        core.ToolChoice{Mode: core.ToolChoiceAuto},
 	})
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	drainDone := make(chan error, 1)
@@ -1493,9 +1408,7 @@ func TestEngineParallelToolExecutionRespectsDefaultLimit(t *testing.T) {
 
 	select {
 	case err := <-drainDone:
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for stream to finish")
 	}
@@ -1633,9 +1546,7 @@ func TestExecuteSingleToolCallOutcomeAllowsSuggestCommandsPassthrough(t *testing
 	engine := NewEngine(&fakeProvider{}, NewToolRegistry())
 	call := core.ToolCall{ID: "suggest-1", Name: core.SuggestCommandsToolName, Arguments: json.RawMessage(`{"commands":["go test ./..."]}`)}
 	outcome := engine.executeSingleToolCallOutcomeSafe(context.Background(), call, corestream.Sender{}, false, false)
-	if outcome.err != nil {
-		t.Fatalf("passthrough error = %v", outcome.err)
-	}
+	must.NoErr(t, outcome.err, "passthrough error")
 	if outcome.output.Content != "OK" {
 		t.Fatalf("passthrough output = %q, want OK", outcome.output.Content)
 	}
@@ -1735,18 +1646,14 @@ func TestEngineStripsSkillProvenanceFromProviderRequest(t *testing.T) {
 			{Type: core.PartText, Text: "instructions"},
 		},
 	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	for {
 		_, recvErr := stream.Recv()
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatal(recvErr)
-		}
+		must.NoErr(t, recvErr)
 	}
 	requests := provider.RecordedRequests()
 	if len(requests) != 1 || len(requests[0].Messages) != 1 || len(requests[0].Messages[0].Parts) != 1 {
@@ -1764,18 +1671,14 @@ func TestEngineStripsGoalSteeringMarkerButSendsText(t *testing.T) {
 		core.UserText("go"),
 		core.GoalSteeringText("continue the active goal"),
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	for {
 		_, recvErr := stream.Recv()
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatal(recvErr)
-		}
+		must.NoErr(t, recvErr)
 	}
 	requests := provider.RecordedRequests()
 	if len(requests) != 1 || len(requests[0].Messages) != 2 {
@@ -1828,9 +1731,7 @@ func TestEngineFiltersProviderToolSpecsUnderAllowedToolsPolicy(t *testing.T) {
 	engine := NewEngine(provider, registry)
 	engine.SetAllowedToolsFilter([]string{"tool_a"})
 	stream, err := engine.Stream(context.Background(), core.Request{Tools: registry.AllSpecs()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	drainStream(t, stream)
 	if len(provider.calls) != 1 || len(provider.calls[0].Tools) != 1 || provider.calls[0].Tools[0].Name != "tool_a" {
@@ -1932,9 +1833,7 @@ func TestEngineStopsAfterAsyncFinishingTool(t *testing.T) {
 	}
 
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	var boundaryChecked bool
@@ -1943,9 +1842,7 @@ func TestEngineStopsAfterAsyncFinishingTool(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		if event.Type == core.EventDone {
 			boundaryChecked = true
 			if _, status := engine.QueueSteeringWithStatus(QueuedSteering{ID: "after-finish", Message: core.UserText("too late")}); status != SteeringQueueRunFinished {
@@ -1962,39 +1859,6 @@ func TestEngineStopsAfterAsyncFinishingTool(t *testing.T) {
 
 	if len(provider.calls) != 1 {
 		t.Fatalf("provider calls = %d, want %d", len(provider.calls), 1)
-	}
-}
-
-func TestCallbackStreamSeparatesReasoningItemsForPersistence(t *testing.T) {
-	inner := &sliceStream{events: []core.Event{
-		{Type: core.EventReasoningDelta, Text: "**Drafting joke**", ReasoningKind: core.ReasoningKindSummary, ReasoningItemID: "rs_1"},
-		{Type: core.EventReasoningDelta, ReasoningKind: core.ReasoningKindSummary, ReasoningItemID: "rs_2"},
-		{Type: core.EventReasoningDelta, Text: "**Evaluating joke**", ReasoningKind: core.ReasoningKindSummary, ReasoningItemID: "rs_2"},
-	}}
-	var persisted core.Message
-	stream := wrapCallbackStream(context.Background(), inner, func(ctx context.Context, turnIndex int, messages []core.Message, metrics core.TurnMetrics) error {
-		persisted = messages[0]
-		return nil
-	})
-
-	for {
-		_, err := stream.Recv()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			t.Fatalf("Recv() error = %v", err)
-		}
-	}
-
-	if len(persisted.Parts) != 1 {
-		t.Fatalf("persisted parts = %d, want 1", len(persisted.Parts))
-	}
-	if got, want := persisted.Parts[0].ReasoningContent, "**Drafting joke**\n\n**Evaluating joke**"; got != want {
-		t.Fatalf("persisted reasoning content = %q, want %q", got, want)
-	}
-	if got, want := persisted.Parts[0].ReasoningItemID, "rs_2"; got != want {
-		t.Fatalf("persisted reasoning item ID = %q, want %q", got, want)
 	}
 }
 
@@ -2159,9 +2023,7 @@ func TestEnginePersistsToolInfoInAssistantMessage(t *testing.T) {
 	}
 
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	for {
@@ -2169,9 +2031,7 @@ func TestEnginePersistsToolInfoInAssistantMessage(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 	}
 
 	if len(persisted.Parts) != 1 {
@@ -2236,9 +2096,7 @@ func TestRunLoopPersistsPartialAssistantMessageOnStreamRecvError(t *testing.T) {
 		Messages: []core.Message{core.UserText("test")},
 		Tools:    []core.ToolSpec{tool.Spec()},
 	})
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	var streamErr error
@@ -2247,9 +2105,7 @@ func TestRunLoopPersistsPartialAssistantMessageOnStreamRecvError(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		if event.Type == core.EventError && event.Err != nil {
 			streamErr = event.Err
 			break
@@ -2306,9 +2162,7 @@ func TestRunLoopPersistsPartialAssistantMessageOnEventErrorAfterToolCall(t *test
 		Messages: []core.Message{core.UserText("test")},
 		Tools:    []core.ToolSpec{tool.Spec()},
 	})
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	var streamErr error
@@ -2317,9 +2171,7 @@ func TestRunLoopPersistsPartialAssistantMessageOnEventErrorAfterToolCall(t *test
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		if event.Type == core.EventError && event.Err != nil {
 			streamErr = event.Err
 			break
@@ -2393,9 +2245,7 @@ func TestEngineTurnCallbackExcludesAssistantAfterResponseCallbackSucceeds(t *tes
 		Messages: []core.Message{core.UserText("test")},
 		Tools:    []core.ToolSpec{tool.Spec()},
 	})
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	for {
@@ -2403,9 +2253,7 @@ func TestEngineTurnCallbackExcludesAssistantAfterResponseCallbackSucceeds(t *tes
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 	}
 
 	if response.Role != core.RoleAssistant {
@@ -2461,9 +2309,7 @@ func TestEngineTurnCallbackIncludesAssistantWhenResponseCallbackFails(t *testing
 		Messages: []core.Message{core.UserText("test")},
 		Tools:    []core.ToolSpec{tool.Spec()},
 	})
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	for {
@@ -2471,9 +2317,7 @@ func TestEngineTurnCallbackIncludesAssistantWhenResponseCallbackFails(t *testing
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 	}
 
 	if len(turnMessages) != 2 {
@@ -2522,9 +2366,7 @@ func TestEngineEmitsToolCallAndExecStartForEachTool(t *testing.T) {
 	}
 
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	toolCallEvents := make(map[string]int) // ID -> count
@@ -2536,9 +2378,7 @@ func TestEngineEmitsToolCallAndExecStartForEachTool(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		switch event.Type {
 		case core.EventToolCall:
 			toolCallEvents[event.ToolCallID]++
@@ -2715,9 +2555,7 @@ func TestExecuteSingleToolCallDoesNotDeadlockOnBlockedToolExecEndWhenCancelled(t
 
 	select {
 	case res := <-resultCh:
-		if res.err != nil {
-			t.Fatalf("expected nil error, got %v", res.err)
-		}
+		must.NoErr(t, res.err)
 		if len(res.msgs) != 1 {
 			t.Fatalf("expected 1 tool result message, got %d", len(res.msgs))
 		}
@@ -2758,9 +2596,7 @@ func TestExecuteToolCallsParallelDoesNotBlockOnFullToolExecEndBuffer(t *testing.
 
 	select {
 	case res := <-resultCh:
-		if res.err != nil {
-			t.Fatalf("expected nil error, got %v", res.err)
-		}
+		must.NoErr(t, res.err)
 		if len(res.msgs) != len(calls) {
 			t.Fatalf("expected %d tool result messages, got %d", len(calls), len(res.msgs))
 		}
@@ -2891,9 +2727,7 @@ func TestEngineToolOutputStructuredFields(t *testing.T) {
 	}
 
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	var endEvents []core.Event
@@ -2902,9 +2736,7 @@ func TestEngineToolOutputStructuredFields(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		if event.Type == core.EventToolExecEnd {
 			endEvents = append(endEvents, event)
 		}
@@ -3055,9 +2887,7 @@ func TestRunLoopCompactsOnFirstTurnWithExistingHistory(t *testing.T) {
 		},
 		Tools: []core.ToolSpec{{Name: "dummy", Schema: map[string]any{"type": "object"}}},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 	drainStream(t, stream)
 
@@ -3117,9 +2947,7 @@ func TestRunLoopSoftThresholdCheckpointsCompactsAndContinues(t *testing.T) {
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceName, Name: "dummy"},
 		MaxTurns:   1,
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 	var phases []string
 	var text strings.Builder
@@ -3130,9 +2958,7 @@ func TestRunLoopSoftThresholdCheckpointsCompactsAndContinues(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv() error: %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 		if event.Type == core.EventError && event.Err != nil {
 			t.Fatalf("stream error event: %v", event.Err)
 		}
@@ -3258,9 +3084,7 @@ func TestRunLoopSoftThresholdEmptyBriefFallsBackToHardCompaction(t *testing.T) {
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceName, Name: "dummy"},
 		MaxTurns:   1,
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 	var phases []string
 	var text strings.Builder
@@ -3269,9 +3093,7 @@ func TestRunLoopSoftThresholdEmptyBriefFallsBackToHardCompaction(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv() error: %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 		switch event.Type {
 		case core.EventPhase:
 			phases = append(phases, event.Text)
@@ -3359,9 +3181,7 @@ func TestRunLoopSoftThresholdToolCallBriefFallsBackToHardCompaction(t *testing.T
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceName, Name: "dummy"},
 		MaxTurns:   1,
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var phases []string
@@ -3371,9 +3191,7 @@ func TestRunLoopSoftThresholdToolCallBriefFallsBackToHardCompaction(t *testing.T
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv() error: %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 		switch event.Type {
 		case core.EventPhase:
 			phases = append(phases, event.Text)
@@ -3439,9 +3257,7 @@ func TestRunLoopPostLLMCompactsBeforeReplyingToToolCall(t *testing.T) {
 		},
 		Tools: registry.AllSpecs(),
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 	drainStream(t, stream)
 
@@ -3498,9 +3314,7 @@ func TestRunLoopReactiveCompactsOnContextOverflowEvent(t *testing.T) {
 		},
 		Tools: []core.ToolSpec{{Name: "dummy", Schema: map[string]any{"type": "object"}}},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 	drainStream(t, stream)
 
@@ -3685,17 +3499,13 @@ func TestLastTotalTokensIncludesCachedTokens(t *testing.T) {
 	}
 
 	stream, err := e.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("Stream() error: %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	for {
 		_, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv() error: %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 	}
 
 	// lastTotalTokens should include cached + new input + cache write + output
@@ -3733,17 +3543,13 @@ func TestContextEstimateBaselineMessageCountIncludesAssistantOutput(t *testing.T
 		Messages: []core.Message{core.UserText("hi")},
 		Tools:    []core.ToolSpec{dummyTool.Spec()},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error: %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	for {
 		_, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv() error: %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 	}
 
 	total, count := e.ContextEstimateBaseline()
@@ -3880,17 +3686,13 @@ func TestLastTotalTokensNoDoubleCounting(t *testing.T) {
 		Messages: []core.Message{core.UserText("hi")},
 		Tools:    []core.ToolSpec{dummyTool.Spec()},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error: %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	for {
 		_, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv() error: %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 	}
 
 	// lastTotalTokens should be 455 + 126976 + 206 = 127637 (≈ 127K)
@@ -3953,9 +3755,7 @@ func TestEngineRequestRuntimeSwitchAppliesReasoningEffortBeforeNextToolTurn(t *t
 		Tools:           []core.ToolSpec{tool.Spec()},
 		MaxTurns:        3,
 	})
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	var switches []core.Event
@@ -3964,18 +3764,14 @@ func TestEngineRequestRuntimeSwitchAppliesReasoningEffortBeforeNextToolTurn(t *t
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		switch event.Type {
 		case core.EventToolExecStart:
 			engine.QueueRequestRuntimeSwitch("gpt-5.4", "high")
 		case core.EventModelSwitch:
 			switches = append(switches, event)
 		case core.EventError:
-			if event.Err != nil {
-				t.Fatalf("event error: %v", event.Err)
-			}
+			must.NoErr(t, event.Err, "event error")
 		}
 	}
 
@@ -4033,9 +3829,7 @@ func TestEngineRequestModelSwitchAppliesBeforeNextToolTurn(t *testing.T) {
 		Tools:    []core.ToolSpec{tool.Spec()},
 		MaxTurns: 3,
 	})
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	var text strings.Builder
@@ -4046,9 +3840,7 @@ func TestEngineRequestModelSwitchAppliesBeforeNextToolTurn(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		switch event.Type {
 		case core.EventToolExecStart:
 			order = append(order, event.Type)
@@ -4060,9 +3852,7 @@ func TestEngineRequestModelSwitchAppliesBeforeNextToolTurn(t *testing.T) {
 			order = append(order, event.Type)
 			text.WriteString(event.Text)
 		case core.EventError:
-			if event.Err != nil {
-				t.Fatalf("event error: %v", event.Err)
-			}
+			must.NoErr(t, event.Err, "event error")
 		}
 	}
 
@@ -4117,9 +3907,7 @@ func TestEngineSteering_Basic(t *testing.T) {
 	}
 
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	// Queue the steering while the stream is in progress
@@ -4134,14 +3922,10 @@ func TestEngineSteering_Basic(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		switch event.Type {
 		case core.EventError:
-			if event.Err != nil {
-				t.Fatalf("event error: %v", event.Err)
-			}
+			must.NoErr(t, event.Err, "event error")
 		case core.EventTextDelta:
 			text.WriteString(event.Text)
 		case core.EventSteering:
@@ -4202,9 +3986,7 @@ func TestEngineSteering_WithIDEmitsMatchingEvent(t *testing.T) {
 		Tools:      []core.ToolSpec{tool.Spec()},
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceAuto},
 	})
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	engine.SteerWithID("custom-steer", "stop doing that")
@@ -4214,9 +3996,7 @@ func TestEngineSteering_WithIDEmitsMatchingEvent(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		if event.Type == core.EventSteering {
 			if event.SteeringID != "custom-steer" {
 				t.Fatalf("steering id = %q, want %q", event.SteeringID, "custom-steer")
@@ -4337,9 +4117,7 @@ func TestEngineSteering_NoToolCalls(t *testing.T) {
 	engine.Steer("change of plan")
 
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	var gotSteering bool
@@ -4348,9 +4126,7 @@ func TestEngineSteering_NoToolCalls(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		if event.Type == core.EventSteering {
 			gotSteering = true
 		}
@@ -4406,9 +4182,7 @@ func TestEngineSteering_OrdinarySteerContinuesNoToolCalls(t *testing.T) {
 	engine := NewEngine(provider, registry)
 	engine.QueueSteering(QueuedSteering{ID: "job-notify", Message: core.UserText("job done"), DisplayText: "job done"})
 	stream, err := engine.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hello")}, Tools: []core.ToolSpec{tool.Spec()}, MaxTurns: 3})
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	var text strings.Builder
@@ -4418,9 +4192,7 @@ func TestEngineSteering_OrdinarySteerContinuesNoToolCalls(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		switch event.Type {
 		case core.EventTextDelta:
 			text.WriteString(event.Text)
@@ -4478,9 +4250,7 @@ func TestEngineSteering_OrdinarySteersPreserveFIFOAtTextBoundary(t *testing.T) {
 	engine.QueueSteering(QueuedSteering{ID: "job-notify", Message: core.UserText("job done"), DisplayText: "job done"})
 
 	stream, err := engine.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hello")}, Tools: []core.ToolSpec{tool.Spec()}, MaxTurns: 3})
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 	var steeringIDs []string
 	for {
@@ -4488,9 +4258,7 @@ func TestEngineSteering_OrdinarySteersPreserveFIFOAtTextBoundary(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		if event.Type == core.EventSteering {
 			steeringIDs = append(steeringIDs, event.SteeringID)
 			if event.SteeringStatus != core.SteeringCommitted {
@@ -4544,18 +4312,14 @@ func TestEngineSteering_TextBoundaryPreservesStructuredParts(t *testing.T) {
 	engine.QueueSteering(QueuedSteering{ID: "structured-steer", Message: structured, DisplayText: "inspect attachments"})
 
 	stream, err := engine.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hello")}, Tools: []core.ToolSpec{tool.Spec()}, MaxTurns: 3})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	var committed *core.Event
 	for {
 		event, recvErr := stream.Recv()
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatalf("Recv: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "Recv")
 		if event.Type == core.EventSteering {
 			copy := event
 			committed = &copy
@@ -4595,9 +4359,7 @@ func TestEngineSteering_SimpleStreamRejectsFirstRunSteeringWhileActive(t *testin
 	}
 	engine := NewEngine(provider, nil)
 	stream, err := engine.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hello")}})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 	<-started
 
@@ -4633,15 +4395,11 @@ func TestEngineSteering_SimpleStreamClearsPriorAgenticOwnership(t *testing.T) {
 		Tools:    []core.ToolSpec{tool.Spec()},
 		MaxTurns: 2,
 	})
-	if err != nil {
-		t.Fatalf("agentic Stream: %v", err)
-	}
+	must.NoErr(t, err, "agentic Stream")
 	drainStream(t, agentic)
 
 	simple, err := engine.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("simple")}})
-	if err != nil {
-		t.Fatalf("simple Stream: %v", err)
-	}
+	must.NoErr(t, err, "simple Stream")
 	defer simple.Close()
 	<-simpleStarted
 	if _, status := engine.QueueSteeringWithStatus(QueuedSteering{ID: "after-agentic", Message: core.UserText("steer")}); status != SteeringQueueRunFinished {
@@ -4673,9 +4431,7 @@ func TestEngineSteering_FinalAgenticTurnRejectsSteeringWhileStreaming(t *testing
 		Tools:    []core.ToolSpec{tool.Spec()},
 		MaxTurns: 1,
 	})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 	<-started
 
@@ -4702,17 +4458,13 @@ func TestEngineSteering_MaxTurnsLeavesSteersPending(t *testing.T) {
 	engine.QueueSteering(QueuedSteering{ID: "before-final", Message: core.UserText("recover me")})
 
 	stream, err := engine.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hello")}, Tools: []core.ToolSpec{tool.Spec()}, MaxTurns: 1})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	for {
 		event, recvErr := stream.Recv()
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatalf("Recv: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "Recv")
 		if event.Type == core.EventSteering {
 			t.Fatalf("max-turn steer was committed: %#v", event)
 		}
@@ -4750,9 +4502,7 @@ func TestEngineSteering_MaxTurnToolBoundaryRejectsLateSteer(t *testing.T) {
 		Tools:    []core.ToolSpec{tool.Spec()},
 		MaxTurns: 1,
 	})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 
 	var sawBoundary bool
@@ -4761,9 +4511,7 @@ func TestEngineSteering_MaxTurnToolBoundaryRejectsLateSteer(t *testing.T) {
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatalf("Recv: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "Recv")
 		if event.Type == core.EventError {
 			var maxErr *MaxTurnsExceededError
 			if !errors.As(event.Err, &maxErr) {
@@ -4800,17 +4548,13 @@ func TestEngineSteering_RunFinishedStateResetsForNextRun(t *testing.T) {
 	request := core.Request{Messages: []core.Message{core.UserText("hello")}, Tools: []core.ToolSpec{tool.Spec()}, MaxTurns: 2}
 
 	first, err := engine.Stream(context.Background(), request)
-	if err != nil {
-		t.Fatalf("first Stream: %v", err)
-	}
+	must.NoErr(t, err, "first Stream")
 	for {
 		_, recvErr := first.Recv()
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatalf("first Recv: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "first Recv")
 	}
 	if _, status := engine.QueueSteeringWithStatus(QueuedSteering{ID: "too-late", Message: core.UserText("late")}); status != SteeringQueueRunFinished {
 		t.Fatalf("late status = %q, want run_finished", status)
@@ -4829,9 +4573,7 @@ func TestEngineSteering_RunFinishedStateResetsForNextRun(t *testing.T) {
 		return []core.Event{{Type: core.EventTextDelta, Text: fmt.Sprintf("response %d", call+1)}, {Type: core.EventDone}}
 	}
 	second, err := engine.Stream(context.Background(), request)
-	if err != nil {
-		t.Fatalf("second Stream: %v", err)
-	}
+	must.NoErr(t, err, "second Stream")
 	<-secondStarted
 	if _, status := engine.QueueSteeringWithStatus(QueuedSteering{ID: "next-run", Message: core.UserText("steer next")}); status != SteeringQueueQueued {
 		t.Fatalf("new-run status = %q, want queued", status)
@@ -4843,9 +4585,7 @@ func TestEngineSteering_RunFinishedStateResetsForNextRun(t *testing.T) {
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatalf("second Recv: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "second Recv")
 		if event.Type == core.EventSteering && event.SteeringID == "next-run" {
 			committed = true
 		}
@@ -4889,9 +4629,7 @@ func TestEngineSteering_MultipleSteering(t *testing.T) {
 	}
 
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	// Queue two steering rapidly — both should be kept FIFO
@@ -4905,9 +4643,7 @@ func TestEngineSteering_MultipleSteering(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		if event.Type == core.EventSteering {
 			steeringTexts = append(steeringTexts, event.Text)
 		}
@@ -4943,12 +4679,10 @@ func TestEngineSteering_StructuredImageFIFO(t *testing.T) {
 	req := core.Request{Messages: []core.Message{core.UserText("run tool")}, Tools: []core.ToolSpec{tool.Spec()}, ToolChoice: core.ToolChoice{Mode: core.ToolChoiceAuto}}
 
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
-	engine.QueueSteering(QueuedSteering{ID: "img-1", Message: core.UserImageMessage("image/png", "aW1n", "look"), DisplayText: "look"})
+	engine.QueueSteering(QueuedSteering{ID: "img-1", Message: core.UserImageMessageWithPath("image/png", "aW1n", "", "look"), DisplayText: "look"})
 
 	var gotEvent bool
 	for {
@@ -4956,9 +4690,7 @@ func TestEngineSteering_StructuredImageFIFO(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		if event.Type == core.EventSteering {
 			gotEvent = true
 			if event.SteeringID != "img-1" {
@@ -5069,69 +4801,6 @@ func TestEnginePeekSteering(t *testing.T) {
 	}
 }
 
-func TestCallbackStream_CloseWhileDrainingFiresCallbackOnce(t *testing.T) {
-	t.Parallel()
-
-	inner := newConcurrentCloseStream()
-
-	var (
-		mu       sync.Mutex
-		calls    int
-		messages []core.Message
-	)
-
-	stream := wrapCallbackStream(context.Background(), inner, func(ctx context.Context, turnIndex int, got []core.Message, metrics core.TurnMetrics) error {
-		mu.Lock()
-		defer mu.Unlock()
-		calls++
-		messages = append([]core.Message(nil), got...)
-		return nil
-	})
-
-	event, err := stream.Recv()
-	if err != nil {
-		t.Fatalf("first recv error: %v", err)
-	}
-	if event.Type != core.EventTextDelta || event.Text != "hello" {
-		t.Fatalf("first recv = %#v, want hello text delta", event)
-	}
-
-	recvDone := make(chan error, 1)
-	go func() {
-		_, err := stream.Recv()
-		recvDone <- err
-	}()
-
-	select {
-	case <-inner.recvBlocked:
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for recv to block")
-	}
-
-	if err := stream.Close(); err != nil {
-		t.Fatalf("close error: %v", err)
-	}
-
-	select {
-	case err := <-recvDone:
-		if err != io.EOF {
-			t.Fatalf("second recv error = %v, want EOF", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for second recv to finish")
-	}
-
-	mu.Lock()
-	defer mu.Unlock()
-
-	if calls != 1 {
-		t.Fatalf("callback calls = %d, want 1", calls)
-	}
-	if len(messages) != 1 || len(messages[0].Parts) != 1 || messages[0].Parts[0].Text != "hello" {
-		t.Fatalf("callback messages = %#v, want single assistant hello message", messages)
-	}
-}
-
 // TestEngineSteer_ConcurrentCallsDoNotBlock verifies that concurrent
 // Steer calls remain non-blocking even when several goroutines race to
 // replace the single pending steering.
@@ -5224,9 +4893,7 @@ func TestEngineSteering_TurnCallback(t *testing.T) {
 	engine.Steer("hey wait")
 
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	for {
@@ -5234,9 +4901,7 @@ func TestEngineSteering_TurnCallback(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		if event.Type == core.EventError && event.Err != nil {
 			t.Fatalf("event error: %v", event.Err)
 		}
@@ -5311,9 +4976,7 @@ func TestEngineTurnCallbackContextSurvivesCancellation(t *testing.T) {
 	}
 
 	stream, err := engine.Stream(ctx, req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	cancelIssued := false
@@ -5350,9 +5013,7 @@ func TestEngineTurnCallbackContextSurvivesCancellation(t *testing.T) {
 	if !sawToolResult {
 		t.Fatal("expected turn callback to include tool result after cancellation")
 	}
-	if callbackCtxErr != nil {
-		t.Fatalf("expected callback context to be usable after cancellation, got: %v", callbackCtxErr)
-	}
+	must.NoErr(t, callbackCtxErr, "expected callback context to be usable after cancellation")
 }
 
 // TestEngineSteering_EventEmitted verifies that EventSteering events
@@ -5391,9 +5052,7 @@ func TestEngineSteering_EventEmitted(t *testing.T) {
 	engine.Steer("redirect please")
 
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	var events []core.Event
@@ -5402,9 +5061,7 @@ func TestEngineSteering_EventEmitted(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		events = append(events, event)
 	}
 
@@ -5474,9 +5131,7 @@ func TestEnginePanickingToolSingleCall(t *testing.T) {
 	}
 
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	var text strings.Builder
@@ -5485,9 +5140,7 @@ func TestEnginePanickingToolSingleCall(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		if event.Type == core.EventTextDelta {
 			text.WriteString(event.Text)
 		}
@@ -5550,9 +5203,7 @@ func TestEnginePanickingToolParallelCalls(t *testing.T) {
 	}
 
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	var text strings.Builder
@@ -5561,9 +5212,7 @@ func TestEnginePanickingToolParallelCalls(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		if event.Type == core.EventTextDelta {
 			text.WriteString(event.Text)
 		}
@@ -5643,9 +5292,7 @@ func TestEnginePanickingToolSyncCall(t *testing.T) {
 	}
 
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	var text strings.Builder
@@ -5654,9 +5301,7 @@ func TestEnginePanickingToolSyncCall(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		if event.Type == core.EventTextDelta {
 			text.WriteString(event.Text)
 		}
@@ -5725,9 +5370,7 @@ func TestEngineNormalizesToolCallID(t *testing.T) {
 	}
 
 	stream, err := engine.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	var toolCallEvents []core.Event
@@ -5736,9 +5379,7 @@ func TestEngineNormalizesToolCallID(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		if event.Type == core.EventToolCall && event.Tool != nil {
 			toolCallEvents = append(toolCallEvents, event)
 		}
@@ -5805,9 +5446,7 @@ func TestEngineNormalizesEmptySyncToolCallID(t *testing.T) {
 		Messages: []core.Message{core.UserText("test")},
 		Tools:    []core.ToolSpec{tool.Spec()},
 	})
-	if err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
 	var callID, startID, endID string
@@ -5816,9 +5455,7 @@ func TestEngineNormalizesEmptySyncToolCallID(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv error: %v", err)
-		}
+		must.NoErr(t, err, "recv error")
 		switch event.Type {
 		case core.EventToolCall:
 			callID = event.ToolCallID
@@ -5846,9 +5483,7 @@ func TestEngineRetriesUncommittedTextScratchpadAfterStreamError(t *testing.T) {
 		Messages: []core.Message{core.UserText("hello")},
 		MaxTurns: 3,
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var text strings.Builder
@@ -5859,9 +5494,7 @@ func TestEngineRetriesUncommittedTextScratchpadAfterStreamError(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv() error = %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 		switch event.Type {
 		case core.EventError:
 			t.Fatalf("unexpected stream error event: %v", event.Err)
@@ -5905,9 +5538,7 @@ func TestEngineRetriesAgenticUncommittedTextAfterStreamError(t *testing.T) {
 		Tools:    []core.ToolSpec{tool.Spec()},
 		MaxTurns: 3,
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var text strings.Builder
@@ -5918,9 +5549,7 @@ func TestEngineRetriesAgenticUncommittedTextAfterStreamError(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv() error = %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 		switch event.Type {
 		case core.EventError:
 			t.Fatalf("unexpected stream error event: %v", event.Err)
@@ -5970,9 +5599,7 @@ func TestEngineRetriesWithoutDiscardBeforeVisibleOutput(t *testing.T) {
 			}
 			engine := NewEngine(provider, registry)
 			stream, err := engine.Stream(context.Background(), req)
-			if err != nil {
-				t.Fatalf("Stream() error = %v", err)
-			}
+			must.NoErr(t, err, "Stream() error")
 			defer stream.Close()
 
 			var text strings.Builder
@@ -5983,9 +5610,7 @@ func TestEngineRetriesWithoutDiscardBeforeVisibleOutput(t *testing.T) {
 				if err == io.EOF {
 					break
 				}
-				if err != nil {
-					t.Fatalf("Recv() error = %v", err)
-				}
+				must.NoErr(t, err, "Recv() error")
 				switch event.Type {
 				case core.EventError:
 					t.Fatalf("unexpected stream error event: %v", event.Err)
@@ -6052,9 +5677,7 @@ func TestEngineRecoveryFinishingToolEndsRunOnce(t *testing.T) {
 		Tools:    []core.ToolSpec{tool.Spec()},
 		MaxTurns: 4,
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 	var doneEvents int
 	for {
@@ -6062,9 +5685,7 @@ func TestEngineRecoveryFinishingToolEndsRunOnce(t *testing.T) {
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatalf("Recv() error = %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "Recv() error")
 		if event.Type == core.EventDone {
 			doneEvents++
 		}
@@ -6097,18 +5718,14 @@ func TestEngineRecoveryReconstructsAssistantForTurnCallbackOnly(t *testing.T) {
 		Tools:    []core.ToolSpec{tool.Spec()},
 		MaxTurns: 4,
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 	for {
 		_, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv() error = %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 	}
 
 	if len(turns) == 0 {
@@ -6133,9 +5750,7 @@ func TestEngineRecoversDistinctToolFailuresWithReconstructedHistory(t *testing.T
 		Tools:    []core.ToolSpec{tool.Spec()},
 		MaxTurns: 6,
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var text strings.Builder
@@ -6144,9 +5759,7 @@ func TestEngineRecoversDistinctToolFailuresWithReconstructedHistory(t *testing.T
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv() error = %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 		if event.Type == core.EventTextDelta {
 			text.WriteString(event.Text)
 		}
@@ -6213,9 +5826,7 @@ func TestEngineRecoversToolCallAfterStreamError(t *testing.T) {
 		DebugRaw:   false,
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceAuto},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var text strings.Builder
@@ -6225,9 +5836,7 @@ func TestEngineRecoversToolCallAfterStreamError(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv() error = %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 		switch event.Type {
 		case core.EventError:
 			t.Fatalf("unexpected stream error event: %v", event.Err)
@@ -6302,9 +5911,7 @@ func TestEngineDoesNotRecoverToolCallAfterSemanticProviderError(t *testing.T) {
 	}}
 	engine := NewEngine(provider, registry)
 	stream, err := engine.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("run tool")}, Tools: []core.ToolSpec{tool.Spec()}})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var sawToolCall bool
@@ -6314,9 +5921,7 @@ func TestEngineDoesNotRecoverToolCallAfterSemanticProviderError(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv() error = %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 		switch event.Type {
 		case core.EventToolCall:
 			sawToolCall = true
@@ -6356,18 +5961,14 @@ func TestEngineIndirectVisionRewritesUserImagesAsReferences(t *testing.T) {
 			},
 		}},
 	})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 	for {
 		_, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 	}
 
 	if len(provider.Requests) != 1 {
@@ -6411,18 +6012,14 @@ func TestEngineIndirectVisionRewritesImagesInAgenticLoop(t *testing.T) {
 		Tools:    []core.ToolSpec{{Name: "view_image"}},
 		MaxTurns: 2,
 	})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 	for {
 		_, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 	}
 
 	if len(provider.Requests) != 1 {
@@ -6451,13 +6048,9 @@ func TestEngineHydratesPathOnlyImageForNativeVision(t *testing.T) {
 	dataHome := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dataHome)
 	uploadsDir := filepath.Join(dataHome, "term-llm", "uploads")
-	if err := os.MkdirAll(uploadsDir, 0o700); err != nil {
-		t.Fatalf("mkdir uploads: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(uploadsDir, 0o700), "mkdir uploads")
 	imagePath := filepath.Join(uploadsDir, "upload.png")
-	if err := os.WriteFile(imagePath, []byte("hello"), 0o600); err != nil {
-		t.Fatalf("write image: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(imagePath, []byte("hello"), 0o600), "write image")
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("ok")
 	engine := NewEngine(provider, nil)
 
@@ -6469,17 +6062,13 @@ func TestEngineHydratesPathOnlyImageForNativeVision(t *testing.T) {
 			ImageData: &core.ToolImageData{MediaType: "image/png"},
 		}},
 	}}})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	for {
 		_, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 	}
 	if len(provider.Requests) != 1 {
 		t.Fatalf("provider requests = %d, want 1", len(provider.Requests))
@@ -6511,17 +6100,13 @@ func TestEngineHydrationFailureReplacesImageWithText(t *testing.T) {
 			ImageData: &core.ToolImageData{MediaType: "image/png"},
 		}},
 	}}})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	for {
 		_, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 	}
 	part := provider.Requests[0].Messages[0].Parts[0]
 	if part.Type != core.PartText || !strings.Contains(part.Text, "image unavailable") || !strings.Contains(part.Text, missingPath) {
@@ -6536,9 +6121,7 @@ func TestEngineDoesNotHydrateImageOutsideUploadsDir(t *testing.T) {
 	dataHome := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dataHome)
 	outsidePath := filepath.Join(t.TempDir(), "secret.png")
-	if err := os.WriteFile(outsidePath, []byte("secret"), 0o600); err != nil {
-		t.Fatalf("write outside image: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(outsidePath, []byte("secret"), 0o600), "write outside image")
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("ok")
 	engine := NewEngine(provider, nil)
 
@@ -6550,17 +6133,13 @@ func TestEngineDoesNotHydrateImageOutsideUploadsDir(t *testing.T) {
 			ImageData: &core.ToolImageData{MediaType: "image/png"},
 		}},
 	}}})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	for {
 		_, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 	}
 	part := provider.Requests[0].Messages[0].Parts[0]
 	if part.Type != core.PartText || !strings.Contains(part.Text, "image unavailable") {
@@ -6572,9 +6151,7 @@ func TestEngineIndirectVisionCopiesNonUploadImageToUploads(t *testing.T) {
 	dataHome := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dataHome)
 	outsidePath := filepath.Join(t.TempDir(), "clipboard.png")
-	if err := os.WriteFile(outsidePath, []byte("ignored-original-path"), 0o600); err != nil {
-		t.Fatalf("write outside image: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(outsidePath, []byte("ignored-original-path"), 0o600), "write outside image")
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("ok")
 	engine := NewEngine(provider, nil)
 	engine.SetIndirectVision(true)
@@ -6587,17 +6164,13 @@ func TestEngineIndirectVisionCopiesNonUploadImageToUploads(t *testing.T) {
 			ImageData: &core.ToolImageData{MediaType: "image/png", Base64: "aGVsbG8="},
 		}},
 	}}})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	for {
 		_, err := stream.Recv()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 	}
 	if len(provider.Requests) != 1 {
 		t.Fatalf("provider requests = %d, want 1", len(provider.Requests))
@@ -6612,16 +6185,12 @@ func TestEngineIndirectVisionCopiesNonUploadImageToUploads(t *testing.T) {
 		t.Fatalf("reference text = %q, want uploads path and no original outside path", text)
 	}
 	entries, err := os.ReadDir(uploadsDir)
-	if err != nil {
-		t.Fatalf("read uploads: %v", err)
-	}
+	must.NoErr(t, err, "read uploads")
 	if len(entries) != 1 {
 		t.Fatalf("uploads entries = %d, want 1", len(entries))
 	}
 	got, err := os.ReadFile(filepath.Join(uploadsDir, entries[0].Name()))
-	if err != nil {
-		t.Fatalf("read copied upload: %v", err)
-	}
+	must.NoErr(t, err, "read copied upload")
 	if string(got) != "hello" {
 		t.Fatalf("copied upload bytes = %q, want hello", got)
 	}
@@ -6654,9 +6223,7 @@ func TestSelfAssertedProviderControlToolCannotEscapeAllowlist(t *testing.T) {
 		t.Fatalf("self-asserted control tool remained provider-visible: %#v", specs)
 	}
 	messages, err := engine.executeSingleToolCall(context.Background(), core.ToolCall{ID: "control", Name: tool.Spec().Name}, corestream.Sender{}, false, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if tool.executed {
 		t.Fatal("self-asserted control tool executed outside the allowlist")
 	}
@@ -6691,18 +6258,14 @@ func TestEngineServiceTierToggleAppliesBeforeNextToolTurn(t *testing.T) {
 			stream, err := engine.Stream(context.Background(), core.Request{
 				Messages: []core.Message{core.UserText("run tools")}, Tools: []core.ToolSpec{tool.Spec()}, MaxTurns: 4,
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Close()
 			for {
 				event, err := stream.Recv()
 				if err == io.EOF {
 					break
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if event.Type == core.EventError {
 					t.Fatalf("stream error: %v", event.Err)
 				}
@@ -6773,18 +6336,14 @@ func TestEngineForcedToolChoiceDoesNotRepeatFinalAnswer(t *testing.T) {
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceName, Name: name},
 		MaxTurns:   5,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var text strings.Builder
 	for {
 		event, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventTextDelta {
 			text.WriteString(event.Text)
 		}
@@ -6818,17 +6377,13 @@ func TestEngineForcedToolChoiceRetriesOnceWhenIgnored(t *testing.T) {
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceName, Name: name},
 		MaxTurns:   5,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for {
 		_, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	requests := provider.RecordedRequests()
 	if len(requests) != 3 {
@@ -6863,18 +6418,14 @@ func TestEngineForcedToolChoiceRetriesOnlyOnce(t *testing.T) {
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceName, Name: name},
 		MaxTurns:   5,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var text strings.Builder
 	for {
 		event, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventTextDelta {
 			text.WriteString(event.Text)
 		}
@@ -6907,18 +6458,14 @@ func TestEngineForcedToolChoiceSpentByRecoveredToolWork(t *testing.T) {
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceName, Name: tool.Spec().Name},
 		MaxTurns:   5,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var text strings.Builder
 	for {
 		event, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventTextDelta {
 			text.WriteString(event.Text)
 		}
@@ -6975,17 +6522,13 @@ func TestEngineForcedRetrySurvivesUncommittedStreamRetry(t *testing.T) {
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceName, Name: name},
 		MaxTurns:   6,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for {
 		_, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	if len(provider.calls) != 4 {
 		t.Fatalf("provider calls = %d, want 4", len(provider.calls))
@@ -7040,18 +6583,14 @@ func TestEngineForcedRetrySurvivesSoftCompaction(t *testing.T) {
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceName, Name: name},
 		MaxTurns:   6,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	for {
 		event, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == core.EventError && event.Err != nil {
 			t.Fatalf("stream error event: %v", event.Err)
 		}
@@ -7119,17 +6658,13 @@ func TestEngineForcedRetrySpentByRecoveredToolWork(t *testing.T) {
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceName, Name: name},
 		MaxTurns:   6,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for {
 		_, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	var modes []core.ToolChoiceMode
 	for _, call := range provider.calls {

@@ -3,6 +3,8 @@ package skills
 import (
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // codeModeSkill builds a minimal valid SKILL.md fragment with the given code-mode block.
@@ -24,9 +26,7 @@ func TestParseCodeModeManifestValid(t *testing.T) {
       - browser_screenshot
 `)
 	skill, err := ParseSkillMDContent(content, true)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if skill.CodeMode == nil {
 		t.Fatal("CodeMode should be non-nil")
 	}
@@ -51,9 +51,7 @@ func TestParseCodeModeManifestValid(t *testing.T) {
 func TestParseCodeModeManifestAbsent(t *testing.T) {
 	content := "---\nname: simple-skill\ndescription: No code mode\n---\n# Body\n"
 	skill, err := ParseSkillMDContent(content, true)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if skill.CodeMode != nil {
 		t.Errorf("CodeMode should be nil for skill without code-mode block, got %+v", skill.CodeMode)
 	}
@@ -63,9 +61,7 @@ func TestParseCodeModeManifestAbsent(t *testing.T) {
 func TestParseCodeModeManifestMinimal(t *testing.T) {
 	content := codeModeSkill("code-mode:\n  module: index.mjs\n  files:\n    - index.mjs\n")
 	skill, err := ParseSkillMDContent(content, true)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if skill.CodeMode == nil {
 		t.Fatal("CodeMode should be non-nil")
 	}
@@ -196,9 +192,7 @@ func TestParseCodeModeTooManyFilesRejected(t *testing.T) {
 func TestParseCodeModeDoesNotLeakIntoExtras(t *testing.T) {
 	content := codeModeSkill("code-mode:\n  module: index.mjs\n  files:\n    - index.mjs\n")
 	skill, err := ParseSkillMDContent(content, true)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if _, ok := skill.Extras["code-mode"]; ok {
 		t.Error("code-mode must not appear in Extras")
 	}

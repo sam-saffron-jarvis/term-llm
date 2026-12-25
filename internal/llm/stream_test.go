@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNewEventStreamReturnsRunErrorAfterBufferedEventsWhenBufferIsFull(t *testing.T) {
@@ -36,9 +37,7 @@ func TestNewEventStreamReturnsRunErrorAfterBufferedEventsWhenBufferIsFull(t *tes
 	}
 
 	event, err := stream.Recv()
-	if err != nil {
-		t.Fatalf("Recv() terminal error = %v, want nil", err)
-	}
+	must.NoErr(t, err, "Recv() terminal error")
 	if event.Type != core.EventError {
 		t.Fatalf("Recv() terminal event type = %v, want %v", event.Type, core.EventError)
 	}

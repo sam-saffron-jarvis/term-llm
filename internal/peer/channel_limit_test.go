@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/pion/webrtc/v4"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // openRemoteChannel opens a channel from the requesting peer after the
@@ -117,19 +119,13 @@ func TestServerServeChannelBound(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	srv, err := NewServer(ServerConfig{Handler: http.NotFoundHandler(), SessionGate: gateOpen, Authorize: allowAll, MaxChannels: 1, Logf: t.Logf})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cfg := EndpointConfig{SettingEngine: loopbackSettings()}
 	srvEP, err := NewEndpoint(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = srvEP.Close() })
 	cliEP, err := NewEndpoint(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = cliEP.Close() })
 
 	results := make(chan error, 8)
@@ -142,31 +138,17 @@ func TestServerServeChannelBound(t *testing.T) {
 			}
 		}
 	})
-	if _, err := cliEP.PeerConnection().CreateDataChannel("warmup", nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(cliEP.PeerConnection().CreateDataChannel("warmup", nil)))
 	offer, err := cliEP.CreateOffer(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	answer, err := srvEP.AcceptOffer(ctx, offer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cliEP.AcceptAnswer(answer); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, cliEP.AcceptAnswer(answer))
 
 	first, err := cliEP.NewClient(ClientConfig{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := first.WaitOpen(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-results; err != nil {
-		t.Fatalf("first channel: %v", err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, first.WaitOpen(ctx))
+	must.NoErr(t, <-results, "first channel")
 	waitClosed(t, "channel over MaxChannels", openRemoteChannel(t, cliEP, ChannelLabel, nil))
 	if err := <-results; !errors.Is(err, ErrTooManyChannels) {
 		t.Fatalf("second channel: %v", err)

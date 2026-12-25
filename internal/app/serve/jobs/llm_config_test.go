@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // TestJobsV2LLMConfigParityRoundTrip verifies every new (and existing) field
@@ -36,14 +38,10 @@ func TestJobsV2LLMConfigParityRoundTrip(t *testing.T) {
 	}
 
 	data, err := json.Marshal(full)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
+	must.NoErr(t, err, "marshal")
 
 	var got LLMConfig
-	if err := json.Unmarshal(data, &got); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(data, &got), "unmarshal")
 	if !reflect.DeepEqual(full, got) {
 		t.Fatalf("round-trip mismatch:\n got: %+v\nwant: %+v", got, full)
 	}
@@ -66,9 +64,7 @@ func TestJobsV2LLMConfigBackwardCompatDefaults(t *testing.T) {
 	const legacy = `{"agent_name":"planner","instructions":"plan","progressive":true}`
 
 	var cfg LLMConfig
-	if err := json.Unmarshal([]byte(legacy), &cfg); err != nil {
-		t.Fatalf("unmarshal legacy: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(legacy), &cfg), "unmarshal legacy")
 	if cfg.AgentName != "planner" || cfg.Instructions != "plan" || !cfg.Progressive {
 		t.Fatalf("legacy fields not preserved: %+v", cfg)
 	}
@@ -84,9 +80,7 @@ func TestJobsV2LLMConfigBackwardCompatDefaults(t *testing.T) {
 	}
 
 	out, err := json.Marshal(cfg)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
+	must.NoErr(t, err, "marshal")
 	for _, key := range []string{
 		"provider", "model", "read_dir", "write_dir", "tools",
 		"max_turns", "max_output_tokens", "system_message", "skills", "notify_when_done", "notify_origin",

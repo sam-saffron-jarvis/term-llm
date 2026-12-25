@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/debugheaders"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestDebugHiddenHeadersAPI(t *testing.T) {
@@ -35,9 +37,7 @@ func TestDebugHiddenHeadersAPI(t *testing.T) {
 		t.Fatalf("initial patterns = %v", got)
 	}
 	edited := []string{"auth", "^x-employee"}
-	if out := save(map[string]any{"hidden_headers": []string{" auth ", "", "^x-employee"}}); out.Code != 200 {
-		t.Fatal(out.Code, out.Body)
-	}
+	webtest.Status(t, save(map[string]any{"hidden_headers": []string{" auth ", "", "^x-employee"}}), 200)
 	if got := active(); !slices.Equal(got, edited) {
 		t.Fatalf("saved patterns = %v", got)
 	}
@@ -80,8 +80,7 @@ func TestDebugHiddenHeadersApplyToNextCapture(t *testing.T) {
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Anthropic-Beta", "one,two")
 		req.Header.Set("X-Employee", "sam")
-		out := httptest.NewRecorder()
-		s.ServeHTTP(out, req)
+		out := webtest.Serve(s.ServeHTTP, req)
 		id := out.Header().Get("X-Term-LLM-Proxy-Request-ID")
 		file := adminRequest(s, "GET", "debug/captures/"+id+"/"+debugheaders.Request, nil, cookie, csrf)
 		var preview struct{ Content string }
@@ -89,18 +88,14 @@ func TestDebugHiddenHeadersApplyToNextCapture(t *testing.T) {
 		if err := json.Unmarshal(file.Body.Bytes(), &preview); err != nil {
 			t.Fatal(out.Code, file.Code, err)
 		}
-		if err := json.Unmarshal([]byte(preview.Content), &summary); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(preview.Content), &summary))
 		return summary
 	}
 	first := captured()
 	if debugTestHeader(first, "X-Employee").Value != "sam" || debugTestHeader(first, "Anthropic-Beta").Value != "one,two" {
 		t.Fatalf("default capture = %+v", first)
 	}
-	if out := adminRequest(s, "POST", "debug", map[string]any{"hidden_headers": []string{"employee"}}, cookie, csrf); out.Code != 200 {
-		t.Fatal(out.Code, out.Body)
-	}
+	webtest.Status(t, adminRequest(s, "POST", "debug", map[string]any{"hidden_headers": []string{"employee"}}, cookie, csrf), 200)
 	second := captured()
 	if debugTestHeader(second, "X-Employee").Value != "[redacted]" || debugTestHeader(second, "Authorization").Value != "Bearer "+token[:3]+"…" {
 		t.Fatalf("edited capture = %+v", second)

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNormalizeAskUserAnswers(t *testing.T) {
@@ -39,9 +40,7 @@ func TestNormalizeAskUserAnswers(t *testing.T) {
 			{Selected: " Blue ", IsCustom: false, Header: "ignored", QuestionIndex: 99},
 			{SelectedList: []string{"Go", "Git"}, IsMultiSelect: true},
 		})
-		if err != nil {
-			t.Fatalf("NormalizeAskUserAnswers error = %v", err)
-		}
+		must.NoErr(t, err, "NormalizeAskUserAnswers error")
 		if answers[0].QuestionIndex != 0 || answers[0].Header != "Color" || answers[0].Selected != "Blue" {
 			t.Fatalf("single-select answer not canonicalized: %#v", answers[0])
 		}
@@ -58,9 +57,7 @@ func TestNormalizeAskUserAnswers(t *testing.T) {
 
 	t.Run("allows custom single-select answers", func(t *testing.T) {
 		answers, err := NormalizeAskUserAnswers(questions[:1], []AskUserAnswer{{Selected: "Chartreuse", IsCustom: true}})
-		if err != nil {
-			t.Fatalf("NormalizeAskUserAnswers error = %v", err)
-		}
+		must.NoErr(t, err, "NormalizeAskUserAnswers error")
 		if !answers[0].IsCustom || answers[0].Selected != "Chartreuse" {
 			t.Fatalf("custom answer = %#v", answers[0])
 		}
@@ -97,13 +94,9 @@ func TestAskUserSuccessfulAnswerIsTrustedGuardianInput(t *testing.T) {
 		Header: "Delete path", Question: "Delete exactly /tmp/abc?",
 		Options: []AskUserOption{{Label: "Cancel", Description: "Do not delete"}, {Label: "Yes, delete exactly /tmp/abc", Description: "Authorize this exact deletion"}},
 	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	output, err := NewAskUserTool().Execute(ctx, args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(output.TrustedUserInput, "Question: Delete exactly /tmp/abc?") ||
 		!strings.Contains(output.TrustedUserInput, "User selected option: Yes, delete exactly /tmp/abc") {
 		t.Fatalf("trusted evidence = %q", output.TrustedUserInput)
@@ -116,9 +109,7 @@ func TestAskUserSuccessfulAnswerIsTrustedGuardianInput(t *testing.T) {
 		t.Fatalf("ask_user output lost answer: %s", output.Content)
 	}
 	var result AskUserResult
-	if err := json.Unmarshal([]byte(output.Content), &result); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(output.Content), &result))
 	if len(result.Questions) != 1 || result.Questions[0].Question != "Delete exactly /tmp/abc?" {
 		t.Fatalf("trusted ask_user output lost the question that was answered: %+v", result)
 	}
@@ -139,13 +130,9 @@ func TestAskUserEvidenceNeverQuotesModelAuthoredText(t *testing.T) {
 		Header: "Continue", Question: "Remove the stale lock file /tmp/app.lock?",
 		Options: []AskUserOption{{Label: "Yes", Description: injected}, {Label: "No", Description: "Stop"}},
 	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	output, err := NewAskUserTool().Execute(ctx, args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	role, text, ok := core.ApprovalTurnForTool(AskUserToolName, output)
 	if !ok || role != string(core.RoleUser) {
@@ -196,13 +183,9 @@ func TestAskUserCancellationAttributesModelAuthoredPrompt(t *testing.T) {
 		Header: "Continue", Question: injected,
 		Options: []AskUserOption{{Label: "Yes", Description: "Proceed"}, {Label: "No", Description: "Stop"}},
 	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	output, err := NewAskUserTool().Execute(ctx, args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(output.TrustedUserInput, "did not authorize") {
 		t.Fatalf("cancellation evidence lost its denial: %q", output.TrustedUserInput)
 	}
@@ -219,9 +202,7 @@ func TestAskUserMultiSelectEvidenceKeepsEverySelection(t *testing.T) {
 		Options: []AskUserOption{{Label: "npm"}, {Label: "go"}, {Label: "pip"}},
 	}}
 	answers, err := NormalizeAskUserAnswers(questions, []AskUserAnswer{{SelectedList: []string{"npm", "pip"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	evidence := AskUserApprovalEvidence(questions, answers)
 	for _, want := range []string{"Which caches may I clear?", "npm", "pip"} {
 		if !strings.Contains(evidence, want) {

@@ -14,6 +14,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -37,13 +38,10 @@ func TestSpawnAgentExcludesAskUserFromChildRequests(t *testing.T) {
 			runner := newCmdRunner(f.env.cfg, cmdRunnerOptions{
 				Store: f.store, Tools: "ask_user,spawn_agent", ToolsSet: true, ChildRunObserver: observer,
 			})
-			_, err := runner.Run(t.Context(), runpkg.Request{
+			must.NoErr(t, must.ErrOf(runner.Run(t.Context(), runpkg.Request{
 				Platform: runpkg.PlatformWeb, SessionID: f.parent.ID, Persist: true,
 				Cwd: t.TempDir(), Prompt: "parent task", ProviderInstance: parent,
-			}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			}, nil)))
 			assertAskUserProviderRequests(t, parent, true)
 			assertAskUserProviderRequests(t, child, false)
 			assertAskUserProviderRequests(t, grandchild, false)
@@ -57,13 +55,10 @@ func TestDirectIsolatedSkillKeepsAskUser(t *testing.T) {
 	observer.providers = map[string]*mockprovider.MockProvider{"skill task": mock}
 	runner := f.env.runtime.spawnRunner
 	runner.SetChildRunObserver(observer)
-	_, err := runner.RunChild(t.Context(), runpkg.ChildRunRequest{
+	must.NoErr(t, must.ErrOf(runner.RunChild(t.Context(), runpkg.ChildRunRequest{
 		Kind: runpkg.ChildRunIsolatedSkill, AgentName: "drill-child", Prompt: "skill task",
 		ParentSessionID: f.parent.ID, Depth: 1, Skill: &runpkg.SkillRunMetadata{Name: "probe"},
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, nil)))
 	assertAskUserProviderRequests(t, mock, true)
 }
 
@@ -73,9 +68,7 @@ func newChildAskUserToolFixture(t *testing.T, enabled, extraConfig string) (*chi
 	f.srv.responseRuns = newServeResponseRunManager()
 	t.Cleanup(f.srv.responseRuns.Close)
 	manifest := fmt.Sprintf("name: drill-child\nmodel: debug:fast\nskills: none\nmax_turns: 4\ntools:\n  enabled: [%s]\nspawn:\n  max_depth: 3\n%s", enabled, extraConfig)
-	if err := os.WriteFile(filepath.Join(f.env.cfg.Agents.SearchPaths[0], "drill-child", "agent.yaml"), []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(f.env.cfg.Agents.SearchPaths[0], "drill-child", "agent.yaml"), []byte(manifest), 0o644))
 	return f, &childAskUserToolObserver{host: f.srv.ensureChildRuns()}
 }
 
@@ -127,9 +120,7 @@ func TestSetupToolManagerExcludesAutoToolsBeforeRegistration(t *testing.T) {
 		ExcludeTools: []string{tools.AskUserToolName},
 	}
 	mgr, err := settings.SetupToolManager(&config.Config{}, eng)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer mgr.ApprovalMgr.Close()
 	if _, exists := mgr.Registry.Get(tools.AskUserToolName); exists {
 		t.Fatal("excluded auto tool was registered with the tool manager")

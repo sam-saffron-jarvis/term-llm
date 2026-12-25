@@ -5,14 +5,14 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGraceCancelsOnlyOptedInStepsAndStillJoinsOwnership(t *testing.T) {
 	c := &Coordinator{InterruptAfter: 10 * time.Millisecond}
 	ctx, release, err := c.Root(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer release()
 	taskCtx, closeTask := c.NewTask(ctx)
 	defer closeTask()
@@ -20,9 +20,7 @@ func TestGraceCancelsOnlyOptedInStepsAndStillJoinsOwnership(t *testing.T) {
 	defer finish()
 	replaced := make(chan struct{}, 1)
 	stop, err := c.Bind(context.Background(), func(context.Context) error { replaced <- struct{}{}; return errors.New("fixture exec") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	c.Request()
 	select {
@@ -46,9 +44,7 @@ func TestGraceCancelsOnlyOptedInStepsAndStillJoinsOwnership(t *testing.T) {
 	}
 	next, done := CurrentTask(taskCtx).Step(context.Background())
 	defer done()
-	if next.Err() != nil {
-		t.Fatal("failed exec left future steps cancelled")
-	}
+	must.NoErr(t, next.Err(), "failed exec left future steps cancelled")
 }
 
 func TestCancellationOnlyTaskDoesNotAdvertiseContinuation(t *testing.T) {
@@ -61,9 +57,7 @@ func TestCancellationOnlyTaskDoesNotAdvertiseContinuation(t *testing.T) {
 		t.Fatal("ordinary operation advertised a resumable execution")
 	}
 	stop, err := c.Bind(context.Background(), func(context.Context) error { return errors.New("fixture") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	c.Request()
 	select {
@@ -84,9 +78,7 @@ func TestTaskClaimsOneEngineAndNotifiesPendingBoundary(t *testing.T) {
 		t.Fatal("nested helper took continuation ownership")
 	}
 	stop, err := c.Bind(context.Background(), func(context.Context) error { return errors.New("fixture") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	c.Request()
 	notified := make(chan struct{}, 2)
@@ -109,13 +101,9 @@ func TestTaskClaimsOneEngineAndNotifiesPendingBoundary(t *testing.T) {
 func TestDetachedOutlivesCallerAndIsInterruptedByReload(t *testing.T) {
 	c := &Coordinator{InterruptAfter: time.Millisecond}
 	caller, releaseCaller, err := c.Root(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	child, releaseChild, err := Detached(caller)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	releaseCaller() // the spawning tool call returns before the child runs
 	if _, release, err := c.Activity(child); err != nil {
 		t.Fatalf("detached child rejected after caller released: %v", err)
@@ -123,9 +111,7 @@ func TestDetachedOutlivesCallerAndIsInterruptedByReload(t *testing.T) {
 		release()
 	}
 	stop, err := c.Bind(context.Background(), func(context.Context) error { return errors.New("fixture") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	c.Request()
 	select {

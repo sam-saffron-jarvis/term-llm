@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/hub"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestHubHealthCacheFreshness(t *testing.T) {
@@ -56,11 +57,11 @@ func TestHubHealthCacheIdentityAndPruning(t *testing.T) {
 			}
 			cache.retain([]hub.Node{replacement})
 			cache.publish(context.Background(), n, now.Add(time.Second), hub.Status{State: "ok", Reachable: true})
-			if cache.len() != 1 {
-				t.Fatalf("late observation reinserted removed identity: %d entries", cache.len())
+			if cache.c.Len() != 1 {
+				t.Fatalf("late observation reinserted removed identity: %d entries", cache.c.Len())
 			}
 			cache.retain(nil)
-			if cache.len() != 0 {
+			if cache.c.Len() != 0 {
 				t.Fatal("removed entries were not pruned")
 			}
 		})
@@ -135,9 +136,7 @@ func TestHubHealthPublishesHealthyBeforeBlockedNodes(t *testing.T) {
 	defer func() { cancel(); waitHubHealthSignal(t, finished) }()
 	waitHubHealthSignal(t, witness)
 	views, err := s.collectSidebarNodes(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !views[0].Status.Reachable || views[0].Status.Agent != "test" {
 		t.Fatalf("healthy node was held behind blocked nodes: %+v", views[0].Status)
 	}

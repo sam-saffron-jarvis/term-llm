@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSplitCommandLine(t *testing.T) {
@@ -94,21 +96,15 @@ func TestUpdateConfigAtPathConcurrentAtomicPrivate(t *testing.T) {
 	wg.Wait()
 	close(errs)
 	for err := range errs {
-		if err != nil {
-			t.Fatalf("update: %v", err)
-		}
+		must.NoErr(t, err, "update")
 	}
 	cfg, err := LoadConfigFromPath(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(cfg.Servers) != count {
 		t.Fatalf("server count %d want %d", len(cfg.Servers), count)
 	}
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %o", info.Mode().Perm())
 	}
@@ -116,16 +112,12 @@ func TestUpdateConfigAtPathConcurrentAtomicPrivate(t *testing.T) {
 		t.Fatal("expected abort")
 	}
 	cfg, err = LoadConfigFromPath(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(cfg.Servers) != count {
 		t.Fatal("failed mutation persisted")
 	}
 	files, err := os.ReadDir(filepath.Dir(path))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, file := range files {
 		if filepath.Ext(file.Name()) == ".tmp" {
 			t.Fatalf("temporary file left: %s", file.Name())
@@ -136,36 +128,24 @@ func TestUpdateConfigAtPathConcurrentAtomicPrivate(t *testing.T) {
 func TestSaveToPathWritesThroughSymlink(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "dotfiles", "mcp.json")
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(target, []byte(`{"servers":{}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(target), 0o755))
+	must.NoErr(t, os.WriteFile(target, []byte(`{"servers":{}}`), 0o600))
 	link := filepath.Join(dir, "config", "mcp.json")
-	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(link), 0o755))
 	if err := os.Symlink(target, link); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	if err := UpdateConfigAtPath(link, func(cfg *Config) error {
+	must.NoErr(t, UpdateConfigAtPath(link, func(cfg *Config) error {
 		cfg.AddServer("linked", ServerConfig{Command: "echo"})
 		return nil
-	}); err != nil {
-		t.Fatalf("update: %v", err)
-	}
+	}), "update")
 	info, err := os.Lstat(link)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if info.Mode()&os.ModeSymlink == 0 {
 		t.Fatal("config symlink was replaced by a regular file")
 	}
 	cfg, err := LoadConfigFromPath(target)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, ok := cfg.Servers["linked"]; !ok {
 		t.Fatalf("symlink target not updated: %+v", cfg.Servers)
 	}

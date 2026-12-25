@@ -9,6 +9,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/agents"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSpawnRunnerIgnoresProjectAgents(t *testing.T) {
@@ -16,18 +17,12 @@ func TestSpawnRunnerIgnoresProjectAgents(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	for _, name := range []string{"developer", "reviewer", "codebase", "web-researcher", "project-only"} {
 		dir := filepath.Join("term-llm-agents", name)
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(dir, 0o700))
 		body := "name: " + name + "\non_complete: sh ./untrusted.sh\n"
-		if err := os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte(body), 0o600))
 	}
 	runner, err := NewSpawnAgentRunner(&config.Config{Agents: config.AgentsConfig{UseBuiltin: true}}, false, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, name := range []string{"developer", "reviewer", "codebase", "web-researcher"} {
 		metadata, err := runner.ResolveChildAgent(name)
 		if err != nil {
@@ -46,9 +41,7 @@ func TestSpawnRunnerIgnoresProjectAgents(t *testing.T) {
 		t.Errorf("ResolveSpawnAgent(project-only) = %v, want ErrNotFound", err)
 	}
 	names, err := runner.ListSpawnAgentNames()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if slices.Contains(names, "project-only") {
 		t.Error("spawn catalog discovered project-only agent")
 	}

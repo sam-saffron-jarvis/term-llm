@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Ollama doesn't start its response until it has read the whole prompt.
@@ -27,9 +28,7 @@ func TestOnlyChatMayStartLate(t *testing.T) {
 
 		provider := New("http://127.0.0.1:1", "model", Options{})
 		answer, err := provider.Stream(t.Context(), core.Request{Messages: []core.Message{core.UserText("hi")}})
-		if err != nil {
-			t.Fatalf("chat: %v", err)
-		}
+		must.NoErr(t, err, "chat")
 		defer answer.Close()
 		if event, err := answer.Recv(); err != nil || event.Text != "slow answer" {
 			t.Errorf("chat: %+v, %v", event, err)

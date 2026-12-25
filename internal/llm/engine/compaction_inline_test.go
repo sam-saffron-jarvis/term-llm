@@ -10,6 +10,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // An unusable inline brief falls back to the isolated summarizer. The provider
@@ -53,9 +54,7 @@ func TestRunLoopInlineCompactionFallsBackToIsolatedSummarizer(t *testing.T) {
 		},
 		Tools: []core.ToolSpec{{Name: "dummy", Schema: map[string]any{"type": "object"}}},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 	drainStream(t, stream)
 
@@ -90,9 +89,7 @@ func TestCompactConversationReusesLastTurnRequest(t *testing.T) {
 		Tools: []core.ToolSpec{{Name: "dummy", Schema: map[string]any{"type": "object"}}},
 	}
 	stream, err := e.Stream(context.Background(), turnReq)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 	stream.Close()
 
@@ -140,9 +137,7 @@ func TestCompactConversationReusesSimpleTurn(t *testing.T) {
 	e := NewEngine(provider, nil)
 	req := core.Request{SessionID: "s1", Model: "m", Messages: []core.Message{core.UserText("question")}}
 	stream, err := e.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 	stream.Close()
 
@@ -226,9 +221,7 @@ func TestRejectedInlineCompactionResetsProviderBeforeResuming(t *testing.T) {
 		SessionID: "s1", CacheRoutingID: "original-route", Model: "m", Tools: []core.ToolSpec{{Name: "dummy"}},
 		Messages: []core.Message{core.UserText(strings.Repeat("old history ", 100)), core.AssistantText("answer"), core.UserText("question")},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	drainStream(t, stream)
 	if len(provider.calls) != 2 || core.MessageText(provider.calls[1].Messages[2]) != "question" {
@@ -253,9 +246,7 @@ func TestSoftCompactionUsesIsolatedHelperForInlineToolProvider(t *testing.T) {
 		Model: "m", Tools: []core.ToolSpec{{Name: "dummy"}},
 		Messages: []core.Message{core.UserText(strings.Repeat("s", 3600)), core.AssistantText("answer"), core.UserText("continue")},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	drainStream(t, stream)
 	if len(provider.calls) != 2 || provider.calls[1].Ephemeral || len(provider.calls[1].Tools) != 1 {
@@ -294,9 +285,7 @@ func TestSoftCompactionToolCallRejectsBrief(t *testing.T) {
 				Model: "m", Tools: []core.ToolSpec{{Name: "dummy"}},
 				Messages: []core.Message{core.UserText(strings.Repeat("s", 3600)), core.AssistantText("answer"), core.UserText("continue")},
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Close()
 			drainStream(t, stream)
 			if len(provider.calls) != 3 || provider.calls[0].Ephemeral || !provider.calls[1].Ephemeral || !strings.Contains(summary, "isolated brief") || strings.Contains(summary, "I should use a tool") {
@@ -326,9 +315,7 @@ func TestSoftCompactionBeforeLastAnswer(t *testing.T) {
 		Model: "m", Tools: []core.ToolSpec{{Name: "dummy"}}, MaxTurns: 2, LastTurnToolChoice: &lastChoice,
 		Messages: []core.Message{core.UserText("question")},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	drainStream(t, stream)
 	if len(provider.calls) < 3 {
@@ -356,9 +343,7 @@ func TestSoftCompactionKeepsNoteForThisRequest(t *testing.T) {
 			core.RequestOnlyText(core.RoleDeveloper, "The server didn't start."),
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	drainStream(t, stream)
 	if len(provider.calls) != 2 {

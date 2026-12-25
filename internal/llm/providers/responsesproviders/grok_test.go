@@ -15,6 +15,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/credentials"
 	"github.com/term-llm/term-llm/internal/oauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func validGrokUUIDv4(value string) bool {
@@ -116,9 +117,7 @@ func TestPromptForGrokAuthUsesInjectedClientAndRejectsNonInteractive(t *testing.
 	}
 	grokOAuthClient = fake
 	creds, err := PromptForGrokAuth()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if creds.AccountID != "acct_1" || creds.AccessToken != "access" || !strings.Contains(output.String(), "https://accounts.x.ai/device") {
 		t.Fatalf("credentials=%+v output=%q", creds, output.String())
 	}
@@ -130,27 +129,19 @@ func TestPromptForGrokAuthUsesInjectedClientAndRejectsNonInteractive(t *testing.
 
 func TestLogoutGrokRevocationFailureStillDeletesLocalCredentials(t *testing.T) {
 	isolateGrokLLMTestEnv(t)
-	if err := credentials.SaveGrokCredentials(&credentials.GrokCredentials{AccessToken: "access", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour).Unix(), AccountID: "acct_1"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := saveGrokModelsCache(grokModelsCache{AccountID: "acct_1", FetchedAt: time.Now(), Models: []ModelInfo{{ID: "grok-4.6"}}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, credentials.SaveGrokCredentials(&credentials.GrokCredentials{AccessToken: "access", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour).Unix(), AccountID: "acct_1"}))
+	must.NoErr(t, saveGrokModelsCache(grokModelsCache{AccountID: "acct_1", FetchedAt: time.Now(), Models: []ModelInfo{{ID: "grok-4.6"}}}))
 	oldClient := grokOAuthClient
 	fake := &fakeGrokOAuthAPI{revokeErr: errors.New("offline")}
 	grokOAuthClient = fake
 	t.Cleanup(func() { grokOAuthClient = oldClient })
 	warning, err := LogoutGrok(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if fake.revoked != "refresh" || !strings.Contains(warning, "revocation failed") || credentials.GrokCredentialsExist() {
 		t.Fatalf("revoked=%q warning=%q credentialsExist=%v", fake.revoked, warning, credentials.GrokCredentialsExist())
 	}
 	cachePath, err := grokModelsCachePath()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := os.Stat(cachePath); !os.IsNotExist(err) {
 		t.Fatalf("Grok model cache still exists after logout: %v", err)
 	}
@@ -168,9 +159,7 @@ func TestGrokProvider401InvalidRefreshConditionallyClearsCredentialsWithGuidance
 		t.Run(tc.name, func(t *testing.T) {
 			isolateGrokLLMTestEnv(t)
 			stored := &credentials.GrokCredentials{AccessToken: "stale-access", RefreshToken: tc.storedRefresh, ExpiresAt: time.Now().Add(time.Hour).Unix(), AccountID: "acct_1"}
-			if err := credentials.SaveGrokCredentials(stored); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, credentials.SaveGrokCredentials(stored))
 			oldHTTP, oldOAuth := grokHTTPClient, grokOAuthClient
 			grokHTTPClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 				return &http.Response{StatusCode: http.StatusUnauthorized, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"error":"expired"}`))}, nil
@@ -192,14 +181,12 @@ func TestGrokProvider401InvalidRefreshConditionallyClearsCredentialsWithGuidance
 
 func TestNewGrokProviderPreflightInvalidRefreshClearsCredentials(t *testing.T) {
 	isolateGrokLLMTestEnv(t)
-	if err := credentials.SaveGrokCredentials(&credentials.GrokCredentials{AccessToken: "expired", RefreshToken: "invalid-refresh", ExpiresAt: time.Now().Add(-time.Hour).Unix(), AccountID: "acct_1"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, credentials.SaveGrokCredentials(&credentials.GrokCredentials{AccessToken: "expired", RefreshToken: "invalid-refresh", ExpiresAt: time.Now().Add(-time.Hour).Unix(), AccountID: "acct_1"}))
 	oldClient, oldInteractive := grokOAuthClient, grokInteractiveTerminal
 	grokOAuthClient = &fakeGrokOAuthAPI{refreshErr: oauth.ErrGrokRefreshTokenInvalid}
 	grokInteractiveTerminal = func() bool { return false }
 	t.Cleanup(func() { grokOAuthClient, grokInteractiveTerminal = oldClient, oldInteractive })
-	_, err := NewGrokProvider("grok-4.6")
+	_, err := NewGrokProviderWithOptions("grok-4.6", GrokProviderOptions{})
 	if err == nil || !errors.Is(err, oauth.ErrGrokRefreshTokenInvalid) || !strings.Contains(err.Error(), "auth login grok") {
 		t.Fatalf("preflight error = %v", err)
 	}
@@ -211,28 +198,20 @@ func TestNewGrokProviderPreflightInvalidRefreshClearsCredentials(t *testing.T) {
 func TestGrokCachedOutputLimitClampsRequest(t *testing.T) {
 	isolateGrokLLMTestEnv(t)
 	creds := &credentials.GrokCredentials{AccessToken: "access", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour).Unix(), AccountID: "acct_1"}
-	if err := credentials.SaveGrokCredentials(creds); err != nil {
-		t.Fatal(err)
-	}
-	if err := saveGrokModelsCache(grokModelsCache{AccountID: "acct_1", FetchedAt: time.Now(), Models: []ModelInfo{{ID: "grok-4.6", InputLimit: 500_000, OutputLimit: 8_000}}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, credentials.SaveGrokCredentials(creds))
+	must.NoErr(t, saveGrokModelsCache(grokModelsCache{AccountID: "acct_1", FetchedAt: time.Now(), Models: []ModelInfo{{ID: "grok-4.6", InputLimit: 500_000, OutputLimit: 8_000}}}))
 	oldClient := grokHTTPClient
 	defer func() { grokHTTPClient = oldClient }()
 	var maxOutput float64
 	grokHTTPClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		var payload map[string]any
-		if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.NewDecoder(req.Body).Decode(&payload))
 		maxOutput, _ = payload["max_output_tokens"].(float64)
 		return grokSSE(`event: response.completed`, `data: {"type":"response.completed","response":{}}`, `data: [DONE]`), nil
 	})}
 	provider := NewGrokProviderWithCreds(creds, "grok-4.6")
 	stream, err := provider.Stream(context.Background(), Request{Messages: []Message{UserText("hello")}, MaxOutputTokens: 20_000})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStreamToDone(t, stream)
 	if maxOutput != 8_000 {
 		t.Fatalf("max_output_tokens = %v, want 8000", maxOutput)
@@ -246,9 +225,7 @@ func TestGrokProviderOmitsToolControlsWithoutTools(t *testing.T) {
 
 	var payload map[string]any
 	grokHTTPClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.NewDecoder(req.Body).Decode(&payload))
 		return grokSSE(`event: response.completed`, `data: {"type":"response.completed","response":{}}`, `data: [DONE]`), nil
 	})}
 
@@ -258,9 +235,7 @@ func TestGrokProviderOmitsToolControlsWithoutTools(t *testing.T) {
 		Messages:   []Message{UserText("hi")},
 		ToolChoice: ToolChoice{Mode: ToolChoiceAuto},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStreamToDone(t, stream)
 
 	for _, field := range []string{"tool_choice", "parallel_tool_calls"} {
@@ -273,9 +248,7 @@ func TestGrokProviderOmitsToolControlsWithoutTools(t *testing.T) {
 func TestGrokProvider401ReplaysOnceWithConcurrentFreshCredentials(t *testing.T) {
 	isolateGrokLLMTestEnv(t)
 	fresh := &credentials.GrokCredentials{AccessToken: "fresh-access", RefreshToken: "fresh-refresh", ExpiresAt: time.Now().Add(time.Hour).Unix(), AccountID: "acct_1"}
-	if err := credentials.SaveGrokCredentials(fresh); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, credentials.SaveGrokCredentials(fresh))
 	oldClient := grokHTTPClient
 	defer func() { grokHTTPClient = oldClient }()
 	var auth []string
@@ -285,9 +258,7 @@ func TestGrokProvider401ReplaysOnceWithConcurrentFreshCredentials(t *testing.T) 
 		auth = append(auth, req.Header.Get("Authorization"))
 		requestIDs = append(requestIDs, req.Header.Get("x-grok-req-id"))
 		body, err := io.ReadAll(req.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		bodies = append(bodies, body)
 		if len(auth) == 1 {
 			return &http.Response{StatusCode: http.StatusUnauthorized, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"error":"expired"}`))}, nil
@@ -296,14 +267,10 @@ func TestGrokProvider401ReplaysOnceWithConcurrentFreshCredentials(t *testing.T) 
 	})}
 	provider := NewGrokProviderWithCreds(&credentials.GrokCredentials{AccessToken: "stale-access", RefreshToken: "stale-refresh", ExpiresAt: time.Now().Add(time.Hour).Unix(), AccountID: "acct_1"}, "grok-4.6")
 	stream, err := provider.Stream(context.Background(), Request{Messages: []Message{UserText("hello")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStreamToDone(t, stream)
 	stream, err = provider.Stream(context.Background(), Request{Messages: []Message{UserText("second call")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStreamToDone(t, stream)
 	if len(auth) != 3 || auth[0] != "Bearer stale-access" || auth[1] != "Bearer fresh-access" || auth[2] != "Bearer fresh-access" {
 		t.Fatalf("authorization attempts = %v", auth)

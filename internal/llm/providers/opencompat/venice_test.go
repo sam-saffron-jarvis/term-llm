@@ -10,6 +10,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNewVeniceProviderTrimsAPIKey(t *testing.T) {
@@ -42,9 +44,7 @@ func TestVeniceStream_SuppressesLeadingReasoningWhitespaceArtifact(t *testing.T)
 
 	provider := &VeniceProvider{OpenAICompatProvider: NewOpenAICompatProvider(ts.URL, "test-key", "venice-uncensored", "Venice")}
 	stream, err := provider.Stream(context.Background(), Request{Messages: []Message{UserText("hello")}})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	var gotText, gotReasoning string
@@ -53,9 +53,7 @@ func TestVeniceStream_SuppressesLeadingReasoningWhitespaceArtifact(t *testing.T)
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		switch event.Type {
 		case EventTextDelta:
 			gotText += event.Text
@@ -91,9 +89,7 @@ func TestVeniceStream_ParsesInlineThinkTagsAsReasoning(t *testing.T) {
 
 	provider := &VeniceProvider{OpenAICompatProvider: NewOpenAICompatProvider(ts.URL, "test-key", "venice-uncensored", "Venice")}
 	stream, err := provider.Stream(context.Background(), Request{Messages: []Message{UserText("hello")}})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	var gotText, gotReasoning string
@@ -102,9 +98,7 @@ func TestVeniceStream_ParsesInlineThinkTagsAsReasoning(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		switch event.Type {
 		case EventTextDelta:
 			gotText += event.Text
@@ -138,9 +132,7 @@ func TestVeniceStream_DoesNotParseInlineThinkTagsAfterVisibleText(t *testing.T) 
 
 	provider := &VeniceProvider{OpenAICompatProvider: NewOpenAICompatProvider(ts.URL, "test-key", "venice-uncensored", "Venice")}
 	stream, err := provider.Stream(context.Background(), Request{Messages: []Message{UserText("hello")}})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	var gotText, gotReasoning string
@@ -149,9 +141,7 @@ func TestVeniceStream_DoesNotParseInlineThinkTagsAfterVisibleText(t *testing.T) 
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		switch event.Type {
 		case EventTextDelta:
 			gotText += event.Text
@@ -199,9 +189,7 @@ func TestVeniceProviderListModelsDoesNotUseStaticLimitsWhenContextLengthMissing(
 
 	provider := &VeniceProvider{OpenAICompatProvider: NewOpenAICompatProvider(ts.URL, "test-key", "venice-uncensored", "Venice")}
 	models, err := provider.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels() error = %v", err)
-	}
+	must.NoErr(t, err, "ListModels() error")
 	if len(models) != 2 {
 		t.Fatalf("ListModels() returned %d models, want 2", len(models))
 	}
@@ -260,9 +248,7 @@ func TestVeniceProviderSearchUsesVeniceParametersAndBaseModel(t *testing.T) {
 		if r.URL.Path != "/chat/completions" {
 			t.Fatalf("unexpected path %q", r.URL.Path)
 		}
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n"))
 		_, _ = w.Write([]byte("data: [DONE]\n\n"))
@@ -275,16 +261,12 @@ func TestVeniceProviderSearchUsesVeniceParametersAndBaseModel(t *testing.T) {
 		Search:            true,
 		ParallelToolCalls: true,
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	for {
 		ev, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("Recv() error = %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 		if ev.Type == EventDone {
 			break
 		}
@@ -346,9 +328,7 @@ func TestVeniceStreamDeltaCompletionAndErrors(t *testing.T) {
 			defer ts.Close()
 			provider := &VeniceProvider{OpenAICompatProvider: NewOpenAICompatProvider(ts.URL, "test-key", "venice-uncensored", "Venice")}
 			stream, err := provider.Stream(context.Background(), Request{Messages: []Message{UserText("hello")}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Close()
 			var gotTypes []EventType
 			var gotText string
@@ -381,9 +361,7 @@ func TestVeniceStreamDeltaCompletionAndErrors(t *testing.T) {
 				}
 				return
 			}
-			if gotError != nil {
-				t.Fatal(gotError)
-			}
+			must.NoErr(t, gotError)
 			if !reflect.DeepEqual(gotTypes, tc.wantTypes) || gotText != tc.wantText {
 				t.Fatalf("events = %v, text = %q; want %v, %q", gotTypes, gotText, tc.wantTypes, tc.wantText)
 			}
@@ -402,9 +380,7 @@ func TestVeniceProviderPlainTextErrorEventSurfacesError(t *testing.T) {
 	stream, err := provider.Stream(context.Background(), Request{
 		Messages: []Message{UserText("hello")},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var recvErr error
@@ -483,9 +459,7 @@ func TestVeniceProviderReasoningEffortPrecedence(t *testing.T) {
 				if r.URL.Path != "/chat/completions" {
 					t.Fatalf("unexpected path %q", r.URL.Path)
 				}
-				if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-					t.Fatalf("decode request: %v", err)
-				}
+				must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 				w.Header().Set("Content-Type", "text/event-stream")
 				_, _ = w.Write([]byte("data: [DONE]\n\n"))
 			}))
@@ -503,16 +477,12 @@ func TestVeniceProviderReasoningEffortPrecedence(t *testing.T) {
 				Messages:        []Message{UserText("hello")},
 				ReasoningEffort: tt.requestEffort,
 			})
-			if err != nil {
-				t.Fatalf("Stream() error = %v", err)
-			}
+			must.NoErr(t, err, "Stream() error")
 			defer stream.Close()
 
 			for {
 				ev, err := stream.Recv()
-				if err != nil {
-					t.Fatalf("Recv() error = %v", err)
-				}
+				must.NoErr(t, err, "Recv() error")
 				if ev.Type == EventDone {
 					break
 				}
@@ -532,9 +502,7 @@ func TestVeniceProviderExplicitXSearchUsesVeniceParameters(t *testing.T) {
 	}
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n"))
 		_, _ = w.Write([]byte("data: [DONE]\n\n"))
@@ -547,15 +515,11 @@ func TestVeniceProviderExplicitXSearchUsesVeniceParameters(t *testing.T) {
 		Search:   true,
 		Model:    "grok-4-20:enable_x_search=true",
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 	for {
 		ev, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("Recv() error = %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 		if ev.Type == EventDone {
 			break
 		}
@@ -620,9 +584,7 @@ func TestVeniceStream_ClaudeGetsCacheBreakpointOthersDoNot(t *testing.T) {
 			PromptCacheKey string            `json:"prompt_cache_key"`
 		}
 		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-				t.Fatalf("decode: %v", err)
-			}
+			must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode")
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":2,\"prompt_tokens_details\":{\"cached_tokens\":60,\"cache_creation_input_tokens\":30}}}\n\n"))
 			_, _ = w.Write([]byte("data: [DONE]\n\n"))
@@ -686,9 +648,7 @@ func TestVeniceStream_FinishReasonLengthWithToolCallsReturnsOutputLimitError(t *
 	stream, err := provider.Stream(context.Background(), Request{
 		Messages: []Message{UserText("hello")},
 	})
-	if err != nil {
-		t.Fatalf("stream: %v", err)
-	}
+	must.NoErr(t, err, "stream")
 	defer stream.Close()
 
 	var sawToolCall, sawError bool
@@ -697,9 +657,7 @@ func TestVeniceStream_FinishReasonLengthWithToolCallsReturnsOutputLimitError(t *
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("recv: %v", err)
-		}
+		must.NoErr(t, err, "recv")
 		switch event.Type {
 		case EventToolCall:
 			sawToolCall = true

@@ -14,6 +14,8 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 const (
@@ -51,9 +53,7 @@ func TestTypeSafeSystemOneRouteRecordsCostAfterInPlaceEdit(t *testing.T) {
 			w := adminRequest(s, http.MethodPost, "providers", providerCreateInput{
 				Revision: s.snap.revision, Name: "typesafe", Preset: "typesafe", Value: typeSafeFixtureKey,
 			}, cookie, csrf)
-			if w.Code != http.StatusCreated {
-				t.Fatalf("create TypeSafe provider: %d %s", w.Code, w.Body)
-			}
+			webtest.Status(t, w, http.StatusCreated, "create TypeSafe provider")
 			c := s.snap.config
 			r := c.Routes[0]
 			r.Billing, r.Usage = "unspecified", "off"
@@ -62,9 +62,7 @@ func TestTypeSafeSystemOneRouteRecordsCostAfterInPlaceEdit(t *testing.T) {
 				w := adminRequest(s, http.MethodPut, "config", map[string]any{
 					"revision": s.snap.revision, "routes": []Route{r}, "providers": c.Providers,
 				}, cookie, csrf)
-				if w.Code != http.StatusOK {
-					t.Fatalf("edit existing TypeSafe route: %d %s", w.Code, w.Body)
-				}
+				webtest.Status(t, w, http.StatusOK, "edit existing TypeSafe route")
 			}
 			edit()
 			token := caller(t, s, r.Name)
@@ -90,8 +88,7 @@ func postTypeSafeSystemOne(t *testing.T, s *Service, r Route, token, response st
 	req := httptest.NewRequest(http.MethodPost, strings.TrimSuffix(r.LocalPrefix, "/")+typeSafeSystemOnePath, strings.NewReader(typeSafeFixtureRequest))
 	req.Header.Set(r.CallerAuth.Header, r.CallerAuth.Prefix+token)
 	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	s.ServeHTTP(w, req)
+	w := webtest.Serve(s.ServeHTTP, req)
 	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/json" || w.Body.String() != response {
 		t.Fatalf("response changed: got %d %s %q, want 200 application/json %q", w.Code, w.Header().Get("Content-Type"), w.Body.String(), response)
 	}
@@ -117,9 +114,7 @@ func assertTypeSafeMoney(t *testing.T, s *Service, rec Record, kind string) {
 		t.Fatalf("unexpected amount without a usable model and counts: %+v", m)
 	}
 	var raw string
-	if err := s.store.db.QueryRow("SELECT data FROM money_history WHERE request_id=?", rec.ID).Scan(&raw); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.db.QueryRow("SELECT data FROM money_history WHERE request_id=?", rec.ID).Scan(&raw))
 	var history MoneyRecord
 	if err := json.Unmarshal([]byte(raw), &history); err != nil || !reflect.DeepEqual(history.Money, *m) {
 		t.Fatalf("money history differs from ledger: %s (%v)", raw, err)
@@ -142,9 +137,7 @@ func stubTypeSafeSystemOne(t *testing.T, s *Service, response string) {
 	t.Cleanup(up.Close)
 	fixtureAddr := up.Listener.Addr().String()
 	fixtureHost, _, err := net.SplitHostPort(fixtureAddr)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	trust := up.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
 	trust.ServerName = fixtureHost
 	s.transport.DialContext = func(_ context.Context, _, addr string) (net.Conn, error) {

@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
-	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestPushSubscribeClientKind(t *testing.T) {
@@ -26,30 +26,17 @@ func TestPushSubscribeClientKind(t *testing.T) {
 		{name: "case sensitive", kind: "APP", wantStatus: http.StatusBadRequest},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			store := sessiontest.New(t)
 			srv := &serveServer{store: store}
 			body, err := json.Marshal(map[string]any{
 				"endpoint": "https://push.example/sub", "keys": map[string]string{"p256dh": "key", "auth": "auth"},
 				"client_kind": tt.kind,
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			req := httptest.NewRequest(http.MethodPost, "/v1/push/subscribe", strings.NewReader(string(body)))
-			req.Header.Set("Content-Type", "application/json")
-			rr := httptest.NewRecorder()
-			srv.handlePushSubscribe(rr, req)
-			if rr.Code != tt.wantStatus {
-				t.Fatalf("status = %d, want %d: %s", rr.Code, tt.wantStatus, rr.Body.String())
-			}
+			must.NoErr(t, err)
+			rr := webtest.Serve(srv.handlePushSubscribe, webtest.JSON(http.MethodPost, "/v1/push/subscribe", string(body)))
+			webtest.Status(t, rr, tt.wantStatus)
 			subs, err := store.ListPushSubscriptions(context.Background())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if tt.wantStatus == http.StatusBadRequest {
 				if len(subs) != 0 {
 					t.Fatalf("invalid client kind persisted: %+v", subs)
@@ -64,37 +51,23 @@ func TestPushSubscribeClientKind(t *testing.T) {
 }
 
 func TestPushSubscribeAppReenrollment(t *testing.T) {
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	legacy, err := store.UpsertPushSubscription(ctx, &session.PushSubscription{
 		Endpoint: "https://relay.example/sub", KeyP256DH: "key", KeyAuth: "auth",
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	srv := &serveServer{store: store}
-	req := httptest.NewRequest(http.MethodPost, "/v1/push/subscribe", strings.NewReader(`{"endpoint":"https://relay.example/sub","keys":{"p256dh":"key","auth":"auth"},"client_kind":"app"}`))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handlePushSubscribe(rr, req)
-	if rr.Code != http.StatusCreated {
-		t.Fatalf("status = %d: %s", rr.Code, rr.Body.String())
-	}
+	req := webtest.JSON(http.MethodPost, "/v1/push/subscribe", `{"endpoint":"https://relay.example/sub","keys":{"p256dh":"key","auth":"auth"},"client_kind":"app"}`)
+	rr := webtest.Serve(srv.handlePushSubscribe, req)
+	webtest.Status(t, rr, http.StatusCreated)
 	updated, err := store.GetPushSubscription(ctx, legacy.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if updated == nil || updated.ClientKind != session.PushClientApp {
 		t.Fatalf("reenrollment did not reclassify existing subscription: %+v", updated)
 	}
 	subs, err := store.ListPushSubscriptions(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(subs) != 1 {
 		t.Fatalf("reenrollment duplicated subscription: %+v", subs)
 	}

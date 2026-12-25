@@ -12,6 +12,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func fixtureSpec(t *testing.T) Spec {
@@ -26,9 +28,7 @@ func TestNativeDefinitions(t *testing.T) {
 			n := Native{OS: platform, Home: t.TempDir(), ConfigHome: t.TempDir(), UID: 1000}
 			path := filepath.Join(t.TempDir(), "service.json")
 			data, err := n.Render(s, path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !strings.Contains(string(data), Marker) || !strings.Contains(string(data), "service") {
 				t.Fatalf("invalid definition %s", data)
 			}
@@ -46,9 +46,7 @@ func TestNativeDefinitions(t *testing.T) {
 					if err == io.EOF {
 						break
 					}
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 				}
 			} else {
 				if strings.Contains(string(data), `WorkingDirectory="`) {
@@ -64,15 +62,11 @@ func TestNativeDefinitions(t *testing.T) {
 			if replaced, err := n.Install(s, path); err != nil || replaced {
 				t.Fatalf("identical reinstall replaced=%v err=%v", replaced, err)
 			}
-			if err = os.WriteFile(n.Path("web"), append(data, []byte("<!-- older template -->")...), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(n.Path("web"), append(data, []byte("<!-- older template -->")...), 0600))
 			if replaced, err := n.Install(s, path); err != nil || !replaced {
 				t.Fatalf("changed definition replaced=%v err=%v", replaced, err)
 			}
-			if err = n.CheckOwned("web", path); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, n.CheckOwned("web", path))
 			if err = n.CheckOwned("web", filepath.Join(t.TempDir(), "other.json")); err == nil {
 				t.Fatal("adopted foreign service")
 			}
@@ -87,12 +81,8 @@ func TestNativeLifecycle(t *testing.T) {
 				calls = append(calls, exe+" "+strings.Join(args, " "))
 				return nil, nil
 			}}
-			if err := n.Start(context.Background(), "hub", true); err != nil {
-				t.Fatal(err)
-			}
-			if err := n.Stop(context.Background(), "hub"); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, n.Start(context.Background(), "hub", true))
+			must.NoErr(t, n.Stop(context.Background(), "hub"))
 			joined := strings.Join(calls, "\n")
 			if platform == "linux" {
 				if !strings.Contains(joined, "systemctl --user restart term-llm-hub.service") || !strings.Contains(joined, "disable --now") {
@@ -110,27 +100,19 @@ func TestPrivateFilesAndSpec(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "private", "service.json")
 	s := fixtureSpec(t)
-	if err := Save(path, s); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Save(path, s))
 	got, err := Load(path)
 	if err != nil || got.Kind != s.Kind {
 		t.Fatalf("roundtrip %+v %v", got, err)
 	}
-	if err = os.Chmod(path, 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chmod(path, 0644))
 	if _, err = Load(path); err == nil {
 		t.Fatal("accepted public credentials")
 	}
 	target := filepath.Join(root, "target")
-	if err = os.WriteFile(target, []byte("original"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(target, []byte("original"), 0600))
 	link := filepath.Join(root, "link")
-	if err = os.Symlink(target, link); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Symlink(target, link))
 	if err = WritePrivate(link, []byte("replacement")); err == nil {
 		t.Fatal("followed symlink")
 	}
@@ -164,9 +146,7 @@ func TestCredentialImportAndEnvironment(t *testing.T) {
 	}
 	c := Credentials{OS: "linux", Dir: t.TempDir(), Kind: "web"}
 	value := "quotes'\" dollar$ backslash\\ literal"
-	if err := c.Put(context.Background(), "OPENAI_API_KEY", value); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, c.Put(context.Background(), "OPENAI_API_KEY", value))
 	got, err := c.Get(context.Background(), "OPENAI_API_KEY")
 	if err != nil || got != value {
 		t.Fatalf("credential roundtrip %q %v", got, err)
@@ -201,9 +181,7 @@ func TestKeychainInputNeverInterpretsCredentialSyntax(t *testing.T) {
 	c := Credentials{OS: "darwin", Kind: "web", Dir: t.TempDir()}
 	secret := "quote'\" newline\nadd-generic-password -A; shell$()\\"
 	input, err := c.keychainInput("OPENAI_API_KEY", secret)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Count(input, "\n") != 1 || strings.Contains(input, secret) || !strings.HasSuffix(input, base64.StdEncoding.EncodeToString([]byte(secret))+"\n") {
 		t.Fatal("credential escaped into interactive command syntax")
 	}
@@ -220,9 +198,7 @@ func TestLoadedForeignDefinitionIsNotAdopted(t *testing.T) {
 		t.Fatal("adopted foreign manager definition")
 	}
 	n.Run = func(context.Context, string, ...string) ([]byte, error) { return nil, nil }
-	if err := n.CheckLoaded(context.Background(), "web", "/our/service.json"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, n.CheckLoaded(context.Background(), "web", "/our/service.json"))
 }
 
 func TestDarwinSubmittedJobOwnership(t *testing.T) {
@@ -230,15 +206,9 @@ func TestDarwinSubmittedJobOwnership(t *testing.T) {
 	home := t.TempDir()
 	n := Native{OS: "darwin", Home: home, UID: 501}
 	specPath := filepath.Join(t.TempDir(), "private", "service.json")
-	if err := PrivateDir(filepath.Dir(specPath)); err != nil {
-		t.Fatal(err)
-	}
-	if err := Save(specPath, s); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := n.Install(s, specPath); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, PrivateDir(filepath.Dir(specPath)))
+	must.NoErr(t, Save(specPath, s))
+	must.NoErr(t, must.ErrOf(n.Install(s, specPath)))
 	args := serviceArgs(s.Binary, s.Kind, specPath)
 	for _, tc := range []struct {
 		name, path, program string
@@ -272,21 +242,13 @@ func TestDarwinSubmittedJobOwnership(t *testing.T) {
 	}
 	output := "gui/501/com.term-llm.web = {\n\tpath = (submitted by smd.344)\n\tprogram = " + s.Binary + "\n\targuments = {\n\t\t" + strings.Join(args, "\n\t\t") + "\n\t}\n}\n"
 	n.Run = func(context.Context, string, ...string) ([]byte, error) { return []byte(output), nil }
-	if err := os.Remove(specPath); err != nil {
-		t.Fatal(err)
-	}
-	if err := n.CheckLoaded(context.Background(), s.Kind, specPath); err != nil {
-		t.Fatalf("rejected managed job when saved spec needs repair: %v", err)
-	}
-	if err := os.WriteFile(n.Path(s.Kind), []byte("foreign plist"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(specPath))
+	must.NoErr(t, n.CheckLoaded(context.Background(), s.Kind, specPath), "rejected managed job when saved spec needs repair")
+	must.NoErr(t, os.WriteFile(n.Path(s.Kind), []byte("foreign plist"), 0600))
 	if err := n.CheckLoaded(context.Background(), s.Kind, specPath); err == nil {
 		t.Fatal("accepted unowned on-disk service")
 	}
-	if err := os.Remove(n.Path(s.Kind)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(n.Path(s.Kind)))
 	if err := n.CheckLoaded(context.Background(), s.Kind, specPath); err == nil {
 		t.Fatal("accepted loaded job without an installed managed definition")
 	}
@@ -324,9 +286,7 @@ func TestDarwinStartAndReconcile(t *testing.T) {
 			} else {
 				err = n.Start(context.Background(), "web", tc.restart)
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			want := []string{"enable gui/501/com.term-llm.web", "print gui/501/com.term-llm.web"}
 			for _, call := range tc.want {
 				if call == "bootstrap" {
@@ -427,9 +387,7 @@ func TestNativeIndependentControls(t *testing.T) {
 			for _, tc := range tests {
 				t.Run(tc.name, func(t *testing.T) {
 					calls = nil
-					if err := tc.run(); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, tc.run())
 					want := tc.linux
 					if platform == "darwin" {
 						want = tc.darwin
@@ -453,9 +411,7 @@ func TestNativeStartWithoutEnableUnloadedDarwin(t *testing.T) {
 		}
 		return nil, nil
 	}
-	if err := n.StartWithoutEnable(context.Background(), "hub", true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, n.StartWithoutEnable(context.Background(), "hub", true))
 	want := []string{"launchctl print gui/501/com.term-llm.hub", "launchctl load -F " + n.Path("hub")}
 	if !reflect.DeepEqual(calls, want) {
 		t.Fatalf("calls = %q, want %q", calls, want)

@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/modelpolicy"
 	runpkg "github.com/term-llm/term-llm/internal/run"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Exercise the opaque preparation API from outside its implementation package.
@@ -19,18 +20,14 @@ func TestRunnerPublicPreparationAndEventBoundary(t *testing.T) {
 	cfg := &config.Config{DefaultProvider: "debug", Providers: map[string]config.ProviderConfig{"debug": {Model: "prepared-model"}}}
 	runner := command.NewRunner(cfg, command.RunnerOptions{})
 	req := runpkg.Request{Platform: runpkg.PlatformConsole, Cwd: t.TempDir(), DeferSession: true, MaxTurns: 1, ProviderInstance: mockprovider.NewMockProvider("mock").AddTextResponse("prepared output"), ModelPolicy: modelpolicy.Policy{}.With("owner", []string{"debug:prepared-model"})}
-	if err := runner.CheckAgentModel(ctx, req); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runner.CheckAgentModel(ctx, req))
 	denied := req
 	denied.Model = "denied"
 	if err := runner.CheckAgentModel(ctx, denied); err == nil {
 		t.Fatal("admission accepted a denied model")
 	}
 	prepared, err := runner.Prepare(ctx, req, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer prepared.Close()
 	providerReq := prepared.Request()
 	if providerReq.Model != "prepared-model" || prepared.Engine() == nil {
@@ -44,9 +41,7 @@ func TestRunnerPublicPreparationAndEventBoundary(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if result.Text.String() != "prepared output" || text.String() != "prepared output" {
 		t.Fatalf("result/event text = %q / %q", result.Text.String(), text.String())
 	}

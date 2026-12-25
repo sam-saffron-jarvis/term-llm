@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/credentials"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/openaiapi"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func recordedPersistentClient(t *testing.T, bodies *[]map[string]json.RawMessage) *ResponsesClient {
@@ -35,18 +36,14 @@ func TestPersistentAdaptersHaveDistinctWireMappings(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	var chatBodies, apiBodies []map[string]json.RawMessage
 	chat := NewChatGPTProviderWithCreds(&credentials.ChatGPTCredentials{AccessToken: "test-token", AccountID: "test-account", ExpiresAt: time.Now().Add(time.Hour).Unix()}, Astra63+"-high")
-	if err := saveChatGPTModelsCache(chatGPTModelsCache{AccountID: chat.creds.AccountID, ClientVersion: chatGPTModelsClientVersion, FetchedAt: time.Now(), Models: []ModelInfo{OpenAIAstra63()}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, saveChatGPTModelsCache(chatGPTModelsCache{AccountID: chat.creds.AccountID, ClientVersion: chatGPTModelsClientVersion, FetchedAt: time.Now(), Models: []ModelInfo{OpenAIAstra63()}}))
 	chat.responsesClient = recordedPersistentClient(t, &chatBodies)
-	api := &OpenAIProvider{model: Astra63, effort: "high", endpoint: openaiapi.Public(), responsesClient: recordedPersistentClient(t, &apiBodies)}
+	api := &OpenAIProvider{model: Astra63, effort: "high", endpoint: openaiapi.Endpoint{BaseURL: openaiapi.DefaultBaseURL}, responsesClient: recordedPersistentClient(t, &apiBodies)}
 	for _, p := range []Provider{chat, api} {
 		for _, persistent := range []*core.PersistentTurn{nil, core.NewPersistentTurn()} {
 			req := Request{Persistent: persistent, Messages: []Message{UserText("do task")}, MaxOutputTokens: 256, SessionID: "test"}
 			s, err := p.Stream(context.Background(), req)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			drainStreamToDone(t, s)
 			_ = s.Close()
 		}
@@ -67,7 +64,7 @@ func TestPersistentAdaptersHaveDistinctWireMappings(t *testing.T) {
 }
 
 func TestPersistentAdaptersRejectBypassAndConflictingControls(t *testing.T) {
-	api := &OpenAIProvider{model: Astra63, endpoint: openaiapi.Public()}
+	api := &OpenAIProvider{model: Astra63, endpoint: openaiapi.Endpoint{BaseURL: openaiapi.DefaultBaseURL}}
 	chat := NewChatGPTProviderWithCreds(&credentials.ChatGPTCredentials{AccessToken: "test-token", ExpiresAt: time.Now().Add(time.Hour).Unix()}, Astra63)
 	for _, p := range []Provider{chat, api} {
 		for _, effort := range []string{"persistent", " DISABLED ", "Persistent"} {

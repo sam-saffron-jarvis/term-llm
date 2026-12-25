@@ -16,6 +16,8 @@ import (
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestMCPPolicyAskLegacyResumePreservesStateDuringLoadFailure(t *testing.T) {
@@ -29,30 +31,16 @@ func TestMCPPolicyAskLegacyResumePreservesStateDuringLoadFailure(t *testing.T) {
 			search := t.TempDir()
 			dir := filepath.Join(search, "foo")
 			if kind != "missing" {
-				if err := os.MkdirAll(dir, 0700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: foo\n"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(dir, 0700))
+				must.NoErr(t, os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: foo\n"), 0600))
 			}
 			db := seedAskSessionDB(t, filepath.Join(t.TempDir(), "sessions.db"))
 			body := fmt.Sprintf("default_provider: mock\nproviders: {mock: {model: mock-model}}\nsessions: {enabled: true, path: %q}\nskills: {enabled: false}\nagents: {search_paths: [%q]}\n", db, search)
-			if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte(body), 0600); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(root, "mcp.json"), []byte("{temporary"), 0600); err != nil {
-				t.Fatal(err)
-			}
-			store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: db})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			must.NoErr(t, os.WriteFile(filepath.Join(root, "config.yaml"), []byte(body), 0600))
+			must.NoErr(t, os.WriteFile(filepath.Join(root, "mcp.json"), []byte("{temporary"), 0600))
+			store := sessiontest.Open(t, db)
 			sess := &session.Session{ID: session.NewID(), Agent: "foo", MCP: "previous-selection", Provider: "mock", ProviderKey: "mock", Model: "mock-model", Mode: session.ModeAsk}
-			if err := store.Create(context.Background(), sess); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(context.Background(), sess))
 			provider := mockprovider.NewMockProvider("mock").AddTextResponse("resumed")
 			var output bytes.Buffer
 			deps := testDependencies(&output, &output)
@@ -66,9 +54,7 @@ func TestMCPPolicyAskLegacyResumePreservesStateDuringLoadFailure(t *testing.T) {
 				t.Fatalf("resume failed: %v\n%s", err, output.String())
 			}
 			saved, err := store.Get(context.Background(), sess.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			want := dir
 			if kind == "missing" {
 				want = "foo"
@@ -95,39 +81,25 @@ func (s *countingAskResumeStore) GetCurrent(ctx context.Context) (*session.Sessi
 
 func TestMCPPolicyAskResolvesMostRecentSessionOnlyOnce(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	first, second := &session.Session{ID: session.NewID()}, &session.Session{ID: session.NewID()}
 	for _, sess := range []*session.Session{first, second} {
-		if err := store.Create(ctx, sess); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(ctx, sess))
 	}
-	if err := store.SetCurrent(ctx, first.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.SetCurrent(ctx, first.ID))
 	counted := &countingAskResumeStore{Store: store}
 	opts, cfg := Options{Changed: FlagState{Resume: true}}, &config.Config{}
 	agent, captured, err := resolveAskRunAgent(ctx, opts, cfg, counted)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if agents.PolicyIdentity(agent) != "" {
 		t.Fatal("plain session gained identity")
 	}
-	if err := store.SetCurrent(ctx, second.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.SetCurrent(ctx, second.ID))
 	var warnings bytes.Buffer
 	settings := appserve.SessionSettings{}
 	resumed, _, _, _, _, err := prepareAskResume(ctx, opts, &warnings, cfg, agent, counted, &settings, captured)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if resumed.ID != first.ID || counted.currentReads != 1 {
 		t.Fatalf("resume changed sessions: id=%s reads=%d", resumed.ID, counted.currentReads)
 	}

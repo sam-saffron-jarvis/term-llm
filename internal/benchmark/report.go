@@ -46,10 +46,6 @@ func scenariosForInputs(inputs []int, output int, workload string) []Scenario {
 	return out
 }
 
-func ComputeBudget(targetCount int, scenarios []Scenario, runs, warmups int, outputNotGuaranteed bool) Budget {
-	return computeBudget(targetCount, scenarios, runs, warmups, outputNotGuaranteed, true)
-}
-
 func ComputeBudgetForTarget(target Target, mode string, scenarios []Scenario, runs, warmups int, outputNotGuaranteed bool) Budget {
 	return computeBudget(1, scenarios, runs, warmups, outputNotGuaranteed, !UsesGeneratedPayloadTarget(target, mode))
 }

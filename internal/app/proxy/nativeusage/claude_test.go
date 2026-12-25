@@ -3,6 +3,8 @@ package nativeusage
 import (
 	"fmt"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestClaudeQuotaWindows(t *testing.T) {
@@ -61,9 +63,7 @@ func TestClaudePartialSnapshot(t *testing.T) {
    "model_scoped":[{"display_name":"OPUS","utilization":0},{"display_name":"Sonnet"},{"utilization":3},{"utilization":4}]
  }`
 	r, err := DecodeClaude([]byte(fixture))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := map[string]float64{"Current session": 17, "All models": 42, "Opus": 0, "Sonnet": 18, "Model limit 3": 3, "Model limit 4": 4}
 	for _, g := range r.Groups {
 		v, ok := want[g.Name]
@@ -91,9 +91,7 @@ func TestClaudeExtraCurrency(t *testing.T) {
 	} {
 		raw := fmt.Sprintf(`{"extra_usage":{"is_enabled":true,"used_credits":27140,"monthly_limit":100000000,"currency":%q}}`, tt.currency)
 		r, err := DecodeClaude([]byte(raw))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if got := r.Groups[0].Windows[0].Detail; got != tt.detail {
 			t.Errorf("%s: got %q, want %q", tt.currency, got, tt.detail)
 		}

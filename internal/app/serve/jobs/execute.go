@@ -96,14 +96,6 @@ func (m *Manager) waitForWorkerWake(delay time.Duration) bool {
 	}
 }
 
-func (m *Manager) nextWorkerDelay(now time.Time) time.Duration {
-	delay, err := m.nextWorkerDelayWithError(now)
-	if err != nil {
-		return jobsV2WorkerErrorDelay
-	}
-	return delay
-}
-
 func (m *Manager) nextWorkerDelayWithError(now time.Time) (time.Duration, error) {
 	idleDelay := m.workerIdleDelay
 	if idleDelay <= 0 {
@@ -176,8 +168,6 @@ func (m *Manager) requeueClaimedRunAfterShutdown(runID string) {
 		log.Printf("jobs v2: failed to record shutdown requeue event for run %q: %v", runID, err)
 	}
 }
-
-func (m *Manager) executeRun(run Run) { m.executeRunContext(context.Background(), run) }
 
 func (m *Manager) executeRunContext(parent context.Context, run Run) {
 	// Avoid turning a claim into a terminal failure when shutdown had already won

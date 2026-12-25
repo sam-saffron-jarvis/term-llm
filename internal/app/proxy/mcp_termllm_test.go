@@ -16,6 +16,7 @@ import (
 	"github.com/term-llm/term-llm/internal/app/runtime/mcpstart"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/mcp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Exercise both ends of discovery through a tunnel that does not rewrite Host.
@@ -35,43 +36,31 @@ func TestMCPBridgeTermLLMThroughTunnel(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", home)
 	dir := filepath.Join(home, "term-llm")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0700))
 	yaml := fmt.Sprintf("proxy:\n  url: %s\n  token: %s\n  tag: tunnel\n  providers: [library]\n", tunnel.URL, token)
-	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yaml), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yaml), 0600))
 	catalogue, err := mcpstart.LoadCatalogue("", io.Discard)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	server := catalogue.Servers["library"]
 	if !server.IsProxy() || server.URL != tunnel.URL+"/mcp/library/" {
 		t.Fatalf("unexpected catalogue: %v", catalogue.ServerNames())
 	}
 	cfg, err := config.LoadWithoutCredentials()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	load := mcpstart.ProxyLoader(cfg, nil)
 	strict := &mcp.ConfigOverlay{Strict: true}
 	if _, err := mcpstart.PrepareSelection("", "library", true, io.Discard, load, mcpstart.PrepareOptions{Overlay: strict}); err == nil {
 		t.Fatal("strict mode allowed a proxy connection")
 	}
 	prepared, err := mcpstart.PrepareSelection("", "library", true, io.Discard, load)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if prepared.Active != "library" || len(prepared.Manager.EnabledServers()) != 0 || requests.Load() != 0 {
 		t.Fatal("discovery or selection preparation started a connection")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	client := mcp.NewClient("library", prepared.Manager.Config().Servers["library"])
-	if err := client.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.Start(ctx))
 	defer client.Stop()
 	if _, err := client.CallTool(ctx, "read_sample", []byte(`{}`)); err != nil || d.library.reads.Load() != 1 {
 		t.Fatalf("read through Bridge: %v", err)

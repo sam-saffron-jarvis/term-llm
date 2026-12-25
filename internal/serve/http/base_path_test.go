@@ -1,6 +1,10 @@
 package servehttp
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+)
 
 func TestNormalizeBasePath(t *testing.T) {
 	tests := []struct {
@@ -27,9 +31,7 @@ func TestNormalizeBasePath(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("NormalizeBasePath: %v", err)
-			}
+			must.NoErr(t, err, "NormalizeBasePath")
 			if got != tt.want {
 				t.Fatalf("NormalizeBasePath() = %q, want %q", got, tt.want)
 			}

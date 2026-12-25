@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestBuildRipgrepArgs_DelimitsPatternAndPath(t *testing.T) {
@@ -37,9 +39,7 @@ func TestExecuteRipgrep_OptionLikePatterns(t *testing.T) {
 	for _, pattern := range patterns {
 		t.Run(pattern, func(t *testing.T) {
 			path := filepath.Join(dir, "sample.txt")
-			if err := os.WriteFile(path, []byte(pattern+"\n"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, []byte(pattern+"\n"), 0600))
 			for _, filesOnly := range []bool{false, true} {
 				tool := NewGrepTool(nil, DefaultOutputLimits())
 				result, err := tool.executeRipgrep(context.Background(), GrepArgs{Pattern: pattern, FilesWithMatches: filesOnly}, path, 2, 100)
@@ -59,24 +59,18 @@ func TestExecuteRipgrep_UsesSearchWorkingDirectory(t *testing.T) {
 		t.Skip("fake ripgrep uses a POSIX shell")
 	}
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "rg"), []byte("#!/bin/sh\npwd -P\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(bin, "rg"), []byte("#!/bin/sh\npwd -P\n"), 0700))
 	t.Setenv("PATH", bin)
 	dir := canonicalTempDir(t)
 	file := filepath.Join(dir, "sample.txt")
-	if err := os.WriteFile(file, []byte("needle\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(file, []byte("needle\n"), 0600))
 	for _, path := range []string{dir, file} {
 		t.Run(path, func(t *testing.T) {
 			// The fake rg returns its CWD as a filename, exposing the actual
 			// child-process directory without changing the test process CWD.
 			tool := NewGrepTool(nil, DefaultOutputLimits())
 			result, err := tool.executeRipgrep(context.Background(), GrepArgs{Pattern: "needle", FilesWithMatches: true}, path, 2, 100)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if len(result.matches) != 1 || strings.TrimSpace(result.matches[0].FilePath) != dir {
 				t.Fatalf("child CWD = %+v, want %s", result.matches, dir)
 			}

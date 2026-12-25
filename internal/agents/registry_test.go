@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRegistry_Get(t *testing.T) {
@@ -18,25 +19,17 @@ func TestRegistry_Get(t *testing.T) {
 	userDir := filepath.Join(tmpDir, "user-agents")
 	localDir := filepath.Join(tmpDir, "local-agents")
 
-	if err := os.MkdirAll(filepath.Join(userDir, "user-agent"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(localDir, "local-agent"), 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(userDir, "user-agent"), 0755))
+	must.NoErr(t, os.MkdirAll(filepath.Join(localDir, "local-agent"), 0755))
 
 	// Create agent files
 	userYAML := `name: user-agent
 description: "User agent"`
-	if err := os.WriteFile(filepath.Join(userDir, "user-agent", "agent.yaml"), []byte(userYAML), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(userDir, "user-agent", "agent.yaml"), []byte(userYAML), 0644))
 
 	localYAML := `name: local-agent
 description: "Local agent"`
-	if err := os.WriteFile(filepath.Join(localDir, "local-agent", "agent.yaml"), []byte(localYAML), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(localDir, "local-agent", "agent.yaml"), []byte(localYAML), 0644))
 
 	// Create registry with custom paths
 	r := &Registry{
@@ -50,9 +43,7 @@ description: "Local agent"`
 
 	// Get local agent
 	agent, err := r.Get("local-agent")
-	if err != nil {
-		t.Fatalf("Get(local-agent): %v", err)
-	}
+	must.NoErr(t, err, "Get(local-agent)")
 	if agent.Name != "local-agent" {
 		t.Errorf("Name = %q, want %q", agent.Name, "local-agent")
 	}
@@ -62,9 +53,7 @@ description: "Local agent"`
 
 	// Get user agent
 	agent, err = r.Get("user-agent")
-	if err != nil {
-		t.Fatalf("Get(user-agent): %v", err)
-	}
+	must.NoErr(t, err, "Get(user-agent)")
 	if agent.Name != "user-agent" {
 		t.Errorf("Name = %q, want %q", agent.Name, "user-agent")
 	}
@@ -74,9 +63,7 @@ description: "Local agent"`
 
 	// Get builtin agent
 	agent, err = r.Get("reviewer")
-	if err != nil {
-		t.Fatalf("Get(reviewer): %v", err)
-	}
+	must.NoErr(t, err, "Get(reviewer)")
 	if agent.Name != "reviewer" {
 		t.Errorf("Name = %q, want %q", agent.Name, "reviewer")
 	}
@@ -98,13 +85,9 @@ func TestRegistry_List(t *testing.T) {
 	// Create two user agents
 	for _, name := range []string{"alpha", "beta"} {
 		agentDir := filepath.Join(userDir, name)
-		if err := os.MkdirAll(agentDir, 0755); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(agentDir, 0755))
 		yaml := "name: " + name
-		if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(yaml), 0644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(yaml), 0644))
 	}
 
 	r := &Registry{
@@ -116,9 +99,7 @@ func TestRegistry_List(t *testing.T) {
 	}
 
 	agents, err := r.List()
-	if err != nil {
-		t.Fatalf("List(): %v", err)
-	}
+	must.NoErr(t, err, "List()")
 
 	// Should have user agents + builtin agents
 	if len(agents) < 2+len(builtinAgentNames) {
@@ -167,13 +148,9 @@ func TestRegistry_ListNames(t *testing.T) {
 	// Create two user agents
 	for _, name := range []string{"alpha", "beta"} {
 		agentDir := filepath.Join(userDir, name)
-		if err := os.MkdirAll(agentDir, 0755); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(agentDir, 0755))
 		yaml := "name: " + name
-		if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(yaml), 0644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(yaml), 0644))
 	}
 
 	r := &Registry{
@@ -185,9 +162,7 @@ func TestRegistry_ListNames(t *testing.T) {
 	}
 
 	names, err := r.ListNames()
-	if err != nil {
-		t.Fatalf("ListNames(): %v", err)
-	}
+	must.NoErr(t, err, "ListNames()")
 
 	// Should have user agents + builtin agents
 	if len(names) < 2+len(builtinAgentNames) {
@@ -220,12 +195,8 @@ func TestRegistryPreservesSafeLegacyLookupNames(t *testing.T) {
 	root := t.TempDir()
 	for _, name := range []string{"my--agent", "code+review"} {
 		dir := filepath.Join(root, name)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: "+name+"\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(dir, 0o755))
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: "+name+"\n"), 0o644))
 	}
 	r := &Registry{
 		cache:       make(map[string]*Agent),
@@ -233,16 +204,12 @@ func TestRegistryPreservesSafeLegacyLookupNames(t *testing.T) {
 	}
 
 	names, err := r.ListNames()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(names) != 2 || names[0] != "code+review" || names[1] != "my--agent" {
 		t.Fatalf("ListNames() = %#v", names)
 	}
 	agent, err := r.Get("code+review")
-	if err != nil {
-		t.Fatalf("Get legacy name: %v", err)
-	}
+	must.NoErr(t, err, "Get legacy name")
 	if agent.Name != "code+review" {
 		t.Fatalf("agent name = %q", agent.Name)
 	}
@@ -259,14 +226,10 @@ func TestRegistry_UserShadowing(t *testing.T) {
 
 	// Create a user agent that shadows the builtin "reviewer"
 	agentDir := filepath.Join(userDir, "reviewer")
-	if err := os.MkdirAll(agentDir, 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(agentDir, 0755))
 	yaml := `name: reviewer
 description: "Custom reviewer"`
-	if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(yaml), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(yaml), 0644))
 
 	r := &Registry{
 		useBuiltin: true,
@@ -278,9 +241,7 @@ description: "Custom reviewer"`
 
 	// Should get the user version, not builtin
 	agent, err := r.Get("reviewer")
-	if err != nil {
-		t.Fatalf("Get(reviewer): %v", err)
-	}
+	must.NoErr(t, err, "Get(reviewer)")
 	if agent.Source != SourceUser {
 		t.Errorf("Source = %v, want %v (should shadow builtin)", agent.Source, SourceUser)
 	}
@@ -314,9 +275,7 @@ func TestCreateAgentDir(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	err := CreateAgentDir(tmpDir, "my-agent")
-	if err != nil {
-		t.Fatalf("CreateAgentDir: %v", err)
-	}
+	must.NoErr(t, err, "CreateAgentDir")
 
 	// Check files were created
 	agentPath := filepath.Join(tmpDir, "my-agent", "agent.yaml")
@@ -331,9 +290,7 @@ func TestCreateAgentDir(t *testing.T) {
 
 	// Try to load the created agent
 	agent, err := LoadFromDir(filepath.Join(tmpDir, "my-agent"), SourceUser)
-	if err != nil {
-		t.Fatalf("LoadFromDir: %v", err)
-	}
+	must.NoErr(t, err, "LoadFromDir")
 	if agent.Name != "my-agent" {
 		t.Errorf("Name = %q, want %q", agent.Name, "my-agent")
 	}
@@ -353,18 +310,12 @@ func TestIsAgentDir(t *testing.T) {
 
 	// Create valid agent dir
 	validDir := filepath.Join(tmpDir, "valid")
-	if err := os.MkdirAll(validDir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(validDir, "agent.yaml"), []byte("name: valid"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(validDir, 0755))
+	must.NoErr(t, os.WriteFile(filepath.Join(validDir, "agent.yaml"), []byte("name: valid"), 0644))
 
 	// Create invalid dir (no agent.yaml)
 	invalidDir := filepath.Join(tmpDir, "invalid")
-	if err := os.MkdirAll(invalidDir, 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(invalidDir, 0755))
 
 	if !isAgentDir(validDir) {
 		t.Error("isAgentDir(validDir) = false, want true")
@@ -472,16 +423,10 @@ func TestRegistry_GetConcurrentColdBuiltin(t *testing.T) {
 func TestRegistryDistinguishesMissingAgentFromInvalidDefinition(t *testing.T) {
 	root := t.TempDir()
 	bad := filepath.Join(root, "bad")
-	if err := os.Mkdir(bad, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bad, "agent.yaml"), []byte("name: bad\nallowed_models: [\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(bad, 0700))
+	must.NoErr(t, os.WriteFile(filepath.Join(bad, "agent.yaml"), []byte("name: bad\nallowed_models: [\n"), 0600))
 	registry, err := NewRegistry(RegistryConfig{SearchPaths: []string{root}, UseBuiltin: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := registry.Get("gone"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing agent = %v", err)
 	}

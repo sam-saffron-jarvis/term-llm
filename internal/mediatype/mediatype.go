@@ -80,18 +80,6 @@ var ErrUnsupported = errors.New("unsupported or malformed media")
 var errUnrecognized = errors.New("unrecognized binary signature")
 var errBudget = errors.New("media inspection budget exhausted")
 
-// Detect inspects only the supplied bytes, returning an empty MIME on failure.
-// Supply the complete file for structural formats: a header slice of MP4,
-// WebM, WAV, or ID3-prefixed MP3 may be rejected as truncated. Detect cannot
-// inspect metadata or audio frames outside the supplied bytes.
-func Detect(data []byte) string {
-	f, err := Inspect(bytes.NewReader(data), int64(len(data)))
-	if err != nil {
-		return ""
-	}
-	return f.MIME
-}
-
 // Inspect inspects a ReaderAt of the specified size with bounded reads (4 MiB),
 // entries (4096), and a fixed, shallow container hierarchy (below 16 levels).
 // Payloads are skipped, not decoded. It does not enforce Format.MaxBytes;

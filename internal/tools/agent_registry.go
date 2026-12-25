@@ -734,13 +734,6 @@ func (m *agentManager) collect(ctx context.Context, record session.AgentRun, e *
 	return record, nil
 }
 
-// InterruptAgentsForParent interrupts running children without suppressing
-// restart/recovery visibility. Hosts use it when the parent was interrupted
-// by reload or timeout rather than an explicit human stop.
-func InterruptAgentsForParent(ctx context.Context, parent string) []string {
-	return InterruptAgentsForParentAsync(parent)(ctx)
-}
-
 // InterruptAgentsForParentAsync signals now and lets the caller await after
 // releasing its parent turn lock.
 func InterruptAgentsForParentAsync(parent string) func(context.Context) []string {

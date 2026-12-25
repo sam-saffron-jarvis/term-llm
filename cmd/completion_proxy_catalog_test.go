@@ -9,6 +9,8 @@ import (
 	"slices"
 	"sync/atomic"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestDelegatedOAuthModelCompletion(t *testing.T) {
@@ -38,13 +40,9 @@ func TestDelegatedOAuthModelCompletion(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	dir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o700))
 	yaml := fmt.Sprintf("proxy:\n  url: %s\n  token: %s\n  providers: [chatgpt, copilot]\nproviders:\n  chatgpt:\n    model: pinned-codex\n    models: [pinned-codex]\n", server.URL, token)
-	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yaml), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yaml), 0o600))
 	for _, tc := range []struct {
 		prefix string
 		want   []string

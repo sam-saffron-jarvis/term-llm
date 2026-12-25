@@ -8,6 +8,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type multiTurnIDProvider struct {
@@ -66,9 +67,7 @@ func TestStreamAdapterPreservesRepeatedAutomaticToolTurns(t *testing.T) {
 		Tools:    []core.ToolSpec{first.Spec(), second.Spec()},
 		MaxTurns: 5,
 	})
-	if err != nil {
-		t.Fatalf("Engine.Stream: %v", err)
-	}
+	must.NoErr(t, err, "Engine.Stream")
 	defer stream.Close()
 
 	adapter := NewStreamAdapter(32)

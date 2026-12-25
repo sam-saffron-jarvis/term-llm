@@ -14,6 +14,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/skills"
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const inlineSkillManifest = `---
@@ -38,9 +39,7 @@ func inlineSkillTool(t *testing.T) *ActivateSkillTool {
 func inlineContext(t *testing.T, tool *ActivateSkillTool, sessionID string, messages []core.Message) []core.Message {
 	t.Helper()
 	req := core.Request{SessionID: sessionID, Messages: messages}
-	if err := tool.PrepareRequestContext(context.Background(), &req); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tool.PrepareRequestContext(context.Background(), &req))
 	return req.Messages
 }
 
@@ -171,9 +170,7 @@ func TestInlineSkillCompactionAndSessionReset(t *testing.T) {
 		inlineContext(t, tool, sessionID, original)
 	}
 	eng := engine.NewEngine(mockprovider.NewMockProvider("mock"), nil)
-	if err := eng.Tools().Register(tool); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, eng.Tools().Register(tool))
 	compacted := append([]core.Message{compactionSummary("One.")}, original...)
 	if got := inlineContext(t, tool, "one", compacted); inlineBodyCount(got) != 1 || admissions != 3 {
 		t.Fatalf("the skill the user asked for before the compaction: admissions=%d messages=%q", admissions, testutil.MessageTexts(got))
@@ -221,10 +218,7 @@ func TestInlineSkillBlankSessionsDoNotInheritInstructions(t *testing.T) {
 				tool := inlineSkillTool(t)
 				tool.SetOnCodeModuleActivated(func(*skills.Activation) error { return nil })
 				if explicit {
-					_, err := tool.Execute(core.ContextWithSessionID(context.Background(), sessionID), json.RawMessage(`{"name":"computer-use"}`))
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, must.ErrOf(tool.Execute(core.ContextWithSessionID(context.Background(), sessionID), json.RawMessage(`{"name":"computer-use"}`))))
 				} else {
 					first := inlineContext(t, tool, sessionID, []core.Message{core.UserText("Please use /computer-use.")})
 					if inlineBodyCount(first) != 1 {
@@ -375,9 +369,7 @@ func TestUndoneSkillStaysGone(t *testing.T) {
 		return inlineBodyCount(inlineContext(t, tool, "one", []core.Message{core.SystemText("system"), core.UserText("Hello."), core.AssistantText("Hi."), core.UserText(text)}))
 	}
 	tool := start()
-	if _, err := tool.Execute(core.ContextWithSessionID(context.Background(), "one"), json.RawMessage(`{"name":"computer-use"}`)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(core.ContextWithSessionID(context.Background(), "one"), json.RawMessage(`{"name":"computer-use"}`))))
 	if got := bodies(tool, "Continue."); got != 1 {
 		t.Fatalf("the instructions were sent %d times", got)
 	}
@@ -407,9 +399,7 @@ func TestSkillActivationKeepsSentMessages(t *testing.T) {
 			history := []core.Message{core.SystemText("system"), core.UserText(tc.first)}
 			sent := inlineContext(t, tool, "one", history)
 			out, err := tool.Execute(core.ContextWithSessionID(context.Background(), "one"), json.RawMessage(`{"name":"computer-use"}`))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if tc.shorten {
 				out.Content = out.Content[:20]
 			}

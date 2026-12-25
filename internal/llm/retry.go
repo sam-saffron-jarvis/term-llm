@@ -663,11 +663,6 @@ func hasRetryAfter(err error) bool {
 	return ok
 }
 
-// calculateBackoff computes the wait duration for a retry attempt.
-func (r *RetryProvider) calculateBackoff(attempt int, err error) time.Duration {
-	return calculateRetryBackoff(r.config, attempt, err)
-}
-
 func calculateRetryBackoff(config RetryConfig, attempt int, err error) time.Duration {
 	// Prefer structured Retry-After metadata from provider errors, then fall back
 	// to parsing wrapped/stringified errors. Retry-After is an explicit server

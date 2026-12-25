@@ -9,15 +9,14 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestTelegramContextWindowWriter(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "sessions.db")
 	store, err := session.NewSQLiteStore(session.Config{Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer func() {
 		if store != nil {
 			_ = store.Close()
@@ -31,14 +30,10 @@ func TestTelegramContextWindowWriter(t *testing.T) {
 	mgr.store = store
 	mgr.settings.NewSession = func(context.Context) (*SessionRuntime, error) { return template.runtime, nil }
 	sess, err := mgr.getOrCreate(ctx, 42)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, reading := range []core.ContextUsage{{UsedTokens: 12100, Window: 200000}, {UsedTokens: 302, Window: 0}} {
 		h.Provider.AddTurn(mockprovider.MockTurn{Text: "done", Context: &reading})
-		if err := mgr.streamReply(ctx, &fakeBotSender{}, sess, 42, core.UserText("hello")); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, mgr.streamReply(ctx, &fakeBotSender{}, sess, 42, core.UserText("hello")))
 		check := func(source string, meta *session.Session) {
 			t.Helper()
 			if meta.LastTotalTokens != reading.UsedTokens || meta.LastMessageCount != 0 || meta.LastContextWindow != reading.Window {
@@ -46,18 +41,12 @@ func TestTelegramContextWindowWriter(t *testing.T) {
 			}
 		}
 		check("reload metadata", sess.meta)
-		if err := store.Close(); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Close())
 		store, err = session.NewSQLiteStore(session.Config{Path: path})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		mgr.store = store
 		saved, err := store.Get(ctx, sess.meta.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		check("reopened SQLite", saved)
 		if saved.ProviderKey != "claude-bin" || saved.Provider != "Claude CLI (sonnet)" || saved.Model != "" {
 			t.Errorf("persisted provider key/display/model = %q / %q / %q", saved.ProviderKey, saved.Provider, saved.Model)
@@ -70,9 +59,7 @@ func TestTelegramContextWindowWriter(t *testing.T) {
 			freshMgr.settings.TelegramCarryoverChars = 4096
 			freshMgr.settings.NewSession = func(context.Context) (*SessionRuntime, error) { return fresh.runtime, nil }
 			next, err := freshMgr.getOrCreate(ctx, 42)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if next.meta.ID == saved.ID || next.carryoverMessageCount == 0 {
 				t.Fatal("expected a new session with transcript carryover")
 			}
@@ -109,15 +96,11 @@ func TestTelegramContextWindowReload(t *testing.T) {
 			mgr.settings.NewSession = func(context.Context) (*SessionRuntime, error) { return template.runtime, nil }
 			if tc.live {
 				h.Provider.AddTurn(mockprovider.MockTurn{Text: "done", Context: &live})
-				if _, err := h.Run(t.Context(), core.Request{Model: tc.model, Messages: []core.Message{core.UserText("hello")}}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(h.Run(t.Context(), core.Request{Model: tc.model, Messages: []core.Message{core.UserText("hello")}})))
 			}
 			mgr.restored = map[int64]telegramReloadChat{42: {Meta: &session.Session{ID: "saved", Provider: "Claude CLI (test)", ProviderKey: "claude-bin", Model: tc.savedModel, LastTotalTokens: saved.UsedTokens, LastContextWindow: saved.Window}}}
 			sess, err := mgr.getOrCreate(t.Context(), 42)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			got := sess.runtime.Engine.ContextUsage()
 			if got != tc.want {
 				t.Errorf("restored context = %+v, want %+v", got, tc.want)
@@ -130,20 +113,14 @@ func TestTelegramContextWindowWriterAfterModelChange(t *testing.T) {
 	ctx := t.Context()
 	cfg := session.Config{Path: filepath.Join(t.TempDir(), "sessions.db")}
 	store, err := session.NewSQLiteStore(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h := testutil.NewEngineHarness()
 	mgr, template := newTestMgrAndSession(h)
 	mgr.store = store
 	mgr.settings.NewSession = func(context.Context) (*SessionRuntime, error) { return template.runtime, nil }
 	original, err := mgr.getOrCreate(ctx, 42)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := session.PersistContextEstimate(ctx, store, original.meta, 100, 0, 1000); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, session.PersistContextEstimate(ctx, store, original.meta, 100, 0, 1000))
 	// The reload keeps the session ID and model in metadata, but builds a runtime for the new model.
 	mgr, template = newTestMgrAndSession(h)
 	mgr.store = store
@@ -151,28 +128,18 @@ func TestTelegramContextWindowWriterAfterModelChange(t *testing.T) {
 	mgr.settings.NewSession = func(context.Context) (*SessionRuntime, error) { return template.runtime, nil }
 	mgr.restored = map[int64]telegramReloadChat{42: {Meta: original.meta}}
 	active, err := mgr.getOrCreate(ctx, 42)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h.Provider.AddTurn(mockprovider.MockTurn{Text: "done", Context: &core.ContextUsage{UsedTokens: 200, Window: 2000}})
-	if err := mgr.streamReply(ctx, &fakeBotSender{}, active, 42, core.UserText("hello")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.streamReply(ctx, &fakeBotSender{}, active, 42, core.UserText("hello")))
 	if got := active.runtime.Engine.ContextUsage(); got.Window != 2000 {
 		t.Fatalf("new model did not report a window: %+v", got)
 	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Close())
 	reopened, err := session.NewSQLiteStore(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer reopened.Close()
 	saved, err := reopened.Get(ctx, active.meta.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, meta := range []*session.Session{active.meta, saved} {
 		if meta.LastTotalTokens != 200 || meta.LastMessageCount != 0 || meta.LastContextWindow != 0 {
 			t.Errorf("old model %q estimate after replacement turn = (%d, %d, %d), want (200, 0, 0)", meta.Model, meta.LastTotalTokens, meta.LastMessageCount, meta.LastContextWindow)

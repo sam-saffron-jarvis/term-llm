@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func condenseToolTurn(i, resultChars int) []core.Message {
@@ -254,9 +255,7 @@ func newCondenseProvider(reject func(int, core.Request) ([]core.Event, error)) *
 func collectCondenseRun(t *testing.T, e *Engine, ctx context.Context, req core.Request) (events []core.Event, err error) {
 	t.Helper()
 	stream, err := e.Stream(ctx, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	for {
 		event, err := stream.Recv()
@@ -308,9 +307,7 @@ func TestOversizedReplayCondensesAndEnablesRecall(t *testing.T) {
 		return nil
 	})
 	events, err := collectCondenseRun(t, e, binding.context(t), core.Request{SessionID: "chat", Messages: condenseHistoryFixture(10, 5, 20_000), Tools: registry.AllSpecs()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(p.calls) != 2 || commits != 1 || countWarnings(events, condensedHistoryWarning) != 1 {
 		t.Fatalf("calls = %d, commits = %d, warnings = %d", len(p.calls), commits, countWarnings(events, condensedHistoryWarning))
 	}

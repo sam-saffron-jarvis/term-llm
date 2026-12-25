@@ -95,17 +95,6 @@ func (p *preparedSessionCompaction) release() {
 	p.rt.Touch()
 }
 
-func (rt *serveRuntime) compactSession(ctx context.Context, sessionID string) (*engine.CompactionResult, error) {
-	prepared, err := rt.prepareCompaction(ctx, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	rt.beginCompactionActivity()
-	result, err := prepared.execute(ctx)
-	rt.finishCompactionActivityWithRelease(err, prepared.release)
-	return result, err
-}
-
 func (p *preparedSessionCompaction) execute(ctx context.Context) (*engine.CompactionResult, error) {
 	rt := p.rt
 	// Providers that own their context (claude-bin) compact natively in place;

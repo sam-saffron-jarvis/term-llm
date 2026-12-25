@@ -221,16 +221,3 @@ func isOutputToolFinalizationMiss(err error) bool {
 	msg := err.Error()
 	return strings.Contains(msg, "agentic loop ended unexpectedly") || engine.IsMaxTurnsExceeded(err) || strings.Contains(msg, "no more turns configured") || strings.Contains(msg, "output tool") && strings.Contains(msg, "was not called")
 }
-
-func ensureOutputToolSpec(specs []core.ToolSpec, outputSpec core.ToolSpec) []core.ToolSpec {
-	if outputSpec.Name == "" {
-		return append([]core.ToolSpec(nil), specs...)
-	}
-	out := append([]core.ToolSpec(nil), specs...)
-	for _, spec := range out {
-		if spec.Name == outputSpec.Name {
-			return out
-		}
-	}
-	return append(out, outputSpec)
-}

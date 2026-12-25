@@ -10,6 +10,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const invalidFinishReason = "answer must be a string"
@@ -80,9 +81,7 @@ func TestEngineFailedFinishingTool(t *testing.T) {
 			}
 			engine := NewEngine(provider, registry)
 			stream, err := engine.Stream(t.Context(), core.Request{Messages: []core.Message{core.UserText("submit your answer")}, Tools: []core.ToolSpec{tool.Spec()}, MaxTurns: maxTurns})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Close()
 			var ends []core.Event
 			var done int
@@ -92,9 +91,7 @@ func TestEngineFailedFinishingTool(t *testing.T) {
 				if err == io.EOF {
 					break
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				switch e.Type {
 				case core.EventDone:
 					done++
@@ -175,9 +172,7 @@ func TestEngineResumesRejectedMappedFinishingTool(t *testing.T) {
 		validatingTestTool: validatingTestTool{namedTestTool: namedTestTool{name: "internal_submit"}, finishing: true},
 		registry:           registry,
 	}
-	if err := registry.Register(tool); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, registry.Register(tool))
 	const alias = "submit_answer"
 	pending := []core.ToolCall{{ID: "pending", Name: alias, Arguments: json.RawMessage(`{"answer":42}`)}}
 	spec := tool.Spec()
@@ -192,9 +187,7 @@ func TestEngineResumesRejectedMappedFinishingTool(t *testing.T) {
 	}
 	provider := mockprovider.NewMockProvider("resume").AddToolCall("corrected", alias, map[string]string{"answer": "accepted"})
 	stream, err := NewEngine(provider, registry).Stream(t.Context(), core.Request{Resume: saved})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	drainStream(t, stream)
 

@@ -267,13 +267,6 @@ func (in *Installer) exists(id string) (bool, error) {
 	return err == nil, err
 }
 
-func (in *Installer) openRoot() (*os.Root, error) {
-	if err := os.MkdirAll(in.Dir, 0755); err != nil {
-		return nil, err
-	}
-	return os.OpenRoot(in.Dir)
-}
-
 // maxInstalledEntries bounds the walk of an installed copy, which may have
 // gained local files (node_modules, build output) since it was installed.
 const maxInstalledEntries = 4 * MaxFiles

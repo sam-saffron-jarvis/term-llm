@@ -18,6 +18,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/restart"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -61,15 +63,9 @@ func newAgentWakeFixtureWithProvider(t *testing.T, provider core.Provider) (*ser
 
 func newAgentWakeFixtureAt(t *testing.T, provider core.Provider, path string) (*serveServer, *session.SQLiteStore, *serveRuntime) {
 	t.Helper()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.Open(t, path)
 	parent := &session.Session{ID: "wake-parent", Provider: "debug", ProviderKey: "debug", Model: "fast", Origin: session.OriginWeb, Status: session.StatusActive}
-	if err := store.Create(context.Background(), parent); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), parent))
 	registry := engine.NewToolRegistry()
 	registry.Register(&echoTool{})
 	rt := &serveRuntime{provider: provider, providerKey: "debug", engine: engine.NewEngine(provider, registry), store: store, defaultModel: "fast", platform: "web", sessionMeta: parent}
@@ -109,9 +105,7 @@ func putWakeRun(t *testing.T, store *session.SQLiteStore, status string) session
 		owner = host + ":99999999:1"
 	}
 	run := session.AgentRun{ID: "wake-child", ParentSessionID: "wake-parent", AgentName: "developer", Prompt: "work", Status: status, StopReason: status, NotifyWhenDone: true, NotifyOrigin: tools.QueueAgentOriginWeb, Output: "child evidence", OwnerInstanceID: owner, UpdatedAt: time.Now()}
-	if err := store.PutAgentRun(context.Background(), run); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(context.Background(), run))
 	return run
 }
 
@@ -149,9 +143,7 @@ func TestAgentCompletionWakesParentLoopAndExecutesFollowOnTool(t *testing.T) {
 	}
 
 	msgs, err := store.GetMessages(context.Background(), "wake-parent", 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	toolSeen := false
 	for _, msg := range msgs {
 		for _, part := range msg.Parts {
@@ -178,9 +170,7 @@ func TestAgentWakeCoalescesCompletionsBehindBusyParent(t *testing.T) {
 	t.Cleanup(unblock)
 	srv, store, rt := newAgentWakeFixtureWithProvider(t, provider)
 	initial, err := srv.startResponseRun(rt, true, false, []core.Message{core.UserText("initial task")}, core.Request{SessionID: "wake-parent", Model: "fast"}, "wake-parent", startResponseRunOptions{uiSession: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	select {
 	case <-provider.entered:
 	case <-time.After(3 * time.Second):
@@ -193,9 +183,7 @@ func TestAgentWakeCoalescesCompletionsBehindBusyParent(t *testing.T) {
 	second := first
 	second.ID = "wake-child-two"
 	second.Output = "second child evidence"
-	if err := store.PutAgentRun(context.Background(), second); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(context.Background(), second))
 	srv.wakeAgentParent("wake-parent")
 	srv.wakeAgentParent("wake-parent")
 	unblock()
@@ -239,9 +227,7 @@ func TestAgentWakeFailureAndExplicitStopSuppression(t *testing.T) {
 	srv, store, _ := newAgentWakeFixture(t, provider)
 	run := putWakeRun(t, store, "failed")
 	run.Error = "child failed"
-	if err := store.PutAgentRun(context.Background(), run); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(context.Background(), run))
 	srv.wakeAgentParent("wake-parent")
 	waitForServeCondition(t, 3*time.Second, func() bool {
 		row, err := store.GetAgentRun(context.Background(), run.ID)
@@ -256,17 +242,11 @@ func TestAgentWakeFailureAndExplicitStopSuppression(t *testing.T) {
 	other.ID = "stopped-child"
 	other.NotifiedAt = time.Time{}
 	other.Output = "not delivered"
-	if err := store.PutAgentRun(context.Background(), other); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SuppressPendingAgentWakes(context.Background(), "wake-parent"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(context.Background(), other))
+	must.NoErr(t, store.SuppressPendingAgentWakes(context.Background(), "wake-parent"))
 	// A late terminal write racing the stop must not reinstate the wake.
 	other.StopReason = "completed"
-	if err := store.PutAgentRun(context.Background(), other); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(context.Background(), other))
 	row, err := store.GetAgentRun(context.Background(), other.ID)
 	if err != nil || !row.WakeSuppressed || row.StopReason != "completed" {
 		t.Fatalf("late completion bypassed stop: %+v %v", row, err)
@@ -283,9 +263,7 @@ func TestAgentInterruptedAfterRestartWakesParentWithoutResumingChild(t *testing.
 	srv, store, _ := newAgentWakeFixture(t, provider)
 	run := putWakeRun(t, store, "running")
 	run.NotifyWhenDone = false
-	if err := store.PutAgentRun(context.Background(), run); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(context.Background(), run))
 	srv.reconcileAgentWakes(context.Background())
 	waitForServeCondition(t, 3*time.Second, func() bool {
 		run, err := store.GetAgentRun(context.Background(), "wake-child")
@@ -311,14 +289,10 @@ func TestAgentBarrierWaitsForUnflaggedSiblingAndPreservesEagerCompatibility(t *t
 			if !eager {
 				first.NotifyOrigin = ""
 			}
-			if err := store.PutAgentRun(context.Background(), first); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.PutAgentRun(context.Background(), first))
 			second := first
 			second.ID, second.Status, second.StopReason, second.NotifyWhenDone, second.OwnerInstanceID = "outstanding-sibling", "running", "", false, "remote-owner"
-			if err := store.PutAgentRun(context.Background(), second); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.PutAgentRun(context.Background(), second))
 			srv.wakeAgentParent(first.ParentSessionID)
 			srv.agentWakeWG.Wait()
 			want := 0
@@ -329,9 +303,7 @@ func TestAgentBarrierWaitsForUnflaggedSiblingAndPreservesEagerCompatibility(t *t
 				t.Fatalf("outstanding sibling: turns=%d want=%d", provider.CurrentTurn(), want)
 			}
 			second.Status, second.StopReason = "completed", "completed"
-			if err := store.PutAgentRun(context.Background(), second); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.PutAgentRun(context.Background(), second))
 			// Periodic reconciliation, rather than a process-local callback,
 			// observes this remote child's completion.
 			srv.reconcileAgentWakes(context.Background())
@@ -356,14 +328,10 @@ func TestAgentBarrierRetriesProviderFailureAndWakesAfterFailedParent(t *testing.
 			srv, store, rt := newAgentWakeFixture(t, provider)
 			row := putWakeRun(t, store, "completed")
 			row.NotifyWhenDone, row.NotifyOrigin = false, ""
-			if err := store.PutAgentRun(context.Background(), row); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.PutAgentRun(context.Background(), row))
 			if initialHuman {
 				run, err := srv.startResponseRun(rt, true, false, []core.Message{core.UserText("human task")}, core.Request{SessionID: row.ParentSessionID, Model: "fast"}, row.ParentSessionID, startResponseRunOptions{uiSession: true})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				<-run.settled
 			} else {
 				srv.wakeAgentParent(row.ParentSessionID)
@@ -415,19 +383,13 @@ func TestAgentWakeRoutesLoadedWebParentsNotNestedOrUnloadedTerminalSessions(t *t
 			provider := mockprovider.NewMockProvider("debug").AddTextResponse("web handles loaded parent")
 			srv, store, _ := newAgentWakeFixture(t, provider)
 			meta, err := store.Get(context.Background(), "wake-parent")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			meta.Origin, meta.IsSubagent = session.OriginTUI, kind == "nested"
 			if kind == "nested" {
-				if err := store.Create(context.Background(), &session.Session{ID: "owning-child-runner", Provider: "debug", Model: "fast"}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.Create(context.Background(), &session.Session{ID: "owning-child-runner", Provider: "debug", Model: "fast"}))
 				meta.ParentID = "owning-child-runner"
 			}
-			if err := store.Update(context.Background(), meta); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Update(context.Background(), meta))
 			if kind == "unloaded-tui" {
 				srv.sessionMgr.mu.Lock()
 				delete(srv.sessionMgr.sessions, meta.ID)
@@ -435,9 +397,7 @@ func TestAgentWakeRoutesLoadedWebParentsNotNestedOrUnloadedTerminalSessions(t *t
 			}
 			row := putWakeRun(t, store, "completed")
 			row.NotifyWhenDone, row.NotifyOrigin = false, ""
-			if err := store.PutAgentRun(context.Background(), row); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.PutAgentRun(context.Background(), row))
 			srv.reconcileAgentWakes(context.Background())
 			srv.agentWakeWG.Wait()
 			want := 0

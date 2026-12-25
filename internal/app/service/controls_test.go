@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestServiceAutostartManagedAndIndependent(t *testing.T) {
@@ -36,9 +38,7 @@ func TestServiceAutostartManagedAndIndependent(t *testing.T) {
 				cmd.SetContext(context.Background())
 				var output bytes.Buffer
 				cmd.SetOut(&output)
-				if err := autostartUserService(cmd, e, []string{"web", action}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, autostartUserService(cmd, e, []string{"web", action}))
 				if action == "status" {
 					if len(mutations) != 0 || output.String() != "enabled\n" {
 						t.Fatalf("mutations=%v output=%q", mutations, output.String())
@@ -59,15 +59,11 @@ func TestServiceAutostartRefusesUnsafeDefinitionsAndLock(t *testing.T) {
 				saveStatusFixture(t, e, spec, name != "not registered")
 			}
 			if name == "unmanaged" {
-				if err := os.WriteFile(e.native.Path("web"), []byte("not ours"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(e.native.Path("web"), []byte("not ours"), 0600))
 			}
 			if name == "locked" {
 				unlock, err := e.lock("web")
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer unlock()
 			}
 			e.native.Run = func(context.Context, string, ...string) ([]byte, error) {
@@ -103,9 +99,7 @@ func TestServiceLifecycleControlFlagDispatch(t *testing.T) {
 			} else {
 				err = startNativeUserService(cmd, e, "web", tc.action)
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			joined := strings.Join(calls, "\n")
 			if !strings.Contains(joined, "--user "+tc.want+" ") {
 				t.Fatalf("wrong dispatch: %s", joined)

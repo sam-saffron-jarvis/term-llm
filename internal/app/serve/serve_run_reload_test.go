@@ -16,6 +16,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/restart"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 type webContinuationTool struct{ calls atomic.Int32 }
@@ -42,7 +44,7 @@ func TestWebContinuationFailedExecResumesSameResponseAfterHello(t *testing.T) {
 	timedProvider := activeClockProvider{Provider: provider, clock: clock}
 	rt := &serveRuntime{provider: timedProvider, providerKey: "mock", engine: engine.NewEngine(timedProvider, registry), defaultModel: "mock-model"}
 	rt.Touch()
-	store := newActiveTestStore(t)
+	store := sessiontest.New(t)
 	createActiveTestSession(t, store, "web-suspend", "")
 	rt.store = store
 	started := clock.now().UnixMilli()
@@ -89,14 +91,10 @@ func TestWebContinuationFailedExecResumesSameResponseAfterHello(t *testing.T) {
 		clock.advance(time.Hour)
 		return errors.New("fixture exec failure")
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	run, err := srv.startResponseRun(rt, true, false, []core.Message{core.UserText("work")}, core.Request{SessionID: "web-suspend", Tools: []core.ToolSpec{tool.Spec()}, MaxTurns: 4}, "web-suspend", startResponseRunOptions{startsActiveTurn: true, notificationTurn: &session.NotificationTurnAdmission{Human: true}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	select {
 	case id := <-replaced:
 		if id != run.id {
@@ -141,25 +139,15 @@ func webReloadFixture(t *testing.T, id, provider string) webRunContinuation {
 	if _, _, err := mgr.createOrGetByIdempotency(run, "key_"+id); err != nil {
 		t.Fatal(err)
 	}
-	if err := run.appendEvent("response.created", map[string]any{"response": map[string]any{"id": id}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := run.appendEvent("response.output_text.delta", map[string]any{"delta": "Hello", "output_index": 0}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, run.appendEvent("response.created", map[string]any{"response": map[string]any{"id": id}}))
+	must.NoErr(t, run.appendEvent("response.output_text.delta", map[string]any{"delta": "Hello", "output_index": 0}))
 	checkpoint := &core.Continuation{Turn: 1, BaseMessageCount: 1, Request: core.Request{SessionID: run.sessionID, Model: "mock-model", Messages: []core.Message{core.UserText("work"), core.AssistantText("Hello")}, MaxTurns: 3}}
 	saved, err := snapshotWebRun(run, newResponseRunStreamState("mock-model", ""), checkpoint, &serveRuntime{providerKey: provider}, true, startResponseRunOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	raw, err := json.Marshal(saved)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var copy webRunContinuation
-	if err := json.Unmarshal(raw, &copy); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &copy))
 	return copy
 }
 
@@ -195,9 +183,7 @@ func assertReloadEventIdentity(t *testing.T, run *responseRun, saved webRunConti
 			Epoch      int64  `json:"run_epoch"`
 			Sequence   int64  `json:"sequence_number"`
 		}
-		if err := json.Unmarshal(event.Data, &payload); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(event.Data, &payload))
 		if payload.ResponseID != saved.View.Id || payload.Epoch != saved.View.RunEpoch || payload.Sequence != int64(i+1) {
 			t.Fatalf("mixed identity or event gap across reload: %+v", payload)
 		}
@@ -234,13 +220,9 @@ func TestWebReloadSuccessorPreservesEpochAndIdempotency(t *testing.T) {
 	newer.id = "resp_newer"
 	newer.idempotencyKey = ""
 	newer.runEpoch = saved.View.RunEpoch + 100
-	if err := srv.responseRuns.restore(newer); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.responseRuns.restore(newer))
 	next := newResponseRun("resp_next", saved.View.SessionID, "", "mock-model", time.Now().Unix(), nil)
-	if err := srv.responseRuns.create(next); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.responseRuns.create(next))
 	if next.runEpoch <= newer.runEpoch {
 		t.Fatal("new response reused an old epoch")
 	}
@@ -275,35 +257,21 @@ func TestWebReloadFailureRespectsDurableFence(t *testing.T) {
 	for _, orphaned := range []bool{false, true} {
 		t.Run(fmt.Sprint("orphaned=", orphaned), func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "sessions.db")
-			store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			store := sessiontest.Open(t, path)
 			ctx := context.Background()
 			saved := webReloadFixture(t, "resp_fenced", "mock")
-			if err := store.Create(ctx, &session.Session{ID: saved.View.SessionID, Provider: "mock", Model: "mock-model", Mode: session.ModeChat}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(ctx, &session.Session{ID: saved.View.SessionID, Provider: "mock", Model: "mock-model", Mode: session.ModeChat}))
 			lease, err := store.AdmitResponseRun(ctx, session.ResponseRunAdmission{ResponseID: saved.View.Id, SessionID: saved.View.SessionID, OwnerInstanceID: "original-owner", RunEpoch: saved.View.RunEpoch, StartedAt: time.Now()})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			saved.View.OwnerInstanceID = "original-owner"
 			saved.View.FencingToken = lease.FencingToken
 			// Exercise real lease expiry, not a mock of the renewal error.
 			db, err := sql.Open("sqlite", path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer db.Close()
-			if _, err := db.Exec("UPDATE serve_response_lifecycle SET lease_expires_at=? WHERE response_id=?", time.Now().Add(-time.Minute).UnixMilli(), saved.View.Id); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(db.Exec("UPDATE serve_response_lifecycle SET lease_expires_at=? WHERE response_id=?", time.Now().Add(-time.Minute).UnixMilli(), saved.View.Id)))
 			if orphaned {
-				if _, err := store.RecoverExpiredResponseRuns(ctx, 10); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(store.RecoverExpiredResponseRuns(ctx, 10)))
 			}
 			if _, err := store.RenewResponseRunLease(ctx, saved.View.Id, "original-owner", lease.FencingToken); !errors.Is(err, session.ErrResponseRunLeaseLost) {
 				t.Fatalf("fixture lease has not expired: %v", err)
@@ -318,9 +286,7 @@ func TestWebReloadFailureRespectsDurableFence(t *testing.T) {
 			}
 			assertReloadEventIdentity(t, run, saved, "response.failed")
 			var state string
-			if err := db.QueryRow("SELECT state FROM serve_response_lifecycle WHERE response_id=?", saved.View.Id).Scan(&state); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, db.QueryRow("SELECT state FROM serve_response_lifecycle WHERE response_id=?", saved.View.Id).Scan(&state))
 			want := "failed"
 			if orphaned {
 				want = "orphaned"
@@ -334,33 +300,21 @@ func TestWebReloadFailureRespectsDurableFence(t *testing.T) {
 
 func TestWebReloadExpiredLeaseDoesNotStopOtherRuns(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { store.Close() })
+	store := sessiontest.Open(t, path)
 	ctx := context.Background()
 	bad := webReloadFixture(t, "resp_expired", "mock")
 	good := webReloadFixture(t, "resp_owned", "mock")
 	for _, saved := range []*webRunContinuation{&bad, &good} {
-		if err := store.Create(ctx, &session.Session{ID: saved.View.SessionID, Provider: "mock", Model: "mock-model", Mode: session.ModeChat}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(ctx, &session.Session{ID: saved.View.SessionID, Provider: "mock", Model: "mock-model", Mode: session.ModeChat}))
 		lease, err := store.AdmitResponseRun(ctx, session.ResponseRunAdmission{ResponseID: saved.View.Id, SessionID: saved.View.SessionID, OwnerInstanceID: "handoff-owner", RunEpoch: saved.View.RunEpoch, StartedAt: time.Now()})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		saved.View.OwnerInstanceID = "handoff-owner"
 		saved.View.FencingToken = lease.FencingToken
 	}
 	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
-	if _, err := db.Exec("UPDATE serve_response_lifecycle SET lease_expires_at=? WHERE response_id=?", time.Now().Add(-time.Minute).UnixMilli(), bad.View.Id); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec("UPDATE serve_response_lifecycle SET lease_expires_at=? WHERE response_id=?", time.Now().Add(-time.Minute).UnixMilli(), bad.View.Id)))
 	srv := newWebReloadTestServer(t)
 	srv.store = store
 	srv.shutdownCh = make(chan struct{}) // Exercise real renewal in startResponseRun.

@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const agyTestAccess = "fixture-google-access"
@@ -25,9 +27,7 @@ func agyTestProxy(t *testing.T, handler http.Handler) (*Service, string, string)
 	t.Helper()
 	s := testService(t)
 	ca, err := agyProxyProvider.openCA(claudeForwardPrivateTempDir(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	up := httptest.NewUnstartedServer(handler)
 	up.TLS = &tls.Config{Certificates: []tls.Certificate{ca.leaf}, MinVersion: tls.VersionTLS12}
 	up.StartTLS()
@@ -42,20 +42,14 @@ func agyTestProxy(t *testing.T, handler http.Handler) (*Service, string, string)
 		return (&net.Dialer{}).DialContext(ctx, network, up.Listener.Addr().String())
 	}
 	a := newNativeAccount("agy", agyProxyProvider.kind)
-	if err := s.store.replaceAccount(context.Background(), a, 0); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.replaceAccount(context.Background(), a, 0))
 	configure(t, s, Config{Routes: []Route{{Name: "agy", LocalPrefix: "/agy/", Upstream: "https://" + agyAPIHost, Enabled: true, Account: a.Name, Usage: "auto", Billing: "plan"}}}, nil)
 	operator, token, err := s.store.createCaller("Antigravity sign-in launcher", []string{"agy"}, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.store.accountWrite(context.Background(), func(tx *sql.Tx) error {
+	must.NoErr(t, err)
+	must.NoErr(t, s.store.accountWrite(context.Background(), func(tx *sql.Tx) error {
 		_, err := tx.Exec(`INSERT INTO claude_shared_enrollment(account,caller,route,authority,expires) VALUES(?,?,?,?,?)`, a.Name, operator.ID, "agy", s.snap.routes[0].authority, time.Now().Add(time.Minute).Unix())
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	proxy := httptest.NewServer(s)
 	t.Cleanup(proxy.Close)
 	return s, proxy.URL, token
@@ -96,14 +90,10 @@ func agyTestHTTPClient(t *testing.T, root, token string, bootstrap agyTestBootst
 func agyTestDo(t *testing.T, client *http.Client, r *http.Request) (int, string) {
 	t.Helper()
 	resp, err := client.Do(r)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer resp.Body.Close()
 	b, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return resp.StatusCode, string(b)
 }
 
@@ -158,9 +148,7 @@ func TestAntigravityNativeProxyCustody(t *testing.T) {
 		}
 	}))
 	worker1, worker1Token, err := s.store.createCaller("worker 1", []string{"agy"}, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	worker2Token := caller(t, s, "agy")
 	operator := agyTestDiscover(t, root, token, http.StatusOK)
 	if operator.Access != "" || operator.Refresh != "" {
@@ -215,9 +203,7 @@ func TestAntigravityNativeProxyCustody(t *testing.T) {
 	if status != 200 || json.Unmarshal([]byte(body), &renewed) != nil || renewed.RefreshToken != worker1Bootstrap.Refresh || strings.Contains(body, agyTestRefresh) || rotations.Load() != 0 {
 		t.Fatalf("refresh should reissue the alias without touching Google: %d %s", status, body)
 	}
-	if _, err := s.store.db.Exec(`UPDATE accounts SET expires=0 WHERE name='agy'`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec(`UPDATE accounts SET expires=0 WHERE name='agy'`)))
 	for _, worker := range []struct {
 		client *http.Client
 		access string
@@ -231,9 +217,7 @@ func TestAntigravityNativeProxyCustody(t *testing.T) {
 	if exchanges.Load() != 1 || rotations.Load() != 1 {
 		t.Fatalf("want one sign-in and one shared refresh, got %d and %d", exchanges.Load(), rotations.Load())
 	}
-	if err := s.store.revokeCaller(context.Background(), worker1.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.revokeCaller(context.Background(), worker1.ID))
 	agyTestDiscover(t, root, worker1Token, http.StatusUnauthorized)
 	agyTestDiscover(t, root, worker2Token, http.StatusOK)
 }

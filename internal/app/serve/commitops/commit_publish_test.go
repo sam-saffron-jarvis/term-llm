@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/gitcommit"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestCommitPublishOperationLifecycle(t *testing.T) {
@@ -18,23 +19,18 @@ func TestCommitPublishOperationLifecycle(t *testing.T) {
 	commitAPIGit(t, dir, "remote", "add", "origin", remote)
 	preview := httptest.NewRecorder()
 	srv.HandleCommitPublishPlan(preview, httptest.NewRequest(http.MethodGet, "/?kind=push", nil), "commit-session")
-	if preview.Code != http.StatusOK {
-		t.Fatalf("preview: %d %s", preview.Code, preview.Body.String())
-	}
+	webtest.Status(t, preview, http.StatusOK, "preview")
 	plan := decodeBody[gitcommit.PublishPlan](t, preview)
 	body := commitTestJSON(commitOperationBody{Kind: "push", Publish: &gitcommit.PublishRequest{Plan: plan, Branch: plan.Target}})
 	start := func(payload, key string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(payload))
-		req.Header.Set("Content-Type", "application/json")
+		req := webtest.JSON(http.MethodPost, "/", payload)
 		req.Header.Set("Idempotency-Key", key)
 		rr := httptest.NewRecorder()
 		srv.HandleCreateCommitOperation(rr, req, "commit-session")
 		return rr
 	}
 	rr := start(body, "publish-key")
-	if rr.Code != http.StatusAccepted {
-		t.Fatalf("create: %d %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusAccepted, "create")
 	initial := decodeBody[serveCommitOperation](t, rr)
 	srv.commitOperationsWG.Wait()
 	rr = httptest.NewRecorder()
@@ -47,9 +43,7 @@ func TestCommitPublishOperationLifecycle(t *testing.T) {
 	if replay.ID != initial.ID {
 		t.Fatal("duplicate publish operation")
 	}
-	if rr := start(strings.Replace(body, `"kind":"push"`, `"kind":"pr"`, 1), "publish-key"); rr.Code != http.StatusConflict {
-		t.Fatalf("key mismatch: %d", rr.Code)
-	}
+	webtest.Status(t, start(strings.Replace(body, `"kind":"push"`, `"kind":"pr"`, 1), "publish-key"), http.StatusConflict, "key mismatch")
 	// Persisted remote results survive a server restart, just like local commits.
 	restarted := New(&testHost{store: store}, nil)
 	rr = httptest.NewRecorder()
@@ -71,8 +65,7 @@ func TestCommitPublishRejectsInvalidKinds(t *testing.T) {
 	t.Parallel()
 	srv, _, _ := commitAPIServer(t)
 	for _, body := range []string{`{"kind":"pr"}`, `{"kind":"push"}`, `{"kind":"bogus","publish":{}}`, `{"publish":{}}`} {
-		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
+		req := webtest.JSON(http.MethodPost, "/", body)
 		req.Header.Set("Idempotency-Key", "bad-request")
 		rr := httptest.NewRecorder()
 		srv.HandleCreateCommitOperation(rr, req, "commit-session")
@@ -82,7 +75,5 @@ func TestCommitPublishRejectsInvalidKinds(t *testing.T) {
 	}
 	rr := httptest.NewRecorder()
 	srv.HandleCommitPublishPlan(rr, httptest.NewRequest(http.MethodGet, "/?kind=other", nil), "commit-session")
-	if rr.Code != http.StatusBadRequest {
-		t.Fatalf("invalid preview: %d", rr.Code)
-	}
+	webtest.Status(t, rr, http.StatusBadRequest, "invalid preview")
 }

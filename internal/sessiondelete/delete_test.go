@@ -10,6 +10,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/providers/agyacp"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type fakeStore struct {
@@ -41,51 +42,37 @@ func TestAgyHistoryCleanupIncludesRegisteredRootsOnly(t *testing.T) {
 	const token = "sk-tlp-fixture-session-delete"
 	const root = "https://cleanup.example.test/agy"
 	const unusedRoot = "https://unused.example.test/agy"
-	if err := proxyclient.Register([]proxyclient.Binding{
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{
 		{Root: root, Kind: proxyclient.AgyNativeKind, Token: token},
 		{Root: unusedRoot, Kind: proxyclient.AgyNativeKind, Token: token},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	personal, err := agyacp.Root()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	profile := func(root string) string {
 		t.Helper()
 		dir, err := proxyclient.AgyNativeStateDir(root, token)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return filepath.Join(dir, "acp")
 	}
 	manifest := func(root, owner string) string {
 		t.Helper()
 		dir := filepath.Join(root, "sessions", owner)
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(dir, 0700))
 		// Empty native IDs model interrupted setup; no CLI or network is needed.
-		if err := os.WriteFile(filepath.Join(dir, "term-llm-state.json"), []byte(`{"owner":"`+owner+`"}`), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "term-llm-state.json"), []byte(`{"owner":"`+owner+`"}`), 0600))
 		return dir
 	}
 	bound := profile(root)
 	remove := []string{manifest(personal, "session"), manifest(bound, "session")}
 	keep := []string{manifest(bound, "other"), manifest(profile(root+"/unregistered"), "session")}
-	if err := cleanAgySessions(t.Context(), "session"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cleanAgySessions(t.Context(), "session"))
 	for _, dir := range remove {
 		if _, err := os.Stat(dir); !os.IsNotExist(err) {
 			t.Fatalf("owned manifest not removed: %s", dir)
 		}
 	}
 	for _, dir := range keep {
-		if _, err := os.Stat(dir); err != nil {
-			t.Fatalf("removed unrelated manifest: %v", err)
-		}
+		must.NoErr(t, must.ErrOf(os.Stat(dir)), "removed unrelated manifest")
 	}
 	if unusedDir := filepath.Dir(profile(unusedRoot)); func() bool { _, err := os.Stat(unusedDir); return !os.IsNotExist(err) }() {
 		t.Fatalf("cleanAgySessions eagerly created unused bound directory: %s", unusedDir)
@@ -100,32 +87,18 @@ func TestAgyHistoryCleanupRefusesSymlinkedSessionsDir(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	const token = "sk-tlp-fixture-symlink-delete"
 	const root = "https://symlink.example.test/agy"
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: proxyclient.AgyNativeKind, Token: token}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: proxyclient.AgyNativeKind, Token: token}}))
 	stateDir, err := proxyclient.AgyNativeStateDir(root, token)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	boundStore := filepath.Join(stateDir, "acp")
-	if err := os.MkdirAll(boundStore, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(boundStore, 0o700))
 	victimStore := t.TempDir()
 	victimSession := filepath.Join(victimStore, "sessions", "session")
-	if err := os.MkdirAll(victimSession, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(victimSession, "term-llm-state.json"), []byte(`{"owner":"session"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(victimStore, "sessions"), filepath.Join(boundStore, "sessions")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(victimSession, 0o700))
+	must.NoErr(t, os.WriteFile(filepath.Join(victimSession, "term-llm-state.json"), []byte(`{"owner":"session"}`), 0o600))
+	must.NoErr(t, os.Symlink(filepath.Join(victimStore, "sessions"), filepath.Join(boundStore, "sessions")))
 	if err := cleanAgySessions(t.Context(), "session"); err == nil {
 		t.Fatal("symlinked sessions directory was accepted")
 	}
-	if _, err := os.Stat(victimSession); err != nil {
-		t.Fatalf("cleanup deleted through symlink into unrelated store: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(victimSession)), "cleanup deleted through symlink into unrelated store")
 }

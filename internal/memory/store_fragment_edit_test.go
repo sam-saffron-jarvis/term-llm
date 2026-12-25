@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func allowInspectedFragment(*InspectedFragment) error { return nil }
@@ -34,25 +35,15 @@ func TestOpenReadOnlyMemoryDoesNotInitializeOrMigrate(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "memory.db")
 			db, err := sql.Open("sqlite", sqliteutil.FileURI(path))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer db.Close()
-			if _, err := db.Exec(schema); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := db.Exec(`INSERT INTO memory_meta VALUES (?, ?)`, memorySchemaVersionKey, tc.version); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(db.Exec(schema)))
+			must.NoErr(t, must.ErrOf(db.Exec(`INSERT INTO memory_meta VALUES (?, ?)`, memorySchemaVersionKey, tc.version)))
 			if tc.fts {
-				if _, err := db.Exec(`INSERT INTO memory_meta VALUES ('fts_initialized', '1')`); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(db.Exec(`INSERT INTO memory_meta VALUES ('fts_initialized', '1')`)))
 			}
 			before, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			cfg := Config{Path: path}
 			if _, err := OpenReadOnlyStore(t.Context(), cfg); !errors.Is(err, ErrStoreUnavailable) {
 				t.Fatalf("read incompatible store: %v", err)
@@ -72,33 +63,25 @@ func TestOpenReadOnlyMemorySeesCommittedWALWithoutTouchingRows(t *testing.T) {
 	ctx := t.Context()
 	cfg := Config{Path: filepath.Join(t.TempDir(), "memory.db")}
 	native, err := NewStore(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer native.Close()
 	f := &Fragment{Agent: "ada", Path: "test.md", Content: "uncheckpointed kiwi"}
-	if err := native.CreateFragment(ctx, f); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, native.CreateFragment(ctx, f))
 	// The native connection is still live and its latest commit is in WAL.
 	walBefore, err := os.ReadFile(cfg.Path + "-wal")
 	if err != nil || len(walBefore) == 0 {
 		t.Fatalf("fixture has no WAL data: %v", err)
 	}
 	browse, err := OpenReadOnlyStore(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	matches := 0
-	if err := browse.VisitFragmentMatches(ctx, "ada", "kiwi", 10, func(path, content string, score float64) bool {
+	must.NoErr(t, browse.VisitFragmentMatches(ctx, "ada", "kiwi", 10, func(path, content string, score float64) bool {
 		matches++
 		if path != f.Path || content != f.Content || score <= 0 {
 			t.Errorf("WAL search mismatch: %q %q %g", path, content, score)
 		}
 		return false
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if matches != 1 {
 		t.Fatalf("browse did not search committed WAL text: matches=%d", matches)
 	}
@@ -106,9 +89,7 @@ func TestOpenReadOnlyMemorySeesCommittedWALWithoutTouchingRows(t *testing.T) {
 	if err != nil || read == nil || read.Content == nil || *read.Content != f.Content {
 		t.Fatalf("browse did not read committed WAL text: %+v, %v", read, err)
 	}
-	if err := browse.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, browse.Close())
 	if walAfter, err := os.ReadFile(cfg.Path + "-wal"); err != nil || string(walBefore) != string(walAfter) {
 		t.Fatalf("browse changed WAL data: %v", err)
 	}
@@ -126,13 +107,9 @@ func TestManualFragmentUpdateDeleteAndRecreate(t *testing.T) {
 	if _, err := CreateManualFragment(ctx, cfg, agent, path, "duplicate"); !errors.Is(err, ErrFragmentConflict) {
 		t.Fatalf("duplicate: %v", err)
 	}
-	if _, err := CreateManualFragment(ctx, cfg, other, path, oldText); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(CreateManualFragment(ctx, cfg, other, path, oldText)))
 	store, err := NewStore(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	read := func(agent string) *Fragment {
 		t.Helper()
@@ -155,9 +132,7 @@ func TestManualFragmentUpdateDeleteAndRecreate(t *testing.T) {
 	}
 	putEmbedding := func(id string) {
 		t.Helper()
-		if err := store.UpsertEmbedding(ctx, id, "fixture", "test", 2, []float64{1, 2}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.UpsertEmbedding(ctx, id, "fixture", "test", 2, []float64{1, 2}))
 	}
 	assertEmbedding := func(id string, want bool) {
 		t.Helper()
@@ -175,9 +150,7 @@ func TestManualFragmentUpdateDeleteAndRecreate(t *testing.T) {
 	}
 	for _, f := range []*Fragment{original, peer} {
 		putEmbedding(f.ID)
-		if err := store.AddFragmentSource(ctx, f.Agent, path, "chat-1", 2, 8); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddFragmentSource(ctx, f.Agent, path, "chat-1", 2, 8))
 	}
 	assertHits(agent, oldText, 1)
 	if got, err := EditFragment(ctx, cfg, agent, path, rev, new(oldText), allowInspectedFragment); err != nil || got != rev {
@@ -202,9 +175,7 @@ func TestManualFragmentUpdateDeleteAndRecreate(t *testing.T) {
 		t.Fatalf("stale delete: %v", err)
 	}
 	putEmbedding(original.ID)
-	if _, err := EditFragment(ctx, cfg, agent, path, updated, nil, allowInspectedFragment); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(EditFragment(ctx, cfg, agent, path, updated, nil, allowInspectedFragment)))
 	assertEmbedding(original.ID, false)
 	assertSources(agent, 0)
 	assertHits(agent, newText, 0)
@@ -214,9 +185,7 @@ func TestManualFragmentUpdateDeleteAndRecreate(t *testing.T) {
 
 	// A legacy path-only attribution can exist without a fragment. It must not
 	// be inherited by a new manual fragment at the same path.
-	if err := store.AddFragmentSource(ctx, agent, path, "orphaned", 1, 2); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddFragmentSource(ctx, agent, path, "orphaned", 1, 2))
 	recreated, err := CreateManualFragment(ctx, cfg, agent, path, oldText)
 	if err != nil || recreated == rev || recreated == updated || read(agent).ID == original.ID {
 		t.Fatalf("recreated identity: %q, %v", recreated, err)
@@ -226,9 +195,7 @@ func TestManualFragmentUpdateDeleteAndRecreate(t *testing.T) {
 			t.Fatalf("old revision matched recreated identical text: %v", err)
 		}
 	}
-	if err := store.AddFragmentSourceForID(ctx, agent, path, original.ID, "late-miner-source", 1, 4); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddFragmentSourceForID(ctx, agent, path, original.ID, "late-miner-source", 1, 4))
 	if written, err := store.UpsertEmbeddingForContent(ctx, original.ID, oldText, "fixture", "test", 2, []float64{3, 4}); err != nil || written {
 		t.Fatalf("late embedding for removed fragment: written=%v err=%v", written, err)
 	}
@@ -251,9 +218,7 @@ func TestManualFragmentCompetingWriters(t *testing.T) {
 			cfg := Config{Path: filepath.Join(t.TempDir(), "memory.db")}
 			const agent, path = "ada", "notes.md"
 			rev, err := CreateManualFragment(ctx, cfg, agent, path, "original")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			start := make(chan struct{})
 			type outcome struct {
 				content  *string
@@ -277,9 +242,7 @@ func TestManualFragmentCompetingWriters(t *testing.T) {
 				t.Fatalf("want one committed write and one conflict: %+v, %+v", winner, loser)
 			}
 			store, err := OpenReadOnlyStore(ctx, cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer store.Close()
 			f, _, err := store.InspectFragment(ctx, agent, path, 1)
 			if err != nil || (f == nil) != (winner.content == nil) {
@@ -317,28 +280,20 @@ func TestManualFragmentDeleteRollsBackCleanupOnFailure(t *testing.T) {
 	cfg := Config{Path: filepath.Join(t.TempDir(), "memory.db")}
 	const agent, path, text = "ada", "notes.md", "orchardplum"
 	rev, err := CreateManualFragment(ctx, cfg, agent, path, text)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	store, err := NewStore(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	f, err := store.GetFragment(ctx, agent, path)
 	if err != nil || f == nil {
 		t.Fatalf("seeded fragment: %+v, %v", f, err)
 	}
-	if err := store.AddFragmentSourceForID(ctx, agent, path, f.ID, "one", 1, 2); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddFragmentSourceForID(ctx, agent, path, f.ID, "one", 1, 2))
 	if written, err := store.UpsertEmbeddingForContent(ctx, f.ID, text, "fixture", "test", 2, []float64{1, 2}); err != nil || !written {
 		t.Fatalf("embedding fixture: written=%v err=%v", written, err)
 	}
-	if _, err := store.db.Exec(`CREATE TRIGGER fail_source_deletion BEFORE DELETE ON memory_fragment_sources
-		BEGIN SELECT RAISE(ABORT, 'fixture cleanup failure'); END`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.Exec(`CREATE TRIGGER fail_source_deletion BEFORE DELETE ON memory_fragment_sources
+		BEGIN SELECT RAISE(ABORT, 'fixture cleanup failure'); END`)))
 	if _, err := EditFragment(ctx, cfg, agent, path, rev, nil, allowInspectedFragment); err == nil {
 		t.Fatal("reported committed delete despite source cleanup failure")
 	}
@@ -358,13 +313,9 @@ func TestManualFragmentRevisionRejectsNativeTextRoundTrip(t *testing.T) {
 	cfg := Config{Path: filepath.Join(t.TempDir(), "memory.db")}
 	const agent, path, content = "ada", "notes.md", "before"
 	rev, err := CreateManualFragment(ctx, cfg, agent, path, content)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	store, err := NewStore(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	for _, text := range []string{"after", content} {
 		if changed, err := store.UpdateFragment(ctx, agent, path, text); err != nil || !changed {

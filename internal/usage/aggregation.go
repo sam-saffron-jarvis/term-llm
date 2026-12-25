@@ -145,15 +145,6 @@ func GetProviderBreakdown(entries []UsageEntry) []ProviderBreakdown {
 	return result
 }
 
-// CountProviders returns the number of unique providers in the entries
-func CountProviders(entries []UsageEntry) int {
-	providers := make(map[string]bool)
-	for _, e := range entries {
-		providers[e.Provider] = true
-	}
-	return len(providers)
-}
-
 // CalculateTotals calculates total usage across all daily entries
 func CalculateTotals(daily []DailyUsage) DailyUsage {
 	var total DailyUsage

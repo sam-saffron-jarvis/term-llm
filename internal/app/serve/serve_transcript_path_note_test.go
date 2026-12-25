@@ -10,6 +10,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 // A fork's path note is stored as a developer row; the web transcript must
@@ -21,23 +23,16 @@ func TestHandleSessionTranscriptBodiesDeliversPathNote(t *testing.T) {
 	answer := session.NewMessage(sess.ID, core.AssistantText("answer"), -1)
 	note := session.NewPathNoteMessage(sess.ID, "- carried finding", core.PathNoteProvenance{SourceSessionID: "source", AnchorMessageID: 9}, -1)
 	for _, msg := range []*session.Message{user, answer, note} {
-		if err := store.AddMessage(ctx, sess.ID, msg); err != nil {
-			t.Fatalf("AddMessage: %v", err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, msg), "AddMessage")
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.ID+"/transcript/bodies?ids="+strconv.FormatInt(user.ID, 10), nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSessionByID, req)
+	webtest.Status(t, rr, http.StatusOK)
 	var body struct {
 		Messages []sessionMessageEntry `json:"messages"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body))
 	if len(body.Messages) != 3 || body.Messages[2].Role != "path-note" {
 		t.Fatalf("path note missing from transcript bodies: %s", rr.Body.String())
 	}

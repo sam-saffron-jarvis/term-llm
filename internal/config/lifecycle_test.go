@@ -5,22 +5,20 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLifecycleConfigDefaultsAndLoad(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !cfg.Lifecycle.Enabled || len(cfg.Lifecycle.Adapters) != 1 || cfg.Lifecycle.Adapters[0] != "auto" || cfg.Lifecycle.OSC != "off" || len(cfg.Lifecycle.Commands) != 0 {
 		t.Fatalf("lifecycle defaults = %#v", cfg.Lifecycle)
 	}
 
 	configDir, _ := GetConfigDir()
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755))
 	data := `lifecycle:
   enabled: true
   adapters: [herdr, cmux]
@@ -30,24 +28,16 @@ func TestLifecycleConfigDefaultsAndLoad(t *testing.T) {
       command: [/usr/local/bin/term-llm-tmux-bridge, --pane, "#{pane_id}"]
       timeout: 750ms
 `
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(data), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(data), 0o600))
 	cfg, err = Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(cfg.Lifecycle.Commands) != 1 || cfg.Lifecycle.Commands[0].Name != "tmux" || cfg.Lifecycle.Commands[0].Command[1] != "--pane" || cfg.Lifecycle.Commands[0].Timeout != "750ms" {
 		t.Fatalf("loaded lifecycle config = %#v", cfg.Lifecycle)
 	}
 
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte("lifecycle:\n  enabled: true\n  adapters: []\n  osc: off\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte("lifecycle:\n  enabled: true\n  adapters: []\n  osc: off\n"), 0o600))
 	cfg, err = Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(cfg.Lifecycle.Adapters) != 0 {
 		t.Fatalf("explicit empty lifecycle.adapters = %#v, want empty", cfg.Lifecycle.Adapters)
 	}

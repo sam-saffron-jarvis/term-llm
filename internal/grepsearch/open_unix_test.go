@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func scanNotRegular(t *testing.T, path string) {
@@ -41,9 +43,7 @@ func TestScanIntentRejectsFIFOWithoutWriter(t *testing.T) {
 	}
 	scanNotRegular(t, fifo)
 	link := filepath.Join(dir, "link")
-	if err := os.Symlink(fifo, link); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Symlink(fifo, link))
 	scanNotRegular(t, link)
 }
 
@@ -63,13 +63,9 @@ func TestScanIntentRejectsDirAndSocket(t *testing.T) {
 func TestScanIntentFollowsSymlinkToRegular(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "t.txt")
-	if err := os.WriteFile(target, []byte("x\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(target, []byte("x\n"), 0600))
 	link := filepath.Join(dir, "l.txt")
-	if err := os.Symlink(target, link); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Symlink(target, link))
 	calls := 0
 	if err := Scan(context.Background(), link, regexp.MustCompile("x"), 1, func([]string, int) error { calls++; return nil }); err != nil || calls != 1 {
 		t.Fatalf("err=%v calls=%d", err, calls)
@@ -78,19 +74,13 @@ func TestScanIntentFollowsSymlinkToRegular(t *testing.T) {
 
 func TestOpenRegularFileRejectsFIFOAfterPrecheckRace(t *testing.T) {
 	fifo := filepath.Join(t.TempDir(), "fifo")
-	if err := os.WriteFile(fifo, []byte("x\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(fifo, []byte("x\n"), 0600))
 	expected, err := os.Stat(fifo)
 	if err != nil || !expected.Mode().IsRegular() {
 		t.Fatalf("precheck: %v %v", expected, err)
 	}
-	if err := os.Remove(fifo); err != nil {
-		t.Fatal(err)
-	}
-	if err := syscall.Mkfifo(fifo, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(fifo))
+	must.NoErr(t, syscall.Mkfifo(fifo, 0600))
 	defer releaseFIFOReader(fifo)
 	type result struct {
 		file *os.File
@@ -137,9 +127,7 @@ func TestScanPlainNilContextFIFOStillBlocksUntilWriter(t *testing.T) {
 	}
 	// Release the blocked os.Open by opening a writer, then close it (EOF).
 	w, err := os.OpenFile(fifo, os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	w.Close()
 	select {
 	case <-done:

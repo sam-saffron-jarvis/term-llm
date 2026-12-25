@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestIsRandomHandoverName(t *testing.T) {
@@ -66,12 +68,9 @@ func TestMaybeRenameHandover(t *testing.T) {
 		path := filepath.Join(dir, "2026-04-03-fix-auth-bug.md")
 		os.WriteFile(path, make([]byte, 2000), 0644)
 
-		err := MaybeRenameHandover(context.Background(), path, func(ctx context.Context, content string) (string, error) {
+		must.NoErr(t, MaybeRenameHandover(context.Background(), path, func(ctx context.Context, content string) (string, error) {
 			return "should-not-be-called", nil
-		})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		}))
 		// File should not be renamed
 		if _, err := os.Stat(path); err != nil {
 			t.Error("original file should still exist")
@@ -84,13 +83,10 @@ func TestMaybeRenameHandover(t *testing.T) {
 		os.WriteFile(path, []byte("small"), 0644)
 
 		called := false
-		err := MaybeRenameHandover(context.Background(), path, func(ctx context.Context, content string) (string, error) {
+		must.NoErr(t, MaybeRenameHandover(context.Background(), path, func(ctx context.Context, content string) (string, error) {
 			called = true
 			return "renamed", nil
-		})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		}))
 		if called {
 			t.Error("slugGen should not be called for small files")
 		}
@@ -108,9 +104,7 @@ func TestMaybeRenameHandover(t *testing.T) {
 		err := MaybeRenameHandover(context.Background(), path, func(ctx context.Context, c string) (string, error) {
 			return "fix-auth-migration", nil
 		})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, err)
 
 		// New file should exist
 		newPath := filepath.Join(dir, "2026-04-03-fix-auth-migration.md")
@@ -120,18 +114,14 @@ func TestMaybeRenameHandover(t *testing.T) {
 
 		// Old path should be a symlink
 		fi, err := os.Lstat(path)
-		if err != nil {
-			t.Fatalf("Lstat failed: %v", err)
-		}
+		must.NoErr(t, err, "Lstat failed")
 		if fi.Mode()&os.ModeSymlink == 0 {
 			t.Error("old path should be a symlink")
 		}
 
 		// Symlink should resolve to the new file
 		target, err := os.Readlink(path)
-		if err != nil {
-			t.Fatalf("Readlink failed: %v", err)
-		}
+		must.NoErr(t, err, "Readlink failed")
 		if target != "2026-04-03-fix-auth-migration.md" {
 			t.Errorf("symlink target = %q, want %q", target, "2026-04-03-fix-auth-migration.md")
 		}
@@ -146,13 +136,10 @@ func TestMaybeRenameHandover(t *testing.T) {
 		os.Symlink("2026-04-03-fix-auth-migration.md", symlinkPath)
 
 		called := false
-		err := MaybeRenameHandover(context.Background(), symlinkPath, func(ctx context.Context, content string) (string, error) {
+		must.NoErr(t, MaybeRenameHandover(context.Background(), symlinkPath, func(ctx context.Context, content string) (string, error) {
 			called = true
 			return "new-name", nil
-		})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		}))
 		if called {
 			t.Error("slugGen should not be called for symlinked paths")
 		}
@@ -163,9 +150,6 @@ func TestMaybeRenameHandover(t *testing.T) {
 		path := filepath.Join(dir, "2026-04-03-amber-creek-bloom.md")
 		os.WriteFile(path, make([]byte, 2000), 0644)
 
-		err := MaybeRenameHandover(context.Background(), path, nil)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		must.NoErr(t, MaybeRenameHandover(context.Background(), path, nil))
 	})
 }

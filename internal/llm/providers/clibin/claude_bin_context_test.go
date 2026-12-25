@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func claudeAssistantUsageLine(id, parent string, input, cacheRead, cacheWrite int) string {
@@ -50,9 +51,7 @@ func TestClaudeBinReportsContextPerAPICall(t *testing.T) {
 		`{"type":"result","subtype":"success","is_error":false,"result":"done","usage":{"input_tokens":6,"cache_creation_input_tokens":13071,"cache_read_input_tokens":63699,"output_tokens":184},"modelUsage":{"claude-opus-5-5":{"inputTokens":6,"contextWindow":1000000,"maxOutputTokens":128000}}}`,
 	}
 	for _, line := range lines {
-		if err := p.handleClaudeLine(context.Background(), line, false, send, &lastUsage, &sawTextDelta, &fallbackText, &handledTerminal, nil, false); err != nil {
-			t.Fatalf("handleClaudeLine: %v", err)
-		}
+		must.NoErr(t, p.handleClaudeLine(context.Background(), line, false, send, &lastUsage, &sawTextDelta, &fallbackText, &handledTerminal, nil, false), "handleClaudeLine")
 	}
 	close(events)
 
@@ -81,9 +80,7 @@ func TestClaudeBinReportsContextPerAPICall(t *testing.T) {
 	// it with every mid-turn checkpoint.
 	events = make(chan core.Event, 4)
 	send = eventSender{ctx: context.Background(), ch: events}
-	if err := p.handleClaudeLine(context.Background(), claudeAssistantUsageLine("msg_4", "", 3, 25700, 200), false, send, &lastUsage, &sawTextDelta, &fallbackText, &handledTerminal, nil, false); err != nil {
-		t.Fatalf("handleClaudeLine: %v", err)
-	}
+	must.NoErr(t, p.handleClaudeLine(context.Background(), claudeAssistantUsageLine("msg_4", "", 3, 25700, 200), false, send, &lastUsage, &sawTextDelta, &fallbackText, &handledTerminal, nil, false), "handleClaudeLine")
 	close(events)
 	ev := <-events
 	if ev.Type != core.EventContextUsage || *ev.Context != (core.ContextUsage{UsedTokens: 25903, Window: 1000000}) {
@@ -95,9 +92,7 @@ func TestClaudeBinReportsContextPerAPICall(t *testing.T) {
 	events = make(chan core.Event, 4)
 	send = eventSender{ctx: context.Background(), ch: events}
 	sonnet := strings.Replace(claudeAssistantUsageLine("msg_5", "", 3, 26000, 0), "claude-opus-5-5", "claude-sonnet-5", 1)
-	if err := p.handleClaudeLine(context.Background(), sonnet, false, send, &lastUsage, &sawTextDelta, &fallbackText, &handledTerminal, nil, false); err != nil {
-		t.Fatalf("handleClaudeLine: %v", err)
-	}
+	must.NoErr(t, p.handleClaudeLine(context.Background(), sonnet, false, send, &lastUsage, &sawTextDelta, &fallbackText, &handledTerminal, nil, false), "handleClaudeLine")
 	close(events)
 	ev = <-events
 	if ev.Type != core.EventContextUsage || *ev.Context != (core.ContextUsage{UsedTokens: 26003}) {
@@ -115,9 +110,7 @@ func TestClaudeBinEphemeralRequestsDoNotReportContext(t *testing.T) {
 		fallbackText    string
 		handledTerminal bool
 	)
-	if err := p.handleClaudeLine(context.Background(), claudeAssistantUsageLine("msg_1", "", 2, 100, 100), false, send, &lastUsage, &sawTextDelta, &fallbackText, &handledTerminal, nil, true); err != nil {
-		t.Fatalf("handleClaudeLine: %v", err)
-	}
+	must.NoErr(t, p.handleClaudeLine(context.Background(), claudeAssistantUsageLine("msg_1", "", 2, 100, 100), false, send, &lastUsage, &sawTextDelta, &fallbackText, &handledTerminal, nil, true), "handleClaudeLine")
 	close(events)
 	for ev := range events {
 		if ev.Type == core.EventContextUsage {
@@ -184,9 +177,7 @@ func TestClaudeContextPassiveSubprocess(t *testing.T) {
 		}
 		messages = append(messages, core.UserText(action))
 		stream, err := p.Stream(ctx, core.Request{Model: model, Messages: messages, Ephemeral: ephemeral})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer stream.Close()
 		var got []core.ContextUsage
 		for {
@@ -223,9 +214,7 @@ func TestClaudeContextPassiveSubprocess(t *testing.T) {
 		t.Fatal("expected provider state after learning the window")
 	}
 	var exported map[string]any
-	if err := json.Unmarshal(state, &exported); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(state, &exported))
 	if exported["context_model"] != "claude-opus-5-5" || exported["context_window"] != float64(1000000) || exported["context_selector"] != "opus" {
 		t.Fatalf("unexpected persisted window: %s", state)
 	}
@@ -266,9 +255,7 @@ func TestClaudeContextPassiveSubprocess(t *testing.T) {
 	} {
 		t.Run("rehydrate/"+tc.name, func(t *testing.T) {
 			restored := NewClaudeBinProvider("opus", nil)
-			if err := restored.ImportProviderState(state); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, restored.ImportProviderState(state))
 			run(t, restored, slices.Clone(transcript), tc.model, tc.action, tc.want...)
 		})
 	}
@@ -287,9 +274,7 @@ func TestClaudeContextProviderStateValidationAndReset(t *testing.T) {
 	} {
 		t.Run(fields, func(t *testing.T) {
 			p := NewClaudeBinProvider("opus", nil)
-			if err := p.ImportProviderState([]byte(`{"session_id":"native","messages_sent":2` + fields + `}`)); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, p.ImportProviderState([]byte(`{"session_id":"native","messages_sent":2`+fields+`}`)))
 			state, ok := p.ExportProviderState()
 			if !ok || strings.Contains(string(state), "context_") || p.sessionID != "native" || p.messagesSent != 2 {
 				t.Fatalf("invalid window affected legacy continuation: %s", state)
@@ -299,9 +284,7 @@ func TestClaudeContextProviderStateValidationAndReset(t *testing.T) {
 
 	p := NewClaudeBinProvider("opus", nil)
 	state := []byte(`{"session_id":"native","messages_sent":2,"context_model":"claude-opus-5-5","context_window":1000000,"context_selector":"opus"}`)
-	if err := p.ImportProviderState(state); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.ImportProviderState(state))
 	p.ResetConversation()
 	p.contextReport.useSelector("opus")
 	got := p.contextReport.observe("assistant", claudeAssistantUsageLine("msg_new", "", 123, 0, 0))

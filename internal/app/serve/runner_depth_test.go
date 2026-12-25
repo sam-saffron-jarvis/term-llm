@@ -14,6 +14,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -30,17 +31,13 @@ func TestCmdRunnerPrepareCapsSubagentSpawnBudget(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			agentDir := t.TempDir()
 			manifest := fmt.Sprintf("name: depth-probe\ndescription: Test depth propagation\ntools:\n  enabled: [spawn_agent]\nspawn:\n  max_depth: %d\n", tc.own)
-			if err := os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(manifest), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "agent.yaml"), []byte(manifest), 0o644))
 			runner := newCmdRunner(cfg, cmdRunnerOptions{}).(*cmdRunner)
 			env, err := runner.prepare(context.Background(), runpkg.Request{
 				Platform: runpkg.PlatformConsole, IsSubagent: true, Depth: 1, RemainingDepth: &tc.budget,
 				AgentName: agentDir, ProviderInstance: mockprovider.NewMockProvider("mock"), Cwd: t.TempDir(), DeferSession: true,
 			}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer env.Close()
 			spawn := env.runtime.toolMgr.GetSpawnAgentTool()
 			if spawn == nil || spawn.RemainingDepth() != tc.want {
@@ -63,9 +60,7 @@ func TestCmdDeveloperChainStopsAtThirdLevel(t *testing.T) {
 	makeTool := func(depth, budget int) *tools.SpawnAgentTool {
 		t.Helper()
 		mgr, err := runner.setupAgentToolsWithBudget(cfg, engine.NewEngine(mockprovider.NewMockProvider("mock"), nil), developer, depth, "developer-session", budget)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		spawn := mgr.GetSpawnAgentTool()
 		if spawn == nil {
 			t.Fatal("developer spawn tool missing")

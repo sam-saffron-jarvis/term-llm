@@ -78,19 +78,6 @@ func (e *widgetEntry) resetErrorLocked() {
 	}
 }
 
-func (e *widgetEntry) process() *os.Process {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.processLocked()
-}
-
-func (e *widgetEntry) processLocked() *os.Process {
-	if e.owned == nil || e.owned.Cmd() == nil {
-		return nil
-	}
-	return e.owned.Cmd().Process
-}
-
 // Manager discovers and manages widget sub-processes.
 type Manager struct {
 	reloadUnregister func()

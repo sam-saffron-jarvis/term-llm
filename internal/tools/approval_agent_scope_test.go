@@ -3,6 +3,8 @@ package tools
 import (
 	"context"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAgentApprovalScopeBindsFirstToolAndSharesPromptLock(t *testing.T) {
@@ -18,9 +20,7 @@ func TestAgentApprovalScopeBindsFirstToolAndSharesPromptLock(t *testing.T) {
 	if first.PromptLock() != parent.PromptLock() {
 		t.Fatal("child prompts do not serialize with parent")
 	}
-	if err := parent.ConfigureWorkspacePersistence(context.Background(), nil, "parent-two"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, parent.ConfigureWorkspacePersistence(context.Background(), nil, "parent-two"))
 	parent.cache.Set(ReadFileToolName, "/second/file", ProceedAlways)
 	second := parent.CloneForAgentRun("parent-two")
 	if _, ok := second.cache.Get(ReadFileToolName, "/second/file"); !ok {
@@ -39,9 +39,7 @@ func TestAgentApprovalScopesIsolateConcurrentParents(t *testing.T) {
 	parent.BindWorkspaceSessionID("parent-one")
 	parent.cache.Set(ReadFileToolName, "/parent-one/file", ProceedAlways)
 	first := parent.CloneForAgentRun("parent-one")
-	if err := parent.ConfigureWorkspacePersistence(context.Background(), nil, "parent-two"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, parent.ConfigureWorkspacePersistence(context.Background(), nil, "parent-two"))
 	parent.cache.Set(ReadFileToolName, "/parent-two/file", ProceedAlways)
 	second := parent.CloneForAgentRun("parent-two")
 	if first.workspaceSessionID != "parent-one" || second.workspaceSessionID != "parent-two" {

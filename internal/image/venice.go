@@ -20,10 +20,7 @@ import (
 )
 
 const (
-	veniceBaseURL           = "https://api.venice.ai/api/v1"
-	veniceGenerateEndpoint  = veniceBaseURL + "/image/generate"
-	veniceEditEndpoint      = veniceBaseURL + "/image/edit"
-	veniceMultiEditEndpoint = veniceBaseURL + "/image/multi-edit"
+	veniceBaseURL = "https://api.venice.ai/api/v1"
 )
 
 var (

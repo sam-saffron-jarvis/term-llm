@@ -15,6 +15,9 @@ import (
 
 	servejobs "github.com/term-llm/term-llm/internal/app/serve/jobs"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 const ownerJobsPath = "/chat/admin/jobs"
@@ -32,8 +35,7 @@ func requestExtensionJobs(t *testing.T, h http.Handler, query string, status int
 	r := httptest.NewRequest(http.MethodGet, ownerJobsPath+"?"+query, nil)
 	r.Header.Set("Authorization", "Bearer "+ownerJobsToken)
 	r.AddCookie(&http.Cookie{Name: "browser-cookie", Value: "must-not-forward"})
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, r)
+	w := webtest.Serve(h.ServeHTTP, r)
 	if got := w.Header().Get("Cache-Control"); got != "private, no-store" {
 		t.Fatalf("query %q: Cache-Control = %q", query, got)
 	}
@@ -46,9 +48,7 @@ func requestExtensionJobs(t *testing.T, h http.Handler, query string, status int
 func decodeExtensionJobs[T any](t *testing.T, w *httptest.ResponseRecorder) T {
 	t.Helper()
 	var result T
-	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
-		t.Fatalf("decode jobs response: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &result), "decode jobs response")
 	return result
 }
 
@@ -78,11 +78,8 @@ func TestExtensionJobsWebOwnerOnly(t *testing.T) {
 			if tc.token != "" {
 				r.Header.Set("Authorization", "Bearer "+tc.token)
 			}
-			w := httptest.NewRecorder()
-			tc.host.httpHandler().ServeHTTP(w, r)
-			if w.Code != tc.status {
-				t.Fatalf("status = %d, want %d: %s", w.Code, tc.status, w.Body.String())
-			}
+			w := webtest.Serve(tc.host.httpHandler().ServeHTTP, r)
+			webtest.Status(t, w, tc.status)
 			if tc.linked && w.Header().Get("Cache-Control") != "private, no-store" {
 				t.Fatal("linked-device denial is cacheable")
 			}
@@ -131,7 +128,7 @@ func TestExtensionJobsLocalAndMountedRemoteParity(t *testing.T) {
 	// Four fields nearly at maximum JSON expansion, plus a Unicode rune across
 	// the cut. Large raw runner config and thinking must not consume the budget.
 	output := strings.Repeat("<", limit-1) + "🧪" + strings.Repeat("z", 2<<20)
-	store := newActiveTestStore(t)
+	store := sessiontest.New(t)
 	createActiveTestSession(t, store, sessionID, "")
 	flushed := make(chan struct{})
 	finish := make(chan struct{})
@@ -159,26 +156,18 @@ func TestExtensionJobsLocalAndMountedRemoteParity(t *testing.T) {
 		RunnerConfig:  json.RawMessage(`{"command":"private-command","env":{"PRIVATE_ENV":"do-not-project"}}`),
 		TriggerConfig: json.RawMessage(`{"run_at":"2078-05-06T00:00:00Z","extra":"private-trigger"}`),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	runnerConfig, err := json.Marshal(map[string]string{
 		"AGENT_NAME": "planner", "instructions": "private-instructions" + strings.Repeat("x", 8<<20), "cwd": "/fixture",
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	job, err := mgr.CreateJob(jobsV2Job{
 		Name: "Report", Enabled: true, RunnerType: jobsV2RunnerLLM, RunnerConfig: runnerConfig,
 		TriggerType: jobsV2TriggerCron, TriggerConfig: json.RawMessage(`{"expression":"0 0 * * *","timezone":"Australia/Sydney"}`),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	queued, err := mgr.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	waitJobsV2HostCompletion(t, flushed)
 
 	local := ownerJobsWeb(mgr, store).httpHandler()
@@ -335,7 +324,7 @@ func TestExtensionJobsRemoteCannotRedirectCredentials(t *testing.T) {
 }
 
 func TestExtensionJobsSessionLinksRequireExactAddressableLocalID(t *testing.T) {
-	store := newActiveTestStore(t)
+	store := sessiontest.New(t)
 	for _, id := range []string{"valid-local", "legacy/undeliverable", "1"} {
 		createActiveTestSession(t, store, id, "")
 	}
@@ -389,13 +378,9 @@ func TestExtensionJobsProgramRunKeepsExecutionTruncationSeparate(t *testing.T) {
 		Name: "Program", Enabled: true, RunnerType: jobsV2RunnerProgram, TriggerType: jobsV2TriggerManual,
 		RunnerConfig: json.RawMessage(`{"command":"fixture-never-started"}`),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	queued, err := mgr.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	waitJobsV2HostCompletion(t, completed)
 	w := requestExtensionJobs(t, ownerJobsWeb(mgr, nil).httpHandler(), "op=run&id="+queued.ID, http.StatusOK)
 	run := decodeExtensionJobs[servejobs.InspectorRun](t, w)

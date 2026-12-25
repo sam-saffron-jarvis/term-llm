@@ -16,6 +16,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/costs"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestExaRoutePersistsUsageAndReportedEstimate(t *testing.T) {
@@ -35,8 +37,7 @@ func TestExaRoutePersistsUsageAndReportedEstimate(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/search-proxy/search", strings.NewReader(request))
 			req.Header.Set("X-Client-Key", "Local "+token)
 			req.Header.Set("Content-Type", "application/json")
-			w := httptest.NewRecorder()
-			s.ServeHTTP(w, req)
+			w := webtest.Serve(s.ServeHTTP, req)
 			if w.Code != http.StatusOK || w.Body.String() != tc.body {
 				t.Fatalf("response changed: got %d %q, want %d %q", w.Code, w.Body.String(), http.StatusOK, tc.body)
 			}
@@ -78,18 +79,12 @@ func reopenExistingExaRoute(t *testing.T, usage string) (*Service, string) {
 	// Simulate the pre-upgrade configuration row. Saving through configure
 	// could already normalize the unset usage mode, defeating the reload test.
 	raw, err := json.Marshal(c)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	execProxySQL(t, s.store, "UPDATE configuration SET data=? WHERE id=1", string(raw))
 	opts := s.opts
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 	reopened, err := Open(opts)
-	if err != nil {
-		t.Fatalf("reload persisted route: %v", err)
-	}
+	must.NoErr(t, err, "reload persisted route")
 	t.Cleanup(func() { reopened.Close() })
 	return reopened, token
 }
@@ -110,9 +105,7 @@ func stubExaSearch(t *testing.T, s *Service, request, response string) {
 	t.Cleanup(up.Close)
 	fixtureAddr := up.Listener.Addr().String()
 	fixtureHost, _, err := net.SplitHostPort(fixtureAddr)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	trust := up.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
 	trust.ServerName = fixtureHost
 	s.transport.DialContext = func(_ context.Context, _, addr string) (net.Conn, error) {
@@ -142,9 +135,7 @@ func assertExaSpending(t *testing.T, s *Service, rec Record, wantEstimate bool) 
 	}
 
 	var raw string
-	if err := s.store.db.QueryRow("SELECT data FROM money_history WHERE request_id=?", rec.ID).Scan(&raw); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.db.QueryRow("SELECT data FROM money_history WHERE request_id=?", rec.ID).Scan(&raw))
 	var history MoneyRecord
 	if err := json.Unmarshal([]byte(raw), &history); err != nil || !reflect.DeepEqual(history.Money, *m) {
 		t.Fatalf("money history differs from ledger: %s (%v)", raw, err)
@@ -152,9 +143,7 @@ func assertExaSpending(t *testing.T, s *Service, rec Record, wantEstimate bool) 
 	// Anchor the summary to the request's UTC day, even across midnight.
 	now := time.UnixMilli(rec.Started).UTC().Truncate(24 * time.Hour).Add(24*time.Hour - time.Nanosecond)
 	summary, err := s.moneySummary(context.Background(), now)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, p := range []costs.MoneyPeriod{summary.Today, summary.Month} {
 		if p.Requests != 1 {
 			t.Fatalf("expected exactly one request in spending summary: %+v", p)

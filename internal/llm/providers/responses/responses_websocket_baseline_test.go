@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestResponsesWebSocketContinuationBaselineOutputAlternatives(t *testing.T) {
@@ -154,9 +156,7 @@ func TestResponsesWebSocketContinuationRequiresRecordedOutput(t *testing.T) {
 			defer cancel()
 			for _, input := range [][]ResponsesInputItem{initial, full} {
 				s, err := client.Stream(ctx, ResponsesRequest{Model: "gpt-test", SessionID: "session", Input: input, Stream: true}, false)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer s.Close()
 				for {
 					event, err := s.Recv()

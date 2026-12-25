@@ -10,6 +10,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSignV4Oracle(t *testing.T) {
@@ -25,26 +27,18 @@ func TestSignV4Oracle(t *testing.T) {
 		ExpectedHost, ExpectedQuery              string
 	}
 	b, err := os.ReadFile("testdata/sigv4.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = json.Unmarshal(b, &cases); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, json.Unmarshal(b, &cases))
 	if len(cases) < 15 {
 		t.Fatalf("only %d cases", len(cases))
 	}
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
 			req, err := http.NewRequest(c.Method, c.URL, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			req.URL.RawPath, req.URL.Opaque = c.RawPath, c.Opaque
 			req.Host, req.ContentLength, req.Header = c.Host, c.ContentLength, c.Headers.Clone()
-			if err = SignV4(req, c.PayloadHash, c.Credentials, c.Service, c.Region, c.Time); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, SignV4(req, c.PayloadHash, c.Credentials, c.Service, c.Region, c.Time))
 			if !reflect.DeepEqual(req.Header, c.ExpectedHeaders) {
 				t.Errorf("headers\ngot: %#v\nwant: %#v", req.Header, c.ExpectedHeaders)
 			}
@@ -66,9 +60,7 @@ func TestSignV4InvalidRequest(t *testing.T) {
 	}
 	req, _ := http.NewRequest("GET", "https://example.com", nil)
 	req.Header = nil
-	if err := SignV4(req, "", Credentials{}, "service", "region", time.Time{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, SignV4(req, "", Credentials{}, "service", "region", time.Time{}))
 	if req.Header.Get("X-Amz-Content-Sha256") != "" {
 		t.Error("signer must not add content sha header")
 	}

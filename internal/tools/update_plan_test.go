@@ -17,6 +17,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	planpkg "github.com/term-llm/term-llm/internal/plan"
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type testPlanStore struct {
@@ -106,9 +107,7 @@ func TestUpdatePlanToolExecutePersistsAndClears(t *testing.T) {
 	ctx := core.ContextWithSessionID(context.Background(), "session-1")
 
 	output, err := tool.Execute(ctx, json.RawMessage(`{"explanation":"starting","plan":[{"step":"Inspect","status":"in_progress"}]}`))
-	if err != nil {
-		t.Fatalf("Execute update: %v", err)
-	}
+	must.NoErr(t, err, "Execute update")
 	if output.Content != "Plan updated" || store.saves != 1 {
 		t.Fatalf("update output/store = %#v saves=%d", output, store.saves)
 	}
@@ -117,9 +116,7 @@ func TestUpdatePlanToolExecutePersistsAndClears(t *testing.T) {
 	}
 
 	output, err = tool.Execute(ctx, json.RawMessage(`{"plan":[]}`))
-	if err != nil {
-		t.Fatalf("Execute clear: %v", err)
-	}
+	must.NoErr(t, err, "Execute clear")
 	if output.Content != "Plan cleared" || store.deletes != 1 {
 		t.Fatalf("clear output/store = %#v deletes=%d", output, store.deletes)
 	}
@@ -196,21 +193,15 @@ func TestPlanControllersIsolateParentAndChildSessions(t *testing.T) {
 	parentCtx := core.ContextWithSessionID(context.Background(), "parent-session")
 	childCtx := core.ContextWithSessionID(context.Background(), "child-session")
 
-	if _, err := parent.Execute(parentCtx, json.RawMessage(`{"plan":[{"step":"Parent work","status":"in_progress"}]}`)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := child.Execute(childCtx, json.RawMessage(`{"plan":[{"step":"Child work","status":"in_progress"}]}`)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(parent.Execute(parentCtx, json.RawMessage(`{"plan":[{"step":"Parent work","status":"in_progress"}]}`))))
+	must.NoErr(t, must.ErrOf(child.Execute(childCtx, json.RawMessage(`{"plan":[{"step":"Child work","status":"in_progress"}]}`))))
 	if got := store.snapshots["parent-session"].Plan[0].Step; got != "Parent work" {
 		t.Fatalf("parent snapshot = %q", got)
 	}
 	if got := store.snapshots["child-session"].Plan[0].Step; got != "Child work" {
 		t.Fatalf("child snapshot = %q", got)
 	}
-	if _, err := child.Execute(childCtx, json.RawMessage(`{"plan":[]}`)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(child.Execute(childCtx, json.RawMessage(`{"plan":[]}`))))
 	if _, ok := store.snapshots["child-session"]; ok {
 		t.Fatal("child clear left child snapshot")
 	}
@@ -233,17 +224,13 @@ func TestUpdatePlanRestoresAcrossControllerRestartOnlyWhenCallable(t *testing.T)
 		Messages:  []core.Message{core.UserText("continue")},
 		Tools:     []core.ToolSpec{tool.Spec()},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for {
 		_, recvErr := stream.Recv()
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatal(recvErr)
-		}
+		must.NoErr(t, recvErr)
 	}
 	_ = stream.Close()
 	requests := provider.RecordedRequests()
@@ -265,17 +252,13 @@ func TestUpdatePlanRestoresAcrossControllerRestartOnlyWhenCallable(t *testing.T)
 	filteredEngine := engine.NewEngine(filteredProvider, nil)
 	filteredEngine.RegisterTool(filteredTool)
 	stream, err = filteredEngine.Stream(context.Background(), core.Request{SessionID: "resume", Messages: []core.Message{core.UserText("plain")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for {
 		_, recvErr := stream.Recv()
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatal(recvErr)
-		}
+		must.NoErr(t, recvErr)
 	}
 	_ = stream.Close()
 	if filteredStore.loads != 0 {
@@ -396,30 +379,22 @@ func TestPlanControllerDoesNotBlockOtherSessionsDuringStoreIO(t *testing.T) {
 	}()
 	select {
 	case err := <-fastDone:
-		if err != nil {
-			t.Fatalf("fast session restore: %v", err)
-		}
+		must.NoErr(t, err, "fast session restore")
 	case <-time.After(200 * time.Millisecond):
 		close(store.release)
 		<-blockedDone
 		t.Fatal("slow store I/O for one session blocked another session")
 	}
 	close(store.release)
-	if err := <-blockedDone; err != nil {
-		t.Fatalf("blocked session restore: %v", err)
-	}
+	must.NoErr(t, <-blockedDone, "blocked session restore")
 }
 
 func TestPlanControllerStoreAttachmentDoesNotResurrectClearedPlan(t *testing.T) {
 	controller := NewPlanController(nil)
 	tool := NewUpdatePlanTool(controller)
 	ctx := core.ContextWithSessionID(context.Background(), "session-1")
-	if _, err := tool.Execute(ctx, json.RawMessage(`{"plan":[{"step":"Temporary","status":"in_progress"}]}`)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tool.Execute(ctx, json.RawMessage(`{"plan":[]}`)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(ctx, json.RawMessage(`{"plan":[{"step":"Temporary","status":"in_progress"}]}`))))
+	must.NoErr(t, must.ErrOf(tool.Execute(ctx, json.RawMessage(`{"plan":[]}`))))
 
 	store := newTestPlanStore()
 	store.snapshots["session-1"] = planpkg.Snapshot{Plan: []planpkg.Step{{Step: "Stale durable plan", Status: planpkg.StatusInProgress}}}
@@ -432,9 +407,7 @@ func TestPlanControllerStoreAttachmentDoesNotResurrectClearedPlan(t *testing.T) 
 
 func TestPlanControllerDoesNotLeakBlankSessionStateIntoFreshRun(t *testing.T) {
 	tool := NewUpdatePlanTool(NewPlanController(nil))
-	if _, err := tool.Execute(context.Background(), json.RawMessage(`{"plan":[{"step":"First run only","status":"in_progress"}]}`)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(context.Background(), json.RawMessage(`{"plan":[{"step":"First run only","status":"in_progress"}]}`))))
 	if got := planContext(t, tool, "", compactionSummary("Summary.")); !strings.Contains(got.Plan, "First run only") {
 		t.Fatalf("compacted run lost its plan: %q", got.Plan)
 	}
@@ -447,9 +420,7 @@ func TestPlanControllerDoesNotLeakBlankSessionStateIntoFreshRun(t *testing.T) {
 func planContext(t *testing.T, tool *UpdatePlanTool, sessionID string, messages ...core.Message) core.TurnContext {
 	t.Helper()
 	req := core.Request{SessionID: sessionID, Messages: slices.Clone(messages)}
-	if err := tool.PrepareRequestContext(context.Background(), &req); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tool.PrepareRequestContext(context.Background(), &req))
 	if !reflect.DeepEqual(req.Messages, messages) {
 		t.Fatalf("plan context changed the messages: %#v", req.Messages)
 	}

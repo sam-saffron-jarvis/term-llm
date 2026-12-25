@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync/atomic"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type ownedRuntimeStub struct {
@@ -40,9 +42,7 @@ func TestAgentHostOwnerWaitsForChildBeforeClosing(t *testing.T) {
 		t.Fatal("runtime closed while child was outstanding")
 	default:
 	}
-	if err := owner.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, owner.Shutdown(context.Background()))
 	if !rt.stopped.Load() || !storeClosed.Load() {
 		t.Fatal("shutdown did not stop children and close their store")
 	}

@@ -10,30 +10,24 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func newServeAutoTitleTestStore(t *testing.T, id string) *session.SQLiteStore {
 	t.Helper()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.Open(t, ":memory:")
 	now := time.Now().UTC()
 	sess := &session.Session{
 		ID: id, Provider: "mock", ProviderKey: "mock", Model: "mock-model",
 		Mode: session.ModeChat, Origin: session.OriginWeb, CreatedAt: now, UpdatedAt: now,
 	}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess))
 	for _, message := range []core.Message{
 		core.UserText("Investigate why the GitHub Actions dependency cache is stale"),
 		core.AssistantText("The cache key omits the lockfile hash, so dependency changes reuse an old cache."),
 	} {
-		if err := store.AddMessage(context.Background(), id, session.NewMessage(id, message, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(context.Background(), id, session.NewMessage(id, message, -1)))
 	}
 	return store
 }
@@ -57,9 +51,7 @@ func TestServeAutoTitleGeneratesAndPersists(t *testing.T) {
 	server.autoTitles.Wait()
 
 	got, err := store.Get(context.Background(), sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got.GeneratedShortTitle != "Fix Actions Cache Key" || got.GeneratedLongTitle != "Fix stale GitHub Actions dependency caching" {
 		t.Fatalf("generated titles = %q / %q", got.GeneratedShortTitle, got.GeneratedLongTitle)
 	}
@@ -87,9 +79,7 @@ func TestServeAutoTitleDisabledOrManualNameSkipsProvider(t *testing.T) {
 				sess, _ := store.Get(context.Background(), sessionID)
 				sess.Name = test.manual
 				sess.TitleSource = session.TitleSourceUser
-				if err := store.Update(context.Background(), sess); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, store.Update(context.Background(), sess))
 			}
 			provider := mockprovider.NewMockProvider("title").AddTextResponse(`{"short_title":"Should Not Run","long_title":"This title should never be generated","confidence":0.9}`)
 			server := &serveServer{
@@ -142,9 +132,7 @@ func TestServeAutoTitleCapsFailedAttempts(t *testing.T) {
 	for attempt := 0; attempt < 3; attempt++ {
 		if attempt > 0 {
 			message := session.NewMessage(sessionID, core.UserText("more context for the title"), -1)
-			if err := store.AddMessage(context.Background(), sessionID, message); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.AddMessage(context.Background(), sessionID, message))
 		}
 		server.scheduleAutoTitle(sessionID, "mock")
 		server.autoTitles.Wait()
@@ -220,9 +208,7 @@ func TestServeAutoTitleManualRenameWinsInFlight(t *testing.T) {
 	sess, _ := store.Get(context.Background(), sessionID)
 	sess.Name = "Manual cache investigation"
 	sess.TitleSource = session.TitleSourceUser
-	if err := store.Update(context.Background(), sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(context.Background(), sess))
 	close(provider.release)
 	server.autoTitles.Wait()
 

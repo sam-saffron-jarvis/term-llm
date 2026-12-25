@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/restart"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type persistentFixture struct {
@@ -57,9 +58,7 @@ func TestPersistentEngineClockAndSteering(t *testing.T) {
 		}
 		req := core.Request{Persistent: turn, Messages: []core.Message{core.UserText("original task")}, MaxTurns: 5, MaxOutputTokens: 123}
 		s, err := e.Stream(context.Background(), req)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var phase string
 		result, err := core.CollectTextStream(s, func(event core.Event) error {
 			if event.Type == core.EventPhase {
@@ -97,9 +96,7 @@ func TestPersistentEngineClockAndSteering(t *testing.T) {
 		}
 		req.Persistent = nil
 		normal, err := e.Stream(context.Background(), req)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		drainStream(t, normal)
 		_ = normal.Close()
 		if len(p.calls) != 3 || p.calls[2].Persistent != nil {
@@ -129,9 +126,7 @@ func TestPersistentEngineDeadlineAndStop(t *testing.T) {
 				e := NewEngine(p, nil)
 				turn := core.NewPersistentTurn()
 				s, err := e.Stream(context.Background(), core.Request{Persistent: turn, Messages: []core.Message{core.UserText("wait")}})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer s.Close()
 				<-started
 				if stop {
@@ -165,9 +160,7 @@ func TestPersistentEngineDoesNotReplayAnUncertainAction(t *testing.T) {
 		e := NewEngine(p, nil)
 		e.RegisterTool(tool)
 		s, err := e.Stream(context.Background(), core.Request{Persistent: core.NewPersistentTurn(), Tools: []core.ToolSpec{tool.Spec()}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		_, err = core.CollectTextStream(s, nil)
 		_ = s.Close()
 		if !errors.Is(err, failure) || count != 1 || tool.calls.Load() != 0 {
@@ -179,16 +172,12 @@ func TestPersistentEngineDoesNotReplayAnUncertainAction(t *testing.T) {
 func TestPersistentEngineDoesNotCheckpointForRestart(t *testing.T) {
 	c := &restart.Coordinator{}
 	ctx, release, err := c.Root(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer release()
 	ctx, closeTask := c.NewTask(ctx)
 	defer closeTask()
 	stop, err := c.Bind(context.Background(), func(context.Context) error { return errors.New("fixture exec") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	tool := &continuationTool{}
 	p := &persistentFixture{fakeProvider: &fakeProvider{script: func(int, core.Request) []core.Event {
@@ -198,9 +187,7 @@ func TestPersistentEngineDoesNotCheckpointForRestart(t *testing.T) {
 	e.RegisterTool(tool)
 	e.SetResponseCompletedCallback(func(context.Context, int, core.Message, core.TurnMetrics) error { c.Request(); return nil })
 	s, err := e.Stream(ctx, core.Request{Persistent: core.NewPersistentTurn(), Tools: []core.ToolSpec{tool.Spec()}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = core.CollectTextStream(s, nil)
 	_ = s.Close()
 	if !errors.Is(err, core.ErrPersistentRestart) || tool.calls.Load() != 0 {
@@ -254,9 +241,7 @@ func TestPersistentReactiveCompactionUsesAnIsolatedBriefAndRestoresRun(t *testin
 	e := NewEngine(p, nil)
 	e.ConfigureContextManagement(p, "fake", "persistent-test", true)
 	s, err := e.Stream(context.Background(), core.Request{Persistent: turn, Model: "persistent-test", Messages: []core.Message{core.UserText("task")}, MaxTurns: 3})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result, err := core.CollectTextStream(s, nil)
 	_ = s.Close()
 	if err != nil || result.Text != "answer after compaction" || len(requests) != 4 {

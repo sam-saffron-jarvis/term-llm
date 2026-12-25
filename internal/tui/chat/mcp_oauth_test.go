@@ -17,6 +17,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/term-llm/term-llm/internal/mcp"
 	mcpoauth "github.com/term-llm/term-llm/internal/mcp/oauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"golang.org/x/oauth2"
 )
 
@@ -59,15 +60,11 @@ func TestMCPPickerForcesScopeStepUp(t *testing.T) {
 	defer server.Close()
 	endpoint := server.URL + "/mcp"
 	path, err := mcpoauth.DefaultStorePath()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = mcpoauth.NewFileStore(path).Update(endpoint, func(*mcpoauth.Session) (*mcpoauth.Session, error) {
 		return &mcpoauth.Session{Endpoint: endpoint, Config: mcpoauth.OAuth2Config{ClientID: "client", RedirectURL: "https://old.example/callback"}, Token: &oauth2.Token{AccessToken: "valid", Expiry: time.Now().Add(time.Hour)}}, nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	m := newTestChatModel(false)
 	m.mcpManager = mcp.NewManagerWithConfig(&mcp.Config{Servers: map[string]mcp.ServerConfig{"protected": {URL: endpoint}}})
 	defer m.mcpManager.StopAll()
@@ -75,9 +72,7 @@ func TestMCPPickerForcesScopeStepUp(t *testing.T) {
 	m.mcpManager.SetStatusChannel(updates)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	if err := m.mcpManager.Enable(ctx, "protected"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, m.mcpManager.Enable(ctx, "protected"))
 	for {
 		select {
 		case update := <-updates:

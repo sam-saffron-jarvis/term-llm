@@ -10,6 +10,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/session/promptnav"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestTranscriptWindowAnchorAndFullBidirectionalWalk(t *testing.T) {
@@ -46,9 +47,7 @@ func TestTranscriptWindowAnchorAndFullBidirectionalWalk(t *testing.T) {
 				BeforeTurns: 4,
 				AfterTurns:  6,
 			})
-			if err != nil {
-				t.Fatalf("anchor #1: %v", err)
-			}
+			must.NoErr(t, err, "anchor #1")
 			if firstMeta.HasMoreBefore || !firstMeta.HasMoreAfter || firstMeta.NextAfter == 0 {
 				t.Fatalf("anchor #1 meta=%+v, want HasMoreBefore=false HasMoreAfter=true", firstMeta)
 			}
@@ -96,9 +95,7 @@ func TestTranscriptWindowAnchorAndFullBidirectionalWalk(t *testing.T) {
 				BeforeTurns: 4,
 				AfterTurns:  6,
 			})
-			if err != nil {
-				t.Fatalf("anchor last: %v", err)
-			}
+			must.NoErr(t, err, "anchor last")
 			if !lastMeta.HasMoreBefore || lastMeta.HasMoreAfter || len(lastMsgs) != 10 {
 				t.Fatalf("anchor last meta=%+v len=%d, want HasMoreBefore=true HasMoreAfter=false len=10", lastMeta, len(lastMsgs))
 			}
@@ -182,9 +179,7 @@ func TestTranscriptWindowPreservesNonPromptTurnsAndSkipsHiddenRows(t *testing.T)
 		BeforeTurns: 1,
 		AfterTurns:  1,
 	})
-	if err != nil {
-		t.Fatalf("anchor prompt1: %v", err)
-	}
+	must.NoErr(t, err, "anchor prompt1")
 	if meta.HasMoreBefore || !meta.HasMoreAfter {
 		t.Fatalf("meta=%+v, want HasMoreBefore=false HasMoreAfter=true", meta)
 	}
@@ -197,9 +192,7 @@ func TestTranscriptWindowPreservesNonPromptTurnsAndSkipsHiddenRows(t *testing.T)
 			AfterID: meta.NextAfter,
 			Turns:   1,
 		})
-		if err != nil {
-			t.Fatalf("step after: %v", err)
-		}
+		must.NoErr(t, err, "step after")
 		for _, m := range batch {
 			gotIDs = append(gotIDs, m.ID)
 		}
@@ -237,9 +230,7 @@ func TestTranscriptWindowBudgetsAndErrorSemantics(t *testing.T) {
 	p2 := NewMessage(sess.ID, core.UserText("small 2"), -1)
 	a2 := NewMessage(sess.ID, core.AssistantText(strings.Repeat("x", 4096)), -1)
 	for _, msg := range []*Message{p1, a1, p2, a2} {
-		if err := store.AddMessage(ctx, sess.ID, msg); err != nil {
-			t.Fatalf("AddMessage: %v", err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, msg), "AddMessage")
 	}
 
 	// Missing cursor returns ErrCursorNotFound.
@@ -267,9 +258,7 @@ func TestTranscriptWindowBudgetsAndErrorSemantics(t *testing.T) {
 		BeforeTurns: 2,
 		AfterTurns:  2,
 	})
-	if err != nil {
-		t.Fatalf("anchor p1 with tight cap: %v", err)
-	}
+	must.NoErr(t, err, "anchor p1 with tight cap")
 	if len(anchorMsgs) != 2 || !anchorMeta.HasMoreAfter || anchorMeta.NextAfter != a1.ID {
 		t.Fatalf("anchor p1 meta=%+v len=%d, want 2 rows + HasMoreAfter=true NextAfter=%d", anchorMeta, len(anchorMsgs), a1.ID)
 	}
@@ -310,9 +299,7 @@ func TestTranscriptWindowStreamingCumulativeByteCapAndProbes(t *testing.T) {
 		AfterID: prompts[0].ID + 1, // after turn 1's assistant
 		Turns:   6,
 	})
-	if err != nil {
-		t.Fatalf("capped after scan: %v", err)
-	}
+	must.NoErr(t, err, "capped after scan")
 	if !meta.HasMoreAfter || len(msgs) == 0 || len(msgs) >= 12 || len(msgs)%2 != 0 {
 		t.Fatalf("capped after scan got len=%d meta=%+v, want non-empty partial complete turns < 6 turns", len(msgs), meta)
 	}
@@ -327,9 +314,7 @@ func TestTranscriptWindowStreamingCumulativeByteCapAndProbes(t *testing.T) {
 			AfterID: meta.NextAfter,
 			Turns:   6,
 		})
-		if err != nil {
-			t.Fatalf("follow-up after scan: %v", err)
-		}
+		must.NoErr(t, err, "follow-up after scan")
 		for _, m := range batch {
 			seen = append(seen, m.ID)
 		}
@@ -344,9 +329,7 @@ func TestTranscriptWindowStreamingCumulativeByteCapAndProbes(t *testing.T) {
 		BeforeID: prompts[9].ID,
 		Turns:    6,
 	})
-	if err != nil {
-		t.Fatalf("capped before scan: %v", err)
-	}
+	must.NoErr(t, err, "capped before scan")
 	if !backMeta.HasMoreBefore || len(backMsgs) == 0 || len(backMsgs) >= 12 || len(backMsgs)%2 != 0 {
 		t.Fatalf("capped before scan got len=%d meta=%+v, want non-empty partial complete turns < 6 turns", len(backMsgs), backMeta)
 	}
@@ -357,9 +340,7 @@ func TestTranscriptWindowStreamingCumulativeByteCapAndProbes(t *testing.T) {
 		BeforeTurns: 0,
 		AfterTurns:  0,
 	})
-	if err != nil {
-		t.Fatalf("zero-neighbor anchor: %v", err)
-	}
+	must.NoErr(t, err, "zero-neighbor anchor")
 	if len(zeroMsgs) != 2 || !zeroMeta.HasMoreBefore || !zeroMeta.HasMoreAfter {
 		t.Fatalf("zero-neighbor anchor len=%d meta=%+v, want 2 rows with both HasMore flags true", len(zeroMsgs), zeroMeta)
 	}

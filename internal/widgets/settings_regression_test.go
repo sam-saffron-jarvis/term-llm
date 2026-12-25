@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestBadReloadKeepsAppliedDisabledIDsUntilSettingsAreRemoved(t *testing.T) {
@@ -21,12 +23,8 @@ func TestBadReloadKeepsAppliedDisabledIDsUntilSettingsAreRemoved(t *testing.T) {
 	// External edits to unrelated IDs still require reload, even if a toggle
 	// merges them into the rewritten file.
 	writeSettingsFile(t, dir, "disabled: [alpha, gamma, not-yet-installed, delta]\n")
-	if err := m.SetDisabled("beta", true); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.SetDisabled("gamma", false); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, m.SetDisabled("beta", true))
+	must.NoErr(t, m.SetDisabled("gamma", false))
 	writeSettingsFile(t, dir, "disabled: [\n")
 	writeWidget(t, dir, "alpha", "title: Alpha\nmount: renamed\ncommand: [echo, $PORT]\n")
 	writeWidget(t, dir, "not-yet-installed", "title: New Widget\ncommand: [echo, $PORT]\n")
@@ -42,9 +40,7 @@ func TestBadReloadKeepsAppliedDisabledIDsUntilSettingsAreRemoved(t *testing.T) {
 		}
 	}
 
-	if err := os.Remove(filepath.Join(dir, SettingsFile)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(filepath.Join(dir, SettingsFile)))
 	if errs := m.Reload(); len(errs) != 0 {
 		t.Fatalf("missing file reload: %v", errs)
 	}

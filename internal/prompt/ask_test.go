@@ -91,20 +91,3 @@ func TestAskUserPrompt(t *testing.T) {
 		}
 	})
 }
-
-func TestAskSystemPrompt(t *testing.T) {
-	t.Run("empty instructions", func(t *testing.T) {
-		result := AskSystemPrompt("")
-		if result != "" {
-			t.Errorf("expected empty string, got: %s", result)
-		}
-	})
-
-	t.Run("with instructions", func(t *testing.T) {
-		instructions := "Be concise and technical"
-		result := AskSystemPrompt(instructions)
-		if result != instructions {
-			t.Errorf("expected: %s\ngot: %s", instructions, result)
-		}
-	})
-}

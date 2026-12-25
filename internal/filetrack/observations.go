@@ -92,18 +92,6 @@ func (t SnapshotToken) Encode() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-func DecodeSnapshotToken(value string) (SnapshotToken, error) {
-	var token SnapshotToken
-	b, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(value))
-	if err != nil {
-		return token, err
-	}
-	if err := json.Unmarshal(b, &token); err != nil {
-		return token, err
-	}
-	return token, nil
-}
-
 func openObservationDB(primaryPath string) (*sql.DB, string, error) {
 	path := ":memory:"
 	if primaryPath != ":memory:" {

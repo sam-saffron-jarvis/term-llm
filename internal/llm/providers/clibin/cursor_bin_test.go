@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"os"
 	"path/filepath"
 	"strings"
@@ -106,18 +107,12 @@ func TestCursorArgsServiceTierMapsToFastSuffix(t *testing.T) {
 
 func TestCursorMCPConfigUsesPrivateProjectAndBearerToken(t *testing.T) {
 	home := t.TempDir()
-	if err := ensureCursorHomeLayout(home); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ensureCursorHomeLayout(home))
 	p := NewCursorBinProvider("auto-smart", nil)
 	endpoint := cliMCPEndpoint{url: "http://127.0.0.1:1234/mcp", token: "mcp-secret"}
-	if err := p.writeCursorMCPConfig(home, endpoint); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.writeCursorMCPConfig(home, endpoint))
 	data, err := os.ReadFile(filepath.Join(home, "cwd", ".cursor", "mcp.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	text := string(data)
 	for _, want := range []string{`"term-llm"`, endpoint.url, "Bearer mcp-secret"} {
 		if !strings.Contains(text, want) {
@@ -137,9 +132,7 @@ func TestHandleCursorStreamLineMapsDeltasAndUsage(t *testing.T) {
 		`{"type":"result","subtype":"success","session_id":"cursor-session","usage":{"inputTokens":10,"outputTokens":3,"cacheReadTokens":2}}`,
 	}
 	for _, line := range lines {
-		if err := handleCursorStreamLine(line, send, &state); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, handleCursorStreamLine(line, send, &state))
 	}
 	if event := <-events; event.Type != core.EventReasoningDelta || event.Text != "thought" {
 		t.Fatalf("reasoning event = %#v", event)
@@ -167,9 +160,7 @@ func TestHandleCursorStreamLineSkipsBufferedAndFinalDuplicateText(t *testing.T) 
 		`{"type":"result","subtype":"success","result":"answer"}`,
 	}
 	for _, line := range lines {
-		if err := handleCursorStreamLine(line, send, &state); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, handleCursorStreamLine(line, send, &state))
 	}
 
 	if event := <-events; event.Type != core.EventTextDelta || event.Text != "answer" {
@@ -223,12 +214,8 @@ func TestCursorCommandEnvSharesAuthConfigAndIsolatesData(t *testing.T) {
 func TestCursorHomeLayoutBlocksManagedSkills(t *testing.T) {
 	t.Setenv(cursorAllowBuiltinSkillsEnv, "")
 	home := t.TempDir()
-	if err := ensureCursorHomeLayout(home); err != nil {
-		t.Fatal(err)
-	}
-	if err := ensureCursorHomeLayout(home); err != nil {
-		t.Fatalf("layout is not idempotent: %v", err)
-	}
+	must.NoErr(t, ensureCursorHomeLayout(home))
+	must.NoErr(t, ensureCursorHomeLayout(home), "layout is not idempotent")
 
 	userHome := filepath.Join(home, cursorUserHomeDir)
 	for _, dir := range []string{userHome, filepath.Join(userHome, ".cursor")} {
@@ -239,9 +226,7 @@ func TestCursorHomeLayoutBlocksManagedSkills(t *testing.T) {
 	}
 	sentinel := filepath.Join(userHome, ".cursor", cursorManagedSkillsDir)
 	info, err := os.Lstat(sentinel)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !info.Mode().IsRegular() || info.Size() != 0 {
 		t.Fatalf("managed skills sentinel = mode %v size %d, want empty regular file", info.Mode(), info.Size())
 	}
@@ -253,9 +238,7 @@ func TestCursorHomeLayoutRejectsUnsafeManagedSkillsPath(t *testing.T) {
 	t.Run("directory", func(t *testing.T) {
 		home := t.TempDir()
 		path := filepath.Join(home, cursorUserHomeDir, ".cursor", cursorManagedSkillsDir)
-		if err := os.MkdirAll(path, 0o700); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(path, 0o700))
 		if err := ensureCursorHomeLayout(home); err == nil || !strings.Contains(err.Error(), "safe regular file") {
 			t.Fatalf("ensureCursorHomeLayout error = %v, want unsafe managed skills directory rejection", err)
 		}
@@ -264,9 +247,7 @@ func TestCursorHomeLayoutRejectsUnsafeManagedSkillsPath(t *testing.T) {
 	t.Run("symlink", func(t *testing.T) {
 		home := t.TempDir()
 		cursorDir := filepath.Join(home, cursorUserHomeDir, ".cursor")
-		if err := os.MkdirAll(cursorDir, 0o700); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(cursorDir, 0o700))
 		path := filepath.Join(cursorDir, cursorManagedSkillsDir)
 		if err := os.Symlink(t.TempDir(), path); err != nil {
 			t.Skipf("symlinks unavailable: %v", err)
@@ -280,27 +261,17 @@ func TestCursorHomeLayoutRejectsUnsafeManagedSkillsPath(t *testing.T) {
 func TestCursorHomeLayoutAllowsBuiltinSkillsWithEscapeHatch(t *testing.T) {
 	t.Setenv(cursorAllowBuiltinSkillsEnv, "")
 	home := t.TempDir()
-	if err := ensureCursorHomeLayout(home); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ensureCursorHomeLayout(home))
 	skillsPath := filepath.Join(home, cursorUserHomeDir, ".cursor", cursorManagedSkillsDir)
-	if _, err := os.Lstat(skillsPath); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(os.Lstat(skillsPath)))
 
 	t.Setenv(cursorAllowBuiltinSkillsEnv, "true")
-	if err := ensureCursorHomeLayout(home); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ensureCursorHomeLayout(home))
 	if _, err := os.Lstat(skillsPath); !os.IsNotExist(err) {
 		t.Fatalf("managed skills sentinel still exists with escape hatch: %v", err)
 	}
-	if err := os.Mkdir(skillsPath, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := ensureCursorHomeLayout(home); err != nil {
-		t.Fatalf("layout rejected Cursor-managed skills directory with escape hatch: %v", err)
-	}
+	must.NoErr(t, os.Mkdir(skillsPath, 0o700))
+	must.NoErr(t, ensureCursorHomeLayout(home), "layout rejected Cursor-managed skills directory with escape hatch")
 }
 
 func TestCursorBinHasCredentialsReadsAuthInfo(t *testing.T) {
@@ -310,15 +281,11 @@ func TestCursorBinHasCredentialsReadsAuthInfo(t *testing.T) {
 	if CursorBinHasCredentials() {
 		t.Fatal("expected no credentials without cli-config authInfo or API key")
 	}
-	if err := os.WriteFile(filepath.Join(dir, "cli-config.json"), []byte(`{"permissions":{}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "cli-config.json"), []byte(`{"permissions":{}}`), 0o600))
 	if CursorBinHasCredentials() {
 		t.Fatal("expected no credentials when authInfo is missing")
 	}
-	if err := os.WriteFile(filepath.Join(dir, "cli-config.json"), []byte(`{"authInfo":{"email":"a@b.c"}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "cli-config.json"), []byte(`{"authInfo":{"email":"a@b.c"}}`), 0o600))
 	if !CursorBinHasCredentials() {
 		t.Fatal("expected credentials when authInfo is present")
 	}
@@ -363,9 +330,7 @@ func TestDispatchCursorEventsDrainsStdoutBeforeToolRequest(t *testing.T) {
 	lineCh <- `{"type":"assistant","message":{"content":[{"type":"text","text":"late-line"}]},"timestamp_ms":2}`
 	close(lineCh)
 
-	if err := <-done; err != nil {
-		t.Fatalf("dispatchCursorEvents: %v", err)
-	}
+	must.NoErr(t, <-done, "dispatchCursorEvents")
 	if event := <-events; event.Type != core.EventTextDelta || event.Text != "before-tool" {
 		t.Fatalf("first event = %#v, want before-tool text", event)
 	}
@@ -375,7 +340,5 @@ func TestDispatchCursorEventsDrainsStdoutBeforeToolRequest(t *testing.T) {
 	if event := <-events; event.Type != core.EventToolCall || event.ToolName != "echo" {
 		t.Fatalf("third event = %#v, want tool call", event)
 	}
-	if err := <-ack; err != nil {
-		t.Fatalf("tool ack: %v", err)
-	}
+	must.NoErr(t, <-ack, "tool ack")
 }

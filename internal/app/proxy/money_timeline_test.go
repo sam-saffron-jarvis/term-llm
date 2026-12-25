@@ -11,26 +11,38 @@ import (
 	"github.com/term-llm/term-llm/internal/app/proxy/moneytimeline"
 	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Keep the chart cost fixture shared with the provider-level usage tests.
 type timelineCost = moneytimeline.Cost
 
+func (s *Service) moneyTimeline(ctx context.Context, now time.Time, period, group string, loc *time.Location) (moneytimeline.Response, error) {
+	if !moneytimeline.ValidGroup(group) {
+		return moneytimeline.Response{}, fmt.Errorf("invalid group")
+	}
+	loc, err := s.timelineLocation(ctx, loc)
+	if err != nil {
+		return moneytimeline.Response{}, err
+	}
+	result, err := (moneytimeline.Selection{Range: period}).Calendar(now, loc)
+	if err != nil {
+		return moneytimeline.Response{}, err
+	}
+	return moneytimeline.Read(ctx, s.store.readDB, result, group, nil)
+}
+
 func setTimelineZone(t *testing.T, s *Service, zone string) {
 	t.Helper()
 	raw, _ := json.Marshal(MoneySettings{Timezone: zone})
-	if _, err := s.store.db.Exec("UPDATE money_settings SET data=? WHERE id=1", string(raw)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("UPDATE money_settings SET data=? WHERE id=1", string(raw))))
 }
 func TestMoneyTimelineBinsUseLocalCalendar(t *testing.T) {
 	s := testService(t)
 	setTimelineZone(t, s, "Australia/Sydney")
 	now := time.Date(2026, 11, 17, 12, 30, 0, 0, time.UTC)
 	got, err := s.moneyTimeline(context.Background(), now, "7d", "total", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(got.Buckets) != 7 || got.Timezone != "Australia/Sydney" || got.Buckets[0].Start.In(time.FixedZone("", 11*3600)).Day() != 11 {
 		t.Fatalf("unexpected bounds: %+v", got)
 	}
@@ -38,9 +50,7 @@ func TestMoneyTimelineBinsUseLocalCalendar(t *testing.T) {
 		t.Fatalf("invalid/future bucket: %+v", got.Buckets[6])
 	}
 	data, err := json.Marshal(got)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var wire map[string]any
 	if json.Unmarshal(data, &wire) != nil || wire["buckets"] == nil {
 		t.Fatal("invalid timeline schema")
@@ -51,9 +61,7 @@ func TestMoneyTimelineTodayDSTRepeatHasDistinctOffset(t *testing.T) {
 	setTimelineZone(t, s, "America/New_York")
 	now := time.Date(2026, 11, 2, 4, 59, 0, 0, time.UTC)
 	got, err := s.moneyTimeline(context.Background(), now, "today", "total", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(got.Buckets) != 25 {
 		t.Fatalf("fall-back bins=%d", len(got.Buckets))
 	}
@@ -77,17 +85,11 @@ func TestMoneyTimelineKeepsKnownTokensBesideUnknownEvidence(t *testing.T) {
 	}{{"known", &ObservedUsage{Protocol: usagetap.Responses, Usage: usagetap.Usage{Input: 10, CachedInput: 2, Output: 4, Reasoning: 1, Source: usagetap.Reported}}}, {"partial", &ObservedUsage{Protocol: usagetap.Messages, Usage: usagetap.Usage{Input: 20, Output: -1, Source: usagetap.Partial}}}, {"legacy", nil}}
 	for _, row := range rows {
 		data, err := json.Marshal(MoneyRecord{Started: now, Provider: "p", Money: Money{Billing: "pay_as_you_go", Kind: "unmeasured"}, Usage: row.usage})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err = s.store.db.Exec("INSERT INTO money_history(request_id,started,caller,route,data) VALUES(?,?,?,?,?)", row.id, now.UnixMilli(), "client", "route", string(data)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
+		must.NoErr(t, must.ErrOf(s.store.db.Exec("INSERT INTO money_history(request_id,started,caller,route,data) VALUES(?,?,?,?,?)", row.id, now.UnixMilli(), "client", "route", string(data))))
 	}
 	got, err := s.moneyTimeline(context.Background(), now, "today", "total", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var found *moneytimeline.Series
 	for i := range got.Buckets {
 		if len(got.Buckets[i].Series) > 0 {
@@ -124,9 +126,7 @@ func TestMoneyTimelineKeepsAllClientAndProviderGroups(t *testing.T) {
 	} {
 		t.Run(tc.group, func(t *testing.T) {
 			got, err := s.moneyTimeline(context.Background(), now, "7d", tc.group, time.UTC)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if series := got.Buckets[6].Series; !reflect.DeepEqual(series, tc.want) {
 				t.Fatalf("series = %+v; want %+v", series, tc.want)
 			}

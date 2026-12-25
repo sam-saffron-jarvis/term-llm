@@ -6,13 +6,12 @@ import (
 
 	rp "github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAuthPromptsRefuseActiveTUI(t *testing.T) {
 	closeLog, err := runtimeoutput.Start(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer closeLog()
 	for _, tc := range []struct {
 		name    string

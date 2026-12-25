@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestHostKey(t *testing.T) {
@@ -21,12 +23,8 @@ func TestHostNotes(t *testing.T) {
 	if !strings.Contains(missing, path) {
 		t.Fatalf("missing hint=%q", missing)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte("keep {{host_facts}} literal"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0700))
+	must.NoErr(t, os.WriteFile(path, []byte("keep {{host_facts}} literal"), 0600))
 	got := Notes()
 	if !strings.Contains(got, "# Host notes") || !strings.Contains(got, "{{host_facts}}") {
 		t.Fatalf("notes=%q", got)

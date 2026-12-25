@@ -15,6 +15,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestServeCompactionStatusDoesNotTouchRuntimeTTL(t *testing.T) {
@@ -24,11 +26,8 @@ func TestServeCompactionStatusDoesNotTouchRuntimeTTL(t *testing.T) {
 	before := time.Now().Add(-10 * time.Second).Truncate(time.Nanosecond)
 	rt.lastUsedUnixNano.Store(before.UnixNano())
 	for i := 0; i < 2; i++ {
-		out := httptest.NewRecorder()
-		s.handleSessionsStatus(out, httptest.NewRequest(http.MethodGet, "/v1/sessions/status", nil))
-		if out.Code != http.StatusOK {
-			t.Fatalf("status=%d body=%s", out.Code, out.Body.String())
-		}
+		out := webtest.Serve(s.handleSessionsStatus, httptest.NewRequest(http.MethodGet, "/v1/sessions/status", nil))
+		webtest.Status(t, out, http.StatusOK)
 		if got := rt.LastUsed(); !got.Equal(before) {
 			t.Fatalf("status poll extended runtime TTL: before=%v after=%v", before, got)
 		}
@@ -44,9 +43,7 @@ func TestServeCompactionCompletionRevisionIsImmutableAndAvoidsStatusReads(t *tes
 	if err != nil || committed <= 0 || completed.TranscriptRev != committed {
 		t.Fatalf("completion anchor=%+v committed=%d err=%v", completed, committed, err)
 	}
-	if err := s.store.AddMessage(context.Background(), "lifecycle", session.NewMessage("lifecycle", core.UserText("later turn"), -1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.AddMessage(context.Background(), "lifecycle", session.NewMessage("lifecycle", core.UserText("later turn"), -1)))
 	later, err := s.transcriptRev(context.Background(), "lifecycle")
 	if err != nil || later <= committed {
 		t.Fatalf("later revision=%d committed=%d err=%v", later, committed, err)
@@ -55,17 +52,14 @@ func TestServeCompactionCompletionRevisionIsImmutableAndAvoidsStatusReads(t *tes
 	counting := &countingStatusTranscriptStore{Store: s.store, indexer: indexer}
 	statusServer := &serveServer{store: counting, sessionMgr: s.sessionMgr}
 	for i := 0; i < 2; i++ {
-		out := httptest.NewRecorder()
-		statusServer.handleSessionsStatus(out, httptest.NewRequest(http.MethodGet, "/v1/sessions/status", nil))
+		out := webtest.Serve(statusServer.handleSessionsStatus, httptest.NewRequest(http.MethodGet, "/v1/sessions/status", nil))
 		var body struct {
 			Sessions []struct {
 				TranscriptRev int64                 `json:"transcript_rev"`
 				Activity      *serveSessionActivity `json:"activity"`
 			} `json:"sessions"`
 		}
-		if err := json.Unmarshal(out.Body.Bytes(), &body); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(out.Body.Bytes(), &body))
 		if out.Code != http.StatusOK || len(body.Sessions) != 1 || body.Sessions[0].Activity == nil {
 			t.Fatalf("status=%d body=%s", out.Code, out.Body.String())
 		}
@@ -77,16 +71,13 @@ func TestServeCompactionCompletionRevisionIsImmutableAndAvoidsStatusReads(t *tes
 	// Even if the earlier list sample predates compaction, its revision is
 	// raised to the committed activity anchor without another indexer read.
 	statusServer.store = &staleCompactionSummaryStore{counting}
-	out := httptest.NewRecorder()
-	statusServer.handleSessionsStatus(out, httptest.NewRequest(http.MethodGet, "/v1/sessions/status", nil))
+	out := webtest.Serve(statusServer.handleSessionsStatus, httptest.NewRequest(http.MethodGet, "/v1/sessions/status", nil))
 	var staleBody struct {
 		Sessions []struct {
 			TranscriptRev int64 `json:"transcript_rev"`
 		} `json:"sessions"`
 	}
-	if err := json.Unmarshal(out.Body.Bytes(), &staleBody); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(out.Body.Bytes(), &staleBody))
 	if out.Code != http.StatusOK || len(staleBody.Sessions) != 1 || staleBody.Sessions[0].TranscriptRev != committed {
 		t.Fatalf("stale list was not raised to committed activity revision: %s", out.Body.String())
 	}
@@ -135,21 +126,14 @@ func TestServeCompactionRevisionReadDoesNotBlockActivitySnapshot(t *testing.T) {
 func TestServeCompactionChildRemainsInStatusAfterNavigation(t *testing.T) {
 	s, rt, _, unblock := newCompactionLifecycleFixture(t, nil)
 	ctx := context.Background()
-	if err := s.store.Create(ctx, &session.Session{ID: "parent", Provider: "mock", Model: "mock-model"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.Create(ctx, &session.Session{ID: "parent", Provider: "mock", Model: "mock-model"}))
 	rt.sessionMeta.ParentID, rt.sessionMeta.IsSubagent = "parent", true
-	if err := s.store.Update(ctx, rt.sessionMeta); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.store.Create(ctx, &session.Session{ID: "unrelated-child", ParentID: "parent", IsSubagent: true, Provider: "mock", Model: "mock-model"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.Update(ctx, rt.sessionMeta))
+	must.NoErr(t, s.store.Create(ctx, &session.Session{ID: "unrelated-child", ParentID: "parent", IsSubagent: true, Provider: "mock", Model: "mock-model"}))
 	s.ensureResponseRuns().setActiveRun("unrelated-child", "unrelated-response")
 	accepted := acceptTestCompaction(t, s, ctx)
 	for _, selected := range []string{"lifecycle", "parent", ""} {
-		out := httptest.NewRecorder()
-		s.handleSessionsStatus(out, httptest.NewRequest(http.MethodGet, "/v1/sessions/status?selected_session="+selected, nil))
+		out := webtest.Serve(s.handleSessionsStatus, httptest.NewRequest(http.MethodGet, "/v1/sessions/status?selected_session="+selected, nil))
 		var body struct {
 			Sessions []struct {
 				ID        string                `json:"id"`
@@ -157,9 +141,7 @@ func TestServeCompactionChildRemainsInStatusAfterNavigation(t *testing.T) {
 				Activity  *serveSessionActivity `json:"activity"`
 			} `json:"sessions"`
 		}
-		if err := json.Unmarshal(out.Body.Bytes(), &body); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(out.Body.Bytes(), &body))
 		found := false
 		for _, entry := range body.Sessions {
 			if entry.ID == "unrelated-child" {
@@ -227,7 +209,7 @@ func TestServeCompactionAutomaticCompletionCapturesRevision(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	var atCompletion int64
-	_, err := rt.RunWithEvents(ctx, true, false, []core.Message{core.UserText("next turn")}, core.Request{SessionID: "lifecycle", Model: "mock-model"}, func(ev core.Event) error {
+	must.NoErr(t, must.ErrOf(rt.RunWithEvents(ctx, true, false, []core.Message{core.UserText("next turn")}, core.Request{SessionID: "lifecycle", Model: "mock-model"}, func(ev core.Event) error {
 		if ev.Type == core.EventCompactionStatus && !ev.CompactionActive {
 			defer close(resume)
 			var err error
@@ -235,10 +217,7 @@ func TestServeCompactionAutomaticCompletionCapturesRevision(t *testing.T) {
 			return err
 		}
 		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	})))
 	got := rt.activitySnapshot()
 	if atCompletion <= 0 || got == nil || got.Status != "completed" || got.TranscriptRev != atCompletion {
 		t.Fatalf("automatic terminal anchor=%+v; revision at completion=%d", got, atCompletion)

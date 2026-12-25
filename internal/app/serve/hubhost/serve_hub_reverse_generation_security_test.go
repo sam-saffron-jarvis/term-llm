@@ -13,6 +13,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/term-llm/term-llm/internal/hub"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const (
@@ -67,9 +68,7 @@ func newGenerationSecurityPeer(t *testing.T, wrappers ...func(http.Handler) http
 
 	var err error
 	p.conn, _, err = p.dial(generationSecurityOldToken)
-	if err != nil {
-		t.Fatalf("connect original reverse peer: %v", err)
-	}
+	must.NoErr(t, err, "connect original reverse peer")
 	p.startReader(t)
 	waitForClosed(t, attached, "authenticated reverse attach")
 	return p
@@ -121,9 +120,7 @@ func (p *generationSecurityPeer) dial(token string) (*websocket.Conn, *http.Resp
 func (p *generationSecurityPeer) request(t *testing.T, method, path, token, body string) (int, string) {
 	t.Helper()
 	req, err := http.NewRequest(method, p.server.URL+path, strings.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -148,9 +145,7 @@ func (p *generationSecurityPeer) register(t *testing.T, token string, wantStatus
 		ID: generationSecurityNodeID, Name: "Generation security test",
 		Connection: "reverse", BasePath: "/chat", Token: token,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	status, response := p.request(t, http.MethodPost, "/api/register-node", generationSecurityRegToken, string(body))
 	if status != wantStatus {
 		t.Fatalf("registration status = %d, want %d; body=%q", status, wantStatus, response)

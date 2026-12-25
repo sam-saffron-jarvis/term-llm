@@ -8,26 +8,22 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCalculateCostLocalUsesStaleCacheWithoutNetwork(t *testing.T) {
 	cacheDir := t.TempDir()
 	cacheFile := filepath.Join(cacheDir, "pricing.json")
-	if err := os.WriteFile(cacheFile, []byte(`{"local-model":{"input_cost_per_token":0.000001}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(cacheFile, []byte(`{"local-model":{"input_cost_per_token":0.000001}}`), 0o644))
 	stale := time.Now().Add(-24 * time.Hour)
-	if err := os.Chtimes(cacheFile, stale, stale); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chtimes(cacheFile, stale, stale))
 	fetcher := NewPricingFetcher()
 	fetcher.cacheDir = cacheDir
 	// No network client is needed: a network attempt would panic on nil.
 	fetcher.httpClient = nil
 	cost, err := fetcher.CalculateCostLocal(UsageEntry{Model: "local-model", InputTokens: 1000})
-	if err != nil {
-		t.Fatalf("CalculateCostLocal() error = %v", err)
-	}
+	must.NoErr(t, err, "CalculateCostLocal() error")
 	if math.Abs(cost-0.001) > 1e-9 {
 		t.Fatalf("cost = %g, want .001", cost)
 	}
@@ -36,21 +32,13 @@ func TestCalculateCostLocalUsesStaleCacheWithoutNetwork(t *testing.T) {
 func TestGetPricingLocalLoadsDiskCacheAtMostOnce(t *testing.T) {
 	cacheDir := t.TempDir()
 	cacheFile := filepath.Join(cacheDir, "pricing.json")
-	if err := os.WriteFile(cacheFile, []byte(`{"model-a":{"input_cost_per_token":0.000001},"model-b":{"input_cost_per_token":0.000002}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(cacheFile, []byte(`{"model-a":{"input_cost_per_token":0.000001},"model-b":{"input_cost_per_token":0.000002}}`), 0o644))
 	fetcher := NewPricingFetcher()
 	fetcher.cacheDir = cacheDir
-	if _, err := fetcher.GetPricingLocal("model-a"); err != nil {
-		t.Fatalf("first GetPricingLocal() error = %v", err)
-	}
-	if err := os.Remove(cacheFile); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(fetcher.GetPricingLocal("model-a")), "first GetPricingLocal() error")
+	must.NoErr(t, os.Remove(cacheFile))
 	pricing, err := fetcher.GetPricingLocal("model-b")
-	if err != nil {
-		t.Fatalf("second GetPricingLocal() reread disk cache: %v", err)
-	}
+	must.NoErr(t, err, "second GetPricingLocal() reread disk cache")
 	if pricing.InputCostPerToken != 0.000002 {
 		t.Fatalf("model-b input price = %g", pricing.InputCostPerToken)
 	}
@@ -65,16 +53,12 @@ func TestGetPricingLocalMatchesGetPricingDeterministicPrecedence(t *testing.T) {
 		"aaa-fuzzy-name":{"input_cost_per_token":0.000005},
 		"zzz-fuzzy-name":{"input_cost_per_token":0.000006}
 	}`)
-	if err := os.WriteFile(filepath.Join(cacheDir, "pricing.json"), data, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(cacheDir, "pricing.json"), data, 0o644))
 
 	local := NewPricingFetcher()
 	local.cacheDir = cacheDir
 	network := NewPricingFetcher()
-	if err := network.parseData(data); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, network.parseData(data))
 
 	for _, tc := range []struct {
 		model string
@@ -122,9 +106,7 @@ func TestPricingFetcherUsesBundledSambaNovaPricing(t *testing.T) {
 	fetcher := NewPricingFetcher()
 
 	pricing, err := fetcher.GetPricing("gpt-oss-120b")
-	if err != nil {
-		t.Fatalf("GetPricing() error = %v", err)
-	}
+	must.NoErr(t, err, "GetPricing() error")
 	wantInput := 0.22 / 1_000_000
 	wantOutput := 0.59 / 1_000_000
 	if pricing.InputCostPerToken != wantInput || pricing.OutputCostPerToken != wantOutput {
@@ -140,9 +122,7 @@ func TestCalculateCostUsesBundledMiniMaxPricing(t *testing.T) {
 		InputTokens:  1_000_000,
 		OutputTokens: 1_000_000,
 	})
-	if err != nil {
-		t.Fatalf("CalculateCost() error = %v", err)
-	}
+	must.NoErr(t, err, "CalculateCost() error")
 	// MiniMax first-party list pricing, not the SambaNova reseller rate.
 	if math.Abs(cost-1.5) > 1e-9 {
 		t.Fatalf("cost = %g, want 1.5", cost)
@@ -176,9 +156,7 @@ func TestGPT56BundledPricingAndEffortAliases(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.model, func(t *testing.T) {
 			got, err := fetcher.GetPricing(tt.model)
-			if err != nil {
-				t.Fatalf("GetPricing() error = %v", err)
-			}
+			must.NoErr(t, err, "GetPricing() error")
 			perMillion := func(v float64) float64 { return v / 1_000_000 }
 			if got.InputCostPerToken != perMillion(tt.wantInput) ||
 				got.CacheReadInputTokenCost != perMillion(tt.wantCacheRead) ||
@@ -201,9 +179,7 @@ func TestGPT56LongContextPricingRepricesWholeRequest(t *testing.T) {
 		OutputTokens:     10_000,
 	}
 	atThreshold, err := fetcher.CalculateCost(entry)
-	if err != nil {
-		t.Fatalf("CalculateCost(at threshold) error = %v", err)
-	}
+	must.NoErr(t, err, "CalculateCost(at threshold) error")
 	wantBase := float64(200_000)*2/1_000_000 + float64(70_000)*0.2/1_000_000 + float64(2_000)*2.5/1_000_000 + float64(10_000)*12/1_000_000
 	if math.Abs(atThreshold-wantBase) > 1e-12 {
 		t.Fatalf("at-threshold cost = %g, want %g", atThreshold, wantBase)
@@ -211,9 +187,7 @@ func TestGPT56LongContextPricingRepricesWholeRequest(t *testing.T) {
 
 	entry.InputTokens++
 	aboveThreshold, err := fetcher.CalculateCost(entry)
-	if err != nil {
-		t.Fatalf("CalculateCost(above threshold) error = %v", err)
-	}
+	must.NoErr(t, err, "CalculateCost(above threshold) error")
 	wantLong := float64(200_001)*4/1_000_000 + float64(70_000)*0.4/1_000_000 + float64(2_000)*5/1_000_000 + float64(10_000)*18/1_000_000
 	if math.Abs(aboveThreshold-wantLong) > 1e-12 {
 		t.Fatalf("above-threshold cost = %g, want %g", aboveThreshold, wantLong)
@@ -256,9 +230,7 @@ func TestBundledAnthropicPricingResolvesWithoutCache(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.model, func(t *testing.T) {
 			got, err := fetcher.GetPricingLocal(tt.model)
-			if err != nil {
-				t.Fatalf("GetPricingLocal() error = %v", err)
-			}
+			must.NoErr(t, err, "GetPricingLocal() error")
 			if got.InputCostPerToken != perMillion(tt.wantInput) ||
 				got.CacheCreationInputTokenCost != perMillion(tt.wantCacheWrite) ||
 				got.CacheReadInputTokenCost != perMillion(tt.wantCacheRead) ||
@@ -274,9 +246,7 @@ func TestBundledAnthropicPricingResolvesWithoutCache(t *testing.T) {
 			// GetPricing must also short-circuit on bundled data instead of
 			// reaching for the network or the (absent) disk cache.
 			regular, err := fetcher.GetPricing(tt.model)
-			if err != nil {
-				t.Fatalf("GetPricing() error = %v", err)
-			}
+			must.NoErr(t, err, "GetPricing() error")
 			if regular != got {
 				t.Fatalf("GetPricing() = %+v, want %+v", regular, got)
 			}
@@ -284,9 +254,7 @@ func TestBundledAnthropicPricingResolvesWithoutCache(t *testing.T) {
 	}
 
 	entries, err := os.ReadDir(fetcher.cacheDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(entries) != 0 {
 		t.Fatalf("bundled pricing wrote to the cache dir: %v", entries)
 	}
@@ -306,9 +274,7 @@ func TestCalculateCostLocalUsesBundledAnthropicPricing(t *testing.T) {
 		CacheReadTokens:  500_000,
 		CacheWriteTokens: 10_000,
 	})
-	if err != nil {
-		t.Fatalf("CalculateCostLocal() error = %v", err)
-	}
+	must.NoErr(t, err, "CalculateCostLocal() error")
 	want := float64(1_000)*5/1_000_000 + float64(2_000)*25/1_000_000 +
 		float64(500_000)*0.50/1_000_000 + float64(10_000)*6.25/1_000_000 // 0.005 + 0.05 + 0.25 + 0.0625 = $0.3675
 	if math.Abs(cost-want) > 1e-12 {
@@ -321,9 +287,7 @@ func TestCalculateCostLocalUsesBundledAnthropicPricing(t *testing.T) {
 		InputTokens:  1_000_000,
 		OutputTokens: 1_000_000,
 	})
-	if err != nil {
-		t.Fatalf("CalculateCostLocal() error = %v", err)
-	}
+	must.NoErr(t, err, "CalculateCostLocal() error")
 	if math.Abs(cost-60) > 1e-12 {
 		t.Fatalf("cost = %g, want 60", cost)
 	}
@@ -339,22 +303,16 @@ func TestPricingCacheDirHonoursXDGCacheHome(t *testing.T) {
 		t.Fatalf("cacheDir = %q, want %q", fetcher.cacheDir, want)
 	}
 	info, err := os.Stat(want)
-	if err != nil {
-		t.Fatalf("cache dir was not created: %v", err)
-	}
+	must.NoErr(t, err, "cache dir was not created")
 	if !info.IsDir() {
 		t.Fatalf("cache dir %q is not a directory", want)
 	}
 
 	// The resolved directory is what the cache file is read from.
 	cacheFile := filepath.Join(want, "pricing.json")
-	if err := os.WriteFile(cacheFile, []byte(`{"xdg-model":{"input_cost_per_token":0.000004}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(cacheFile, []byte(`{"xdg-model":{"input_cost_per_token":0.000004}}`), 0o644))
 	pricing, err := fetcher.GetPricingLocal("xdg-model")
-	if err != nil {
-		t.Fatalf("GetPricingLocal() error = %v", err)
-	}
+	must.NoErr(t, err, "GetPricingLocal() error")
 	if pricing.InputCostPerToken != 0.000004 {
 		t.Fatalf("input price = %g", pricing.InputCostPerToken)
 	}
@@ -452,9 +410,7 @@ func TestAggregatePricingNeverAppliesLongContextTiers(t *testing.T) {
 	// Far past the 272K threshold in total, but no single request was.
 	entry := UsageEntry{Model: "gpt-5.6-sol", CacheReadTokens: 36_000_000}
 	aggregate, err := fetcher.CalculateCostLocal(withAggregate(entry))
-	if err != nil {
-		t.Fatalf("CalculateCostLocal() error = %v", err)
-	}
+	must.NoErr(t, err, "CalculateCostLocal() error")
 	want := float64(36_000_000) * 0.40 / 1_000_000 // base cache-read rate
 	if math.Abs(aggregate-want) > 1e-9 {
 		t.Fatalf("aggregate cost = %g, want the base rate %g", aggregate, want)
@@ -462,9 +418,7 @@ func TestAggregatePricingNeverAppliesLongContextTiers(t *testing.T) {
 
 	// The same counters priced as one real request do cross the tier.
 	perRequest, err := fetcher.CalculateCostLocal(entry)
-	if err != nil {
-		t.Fatalf("CalculateCostLocal() error = %v", err)
-	}
+	must.NoErr(t, err, "CalculateCostLocal() error")
 	if math.Abs(perRequest-want*2) > 1e-9 {
 		t.Fatalf("single-request cost = %g, want the tiered %g", perRequest, want*2)
 	}
@@ -483,9 +437,7 @@ func TestOneHourCacheWritesCostTwiceTheInputPrice(t *testing.T) {
 		cost, err := fetcher.CalculateCostLocal(UsageEntry{
 			Model: "opus", CacheWriteTokens: 1_000_000, CacheWrite1hTokens: 400_000, PreAggregated: aggregated,
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if want := 0.6*6.25 + 0.4*10; math.Abs(cost-want) > 1e-9 {
 			t.Fatalf("aggregated=%v cost = %g, want %g", aggregated, cost, want)
 		}
@@ -501,14 +453,10 @@ func TestWebSearchesAddAFlatFee(t *testing.T) {
 		for _, model := range []string{"opus", "claude-sonnet-4-5"} {
 			entry := UsageEntry{Model: model, InputTokens: 1_000, PreAggregated: aggregated}
 			tokens, err := fetcher.CalculateCostLocal(entry)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			entry.WebSearchRequests = 3
 			cost, err := fetcher.CalculateCostLocal(entry)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if math.Abs(cost-tokens-0.03) > 1e-12 {
 				t.Fatalf("%s aggregated=%v: 3 searches added %g, want 0.03", model, aggregated, cost-tokens)
 			}

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestStallGuardNudgePersistsHidden(t *testing.T) {
@@ -13,24 +14,16 @@ func TestStallGuardNudgePersistsHidden(t *testing.T) {
 	open := func() *SQLiteStore {
 		t.Helper()
 		s, err := NewSQLiteStore(Config{Enabled: true, Path: path})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return s
 	}
 	store := open()
 	sess := &Session{ID: NewID(), Provider: "fixture", Model: "fixture", Mode: ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	operator := NewMessage(sess.ID, core.UserText(`Check the build; the literal "Type":"stall_guard_nudge" is quoted.`), -1)
 	nudge := NewMessage(sess.ID, core.StallGuardNudgeText("unique hidden harness notice"), -1)
-	if _, err := store.AppendMessagesWithTranscriptRev(ctx, sess.ID, []*Message{operator, nudge}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.AppendMessagesWithTranscriptRev(ctx, sess.ID, []*Message{operator, nudge})))
+	must.NoErr(t, store.Close())
 	store = open()
 	defer store.Close()
 	loaded, err := store.GetMessages(ctx, sess.ID, 0, 0)
@@ -48,9 +41,7 @@ func TestStallGuardNudgePersistsHidden(t *testing.T) {
 		t.Fatalf("nudge entered search: %v, err=%v", results, err)
 	}
 	state, err := store.TranscriptMutationState(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Undo targets the operator's turn, never the trailing harness notice.
 	result, err := store.UndoLastUserTurn(ctx, sess.ID, state)
 	if err != nil || result.UserText != core.MessageText(operator.ToLLMMessage()) {

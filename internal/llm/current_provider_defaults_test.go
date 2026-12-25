@@ -10,6 +10,7 @@ import (
 	"github.com/term-llm/term-llm/internal/credentials"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	rp "github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCurrentOpenAIDefaultModelMetadata(t *testing.T) {
@@ -59,13 +60,11 @@ func TestCurrentProviderDefaultsConstructWithoutNetwork(t *testing.T) {
 				var p core.Provider
 				if provider == "chatgpt" {
 					creds := &credentials.ChatGPTCredentials{AccessToken: "test", ExpiresAt: time.Now().Add(time.Hour).Unix()}
-					p = rp.NewChatGPTProviderWithCreds(creds, selected)
+					p = rp.NewChatGPTProviderWithCredsAndOptions(creds, selected, rp.ChatGPTProviderOptions{})
 				} else {
 					var err error
 					p, err = NewProviderByNameNoRetry(cfg, provider, selected)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 				}
 				base, _ := BaseModelAndEffortForProvider(provider, selected)
 				if !strings.Contains(p.Name(), base) {

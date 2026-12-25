@@ -26,14 +26,12 @@ type KeySpec struct {
 type ProviderFieldSpec = providerspec.FieldSpec
 
 // Provider metadata lives in the leaf registry. These aliases preserve the config API.
-type DefaultField = providerspec.DefaultField
 type ProviderSpec = providerspec.Spec
 type ProviderCredential = providerspec.Credential
 
 const (
 	CredentialAPIKey = providerspec.CredentialAPIKey
 	CredentialOAuth  = providerspec.CredentialOAuth
-	CredentialAWS    = providerspec.CredentialAWS
 	CredentialNone   = providerspec.CredentialNone
 )
 
@@ -94,8 +92,6 @@ const (
 	DefaultMusicVeniceFormat     = "mp3"
 	DefaultMusicElevenLabsModel  = "music_v1"
 	DefaultMusicElevenLabsFormat = "mp3_44100_128"
-	DefaultMusicPollInterval     = "2s"
-	DefaultMusicPollTimeout      = "10m"
 
 	// LiveProviderChatGPT speaks the realtime protocol directly using ChatGPT OAuth.
 	LiveProviderChatGPT = "chatgpt"
@@ -129,7 +125,6 @@ const (
 	DefaultTranscriptionElevenLabsModel = "scribe_v2"
 
 	DefaultEmbedOpenAIModel   = "text-embedding-3-small"
-	DefaultEmbedChatGPTModel  = DefaultEmbedOpenAIModel
 	DefaultEmbedVeniceModel   = "text-embedding-qwen3-8b"
 	DefaultEmbedGeminiModel   = "gemini-embedding-001"
 	DefaultEmbedJinaModel     = "jina-embeddings-v3"
@@ -680,9 +675,6 @@ func ProviderKeySpecs() []ProviderFieldSpec {
 	)
 }
 
-// DefaultProviderSpecs returns canonical built-in provider defaults.
-func DefaultProviderSpecs() []ProviderSpec { return providerspec.All() }
-
 // DefaultProviderNames returns provider names whose defaults should be shown in
 // generated config output.
 func DefaultProviderNames() []string {
@@ -846,17 +838,6 @@ var KnownProviderKeys = buildKnownProviderKeys()
 func KnownKeyPaths() []string {
 	keys := make([]string, 0, len(KnownKeys))
 	for key := range KnownKeys {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
-// SchemaDefaultKeys returns the default-bearing config keys in sorted order.
-func SchemaDefaultKeys() []string {
-	defaults := GetDefaults()
-	keys := make([]string, 0, len(defaults))
-	for key := range defaults {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)

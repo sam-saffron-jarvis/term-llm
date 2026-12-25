@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestParseLiveDecisionsSince(t *testing.T) {
@@ -35,9 +37,7 @@ func TestLiveDecisionsDoesNotCreateDatabaseWhenAbsent(t *testing.T) {
 	var out bytes.Buffer
 	cmd := &cobra.Command{}
 	cmd.SetOut(&out)
-	if err := runLiveDecisions(cmd, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runLiveDecisions(cmd, nil))
 	if !strings.Contains(out.String(), "No decisions recorded") {
 		t.Fatalf("output = %q", out.String())
 	}

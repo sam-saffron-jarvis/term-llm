@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/term-llm/term-llm/internal/live"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type liveProgressHarness struct {
@@ -27,9 +28,7 @@ func newLiveProgressHarness(t *testing.T) *liveProgressHarness {
 func (h *liveProgressHarness) event(name string, payload map[string]any) {
 	h.t.Helper()
 	data, err := json.Marshal(payload)
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	h.p.Observe(name, data)
 	h.p.Tick()
 }

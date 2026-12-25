@@ -6,9 +6,6 @@ import (
 	"github.com/term-llm/term-llm/internal/app/serve/widgetweb"
 )
 
-// widgetsRoute returns the widgets sub-route, e.g. "/ui/widgets/".
-func (c serveServerConfig) widgetsRoute() string { return c.basePath + "/widgets/" }
-
 // registerWidgetRoutes preserves the ordered root authentication wrappers.
 func (s *serveServer) registerWidgetRoutes(inner *http.ServeMux) {
 	inner.HandleFunc("/widgets/", s.auth(func(w http.ResponseWriter, r *http.Request) {

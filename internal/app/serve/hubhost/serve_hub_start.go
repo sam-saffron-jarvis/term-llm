@@ -234,8 +234,6 @@ func runServeHubWith(parentCtx context.Context, deps hubDeps, opts *apphub.Optio
 	}
 }
 
-func hubOutputIsTerminal(w any) bool { return apphub.OutputIsTerminal(w) }
-
 func hubPasskeyBearerCompatibilitySummary(source string) string {
 	switch source {
 	case appserver.TokenSourceFlag:

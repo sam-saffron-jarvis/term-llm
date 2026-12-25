@@ -14,9 +14,6 @@ func AcceptedFileMIMETypeSet() map[string]bool { return openAIResponsesAcceptedF
 // TextLikeApplicationMIMETypes lists application/* types that can be embedded as text.
 func TextLikeApplicationMIMETypes() map[string]bool { return textLikeApplicationMIMETypes }
 
-// MimeSet indexes exact MIME tokens for membership tests.
-func MimeSet(values []string) map[string]bool { return mimeSet(values) }
-
 // UploadMediaTypeAliases is the mapping of common, noncanonical MIME labels.
 func UploadMediaTypeAliases() map[string]string { return uploadMediaTypeAliases }
 

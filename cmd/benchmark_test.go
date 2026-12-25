@@ -17,6 +17,7 @@ import (
 	"github.com/term-llm/term-llm/internal/benchmark"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestResolveBenchmarkTargetsAllActualOllamaModelsFromOpenAICompatibleConfig(t *testing.T) {
@@ -45,9 +46,7 @@ func TestResolveBenchmarkTargetsAllActualOllamaModelsFromOpenAICompatibleConfig(
 	}
 	scenarios := []benchmark.Scenario{{InputTokens: 2_000, OutputTokens: 128, Workload: "decode"}}
 	plans, skipped, err := resolveBenchmarkTargets(context.Background(), cfg, "ollama", scenarios, "quick", false, false, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(skipped) != 0 || len(plans) != len(actualModels) {
 		t.Fatalf("plans=%#v skipped=%v", plans, skipped)
 	}
@@ -89,9 +88,7 @@ func TestResolveBenchmarkTargetsInfersExplicitOllamaModelContextFromShow(t *test
 		{InputTokens: 64_000, OutputTokens: 128, Workload: "prefill"},
 	}
 	plans, warnings, err := resolveBenchmarkTargets(context.Background(), cfg, "ollama:qwen38:latest", scenarios, "balanced", false, false, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(plans) != 1 || len(plans[0].scenarios) != 2 {
 		t.Fatalf("plans = %#v", plans)
 	}
@@ -107,9 +104,7 @@ func TestResolveBenchmarkTargetsAliasesAndManagedOptIn(t *testing.T) {
 	cfg := &config.Config{Providers: map[string]config.ProviderConfig{}}
 	scenarios := []benchmark.Scenario{{InputTokens: 2_000, OutputTokens: 128, Workload: "decode"}}
 	plans, _, err := resolveBenchmarkTargets(context.Background(), cfg, "chatgpt:luna", scenarios, "quick", false, false, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(plans) != 1 || plans[0].target.RequestedModel != "gpt-6-luna" || !plans[0].target.Capabilities.ReportsCacheReads || plans[0].target.Capabilities.SupportsOutputLimit {
 		t.Fatalf("ChatGPT plans = %#v", plans)
 	}
@@ -117,16 +112,12 @@ func TestResolveBenchmarkTargetsAliasesAndManagedOptIn(t *testing.T) {
 		t.Fatalf("managed provider error = %v", err)
 	}
 	plans, _, err = resolveBenchmarkTargets(context.Background(), cfg, "claude-bin:haiku", scenarios, "quick", false, true, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !plans[0].target.Capabilities.ManagedContext || plans[0].target.Capabilities.IncrementalStream || plans[0].target.Capabilities.SupportsOutputLimit || plans[0].target.Capabilities.SupportsReasoningEffort || plans[0].target.ReasoningExpected {
 		t.Fatalf("Claude Haiku target = %#v", plans[0].target)
 	}
 	plans, _, err = resolveBenchmarkTargets(context.Background(), cfg, "claude-bin:sonnet-high", scenarios, "quick", false, true, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(plans) != 1 || !plans[0].target.Capabilities.SupportsReasoningEffort || !plans[0].target.ReasoningExpected {
 		t.Fatalf("Claude reasoning-effort target = %#v", plans)
 	}
@@ -148,9 +139,7 @@ func TestResolveBenchmarkTargetsSupportsConfiguredCompatibleProviders(t *testing
 			}
 			scenarios := []benchmark.Scenario{{InputTokens: 2_000, OutputTokens: 128, Workload: "decode"}}
 			plans, skipped, err := resolveBenchmarkTargets(context.Background(), cfg, "cdck_deepseek", scenarios, "quick", false, false, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if len(skipped) != 0 || len(plans) != 1 {
 				t.Fatalf("plans=%#v skipped=%v", plans, skipped)
 			}
@@ -206,16 +195,12 @@ func TestBenchmarkOpenAICompatibleEndpoint(t *testing.T) {
 	}
 	scenarios := []benchmark.Scenario{{InputTokens: 100, OutputTokens: 16, Workload: "prefill"}}
 	plans, _, err := resolveBenchmarkTargets(context.Background(), cfg, "", scenarios, "prefill", true, false, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	opts := benchmark.Options{
 		Mode: "prefill", Cache: "cold", Runs: 1, Timeout: time.Second, TargetTolerance: 0.15,
 	}
 	targets, records, err := executeBenchmarkPlans(context.Background(), cfg, plans, opts, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if requests == 0 || len(targets) != 1 || targets[0].Error != "" || len(records) == 0 {
 		t.Fatalf("requests=%d targets=%#v records=%#v", requests, targets, records)
 	}
@@ -236,9 +221,7 @@ func TestResolveBenchmarkTargetsRequiresOllamaLongContextNumCtx(t *testing.T) {
 	}}
 	scenarios := []benchmark.Scenario{{InputTokens: 96_000, OutputTokens: 16, Workload: "prefill"}}
 	plans, _, err := resolveBenchmarkTargets(context.Background(), cfg, "ollama:local-model", scenarios, "long-context", true, false, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(plans) != 1 || plans[0].target.Error == "" || !strings.Contains(plans[0].target.Error, "context") {
 		t.Fatalf("long-context plans = %#v", plans)
 	}
@@ -264,9 +247,7 @@ func TestResolveBenchmarkTargetsUsesAssumedOllamaContextLimit(t *testing.T) {
 				{InputTokens: 64_001, OutputTokens: 16, Workload: "prefill"},
 			}
 			plans, warnings, err := resolveBenchmarkTargets(context.Background(), cfg, tc.providerKey+":local-model", scenarios, "long-context", false, false, assumedLimit)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if len(plans) != 1 || plans[0].target.Error != "" || len(plans[0].scenarios) != 2 {
 				t.Fatalf("plans = %#v", plans)
 			}
@@ -295,9 +276,7 @@ func TestResolveBenchmarkTargetsRejectsAssumedLimitForNonOllama(t *testing.T) {
 
 func TestParseBenchmarkTokenList(t *testing.T) {
 	got, err := parseBenchmarkTokenList("1K, 4_000, 0.096M, 4K")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := []int{1_000, 4_000, 96_000}
 	if len(got) != len(want) {
 		t.Fatalf("got %v, want %v", got, want)
@@ -341,7 +320,11 @@ func TestBenchmarkCommandHasNoApprovalFlag(t *testing.T) {
 }
 
 func TestBenchmarkBudgetDisclosesCalibrationValidationWarmupAndRetry(t *testing.T) {
-	budget := benchmark.ComputeBudget(2, []benchmark.Scenario{{InputTokens: 2_000, OutputTokens: 128}}, 3, 1, false)
+	var budget benchmark.Budget
+	for range 2 {
+		part := benchmark.ComputeBudgetForTarget(benchmark.Target{}, "prefill", []benchmark.Scenario{{InputTokens: 2_000, OutputTokens: 128}}, 3, 1, false)
+		addBenchmarkBudget(&budget, part)
+	}
 	// Per target: 2 calibration/validation + 1 warmup + (3 measured * 2 attempts) = 9.
 	if budget.MaximumRequests != 18 || budget.MaximumTotalInput != 36_000 || budget.MaximumTotalOutput != 2_304 {
 		t.Fatalf("budget = %#v", budget)
@@ -352,9 +335,7 @@ func TestResolveBenchmarkTargetsMarksChatGPTOutputLimitUnsupported(t *testing.T)
 	cfg := &config.Config{Providers: map[string]config.ProviderConfig{}}
 	scenarios := []benchmark.Scenario{{InputTokens: 2_000, OutputTokens: 16, Workload: "prefill"}}
 	plans, warnings, err := resolveBenchmarkTargets(context.Background(), cfg, "chatgpt:luna", scenarios, "prefill", true, false, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(plans) != 1 || plans[0].scenarios[0].OutputTokens != 16 || plans[0].target.Capabilities.SupportsOutputLimit {
 		t.Fatalf("plans = %#v", plans)
 	}
@@ -375,9 +356,7 @@ func TestResolveBenchmarkTargetsUsesConfiguredUpstreamModelAlias(t *testing.T) {
 	}}
 	scenarios := []benchmark.Scenario{{InputTokens: 1_000, OutputTokens: 16, Workload: "prefill"}}
 	plans, _, err := resolveBenchmarkTargets(context.Background(), cfg, "custom:friendly-high", scenarios, "prefill", true, false, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(plans) != 1 || plans[0].target.RequestedModel != "upstream/model-high" {
 		t.Fatalf("plans = %#v", plans)
 	}
@@ -400,9 +379,7 @@ func TestExecuteBenchmarkPlansContinuesAndRendersPerModelFailure(t *testing.T) {
 		OnProgress: func(update benchmark.Progress) { progress = append(progress, update) },
 	}
 	targets, records, err := executeBenchmarkPlans(context.Background(), &config.Config{}, plans, opts, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(targets) != 2 || targets[0].Error == "" || targets[1].Error != "" {
 		t.Fatalf("targets = %#v", targets)
 	}
@@ -444,9 +421,7 @@ func TestBenchmarkProgressUpdateIsCompact(t *testing.T) {
 func TestWriteBenchmarkDryRunJSONIsSingleCleanDocument(t *testing.T) {
 	plans := []benchmarkTargetPlan{{target: benchmark.Target{ProviderKey: "ollama", RequestedModel: "model", AssumedContextLimit: 64_000}, scenarios: []benchmark.Scenario{{InputTokens: 100, OutputTokens: 1}}}}
 	var out bytes.Buffer
-	if err := writeBenchmarkDryRun(&out, true, plans, benchmark.Budget{MaximumRequests: 3}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, writeBenchmarkDryRun(&out, true, plans, benchmark.Budget{MaximumRequests: 3}))
 	var decoded map[string]any
 	if err := json.Unmarshal(out.Bytes(), &decoded); err != nil {
 		t.Fatalf("stdout is not one JSON document: %v\n%s", err, out.String())
@@ -462,23 +437,13 @@ func TestWriteBenchmarkDryRunJSONIsSingleCleanDocument(t *testing.T) {
 
 func TestOpenBenchmarkJSONLAppends(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "runs.jsonl")
-	if err := os.WriteFile(path, []byte("first\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("first\n"), 0o600))
 	file, err := openBenchmarkJSONL(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.WriteString(file, "second\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := file.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(io.WriteString(file, "second\n")))
+	must.NoErr(t, file.Close())
 	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if string(got) != "first\nsecond\n" {
 		t.Fatalf("JSONL = %q", got)
 	}

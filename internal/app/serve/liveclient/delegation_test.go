@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/live"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type delegationHost struct {
@@ -70,10 +71,7 @@ func TestDelegatorResendsThroughHostAndUsesCapturedBinding(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		host := &delegationHost{available: true, bound: "chat", done: make(chan struct{})}
 		var spoken live.DelegationChunk
-		err := NewDelegator(host, time.Second, time.Hour).Run(context.Background(), live.DelegationRequest{ID: " request ", Input: " do work "}, func(chunk live.DelegationChunk) { spoken = chunk })
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, NewDelegator(host, time.Second, time.Hour).Run(context.Background(), live.DelegationRequest{ID: " request ", Input: " do work "}, func(chunk live.DelegationChunk) { spoken = chunk }))
 		if strings.Join(host.began, "/") != "device_request/chat/do work" || host.resent != "device_request" || host.finished != "device_request" {
 			t.Fatalf("mailbox calls = %+v", host)
 		}

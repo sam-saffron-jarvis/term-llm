@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMigrateProviders(t *testing.T) {
@@ -29,9 +31,7 @@ func TestMigrateProviders(t *testing.T) {
 		Providers map[string]provider
 		Secrets   map[string]map[string]string
 	}
-	if err := json.Unmarshal(got, &result); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(got, &result))
 	want := [][3]string{{"chatgpt-backend", "chatgpt-backend", "chatgpt"}, {"chatgpt", "chatgpt", "chatgpt"}, {"inference-work", "", "work"}, {"bedrock", "bedrock", "bedrock"}, {"ollama", "ollama", "ollama"}, {"openai", "openai", "openai"}, {"flux-custom", "flux", "flux"}}
 	if len(result.Routes) != len(want) || len(result.Providers) != 6 {
 		t.Fatal("wrong route or provider count")
@@ -124,9 +124,7 @@ secrets:
 	if strings.Contains(err.Error(), "keep-private") {
 		t.Fatal("error echoed file values")
 	}
-	if err := CheckLegacyFile([]byte(`routes: [{name: work, provider: work}]
+	must.NoErr(t, CheckLegacyFile([]byte(`routes: [{name: work, provider: work}]
 providers: {work: {label: Work, client: {type: openai_compatible}}}
-secrets: {example: {file: not-disclosed}}`)); err != nil {
-		t.Fatal("hand-made route unexpectedly requires a profile:", err)
-	}
+secrets: {example: {file: not-disclosed}}`)), "hand-made route unexpectedly requires a profile")
 }

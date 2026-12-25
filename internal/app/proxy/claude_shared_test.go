@@ -21,6 +21,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const (
@@ -46,9 +48,7 @@ func newClaudeSharedHTTPFixture(t *testing.T, issuer, api http.HandlerFunc) *cla
 	t.Helper()
 	f := &claudeSharedHTTPFixture{roots: x509.NewCertPool()}
 	ca, err := openClaudeForwardCA(claudeForwardPrivateTempDir(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !f.roots.AppendCertsFromPEM([]byte(ca.certificatePEM)) {
 		t.Fatal("invalid synthetic vendor CA")
 	}
@@ -138,9 +138,7 @@ func claudeSharedSetup(t *testing.T, s *Service, cookie *http.Cookie, csrf, acti
 		t.Fatalf("Claude setup (%q): HTTP %d (%s)", action, rr.Code, rr.Body.String())
 	}
 	var out nativeSetupReply
-	if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &out))
 	if out.URL == "" || out.CallerID == "" || !strings.HasPrefix(out.Token, "sk-tlp-") || out.Revision != s.snap.revision {
 		t.Fatalf("Claude setup (%q) returned incomplete connection metadata", action)
 	}
@@ -184,25 +182,19 @@ type claudeSharedDiscovery struct {
 func (f *claudeSharedHTTPFixture) discover(t *testing.T, device nativeSetupReply, status int) claudeSharedDiscovery {
 	t.Helper()
 	u, err := url.Parse(device.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.HasSuffix(u.Path, "/") {
 		t.Fatal("Claude setup URL is not a route mount")
 	}
 	r, err := claudeSharedRequest(f.server.Client(), http.MethodGet, f.server.URL+u.EscapedPath()+claudeForwardDiscovery, device.Token, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if r.status != status || r.header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("Claude discovery: HTTP %d, want %d and no-store (%s)", r.status, status, r.body)
 	}
 	claudeSharedAssertNoSecrets(t, "discovery", r.body, device.Token)
 	var out claudeSharedDiscovery
 	if status == http.StatusOK {
-		if err := json.Unmarshal(r.body, &out); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(r.body, &out))
 		if out.Route == "" || out.ProxyURL != f.server.URL || out.ProtocolVersion != 2 || out.TokenMode != "vault" || out.CertificatePEM == "" || stringsContainsPrivateKey(out.CertificatePEM) {
 			t.Fatal("unexpected Claude v2 discovery metadata")
 		}
@@ -217,9 +209,7 @@ var errClaudeSharedConnectDenied = errors.New("Claude CONNECT denied")
 func claudeSharedNativeClient(t *testing.T, d claudeSharedDiscovery, token string) *http.Client {
 	t.Helper()
 	u, err := url.Parse(d.ProxyURL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	u.User = url.UserPassword(d.Route, token)
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM([]byte(d.CertificatePEM)) {
@@ -245,9 +235,7 @@ func claudeSharedCode(t *testing.T, client *http.Client, code string, wantOK boo
 	if !wantOK && errors.Is(err, errClaudeSharedConnectDenied) {
 		return
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	claudeSharedAssertNoSecrets(t, "OAuth reply", r.body, code, "synthetic-verifier")
 	if !wantOK {
 		if r.status < 400 {
@@ -310,9 +298,7 @@ func claudeSharedAssertSealed(t *testing.T, s *Service, extra ...string) {
 		if name == "proxy.db-wal" && errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		claudeSharedAssertNoSecrets(t, name, data, extra...)
 	}
 }
@@ -323,9 +309,7 @@ func claudeSharedAPI(t *testing.T, client *http.Client, access string, wantOK bo
 	if !wantOK && errors.Is(err, errClaudeSharedConnectDenied) {
 		return
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if wantOK && (r.status != http.StatusOK || string(r.body) != `{"data":[]}`) {
 		t.Fatalf("shared inference did not reach the synthetic vendor: HTTP %d (%s)", r.status, r.body)
 	}
@@ -565,10 +549,8 @@ func TestClaudeSharedRefreshFenceSurvivesRestart(t *testing.T) {
 	before := f.service
 	// Simulate loss of the terminal rotation write after the issuer consumed
 	// the old token. Leave the before-send fence alone.
-	if _, err := before.store.db.Exec(`CREATE TRIGGER shared_test_reject_refresh_result BEFORE UPDATE ON accounts
-		WHEN OLD.state='refreshing' AND NEW.state='ready' BEGIN SELECT RAISE(ABORT, 'synthetic result write failure'); END`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(before.store.db.Exec(`CREATE TRIGGER shared_test_reject_refresh_result BEFORE UPDATE ON accounts
+		WHEN OLD.state='refreshing' AND NEW.state='ready' BEGIN SELECT RAISE(ABORT, 'synthetic result write failure'); END`)))
 	c1 := claudeSharedNativeClient(t, m1, w1.Token)
 	failed, err := claudeSharedRequest(c1, http.MethodGet, "https://"+claudeAPIHost+"/v1/models", m1.AccessPlaceholder, "")
 	if err != nil || failed.status < 400 || f.oauth.Load() != 2 {
@@ -576,17 +558,11 @@ func TestClaudeSharedRefreshFenceSurvivesRestart(t *testing.T) {
 	}
 	claudeSharedAssertNoSecrets(t, "failed rotation", failed.body)
 	claudeSharedAssertSealed(t, before, w1.Token, w2.Token)
-	if _, err := before.store.db.Exec(`DROP TRIGGER shared_test_reject_refresh_result`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(before.store.db.Exec(`DROP TRIGGER shared_test_reject_refresh_result`)))
 	f.server.Close()
-	if err = before.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, before.Close())
 	reopened, err := Open(before.opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { reopened.Close() })
 	f.startProxy(t, reopened)
 	// A successful rotation with no durable result cannot safely be retried.

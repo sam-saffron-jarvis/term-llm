@@ -9,16 +9,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func writeOAuthFixture(t *testing.T, dir, filename, payload string) {
 	t.Helper()
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, filename), []byte(payload), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0o700))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, filename), []byte(payload), 0o600))
 }
 
 func TestCreateWorkspaceCredentialOverrideHydratesEnv(t *testing.T) {
@@ -38,17 +36,13 @@ func TestCreateWorkspaceCredentialOverrideHydratesEnv(t *testing.T) {
 			case "missing", "missing-file":
 				want = ""
 				if override == "missing-file" {
-					if err := os.MkdirAll(custom, 0o700); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, os.MkdirAll(custom, 0o700))
 				}
 			case "relative":
 				value = "relative-oauth"
 			case "file":
 				value = filepath.Join(home, "not-a-directory")
-				if err := os.WriteFile(value, []byte("fixture"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(value, []byte("fixture"), 0o600))
 			}
 			if override == "custom" || override == "home" || override == "yaml" {
 				writeOAuthFixture(t, custom, "chatgpt_oauth.json", want)
@@ -61,13 +55,9 @@ func TestCreateWorkspaceCredentialOverrideHydratesEnv(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			data, err := os.ReadFile(filepath.Join(dir, ".env"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			wantLine := "TERM_LLM_CHATGPT_OAUTH_JSON_B64=" + base64.StdEncoding.EncodeToString([]byte(want))
 			if !strings.Contains(string(data), wantLine+"\n") || strings.Contains(string(data), base64.StdEncoding.EncodeToString([]byte("default-must-not-be-used"))) {
 				t.Fatal(".env did not use only the authoritative credential directory")
@@ -88,13 +78,9 @@ func TestExecBuiltinSeedCredentialOverride(t *testing.T) {
 				writeOAuthFixture(t, filepath.Join(xdg, "term-llm"), filename, "default-must-not-be-used")
 				t.Setenv("TERM_LLM_CREDENTIALS_DIR", t.TempDir())
 				dir, err := CreateWorkspace("seedbox", CreateOptions{Template: "agent", CWD: t.TempDir(), NoInput: true, Values: map[string]string{"provider": "chatgpt"}})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				info, err := ReadComposeInfo(filepath.Join(dir, "compose.yaml"))
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				recipe := info.Hints.ExecRecipes["seed-"+provider+"-auth"]
 				if len(recipe.CopyFiles) != 1 || recipe.CopyFiles[0].From != "[[host_credentials_dir]]/"+filename {
 					t.Fatalf("generated recipe lost runtime credential placeholder: %+v", recipe)
@@ -106,16 +92,12 @@ func TestExecBuiltinSeedCredentialOverride(t *testing.T) {
 				case "custom", "yaml":
 					writeOAuthFixture(t, custom, filename, "exec-time-secret")
 				case "missing-file":
-					if err := os.MkdirAll(custom, 0o700); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, os.MkdirAll(custom, 0o700))
 				case "relative":
 					value = "relative-oauth"
 				case "file":
 					value = filepath.Join(t.TempDir(), "file")
-					if err := os.WriteFile(value, []byte("fixture"), 0o600); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, os.WriteFile(value, []byte("fixture"), 0o600))
 				}
 				setContainCredentialSource(t, xdg, value, override == "yaml")
 				runner := &fakeRunner{}
@@ -132,9 +114,7 @@ func TestExecBuiltinSeedCredentialOverride(t *testing.T) {
 					}
 					return
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if len(runner.stdins) != 2 || string(runner.stdins[0]) != "exec-time-secret" {
 					t.Fatalf("copy did not read exec-time override: %q", runner.stdins)
 				}
@@ -151,9 +131,7 @@ func TestRecipeContextOnlyResolvesCredentialsWhenUsed(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("TERM_LLM_CREDENTIALS_DIR", "relative-invalid")
-	if _, err := newRecipeTemplateContext("box", t.TempDir(), "/home/agent", "{{config_dir}}/unrelated-file"); err != nil {
-		t.Fatalf("unrelated recipe depends on OAuth directory: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(newRecipeTemplateContext("box", t.TempDir(), "/home/agent", "{{config_dir}}/unrelated-file")), "unrelated recipe depends on OAuth directory")
 	if _, err := newRecipeTemplateContext("box", t.TempDir(), "/home/agent", "[[host_credentials_dir]]/chatgpt_oauth.json"); err == nil {
 		t.Fatal("credential recipe ignored invalid override")
 	}
@@ -167,7 +145,5 @@ func setContainCredentialSource(t *testing.T, xdg, value string, fromYAML bool) 
 	}
 	t.Setenv("TERM_LLM_CREDENTIALS_DIR", "")
 	path := filepath.Join(xdg, "term-llm", "config.yaml")
-	if err := os.WriteFile(path, []byte(fmt.Sprintf("credentials_dir: %q\n", value)), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(fmt.Sprintf("credentials_dir: %q\n", value)), 0o600))
 }

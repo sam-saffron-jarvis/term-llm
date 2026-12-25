@@ -113,11 +113,6 @@ type Tracker struct {
 	closed      bool
 }
 
-// New creates an in-memory health tracker without disk persistence.
-func New() *Tracker {
-	return &Tracker{routes: map[string]routeEntry{}, nowFn: time.Now}
-}
-
 // Open creates a health tracker backed by a private JSON file in stateDir.
 // Missing files start empty with nil error; corrupt files start empty and return
 // the load error so callers can log and keep serving.

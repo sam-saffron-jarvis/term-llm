@@ -12,6 +12,7 @@ import (
 	appserve "github.com/term-llm/term-llm/internal/app/serve"
 	"github.com/term-llm/term-llm/internal/config"
 	memorydb "github.com/term-llm/term-llm/internal/memory"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestResolveSettings_AppendsInsightsToSystemPrompt(t *testing.T) {
@@ -21,20 +22,16 @@ func TestResolveSettings_AppendsInsightsToSystemPrompt(t *testing.T) {
 	t.Setenv("TERM_LLM_MEMORY_DB", filepath.Join(dir, "env", "memory.db"))
 
 	store, err := memorydb.NewStore(memorydb.Config{Path: dbPath})
-	if err != nil {
-		t.Fatalf("NewStore() error = %v", err)
-	}
+	must.NoErr(t, err, "NewStore() error")
 	defer store.Close()
 
-	if err := store.CreateInsight(context.Background(), &memorydb.Insight{
+	must.NoErr(t, store.CreateInsight(context.Background(), &memorydb.Insight{
 		Agent:          "jarvis",
 		Content:        "Avoid filler.",
 		CompactContent: "Avoid filler.",
 		Category:       "communication-style",
 		Confidence:     0.9,
-	}); err != nil {
-		t.Fatalf("CreateInsight() error = %v", err)
-	}
+	}), "CreateInsight() error")
 
 	agent := &agents.Agent{
 		Name:         "jarvis",
@@ -46,9 +43,7 @@ func TestResolveSettings_AppendsInsightsToSystemPrompt(t *testing.T) {
 	}
 
 	settings, err := appserve.ResolveSettings(&config.Config{}, agent, appserve.CLIFlags{MemoryPaths: appmemory.Paths{DBPath: dbPath, DefaultDBPath: defaultPath}}, "", "", "", 0, 20)
-	if err != nil {
-		t.Fatalf("ResolveSettings() error = %v", err)
-	}
+	must.NoErr(t, err, "ResolveSettings() error")
 	if !strings.Contains(settings.SystemPrompt, "Base prompt") {
 		t.Fatalf("SystemPrompt missing base prompt: %q", settings.SystemPrompt)
 	}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestConfiguredImageProviderSelection(t *testing.T) {
@@ -54,16 +55,12 @@ func TestConfiguredImageProviderSelection(t *testing.T) {
 	for _, name := range []string{"demo", "janus"} {
 		cfg.Image.Provider = name
 		p, err := NewImageProvider(cfg, "")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if p.Name() != name {
 			t.Fatalf("name = %s", p.Name())
 		}
 		result, err := p.Generate(context.Background(), GenerateRequest{Prompt: "a pelican riding a bike"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if string(result.Data) != name {
 			t.Fatalf("selected %s but received %s", name, result.Data)
 		}
@@ -75,9 +72,7 @@ func TestConfiguredImageProviderSelection(t *testing.T) {
 		}
 	}
 	p, err := NewImageProvider(cfg, "demo:alternate")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result, err := p.Generate(context.Background(), GenerateRequest{Prompt: "a pelican riding a bike"})
 	if err != nil || string(result.Data) != "alternate" {
 		t.Fatalf("override result=%v error=%v", result, err)
@@ -126,9 +121,7 @@ func TestConfiguredImageProviderResolvesOnlySelectedCredentials(t *testing.T) {
 		"unused": {Type: config.ProviderTypeOpenAICompat, BaseURL: "file:///nonexistent-do-not-resolve", APIKey: "file:///nonexistent-do-not-resolve", Model: "unused"},
 	}}
 	p, err := NewImageProvider(cfg, "local")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cp := p.(*OpenAICompatibleProvider)
 	if cp.apiKey != "local-test-key" || cp.endpoint.BaseURL != "http://127.0.0.1:8080/v1" {
 		t.Fatal("selected environment config not resolved")
@@ -151,9 +144,7 @@ func TestConfiguredImageProviderHTTPFailureAndCancellation(t *testing.T) {
 	defer server.Close()
 	cfg := &config.Config{Providers: map[string]config.ProviderConfig{"local": {Type: config.ProviderTypeOpenAICompat, BaseURL: server.URL, APIKey: "test-only-key", Model: "janus", Headers: map[string]string{"X-Gateway": "${COMPAT_MEDIA_GATEWAY}", "authorization": "spoof", "content-type": "spoof"}}}}
 	p, err := NewImageProvider(cfg, "local")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result, err := p.Generate(context.Background(), GenerateRequest{Prompt: "cat"})
 	if err == nil || result != nil || !strings.Contains(err.Error(), "Janus is not loaded") || calls != 1 {
 		t.Fatalf("failure was not propagated: %v %v calls=%d", result, err, calls)

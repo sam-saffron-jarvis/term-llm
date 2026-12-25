@@ -10,6 +10,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type appendRecord struct {
@@ -526,9 +528,7 @@ func TestControllerPrefixesTypedUserText(t *testing.T) {
 	session := newFakeSession()
 	controller := startController(t, session, &fakeDelegator{}, &updateRecorder{})
 
-	if err := controller.AppendUserText(context.Background(), "  open main.go  "); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, controller.AppendUserText(context.Background(), "  open main.go  "))
 	session.mu.Lock()
 	defer session.mu.Unlock()
 	if len(session.texts) != 1 || session.texts[0] != "[USER] open main.go" {
@@ -649,9 +649,7 @@ func TestControllerSteersBlockedRunWithoutDuplicateOutput(t *testing.T) {
 			})
 			close(d.release)
 			session.finish()
-			if err := c.Close(context.Background()); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, c.Close(context.Background()))
 			if d.calls.Load() != 1 {
 				t.Fatalf("runs = %d", d.calls.Load())
 			}
@@ -686,9 +684,7 @@ func TestControllerCloseCancelsBlockedSteeringRun(t *testing.T) {
 	go func() { closed <- c.Close(context.Background()) }()
 	select {
 	case err := <-closed:
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	case <-time.After(time.Second):
 		t.Fatal("Close leaked blocked delegation")
 	}
@@ -732,9 +728,7 @@ func TestControllerRetriesSteeringDuringRuntimeStartup(t *testing.T) {
 		t.Fatal("started a second output stream")
 	}
 	close(d.release)
-	if err := c.Close(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, c.Close(context.Background()))
 }
 
 type completingSession struct {

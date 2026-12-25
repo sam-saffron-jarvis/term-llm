@@ -29,7 +29,17 @@ import (
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
+
+func (m *telegramSessionMgr) handleMessage(ctx context.Context, bot telegramBot, msg *tgbotapi.Message) {
+	m.handleMessageWithAdmission(ctx, bot, msg, m.admitMessage(msg))
+}
+
+func (m *telegramSessionMgr) streamReply(ctx context.Context, bot botSender, sess *telegramSession, chatID int64, userMsg core.Message) error {
+	return m.streamReplyWithAdmission(ctx, bot, sess, chatID, userMsg, nil)
+}
 
 type getMessagesCall struct {
 	sessionID string
@@ -853,9 +863,7 @@ func TestStreamReply_TextOnly(t *testing.T) {
 	mgr, sess := newTestMgrAndSession(h)
 	bot := &fakeBotSender{}
 
-	if err := mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("hi")); err != nil {
-		t.Fatalf("streamReply returned error: %v", err)
-	}
+	must.NoErr(t, mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("hi")), "streamReply returned error")
 
 	last := bot.lastText()
 	if last != "Hello" {
@@ -868,11 +876,7 @@ func TestStreamReply_TimeAndPlatformContextRemainStableAcrossTurns(t *testing.T)
 	h.Provider.AddTextResponse("first answer")
 	h.Provider.AddTextResponse("second answer")
 
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "telegram.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	mgr := &telegramSessionMgr{
 		sessions:       make(map[int64]*telegramSession),
 		store:          store,
@@ -888,33 +892,21 @@ func TestStreamReply_TimeAndPlatformContextRemainStableAcrossTurns(t *testing.T)
 		},
 	}
 	sess, err := mgr.getOrCreate(context.Background(), 42)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	bot := &fakeBotSender{}
-	if err := mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("first question")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("first question")))
 	encoded, err := json.Marshal(telegramReloadChat{
 		ChatID: 42, Meta: sess.meta, History: sess.history, ActiveHistory: sess.activeHistory,
 		PromptPersisted: sess.systemPromptPersisted,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var saved telegramReloadChat
-	if err := json.Unmarshal(encoded, &saved); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(encoded, &saved))
 	delete(mgr.sessions, 42)
 	mgr.restored = map[int64]telegramReloadChat{42: saved}
 	sess, err = mgr.getOrCreate(context.Background(), 42)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("second question")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("second question")))
 
 	start, ok := llm.ConversationStartFrom(sess.history)
 	if !ok {
@@ -939,9 +931,7 @@ func TestStreamReply_TimeAndPlatformContextRemainStableAcrossTurns(t *testing.T)
 		}
 	}
 	persisted, err := store.GetMessages(context.Background(), sess.meta.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	startCount := 0
 	for _, message := range persisted {
 		if llm.IsConversationStartMessage(message.ToLLMMessage()) {
@@ -971,9 +961,7 @@ func TestStreamReply_ReconcilesTranscriptAfterTurnWriteFailure(t *testing.T) {
 			h.Provider.AddTextResponse("Result")
 
 			baseStore, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "telegram.db")})
-			if err != nil {
-				t.Fatalf("create store: %v", err)
-			}
+			must.NoErr(t, err, "create store")
 			store := &failingTelegramTurnStore{Store: baseStore, failRole: tc.failRole}
 			defer store.Close()
 
@@ -996,17 +984,13 @@ func TestStreamReply_ReconcilesTranscriptAfterTurnWriteFailure(t *testing.T) {
 			}
 			ctx := context.Background()
 			sess, err := mgr.getOrCreate(ctx, 42)
-			if err != nil {
-				t.Fatalf("getOrCreate failed: %v", err)
-			}
+			must.NoErr(t, err, "getOrCreate failed")
 			if tc.carryoverSystem {
 				sess.history = []core.Message{core.SystemText("old carryover prompt")}
 				sess.carryoverMessageCount = len(sess.history)
 			}
 
-			if err := mgr.streamReply(ctx, &fakeBotSender{}, sess, 42, core.UserText("run tool")); err != nil {
-				t.Fatalf("streamReply returned error: %v", err)
-			}
+			must.NoErr(t, mgr.streamReply(ctx, &fakeBotSender{}, sess, 42, core.UserText("run tool")), "streamReply returned error")
 
 			failed, replaceCalls := store.stats()
 			if !failed {
@@ -1017,9 +1001,7 @@ func TestStreamReply_ReconcilesTranscriptAfterTurnWriteFailure(t *testing.T) {
 			}
 
 			msgs, err := store.GetMessages(ctx, sess.meta.ID, 0, 0)
-			if err != nil {
-				t.Fatalf("GetMessages failed: %v", err)
-			}
+			must.NoErr(t, err, "GetMessages failed")
 			wantRoles := []core.Role{core.RoleSystem, core.RoleUser, core.RoleAssistant, core.RoleTool, core.RoleAssistant}
 			if len(msgs) != len(wantRoles) {
 				t.Fatalf("persisted message count = %d, want %d: %#v", len(msgs), len(wantRoles), msgs)
@@ -1060,9 +1042,7 @@ func TestStreamReply_PreservesUserBeforeAnyOutput(t *testing.T) {
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer cancel()
 				store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "telegram.db")})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer store.Close()
 				mock := mockprovider.NewMockProvider("mock")
 				var provider core.Provider = mock
@@ -1080,15 +1060,13 @@ func TestStreamReply_PreservesUserBeforeAnyOutput(t *testing.T) {
 					}},
 				}
 				sess, err := mgr.getOrCreate(ctx, 42)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if sess.activeHistory != nil {
 					t.Fatal("expected nil active history")
 				}
 				user := core.UserText("explain this request")
 				if image {
-					user = core.UserImageMessage("image/jpeg", "data", "explain this request")
+					user = core.UserImageMessageWithPath("image/jpeg", "data", "", "explain this request")
 				}
 				wantText := collectUserText(normalizeUserMessageForHistory(user))
 				done := make(chan error, 1)
@@ -1121,9 +1099,7 @@ func TestStreamReply_PreservesUserBeforeAnyOutput(t *testing.T) {
 				assertPersisted := func(want int) {
 					t.Helper()
 					msgs, err := store.GetMessages(ctx, sess.meta.ID, 0, 0)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					count := 0
 					for _, msg := range msgs {
 						if msg.Role == core.RoleUser && strings.Contains(msg.TextContent, "explain this request") {
@@ -1135,9 +1111,7 @@ func TestStreamReply_PreservesUserBeforeAnyOutput(t *testing.T) {
 					}
 				}
 				assertPersisted(1)
-				if err := mgr.streamReply(ctx, &fakeBotSender{}, sess, 42, core.UserText("try again")); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, mgr.streamReply(ctx, &fakeBotSender{}, sess, 42, core.UserText("try again")))
 				requests := mock.RecordedRequests()
 				request := requests[len(requests)-1]
 				var users []string
@@ -1165,9 +1139,7 @@ func TestStreamReply_ReconcilesDegradedCallbackQueueAfterStreamError(t *testing.
 	h.Provider.AddError(errors.New("upstream unavailable"))
 
 	baseStore, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "telegram.db")})
-	if err != nil {
-		t.Fatalf("create store: %v", err)
-	}
+	must.NoErr(t, err, "create store")
 	store := &failingTelegramTurnStore{Store: baseStore, failRole: core.RoleAssistant}
 	defer store.Close()
 	mgr := &telegramSessionMgr{
@@ -1183,9 +1155,7 @@ func TestStreamReply_ReconcilesDegradedCallbackQueueAfterStreamError(t *testing.
 		},
 	}
 	sess, err := mgr.getOrCreate(context.Background(), 42)
-	if err != nil {
-		t.Fatalf("getOrCreate failed: %v", err)
-	}
+	must.NoErr(t, err, "getOrCreate failed")
 
 	if err := mgr.streamReply(context.Background(), &fakeBotSender{}, sess, 42, core.UserText("run tool")); err == nil {
 		t.Fatal("streamReply returned nil, want provider error")
@@ -1195,9 +1165,7 @@ func TestStreamReply_ReconcilesDegradedCallbackQueueAfterStreamError(t *testing.
 		t.Fatalf("persistence repair stats = (failed=%v, replacements=%d), want (true, 1)", failed, replaceCalls)
 	}
 	msgs, err := store.GetMessages(context.Background(), sess.meta.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages failed: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages failed")
 	wantRoles := []core.Role{core.RoleUser, core.RoleAssistant, core.RoleTool}
 	if len(msgs) != len(wantRoles) {
 		t.Fatalf("persisted message count = %d, want %d: %#v", len(msgs), len(wantRoles), msgs)
@@ -1215,9 +1183,7 @@ func TestStreamReply_LaterTurnReconcileRetainsPersistedSystemPrompt(t *testing.T
 	h.Provider.AddTextResponse("second answer")
 
 	baseStore, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "telegram.db")})
-	if err != nil {
-		t.Fatalf("create store: %v", err)
-	}
+	must.NoErr(t, err, "create store")
 	store := &failingTelegramTurnStore{Store: baseStore, failRole: core.RoleUser, failAfter: 1}
 	defer store.Close()
 	mgr := &telegramSessionMgr{
@@ -1234,25 +1200,17 @@ func TestStreamReply_LaterTurnReconcileRetainsPersistedSystemPrompt(t *testing.T
 		},
 	}
 	sess, err := mgr.getOrCreate(context.Background(), 42)
-	if err != nil {
-		t.Fatalf("getOrCreate failed: %v", err)
-	}
+	must.NoErr(t, err, "getOrCreate failed")
 	bot := &fakeBotSender{}
-	if err := mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("first question")); err != nil {
-		t.Fatalf("first streamReply failed: %v", err)
-	}
-	if err := mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("second question")); err != nil {
-		t.Fatalf("second streamReply failed: %v", err)
-	}
+	must.NoErr(t, mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("first question")), "first streamReply failed")
+	must.NoErr(t, mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("second question")), "second streamReply failed")
 
 	failed, replaceCalls := store.stats()
 	if !failed || replaceCalls != 1 {
 		t.Fatalf("persistence repair stats = (failed=%v, replacements=%d), want (true, 1)", failed, replaceCalls)
 	}
 	msgs, err := store.GetMessages(context.Background(), sess.meta.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages failed: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages failed")
 	systemCount := 0
 	for _, msg := range msgs {
 		if msg.Role == core.RoleSystem && msg.TextContent == "be helpful" {
@@ -1279,9 +1237,7 @@ func TestStreamReply_FailedReconcileRetriesSystemPromptNextTurn(t *testing.T) {
 	h.Provider.AddTextResponse("second answer")
 
 	baseStore, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "telegram.db")})
-	if err != nil {
-		t.Fatalf("create store: %v", err)
-	}
+	must.NoErr(t, err, "create store")
 	store := &failingTelegramTurnStore{Store: baseStore, failRole: core.RoleSystem, failReplace: true}
 	defer store.Close()
 	mgr := &telegramSessionMgr{
@@ -1298,29 +1254,21 @@ func TestStreamReply_FailedReconcileRetriesSystemPromptNextTurn(t *testing.T) {
 		},
 	}
 	sess, err := mgr.getOrCreate(context.Background(), 42)
-	if err != nil {
-		t.Fatalf("getOrCreate failed: %v", err)
-	}
+	must.NoErr(t, err, "getOrCreate failed")
 	bot := &fakeBotSender{}
-	if err := mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("first question")); err != nil {
-		t.Fatalf("first streamReply failed: %v", err)
-	}
+	must.NoErr(t, mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("first question")), "first streamReply failed")
 	if sess.systemPromptPersisted {
 		t.Fatal("system prompt marked persisted after failed reconciliation")
 	}
 	store.mu.Lock()
 	store.failReplace = false
 	store.mu.Unlock()
-	if err := mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("second question")); err != nil {
-		t.Fatalf("second streamReply failed: %v", err)
-	}
+	must.NoErr(t, mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("second question")), "second streamReply failed")
 	if !sess.systemPromptPersisted {
 		t.Fatal("system prompt was not retried successfully on the next turn")
 	}
 	msgs, err := store.GetMessages(context.Background(), sess.meta.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages failed: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages failed")
 	systemCount := 0
 	for _, msg := range msgs {
 		if msg.Role == core.RoleSystem && msg.TextContent == "be helpful" {
@@ -1339,9 +1287,7 @@ func TestStreamReply_MarkdownRenderedAsHTML(t *testing.T) {
 	mgr, sess := newTestMgrAndSession(h)
 	bot := &fakeBotSender{}
 
-	if err := mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("hi")); err != nil {
-		t.Fatalf("streamReply returned error: %v", err)
-	}
+	must.NoErr(t, mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("hi")), "streamReply returned error")
 
 	last := bot.lastText()
 	if strings.Contains(last, "**") {
@@ -1367,9 +1313,7 @@ func TestStreamReply_ForwardsForceExternalSearch(t *testing.T) {
 	mgr.settings.ForceExternalSearch = true
 	bot := &fakeBotSender{}
 
-	if err := mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("hi")); err != nil {
-		t.Fatalf("streamReply returned error: %v", err)
-	}
+	must.NoErr(t, mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("hi")), "streamReply returned error")
 
 	if len(h.Provider.Requests) == 0 {
 		t.Fatal("expected provider request to be recorded")
@@ -1392,9 +1336,7 @@ func TestStreamReply_ToolThenText(t *testing.T) {
 	mgr, sess := newTestMgrAndSession(h)
 	bot := &fakeBotSender{}
 
-	if err := mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("run tool")); err != nil {
-		t.Fatalf("streamReply returned error: %v", err)
-	}
+	must.NoErr(t, mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("run tool")), "streamReply returned error")
 
 	last := bot.lastText()
 	if last != "Result" {
@@ -1411,9 +1353,7 @@ func TestStreamReply_ToolOnlyNoText(t *testing.T) {
 	mgr, sess := newTestMgrAndSession(h)
 	bot := &fakeBotSender{}
 
-	if err := mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("run tool")); err != nil {
-		t.Fatalf("streamReply returned error: %v", err)
-	}
+	must.NoErr(t, mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("run tool")), "streamReply returned error")
 
 	last := bot.lastText()
 	if last != "(done)" {
@@ -1428,9 +1368,7 @@ func TestStreamReply_NoResponse(t *testing.T) {
 	mgr, sess := newTestMgrAndSession(h)
 	bot := &fakeBotSender{}
 
-	if err := mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("hi")); err != nil {
-		t.Fatalf("streamReply returned error: %v", err)
-	}
+	must.NoErr(t, mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("hi")), "streamReply returned error")
 
 	last := bot.lastText()
 	if last != "(no response)" {
@@ -1492,9 +1430,7 @@ func TestStreamReply_ToolNameShownDuringExec(t *testing.T) {
 		time.Sleep(40 * time.Millisecond) // 8 × 5ms ticks
 		close(toolRelease)
 
-		if err := <-done; err != nil {
-			t.Fatalf("streamReply returned error: %v", err)
-		}
+		must.NoErr(t, <-done, "streamReply returned error")
 
 		found := false
 		for _, text := range bot.allTexts() {
@@ -1527,9 +1463,7 @@ func TestStreamReply_ExactChunkBoundary(t *testing.T) {
 	mgr.tickerInterval = 1 * time.Millisecond
 	bot := &fakeBotSender{}
 
-	if err := mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("hi")); err != nil {
-		t.Fatalf("streamReply returned error: %v", err)
-	}
+	must.NoErr(t, mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("hi")), "streamReply returned error")
 
 	texts := bot.allTexts()
 	// The content must appear verbatim (possibly with cursor appended in interim edits).
@@ -1560,9 +1494,7 @@ func TestStreamReply_UnicodeChunkBoundaryPreservesUTF8(t *testing.T) {
 	mgr.editInterval = time.Millisecond
 	bot := &fakeBotSender{}
 
-	if err := mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("hi")); err != nil {
-		t.Fatalf("streamReply returned error: %v", err)
-	}
+	must.NoErr(t, mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("hi")), "streamReply returned error")
 
 	texts := bot.allTexts()
 	foundContent := false
@@ -1594,9 +1526,7 @@ func TestStreamReply_FinalEditChunksFastLongResponse(t *testing.T) {
 		rejectNextEdit:  true,
 	}
 
-	if err := mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("hi")); err != nil {
-		t.Fatalf("streamReply returned error: %v", err)
-	}
+	must.NoErr(t, mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("hi")), "streamReply returned error")
 
 	if got := bot.rateLimitCount(); got != 1 {
 		t.Fatalf("rate-limited edit count = %d; want the injected first failure only", got)
@@ -1719,9 +1649,7 @@ func waitTelegramPartialReply(t *testing.T, bot *fakeBotSender) {
 func TestStreamReply_PersistsInterruptedPartialAssistantReply(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "telegram-interrupt.db")
 	baseStore, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("create store: %v", err)
-	}
+	must.NoErr(t, err, "create store")
 	store := &failingTelegramTurnStore{Store: baseStore, failRole: core.RoleUser}
 	defer store.Close()
 
@@ -1744,9 +1672,7 @@ func TestStreamReply_PersistsInterruptedPartialAssistantReply(t *testing.T) {
 	}
 
 	sess, err := mgr.getOrCreate(context.Background(), 42)
-	if err != nil {
-		t.Fatalf("getOrCreate failed: %v", err)
-	}
+	must.NoErr(t, err, "getOrCreate failed")
 
 	bot := &fakeBotSender{}
 	streamDone := make(chan error, 1)
@@ -1771,25 +1697,19 @@ func TestStreamReply_PersistsInterruptedPartialAssistantReply(t *testing.T) {
 
 	select {
 	case err := <-streamDone:
-		if err != nil {
-			t.Fatalf("streamReply returned error after interrupt: %v", err)
-		}
+		must.NoErr(t, err, "streamReply returned error after interrupt")
 	case <-time.After(5 * time.Second):
 		t.Fatal("streamReply did not return after interrupt")
 	}
 
 	meta, err := store.Get(context.Background(), sess.meta.ID)
-	if err != nil {
-		t.Fatalf("get session: %v", err)
-	}
+	must.NoErr(t, err, "get session")
 	if meta.Status != session.StatusInterrupted {
 		t.Fatalf("session status = %s, want %s", meta.Status, session.StatusInterrupted)
 	}
 
 	msgs, err := store.GetMessages(context.Background(), sess.meta.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("get messages: %v", err)
-	}
+	must.NoErr(t, err, "get messages")
 	failed, replaceCalls := store.stats()
 	if !failed || replaceCalls != 1 {
 		t.Fatalf("persistence repair stats = (failed=%v, replacements=%d), want (true, 1)", failed, replaceCalls)
@@ -1816,9 +1736,7 @@ func TestStreamReply_PersistsInterruptedPartialAssistantReply(t *testing.T) {
 
 func TestStreamReply_ReconcilesCanceledParentContext(t *testing.T) {
 	baseStore, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "telegram-cancel.db")})
-	if err != nil {
-		t.Fatalf("create store: %v", err)
-	}
+	must.NoErr(t, err, "create store")
 	store := &failingTelegramTurnStore{Store: baseStore, failRole: core.RoleUser}
 	defer store.Close()
 	provider := newBlockingTextProvider("partial answer")
@@ -1839,9 +1757,7 @@ func TestStreamReply_ReconcilesCanceledParentContext(t *testing.T) {
 		},
 	}
 	sess, err := mgr.getOrCreate(context.Background(), 42)
-	if err != nil {
-		t.Fatalf("getOrCreate failed: %v", err)
-	}
+	must.NoErr(t, err, "getOrCreate failed")
 	ctx, cancel := context.WithCancel(context.Background())
 	replyDone := make(chan error, 1)
 	bot := &fakeBotSender{}
@@ -1869,9 +1785,7 @@ func TestStreamReply_ReconcilesCanceledParentContext(t *testing.T) {
 		t.Fatalf("persistence repair stats = (failed=%v, replacements=%d), want (true, 1)", failed, replaceCalls)
 	}
 	msgs, err := store.GetMessages(context.Background(), sess.meta.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages failed: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages failed")
 	if len(msgs) != 2 || msgs[0].Role != core.RoleUser || msgs[0].TextContent != "hi" || msgs[1].Role != core.RoleAssistant || msgs[1].TextContent != "partial answer" {
 		t.Fatalf("reconciled canceled transcript = %#v, want user then partial assistant", msgs)
 	}
@@ -1880,9 +1794,7 @@ func TestStreamReply_ReconcilesCanceledParentContext(t *testing.T) {
 func TestStreamReply_PersistsErroredPartialAssistantReply(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "telegram-stream-error.db")
 	baseStore, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("create store: %v", err)
-	}
+	must.NoErr(t, err, "create store")
 	store := &failingTelegramTurnStore{Store: baseStore, failRole: core.RoleAssistant}
 	defer store.Close()
 
@@ -1905,9 +1817,7 @@ func TestStreamReply_PersistsErroredPartialAssistantReply(t *testing.T) {
 	}
 
 	sess, err := mgr.getOrCreate(context.Background(), 42)
-	if err != nil {
-		t.Fatalf("getOrCreate failed: %v", err)
-	}
+	must.NoErr(t, err, "getOrCreate failed")
 
 	bot := &fakeBotSender{}
 	streamDone := make(chan error, 1)
@@ -1954,17 +1864,13 @@ func TestStreamReply_PersistsErroredPartialAssistantReply(t *testing.T) {
 	}
 
 	meta, err := store.Get(context.Background(), sess.meta.ID)
-	if err != nil {
-		t.Fatalf("get session: %v", err)
-	}
+	must.NoErr(t, err, "get session")
 	if meta.Status != session.StatusError {
 		t.Fatalf("session status = %s, want %s", meta.Status, session.StatusError)
 	}
 
 	msgs, err := store.GetMessages(context.Background(), sess.meta.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("get messages: %v", err)
-	}
+	must.NoErr(t, err, "get messages")
 	failed, replaceCalls := store.stats()
 	if !failed || replaceCalls != 1 {
 		t.Fatalf("persistence repair stats = (failed=%v, replacements=%d), want (true, 1)", failed, replaceCalls)
@@ -2047,19 +1953,12 @@ func TestTelegramSessionMgrGetOrCreate_DoesNotBlockOtherChatsWhileCreating(t *te
 
 	close(release)
 	for i := 0; i < 2; i++ {
-		if err := <-errCh; err != nil {
-			t.Fatalf("getOrCreate returned error: %v", err)
-		}
+		must.NoErr(t, <-errCh, "getOrCreate returned error")
 	}
 }
 
 func TestTelegramSessionMgrGetOrCreate_PersistsOnlyWinningConcurrentSession(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "telegram-concurrent-create.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("create store: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	started := make(chan struct{}, 2)
 	release := make(chan struct{})
@@ -2112,9 +2011,7 @@ func TestTelegramSessionMgrGetOrCreate_PersistsOnlyWinningConcurrentSession(t *t
 	for i := 0; i < 2; i++ {
 		select {
 		case result := <-results:
-			if result.err != nil {
-				t.Fatalf("getOrCreate returned error: %v", result.err)
-			}
+			must.NoErr(t, result.err, "getOrCreate returned error")
 			if first == nil {
 				first = result.sess
 				continue
@@ -2132,17 +2029,13 @@ func TestTelegramSessionMgrGetOrCreate_PersistsOnlyWinningConcurrentSession(t *t
 	}
 
 	sessions, err := store.List(context.Background(), session.ListOptions{Name: "telegram:42", Limit: 10})
-	if err != nil {
-		t.Fatalf("List failed: %v", err)
-	}
+	must.NoErr(t, err, "List failed")
 	if len(sessions) != 1 {
 		t.Fatalf("persisted session count = %d, want 1", len(sessions))
 	}
 
 	current, err := store.GetCurrent(context.Background())
-	if err != nil {
-		t.Fatalf("GetCurrent failed: %v", err)
-	}
+	must.NoErr(t, err, "GetCurrent failed")
 	if current == nil {
 		t.Fatal("expected current session to be set")
 	}
@@ -2152,12 +2045,7 @@ func TestTelegramSessionMgrGetOrCreate_PersistsOnlyWinningConcurrentSession(t *t
 }
 
 func TestTelegramSessionMgrResetSessionIfCurrent_RejectsStaleExpectedSession(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "telegram-reset-stale.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("create store: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	var cleanupCalls atomic.Int32
 	mgr := &telegramSessionMgr{
@@ -2178,14 +2066,10 @@ func TestTelegramSessionMgrResetSessionIfCurrent_RejectsStaleExpectedSession(t *
 	}
 
 	original, err := mgr.getOrCreate(context.Background(), 42)
-	if err != nil {
-		t.Fatalf("getOrCreate failed: %v", err)
-	}
+	must.NoErr(t, err, "getOrCreate failed")
 
 	replacement, replaced, err := mgr.resetSessionIfCurrent(context.Background(), 42, original)
-	if err != nil {
-		t.Fatalf("resetSessionIfCurrent failed: %v", err)
-	}
+	must.NoErr(t, err, "resetSessionIfCurrent failed")
 	if !replaced {
 		t.Fatalf("expected first reset to replace session")
 	}
@@ -2194,9 +2078,7 @@ func TestTelegramSessionMgrResetSessionIfCurrent_RejectsStaleExpectedSession(t *
 	}
 
 	got, replaced, err := mgr.resetSessionIfCurrent(context.Background(), 42, original)
-	if err != nil {
-		t.Fatalf("second resetSessionIfCurrent failed: %v", err)
-	}
+	must.NoErr(t, err, "second resetSessionIfCurrent failed")
 	if replaced {
 		t.Fatalf("expected stale reset to be ignored")
 	}
@@ -2208,17 +2090,13 @@ func TestTelegramSessionMgrResetSessionIfCurrent_RejectsStaleExpectedSession(t *
 	}
 
 	sessions, err := store.List(context.Background(), session.ListOptions{Name: "telegram:42", Limit: 10})
-	if err != nil {
-		t.Fatalf("List failed: %v", err)
-	}
+	must.NoErr(t, err, "List failed")
 	if len(sessions) != 2 {
 		t.Fatalf("persisted session count = %d, want 2 (original + replacement)", len(sessions))
 	}
 
 	current, err := store.GetCurrent(context.Background())
-	if err != nil {
-		t.Fatalf("GetCurrent failed: %v", err)
-	}
+	must.NoErr(t, err, "GetCurrent failed")
 	if current == nil {
 		t.Fatal("expected current session to be set")
 	}
@@ -2308,9 +2186,7 @@ func TestTelegramSessionMgrResetSessionIfCurrent_CancelsActiveStream(t *testing.
 		t.Fatal("resetSessionIfCurrent did not return after cancelling active stream")
 	}
 
-	if resetErr != nil {
-		t.Fatalf("resetSessionIfCurrent failed: %v", resetErr)
-	}
+	must.NoErr(t, resetErr, "resetSessionIfCurrent failed")
 	if !replaced {
 		t.Fatal("expected reset to replace the active session")
 	}
@@ -2320,9 +2196,7 @@ func TestTelegramSessionMgrResetSessionIfCurrent_CancelsActiveStream(t *testing.
 
 	select {
 	case err := <-streamDone:
-		if err != nil {
-			t.Fatalf("streamReply should return nil after session reset interruption, got: %v", err)
-		}
+		must.NoErr(t, err, "streamReply should return nil after session reset interruption")
 	case <-time.After(5 * time.Second):
 		t.Fatal("streamReply did not stop after session reset")
 	}
@@ -2393,9 +2267,7 @@ func TestTelegramSessionMgrResetSessionIfCurrent_TimesOutStuckStreamShutdown(t *
 		t.Fatal("resetSessionIfCurrent blocked on stuck replyDone")
 	}
 
-	if resetErr != nil {
-		t.Fatalf("resetSessionIfCurrent failed: %v", resetErr)
-	}
+	must.NoErr(t, resetErr, "resetSessionIfCurrent failed")
 	if !replaced {
 		t.Fatal("expected reset to replace the active session")
 	}
@@ -2414,12 +2286,7 @@ func TestTelegramSessionMgrResetSessionIfCurrent_TimesOutStuckStreamShutdown(t *
 }
 
 func TestTelegramSessionMgrResetSessionIfCurrent_RestoresHistoryFromDB(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "test.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("create store: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	mgr := &telegramSessionMgr{
 		sessions: make(map[int64]*telegramSession),
@@ -2438,9 +2305,7 @@ func TestTelegramSessionMgrResetSessionIfCurrent_RestoresHistoryFromDB(t *testin
 
 	ctx := context.Background()
 	original, err := mgr.getOrCreate(ctx, 42)
-	if err != nil {
-		t.Fatalf("getOrCreate failed: %v", err)
-	}
+	must.NoErr(t, err, "getOrCreate failed")
 
 	// Persist messages to DB for the original session.
 	userMsg := &session.Message{
@@ -2457,17 +2322,11 @@ func TestTelegramSessionMgrResetSessionIfCurrent_RestoresHistoryFromDB(t *testin
 		TextContent: "hi there",
 		Sequence:    -1,
 	}
-	if err := store.AddMessage(ctx, original.meta.ID, userMsg); err != nil {
-		t.Fatalf("add user message: %v", err)
-	}
-	if err := store.AddMessage(ctx, original.meta.ID, assistMsg); err != nil {
-		t.Fatalf("add assistant message: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, original.meta.ID, userMsg), "add user message")
+	must.NoErr(t, store.AddMessage(ctx, original.meta.ID, assistMsg), "add assistant message")
 
 	replacement, replaced, err := mgr.resetSessionIfCurrent(ctx, 42, original)
-	if err != nil {
-		t.Fatalf("resetSessionIfCurrent failed: %v", err)
-	}
+	must.NoErr(t, err, "resetSessionIfCurrent failed")
 	if !replaced {
 		t.Fatalf("expected reset to replace session")
 	}
@@ -2485,12 +2344,7 @@ func TestTelegramSessionMgrResetSessionIfCurrent_RestoresHistoryFromDB(t *testin
 }
 
 func TestTelegramSessionMgrResetSessionIfCurrent_RestoresSanitizedCarryoverHistory(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "test.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("create store: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	mgr := &telegramSessionMgr{
 		sessions: make(map[int64]*telegramSession),
@@ -2509,13 +2363,11 @@ func TestTelegramSessionMgrResetSessionIfCurrent_RestoresSanitizedCarryoverHisto
 
 	ctx := context.Background()
 	original, err := mgr.getOrCreate(ctx, 42)
-	if err != nil {
-		t.Fatalf("getOrCreate failed: %v", err)
-	}
+	must.NoErr(t, err, "getOrCreate failed")
 
 	hugeBase64 := strings.Repeat("a", 128*1024)
 	persisted := []core.Message{
-		core.UserImageMessage("image/jpeg", hugeBase64, "caption text"),
+		core.UserImageMessageWithPath("image/jpeg", hugeBase64, "", "caption text"),
 		{
 			Role: core.RoleAssistant,
 			Parts: []core.Part{{
@@ -2547,15 +2399,11 @@ func TestTelegramSessionMgrResetSessionIfCurrent_RestoresSanitizedCarryoverHisto
 		},
 	}
 	for _, msg := range persisted {
-		if err := store.AddMessage(ctx, original.meta.ID, session.NewMessage(original.meta.ID, msg, -1)); err != nil {
-			t.Fatalf("add message: %v", err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, original.meta.ID, session.NewMessage(original.meta.ID, msg, -1)), "add message")
 	}
 
 	replacement, replaced, err := mgr.resetSessionIfCurrent(ctx, 42, original)
-	if err != nil {
-		t.Fatalf("resetSessionIfCurrent failed: %v", err)
-	}
+	must.NoErr(t, err, "resetSessionIfCurrent failed")
 	if !replaced {
 		t.Fatalf("expected reset to replace session")
 	}
@@ -2611,12 +2459,7 @@ func TestTelegramSessionMgrResetSessionIfCurrent_RestoresSanitizedCarryoverHisto
 }
 
 func TestTelegramSessionMgrResetSession_ZeroCarryoverDisablesHistory(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "test.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("create store: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	mgr := &telegramSessionMgr{
 		sessions: make(map[int64]*telegramSession),
@@ -2635,9 +2478,7 @@ func TestTelegramSessionMgrResetSession_ZeroCarryoverDisablesHistory(t *testing.
 
 	ctx := context.Background()
 	original, err := mgr.getOrCreate(ctx, 42)
-	if err != nil {
-		t.Fatalf("getOrCreate failed: %v", err)
-	}
+	must.NoErr(t, err, "getOrCreate failed")
 
 	// Persist messages to DB for the original session.
 	userMsg := &session.Message{
@@ -2647,14 +2488,10 @@ func TestTelegramSessionMgrResetSession_ZeroCarryoverDisablesHistory(t *testing.
 		TextContent: "hello",
 		Sequence:    -1,
 	}
-	if err := store.AddMessage(ctx, original.meta.ID, userMsg); err != nil {
-		t.Fatalf("add user message: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, original.meta.ID, userMsg), "add user message")
 
 	replacement, replaced, err := mgr.resetSessionIfCurrent(ctx, 42, original)
-	if err != nil {
-		t.Fatalf("resetSessionIfCurrent failed: %v", err)
-	}
+	must.NoErr(t, err, "resetSessionIfCurrent failed")
 	if !replaced {
 		t.Fatalf("expected reset to replace session")
 	}
@@ -2837,10 +2674,7 @@ func TestHandleMessage_InterruptCancelsActiveStream(t *testing.T) {
 	}
 
 	// streamReply should return nil (not an error) on user interrupt.
-	err := <-streamDone
-	if err != nil {
-		t.Fatalf("streamReply should return nil on user interrupt, got: %v", err)
-	}
+	must.NoErr(t, <-streamDone, "streamReply should return nil on user interrupt")
 
 	// Check that "(interrupted)" appears in the sent messages.
 	found := false
@@ -2890,10 +2724,7 @@ func TestHandleMessage_GracePeriodAllowsNaturalCompletion(t *testing.T) {
 		}
 
 		// Wait for streamReply to return.
-		err := <-streamDone
-		if err != nil {
-			t.Fatalf("streamReply returned error: %v", err)
-		}
+		must.NoErr(t, <-streamDone, "streamReply returned error")
 
 		// Should NOT contain "(interrupted)".
 		for _, text := range bot.allTexts() {
@@ -2964,10 +2795,7 @@ func TestHandleMessage_InterruptPreservesHistory(t *testing.T) {
 	sess.cancelMu.Unlock()
 	cancelFn()
 
-	err := <-streamDone
-	if err != nil {
-		t.Fatalf("streamReply should return nil on interrupt, got: %v", err)
-	}
+	must.NoErr(t, <-streamDone, "streamReply should return nil on interrupt")
 
 	// Verify history was preserved: should contain old history + new user message.
 	sess.mu.Lock()
@@ -3050,9 +2878,7 @@ func TestHandleMessage_InterruptWaitsForToolCallbackBeforePersistingHistory(t *t
 		cancelFn()
 		defer func() { <-callbackFinished }()
 
-		if err := <-streamDone; err != nil {
-			t.Fatalf("streamReply should return nil on interrupt, got: %v", err)
-		}
+		must.NoErr(t, <-streamDone, "streamReply should return nil on interrupt")
 
 		sess.mu.Lock()
 		history := append([]core.Message(nil), sess.history...)
@@ -3215,9 +3041,7 @@ func TestStreamReply_UncooperativeCleanupIsBounded(t *testing.T) {
 					return mockprovider.NewMockProvider("classifier").AddTextResponse("cancel")
 				}
 				sess, err := mgr.getOrCreate(context.Background(), 42)
-				if err != nil {
-					t.Fatalf("getOrCreate failed: %v", err)
-				}
+				must.NoErr(t, err, "getOrCreate failed")
 				bot := &fakeBotSender{}
 				replyResult := make(chan error, 1)
 				go func() {
@@ -3328,12 +3152,8 @@ func TestStreamReply_InjectsCarryoverSystemNoteOnce(t *testing.T) {
 	sess.carryoverContext = "old context tail"
 	bot := &fakeBotSender{}
 
-	if err := mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("turn one")); err != nil {
-		t.Fatalf("first streamReply returned error: %v", err)
-	}
-	if err := mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("turn two")); err != nil {
-		t.Fatalf("second streamReply returned error: %v", err)
-	}
+	must.NoErr(t, mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("turn one")), "first streamReply returned error")
+	must.NoErr(t, mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("turn two")), "second streamReply returned error")
 
 	if len(h.Provider.Requests) < 2 {
 		t.Fatalf("expected at least 2 provider requests, got %d", len(h.Provider.Requests))
@@ -3375,12 +3195,7 @@ func TestStreamReply_PersistsSystemPromptOnlyOncePerSession(t *testing.T) {
 	h.Provider.AddTextResponse("first")
 	h.Provider.AddTextResponse("second")
 
-	dbPath := filepath.Join(t.TempDir(), "test.db")
-	store, err := session.NewStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatalf("create store: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	mgr := &telegramSessionMgr{
 		sessions:       make(map[int64]*telegramSession),
@@ -3402,22 +3217,14 @@ func TestStreamReply_PersistsSystemPromptOnlyOncePerSession(t *testing.T) {
 
 	ctx := context.Background()
 	sess, err := mgr.getOrCreate(ctx, 42)
-	if err != nil {
-		t.Fatalf("getOrCreate failed: %v", err)
-	}
+	must.NoErr(t, err, "getOrCreate failed")
 	bot := &fakeBotSender{}
 
-	if err := mgr.streamReply(ctx, bot, sess, 42, core.UserText("turn one")); err != nil {
-		t.Fatalf("first streamReply returned error: %v", err)
-	}
-	if err := mgr.streamReply(ctx, bot, sess, 42, core.UserText("turn two")); err != nil {
-		t.Fatalf("second streamReply returned error: %v", err)
-	}
+	must.NoErr(t, mgr.streamReply(ctx, bot, sess, 42, core.UserText("turn one")), "first streamReply returned error")
+	must.NoErr(t, mgr.streamReply(ctx, bot, sess, 42, core.UserText("turn two")), "second streamReply returned error")
 
 	msgs, err := store.GetMessages(ctx, sess.meta.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages failed: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages failed")
 	var systemCount int
 	for _, msg := range msgs {
 		if msg.Role == core.RoleSystem {
@@ -3456,9 +3263,7 @@ func TestStreamReply_PersistsImagePlaceholderInHistory(t *testing.T) {
 	mgr, sess := newTestMgrAndSession(h)
 	bot := &fakeBotSender{}
 
-	if err := mgr.streamReply(context.Background(), bot, sess, 42, core.UserImageMessage("image/jpeg", "data", "caption text")); err != nil {
-		t.Fatalf("streamReply returned error: %v", err)
-	}
+	must.NoErr(t, mgr.streamReply(context.Background(), bot, sess, 42, core.UserImageMessageWithPath("image/jpeg", "data", "", "caption text")), "streamReply returned error")
 
 	if len(sess.history) < 2 {
 		t.Fatalf("expected at least user+assistant in history, got %d", len(sess.history))
@@ -3482,27 +3287,21 @@ func TestStreamReply_PersistsImagePlaceholderInHistory(t *testing.T) {
 	}
 }
 
-func TestBuildHistoryContextTail_RuneSafeAndImagePlaceholder(t *testing.T) {
-	history := []core.Message{
-		core.UserText("alpha"),
-		core.UserImageMessage("image/jpeg", "data", "desc"),
-		core.AssistantText("🙂🙂🙂"),
-	}
-
-	got := buildHistoryContextTail(history, 10)
+func TestTailRunesAndImagePlaceholder(t *testing.T) {
+	got := tailRunes("[user] alpha\n[assistant] 🙂🙂🙂", 10)
 	if got == "" {
 		t.Fatal("expected non-empty tail")
 	}
-	if utf8.RuneCountInString(got) > 10 {
-		t.Fatalf("tail rune count = %d, want <= 10", utf8.RuneCountInString(got))
+	if !utf8.ValidString(got) || utf8.RuneCountInString(got) > 10 {
+		t.Fatalf("tail = %q (rune count = %d), want valid UTF-8 <= 10", got, utf8.RuneCountInString(got))
 	}
 
-	full := buildHistoryContextTail(history, 1000)
+	full := extractMessageTextWithPlaceholders(core.UserImageMessageWithPath("image/jpeg", "data", "", "desc"))
 	if !strings.Contains(full, "[image uploaded]") {
-		t.Fatalf("expected image placeholder in full tail, got %q", full)
+		t.Fatalf("expected image placeholder, got %q", full)
 	}
 	if !strings.Contains(full, "desc") {
-		t.Fatalf("expected image caption in full tail, got %q", full)
+		t.Fatalf("expected image caption, got %q", full)
 	}
 }
 
@@ -3694,9 +3493,7 @@ func TestDownloadTelegramPhoto_PicksLargest(t *testing.T) {
 	}
 
 	mediaType, b64, filePath, err := downloadTelegramPhoto(fg, photos)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if filePath != "" {
 		defer os.Remove(filePath)
 	}
@@ -3849,9 +3646,7 @@ func TestTelegramBotAPIClientTimesOutSend(t *testing.T) {
 	defer close(release)
 
 	bot, err := tgbotapi.NewBotAPIWithClient("test-token", telegramTestAPIEndpoint(ts.URL), newTelegramBotHTTPClient(requestTimeout, time.Second))
-	if err != nil {
-		t.Fatalf("new bot: %v", err)
-	}
+	must.NoErr(t, err, "new bot")
 
 	start := time.Now()
 	_, err = bot.Send(tgbotapi.NewMessage(123, "hello"))
@@ -3888,15 +3683,11 @@ func TestTelegramBotAPIClientAllowsLongPollPastRegularTimeout(t *testing.T) {
 	defer ts.Close()
 
 	bot, err := tgbotapi.NewBotAPIWithClient("test-token", telegramTestAPIEndpoint(ts.URL), newTelegramBotHTTPClient(requestTimeout, longPollTimeout))
-	if err != nil {
-		t.Fatalf("new bot: %v", err)
-	}
+	must.NoErr(t, err, "new bot")
 	u := tgbotapi.NewUpdate(0)
 	u.Timeout = telegramUpdateLongPollSeconds
 	updates, err := bot.GetUpdates(u)
-	if err != nil {
-		t.Fatalf("expected long poll to outlive regular timeout: %v", err)
-	}
+	must.NoErr(t, err, "expected long poll to outlive regular timeout")
 	if len(updates) != 0 {
 		t.Fatalf("expected no updates, got %d", len(updates))
 	}
@@ -3934,9 +3725,7 @@ func TestDownloadTelegramVoice(t *testing.T) {
 	voice := &tgbotapi.Voice{FileID: "voice-1"}
 
 	filePath, err := downloadTelegramVoice(fg, voice)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if filePath == "" {
 		t.Fatal("expected non-empty file path")
 	}
@@ -3944,9 +3733,7 @@ func TestDownloadTelegramVoice(t *testing.T) {
 		t.Fatalf("expected .ogg temp file, got %q", filePath)
 	}
 	data, err := os.ReadFile(filePath)
-	if err != nil {
-		t.Fatalf("read temp file: %v", err)
-	}
+	must.NoErr(t, err, "read temp file")
 	if string(data) != "fake-ogg-data" {
 		t.Fatalf("unexpected voice data: %q", string(data))
 	}
@@ -4034,7 +3821,7 @@ func TestDownloadTelegramVoice_Timeout(t *testing.T) {
 }
 
 func TestCollectUserText(t *testing.T) {
-	msg := core.UserImageMessage("image/jpeg", "data", "caption text")
+	msg := core.UserImageMessageWithPath("image/jpeg", "data", "", "caption text")
 	got := collectUserText(msg)
 	if got != "caption text" {
 		t.Fatalf("collectUserText = %q, want %q", got, "caption text")
@@ -4067,9 +3854,7 @@ func TestStreamReply_ToolImagesAreSent(t *testing.T) {
 	h := testutil.NewEngineHarness()
 	// Create a temp image file.
 	tmpFile := t.TempDir() + "/test.png"
-	if err := os.WriteFile(tmpFile, []byte("PNG-DATA"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(tmpFile, []byte("PNG-DATA"), 0644))
 
 	imageTool := &testutil.MockTool{
 		SpecData: core.ToolSpec{
@@ -4095,9 +3880,7 @@ func TestStreamReply_ToolImagesAreSent(t *testing.T) {
 	mgr, sess := newTestMgrAndSession(h)
 	bot := &fakeBotSenderWithPhotos{}
 
-	if err := mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("generate image")); err != nil {
-		t.Fatalf("streamReply returned error: %v", err)
-	}
+	must.NoErr(t, mgr.streamReply(context.Background(), bot, sess, 42, core.UserText("generate image")), "streamReply returned error")
 
 	if len(bot.photos) == 0 {
 		t.Fatal("expected at least one photo to be sent")
@@ -4300,11 +4083,7 @@ func testMessageHasImage(msg core.Message) bool {
 }
 
 func TestHandleMessage_PreservesArrivalOrderAcrossPhotoDownload(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "telegram-admission-order.db")})
-	if err != nil {
-		t.Fatalf("create store: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	provider := newAdmissionOrderProvider()
 	mgr := &telegramSessionMgr{
@@ -4449,9 +4228,7 @@ func TestHandleMessage_PreservesArrivalOrderAcrossPhotoDownload(t *testing.T) {
 		t.Fatal("telegram session was not created")
 	}
 	persisted, err := store.GetMessages(ctx, sess.meta.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("get persisted messages: %v", err)
-	}
+	must.NoErr(t, err, "get persisted messages")
 	var userMessages []session.Message
 	for _, msg := range persisted {
 		if msg.Role == core.RoleUser {
@@ -4703,11 +4480,7 @@ func TestStreamReply_RetainsCompactedContextAndFullTranscript(t *testing.T) {
 	}{{}, {failFirst: true}, {failPersistence: true}, {failFirst: true, failPersistence: true}, {suspendFirst: true}, {suspendFirst: true, failPersistence: true}} {
 		t.Run(fmt.Sprintf("error=%v/persistence_failure=%v/suspend=%v", tc.failFirst, tc.failPersistence, tc.suspendFirst), func(t *testing.T) {
 			h := testutil.NewEngineHarness()
-			store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "test.db")})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			store := sessiontest.New(t)
 			runner := &telegramCompactionRunner{failFirst: tc.failFirst, suspendFirst: tc.suspendFirst}
 			var turnStore session.Store = store
 			if tc.failPersistence {
@@ -4723,9 +4496,7 @@ func TestStreamReply_RetainsCompactedContextAndFullTranscript(t *testing.T) {
 			}
 			ctx := context.Background()
 			sess, err := mgr.getOrCreate(ctx, 42)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			bot := &fakeBotSender{}
 			prefix := strings.Repeat("oversized historical prefix ", 2000)
 			firstErr := mgr.streamReply(ctx, bot, sess, 42, core.UserText(prefix))
@@ -4738,24 +4509,16 @@ func TestStreamReply_RetainsCompactedContextAndFullTranscript(t *testing.T) {
 			// Round-trip the reload state, retaining the active projection separately
 			// from the transcript, and restore through the real session owner.
 			encoded, err := json.Marshal(telegramReloadChat{ChatID: 42, Meta: sess.meta, History: sess.history, ActiveHistory: sess.activeHistory, PromptPersisted: sess.systemPromptPersisted})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var saved telegramReloadChat
-			if err := json.Unmarshal(encoded, &saved); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(encoded, &saved))
 			delete(mgr.sessions, 42)
 			mgr.restored = map[int64]telegramReloadChat{42: saved}
 			sess, err = mgr.getOrCreate(ctx, 42)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			for i, input := range []string{"second input", "third input"} {
 				if tc.suspendFirst && i == 0 {
-					if err := mgr.streamReplyContinuation(ctx, bot, sess, 42, core.Message{}, nil, mgr.pendingReload[42]); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, mgr.streamReplyContinuation(ctx, bot, sess, 42, core.Message{}, nil, mgr.pendingReload[42]))
 				} else if err := mgr.streamReply(ctx, bot, sess, 42, core.UserText(input)); err != nil {
 					t.Fatal(err)
 				}
@@ -4799,9 +4562,7 @@ func TestStreamReply_RetainsCompactedContextAndFullTranscript(t *testing.T) {
 				t.Fatalf("subsequent turn lost or duplicated: %s", third)
 			}
 			msgs, err := store.GetMessages(ctx, sess.meta.ID, 0, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var transcript []core.Message
 			for _, msg := range msgs {
 				transcript = append(transcript, msg.ToLLMMessage())

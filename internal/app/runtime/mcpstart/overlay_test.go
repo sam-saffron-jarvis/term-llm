@@ -18,6 +18,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func newTestOverlayHTTPServers(t *testing.T) (readyURL, emptyURL, authURL string) {
@@ -52,12 +53,8 @@ func writeOverlayJSON(t *testing.T, servers map[string]mcp.ServerConfig) string 
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "overlay.json")
 	data, err := json.Marshal(map[string]any{"mcpServers": servers})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.WriteFile(path, data, 0o600))
 	return path
 }
 
@@ -69,25 +66,19 @@ func TestOverlaySelectionAndPersistence(t *testing.T) {
 	})
 	mcpJSONPath := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm", "mcp.json")
 	beforeBytes, err := os.ReadFile(mcpJSONPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	overlayPath := writeOverlayJSON(t, map[string]mcp.ServerConfig{
 		"ov_a": {URL: readyURL},
 		"ov_b": {URL: readyURL},
 	})
 	overlay, err := mcp.ParseConfigOverlay([]string{overlayPath}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	t.Run("implicit unions overlay with default and excludes overlay from Durable", func(t *testing.T) {
 		var warnings bytes.Buffer
 		prepared, err := PrepareSelection("", "global_a,missing_global", false, &warnings, OverlayLoader(overlay, nil), PrepareOptions{Overlay: overlay})
-		if err != nil {
-			t.Fatalf("PrepareSelection: %v", err)
-		}
+		must.NoErr(t, err, "PrepareSelection")
 		if prepared.Active != "global_a,ov_a,ov_b" {
 			t.Fatalf("Active = %q, want global_a,ov_a,ov_b", prepared.Active)
 		}
@@ -105,9 +96,7 @@ func TestOverlaySelectionAndPersistence(t *testing.T) {
 	t.Run("explicit --mcp subset does not auto-select remaining overlay servers", func(t *testing.T) {
 		var warnings bytes.Buffer
 		prepared, err := PrepareSelection("", "ov_a", true, &warnings, OverlayLoader(overlay, nil), PrepareOptions{Overlay: overlay})
-		if err != nil {
-			t.Fatalf("PrepareSelection: %v", err)
-		}
+		must.NoErr(t, err, "PrepareSelection")
 		if prepared.Active != "ov_a" {
 			t.Fatalf("Active = %q, want ov_a", prepared.Active)
 		}
@@ -126,9 +115,7 @@ func TestOverlaySelectionAndPersistence(t *testing.T) {
 	t.Run("SkipAutoSelect keeps overlay in catalogue without starting it", func(t *testing.T) {
 		var warnings bytes.Buffer
 		prepared, err := PrepareSelection("", "global_a", false, &warnings, OverlayLoader(overlay, nil), PrepareOptions{Overlay: overlay, SkipAutoSelect: true})
-		if err != nil {
-			t.Fatalf("PrepareSelection: %v", err)
-		}
+		must.NoErr(t, err, "PrepareSelection")
 		if prepared.Active != "global_a" || prepared.Durable != "global_a" {
 			t.Fatalf("Active=%q Durable=%q, want global_a", prepared.Active, prepared.Durable)
 		}
@@ -139,9 +126,7 @@ func TestOverlaySelectionAndPersistence(t *testing.T) {
 
 	t.Run("strict CanPersist is false across implicit, explicit, and empty selections", func(t *testing.T) {
 		strictOverlay, err := mcp.ParseConfigOverlay([]string{overlayPath}, true)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for _, tc := range []struct {
 			name        string
 			selection   string
@@ -156,9 +141,7 @@ func TestOverlaySelectionAndPersistence(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				var warnings bytes.Buffer
 				prepared, err := PrepareSelection("", tc.selection, tc.explicit, &warnings, OverlayLoader(strictOverlay, nil), PrepareOptions{Overlay: strictOverlay})
-				if err != nil {
-					t.Fatalf("PrepareSelection: %v", err)
-				}
+				must.NoErr(t, err, "PrepareSelection")
 				if prepared.Active != tc.wantAct {
 					t.Fatalf("Active = %q, want %q", prepared.Active, tc.wantAct)
 				}
@@ -174,14 +157,10 @@ func TestOverlaySelectionAndPersistence(t *testing.T) {
 
 	t.Run("strict keeps the requested global selection as Durable through Enable", func(t *testing.T) {
 		strictOverlay, err := mcp.ParseConfigOverlay([]string{overlayPath}, true)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var warnings bytes.Buffer
 		prepared, err := PrepareSelection("", "global_b,global_a", false, &warnings, OverlayLoader(strictOverlay, nil), PrepareOptions{Overlay: strictOverlay})
-		if err != nil {
-			t.Fatalf("PrepareSelection: %v", err)
-		}
+		must.NoErr(t, err, "PrepareSelection")
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
 		mgr, err := prepared.Enable(ctx, engine.NewEngine(nil, engine.NewToolRegistry()), &warnings, &MCPOptions{ImplicitSelection: true})
@@ -200,9 +179,7 @@ func TestOverlaySelectionAndPersistence(t *testing.T) {
 	t.Run("CarryOverlay auto-selects only carried overlay servers on a fresh switch", func(t *testing.T) {
 		var warnings bytes.Buffer
 		prepared, err := PrepareSelection("", "global_a", false, &warnings, OverlayLoader(overlay, nil), PrepareOptions{Overlay: overlay, SkipAutoSelect: true, CarryOverlay: []string{"ov_b", "not_overlay"}})
-		if err != nil {
-			t.Fatalf("PrepareSelection: %v", err)
-		}
+		must.NoErr(t, err, "PrepareSelection")
 		if prepared.Active != "global_a,ov_b" {
 			t.Fatalf("Active = %q, want global_a,ov_b", prepared.Active)
 		}
@@ -212,9 +189,7 @@ func TestOverlaySelectionAndPersistence(t *testing.T) {
 	})
 
 	afterBytes, err := os.ReadFile(mcpJSONPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !bytes.Equal(beforeBytes, afterBytes) {
 		t.Fatalf("global mcp.json was modified!\nbefore: %s\nafter:  %s", beforeBytes, afterBytes)
 	}
@@ -224,16 +199,10 @@ func TestOverlayLoadErrorFatalEvenForImplicit(t *testing.T) {
 	xdg := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", xdg)
 	cfgDir := filepath.Join(xdg, "term-llm")
-	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(cfgDir, "mcp.json"), []byte("{malformed"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(cfgDir, 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(cfgDir, "mcp.json"), []byte("{malformed"), 0o600))
 	overlay, err := mcp.ParseConfigOverlay([]string{`{"mcpServers":{"ov":{"command":"echo"}}}`}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var warnings bytes.Buffer
 	if _, err := PrepareSelection("", "", false, &warnings, OverlayLoader(overlay, nil), PrepareOptions{Overlay: overlay}); err == nil {
 		t.Fatal("expected fatal load error when overlay is present and mcp.json is malformed")
@@ -247,9 +216,7 @@ func TestOverlayBestEffortVsRequiredFailures(t *testing.T) {
 	})
 	cfgDir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
 	policyYAML := "mcp:\n  servers:\n    ov_denied:\n      agents: [other-agent]\n"
-	if err := os.WriteFile(filepath.Join(cfgDir, "config.yaml"), []byte(policyYAML), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(cfgDir, "config.yaml"), []byte(policyYAML), 0o600))
 
 	overlayPath := writeOverlayJSON(t, map[string]mcp.ServerConfig{
 		"ov_ready":  {URL: readyURL},
@@ -259,16 +226,12 @@ func TestOverlayBestEffortVsRequiredFailures(t *testing.T) {
 		"ov_empty":  {URL: emptyURL},
 	})
 	overlay, err := mcp.ParseConfigOverlay([]string{overlayPath}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	t.Run("auto-selected overlay failures are skipped with loud warnings while healthy server runs", func(t *testing.T) {
 		var feedback bytes.Buffer
 		prepared, err := PrepareSelection("allowed-agent", "", false, &feedback, OverlayLoader(overlay, nil), PrepareOptions{Overlay: overlay})
-		if err != nil {
-			t.Fatalf("PrepareSelection: %v", err)
-		}
+		must.NoErr(t, err, "PrepareSelection")
 		if !strings.Contains(feedback.String(), `warning: MCP server "ov_denied" from --mcp-config skipped:`) {
 			t.Fatalf("missing policy-denied warning: %s", feedback.String())
 		}
@@ -345,9 +308,7 @@ func TestOverlayBestEffortVsRequiredFailures(t *testing.T) {
 			"bad_b": {URL: emptyURL},
 		})
 		badOverlay, err := mcp.ParseConfigOverlay([]string{badOverlayPath}, true)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var feedback bytes.Buffer
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
@@ -378,23 +339,15 @@ func TestCheckMCPServerFailuresOverlayAuthHints(t *testing.T) {
 
 	t.Run("file overlay non-strict hint includes --mcp-config path", func(t *testing.T) {
 		overlay, err := mcp.ParseConfigOverlay([]string{fileOverlayPath}, false)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		mgr := mcp.NewUnloadedManager()
 		mgr.SetConfigOverlay(overlay)
-		if err := mgr.LoadConfig(); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, mgr.LoadConfig())
 		defer mgr.StopAll()
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
-		if err := mgr.Enable(ctx, "file_auth"); err != nil {
-			t.Fatal(err)
-		}
-		if err := WaitForMCPStartup(ctx, mgr, []string{"file_auth"}, io.Discard, false, 5*time.Second); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, mgr.Enable(ctx, "file_auth"))
+		must.NoErr(t, WaitForMCPStartup(ctx, mgr, []string{"file_auth"}, io.Discard, false, 5*time.Second))
 		err = CheckMCPServerFailures(mgr, []string{"file_auth"}, io.Discard, false)
 		if err == nil || !strings.Contains(err.Error(), "term-llm mcp login --mcp-config "+fileOverlayPath+" file_auth") {
 			t.Fatalf("unexpected error: %v", err)
@@ -403,23 +356,15 @@ func TestCheckMCPServerFailuresOverlayAuthHints(t *testing.T) {
 
 	t.Run("inline JSON overlay hint omits --mcp-config and says inline JSON", func(t *testing.T) {
 		overlay, err := mcp.ParseConfigOverlay([]string{inlineJSON}, true)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		mgr := mcp.NewUnloadedManager()
 		mgr.SetConfigOverlay(overlay)
-		if err := mgr.LoadConfig(); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, mgr.LoadConfig())
 		defer mgr.StopAll()
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
-		if err := mgr.Enable(ctx, "inline_auth"); err != nil {
-			t.Fatal(err)
-		}
-		if err := WaitForMCPStartup(ctx, mgr, []string{"inline_auth"}, io.Discard, false, 5*time.Second); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, mgr.Enable(ctx, "inline_auth"))
+		must.NoErr(t, WaitForMCPStartup(ctx, mgr, []string{"inline_auth"}, io.Discard, false, 5*time.Second))
 		err = CheckMCPServerFailures(mgr, []string{"inline_auth"}, io.Discard, false)
 		if err == nil {
 			t.Fatal("expected auth error")

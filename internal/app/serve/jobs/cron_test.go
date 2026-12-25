@@ -3,6 +3,8 @@ package jobs
 import (
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNextCronTime(t *testing.T) {
@@ -34,9 +36,7 @@ func TestValidateCronExpressionRejects(t *testing.T) {
 			t.Fatalf("%q: expected error", expr)
 		}
 	}
-	if err := ValidateCronExpression("*/5 1-3 * 1,6 0"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ValidateCronExpression("*/5 1-3 * 1,6 0"))
 }
 
 func TestEffectiveCronTimezonePrefersSchedule(t *testing.T) {

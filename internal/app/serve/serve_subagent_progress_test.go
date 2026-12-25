@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -63,9 +64,7 @@ func TestResponseToolCallStartsDelegationWhenExecStartIsLost(t *testing.T) {
 			state := newResponseRunStreamState("mock", "")
 			callID := toolName + "-lossy-start"
 
-			if err := server.appendResponseRunEvent(runtime, run, state, core.Event{Type: core.EventToolCall, Tool: &core.ToolCall{ID: callID, Name: toolName}}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, server.appendResponseRunEvent(runtime, run, state, core.Event{Type: core.EventToolCall, Tool: &core.ToolCall{ID: callID, Name: toolName}}))
 			if progress.roots[callID] == nil {
 				t.Fatal("lossless tool-call event did not create progress root")
 			}
@@ -79,9 +78,7 @@ func TestResponseToolCallStartsDelegationWhenExecStartIsLost(t *testing.T) {
 			if ctx.Err() != nil {
 				t.Fatalf("lost exec-start also lost delegation hold: %v", context.Cause(ctx))
 			}
-			if err := server.appendResponseRunEvent(runtime, run, state, core.Event{Type: core.EventToolExecEnd, ToolCallID: callID, ToolName: toolName, ToolSuccess: true}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, server.appendResponseRunEvent(runtime, run, state, core.Event{Type: core.EventToolExecEnd, ToolCallID: callID, ToolName: toolName, ToolSuccess: true}))
 			if progress.roots[callID] != nil {
 				t.Fatal("terminal event did not clear progress root")
 			}
@@ -150,12 +147,8 @@ func TestSpawnAgentFailedTerminalMatchesLiveAndRecoveryState(t *testing.T) {
 	runtime := &serveRuntime{subagentProgress: progress, approvalCtx: context.Background()}
 	server := &serveServer{}
 	state := newResponseRunStreamState("mock", "")
-	if err := server.appendResponseRunEvent(runtime, run, state, core.Event{Type: core.EventToolCall, Tool: &core.ToolCall{ID: "spawn-failed", Name: tools.SpawnAgentToolName}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := server.appendResponseRunEvent(runtime, run, state, core.Event{Type: core.EventToolExecEnd, ToolCallID: "spawn-failed", ToolName: tools.SpawnAgentToolName, ToolSuccess: false}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, server.appendResponseRunEvent(runtime, run, state, core.Event{Type: core.EventToolCall, Tool: &core.ToolCall{ID: "spawn-failed", Name: tools.SpawnAgentToolName}}))
+	must.NoErr(t, server.appendResponseRunEvent(runtime, run, state, core.Event{Type: core.EventToolExecEnd, ToolCallID: "spawn-failed", ToolName: tools.SpawnAgentToolName, ToolSuccess: false}))
 
 	run.mu.Lock()
 	defer run.mu.Unlock()
@@ -402,9 +395,7 @@ func TestServeSubagentProgressPublishesFirstToolCountBeforeChildCompletes(t *tes
 	select {
 	case event := <-subscription.ch:
 		var payload map[string]any
-		if err := json.Unmarshal(event.Data, &payload); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(event.Data, &payload))
 		if event.Event != "response.tool_exec.progress" || responseRunInt64Value(payload["calls_started"], 0) != 1 || responseRunInt64Value(payload["calls_active"], 0) != 1 {
 			t.Fatalf("live event = %s %#v, want one active tool before completion", event.Event, payload)
 		}
@@ -432,9 +423,7 @@ func TestNativeAgentCollectionPausesOnlyCallerInactivity(t *testing.T) {
 			}
 			progress.finish("native-wait", true, false)
 			clock.Advance(59 * time.Second)
-			if ctx.Err() != nil {
-				t.Fatal("caller resumed without a fresh inactivity window")
-			}
+			must.NoErr(t, ctx.Err(), "caller resumed without a fresh inactivity window")
 			clock.Advance(2 * time.Second)
 			if !responseRunTimedOut(ctx) {
 				t.Fatal("caller timer stayed paused after collection returned")

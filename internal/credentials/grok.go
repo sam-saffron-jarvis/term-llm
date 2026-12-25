@@ -22,10 +22,7 @@ const (
 	grokRefreshSkew        = 60 * time.Second
 )
 
-var (
-	grokCredentialsMu sync.Mutex
-	grokOAuthClient   = oauth.NewGrokOAuthClient(nil)
-)
+var grokCredentialsMu sync.Mutex
 
 type GrokOAuthClient interface {
 	RefreshToken(context.Context, string) (*oauth.GrokTokenResponse, error)
@@ -167,10 +164,6 @@ func removeGrokCredentials(path string) error {
 		return fmt.Errorf("remove Grok credentials: %w", err)
 	}
 	return nil
-}
-
-func RefreshGrokCredentials(ctx context.Context, creds *GrokCredentials, force bool) error {
-	return RefreshGrokCredentialsWithClient(ctx, creds, force, grokOAuthClient)
 }
 
 func RefreshGrokCredentialsWithClient(ctx context.Context, creds *GrokCredentials, force bool, client GrokOAuthClient) error {

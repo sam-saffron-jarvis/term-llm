@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestExpandTemplate(t *testing.T) {
@@ -47,9 +49,7 @@ func TestExpandTemplate(t *testing.T) {
 	t.Setenv("TERM_LLM_TEMPLATE_TEST_EMPTY", "")
 	t.Setenv("TERM_LLM_TEMPLATE_TEST.DOTTED", "dotted-env")
 	missingEnvOld, missingEnvHad := os.LookupEnv("TERM_LLM_TEMPLATE_TEST_MISSING")
-	if err := os.Unsetenv("TERM_LLM_TEMPLATE_TEST_MISSING"); err != nil {
-		t.Fatalf("unset TERM_LLM_TEMPLATE_TEST_MISSING: %v", err)
-	}
+	must.NoErr(t, os.Unsetenv("TERM_LLM_TEMPLATE_TEST_MISSING"), "unset TERM_LLM_TEMPLATE_TEST_MISSING")
 	t.Cleanup(func() {
 		if missingEnvHad {
 			_ = os.Setenv("TERM_LLM_TEMPLATE_TEST_MISSING", missingEnvOld)
@@ -219,14 +219,10 @@ func TestNewTemplateContextForTemplate_SkipsGitWhenTemplateDoesNotUseGitFields(t
 	logPath := filepath.Join(shimDir, "git.log")
 	gitPath := filepath.Join(shimDir, "git")
 	script := "#!/bin/sh\necho invoked >> \"" + logPath + "\"\nprintf 'feature/test\\n/tmp/fake-repo\\n'\n"
-	if err := os.WriteFile(gitPath, []byte(script), 0o755); err != nil {
-		t.Fatalf("write git shim: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(gitPath, []byte(script), 0o755), "write git shim")
 
 	origPath := os.Getenv("PATH")
-	if err := os.Setenv("PATH", shimDir+string(os.PathListSeparator)+origPath); err != nil {
-		t.Fatalf("set PATH: %v", err)
-	}
+	must.NoErr(t, os.Setenv("PATH", shimDir+string(os.PathListSeparator)+origPath), "set PATH")
 	defer os.Setenv("PATH", origPath)
 
 	ctx := NewTemplateContextForTemplate("You are a helpful assistant. Today's date is {{date}}.")
@@ -273,14 +269,10 @@ func TestNewTemplateContextForTemplate_GitInfoTimeoutFailsOpen(t *testing.T) {
 	logPath := filepath.Join(shimDir, "git.log")
 	gitPath := filepath.Join(shimDir, "git")
 	script := "#!/bin/sh\necho invoked >> \"" + logPath + "\"\nexec sleep 1000\n"
-	if err := os.WriteFile(gitPath, []byte(script), 0o755); err != nil {
-		t.Fatalf("write git shim: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(gitPath, []byte(script), 0o755), "write git shim")
 
 	origPath := os.Getenv("PATH")
-	if err := os.Setenv("PATH", shimDir+string(os.PathListSeparator)+origPath); err != nil {
-		t.Fatalf("set PATH: %v", err)
-	}
+	must.NoErr(t, os.Setenv("PATH", shimDir+string(os.PathListSeparator)+origPath), "set PATH")
 	defer os.Setenv("PATH", origPath)
 
 	origTimeout := gitProbeTimeout
@@ -310,14 +302,10 @@ func TestNewTemplateContextForTemplate_GitDiffStatTimeoutFailsOpen(t *testing.T)
 	shimDir := t.TempDir()
 	gitPath := filepath.Join(shimDir, "git")
 	script := "#!/bin/sh\nexec sleep 1000\n"
-	if err := os.WriteFile(gitPath, []byte(script), 0o755); err != nil {
-		t.Fatalf("write git shim: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(gitPath, []byte(script), 0o755), "write git shim")
 
 	origPath := os.Getenv("PATH")
-	if err := os.Setenv("PATH", shimDir+string(os.PathListSeparator)+origPath); err != nil {
-		t.Fatalf("set PATH: %v", err)
-	}
+	must.NoErr(t, os.Setenv("PATH", shimDir+string(os.PathListSeparator)+origPath), "set PATH")
 	defer os.Setenv("PATH", origPath)
 
 	origTimeout := gitProbeTimeout
@@ -349,7 +337,7 @@ func TestTemplateVariablesAllowsWhitespace(t *testing.T) {
 }
 
 func TestNewTemplateContext(t *testing.T) {
-	ctx := NewTemplateContext()
+	ctx := NewTemplateContextForTemplate("")
 
 	// Check that date-related fields are populated
 	if ctx.Date == "" {
@@ -653,13 +641,9 @@ func TestLoadProjectInstructions_Hierarchy(t *testing.T) {
 
 func TestNewTemplateContextForTemplateInDirUsesExplicitDirectory(t *testing.T) {
 	processCWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	projectDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(projectDir, "AGENTS.md"), []byte("worktree instructions"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(projectDir, "AGENTS.md"), []byte("worktree instructions"), 0o644))
 	var gitDir string
 	restore := SetGitOutputRunnerForTest(func(_ context.Context, dir string, args ...string) ([]byte, error) {
 		gitDir = dir

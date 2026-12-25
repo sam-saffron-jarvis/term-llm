@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestExportUnsafeOptOut(t *testing.T) {
@@ -15,36 +17,26 @@ func TestExportUnsafeOptOut(t *testing.T) {
 			session := exportFixture(t)
 			if format == FormatRaw {
 				original, err := os.ReadFile(session.FilePath)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				// Unsafe raw diagnostics must also preserve malformed records and
 				// a missing final newline, rather than decode/re-encode the log.
 				original = append(original, []byte("malformed private diagnostic line\nno final newline")...)
-				if err := os.WriteFile(session.FilePath, original, 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(session.FilePath, original, 0600))
 			}
 			var out bytes.Buffer
-			if err := Export(&out, session, ExportOptions{Format: format, IncludeSensitive: true}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, Export(&out, session, ExportOptions{Format: format, IncludeSensitive: true}))
 			if !strings.Contains(out.String(), "private customer prompt") {
 				t.Fatal("explicit local diagnostic export lost content")
 			}
 			if format == FormatRaw {
 				original, err := os.ReadFile(session.FilePath)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if !bytes.Equal(out.Bytes(), original) {
 					t.Fatal("unsafe raw export must preserve original bytes")
 				}
 			}
 			out.Reset()
-			if err := Export(&out, session, ExportOptions{Format: format, Redact: true, IncludeSensitive: true}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, Export(&out, session, ExportOptions{Format: format, Redact: true, IncludeSensitive: true}))
 			if strings.Contains(out.String(), "private customer prompt") {
 				t.Fatal("explicit redaction did not win over unsafe opt-out")
 			}
@@ -55,9 +47,7 @@ func TestExportUnsafeOptOut(t *testing.T) {
 func TestExportRawByIDDefaultsToRedacted(t *testing.T) {
 	session := exportFixture(t)
 	var out bytes.Buffer
-	if err := ExportRawByID(filepath.Dir(session.FilePath), session.ID, &out); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ExportSessionByID(filepath.Dir(session.FilePath), session.ID, &out, ExportOptions{Format: FormatRaw}))
 	if strings.Contains(out.String(), "private customer prompt") || !strings.Contains(out.String(), redacted) {
 		t.Fatal("raw convenience API bypassed default redaction")
 	}
@@ -76,16 +66,10 @@ func TestExportRedactsCredentialsInMetadata(t *testing.T) {
 				session.Entries = []any{RequestEntry{Provider: secret, Model: secret, Request: RequestData{Messages: []Message{{Role: "user", Content: "hidden"}}}}, EventEntry{EventType: "tool_call", Data: map[string]any{"name": secret, "arguments": "hidden"}}}
 				entry := map[string]any{"type": "request", "provider": secret, "model": secret, "session_id": secret, "request": map[string]any{"tools": []any{map[string]any{"name": secret}}}}
 				data, err := json.Marshal(entry)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(session.FilePath, append(data, '\n'), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
+				must.NoErr(t, os.WriteFile(session.FilePath, append(data, '\n'), 0600))
 				var out bytes.Buffer
-				if err := Export(&out, session, ExportOptions{Format: format}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, Export(&out, session, ExportOptions{Format: format}))
 				if strings.Contains(out.String(), secret) {
 					t.Fatalf("credential leaked in metadata: %s", out.String())
 				}
@@ -103,17 +87,11 @@ func TestExportRedactionRejectsUnexpectedMetadataTypes(t *testing.T) {
 		"data":    map[string]any{"input_tokens": secret, "success": map[string]any{"text": secret}, "tool_name": map[string]any{"name": secret}},
 	}
 	data, err := json.Marshal(entry)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(session.FilePath, append(data, '\n'), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.WriteFile(session.FilePath, append(data, '\n'), 0600))
 	for _, format := range []ExportFormat{FormatJSON, FormatRaw} {
 		var out bytes.Buffer
-		if err := Export(&out, session, ExportOptions{Format: format}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, Export(&out, session, ExportOptions{Format: format}))
 		if strings.Contains(out.String(), secret) || strings.Contains(out.String(), "123456789012345") {
 			t.Fatalf("unexpected types or numeric content leaked: %s", out.String())
 		}

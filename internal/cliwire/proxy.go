@@ -77,12 +77,6 @@ type traceEvent struct {
 	Error         string   `json:"error,omitempty"`
 }
 
-// Start starts a wire-audit proxy for provider and creates a private run
-// directory below traceRoot.
-func Start(traceRoot, provider string) (*Server, error) {
-	return StartWithAdditionalCA(traceRoot, provider, "")
-}
-
 // StartWithAdditionalCA starts a wire-audit proxy and preserves certificates
 // from an existing child SSL_CERT_FILE in the generated trust bundle.
 func StartWithAdditionalCA(traceRoot, provider, additionalCAPath string) (*Server, error) {

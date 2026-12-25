@@ -10,6 +10,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/formatutil"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type controlFake struct {
@@ -51,7 +52,7 @@ func decodeEnvelope(t *testing.T, output core.ToolOutput) map[string]json.RawMes
 }
 
 func TestControlToolSchemasUseExactNames(t *testing.T) {
-	if got := ControlToolNames(); strings.Join(got, ",") != "spawn_script,wait_script,cancel_script" {
+	if got := []string{ExecName, WaitName, CancelName}; strings.Join(got, ",") != "spawn_script,wait_script,cancel_script" {
 		t.Fatalf("control names %v", got)
 	}
 	if Name != "code_mode" || New().Spec().Name != "code_mode" {
@@ -103,9 +104,7 @@ func TestExecRendersOrderedPartsAndMetadataEnvelope(t *testing.T) {
 		},
 	}}
 	output, err := NewExec().Execute(controlContext(fake), json.RawMessage(`{"code":"text(1)","max_wait":1,"max_output_tokens":7}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if fake.code != "text(1)" || fake.yield != time.Second || fake.output != 7 {
 		t.Fatalf("controller args: %+v", fake)
 	}
@@ -150,9 +149,7 @@ func TestExecRendersOrderedPartsAndMetadataEnvelope(t *testing.T) {
 func TestWaitAndCancelRender(t *testing.T) {
 	fake := &controlFake{execResult: core.CodeModeCallResult{CellID: "cm_2", Status: "completed", StateCommitted: true, StateBytes: 12, Yield: 250 * time.Second}}
 	output, err := NewWait().Execute(controlContext(fake), json.RawMessage(`{"cell_id":"cm_2","max_wait":250,"max_output_tokens":9}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !fake.waitCalled || fake.cellID != "cm_2" || fake.yield != 250*time.Second || fake.output != 9 {
 		t.Fatalf("wait controller args: %+v", fake)
 	}
@@ -163,9 +160,7 @@ func TestWaitAndCancelRender(t *testing.T) {
 
 	cancelFake := &controlFake{execResult: core.CodeModeCallResult{CellID: "cm_2", Status: "cancelled", IsError: true}}
 	cancelOutput, err := NewCancel().Execute(controlContext(cancelFake), json.RawMessage(`{"cell_id":"cm_2"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cancelFake.cancelCall != "cm_2" || cancelOutput.IsError {
 		t.Fatalf("cancel result: %+v", cancelOutput)
 	}
@@ -224,9 +219,7 @@ func TestControlMaxWait(t *testing.T) {
 				t.Run(tc.name, func(t *testing.T) {
 					fake := &controlFake{execResult: core.CodeModeCallResult{Status: "yielded"}}
 					args := json.RawMessage(`{"code":"text(1)","cell_id":"cm_1"` + tc.fields + `}`)
-					if _, err := tool.Execute(controlContext(fake), args); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, must.ErrOf(tool.Execute(controlContext(fake), args)))
 					if fake.yield != tc.want {
 						t.Fatalf("wait budget = %v, want %v", fake.yield, tc.want)
 					}
@@ -302,9 +295,7 @@ func TestScriptStatusDoesNotExposeIntermediateArguments(t *testing.T) {
 	}
 	fake := &controlFake{execResult: core.CodeModeCallResult{CellID: "cell", Status: "cancelled", Calls: []core.CodeModeCallOutcome{call}, UnsettledCalls: []core.CodeModeCallOutcome{call}}}
 	output, err := NewExec().Execute(controlContext(fake), json.RawMessage(`{"code":""}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	visible := output.Content
 	for _, part := range output.ContentParts {
 		visible += part.Text
@@ -337,9 +328,7 @@ func TestExecScriptLabel(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args, err := json.Marshal(map[string]any{"code": "return 1", "label": tc.label})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			fake := &controlFake{}
 			if _, err := NewExec().Execute(controlContext(fake), args); err != nil || fake.code != "return 1" || fake.label != tc.want {
 				t.Fatalf("spawn passed %q, %q to controller: %v", fake.code, fake.label, err)

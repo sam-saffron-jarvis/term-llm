@@ -8,21 +8,18 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/term-llm/term-llm/internal/notification"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNewManualPush(t *testing.T) {
 	now := time.Date(2026, 10, 22, 10, 23, 0, 123, time.FixedZone("test", 11*60*60))
 	const message = "Build finished: all tests passed. 节点 😀 <&>\nSecond line."
 	envelope, payload, err := newManualPush(message, "/nodes/test/ui/", now)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if envelope.Version != notification.Version || envelope.Kind != notification.KindManual {
 		t.Fatalf("unexpected envelope: %+v", envelope)
 	}
-	if _, err := uuid.Parse(envelope.EventID); err != nil {
-		t.Fatalf("event identity is not a UUID: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(uuid.Parse(envelope.EventID)), "event identity is not a UUID")
 	if envelope.Title != "term-llm" || envelope.Body != message || envelope.URL != "/nodes/test/ui/" || envelope.Source != "/nodes/test/ui" {
 		t.Fatalf("manual display/routing changed: %+v", envelope)
 	}
@@ -35,9 +32,7 @@ func TestNewManualPush(t *testing.T) {
 		t.Fatalf("expires_at = %q, error = %v", envelope.ExpiresAt, err)
 	}
 	var fields map[string]any
-	if err := json.Unmarshal(payload, &fields); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(payload, &fields))
 	if len(fields) != 9 {
 		t.Fatalf("manual envelope contains unexpected ownership/read fields: %s", payload)
 	}
@@ -54,13 +49,9 @@ func TestManualPushEncodedSizeBound(t *testing.T) {
 		t.Run(text, func(t *testing.T) {
 			now := time.Date(2026, 10, 22, 0, 0, 0, 0, time.UTC)
 			_, empty, err := newManualPush("", "", now)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, unit, err := newManualPush(text, "", now)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			units := (WebPushRecordSize - webPushEncryptionOverhead - len(empty)) / (len(unit) - len(empty))
 			_, payload, err := newManualPush(strings.Repeat(text, units), "", now)
 			if err != nil || len(payload)+webPushEncryptionOverhead > WebPushRecordSize {

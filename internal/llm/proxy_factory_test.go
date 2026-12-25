@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Construction must never prompt, exchange OAuth, read a poisoned credential
@@ -31,34 +32,22 @@ func TestEveryProxyProviderConstructsOrNamesItsExplicitGate(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 	credentials := filepath.Join(home, "credentials")
-	if err := os.MkdirAll(credentials, 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(credentials, 0700))
 	t.Setenv("TERM_LLM_CREDENTIALS_DIR", credentials)
 	for _, name := range []string{"chatgpt_oauth.json", "grok_oauth.json", "copilot.json"} {
-		if err := os.WriteFile(filepath.Join(credentials, name), []byte("POISON: local credentials must never be consulted"), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(credentials, name), []byte("POISON: local credentials must never be consulted"), 0600))
 	}
 	providers := map[string]any{}
 	for _, spec := range config.BuiltinProviders() {
 		providers[spec.Name] = map[string]any{"api_key": "$(exit 99)", "headers": map[string]string{"Authorization": "$(exit 98)"}}
 	}
 	data, err := json.Marshal(map[string]any{"provider_discovery": "config", "proxy": map[string]any{"url": proxySrv.URL, "token": "sk-tlp-" + strings.Repeat("a", 64)}, "providers": providers})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	path := filepath.Join(home, ".config", "term-llm", "config.yaml")
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, data, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0700))
+	must.NoErr(t, os.WriteFile(path, data, 0600))
 	cfg, err := config.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, spec := range config.BuiltinProviders() {
 		t.Run(spec.Name, func(t *testing.T) {
 			profile, ok := proxyprofile.ForProvider(spec.Type)

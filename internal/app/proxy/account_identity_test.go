@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestTrustedAccountInjectsIdentityEvenWhenGatewayClientHasNone(t *testing.T) {
@@ -29,11 +31,8 @@ func TestTrustedAccountInjectsIdentityEvenWhenGatewayClientHasNone(t *testing.T)
 			token := configureAccount(t, s, accountRoute(up.URL))
 			req := httptest.NewRequest("POST", "/account/responses", strings.NewReader(`{"model":"fixture"}`))
 			req.Header.Set("Authorization", "Bearer "+token)
-			rr := httptest.NewRecorder()
-			s.ServeHTTP(rr, req)
-			if rr.Code != 200 {
-				t.Fatal(rr.Code, rr.Body.String())
-			}
+			rr := webtest.Serve(s.ServeHTTP, req)
+			webtest.Status(t, rr, 200)
 		})
 	}
 }

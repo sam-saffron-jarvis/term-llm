@@ -7,6 +7,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/share"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestInteractiveHTMLIsNotIncludedInExports(t *testing.T) {
@@ -17,9 +18,7 @@ func TestInteractiveHTMLIsNotIncludedInExports(t *testing.T) {
 	msgs := []session.Message{{Role: core.RoleAssistant, TextContent: text, Parts: []core.Part{{Type: core.PartText, Text: text}}}}
 	sess := &session.Session{ID: "demo"}
 	html, err := ToHTML(sess, msgs, opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, output := range []string{html, ToMarkdown(sess, msgs, opts), replaceHTMLMediaReferences(text, map[string]htmlMediaReference{ref: {artifact: item}}, newExportImages(opts))} {
 		if !strings.Contains(output, share.OmittedHTMLPreview) || strings.Contains(output, ref) || strings.Contains(output, item.SourcePath) || strings.Contains(output, "<iframe") {
 			t.Fatal("expected text-only HTML preview placeholder")

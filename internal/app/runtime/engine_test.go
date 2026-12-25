@@ -14,6 +14,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestDefaultToolRegistryExaMCPSearchKeepsDefaultJinaReader(t *testing.T) {
@@ -104,9 +105,7 @@ func TestNewEngineConfiguresStallGuardForFactoryProvider(t *testing.T) {
 		}},
 	}
 	provider, err := llm.NewProviderByName(cfg, "ollama", "fixture")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	keyed, ok := provider.(core.ConfiguredProvider)
 	if !ok || keyed.ConfiguredProviderKey() != "ollama" || provider.Name() == "ollama" {
 		t.Fatalf("expected factory key separate from provider display name, got %q (%T)", provider.Name(), provider)
@@ -142,17 +141,11 @@ func TestNewEngineStallGuardProxyPrivacyAndEffortVariants(t *testing.T) {
 		home := t.TempDir()
 		t.Setenv("XDG_CONFIG_HOME", home)
 		cfgDir := filepath.Join(home, "term-llm")
-		if err := os.MkdirAll(cfgDir, 0o700); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(cfgDir, 0o700))
 		yaml := "search:\n  provider: duckduckgo\nproxy:\n  url: " + srv.URL + "\n  token: " + proxyToken + "\n" + localYAML
-		if err := os.WriteFile(filepath.Join(cfgDir, "config.yaml"), []byte(yaml), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(cfgDir, "config.yaml"), []byte(yaml), 0o600))
 		cfg, err := config.LoadWithoutCredentials()
-		if err != nil {
-			t.Fatalf("LoadWithoutCredentials: %v", err)
-		}
+		must.NoErr(t, err, "LoadWithoutCredentials")
 		return cfg
 	}
 
@@ -215,9 +208,7 @@ providers:
       max_nudges: 1
 `)
 		provider, err := llm.NewProviderByName(cfg, "ollama", "fixture")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		got := NewEngine(provider, cfg).StallGuard()
 		if got.Gate == nil || got.Policy == nil {
 			t.Fatalf("expected shared gate and policy closure: gate=%v policy=%v", got.Gate != nil, got.Policy != nil)
@@ -261,9 +252,7 @@ providers:
 			},
 		}, "")
 		provider, err := llm.NewProviderByName(cfg, "openai", "gpt-5.2")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		got := NewEngine(provider, cfg).StallGuard()
 		if got.Gate == nil || got.Policy == nil {
 			t.Fatalf("expected gate and policy for proxy-only enablement: gate=%v policy=%v", got.Gate != nil, got.Policy != nil)
@@ -288,9 +277,7 @@ classify:
       api_key: local-secret-key
 `)
 		provider, err := llm.NewProviderByName(cfg, "openai", "gpt-5.2")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		got := NewEngine(provider, cfg).StallGuard()
 		if got.Gate == nil || got.Policy == nil {
 			t.Fatalf("expected gate and policy: gate=%v policy=%v", got.Gate != nil, got.Policy != nil)
@@ -312,9 +299,7 @@ func TestNewEngineAppliesPromptCacheKeepalive(t *testing.T) {
 	}
 	for name, want := range map[string]bool{"anthropic": true, "anthropic-plan": false} {
 		provider, err := llm.NewProviderByName(cfg, name, "claude-opus-5-6")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		keyed, ok := provider.(core.ConfiguredProvider)
 		if !ok {
 			t.Fatalf("%s: %T doesn't know its key", name, provider)

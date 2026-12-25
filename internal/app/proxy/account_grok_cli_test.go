@@ -4,6 +4,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestGrokAccountAllowsNativeAndCLIInferenceButNotAdministration(t *testing.T) {
@@ -39,8 +41,7 @@ func TestLegacyGrokCLIGrantDoesNotExposePlanRoute(t *testing.T) {
 	configure(t, s, Config{Routes: []Route{plan, cli}}, nil)
 	req := httptest.NewRequest("GET", "/_proxy/client/v2/providers", nil)
 	req.Header.Set("Authorization", "Bearer "+caller(t, s, cli.Name))
-	w := httptest.NewRecorder()
-	s.ServeHTTP(w, req)
+	w := webtest.Serve(s.ServeHTTP, req)
 	out := proxyResponse[struct{ Providers []clientProviderInfo }](t, w, 200)
 	if len(out.Providers) != 1 || out.Providers[0].ID != "grok" || len(out.Providers[0].Routes) != 1 || out.Providers[0].Routes[0].Profile != "grok-bin" {
 		t.Fatalf("unexpected discovery for existing CLI-only grant: %+v", out.Providers)

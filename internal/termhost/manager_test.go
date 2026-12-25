@@ -18,6 +18,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/lifecycle"
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type recordedCommand struct {
@@ -60,13 +61,9 @@ func TestHerdrAdapterExactArgv(t *testing.T) {
 	state := lifecycle.NewEvent(lifecycle.KindState, 100, time.Now(), lifecycle.Metadata{}, lifecycle.Snapshot{
 		State: lifecycle.Blocked, SessionID: "session-a", Message: "Waiting for approval", Title: "Testing Herdr titles",
 	})
-	if err := adapter.Send(context.Background(), state); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, adapter.Send(context.Background(), state))
 	release := lifecycle.NewEvent(lifecycle.KindRelease, 101, time.Now(), lifecycle.Metadata{}, lifecycle.Snapshot{SessionID: "session-a"})
-	if err := adapter.Send(context.Background(), release); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, adapter.Send(context.Background(), release))
 	want := []recordedCommand{
 		{path: "/opt/herdr", args: []string{"pane", "report-agent", "w1:p2", "--source", "custom:term-llm", "--agent", "term-llm", "--state", "blocked", "--seq", "100", "--agent-session-id", "session-a", "--message", "Waiting for approval"}},
 		{path: "/opt/herdr", args: []string{"pane", "report-metadata", "w1:p2", "--source", "custom:term-llm-title", "--agent", "term-llm", "--applies-to-source", "custom:term-llm", "--title", "Testing Herdr titles", "--display-agent", "Testing Herdr titles", "--seq", "100"}},
@@ -82,9 +79,7 @@ func TestHerdrAdapterClearsMissingTitle(t *testing.T) {
 	var mu sync.Mutex
 	adapter := &herdrAdapter{binPath: "/opt/herdr", paneID: "w1:p2", run: recordingRunner(&commands, &mu, nil)}
 	event := lifecycle.NewEvent(lifecycle.KindState, 102, time.Now(), lifecycle.Metadata{}, lifecycle.Snapshot{State: lifecycle.Idle})
-	if err := adapter.Send(context.Background(), event); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, adapter.Send(context.Background(), event))
 	want := []string{"pane", "report-metadata", "w1:p2", "--source", "custom:term-llm-title", "--agent", "term-llm", "--applies-to-source", "custom:term-llm", "--clear-title", "--clear-display-agent", "--seq", "102"}
 	if len(commands) != 2 || !reflect.DeepEqual(commands[1].args, want) {
 		t.Fatalf("metadata command = %#v, want %#v", commands, want)
@@ -100,13 +95,9 @@ func TestCMUXAdapterExactArgvAndStateMapping(t *testing.T) {
 	}
 	for sequence, state := range []lifecycle.State{lifecycle.Working, lifecycle.Blocked, lifecycle.Idle} {
 		event := lifecycle.NewEvent(lifecycle.KindState, int64(sequence+1), time.Now(), lifecycle.Metadata{}, lifecycle.Snapshot{State: state})
-		if err := adapter.Send(context.Background(), event); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, adapter.Send(context.Background(), event))
 	}
-	if err := adapter.Send(context.Background(), lifecycle.NewEvent(lifecycle.KindRelease, 4, time.Now(), lifecycle.Metadata{}, lifecycle.Snapshot{})); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, adapter.Send(context.Background(), lifecycle.NewEvent(lifecycle.KindRelease, 4, time.Now(), lifecycle.Metadata{}, lifecycle.Snapshot{})))
 	wantArgs := [][]string{
 		{"set-status", "term-llm:surface-2", "Working", "--workspace", "workspace-1"},
 		{"set-status", "term-llm:surface-2", "Needs input", "--workspace", "workspace-1"},
@@ -126,9 +117,7 @@ func TestDiscoveryFansOutNestedHerdrAndCMUXDeterministically(t *testing.T) {
 		"CMUX_WORKSPACE_ID": "workspace-1", "CMUX_SURFACE_ID": "surface-1", "CMUX_SOCKET_PATH": "/tmp/cmux.sock",
 	})
 	found, report, err := discoverAll(config.LifecycleConfig{Enabled: true, Adapters: []string{"auto"}, OSC: "off"}, false, rt)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var names []string
 	for _, entry := range found {
 		names = append(names, entry.adapter.Name())
@@ -158,9 +147,7 @@ func TestDiscoveryAllowlistAndOptOuts(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			found, report, err := discoverAll(test.cfg, false, testRuntime(test.env))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var names []string
 			for _, entry := range found {
 				names = append(names, entry.adapter.Name())
@@ -226,9 +213,7 @@ func TestDisabledAndUnselectedAdaptersSkipDiscovery(t *testing.T) {
 				return "/bin/" + name, nil
 			}
 			_, report, err := discoverAll(test.cfg, false, rt)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !reflect.DeepEqual(lookups, test.wantLookups) {
 				t.Fatalf("binary lookups = %v, want %v", lookups, test.wantLookups)
 			}
@@ -535,9 +520,7 @@ func TestStatusAdapterOrderStable(t *testing.T) {
 		Enabled: true, Adapters: []string{"auto"}, OSC: "off",
 		Commands: []config.LifecycleCommandConfig{{Name: "zellij", Command: []string{"bridge"}}, {Name: "tmux", Command: []string{"bridge"}}},
 	}, false, testRuntime(nil))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got := make([]string, 0, len(report.Adapters))
 	for _, status := range report.Adapters {
 		got = append(got, status.Type+":"+status.Name)
@@ -555,18 +538,14 @@ func TestLifecycleDiagnosticUsesActiveSinkInsteadOfTerminal(t *testing.T) {
 	rt.stderr = &stderr
 	dir := t.TempDir()
 	closeLog, err := runtimeoutput.Start(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer closeLog()
 	newLifecycleDiagnostic(rt).report("host", errors.New("private error detail"))
 	if stderr.Len() != 0 {
 		t.Fatalf("wrote to renderer: %q", stderr.String())
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "tui.log"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !bytes.Contains(data, []byte(`adapter "host" send failed`)) || bytes.Contains(data, []byte("private error detail")) {
 		t.Fatalf("unexpected diagnostic: %q", data)
 	}

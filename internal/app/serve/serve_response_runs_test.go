@@ -25,8 +25,33 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
 	transcriptstore "github.com/term-llm/term-llm/internal/session/transcript"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
+
+func newResponseRunTimerWithClock(timeout time.Duration, clock responseRunClock) (context.Context, *responseRunTimer) {
+	return newResponseRunTimerFrom(context.Background(), timeout, clock)
+}
+
+func (m *responseRunManager) trySetActiveRun(sessionID, runID string) bool {
+	return m.trySetActiveRunIf(sessionID, runID, nil)
+}
+
+func (r *responseRun) resolveRecoveryEvent(event, key, value string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.removeRecoveryEventLocked(event, key, value)
+}
+
+func (r *responseRun) resolveAskUserRecovery(callID string) {
+	r.resolveRecoveryEvent("response.ask_user.prompt", "call_id", strings.TrimSpace(callID))
+}
+
+func (r *responseRun) resolveApprovalRecovery(approvalID string) {
+	r.resolveRecoveryEvent("response.approval.prompt", "approval_id", strings.TrimSpace(approvalID))
+}
 
 type responseTimeoutDelayTool struct {
 	delay time.Duration
@@ -136,9 +161,7 @@ func TestStartResponseRunRefreshesTimeoutAfterLLMResponse(t *testing.T) {
 			SessionID: "sess_refresh_timeout",
 			Tools:     []core.ToolSpec{responseTimeoutDelayTool{}.Spec()},
 		}, "sess_refresh_timeout", startResponseRunOptions{})
-		if err != nil {
-			t.Fatalf("startResponseRun: %v", err)
-		}
+		must.NoErr(t, err, "startResponseRun")
 		// Waiting on completion lets synctest advance virtual time through the
 		// provider/tool delays without polling or racing a wall-clock deadline.
 		<-run.settled
@@ -174,9 +197,7 @@ func TestResponseRunTimerRefreshWhilePausedAppliesOnResume(t *testing.T) {
 	resume := timer.pause()
 	timer.refresh()
 	clock.Advance(180 * time.Millisecond)
-	if err := ctx.Err(); err != nil {
-		t.Fatalf("timer elapsed while paused after refresh: %v", err)
-	}
+	must.NoErr(t, ctx.Err(), "timer elapsed while paused after refresh")
 
 	resume()
 	clock.Advance(80 * time.Millisecond)
@@ -195,9 +216,7 @@ func TestResponseRunTimerExcludesInteractiveWait(t *testing.T) {
 	defer timer.stop()
 	resume := timer.pause()
 	clock.Advance(600 * time.Millisecond)
-	if err := ctx.Err(); err != nil {
-		t.Fatalf("timer elapsed while paused: %v", err)
-	}
+	must.NoErr(t, ctx.Err(), "timer elapsed while paused")
 	resume()
 	clock.Advance(500 * time.Millisecond)
 	if !responseRunTimedOut(ctx) {
@@ -206,7 +225,7 @@ func TestResponseRunTimerExcludesInteractiveWait(t *testing.T) {
 }
 
 func TestResponseRunTimerPauseExpiresExhaustedBudgetImmediately(t *testing.T) {
-	ctx, timer := newResponseRunTimer(time.Hour)
+	ctx, timer := newResponseRunTimerFrom(context.Background(), time.Hour, realResponseRunClock{})
 	defer timer.stop()
 	timer.mu.Lock()
 	timer.activeAt = time.Now().Add(-2 * time.Hour)
@@ -225,7 +244,7 @@ func TestResponseRunTimerPauseExpiresExhaustedBudgetImmediately(t *testing.T) {
 }
 
 func TestResponseRunTimerNestedPausesAndResumeAreIdempotent(t *testing.T) {
-	ctx, timer := newResponseRunTimer(time.Hour)
+	ctx, timer := newResponseRunTimerFrom(context.Background(), time.Hour, realResponseRunClock{})
 	defer timer.stop()
 	resumeFirst := timer.pause()
 	resumeSecond := timer.pause()
@@ -249,7 +268,7 @@ func TestResponseRunTimerNestedPausesAndResumeAreIdempotent(t *testing.T) {
 }
 
 func TestResponseRunTimerStopIsCancellationNotTimeout(t *testing.T) {
-	ctx, timer := newResponseRunTimer(time.Hour)
+	ctx, timer := newResponseRunTimerFrom(context.Background(), time.Hour, realResponseRunClock{})
 	timer.stop()
 	if !errors.Is(ctx.Err(), context.Canceled) {
 		t.Fatalf("stop error = %v, want cancellation", ctx.Err())
@@ -265,15 +284,9 @@ func TestResponseRunTerminalEmitsPendingInteractionResolutionsFirst(t *testing.T
 	if sub.ch == nil {
 		t.Fatal("expected live subscription")
 	}
-	if err := run.appendEvent("response.approval.prompt", map[string]any{"approval_id": "approval-1"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := run.appendEvent("response.ask_user.prompt", map[string]any{"call_id": "call-1"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := run.fail(map[string]any{"response": map[string]any{"id": run.id}}, "provider_error", "failed"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, run.appendEvent("response.approval.prompt", map[string]any{"approval_id": "approval-1"}))
+	must.NoErr(t, run.appendEvent("response.ask_user.prompt", map[string]any{"call_id": "call-1"}))
+	must.NoErr(t, must.ErrOf(run.fail(map[string]any{"response": map[string]any{"id": run.id}}, "provider_error", "failed")))
 	var events []responseRunEvent
 	for event := range sub.ch {
 		events = append(events, event)
@@ -314,9 +327,7 @@ func TestResponseRunCancelledSnapshotRetainsDurableContinuationID(t *testing.T) 
 			"status": "cancelled",
 		},
 	})
-	if err != nil {
-		t.Fatalf("finishCancelled: %v", err)
-	}
+	must.NoErr(t, err, "finishCancelled")
 	if !cancelled {
 		t.Fatal("finishCancelled did not finalize requested cancellation")
 	}
@@ -334,9 +345,7 @@ func TestResponseRunPersistenceIdentityDoesNotDependOnAssistantContent(t *testin
 		finish, _ := beginResponseRunPersistence(ctx, []core.Message{message})
 		finish(3, nil)
 	}
-	if err := run.complete(map[string]any{"response": map[string]any{"id": run.id}}, core.Usage{}, core.Usage{}); err != nil {
-		t.Fatalf("complete: %v", err)
-	}
+	must.NoErr(t, run.complete(map[string]any{"response": map[string]any{"id": run.id}}, core.Usage{}, core.Usage{}), "complete")
 	if run.durableOutputCount != 1 {
 		t.Fatalf("durable output count = %d, want one exact assistant segment", run.durableOutputCount)
 	}
@@ -355,9 +364,7 @@ func TestResponseRunTerminalizationFailureStillPublishesTerminalEvent(t *testing
 		t.Fatalf("terminal fallback = status %q events %+v", run.status, run.events)
 	}
 	var payload map[string]any
-	if err := json.Unmarshal(run.events[0].Data, &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(run.events[0].Data, &payload))
 	if payload["lifecycle_recovery_required"] != true {
 		t.Fatalf("terminal fallback payload = %+v", payload)
 	}
@@ -378,9 +385,7 @@ func TestResponseRunLifecycleFailureKeepsEarlierTerminalCause(t *testing.T) {
 		t.Fatal("fail unexpectedly succeeded while lifecycle finalization was broken")
 	}
 	var payload map[string]any
-	if err := json.Unmarshal(run.events[len(run.events)-1].Data, &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(run.events[len(run.events)-1].Data, &payload))
 	message := stringValue(mapValue(payload["error"])["message"])
 	if !strings.Contains(message, "lifecycle could not be finalized") || !strings.Contains(message, "response timed out") {
 		t.Fatalf("double-fault message = %q, want both the lifecycle failure and the original cause", message)
@@ -394,16 +399,12 @@ func TestResponseRunDurableHandoffFailureCarriesReasonToClients(t *testing.T) {
 	finish, _ := beginResponseRunPersistence(ctx, []core.Message{assistant})
 	finish(0, errors.New("database unavailable"))
 
-	if err := run.complete(map[string]any{"response": map[string]any{"id": run.id}}, core.Usage{}, core.Usage{}); err != nil {
-		t.Fatalf("complete: %v", err)
-	}
+	must.NoErr(t, run.complete(map[string]any{"response": map[string]any{"id": run.id}}, core.Usage{}, core.Usage{}), "complete")
 	if len(run.events) != 1 || run.events[0].Event != "response.failed" {
 		t.Fatalf("events = %+v, want a single terminal failure", run.events)
 	}
 	var payload map[string]any
-	if err := json.Unmarshal(run.events[0].Data, &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(run.events[0].Data, &payload))
 	message := stringValue(mapValue(payload["error"])["message"])
 	if !strings.Contains(message, "durably verified") || !strings.Contains(message, "database unavailable") {
 		t.Fatalf("terminal error message = %q, want the durable handoff reason", message)
@@ -445,24 +446,14 @@ func TestResponseRunRecoveryProjectsResponseScopedFailureReason(t *testing.T) {
 }
 
 func TestConfigureResponseRunRevisionSkipsTrailingNonBranchableRows(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	sess := &session.Session{ID: "sess-run-anchor", Provider: "test", Model: "test", Mode: session.ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	user := session.NewMessage(sess.ID, core.UserText("question"), -1)
-	if err := store.AddMessage(ctx, sess.ID, user); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, user))
 	developer := session.NewMessage(sess.ID, core.Message{Role: core.RoleDeveloper, Parts: []core.Part{{Type: core.PartText, Text: "provider context"}}}, -1)
-	if err := store.AddMessage(ctx, sess.ID, developer); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, developer))
 
 	run := newResponseRun("resp-anchor-scan", sess.ID, "", "test", time.Now().Unix(), nil)
 	(&serveServer{store: store}).configureResponseRunRevision(run, sess.ID)
@@ -477,15 +468,11 @@ func TestConfigureResponseRunRevisionSkipsTrailingNonBranchableRows(t *testing.T
 
 func TestResponseRunCarriesStartedAndFinalTranscriptRevisions(t *testing.T) {
 	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	must.NoErr(t, err, "NewStore")
 	defer store.Close()
 	ctx := context.Background()
 	sess := &session.Session{ID: "sess-run-revisions", Provider: "test", Model: "test", Mode: session.ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	server := &serveServer{store: store}
 	run := newResponseRun("resp-revisions", sess.ID, "", "test", time.Now().Unix(), nil)
@@ -503,26 +490,16 @@ func TestResponseRunCarriesStartedAndFinalTranscriptRevisions(t *testing.T) {
 	}
 	rev, persistErr := writer.AddMessageWithTranscriptRev(ctx, sess.ID, message)
 	finishPersistence(rev, persistErr)
-	if persistErr != nil {
-		t.Fatalf("AddMessage: %v", persistErr)
-	}
-	if err := run.appendEvent("response.created", map[string]any{"response": map[string]any{"id": run.id}}); err != nil {
-		t.Fatalf("append created: %v", err)
-	}
-	if err := run.complete(map[string]any{"response": map[string]any{"id": run.id}}, core.Usage{}, core.Usage{}); err != nil {
-		t.Fatalf("complete: %v", err)
-	}
+	must.NoErr(t, persistErr, "AddMessage")
+	must.NoErr(t, run.appendEvent("response.created", map[string]any{"response": map[string]any{"id": run.id}}), "append created")
+	must.NoErr(t, run.complete(map[string]any{"response": map[string]any{"id": run.id}}, core.Usage{}, core.Usage{}), "complete")
 
 	if len(run.events) != 2 {
 		t.Fatalf("events=%d want 2", len(run.events))
 	}
 	var created, completed map[string]any
-	if err := json.Unmarshal(run.events[0].Data, &created); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(run.events[1].Data, &completed); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(run.events[0].Data, &created))
+	must.NoErr(t, json.Unmarshal(run.events[1].Data, &completed))
 	if got, _ := created["started_rev"].(float64); int64(got) != 0 {
 		t.Fatalf("created started_rev=%v", got)
 	}
@@ -570,20 +547,12 @@ func (s *countingResponseRunStartStore) GetTranscriptSnapshot(ctx context.Contex
 }
 
 func TestConfigureResponseRunRevisionUsesCompactStartStateThroughLoggingStore(t *testing.T) {
-	base, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer base.Close()
+	base := sessiontest.New(t)
 	ctx := context.Background()
 	sess := &session.Session{ID: "sess-compact-start-state", Provider: "test", Model: "test", Mode: session.ModeChat}
-	if err := base.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, base.Create(ctx, sess), "Create")
 	user := session.NewMessage(sess.ID, core.UserText("question"), -1)
-	if err := base.AddMessage(ctx, sess.ID, user); err != nil {
-		t.Fatalf("AddMessage: %v", err)
-	}
+	must.NoErr(t, base.AddMessage(ctx, sess.ID, user), "AddMessage")
 	counting := &countingResponseRunStartStore{SQLiteStore: base}
 	store := session.NewLoggingStore(counting, t.Logf)
 	run := newResponseRun("resp-compact-start-state", sess.ID, "", "test", time.Now().Unix(), nil)
@@ -611,16 +580,10 @@ func (s *unversionedResponseRunStartStore) GetResponseRunStartState(context.Cont
 }
 
 func TestConfigureResponseRunRevisionSkipsCompactReaderForUnversionedStore(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	sess := &session.Session{ID: "sess-unversioned-compact", Provider: "test", Model: "test", Mode: session.ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 	wrapped := &unversionedResponseRunStartStore{Store: store}
 	run := newResponseRun("resp-unversioned-compact", sess.ID, "", "test", time.Now().Unix(), nil)
 
@@ -635,20 +598,12 @@ func TestConfigureResponseRunRevisionSkipsCompactReaderForUnversionedStore(t *te
 }
 
 func TestConfigureResponseRunRevisionFallsBackThroughLoggingStore(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	sess := &session.Session{ID: "sess-logged-fallback", Provider: "test", Model: "test", Mode: session.ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 	user := session.NewMessage(sess.ID, core.UserText("question"), -1)
-	if err := store.AddMessage(ctx, sess.ID, user); err != nil {
-		t.Fatalf("AddMessage: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, user), "AddMessage")
 	wrapped := session.NewLoggingStore(&capabilitylessTranscriptStore{Store: store}, t.Logf)
 	run := newResponseRun("resp-logged-fallback", sess.ID, "", "test", time.Now().Unix(), nil)
 
@@ -707,25 +662,17 @@ func TestResponseRunUsesFallbackRevisionForUnversionedPersistence(t *testing.T) 
 	finish, _ := beginResponseRunPersistence(ctx, []core.Message{assistant})
 	finish(0, nil)
 
-	if err := run.complete(map[string]any{"response": map[string]any{"id": run.id}}, core.Usage{}, core.Usage{}); err != nil {
-		t.Fatalf("complete: %v", err)
-	}
+	must.NoErr(t, run.complete(map[string]any{"response": map[string]any{"id": run.id}}, core.Usage{}, core.Usage{}), "complete")
 	if !run.durableHandoff || run.finalRev != 9 || run.durableHandoffErr != "" {
 		t.Fatalf("handoff valid=%v finalRev=%d error=%q", run.durableHandoff, run.finalRev, run.durableHandoffErr)
 	}
 }
 
 func TestResponseRunUsesFallbackRevisionForCapabilitylessStore(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	sess := &session.Session{ID: "sess-capabilityless-rev", Provider: "test", Model: "test", Mode: session.ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	server := &serveServer{store: &capabilitylessTranscriptStore{Store: store}}
 	run := newResponseRun("resp-capabilityless-rev", sess.ID, "", "test", time.Now().Unix(), nil)
@@ -733,14 +680,10 @@ func TestResponseRunUsesFallbackRevisionForCapabilitylessStore(t *testing.T) {
 	runCtx := withResponseRunContext(ctx, run)
 	assistant := tagResponseRunMessage(runCtx, core.AssistantText("persisted"), 0)
 	message := session.NewMessage(sess.ID, assistant, -1)
-	if _, err := runResponseRunPersistence(runCtx, []core.Message{assistant}, func(fence session.ResponseRunFence) (int64, error) {
+	must.NoErr(t, must.ErrOf(runResponseRunPersistence(runCtx, []core.Message{assistant}, func(fence session.ResponseRunFence) (int64, error) {
 		return transcriptstore.AddMessageWithTranscriptRev(session.WithResponseRunFence(ctx, fence), server.store, sess.ID, message)
-	}); err != nil {
-		t.Fatalf("persist: %v", err)
-	}
-	if err := run.complete(map[string]any{"response": map[string]any{"id": run.id}}, core.Usage{}, core.Usage{}); err != nil {
-		t.Fatalf("complete: %v", err)
-	}
+	})), "persist")
+	must.NoErr(t, run.complete(map[string]any{"response": map[string]any{"id": run.id}}, core.Usage{}, core.Usage{}), "complete")
 	if !run.durableHandoff || run.finalRev <= 0 || run.durableHandoffErr != "" {
 		t.Fatalf("handoff valid=%v finalRev=%d error=%q", run.durableHandoff, run.finalRev, run.durableHandoffErr)
 	}
@@ -777,13 +720,9 @@ func TestResponseRunPersistenceBarrierDoesNotBlockEventMutex(t *testing.T) {
 		t.Fatalf("terminal completed before persistence barrier: %v", err)
 	case <-time.After(20 * time.Millisecond):
 	}
-	if err := run.appendEvent("response.phase", map[string]any{"text": "persisting"}); err != nil {
-		t.Fatalf("append phase while terminal waits: %v", err)
-	}
+	must.NoErr(t, run.appendEvent("response.phase", map[string]any{"text": "persisting"}), "append phase while terminal waits")
 	finish(11, nil)
-	if err := <-completeDone; err != nil {
-		t.Fatalf("complete: %v", err)
-	}
+	must.NoErr(t, <-completeDone, "complete")
 
 	run.mu.Lock()
 	defer run.mu.Unlock()
@@ -791,9 +730,7 @@ func TestResponseRunPersistenceBarrierDoesNotBlockEventMutex(t *testing.T) {
 		t.Fatalf("terminal ordering = %#v", run.events)
 	}
 	var payload map[string]any
-	if err := json.Unmarshal(run.events[1].Data, &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(run.events[1].Data, &payload))
 	if payload["final_rev"] != float64(11) {
 		t.Fatalf("final_rev=%v, want 11", payload["final_rev"])
 	}
@@ -806,13 +743,9 @@ func TestResponseRunRejectsDurableHandoffWhenOwnedWriteFails(t *testing.T) {
 	finishPersistence, _ := beginResponseRunPersistence(ctx, []core.Message{assistant})
 	finishPersistence(0, errors.New("database unavailable"))
 
-	if _, err := run.fail(map[string]any{"error": map[string]any{"message": "failed"}}, "server_error", "failed"); err != nil {
-		t.Fatalf("fail: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(run.fail(map[string]any{"error": map[string]any{"message": "failed"}}, "server_error", "failed")), "fail")
 	var payload map[string]any
-	if err := json.Unmarshal(run.events[len(run.events)-1].Data, &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(run.events[len(run.events)-1].Data, &payload))
 	if got, _ := payload["durable_handoff"].(bool); got {
 		t.Fatalf("durable_handoff=%v, want false", payload["durable_handoff"])
 	}
@@ -827,9 +760,7 @@ func TestResponseRunRejectsDurableHandoffWhenOwnedWriteFails(t *testing.T) {
 func TestEncodeTextDeltaPayloadWithIdentityMatchesJSONMarshalForInvalidUTF8(t *testing.T) {
 	delta := string([]byte{'o', 'k', 0xff, '!'})
 	data, err := encodeTextDeltaPayloadWithIdentity("resp_identity", 3, 2, 1, 5, delta, 7)
-	if err != nil {
-		t.Fatalf("encodeTextDeltaPayloadWithIdentity() error = %v", err)
-	}
+	must.NoErr(t, err, "encodeTextDeltaPayloadWithIdentity() error")
 
 	var got map[string]any
 	if err := json.Unmarshal(data, &got); err != nil {
@@ -846,15 +777,11 @@ func TestEncodeTextDeltaPayloadWithIdentityMatchesJSONMarshalForInvalidUTF8(t *t
 func TestResponseRunAppendEventMarshalErrorDoesNotBurnSequence(t *testing.T) {
 	run := newResponseRun("resp_marshal_gap", "sess_test", "", "mock", time.Now().Unix(), func() {})
 
-	if err := run.appendEvent("response.created", map[string]any{"ok": true}); err != nil {
-		t.Fatalf("append initial event: %v", err)
-	}
+	must.NoErr(t, run.appendEvent("response.created", map[string]any{"ok": true}), "append initial event")
 	if err := run.appendEvent("response.bad", map[string]any{"bad": math.Inf(1)}); err == nil {
 		t.Fatal("appendEvent with non-marshalable payload succeeded, want error")
 	}
-	if err := run.appendEvent("response.phase", map[string]any{"text": "after"}); err != nil {
-		t.Fatalf("append event after marshal error: %v", err)
-	}
+	must.NoErr(t, run.appendEvent("response.phase", map[string]any{"text": "after"}), "append event after marshal error")
 
 	run.mu.Lock()
 	defer run.mu.Unlock()
@@ -883,16 +810,12 @@ func TestAppendResponseRunEventIncludesToolTiming(t *testing.T) {
 	run := newResponseRun("resp_tool_timing", "sess_test", "", "mock", time.Now().Unix(), func() {})
 	server := &serveServer{}
 	state := newResponseRunStreamState("mock", "")
-	if err := server.appendResponseRunEvent(nil, run, state, core.Event{
+	must.NoErr(t, server.appendResponseRunEvent(nil, run, state, core.Event{
 		Type: core.EventToolExecStart, ToolCallID: "spawn-1", ToolName: "spawn_agent",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := server.appendResponseRunEvent(nil, run, state, core.Event{
+	}))
+	must.NoErr(t, server.appendResponseRunEvent(nil, run, state, core.Event{
 		Type: core.EventToolExecEnd, ToolCallID: "spawn-1", ToolName: "spawn_agent", ToolSuccess: true,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 
 	run.mu.Lock()
 	defer run.mu.Unlock()
@@ -900,12 +823,8 @@ func TestAppendResponseRunEventIncludesToolTiming(t *testing.T) {
 		t.Fatalf("events = %d, want 2", len(run.events))
 	}
 	var started, ended map[string]any
-	if err := json.Unmarshal(run.events[0].Data, &started); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(run.events[1].Data, &ended); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(run.events[0].Data, &started))
+	must.NoErr(t, json.Unmarshal(run.events[1].Data, &ended))
 	startedAt := int64(started["started_at"].(float64))
 	endedAt := int64(ended["ended_at"].(float64))
 	durationMs := int64(ended["duration_ms"].(float64))
@@ -932,21 +851,15 @@ func TestResponseToolEndPrefersInvocationTimeToQueueTime(t *testing.T) {
 			server := &serveServer{}
 			state := newResponseRunStreamState("mock", "")
 			call := &core.ToolCall{ID: "wait", Name: "wait_agent"}
-			if err := server.appendResponseRunEvent(nil, run, state, core.Event{Type: core.EventToolCall, Tool: call}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, server.appendResponseRunEvent(nil, run, state, core.Event{Type: core.EventToolCall, Tool: call}))
 			if tc.start {
 				state.toolStartedAt = map[string]int64{call.ID: time.Now().Add(-time.Minute).UnixMilli()}
 			}
-			if err := server.appendResponseRunEvent(nil, run, state, core.Event{
+			must.NoErr(t, server.appendResponseRunEvent(nil, run, state, core.Event{
 				Type: core.EventToolExecEnd, ToolCallID: call.ID, ToolName: call.Name, ToolSuccess: true, ToolDuration: tc.duration,
-			}); err != nil {
-				t.Fatal(err)
-			}
+			}))
 			var ended map[string]any
-			if err := json.Unmarshal(run.events[len(run.events)-1].Data, &ended); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(run.events[len(run.events)-1].Data, &ended))
 			messages := run.recoveryPayloadLocked()["messages"].([]map[string]any)
 			recovered := messages[0]["tools"].([]map[string]any)[0]
 			if ended["duration_ms"] != float64(tc.duration.Milliseconds()) || recovered["durationMs"] != tc.duration.Milliseconds() {
@@ -961,9 +874,7 @@ func TestAppendResponseRunEventEmitsPhase(t *testing.T) {
 	server := &serveServer{}
 	state := &responseRunStreamState{}
 
-	if err := server.appendResponseRunEvent(nil, run, state, core.Event{Type: core.EventPhase, Text: "Compacting context..."}); err != nil {
-		t.Fatalf("appendResponseRunEvent() error = %v", err)
-	}
+	must.NoErr(t, server.appendResponseRunEvent(nil, run, state, core.Event{Type: core.EventPhase, Text: "Compacting context..."}), "appendResponseRunEvent() error")
 
 	run.mu.Lock()
 	defer run.mu.Unlock()
@@ -975,9 +886,7 @@ func TestAppendResponseRunEventEmitsPhase(t *testing.T) {
 		t.Fatalf("event name = %q, want response.phase", ev.Event)
 	}
 	var payload map[string]any
-	if err := json.Unmarshal(ev.Data, &payload); err != nil {
-		t.Fatalf("payload unmarshal: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(ev.Data, &payload), "payload unmarshal")
 	if payload["text"] != "Compacting context..." {
 		t.Fatalf("payload text = %#v", payload["text"])
 	}
@@ -1010,9 +919,7 @@ func TestAppendResponseRunEventCompactionSplitsRecoveryToolGroups(t *testing.T) 
 		t.Fatalf("boundary event = %q, want response.compaction", run.events[3].Event)
 	}
 	var boundaryPayload map[string]any
-	if err := json.Unmarshal(run.events[3].Data, &boundaryPayload); err != nil {
-		t.Fatalf("decode compaction event: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(run.events[3].Data, &boundaryPayload), "decode compaction event")
 	if boundaryPayload["compaction_seq"] != float64(42) || boundaryPayload["compaction_count"] != float64(3) {
 		t.Fatalf("compaction identity payload = %#v", boundaryPayload)
 	}
@@ -1054,9 +961,7 @@ func TestAppendResponseRunEventCompactionsConsumeDurableIdentitiesInOrder(t *tes
 	runtime.pendingCompactions.Add(compactions.Boundary{Sequence: 42, Count: 3})
 	runtime.pendingCompactions.Add(compactions.Boundary{Sequence: 84, Count: 4})
 	for range 2 {
-		if err := (&serveServer{}).appendResponseRunEvent(runtime, run, &responseRunStreamState{}, core.Event{Type: core.EventCompaction}); err != nil {
-			t.Fatalf("append compaction: %v", err)
-		}
+		must.NoErr(t, (&serveServer{}).appendResponseRunEvent(runtime, run, &responseRunStreamState{}, core.Event{Type: core.EventCompaction}), "append compaction")
 	}
 
 	run.mu.Lock()
@@ -1075,16 +980,12 @@ func TestAppendResponseRunEventCompactionsConsumeDurableIdentitiesInOrder(t *tes
 func TestAppendResponseRunEventCompactionWithoutRecordedIdentityStaysUnmatched(t *testing.T) {
 	run := newResponseRun("resp_compaction_unmatched", "sess_test", "", "mock", time.Now().Unix(), func() {})
 	runtime := &serveRuntime{sessionMeta: &session.Session{CompactionSeq: 42, CompactionCount: 3}}
-	if err := (&serveServer{}).appendResponseRunEvent(runtime, run, &responseRunStreamState{}, core.Event{Type: core.EventCompaction}); err != nil {
-		t.Fatalf("append compaction: %v", err)
-	}
+	must.NoErr(t, (&serveServer{}).appendResponseRunEvent(runtime, run, &responseRunStreamState{}, core.Event{Type: core.EventCompaction}), "append compaction")
 
 	run.mu.Lock()
 	defer run.mu.Unlock()
 	var payload map[string]any
-	if err := json.Unmarshal(run.events[0].Data, &payload); err != nil {
-		t.Fatalf("decode compaction event: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(run.events[0].Data, &payload), "decode compaction event")
 	if _, exists := payload["compaction_seq"]; exists {
 		t.Fatalf("unrecorded compaction adopted stale identity: %#v", payload)
 	}
@@ -1098,14 +999,12 @@ func TestAppendResponseRunEventEmitsRetry(t *testing.T) {
 	server := &serveServer{}
 	state := &responseRunStreamState{}
 
-	if err := server.appendResponseRunEvent(nil, run, state, core.Event{
+	must.NoErr(t, server.appendResponseRunEvent(nil, run, state, core.Event{
 		Type:             core.EventRetry,
 		RetryAttempt:     2,
 		RetryMaxAttempts: 6,
 		RetryWaitSecs:    0.5,
-	}); err != nil {
-		t.Fatalf("appendResponseRunEvent() error = %v", err)
-	}
+	}), "appendResponseRunEvent() error")
 
 	run.mu.Lock()
 	defer run.mu.Unlock()
@@ -1117,9 +1016,7 @@ func TestAppendResponseRunEventEmitsRetry(t *testing.T) {
 		t.Fatalf("event name = %q, want response.retry", ev.Event)
 	}
 	var payload map[string]any
-	if err := json.Unmarshal(ev.Data, &payload); err != nil {
-		t.Fatalf("payload unmarshal: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(ev.Data, &payload), "payload unmarshal")
 	if payload["attempt"] != float64(2) || payload["max_attempts"] != float64(6) || payload["wait_seconds"] != 0.5 {
 		t.Fatalf("payload retry fields = %#v", payload)
 	}
@@ -1164,7 +1061,7 @@ func TestAppendResponseRunEventEmitsModelSwitchAndUpdatesSnapshot(t *testing.T) 
 	state := newResponseRunStreamState("gpt-5.4", "medium")
 	runtime := &serveRuntime{providerKey: "chatgpt"}
 
-	if err := server.appendResponseRunEvent(runtime, run, state, core.Event{
+	must.NoErr(t, server.appendResponseRunEvent(runtime, run, state, core.Event{
 		Type:                    core.EventModelSwitch,
 		PreviousModel:           "gpt-5.4",
 		PreviousReasoningEffort: "medium",
@@ -1173,9 +1070,7 @@ func TestAppendResponseRunEventEmitsModelSwitchAndUpdatesSnapshot(t *testing.T) 
 		ProviderTurnIndex:       1,
 		ProviderTurnIndexSet:    true,
 		ModelSwitchBoundaryID:   "engine-switch-1",
-	}); err != nil {
-		t.Fatalf("appendResponseRunEvent() error = %v", err)
-	}
+	}), "appendResponseRunEvent() error")
 
 	run.mu.Lock()
 	if len(run.events) != 1 {
@@ -1188,9 +1083,7 @@ func TestAppendResponseRunEventEmitsModelSwitchAndUpdatesSnapshot(t *testing.T) 
 		t.Fatalf("event name = %q, want response.model_switch", ev.Event)
 	}
 	var payload map[string]any
-	if err := json.Unmarshal(ev.Data, &payload); err != nil {
-		t.Fatalf("payload unmarshal: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(ev.Data, &payload), "payload unmarshal")
 	if payload["model"] != "gpt-5.4" || payload["reasoning_effort"] != "high" {
 		t.Fatalf("payload runtime = %#v/%#v, want gpt-5.4/high", payload["model"], payload["reasoning_effort"])
 	}
@@ -1228,24 +1121,20 @@ func TestAppendResponseRunEventEmitsAskUserPromptWhenServerToolMetadataIsSuppres
 	run := newResponseRun("resp_ask_user", "sess_test", "", "mock", time.Now().Unix(), func() {})
 	state := &responseRunStreamState{}
 
-	if err := server.appendResponseRunEvent(runtime, run, state, core.Event{
+	must.NoErr(t, server.appendResponseRunEvent(runtime, run, state, core.Event{
 		Type:       core.EventToolExecStart,
 		ToolCallID: "call-ask",
 		ToolName:   tools.AskUserToolName,
 		ToolArgs:   json.RawMessage(`{"questions":[{"header":"Theme","question":"Pick a theme","options":[{"label":"Dark","description":"Use dark mode"},{"label":"Light","description":"Use light mode"}]}]}`),
-	}); err != nil {
-		t.Fatalf("append start: %v", err)
-	}
+	}), "append start")
 
-	if err := server.appendResponseRunEvent(runtime, run, state, core.Event{
+	must.NoErr(t, server.appendResponseRunEvent(runtime, run, state, core.Event{
 		Type:        core.EventToolExecEnd,
 		ToolCallID:  "call-ask",
 		ToolName:    tools.AskUserToolName,
 		ToolSuccess: true,
 		ToolOutput:  `{"answers":[{"header":"Theme","selected":"Dark"}]}`,
-	}); err != nil {
-		t.Fatalf("append end: %v", err)
-	}
+	}), "append end")
 
 	run.mu.Lock()
 	defer run.mu.Unlock()
@@ -1257,9 +1146,7 @@ func TestAppendResponseRunEventEmitsAskUserPromptWhenServerToolMetadataIsSuppres
 		t.Fatalf("events = %v, want prompt and minimal ask_user end", names)
 	}
 	var payload map[string]any
-	if err := json.Unmarshal(run.events[0].Data, &payload); err != nil {
-		t.Fatalf("unmarshal prompt: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(run.events[0].Data, &payload), "unmarshal prompt")
 	if payload["call_id"] != "call-ask" {
 		t.Fatalf("call_id = %#v, want call-ask", payload["call_id"])
 	}
@@ -1268,9 +1155,7 @@ func TestAppendResponseRunEventEmitsAskUserPromptWhenServerToolMetadataIsSuppres
 		t.Fatalf("questions = %#v, want one question", payload["questions"])
 	}
 	var endPayload map[string]any
-	if err := json.Unmarshal(run.events[1].Data, &endPayload); err != nil {
-		t.Fatalf("unmarshal end: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(run.events[1].Data, &endPayload), "unmarshal end")
 	if endPayload["ask_user_summary"] != "Theme: Dark" || endPayload["tool_arguments"] != nil || endPayload["tool_info"] != nil {
 		t.Fatalf("suppressed ask_user end = %#v", endPayload)
 	}
@@ -1288,7 +1173,7 @@ func TestAppendResponseRunEventIncludesAskUserAnswerInLiveAndRecoveryTools(t *te
 	state := &responseRunStreamState{}
 	arguments := json.RawMessage(`{"questions":[{"header":"Frontend","question":"Which renderer?","options":[{"label":"Vendor xterm.js","description":"Serve xterm.js"}]}]}`)
 
-	if err := server.appendResponseRunEvent(runtime, run, state, core.Event{
+	must.NoErr(t, server.appendResponseRunEvent(runtime, run, state, core.Event{
 		Type:       core.EventToolCall,
 		ToolCallID: "call-ask",
 		ToolName:   tools.AskUserToolName,
@@ -1297,18 +1182,14 @@ func TestAppendResponseRunEventIncludesAskUserAnswerInLiveAndRecoveryTools(t *te
 			Name:      tools.AskUserToolName,
 			Arguments: arguments,
 		},
-	}); err != nil {
-		t.Fatalf("append call: %v", err)
-	}
-	if err := server.appendResponseRunEvent(runtime, run, state, core.Event{
+	}), "append call")
+	must.NoErr(t, server.appendResponseRunEvent(runtime, run, state, core.Event{
 		Type:        core.EventToolExecEnd,
 		ToolCallID:  "call-ask",
 		ToolName:    tools.AskUserToolName,
 		ToolSuccess: true,
 		ToolOutput:  `{"answers":[{"header":"Frontend","selected":"Vendor xterm.js"}]}`,
-	}); err != nil {
-		t.Fatalf("append end: %v", err)
-	}
+	}), "append end")
 
 	run.mu.Lock()
 	var endPayload map[string]any
@@ -1316,9 +1197,7 @@ func TestAppendResponseRunEventIncludesAskUserAnswerInLiveAndRecoveryTools(t *te
 		if event.Event != "response.tool_exec.end" {
 			continue
 		}
-		if err := json.Unmarshal(event.Data, &endPayload); err != nil {
-			t.Fatalf("decode end event: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal(event.Data, &endPayload), "decode end event")
 	}
 	run.mu.Unlock()
 	if got := stringValue(endPayload["ask_user_summary"]); got != "Frontend: Vendor xterm.js" {
@@ -1348,15 +1227,13 @@ func TestAppendResponseRunEventSuppressesServerToolMetadata(t *testing.T) {
 	run := newResponseRun("resp_suppress_tools", "sess_test", "", "mock", time.Now().Unix(), func() {})
 	state := &responseRunStreamState{}
 
-	if err := server.appendResponseRunEvent(runtime, run, state, core.Event{
+	must.NoErr(t, server.appendResponseRunEvent(runtime, run, state, core.Event{
 		Type:       core.EventToolExecStart,
 		ToolCallID: "call-1",
 		ToolName:   "echo",
 		ToolArgs:   json.RawMessage(`{"path":"/secret/file.txt"}`),
-	}); err != nil {
-		t.Fatalf("append start: %v", err)
-	}
-	if err := server.appendResponseRunEvent(runtime, run, state, core.Event{
+	}), "append start")
+	must.NoErr(t, server.appendResponseRunEvent(runtime, run, state, core.Event{
 		Type:        core.EventToolExecEnd,
 		ToolCallID:  "call-1",
 		ToolName:    "echo",
@@ -1366,9 +1243,7 @@ func TestAppendResponseRunEventSuppressesServerToolMetadata(t *testing.T) {
 			Kind: "modify",
 			Seq:  1,
 		}},
-	}); err != nil {
-		t.Fatalf("append end: %v", err)
-	}
+	}), "append end")
 
 	run.mu.Lock()
 	defer run.mu.Unlock()
@@ -1401,12 +1276,8 @@ func TestSuppressedServerToolStillAdvancesAssistantSegmentIdentity(t *testing.T)
 		t.Fatalf("events = %+v, want text/boundary/text without hidden tool metadata", run.events)
 	}
 	var first, second map[string]any
-	if err := json.Unmarshal(run.events[0].Data, &first); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(run.events[2].Data, &second); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(run.events[0].Data, &first))
+	must.NoErr(t, json.Unmarshal(run.events[2].Data, &second))
 	if first["assistant_segment_ordinal"] != float64(0) || second["assistant_segment_ordinal"] != float64(1) {
 		t.Fatalf("segment identities first=%v second=%v", first, second)
 	}
@@ -1434,9 +1305,7 @@ func TestProviderTurnIdentitySkipsToolOnlyAssistantSegments(t *testing.T) {
 		if event.Event != "response.output_text.delta" {
 			continue
 		}
-		if err := json.Unmarshal(event.Data, &lastText); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(event.Data, &lastText))
 	}
 	if got := lastText["assistant_segment_ordinal"]; got != float64(3) {
 		t.Fatalf("assistant segment ordinal = %v, want provider turn 3", got)
@@ -1447,14 +1316,12 @@ func TestToolArgumentDeltaCarriesStableIdentityAndProviderTurn(t *testing.T) {
 	server := &serveServer{}
 	run := newResponseRun("resp_tool_identity", "sess_test", "", "mock", time.Now().Unix(), func() {})
 	state := newResponseRunStreamState("mock", "")
-	if err := server.appendResponseRunEvent(nil, run, state, core.Event{
+	must.NoErr(t, server.appendResponseRunEvent(nil, run, state, core.Event{
 		Type:                 core.EventToolCall,
 		Tool:                 &core.ToolCall{ID: "call-parallel", Name: "shell", Arguments: json.RawMessage(`{"command":"pwd"}`)},
 		ProviderTurnIndex:    4,
 		ProviderTurnIndexSet: true,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 
 	wantEvents := map[string]bool{
 		"response.output_item.added":             false,
@@ -1466,9 +1333,7 @@ func TestToolArgumentDeltaCarriesStableIdentityAndProviderTurn(t *testing.T) {
 			continue
 		}
 		var payload map[string]any
-		if err := json.Unmarshal(event.Data, &payload); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(event.Data, &payload))
 		if payload["call_id"] != "call-parallel" || payload["item_id"] != "fc_call-parallel" {
 			t.Fatalf("%s identity = %#v", event.Event, payload)
 		}
@@ -1491,7 +1356,7 @@ func TestAppendResponseRunEventRejectsUnverifiedClientToolFileChanges(t *testing
 	run := newResponseRun("resp_client_tool", "sess_test", "", "mock", time.Now().Unix(), func() {})
 	state := &responseRunStreamState{}
 
-	if err := server.appendResponseRunEvent(runtime, run, state, core.Event{
+	must.NoErr(t, server.appendResponseRunEvent(runtime, run, state, core.Event{
 		Type:        core.EventToolExecEnd,
 		ToolCallID:  "call-client",
 		ToolName:    "client_tool",
@@ -1501,9 +1366,7 @@ func TestAppendResponseRunEventRejectsUnverifiedClientToolFileChanges(t *testing
 			Kind: "modify",
 			Seq:  1,
 		}},
-	}); err != nil {
-		t.Fatalf("append end: %v", err)
-	}
+	}), "append end")
 
 	run.mu.Lock()
 	defer run.mu.Unlock()
@@ -1523,12 +1386,8 @@ func TestAppendResponseRunEventRejectsUnverifiedClientToolFileChanges(t *testing
 
 func TestStreamResponseRunEventsReportsAuthoritativeReplayBoundary(t *testing.T) {
 	run := newResponseRun("resp_replay_boundary", "sess_replay_boundary", "", "mock", time.Now().Unix(), func() {})
-	if err := run.appendEvent("response.created", map[string]any{"response": map[string]any{"id": run.id}}); err != nil {
-		t.Fatalf("append created event: %v", err)
-	}
-	if err := run.appendEvent("response.output_text.delta", map[string]any{"delta": "historical"}); err != nil {
-		t.Fatalf("append text event: %v", err)
-	}
+	must.NoErr(t, run.appendEvent("response.created", map[string]any{"response": map[string]any{"id": run.id}}), "append created event")
+	must.NoErr(t, run.appendEvent("response.output_text.delta", map[string]any{"delta": "historical"}), "append text event")
 	run.mu.Lock()
 	run.status = "completed"
 	run.mu.Unlock()
@@ -1626,9 +1485,7 @@ func TestResponseRunSubscriberDroppedWhenBufferFull(t *testing.T) {
 	}
 
 	// One more should drop the subscriber
-	if err := run.appendEvent("response.output_text.delta", map[string]any{"delta": "overflow"}); err != nil {
-		t.Fatalf("appendEvent failed on overflow: %v", err)
-	}
+	must.NoErr(t, run.appendEvent("response.output_text.delta", map[string]any{"delta": "overflow"}), "appendEvent failed on overflow")
 
 	run.mu.Lock()
 	subCount := len(run.subscribers)
@@ -1645,7 +1502,7 @@ func TestResponseRunCompleteHonorsPendingCancellation(t *testing.T) {
 		t.Fatal("expected cancelRun to succeed")
 	}
 
-	if err := run.complete(map[string]any{
+	must.NoErr(t, run.complete(map[string]any{
 		"response": map[string]any{
 			"id":            run.id,
 			"object":        "response",
@@ -1655,9 +1512,7 @@ func TestResponseRunCompleteHonorsPendingCancellation(t *testing.T) {
 			"usage":         usagePayload(core.Usage{InputTokens: 3, OutputTokens: 4}),
 			"session_usage": usagePayload(core.Usage{InputTokens: 5, OutputTokens: 6}),
 		},
-	}, core.Usage{InputTokens: 3, OutputTokens: 4}, core.Usage{InputTokens: 5, OutputTokens: 6}); err != nil {
-		t.Fatalf("complete failed: %v", err)
-	}
+	}, core.Usage{InputTokens: 3, OutputTokens: 4}, core.Usage{InputTokens: 5, OutputTokens: 6}), "complete failed")
 
 	run.mu.Lock()
 	defer run.mu.Unlock()
@@ -1676,9 +1531,7 @@ func TestResponseRunCompleteHonorsPendingCancellation(t *testing.T) {
 	}
 
 	var payload map[string]any
-	if err := json.Unmarshal(run.events[0].Data, &payload); err != nil {
-		t.Fatalf("unmarshal terminal payload: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(run.events[0].Data, &payload), "unmarshal terminal payload")
 	response, ok := payload["response"].(map[string]any)
 	if !ok {
 		t.Fatalf("response payload type = %T", payload["response"])
@@ -1800,22 +1653,16 @@ func TestResponseRunRecoveryPreservesToolExecutionResults(t *testing.T) {
 
 func TestResponseRunRecoveryPreservesToolTiming(t *testing.T) {
 	run := newResponseRun("resp_tool_timing", "sess_test", "", "mock", time.Now().Unix(), func() {})
-	if err := run.appendEvent("response.output_item.added", map[string]any{"item": map[string]any{
+	must.NoErr(t, run.appendEvent("response.output_item.added", map[string]any{"item": map[string]any{
 		"type": "function_call", "call_id": "spawn-1", "name": "spawn_agent", "arguments": `{}`,
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := run.appendEvent("response.tool_exec.start", map[string]any{
+	}}))
+	must.NoErr(t, run.appendEvent("response.tool_exec.start", map[string]any{
 		"call_id": "spawn-1", "started_at": int64(10_000),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := run.appendEvent("response.tool_exec.end", map[string]any{
+	}))
+	must.NoErr(t, run.appendEvent("response.tool_exec.end", map[string]any{
 		"call_id": "spawn-1", "success": true, "started_at": int64(10_000),
 		"ended_at": int64(22_345), "duration_ms": int64(12_345),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 
 	recovery := run.recoveryPayloadLocked()
 	messages := recovery["messages"].([]map[string]any)
@@ -1827,16 +1674,12 @@ func TestResponseRunRecoveryPreservesToolTiming(t *testing.T) {
 
 func TestResponseRunRecoveryAttachesGuardianReviewByCallIDBeforeToolStart(t *testing.T) {
 	run := newResponseRun("resp_guardian", "sess_test", "", "mock", time.Now().Unix(), func() {})
-	if err := run.appendEvent("response.guardian.review", map[string]any{
+	must.NoErr(t, run.appendEvent("response.guardian.review", map[string]any{
 		"tool_call_id": "call_shell", "outcome": "approved", "message": "guardian: approved (low risk)",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := run.appendEvent("response.output_item.added", map[string]any{"item": map[string]any{
+	}))
+	must.NoErr(t, run.appendEvent("response.output_item.added", map[string]any{"item": map[string]any{
 		"type": "function_call", "call_id": "call_shell", "name": "shell", "arguments": `{"command":"pwd"}`,
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	}}))
 	recovery := run.recoveryPayloadLocked()
 	messages := recovery["messages"].([]map[string]any)
 	tools := messages[0]["tools"].([]map[string]any)
@@ -1851,9 +1694,7 @@ func TestResponseRunRecoveryAttachesGuardianReviewByCallIDBeforeToolStart(t *tes
 
 func TestResponseRunRecoveryDropsEmptyUncorrelatedGuardianNotice(t *testing.T) {
 	run := newResponseRun("resp_guardian_empty", "sess_test", "", "mock", time.Now().Unix(), func() {})
-	if err := run.appendEvent("response.guardian.review", map[string]any{"outcome": "warning", "message": "  "}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, run.appendEvent("response.guardian.review", map[string]any{"outcome": "warning", "message": "  "}))
 	if messages, ok := run.recoveryPayloadLocked()["messages"].([]map[string]any); ok && len(messages) != 0 {
 		t.Fatalf("empty guardian notice created recovery rows: %#v", messages)
 	}
@@ -1861,17 +1702,11 @@ func TestResponseRunRecoveryDropsEmptyUncorrelatedGuardianNotice(t *testing.T) {
 
 func TestResponseRunRecoveryKeepsGuardianNoticeBeforeLaterText(t *testing.T) {
 	run := newResponseRun("resp_guardian_order", "sess_test", "", "mock", time.Now().Unix(), func() {})
-	if err := run.appendEvent("response.output_text.delta", map[string]any{"delta": "before"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := run.appendEvent("response.guardian.review", map[string]any{
+	must.NoErr(t, run.appendEvent("response.output_text.delta", map[string]any{"delta": "before"}))
+	must.NoErr(t, run.appendEvent("response.guardian.review", map[string]any{
 		"outcome": "warning", "message": "guardian: auto mode suspended",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := run.appendEvent("response.output_text.delta", map[string]any{"delta": "after"}); err != nil {
-		t.Fatal(err)
-	}
+	}))
+	must.NoErr(t, run.appendEvent("response.output_text.delta", map[string]any{"delta": "after"}))
 	messages := run.recoveryPayloadLocked()["messages"].([]map[string]any)
 	roles := make([]string, 0, len(messages))
 	for _, message := range messages {
@@ -1890,14 +1725,10 @@ func TestResponseRunRecoveryKeepsGuardianNoticeBeforeLaterText(t *testing.T) {
 
 func TestResponseRunRecoveryFlushesUnmatchedGuardianReviewAtTerminal(t *testing.T) {
 	run := newResponseRun("resp_guardian_orphan", "sess_test", "", "mock", time.Now().Unix(), func() {})
-	if err := run.appendEvent("response.guardian.review", map[string]any{
+	must.NoErr(t, run.appendEvent("response.guardian.review", map[string]any{
 		"tool_call_id": "missing-shell", "outcome": "denied", "message": "guardian: denied",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := run.complete(map[string]any{"response": map[string]any{"id": run.id}}, core.Usage{}, core.Usage{}); err != nil {
-		t.Fatal(err)
-	}
+	}))
+	must.NoErr(t, run.complete(map[string]any{"response": map[string]any{"id": run.id}}, core.Usage{}, core.Usage{}))
 	messages := run.recoveryPayloadLocked()["messages"].([]map[string]any)
 	if len(messages) != 1 || messages[0]["role"] != "guardian-notice" {
 		t.Fatalf("terminal guardian recovery messages = %#v", messages)
@@ -1913,18 +1744,14 @@ func TestResponseRunRecoveryFlushesUnmatchedGuardianReviewAtTerminal(t *testing.
 
 func TestResponseRunRecoveryPreservesOrderedToolImages(t *testing.T) {
 	run := newResponseRun("resp_view", "sess_test", "", "mock", time.Now().Unix(), func() {})
-	if err := run.appendEvent("response.output_item.added", map[string]any{
+	must.NoErr(t, run.appendEvent("response.output_item.added", map[string]any{
 		"item": map[string]any{"type": "function_call", "call_id": "img", "name": "view_image"},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	const url = "/ui/images/history-example.png"
-	if err := run.appendEvent("response.tool_exec.end", map[string]any{
+	must.NoErr(t, run.appendEvent("response.tool_exec.end", map[string]any{
 		"call_id": "img", "tool_name": "view_image", "success": true,
 		"content_parts": []map[string]any{{"type": "text", "text": "loaded"}, {"type": "image", "url": url}},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	messages := run.recoveryPayloadLocked()["messages"].([]map[string]any)
 	tool := messages[0]["tools"].([]map[string]any)[0]
 	parts, _ := tool["contentParts"].([]map[string]any)
@@ -1936,24 +1763,20 @@ func TestResponseRunRecoveryPreservesOrderedToolImages(t *testing.T) {
 func TestResponseRunRecoveryStoresToolImagesAsArtifacts(t *testing.T) {
 	run := newResponseRun("resp_images", "sess_test", "", "mock", time.Now().Unix(), func() {})
 
-	if err := run.appendEvent("response.output_item.added", map[string]any{
+	must.NoErr(t, run.appendEvent("response.output_item.added", map[string]any{
 		"item": map[string]any{
 			"type":      "function_call",
 			"call_id":   "call_img",
 			"name":      "image_generate",
 			"arguments": `{"prompt":"cat"}`,
 		},
-	}); err != nil {
-		t.Fatalf("append tool call: %v", err)
-	}
-	if err := run.appendEvent("response.tool_exec.end", map[string]any{
+	}), "append tool call")
+	must.NoErr(t, run.appendEvent("response.tool_exec.end", map[string]any{
 		"call_id":   "call_img",
 		"tool_name": "image_generate",
 		"success":   true,
 		"images":    []string{"/ui/images/generated.png"},
-	}); err != nil {
-		t.Fatalf("append tool end: %v", err)
-	}
+	}), "append tool end")
 
 	recovery := run.recoveryPayloadLocked()
 	messages, ok := recovery["messages"].([]map[string]any)
@@ -1983,23 +1806,19 @@ func TestResponseRunInteractiveRecoveryDoesNotDisableCompaction(t *testing.T) {
 	run := newResponseRun("resp_interactive", "sess_test", "", "mock", time.Now().Unix(), func() {})
 	run.maxRetainedEvents = 3
 
-	if err := run.appendEvent("response.ask_user.prompt", map[string]any{
+	must.NoErr(t, run.appendEvent("response.ask_user.prompt", map[string]any{
 		"call_id": "call_ask",
 		"questions": []any{
 			map[string]any{"header": "Color", "question": "Pick one"},
 		},
-	}); err != nil {
-		t.Fatalf("append ask_user prompt: %v", err)
-	}
-	if err := run.appendEvent("response.approval.prompt", map[string]any{
+	}), "append ask_user prompt")
+	must.NoErr(t, run.appendEvent("response.approval.prompt", map[string]any{
 		"approval_id": "appr_1",
 		"path":        "/tmp/file.txt",
 		"options": []any{
 			map[string]any{"index": 0, "choice": "once"},
 		},
-	}); err != nil {
-		t.Fatalf("append approval prompt: %v", err)
-	}
+	}), "append approval prompt")
 
 	promptRecovery := run.recoveryPayloadLocked()
 	promptEvents, ok := promptRecovery["events"].([]map[string]any)
@@ -2054,19 +1873,15 @@ func TestResponseRunInteractiveRecoveryDoesNotDisableCompaction(t *testing.T) {
 
 func TestResponseRunDelegatedAskUserRecoveryAddsNoParentToolRow(t *testing.T) {
 	run := newResponseRun("resp_delegated", "sess_parent", "", "mock", time.Now().Unix(), func() {})
-	if err := run.appendEvent("response.ask_user.prompt", map[string]any{
+	must.NoErr(t, run.appendEvent("response.ask_user.prompt", map[string]any{
 		"call_id":   "child-1:call_ask",
 		"questions": []any{map[string]any{"header": "Target", "question": "Which schema?"}},
 		"origin":    &serveAskUserOrigin{ChildSessionID: "child-1", ChildAgent: "researcher", ParentCallID: "call-spawn"},
-	}); err != nil {
-		t.Fatalf("append delegated ask_user prompt: %v", err)
-	}
-	if err := run.appendEvent("response.output_item.added", map[string]any{
+	}), "append delegated ask_user prompt")
+	must.NoErr(t, run.appendEvent("response.output_item.added", map[string]any{
 		"call_id": "call-after",
 		"item":    map[string]any{"type": "function_call", "call_id": "call-after", "name": "read_file"},
-	}); err != nil {
-		t.Fatalf("append later parent tool: %v", err)
-	}
+	}), "append later parent tool")
 
 	recovery := run.recoveryPayloadLocked()
 	messages, ok := recovery["messages"].([]map[string]any)
@@ -2093,18 +1908,14 @@ func TestResponseCreatedCarriesExactAnchorIdentity(t *testing.T) {
 	run.startedCompactionSeq = 3
 	run.startedCompactionCount = 2
 	run.runEpoch = 7
-	if err := run.appendEvent("response.created", map[string]any{
+	must.NoErr(t, run.appendEvent("response.created", map[string]any{
 		"response": map[string]any{"id": run.id, "status": "in_progress"},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	run.mu.Lock()
 	data := append([]byte(nil), run.events[0].Data...)
 	run.mu.Unlock()
 	var payload map[string]any
-	if err := json.Unmarshal(data, &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(data, &payload))
 	if got, _ := payload["client_message_id"].(string); got != "client-anchor" {
 		t.Fatalf("client_message_id=%q, want client-anchor", got)
 	}
@@ -2140,9 +1951,7 @@ func TestResponseRunRejectsSteeringWithoutClientMessageID(t *testing.T) {
 
 func TestResponseRunRecoverySynthesizesMissingLegacySteeringID(t *testing.T) {
 	run := newResponseRun("resp_legacy_steering", "sess_test", "", "mock", time.Now().Unix(), nil)
-	if err := run.appendEvent("response.steering", map[string]any{"text": "legacy steering"}); err != nil {
-		t.Fatalf("append legacy steering: %v", err)
-	}
+	must.NoErr(t, run.appendEvent("response.steering", map[string]any{"text": "legacy steering"}), "append legacy steering")
 
 	recovery := run.recoveryPayloadLocked()
 	messages, ok := recovery["messages"].([]map[string]any)
@@ -2161,32 +1970,22 @@ func TestResponseRunSteeringSplitsRecoveryMessages(t *testing.T) {
 	imageOutputDir := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	uploadDir := serveUploadsDir()
-	if err := os.MkdirAll(uploadDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(uploadDir, 0o700))
 	imagePath := filepath.Join(uploadDir, "steering.jpg")
-	if err := os.WriteFile(imagePath, []byte("test image"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(imagePath, []byte("test image"), 0o600))
 	server := &serveServer{
 		cfg:    serveServerConfig{basePath: "/ui"},
 		cfgRef: &config.Config{Image: config.ImageConfig{OutputDir: imageOutputDir}},
 	}
 
-	if err := server.appendResponseRunEvent(nil, run, streamState, core.Event{Type: core.EventTextDelta, Text: "before"}); err != nil {
-		t.Fatalf("appendTextDeltaSegmentEvent before: %v", err)
-	}
-	if err := server.appendResponseRunEvent(nil, run, streamState, core.Event{
+	must.NoErr(t, server.appendResponseRunEvent(nil, run, streamState, core.Event{Type: core.EventTextDelta, Text: "before"}), "appendTextDeltaSegmentEvent before")
+	must.NoErr(t, server.appendResponseRunEvent(nil, run, streamState, core.Event{
 		Type: core.EventSteering, Text: "check X", SteeringID: "client-check-x",
 		Message: core.Message{Parts: []core.Part{{
 			Type: core.PartImage, ImagePath: imagePath, ImageData: &core.ToolImageData{MediaType: "image/jpeg", Width: 200, Height: 400},
 		}}},
-	}); err != nil {
-		t.Fatalf("append steering: %v", err)
-	}
-	if err := server.appendResponseRunEvent(nil, run, streamState, core.Event{Type: core.EventTextDelta, Text: "after"}); err != nil {
-		t.Fatalf("appendTextDeltaSegmentEvent after: %v", err)
-	}
+	}), "append steering")
+	must.NoErr(t, server.appendResponseRunEvent(nil, run, streamState, core.Event{Type: core.EventTextDelta, Text: "after"}), "appendTextDeltaSegmentEvent after")
 
 	recovery := run.recoveryPayloadLocked()
 	messages, ok := recovery["messages"].([]map[string]any)
@@ -2228,9 +2027,7 @@ func TestResponseRunSteeringSplitsRecoveryMessages(t *testing.T) {
 	if !strings.HasPrefix(imageURL, "/ui/images/") {
 		t.Fatalf("messages[1].attachments URL = %q, want a serveable image URL", imageURL)
 	}
-	req := httptest.NewRequest(http.MethodGet, "/images/"+filepath.Base(imageURL), nil)
-	rr := httptest.NewRecorder()
-	server.handleImage(rr, req)
+	rr := webtest.Serve(server.handleImage, httptest.NewRequest(http.MethodGet, "/images/"+filepath.Base(imageURL), nil))
 	if rr.Code != http.StatusOK || rr.Body.String() != "test image" {
 		t.Fatalf("steering image response = %d %q, want 200 with original image", rr.Code, rr.Body.String())
 	}
@@ -2241,9 +2038,7 @@ func TestResponseRunSteeringSplitsRecoveryMessages(t *testing.T) {
 		t.Fatalf("assistant segment ordinals = %v, %v; want 0, 1 across steering", first, second)
 	}
 	atts := []map[string]any{{"name": "image 1", "type": "image/png", "url": "/ui/images/image-only.png"}}
-	if err := run.appendEvent("response.steering", map[string]any{"text": "", "client_message_id": "img-1", "attachments": atts}); err != nil {
-		t.Fatalf("append image-only steering: %v", err)
-	}
+	must.NoErr(t, run.appendEvent("response.steering", map[string]any{"text": "", "client_message_id": "img-1", "attachments": atts}), "append image-only steering")
 	recovery = run.recoveryPayloadLocked()
 	messages = recovery["messages"].([]map[string]any)
 	last := messages[len(messages)-1]
@@ -2264,23 +2059,19 @@ func TestResponseRunSteeringSplitsRecoveryMessages(t *testing.T) {
 
 func TestResponseRunPreservesImageOnlyBoundaryWhenAttachmentCannotBeServed(t *testing.T) {
 	imagePath := filepath.Join(t.TempDir(), "outside.jpg")
-	if err := os.WriteFile(imagePath, []byte("test image"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(imagePath, []byte("test image"), 0o600))
 	server := &serveServer{
 		cfg:    serveServerConfig{basePath: "/ui"},
 		cfgRef: &config.Config{Image: config.ImageConfig{OutputDir: t.TempDir()}},
 	}
 	run := newResponseRun("resp_unserveable_steering", "sess_test", "", "mock", time.Now().Unix(), nil)
-	if err := server.appendResponseRunEvent(nil, run, newResponseRunStreamState("mock", ""), core.Event{
+	must.NoErr(t, server.appendResponseRunEvent(nil, run, newResponseRunStreamState("mock", ""), core.Event{
 		Type:       core.EventSteering,
 		SteeringID: "image-only-unserveable",
 		Message: core.Message{Parts: []core.Part{{
 			Type: core.PartImage, ImagePath: imagePath, ImageData: &core.ToolImageData{MediaType: "image/jpeg"},
 		}}},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 
 	recovery := run.recoveryPayloadLocked()
 	messages := recovery["messages"].([]map[string]any)
@@ -2305,9 +2096,7 @@ func TestResponseRunInteractionStateSummarizesEveryBlockingApprovalKind(t *testi
 		{name: "response.approval.prompt", payload: map[string]any{"approval_id": "workspace", "is_workspace": true, "created_at": int64(3000)}},
 		{name: "response.approval.prompt", payload: map[string]any{"approval_id": "write", "is_write": true, "created_at": int64(4000)}},
 	} {
-		if err := run.appendEvent(event.name, event.payload); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, run.appendEvent(event.name, event.payload))
 	}
 	state := run.interactionState()
 	if state.Count != 4 || state.ResponseID != run.id || state.OwnerInstanceID != "owner" || state.FencingToken != 7 {
@@ -2326,9 +2115,7 @@ func TestResponseRunInteractionStateSummarizesEveryBlockingApprovalKind(t *testi
 
 func TestResponseRunTerminalResolutionDoesNotOverwriteSubmittedOutcome(t *testing.T) {
 	run := newResponseRun("resp_decision", "sess_test", "", "mock", time.Now().Unix(), func() {})
-	if err := run.appendEvent("response.approval.prompt", map[string]any{"approval_id": "approval_1"}); err != nil {
-		t.Fatalf("append approval prompt: %v", err)
-	}
+	must.NoErr(t, run.appendEvent("response.approval.prompt", map[string]any{"approval_id": "approval_1"}), "append approval prompt")
 	resolved := run.recordResolvedInteraction("approval", "approval_1", "accepted")
 
 	run.mu.Lock()
@@ -2343,12 +2130,8 @@ func TestResponseRunTerminalResolutionDoesNotOverwriteSubmittedOutcome(t *testin
 
 func TestResponseRunResolvedInteractivePromptIsRemovedFromRecovery(t *testing.T) {
 	run := newResponseRun("resp_resolve", "sess_test", "", "mock", time.Now().Unix(), func() {})
-	if err := run.appendEvent("response.ask_user.prompt", map[string]any{"call_id": "ask_1"}); err != nil {
-		t.Fatalf("append ask prompt: %v", err)
-	}
-	if err := run.appendEvent("response.approval.prompt", map[string]any{"approval_id": "approval_1"}); err != nil {
-		t.Fatalf("append approval prompt: %v", err)
-	}
+	must.NoErr(t, run.appendEvent("response.ask_user.prompt", map[string]any{"call_id": "ask_1"}), "append ask prompt")
+	must.NoErr(t, run.appendEvent("response.approval.prompt", map[string]any{"approval_id": "approval_1"}), "append approval prompt")
 
 	run.resolveAskUserRecovery("ask_1")
 	recovery := run.recoveryPayloadLocked()
@@ -2486,11 +2269,9 @@ func TestStreamResponseRunEventsWritesTerminalErrorWhenSubscriberOverflows(t *te
 		return len(run.subscribers) == 0
 	}, "timed out waiting for subscriber drop")
 
-	if err := run.complete(map[string]any{
+	must.NoErr(t, run.complete(map[string]any{
 		"response": map[string]any{"id": run.id},
-	}, core.Usage{}, core.Usage{}); err != nil {
-		t.Fatalf("complete failed: %v", err)
-	}
+	}, core.Usage{}, core.Usage{}), "complete failed")
 
 	close(gate)
 
@@ -2527,20 +2308,12 @@ func TestResponseRunTextDeltaCarriesStableSegmentIdentityAcrossReplayAndRecovery
 	run := newResponseRun("resp_segment_identity", "session_identity", "", "test", time.Now().Unix(), nil)
 	manager := newServeResponseRunManagerWithRetention(time.Minute)
 	defer manager.Close()
-	if err := manager.create(run); err != nil {
-		t.Fatalf("create run: %v", err)
-	}
-	if err := run.appendTextDeltaSegmentEvent(0, 0, "prefix"); err != nil {
-		t.Fatalf("append first segment: %v", err)
-	}
-	if err := run.appendEvent("response.output_text.new_segment", map[string]any{
+	must.NoErr(t, manager.create(run), "create run")
+	must.NoErr(t, run.appendTextDeltaSegmentEvent(0, 0, "prefix"), "append first segment")
+	must.NoErr(t, run.appendEvent("response.output_text.new_segment", map[string]any{
 		"assistant_segment_ordinal": 1,
-	}); err != nil {
-		t.Fatalf("append boundary: %v", err)
-	}
-	if err := run.appendTextDeltaSegmentEvent(1, 1, "suffix"); err != nil {
-		t.Fatalf("append second segment: %v", err)
-	}
+	}), "append boundary")
+	must.NoErr(t, run.appendTextDeltaSegmentEvent(1, 1, "suffix"), "append second segment")
 
 	subscription := run.subscribe(0)
 	if len(subscription.replay) != 3 {
@@ -2548,9 +2321,7 @@ func TestResponseRunTextDeltaCarriesStableSegmentIdentityAcrossReplayAndRecovery
 	}
 	for _, event := range []responseRunEvent{subscription.replay[0], subscription.replay[2]} {
 		var payload map[string]any
-		if err := json.Unmarshal(event.Data, &payload); err != nil {
-			t.Fatalf("decode event: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal(event.Data, &payload), "decode event")
 		if payload["response_id"] != run.id || int64(payload["run_epoch"].(float64)) != run.runEpoch {
 			t.Fatalf("event owner=%v epoch=%v", payload["response_id"], payload["run_epoch"])
 		}
@@ -2584,12 +2355,8 @@ func TestResponseRunManagerAssignsMonotonicSessionEpochs(t *testing.T) {
 	beforeCreate := time.Now().UnixMilli()
 	first := newResponseRun("resp_epoch_A", "session_epoch", "", "test", 1, nil)
 	second := newResponseRun("resp_epoch_B", "session_epoch", "", "test", 2, nil)
-	if err := manager.create(first); err != nil {
-		t.Fatal(err)
-	}
-	if err := manager.create(second); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.create(first))
+	must.NoErr(t, manager.create(second))
 	if first.runEpoch < beforeCreate || second.runEpoch <= first.runEpoch {
 		t.Fatalf("restart-safe epochs before=%d first=%d second=%d", beforeCreate, first.runEpoch, second.runEpoch)
 	}
@@ -2673,13 +2440,9 @@ func TestResponseRunDraftReservationKeepsOneServerSession(t *testing.T) {
 	manager := newServeResponseRunManagerWithRetention(time.Minute)
 	defer manager.Close()
 	first, err := manager.reserveSessionForIdempotency("draft_client_one", "request-one", "fingerprint-a")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	second, err := manager.reserveSessionForIdempotency("draft_client_one", "request-one", "fingerprint-a")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if first == "" || first != second {
 		t.Fatalf("reserved sessions = %q and %q, want one stable session", first, second)
 	}

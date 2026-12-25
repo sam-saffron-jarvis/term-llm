@@ -12,6 +12,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func createProjectOrderTestProject(t *testing.T, store *session.SQLiteStore, name string) *session.Project {
@@ -24,10 +26,7 @@ func createProjectOrderTestProject(t *testing.T, store *session.SQLiteStore, nam
 }
 
 func patchProjectOrder(srv *serveServer, body string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPatch, "/v1/projects/order", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleProjectsOrder(rr, req)
+	rr := webtest.Serve(srv.handleProjectsOrder, webtest.JSON(http.MethodPatch, "/v1/projects/order", body))
 	return rr
 }
 
@@ -35,11 +34,8 @@ func patchProjectOrder(srv *serveServer, body string) *httptest.ResponseRecorder
 // no-project group as "<no project>", and each project's rank.
 func sidebarGroupNames(t *testing.T, srv *serveServer, query string) ([]string, map[string]int64) {
 	t.Helper()
-	rr := httptest.NewRecorder()
-	srv.handleSidebar(rr, httptest.NewRequest(http.MethodGet, "/v1/sidebar?"+query, nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("sidebar status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSidebar, httptest.NewRequest(http.MethodGet, "/v1/sidebar?"+query, nil))
+	webtest.Status(t, rr, http.StatusOK, "sidebar")
 	var payload struct {
 		Groups []struct {
 			NoProject bool `json:"no_project"`
@@ -49,9 +45,7 @@ func sidebarGroupNames(t *testing.T, srv *serveServer, query string) ([]string, 
 			} `json:"project"`
 		} `json:"groups"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &payload))
 	names := make([]string, 0, len(payload.Groups))
 	ranks := map[string]int64{}
 	for _, group := range payload.Groups {
@@ -72,20 +66,14 @@ func TestProjectsOrderReordersAtomicallyAndPublishes(t *testing.T) {
 	beta := createProjectOrderTestProject(t, store, "Beta")
 	gamma := createProjectOrderTestProject(t, store, "Gamma")
 	subscription, err := srv.ensureEventBroker().Subscribe(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	rr := patchProjectOrder(srv, `{"project_ids":["`+gamma.ID+`","`+alpha.ID+`"]}`)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("reorder status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK, "reorder")
 	var body struct {
 		Projects []session.ProjectPosition `json:"projects"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body))
 	want := []session.ProjectPosition{{ID: gamma.ID, SortOrder: 1}, {ID: beta.ID, SortOrder: 2}, {ID: alpha.ID, SortOrder: 3}}
 	if !reflect.DeepEqual(body.Projects, want) {
 		t.Fatalf("reorder response = %+v, want %+v", body.Projects, want)
@@ -134,18 +122,13 @@ func TestProjectsOrderReordersAtomicallyAndPublishes(t *testing.T) {
 		})
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/projects/order", strings.NewReader(`{"project_ids":["`+alpha.ID+`"]}`))
-	req.Header.Set("Content-Type", "application/json")
-	methodRR := httptest.NewRecorder()
-	srv.handleProjectsOrder(methodRR, req)
+	req := webtest.JSON(http.MethodPost, "/v1/projects/order", `{"project_ids":["`+alpha.ID+`"]}`)
+	methodRR := webtest.Serve(srv.handleProjectsOrder, req)
 	if methodRR.Code != http.StatusMethodNotAllowed || methodRR.Header().Get("Allow") != http.MethodPatch {
 		t.Fatalf("POST status=%d allow=%q", methodRR.Code, methodRR.Header().Get("Allow"))
 	}
-	typeRR := httptest.NewRecorder()
-	srv.handleProjectsOrder(typeRR, httptest.NewRequest(http.MethodPatch, "/v1/projects/order", strings.NewReader(`{"project_ids":["`+alpha.ID+`"]}`)))
-	if typeRR.Code != http.StatusUnsupportedMediaType {
-		t.Fatalf("missing content type status=%d", typeRR.Code)
-	}
+	typeRR := webtest.Serve(srv.handleProjectsOrder, httptest.NewRequest(http.MethodPatch, "/v1/projects/order", strings.NewReader(`{"project_ids":["`+alpha.ID+`"]}`)))
+	webtest.Status(t, typeRR, http.StatusUnsupportedMediaType, "missing content type")
 }
 
 // The order route must win over the /v1/projects/ prefix (which would treat
@@ -157,28 +140,20 @@ func TestProjectsOrderRouteThroughServeMux(t *testing.T) {
 	beta := createProjectOrderTestProject(t, store, "Beta")
 	handler := srv.httpHandler()
 	send := func(token string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPatch, "/ui/v1/projects/order", strings.NewReader(`{"project_ids":["`+beta.ID+`","`+alpha.ID+`"]}`))
-		req.Header.Set("Content-Type", "application/json")
+		req := webtest.JSON(http.MethodPatch, "/ui/v1/projects/order", `{"project_ids":["`+beta.ID+`","`+alpha.ID+`"]}`)
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
-		rr := httptest.NewRecorder()
-		handler.ServeHTTP(rr, req)
+		rr := webtest.Serve(handler.ServeHTTP, req)
 		return rr
 	}
-	if rr := send(""); rr.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated reorder status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, send(""), http.StatusUnauthorized, "unauthenticated reorder")
 	rr := send("route-secret")
-	if rr.Code != http.StatusOK {
-		t.Fatalf("reorder through mux status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK, "reorder through mux")
 	var body struct {
 		Projects []session.ProjectPosition `json:"projects"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body))
 	if want := []session.ProjectPosition{{ID: beta.ID, SortOrder: 1}, {ID: alpha.ID, SortOrder: 2}}; !reflect.DeepEqual(body.Projects, want) {
 		t.Fatalf("reorder through mux = %+v, want %+v", body.Projects, want)
 	}
@@ -216,13 +191,9 @@ func TestSidebarProjectOrderIsStaticAcrossActivityAndArchivedVisibility(t *testi
 	touchPinnedOrderTestSession(t, store, "gamma-chat", base.Add(20*time.Minute))
 	touchPinnedOrderTestSession(t, store, "beta-chat", base.Add(30*time.Minute))
 	archived, err := store.Get(ctx, "alpha-chat")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	archived.Archived = true
-	if err := store.Update(ctx, archived); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(ctx, archived))
 	for _, query := range []string{
 		"per_project=12&include_archived_projects=1&include_archived_sessions=0",
 		"per_project=12&include_archived_projects=1&include_archived_sessions=1",
@@ -233,26 +204,19 @@ func TestSidebarProjectOrderIsStaticAcrossActivityAndArchivedVisibility(t *testi
 	}
 
 	archivedProject := true
-	if _, err := store.UpdateProject(ctx, alpha.ID, session.ProjectUpdate{Archived: &archivedProject}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.UpdateProject(ctx, alpha.ID, session.ProjectUpdate{Archived: &archivedProject})))
 	if got, _ := sidebarGroupNames(t, srv, "per_project=12&include_archived_projects=1"); !reflect.DeepEqual(got, []string{"Beta", "Gamma", "Alpha", "<no project>"}) {
 		t.Fatalf("sidebar with archived Alpha = %v", got)
 	}
-	if rr := patchProjectOrder(srv, `{"project_ids":["`+gamma.ID+`","`+beta.ID+`"]}`); rr.Code != http.StatusOK {
-		t.Fatalf("reorder status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, patchProjectOrder(srv, `{"project_ids":["`+gamma.ID+`","`+beta.ID+`"]}`), http.StatusOK, "reorder")
 	restored := false
-	if _, err := store.UpdateProject(ctx, alpha.ID, session.ProjectUpdate{Archived: &restored}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.UpdateProject(ctx, alpha.ID, session.ProjectUpdate{Archived: &restored})))
 	if got, _ := sidebarGroupNames(t, srv, "per_project=12&include_archived_projects=1"); !reflect.DeepEqual(got, []string{"Alpha", "Gamma", "Beta", "<no project>"}) {
 		t.Fatalf("sidebar after reorder and restore = %v", got)
 	}
 
 	// The project list API shares the sidebar's order.
-	rr := httptest.NewRecorder()
-	srv.handleProjects(rr, httptest.NewRequest(http.MethodGet, "/v1/projects?include_archived=1", nil))
+	rr := webtest.Serve(srv.handleProjects, httptest.NewRequest(http.MethodGet, "/v1/projects?include_archived=1", nil))
 	var listed struct {
 		Data []struct {
 			Name      string `json:"name"`

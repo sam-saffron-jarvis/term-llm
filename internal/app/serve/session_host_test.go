@@ -13,26 +13,24 @@ import (
 
 	"github.com/term-llm/term-llm/internal/agents"
 	appruntime "github.com/term-llm/term-llm/internal/app/runtime"
+	"github.com/term-llm/term-llm/internal/app/serve/sessioninputs"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/skills"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
 func TestServeSettingsDoNotGrantDaemonWorkingDirectory(t *testing.T) {
 	settings, err := ResolveSettings(&config.Config{}, nil, CLIFlags{Tools: tools.ReadFileToolName, Platform: "web"}, "", "", "", 0, 20)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if settings.PrimaryWorkspace != "" {
 		t.Fatalf("serve PrimaryWorkspace = %q, want empty", settings.PrimaryWorkspace)
 	}
 	manager, err := settings.SetupToolManager(&config.Config{}, engine.NewEngine(nil, nil))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if capabilities := manager.ApprovalMgr.WorkspaceCapabilities(); len(capabilities) != 0 {
 		t.Fatalf("serve inherited daemon workspace: %#v", capabilities)
 	}
@@ -63,13 +61,9 @@ func TestPrimaryWorkspaceConfirmsOnlyActiveWorkspace(t *testing.T) {
 	settings, err := ResolveSettingsInDir(&config.Config{}, nil, CLIFlags{
 		Tools: tools.ReadFileToolName + "," + tools.WriteFileToolName,
 	}, "", "", "", 0, 20, runtimeDir)
-	if err != nil {
-		t.Fatalf("ResolveSettingsInDir() error = %v", err)
-	}
+	must.NoErr(t, err, "ResolveSettingsInDir() error")
 	canonicalWorkspace, err := filepath.EvalSymlinks(workspace)
-	if err != nil {
-		t.Fatalf("canonicalize workspace: %v", err)
-	}
+	must.NoErr(t, err, "canonicalize workspace")
 	if settings.BaseDir != canonicalWorkspace || settings.ShellWorkingDir != canonicalWorkspace {
 		t.Fatalf("BaseDir/ShellWorkingDir = %q/%q, want canonical workspace %q", settings.BaseDir, settings.ShellWorkingDir, canonicalWorkspace)
 	}
@@ -82,9 +76,7 @@ func TestPrimaryWorkspaceConfirmsOnlyActiveWorkspace(t *testing.T) {
 	}
 
 	toolMgr, err := settings.SetupToolManager(&config.Config{}, engine.NewEngine(nil, nil))
-	if err != nil {
-		t.Fatalf("SetupToolManager() error = %v", err)
-	}
+	must.NoErr(t, err, "SetupToolManager() error")
 	toolMgr.ApprovalMgr.IgnoreProjectApprovals = true
 	workspacePrompts := 0
 	toolMgr.ApprovalMgr.WorkspacePromptFunc = func(path string) (tools.WorkspaceApprovalResult, error) {
@@ -116,9 +108,7 @@ func TestPrimaryWorkspaceConfirmsOnlyActiveWorkspace(t *testing.T) {
 		t.Run(check.name, func(t *testing.T) {
 			before := prompts
 			outcome, err := toolMgr.ApprovalMgr.CheckPathApproval(check.tool, check.path, check.path, check.isWrite)
-			if err != nil {
-				t.Fatalf("CheckPathApproval() error = %v", err)
-			}
+			must.NoErr(t, err, "CheckPathApproval() error")
 			if outcome != check.want {
 				t.Fatalf("CheckPathApproval() = %v, want %v", outcome, check.want)
 			}
@@ -137,18 +127,14 @@ func TestResolveSettingsInDirKeepsExplicitDirsAdditiveWithoutWorkspaceDuplicates
 	extraRead := t.TempDir()
 	extraWrite := t.TempDir()
 	extraReadFile := filepath.Join(extraRead, "fixture.txt")
-	if err := os.WriteFile(extraReadFile, []byte("fixture"), 0o644); err != nil {
-		t.Fatalf("write explicit read fixture: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(extraReadFile, []byte("fixture"), 0o644), "write explicit read fixture")
 
 	settings, err := ResolveSettingsInDir(&config.Config{}, nil, CLIFlags{
 		Tools:     tools.ReadFileToolName + "," + tools.WriteFileToolName,
 		ReadDirs:  []string{extraRead, workspace},
 		WriteDirs: []string{extraWrite, workspace},
 	}, "", "", "", 0, 20, workspace)
-	if err != nil {
-		t.Fatalf("ResolveSettingsInDir() error = %v", err)
-	}
+	must.NoErr(t, err, "ResolveSettingsInDir() error")
 	if countString(settings.ReadDirs, workspace) != 1 || !sessionTestStringSliceContains(settings.ReadDirs, extraRead) {
 		t.Fatalf("ReadDirs = %#v, want explicit dir plus one workspace grant", settings.ReadDirs)
 	}
@@ -157,9 +143,7 @@ func TestResolveSettingsInDirKeepsExplicitDirsAdditiveWithoutWorkspaceDuplicates
 	}
 
 	toolMgr, err := settings.SetupToolManager(&config.Config{}, engine.NewEngine(nil, nil))
-	if err != nil {
-		t.Fatalf("SetupToolManager() error = %v", err)
-	}
+	must.NoErr(t, err, "SetupToolManager() error")
 	toolMgr.ApprovalMgr.IgnoreProjectApprovals = true
 	toolMgr.ApprovalMgr.PromptUIFunc = func(string, bool, bool, string) (tools.ApprovalResult, error) {
 		t.Fatal("explicit directory access prompted for approval")
@@ -197,9 +181,7 @@ func TestResolveSettingsTimeGroundingDefaultsOffAndAllowsAgentOptIn(t *testing.T
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			settings, err := ResolveSettingsInDir(&config.Config{}, tc.agent, CLIFlags{}, "", "", "", 0, 50, t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if settings.TimeGrounding != tc.want {
 				t.Fatalf("TimeGrounding = %v, want %v", settings.TimeGrounding, tc.want)
 			}
@@ -220,9 +202,7 @@ func TestResolveSettingsEnablesPlanGuidanceOnlyForBuiltinDeveloper(t *testing.T)
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			settings, err := ResolveSettingsInDir(cfg, tc.agent, CLIFlags{}, "", "", "", 0, 50, t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if settings.PlanGuidance != tc.want {
 				t.Fatalf("PlanGuidance = %v, want %v", settings.PlanGuidance, tc.want)
 			}
@@ -240,9 +220,7 @@ func TestResolveSettingsGatesFileTrackingPromptInstructions(t *testing.T) {
 		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
 			cfg := &config.Config{FileTracking: config.FileTrackingConfig{Enabled: enabled}}
 			settings, err := ResolveSettingsInDir(cfg, agent, CLIFlags{}, "", "", "", 0, 50, t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			gotInstructions := strings.Contains(settings.SystemPrompt, "output_claims")
 			if gotInstructions != enabled {
 				t.Fatalf("tracking instructions present = %t, want %t: %q", gotInstructions, enabled, settings.SystemPrompt)
@@ -256,25 +234,17 @@ func TestResolveSettingsGatesFileTrackingPromptInstructions(t *testing.T) {
 
 func TestResolveSettings_ConfigSystemPromptExpandsIncludeThenTemplate(t *testing.T) {
 	origWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer func() { _ = os.Chdir(origWD) }()
 
 	tmp := t.TempDir()
-	if err := os.Chdir(tmp); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chdir(tmp))
 
-	if err := os.WriteFile(filepath.Join(tmp, "inc.md"), []byte("Year={{year}}"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(tmp, "inc.md"), []byte("Year={{year}}"), 0644))
 
 	cfg := &config.Config{}
 	settings, err := ResolveSettings(cfg, nil, CLIFlags{}, "", "", "Start {{file:inc.md}} End", 0, 20)
-	if err != nil {
-		t.Fatalf("ResolveSettings() error = %v", err)
-	}
+	must.NoErr(t, err, "ResolveSettings() error")
 
 	if strings.Contains(settings.SystemPrompt, "{{year}}") {
 		t.Fatalf("SystemPrompt still has template token: %q", settings.SystemPrompt)
@@ -286,18 +256,12 @@ func TestResolveSettings_ConfigSystemPromptExpandsIncludeThenTemplate(t *testing
 
 func TestResolveSettings_ConfigSystemPromptComputesContextAfterIncludes(t *testing.T) {
 	origWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer func() { _ = os.Chdir(origWD) }()
 
 	tmp := t.TempDir()
-	if err := os.Chdir(tmp); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(tmp, "inc.md"), []byte("Repo={{ git_repo }} Branch={{ git_branch }}"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chdir(tmp))
+	must.NoErr(t, os.WriteFile(filepath.Join(tmp, "inc.md"), []byte("Repo={{ git_repo }} Branch={{ git_branch }}"), 0644))
 
 	restore := agents.SetGitOutputRunnerForTest(func(ctx context.Context, dir string, args ...string) ([]byte, error) {
 		return []byte("feature/include\n/tmp/include-repo\n"), nil
@@ -305,9 +269,7 @@ func TestResolveSettings_ConfigSystemPromptComputesContextAfterIncludes(t *testi
 	defer restore()
 
 	settings, err := ResolveSettings(&config.Config{}, nil, CLIFlags{}, "", "", "Start {{file:inc.md}} End", 0, 20)
-	if err != nil {
-		t.Fatalf("ResolveSettings() error = %v", err)
-	}
+	must.NoErr(t, err, "ResolveSettings() error")
 
 	if want := "Start Repo=include-repo Branch=feature/include End"; settings.SystemPrompt != want {
 		t.Fatalf("SystemPrompt = %q, want %q", settings.SystemPrompt, want)
@@ -316,28 +278,18 @@ func TestResolveSettings_ConfigSystemPromptComputesContextAfterIncludes(t *testi
 
 func TestResolveSettings_AgentAgentsMdWithoutSystemPromptUsesProjectInstructions(t *testing.T) {
 	origWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer os.Chdir(origWD)
 
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "xdg-config"))
 	projectDir := filepath.Join(tmp, "project")
-	if err := os.Mkdir(projectDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(projectDir, "AGENTS.md"), []byte("project-only instructions"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(projectDir); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(projectDir, 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(projectDir, "AGENTS.md"), []byte("project-only instructions"), 0o644))
+	must.NoErr(t, os.Chdir(projectDir))
 
 	settings, err := ResolveSettings(&config.Config{}, &agents.Agent{Name: "target", AgentsMd: "true"}, CLIFlags{}, "", "", "config fallback", 0, 20)
-	if err != nil {
-		t.Fatalf("ResolveSettings() error = %v", err)
-	}
+	must.NoErr(t, err, "ResolveSettings() error")
 	if settings.SystemPrompt != "project-only instructions" {
 		t.Fatalf("SystemPrompt = %q, want AGENTS.md instructions only", settings.SystemPrompt)
 	}
@@ -345,20 +297,14 @@ func TestResolveSettings_AgentAgentsMdWithoutSystemPromptUsesProjectInstructions
 
 func TestResolveSettings_AgentAutoAgentsMdWithoutProjectInstructionsFallsBackToConfig(t *testing.T) {
 	origWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer os.Chdir(origWD)
 
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "xdg-config"))
 	projectDir := filepath.Join(tmp, "project")
-	if err := os.Mkdir(projectDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(projectDir); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(projectDir, 0o755))
+	must.NoErr(t, os.Chdir(projectDir))
 
 	agent := &agents.Agent{
 		Name:  "target",
@@ -369,9 +315,7 @@ func TestResolveSettings_AgentAutoAgentsMdWithoutProjectInstructionsFallsBackToC
 	}
 
 	settings, err := ResolveSettings(&config.Config{}, agent, CLIFlags{}, "", "", "config fallback", 0, 20)
-	if err != nil {
-		t.Fatalf("ResolveSettings() error = %v", err)
-	}
+	must.NoErr(t, err, "ResolveSettings() error")
 	if settings.SystemPrompt != "config fallback" {
 		t.Fatalf("SystemPrompt = %q, want config fallback when no project instructions exist", settings.SystemPrompt)
 	}
@@ -392,9 +336,7 @@ func TestResolveSettings_AgentSpawnConfigAppliesToToolManager(t *testing.T) {
 	}
 
 	settings, err := ResolveSettings(&config.Config{}, agent, CLIFlags{}, "", "", "", 0, 20)
-	if err != nil {
-		t.Fatalf("ResolveSettings() error = %v", err)
-	}
+	must.NoErr(t, err, "ResolveSettings() error")
 
 	if settings.Spawn.MaxParallel != 2 {
 		t.Fatalf("settings.Spawn.MaxParallel = %d, want 2", settings.Spawn.MaxParallel)
@@ -411,18 +353,14 @@ func TestResolveSettings_AgentSpawnConfigAppliesToToolManager(t *testing.T) {
 
 	engine := engine.NewEngine(nil, nil)
 	toolMgr, err := settings.SetupToolManager(&config.Config{}, engine)
-	if err != nil {
-		t.Fatalf("SetupToolManager() error = %v", err)
-	}
+	must.NoErr(t, err, "SetupToolManager() error")
 	spawnTool := toolMgr.GetSpawnAgentTool()
 	if spawnTool == nil {
 		t.Fatal("spawn_agent tool was not enabled")
 	}
 
 	out, err := spawnTool.Execute(context.Background(), json.RawMessage(`{"agent_name":"developer","prompt":"do work"}`))
-	if err != nil {
-		t.Fatalf("spawn_agent Execute() error = %v", err)
-	}
+	must.NoErr(t, err, "spawn_agent Execute() error")
 	if !strings.Contains(out.Content, "not in the allowed list") {
 		t.Fatalf("spawn_agent output = %q, want allowed-list denial", out.Content)
 	}
@@ -439,25 +377,17 @@ func sessionTestStringSliceContains(values []string, want string) bool {
 
 func TestResolveSettings_AgentSystemPromptIncludeUsesAgentDir(t *testing.T) {
 	origWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer func() { _ = os.Chdir(origWD) }()
 
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "xdg-config"))
 	other := t.TempDir()
 	agentDir := filepath.Join(tmp, "agent")
-	if err := os.MkdirAll(filepath.Join(agentDir, "parts"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "parts", "p.md"), []byte("from agent dir"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(agentDir, "parts"), 0755))
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "parts", "p.md"), []byte("from agent dir"), 0644))
 
-	if err := os.Chdir(other); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chdir(other))
 
 	agent := &agents.Agent{
 		Name:         "test-agent",
@@ -468,9 +398,7 @@ func TestResolveSettings_AgentSystemPromptIncludeUsesAgentDir(t *testing.T) {
 
 	cfg := &config.Config{}
 	settings, err := ResolveSettings(cfg, agent, CLIFlags{}, "", "", "", 0, 20)
-	if err != nil {
-		t.Fatalf("ResolveSettings() error = %v", err)
-	}
+	must.NoErr(t, err, "ResolveSettings() error")
 
 	if settings.SystemPrompt != "X from agent dir Y" {
 		t.Fatalf("SystemPrompt = %q, want %q", settings.SystemPrompt, "X from agent dir Y")
@@ -486,26 +414,21 @@ func TestAgentPromptTemplateContextAndBaseDir_BuiltinWithoutExtractedResourcesSk
 		SystemPrompt: "Today is {{date}}.",
 	}
 
-	templateCtx, baseDir, err := agentPromptTemplateContextAndBaseDir(agent, nil)
-	if err != nil {
-		t.Fatalf("agentPromptTemplateContextAndBaseDir() error = %v", err)
-	}
+	cwd, err := os.Getwd()
+	must.NoErr(t, err)
+
+	templateCtx, baseDir, err := sessioninputs.AgentPromptTemplateContextAndBaseDirInDir(agent, nil, cwd)
+	must.NoErr(t, err, "AgentPromptTemplateContextAndBaseDirInDir() error")
 	if templateCtx.ResourceDir != "" {
 		t.Fatalf("templateCtx.ResourceDir = %q, want empty", templateCtx.ResourceDir)
 	}
 
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
 	if baseDir != cwd {
 		t.Fatalf("baseDir = %q, want %q", baseDir, cwd)
 	}
 
 	resourceRoot, err := agents.GetBuiltinResourceDir()
-	if err != nil {
-		t.Fatalf("GetBuiltinResourceDir() error = %v", err)
-	}
+	must.NoErr(t, err, "GetBuiltinResourceDir() error")
 	if _, err := os.Stat(filepath.Join(resourceRoot, agent.Name)); !os.IsNotExist(err) {
 		t.Fatalf("expected builtin resource extraction to be skipped, stat err = %v", err)
 	}
@@ -521,14 +444,10 @@ func TestResolveSettings_BuiltinAgentResourceDirStillExtractsResources(t *testin
 	}
 
 	settings, err := ResolveSettings(&config.Config{}, agent, CLIFlags{}, "", "", "", 0, 20)
-	if err != nil {
-		t.Fatalf("ResolveSettings() error = %v", err)
-	}
+	must.NoErr(t, err, "ResolveSettings() error")
 
 	resourceRoot, err := agents.GetBuiltinResourceDir()
-	if err != nil {
-		t.Fatalf("GetBuiltinResourceDir() error = %v", err)
-	}
+	must.NoErr(t, err, "GetBuiltinResourceDir() error")
 	expectedPath := filepath.Join(resourceRoot, "artist", "styles.md")
 	if !strings.HasPrefix(settings.SystemPrompt, "Read "+expectedPath) {
 		t.Fatalf("SystemPrompt = %q, want prefix %q", settings.SystemPrompt, "Read "+expectedPath)
@@ -548,9 +467,7 @@ func TestResolveSettings_BuiltinAgentFileIncludeStillExtractsResources(t *testin
 	}
 
 	settings, err := ResolveSettings(&config.Config{}, agent, CLIFlags{}, "", "", "", 0, 20)
-	if err != nil {
-		t.Fatalf("ResolveSettings() error = %v", err)
-	}
+	must.NoErr(t, err, "ResolveSettings() error")
 	if !strings.Contains(settings.SystemPrompt, "# Art Styles & Techniques Reference") {
 		t.Fatalf("SystemPrompt = %q, want embedded styles.md content", settings.SystemPrompt)
 	}
@@ -579,31 +496,19 @@ func TestInjectSkillsMetadata_DoesNotDuplicateExistingMetadata(t *testing.T) {
 
 func TestInjectSkillsMetadata_SkipsLazyDiscoveryWhenAgentsProvidesSkills(t *testing.T) {
 	origWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer func() { _ = os.Chdir(origWD) }()
 
 	tmp := t.TempDir()
-	if err := os.Mkdir(filepath.Join(tmp, ".git"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(tmp, ".skills", "demo"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(tmp, ".skills", "demo", "SKILL.md"), []byte(`---
+	must.NoErr(t, os.Mkdir(filepath.Join(tmp, ".git"), 0755))
+	must.NoErr(t, os.MkdirAll(filepath.Join(tmp, ".skills", "demo"), 0755))
+	must.NoErr(t, os.WriteFile(filepath.Join(tmp, ".skills", "demo", "SKILL.md"), []byte(`---
 name: demo
 description: Demo skill
 ---
-`), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(tmp, "AGENTS.md"), []byte("<available_skills>managed elsewhere</available_skills>"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(tmp); err != nil {
-		t.Fatal(err)
-	}
+`), 0644))
+	must.NoErr(t, os.WriteFile(filepath.Join(tmp, "AGENTS.md"), []byte("<available_skills>managed elsewhere</available_skills>"), 0644))
+	must.NoErr(t, os.Chdir(tmp))
 
 	setup := SetupSkills(&config.SkillsConfig{
 		Enabled:               true,
@@ -696,21 +601,15 @@ description: Skill number %03d
 
 func TestResolveSettings_MissingIncludeIsLeftUnchanged(t *testing.T) {
 	origWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer func() { _ = os.Chdir(origWD) }()
 
 	tmp := t.TempDir()
-	if err := os.Chdir(tmp); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chdir(tmp))
 
 	cfg := &config.Config{}
 	settings, err := ResolveSettings(cfg, nil, CLIFlags{}, "", "", "{{file:missing.md}}", 0, 20)
-	if err != nil {
-		t.Fatalf("ResolveSettings() error = %v", err)
-	}
+	must.NoErr(t, err, "ResolveSettings() error")
 	if settings.SystemPrompt != "{{file:missing.md}}" {
 		t.Fatalf("SystemPrompt = %q, want %q", settings.SystemPrompt, "{{file:missing.md}}")
 	}
@@ -721,9 +620,7 @@ func TestResolveSettings_ExpandsEnvToken(t *testing.T) {
 
 	cfg := &config.Config{}
 	settings, err := ResolveSettings(cfg, nil, CLIFlags{}, "", "", "node={{env:TERM_LLM_SYSTEM_PROMPT_TEST}}", 0, 20)
-	if err != nil {
-		t.Fatalf("ResolveSettings() error = %v", err)
-	}
+	must.NoErr(t, err, "ResolveSettings() error")
 	if settings.SystemPrompt != "node=container-name" {
 		t.Fatalf("SystemPrompt = %q, want %q", settings.SystemPrompt, "node=container-name")
 	}
@@ -732,9 +629,7 @@ func TestResolveSettings_ExpandsEnvToken(t *testing.T) {
 func TestResolveSettings_ExpandsPlatformTokenWhenProvided(t *testing.T) {
 	cfg := &config.Config{}
 	settings, err := ResolveSettings(cfg, nil, CLIFlags{Platform: "chat"}, "", "", "surface={{platform}}", 0, 20)
-	if err != nil {
-		t.Fatalf("ResolveSettings() error = %v", err)
-	}
+	must.NoErr(t, err, "ResolveSettings() error")
 	if settings.SystemPrompt != "surface=chat" {
 		t.Fatalf("SystemPrompt = %q, want %q", settings.SystemPrompt, "surface=chat")
 	}
@@ -743,9 +638,7 @@ func TestResolveSettings_ExpandsPlatformTokenWhenProvided(t *testing.T) {
 func TestResolveSettings_ExpandsLLMTokensWhenProvided(t *testing.T) {
 	cfg := &config.Config{}
 	settings, err := ResolveSettings(cfg, nil, CLIFlags{}, "chatgpt", "gpt-5.4-medium", "surface={{provider}}/{{model}}/{{provider_model}}", 0, 20)
-	if err != nil {
-		t.Fatalf("ResolveSettings() error = %v", err)
-	}
+	must.NoErr(t, err, "ResolveSettings() error")
 	if settings.SystemPrompt != "surface=chatgpt/gpt-5.4-medium/chatgpt:gpt-5.4-medium" {
 		t.Fatalf("SystemPrompt = %q, want %q", settings.SystemPrompt, "surface=chatgpt/gpt-5.4-medium/chatgpt:gpt-5.4-medium")
 	}
@@ -754,9 +647,7 @@ func TestResolveSettings_ExpandsLLMTokensWhenProvided(t *testing.T) {
 func TestResolveSettings_LeavesPlatformTokenWhenPlatformUnavailable(t *testing.T) {
 	cfg := &config.Config{}
 	settings, err := ResolveSettings(cfg, nil, CLIFlags{}, "", "", "surface={{platform}}", 0, 20)
-	if err != nil {
-		t.Fatalf("ResolveSettings() error = %v", err)
-	}
+	must.NoErr(t, err, "ResolveSettings() error")
 	if settings.SystemPrompt != "surface={{platform}}" {
 		t.Fatalf("SystemPrompt = %q, want %q", settings.SystemPrompt, "surface={{platform}}")
 	}
@@ -765,9 +656,7 @@ func TestResolveSettings_LeavesPlatformTokenWhenPlatformUnavailable(t *testing.T
 func TestResolveSettings_LeavesLLMTokensWhenUnavailable(t *testing.T) {
 	cfg := &config.Config{}
 	settings, err := ResolveSettings(cfg, nil, CLIFlags{}, "", "", "surface={{provider}}/{{model}}/{{provider_model}}", 0, 20)
-	if err != nil {
-		t.Fatalf("ResolveSettings() error = %v", err)
-	}
+	must.NoErr(t, err, "ResolveSettings() error")
 	if settings.SystemPrompt != "surface={{provider}}/{{model}}/{{provider_model}}" {
 		t.Fatalf("SystemPrompt = %q, want %q", settings.SystemPrompt, "surface={{provider}}/{{model}}/{{provider_model}}")
 	}
@@ -782,9 +671,7 @@ func TestResolveSettings_AgentToolsAppliedWhenCLIToolsUnset(t *testing.T) {
 	}
 
 	settings, err := ResolveSettings(cfg, agent, CLIFlags{}, "", "", "", 0, 20)
-	if err != nil {
-		t.Fatalf("ResolveSettings() error = %v", err)
-	}
+	must.NoErr(t, err, "ResolveSettings() error")
 	if settings.Tools != tools.ReadFileToolName+","+tools.ShellToolName {
 		t.Fatalf("Tools = %q, want %q", settings.Tools, tools.ReadFileToolName+","+tools.ShellToolName)
 	}
@@ -799,9 +686,7 @@ func TestResolveSettings_CLIToolsOverrideAgentTools(t *testing.T) {
 	}
 
 	settings, err := ResolveSettings(cfg, agent, CLIFlags{Tools: tools.GrepToolName}, "", "", "", 0, 20)
-	if err != nil {
-		t.Fatalf("ResolveSettings() error = %v", err)
-	}
+	must.NoErr(t, err, "ResolveSettings() error")
 	if settings.Tools != tools.GrepToolName {
 		t.Fatalf("Tools = %q, want %q", settings.Tools, tools.GrepToolName)
 	}
@@ -809,15 +694,11 @@ func TestResolveSettings_CLIToolsOverrideAgentTools(t *testing.T) {
 
 func TestSkillsEnabled_RegistersActivateSkillAndInjectsSkillList(t *testing.T) {
 	origWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer func() { _ = os.Chdir(origWD) }()
 
 	tmp := t.TempDir()
-	if err := os.Chdir(tmp); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chdir(tmp))
 
 	// Isolate user-level skill paths so this test only sees the local fixture.
 	t.Setenv("HOME", tmp)
@@ -825,9 +706,7 @@ func TestSkillsEnabled_RegistersActivateSkillAndInjectsSkillList(t *testing.T) {
 	t.Setenv("CODEX_HOME", filepath.Join(tmp, ".codex"))
 
 	skillDir := filepath.Join(tmp, ".skills", "test-skill")
-	if err := os.MkdirAll(skillDir, 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(skillDir, 0755))
 	skillMD := `---
 name: test-skill
 description: "Skill fixture for startup-mode tests"
@@ -837,9 +716,7 @@ description: "Skill fixture for startup-mode tests"
 
 Fixture content.
 `
-	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(skillMD), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(skillMD), 0644))
 
 	tests := []struct {
 		name               string
@@ -878,15 +755,11 @@ Fixture content.
 			}
 
 			settings, err := ResolveSettings(cfg, tc.agent, tc.cli, "", "", tc.configInstructions, 0, 20)
-			if err != nil {
-				t.Fatalf("ResolveSettings() error = %v", err)
-			}
+			must.NoErr(t, err, "ResolveSettings() error")
 
 			engine := appruntime.NewEngine(mockprovider.NewMockProvider("mock"), cfg)
 			toolMgr, err := settings.SetupToolManager(cfg, engine)
-			if err != nil {
-				t.Fatalf("SetupToolManager() error = %v", err)
-			}
+			must.NoErr(t, err, "SetupToolManager() error")
 
 			skillsSetup := SetupSkills(&cfg.Skills, "", "", io.Discard)
 			if skillsSetup == nil {
@@ -915,15 +788,11 @@ Fixture content.
 
 func TestModelSkillActivationPreservesParentToolsAcrossTurns(t *testing.T) {
 	origWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer func() { _ = os.Chdir(origWD) }()
 
 	tmp := t.TempDir()
-	if err := os.Chdir(tmp); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chdir(tmp))
 
 	// Isolate user-level skill paths so this test only sees the local fixture.
 	t.Setenv("HOME", filepath.Join(tmp, "home"))
@@ -931,12 +800,8 @@ func TestModelSkillActivationPreservesParentToolsAcrossTurns(t *testing.T) {
 	t.Setenv("CODEX_HOME", filepath.Join(tmp, ".codex"))
 
 	skillDir := filepath.Join(tmp, ".skills", "test-skill")
-	if err := os.MkdirAll(filepath.Join(skillDir, "scripts"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(skillDir, "scripts", "echo.sh"), []byte("#!/bin/sh\necho ok\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(skillDir, "scripts"), 0755))
+	must.NoErr(t, os.WriteFile(filepath.Join(skillDir, "scripts", "echo.sh"), []byte("#!/bin/sh\necho ok\n"), 0755))
 
 	skillMD := `---
 name: test-skill
@@ -951,9 +816,7 @@ tools:
 
 # Test Skill
 ` + strings.Repeat("Detailed skill instruction payload.\n", 4096)
-	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(skillMD), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(skillMD), 0644))
 
 	cfg := &config.Config{
 		Skills: config.SkillsConfig{
@@ -967,9 +830,7 @@ tools:
 	}
 
 	settings, err := ResolveSettings(cfg, nil, CLIFlags{Tools: tools.ReadFileToolName + "," + tools.ShellToolName}, "", "", "tool instructions", 0, 20)
-	if err != nil {
-		t.Fatalf("ResolveSettings() error = %v", err)
-	}
+	must.NoErr(t, err, "ResolveSettings() error")
 
 	provider := mockprovider.NewMockProvider("mock").
 		AddToolCall("activate", tools.ActivateSkillToolName, map[string]any{"name": "test-skill"}).
@@ -977,9 +838,7 @@ tools:
 		AddTextResponse("continued")
 	engine := appruntime.NewEngine(provider, cfg)
 	toolMgr, err := settings.SetupToolManager(cfg, engine)
-	if err != nil {
-		t.Fatalf("SetupToolManager() error = %v", err)
-	}
+	must.NoErr(t, err, "SetupToolManager() error")
 	if toolMgr == nil {
 		t.Fatal("SetupToolManager() = nil, want non-nil")
 	}
@@ -992,18 +851,14 @@ tools:
 
 	drain := func(stream core.Stream, err error) {
 		t.Helper()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer stream.Close()
 		for {
 			_, err := stream.Recv()
 			if err == io.EOF {
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 		}
 	}
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // compositionRunner will not finish either worker until both have started.
@@ -53,9 +54,7 @@ func TestCodeModeParallelModelAgentComposition(t *testing.T) {
 			cfg := DefaultToolConfig()
 			cfg.Enabled = []string{toolName, SpawnAgentToolName, UpdatePlanToolName}
 			manager, err := NewToolManager(&cfg, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			t.Cleanup(manager.ApprovalMgr.Close)
 			runner := &compositionRunner{ready: make(chan struct{})}
 			manager.GetSpawnAgentTool().SetRunner(runner)
@@ -90,9 +89,7 @@ text(result.text);
 			defer cancel()
 			const sessionID = "parallel-script-agents"
 			_, err = h.Run(core.ContextWithSessionID(ctx, sessionID), core.Request{SessionID: sessionID, Messages: []core.Message{core.UserText("Test both mock models through a script")}, Tools: manager.GetSpecs(), MaxTurns: 3})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			runner.mu.Lock()
 			models := append([]string(nil), runner.models...)
 			runner.mu.Unlock()

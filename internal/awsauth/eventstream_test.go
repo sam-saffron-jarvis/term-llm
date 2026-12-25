@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type eventFixture struct {
@@ -32,25 +34,17 @@ type eventFixture struct {
 
 func TestEventStreamOracle(t *testing.T) {
 	b, err := os.ReadFile("testdata/eventstream.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var cases []eventFixture
-	if err = json.Unmarshal(b, &cases); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(b, &cases))
 	for _, c := range cases {
 		t.Run(c.File, func(t *testing.T) {
 			frame, err := os.ReadFile(filepath.Join("testdata", c.File))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			d := NewEventStreamDecoder(bytes.NewReader(frame))
 			for _, want := range c.Messages {
 				got, err := d.Next()
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if !bytes.Equal(got.Payload, want.Payload) || len(got.Headers) != len(want.Headers) {
 					t.Fatalf("message = %#v", got)
 				}
@@ -64,9 +58,7 @@ func TestEventStreamOracle(t *testing.T) {
 						value = uuid[:]
 					}
 					v, err := json.Marshal(value)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					if !bytes.Equal(v, w.Value) {
 						t.Errorf("%s value = %s want %s", h.Name, v, w.Value)
 					}
@@ -143,9 +135,7 @@ func TestEventStreamHeader(t *testing.T) {
 func TestEventStreamNegativeTimestamp(t *testing.T) {
 	headers := []byte{1, 't', 8, 255, 255, 255, 255, 255, 255, 255, 255}
 	m, err := NewEventStreamDecoder(bytes.NewReader(eventTestFrame(headers, nil))).Next()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !m.Headers[0].Value.(time.Time).Equal(time.UnixMilli(-1)) {
 		t.Error(m.Headers[0].Value)
 	}
@@ -155,9 +145,7 @@ func FuzzEventStreamDecoder(f *testing.F) {
 	files, _ := filepath.Glob("testdata/*.bin")
 	for _, file := range files {
 		b, err := os.ReadFile(file)
-		if err != nil {
-			f.Fatal(err)
-		}
+		must.NoErr(f, err)
 		f.Add(b)
 	}
 	f.Add([]byte{})

@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -31,33 +32,21 @@ func TestNotificationHostWakeFinishesOnlyExplicitAwaitedTurn(t *testing.T) {
 			s.cfgRef.Serve.WebPush.VAPIDPrivateKey = "test-private"
 			ctx := context.Background()
 			sub, err := store.UpsertPushSubscription(ctx, &session.PushSubscription{Endpoint: "https://example.invalid/never-sent", KeyP256DH: "key", KeyAuth: "auth", VAPIDKeyID: appnotify.WebPushKeyID("test-key")})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			origin := session.NotificationOrigin{SubscriptionID: sub.ID, WindowID: "window_owner", DocumentID: "document_owner", Source: "/ui"}
-			if err := store.UpdateNotificationPresence(ctx, session.NotificationPresence{Version: 2, WindowID: origin.WindowID, DocumentID: origin.DocumentID, SubscriptionID: sub.ID, Source: origin.Source, Sequence: 1, ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.UpdateNotificationPresence(ctx, session.NotificationPresence{Version: 2, WindowID: origin.WindowID, DocumentID: origin.DocumentID, SubscriptionID: sub.ID, Source: origin.Source, Sequence: 1, ExpiresAt: time.Now().Add(time.Minute)}))
 			lease, err := store.AdmitResponseRun(ctx, session.ResponseRunAdmission{ResponseID: "human", SessionID: "wake-parent", RunEpoch: 1, OwnerInstanceID: "human-fixture", Turn: &session.NotificationTurnAdmission{Human: true, Origin: origin}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			child := session.AgentRun{ID: "child", ParentSessionID: "wake-parent", ParentResponseID: "human", RunGeneration: 1, AgentName: "developer", Status: "running", OwnerInstanceID: "fixture", NotifyWhenDone: true, NotifyOrigin: tools.QueueAgentOriginWeb}
-			if err := store.PutAgentRun(ctx, child); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.PutAgentRun(ctx, child))
 			terminal := session.ResponseRunTerminal{ResponseID: "human", OwnerInstanceID: "human-fixture", FencingToken: lease.FencingToken, Outcome: session.ResponseRunCompleted, FinalRev: 1}
 			if awaited {
 				terminal.AwaitingAgentJoin = true
 				terminal.AwaitedEvents = []session.AgentRun{child}
 			}
-			if _, err := store.FinalizeResponseRun(ctx, terminal); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(store.FinalizeResponseRun(ctx, terminal)))
 			child.Status = "completed"
-			if err := store.PutAgentRun(ctx, child); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.PutAgentRun(ctx, child))
 			if !s.deliverAgentWake("wake-parent") {
 				t.Fatal("host synthesis failed")
 			}
@@ -114,21 +103,15 @@ func TestNotificationHostWakeFailureRetryOwnership(t *testing.T) {
 			ctx := context.Background()
 			origin := notificationWakeTestOrigin(t, store, "original")
 			lease, err := store.AdmitResponseRun(ctx, session.ResponseRunAdmission{ResponseID: "human", SessionID: "wake-parent", RunEpoch: 1, OwnerInstanceID: "fixture", Turn: &session.NotificationTurnAdmission{Human: true, Origin: origin}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			child := session.AgentRun{ID: "child", ParentSessionID: "wake-parent", ParentResponseID: "human", RunGeneration: 3, AgentName: "developer", Status: "running", OwnerInstanceID: "fixture", NotifyWhenDone: true, NotifyOrigin: tools.QueueAgentOriginWeb}
-			if err := store.PutAgentRun(ctx, child); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.PutAgentRun(ctx, child))
 			attention, err := store.FinalizeResponseRun(ctx, session.ResponseRunTerminal{ResponseID: "human", OwnerInstanceID: "fixture", FencingToken: lease.FencingToken, Outcome: session.ResponseRunCompleted, FinalRev: 1, AwaitingAgentJoin: true, AwaitedEvents: []session.AgentRun{child}})
 			if err != nil || attention.Changed {
 				t.Fatalf("source settled prematurely: %+v %v", attention, err)
 			}
 			child.Status = "completed"
-			if err := store.PutAgentRun(ctx, child); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.PutAgentRun(ctx, child))
 			if steering {
 				origin = notificationWakeTestOrigin(t, store, "steering")
 				wrapped := &notificationSteeringProvider{MockProvider: provider, steer: func(ctx context.Context) error {
@@ -195,9 +178,7 @@ func TestNotificationHostWakeFailureRetryOwnership(t *testing.T) {
 				t.Fatalf("successful retry did not ACK exact child: %+v %v", ack, err)
 			}
 			attention, err = store.GetAttention(ctx, "wake-parent")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			rows, err := store.ClaimCompletionNotifications(ctx, "final", time.Now().Add(4*time.Second), time.Minute, 10)
 			if err != nil || len(rows) != 1 {
 				t.Fatalf("final candidates=%+v err=%v", rows, err)
@@ -227,12 +208,8 @@ func notificationWakeTestOrigin(t *testing.T, store *session.SQLiteStore, suffix
 	t.Helper()
 	ctx := context.Background()
 	sub, err := store.UpsertPushSubscription(ctx, &session.PushSubscription{Endpoint: "https://example.invalid/" + suffix, KeyP256DH: "key", KeyAuth: "auth"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	origin := session.NotificationOrigin{SubscriptionID: sub.ID, WindowID: "window_" + suffix, DocumentID: "document_" + suffix, Source: "/ui"}
-	if err := store.UpdateNotificationPresence(ctx, session.NotificationPresence{Version: 2, WindowID: origin.WindowID, DocumentID: origin.DocumentID, SubscriptionID: sub.ID, Source: origin.Source, Sequence: 1, ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.UpdateNotificationPresence(ctx, session.NotificationPresence{Version: 2, WindowID: origin.WindowID, DocumentID: origin.DocumentID, SubscriptionID: sub.ID, Source: origin.Source, Sequence: 1, ExpiresAt: time.Now().Add(time.Minute)}))
 	return origin
 }

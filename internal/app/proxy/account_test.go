@@ -12,6 +12,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func testAccount(t *testing.T, s *Service, kind string, up *httptest.Server, expired bool) accountRecord {
@@ -21,13 +24,9 @@ func testAccount(t *testing.T, s *Service, kind string, up *httptest.Server, exp
 		expiry = time.Now().Add(-time.Hour).Unix()
 	}
 	a := accountRecord{AccountInfo: AccountInfo{Name: "account", Kind: kind, State: "ready", Generation: 1, ExpiresAt: expiry, Updated: time.Now().UnixMilli()}, credentials: accountCredentials{AccessToken: "synthetic-old-access", RefreshToken: "synthetic-old-refresh", AccountID: "synthetic-account-id", GitHubToken: "synthetic-github-token", ExpiresAt: expiry}, operator: accountOperator{Issuer: up.URL + "/oauth/token", Origins: []string{up.URL}}}
-	if err := validateAccountOperator(a.operator); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, validateAccountOperator(a.operator))
 	s.transport.TLSClientConfig = up.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
-	if err := s.store.replaceAccount(context.Background(), a, 0); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.replaceAccount(context.Background(), a, 0))
 	s.rememberAccount(a.Name, a.credentials)
 	return a
 }
@@ -37,9 +36,7 @@ func accountRoute(up string) Route {
 func configureAccount(t *testing.T, s *Service, r Route) string {
 	t.Helper()
 	configure(t, s, Config{Routes: []Route{r}}, nil)
-	if err := s.validateAccounts(s.snap); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.validateAccounts(s.snap))
 	return caller(t, s, r.Name)
 }
 func accountCall(s *Service, token string) *httptest.ResponseRecorder {
@@ -47,8 +44,7 @@ func accountCall(s *Service, token string) *httptest.ResponseRecorder {
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("ChatGPT-Account-ID", "worker-placeholder")
 	req.Header.Set("X-API-Key", "worker-alternate-key")
-	rr := httptest.NewRecorder()
-	s.ServeHTTP(rr, req)
+	rr := webtest.Serve(s.ServeHTTP, req)
 	return rr
 }
 
@@ -108,9 +104,7 @@ func TestAccountConcurrentRefreshAndNoGlobalLock(t *testing.T) {
 	for range 16 {
 		select {
 		case rr := <-results:
-			if rr.Code != 200 {
-				t.Fatalf("response %d %s", rr.Code, rr.Body.String())
-			}
+			webtest.Status(t, rr, 200)
 		case <-time.After(5 * time.Second):
 			t.Fatal("refresh waiters stuck")
 		}
@@ -199,9 +193,7 @@ func TestAccountFenceCommitFailureAndConsumedResultFailure(t *testing.T) {
 			if phase == "replacement" {
 				condition = "NEW.generation>OLD.generation"
 			}
-			if _, e := s.store.db.Exec("CREATE TRIGGER fail_account BEFORE UPDATE ON accounts WHEN " + condition + " BEGIN SELECT RAISE(FAIL,'synthetic custody commit failure'); END"); e != nil {
-				t.Fatal(e)
-			}
+			must.NoErr(t, must.ErrOf(s.store.db.Exec("CREATE TRIGGER fail_account BEFORE UPDATE ON accounts WHEN "+condition+" BEGIN SELECT RAISE(FAIL,'synthetic custody commit failure'); END")))
 			rr := accountCall(s, token)
 			if rr.Code != 502 || inference.Load() != 0 {
 				t.Fatal("dispatched without custody commit", rr.Code, inference.Load())
@@ -213,9 +205,7 @@ func TestAccountFenceCommitFailureAndConsumedResultFailure(t *testing.T) {
 			if issuer.Load() != want {
 				t.Fatal("issuer consumed before fence", issuer.Load())
 			}
-			if _, e := s.store.db.Exec("DROP TRIGGER fail_account"); e != nil {
-				t.Fatal(e)
-			}
+			must.NoErr(t, must.ErrOf(s.store.db.Exec("DROP TRIGGER fail_account")))
 			if phase == "replacement" {
 				if rr = accountCall(s, token); rr.Code != 502 || issuer.Load() != 1 {
 					t.Fatal("consumed refresh token reused")
@@ -223,9 +213,7 @@ func TestAccountFenceCommitFailureAndConsumedResultFailure(t *testing.T) {
 				opts := s.opts
 				s.Close()
 				next, e := Open(opts)
-				if e != nil {
-					t.Fatal(e)
-				}
+				must.NoErr(t, e)
 				defer next.Close()
 				a, e := next.store.account("account")
 				if e != nil || a.State != "needs_login" {
@@ -285,15 +273,11 @@ func TestAccountOriginAndPolicyFailBeforeIssuerOrInference(t *testing.T) {
 	// Remove the fixture override: a production ChatGPT credential cannot be sent
 	// to a loopback route, even if a stale or bypassed config snapshot reaches RT.
 	a.operator.Origins = nil
-	if err := s.store.replaceAccount(context.Background(), a, 1); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.replaceAccount(context.Background(), a, 1))
 	r := accountRoute(up.URL)
 	configure(t, s, Config{Routes: []Route{r}}, nil)
 	token := caller(t, s, r.Name)
-	if rr := accountCall(s, token); rr.Code != 502 {
-		t.Fatal(rr.Code)
-	}
+	webtest.Status(t, accountCall(s, token), 502)
 	if calls.Load() != 0 {
 		t.Fatal("credential used on wrong origin")
 	}
@@ -301,9 +285,7 @@ func TestAccountOriginAndPolicyFailBeforeIssuerOrInference(t *testing.T) {
 		t.Fatal("wrong-origin config activated")
 	}
 	a.operator.Origins = []string{up.URL}
-	if err := s.store.replaceAccount(context.Background(), a, 1); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.replaceAccount(context.Background(), a, 1))
 	r.Allow = []string{"GET /models"}
 	configure(t, s, Config{Routes: []Route{r}}, nil)
 	token = caller(t, s, r.Name)
@@ -332,18 +314,14 @@ func TestAccountPublicMetadataAndWhoamiNeverExportSecrets(t *testing.T) {
 	}
 	req := httptest.NewRequest("GET", "/_proxy/client/v1/whoami", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
-	rr := httptest.NewRecorder()
-	s.ServeHTTP(rr, req)
+	rr := webtest.Serve(s.ServeHTTP, req)
 	if rr.Code != 200 || !strings.Contains(rr.Body.String(), "account-route") || strings.Contains(rr.Body.String(), a.credentials.AccessToken) {
 		t.Fatal("whoami", rr.Code, rr.Body.String())
 	}
 	req = httptest.NewRequest("GET", "/_proxy/client/v1/whoami", nil)
 	req.AddCookie(cookie)
-	rr = httptest.NewRecorder()
-	s.ServeHTTP(rr, req)
-	if rr.Code != 401 {
-		t.Fatal("whoami accepted browser cookie")
-	}
+	rr = webtest.Serve(s.ServeHTTP, req)
+	webtest.Status(t, rr, 401, "whoami accepted browser cookie")
 	// Issuer/origin overrides are not fields in write-only admin input.
 	for _, field := range []string{"issuer", "origins", "client_id"} {
 		payload := map[string]any{"name": "other", "kind": "chatgpt", "credentials": a.credentials, field: "https://attacker.invalid"}
@@ -354,9 +332,7 @@ func TestAccountPublicMetadataAndWhoamiNeverExportSecrets(t *testing.T) {
 	}
 	// Sign-out is durable and closes admission, but does not delete route history.
 	rr = adminRequest(s, "DELETE", "accounts", map[string]string{"name": "account"}, cookie, csrf)
-	if rr.Code != 200 {
-		t.Fatal(rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, 200)
 	if rr = accountCall(s, token); rr.Code != 502 {
 		t.Fatal("signed-out account dispatched", rr.Code)
 	}
@@ -390,13 +366,9 @@ func TestAccountActualCommitFailureFenceAndReplacement(t *testing.T) {
 			}
 			// This constraint is deferred: the UPDATE succeeds, and COMMIT itself fails.
 			_, err := s.store.db.Exec("PRAGMA foreign_keys=ON; CREATE TABLE custody_parent(id INTEGER PRIMARY KEY); CREATE TABLE custody_child(parent INTEGER REFERENCES custody_parent(id) DEFERRABLE INITIALLY DEFERRED); CREATE TRIGGER fail_commit AFTER UPDATE ON accounts WHEN " + condition + " BEGIN INSERT INTO custody_child VALUES(123); END;")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			rr := accountCall(s, token)
-			if rr.Code != 502 {
-				t.Fatal(rr.Code)
-			}
+			webtest.Status(t, rr, 502)
 			want := int32(0)
 			if phase == "replacement" {
 				want = 1
@@ -408,9 +380,7 @@ func TestAccountActualCommitFailureFenceAndReplacement(t *testing.T) {
 			if err = s.store.db.QueryRow("SELECT count(*) FROM custody_child").Scan(&pending); err != nil || pending != 0 {
 				t.Fatal("failed COMMIT left an open transaction", err, pending)
 			}
-			if _, err = s.store.db.Exec("DROP TRIGGER fail_commit"); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(s.store.db.Exec("DROP TRIGGER fail_commit")))
 			if phase == "replacement" {
 				if rr = accountCall(s, token); rr.Code != 502 || calls.Load() != 1 {
 					t.Fatal("consumed refresh reused after failed COMMIT")

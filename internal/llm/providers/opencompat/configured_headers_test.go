@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCompatibleConfiguredHeadersKeepAttributionAndScope(t *testing.T) {
@@ -33,17 +35,13 @@ func TestCompatibleConfiguredHeadersKeepAttributionAndScope(t *testing.T) {
 	p.SetBaseURL(server.URL + "/api")
 	p.SetRequestHeaders(func(context.Context) map[string]string { return map[string]string{"X-Session": "request"} })
 	extras := map[string]string{"authorization": "fake", "http-referer": "fake", "x-title": "fake", "x-session": "fake", "x-extra": "gateway"}
-	if err := p.SetConfiguredHeaders(extras); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.SetConfiguredHeaders(extras))
 	extras["x-extra"] = "mutated"
 	if models, err := p.ListModels(context.Background()); err != nil || len(models) != 1 {
 		t.Fatalf("ListModels = %v, %v", models, err)
 	}
 	resp, err := p.MakeChatRequest(context.Background(), OAIChatRequest{Model: "gateway-model"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusTemporaryRedirect {
 		t.Fatalf("status = %d, want refusal to follow 307", resp.StatusCode)
@@ -61,13 +59,9 @@ func TestCompatibleScopedHTTPErrorParsesBeforeRedacting(t *testing.T) {
 	}))
 	defer server.Close()
 	p := NewOpenAICompatProviderFull(server.URL, "", "native", "model", "compatible", nil)
-	if err := p.SetConfiguredHeaders(map[string]string{"X-Gateway": "message"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.SetConfiguredHeaders(map[string]string{"X-Gateway": "message"}))
 	resp, err := p.MakeChatRequest(context.Background(), OAIChatRequest{Model: "model"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	status := newOpenAICompatStatusErrorFromResponse("compatible", resp)
 	if got, want := status.Error(), "compatible API error (status 400): rejected [redacted]"; got != want {
 		t.Errorf("error = %q, want %q", got, want)
@@ -89,17 +83,11 @@ func TestXAIConfiguredHeadersReachEachDataPlaneRoute(t *testing.T) {
 	defer server.Close()
 	p := NewXAIProvider("native", "grok-test")
 	p.SetBaseURL(server.URL + "/api")
-	if err := p.SetConfiguredHeaders(map[string]string{"Authorization": "fake", "X-Extra": "gateway"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.ListModels(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.SetConfiguredHeaders(map[string]string{"Authorization": "fake", "X-Extra": "gateway"}))
+	must.NoErr(t, must.ErrOf(p.ListModels(context.Background())))
 	for _, path := range []string{"chat/completions", "responses"} {
 		resp, err := p.makeHTTPRequest(context.Background(), p.baseURL+"/"+path, []byte(`{}`))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		resp.Body.Close()
 	}
 	for _, want := range []string{"/api/models", "/api/chat/completions", "/api/responses"} {
@@ -123,13 +111,9 @@ func TestCompatibleExactChatURLUsesHeadersButHasNoCatalog(t *testing.T) {
 	}))
 	defer server.Close()
 	p := NewOpenAICompatProviderFull("", server.URL+"/exact?route=one", "native", "model", "compatible", nil)
-	if err := p.SetConfiguredHeaders(map[string]string{"X-Gateway": "extra"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.SetConfiguredHeaders(map[string]string{"X-Gateway": "extra"}))
 	resp, err := p.MakeChatRequest(context.Background(), OAIChatRequest{Model: "model"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusTemporaryRedirect {
 		t.Fatalf("status = %d, want a blocked redirect", resp.StatusCode)

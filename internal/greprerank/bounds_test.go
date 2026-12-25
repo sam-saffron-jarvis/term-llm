@@ -9,15 +9,14 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/classify"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRelativePathsAreNotTruncated(t *testing.T) {
 	path := strings.Repeat("目录/", 180) + "target.go"
 	fb := &fakeBackend{fn: scoreBy(func(int) float64 { return .9 })}
 	r := newRR(fb, Options{Threshold: .5})
-	if _, err := r.Rank(context.Background(), "intent", "pattern", []Item{{path, "> one"}, {"other.go", "> two"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(r.Rank(context.Background(), "intent", "pattern", []Item{{path, "> one"}, {"other.go", "> two"}})))
 	if !strings.Contains(string(fb.reqs[0].State), path) {
 		t.Fatal("relative path changed in classifier state")
 	}
@@ -77,7 +76,5 @@ func TestParentDeadlineDoesNotTripBreaker(t *testing.T) {
 	}
 	waitSemEmpty(t)
 	succeed.Store(true)
-	if _, err := r.Rank(context.Background(), "intent", "pattern", mkItems(2)); err != nil {
-		t.Fatalf("parent deadline tripped breaker: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(r.Rank(context.Background(), "intent", "pattern", mkItems(2))), "parent deadline tripped breaker")
 }

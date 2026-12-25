@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 type serveEventChangeStoreStub struct {
@@ -48,18 +50,12 @@ func TestEventWatcherConcurrentLifecycle(t *testing.T) {
 func TestServeEventBrokerReplayAndCursorBounds(t *testing.T) {
 	broker := newServeEventBroker()
 	first, err := broker.Publish(serveEventInput{Type: serveEventSessionCreated, SessionID: "s1"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	second, err := broker.Publish(serveEventInput{Type: serveEventRunStarted, SessionID: "s1"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	after := first.Sequence
 	subscription, err := broker.Subscribe(&after)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer broker.Unsubscribe(subscription.ID)
 	if len(subscription.Replay) != 1 || subscription.Replay[0].Sequence != second.Sequence {
 		t.Fatalf("replay = %#v, want sequence %d", subscription.Replay, second.Sequence)
@@ -76,13 +72,9 @@ func TestServeEventBrokerReplayAndCursorBounds(t *testing.T) {
 func TestServeEventBrokerDropsSlowSubscriberWithoutBlocking(t *testing.T) {
 	broker := newServeEventBroker()
 	subscription, err := broker.Subscribe(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for i := 0; i < serveEventSubscriberBuffer+1; i++ {
-		if _, err := broker.Publish(serveEventInput{Type: serveEventRunStarted, SessionID: "s1"}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(broker.Publish(serveEventInput{Type: serveEventRunStarted, SessionID: "s1"})))
 	}
 	for range subscription.Events {
 	}
@@ -100,16 +92,10 @@ func TestServeEventPollFiltersUnregisteredDetailChannelsAndAdvancesCursor(t *tes
 	_, _ = broker.Publish(serveEventInput{Type: serveEventRunStarted, SessionID: "other"})
 	_, _ = broker.Publish(serveEventInput{Type: serveEventFilesChanged, SessionID: "wanted"})
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/events/poll?after=0&channels=files:wanted", nil)
-	recorder := httptest.NewRecorder()
-	s.handleEventPoll(recorder, req)
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status = %d body=%s", recorder.Code, recorder.Body.String())
-	}
+	recorder := webtest.Serve(s.handleEventPoll, httptest.NewRequest(http.MethodGet, "/v1/events/poll?after=0&channels=files:wanted", nil))
+	webtest.Status(t, recorder, http.StatusOK)
 	var response serveEventPollResponse
-	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(recorder.Body.Bytes(), &response))
 	if response.NextAfter != 3 {
 		t.Fatalf("next_after = %d, want 3", response.NextAfter)
 	}
@@ -182,13 +168,9 @@ func TestServeEventsSendsFlushedReadyControl(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"?channels=session:s1", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	response, err := server.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer response.Body.Close()
 	if got := response.Header.Get("Content-Type"); !strings.Contains(got, "text/event-stream") {
 		t.Fatalf("Content-Type = %q", got)

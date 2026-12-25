@@ -17,6 +17,7 @@ import (
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/llm/providers/opencompat"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func postAIGenerate(ctx context.Context, body string, linked bool) *httptest.ResponseRecorder {
@@ -25,8 +26,7 @@ func postAIGenerate(ctx context.Context, body string, linked bool) *httptest.Res
 	if linked {
 		r = linkeddevices.WithDevicePrincipal(r, linkeddevices.DevicePrincipal{DeviceID: "phone", Scope: linkeddevices.ScopeWebV1})
 	}
-	w := httptest.NewRecorder()
-	Handler(&config.Config{})(w, r)
+	w := webtest.Serve(Handler(&config.Config{}), r)
 	return w
 }
 
@@ -46,9 +46,7 @@ func TestHandlerOwnerOnlyAndBounded(t *testing.T) {
 		calls++
 		return provider, "fake:cheap", nil
 	})
-	if w := postAIGenerate(context.Background(), aiGenerateBody, true); w.Code != http.StatusForbidden {
-		t.Fatalf("linked device = %d", w.Code)
-	}
+	webtest.Status(t, postAIGenerate(context.Background(), aiGenerateBody, true), http.StatusForbidden, "linked device")
 	for _, body := range []string{
 		`{"model":"openai:gpt-5","instructions":"x","input":"y"}`,
 		`{"model":"fast","instructions":"x","input":"y","tools":["shell"]}`,
@@ -174,10 +172,7 @@ func TestHandlerReportsTypedOutputLimitsAsTruncation(t *testing.T) {
 
 func TestHandlerGeneratesWithTheDebugProvider(t *testing.T) {
 	cfg := &config.Config{DefaultProvider: "debug", Providers: map[string]config.ProviderConfig{"debug": {Model: "slow", FastModel: "fast"}}}
-	r := httptest.NewRequest(http.MethodPost, "/admin/ai/generate", strings.NewReader(`{"instructions":"x","input":"y"}`))
-	r.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	Handler(cfg)(w, r)
+	w := webtest.Serve(Handler(cfg), webtest.JSON(http.MethodPost, "/admin/ai/generate", `{"instructions":"x","input":"y"}`))
 	var result Result
 	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != http.StatusOK || result.Model != "debug:fast" || result.Text == "" {
 		t.Fatalf("debug generation = %d %+v %v", w.Code, result, err)

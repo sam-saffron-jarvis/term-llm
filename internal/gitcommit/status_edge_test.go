@@ -5,19 +5,17 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestStagedDeletionIsSupportedAndIntentToAddIsBlocked(t *testing.T) {
 	t.Parallel()
 	r := repoTest(t)
-	if err := os.Remove(filepath.Join(r.root, "base.txt")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(filepath.Join(r.root, "base.txt")))
 	gitTest(t, r.root, "add", "-A")
 	state, err := r.Inspect(context.Background())
-	if err != nil {
-		t.Fatalf("staged deletion rejected: %v", err)
-	}
+	must.NoErr(t, err, "staged deletion rejected")
 	if len(state.Staged) != 1 || state.Staged[0].Kind != ChangeDeleted {
 		t.Fatalf("staged deletion state = %+v", state.Staged)
 	}

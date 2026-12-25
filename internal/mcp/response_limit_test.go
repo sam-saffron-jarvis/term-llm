@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // roundTripFuncTransport adapts a function to http.RoundTripper.
@@ -34,9 +36,7 @@ func TestLimitedBodyTransport_SmallBodyPassesThrough(t *testing.T) {
 	}))
 	req, _ := http.NewRequest(http.MethodPost, "https://example.com/mcp", nil)
 	resp, err := tr.RoundTrip(req)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	got, _ := io.ReadAll(resp.Body)
 	if string(got) != body {
 		t.Errorf("body = %q, want %q", got, body)
@@ -75,9 +75,7 @@ func TestLimitedBodyTransport_ExactLimitBodyPassesThrough(t *testing.T) {
 	}
 	req, _ := http.NewRequest(http.MethodPost, "https://example.com/mcp", nil)
 	resp, err := tr.RoundTrip(req)
-	if err != nil {
-		t.Fatalf("exact-limit body should not error: %v", err)
-	}
+	must.NoErr(t, err, "exact-limit body should not error")
 	got, _ := io.ReadAll(resp.Body)
 	if int64(len(got)) != testLimit {
 		t.Errorf("body length = %d, want %d", len(got), testLimit)
@@ -97,9 +95,7 @@ func TestLimitedBodyTransport_SSEPassesThroughUnlimited(t *testing.T) {
 	}
 	req, _ := http.NewRequest(http.MethodGet, "https://example.com/mcp/sse", nil)
 	resp, err := tr.RoundTrip(req)
-	if err != nil {
-		t.Fatalf("SSE response should pass through without error: %v", err)
-	}
+	must.NoErr(t, err, "SSE response should pass through without error")
 	// Body must be readable in full (not truncated).
 	got, _ := io.ReadAll(resp.Body)
 	if string(got) != big {
@@ -119,10 +115,7 @@ func TestLimitedBodyTransport_SSEWithMimeParams(t *testing.T) {
 		limit: testLimit,
 	}
 	req, _ := http.NewRequest(http.MethodGet, "https://example.com/sse", nil)
-	_, err := tr.RoundTrip(req)
-	if err != nil {
-		t.Fatalf("SSE with charset param must pass through: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(tr.RoundTrip(req)), "SSE with charset param must pass through")
 }
 
 func TestLimitedBodyTransport_NilBodyPassesThrough(t *testing.T) {
@@ -131,9 +124,7 @@ func TestLimitedBodyTransport_NilBodyPassesThrough(t *testing.T) {
 	}))
 	req, _ := http.NewRequest(http.MethodDelete, "https://example.com/mcp", nil)
 	resp, err := tr.RoundTrip(req)
-	if err != nil {
-		t.Fatalf("nil body should not error: %v", err)
-	}
+	must.NoErr(t, err, "nil body should not error")
 	if resp.Body != nil {
 		t.Error("expected nil body preserved")
 	}
@@ -161,15 +152,11 @@ func TestLimitedBodyTransport_AuthHeaderPreserved(t *testing.T) {
 		return makeResponse(200, "application/json", `{}`), nil
 	})
 	ht, err := newHeaderTransport(base, map[string]string{"Authorization": "Bearer secret"}, "https://example.com")
-	if err != nil {
-		t.Fatalf("newHeaderTransport: %v", err)
-	}
+	must.NoErr(t, err, "newHeaderTransport")
 	tr := newLimitedBodyTransport(ht)
 
 	req, _ := http.NewRequest(http.MethodPost, "https://example.com/mcp", nil)
-	if _, err := tr.RoundTrip(req); err != nil {
-		t.Fatalf("RoundTrip: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(tr.RoundTrip(req)), "RoundTrip")
 	if capturedAuth != "Bearer secret" {
 		t.Errorf("Authorization = %q, want %q", capturedAuth, "Bearer secret")
 	}
@@ -211,9 +198,7 @@ func TestLimitedBodyTransport_RealHTTPServer_SmallBody(t *testing.T) {
 	tr := newLimitedBodyTransport(http.DefaultTransport)
 	req, _ := http.NewRequest(http.MethodGet, srv.URL, nil)
 	resp, err := tr.RoundTrip(req)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	got, _ := io.ReadAll(resp.Body)
 	if string(got) != body {
 		t.Errorf("body = %q, want %q", got, body)
@@ -236,9 +221,7 @@ func TestLimitedBodyTransport_RealHTTPServer_SSENoConnectionCap(t *testing.T) {
 	tr := &limitedBodyTransport{base: http.DefaultTransport, limit: testLimit}
 	req, _ := http.NewRequest(http.MethodGet, srv.URL, nil)
 	resp, err := tr.RoundTrip(req)
-	if err != nil {
-		t.Fatalf("SSE must not be capped at connection level: %v", err)
-	}
+	must.NoErr(t, err, "SSE must not be capped at connection level")
 	got, _ := io.ReadAll(resp.Body)
 	if string(got) != body {
 		t.Errorf("SSE body truncated: got %d bytes, want %d bytes", len(got), len(body))

@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/mattn/go-runewidth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -449,9 +450,7 @@ func TestHandleSubagentProgress_ExtractsPromptFromSpawnArgs(t *testing.T) {
 		AgentName: "codebase",
 		Prompt:    "Find where subagent progress is rendered",
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tracker := NewToolTracker()
 	tracker.Segments = append(tracker.Segments, Segment{
 		Type:       SegmentTool,

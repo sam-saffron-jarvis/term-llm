@@ -17,6 +17,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -36,9 +37,7 @@ func TestLiveDelegationUsesConfiguredToolsAndCleanTranscript(t *testing.T) {
 		t.Run(map[bool]string{false: "allowed", true: "denied"}[denied], func(t *testing.T) {
 			s := newTestServeServer()
 			rt, _, err := s.runtimeForRequest(context.Background(), "live-tools")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			rt.platform = "web"
 			probe := &liveContextProbeTool{}
 			rt.engine.RegisterTool(probe)
@@ -53,13 +52,11 @@ func TestLiveDelegationUsesConfiguredToolsAndCleanTranscript(t *testing.T) {
 			var output strings.Builder
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			if err := d.Run(ctx, live.DelegationRequest{Input: "list the files", TranscriptDelta: "user: list the files"}, func(chunk live.DelegationChunk) {
+			must.NoErr(t, d.Run(ctx, live.DelegationRequest{Input: "list the files", TranscriptDelta: "user: list the files"}, func(chunk live.DelegationChunk) {
 				if chunk.Channel == live.ChannelSpeakable {
 					output.WriteString(chunk.Text)
 				}
-			}); err != nil {
-				t.Fatal(err)
-			}
+			}))
 			run, ok := s.ensureResponseRuns().get(rt.getLastResponseID())
 			if !ok {
 				t.Fatal("missing response run")
@@ -148,9 +145,7 @@ func TestLiveModeContextTransitionsAndRestart(t *testing.T) {
 	rt := &serveRuntime{provider: provider, engine: engine.NewEngine(provider, nil), platform: "web", liveContext: record.executionContextFor("chat")}
 	run := func() {
 		t.Helper()
-		if _, err := rt.Run(context.Background(), true, false, []core.Message{core.UserText("request")}, core.Request{SessionID: "chat"}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(rt.Run(context.Background(), true, false, []core.Message{core.UserText("request")}, core.Request{SessionID: "chat"})))
 	}
 	count := func() int {
 		n := 0
@@ -248,9 +243,7 @@ func TestLiveSettingsAreCallLocalAndReportFailures(t *testing.T) {
 func TestLiveStartupContextIsBoundedVisibleHistoryAndHostFacts(t *testing.T) {
 	store := newServeRuntimeTestStore()
 	meta := &session.Session{ID: "history-chat", Model: "coding-model", Agent: "developer", ProjectName: "my project", CWD: "/workspace"}
-	if err := store.Create(context.Background(), meta); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), meta))
 	messages := []core.Message{core.SystemText("secret-system-instructions"), llm.PlatformContextMessage("private-developer-context")}
 	for i := 0; i < 20; i++ {
 		msg := core.UserText("provider-wrapper-private")
@@ -259,9 +252,7 @@ func TestLiveStartupContextIsBoundedVisibleHistoryAndHostFacts(t *testing.T) {
 	}
 	messages = append(messages, core.AssistantText("latest visible answer"))
 	for i, msg := range messages {
-		if err := store.AddMessage(context.Background(), meta.ID, session.NewMessage(meta.ID, msg, i)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(context.Background(), meta.ID, session.NewMessage(meta.ID, msg, i)))
 	}
 	s := &serveServer{store: store}
 	opts := s.liveSessionOptions(context.Background(), meta.ID, live.ConfigCapabilities(config.LiveConfig{}), "")
@@ -291,9 +282,7 @@ func TestLiveStartupContextIsBoundedVisibleHistoryAndHostFacts(t *testing.T) {
 func TestLiveSettingsRunsThroughDelegatedEngineContext(t *testing.T) {
 	s := newTestServeServer()
 	rt, _, err := s.runtimeForRequest(context.Background(), "voice-settings")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rt.platform = "web"
 	provider := rt.provider.(*mockprovider.MockProvider)
 	provider.AddToolCall("settings", tools.LiveSettingsToolName, map[string]any{"voice": "maple"}).AddTextResponse("Selected Maple.")
@@ -305,9 +294,7 @@ func TestLiveSettingsRunsThroughDelegatedEngineContext(t *testing.T) {
 	delegator := &serveLiveDelegator{server: s, live: record}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := delegator.Run(ctx, live.DelegationRequest{Input: "switch to Maple"}, func(live.DelegationChunk) {}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, delegator.Run(ctx, live.DelegationRequest{Input: "switch to Maple"}, func(live.DelegationChunk) {}))
 	requests := provider.RecordedRequests()
 	if len(requests) != 2 {
 		t.Fatalf("provider turns = %d", len(requests))
@@ -372,13 +359,9 @@ func TestLiveSteeringIsVisibleBeforeConsumptionAndConsumedBySameRun(t *testing.T
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	rt, _, err := s.runtimeForRequest(ctx, "live-steering")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	s.store = store
 	rt.store = store
@@ -432,9 +415,7 @@ func TestLiveSteeringIsVisibleBeforeConsumptionAndConsumedBySameRun(t *testing.T
 		if event.Event == "response.steering.queued" {
 			queued++
 			var payload map[string]any
-			if err := json.Unmarshal(event.Data, &payload); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(event.Data, &payload))
 			if payload["text"] != request.Input || payload["client_message_id"] != id || strings.Contains(string(event.Data), "private voice context") {
 				t.Fatalf("queued payload = %s", event.Data)
 			}
@@ -446,9 +427,7 @@ func TestLiveSteeringIsVisibleBeforeConsumptionAndConsumedBySameRun(t *testing.T
 	close(gate.release)
 	select {
 	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}

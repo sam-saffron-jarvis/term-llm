@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -49,9 +51,7 @@ func TestPrepareApprovalRequestSupportsStateRecoveryWithoutTransport(t *testing.
 	if len(prompts) != 1 || prompts[0].ApprovalID != prompt.ApprovalID {
 		t.Fatalf("recoverable prompts = %#v", prompts)
 	}
-	if err := rt.submitApproval("", prompt.ApprovalID, 0, false, false); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rt.submitApproval("", prompt.ApprovalID, 0, false, false))
 	select {
 	case submission := <-pending.responseC:
 		if submission.Err != nil || submission.Result.Cancelled {
@@ -103,12 +103,8 @@ func TestServeApprovalRequiresExplicitBreakerResume(t *testing.T) {
 	if len(firstPrompts) != 1 || !firstPrompts[0].ResumeAutoAvailable {
 		t.Fatalf("first pending prompt = %#v", firstPrompts)
 	}
-	if err := rt.submitApproval("", firstPrompts[0].ApprovalID, 0, false, false); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-firstDone; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rt.submitApproval("", firstPrompts[0].ApprovalID, 0, false, false))
+	must.NoErr(t, <-firstDone)
 	if !approvalMgr.GuardianAutoSuspended() || approvalMgr.ApprovalMode() != tools.ModePrompt {
 		t.Fatal("ordinary approval silently resumed auto")
 	}
@@ -131,12 +127,8 @@ func TestServeApprovalRequiresExplicitBreakerResume(t *testing.T) {
 	w := httptest.NewRecorder()
 	server := &serveServer{sessionMgr: mgr}
 	server.handleSessionApproval(w, req, "resume-session")
-	if w.Code != http.StatusOK {
-		t.Fatalf("resume response = %d: %s", w.Code, w.Body.String())
-	}
-	if err := <-secondDone; err != nil {
-		t.Fatal(err)
-	}
+	webtest.Status(t, w, http.StatusOK, "resume")
+	must.NoErr(t, <-secondDone)
 	if approvalMgr.GuardianAutoSuspended() || approvalMgr.ApprovalMode() != tools.ModeAuto {
 		t.Fatal("explicit web control did not resume auto")
 	}
@@ -191,9 +183,7 @@ func TestAwaitWorkspaceApprovalUsesDedicatedWebPrompt(t *testing.T) {
 	if got := prompts[0].Options[2]; got.Choice != "deny" || got.Description != "Do not allow access." {
 		t.Fatalf("workspace deny option = %#v", got)
 	}
-	if err := rt.submitApproval("", prompts[0].ApprovalID, 0, false, false); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rt.submitApproval("", prompts[0].ApprovalID, 0, false, false))
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
@@ -235,16 +225,12 @@ func TestAwaitWorkspaceApprovalPausesResponseTimeoutWhileWaiting(t *testing.T) {
 	}
 
 	clock.Advance(600 * time.Millisecond)
-	if err := runCtx.Err(); err != nil {
-		t.Fatalf("response timeout elapsed during human wait: %v", err)
-	}
+	must.NoErr(t, runCtx.Err(), "response timeout elapsed during human wait")
 	prompts := rt.pendingApprovalPrompts()
 	if len(prompts) != 1 {
 		t.Fatalf("pending workspace prompts = %#v", prompts)
 	}
-	if err := rt.submitApproval("", prompts[0].ApprovalID, 0, false, false); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rt.submitApproval("", prompts[0].ApprovalID, 0, false, false))
 	select {
 	case <-done:
 	case <-time.After(time.Second):
@@ -318,9 +304,7 @@ func TestAwaitApproval_WithTransport_EmitsEventAndBlocks(t *testing.T) {
 		t.Fatal("no 'once' option found")
 	}
 
-	if err := rt.submitApproval("", approvalID, onceIdx, false, false); err != nil {
-		t.Fatalf("submitApproval failed: %v", err)
-	}
+	must.NoErr(t, rt.submitApproval("", approvalID, onceIdx, false, false), "submitApproval failed")
 
 	select {
 	case <-done:
@@ -407,9 +391,7 @@ func TestSubmitApproval_DenyFlow(t *testing.T) {
 	approvalID := prompts[0].ApprovalID
 
 	// Submit as cancelled (deny)
-	if err := rt.submitApproval("", approvalID, 0, true, false); err != nil {
-		t.Fatalf("submitApproval failed: %v", err)
-	}
+	must.NoErr(t, rt.submitApproval("", approvalID, 0, true, false), "submitApproval failed")
 
 	select {
 	case <-done:
@@ -454,9 +436,7 @@ func TestSubmitApproval_AlreadyAnswered(t *testing.T) {
 	approvalID := prompts[0].ApprovalID
 
 	// First submit should succeed
-	if err := rt.submitApproval("", approvalID, 0, true, false); err != nil {
-		t.Fatalf("first submit failed: %v", err)
-	}
+	must.NoErr(t, rt.submitApproval("", approvalID, 0, true, false), "first submit failed")
 
 	<-done
 
@@ -470,8 +450,7 @@ func TestSubmitApproval_AlreadyAnswered(t *testing.T) {
 func TestHandleSessionApproval_MissingChoice(t *testing.T) {
 	// Verify that omitting "choice" when not cancelled returns 400
 	body := `{"approval_id": "appr_test"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/test/approval", bytes.NewBufferString(body))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/sessions/test/approval", body)
 	w := httptest.NewRecorder()
 
 	mgr := newServeSessionManager(time.Hour, 10, nil)
@@ -496,8 +475,7 @@ func TestHandleSessionApproval_MissingChoice(t *testing.T) {
 func TestHandleSessionApproval_CancelledWithoutChoice(t *testing.T) {
 	// Cancelled=true should work even without a choice field
 	body := `{"approval_id": "appr_test", "cancelled": true}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/test/approval", bytes.NewBufferString(body))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/sessions/test/approval", body)
 	w := httptest.NewRecorder()
 
 	mgr := newServeSessionManager(time.Hour, 10, nil)

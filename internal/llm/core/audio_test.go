@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestWAVValidation(t *testing.T) {
@@ -38,9 +40,7 @@ func TestWAVValidation(t *testing.T) {
 	if _, err := DecodeAudioBase64(encoded, int64(len(good)-1)); !errors.Is(err, ErrAudioByteLimit) {
 		t.Fatalf("base64 size = %v", err)
 	}
-	if _, err := DecodeAudioBase64(encoded, int64(len(good))); err != nil {
-		t.Fatalf("exact limit = %v", err)
-	}
+	must.NoErr(t, must.ErrOf(DecodeAudioBase64(encoded, int64(len(good)))), "exact limit")
 }
 
 func TestPrepareCompressedRecordings(t *testing.T) {
@@ -66,9 +66,7 @@ func TestPrepareCompressedRecordings(t *testing.T) {
 				t.Fatalf("create fixture: %v, %s", err, output)
 			}
 			raw, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			report := filepath.Join(t.TempDir(), "ffmpeg-report.log")
 			t.Setenv("FFREPORT", "file="+report+":level=32")
 			if _, _, err := PrepareAudio(context.Background(), tc.mediaType, raw, 500); !errors.Is(err, ErrAudioByteLimit) {

@@ -158,14 +158,6 @@ func canonicalProjectStoragePath(path, goos string) string {
 	return projectpkg.CanonicalStoragePathForOS(path, goos)
 }
 
-// resolveProjectPath is the single validator used by dry-run, create,
-// bootstrap, and availability checks.
-func resolveProjectPath(path string) (resolvedProjectPath, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	return resolveProjectPathContext(ctx, path)
-}
-
 func resolveProjectPathContext(ctx context.Context, path string) (resolvedProjectPath, error) {
 	return projectpkg.Resolve(ctx, path)
 }

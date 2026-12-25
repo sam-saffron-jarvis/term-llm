@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type diagnosticTestClock struct {
@@ -81,9 +83,7 @@ func TestDiagnosticAdmissionFailureHasNoOrphanLifecycle(t *testing.T) {
 		observer: collector.Observe, now: clock.Next,
 	})
 	response, err := p.httpClient().Get("http://peer/chat/v1/models?token=secret")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, _ = io.ReadAll(response.Body)
 	response.Body.Close()
 	for _, event := range collector.snapshot() {
@@ -95,9 +95,7 @@ func TestDiagnosticAdmissionFailureHasNoOrphanLifecycle(t *testing.T) {
 
 	admitted.Store(true)
 	response, err = p.httpClient().Get("http://peer/chat/v1/models?token=secret")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, _ = io.ReadAll(response.Body)
 	response.Body.Close()
 	events := waitDiagnosticStages(t, collector, DiagnosticRequestStart, DiagnosticResponseHeaders, DiagnosticRequestEnd)
@@ -118,9 +116,7 @@ func TestDiagnosticRequestLifecycleUsesFiniteRouteAndActualCounters(t *testing.T
 	p := newPair(t, pairConfig{handler: handler, observer: collector.Observe, now: clock.Next})
 	request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://peer/v1/sessions/private-id?token=forbidden", nil)
 	response, err := p.httpClient().Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	body, err := io.ReadAll(response.Body)
 	response.Body.Close()
 	if err != nil || string(body) != "hello" {
@@ -173,9 +169,7 @@ func TestDiagnosticResponseObserverCanReenterFlush(t *testing.T) {
 	})
 	p := newPair(t, pairConfig{handler: handler, observer: observer, now: clock.Next})
 	response, err := p.httpClient().Get("http://peer/v1/models")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	body, readErr := io.ReadAll(response.Body)
 	response.Body.Close()
 	if readErr != nil || string(body) != "ok" {
@@ -218,9 +212,7 @@ func TestDiagnosticCancellationEmitsOneTerminalEvent(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	request, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://peer/v1/events?secret=query", nil)
 	response, err := p.httpClient().Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	waitFailureSignal(t, started, "diagnostic request start")
 	cancel()
 	_, _ = io.ReadAll(response.Body)

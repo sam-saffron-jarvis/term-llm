@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSetOutputToolLegacyParameter(t *testing.T) {
@@ -26,9 +28,7 @@ func TestSetOutputToolLegacyParameter(t *testing.T) {
 		t.Fatalf("Spec().Schema = %#v, want %#v", got, wantSchema)
 	}
 
-	if _, err := tool.Execute(context.Background(), json.RawMessage(`{"content":"done"}`)); err != nil {
-		t.Fatalf("Execute() error = %v", err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(context.Background(), json.RawMessage(`{"content":"done"}`))), "Execute() error")
 	if got := tool.Value(); got != "done" {
 		t.Fatalf("Value() = %q, want %q", got, "done")
 	}
@@ -61,9 +61,7 @@ func TestSetOutputToolTypedSchemaCapturesCompleteObject(t *testing.T) {
 		"score": 0.75,
 		"tags": ["go", "tests"]
 	}`)
-	if _, err := tool.Execute(context.Background(), args); err != nil {
-		t.Fatalf("Execute() error = %v", err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(context.Background(), args)), "Execute() error")
 	want := `{"summary":"done","score":0.75,"tags":["go","tests"]}`
 	if got := tool.Value(); got != want {
 		t.Fatalf("Value() = %q, want %q", got, want)
@@ -95,9 +93,7 @@ func TestSetOutputToolReset(t *testing.T) {
 				schema = map[string]interface{}{"type": "object"}
 			}
 			tool := NewSetOutputTool("submit_result", "", "Submit the result", schema)
-			if _, err := tool.Execute(context.Background(), json.RawMessage(`{"content":"prior turn"}`)); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(tool.Execute(context.Background(), json.RawMessage(`{"content":"prior turn"}`))))
 			if !tool.Captured() || tool.Value() == "" {
 				t.Fatal("output was not captured")
 			}
@@ -105,9 +101,7 @@ func TestSetOutputToolReset(t *testing.T) {
 			if tool.Captured() || tool.Value() != "" {
 				t.Fatalf("stale output after reset: captured=%v value=%q", tool.Captured(), tool.Value())
 			}
-			if _, err := tool.Execute(context.Background(), json.RawMessage(`{"content":"next turn"}`)); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(tool.Execute(context.Background(), json.RawMessage(`{"content":"next turn"}`))))
 			if !tool.Captured() || !strings.Contains(tool.Value(), "next turn") {
 				t.Fatalf("capture after reset: %q", tool.Value())
 			}

@@ -10,6 +10,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestWriteProvidersText_SplitsConfiguredFromSetupHints(t *testing.T) {
@@ -158,12 +159,8 @@ func TestGeminiAliasPickerUsesCachedModels(t *testing.T) {
 	pc := config.ProviderConfig{Type: config.ProviderTypeGemini, APIKey: "fixture", BaseURL: "https://gemini.invalid/custom", Model: "pin"}
 	cfg := &config.Config{Providers: map[string]config.ProviderConfig{"work": pc}}
 	_, key, err := llm.GeminiDiscoveryScope(pc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := llm.WriteGeminiCatalog(key, []core.ModelInfo{{ID: "from-gateway"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, llm.WriteGeminiCatalog(key, []core.ModelInfo{{ID: "from-gateway"}}))
 	for _, p := range BuildListWith(cfg, nil) {
 		if p.Name == "work" && slices.Equal(p.Models, []string{"pin", "from-gateway"}) {
 			return

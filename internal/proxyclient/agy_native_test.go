@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAgyNativeBootstrapRequiresExactVaultPolicy(t *testing.T) {
@@ -53,9 +55,7 @@ func TestAgyNativeBootstrapRequiresExactVaultPolicy(t *testing.T) {
 			defer srv.Close()
 			root := srv.URL + "/scoped"
 			state, err := AgyNativeStateDir(root, claudeNativeTestToken)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			proxy, err := PrepareAgyNativeProxy(context.Background(), root, claudeNativeTestToken, state)
 			if tc.key != "" {
 				if err == nil || strings.Contains(err.Error(), claudeNativeTestToken) {
@@ -66,9 +66,7 @@ func TestAgyNativeBootstrapRequiresExactVaultPolicy(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			u, err := url.Parse(proxy.ProxyURL)
 			if err != nil || u.User.String() != "personal:"+claudeNativeTestToken || filepath.Dir(proxy.CAFile) != state {
 				t.Fatal("native proxy was not pinned to the scoped origin and CA")

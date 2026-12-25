@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type testRunnerHost struct{}
@@ -30,9 +31,7 @@ func TestJobsV2LLMRunnerAccumulatesStreamingDeltas(t *testing.T) {
 			flushes = append(flushes, message)
 		}
 	})
-	if err != nil {
-		t.Fatalf("Run failed: %v", err)
-	}
+	must.NoErr(t, err, "Run failed")
 	if res.Response != "hello" {
 		t.Fatalf("Response = %q, want %q", res.Response, "hello")
 	}

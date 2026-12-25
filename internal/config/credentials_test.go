@@ -9,7 +9,17 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+// ResetCredentialCache clears memoized deferred credentials for tests.
+// Production processes must restart to pick up rotated secrets.
+func ResetCredentialCache() {
+	credentialCacheMu.Lock()
+	credentialCache = map[string]*credentialResolution{}
+	credentialCacheMu.Unlock()
+}
 
 func TestCredentialRefResolvesLiteralEnvAndDeferredValues(t *testing.T) {
 	ResetCredentialCache()
@@ -31,9 +41,7 @@ func TestCredentialRefResolvesLiteralEnvAndDeferredValues(t *testing.T) {
 	}
 
 	secretFile := filepath.Join(t.TempDir(), "key.txt")
-	if err := os.WriteFile(secretFile, []byte("file-key\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(secretFile, []byte("file-key\n"), 0o600))
 	if got, err := Cred("file://" + secretFile).Resolve(); err != nil || got != "file-key" {
 		t.Fatalf("file value = %q (err %v)", got, err)
 	}
@@ -57,9 +65,7 @@ func TestCredentialRefConfiguredDoesNotResolve(t *testing.T) {
 	if err != nil || got != "secret" {
 		t.Fatalf("Resolve() = %q (err %v)", got, err)
 	}
-	if _, err := os.Stat(marker); err != nil {
-		t.Fatalf("Resolve() should have executed the command: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(marker)), "Resolve() should have executed the command")
 }
 
 func TestCredentialRefResolveIsMemoized(t *testing.T) {
@@ -76,9 +82,7 @@ func TestCredentialRefResolveIsMemoized(t *testing.T) {
 	}
 
 	data, err := os.ReadFile(counter)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(data) != 1 {
 		t.Fatalf("deferred value resolved %d times, want 1", len(data))
 	}
@@ -132,23 +136,15 @@ func TestLoadConfigDoesNotResolveFeatureCredentials(t *testing.T) {
 	configYAML := "default_provider: openai\n" +
 		"image:\n  venice:\n    api_key: '$(touch " + shellPath(marker) + "; printf image-key)'\n" +
 		"search:\n  brave:\n    api_key: '$(touch " + shellPath(marker) + "; printf search-key)'\n"
-	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(configYAML), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(configYAML), 0o600))
 	t.Setenv("XDG_CONFIG_HOME", dir)
 
 	// The config lives at <XDG_CONFIG_HOME>/term-llm/config.yaml.
-	if err := os.MkdirAll(filepath.Join(dir, "term-llm"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(filepath.Join(dir, "config.yaml"), filepath.Join(dir, "term-llm", "config.yaml")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(dir, "term-llm"), 0o755))
+	must.NoErr(t, os.Rename(filepath.Join(dir, "config.yaml"), filepath.Join(dir, "term-llm", "config.yaml")))
 
 	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
+	must.NoErr(t, err, "Load")
 	if !strings.HasPrefix(cfg.Image.Venice.APIKey, "$(") {
 		t.Fatalf("test config was not loaded: image.venice.api_key = %q", cfg.Image.Venice.APIKey)
 	}
@@ -159,9 +155,7 @@ func TestLoadConfigDoesNotResolveFeatureCredentials(t *testing.T) {
 	if got, err := cfg.Image.VeniceKey().Resolve(); err != nil || got != "image-key" {
 		t.Fatalf("image key = %q (err %v)", got, err)
 	}
-	if _, err := os.Stat(marker); err != nil {
-		t.Fatalf("image key resolution should have run the command: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(marker)), "image key resolution should have run the command")
 }
 
 func TestCredentialRefConfiguredIncludesEnvFallback(t *testing.T) {
@@ -184,18 +178,14 @@ func TestCredentialRefRetriesFailedAndEmptyResolution(t *testing.T) {
 		t.Run(fmt.Sprint(empty), func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "secret")
 			if empty {
-				if err := os.WriteFile(path, nil, 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(path, nil, 0o600))
 			}
 			ref := Cred("file://" + path)
 			got, err := ref.Resolve()
 			if got != "" || (!empty && err == nil) || (empty && err != nil) {
 				t.Fatalf("first resolve = %q, %v", got, err)
 			}
-			if err := os.WriteFile(path, []byte("unlocked"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, []byte("unlocked"), 0o600))
 			if got, err := ref.Resolve(); err != nil || got != "unlocked" {
 				t.Fatalf("retry = %q, %v", got, err)
 			}
@@ -246,18 +236,14 @@ func TestResolveFirstCredentialDoesNotHideErrors(t *testing.T) {
 func TestResolveDeferredMap(t *testing.T) {
 	t.Setenv("TERM_LLM_MAP_SECRET", "resolved")
 	path := filepath.Join(t.TempDir(), "secrets.yml")
-	if err := os.WriteFile(path, []byte("token: file-secret\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("token: file-secret\n"), 0o600))
 	original := map[string]string{
 		"literal": " $literal ", "bare": "$TERM_LLM_MAP_SECRET",
 		"embedded": "Bearer ${TERM_LLM_MAP_SECRET}", "env": "${TERM_LLM_MAP_SECRET}",
 		"file": "file://" + path + "#token",
 	}
 	resolved, err := ResolveDeferredMap(original)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if resolved["env"] != "resolved" || resolved["file"] != "file-secret" {
 		t.Fatalf("resolved = %#v", resolved)
 	}
@@ -279,26 +265,20 @@ func TestResolveDeferredMap(t *testing.T) {
 func TestResolveDeferredMapRejectsEmptyReferences(t *testing.T) {
 	t.Setenv("TERM_LLM_EMPTY_MAP", "")
 	path := filepath.Join(t.TempDir(), "empty")
-	if err := os.WriteFile(path, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, nil, 0o600))
 	for _, value := range []string{"${TERM_LLM_EMPTY_MAP}", "file://" + path} {
 		if _, err := ResolveDeferredMap(map[string]string{"Authorization": value}); err == nil || !strings.Contains(err.Error(), "Authorization") {
 			t.Fatalf("empty explicit reference should fail with map key: %v", err)
 		}
 	}
-	if _, err := ResolveDeferredMap(map[string]string{"OPTIONAL": ""}); err != nil {
-		t.Fatalf("literal empty environment value must remain valid: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(ResolveDeferredMap(map[string]string{"OPTIONAL": ""})), "literal empty environment value must remain valid")
 }
 
 func TestResolveDeferredDefault(t *testing.T) {
 	t.Setenv("TERM_LLM_DEF_SET", "from-env")
 	t.Setenv("TERM_LLM_DEF_EMPTY", "")
 	// Ensure TERM_LLM_DEF_UNSET is absent.
-	if err := os.Unsetenv("TERM_LLM_DEF_UNSET"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Unsetenv("TERM_LLM_DEF_UNSET"))
 
 	cases := []struct {
 		name string
@@ -332,9 +312,7 @@ func TestResolveDeferredDefault(t *testing.T) {
 		"EMPTY_DEF": "${TERM_LLM_DEF_UNSET:-}",
 		"MULTI_REF": "${TERM_LLM_DEF_SET} ${TERM_LLM_DEF_UNSET}",
 	})
-	if err != nil {
-		t.Fatalf("ResolveDeferredMap error: %v", err)
-	}
+	must.NoErr(t, err, "ResolveDeferredMap error")
 	if resolved["SET"] != "from-env" || resolved["UNSET"] != "fallback" || resolved["EMPTY"] != "fallback" || resolved["EMPTY_DEF"] != "" || resolved["MULTI_REF"] != "${TERM_LLM_DEF_SET} ${TERM_LLM_DEF_UNSET}" {
 		t.Fatalf("resolved = %#v", resolved)
 	}
@@ -343,9 +321,7 @@ func TestResolveDeferredDefault(t *testing.T) {
 func TestCredentialRefEmptyDeferredUsesEnvFallback(t *testing.T) {
 	t.Setenv("TERM_LLM_EMPTY_FALLBACK", "env-key")
 	path := filepath.Join(t.TempDir(), "empty")
-	if err := os.WriteFile(path, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, nil, 0o600))
 	if got, err := Cred("file://"+path, "TERM_LLM_EMPTY_FALLBACK").Resolve(); err != nil || got != "env-key" {
 		t.Fatalf("empty deferred fallback = %q, %v", got, err)
 	}
@@ -376,9 +352,7 @@ func TestSecretsYAMLSharedByConfigAndMCP(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	configDir := filepath.Join(dir, "term-llm")
-	if err := os.MkdirAll(configDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o700))
 	secretPath := filepath.Join(configDir, "secrets.yml")
 	ref := "file://" + secretPath
 	configYAML := fmt.Sprintf(`default_provider: openai
@@ -396,21 +370,15 @@ serve:
   telegram:
     token: '%s#telegram'
 `, ref, ref, ref, ref)
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600))
 	// Loading and inspecting availability work before secrets.yml even exists.
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !cfg.Image.VeniceKey().Configured() || !cfg.Search.BraveKey().Configured() || !cfg.Serve.Telegram.TokenRef().Configured() {
 		t.Fatal("file references should advertise configuration without reading the file")
 	}
 	secrets := "openai: sk-example\nvenice: venice-key\nbrave: brave-key\ntelegram: '123456:token'\ngithub: github-token\nmcp_authorization: 'Bearer mcp-token'\n"
-	if err := os.WriteFile(secretPath, []byte(secrets), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(secretPath, []byte(secrets), 0o600))
 	provider := cfg.GetProviderConfig("openai")
 	if provider == nil {
 		t.Fatal("missing provider")

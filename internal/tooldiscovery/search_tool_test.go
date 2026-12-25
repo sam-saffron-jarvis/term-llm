@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/mcp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestDecodeSearchInputSelectorHandling(t *testing.T) {
@@ -47,9 +48,7 @@ func TestDecodeSearchInputSelectorHandling(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("decodeSearchInput() error = %v", err)
-			}
+			must.NoErr(t, err, "decodeSearchInput() error")
 			if got.Query != tt.wantQuery {
 				t.Errorf("Query = %q, want %q", got.Query, tt.wantQuery)
 			}
@@ -73,9 +72,7 @@ func TestDecodeSearchInputQueryLength(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			args, err := json.Marshal(map[string]string{"query": strings.Repeat("界", tt.runes)})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			got, err := decodeSearchInput(args)
 			if tt.wantErr {
 				want := "maximum is 1000 Unicode code points"
@@ -84,9 +81,7 @@ func TestDecodeSearchInputQueryLength(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("decodeSearchInput() error = %v", err)
-			}
+			must.NoErr(t, err, "decodeSearchInput() error")
 			if got.Query != strings.Repeat("界", tt.runes) {
 				t.Fatalf("Query rune length = %d, want %d", len([]rune(got.Query)), tt.runes)
 			}

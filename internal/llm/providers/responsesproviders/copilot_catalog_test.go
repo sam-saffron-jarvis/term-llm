@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/credentials"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // A trimmed copy of a live 2026-08-01 /models reply.
@@ -46,9 +47,7 @@ func TestCopilotCatalogKeepsEffortsLimitsPricesAndProtocols(t *testing.T) {
 		return copilotCatalogResponse(http.StatusOK, copilotCatalogFixture), nil
 	})
 	models, err := p.ListModels(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var ids []string
 	for _, m := range models {
 		ids = append(ids, m.ID)
@@ -73,9 +72,7 @@ func TestCopilotRouteSplitsEffortAndFollowsAdvertisedEndpoints(t *testing.T) {
 	p := nativeCopilotFixture(t, func(*http.Request) (*http.Response, error) {
 		return copilotCatalogResponse(http.StatusOK, copilotCatalogFixture), nil
 	})
-	if _, err := p.ListModels(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(p.ListModels(context.Background())))
 	for _, tc := range []struct {
 		model, reqEffort string
 		want             copilotRoute
@@ -104,21 +101,15 @@ func TestCopilotChatCompletionsSendsBareModelAndEffort(t *testing.T) {
 			t.Fatalf("unexpected %s", req.URL)
 		}
 		body, _ := io.ReadAll(req.Body)
-		if err := json.Unmarshal(body, &sent); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(body, &sent))
 		stream := `data: {"choices":[{"index":0,"delta":{"content":"ok"}}]}` + "\n\n" +
 			`data: {"choices":[{"index":0,"finish_reason":"stop","delta":{}}],"usage":{"prompt_tokens":10,"completion_tokens":7,"total_tokens":17,"reasoning_tokens":5}}` + "\n\ndata: [DONE]\n\n"
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(stream)), Request: req}, nil
 	})
 	p.creds.ExpiresAt = 0
-	if _, err := p.ListModels(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(p.ListModels(context.Background())))
 	stream, err := p.Stream(context.Background(), Request{Model: "gemini-4-neon-high", Messages: []Message{UserText("hi")}, MaxOutputTokens: 500000})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	var usage *Usage
 	for {
@@ -126,9 +117,7 @@ func TestCopilotChatCompletionsSendsBareModelAndEffort(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if event.Type == EventUsage {
 			usage = event.Use
 		}

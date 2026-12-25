@@ -7,37 +7,31 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestStoreVectorSearchLargeLimitFetchesFragmentsInBatches(t *testing.T) {
 	ctx := context.Background()
 	store, err := NewStore(Config{Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	must.NoErr(t, err, "NewStore")
 	defer store.Close()
 
 	count := fragmentByIDBatchSize + 5
 	tx, err := store.db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatalf("BeginTx: %v", err)
-	}
+	must.NoErr(t, err, "BeginTx")
 	defer tx.Rollback()
 
 	fragStmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO memory_fragments (id, agent, path, content, source, created_at, updated_at, decay_score, pinned)
 		VALUES (?, 'agent', ?, 'content', 'test', ?, ?, 1.0, 0)`)
-	if err != nil {
-		t.Fatalf("prepare fragment insert: %v", err)
-	}
+	must.NoErr(t, err, "prepare fragment insert")
 	defer fragStmt.Close()
 
 	embStmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO memory_embeddings (fragment_id, provider, model, dimensions, vector, embedded_at)
 		VALUES (?, 'test', 'model', 2, '[1,0]', ?)`)
-	if err != nil {
-		t.Fatalf("prepare embedding insert: %v", err)
-	}
+	must.NoErr(t, err, "prepare embedding insert")
 	defer embStmt.Close()
 
 	base := time.Date(2026, 5, 15, 12, 0, 0, 0, time.UTC)
@@ -51,14 +45,10 @@ func TestStoreVectorSearchLargeLimitFetchesFragmentsInBatches(t *testing.T) {
 			t.Fatalf("insert embedding %d: %v", i, err)
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("Commit: %v", err)
-	}
+	must.NoErr(t, tx.Commit(), "Commit")
 
 	results, err := store.VectorSearch(ctx, "agent", "test", "model", []float64{1, 0}, count)
-	if err != nil {
-		t.Fatalf("VectorSearch: %v", err)
-	}
+	must.NoErr(t, err, "VectorSearch")
 	if len(results) != count {
 		t.Fatalf("got %d results, want %d", len(results), count)
 	}

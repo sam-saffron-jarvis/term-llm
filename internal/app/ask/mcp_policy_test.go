@@ -16,6 +16,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMCPPolicyAskSelectionPreflight(t *testing.T) {
@@ -28,9 +29,7 @@ func TestMCPPolicyAskSelectionPreflight(t *testing.T) {
 	mcptest.WriteConfig(t, map[string]mcp.ServerConfig{"open": {URL: endpoint.URL}, "restricted": {URL: endpoint.URL}})
 	path := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm", "config.yaml")
 	body := "default_provider: mock\nproviders:\n  mock:\n    model: mock-model\nsessions:\n  enabled: false\nmcp:\n  servers:\n    restricted:\n      agents: [migration-data]\n"
-	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(body), 0600))
 	provider := mockprovider.NewMockProvider("mock")
 	var output bytes.Buffer
 	deps := testDependencies(&output, &output)

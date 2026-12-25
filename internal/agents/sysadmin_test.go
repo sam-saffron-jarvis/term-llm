@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestTemplateHostVariablesLazy(t *testing.T) {
@@ -21,9 +23,7 @@ func TestTemplateHostVariablesExpand(t *testing.T) {
 }
 func TestBuiltinSysadmin(t *testing.T) {
 	a, err := getBuiltinAgent("sysadmin")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if a.Workspace != "none" || a.AgentsMd != "false" || a.MaxTurns != 300 || !a.Search {
 		t.Fatalf("config=%+v", a)
 	}

@@ -10,7 +10,6 @@ import (
 )
 
 const (
-	EditToolName        = "edit"
 	UnifiedDiffToolName = "unified_diff"
 )
 
@@ -45,41 +44,6 @@ func SuggestCommandsToolSpec(numSuggestions int) core.ToolSpec {
 		Name:        core.SuggestCommandsToolName,
 		Description: suggestCommandsDescription,
 		Schema:      prompt.SuggestSchema(numSuggestions),
-	}
-}
-
-// EditToolDescription is the description for the edit tool.
-const EditToolDescription = "Edit a file by replacing old_string with new_string. You may include the literal token <<<elided>>> in old_string to match any sequence of characters (including newlines). Use multiple tool calls for multiple edits."
-
-// EditToolSpec returns the tool spec for the edit tool.
-func EditToolSpec() core.ToolSpec {
-	return core.ToolSpec{
-		Name:        EditToolName,
-		Description: EditToolDescription,
-		Schema:      EditToolSchema(),
-	}
-}
-
-// EditToolSchema returns the JSON schema for the edit tool.
-func EditToolSchema() map[string]interface{} {
-	return map[string]interface{}{
-		"type": "object",
-		"properties": map[string]interface{}{
-			"file_path": map[string]interface{}{
-				"type":        "string",
-				"description": "Path to the file to edit",
-			},
-			"old_string": map[string]interface{}{
-				"type":        "string",
-				"description": "The exact text to find and replace. Include enough context to be unique. You may include the literal token <<<elided>>> to match any sequence of characters (including newlines).",
-			},
-			"new_string": map[string]interface{}{
-				"type":        "string",
-				"description": "The text to replace old_string with",
-			},
-		},
-		"required":             []string{"file_path", "old_string", "new_string"},
-		"additionalProperties": false,
 	}
 }
 
@@ -167,24 +131,4 @@ func ParseCommandSuggestions(call core.ToolCall) ([]core.CommandSuggestion, erro
 		return nil, fmt.Errorf("parse suggestions: %w", err)
 	}
 	return resp.Suggestions, nil
-}
-
-// ParseEditToolCall parses a single edit tool call payload.
-func ParseEditToolCall(call core.ToolCall) (core.EditToolCall, error) {
-	var edit core.EditToolCall
-	if err := json.Unmarshal(call.Arguments, &edit); err != nil {
-		return core.EditToolCall{}, fmt.Errorf("parse edit: %w", err)
-	}
-	return edit, nil
-}
-
-// ParseUnifiedDiff parses a unified_diff tool call payload.
-func ParseUnifiedDiff(call core.ToolCall) (string, error) {
-	var payload struct {
-		Diff string `json:"diff"`
-	}
-	if err := json.Unmarshal(call.Arguments, &payload); err != nil {
-		return "", fmt.Errorf("parse unified diff: %w", err)
-	}
-	return payload.Diff, nil
 }

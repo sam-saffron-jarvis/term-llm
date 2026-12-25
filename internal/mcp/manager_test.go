@@ -22,6 +22,7 @@ import (
 	mcpSDK "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	mcpoauth "github.com/term-llm/term-llm/internal/mcp/oauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const runMCPManagerTestServerEnv = "TERM_LLM_MCP_MANAGER_TEST_SERVER"
@@ -129,9 +130,7 @@ func TestManagerMapsProtectedHTTPServerToAuthRequired(t *testing.T) {
 	manager.oauthCoordinator = mcpoauth.NewCoordinator(mcpoauth.NewFileStore(filepath.Join(t.TempDir(), "oauth.json")))
 	updates := make(chan StatusUpdate, 4)
 	manager.SetStatusChannel(updates)
-	if err := manager.Enable(t.Context(), "protected"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.Enable(t.Context(), "protected"))
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	for {
@@ -171,9 +170,7 @@ func TestManagerEnable_TimesOutStartupWithBackgroundContext(t *testing.T) {
 	}}
 	defer manager.StopAll()
 
-	if err := manager.Enable(context.Background(), "sleepy"); err != nil {
-		t.Fatalf("Enable returned error: %v", err)
-	}
+	must.NoErr(t, manager.Enable(context.Background(), "sleepy"), "Enable returned error")
 
 	status, err := waitForServerStatus(t, manager, "sleepy", StatusFailed, 3*time.Second)
 	if status != StatusFailed {
@@ -200,30 +197,22 @@ func TestManagerEnable_ReadyStdioServerSurvivesStartupTimeoutContext(t *testing.
 	}}
 	defer manager.StopAll()
 
-	if err := manager.Enable(context.Background(), "greeter"); err != nil {
-		t.Fatalf("Enable returned error: %v", err)
-	}
+	must.NoErr(t, manager.Enable(context.Background(), "greeter"), "Enable returned error")
 
 	status, err := waitForServerStatus(t, manager, "greeter", StatusReady, 3*time.Second)
 	if status != StatusReady {
 		t.Fatalf("status = %s, want %s", status, StatusReady)
 	}
-	if err != nil {
-		t.Fatalf("status error = %v, want nil", err)
-	}
+	must.NoErr(t, err, "status error")
 
 	// Wait long enough that the short startup context has been canceled. The MCP
 	// subprocess should continue to live on the manager-owned lifecycle context.
 	time.Sleep(mcpStartupTimeout + 25*time.Millisecond)
 
 	args, err := json.Marshal(map[string]string{"name": "Ada"})
-	if err != nil {
-		t.Fatalf("marshal args: %v", err)
-	}
+	must.NoErr(t, err, "marshal args")
 	got, err := manager.CallTool(context.Background(), "greeter__greet", args)
-	if err != nil {
-		t.Fatalf("CallTool after startup timeout elapsed: %v", err)
-	}
+	must.NoErr(t, err, "CallTool after startup timeout elapsed")
 	if !strings.Contains(got.Content, "hi Ada") {
 		t.Fatalf("CallTool result = %q, want greeting", got.Content)
 	}
@@ -233,9 +222,7 @@ func TestManagerEnable_ReadyStdioServerSurvivesStartupTimeoutContext(t *testing.
 
 	mixedTool := NewMCPTool(manager, ToolSpec{Name: "greeter__mixed"})
 	mixed, err := mixedTool.Execute(context.Background(), nil)
-	if err != nil {
-		t.Fatalf("execute mixed MCP tool: %v", err)
-	}
+	must.NoErr(t, err, "execute mixed MCP tool")
 	if mixed.Content != "beforeafter" {
 		t.Fatalf("mixed Content = %q, want %q", mixed.Content, "beforeafter")
 	}
@@ -249,18 +236,14 @@ func TestManagerEnable_ReadyStdioServerSurvivesStartupTimeoutContext(t *testing.
 	}
 
 	imageOnly, err := manager.CallTool(context.Background(), "greeter__image", nil)
-	if err != nil {
-		t.Fatalf("call image-only MCP tool: %v", err)
-	}
+	must.NoErr(t, err, "call image-only MCP tool")
 	if imageOnly.Content != "" || len(imageOnly.ContentParts) != 1 ||
 		imageOnly.ContentParts[0].Type != core.ToolContentPartImageData || imageOnly.ContentParts[0].ImageData == nil {
 		t.Fatalf("image-only result = %#v, want one structured image", imageOnly)
 	}
 
 	failure, err := manager.CallTool(context.Background(), "greeter__failure", nil)
-	if err != nil {
-		t.Fatalf("MCP IsError result should remain a tool output, got error: %v", err)
-	}
+	must.NoErr(t, err, "MCP IsError result should remain a tool output, got error")
 	if !failure.IsError || failure.Content != "tool failed" || len(failure.ContentParts) != 1 {
 		t.Fatalf("failure result = %#v, want preserved content with IsError", failure)
 	}
@@ -288,9 +271,7 @@ func TestManagerExitedServerBecomesFailedAndCanRestart(t *testing.T) {
 	manager.SetStatusChannel(statusUpdates)
 	defer manager.StopAll()
 
-	if err := manager.Enable(context.Background(), "crasher"); err != nil {
-		t.Fatalf("Enable returned error: %v", err)
-	}
+	must.NoErr(t, manager.Enable(context.Background(), "crasher"), "Enable returned error")
 	status, err := waitForServerStatus(t, manager, "crasher", StatusReady, 3*time.Second)
 	if status != StatusReady || err != nil {
 		t.Fatalf("server status = %s, error = %v; want ready", status, err)
@@ -326,21 +307,15 @@ func TestManagerExitedServerBecomesFailedAndCanRestart(t *testing.T) {
 		}
 	}
 
-	if err := manager.Restart(context.Background(), "crasher"); err != nil {
-		t.Fatalf("Restart returned error: %v", err)
-	}
+	must.NoErr(t, manager.Restart(context.Background(), "crasher"), "Restart returned error")
 	status, err = waitForServerStatus(t, manager, "crasher", StatusReady, 3*time.Second)
 	if status != StatusReady || err != nil {
 		t.Fatalf("restarted server status = %s, error = %v; want ready", status, err)
 	}
 	args, err := json.Marshal(map[string]string{"name": "Grace"})
-	if err != nil {
-		t.Fatalf("marshal args: %v", err)
-	}
+	must.NoErr(t, err, "marshal args")
 	got, err := manager.CallTool(context.Background(), "crasher__greet", args)
-	if err != nil {
-		t.Fatalf("CallTool after restart: %v", err)
-	}
+	must.NoErr(t, err, "CallTool after restart")
 	if !strings.Contains(got.Content, "hi Grace") {
 		t.Fatalf("CallTool result after restart = %q, want greeting", got.Content)
 	}
@@ -352,9 +327,7 @@ func TestManagerRejectsCatalogueOverDefensiveMaximum(t *testing.T) {
 	}})
 	manager.maxToolsPerServer = testMaxToolsPerServer
 	defer manager.StopAll()
-	if err := manager.Enable(context.Background(), "large"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.Enable(context.Background(), "large"))
 	status, err := waitForServerStatus(t, manager, "large", StatusFailed, 15*time.Second)
 	if status != StatusFailed || err == nil || !strings.Contains(err.Error(), "maximum catalogue size") {
 		t.Fatalf("large catalogue status=%s err=%v", status, err)
@@ -377,9 +350,7 @@ func TestManagerCompletePaginationAndListChangedRefresh(t *testing.T) {
 		}
 	})
 	defer manager.StopAll()
-	if err := manager.Enable(context.Background(), "catalogue"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.Enable(context.Background(), "catalogue"))
 	if status, err := waitForServerStatus(t, manager, "catalogue", StatusReady, 3*time.Second); status != StatusReady || err != nil {
 		t.Fatalf("status = %s, %v", status, err)
 	}
@@ -396,9 +367,7 @@ func TestManagerCompletePaginationAndListChangedRefresh(t *testing.T) {
 		t.Fatal("catalogue callback deadlocked while reading Manager.AllTools")
 	}
 	before := manager.CatalogueSnapshot()
-	if _, err := manager.CallTool(context.Background(), "catalogue__add_dynamic", nil); err != nil {
-		t.Fatalf("add_dynamic: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(manager.CallTool(context.Background(), "catalogue__add_dynamic", nil)), "add_dynamic")
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		after := manager.CatalogueSnapshot()
@@ -430,15 +399,11 @@ func TestManagerDisableDoesNotReportSessionTerminationAsFailure(t *testing.T) {
 	updates := make(chan StatusUpdate, 10)
 	manager.SetStatusChannel(updates)
 	defer manager.StopAll()
-	if err := manager.Enable(context.Background(), "greeter"); err != nil {
-		t.Fatalf("Enable: %v", err)
-	}
+	must.NoErr(t, manager.Enable(context.Background(), "greeter"), "Enable")
 	if status, err := waitForServerStatus(t, manager, "greeter", StatusReady, 3*time.Second); status != StatusReady || err != nil {
 		t.Fatalf("ready status = %s, %v", status, err)
 	}
-	if err := manager.Disable("greeter"); err != nil {
-		t.Fatalf("Disable: %v", err)
-	}
+	must.NoErr(t, manager.Disable("greeter"), "Disable")
 	time.Sleep(50 * time.Millisecond)
 	if status, err := manager.ServerStatus("greeter"); status != StatusStopped || err != nil {
 		t.Fatalf("status after disable = %s, %v; want stopped", status, err)
@@ -476,9 +441,7 @@ func TestManagerDisable_CancelsInFlightStartup(t *testing.T) {
 	enableCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	if err := manager.Enable(enableCtx, "sleepy"); err != nil {
-		t.Fatalf("Enable returned error: %v", err)
-	}
+	must.NoErr(t, manager.Enable(enableCtx, "sleepy"), "Enable returned error")
 
 	done := make(chan error, 1)
 	go func() {
@@ -487,9 +450,7 @@ func TestManagerDisable_CancelsInFlightStartup(t *testing.T) {
 
 	select {
 	case err := <-done:
-		if err != nil {
-			t.Fatalf("Disable returned error: %v", err)
-		}
+		must.NoErr(t, err, "Disable returned error")
 	case <-time.After(2 * time.Second):
 		cancel()
 		err := <-done
@@ -500,9 +461,7 @@ func TestManagerDisable_CancelsInFlightStartup(t *testing.T) {
 	if status != StatusStopped {
 		t.Fatalf("status immediately after Disable = %s, want %s", status, StatusStopped)
 	}
-	if err != nil {
-		t.Fatalf("status error immediately after Disable = %v, want nil", err)
-	}
+	must.NoErr(t, err, "status error immediately after Disable")
 
 	time.Sleep(50 * time.Millisecond)
 
@@ -510,9 +469,7 @@ func TestManagerDisable_CancelsInFlightStartup(t *testing.T) {
 	if status != StatusStopped {
 		t.Fatalf("status after canceled startup settled = %s, want %s", status, StatusStopped)
 	}
-	if err != nil {
-		t.Fatalf("status error after canceled startup settled = %v, want nil", err)
-	}
+	must.NoErr(t, err, "status error after canceled startup settled")
 }
 
 func TestManagerCallToolConcurrentDisable(t *testing.T) {
@@ -527,9 +484,7 @@ func TestManagerCallToolConcurrentDisable(t *testing.T) {
 	}}
 	defer manager.StopAll()
 
-	if err := manager.Enable(context.Background(), "blocking"); err != nil {
-		t.Fatalf("Enable returned error: %v", err)
-	}
+	must.NoErr(t, manager.Enable(context.Background(), "blocking"), "Enable returned error")
 	status, err := waitForServerStatus(t, manager, "blocking", StatusReady, 3*time.Second)
 	if status != StatusReady || err != nil {
 		t.Fatalf("server status = %s, error = %v; want ready", status, err)
@@ -537,9 +492,7 @@ func TestManagerCallToolConcurrentDisable(t *testing.T) {
 
 	startedPath := filepath.Join(t.TempDir(), "started")
 	args, err := json.Marshal(managerTestBlockingParams{StartedPath: startedPath})
-	if err != nil {
-		t.Fatalf("marshal blocking args: %v", err)
-	}
+	must.NoErr(t, err, "marshal blocking args")
 	callDone := make(chan error, 1)
 	go func() {
 		_, err := manager.CallTool(context.Background(), "blocking__blocking", args)
@@ -559,9 +512,7 @@ func TestManagerCallToolConcurrentDisable(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 
-	if err := manager.Disable("blocking"); err != nil {
-		t.Fatalf("Disable returned error: %v", err)
-	}
+	must.NoErr(t, manager.Disable("blocking"), "Disable returned error")
 	select {
 	case err := <-callDone:
 		if err == nil {
@@ -592,9 +543,7 @@ func waitForServerStatus(t *testing.T, manager *Manager, name string, want Serve
 func TestOAuthOptionsDeferredSecret(t *testing.T) {
 	t.Setenv("TERM_LLM_OAUTH_SECRET", "  env-secret\n")
 	path := filepath.Join(t.TempDir(), "secret")
-	if err := os.WriteFile(path, []byte("file-secret"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("file-secret"), 0o600))
 	for _, tc := range []struct {
 		name, secret, env, want string
 		wantErr                 bool

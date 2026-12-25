@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Such an edit could drop an opt-out or change another provider.
@@ -46,9 +48,7 @@ func TestPrepareRefusesUnsafeEdits(t *testing.T) {
 		{"prompt_cache_keepalive: {max_requests: 1}\n", "prompt_cache_keepalive", "yes", "must be true or false"},
 	} {
 		var root yaml.Node
-		if err := yaml.Unmarshal([]byte(tc.yaml), &root); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, yaml.Unmarshal([]byte(tc.yaml), &root))
 		if _, err := Prepare(&root, strings.Split(tc.key, "."), tc.value); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("set %s %s on\n%s\nerror = %v, want %q", tc.key, tc.value, tc.yaml, err, tc.want)
 		}

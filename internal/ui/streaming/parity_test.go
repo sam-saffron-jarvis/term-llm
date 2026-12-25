@@ -3,6 +3,8 @@ package streaming
 import (
 	"bytes"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // TestDirectParity verifies streaming output exactly matches direct rendering.
@@ -23,15 +25,11 @@ func TestDirectParity(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			direct := newTestMarkdownRenderer(testRenderWidth)
 			directOut, err := direct.Render([]byte(tt.input))
-			if err != nil {
-				t.Fatalf("direct render failed: %v", err)
-			}
+			must.NoErr(t, err, "direct render failed")
 
 			var buf bytes.Buffer
 			sr, err := NewRenderer(&buf, newTestMarkdownRenderer(testRenderWidth))
-			if err != nil {
-				t.Fatalf("Failed to create streaming renderer: %v", err)
-			}
+			must.NoErr(t, err, "Failed to create streaming renderer")
 			sr.Write([]byte(tt.input))
 			sr.Close()
 
@@ -53,15 +51,11 @@ func TestDirectParityChunked(t *testing.T) {
 
 	direct := newTestMarkdownRenderer(testRenderWidth)
 	directOut, err := direct.Render([]byte(input))
-	if err != nil {
-		t.Fatalf("direct render failed: %v", err)
-	}
+	must.NoErr(t, err, "direct render failed")
 
 	var buf bytes.Buffer
 	sr, err := NewRenderer(&buf, newTestMarkdownRenderer(testRenderWidth))
-	if err != nil {
-		t.Fatalf("failed to create renderer: %v", err)
-	}
+	must.NoErr(t, err, "failed to create renderer")
 	for i := 0; i < len(input); i++ {
 		sr.Write([]byte{input[i]})
 	}

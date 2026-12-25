@@ -7,7 +7,18 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+// WithHTTPClient overrides the HTTP client used for requests.
+func WithHTTPClient(httpClient *http.Client) UsageClientOption {
+	return func(c *UsageClient) {
+		if httpClient != nil {
+			c.httpClient = httpClient
+		}
+	}
+}
 
 func TestUsageClientGetAICreditUsageUserDiscoversLoginAndTotals(t *testing.T) {
 	var sawUsageRequest bool
@@ -50,18 +61,14 @@ func TestUsageClientGetAICreditUsageUserDiscoversLoginAndTotals(t *testing.T) {
 	defer server.Close()
 
 	client, err := NewUsageClient("test-token", WithBaseURL(server.URL), WithHTTPClient(server.Client()))
-	if err != nil {
-		t.Fatalf("NewUsageClient: %v", err)
-	}
+	must.NoErr(t, err, "NewUsageClient")
 
 	report, err := client.GetAICreditUsage(context.Background(), ScopeUser, "", UsageFilters{
 		Year:  2026,
 		Month: 6,
 		Model: "Claude Sonnet 4.6",
 	})
-	if err != nil {
-		t.Fatalf("GetAICreditUsage: %v", err)
-	}
+	must.NoErr(t, err, "GetAICreditUsage")
 	if !sawUsageRequest {
 		t.Fatal("usage endpoint was not requested")
 	}
@@ -87,9 +94,7 @@ func TestUsageClientGetAICreditUsageUserDiscoversLoginAndTotals(t *testing.T) {
 
 func TestUsageClientRequiresEntityForOrgAndEnterprise(t *testing.T) {
 	client, err := NewUsageClient("token")
-	if err != nil {
-		t.Fatalf("NewUsageClient: %v", err)
-	}
+	must.NoErr(t, err, "NewUsageClient")
 	for _, scope := range []Scope{ScopeOrganization, ScopeEnterprise} {
 		_, err := client.GetAICreditUsage(context.Background(), scope, "", UsageFilters{})
 		if err == nil {
@@ -117,9 +122,7 @@ func TestUsageClientPermissionErrorIsActionable(t *testing.T) {
 	defer server.Close()
 
 	client, err := NewUsageClient("token", WithBaseURL(server.URL), WithHTTPClient(server.Client()))
-	if err != nil {
-		t.Fatalf("NewUsageClient: %v", err)
-	}
+	must.NoErr(t, err, "NewUsageClient")
 	_, err = client.GetAICreditUsage(context.Background(), ScopeUser, "octocat", UsageFilters{})
 	if err == nil {
 		t.Fatal("expected error")

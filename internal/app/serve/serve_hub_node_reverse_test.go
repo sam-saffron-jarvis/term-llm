@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/serve/hubhost"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/hub"
@@ -47,14 +48,10 @@ func TestHubReverseNodeProxyStreamsGeminiHTTPAudioRoundTrip(t *testing.T) {
 
 	startBody := `{"session_id":"hub-live","audio_transport":"http_pcm"}`
 	startReq, err := http.NewRequest(http.MethodPost, hubTS.URL+"/node/artist/v1/live/sessions", strings.NewReader(startBody))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	startReq.Header.Set("Content-Type", "application/json")
 	startResp, err := hubTS.Client().Do(startReq)
-	if err != nil {
-		t.Fatalf("start through reverse Hub: %v", err)
-	}
+	must.NoErr(t, err, "start through reverse Hub")
 	defer startResp.Body.Close()
 	if startResp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(startResp.Body)
@@ -66,9 +63,7 @@ func TestHubReverseNodeProxyStreamsGeminiHTTPAudioRoundTrip(t *testing.T) {
 		AudioCapability string `json:"audio_capability"`
 		AudioURL        string `json:"audio_url"`
 	}
-	if err := json.NewDecoder(startResp.Body).Decode(&started); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.NewDecoder(startResp.Body).Decode(&started))
 	if started.LiveID == "" || started.Transport != "http_pcm" || started.AudioCapability == "" || started.AudioURL != "" {
 		t.Fatalf("start response = %+v", started)
 	}
@@ -76,14 +71,10 @@ func TestHubReverseNodeProxyStreamsGeminiHTTPAudioRoundTrip(t *testing.T) {
 	inputPCM := []byte{1, 0, 2, 0}
 	expectedInputPCM := inputPCM
 	prematureInput, err := http.NewRequest(http.MethodPost, hubTS.URL+"/node/artist/v1/live/sessions/"+started.LiveID+"/audio/input", strings.NewReader(string(inputPCM)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	prematureInput.Header.Set("Content-Type", "application/octet-stream")
 	prematureResp, err := hubTS.Client().Do(prematureInput)
-	if err != nil {
-		t.Fatalf("premature input through reverse Hub: %v", err)
-	}
+	must.NoErr(t, err, "premature input through reverse Hub")
 	_ = prematureResp.Body.Close()
 	if prematureResp.StatusCode != http.StatusConflict {
 		t.Fatalf("input before output attach status=%d, want 409", prematureResp.StatusCode)
@@ -92,15 +83,11 @@ func TestHubReverseNodeProxyStreamsGeminiHTTPAudioRoundTrip(t *testing.T) {
 	outputCtx, stopOutput := context.WithCancel(context.Background())
 	defer stopOutput()
 	outputReq, err := http.NewRequestWithContext(outputCtx, http.MethodGet, hubTS.URL+"/node/artist/v1/live/sessions/"+started.LiveID+"/audio/output", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	outputReq.Header.Set("Accept", "text/event-stream")
 	outputReq.Header.Set("X-Term-LLM-Live-Audio-Capability", started.AudioCapability)
 	outputResp, err := hubTS.Client().Do(outputReq)
-	if err != nil {
-		t.Fatalf("attach output through reverse Hub: %v", err)
-	}
+	must.NoErr(t, err, "attach output through reverse Hub")
 	defer outputResp.Body.Close()
 	if outputResp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(outputResp.Body)
@@ -110,28 +97,20 @@ func TestHubReverseNodeProxyStreamsGeminiHTTPAudioRoundTrip(t *testing.T) {
 	// The one-use capability permits exactly one media consumer, including when
 	// the competing consumer also traverses the reverse Hub path.
 	secondReq, err := http.NewRequest(http.MethodGet, hubTS.URL+"/node/artist/v1/live/sessions/"+started.LiveID+"/audio/output", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	secondReq.Header.Set("X-Term-LLM-Live-Audio-Capability", started.AudioCapability)
 	secondResp, err := hubTS.Client().Do(secondReq)
-	if err != nil {
-		t.Fatalf("second output attach: %v", err)
-	}
+	must.NoErr(t, err, "second output attach")
 	_ = secondResp.Body.Close()
 	if secondResp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("second output status=%d, want 401", secondResp.StatusCode)
 	}
 
 	inputReq, err := http.NewRequest(http.MethodPost, hubTS.URL+"/node/artist/v1/live/sessions/"+started.LiveID+"/audio/input", strings.NewReader(string(inputPCM)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	inputReq.Header.Set("Content-Type", "application/octet-stream")
 	inputResp, err := hubTS.Client().Do(inputReq)
-	if err != nil {
-		t.Fatalf("send input through reverse Hub: %v", err)
-	}
+	must.NoErr(t, err, "send input through reverse Hub")
 	_ = inputResp.Body.Close()
 	if inputResp.StatusCode != http.StatusNoContent {
 		t.Fatalf("input status=%d, want 204", inputResp.StatusCode)
@@ -147,14 +126,10 @@ func TestHubReverseNodeProxyStreamsGeminiHTTPAudioRoundTrip(t *testing.T) {
 
 	followupInputPCM := []byte{7, 0, 8, 0}
 	followupInput, err := http.NewRequest(http.MethodPost, hubTS.URL+"/node/artist/v1/live/sessions/"+started.LiveID+"/audio/input", strings.NewReader(string(followupInputPCM)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	followupInput.Header.Set("Content-Type", "application/octet-stream")
 	followupResp, err := hubTS.Client().Do(followupInput)
-	if err != nil {
-		t.Fatalf("send follow-up input through reverse Hub: %v", err)
-	}
+	must.NoErr(t, err, "send follow-up input through reverse Hub")
 	_ = followupResp.Body.Close()
 	if followupResp.StatusCode != http.StatusNoContent {
 		t.Fatalf("follow-up input status=%d, want 204", followupResp.StatusCode)
@@ -183,9 +158,7 @@ func TestHubReverseNodeProxyStreamsGeminiHTTPAudioRoundTrip(t *testing.T) {
 	var audioFrame struct {
 		Audio string `json:"audio"`
 	}
-	if err := json.Unmarshal([]byte(data), &audioFrame); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(data), &audioFrame))
 	decoded, err := base64.StdEncoding.DecodeString(audioFrame.Audio)
 	if err != nil || string(decoded) != string(expectedOutputPCM) {
 		t.Fatalf("output PCM=%v want=%v err=%v", decoded, expectedOutputPCM, err)
@@ -197,9 +170,7 @@ func TestHubReverseNodeProxyStreamsGeminiHTTPAudioRoundTrip(t *testing.T) {
 	if !ok || event != "audio" {
 		t.Fatalf("follow-up output event=%q data=%q ok=%t", event, data, ok)
 	}
-	if err := json.Unmarshal([]byte(data), &audioFrame); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(data), &audioFrame))
 	decoded, err = base64.StdEncoding.DecodeString(audioFrame.Audio)
 	if err != nil || string(decoded) != string(followupOutputPCM) {
 		t.Fatalf("follow-up output PCM=%v want=%v err=%v", decoded, followupOutputPCM, err)

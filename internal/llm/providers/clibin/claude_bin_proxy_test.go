@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const claudeProxyTestToken = "sk-tlp-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -31,22 +32,16 @@ const claudeProxyTestToken = "sk-tlp-0123456789abcdef0123456789abcdef0123456789a
 func claudeProxyTestCIDR(t *testing.T, raw string) *net.IPNet {
 	t.Helper()
 	_, network, err := net.ParseCIDR(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return network
 }
 
 func claudeProxyTestCA(t *testing.T) []byte {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	now := time.Now()
 	template := &x509.Certificate{
 		SerialNumber: serial, Subject: pkix.Name{CommonName: "term-llm Claude proxy test CA"},
@@ -60,9 +55,7 @@ func claudeProxyTestCA(t *testing.T) []byte {
 		ExcludedIPRanges:            []*net.IPNet{claudeProxyTestCIDR(t, "0.0.0.0/0"), claudeProxyTestCIDR(t, "::/0")},
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
 
@@ -111,21 +104,15 @@ func TestClaudeProxyEnvironmentUsesNativeTunnelForAllLaunches(t *testing.T) {
 	caPEM := claudeProxyTestCA(t)
 	server, calls := claudeProxyMetadataServer(t, caPEM, "claude-bin")
 	root := server.URL + "/mounted/claude-bin"
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "claude-bin", Token: claudeProxyTestToken}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "claude-bin", Token: claudeProxyTestToken}}))
 	provider := NewClaudeBinProvider("opus-high", map[string]string{claudeProxyRootEnv: root})
 	expectedState, err := proxyclient.ClaudeNativeStateDir(root, claudeProxyTestToken)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	dir := ""
 	for _, env := range [][]string{provider.buildCommandEnv("high"), provider.buildModelListEnv()} {
 		cmd := &exec.Cmd{Env: env}
 		cleanup, err := prepareClaudeLaunch(t.Context(), "claude-bin-models", cmd)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		t.Cleanup(cleanup)
 		values := envSliceMap(cmd.Env)
 		if _, ok := values["CLAUDE_CODE_OAUTH_TOKEN"]; ok {
@@ -183,9 +170,7 @@ func TestClaudeProxyEnvironmentUsesNativeTunnelForAllLaunches(t *testing.T) {
 			t.Fatalf("CA is not isolated with native state: %q", caPath)
 		}
 		info, err := os.Stat(caPath)
-		if err != nil {
-			t.Fatalf("CA stat: %v", err)
-		}
+		must.NoErr(t, err, "CA stat")
 		if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 			t.Fatalf("CA mode = %v", info.Mode().Perm())
 		}
@@ -201,9 +186,7 @@ func TestClaudeProxyEnvironmentUsesNativeTunnelForAllLaunches(t *testing.T) {
 		t.Fatal("proxy preparation manufactured onboarding completion state")
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(data), `"forceLoginMethod": "claudeai"`) {
 		t.Fatalf("forced claude.ai login setting missing: %q", data)
 	}
@@ -234,9 +217,7 @@ func TestClaudeProxyBootstrapFailureDoesNotFallBackToNativeCLI(t *testing.T) {
 	bin := t.TempDir()
 	marker := filepath.Join(bin, "native-executed")
 	script := "#!/bin/sh\nprintf ran > " + marker + "\nexit 99\n"
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o700))
 	t.Setenv("PATH", bin)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -244,9 +225,7 @@ func TestClaudeProxyBootstrapFailureDoesNotFallBackToNativeCLI(t *testing.T) {
 	}))
 	defer server.Close()
 	root := server.URL + "/mounted/claude-bin"
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "claude-bin", Token: claudeProxyTestToken}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "claude-bin", Token: claudeProxyTestToken}}))
 	provider := NewClaudeBinProvider("opus", map[string]string{claudeProxyRootEnv: root})
 	_, _, _, _, err := provider.prepareClaudeCommand(t.Context(), nil, "", "")
 	if err == nil || !strings.Contains(err.Error(), "HTTP 500") {
@@ -266,9 +245,7 @@ func TestClaudeProxyLeavesUnboundLaunchUntouched(t *testing.T) {
 	env := []string{"HOME=/home/user", "ANTHROPIC_AUTH_TOKEN=direct-oauth", "PRESERVED=value"}
 	cmd := &exec.Cmd{Env: env}
 	cleanup, err := prepareClaudeLaunch(t.Context(), "claude-bin", cmd)
-	if err != nil {
-		t.Fatalf("direct launch changed: %v", err)
-	}
+	must.NoErr(t, err, "direct launch changed")
 	defer cleanup()
 	if strings.Join(cmd.Env, "\n") != strings.Join(env, "\n") {
 		t.Fatalf("unbound environment changed: %v", cmd.Env)
@@ -286,20 +263,14 @@ func TestClaudeRateLimitsFollowValidatedProxyLaunch(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "token-a")
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\nexit 0\n"), 0o700))
 	t.Setenv("PATH", bin)
 	server, _ := claudeProxyMetadataServer(t, claudeProxyTestCA(t), "claude-bin")
 	root := server.URL + "/mounted/claude-bin"
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "claude-bin", Token: claudeProxyTestToken}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "claude-bin", Token: claudeProxyTestToken}}))
 	provider := NewClaudeBinProvider("opus", map[string]string{claudeProxyRootEnv: root})
 	cmd, stdin, owned, account, err := provider.prepareClaudeCommand(t.Context(), nil, "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_ = stdin.Close()
 	defer owned.Close()
 	if envValue(cmd.Env, claudeProxyRootEnv) != "" || account == "" || account != proxyClaudeAccount(root) {

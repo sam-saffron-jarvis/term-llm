@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestClearAgentPreferenceKeys(t *testing.T) {
@@ -25,13 +27,9 @@ func TestClearAgentPreferenceKeys(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("XDG_CONFIG_HOME", home)
 			path := writeTestConfig(t, home, "# keep config\nagents:\n  use_builtin: true # keep setting\n  preferences:\n    my.agent:\n      model: preferred # keep model\n      mcp: []\n    other:\n      model: untouched\n")
-			if err := ClearAgentPreferences("my.agent", tc.keys...); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, ClearAgentPreferences("my.agent", tc.keys...))
 			cfg, err := loadUnresolved()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			pref, found := cfg.Agents.Preferences["my.agent"]
 			if !reflect.DeepEqual(pref, tc.want) {
 				t.Fatalf("remaining preference = %+v, want %+v", pref, tc.want)
@@ -43,9 +41,7 @@ func TestClearAgentPreferenceKeys(t *testing.T) {
 				t.Fatal("clearing keys changed another agent or setting")
 			}
 			data, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			for _, comment := range []string{"# keep config", "# keep setting"} {
 				if !strings.Contains(string(data), comment) {
 					t.Fatalf("lost comment %q: %s", comment, data)
@@ -63,9 +59,7 @@ func TestClearAgentPreferenceKeysNoOpAndValidation(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", home)
 	path := writeTestConfig(t, home, "# preserve bytes\nagents: {preferences: {developer: {mcp: []}}}\n")
 	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, tc := range []struct {
 		agent string
 		keys  []string
@@ -90,9 +84,7 @@ func TestClearLastAgentPreferenceKey(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", home)
 	path := writeTestConfig(t, home, "agents:\n  use_builtin: true\n  preferences:\n    developer:\n      mcp: []\n")
-	if err := ClearAgentPreferences("developer", "mcp"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ClearAgentPreferences("developer", "mcp"))
 	data, err := os.ReadFile(path)
 	if err != nil || strings.Contains(string(data), "preferences:") || !strings.Contains(string(data), "use_builtin: true") {
 		t.Fatalf("empty preference mappings not pruned: %s, %v", data, err)
@@ -102,9 +94,7 @@ func TestClearLastAgentPreferenceKey(t *testing.T) {
 func TestClearAgentPreferenceKeyWithoutConfig(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", home)
-	if err := ClearAgentPreferences("developer", "mcp"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ClearAgentPreferences("developer", "mcp"))
 	if _, err := os.Stat(filepath.Join(home, "term-llm", "config.yaml")); !os.IsNotExist(err) {
 		t.Fatalf("clearing absent preference created a file: %v", err)
 	}

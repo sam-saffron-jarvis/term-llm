@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestModelsRefreshFlag(t *testing.T) {
@@ -47,9 +48,7 @@ func TestModelsRunSeesParsedFlags(t *testing.T) {
 	modelsOptions.LoadConfig = func() (*config.Config, error) {
 		return &config.Config{DefaultProvider: "default-sentinel-provider"}, nil
 	}
-	if err := modelsCmd.Flags().Set("provider", "flag-sentinel-provider"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, modelsCmd.Flags().Set("provider", "flag-sentinel-provider"))
 	err := modelsCmd.RunE(modelsCmd, nil)
 	if err == nil || !strings.Contains(err.Error(), "flag-sentinel-provider") {
 		t.Fatalf("models ignored --provider: err = %v", err)
@@ -83,9 +82,7 @@ func TestModelsGeminiCatalog(t *testing.T) {
 	resetMediaFlags(t, modelsCmd)
 	run := func(stale, jsonOutput bool) (string, error) {
 		// Parse all three bound flags each time; no invocation inherits a prior value.
-		if err := modelsCmd.ParseFlags([]string{"--provider=work", "--stale=" + strconv.FormatBool(stale), "--json=" + strconv.FormatBool(jsonOutput)}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, modelsCmd.ParseFlags([]string{"--provider=work", "--stale=" + strconv.FormatBool(stale), "--json=" + strconv.FormatBool(jsonOutput)}))
 		var err error
 		out := captureStdout(t, func() { err = modelsCmd.RunE(modelsCmd, nil) })
 		return out, err
@@ -101,13 +98,9 @@ func TestModelsGeminiCatalog(t *testing.T) {
 	checkJSON := func(stale bool, want []row) {
 		t.Helper()
 		out, err := run(stale, true)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var got []row
-		if err := json.Unmarshal([]byte(out), &got); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(out), &got))
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("stale=%t: models = %#v, want %#v", stale, got, want)
 		}

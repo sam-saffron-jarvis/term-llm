@@ -11,6 +11,8 @@ import (
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestMCPPolicyChatTransientLoadFailurePreservesSavedSelection(t *testing.T) {
@@ -19,37 +21,23 @@ func TestMCPPolicyChatTransientLoadFailurePreservesSavedSelection(t *testing.T) 
 			mcptest.WriteConfig(t, map[string]mcp.ServerConfig{"open": {Command: "must-not-start"}})
 			root := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
 			if failure == "connections" {
-				if err := os.WriteFile(filepath.Join(root, "mcp.json"), []byte("{temporary"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(filepath.Join(root, "mcp.json"), []byte("{temporary"), 0600))
 			} else {
-				if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte("mcp: {servers: null}"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(filepath.Join(root, "config.yaml"), []byte("mcp: {servers: null}"), 0600))
 			}
-			store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			store := sessiontest.New(t)
 			sess := &session.Session{ID: session.NewID(), Agent: "saved-agent", MCP: "open"}
-			if err := store.Create(context.Background(), sess); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(context.Background(), sess))
 			var warnings bytes.Buffer
 			prepared, err := mcpstart.PrepareSelection("", sess.MCP, false, &warnings, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			manager := prepared.Manager
 			selection, err := prepareChatMCP(context.Background(), prepared, store, sess)
 			if err != nil || selection != "" {
 				t.Fatalf("transient restore=%q %v", selection, err)
 			}
 			saved, err := store.Get(context.Background(), sess.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if saved.MCP != "open" || saved.Agent != "saved-agent" || sess.MCP != "open" {
 				t.Fatalf("transient load erased durable state: %+v", saved)
 			}

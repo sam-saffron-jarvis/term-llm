@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -48,9 +49,7 @@ func TestAgentBarrierProviderRetryReusesNoticeButNotAnotherGeneration(t *testing
 	assertNotices := func(want int) {
 		t.Helper()
 		messages, err := store.GetMessages(t.Context(), m.SessionID(), 0, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		stored, sent := 0, 0
 		for _, msg := range messages {
 			if msg.IsGoalSteering() {
@@ -68,9 +67,7 @@ func TestAgentBarrierProviderRetryReusesNoticeButNotAnotherGeneration(t *testing
 	}
 	assertNotices(1)
 	row.RunGeneration++
-	if err := store.PutAgentRun(t.Context(), row); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(t.Context(), row))
 	c.retryAt = time.Time{}
 	driveBarrierCommands(t, visible, func() tea.Msg { return AgentBarrierMsg{manager: manager} })
 	req = receiveBarrierRequest(t, runner)
@@ -97,9 +94,7 @@ func TestMainRunStopBeforeRegistrationCancelsDetachedExecution(t *testing.T) {
 			return ctx.Err()
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	select {
 	case <-snapshot.Done:
 	case <-time.After(3 * time.Second):
@@ -124,7 +119,7 @@ func TestAgentBarrierArchiveBetweenDiscoveryAndPrepareIsQuiet(t *testing.T) {
 	m, store, manager, c := barrierFixture(t)
 	row := putBarrierChild(t, store, m.SessionID(), "child", "completed")
 	m.store = &archivedBarrierReadStore{SQLiteStore: store}
-	result := c.prepareCmd(manager, []session.AgentRun{row})().(AgentBarrierMsg)
+	result := c.prepareWakeCmd(manager, []session.AgentRun{row}, nil, true)().(AgentBarrierMsg)
 	if !errors.Is(result.err, session.ErrNotFound) {
 		t.Fatalf("archived parent was classified as retryable: %v", result.err)
 	}
@@ -139,10 +134,8 @@ func TestAgentBarrierHumanStopBeforeCommandStartsStillSuppresses(t *testing.T) {
 	row := putBarrierChild(t, store, m.SessionID(), "child", "completed")
 	runner := &barrierTestRunner{requests: make(chan runpkg.Request, 1)}
 	m.SetRunner(runner)
-	prepared := c.prepareCmd(manager, []session.AgentRun{row})().(AgentBarrierMsg)
-	if prepared.err != nil {
-		t.Fatal(prepared.err)
-	}
+	prepared := c.prepareWakeCmd(manager, []session.AgentRun{row}, nil, true)().(AgentBarrierMsg)
+	must.NoErr(t, prepared.err)
 	visible := newTestChatModel(false)
 	command := prepared.Update(visible)
 	m.setStreamCancelRequested(true)
@@ -154,9 +147,7 @@ func TestAgentBarrierHumanStopBeforeCommandStartsStillSuppresses(t *testing.T) {
 		t.Fatalf("pre-admission stop lost intent or ran inference: %+v err=%v calls=%d", got, err, len(runner.requests))
 	}
 	messages, err := store.GetMessages(t.Context(), m.SessionID(), 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, message := range messages {
 		if message.IsGoalSteering() {
 			t.Fatalf("stopped command persisted a notice: %+v", message)

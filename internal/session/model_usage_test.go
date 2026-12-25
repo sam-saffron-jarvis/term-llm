@@ -6,19 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-)
 
-// newModelUsageStore opens a real SQLite store on a temp database: additive
-// upserts, ordering and the ON DELETE CASCADE are all SQLite behaviour.
-func newModelUsageStore(t *testing.T) *SQLiteStore {
-	t.Helper()
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	return store
-}
+	"github.com/term-llm/term-llm/internal/testutil/must"
+)
 
 func createModelUsageSession(t *testing.T, store *SQLiteStore, id string) {
 	t.Helper()
@@ -44,14 +34,12 @@ func modelUsageRow(t *testing.T, rows []ModelUsage, model string, kind ModelUsag
 func countModelUsageRows(t *testing.T, store *SQLiteStore) int {
 	t.Helper()
 	var count int
-	if err := store.db.QueryRow(`SELECT COUNT(*) FROM session_model_usage`).Scan(&count); err != nil {
-		t.Fatalf("count session_model_usage: %v", err)
-	}
+	must.NoErr(t, store.db.QueryRow(`SELECT COUNT(*) FROM session_model_usage`).Scan(&count), "count session_model_usage")
 	return count
 }
 
 func TestRecordModelUsageAccumulatesInsteadOfReplacing(t *testing.T) {
-	store := newModelUsageStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	createModelUsageSession(t, store, "accumulate")
 
@@ -61,15 +49,11 @@ func TestRecordModelUsageAccumulatesInsteadOfReplacing(t *testing.T) {
 		LLMTurns: 2, ToolCalls: 3,
 	}
 	for range 2 {
-		if err := store.RecordModelUsage(ctx, "accumulate", entry); err != nil {
-			t.Fatalf("RecordModelUsage: %v", err)
-		}
+		must.NoErr(t, store.RecordModelUsage(ctx, "accumulate", entry), "RecordModelUsage")
 	}
 
 	rows, err := store.ListModelUsage(ctx, "accumulate")
-	if err != nil {
-		t.Fatalf("ListModelUsage: %v", err)
-	}
+	must.NoErr(t, err, "ListModelUsage")
 	want := ModelUsage{
 		Model: "claude-bin:opus-max", Kind: ModelUsageMain,
 		InputTokens: 20, OutputTokens: 8, CachedInputTokens: 60, CacheWriteTokens: 14,
@@ -83,7 +67,7 @@ func TestRecordModelUsageAccumulatesInsteadOfReplacing(t *testing.T) {
 // Runtime timing dies with the runtime, so the durable rows are the only place
 // a resumed session can learn how long its own work took.
 func TestRecordModelUsageAccumulatesTiming(t *testing.T) {
-	store := newModelUsageStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	createModelUsageSession(t, store, "timing")
 
@@ -93,15 +77,11 @@ func TestRecordModelUsageAccumulatesTiming(t *testing.T) {
 		// Negative clocks are clamped rather than subtracted from the session.
 		{Model: "opus", Kind: ModelUsageMain, InputTokens: 1, OutputTokens: 1, LLMMS: -9_000, ToolMS: -1},
 	} {
-		if err := store.RecordModelUsage(ctx, "timing", entry); err != nil {
-			t.Fatalf("RecordModelUsage: %v", err)
-		}
+		must.NoErr(t, store.RecordModelUsage(ctx, "timing", entry), "RecordModelUsage")
 	}
 
 	rows, err := store.ListModelUsage(ctx, "timing")
-	if err != nil {
-		t.Fatalf("ListModelUsage: %v", err)
-	}
+	must.NoErr(t, err, "ListModelUsage")
 	row := modelUsageRow(t, rows, "opus", ModelUsageMain)
 	if row.LLMMS != 4_000 || row.ToolMS != 1_000 {
 		t.Fatalf("timing = %dms model / %dms tools, want 4000/1000", row.LLMMS, row.ToolMS)
@@ -109,7 +89,7 @@ func TestRecordModelUsageAccumulatesTiming(t *testing.T) {
 }
 
 func TestRecordModelUsageKeepsOneRowPerKindForOneModel(t *testing.T) {
-	store := newModelUsageStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	createModelUsageSession(t, store, "kinds")
 
@@ -123,9 +103,7 @@ func TestRecordModelUsageKeepsOneRowPerKindForOneModel(t *testing.T) {
 	}
 
 	rows, err := store.ListModelUsage(ctx, "kinds")
-	if err != nil {
-		t.Fatalf("ListModelUsage: %v", err)
-	}
+	must.NoErr(t, err, "ListModelUsage")
 	if len(rows) != 2 {
 		t.Fatalf("rows = %+v, want the two kinds kept apart", rows)
 	}
@@ -140,7 +118,7 @@ func TestRecordModelUsageKeepsOneRowPerKindForOneModel(t *testing.T) {
 }
 
 func TestListModelUsageOrdersByTotalTokensDescending(t *testing.T) {
-	store := newModelUsageStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	createModelUsageSession(t, store, "ordering")
 
@@ -159,9 +137,7 @@ func TestListModelUsageOrdersByTotalTokensDescending(t *testing.T) {
 	}
 
 	rows, err := store.ListModelUsage(ctx, "ordering")
-	if err != nil {
-		t.Fatalf("ListModelUsage: %v", err)
-	}
+	must.NoErr(t, err, "ListModelUsage")
 	got := make([]string, 0, len(rows))
 	for _, row := range rows {
 		got = append(got, row.Model+"/"+string(row.Kind))
@@ -215,17 +191,13 @@ func TestRecordModelUsageNormalizesEntries(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store := newModelUsageStore(t)
+			store := openTestStore(t, ":memory:")
 			ctx := context.Background()
 			createModelUsageSession(t, store, "normalize")
 
-			if err := store.RecordModelUsage(ctx, "normalize", tc.in); err != nil {
-				t.Fatalf("RecordModelUsage: %v", err)
-			}
+			must.NoErr(t, store.RecordModelUsage(ctx, "normalize", tc.in), "RecordModelUsage")
 			rows, err := store.ListModelUsage(ctx, "normalize")
-			if err != nil {
-				t.Fatalf("ListModelUsage: %v", err)
-			}
+			must.NoErr(t, err, "ListModelUsage")
 			if tc.want == (ModelUsage{}) {
 				if len(rows) != 0 {
 					t.Fatalf("rows = %+v, want none", rows)
@@ -240,7 +212,7 @@ func TestRecordModelUsageNormalizesEntries(t *testing.T) {
 }
 
 func TestRecordModelUsageWritesNothingForEmptySessionOrZeroCounters(t *testing.T) {
-	store := newModelUsageStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	createModelUsageSession(t, store, "noop")
 
@@ -271,9 +243,7 @@ func TestRecordModelUsageWritesNothingForEmptySessionOrZeroCounters(t *testing.T
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := store.RecordModelUsage(ctx, tc.sessionID, tc.usage); err != nil {
-				t.Fatalf("RecordModelUsage: %v", err)
-			}
+			must.NoErr(t, store.RecordModelUsage(ctx, tc.sessionID, tc.usage), "RecordModelUsage")
 			if rows, err := store.ListModelUsage(ctx, "noop"); err != nil || len(rows) != 0 {
 				t.Fatalf("rows = %+v err = %v, want none", rows, err)
 			}
@@ -285,9 +255,7 @@ func TestRecordModelUsageWritesNothingForEmptySessionOrZeroCounters(t *testing.T
 
 	// Elapsed time is evidence of work in its own right: a tool-only turn that
 	// reported no tokens still belongs to the model that ran it.
-	if err := store.RecordModelUsage(ctx, "noop", ModelUsage{Model: "haiku", Kind: ModelUsageMain, LLMTurns: 1, ToolCalls: 3, ToolMS: 7_000}); err != nil {
-		t.Fatalf("RecordModelUsage: %v", err)
-	}
+	must.NoErr(t, store.RecordModelUsage(ctx, "noop", ModelUsage{Model: "haiku", Kind: ModelUsageMain, LLMTurns: 1, ToolCalls: 3, ToolMS: 7_000}), "RecordModelUsage")
 	timed, err := store.ListModelUsage(ctx, "noop")
 	if err != nil || len(timed) != 1 {
 		t.Fatalf("rows = %+v err = %v, want the timed row recorded", timed, err)
@@ -297,13 +265,9 @@ func TestRecordModelUsageWritesNothingForEmptySessionOrZeroCounters(t *testing.T
 	}
 
 	// The same entries become attributable once they carry billable counters.
-	if err := store.RecordModelUsage(ctx, "noop", ModelUsage{Model: "opus", Kind: ModelUsageMain, InputTokens: 11, LLMTurns: 5, ToolCalls: 9}); err != nil {
-		t.Fatalf("RecordModelUsage: %v", err)
-	}
+	must.NoErr(t, store.RecordModelUsage(ctx, "noop", ModelUsage{Model: "opus", Kind: ModelUsageMain, InputTokens: 11, LLMTurns: 5, ToolCalls: 9}), "RecordModelUsage")
 	rows, err := store.ListModelUsage(ctx, "noop")
-	if err != nil {
-		t.Fatalf("ListModelUsage: %v", err)
-	}
+	must.NoErr(t, err, "ListModelUsage")
 	billable := modelUsageRow(t, rows, "opus", ModelUsageMain)
 	if billable.InputTokens != 11 || billable.LLMTurns != 5 || billable.ToolCalls != 9 {
 		t.Fatalf("rows = %+v, want the billable entry recorded once", rows)
@@ -314,7 +278,7 @@ func TestRecordModelUsageWritesNothingForEmptySessionOrZeroCounters(t *testing.T
 // rests on: the session row keeps one undifferentiated token bucket, and the
 // per-model rows must account for exactly that bucket.
 func TestRecordModelUsageDecomposesSessionTotals(t *testing.T) {
-	store := newModelUsageStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	createModelUsageSession(t, store, "decompose")
 
@@ -346,9 +310,7 @@ func TestRecordModelUsageDecomposesSessionTotals(t *testing.T) {
 	}
 
 	rows, err := store.ListModelUsage(ctx, "decompose")
-	if err != nil {
-		t.Fatalf("ListModelUsage: %v", err)
-	}
+	must.NoErr(t, err, "ListModelUsage")
 	var summed ModelUsage
 	for _, row := range rows {
 		summed.InputTokens += row.InputTokens
@@ -377,7 +339,7 @@ func TestRecordModelUsageDecomposesSessionTotals(t *testing.T) {
 }
 
 func TestRecordModelUsageDecomposesTotalsAcrossHelperKinds(t *testing.T) {
-	store := newModelUsageStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	createModelUsageSession(t, store, "helpers")
 
@@ -403,9 +365,7 @@ func TestRecordModelUsageDecomposesTotalsAcrossHelperKinds(t *testing.T) {
 		t.Fatalf("Get: %+v err = %v", sess, err)
 	}
 	rows, err := store.ListModelUsage(ctx, "helpers")
-	if err != nil {
-		t.Fatalf("ListModelUsage: %v", err)
-	}
+	must.NoErr(t, err, "ListModelUsage")
 	// Every kind stays separable, so the aggregate is fully attributable.
 	if len(rows) != len(entries) {
 		t.Fatalf("rows = %+v, want one row per model and kind", rows)
@@ -427,7 +387,7 @@ func TestRecordModelUsageDecomposesTotalsAcrossHelperKinds(t *testing.T) {
 }
 
 func TestDeleteSessionCascadesModelUsage(t *testing.T) {
-	store := newModelUsageStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	for _, id := range []string{"keep", "drop"} {
 		createModelUsageSession(t, store, id)
@@ -436,18 +396,14 @@ func TestDeleteSessionCascadesModelUsage(t *testing.T) {
 		}
 	}
 
-	if err := store.Delete(ctx, "drop"); err != nil {
-		t.Fatalf("Delete: %v", err)
-	}
+	must.NoErr(t, store.Delete(ctx, "drop"), "Delete")
 	if rows, err := store.ListModelUsage(ctx, "drop"); err != nil || len(rows) != 0 {
 		t.Fatalf("rows for deleted session = %+v err = %v, want none", rows, err)
 	}
 	// The store opens SQLite with foreign_keys(1), so the declared
 	// ON DELETE CASCADE is enforced rather than merely recorded in the schema.
 	var orphans int
-	if err := store.db.QueryRow(`SELECT COUNT(*) FROM session_model_usage WHERE session_id = ?`, "drop").Scan(&orphans); err != nil {
-		t.Fatalf("count orphaned rows: %v", err)
-	}
+	must.NoErr(t, store.db.QueryRow(`SELECT COUNT(*) FROM session_model_usage WHERE session_id = ?`, "drop").Scan(&orphans), "count orphaned rows")
 	if orphans != 0 {
 		t.Fatalf("orphaned rows for deleted session = %d, want 0", orphans)
 	}
@@ -459,23 +415,17 @@ func TestDeleteSessionCascadesModelUsage(t *testing.T) {
 func TestMigration58AddsModelUsageAttribution(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sessions.db")
 	store, err := NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
+	must.NoErr(t, err, "NewSQLiteStore")
 	ctx := context.Background()
 	createModelUsageSession(t, store, "v57")
 	if _, err := store.db.Exec(`DROP TABLE session_model_usage; UPDATE schema_version SET version = 57`); err != nil {
 		store.Close()
 		t.Fatalf("stage version 57 schema: %v", err)
 	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Close())
 
 	store, err = NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatalf("migrate version 57 store: %v", err)
-	}
+	must.NoErr(t, err, "migrate version 57 store")
 	defer store.Close()
 
 	var version int
@@ -493,9 +443,7 @@ func TestMigration58AddsModelUsageAttribution(t *testing.T) {
 	// The session lookup rides the primary key's leading column; no separate
 	// index should be carried.
 	var plan string
-	if err := store.db.QueryRow(`EXPLAIN QUERY PLAN SELECT model FROM session_model_usage WHERE session_id = 'v57'`).Scan(new(int), new(int), new(int), &plan); err != nil {
-		t.Fatalf("explain session_model_usage lookup: %v", err)
-	}
+	must.NoErr(t, store.db.QueryRow(`EXPLAIN QUERY PLAN SELECT model FROM session_model_usage WHERE session_id = 'v57'`).Scan(new(int), new(int), new(int), &plan), "explain session_model_usage lookup")
 	if !strings.Contains(plan, "USING PRIMARY KEY") && !strings.Contains(plan, "sqlite_autoindex") {
 		t.Fatalf("session lookup does not use the primary key: %s", plan)
 	}
@@ -503,9 +451,7 @@ func TestMigration58AddsModelUsageAttribution(t *testing.T) {
 	// The migrated table must accept and return attribution for the session
 	// that predates the migration.
 	entry := ModelUsage{Model: "opus", Kind: ModelUsageMain, InputTokens: 7, OutputTokens: 3, LLMTurns: 1, ToolCalls: 2}
-	if err := store.RecordModelUsage(ctx, "v57", entry); err != nil {
-		t.Fatalf("RecordModelUsage after migration: %v", err)
-	}
+	must.NoErr(t, store.RecordModelUsage(ctx, "v57", entry), "RecordModelUsage after migration")
 	rows, err := store.ListModelUsage(ctx, "v57")
 	if err != nil || len(rows) != 1 || rows[0] != entry {
 		t.Fatalf("rows = %+v err = %v, want %+v", rows, err, entry)
@@ -516,26 +462,16 @@ func TestMigration58AddsModelUsageAttribution(t *testing.T) {
 // Opening such a database must create it rather than fail every session.
 func TestModelUsageTimingMigrationCreatesMissingTable(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db.SetMaxOpenConns(1)
 	defer db.Close()
 	// Synthetic v58 fixture focused on model usage, retaining the historical
 	// attention table so subsequent attention migrations have their baseline.
-	if _, err := db.Exec(schema + projectsSchemaV47 + attentionSchemaV54); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`CREATE TABLE schema_version(version INTEGER NOT NULL); INSERT INTO schema_version VALUES(58)`); err != nil {
-		t.Fatal(err)
-	}
-	if err := initSchema(db); err != nil {
-		t.Fatalf("initSchema: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(schema+projectsSchemaV47+attentionSchemaV54)))
+	must.NoErr(t, must.ErrOf(db.Exec(`CREATE TABLE schema_version(version INTEGER NOT NULL); INSERT INTO schema_version VALUES(58)`)))
+	must.NoErr(t, initSchema(db), "initSchema")
 	var count int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('session_model_usage') WHERE name IN ('llm_ms','tool_ms')`).Scan(&count); err != nil {
-		t.Fatalf("inspect table: %v", err)
-	}
+	must.NoErr(t, db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('session_model_usage') WHERE name IN ('llm_ms','tool_ms')`).Scan(&count), "inspect table")
 	if count != 2 {
 		t.Fatalf("timing columns = %d, want 2", count)
 	}
@@ -545,18 +481,14 @@ func TestModelUsageTimingMigrationCreatesMissingTable(t *testing.T) {
 // the columns without losing the rows it already attributed.
 func TestModelUsageTimingMigrationUpgradesExistingTable(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db.SetMaxOpenConns(1)
 	defer db.Close()
 	// Synthetic v58 fixture focused on model usage, retaining the historical
 	// attention table so subsequent attention migrations have their baseline.
-	if _, err := db.Exec(schema + projectsSchemaV47 + attentionSchemaV54); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(schema+projectsSchemaV47+attentionSchemaV54)))
 	// The v58 table as it shipped, without the timing columns.
-	if _, err := db.Exec(`
+	must.NoErr(t, must.ErrOf(db.Exec(`
 		CREATE TABLE session_model_usage (
 		 session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
 		 model TEXT NOT NULL,
@@ -572,17 +504,11 @@ func TestModelUsageTimingMigrationUpgradesExistingTable(t *testing.T) {
 		INSERT INTO session_model_usage(session_id, model, kind, input_tokens, output_tokens)
 		VALUES ('legacy', 'opus', 'main', 11, 22);
 		CREATE TABLE schema_version(version INTEGER NOT NULL);
-		INSERT INTO schema_version VALUES(58)`); err != nil {
-		t.Fatal(err)
-	}
-	if err := initSchema(db); err != nil {
-		t.Fatalf("initSchema: %v", err)
-	}
+		INSERT INTO schema_version VALUES(58)`)))
+	must.NoErr(t, initSchema(db), "initSchema")
 	var input, output, llmMS, toolMS int
-	if err := db.QueryRow(`SELECT input_tokens, output_tokens, llm_ms, tool_ms FROM session_model_usage`).
-		Scan(&input, &output, &llmMS, &toolMS); err != nil {
-		t.Fatalf("read upgraded row: %v", err)
-	}
+	must.NoErr(t, db.QueryRow(`SELECT input_tokens, output_tokens, llm_ms, tool_ms FROM session_model_usage`).
+		Scan(&input, &output, &llmMS, &toolMS), "read upgraded row")
 	if input != 11 || output != 22 || llmMS != 0 || toolMS != 0 {
 		t.Fatalf("upgraded row = %d/%d tokens, %d/%d ms", input, output, llmMS, toolMS)
 	}

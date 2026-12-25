@@ -4,19 +4,17 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCodeModeFormatGuardSurvivesPersistenceAndCompaction(t *testing.T) {
 	output := ToolOutput{PreserveJSON: true, Content: `{"status":"completed","state_committed":true,"state":{"n":7},"output":[{"kind":"text","value":"` + strings.Repeat("x", 200) + `"}]}`}
 	msg := ToolResultMessageFromOutput("cell", "code_mode", output, nil)
 	raw, err := json.Marshal(msg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var restored Message
-	if err = json.Unmarshal(raw, &restored); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &restored))
 	result := restored.Parts[0].ToolResult
 	if !result.PreserveJSON {
 		t.Fatal("lost format guard")
@@ -53,9 +51,7 @@ func TestControlEnvelopeTruncationIsTruthfulNotFailure(t *testing.T) {
 		t.Fatalf("invalid control projection: %+v", got.ContentParts)
 	}
 	var envelope map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(got.Content), &envelope); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(got.Content), &envelope))
 	if string(envelope["cell_id"]) != `"cm_1"` || string(envelope["status"]) != `"completed"` || string(envelope["state_committed"]) != "true" {
 		t.Fatalf("lost truthful metadata: %s", got.Content)
 	}

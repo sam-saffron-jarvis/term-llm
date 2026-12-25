@@ -14,6 +14,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 // The fake's only model identifies both the route and the credential it saw.
@@ -43,19 +45,14 @@ func geminiHandlerServer(t *testing.T, name string, pc config.ProviderConfig) *s
 
 func checkGeminiHandlerModels(t *testing.T, s *serveServer, name string, want ...string) {
 	t.Helper()
-	rr := httptest.NewRecorder()
-	s.handleModels(rr, httptest.NewRequest(http.MethodGet, "/v1/models?provider="+name, nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("GET models: status %d: %s", rr.Code, rr.Body)
-	}
+	rr := webtest.Serve(s.handleModels, httptest.NewRequest(http.MethodGet, "/v1/models?provider="+name, nil))
+	webtest.Status(t, rr, http.StatusOK, "GET models")
 	var result struct {
 		Data []struct {
 			ID string `json:"id"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &result))
 	var ids []string
 	for _, m := range result.Data {
 		ids = append(ids, m.ID)
@@ -114,9 +111,7 @@ func TestHandleModelsGeminiScopeBeforeTTL(t *testing.T) {
 			key := filepath.Join(t.TempDir(), "credentials.yaml")
 			writeKey := func(value string) {
 				t.Helper()
-				if err := os.WriteFile(key, []byte("google:\n  key: "+value+"\n"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(key, []byte("google:\n  key: "+value+"\n"), 0600))
 			}
 			writeKey("alpha")
 			pc := config.ProviderConfig{Type: config.ProviderTypeGemini, BaseURL: root + "/first", APIKey: "file://" + key + "#google.key"}
@@ -140,9 +135,7 @@ func TestHandleModelsGeminiAmbientKeyIsLocalOnly(t *testing.T) {
 	s := geminiHandlerServer(t, "work", config.ProviderConfig{Type: config.ProviderTypeGemini, BaseURL: root + "/first", Model: "pinned"})
 	s.setCachedModelsForProvider("work", []core.ModelInfo{{ID: "name-keyed"}})
 	t.Setenv("GEMINI_API_KEY", "fake-ambient")
-	if err := s.cfgRef.ResolveProviderCredentials("work"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.cfgRef.ResolveProviderCredentials("work"))
 	checkGeminiHandlerModels(t, s, "work", "pinned")
 	if opts, pending := s.mentionSearch.ModelOptions(s, "work", true, time.Now()); pending || len(opts) != 1 || opts[0].ID != "pinned" {
 		t.Errorf("mention opts=%v pending=%v", opts, pending)
@@ -156,8 +149,7 @@ func TestHandleModelsGeminiUnavailableProxyRoute(t *testing.T) {
 	root, calls := geminiHandlerEndpoint(t)
 	pc := config.ProviderConfig{Type: config.ProviderTypeGemini, BaseURL: root + "/first", APIKey: "test-key", ProxyBinding: "gated:gemini", Models: []string{"pinned"}}
 	s := geminiHandlerServer(t, "route", pc)
-	rr := httptest.NewRecorder()
-	s.handleModels(rr, httptest.NewRequest(http.MethodGet, "/v1/models?provider=route", nil))
+	rr := webtest.Serve(s.handleModels, httptest.NewRequest(http.MethodGet, "/v1/models?provider=route", nil))
 	if rr.Code != http.StatusBadRequest {
 		t.Errorf("GET models: status %d, want %d: %s", rr.Code, http.StatusBadRequest, rr.Body)
 	}

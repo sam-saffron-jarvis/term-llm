@@ -19,6 +19,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/debug"
 	"github.com/term-llm/term-llm/internal/llm/providers/responses"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestBuildResponsesInput_FilePolicyFallsBackToTextWhenNativeDisabled(t *testing.T) {
@@ -73,7 +74,7 @@ func TestBuildResponsesInput_EmbedsTextUploadsInsteadOfNativeFiles(t *testing.T)
 				FilePath: "/tmp/term-llm/" + tc.filename,
 			}
 
-			input := responses.BuildResponsesInput([]core.Message{{Role: core.RoleUser, Parts: []core.Part{part}}})
+			input := responses.BuildResponsesInputWithFilePolicy([]core.Message{{Role: core.RoleUser, Parts: []core.Part{part}}}, nil)
 			if len(input) != 1 {
 				t.Fatalf("len(input) = %d, want 1", len(input))
 			}
@@ -116,7 +117,7 @@ func TestBuildResponsesInput_KeepsSpreadsheetsOnNativeFilePath(t *testing.T) {
 				FilePath: "/tmp/term-llm/" + tc.filename,
 			}}}
 
-			input := responses.BuildResponsesInput([]core.Message{message})
+			input := responses.BuildResponsesInputWithFilePolicy([]core.Message{message}, nil)
 			if len(input) != 1 {
 				t.Fatalf("len(input) = %d, want 1", len(input))
 			}
@@ -164,7 +165,7 @@ func TestBuildResponsesInput_CapsPreferredTextEmbedBySize(t *testing.T) {
 				FilePath: "/tmp/term-llm/server.log",
 			}
 
-			input := responses.BuildResponsesInput([]core.Message{{Role: core.RoleUser, Parts: []core.Part{part}}})
+			input := responses.BuildResponsesInputWithFilePolicy([]core.Message{{Role: core.RoleUser, Parts: []core.Part{part}}}, nil)
 			if len(input) != 1 {
 				t.Fatalf("len(input) = %d, want 1", len(input))
 			}
@@ -243,9 +244,7 @@ func TestResponsesClientWebSocketTimeoutLogsLastProtocolProgress(t *testing.T) {
 
 	logDir := t.TempDir()
 	logger, err := debug.NewLogger(logDir, "ws-stall")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctx, cancel := context.WithTimeout(debug.WithDiagnosticSink(context.Background(), logger), 120*time.Millisecond)
 	defer cancel()
 	client := &responses.ResponsesClient{
@@ -261,9 +260,7 @@ func TestResponsesClientWebSocketTimeoutLogsLastProtocolProgress(t *testing.T) {
 		Stream:         true,
 		ForceWebSocket: true,
 	}, false)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	for {
 		event, recvErr := stream.Recv()
 		if recvErr != nil {
@@ -279,17 +276,11 @@ func TestResponsesClientWebSocketTimeoutLogsLastProtocolProgress(t *testing.T) {
 			break
 		}
 	}
-	if err := stream.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := logger.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, stream.Close())
+	must.NoErr(t, logger.Close())
 
 	raw, err := os.ReadFile(filepath.Join(logDir, "ws-stall.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var diagnostic map[string]any
 	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
 		var entry map[string]any
@@ -358,9 +349,7 @@ func TestValidateResponsesOptionsNormalizesAndDefaults(t *testing.T) {
 		MultiAgent:       core.MultiAgentOptions{Enabled: true, EnabledSet: true},
 		PromptCache:      core.PromptCacheOptions{Mode: " EXPLICIT ", TTL: " 30M "},
 	}, nil)
-	if err != nil {
-		t.Fatalf("validateResponsesOptions() error = %v", err)
-	}
+	must.NoErr(t, err, "validateResponsesOptions() error")
 	if opts.ReasoningMode != "pro" || opts.ReasoningContext != "all_turns" {
 		t.Fatalf("reasoning options = %q/%q", opts.ReasoningMode, opts.ReasoningContext)
 	}
@@ -385,7 +374,7 @@ func TestBuildResponsesInput_FilePolicyAllowsNativePDF(t *testing.T) {
 		FilePath: "/tmp/term-llm/doc.pdf",
 	}}}}
 
-	input := responses.BuildResponsesInput(messages)
+	input := responses.BuildResponsesInputWithFilePolicy(messages, nil)
 	if len(input) != 1 {
 		t.Fatalf("len(input) = %d, want 1", len(input))
 	}
@@ -431,7 +420,7 @@ func TestBuildResponsesInput_KeepsNativeFileWhenStoredTextIsOnlyANotice(t *testi
 				},
 			}
 
-			input := responses.BuildResponsesInput([]core.Message{{Role: core.RoleUser, Parts: []core.Part{part}}})
+			input := responses.BuildResponsesInputWithFilePolicy([]core.Message{{Role: core.RoleUser, Parts: []core.Part{part}}}, nil)
 			if len(input) != 1 {
 				t.Fatalf("len(input) = %d, want 1", len(input))
 			}
@@ -473,7 +462,7 @@ func TestBuildResponsesInput_NeverRelabelsBinaryUploadsAsText(t *testing.T) {
 				},
 			}
 
-			input := responses.BuildResponsesInput([]core.Message{{Role: core.RoleUser, Parts: []core.Part{part}}})
+			input := responses.BuildResponsesInputWithFilePolicy([]core.Message{{Role: core.RoleUser, Parts: []core.Part{part}}}, nil)
 			if len(input) != 1 {
 				t.Fatalf("len(input) = %d, want 1", len(input))
 			}
@@ -558,9 +547,7 @@ func drainStreamToDone(t *testing.T, stream core.Stream) {
 		if recvErr == io.EOF {
 			return
 		}
-		if recvErr != nil {
-			t.Fatalf("stream recv failed: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "stream recv failed")
 		if event.Type == core.EventError {
 			t.Fatalf("stream returned error event: %v", event.Err)
 		}
@@ -646,9 +633,7 @@ func streamResponsesFixture(t *testing.T, sse string, req responses.ResponsesReq
 		HTTPClient: httpClient,
 	}
 	stream, err := client.Stream(context.Background(), req, false)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 
 	var events []core.Event
@@ -657,9 +642,7 @@ func streamResponsesFixture(t *testing.T, sse string, req responses.ResponsesReq
 		if recvErr == io.EOF {
 			return events
 		}
-		if recvErr != nil {
-			t.Fatalf("stream recv failed: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "stream recv failed")
 		events = append(events, event)
 		if event.Type == core.EventDone {
 			return events

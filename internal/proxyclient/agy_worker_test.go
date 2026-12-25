@@ -3,14 +3,14 @@ package proxyclient
 import (
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestBoundWorkerSandboxProfile(t *testing.T) {
 	for _, tc := range []struct{ endpoint, port string }{{"https://team:secret@example.test", "443"}, {"http://127.0.0.1", "80"}, {"https://team:secret@example.test:8443", "8443"}} {
 		profile, err := (AgyNativeProxy{ProxyURL: tc.endpoint}).workerSandbox()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for _, s := range []string{`(deny network-outbound)`, `(allow network-outbound (literal "/private/var/run/mDNSResponder"))`, `(remote ip "localhost:*")`, `(remote ip "*:` + tc.port + `")`, `(deny process-exec (literal "/usr/bin/security"))`, `(deny file-read* file-write* (regex #"(^|/)Keychains(/|$)"))`, `(deny mach-lookup`, `com.apple.securityd`, `com.apple.securityd.xpc`, `com.apple.SecurityServer`, `com.apple.security.agent`} {
 			if !strings.Contains(profile, s) {
 				t.Fatalf("missing sandbox rule: %s", s)

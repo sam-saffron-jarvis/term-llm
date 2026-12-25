@@ -15,6 +15,8 @@ import (
 	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
 	"github.com/term-llm/term-llm/internal/app/proxy/requestmeta"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 const openAISpeedCatalogFixture = `{"openai":{"models":{
@@ -81,25 +83,16 @@ func TestMoneyChatGPTRequestedSpeed(t *testing.T) {
 
 func observeSpeedHTTP(t *testing.T, route Route, body, response string, started time.Time) Record {
 	t.Helper()
-	req := httptest.NewRequest("POST", route.Upstream+"/responses", strings.NewReader("{"+body+"}"))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON("POST", route.Upstream+"/responses", "{"+body+"}")
 	o := requestmeta.New(req.Body, req.Context(), req.Method, req.URL.Path, "/responses", "", route.Upstream, req.Header, req.ContentLength)
-	if _, err := io.Copy(io.Discard, o); err != nil {
-		t.Fatal(err)
-	}
-	if err := o.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(io.Copy(io.Discard, o)))
+	must.NoErr(t, o.Close())
 	meta := o.Finalize()
 	rec := Record{Started: started.UnixMilli(), Ended: started.Add(time.Minute).UnixMilli(), Outcome: "complete", Status: 200, RequestMeta: &meta}
 	resp := &http.Response{Request: req, Header: http.Header{"Content-Type": {"text/event-stream"}}, StatusCode: 200, Body: io.NopCloser(strings.NewReader("data: {\"type\":\"response.created\",\"response\":{\"id\":\"r\",\"service_tier\":\"auto\"}}\n\ndata: {\"type\":\"response.completed\",\"response\":" + response + "}\n\n"))}
 	costs.ObserveResponseUsage(route, resp, &rec)
-	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-		t.Fatal(err)
-	}
-	if err := resp.Body.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(io.Copy(io.Discard, resp.Body)))
+	must.NoErr(t, resp.Body.Close())
 	return rec
 }
 
@@ -120,17 +113,13 @@ func observeSpeedWebSocket(t *testing.T, route Route, body, response string, sta
 	tap.SetTurnObserver(func(turn usagetap.WebSocketTurn) { turns = append(turns, turn) })
 	request := speedClientFrame(`{"type":"response.create",` + body + "}")
 	for i := range request {
-		if _, err := duplex.Write(request[i : i+1]); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(duplex.Write(request[i:i+1])))
 	}
 	got, err := io.ReadAll(duplex)
 	if err != nil || !bytes.Equal(got, wire) || !bytes.Equal(up.written.Bytes(), request) {
 		t.Fatalf("observation changed wire bytes: %v", err)
 	}
-	if err := duplex.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, duplex.Close())
 	if len(turns) != 1 || turns[0].RequestedAt.IsZero() || turns[0].RequestedAt.After(turns[0].Started) {
 		t.Fatalf("missing correlated request time: %+v", turns)
 	}

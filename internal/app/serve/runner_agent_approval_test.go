@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -50,9 +51,7 @@ func TestCmdRunnerHostPromptTracksDetachedApproval(t *testing.T) {
 	env, err := runner.prepare(context.Background(), runpkg.Request{
 		Platform: runpkg.PlatformConsole, SessionID: "parent", ProviderInstance: mockprovider.NewMockProvider("mock"), Cwd: t.TempDir(), DeferSession: true,
 	}, sink)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer env.Close()
 	mgr := env.runtime.toolMgr
 	if mgr == nil || mgr.ApprovalMgr.PromptUIFunc == nil {
@@ -65,13 +64,9 @@ func TestCmdRunnerHostPromptTracksDetachedApproval(t *testing.T) {
 	spawn.SetRunner(&cmdApprovalChild{root: mgr.ApprovalMgr})
 	ctx := core.ContextWithSessionID(context.Background(), "parent")
 	out, err := spawn.Execute(ctx, json.RawMessage(`{"agent_name":"developer","prompt":"needs approval","wait":0}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var spawned tools.SpawnAgentResult
-	if err := json.Unmarshal([]byte(out.Content), &spawned); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(out.Content), &spawned))
 	select {
 	case <-sink.entered:
 	case <-time.After(time.Second):
@@ -86,9 +81,7 @@ func TestCmdRunnerHostPromptTracksDetachedApproval(t *testing.T) {
 		t.Fatalf("host prompt status = %s, %v", status.Content, err)
 	}
 	close(sink.release)
-	if err := spawn.Drain(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, spawn.Drain(context.Background()))
 	status, err = list.Execute(ctx, json.RawMessage(`{}`))
 	if err != nil || !strings.Contains(status.Content, `"status":"completed"`) {
 		t.Fatalf("approved child status = %s, %v", status.Content, err)

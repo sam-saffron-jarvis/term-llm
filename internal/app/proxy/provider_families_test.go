@@ -9,8 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/app/proxy/providerhealth"
 	"github.com/term-llm/term-llm/internal/proxyclient"
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestProviderStructure(t *testing.T) {
@@ -102,11 +105,11 @@ func TestStoredProviderStatusPrecedence(t *testing.T) {
 				c.Routes = append(c.Routes, Route{Name: "mcp", Provider: "exa", Profile: "exa-mcp", LocalPrefix: "/mcp/", Upstream: "https://example.test"})
 			}
 			snap, err := compile(c, 1, secrets)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if state, reason := providerStatus("exa", snap.routes, accountsByName([]AccountInfo{tt.account}), snap.secrets); state != tt.state || reason != tt.reason {
-				t.Fatalf("got %s (%s), want %s (%s)", state, reason, tt.state, tt.reason)
+			must.NoErr(t, err)
+			accounts := accountsByName([]AccountInfo{tt.account})
+			sum := providerhealth.Evaluate(nil, providerRouteSpecs("exa", snap.routes, snap.secrets, accounts, nil), accountStatesMap(accounts))
+			if sum.Status != tt.state || sum.Reason != tt.reason {
+				t.Fatalf("got %s (%s), want %s (%s)", sum.Status, sum.Reason, tt.state, tt.reason)
 			}
 		})
 	}
@@ -129,10 +132,9 @@ func TestProviderDiscoveryV2ExactRoutes(t *testing.T) {
 	for _, tt := range []struct{ route, profile, slot string }{{"rest", "exa", "search"}, {"mcp", "exa-mcp", "fetch"}, {"side", "chatgpt-backend", ""}, {"mist", "mistral", ""}} {
 		t.Run(tt.route, func(t *testing.T) {
 			token := caller(t, s, tt.route)
-			w := httptest.NewRecorder()
 			r := httptest.NewRequest(http.MethodGet, "/_proxy/client/v2/providers", nil)
 			r.Header.Set("Authorization", "Bearer "+token)
-			s.ServeHTTP(w, r)
+			w := webtest.Serve(s.ServeHTTP, r)
 			out := proxyResponse[struct {
 				Providers []clientProviderInfo             `json:"providers"`
 				Defaults  map[string]clientProviderDefault `json:"defaults"`
@@ -156,8 +158,7 @@ func TestProviderDiscoveryV2ExactRoutes(t *testing.T) {
 	} {
 		r := httptest.NewRequest(http.MethodGet, "/_proxy/client/"+tt.path, nil)
 		r.Header.Set("Authorization", "Bearer "+caller(t, s, "collision"))
-		w := httptest.NewRecorder()
-		s.ServeHTTP(w, r)
+		w := webtest.Serve(s.ServeHTTP, r)
 		if w.Code != tt.code || !strings.Contains(w.Body.String(), tt.message) {
 			t.Fatalf("%s: %d %s", tt.path, w.Code, w.Body)
 		}
@@ -268,20 +269,14 @@ func TestSearchPresetsForwardOnlyVendorCredentials(t *testing.T) {
 			defer server.Close()
 			root := server.URL + strings.TrimSuffix(r.LocalPrefix, "/")
 			token := caller(t, s, r.Name)
-			if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: tt.profile, Token: token}}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: tt.profile, Token: token}}))
 			check := func(method, target string, want int) {
 				t.Helper()
 				req, err := http.NewRequest(method, root+target, nil)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				req.Header.Set(tt.header, tt.prefix+token)
 				resp, err := proxyclient.Do(server.Client(), req)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer resp.Body.Close()
 				if resp.StatusCode != want {
 					t.Fatalf("%s %s: got %d, want %d", method, target, resp.StatusCode, want)

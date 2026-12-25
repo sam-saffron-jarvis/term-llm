@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/gitcommit"
 	toolschema "github.com/term-llm/term-llm/internal/llm/schema"
 	runpkg "github.com/term-llm/term-llm/internal/run"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestResolveRecoveryUsesOnlySuppliedContext(t *testing.T) {
@@ -27,9 +28,7 @@ func TestResolveRecoveryUsesOnlySuppliedContext(t *testing.T) {
 	runner := &fakeRunner{output: `{"summary":"Both settings are preserved; a redundant default is removed.","losses":["The redundant default is dropped."],"question":"","results":{"h1":"  keep both\r\n","h2":""}}`}
 	checkout := filepath.Join(t.TempDir(), "does-not-exist")
 	answer, err := ResolveRecovery(t.Context(), Request{ParentSessionID: "parent", CheckoutDir: checkout, Runner: runner}, prompt)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if answer.Results["h1"] != "  keep both\r\n" || answer.Results["h2"] != "" || len(answer.Results) != 2 || len(answer.Losses) != 1 || answer.Question != "" {
 		t.Fatalf("unexpected answer: %+v", answer)
 	}
@@ -46,21 +45,15 @@ func TestResolveRecoveryUsesOnlySuppliedContext(t *testing.T) {
 		t.Fatalf("prompt does not preserve grouped hunks and steering: %q (%v)", raw, err)
 	}
 	validator, err := toolschema.NewOutputValidator(req.OutputTool.Schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := validator.CheckObject(json.RawMessage(runner.output)); err != nil {
-		t.Fatalf("tool rejects valid result: %v", err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(validator.CheckObject(json.RawMessage(runner.output))), "tool rejects valid result")
 
 	runner.output = `{"summary":"","losses":[],"question":"Should the new default be automatic or opt-in?","results":{}}`
 	answer, err = ResolveRecovery(t.Context(), Request{Runner: runner, AgentName: " custom "}, prompt)
 	if err != nil || answer.Question == "" || len(answer.Results) != 0 || runner.request.AgentName != "custom" {
 		t.Fatalf("question result=%+v with agent %q: %v", answer, runner.request.AgentName, err)
 	}
-	if _, err := validator.CheckObject(json.RawMessage(runner.output)); err != nil {
-		t.Fatalf("tool rejects valid question: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(validator.CheckObject(json.RawMessage(runner.output))), "tool rejects valid question")
 }
 
 func TestResolveRecoveryRejectsInvalidResponses(t *testing.T) {
@@ -106,9 +99,7 @@ func TestResolveRecoveryBoundsCombinedReplacements(t *testing.T) {
 		answer.Results[id] = replacement
 	}
 	output, err := json.Marshal(answer)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := ResolveRecovery(t.Context(), Request{Runner: &fakeRunner{output: string(output)}}, prompt); err == nil {
 		t.Fatal("oversized combined replacements were accepted")
 	}
@@ -144,7 +135,5 @@ func TestResolveRecoveryAllowsExistingHeading(t *testing.T) {
 	t.Parallel()
 	runner := &fakeRunner{output: `{"summary":"Kept heading","losses":[],"question":"","results":{"h":"Title text\n==========\n"}}`}
 	prompt := gitcommit.RecoveryPrompt{Hunks: []gitcommit.RecoveryHunk{{ID: "h", Local: "Title text\n==========\n"}}}
-	if _, err := ResolveRecovery(t.Context(), Request{Runner: runner}, prompt); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(ResolveRecovery(t.Context(), Request{Runner: runner}, prompt)))
 }

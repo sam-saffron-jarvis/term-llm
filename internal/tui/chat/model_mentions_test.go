@@ -13,6 +13,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/mentions"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tui/chat/composer"
 	"github.com/term-llm/term-llm/internal/ui"
 )
@@ -374,9 +375,7 @@ func TestModelMentionPopupRendersLabelBadgeAndDescription(t *testing.T) {
 
 func TestSubmittedScopedModelMentionIsNotAnAttachment(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "m:opus"), []byte("model-named-body\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "m:opus"), []byte("model-named-body\n"), 0o644))
 	m := newTestChatModel(false)
 	m.mentionRoot = root
 	content := "use @m:opus"

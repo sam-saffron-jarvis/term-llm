@@ -204,26 +204,12 @@ func ResolveSessionPrompt(cfg *config.Config, agent *agents.Agent, cli CLIFlags,
 	})
 }
 
-// ResolveSessionPromptTools resolves both prompt and tools for callers needing
-// a fresh prompt alongside fresh tool selection.
-func ResolveSessionPromptTools(cfg *config.Config, agent *agents.Agent, cli CLIFlags, configInstructions, runtimeDir, provider, model string) (string, string, error) {
-	prompt, err := ResolveSessionPrompt(cfg, agent, cli, configInstructions, runtimeDir, provider, model)
-	if err != nil {
-		return "", "", err
-	}
-	return prompt, ResolveSessionTools(agent, cli), nil
-}
-
 func splitTrailingInsightsBlock(instructions string) (head, insights string) {
 	return sessioninputs.SplitTrailingInsightsBlock(instructions)
 }
 
 func CanonicalRuntimeDir(runtimeDir string) (string, error) {
 	return sessioninputs.CanonicalRuntimeDir(runtimeDir)
-}
-
-func agentPromptTemplateContextAndBaseDir(agent *agents.Agent, files []string) (agents.TemplateContext, string, error) {
-	return sessioninputs.AgentPromptTemplateContextAndBaseDir(agent, files)
 }
 
 // SetupToolManager creates and configures a ToolManager from settings.
@@ -381,24 +367,6 @@ func AlignSettingsToActiveProvider(settings *SessionSettings, cfg *config.Config
 	}
 }
 
-// WireSpawnAgentRunner sets up the spawn_agent runner if the tool is enabled.
-// This should be called after SetupToolManager.
-// The toolMgr's ApprovalMgr is passed to sub-agents so they inherit session approvals
-// and can use the parent's prompt function for interactive approvals.
-func WireSpawnAgentRunner(cfg *config.Config, toolMgr *tools.ToolManager, yoloMode bool) error {
-	_, err := WireSpawnAgentRunnerWithStore(cfg, toolMgr, yoloMode, nil, "")
-	return err
-}
-
-// WireSpawnAgentRunnerWithStore sets up the spawn_agent runner with session tracking.
-// store is used to save subagent turns, parentSessionID links child sessions to parent.
-// Returns the runner so callers can call Wait() to drain in-flight runs before closing the store.
-// Uses default persistence/memory inputs. Custom WireSpawn callbacks must capture
-// invocation inputs and call WireSpawnAgentRunnerWithInputs to preserve overrides.
-func WireSpawnAgentRunnerWithStore(cfg *config.Config, toolMgr *tools.ToolManager, yoloMode bool, store session.Store, parentSessionID string) (*SpawnAgentRunner, error) {
-	return WireSpawnAgentRunnerWithStoreAndDepth(cfg, toolMgr, yoloMode, store, parentSessionID, 0)
-}
-
 // wireSpawnAgentWithBudget wires a child runner and caps its spawn allowance.
 func wireSpawnAgentWithBudget(cfg *config.Config, toolMgr *tools.ToolManager, yoloMode bool, store session.Store, parentSessionID string, depth int, remaining *int, sessionStore appruntime.SessionStoreOverrides, paths appmemory.Paths) (*SpawnAgentRunner, error) {
 	runner, err := WireSpawnAgentRunnerWithInputs(cfg, toolMgr, yoloMode, store, parentSessionID, depth, sessionStore, paths)
@@ -408,13 +376,6 @@ func wireSpawnAgentWithBudget(cfg *config.Config, toolMgr *tools.ToolManager, yo
 		}
 	}
 	return runner, err
-}
-
-// WireSpawnAgentRunnerWithStoreAndDepth is WireSpawnAgentRunnerWithStore with an
-// explicit current depth for nested spawn_agent tools.
-// It uses default persistence/memory inputs; use WithInputs for captured overrides.
-func WireSpawnAgentRunnerWithStoreAndDepth(cfg *config.Config, toolMgr *tools.ToolManager, yoloMode bool, store session.Store, parentSessionID string, depth int) (*SpawnAgentRunner, error) {
-	return WireSpawnAgentRunnerWithInputs(cfg, toolMgr, yoloMode, store, parentSessionID, depth, appruntime.SessionStoreOverrides{}, appmemory.Paths{})
 }
 
 // WireSpawnAgentRunnerWithInputs constructs a child runner with invocation-local

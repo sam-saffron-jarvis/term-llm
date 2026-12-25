@@ -10,17 +10,17 @@ import (
 	"github.com/term-llm/term-llm/internal/cache"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/providers/agyacp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestHandleModelsAgyBinExposesGroupedReasoningEfforts(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	if err := cache.WriteModelInfoCache(agyacp.ModelCacheKey, []cache.CachedModel{
+	must.NoErr(t, cache.WriteModelInfoCache(agyacp.ModelCacheKey, []cache.CachedModel{
 		{ID: "gemini-4-neon", ReasoningEfforts: []string{"low", "medium", "high", "xhigh"}},
 		{ID: "claude-opus-5-5", ReasoningEfforts: []string{"low", "medium", "high"}},
 		{ID: "gemini-pro-orchestrator-neon"},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	srv := &serveServer{
 		cfgRef: &config.Config{
 			DefaultProvider: "agy-bin",
@@ -31,11 +31,8 @@ func TestHandleModelsAgyBinExposesGroupedReasoningEfforts(t *testing.T) {
 	}
 	srv.setCachedModelsForProvider("agy-bin", agyacp.CachedModels())
 
-	rr := httptest.NewRecorder()
-	srv.handleModels(rr, httptest.NewRequest(http.MethodGet, "/v1/models?provider=agy-bin", nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleModels, httptest.NewRequest(http.MethodGet, "/v1/models?provider=agy-bin", nil))
+	webtest.Status(t, rr, http.StatusOK)
 
 	var resp struct {
 		Data []struct {
@@ -43,9 +40,7 @@ func TestHandleModelsAgyBinExposesGroupedReasoningEfforts(t *testing.T) {
 			ReasoningEfforts []string `json:"reasoning_efforts"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode /v1/models: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &resp), "decode /v1/models")
 
 	byID := make(map[string][]string, len(resp.Data))
 	for _, item := range resp.Data {

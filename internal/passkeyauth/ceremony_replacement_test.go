@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCeremonyOldestReplacementPreservesPeerAndOneUseBounds(t *testing.T) {
@@ -14,16 +16,12 @@ func TestCeremonyOldestReplacementPreservesPeerAndOneUseBounds(t *testing.T) {
 	var pending []Ceremony
 	for i := 0; i < MaxCeremoniesPerPeer; i++ {
 		created, err := c.CreateReplacingOldest(CeremonyLogin, "192.0.2.1:1", "", "", "", nil, webauthnSession())
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		pending = append(pending, created)
 		now = now.Add(time.Millisecond)
 	}
 	other, err := c.Create(CeremonyLogin, "192.0.2.2:1", "", "", "", nil, webauthnSession())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Failure to generate a replacement must not evict a valid challenge.
 	random := c.random
 	c.random = strings.NewReader("")
@@ -35,9 +33,7 @@ func TestCeremonyOldestReplacementPreservesPeerAndOneUseBounds(t *testing.T) {
 	}
 	c.random = random
 	replacement, err := c.CreateReplacingOldest(CeremonyLogin, "192.0.2.1:2", "", "", "", nil, webauthnSession())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(c.records) != MaxCeremoniesPerPeer+1 || c.peerCounts["192.0.2.1"] != MaxCeremoniesPerPeer {
 		t.Fatal("replacement grew bounds")
 	}
@@ -48,9 +44,7 @@ func TestCeremonyOldestReplacementPreservesPeerAndOneUseBounds(t *testing.T) {
 		if _, err := c.Consume(ceremony.CookieToken, CeremonyReauth, "", ""); !errors.Is(err, ErrInvalidCeremony) {
 			t.Fatal("replacement lost kind binding")
 		}
-		if _, err := c.Consume(ceremony.CookieToken, CeremonyLogin, "", ""); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(c.Consume(ceremony.CookieToken, CeremonyLogin, "", "")))
 		if _, err := c.Consume(ceremony.CookieToken, CeremonyLogin, "", ""); !errors.Is(err, ErrInvalidCeremony) {
 			t.Fatal("challenge replay accepted")
 		}
@@ -66,9 +60,7 @@ func TestCeremonyOldestGlobalReplacementKeepsDefaultPolicy(t *testing.T) {
 	var first Ceremony
 	for i := 0; i < MaxCeremonies; i++ {
 		created, err := c.Create(CeremonyLogin, fmt.Sprintf("peer-%d", i), "", "", "", nil, webauthnSession())
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if i == 0 {
 			first = created
 		}
@@ -78,9 +70,7 @@ func TestCeremonyOldestGlobalReplacementKeepsDefaultPolicy(t *testing.T) {
 		t.Fatal("default capacity policy changed")
 	}
 	replacement, err := c.CreateReplacingOldest(CeremonyLogin, "new-peer", "", "", "", nil, webauthnSession())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(c.records) != MaxCeremonies || len(c.peerCounts) != MaxCeremonies || c.peerCounts[first.Peer] != 0 {
 		t.Fatal("global replacement lost bounded accounting")
 	}

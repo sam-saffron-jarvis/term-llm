@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	ext "github.com/term-llm/term-llm/internal/extensions"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const (
@@ -40,18 +41,14 @@ func TestInstallDatabaseNeedsAllowDBAndAcceptRiskSeparately(t *testing.T) {
 		t.Fatalf("--allow-db bypassed the SQL static finding: %v", err)
 	}
 	opts.AcceptRisk = true
-	if err := opts.Install(ctx, "someone/notes"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, opts.Install(ctx, "someone/notes"))
 	reviewer := opts.Reviewer.(*fakeReviewer)
 	in := reviewer.calls[len(reviewer.calls)-1]
 	if !in.Manifest.Database || string(in.Files[testQueries]) != string(f.commits[f.head][testQueries]) || len(in.Files[testMigration]) == 0 {
 		t.Fatalf("review did not see complete SQL: %v", in.Files)
 	}
 	m := ext.NewManager()
-	if err := m.Reload(opts.Dir, []string{"notes"}, "config", false, "", ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, m.Reload(opts.Dir, []string{"notes"}, "config", false, "", ""))
 	if _, ok := m.Database(m.Status().Generation, "notes"); !ok {
 		t.Fatalf("explicitly approved SQL was not available after reload: %+v", m.Status())
 	}
@@ -62,9 +59,7 @@ func TestUpdateDatabaseNeedsAllowDBAndAllowJSSeparately(t *testing.T) {
 	opts, out, f := newOptions(t, "", false)
 	opts.Yes = true
 	ctx := context.Background()
-	if err := opts.Install(ctx, "someone/notes"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, opts.Install(ctx, "someone/notes"))
 	useDatabase(f, "SELECT 1;\n")
 	in := &ext.Installer{Dir: opts.Dir, Fetcher: f}
 	if changed, err := opts.updateOne(ctx, in, "notes"); changed || err == nil || !strings.Contains(err.Error(), "--allow-db") || !strings.Contains(err.Error(), "--allow-js") {
@@ -97,38 +92,28 @@ func TestApproveDBRequiresInteractiveConsentForEditedSQL(t *testing.T) {
 	opts, out, f := newOptions(t, "", false)
 	useDatabase(f, "SELECT 1;")
 	opts.Yes, opts.AllowDB = true, true
-	if err := opts.Install(context.Background(), "someone/notes"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(opts.Dir, "notes", testQueries), []byte("SELECT 42;"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, opts.Install(context.Background(), "someone/notes"))
+	must.NoErr(t, os.WriteFile(filepath.Join(opts.Dir, "notes", testQueries), []byte("SELECT 42;"), 0644))
 	if err := opts.ApproveDatabase("notes"); err == nil || !strings.Contains(err.Error(), "interactive terminal") {
 		t.Fatalf("approve-db accepted no terminal: %v", err)
 	}
 	opts.Interactive = true
 	opts.In = bufio.NewReader(strings.NewReader("\n"))
-	if err := opts.ApproveDatabase("notes"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, opts.ApproveDatabase("notes"))
 	if !strings.Contains(out.String(), "SELECT 42;") || !strings.Contains(out.String(), "Not approved.") {
 		t.Fatalf("approve-db did not show the SQL and require consent:\n%s", out)
 	}
 	m := ext.NewManager()
 	reload := func() string {
 		t.Helper()
-		if err := m.Reload(opts.Dir, []string{"notes"}, "config", false, "", ""); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, m.Reload(opts.Dir, []string{"notes"}, "config", false, "", ""))
 		return m.Status().Generation
 	}
 	if _, ok := m.Database(reload(), "notes"); ok {
 		t.Fatal("declined SQL was approved")
 	}
 	opts.In = bufio.NewReader(strings.NewReader("yes\n"))
-	if err := opts.ApproveDatabase("notes"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, opts.ApproveDatabase("notes"))
 	if got, ok := m.Database(reload(), "notes"); !ok || string(got[testQueries]) != "SELECT 42;" {
 		t.Fatal("explicit approval did not load edited SQL")
 	}

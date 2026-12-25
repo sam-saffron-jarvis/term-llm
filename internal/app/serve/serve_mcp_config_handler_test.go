@@ -10,6 +10,9 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/serve/mcpweb"
 	"github.com/term-llm/term-llm/internal/mcp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 type fakeMCPRegistry struct {
@@ -56,17 +59,13 @@ func TestMCPConfigMutations(t *testing.T) {
 			t.Fatalf("POST %s: %d %s", tc.name, rr.Code, rr.Body.String())
 		}
 		var resp mcpAddResponse
-		if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &resp))
 		if resp.Name != tc.name || resp.Transport != tc.transport || resp.ConfigPath == "" {
 			t.Fatalf("response: %+v", resp)
 		}
 	}
 	cfg, err := mcp.LoadConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(cfg.Servers) != 4 || cfg.Servers["example"].Headers["Authorization"] != "secret" || cfg.Servers["sentry"].Env["TOKEN"] != "secret" {
 		t.Fatalf("config: %+v", cfg.Servers)
 	}
@@ -79,13 +78,9 @@ func TestMCPConfigMutations(t *testing.T) {
 		t.Fatalf("duplicate: %d %s", dup.Code, dup.Body.String())
 	}
 	dryNew := mcpConfigRequest(t, srv, "POST", "/v1/mcp/servers", `{"kind":"command","name":"not-saved","command":"echo hi","dry_run":true}`)
-	if dryNew.Code != 200 {
-		t.Fatalf("dry new: %d %s", dryNew.Code, dryNew.Body.String())
-	}
+	webtest.Status(t, dryNew, 200, "dry new")
 	cfg, err = mcp.LoadConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(cfg.Servers) != 4 {
 		t.Fatalf("dry run wrote config: %+v", cfg.Servers)
 	}
@@ -94,9 +89,7 @@ func TestMCPConfigMutations(t *testing.T) {
 		t.Fatalf("delete: %d %s", del.Code, del.Body.String())
 	}
 	del = mcpConfigRequest(t, srv, "DELETE", "/v1/mcp/servers/restored", "")
-	if del.Code != 404 {
-		t.Fatalf("second delete: %d %s", del.Code, del.Body.String())
-	}
+	webtest.Status(t, del, 404, "second delete")
 }
 
 func TestMCPConfigErrorsAndPermissions(t *testing.T) {
@@ -110,25 +103,18 @@ func TestMCPConfigErrorsAndPermissions(t *testing.T) {
 	}
 	req := httptest.NewRequest("POST", "/v1/mcp/servers", strings.NewReader(`{"kind":"command","command":"echo"}`))
 	req.RemoteAddr = "127.0.0.1:1234"
-	rr := httptest.NewRecorder()
-	srv.mcpHTTP().Handler.Servers(rr, req)
-	if rr.Code != 415 {
-		t.Fatalf("content type: %d", rr.Code)
-	}
+	rr := webtest.Serve(srv.mcpHTTP().Handler.Servers, req)
+	webtest.Status(t, rr, 415, "content type")
 	req = httptest.NewRequest("POST", "/v1/mcp/servers", nil)
 	req.RemoteAddr = "192.0.2.10:1234"
-	rr = httptest.NewRecorder()
-	srv.mcpHTTP().Handler.Servers(rr, req)
+	rr = webtest.Serve(srv.mcpHTTP().Handler.Servers, req)
 	if rr.Code != 403 || !strings.Contains(rr.Body.String(), "permission_error") {
 		t.Fatalf("remote POST: %d %s", rr.Code, rr.Body.String())
 	}
 	req = httptest.NewRequest("DELETE", "/v1/mcp/servers/foo", nil)
 	req.RemoteAddr = "192.0.2.10:1234"
-	rr = httptest.NewRecorder()
-	srv.mcpHTTP().Handler.ServerByName(rr, req)
-	if rr.Code != 403 {
-		t.Fatalf("remote DELETE: %d", rr.Code)
-	}
+	rr = webtest.Serve(srv.mcpHTTP().Handler.ServerByName, req)
+	webtest.Status(t, rr, 403, "remote DELETE")
 	for _, tc := range []struct{ method, path, allow string }{{"PUT", "/v1/mcp/catalogue", "GET"}, {"GET", "/v1/mcp/servers", "POST"}, {"GET", "/v1/mcp/servers/foo", "DELETE"}} {
 		rr := mcpConfigRequest(t, srv, tc.method, tc.path, "")
 		if rr.Code != 405 || rr.Header().Get("Allow") != tc.allow {
@@ -146,20 +132,14 @@ func TestMCPCatalogueRegistryAndFailure(t *testing.T) {
 	}}}
 	srv := &serveServer{serveMCPWeb: serveMCPWeb{mcpRegistry: fake}}
 	rr := mcpConfigRequest(t, srv, "GET", "/v1/mcp/catalogue?q=exa", "")
-	if rr.Code != 200 {
-		t.Fatalf("status: %d %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, 200)
 	var resp mcpCatalogueResponse
-	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &resp))
 	if len(fake.opts) != 1 || fake.opts[0].Limit != 30 || len(resp.Servers) != 2 || resp.Servers[0].ID != "bundled:exa" || !resp.Servers[0].Installed {
 		t.Fatalf("catalogue: %+v opts=%+v", resp, fake.opts)
 	}
 	rr = mcpConfigRequest(t, srv, "GET", "/v1/mcp/catalogue?q=tool", "")
-	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &resp))
 	found := false
 	for _, item := range resp.Servers {
 		if item.ID == "registry:@acme/tool-mcp" {
@@ -186,14 +166,12 @@ func TestMCPCatalogueRegistryAndFailure(t *testing.T) {
 
 func TestMCPConfigRegistryInstallAndSessionEnable(t *testing.T) {
 	writeServeMCPConfig(t, map[string]mcp.ServerConfig{})
-	store := newServeMCPTestStore(t)
+	store := sessiontest.Open(t, ":memory:")
 	srv, _ := newServeMCPHandlerTestServer(t, store)
 	sessionID := "sess_new_mcp"
 	initial := httptest.NewRecorder()
 	srv.handleSessionMCP(initial, httptest.NewRequest("GET", "/v1/sessions/"+sessionID+"/mcp", nil), sessionID)
-	if initial.Code != 200 {
-		t.Fatalf("initial GET: %d %s", initial.Code, initial.Body.String())
-	}
+	webtest.Status(t, initial, 200, "initial GET")
 
 	// The registry entry is resolved by exact registry name, never by a fuzzy result.
 	fake := &fakeMCPRegistry{result: &mcp.SearchResult{Servers: []mcp.RegistryServerWrapper{{Server: mcp.RegistryServer{
@@ -205,9 +183,7 @@ func TestMCPConfigRegistryInstallAndSessionEnable(t *testing.T) {
 		t.Fatalf("registry POST: %d %s", rr.Code, rr.Body.String())
 	}
 	cfg, err := mcp.LoadConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cfg.Servers["tool"].Env["TOKEN"] != "secret" || fake.opts[0].Query != "@acme/tool-mcp" {
 		t.Fatalf("registry config: %+v opts=%+v", cfg.Servers, fake.opts)
 	}
@@ -215,16 +191,11 @@ func TestMCPConfigRegistryInstallAndSessionEnable(t *testing.T) {
 	// A server added after the runtime was created can be enabled by PATCH.
 	greeter := newServeMCPHTTPTestServer(t)
 	install := mcpConfigRequest(t, srv, "POST", "/v1/mcp/servers", `{"kind":"config","name":"greeter","config":{"type":"http","url":"`+greeter.URL+`"}}`)
-	if install.Code != 201 {
-		t.Fatalf("install greeter: %d %s", install.Code, install.Body.String())
-	}
-	req := httptest.NewRequest("PATCH", "/v1/sessions/"+sessionID+"/mcp", strings.NewReader(`{"enabled":["greeter"]}`))
-	req.Header.Set("Content-Type", "application/json")
+	webtest.Status(t, install, 201, "install greeter")
+	req := webtest.JSON("PATCH", "/v1/sessions/"+sessionID+"/mcp", `{"enabled":["greeter"]}`)
 	patch := httptest.NewRecorder()
 	srv.handleSessionMCP(patch, req, sessionID)
-	if patch.Code != 200 {
-		t.Fatalf("PATCH: %d %s", patch.Code, patch.Body.String())
-	}
+	webtest.Status(t, patch, 200, "PATCH")
 	state := decodeServeMCPResponse(t, patch)
 	if len(state.Enabled) != 1 || state.Enabled[0] != "greeter" {
 		t.Fatalf("enabled: %+v", state)
@@ -239,25 +210,19 @@ func TestMCPConfigSessionRefresh(t *testing.T) {
 		t.Helper()
 		rr := httptest.NewRecorder()
 		srv.handleSessionMCP(rr, httptest.NewRequest("GET", "/v1/sessions/"+sessionID+"/mcp", nil), sessionID)
-		if rr.Code != 200 {
-			t.Fatalf("GET: %d %s", rr.Code, rr.Body.String())
-		}
+		webtest.Status(t, rr, 200, "GET")
 		return decodeServeMCPResponse(t, rr)
 	}
 	if got := get(); len(got.Servers) != 0 {
 		t.Fatalf("initial: %+v", got)
 	}
 	rr := mcpConfigRequest(t, srv, "POST", "/v1/mcp/servers", `{"kind":"command","name":"new-server","command":"echo hello"}`)
-	if rr.Code != 201 {
-		t.Fatalf("POST: %d %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, 201, "POST")
 	if got := get(); len(got.Servers) != 1 || got.Servers[0].Name != "new-server" {
 		t.Fatalf("after POST: %+v", got)
 	}
 	rr = mcpConfigRequest(t, srv, "DELETE", "/v1/mcp/servers/new-server", "")
-	if rr.Code != 200 {
-		t.Fatalf("DELETE: %d %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, 200, "DELETE")
 	if got := get(); len(got.Servers) != 0 {
 		t.Fatalf("after DELETE: %+v", got)
 	}
@@ -267,11 +232,7 @@ func TestMCPConfigDeleteLegacyName(t *testing.T) {
 	writeServeMCPConfig(t, map[string]mcp.ServerConfig{"legacy__name": {Command: "echo"}})
 	srv := &serveServer{}
 	rr := mcpConfigRequest(t, srv, "DELETE", "/v1/mcp/servers/legacy__name", "")
-	if rr.Code != 200 {
-		t.Fatalf("delete legacy: %d %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, 200, "delete legacy")
 	rr = mcpConfigRequest(t, srv, "DELETE", "/v1/mcp/servers/a/b", "")
-	if rr.Code != 400 {
-		t.Fatalf("nested path: %d %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, 400, "nested path")
 }

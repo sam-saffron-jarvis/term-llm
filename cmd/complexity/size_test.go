@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/complexity"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func sizeReport(files ...complexity.File) complexity.Report { return complexity.Report{Files: files} }
@@ -87,9 +88,7 @@ func TestSizePackageRatchet(t *testing.T) {
 func TestSizeBaselineRoundTrip(t *testing.T) {
 	rep := sizeReport(file("pkg/big.go", 1200))
 	p := filepath.Join(t.TempDir(), "size.json")
-	if err := writeSizeBase(p, rep); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, writeSizeBase(p, rep))
 	violations, _, _, err := checkSizes(p, rep)
 	if err != nil || len(violations) != 0 {
 		t.Fatalf("violations = %v, err = %v", violations, err)

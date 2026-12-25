@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/term-llm/term-llm/internal/passkeyauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Drive the real public endpoint with abandoned login challenges, including a
@@ -63,9 +64,7 @@ func TestProxyPasskeyLoginFloodCannotPinProtectedCeremonies(t *testing.T) {
 	// Recovery is grant-protected, including when all public slots are occupied.
 	var err error
 	s.passkey.recovery, err = passkeyauth.NewGrants(passkeyauth.GrantRecovery, []byte(hostSecret), nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	recovery := newPasskeyBrowser(t, s)
 	recovery.send("POST", "auth/recovery/verify", map[string]string{"token": hostSecret}, 200)
 	data := recovery.begin("recovery", map[string]string{"name": "Recovered"})
@@ -85,9 +84,7 @@ func TestProxyPasskeyBootstrapHasSeparateCapacityFromPublicLogin(t *testing.T) {
 	// Before first enrollment public login correctly refuses to begin. Prefill its
 	// registry directly to prove bootstrap never depends on even its global bound.
 	for i := 0; i < passkeyauth.MaxCeremonies; i++ {
-		if _, err := s.passkey.logins.Create(passkeyauth.CeremonyLogin, fmt.Sprintf("peer-%d", i), "", "", "", nil, webauthn.SessionData{}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(s.passkey.logins.Create(passkeyauth.CeremonyLogin, fmt.Sprintf("peer-%d", i), "", "", "", nil, webauthn.SessionData{})))
 	}
 	browser := newPasskeyBrowser(t, s)
 	_, _ = bootstrapPasskey(t, browser)

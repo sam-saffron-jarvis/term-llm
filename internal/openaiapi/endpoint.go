@@ -67,13 +67,6 @@ func Resolve(configured Endpoint) Endpoint {
 	return resolved
 }
 
-// Public returns the public API root without extra headers and without
-// consulting the environment. It is for credentials, such as ChatGPT OAuth
-// tokens, that are not OpenAI Platform API keys.
-func Public() Endpoint {
-	return Endpoint{BaseURL: DefaultBaseURL}
-}
-
 // URL joins path onto the endpoint's API root.
 func (e Endpoint) URL(path string) string {
 	base := strings.TrimRight(e.BaseURL, "/")

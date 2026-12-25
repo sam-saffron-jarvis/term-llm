@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // lifecycleProvider scripts one engine run and lets lifecycle tests gate the
@@ -185,9 +186,7 @@ func recvLifecycleEvent(t *testing.T, stream core.Stream) (core.Event, bool) {
 	if errors.Is(err, io.EOF) {
 		return core.Event{}, false
 	}
-	if err != nil {
-		t.Fatalf("Recv() error: %v", err)
-	}
+	must.NoErr(t, err, "Recv() error")
 	if event.Type == core.EventError && event.Err != nil {
 		t.Fatalf("stream error event: %v", event.Err)
 	}
@@ -268,9 +267,7 @@ func TestCompactionLifecycleHardSummarizerBlocked(t *testing.T) {
 		},
 		Tools: []core.ToolSpec{{Name: "dummy", Schema: map[string]any{"type": "object"}}},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var events []core.Event
@@ -331,9 +328,7 @@ func TestCompactionLifecycleSoftBriefBlocked(t *testing.T) {
 		},
 		Tools: []core.ToolSpec{{Name: "dummy", Schema: map[string]any{"type": "object"}}},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var events []core.Event
@@ -401,9 +396,7 @@ func TestCompactionLifecycleHardFailureEndsActiveBeforeResume(t *testing.T) {
 				},
 				Tools: []core.ToolSpec{{Name: "dummy", Schema: map[string]any{"type": "object"}}},
 			})
-			if err != nil {
-				t.Fatalf("Stream() error = %v", err)
-			}
+			must.NoErr(t, err, "Stream() error")
 			defer stream.Close()
 
 			var events []core.Event
@@ -454,9 +447,7 @@ func TestCompactionLifecycleSoftFallbackFailureEndsActive(t *testing.T) {
 		},
 		Tools: []core.ToolSpec{{Name: "dummy", Schema: map[string]any{"type": "object"}}},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var events []core.Event
@@ -542,9 +533,7 @@ func TestCompactionLifecycleSoftReactiveFallbackEndsBeforeResume(t *testing.T) {
 				},
 				Tools: []core.ToolSpec{{Name: "dummy", Schema: map[string]any{"type": "object"}}},
 			})
-			if err != nil {
-				t.Fatalf("Stream() error = %v", err)
-			}
+			must.NoErr(t, err, "Stream() error")
 			defer stream.Close()
 
 			var events []core.Event
@@ -606,9 +595,7 @@ func TestCompactionLifecycleSoftReactiveFallbackFailureEndsActive(t *testing.T) 
 		},
 		Tools: []core.ToolSpec{{Name: "dummy", Schema: map[string]any{"type": "object"}}},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var events []core.Event
@@ -653,9 +640,7 @@ func TestCompactionLifecycleReactiveOverflow(t *testing.T) {
 		},
 		Tools: []core.ToolSpec{{Name: "dummy", Schema: map[string]any{"type": "object"}}},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var events []core.Event
@@ -699,9 +684,7 @@ func TestCompactionLifecycleReactiveFailureEndsActive(t *testing.T) {
 		},
 		Tools: []core.ToolSpec{{Name: "dummy", Schema: map[string]any{"type": "object"}}},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var events []core.Event
@@ -743,9 +726,7 @@ func TestCompactionLifecyclePostResponse(t *testing.T) {
 		},
 		Tools: registry.AllSpecs(),
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var events []core.Event
@@ -791,9 +772,7 @@ func TestCompactionLifecyclePostResponseText(t *testing.T) {
 		},
 		Tools: []core.ToolSpec{{Name: "dummy", Schema: map[string]any{"type": "object"}}},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var events []core.Event
@@ -827,9 +806,7 @@ func TestCompactionLifecycleIdleRunEmitsNoStatus(t *testing.T) {
 		},
 		Tools: []core.ToolSpec{{Name: "dummy", Schema: map[string]any{"type": "object"}}},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	var events []core.Event

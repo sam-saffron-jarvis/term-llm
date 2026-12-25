@@ -30,8 +30,7 @@ type LLMConfig struct {
 
 	// cwd is REQUIRED: it roots this run's file/shell tools at a directory so a
 	// job never silently inherits the jobs server's process working directory.
-	// It is NOT an os.Chdir (see resolveJobLLMSettings) — the server runs many
-	// runs concurrently in one process.
+	// It is NOT an os.Chdir — the server runs many runs concurrently in one process.
 	Cwd string `json:"cwd"`
 
 	// Ask-compatible execution overrides. All optional; omitting a field preserves

@@ -225,21 +225,6 @@ func (b sideBudget) fits(messages []core.Message) bool {
 	return b.bytes <= 0 || estimateFlattenedPromptBytes(messages) <= b.bytes
 }
 
-// BuildMessages constructs a bounded provider request. It preserves the exact
-// main-session prefix whenever possible for prompt-cache reuse, then drops old
-// side history before trimming main history at complete user-turn boundaries.
-func BuildMessages(snapshot []core.Message, history []Entry, question, providerName, model string, runtimeInputLimit int) ([]core.Message, error) {
-	return BuildMessagesWithByteBudget(snapshot, history, question, providerName, model, runtimeInputLimit, 0)
-}
-
-// BuildMessagesWithByteBudget is like BuildMessages and additionally enforces a
-// serialized prompt byte cap (when maxPromptBytes > 0) for tool-free providers
-// that reject oversized flattened prompts instead of spilling them.
-func BuildMessagesWithByteBudget(snapshot []core.Message, history []Entry, question, providerName, model string, runtimeInputLimit, maxPromptBytes int) ([]core.Message, error) {
-	budget := replayBudget(providerName, model, runtimeInputLimit, maxPromptBytes)
-	return buildMessagesWithinSideBudget(snapshot, history, question, budget)
-}
-
 func replayBudget(providerName, model string, runtimeInputLimit, maxPromptBytes int) sideBudget {
 	inputLimit := runtimeInputLimit
 	if inputLimit <= 0 {
@@ -263,10 +248,10 @@ func replayBudget(providerName, model string, runtimeInputLimit, maxPromptBytes 
 	return sideBudget{tokens: budget, bytes: effectiveBytes}
 }
 
-func buildMessagesWithinBudget(snapshot []core.Message, history []Entry, question string, budget int) ([]core.Message, error) {
-	return buildMessagesWithinSideBudget(snapshot, history, question, sideBudget{tokens: budget})
-}
-
+// buildMessagesWithinSideBudget constructs a bounded provider request. It
+// preserves the exact main-session prefix whenever possible for prompt-cache
+// reuse, then drops old side history before trimming main history at complete
+// user-turn boundaries.
 func buildMessagesWithinSideBudget(snapshot []core.Message, history []Entry, question string, budget sideBudget) ([]core.Message, error) {
 	if budget.tokens <= 0 {
 		return nil, errors.New("cannot safely build side question: input token budget is unavailable")

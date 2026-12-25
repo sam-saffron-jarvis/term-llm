@@ -3,6 +3,8 @@ package config
 import (
 	"reflect"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMCPPolicyDecode(t *testing.T) {
@@ -61,9 +63,7 @@ func TestMCPPolicyOpaqueServerNames(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", home)
 	writeTestConfig(t, home, "mcp:\n  servers:\n    Prod.DB:\n      agents: [migration-data]\n    prod.db:\n      agents: []\n")
 	cfg, err := loadUnresolved()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(cfg.MCP.Servers) != 2 || !cfg.MCP.Allows("Prod.DB", "migration-data") || cfg.MCP.Allows("prod.db", "migration-data") || !cfg.MCP.Allows("PROD.DB", "") {
 		t.Fatalf("lost opaque names: %#v", cfg.MCP)
 	}
@@ -74,16 +74,10 @@ func TestMCPPolicySaveRoundTrip(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", home)
 	writeTestConfig(t, home, "mcp: {servers: {Prod.DB: {agents: []}, allowed: {agents: [migration-data]}, open: {}}}")
 	cfg, err := loadUnresolved()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := Save(cfg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, Save(cfg))
 	got, err := loadUnresolved()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !reflect.DeepEqual(cfg.MCP, got.MCP) {
 		t.Fatalf("round trip changed policy: %#v -> %#v", cfg.MCP, got.MCP)
 	}

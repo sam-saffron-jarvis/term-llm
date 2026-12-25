@@ -9,21 +9,18 @@ import (
 
 	"github.com/term-llm/term-llm/internal/filetrack"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func executeClaimedShell(t *testing.T, tool *ShellTool, sessionID, runID string, args ShellArgs) core.ToolOutput {
 	t.Helper()
 	raw, err := json.Marshal(args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctx := core.ContextWithSessionID(context.Background(), sessionID)
 	ctx = core.ContextWithToolRunID(ctx, runID)
 	ctx = core.ContextWithCallID(ctx, "call-1")
 	out, err := tool.Execute(ctx, raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return out
 }
 
@@ -39,9 +36,7 @@ func (r *legacyOnlyFileRecorder) MaxFileBytes() int                             
 func TestLegacyRecorderCannotTurnShellDetectionIntoAttribution(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "value.txt")
-	if err := os.WriteFile(path, []byte("before\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("before\n"), 0644))
 	recorder := &legacyOnlyFileRecorder{}
 	tool := NewShellTool(nil, nil, DefaultOutputLimits())
 	tool.recorder = recorder
@@ -57,17 +52,13 @@ func TestLegacyRecorderCannotTurnShellDetectionIntoAttribution(t *testing.T) {
 func TestShellAttributionRequiresCompatibleClaim(t *testing.T) {
 	dir := t.TempDir()
 	store, err := filetrack.Open(filepath.Join(t.TempDir(), "file_history.db"), filetrack.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	tool := NewShellTool(nil, nil, DefaultOutputLimits())
 	tool.recorder = filetrack.NewRecorder(store)
 
 	path := filepath.Join(dir, "value.txt")
-	if err := os.WriteFile(path, []byte("before\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("before\n"), 0644))
 	out := executeClaimedShell(t, tool, "session", "run-unclaimed", ShellArgs{
 		Command: "printf 'unclaimed\\n' > value.txt", WorkingDir: dir, AffectedPaths: []string{"value.txt"},
 	})
@@ -98,9 +89,7 @@ func TestShellAttributionRequiresCompatibleClaim(t *testing.T) {
 func TestShellMaterializationNeverProducesAttributedRows(t *testing.T) {
 	dir := t.TempDir()
 	store, err := filetrack.Open(filepath.Join(t.TempDir(), "file_history.db"), filetrack.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	tool := NewShellTool(nil, nil, DefaultOutputLimits())
 	tool.recorder = filetrack.NewRecorder(store)
@@ -112,9 +101,7 @@ func TestShellMaterializationNeverProducesAttributedRows(t *testing.T) {
 		t.Fatalf("materialize output = %+v", out)
 	}
 	changes, err := store.ListRecentRunChanges(context.Background(), "session", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(changes) != 0 {
 		t.Fatalf("materialization entered attributed history: %+v", changes)
 	}
@@ -129,9 +116,7 @@ func TestOutputClaimValidationRejectsConflictsAndGitAdmin(t *testing.T) {
 		t.Fatal("Git administration claim accepted")
 	}
 	claims, err := normalizeOutputClaims(dir, []OutputClaim{{Path: "*.txt", Kind: "generate"}, {Path: "a.txt", Kind: "transform"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	matches := matchingOutputClaims(claims, filepath.Join(dir, "a.txt"))
 	if len(matches) != 1 || !claims[matches[0]].literal || claims[matches[0]].kind != "transform" {
 		t.Fatalf("literal precedence = %#v over %#v", matches, claims)

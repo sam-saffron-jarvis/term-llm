@@ -11,6 +11,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAnthropicStreamingOutputCeiling(t *testing.T) {
@@ -92,25 +93,17 @@ func TestAnthropicStreamingOutputCeiling(t *testing.T) {
 			}
 			if tc.proxy {
 				baseURL = srv.URL + "/anthropic-work"
-				if err := proxyclient.Register([]proxyclient.Binding{{Root: baseURL, Token: "test-key"}}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: baseURL, Token: "test-key"}}))
 			}
-			p, err := NewAnthropicProviderWithBaseURL("test-key", tc.model, AnthropicCredAPIKey, baseURL)
-			if err != nil {
-				t.Fatal(err)
-			}
+			p, err := NewAnthropicProviderWithOptions("test-key", tc.model, AnthropicCredAPIKey, AnthropicProviderOptions{BaseURL: baseURL})
+			must.NoErr(t, err)
 			target, err := url.Parse(srv.URL)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			p.client.httpClient.Transport = goldenRedirectTransport{target: target, base: srv.Client().Transport}
 			stream, err := p.Stream(context.Background(), core.Request{
 				Messages: []core.Message{core.UserText("hi")}, Search: tc.search, MaxOutputTokens: tc.request,
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			events := drainGoldenStream(t, stream)
 			if len(events) == 0 || events[len(events)-1].Type != core.EventDone {
 				t.Fatalf("unexpected events: %+v", events)

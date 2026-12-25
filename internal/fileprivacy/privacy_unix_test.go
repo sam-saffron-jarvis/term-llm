@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestPrivateModesAndChecks(t *testing.T) {
@@ -21,9 +23,7 @@ func TestPrivateModesAndChecks(t *testing.T) {
 			t.Fatalf("CheckFile(%04o) unexpectedly passed", mode)
 		}
 	}
-	if err := CheckDir(fakeInfo{mode: 0o700}); err != nil {
-		t.Fatalf("CheckDir(0700): %v", err)
-	}
+	must.NoErr(t, CheckDir(fakeInfo{mode: 0o700}), "CheckDir(0700)")
 	if err := CheckDir(fakeInfo{mode: 0o755}); err == nil {
 		t.Fatal("CheckDir(0755) unexpectedly passed")
 	}
@@ -32,13 +32,9 @@ func TestPrivateModesAndChecks(t *testing.T) {
 func TestWriteFileAtomicUsesPrivateModeAndDurabilityHelper(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "secret.json")
-	if err := WriteFileAtomic(path, []byte("secret")); err != nil {
-		t.Fatalf("WriteFileAtomic: %v", err)
-	}
+	must.NoErr(t, WriteFileAtomic(path, []byte("secret")), "WriteFileAtomic")
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if perm := info.Mode().Perm(); perm != 0o600 {
 		t.Fatalf("mode = %04o, want 0600", perm)
 	}
@@ -63,12 +59,8 @@ func TestWriteFileAtomicFailureLeavesExistingFileUntouched(t *testing.T) {
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "secret")
-	if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(dir, 0o500); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("old"), 0o600))
+	must.NoErr(t, os.Chmod(dir, 0o500))
 	defer func() { _ = os.Chmod(dir, 0o700) }()
 	if err := WriteFileAtomic(path, []byte("new")); err == nil {
 		t.Fatal("WriteFileAtomic succeeded in a read-only directory")

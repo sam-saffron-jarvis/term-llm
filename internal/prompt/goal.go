@@ -112,14 +112,9 @@ type GoalPromptData struct {
 
 const goalPlanGuidance = "If the remaining work is meaningfully multi-step, use `update_plan` to show a concise plan tied to the real objective. Keep it current as steps complete or the next best action changes."
 
-// BuildGoalPrompt renders one of the persistent-goal steering prompts. The
-// objective is XML-escaped because it is user-provided data inside an XML-ish tag.
-func BuildGoalPrompt(goal GoalPromptData, kind GoalPromptKind) string {
-	return BuildGoalPromptWithPlan(goal, kind, false)
-}
-
-// BuildGoalPromptWithPlan conditionally adds update_plan guidance. Passing false
-// is byte-for-byte equivalent to BuildGoalPrompt's historical output.
+// BuildGoalPromptWithPlan renders one of the persistent-goal steering prompts
+// and conditionally adds update_plan guidance. The objective is XML-escaped
+// because it is user-provided data inside an XML-ish tag.
 func BuildGoalPromptWithPlan(goal GoalPromptData, kind GoalPromptKind, planCallable bool) string {
 	tmpl := goalContinuationTemplate
 	switch kind {

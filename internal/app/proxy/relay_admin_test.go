@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/forwardhttp"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestRelayAdminApprovalAndEdits(t *testing.T) {
@@ -27,9 +28,7 @@ func TestRelayAdminApprovalAndEdits(t *testing.T) {
 	for _, invalid := range []any{nil, map[string]string{"unknown": "a"}, map[string]string{"api-username": "a", "Api-Username": "b"},
 		map[string]any{"Api-Username": nil}, map[string]string{"Api-Username": "bad\nvalue"}, map[string]string{"Api-Username": "${USER}"},
 		map[string]string{"Api-Username": "$(whoami)"}, map[string]string{"Api-Username": strings.Repeat("a", 1025)}} {
-		if w := patch(s.snap.revision, invalid); w.Code != 400 {
-			t.Fatalf("invalid slot value accepted: %d %s", w.Code, w.Body)
-		}
+		webtest.Status(t, patch(s.snap.revision, invalid), 400, "invalid slot value accepted")
 	}
 	check := func(status int, want string) {
 		t.Helper()
@@ -200,16 +199,11 @@ func TestRelayManageApprovalAndBrowserPreview(t *testing.T) {
 	preview("https://other.example.test/", created.Client.ID, 400)
 	preview("/posts.json", "no-such-client", 404)
 	unauth := adminRequest(s, "POST", previewPath, map[string]string{"path": "/", "method": "GET", "client_id": created.Client.ID}, nil, "")
-	if unauth.Code != 401 {
-		t.Fatalf("preview accepted unauthenticated caller: %d", unauth.Code)
-	}
-	if d := manageRequest(s, "POST", previewPath, key.Token, nil); d.Code != 404 {
-		t.Fatalf("preview exposed to management API: %d", d.Code)
-	}
+	webtest.Status(t, unauth, 401, "preview accepted unauthenticated caller")
+	webtest.Status(t, manageRequest(s, "POST", previewPath, key.Token, nil), 404, "preview exposed to management API")
 	req := httptest.NewRequest("GET", "/_proxy/client/v2/providers", nil)
 	req.Header.Set("Authorization", "Bearer "+created.Token)
-	discovery := httptest.NewRecorder()
-	s.ServeHTTP(discovery, req)
+	discovery := webtest.Serve(s.ServeHTTP, req)
 	if d := proxyResponse[struct{ Providers []clientProviderInfo }](t, discovery, 200); len(d.Providers) != 0 {
 		t.Fatalf("relay leaked into discovery: %+v", d)
 	}

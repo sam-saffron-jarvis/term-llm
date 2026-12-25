@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNormalizeMediaCombinesLegacyImagesWithoutDuplicates(t *testing.T) {
@@ -147,14 +148,10 @@ func TestToolResult_SessionRoundTrip(t *testing.T) {
 	}
 
 	data, err := json.Marshal(original)
-	if err != nil {
-		t.Fatalf("Marshal failed: %v", err)
-	}
+	must.NoErr(t, err, "Marshal failed")
 
 	var restored core.ToolResult
-	if err := json.Unmarshal(data, &restored); err != nil {
-		t.Fatalf("Unmarshal failed: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(data, &restored), "Unmarshal failed")
 
 	if restored.Content != original.Content {
 		t.Errorf("Content = %q, want %q", restored.Content, original.Content)
@@ -193,14 +190,10 @@ func TestToolResult_SessionRoundTrip_WithContentParts(t *testing.T) {
 	}
 
 	data, err := json.Marshal(original)
-	if err != nil {
-		t.Fatalf("Marshal failed: %v", err)
-	}
+	must.NoErr(t, err, "Marshal failed")
 
 	var restored core.ToolResult
-	if err := json.Unmarshal(data, &restored); err != nil {
-		t.Fatalf("Unmarshal failed: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(data, &restored), "Unmarshal failed")
 	if len(restored.ContentParts) != 2 {
 		t.Fatalf("expected 2 content parts, got %d", len(restored.ContentParts))
 	}
@@ -215,9 +208,7 @@ func TestToolResult_OldSessionWithDisplay(t *testing.T) {
 	// Simulate deserializing an old session that has Display but no Diffs
 	jsonData := `{"ID":"call-1","Name":"edit_file","Content":"Edited test.go","Display":"Edited test.go\n__DIFF__:abc123"}`
 	var result core.ToolResult
-	if err := json.Unmarshal([]byte(jsonData), &result); err != nil {
-		t.Fatalf("Unmarshal failed: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(jsonData), &result), "Unmarshal failed")
 	if result.Display != "Edited test.go\n__DIFF__:abc123" {
 		t.Errorf("Display = %q, want old marker content preserved", result.Display)
 	}
@@ -262,7 +253,7 @@ func TestTextOutput(t *testing.T) {
 }
 
 func TestUserImageMessage_WithCaption(t *testing.T) {
-	msg := core.UserImageMessage("image/jpeg", "base64data", "Look at this")
+	msg := core.UserImageMessageWithPath("image/jpeg", "base64data", "", "Look at this")
 	if msg.Role != core.RoleUser {
 		t.Fatalf("Role = %q, want %q", msg.Role, core.RoleUser)
 	}
@@ -284,7 +275,7 @@ func TestUserImageMessage_WithCaption(t *testing.T) {
 }
 
 func TestUserImageMessage_NoCaption(t *testing.T) {
-	msg := core.UserImageMessage("image/png", "pngdata", "")
+	msg := core.UserImageMessageWithPath("image/png", "pngdata", "", "")
 	if len(msg.Parts) != 1 {
 		t.Fatalf("expected 1 part, got %d", len(msg.Parts))
 	}
@@ -298,13 +289,9 @@ func TestAudioToolOutputJSONAndHistoryClone(t *testing.T) {
 	output := core.ToolOutput{Content: "ready", Media: []core.MediaArtifact{audio}}
 	message := core.ToolResultMessageFromOutput("audio-call", "show_media", output, nil)
 	encoded, err := json.Marshal(message)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var restored core.Message
-	if err := json.Unmarshal(encoded, &restored); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(encoded, &restored))
 	result := restored.Parts[0].ToolResult
 	if len(result.Media) != 1 || result.Media[0] != audio || len(result.ContentParts) != 0 || len(result.Images) != 0 {
 		t.Fatalf("restored=%+v", result)

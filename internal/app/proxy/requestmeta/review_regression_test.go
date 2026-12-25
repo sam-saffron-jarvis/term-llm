@@ -4,10 +4,11 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestReviewExactGeminiAndEscapedBedrockPaths(t *testing.T) {
@@ -27,8 +28,7 @@ func TestReviewExactGeminiAndEscapedBedrockPaths(t *testing.T) {
 	model := "arn:aws:bedrock:us-west-2:123456789012:application-inference-profile/abc123"
 	endpoint := "/model/" + url.PathEscape(model) + "/invoke-with-response-stream"
 	for _, body := range []string{`{"max_tokens":7}`, `{"anthropic_version":"other","max_tokens":7}`, `{"anthropic_version":null,"max_tokens":7}`, `{"anthropic_version":"bedrock-2023-05-31","max_tokens":7}`} {
-		req := httptest.NewRequest("POST", "/prefix"+endpoint, strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
+		req := webtest.JSON("POST", "/prefix"+endpoint, body)
 		target, _ := url.Parse("https://fixture.invalid/prefix")
 		o := ForRequest(req.Body, req, target, strings.TrimPrefix(endpoint, "/"), "not-anthropic-label", target.String())
 		got, err := io.ReadAll(o)

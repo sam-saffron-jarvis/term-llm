@@ -17,6 +17,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 type failingWorkspaceTrustStore struct {
@@ -100,9 +102,7 @@ func (s *failingInheritedWorkspaceStore) DeleteWorkspaceGrant(ctx context.Contex
 func TestEnsurePrimaryWorkspaceAccessPromptsOnceUpFront(t *testing.T) {
 	workspace := t.TempDir()
 	manager := NewApprovalManager(NewToolPermissions())
-	if err := manager.SetPrimaryWorkspace(workspace); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.SetPrimaryWorkspace(workspace))
 	prompts := 0
 	manager.WorkspacePromptFunc = func(got string) (WorkspaceApprovalResult, error) {
 		prompts++
@@ -112,12 +112,8 @@ func TestEnsurePrimaryWorkspaceAccessPromptsOnceUpFront(t *testing.T) {
 		return WorkspaceApprovalResult{Approved: true}, nil
 	}
 
-	if err := manager.EnsurePrimaryWorkspaceAccess(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if err := manager.EnsurePrimaryWorkspaceAccess(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.EnsurePrimaryWorkspaceAccess(context.Background()))
+	must.NoErr(t, manager.EnsurePrimaryWorkspaceAccess(context.Background()))
 	if prompts != 1 {
 		t.Fatalf("workspace prompts = %d, want one", prompts)
 	}
@@ -129,13 +125,9 @@ func TestEnsurePrimaryWorkspaceAccessPromptsOnceUpFront(t *testing.T) {
 func TestEnsurePrimaryWorkspaceAccessCancellationDefersDecision(t *testing.T) {
 	workspace := t.TempDir()
 	path := filepath.Join(workspace, "file.txt")
-	if err := os.WriteFile(path, []byte("fixture"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("fixture"), 0o644))
 	manager := NewApprovalManager(NewToolPermissions())
-	if err := manager.SetPrimaryWorkspace(workspace); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.SetPrimaryWorkspace(workspace))
 	prompts := 0
 	manager.WorkspacePromptFunc = func(string) (WorkspaceApprovalResult, error) {
 		prompts++
@@ -158,9 +150,7 @@ func TestEnsurePrimaryWorkspaceAccessCancellationDefersDecision(t *testing.T) {
 
 func TestEnsurePrimaryWorkspaceAccessLatchesUpfrontDenial(t *testing.T) {
 	manager := NewApprovalManager(NewToolPermissions())
-	if err := manager.SetPrimaryWorkspace(t.TempDir()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.SetPrimaryWorkspace(t.TempDir()))
 	prompts := 0
 	manager.WorkspacePromptFunc = func(string) (WorkspaceApprovalResult, error) {
 		prompts++
@@ -179,50 +169,32 @@ func TestEnsurePrimaryWorkspaceAccessLatchesUpfrontDenial(t *testing.T) {
 
 func TestEnsurePrimaryWorkspaceAccessSkipsYolo(t *testing.T) {
 	manager := NewApprovalManager(NewToolPermissions())
-	if err := manager.SetPrimaryWorkspace(t.TempDir()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.SetPrimaryWorkspace(t.TempDir()))
 	manager.SetApprovalMode(ModeYolo)
 	manager.WorkspacePromptFunc = func(string) (WorkspaceApprovalResult, error) {
 		t.Fatal("yolo proactively prompted for workspace access")
 		return WorkspaceApprovalResult{}, nil
 	}
-	if err := manager.EnsurePrimaryWorkspaceAccess(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.EnsurePrimaryWorkspaceAccess(context.Background()))
 }
 
 func TestPrimaryWorkspaceYoloBypassesConfirmationUntilModeChanges(t *testing.T) {
 	parent := t.TempDir()
 	workspace := filepath.Join(parent, "workspace")
 	sibling := filepath.Join(parent, "workspace-other")
-	if err := os.MkdirAll(workspace, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(sibling, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(workspace, 0o755))
+	must.NoErr(t, os.MkdirAll(sibling, 0o755))
 	alias := filepath.Join(parent, "alias")
-	if err := os.Symlink(workspace, alias); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Symlink(workspace, alias))
 	inside := filepath.Join(workspace, "file.txt")
 	outside := filepath.Join(sibling, "file.txt")
-	if err := os.WriteFile(inside, []byte("inside"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(outside, []byte("outside"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(inside, []byte("inside"), 0o644))
+	must.NoErr(t, os.WriteFile(outside, []byte("outside"), 0o644))
 
 	perms := NewToolPermissions()
-	if err := perms.AddReadDir(workspace); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, perms.AddReadDir(workspace))
 	mgr := NewApprovalManager(perms)
-	if err := mgr.SetPrimaryWorkspace(alias); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.SetPrimaryWorkspace(alias))
 	if mgr.IsWorkspacePathAllowed(inside, false) || mgr.IsWorkspacePathAllowed(inside, true) {
 		t.Fatal("proposed primary workspace had initial file authority")
 	}
@@ -299,16 +271,12 @@ func TestAdditionalWorkspaceReadGrantAndWriteElevationAreSeparateReviews(t *test
 	ctx = core.ContextWithApprovalTranscript(ctx, []core.Message{core.UserText("compare against the reference repository")})
 
 	readResult, err := mgr.GrantWorkspace(ctx, reference, session.WorkspaceAccessRead, "reference requested by user")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !readResult.Changed || readResult.Capability.Access != session.WorkspaceAccessRead {
 		t.Fatalf("read result = %#v", readResult)
 	}
 	readPath := filepath.Join(reference, "input.txt")
-	if err := os.WriteFile(readPath, []byte("reference"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(readPath, []byte("reference"), 0o644))
 	if !mgr.IsWorkspacePathAllowed(readPath, false) {
 		t.Fatal("read grant did not allow read")
 	}
@@ -325,9 +293,7 @@ func TestAdditionalWorkspaceReadGrantAndWriteElevationAreSeparateReviews(t *test
 	}
 
 	writeResult, err := mgr.GrantWorkspace(ctx, reference, session.WorkspaceAccessWrite, "user requested edits")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !writeResult.Changed || writeResult.Capability.ID != readResult.Capability.ID {
 		t.Fatalf("write elevation = %#v", writeResult)
 	}
@@ -362,20 +328,14 @@ func TestCanonicalWorkspaceRootNarrowsToEnclosingRepository(t *testing.T) {
 	parent := t.TempDir()
 	repo := filepath.Join(parent, "repo")
 	sibling := filepath.Join(parent, "sibling")
-	if err := os.MkdirAll(filepath.Join(repo, "nested", "deep"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(sibling, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(repo, "nested", "deep"), 0o755))
+	must.NoErr(t, os.MkdirAll(sibling, 0o755))
 	cmd := exec.Command("git", "init", "-q", repo)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Skipf("git init unavailable: %v: %s", err, output)
 	}
 	root, err := CanonicalWorkspaceRoot(filepath.Join(repo, "nested", "deep"), "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if root != repo {
 		t.Fatalf("root = %q, want %q", root, repo)
 	}
@@ -393,15 +353,9 @@ func TestWorkspaceRebindingPreservesDynamicGrantsAndNeverApprovesShell(t *testin
 	reference := t.TempDir()
 	mgr := NewApprovalManager(NewToolPermissions())
 	mgr.SetApprovalMode(ModeYolo)
-	if err := mgr.SetPrimaryWorkspace(first); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := mgr.GrantWorkspace(context.Background(), reference, session.WorkspaceAccessRead, "reference"); err != nil {
-		t.Fatal(err)
-	}
-	if err := mgr.SetPrimaryWorkspace(second); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.SetPrimaryWorkspace(first))
+	must.NoErr(t, must.ErrOf(mgr.GrantWorkspace(context.Background(), reference, session.WorkspaceAccessRead, "reference")))
+	must.NoErr(t, mgr.SetPrimaryWorkspace(second))
 	caps := mgr.WorkspaceCapabilities()
 	if len(caps) != 2 || caps[0].Path != second {
 		t.Fatalf("capabilities after rebind = %#v", caps)
@@ -420,17 +374,11 @@ func TestWorkspaceGrantsAreRootSharedAndRevocationIsImmediate(t *testing.T) {
 	root := NewApprovalManager(NewToolPermissions())
 	root.SetApprovalMode(ModeYolo)
 	child := NewApprovalManager(NewToolPermissions())
-	if err := child.SetParent(root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, child.SetParent(root))
 	result, err := child.GrantWorkspace(context.Background(), target, session.WorkspaceAccessRead, "reference")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	path := filepath.Join(target, "file.txt")
-	if err := os.WriteFile(path, []byte("shared"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("shared"), 0o644))
 	if !root.IsWorkspacePathAllowed(path, false) || !child.IsWorkspacePathAllowed(path, false) {
 		t.Fatal("root/child did not share grant")
 	}
@@ -456,37 +404,23 @@ func TestWorkspaceGrantsAreRootSharedAndRevocationIsImmediate(t *testing.T) {
 
 func TestYoloWorkspaceGrantsAreEphemeralRootSharedOverlays(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	now := time.Now()
-	if err := store.Create(ctx, &session.Session{ID: "yolo-ephemeral", Provider: "mock", Model: "model", Mode: session.ModeChat, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: "yolo-ephemeral", Provider: "mock", Model: "model", Mode: session.ModeChat, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}))
 
 	for _, access := range []session.WorkspaceAccess{session.WorkspaceAccessRead, session.WorkspaceAccessWrite} {
 		t.Run(string(access), func(t *testing.T) {
 			target := t.TempDir()
 			path := filepath.Join(target, "file.txt")
-			if err := os.WriteFile(path, []byte("fixture"), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, []byte("fixture"), 0o644))
 			root := NewApprovalManager(NewToolPermissions())
 			root.SetApprovalMode(ModeYolo)
-			if err := root.ConfigureWorkspacePersistence(ctx, store, "yolo-ephemeral"); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, root.ConfigureWorkspacePersistence(ctx, store, "yolo-ephemeral"))
 			child := NewApprovalManager(NewToolPermissions())
-			if err := child.SetParent(root); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, child.SetParent(root))
 
 			granted, err := child.GrantWorkspace(ctx, target, access, "temporary yolo workspace")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !granted.Changed || granted.Persisted || granted.Capability.Provenance != workspaceProvenanceYolo {
 				t.Fatalf("yolo grant = %#v", granted)
 			}
@@ -520,29 +454,19 @@ func TestYoloWorkspaceGrantsAreEphemeralRootSharedOverlays(t *testing.T) {
 
 func TestYoloWorkspaceWriteElevationRestoresDurableReadBaseline(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	now := time.Now()
-	if err := store.Create(ctx, &session.Session{ID: "yolo-elevation", Provider: "mock", Model: "model", Mode: session.ModeChat, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: "yolo-elevation", Provider: "mock", Model: "model", Mode: session.ModeChat, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}))
 	target := t.TempDir()
 	path := filepath.Join(target, "file.txt")
-	if err := os.WriteFile(path, []byte("fixture"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("fixture"), 0o644))
 
 	mgr := NewApprovalManager(NewToolPermissions())
 	mgr.SetApprovalMode(ModeAuto)
 	mgr.SetPolicyReviewFunc(func(context.Context, PolicyReviewRequest) (PolicyDecision, error) {
 		return PolicyDecision{Allowed: true, RiskLevel: "low", UserAuthorization: "high", Rationale: "authorized read"}, nil
 	}, nil)
-	if err := mgr.ConfigureWorkspacePersistence(ctx, store, "yolo-elevation"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.ConfigureWorkspacePersistence(ctx, store, "yolo-elevation"))
 	baseline, err := mgr.GrantWorkspace(ctx, target, session.WorkspaceAccessRead, "durable reference")
 	if err != nil || !baseline.Persisted {
 		t.Fatalf("baseline grant = %#v, %v", baseline, err)
@@ -550,9 +474,7 @@ func TestYoloWorkspaceWriteElevationRestoresDurableReadBaseline(t *testing.T) {
 
 	mgr.SetApprovalMode(ModeYolo)
 	elevated, err := mgr.GrantWorkspace(ctx, target, session.WorkspaceAccessWrite, "temporary edits")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !elevated.Changed || elevated.Persisted || elevated.Capability.ID == baseline.Capability.ID || elevated.Capability.Provenance != workspaceProvenanceYolo {
 		t.Fatalf("yolo elevation = %#v over %#v", elevated, baseline)
 	}
@@ -587,16 +509,12 @@ func TestYoloWorkspaceGrantExitIsRaceSafe(t *testing.T) {
 	root := NewApprovalManager(NewToolPermissions())
 	root.SetApprovalMode(ModeYolo)
 	child := NewApprovalManager(NewToolPermissions())
-	if err := child.SetParent(root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, child.SetParent(root))
 	targets := make([]string, 8)
 	for i := range targets {
 		targets[i] = t.TempDir()
 	}
-	if _, err := root.GrantWorkspace(context.Background(), targets[0], session.WorkspaceAccessRead, "seed overlay"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(root.GrantWorkspace(context.Background(), targets[0], session.WorkspaceAccessRead, "seed overlay")))
 
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {
@@ -631,38 +549,26 @@ func TestYoloWorkspaceGrantExitIsRaceSafe(t *testing.T) {
 
 func TestWorkspacePersistenceRehydratesBeforePathChecks(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	now := time.Now()
 	sess := &session.Session{ID: "session-persist", Provider: "mock", Model: "model", Mode: session.ModeChat, Origin: session.OriginTUI, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	target := t.TempDir()
 	first := NewApprovalManager(NewToolPermissions())
 	first.SetApprovalMode(ModeAuto)
 	first.SetPolicyReviewFunc(func(context.Context, PolicyReviewRequest) (PolicyDecision, error) {
 		return PolicyDecision{Allowed: true, RiskLevel: "low", UserAuthorization: "high", Rationale: "authorized reference"}, nil
 	}, nil)
-	if err := first.ConfigureWorkspacePersistence(ctx, store, sess.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, first.ConfigureWorkspacePersistence(ctx, store, sess.ID))
 	granted, err := first.GrantWorkspace(ctx, target, session.WorkspaceAccessRead, "reference")
 	if err != nil || !granted.Persisted {
 		t.Fatalf("grant = %#v, %v", granted, err)
 	}
 
 	resumed := NewApprovalManager(NewToolPermissions())
-	if err := resumed.ConfigureWorkspacePersistence(ctx, store, sess.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, resumed.ConfigureWorkspacePersistence(ctx, store, sess.ID))
 	readPath := filepath.Join(target, "file.txt")
-	if err := os.WriteFile(readPath, []byte("persisted"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(readPath, []byte("persisted"), 0o644))
 	if !resumed.IsWorkspacePathAllowed(readPath, false) || resumed.IsWorkspacePathAllowed(readPath, true) {
 		t.Fatal("rehydrated read grant has wrong access")
 	}
@@ -670,39 +576,23 @@ func TestWorkspacePersistenceRehydratesBeforePathChecks(t *testing.T) {
 
 func TestChildWorkspaceGrantPersistsToRootSession(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	now := time.Now()
 	for _, id := range []string{"parent-session", "child-session"} {
-		if err := store.Create(ctx, &session.Session{ID: id, Provider: "mock", Model: "model", Mode: session.ModeChat, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(ctx, &session.Session{ID: id, Provider: "mock", Model: "model", Mode: session.ModeChat, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}))
 	}
 	root := NewApprovalManager(NewToolPermissions())
 	root.SetApprovalMode(ModeAuto)
 	root.SetPolicyReviewFunc(func(context.Context, PolicyReviewRequest) (PolicyDecision, error) {
 		return PolicyDecision{Allowed: true, RiskLevel: "low", UserAuthorization: "high", Rationale: "authorized reference"}, nil
 	}, nil)
-	if err := root.ConfigureWorkspacePersistence(ctx, store, "parent-session"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := root.GrantWorkspace(ctx, t.TempDir(), session.WorkspaceAccessRead, "parent reference"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, root.ConfigureWorkspacePersistence(ctx, store, "parent-session"))
+	must.NoErr(t, must.ErrOf(root.GrantWorkspace(ctx, t.TempDir(), session.WorkspaceAccessRead, "parent reference")))
 	child := NewApprovalManager(NewToolPermissions())
-	if err := child.SetParent(root); err != nil {
-		t.Fatal(err)
-	}
-	if err := child.ConfigureWorkspacePersistence(ctx, store, "child-session"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, child.SetParent(root))
+	must.NoErr(t, child.ConfigureWorkspacePersistence(ctx, store, "child-session"))
 	childCtx := core.ContextWithSessionID(ctx, "child-session")
-	if _, err := child.GrantWorkspace(childCtx, t.TempDir(), session.WorkspaceAccessRead, "reference"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(child.GrantWorkspace(childCtx, t.TempDir(), session.WorkspaceAccessRead, "reference")))
 	parentGrants, err := store.ListWorkspaceGrants(ctx, "parent-session")
 	if err != nil || len(parentGrants) != 2 {
 		t.Fatalf("parent grants = %#v, %v", parentGrants, err)
@@ -716,25 +606,17 @@ func TestChildWorkspaceGrantPersistsToRootSession(t *testing.T) {
 func TestWorkspacePersistenceFailureDoesNotInstallGrant(t *testing.T) {
 	ctx := context.Background()
 	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	now := time.Now()
 	sess := &session.Session{ID: "session-failure", Provider: "mock", Model: "model", Mode: session.ModeChat, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	mgr := NewApprovalManager(NewToolPermissions())
 	mgr.SetApprovalMode(ModeAuto)
 	mgr.SetPolicyReviewFunc(func(context.Context, PolicyReviewRequest) (PolicyDecision, error) {
 		return PolicyDecision{Allowed: true, RiskLevel: "low", UserAuthorization: "high", Rationale: "authorized reference"}, nil
 	}, nil)
-	if err := mgr.ConfigureWorkspacePersistence(ctx, store, sess.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.ConfigureWorkspacePersistence(ctx, store, sess.ID))
+	must.NoErr(t, store.Close())
 	if _, err := mgr.GrantWorkspace(ctx, t.TempDir(), session.WorkspaceAccessRead, "reference"); err == nil {
 		t.Fatal("grant succeeded after persistence failure")
 	}
@@ -745,30 +627,20 @@ func TestWorkspacePersistenceFailureDoesNotInstallGrant(t *testing.T) {
 
 func TestWorkspacePersistenceIgnoresAndDeletesLegacyYoloRows(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	now := time.Now()
-	if err := store.Create(ctx, &session.Session{ID: "legacy-yolo", Provider: "mock", Model: "model", Mode: session.ModeChat, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: "legacy-yolo", Provider: "mock", Model: "model", Mode: session.ModeChat, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}))
 	durablePath := t.TempDir()
 	yoloPath := t.TempDir()
 	for _, grant := range []session.WorkspaceGrant{
 		{ID: "durable-read", Path: durablePath, Access: session.WorkspaceAccessRead, Provenance: "guardian", Rationale: "authorized reference", CreatedAt: now, UpdatedAt: now},
 		{ID: "legacy-yolo-write", Path: yoloPath, Access: session.WorkspaceAccessWrite, Provenance: workspaceProvenanceYolo, Rationale: "legacy bug", CreatedAt: now, UpdatedAt: now},
 	} {
-		if err := store.SaveWorkspaceGrant(ctx, "legacy-yolo", grant); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.SaveWorkspaceGrant(ctx, "legacy-yolo", grant))
 	}
 
 	resumed := NewApprovalManager(NewToolPermissions())
-	if err := resumed.ConfigureWorkspacePersistence(ctx, store, "legacy-yolo"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, resumed.ConfigureWorkspacePersistence(ctx, store, "legacy-yolo"))
 	caps := resumed.WorkspaceCapabilities()
 	if len(caps) != 1 || caps[0].ID != "durable-read" || caps[0].Path != durablePath {
 		t.Fatalf("resumed capabilities = %#v", caps)
@@ -789,9 +661,7 @@ func TestWorkspacePersistenceIgnoresAndDeletesLegacyYoloRows(t *testing.T) {
 		}},
 	}
 	bestEffort := NewApprovalManager(NewToolPermissions())
-	if err := bestEffort.ConfigureWorkspacePersistence(ctx, deleteFailure, "legacy-yolo-delete-failure"); err != nil {
-		t.Fatalf("best-effort legacy cleanup blocked resume: %v", err)
-	}
+	must.NoErr(t, bestEffort.ConfigureWorkspacePersistence(ctx, deleteFailure, "legacy-yolo-delete-failure"), "best-effort legacy cleanup blocked resume")
 	if caps := bestEffort.WorkspaceCapabilities(); len(caps) != 0 {
 		t.Fatalf("undeletable legacy yolo row became authority: %#v", caps)
 	}
@@ -804,19 +674,13 @@ func TestMissingOptionalWorkspaceStoreRemainsRuntimeOnly(t *testing.T) {
 	if _, falselySupported := any(logging).(session.WorkspaceGrantStore); falselySupported {
 		t.Fatal("logging wrapper exposed unsupported workspace persistence")
 	}
-	if err := mgr.ConfigureWorkspacePersistence(context.Background(), logging, "session-no-capability"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.ConfigureWorkspacePersistence(context.Background(), logging, "session-no-capability"))
 	result, err := mgr.GrantWorkspace(context.Background(), t.TempDir(), session.WorkspaceAccessRead, "reference")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if result.Persisted || !result.Changed {
 		t.Fatalf("runtime-only grant = %#v", result)
 	}
-	if err := mgr.ConfigureWorkspacePersistence(context.Background(), logging, "another-session"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.ConfigureWorkspacePersistence(context.Background(), logging, "another-session"))
 	if capabilities := mgr.WorkspaceCapabilities(); len(capabilities) != 0 {
 		t.Fatalf("runtime-only grant leaked across session scopes: %#v", capabilities)
 	}
@@ -825,13 +689,9 @@ func TestMissingOptionalWorkspaceStoreRemainsRuntimeOnly(t *testing.T) {
 func TestPrimaryWorkspaceNoTransportAndHumanDenialFailClosed(t *testing.T) {
 	workspace := t.TempDir()
 	path := filepath.Join(workspace, "file.txt")
-	if err := os.WriteFile(path, []byte("fixture"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("fixture"), 0o644))
 	mgr := NewApprovalManager(NewToolPermissions())
-	if err := mgr.SetPrimaryWorkspace(workspace); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.SetPrimaryWorkspace(workspace))
 	mgr.SetApprovalMode(ModeAuto)
 	mgr.SetPolicyReviewFunc(func(context.Context, PolicyReviewRequest) (PolicyDecision, error) {
 		t.Fatal("Guardian cannot establish primary authority")
@@ -860,14 +720,10 @@ func TestPrimaryWorkspaceNoTransportAndHumanDenialFailClosed(t *testing.T) {
 func TestPrimaryWorkspaceTrustLookupFailureFallsBackToHumanPrompt(t *testing.T) {
 	workspace := t.TempDir()
 	path := filepath.Join(workspace, "file.txt")
-	if err := os.WriteFile(path, []byte("fixture"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("fixture"), 0o644))
 	mgr := NewApprovalManager(NewToolPermissions())
 	mgr.workspaceTrustStore = failingWorkspaceTrustStore{checkErr: errors.New("malformed ledger")}
-	if err := mgr.SetPrimaryWorkspace(workspace); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.SetPrimaryWorkspace(workspace))
 	prompts := 0
 	mgr.WorkspacePromptFunc = func(string) (WorkspaceApprovalResult, error) {
 		prompts++
@@ -884,17 +740,13 @@ func TestPrimaryWorkspaceTrustLookupFailureFallsBackToHumanPrompt(t *testing.T) 
 func TestRememberedPrimaryWorkspaceAppliesToFutureSessions(t *testing.T) {
 	workspace := t.TempDir()
 	path := filepath.Join(workspace, "file.txt")
-	if err := os.WriteFile(path, []byte("fixture"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("fixture"), 0o644))
 	trustPath := filepath.Join(t.TempDir(), "remembered-workspaces.yaml")
 	trustStore := &fileWorkspaceTrustStore{path: trustPath}
 
 	first := NewApprovalManager(NewToolPermissions())
 	first.workspaceTrustStore = trustStore
-	if err := first.SetPrimaryWorkspace(workspace); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, first.SetPrimaryWorkspace(workspace))
 	first.WorkspacePromptFunc = func(string) (WorkspaceApprovalResult, error) {
 		return WorkspaceApprovalResult{Approved: true, Remember: true}, nil
 	}
@@ -904,18 +756,14 @@ func TestRememberedPrimaryWorkspaceAppliesToFutureSessions(t *testing.T) {
 
 	future := NewApprovalManager(NewToolPermissions())
 	future.workspaceTrustStore = trustStore
-	if err := future.SetPrimaryWorkspace(workspace); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, future.SetPrimaryWorkspace(workspace))
 	if outcome, err := future.CheckPathApproval(ReadFileToolName, path, path, false); err != nil || outcome != ProceedAlways {
 		t.Fatalf("future session remembered confirmation = %v, %v", outcome, err)
 	}
 
 	sessionOnly := NewApprovalManager(NewToolPermissions())
 	sessionOnly.workspaceTrustStore = &fileWorkspaceTrustStore{path: filepath.Join(t.TempDir(), "empty.yaml")}
-	if err := sessionOnly.SetPrimaryWorkspace(workspace); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, sessionOnly.SetPrimaryWorkspace(workspace))
 	prompts := 0
 	sessionOnly.WorkspacePromptFunc = func(string) (WorkspaceApprovalResult, error) {
 		prompts++
@@ -933,9 +781,7 @@ func TestApprovedMainWorktreeAutomaticallyConfirmsLinkedWorktrees(t *testing.T) 
 	main, linked, sibling := newWorkspaceTrustWorktrees(t)
 	mgr := NewApprovalManager(NewToolPermissions())
 	mgr.workspaceTrustStore = &fileWorkspaceTrustStore{path: filepath.Join(t.TempDir(), "empty.yaml")}
-	if err := mgr.SetPrimaryWorkspace(main); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.SetPrimaryWorkspace(main))
 	prompts := 0
 	mgr.WorkspacePromptFunc = func(workspace string) (WorkspaceApprovalResult, error) {
 		prompts++
@@ -949,9 +795,7 @@ func TestApprovedMainWorktreeAutomaticallyConfirmsLinkedWorktrees(t *testing.T) 
 	}
 
 	for _, workspace := range []string{linked, sibling, main} {
-		if err := mgr.SetPrimaryWorkspace(workspace); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, mgr.SetPrimaryWorkspace(workspace))
 		path := filepath.Join(workspace, "README.md")
 		if !mgr.IsWorkspacePathAllowed(path, true) {
 			t.Fatalf("workspace %q did not inherit main worktree approval", workspace)
@@ -969,12 +813,8 @@ func TestUnapprovedMainWorktreeDoesNotConfirmLinkedWorktree(t *testing.T) {
 	main, linked, _ := newWorkspaceTrustWorktrees(t)
 	mgr := NewApprovalManager(NewToolPermissions())
 	mgr.workspaceTrustStore = &fileWorkspaceTrustStore{path: filepath.Join(t.TempDir(), "empty.yaml")}
-	if err := mgr.SetPrimaryWorkspace(main); err != nil {
-		t.Fatal(err)
-	}
-	if err := mgr.SetPrimaryWorkspace(linked); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.SetPrimaryWorkspace(main))
+	must.NoErr(t, mgr.SetPrimaryWorkspace(linked))
 	path := filepath.Join(linked, "README.md")
 	if mgr.IsWorkspacePathAllowed(path, false) {
 		t.Fatal("linked worktree inherited an unapproved main worktree proposal")
@@ -1003,25 +843,17 @@ func TestMainWorktreeApprovalDoesNotCrossWorkspaceBoundaries(t *testing.T) {
 	for _, candidate := range []string{otherMain, otherLinked, plain} {
 		mgr := NewApprovalManager(NewToolPermissions())
 		mgr.workspaceTrustStore = &fileWorkspaceTrustStore{path: filepath.Join(t.TempDir(), "empty.yaml")}
-		if err := mgr.SetPrimaryWorkspace(main); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, mgr.SetPrimaryWorkspace(main))
 		mgr.WorkspacePromptFunc = func(string) (WorkspaceApprovalResult, error) {
 			return WorkspaceApprovalResult{Approved: true}, nil
 		}
 		mainPath := filepath.Join(main, "README.md")
-		if _, err := mgr.CheckPathApproval(ReadFileToolName, mainPath, mainPath, false); err != nil {
-			t.Fatal(err)
-		}
-		if err := mgr.SetPrimaryWorkspace(candidate); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(mgr.CheckPathApproval(ReadFileToolName, mainPath, mainPath, false)))
+		must.NoErr(t, mgr.SetPrimaryWorkspace(candidate))
 		candidatePath := filepath.Join(candidate, "README.md")
 		if candidate == plain {
 			candidatePath = filepath.Join(candidate, "file.txt")
-			if err := os.WriteFile(candidatePath, []byte("fixture"), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(candidatePath, []byte("fixture"), 0o644))
 		}
 		if mgr.IsWorkspacePathAllowed(candidatePath, false) {
 			t.Fatalf("main worktree approval crossed into %q", candidate)
@@ -1031,41 +863,23 @@ func TestMainWorktreeApprovalDoesNotCrossWorkspaceBoundaries(t *testing.T) {
 
 func TestInheritedMainWorktreeApprovalPersistsAndResumes(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	sess := &session.Session{ID: "inherited-resume", Provider: "mock", Model: "model", Mode: session.ModeChat, Origin: session.OriginTUI, CreatedAt: time.Now(), UpdatedAt: time.Now(), Status: session.StatusActive}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	main, linked, _ := newWorkspaceTrustWorktrees(t)
 	mgr := NewApprovalManager(NewToolPermissions())
-	if err := mgr.SetPrimaryWorkspace(main); err != nil {
-		t.Fatal(err)
-	}
-	if err := mgr.ConfigureWorkspacePersistence(ctx, store, sess.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.SetPrimaryWorkspace(main))
+	must.NoErr(t, mgr.ConfigureWorkspacePersistence(ctx, store, sess.ID))
 	mgr.WorkspacePromptFunc = func(string) (WorkspaceApprovalResult, error) {
 		return WorkspaceApprovalResult{Approved: true}, nil
 	}
 	mainPath := filepath.Join(main, "README.md")
-	if _, err := mgr.CheckPathApproval(ReadFileToolName, mainPath, mainPath, false); err != nil {
-		t.Fatal(err)
-	}
-	if err := mgr.SetPrimaryWorkspaceWithContext(ctx, linked); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(mgr.CheckPathApproval(ReadFileToolName, mainPath, mainPath, false)))
+	must.NoErr(t, mgr.SetPrimaryWorkspaceWithContext(ctx, linked))
 
 	resumed := NewApprovalManager(NewToolPermissions())
-	if err := resumed.SetPrimaryWorkspace(linked); err != nil {
-		t.Fatal(err)
-	}
-	if err := resumed.ConfigureWorkspacePersistence(ctx, store, sess.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, resumed.SetPrimaryWorkspace(linked))
+	must.NoErr(t, resumed.ConfigureWorkspacePersistence(ctx, store, sess.ID))
 	linkedPath := filepath.Join(linked, "README.md")
 	if !resumed.IsWorkspacePathAllowed(linkedPath, true) {
 		t.Fatal("persisted inherited worktree approval was not restored")
@@ -1078,31 +892,19 @@ func TestInheritedMainWorktreeApprovalPersistsAndResumes(t *testing.T) {
 
 func TestInheritedMainWorktreePersistenceFailureInstallsNoAuthority(t *testing.T) {
 	ctx := context.Background()
-	sqliteStore, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer sqliteStore.Close()
+	sqliteStore := sessiontest.New(t)
 	sess := &session.Session{ID: "inherited-failure", Provider: "mock", Model: "model", Mode: session.ModeChat, Origin: session.OriginTUI, CreatedAt: time.Now(), UpdatedAt: time.Now(), Status: session.StatusActive}
-	if err := sqliteStore.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, sqliteStore.Create(ctx, sess))
 	store := &failingInheritedWorkspaceStore{Store: sqliteStore, grants: sqliteStore}
 	main, linked, _ := newWorkspaceTrustWorktrees(t)
 	mgr := NewApprovalManager(NewToolPermissions())
-	if err := mgr.SetPrimaryWorkspace(main); err != nil {
-		t.Fatal(err)
-	}
-	if err := mgr.ConfigureWorkspacePersistence(ctx, store, sess.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.SetPrimaryWorkspace(main))
+	must.NoErr(t, mgr.ConfigureWorkspacePersistence(ctx, store, sess.ID))
 	mgr.WorkspacePromptFunc = func(string) (WorkspaceApprovalResult, error) {
 		return WorkspaceApprovalResult{Approved: true}, nil
 	}
 	mainPath := filepath.Join(main, "README.md")
-	if _, err := mgr.CheckPathApproval(ReadFileToolName, mainPath, mainPath, false); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(mgr.CheckPathApproval(ReadFileToolName, mainPath, mainPath, false)))
 	if err := mgr.SetPrimaryWorkspaceWithContext(ctx, linked); err == nil || !strings.Contains(err.Error(), "persist inherited primary workspace confirmation") {
 		t.Fatalf("inherited persistence error = %v", err)
 	}
@@ -1116,44 +918,28 @@ func TestInheritedMainWorktreePersistenceFailureInstallsNoAuthority(t *testing.T
 
 func TestPersistenceRescopeCannotInstallStaleInheritedAuthority(t *testing.T) {
 	ctx := context.Background()
-	sqliteStore, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer sqliteStore.Close()
+	sqliteStore := sessiontest.New(t)
 	for _, id := range []string{"scope-one", "scope-two"} {
 		sess := &session.Session{ID: id, Provider: "mock", Model: "model", Mode: session.ModeChat, Origin: session.OriginTUI, CreatedAt: time.Now(), UpdatedAt: time.Now(), Status: session.StatusActive}
-		if err := sqliteStore.Create(ctx, sess); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, sqliteStore.Create(ctx, sess))
 	}
 	store := &blockingInheritedWorkspaceStore{Store: sqliteStore, grants: sqliteStore, entered: make(chan struct{}), release: make(chan struct{})}
 	main, linked, _ := newWorkspaceTrustWorktrees(t)
 	mgr := NewApprovalManager(NewToolPermissions())
-	if err := mgr.SetPrimaryWorkspace(main); err != nil {
-		t.Fatal(err)
-	}
-	if err := mgr.ConfigureWorkspacePersistence(ctx, store, "scope-one"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.SetPrimaryWorkspace(main))
+	must.NoErr(t, mgr.ConfigureWorkspacePersistence(ctx, store, "scope-one"))
 	mgr.WorkspacePromptFunc = func(string) (WorkspaceApprovalResult, error) {
 		return WorkspaceApprovalResult{Approved: true}, nil
 	}
 	mainPath := filepath.Join(main, "README.md")
-	if _, err := mgr.CheckPathApproval(ReadFileToolName, mainPath, mainPath, false); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(mgr.CheckPathApproval(ReadFileToolName, mainPath, mainPath, false)))
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- mgr.SetPrimaryWorkspaceWithContext(ctx, linked) }()
 	<-store.entered
-	if err := mgr.ConfigureWorkspacePersistence(ctx, store, "scope-two"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.ConfigureWorkspacePersistence(ctx, store, "scope-two"))
 	close(store.release)
-	if err := <-errCh; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, <-errCh)
 	linkedPath := filepath.Join(linked, "README.md")
 	if mgr.IsWorkspacePathAllowed(linkedPath, true) {
 		t.Fatal("stale approval from the previous session scope installed write authority")
@@ -1167,14 +953,10 @@ func TestPersistenceRescopeCannotInstallStaleInheritedAuthority(t *testing.T) {
 func TestRememberedPrimaryWorkspacePersistenceFailureInstallsNoAuthority(t *testing.T) {
 	workspace := t.TempDir()
 	path := filepath.Join(workspace, "file.txt")
-	if err := os.WriteFile(path, []byte("fixture"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("fixture"), 0o644))
 	mgr := NewApprovalManager(NewToolPermissions())
 	mgr.workspaceTrustStore = failingWorkspaceTrustStore{rememberErr: errors.New("disk full")}
-	if err := mgr.SetPrimaryWorkspace(workspace); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.SetPrimaryWorkspace(workspace))
 	mgr.WorkspacePromptFunc = func(string) (WorkspaceApprovalResult, error) {
 		return WorkspaceApprovalResult{Approved: true, Remember: true}, nil
 	}
@@ -1189,17 +971,11 @@ func TestRememberedPrimaryWorkspacePersistenceFailureInstallsNoAuthority(t *test
 func TestConcurrentParentChildPrimaryFirstAccessUsesOnePrompt(t *testing.T) {
 	workspace := t.TempDir()
 	path := filepath.Join(workspace, "file.txt")
-	if err := os.WriteFile(path, []byte("fixture"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("fixture"), 0o644))
 	root := NewApprovalManager(NewToolPermissions())
-	if err := root.SetPrimaryWorkspace(workspace); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, root.SetPrimaryWorkspace(workspace))
 	child := NewApprovalManager(NewToolPermissions())
-	if err := child.SetParent(root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, child.SetParent(root))
 	var prompts atomic.Int32
 	root.WorkspacePromptFunc = func(string) (WorkspaceApprovalResult, error) {
 		prompts.Add(1)
@@ -1238,34 +1014,22 @@ func TestConcurrentParentChildPrimaryFirstAccessUsesOnePrompt(t *testing.T) {
 
 func TestPrimaryWorkspaceConfirmationPersistsResumesAndRebinds(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	now := time.Now()
 	sess := &session.Session{ID: "primary-persist", Provider: "mock", Model: "model", Mode: session.ModeChat, Origin: session.OriginTUI, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	firstWorkspace := t.TempDir()
 	secondWorkspace := t.TempDir()
 	reference := t.TempDir()
 	firstPath := filepath.Join(firstWorkspace, "one.txt")
 	secondPath := filepath.Join(secondWorkspace, "two.txt")
 	for _, path := range []string{firstPath, secondPath} {
-		if err := os.WriteFile(path, []byte("fixture"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(path, []byte("fixture"), 0o644))
 	}
 
 	first := NewApprovalManager(NewToolPermissions())
-	if err := first.SetPrimaryWorkspace(firstWorkspace); err != nil {
-		t.Fatal(err)
-	}
-	if err := first.ConfigureWorkspacePersistence(ctx, store, sess.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, first.SetPrimaryWorkspace(firstWorkspace))
+	must.NoErr(t, first.ConfigureWorkspacePersistence(ctx, store, sess.ID))
 	first.WorkspacePromptFunc = func(string) (WorkspaceApprovalResult, error) {
 		return WorkspaceApprovalResult{Approved: true}, nil
 	}
@@ -1273,17 +1037,11 @@ func TestPrimaryWorkspaceConfirmationPersistsResumesAndRebinds(t *testing.T) {
 		t.Fatalf("first confirmation = %v, %v", outcome, err)
 	}
 	first.SetApprovalMode(ModeYolo)
-	if _, err := first.GrantWorkspace(ctx, reference, session.WorkspaceAccessRead, "reference"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(first.GrantWorkspace(ctx, reference, session.WorkspaceAccessRead, "reference")))
 
 	resumed := NewApprovalManager(NewToolPermissions())
-	if err := resumed.SetPrimaryWorkspace(firstWorkspace); err != nil {
-		t.Fatal(err)
-	}
-	if err := resumed.ConfigureWorkspacePersistence(ctx, store, sess.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, resumed.SetPrimaryWorkspace(firstWorkspace))
+	must.NoErr(t, resumed.ConfigureWorkspacePersistence(ctx, store, sess.ID))
 	resumed.WorkspacePromptFunc = func(string) (WorkspaceApprovalResult, error) {
 		t.Fatal("persisted primary confirmation prompted on resume")
 		return WorkspaceApprovalResult{}, nil
@@ -1292,9 +1050,7 @@ func TestPrimaryWorkspaceConfirmationPersistsResumesAndRebinds(t *testing.T) {
 		t.Fatalf("resumed confirmation = %v, %v", outcome, err)
 	}
 
-	if err := resumed.SetPrimaryWorkspaceWithContext(ctx, secondWorkspace); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, resumed.SetPrimaryWorkspaceWithContext(ctx, secondWorkspace))
 	caps := resumed.WorkspaceCapabilities()
 	if len(caps) != 1 || caps[0].Path != secondWorkspace || caps[0].Status != primaryWorkspaceStatusProposed {
 		t.Fatalf("capabilities after rebind = %#v", caps)
@@ -1357,9 +1113,7 @@ func TestManageWorkspaceCannotConfirmProposedPrimary(t *testing.T) {
 	workspace := t.TempDir()
 	mgr := NewApprovalManager(NewToolPermissions())
 	mgr.SetApprovalMode(ModeYolo)
-	if err := mgr.SetPrimaryWorkspace(workspace); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mgr.SetPrimaryWorkspace(workspace))
 	if _, err := mgr.GrantWorkspace(context.Background(), workspace, session.WorkspaceAccessWrite, "work here"); err == nil || !strings.Contains(err.Error(), "can only be confirmed by the human") {
 		t.Fatalf("model grant error = %v", err)
 	}
@@ -1383,9 +1137,7 @@ func TestManageWorkspaceAutomaticRegistration(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			registry, err := NewLocalToolRegistry(&ToolConfig{Enabled: tc.enabled}, nil, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, got := registry.Get(ManageWorkspaceToolName)
 			if got != tc.want {
 				t.Fatalf("manage_workspace present=%v, want %v", got, tc.want)
@@ -1395,9 +1147,7 @@ func TestManageWorkspaceAutomaticRegistration(t *testing.T) {
 
 	t.Run("dynamically routed view image", func(t *testing.T) {
 		registry, err := NewLocalToolRegistry(&ToolConfig{Enabled: []string{AskUserToolName}}, nil, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		registry.SetViewImageVisionProvider(mockprovider.NewMockProvider("vision"), "vision-model")
 		if _, ok := registry.Get(ManageWorkspaceToolName); !ok {
 			t.Fatal("manage_workspace absent after enabling routed view_image")

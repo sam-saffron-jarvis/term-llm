@@ -8,14 +8,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestDecisionStoreRoundTripHonorsSinceAndOptionalState(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "live.db")
 	store, err := OpenDecisionStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	for _, row := range []DecisionRecord{
 		{CreatedAt: now.Add(-time.Hour), LiveID: "old", BoundSession: "a", Probabilities: map[string]float64{"steer": 1}, GatedLabel: "steer", ActedLabel: "steer", Latency: 3 * time.Millisecond},
@@ -37,19 +37,13 @@ func TestDecisionStoreRoundTripHonorsSinceAndOptionalState(t *testing.T) {
 			t.Fatalf("sidecar %s mode = %o, want 600", sidecar, got)
 		}
 	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Close())
 
 	reader, err := OpenDecisionStoreReadOnly(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer reader.Close()
 	rows, err := reader.List(context.Background(), now.Add(-time.Minute), 10)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(rows) != 1 || rows[0].LiveID != "new" || string(rows[0].StateJSON) != `{"message":"private speech"}` || rows[0].Probabilities["status"] != 0.9 || rows[0].Latency != 17*time.Millisecond {
 		t.Fatalf("rows = %+v", rows)
 	}
@@ -99,9 +93,7 @@ func TestDecisionStoreEnqueueDoesNotWaitForSlowWriter(t *testing.T) {
 		t.Fatalf("enqueue blocked for %v", elapsed)
 	}
 	close(release)
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Close())
 }
 
 func TestDecisionStoreCloseReturnsWithinBoundWhenWriterIsStuck(t *testing.T) {
@@ -131,30 +123,20 @@ func TestDecisionStoreCloseReturnsWithinBoundWhenWriterIsStuck(t *testing.T) {
 func TestDecisionStoreCreatesPrivateDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "live.db")
 	store, err := OpenDecisionStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var journalMode string
-	if err := store.db.QueryRow("PRAGMA journal_mode").Scan(&journalMode); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.db.QueryRow("PRAGMA journal_mode").Scan(&journalMode))
 	if !strings.EqualFold(journalMode, "wal") {
 		t.Fatalf("journal mode = %q, want WAL", journalMode)
 	}
 	var busyTimeout int
-	if err := store.db.QueryRow("PRAGMA busy_timeout").Scan(&busyTimeout); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.db.QueryRow("PRAGMA busy_timeout").Scan(&busyTimeout))
 	if busyTimeout != 5000 {
 		t.Fatalf("busy timeout = %d, want 5000", busyTimeout)
 	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Close())
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := info.Mode().Perm(); got != 0o600 {
 		t.Fatalf("database mode = %o, want 600", got)
 	}

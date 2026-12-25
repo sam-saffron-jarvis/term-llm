@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestValidatePermissionOrigin(t *testing.T) {
@@ -71,14 +73,10 @@ func TestValidatePermissionOrigin(t *testing.T) {
 func permissionFixture(t *testing.T, dir, id, permissions string) {
 	t.Helper()
 	p := filepath.Join(dir, id)
-	if err := os.MkdirAll(p, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(p, 0o755))
 	manifest := "title: " + id + "\nformat_version: 1\njs: main.js\n" + permissions
 	for n, b := range map[string]string{"extension.yaml": manifest, "main.js": "export function activate() {}"} {
-		if err := os.WriteFile(filepath.Join(p, n), []byte(b), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(p, n), []byte(b), 0o644))
 	}
 }
 
@@ -95,9 +93,7 @@ func TestManifestPermissionsValidation(t *testing.T) {
 	}
 	permissionFixture(t, dir, "many", "permissions:\n  connect: ["+strings.Join(many, ", ")+"]\n")
 	m := NewManager()
-	if err := m.Reload(dir, []string{"weather"}, "config", false, "r", "config.yaml"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, m.Reload(dir, []string{"weather"}, "config", false, "r", "config.yaml"))
 	entries := map[string]Entry{}
 	for _, e := range m.Status().Entries {
 		entries[e.ID] = e
@@ -120,17 +116,13 @@ func TestEnabledPermissionsOnlyFromEnabledHealthyExtensions(t *testing.T) {
 	permissionFixture(t, dir, "off", "permissions:\n  connect: [https://disabled.example.com]\n")
 	permissionFixture(t, dir, "broken", "permissions:\n  connect: [https://broken.example.com]\n  font: [http://bad.example.com]\n")
 	m := NewManager()
-	if err := m.Reload(dir, []string{"two", "one", "broken"}, "config", false, "r", "config.yaml"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, m.Reload(dir, []string{"two", "one", "broken"}, "config", false, "r", "config.yaml"))
 	got := m.EnabledPermissions()
 	want := Permissions{Connect: []string{"https://shared.example.com", "https://a.example.com"}, Img: []string{"https://img.example.com"}, Style: []string{"https://fonts.googleapis.com"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("EnabledPermissions = %+v, want %+v", got, want)
 	}
-	if err := m.Reload(dir, []string{"one"}, "config", true, "r", "config.yaml"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, m.Reload(dir, []string{"one"}, "config", true, "r", "config.yaml"))
 	if got := m.EnabledPermissions(); !got.Empty() {
 		t.Fatalf("disabled process widened policy: %+v", got)
 	}
@@ -140,14 +132,10 @@ func TestPermissionEditsChangeGeneration(t *testing.T) {
 	dir := t.TempDir()
 	permissionFixture(t, dir, "one", "permissions:\n  connect: [https://a.example.com]\n")
 	m := NewManager()
-	if err := m.Reload(dir, []string{"one"}, "config", false, "r", "config.yaml"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, m.Reload(dir, []string{"one"}, "config", false, "r", "config.yaml"))
 	before := m.Status().Generation
 	permissionFixture(t, dir, "one", "permissions:\n  connect: [https://b.example.com]\n")
-	if err := m.Reload(dir, []string{"one"}, "config", false, "r", "config.yaml"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, m.Reload(dir, []string{"one"}, "config", false, "r", "config.yaml"))
 	if m.Status().Generation == before {
 		t.Fatal("a permission edit must produce a new generation so pages reload with the new policy")
 	}

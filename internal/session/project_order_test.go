@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func createOrderTestProject(t *testing.T, store *SQLiteStore, name string) *Project {
@@ -34,9 +35,7 @@ func addProjectOrderTestSession(t *testing.T, store *SQLiteStore, id string, pro
 func listedProjectNames(t *testing.T, store *SQLiteStore, includeArchived bool) []string {
 	t.Helper()
 	projects, err := store.ListProjects(context.Background(), ProjectListOptions{IncludeArchived: includeArchived})
-	if err != nil {
-		t.Fatalf("ListProjects: %v", err)
-	}
+	must.NoErr(t, err, "ListProjects")
 	names := make([]string, 0, len(projects))
 	for _, project := range projects {
 		names = append(names, project.Name)
@@ -47,9 +46,7 @@ func listedProjectNames(t *testing.T, store *SQLiteStore, includeArchived bool) 
 func sidebarProjectNames(t *testing.T, store *SQLiteStore, opts SidebarOptions) []string {
 	t.Helper()
 	groups, err := store.Sidebar(context.Background(), opts)
-	if err != nil {
-		t.Fatalf("Sidebar: %v", err)
-	}
+	must.NoErr(t, err, "Sidebar")
 	names := make([]string, 0, len(groups))
 	for _, group := range groups {
 		if group.NoProject {
@@ -64,22 +61,16 @@ func sidebarProjectNames(t *testing.T, store *SQLiteStore, opts SidebarOptions) 
 func projectRanks(t *testing.T, db *sql.DB) map[string]int64 {
 	t.Helper()
 	rows, err := db.Query(`SELECT name, sort_order FROM projects`)
-	if err != nil {
-		t.Fatalf("query project ranks: %v", err)
-	}
+	must.NoErr(t, err, "query project ranks")
 	defer rows.Close()
 	ranks := map[string]int64{}
 	for rows.Next() {
 		var name string
 		var rank sql.NullInt64
-		if err := rows.Scan(&name, &rank); err != nil {
-			t.Fatalf("scan project rank: %v", err)
-		}
+		must.NoErr(t, rows.Scan(&name, &rank), "scan project rank")
 		ranks[name] = rank.Int64
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("iterate project ranks: %v", err)
-	}
+	must.NoErr(t, rows.Err(), "iterate project ranks")
 	return ranks
 }
 
@@ -91,22 +82,18 @@ func setOrderTestProjectArchived(t *testing.T, store *SQLiteStore, project *Proj
 }
 
 func TestProjectOrderMigrationRetryPreservesCustomOrder(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	alpha := createOrderTestProject(t, store, "Alpha")
 	beta := createOrderTestProject(t, store, "Beta")
-	if _, err := store.ReorderProjects(context.Background(), []string{beta.ID, alpha.ID}); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateProjectOrderV61(store.db); err != nil {
-		t.Fatalf("retry project order migration: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(store.ReorderProjects(context.Background(), []string{beta.ID, alpha.ID})))
+	must.NoErr(t, migrateProjectOrderV61(store.db), "retry project order migration")
 	if got, want := listedProjectNames(t, store, false), []string{"Beta", "Alpha"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("order after retry = %v, want %v", got, want)
 	}
 }
 
 func TestProjectsAppendAndKeepRanksThroughArchiveAndRestore(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	alpha := createOrderTestProject(t, store, "Alpha")
 	beta := createOrderTestProject(t, store, "Beta")
@@ -143,9 +130,7 @@ func TestProjectsAppendAndKeepRanksThroughArchiveAndRestore(t *testing.T) {
 	// So does re-adding an archived project's directory.
 	setOrderTestProjectArchived(t, store, beta, true)
 	restored := &Project{Name: "Beta again", CanonicalDir: beta.CanonicalDir}
-	if err := store.CreateProject(ctx, restored); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, restored))
 	if restored.ID != beta.ID || restored.SortOrder != 2 || restored.Archived() {
 		t.Fatalf("restored duplicate = %+v, want Beta's identity and rank 2", restored)
 	}
@@ -156,11 +141,9 @@ func TestProjectsAppendAndKeepRanksThroughArchiveAndRestore(t *testing.T) {
 }
 
 func TestBootstrapProjectTakesFirstRank(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	project := &Project{Name: "Home", CanonicalDir: filepath.Join(t.TempDir(), "home")}
-	if err := store.BootstrapProject(context.Background(), project, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.BootstrapProject(context.Background(), project, nil))
 	if project.SortOrder != 1 {
 		t.Fatalf("bootstrap rank = %d, want 1", project.SortOrder)
 	}
@@ -170,7 +153,7 @@ func TestBootstrapProjectTakesFirstRank(t *testing.T) {
 }
 
 func TestSidebarKeepsProjectOrderWhenActivityChanges(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	base := time.Now().Add(-time.Hour)
 	alpha := createOrderTestProject(t, store, "Alpha")
 	beta := createOrderTestProject(t, store, "Beta")
@@ -190,13 +173,9 @@ func TestSidebarKeepsProjectOrderWhenActivityChanges(t *testing.T) {
 	touchPinTestSession(t, store, "gamma-chat", base.Add(30*time.Minute))
 	touchPinTestSession(t, store, "beta-chat", base.Add(40*time.Minute))
 	archived, err := store.Get(context.Background(), "alpha-chat")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	archived.Archived = true
-	if err := store.Update(context.Background(), archived); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(context.Background(), archived))
 	addProjectOrderTestSession(t, store, "gamma-new", gamma, base.Add(50*time.Minute))
 	for _, includeArchivedSessions := range []bool{false, true} {
 		opts.IncludeArchivedSessions = includeArchivedSessions
@@ -208,9 +187,7 @@ func TestSidebarKeepsProjectOrderWhenActivityChanges(t *testing.T) {
 		t.Fatalf("project list after activity = %v, want %v", got, want[:3])
 	}
 
-	if _, err := store.ReorderProjects(context.Background(), []string{gamma.ID, alpha.ID}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.ReorderProjects(context.Background(), []string{gamma.ID, alpha.ID})))
 	want = []string{"Gamma", "Beta", "Alpha", "<no project>"}
 	touchPinTestSession(t, store, "beta-chat", time.Now())
 	if got := sidebarProjectNames(t, store, opts); !reflect.DeepEqual(got, want) {
@@ -219,7 +196,7 @@ func TestSidebarKeepsProjectOrderWhenActivityChanges(t *testing.T) {
 }
 
 func TestReorderProjectsPermutesListedSlotsAndIsIdempotent(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	alpha := createOrderTestProject(t, store, "Alpha")
 	beta := createOrderTestProject(t, store, "Beta")
@@ -227,15 +204,11 @@ func TestReorderProjectsPermutesListedSlotsAndIsIdempotent(t *testing.T) {
 	gamma := createOrderTestProject(t, store, "Gamma")
 	setOrderTestProjectArchived(t, store, hidden, true)
 	before, err := store.GetProject(ctx, alpha.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	// The caller lists only its active projects; the archived one keeps its slot.
 	order, err := store.ReorderProjects(ctx, []string{gamma.ID, beta.ID, alpha.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	wantPositions := []ProjectPosition{{ID: gamma.ID, SortOrder: 1}, {ID: beta.ID, SortOrder: 2}, {ID: hidden.ID, SortOrder: 3}, {ID: alpha.ID, SortOrder: 4}}
 	if !reflect.DeepEqual(order.Positions, wantPositions) || !reflect.DeepEqual(order.Changed, []string{gamma.ID, alpha.ID}) {
 		t.Fatalf("reorder = %+v, want positions %+v and changed [gamma alpha]", order, wantPositions)
@@ -249,9 +222,7 @@ func TestReorderProjectsPermutesListedSlotsAndIsIdempotent(t *testing.T) {
 		t.Fatalf("repeated reorder = %+v, %v; want idempotent", again, err)
 	}
 	after, err := store.GetProject(ctx, alpha.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !after.UpdatedAt.Equal(before.UpdatedAt) || !after.LastUsedAt.Equal(before.LastUsedAt) {
 		t.Fatalf("reorder changed project metadata times: %+v -> %+v", before, after)
 	}
@@ -264,7 +235,7 @@ func TestReorderProjectsPermutesListedSlotsAndIsIdempotent(t *testing.T) {
 }
 
 func TestReorderProjectsRejectsInvalidRequestsWithoutWriting(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	alpha := createOrderTestProject(t, store, "Alpha")
 	beta := createOrderTestProject(t, store, "Beta")
 	before := projectRanks(t, store.db)
@@ -291,22 +262,16 @@ func TestReorderProjectsRejectsInvalidRequestsWithoutWriting(t *testing.T) {
 }
 
 func TestReorderProjectsRecordsProjectUpdatesForOtherProcesses(t *testing.T) {
-	store := newProjectTestStore(t)
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	alpha := createOrderTestProject(t, store, "Alpha")
 	beta := createOrderTestProject(t, store, "Beta")
 	createOrderTestProject(t, store, "Gamma")
 	cursor, err := store.StoreChangeCursor(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.ReorderProjects(ctx, []string{beta.ID, alpha.ID}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(store.ReorderProjects(ctx, []string{beta.ID, alpha.ID})))
 	changes, err := store.ListStoreChanges(ctx, cursor, 100)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	updated := map[string]bool{}
 	for _, change := range changes {
 		if change.Kind == StoreChangeProjectUpdated {
@@ -325,9 +290,7 @@ func TestSessionMigration61BackfillsLegacySidebarOrder(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "sessions.db")
 	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db.SetMaxOpenConns(1)
 	seedProjectMigration46Schema(t, db)
 	restore := failMigration(t, 61)
@@ -346,7 +309,7 @@ func TestSessionMigration61BackfillsLegacySidebarOrder(t *testing.T) {
 
 	base := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	at := func(hours int) time.Time { return base.Add(time.Duration(hours) * time.Hour) }
-	if _, err := db.Exec(`
+	must.NoErr(t, must.ErrOf(db.Exec(`
 		INSERT INTO projects (id, name, canonical_dir, created_at, updated_at, last_used_at, archived_at) VALUES
 			('prj_alpha', 'alpha', '/p/alpha', ?, ?, ?, NULL),
 			('prj_able', 'Able', '/p/able', ?, ?, ?, NULL),
@@ -362,10 +325,8 @@ func TestSessionMigration61BackfillsLegacySidebarOrder(t *testing.T) {
 		at(0), at(0), at(0),
 		at(0), at(0), at(0), at(1),
 		at(0), at(0), at(40), at(1),
-	); err != nil {
-		t.Fatalf("seed projects: %v", err)
-	}
-	if _, err := db.Exec(`
+	)), "seed projects")
+	must.NoErr(t, must.ErrOf(db.Exec(`
 		UPDATE sessions SET name = '', summary = '';
 		INSERT INTO sessions (id, number, name, summary, provider, model, project_id, parent_id, archived, created_at, last_message_at) VALUES
 			('alpha-chat', 10, '', '', 'mock', 'mock', 'prj_alpha', NULL, FALSE, ?, ?),
@@ -384,20 +345,14 @@ func TestSessionMigration61BackfillsLegacySidebarOrder(t *testing.T) {
 		at(0), at(0),
 		at(0), at(6),
 		at(0), at(10),
-	); err != nil {
-		t.Fatalf("seed sessions: %v", err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	)), "seed sessions")
+	must.NoErr(t, db.Close())
 
 	// The pre-rank sidebar, from a read-only store that cannot migrate: most
 	// recent activity first (ties by name), projects without top-level
 	// unarchived activity next, then archived projects.
 	readOnly, err := NewSQLiteStore(Config{Enabled: true, Path: path, ReadOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if readOnly.hasProjectSortOrder {
 		t.Fatal("read-only v60 store reported sort_order")
 	}
@@ -416,15 +371,9 @@ func TestSessionMigration61BackfillsLegacySidebarOrder(t *testing.T) {
 	if _, ok := AsProjectStore(readOnly); ok {
 		t.Fatal("read-only store advertised project storage")
 	}
-	if err := readOnly.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, readOnly.Close())
 
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatalf("migrate from version 60: %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, path)
 	if got := sidebarProjectNames(t, store, legacyOpts); !reflect.DeepEqual(got, legacy) {
 		t.Fatalf("migrated sidebar = %v, want the legacy order %v", got, legacy)
 	}
@@ -437,9 +386,7 @@ func TestSessionMigration61BackfillsLegacySidebarOrder(t *testing.T) {
 		t.Fatalf("backfill project update rows = %d, %v; want none", backfillEvents, err)
 	}
 	// Once ranked, activity no longer reorders projects.
-	if _, err := store.db.Exec(`UPDATE sessions SET last_message_at = ? WHERE id = 'alpha-chat'`, at(100)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.Exec(`UPDATE sessions SET last_message_at = ? WHERE id = 'alpha-chat'`, at(100))))
 	if got := sidebarProjectNames(t, store, legacyOpts); !reflect.DeepEqual(got, legacy) {
 		t.Fatalf("sidebar after new activity = %v, want %v", got, legacy)
 	}

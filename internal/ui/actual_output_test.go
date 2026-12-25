@@ -54,7 +54,7 @@ func TestActualCombinedOutput(t *testing.T) {
 	}
 
 	// Count lines in combined output
-	stripped := stripAnsi(allPrinted.String())
+	stripped := StripANSI(allPrinted.String())
 	lines := strings.Split(strings.TrimRight(stripped, "\n"), "\n")
 
 	t.Logf("Total combined output lines: %d", len(lines))

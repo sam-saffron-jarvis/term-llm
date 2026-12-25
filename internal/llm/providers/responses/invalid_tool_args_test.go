@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestResponsesToolState_InvalidJSONProducesRecoverableCall(t *testing.T) {
@@ -19,9 +20,7 @@ func TestResponsesToolState_InvalidJSONProducesRecoverableCall(t *testing.T) {
 	state.AppendArguments(0, raw)
 	state.FinishCall(0, "call_1", "", "write_file", "")
 
-	if err := state.Validate(); err != nil {
-		t.Fatalf("Validate() returned unexpected error for invalid JSON: %v", err)
-	}
+	must.NoErr(t, state.Validate(), "Validate() returned unexpected error for invalid JSON")
 	calls := state.Calls()
 	if len(calls) != 1 {
 		t.Fatalf("len(Calls()) = %d, want 1", len(calls))
@@ -69,9 +68,7 @@ func TestResponsesStream_InvalidToolArgumentsRecoversSanitizesReplayAndEmitsUsag
 		"arguments": brokenArgs,
 		"status":    "completed",
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	sse := strings.Join([]string{
 		"event: response.output_item.added",
@@ -103,9 +100,7 @@ func TestResponsesStream_InvalidToolArgumentsRecoversSanitizesReplayAndEmitsUsag
 		Input:  []ResponsesInputItem{{Type: "message", Role: "user", Content: "build html"}},
 		Stream: true,
 	}, false)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer st.Close()
 
 	var (
@@ -119,9 +114,7 @@ func TestResponsesStream_InvalidToolArgumentsRecoversSanitizesReplayAndEmitsUsag
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatalf("Recv: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "Recv")
 		switch ev.Type {
 		case EventError:
 			t.Fatalf("unexpected EventError: %v", ev.Err)
@@ -159,9 +152,7 @@ func TestResponsesStream_InvalidToolArgumentsRecoversSanitizesReplayAndEmitsUsag
 		CallID    string `json:"call_id"`
 		Arguments string `json:"arguments"`
 	}
-	if err := json.Unmarshal(gotReplay.Raw, &replayed); err != nil {
-		t.Fatalf("unmarshal replay raw: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(gotReplay.Raw, &replayed), "unmarshal replay raw")
 	if replayed.Type != "function_call" || replayed.CallID != "call_broken" || replayed.Arguments != "{}" {
 		t.Fatalf("replayed item = %+v, want sanitized arguments={}", replayed)
 	}
@@ -172,19 +163,15 @@ func TestResponsesStream_ValidateErrorStillEmitsUsage(t *testing.T) {
 	events := make(chan Event, 4)
 	send := stream.NewSender(context.Background(), events)
 
-	if _, err := handler.HandleJSONEvent([]byte(`{
+	must.NoErr(t, must.ErrOf(handler.HandleJSONEvent([]byte(`{
 		"type":"response.output_item.added",
 		"output_index":0,
 		"item":{"type":"function_call","call_id":"call_unfin","name":"write_file"}
-	}`), "response.output_item.added", send); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := handler.HandleJSONEvent([]byte(`{
+	}`), "response.output_item.added", send)))
+	must.NoErr(t, must.ErrOf(handler.HandleJSONEvent([]byte(`{
 		"type":"response.completed",
 		"response":{"id":"resp_1","usage":{"input_tokens":50,"output_tokens":75,"total_tokens":125}}
-	}`), "response.completed", send); err != nil {
-		t.Fatal(err)
-	}
+	}`), "response.completed", send)))
 
 	err := handler.Finish(send)
 	if err == nil || !strings.Contains(err.Error(), "ended before tool call 0 completed") {
@@ -217,28 +204,22 @@ func TestResponsesStream_IncompleteMaxOutputTokensTruncatedToolCallRecovers(t *t
 			events := make(chan Event, 8)
 			send := stream.NewSender(context.Background(), events)
 
-			if _, err := handler.HandleJSONEvent([]byte(`{
+			must.NoErr(t, must.ErrOf(handler.HandleJSONEvent([]byte(`{
 				"type":"response.output_item.added",
 				"output_index":0,
 				"item":{"type":"function_call","id":"fc_1","call_id":"call_trunc","name":"write_file"}
-			}`), "response.output_item.added", send); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := handler.HandleJSONEvent([]byte(`{
+			}`), "response.output_item.added", send)))
+			must.NoErr(t, must.ErrOf(handler.HandleJSONEvent([]byte(`{
 				"type":"response.function_call_arguments.delta",
 				"output_index":0,
 				"delta":"{\"path\":\"out.html\",\"content\":\"<html>cut off here"
-			}`), "response.function_call_arguments.delta", send); err != nil {
-				t.Fatal(err)
-			}
+			}`), "response.function_call_arguments.delta", send)))
 			if tc.includeItemDone {
-				if _, err := handler.HandleJSONEvent([]byte(`{
+				must.NoErr(t, must.ErrOf(handler.HandleJSONEvent([]byte(`{
 					"type":"response.output_item.done",
 					"output_index":0,
 					"item":{"type":"function_call","id":"fc_1","call_id":"call_trunc","name":"write_file","status":"incomplete","arguments":"{\"path\":\"out.html\",\"content\":\"<html>cut off here"}
-				}`), "response.output_item.done", send); err != nil {
-					t.Fatal(err)
-				}
+				}`), "response.output_item.done", send)))
 			}
 
 			completed, err := handler.HandleJSONEvent([]byte(`{
@@ -252,9 +233,7 @@ func TestResponsesStream_IncompleteMaxOutputTokensTruncatedToolCallRecovers(t *t
 			if err != nil || !completed {
 				t.Fatalf("HandleJSONEvent(response.incomplete) = (%v, %v), want (true, nil)", completed, err)
 			}
-			if err := handler.Finish(send); err != nil {
-				t.Fatalf("Finish() = %v", err)
-			}
+			must.NoErr(t, handler.Finish(send), "Finish()")
 			if client.LastResponseID != "" {
 				t.Fatalf("LastResponseID = %q, want cleared after recovered incomplete turn", client.LastResponseID)
 			}
@@ -315,13 +294,11 @@ func TestResponsesStream_IncompleteNonRecoverablePreservesRealReasonAndUsage(t *
 			events := make(chan Event, 4)
 			send := stream.NewSender(context.Background(), events)
 
-			if _, err := handler.HandleJSONEvent([]byte(`{
+			must.NoErr(t, must.ErrOf(handler.HandleJSONEvent([]byte(`{
 				"type":"response.output_item.added",
 				"output_index":0,
 				"item":{"type":"function_call","call_id":"`+tc.callID+`","name":"write_file"}
-			}`), "response.output_item.added", send); err != nil {
-				t.Fatal(err)
-			}
+			}`), "response.output_item.added", send)))
 			completed, err := handler.HandleJSONEvent([]byte(`{
 				"type":"response.incomplete",
 				"response":{
@@ -384,21 +361,17 @@ func TestBuildResponsesInput_SanitizesInvalidFunctionCallReplayAndArgs(t *testin
 		},
 	}
 
-	items := BuildResponsesInput(messages)
+	items := BuildResponsesInputWithFilePolicy(messages, nil)
 	if len(items) != 2 {
 		t.Fatalf("len(items) = %d, want 2", len(items))
 	}
 	wire, err := json.Marshal(items)
-	if err != nil {
-		t.Fatalf("json.Marshal(items): %v", err)
-	}
+	must.NoErr(t, err, "json.Marshal(items)")
 	var decoded []struct {
 		Type      string `json:"type"`
 		Arguments string `json:"arguments"`
 	}
-	if err := json.Unmarshal(wire, &decoded); err != nil {
-		t.Fatalf("unmarshal wire: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(wire, &decoded), "unmarshal wire")
 	if decoded[0].Type != "function_call" || decoded[0].Arguments != "{}" {
 		t.Fatalf("replayed function_call = %+v, want sanitized arguments={}", decoded[0])
 	}
@@ -424,7 +397,7 @@ func TestBuildResponsesInput_SanitizesInvalidFunctionCallReplayAndArgs(t *testin
 			}},
 		},
 	}
-	fallbackItems := BuildResponsesInput(noReplay)
+	fallbackItems := BuildResponsesInputWithFilePolicy(noReplay, nil)
 	if len(fallbackItems) != 2 || fallbackItems[0].Arguments != "{}" {
 		t.Fatalf("fallbackItems = %+v, want sanitized arguments={}", fallbackItems)
 	}

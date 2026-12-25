@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/pairing"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func authorContext(a session.Author, device bool) context.Context {
@@ -120,11 +121,7 @@ func (s *observedAuthorStore) SessionParticipants(ctx context.Context, ids []str
 }
 func newObservedAuthors(t *testing.T) *observedAuthorStore {
 	t.Helper()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.Open(t, ":memory:")
 	return &observedAuthorStore{Store: store, directory: store}
 }
 

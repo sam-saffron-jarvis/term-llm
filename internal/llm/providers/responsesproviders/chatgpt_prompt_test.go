@@ -14,6 +14,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/term-llm/term-llm/internal/credentials"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func chatGPTWireMessage(role, text string) map[string]any {
@@ -97,9 +98,7 @@ func drainChatGPTPromptTestRequest(t *testing.T, provider *ChatGPTProvider, req 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	stream, err := provider.Stream(ctx, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stream.Close()
 	drainStreamToDone(t, stream)
 }
@@ -247,9 +246,7 @@ func TestChatGPTWebSocketContinuationAcceptsProviderReplay(t *testing.T) {
 	for i, turn := range transcripts {
 		messages = append(messages, turn...)
 		stream, err := provider.Stream(ctx, Request{SessionID: "replay-continuation", Messages: messages, Tools: tools})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		drainStreamToDone(t, stream)
 		stream.Close()
 		payload := receiveChatGPTPromptTestRequest(t, requests)

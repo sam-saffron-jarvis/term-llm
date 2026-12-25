@@ -33,13 +33,6 @@ type claudeForwardCA struct {
 	vaultKey       [32]byte
 }
 
-// openClaudeForwardCA never replaces existing credentials, including malformed
-// files or symlinks. A completed, synced private file is published using Link's
-// no-replace semantics, so simultaneous initializers agree on one durable CA.
-func openClaudeForwardCA(stateDir string) (*claudeForwardCA, error) {
-	return claudeProxyProvider.openCA(stateDir)
-}
-
 func (provider *nativeProxyProvider) openCA(stateDir string) (*claudeForwardCA, error) {
 	root, err := claudeForwardStateRoot(stateDir)
 	if err != nil {
@@ -269,8 +262,4 @@ func (provider *nativeProxyProvider) excludedDomains() []string {
 		excluded[i] = "." + host
 	}
 	return excluded
-}
-
-func generateClaudeForwardCA() ([]byte, error) {
-	return claudeProxyProvider.generateCA()
 }

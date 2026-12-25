@@ -15,6 +15,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/modelpolicy"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -49,9 +51,7 @@ func TestStartSideNewSessionIndependentWebTurn(t *testing.T) {
 	addDirectoryMessage(t, h.store, "source", "private parent history")
 	s.approvalDefault = tools.ModeAuto
 	parent, err := s.sessionMgr.GetOrCreate(t.Context(), "source")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	parent.approvalDefault = tools.ModePrompt
 	p := &sideSessionProvider{mockprovider.NewMockProvider("work-claude").AddTextResponse("answer"), make(chan struct{})}
 	var prepared serveRuntimeRequest
@@ -64,8 +64,7 @@ func TestStartSideNewSessionIndependentWebTurn(t *testing.T) {
 	parent.refreshSideQuestionSnapshot(parent.sideQuestionReplayBoundary([]core.Message{core.UserText("private parent history")}))
 	req := httptest.NewRequest(http.MethodPost, "/api/sessions/source/side-question", strings.NewReader(`{"question":"explore this","action":"start"}`))
 	req.Header.Set("Remote-User", "alice")
-	rr := httptest.NewRecorder()
-	s.auth(s.handleSideQuestion)(rr, req)
+	rr := webtest.Serve(s.auth(s.handleSideQuestion), req)
 	close(p.release)
 	view := parent.sideQuestion.View()
 	if rr.Code != 200 || len(view.History) != 1 || view.History[0].Receipt == nil || strings.Contains(rr.Body.String(), "only this prompt") {

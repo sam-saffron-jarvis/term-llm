@@ -11,26 +11,21 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func scripted(t *testing.T, steps any) {
 	t.Helper()
 	data, err := json.Marshal(steps)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Setenv("TERM_LLM_AGY_TEST_RESPONSES", string(data))
 }
 func TestReviewNoticeShapeAndRetrySettlement(t *testing.T) {
 	long := "This documentation explains rate limits, quota exceeded, and Terms of Service violations. " + strings.Repeat("Ordinary explanatory prose. ", 100)
 	for _, text := range []string{long, "The quota limit can be configured.", "Quote: Quota exceeded", "We handle RESOURCE_EXHAUSTED: capacity unavailable gracefully."} {
-		if err := agentTextError(text); err != nil {
-			t.Fatalf("normal answer mapped: %v", err)
-		}
+		must.NoErr(t, agentTextError(text), "normal answer mapped")
 	}
-	if err := agentTextError("Quota exceeded", true); err != nil {
-		t.Fatal("tool turn notice interpreted as API error")
-	}
+	must.NoErr(t, agentTextError("Quota exceeded", true), "tool turn notice interpreted as API error")
 	p := fixtureProvider(t)
 	scripted(t, map[string]any{"session/prompt": []any{map[string]any{"text": "Quota exceeded"}}})
 	req := request("hello")
@@ -42,9 +37,7 @@ func TestReviewNoticeShapeAndRetrySettlement(t *testing.T) {
 	if p.state.InFlight || p.state.PendingTranscriptID != "" {
 		t.Fatal("mapped notice retained pending request")
 	}
-	if _, err := drain(t, p, req, ""); err != nil {
-		t.Fatalf("retry refused: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, req, "")), "retry refused")
 }
 func TestReviewPermissionMembershipNoTitleAndRejectEmptyID(t *testing.T) {
 	p := fixtureProvider(t)
@@ -157,9 +150,7 @@ func TestReviewTruncationMarkersOnly(t *testing.T) {
 }
 func TestReviewDeclaredWorkspaceDoesNotEnterTransportParams(t *testing.T) {
 	p := fixtureProvider(t)
-	if _, err := drain(t, p, request("hello"), ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(drain(t, p, request("hello"), "")))
 	for _, line := range strings.Split(logText(t), "\n") {
 		if strings.Contains(line, `"method":"launch"`) || strings.Contains(line, `"method":"session/new"`) {
 			if strings.Contains(line, "additionalDirectories") || strings.Contains(line, "--add-dir") {
@@ -198,9 +189,7 @@ func TestReviewFlushCancelsEngineOwnedSibling(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	s, err := engine.NewEngine(p, registry).Stream(ctx, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer s.Close()
 	for {
 		event, err := s.Recv()

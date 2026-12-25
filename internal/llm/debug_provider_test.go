@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNewProviderPreservesDebugVariantOverride(t *testing.T) {
@@ -14,9 +15,7 @@ func TestNewProviderPreservesDebugVariantOverride(t *testing.T) {
 		},
 	}
 	provider, err := NewProvider(cfg)
-	if err != nil {
-		t.Fatalf("NewProvider() error = %v", err)
-	}
+	must.NoErr(t, err, "NewProvider() error")
 	if got := provider.Name(); got != "debug:compaction" {
 		t.Fatalf("provider name = %q, want debug:compaction", got)
 	}

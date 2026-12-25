@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Embedding just Tool intentionally hides optional exposure declarations.
@@ -72,9 +73,7 @@ func TestCodeModeExposureReplacementNarrowsAndWideningNeedsNewCell(t *testing.T)
 	}}
 	e.RegisterTool(leaf)
 	e.RegisterTool(policyCodeTestTool{codeTestTool: codeTestTool{name: "initially_direct"}, exposure: core.CodeModeExposure{Reason: "host_scoped"}})
-	if err := e.AdmitCodeModule("dependent", nil, []string{"leaf"}, func() bool { return true }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.AdmitCodeModule("dependent", nil, []string{"leaf"}, func() bool { return true }))
 	c := admitTestCell(t, e)
 	e.RegisterTool(policyCodeTestTool{codeTestTool: leaf, exposure: core.CodeModeExposure{Reason: "binding_unavailable"}})
 	if _, err := c.Describe(context.Background(), []string{"leaf"}); err == nil {
@@ -176,12 +175,8 @@ func TestCodeModeExposureRecheckedAfterPermitWait(t *testing.T) {
 
 func TestCodeModeExposureDeferredToolsStayPermissionBound(t *testing.T) {
 	e := newCodeEngine()
-	if err := e.tools.RegisterDeferred(codeTestTool{name: "authorized_deferred"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.tools.RegisterDeferred(policyCodeTestTool{codeTestTool: codeTestTool{name: "tool_search"}, exposure: core.CodeModeExposure{Reason: "run_scoped_discovery"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.tools.RegisterDeferred(codeTestTool{name: "authorized_deferred"}))
+	must.NoErr(t, e.tools.RegisterDeferred(policyCodeTestTool{codeTestTool: codeTestTool{name: "tool_search"}, exposure: core.CodeModeExposure{Reason: "run_scoped_discovery"}}))
 	if got := e.tools.AllSpecs(); len(got) != 0 {
 		t.Fatalf("deferred schemas unexpectedly visible: %+v", got)
 	}
@@ -189,9 +184,7 @@ func TestCodeModeExposureDeferredToolsStayPermissionBound(t *testing.T) {
 	if got := c.Names(); !slices.Equal(got, []string{"authorized_deferred"}) {
 		t.Fatalf("deferred permission/exposure catalogue = %v", got)
 	}
-	if _, err := c.Describe(context.Background(), []string{"authorized_deferred"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(c.Describe(context.Background(), []string{"authorized_deferred"})))
 	e.SetAllowedToolsFilter([]string{})
 	if _, err := c.Describe(context.Background(), []string{"authorized_deferred"}); err == nil {
 		t.Fatal("deferred discovery was treated as a permission grant")

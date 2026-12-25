@@ -10,10 +10,6 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core/stream"
 )
 
-func buildAnthropicMessages(messages []core.Message) (string, []anthropicMessage) {
-	return buildAnthropicMessagesWithTools(messages, nil)
-}
-
 // buildAnthropicMessagesWithTools also replays recorded tool changes into the
 // messages and history; a nil history leaves them out.
 func buildAnthropicMessagesWithTools(messages []core.Message, history *anthropicRequestHistory) (string, []anthropicMessage) {

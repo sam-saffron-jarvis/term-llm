@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMergeMCPPreference(t *testing.T) {
@@ -55,16 +56,12 @@ func TestRegistryBuiltinMCPPreference(t *testing.T) {
 	// Use only builtins, independent of any configured/user agent directories.
 	r := &Registry{useBuiltin: true, cache: make(map[string]*Agent)}
 	original, err := r.Get("codebase")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defaults := append([]MCPConfig(nil), original.MCP...)
 	names := []string{"github", "playwright"}
 	r.SetPreferences(map[string]config.AgentPreference{"codebase": {MCP: &names}})
 	a, err := r.Get("codebase")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if a.Source != SourceBuiltin || !reflect.DeepEqual(a.GetMCPServerNames(), names) {
 		t.Fatalf("builtin override: source = %v, MCP = %+v", a.Source, a.MCP)
 	}
@@ -74,17 +71,13 @@ func TestRegistryBuiltinMCPPreference(t *testing.T) {
 	empty := []string{}
 	r.SetPreferences(map[string]config.AgentPreference{"codebase": {MCP: &empty}})
 	a, err = r.Get("codebase")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(a.MCP) != 0 {
 		t.Fatalf("empty preference did not clear builtin MCP: %+v", a.MCP)
 	}
 	r.SetPreferences(nil)
 	a, err = r.Get("codebase")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !reflect.DeepEqual(a.MCP, defaults) {
 		t.Fatalf("removing preferences did not restore builtin defaults: %+v", a.MCP)
 	}

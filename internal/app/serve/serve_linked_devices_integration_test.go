@@ -19,7 +19,8 @@ import (
 	"github.com/term-llm/term-llm/internal/linkeddevices/testdevice"
 	"github.com/term-llm/term-llm/internal/peer"
 	"github.com/term-llm/term-llm/internal/peerbroker"
-	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestLinkedDevicesDispatchesMountedServeHandler(t *testing.T) {
@@ -56,13 +57,9 @@ func TestLinkedDevicesDispatchesMountedServeHandler(t *testing.T) {
 				{http.MethodPost, "/admin/widgets/example/disable"},
 			} {
 				request, err := http.NewRequest(denied.method, "http://peer"+peerWirePath(basePath, denied.path), nil)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				response, err := client.Do(request)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				response.Body.Close()
 				if response.StatusCode != http.StatusForbidden || response.Header.Get(peer.PeerErrorHeader) != peer.PeerErrorScopeDenied {
 					t.Errorf("%s %s = %d peer-error=%q, want scoped 403", denied.method, denied.path, response.StatusCode, response.Header.Get(peer.PeerErrorHeader))
@@ -90,9 +87,7 @@ func TestLinkedDevicesDispatchesMountedServeHandler(t *testing.T) {
 			}
 
 			stream, err := client.Get("http://peer" + peerWirePath(basePath, "/v1/events"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if stream.StatusCode != http.StatusOK || !strings.Contains(stream.Header.Get("Content-Type"), "text/event-stream") {
 				t.Fatalf("event stream = %d %q", stream.StatusCode, stream.Header.Get("Content-Type"))
 			}
@@ -111,9 +106,7 @@ func TestLinkedDevicesDispatchesMountedServeHandler(t *testing.T) {
 func mountedPeerServeFixture(t *testing.T, basePath string, configure ...func(*serveServer)) (*http.Client, func()) {
 	t.Helper()
 	brokerHandler, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	broker := httptest.NewServer(brokerHandler)
 
 	// Keep this protocol fixture local and deterministic, independent of host
@@ -129,16 +122,10 @@ func mountedPeerServeFixture(t *testing.T, basePath string, configure ...func(*s
 		DataDir: t.TempDir(), Target: "mounted-test", StoreInstanceID: "mounted-store",
 		BasePath: basePath, Authenticated: true, AgentName: "test", HostLabel: "Mounted test", BrokerURL: broker.URL, Endpoint: endpoint,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	server := newTestServeServer("mounted response")
 	server.cfg = serveServerConfig{ui: true, basePath: basePath, requireAuth: true, token: "owner-token"}
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.Open(t, ":memory:")
 	server.store = store
 	for _, apply := range configure {
 		apply(server)
@@ -148,13 +135,9 @@ func mountedPeerServeFixture(t *testing.T, basePath string, configure ...func(*s
 
 	owner := httptest.NewServer(ldRuntime.Handler())
 	response, err := http.Post(owner.URL+"/v1/linked-devices/invitations", "application/json", strings.NewReader("{}"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var status linkeddevices.Status
-	if err := json.NewDecoder(response.Body).Decode(&status); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.NewDecoder(response.Body).Decode(&status))
 	response.Body.Close()
 	if response.StatusCode != http.StatusCreated || status.Invitation == nil {
 		t.Fatalf("create invitation = %d %+v", response.StatusCode, status)
@@ -166,9 +149,7 @@ func mountedPeerServeFixture(t *testing.T, basePath string, configure ...func(*s
 		DeviceName: "Mounted peer", Endpoint: endpoint,
 		OnSAS: func(code string) { sas <- code },
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	paired := make(chan error, 1)
 	go func() { _, pairErr := device.Pair(ctx, status.Invitation.URL); paired <- pairErr }()
 	var code string
@@ -193,16 +174,10 @@ func mountedPeerServeFixture(t *testing.T, basePath string, configure ...func(*s
 		case <-time.After(time.Millisecond):
 		}
 	}
-	if err := ldRuntime.Approve(ctx, pending, code); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-paired; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ldRuntime.Approve(ctx, pending, code))
+	must.NoErr(t, <-paired)
 	session, err := device.Connect(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cleanup := sync.OnceFunc(func() {
 		owner.Close()
 		_ = ldRuntime.Close()
@@ -228,21 +203,15 @@ func peerWirePath(basePath, path string) string {
 func assertPeerResponse(t *testing.T, client *http.Client, method, path string, body io.Reader, status int, contentType, contains string) string {
 	t.Helper()
 	request, err := http.NewRequest(method, "http://peer"+path, body)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if method == http.MethodPost {
 		request.Header.Set("Content-Type", "application/json")
 	}
 	response, err := client.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	data, err := io.ReadAll(response.Body)
 	response.Body.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if response.StatusCode != status || !strings.Contains(response.Header.Get("Content-Type"), contentType) || contains != "" && !strings.Contains(string(data), contains) {
 		t.Fatalf("%s %s = %d content-type=%q body=%q", method, path, response.StatusCode, response.Header.Get("Content-Type"), data)
 	}

@@ -566,13 +566,3 @@ func (s *Server) Token() string {
 	}
 	return s.authToken
 }
-
-// ParseMCPToolName extracts the original tool name from an MCP-namespaced name.
-// MCP tools from term-llm are namespaced as "mcp__term-llm__<tool>".
-func ParseMCPToolName(mcpName string) string {
-	prefix := "mcp__term-llm__"
-	if strings.HasPrefix(mcpName, prefix) {
-		return strings.TrimPrefix(mcpName, prefix)
-	}
-	return mcpName
-}

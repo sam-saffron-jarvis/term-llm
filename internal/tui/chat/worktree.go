@@ -723,63 +723,6 @@ func formatWorktreeMergeCleanupFailedMessage(res worktree.MergeResult, err error
 	return b.String()
 }
 
-func formatWorktreeMergeDirtyRootMessage(res worktree.MergeResult) string {
-	var b strings.Builder
-	b.WriteString("Promotion not attempted: the root checkout has uncommitted changes.\n\n")
-	fmt.Fprintf(&b, "Source: %s (%s)\n", worktreeDisplayName(res.WorktreeName), res.WorktreeDir)
-	fmt.Fprintf(&b, "Destination: %s\n", res.RootDir)
-	appendStatusSection(&b, "Root status", res.RootStatus, 30)
-	b.WriteString("\nInteractive recovery:\n")
-	b.WriteString("  A Yes/No prompt has opened in the TUI. Select Yes to let me inspect the dirty root/worktree state and help sort it out before retrying.\n")
-	b.WriteString("  Select No to leave everything unchanged.\n")
-	b.WriteString("\nNext:\n")
-	b.WriteString("  /worktree root\n")
-	b.WriteString("  /shell\n")
-	b.WriteString("  git status\n")
-	b.WriteString("  git commit -m \"...\"    # or git stash / discard the root changes\n")
-	b.WriteString("  /worktree promote\n")
-	appendMergeRecoveryPrompt(&b, res, "dirty root preflight refusal")
-	return b.String()
-}
-
-func formatWorktreeMergeConflictMessage(res worktree.MergeResult) string {
-	var b strings.Builder
-	if res.ConflictReset {
-		b.WriteString("Promotion conflict: the root checkout was reset cleanly.\n\n")
-	} else {
-		b.WriteString("Promotion conflict: the root checkout may still need cleanup.\n\n")
-	}
-	fmt.Fprintf(&b, "Source: %s (%s)\n", worktreeDisplayName(res.WorktreeName), res.WorktreeDir)
-	fmt.Fprintf(&b, "Destination: %s\n", res.RootDir)
-	if res.SnapshotCommit != "" {
-		fmt.Fprintf(&b, "Snapshot: %s\n", shortSHA(res.SnapshotCommit))
-	}
-	if res.ConflictReset {
-		b.WriteString("Cleanup: ran `git reset --merge` and `git cherry-pick --quit`; no merge state should remain in root.\n")
-	} else {
-		b.WriteString("Cleanup: attempted `git reset --merge` and `git cherry-pick --quit`, but cleanup did not fully complete. Inspect the root checkout with `git status` before retrying.\n")
-		if strings.TrimSpace(res.ConflictCleanupError) != "" {
-			fmt.Fprintf(&b, "Cleanup error: %s\n", res.ConflictCleanupError)
-		}
-	}
-	appendLinesSection(&b, "Conflicts", res.Conflicts, 20)
-	appendLinesSection(&b, "Changed files in source snapshot", res.ChangedFiles, 30)
-	statusTitle := "Root status after cleanup"
-	if !res.ConflictReset {
-		statusTitle = "Root status after attempted cleanup"
-	}
-	appendStatusSection(&b, statusTitle, res.RootStatus, 30)
-	b.WriteString("\nInteractive recovery:\n")
-	b.WriteString("  A Yes/No prompt has opened in the TUI. Select Yes to resolve the promotion directly on the current root branch.\n")
-	b.WriteString("  Select No to leave the root clean and keep working manually.\n")
-	b.WriteString("\nNext options:\n")
-	b.WriteString("  /worktree promote --branch   # continue from root on a branch based at the worktree HEAD\n")
-	b.WriteString("  /worktree root && /shell     # inspect the clean root checkout\n")
-	b.WriteString("  Ask the LLM to compare/rebase the worktree before retrying `/worktree promote`.\n")
-	appendMergeRecoveryPrompt(&b, res, "promotion conflict after cherry-pick -n")
-	return b.String()
-}
-
 func formatWorktreePromoteSuccessMessage(res worktree.PromoteResult) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Promoted %s → branch %s\n\n", worktreeDisplayName(res.WorktreeName), res.Branch)
@@ -933,33 +876,6 @@ func formatAssistedMergeRootDirtyMessage(res worktree.AssistedMergeResult) strin
 
 func formatAssistedMergeNothingToApplyMessage(res worktree.AssistedMergeResult) string {
 	return worktreerecovery.AssistedMergeNothingToApplyMessage(res)
-}
-
-func appendMergeRecoveryPrompt(b *strings.Builder, res worktree.MergeResult, reason string) {
-	b.WriteString("\nLLM-assisted recovery prompt (send this if you want guidance):\n")
-	b.WriteString("```text\n")
-	b.WriteString("Help me choose a safe recovery strategy for a term-llm worktree promotion. Do not edit files or run commands until I confirm.\n")
-	fmt.Fprintf(b, "Reason: %s\n", reason)
-	fmt.Fprintf(b, "Source worktree: %s (%s)\n", worktreeDisplayName(res.WorktreeName), res.WorktreeDir)
-	fmt.Fprintf(b, "Destination root: %s\n", res.RootDir)
-	fmt.Fprintf(b, "Base SHA: %s\n", res.Base)
-	fmt.Fprintf(b, "Root HEAD: %s\n", res.RootHead)
-	fmt.Fprintf(b, "Worktree HEAD: %s\n", res.WorktreeHead)
-	fmt.Fprintf(b, "Snapshot commit: %s\n", res.SnapshotCommit)
-	if len(res.Conflicts) > 0 {
-		fmt.Fprintf(b, "Conflict files: %s\n", strings.Join(res.Conflicts, ", "))
-	}
-	if len(res.ChangedFiles) > 0 {
-		fmt.Fprintf(b, "Changed files: %s\n", strings.Join(res.ChangedFiles, "; "))
-	}
-	if strings.TrimSpace(res.RootStatus) != "" {
-		fmt.Fprintf(b, "Root status:\n%s\n", res.RootStatus)
-	} else {
-		b.WriteString("Root status: clean after cleanup/preflight.\n")
-	}
-	b.WriteString("Commands already run: snapshot commit, git cherry-pick -n (if merge reached apply), git reset --merge and git cherry-pick --quit on conflict.\n")
-	b.WriteString("Please recommend one of: clean root then retry, promote to a branch, rebase/update the worktree, or manually apply a small patch.\n")
-	b.WriteString("```\n")
 }
 
 func appendLinesSection(b *strings.Builder, title string, lines []string, max int) {

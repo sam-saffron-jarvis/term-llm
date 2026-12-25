@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"io"
 	"strings"
 	"testing"
@@ -52,9 +53,7 @@ func (h *claudeContinuationHarness) request(t *testing.T, req core.Request) {
 	h.args = nil
 	h.stdin = ""
 	stream, err := h.provider.Stream(context.Background(), req)
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 	for {
 		if _, err := stream.Recv(); err == io.EOF {
@@ -176,9 +175,7 @@ func TestClaudeBinResumeIgnoresRequestOnlyContext(t *testing.T) {
 			t.Fatalf("%s: no native state to resume", tc.name)
 		}
 		h.provider.ResetConversation()
-		if err := h.provider.ImportProviderState(state); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, h.provider.ImportProviderState(state))
 		h.turnWithContext(t, tc.context, transcript...)
 		if !h.resumed() {
 			t.Fatalf("%s: turn did not resume: %q", tc.name, h.args)
@@ -268,9 +265,7 @@ func TestClaudeBinResumeResetsWhenHistoryRewritten(t *testing.T) {
 // rather than proven stale, so it must keep resuming instead of forcing a replay.
 func TestClaudeBinImportedStateWithoutDigestStillResumes(t *testing.T) {
 	h := newClaudeContinuationHarness(t, "session-3")
-	if err := h.provider.ImportProviderState([]byte(`{"session_id":"restored","messages_sent":2}`)); err != nil {
-		t.Fatalf("ImportProviderState: %v", err)
-	}
+	must.NoErr(t, h.provider.ImportProviderState([]byte(`{"session_id":"restored","messages_sent":2}`)), "ImportProviderState")
 
 	h.turn(t, core.SystemText("be helpful"), core.UserText("turn one"), core.AssistantText("answer one"), core.UserText("turn two"))
 
@@ -327,9 +322,7 @@ func TestClaudeBinReportsMaxTurnsWithoutFailingTheTurn(t *testing.T) {
 	send := eventSender{ctx: context.Background(), ch: events}
 
 	line := `{"type":"result","subtype":"error_max_turns","is_error":true,"errors":["Reached maximum number of turns (2)"],"usage":{"input_tokens":10,"output_tokens":5}}`
-	if err := p.handleClaudeLine(context.Background(), line, false, send, &lastUsage, &sawTextDelta, &fallbackText, &handledTerminal, nil, false); err != nil {
-		t.Fatalf("handleClaudeLine returned an error for a bounded loop: %v", err)
-	}
+	must.NoErr(t, p.handleClaudeLine(context.Background(), line, false, send, &lastUsage, &sawTextDelta, &fallbackText, &handledTerminal, nil, false), "handleClaudeLine returned an error for a bounded loop")
 	close(events)
 
 	if !handledTerminal {

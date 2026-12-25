@@ -7,15 +7,15 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // TestFinishGrepRankedNoteCountsRenderedBlocks verifies the "showing N" note
 // reports the blocks actually rendered when huge blocks hit the byte cap.
 func TestFinishGrepRankedNoteCountsRenderedBlocks(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tool, _ := newIntentTool(t, newScoringFake(), nil)
 	huge := "> 1: score=0.9 " + strings.Repeat("x", 12*1024)
 	m := make([]GrepMatch, 10)

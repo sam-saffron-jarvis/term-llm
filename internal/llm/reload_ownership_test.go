@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/restart"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestReloadWaitsForStreamProducerNotStreamClose(t *testing.T) {
@@ -18,9 +19,7 @@ func TestReloadWaitsForStreamProducerNotStreamClose(t *testing.T) {
 	<-started
 	replaced := make(chan struct{}, 1)
 	stop, err := c.Bind(context.Background(), func(context.Context) error { replaced <- struct{}{}; return errors.New("fixture exec") })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	c.Request()
 	closed := make(chan struct{})

@@ -23,17 +23,22 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/worktree"
 )
 
+func resolveProjectPath(path string) (resolvedProjectPath, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return resolveProjectPathContext(ctx, path)
+}
+
 func newServeProjectTestServer(t *testing.T) (*serveServer, *session.SQLiteStore) {
 	t.Helper()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.New(t)
 	return &serveServer{store: store, projectsEnabled: true}, store
 }
 
@@ -73,9 +78,7 @@ func TestResolveProjectPathValidationAndGitNormalization(t *testing.T) {
 	}
 	gitRoot := initGitProject(t)
 	subdir := filepath.Join(gitRoot, "packages", "web")
-	if err := os.MkdirAll(subdir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(subdir, 0o755))
 	resolved, err = resolveProjectPath(subdir)
 	if err != nil || !resolved.Git || !sameServePath(resolved.CanonicalDir, gitRoot) {
 		t.Fatalf("Git resolution = %#v, %v", resolved, err)
@@ -88,9 +91,7 @@ func TestResolveProjectPathValidationAndGitNormalization(t *testing.T) {
 		}
 	}
 	file := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(file, []byte("x"), 0o644))
 	invalid := []string{"relative", "~/repo", "$HOME/repo", string(filepath.Separator), file, filepath.Join(t.TempDir(), "missing"), nonGit + "\x00bad"}
 	for _, path := range invalid {
 		if _, err := resolveProjectPath(path); err == nil {
@@ -105,18 +106,12 @@ func TestProjectDirectoryBrowserListsFoldersAndMetadata(t *testing.T) {
 	gitDir := filepath.Join(root, "repository")
 	hidden := filepath.Join(root, ".hidden")
 	for _, dir := range []string{plain, filepath.Join(gitDir, ".git"), hidden} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(dir, 0o755))
 	}
-	if err := os.WriteFile(filepath.Join(root, "not-a-folder.txt"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "not-a-folder.txt"), []byte("x"), 0o644))
 
 	listing, err := listProjectDirectories(root, false, map[string]string{canonicalProjectStoragePath(plain, runtime.GOOS): "prj_plain"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !sameServePath(listing.Path, root) || listing.Parent == "" || len(listing.Breadcrumbs) == 0 {
 		t.Fatalf("listing navigation metadata = %#v", listing)
 	}
@@ -131,9 +126,7 @@ func TestProjectDirectoryBrowserListsFoldersAndMetadata(t *testing.T) {
 	}
 
 	withHidden, err := listProjectDirectories(root, true, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(withHidden.Entries) != 3 || withHidden.Entries[0].Name != "repository" {
 		t.Fatalf("show-hidden entries = %#v", withHidden.Entries)
 	}
@@ -144,30 +137,24 @@ func TestProjectDirectoryHandlerValidation(t *testing.T) {
 	root := t.TempDir()
 	srv.startupDir = root
 	target := "/v1/project-directories?path=" + url.QueryEscape(root)
-	rr := httptest.NewRecorder()
-	srv.handleProjectDirectories(rr, httptest.NewRequest(http.MethodGet, target, nil))
+	rr := webtest.Serve(srv.handleProjectDirectories, httptest.NewRequest(http.MethodGet, target, nil))
 	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"breadcrumbs"`) {
 		t.Fatalf("directory listing status=%d body=%s", rr.Code, rr.Body.String())
 	}
 
-	rr = httptest.NewRecorder()
-	srv.handleProjectDirectories(rr, httptest.NewRequest(http.MethodPost, target, nil))
+	rr = webtest.Serve(srv.handleProjectDirectories, httptest.NewRequest(http.MethodPost, target, nil))
 	if rr.Code != http.StatusMethodNotAllowed || rr.Header().Get("Allow") != http.MethodGet {
 		t.Fatalf("invalid method status=%d allow=%q", rr.Code, rr.Header().Get("Allow"))
 	}
 
-	rr = httptest.NewRecorder()
-	srv.handleProjectDirectories(rr, httptest.NewRequest(http.MethodGet, "/v1/project-directories?path=relative", nil))
+	rr = webtest.Serve(srv.handleProjectDirectories, httptest.NewRequest(http.MethodGet, "/v1/project-directories?path=relative", nil))
 	if rr.Code != http.StatusBadRequest || !strings.Contains(rr.Body.String(), "path must be absolute") {
 		t.Fatalf("relative path status=%d body=%s", rr.Code, rr.Body.String())
 	}
 
 	outside := t.TempDir()
-	rr = httptest.NewRecorder()
-	srv.handleProjectDirectories(rr, httptest.NewRequest(http.MethodGet, "/v1/project-directories?path="+url.QueryEscape(outside), nil))
-	if rr.Code != http.StatusForbidden {
-		t.Fatalf("outside path status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	rr = webtest.Serve(srv.handleProjectDirectories, httptest.NewRequest(http.MethodGet, "/v1/project-directories?path="+url.QueryEscape(outside), nil))
+	webtest.Status(t, rr, http.StatusForbidden, "outside path")
 }
 
 func TestCanonicalProjectStoragePathUsesWindowsCaseIdentity(t *testing.T) {
@@ -196,18 +183,11 @@ func TestProjectCreateClaimsMatchingHistoricalSessions(t *testing.T) {
 	matching := &session.Session{ID: "historical-project-match", Provider: "mock", Model: "mock", CWD: projectDir, CreatedAt: time.Now(), UpdatedAt: time.Now()}
 	other := &session.Session{ID: "historical-project-other", Provider: "mock", Model: "mock", CWD: otherDir, CreatedAt: time.Now(), UpdatedAt: time.Now()}
 	for _, sess := range []*session.Session{matching, other} {
-		if err := store.Create(ctx, sess); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(ctx, sess))
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/projects", strings.NewReader(`{"path":`+mustJSONQuote(projectDir)+`}`))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleProjects(rr, req)
-	if rr.Code != http.StatusCreated {
-		t.Fatalf("create status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleProjects, webtest.JSON(http.MethodPost, "/v1/projects", `{"path":`+mustJSONQuote(projectDir)+`}`))
+	webtest.Status(t, rr, http.StatusCreated, "create")
 	var response projectCreateResponse
 	if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil || response.Project == nil {
 		t.Fatalf("response = %#v, %v", response, err)
@@ -225,26 +205,15 @@ func TestProjectPatchRestoreClaimsSessionsCreatedWhileArchived(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	p := &session.Project{Name: "Restorable", CanonicalDir: root}
-	if err := store.CreateProject(ctx, p); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, p))
 	archived := true
-	if _, err := store.UpdateProject(ctx, p.ID, session.ProjectUpdate{Archived: &archived}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.UpdateProject(ctx, p.ID, session.ProjectUpdate{Archived: &archived})))
 	now := time.Now()
 	legacy := &session.Session{ID: "archived-project-history", Provider: "mock", Model: "mock", CWD: root, CreatedAt: now, UpdatedAt: now}
-	if err := store.Create(ctx, legacy); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, legacy))
 
-	req := httptest.NewRequest(http.MethodPatch, "/v1/projects/"+p.ID, strings.NewReader(`{"archived":false}`))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleProjectByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("restore status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleProjectByID, webtest.JSON(http.MethodPatch, "/v1/projects/"+p.ID, `{"archived":false}`))
+	webtest.Status(t, rr, http.StatusOK, "restore")
 	persisted, err := store.Get(ctx, legacy.ID)
 	if err != nil || persisted.ProjectID != p.ID {
 		t.Fatalf("restored history = %#v, %v", persisted, err)
@@ -256,8 +225,7 @@ func TestProjectHandlersDryRunCreateDuplicateArchiveRestore(t *testing.T) {
 	srv, _ := newServeProjectTestServer(t)
 	projectDir := t.TempDir()
 	request := func(method, target, body string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, target, strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
+		req := webtest.JSON(method, target, body)
 		rr := httptest.NewRecorder()
 		if target == "/v1/projects" || strings.HasPrefix(target, "/v1/projects?") {
 			srv.handleProjects(rr, req)
@@ -275,17 +243,13 @@ func TestProjectHandlersDryRunCreateDuplicateArchiveRestore(t *testing.T) {
 		}
 	}
 	dry := request(http.MethodPost, "/v1/projects?dry_run=1", body)
-	if dry.Code != http.StatusOK {
-		t.Fatalf("dry run status=%d body=%s", dry.Code, dry.Body.String())
-	}
+	webtest.Status(t, dry, http.StatusOK, "dry run")
 	var preview projectCreateResponse
 	if err := json.Unmarshal(dry.Body.Bytes(), &preview); err != nil || !sameServePath(preview.CanonicalDir, projectDir) {
 		t.Fatalf("preview = %#v, %v", preview, err)
 	}
 	created := request(http.MethodPost, "/v1/projects", body)
-	if created.Code != http.StatusCreated {
-		t.Fatalf("create status=%d body=%s", created.Code, created.Body.String())
-	}
+	webtest.Status(t, created, http.StatusCreated, "create")
 	var response projectCreateResponse
 	if err := json.Unmarshal(created.Body.Bytes(), &response); err != nil || response.Project == nil {
 		t.Fatalf("create response = %#v, %v", response, err)
@@ -300,9 +264,7 @@ func TestProjectHandlersDryRunCreateDuplicateArchiveRestore(t *testing.T) {
 		t.Fatalf("duplicate status=%d body=%s", duplicate.Code, duplicate.Body.String())
 	}
 	archived := request(http.MethodPatch, "/v1/projects/"+id, `{"archived":true}`)
-	if archived.Code != http.StatusOK {
-		t.Fatalf("archive status=%d body=%s", archived.Code, archived.Body.String())
-	}
+	webtest.Status(t, archived, http.StatusOK, "archive")
 	restored := request(http.MethodPost, "/v1/projects", body)
 	if restored.Code != http.StatusCreated || !strings.Contains(restored.Body.String(), `"restored":true`) || !strings.Contains(restored.Body.String(), id) {
 		t.Fatalf("restore status=%d body=%s", restored.Code, restored.Body.String())
@@ -345,9 +307,7 @@ func TestResolveWorkspacePolicyAndImmutableBinding(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	project := &session.Project{Name: "Project", CanonicalDir: root}
-	if err := store.CreateProject(ctx, project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, project))
 	binding, err := srv.resolveWorkspace(ctx, serveWorkspaceRequest{SessionID: "fresh", ProjectID: project.ID, FirstPartyUI: true, FreshConversation: true})
 	if err != nil || binding.ProjectID != project.ID || !sameServePath(binding.RuntimeDir, root) {
 		t.Fatalf("fresh binding = %#v, %v", binding, err)
@@ -363,12 +323,8 @@ func TestResolveWorkspacePolicyAndImmutableBinding(t *testing.T) {
 	}
 	now := time.Now()
 	noProjectShell := &session.Session{ID: "no-project-shell", Provider: "mock", Model: "mock", Origin: session.OriginWeb, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}
-	if err := store.Create(ctx, noProjectShell); err != nil {
-		t.Fatal(err)
-	}
-	if err := srv.bindResolvedWorkspace(ctx, noProjectShell.ID, nil, binding); err != nil {
-		t.Fatalf("bind explicit no-project workspace: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, noProjectShell))
+	must.NoErr(t, srv.bindResolvedWorkspace(ctx, noProjectShell.ID, nil, binding), "bind explicit no-project workspace")
 	persistedNoProject, err := store.Get(ctx, noProjectShell.ID)
 	if err != nil || persistedNoProject.ProjectID != "" || !sameServePath(persistedNoProject.CWD, noProjectRoot) {
 		t.Fatalf("persisted no-project workspace = %#v, %v", persistedNoProject, err)
@@ -391,20 +347,14 @@ func TestResolveWorkspacePolicyAndImmutableBinding(t *testing.T) {
 	}
 	now = time.Now()
 	sess := &session.Session{ID: "bound", Provider: "mock", Model: "mock", Mode: session.ModeChat, Origin: session.OriginWeb, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	binder, ok := session.AsSessionWorkspaceBinder(store)
 	if !ok {
 		t.Fatal("workspace binder unavailable")
 	}
-	if _, err := binder.BindSessionWorkspace(ctx, sess.ID, session.SessionWorkspaceBinding{ProjectID: project.ID, CWD: root}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(binder.BindSessionWorkspace(ctx, sess.ID, session.SessionWorkspaceBinding{ProjectID: project.ID, CWD: root})))
 	other := &session.Project{Name: "Other", CanonicalDir: t.TempDir()}
-	if err := store.CreateProject(ctx, other); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, other))
 	_, err = srv.resolveWorkspace(ctx, serveWorkspaceRequest{SessionID: sess.ID, ProjectID: other.ID})
 	var typed *serveWorkspaceError
 	if !errors.As(err, &typed) || typed.Code != "workspace_conflict" || typed.Status != http.StatusConflict {
@@ -412,16 +362,12 @@ func TestResolveWorkspacePolicyAndImmutableBinding(t *testing.T) {
 	}
 
 	archive := true
-	if _, err := store.UpdateProject(ctx, project.ID, session.ProjectUpdate{Archived: &archive}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.UpdateProject(ctx, project.ID, session.ProjectUpdate{Archived: &archive})))
 	_, err = srv.resolveWorkspace(ctx, serveWorkspaceRequest{SessionID: sess.ID, ProjectID: project.ID, FirstPartyUI: true, FreshConversation: true})
 	if !errors.As(err, &typed) || typed.Code != "project_archived" {
 		t.Fatalf("fresh archived project error = %#v", err)
 	}
-	if _, err := srv.resolveWorkspace(ctx, serveWorkspaceRequest{SessionID: sess.ID, ProjectID: project.ID}); err != nil {
-		t.Fatalf("archived existing session did not resume: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(srv.resolveWorkspace(ctx, serveWorkspaceRequest{SessionID: sess.ID, ProjectID: project.ID})), "archived existing session did not resume")
 
 	binding, err = srv.resolveWorkspace(ctx, serveWorkspaceRequest{WorktreeDir: t.TempDir(), FirstPartyUI: false})
 	if err != nil || binding.ProjectID != "" {
@@ -440,14 +386,10 @@ func TestProjectWorkspaceRejectsCrossProjectAndFallsBackOnlyAfterManagedWorktree
 	repoA, repoB := newGitRepoForBindingTest(t), newGitRepoForBindingTest(t)
 	projectA, projectB := &session.Project{Name: "A", CanonicalDir: repoA}, &session.Project{Name: "B", CanonicalDir: repoB}
 	for _, project := range []*session.Project{projectA, projectB} {
-		if err := store.CreateProject(ctx, project); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.CreateProject(ctx, project))
 	}
 	managedA, err := worktree.Create(ctx, repoA, worktree.CreateOptions{Name: "project-a"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var typed *serveWorkspaceError
 	if _, err := srv.resolveWorkspace(ctx, serveWorkspaceRequest{ProjectID: projectB.ID, WorktreeDir: managedA.Dir, FirstPartyUI: true, FreshConversation: true}); !errors.As(err, &typed) || typed.Code != "workspace_conflict" {
 		t.Fatalf("cross-project worktree error = %#v", err)
@@ -464,19 +406,13 @@ func TestProjectWorkspaceRejectsCrossProjectAndFallsBackOnlyAfterManagedWorktree
 
 	now := time.Now()
 	inconsistent := &session.Session{ID: "inconsistent-project-worktree", Provider: "mock", Model: "mock", ProjectID: projectA.ID, CWD: repoA, WorktreeDir: managedA.Dir, Origin: session.OriginWeb, CreatedAt: now, UpdatedAt: now, Status: session.StatusComplete}
-	if err := store.Create(ctx, inconsistent); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, inconsistent))
 	if _, err := srv.resolveWorkspace(ctx, serveWorkspaceRequest{SessionID: inconsistent.ID, ProjectID: projectA.ID}); !errors.As(err, &typed) || typed.Code != "project_unavailable" {
 		t.Fatalf("inconsistent persisted snapshot error = %#v", err)
 	}
 	persisted := &session.Session{ID: "missing-project-worktree", Provider: "mock", Model: "mock", ProjectID: projectA.ID, CWD: managedA.Dir, WorktreeDir: managedA.Dir, Origin: session.OriginWeb, CreatedAt: now, UpdatedAt: now, Status: session.StatusComplete}
-	if err := store.Create(ctx, persisted); err != nil {
-		t.Fatal(err)
-	}
-	if err := worktree.Remove(ctx, managedA.Dir, worktree.RemoveOptions{Force: true}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, persisted))
+	must.NoErr(t, worktree.Remove(ctx, managedA.Dir, worktree.RemoveOptions{Force: true}))
 	binding, err := srv.resolveWorkspace(ctx, serveWorkspaceRequest{SessionID: persisted.ID, ProjectID: projectA.ID})
 	if err != nil || !sameServePath(binding.RuntimeDir, repoA) || binding.WorktreeDir != managedA.Dir {
 		t.Fatalf("missing managed worktree fallback = %#v, %v", binding, err)
@@ -487,12 +423,8 @@ func TestProjectWorkspaceRejectsCrossProjectAndFallsBackOnlyAfterManagedWorktree
 	}
 	toolCfg := tools.DefaultToolConfig()
 	manager, err := tools.NewToolManager(&toolCfg, &config.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := RestoreWorktreeBinding(ctx, store, after, manager); err != nil {
-		t.Fatalf("restore missing project worktree: %v", err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, RestoreWorktreeBinding(ctx, store, after, manager), "restore missing project worktree")
 	if !sameServePath(manager.BaseDir(), repoA) {
 		t.Fatalf("restored missing worktree base = %q, want %q", manager.BaseDir(), repoA)
 	}
@@ -503,17 +435,13 @@ func TestWorkspaceResolverRetriesOnlyEmptyFirstBindShell(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	project := &session.Project{Name: "Retry shell", CanonicalDir: root}
-	if err := store.CreateProject(ctx, project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, project))
 	now := time.Now()
 	shell := &session.Session{
 		ID: "retry-first-bind", Provider: "mock", Model: "mock", Origin: session.OriginWeb,
 		CreatedAt: now, UpdatedAt: now, Status: session.StatusActive,
 	}
-	if err := store.Create(ctx, shell); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, shell))
 	var typed *serveWorkspaceError
 	for name, req := range map[string]serveWorkspaceRequest{
 		"third-party": {SessionID: shell.ID, ProjectID: project.ID, FreshConversation: true},
@@ -529,9 +457,7 @@ func TestWorkspaceResolverRetriesOnlyEmptyFirstBindShell(t *testing.T) {
 	if err != nil || binding.ProjectID != project.ID || !sameServePath(binding.RuntimeDir, root) {
 		t.Fatalf("fresh shell retry binding = %#v, %v", binding, err)
 	}
-	if err := srv.bindResolvedWorkspace(ctx, shell.ID, nil, binding); err != nil {
-		t.Fatalf("complete retried binding: %v", err)
-	}
+	must.NoErr(t, srv.bindResolvedWorkspace(ctx, shell.ID, nil, binding), "complete retried binding")
 	persisted, err := store.Get(ctx, shell.ID)
 	if err != nil || persisted.ProjectID != project.ID || !sameServePath(persisted.CWD, root) {
 		t.Fatalf("retried shell persisted = %#v, %v", persisted, err)
@@ -543,25 +469,17 @@ func TestBindingProjectSetsRuntimeBaseWithoutGrantingAuthority(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	project := &session.Project{Name: "Project", CanonicalDir: root}
-	if err := store.CreateProject(ctx, project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, project))
 	now := time.Now()
 	persisted := &session.Session{ID: "runtime-bind", Provider: "mock", Model: "mock", CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}
-	if err := store.Create(ctx, persisted); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, persisted))
 	toolCfg := tools.DefaultToolConfig()
 	toolCfg.Enabled = []string{tools.ReadFileToolName}
 	manager, err := tools.NewToolManager(&toolCfg, &config.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rt := &serveRuntime{toolMgr: manager}
 	binding := serveWorkspaceBinding{ProjectID: project.ID, RootDir: root, RuntimeDir: root}
-	if err := srv.bindResolvedWorkspace(ctx, persisted.ID, rt, binding); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.bindResolvedWorkspace(ctx, persisted.ID, rt, binding))
 	if !sameServePath(manager.BaseDir(), root) {
 		t.Fatalf("tool base = %q, want %q", manager.BaseDir(), root)
 	}
@@ -569,9 +487,7 @@ func TestBindingProjectSetsRuntimeBaseWithoutGrantingAuthority(t *testing.T) {
 		t.Fatal("project selection granted file authority before workspace approval")
 	}
 	grants, err := store.ListWorkspaceGrants(ctx, persisted.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, grant := range grants {
 		if grant.Provenance != "primary-proposed" {
 			t.Fatalf("project selection created an authoritative grant: %#v", grants)
@@ -593,19 +509,13 @@ func TestBindingApplicationFailureKeepsDurableWorkspaceForRetry(t *testing.T) {
 	ctx := context.Background()
 	missingRoot := filepath.Join(t.TempDir(), "appears-later")
 	project := &session.Project{Name: "Retry", CanonicalDir: missingRoot}
-	if err := store.CreateProject(ctx, project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, project))
 	now := time.Now()
 	persisted := &session.Session{ID: "binding-application-retry", Provider: "mock", Model: "mock", CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}
-	if err := store.Create(ctx, persisted); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, persisted))
 	toolCfg := tools.DefaultToolConfig()
 	manager, err := tools.NewToolManager(&toolCfg, &config.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	binding := serveWorkspaceBinding{ProjectID: project.ID, RootDir: missingRoot, RuntimeDir: missingRoot}
 	if err := srv.bindResolvedWorkspace(ctx, persisted.ID, &serveRuntime{toolMgr: manager}, binding); err == nil {
 		t.Fatal("binding application unexpectedly accepted a missing runtime directory")
@@ -614,12 +524,8 @@ func TestBindingApplicationFailureKeepsDurableWorkspaceForRetry(t *testing.T) {
 	if err != nil || bound.ProjectID != project.ID || bound.CWD != missingRoot {
 		t.Fatalf("durable binding was rolled back after runtime failure: %#v, %v", bound, err)
 	}
-	if err := os.Mkdir(missingRoot, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := srv.bindResolvedWorkspace(ctx, persisted.ID, &serveRuntime{toolMgr: manager}, binding); err != nil {
-		t.Fatalf("matching retry did not apply committed binding: %v", err)
-	}
+	must.NoErr(t, os.Mkdir(missingRoot, 0o755))
+	must.NoErr(t, srv.bindResolvedWorkspace(ctx, persisted.ID, &serveRuntime{toolMgr: manager}, binding), "matching retry did not apply committed binding")
 	if !sameServePath(manager.BaseDir(), missingRoot) {
 		t.Fatalf("retry base dir = %q", manager.BaseDir())
 	}
@@ -629,34 +535,22 @@ func TestReadOnlyCurrentSchemaRestoresProjectSessionThroughProjectReader(t *test
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "readonly-projects.db")
 	writable, err := session.NewStore(session.Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	root := t.TempDir()
 	projects, ok := session.AsProjectStore(writable)
 	if !ok {
 		t.Fatal("writable project store unavailable")
 	}
 	project := &session.Project{Name: "Read only", CanonicalDir: root}
-	if err := projects.CreateProject(ctx, project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, projects.CreateProject(ctx, project))
 	now := time.Now()
 	persisted := &session.Session{ID: "readonly-project-session", Provider: "mock", Model: "mock", Origin: session.OriginWeb, CreatedAt: now, UpdatedAt: now, Status: session.StatusComplete}
-	if err := writable.Create(ctx, persisted); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, writable.Create(ctx, persisted))
 	binder, _ := session.AsSessionWorkspaceBinder(writable)
-	if _, err := binder.BindSessionWorkspace(ctx, persisted.ID, session.SessionWorkspaceBinding{ProjectID: project.ID, CWD: root}); err != nil {
-		t.Fatal(err)
-	}
-	if err := writable.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(binder.BindSessionWorkspace(ctx, persisted.ID, session.SessionWorkspaceBinding{ProjectID: project.ID, CWD: root})))
+	must.NoErr(t, writable.Close())
 	readOnly, err := session.NewStore(session.Config{Enabled: true, Path: path, ReadOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer readOnly.Close()
 	if _, ok := session.AsProjectStore(readOnly); ok {
 		t.Fatal("read-only database advertised project mutation")
@@ -666,13 +560,9 @@ func TestReadOnlyCurrentSchemaRestoresProjectSessionThroughProjectReader(t *test
 	}
 	toolCfg := tools.DefaultToolConfig()
 	manager, err := tools.NewToolManager(&toolCfg, &config.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	srv := &serveServer{store: readOnly, projectsEnabled: false}
-	if err := srv.ensureRuntimeBaseDirForSession(ctx, persisted.ID, &serveRuntime{toolMgr: manager}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.ensureRuntimeBaseDirForSession(ctx, persisted.ID, &serveRuntime{toolMgr: manager}))
 	if !sameServePath(manager.BaseDir(), root) {
 		t.Fatalf("read-only restored base = %q, want %q", manager.BaseDir(), root)
 	}
@@ -687,26 +577,18 @@ func TestProjectDiscoveryRevalidatesCanonicalIdentity(t *testing.T) {
 	ctx := context.Background()
 	parent := t.TempDir()
 	root := filepath.Join(parent, "project")
-	if err := os.Mkdir(root, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(root, 0o755))
 	project := &session.Project{Name: "Discovery", CanonicalDir: root}
-	if err := store.CreateProject(ctx, project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, project))
 	now := time.Now()
 	persisted := &session.Session{ID: "project-discovery", Provider: "mock", Model: "mock", ProjectID: project.ID, CWD: root, CreatedAt: now, UpdatedAt: now, Status: session.StatusComplete}
-	if err := store.Create(ctx, persisted); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, persisted))
 	resolved, err := srv.sessionForProjectDiscovery(ctx, persisted)
 	if err != nil || !sameServePath(resolved.CWD, root) {
 		t.Fatalf("resolved discovery session = %#v, %v", resolved, err)
 	}
 	moved := filepath.Join(parent, "moved")
-	if err := os.Rename(root, moved); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Rename(root, moved))
 	other := t.TempDir()
 	if err := os.Symlink(other, root); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
@@ -721,15 +603,11 @@ func TestProjectMentionAndSkillDiscoveryStayWithinResolvedBinding(t *testing.T) 
 	ctx := context.Background()
 	projectA, projectB := &session.Project{Name: "A", CanonicalDir: t.TempDir()}, &session.Project{Name: "B", CanonicalDir: t.TempDir()}
 	for _, project := range []*session.Project{projectA, projectB} {
-		if err := store.CreateProject(ctx, project); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.CreateProject(ctx, project))
 	}
 	now := time.Now()
 	persisted := &session.Session{ID: "project-discovery-scope", Provider: "mock", Model: "mock", ProjectID: projectA.ID, CWD: projectA.CanonicalDir, CreatedAt: now, UpdatedAt: now, Status: session.StatusComplete}
-	if err := store.Create(ctx, persisted); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, persisted))
 	skillSession, err := srv.sessionForProjectDiscovery(ctx, persisted)
 	if err != nil || !sameServePath(skillSession.CWD, projectA.CanonicalDir) {
 		t.Fatalf("skill discovery binding = %#v, %v", skillSession, err)
@@ -741,9 +619,7 @@ func TestProjectMentionAndSkillDiscoveryStayWithinResolvedBinding(t *testing.T) 
 	noProjectRoot := t.TempDir()
 	srv.startupDir = noProjectRoot
 	noProjectSession := &session.Session{ID: "no-project-discovery", Provider: "mock", Model: "mock", CWD: noProjectRoot, Origin: session.OriginWeb, CreatedAt: now, UpdatedAt: now, Status: session.StatusComplete}
-	if err := store.Create(ctx, noProjectSession); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, noProjectSession))
 	mentionRoot, err = srv.resolveMentionSearchRootForProject(ctx, noProjectSession.ID, "", "", true, true)
 	if err != nil || !sameServePath(mentionRoot, noProjectRoot) {
 		t.Fatalf("no-project mention root = %q, %v", mentionRoot, err)
@@ -761,14 +637,10 @@ func TestSessionProjectAssignmentValidatesAndPreservesWorkspace(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	project := &session.Project{Name: "Root", CanonicalDir: root}
-	if err := store.CreateProject(ctx, project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, project))
 	createLegacy := func(id, cwd string) {
 		now := time.Now()
-		if err := store.Create(ctx, &session.Session{ID: id, Provider: "mock", Model: "mock", CWD: cwd, CreatedAt: now, UpdatedAt: now, Status: session.StatusComplete}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(ctx, &session.Session{ID: id, Provider: "mock", Model: "mock", CWD: cwd, CreatedAt: now, UpdatedAt: now, Status: session.StatusComplete}))
 	}
 	createLegacy("matching", root)
 	manager := newServeSessionManager(time.Hour, 10, nil)
@@ -782,10 +654,8 @@ func TestSessionProjectAssignmentValidatesAndPreservesWorkspace(t *testing.T) {
 		manager.Close()
 	})
 	requestProject := func(id, projectID string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+id+"/project", strings.NewReader(`{"project_id":"`+projectID+`"}`))
-		req.Header.Set("Content-Type", "application/json")
-		rr := httptest.NewRecorder()
-		srv.handleSessionByID(rr, req)
+		req := webtest.JSON(http.MethodPost, "/v1/sessions/"+id+"/project", `{"project_id":"`+projectID+`"}`)
+		rr := webtest.Serve(srv.handleSessionByID, req)
 		return rr
 	}
 	request := func(id string) *httptest.ResponseRecorder {
@@ -798,9 +668,7 @@ func TestSessionProjectAssignmentValidatesAndPreservesWorkspace(t *testing.T) {
 		t.Fatalf("active assignment changed persisted session: %#v, %v", stillUnassigned, err)
 	}
 	runtime.clearActiveInterrupt(active)
-	if rr := request("matching"); rr.Code != http.StatusOK {
-		t.Fatalf("assignment status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, request("matching"), http.StatusOK, "assignment")
 	assigned, _ := store.Get(ctx, "matching")
 	if assigned.ProjectID != project.ID || assigned.CWD != root || assigned.WorktreeDir != "" {
 		t.Fatalf("assigned workspace changed: %#v", assigned)
@@ -808,33 +676,19 @@ func TestSessionProjectAssignmentValidatesAndPreservesWorkspace(t *testing.T) {
 	if runtime.sessionMeta == nil || runtime.sessionMeta.ProjectID != project.ID {
 		t.Fatalf("cached runtime metadata not refreshed: %#v", runtime.sessionMeta)
 	}
-	if rr := request("matching"); rr.Code != http.StatusConflict {
-		t.Fatalf("second assignment status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, request("matching"), http.StatusConflict, "second assignment")
 	createLegacy("mismatch", t.TempDir())
-	if rr := request("mismatch"); rr.Code != http.StatusConflict {
-		t.Fatalf("mismatch status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, request("mismatch"), http.StatusConflict, "mismatch")
 	now := time.Now()
-	if err := store.Create(ctx, &session.Session{ID: "non-git-worktree", Provider: "mock", Model: "mock", CWD: root, WorktreeDir: t.TempDir(), CreatedAt: now, UpdatedAt: now, Status: session.StatusComplete}); err != nil {
-		t.Fatal(err)
-	}
-	if rr := request("non-git-worktree"); rr.Code != http.StatusConflict {
-		t.Fatalf("non-Git assignment with worktree status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: "non-git-worktree", Provider: "mock", Model: "mock", CWD: root, WorktreeDir: t.TempDir(), CreatedAt: now, UpdatedAt: now, Status: session.StatusComplete}))
+	webtest.Status(t, request("non-git-worktree"), http.StatusConflict, "non-Git assignment with worktree")
 	goneRoot := t.TempDir()
 	gone := &session.Project{Name: "Archived unavailable", CanonicalDir: goneRoot}
-	if err := store.CreateProject(ctx, gone); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, gone))
 	archived := true
-	if _, err := store.UpdateProject(ctx, gone.ID, session.ProjectUpdate{Archived: &archived}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.UpdateProject(ctx, gone.ID, session.ProjectUpdate{Archived: &archived})))
 	createLegacy("archived-unavailable", goneRoot)
-	if err := os.Remove(goneRoot); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(goneRoot))
 	if rr := requestProject("archived-unavailable", gone.ID); rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), "project_unavailable") {
 		t.Fatalf("archived unavailable assignment status=%d body=%s", rr.Code, rr.Body.String())
 	}
@@ -849,35 +703,22 @@ func TestSessionProjectCandidateUpgradeCreatesAndAssigns(t *testing.T) {
 	matching := &session.Session{ID: "upgrade-candidate-history", Provider: "mock", Model: "mock", CWD: root, CreatedAt: now.Add(-time.Minute), UpdatedAt: now.Add(-time.Minute), Status: session.StatusComplete}
 	other := &session.Session{ID: "upgrade-candidate-other", Provider: "mock", Model: "mock", CWD: t.TempDir(), CreatedAt: now, UpdatedAt: now, Status: session.StatusComplete}
 	for _, sess := range []*session.Session{legacy, matching, other} {
-		if err := store.Create(ctx, sess); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(ctx, sess))
 	}
 
-	infoRR := httptest.NewRecorder()
-	srv.handleSessionByID(infoRR, httptest.NewRequest(http.MethodGet, "/v1/sessions/"+legacy.ID+"/project", nil))
-	if infoRR.Code != http.StatusOK {
-		t.Fatalf("candidate status=%d body=%s", infoRR.Code, infoRR.Body.String())
-	}
+	infoRR := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, "/v1/sessions/"+legacy.ID+"/project", nil))
+	webtest.Status(t, infoRR, http.StatusOK, "candidate")
 	var info sessionProjectAssignmentInfo
-	if err := json.Unmarshal(infoRR.Body.Bytes(), &info); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(infoRR.Body.Bytes(), &info))
 	if info.Candidate == nil || !sameServePath(info.Candidate.CanonicalDir, root) || info.Candidate.DefaultName != filepath.Base(root) || info.Candidate.MatchingConversationCount != 2 {
 		t.Fatalf("candidate info = %#v", info)
 	}
 
-	upgradeReq := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+legacy.ID+"/project", strings.NewReader(`{"create_from_workspace":true,"name":"Upgraded workspace"}`))
-	upgradeReq.Header.Set("Content-Type", "application/json")
-	upgradeRR := httptest.NewRecorder()
-	srv.handleSessionByID(upgradeRR, upgradeReq)
-	if upgradeRR.Code != http.StatusOK {
-		t.Fatalf("upgrade status=%d body=%s", upgradeRR.Code, upgradeRR.Body.String())
-	}
+	upgradeReq := webtest.JSON(http.MethodPost, "/v1/sessions/"+legacy.ID+"/project", `{"create_from_workspace":true,"name":"Upgraded workspace"}`)
+	upgradeRR := webtest.Serve(srv.handleSessionByID, upgradeReq)
+	webtest.Status(t, upgradeRR, http.StatusOK, "upgrade")
 	var response sessionProjectAssignmentResponse
-	if err := json.Unmarshal(upgradeRR.Body.Bytes(), &response); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(upgradeRR.Body.Bytes(), &response))
 	if response.Session == nil || response.ID != legacy.ID || response.ProjectID == "" || response.AssignedConversationCount != 2 {
 		t.Fatalf("assignment response = %#v, body=%s", response, upgradeRR.Body.String())
 	}
@@ -900,14 +741,9 @@ func TestSessionMetadataPatchRejectsWorkspaceIdentityFields(t *testing.T) {
 	srv, store := newServeProjectTestServer(t)
 	now := time.Now()
 	sess := &session.Session{ID: "protected", Provider: "mock", Model: "mock", CWD: t.TempDir(), CreatedAt: now, UpdatedAt: now, Status: session.StatusComplete}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess))
 	for _, body := range []string{`{"project_id":"prj_other"}`, `{"cwd":"/tmp/other"}`, `{"worktree_dir":"/tmp/other"}`} {
-		req := httptest.NewRequest(http.MethodPatch, "/v1/sessions/"+sess.ID, strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		rr := httptest.NewRecorder()
-		srv.handleSessionByID(rr, req)
+		rr := webtest.Serve(srv.handleSessionByID, webtest.JSON(http.MethodPatch, "/v1/sessions/"+sess.ID, body))
 		if rr.Code != http.StatusBadRequest {
 			t.Fatalf("body=%s status=%d response=%s", body, rr.Code, rr.Body.String())
 		}
@@ -920,8 +756,7 @@ func TestSessionMetadataPatchRejectsWorkspaceIdentityFields(t *testing.T) {
 
 func TestProjectByIDWithoutProjectStoreReturnsTypedUnavailable(t *testing.T) {
 	srv := &serveServer{projectsEnabled: true}
-	rr := httptest.NewRecorder()
-	srv.handleProjectByID(rr, httptest.NewRequest(http.MethodGet, "/v1/projects/prj_missing", nil))
+	rr := webtest.Serve(srv.handleProjectByID, httptest.NewRequest(http.MethodGet, "/v1/projects/prj_missing", nil))
 	if rr.Code != http.StatusServiceUnavailable || !strings.Contains(rr.Body.String(), "projects_unavailable") {
 		t.Fatalf("missing project store status=%d body=%s", rr.Code, rr.Body.String())
 	}
@@ -930,8 +765,7 @@ func TestProjectByIDWithoutProjectStoreReturnsTypedUnavailable(t *testing.T) {
 func TestProjectsDisabledRoutesAndResponseProjectRejection(t *testing.T) {
 	srv, _ := newServeProjectTestServer(t)
 	srv.projectsEnabled = false
-	rr := httptest.NewRecorder()
-	srv.handleProjects(rr, httptest.NewRequest(http.MethodGet, "/v1/projects", nil))
+	rr := webtest.Serve(srv.handleProjects, httptest.NewRequest(http.MethodGet, "/v1/projects", nil))
 	if rr.Code != http.StatusNotFound || !strings.Contains(rr.Body.String(), "projects_disabled") {
 		t.Fatalf("disabled projects status=%d body=%s", rr.Code, rr.Body.String())
 	}
@@ -947,34 +781,22 @@ func TestDisabledModeRestoresExistingProjectSessionSnapshot(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	project := &session.Project{Name: "Existing", CanonicalDir: root}
-	if err := store.CreateProject(ctx, project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, project))
 	now := time.Now()
 	persisted := &session.Session{ID: "disabled-project-resume", Provider: "mock", Model: "mock", Origin: session.OriginWeb, CreatedAt: now, UpdatedAt: now, Status: session.StatusComplete}
-	if err := store.Create(ctx, persisted); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, persisted))
 	binder, _ := session.AsSessionWorkspaceBinder(store)
-	if _, err := binder.BindSessionWorkspace(ctx, persisted.ID, session.SessionWorkspaceBinding{ProjectID: project.ID, CWD: root}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(binder.BindSessionWorkspace(ctx, persisted.ID, session.SessionWorkspaceBinding{ProjectID: project.ID, CWD: root})))
 	srv.projectsEnabled = false
 	toolCfg := tools.DefaultToolConfig()
 	manager, err := tools.NewToolManager(&toolCfg, &config.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rt := &serveRuntime{toolMgr: manager}
-	if err := srv.ensureRuntimeBaseDirForSession(ctx, persisted.ID, rt); err != nil {
-		t.Fatalf("restore disabled-mode project session: %v", err)
-	}
+	must.NoErr(t, srv.ensureRuntimeBaseDirForSession(ctx, persisted.ID, rt), "restore disabled-mode project session")
 	if !sameServePath(manager.BaseDir(), root) {
 		t.Fatalf("restored base dir = %q, want %q", manager.BaseDir(), root)
 	}
-	if err := os.Remove(root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(root))
 	noToolsRuntime := &serveRuntime{}
 	var workspaceErr *serveWorkspaceError
 	if err := srv.ensureRuntimeBaseDirForSession(ctx, persisted.ID, noToolsRuntime); !errors.As(err, &workspaceErr) || workspaceErr.Code != "project_unavailable" {
@@ -984,37 +806,23 @@ func TestDisabledModeRestoresExistingProjectSessionSnapshot(t *testing.T) {
 
 func TestEvictedNoProjectRuntimeRestoresPersistedWorkspaceCapability(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := sessiontest.New(t)
 
 	root := t.TempDir()
 	now := time.Now()
 	persisted := &session.Session{ID: "evicted-no-project-runtime", Provider: "mock", Model: "mock", Origin: session.OriginWeb, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}
-	if err := store.Create(ctx, persisted); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, persisted))
 	toolCfg := tools.DefaultToolConfig()
 	first, err := tools.NewToolManager(&toolCfg, &config.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	srv := &serveServer{cfg: serveServerConfig{ui: true}, store: store, startupDir: root}
-	if err := srv.bindResolvedWorkspace(ctx, persisted.ID, &serveRuntime{toolMgr: first}, serveWorkspaceBinding{RootDir: root, RuntimeDir: root}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.bindResolvedWorkspace(ctx, persisted.ID, &serveRuntime{toolMgr: first}, serveWorkspaceBinding{RootDir: root, RuntimeDir: root}))
 
 	// A fresh manager simulates the in-memory runtime being evicted after the
 	// default idle TTL. Non-Git workspaces have no currentGitRoot fallback.
 	resumed, err := tools.NewToolManager(&toolCfg, &config.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := srv.ensureRuntimeBaseDirForSession(ctx, persisted.ID, &serveRuntime{toolMgr: resumed}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, srv.ensureRuntimeBaseDirForSession(ctx, persisted.ID, &serveRuntime{toolMgr: resumed}))
 	if !sameServePath(resumed.BaseDir(), root) {
 		t.Fatalf("restored base dir = %q, want %q", resumed.BaseDir(), root)
 	}
@@ -1026,30 +834,18 @@ func TestEvictedProjectRuntimeRecreatesExactWorkspaceBeforeResponse(t *testing.T
 	ctx := context.Background()
 	repo := newGitRepoForBindingTest(t)
 	project := &session.Project{Name: "Eviction", CanonicalDir: repo}
-	if err := store.CreateProject(ctx, project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, project))
 	managed, err := worktree.Create(ctx, repo, worktree.CreateOptions{Name: "eviction-restore"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	now := time.Now()
 	persisted := &session.Session{ID: "evicted-project-runtime", Provider: "mock", Model: "mock-model", Origin: session.OriginWeb, CreatedAt: now, UpdatedAt: now, Status: session.StatusComplete}
-	if err := store.Create(ctx, persisted); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, persisted))
 	binder, _ := session.AsSessionWorkspaceBinder(store)
-	if _, err := binder.BindSessionWorkspace(ctx, persisted.ID, session.SessionWorkspaceBinding{ProjectID: project.ID, CWD: managed.Dir, WorktreeDir: managed.Dir}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(binder.BindSessionWorkspace(ctx, persisted.ID, session.SessionWorkspaceBinding{ProjectID: project.ID, CWD: managed.Dir, WorktreeDir: managed.Dir})))
 	user := session.NewMessage(persisted.ID, core.UserText("before eviction"), 0)
-	if err := store.AddMessage(ctx, persisted.ID, user); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, persisted.ID, user))
 	assistant := session.NewMessage(persisted.ID, core.AssistantText("durable anchor"), 1)
-	if err := store.AddMessage(ctx, persisted.ID, assistant); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, persisted.ID, assistant))
 	var manager *tools.ToolManager
 	var provider *mockprovider.MockProvider
 	factoryCalls := 0
@@ -1069,14 +865,10 @@ func TestEvictedProjectRuntimeRecreatesExactWorkspaceBeforeResponse(t *testing.T
 	t.Cleanup(srv.sessionMgr.Close)
 	previousID := fmt.Sprintf("%s%d", durableResponseMessagePrefix, assistant.ID)
 	body := fmt.Sprintf(`{"input":"resume","previous_response_id":%q,"client_message_id":"msg-after-eviction","project_id":%q}`, previousID, project.ID)
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/responses", body)
 	req.Header.Set("X-Term-LLM-UI-Version", "test")
-	rr := httptest.NewRecorder()
-	srv.handleResponses(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("evicted resume status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleResponses, req)
+	webtest.Status(t, rr, http.StatusOK, "evicted resume")
 	baseDir := ""
 	if manager != nil {
 		baseDir = manager.BaseDir()
@@ -1092,13 +884,9 @@ func TestFirstPartyResponseBindsProjectAndManagedWorktreeBeforeProvider(t *testi
 	ctx := context.Background()
 	repo := newGitRepoForBindingTest(t)
 	project := &session.Project{Name: "Git project", CanonicalDir: repo}
-	if err := store.CreateProject(ctx, project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, project))
 	managed, err := worktree.Create(ctx, repo, worktree.CreateOptions{Name: "response-binding"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	var provider *mockprovider.MockProvider
 	var manager *tools.ToolManager
@@ -1118,14 +906,10 @@ func TestFirstPartyResponseBindsProjectAndManagedWorktreeBeforeProvider(t *testi
 	t.Cleanup(srv.sessionMgr.Close)
 
 	body := fmt.Sprintf(`{"input":"hello","client_message_id":"msg-project-worktree","project_id":%q,"worktree_dir":%q}`, project.ID, managed.Dir)
-	req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	req := webtest.JSON(http.MethodPost, "/v1/responses", body)
 	req.Header.Set("X-Term-LLM-UI-Version", "test")
-	rr := httptest.NewRecorder()
-	srv.handleResponses(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("response status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleResponses, req)
+	webtest.Status(t, rr, http.StatusOK)
 	sessionID := rr.Header().Get("x-session-id")
 	persisted, err := store.Get(ctx, sessionID)
 	if err != nil || persisted == nil {
@@ -1141,73 +925,52 @@ func TestFirstPartyResponseBindsProjectAndManagedWorktreeBeforeProvider(t *testi
 		t.Fatalf("provider requests = %#v", provider)
 	}
 
-	externalReq := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"input":"external unbound"}`))
-	externalReq.Header.Set("Content-Type", "application/json")
-	externalRR := httptest.NewRecorder()
-	srv.handleResponses(externalRR, externalReq)
-	if externalRR.Code != http.StatusOK {
-		t.Fatalf("header-less response status=%d body=%s", externalRR.Code, externalRR.Body.String())
-	}
+	externalRR := webtest.Serve(srv.handleResponses, webtest.JSON(http.MethodPost, "/v1/responses", `{"input":"external unbound"}`))
+	webtest.Status(t, externalRR, http.StatusOK, "header-less")
 	externalSession, err := store.Get(ctx, externalRR.Header().Get("x-session-id"))
 	if err != nil || externalSession == nil || externalSession.ProjectID != "" || externalSession.CWD != "" || externalSession.WorktreeDir != "" {
 		t.Fatalf("header-less omission became project-dependent: %#v, %v", externalSession, err)
 	}
-	explicitWorktreeReq := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(fmt.Sprintf(`{"input":"external worktree","worktree_dir":%q}`, managed.Dir)))
-	explicitWorktreeReq.Header.Set("Content-Type", "application/json")
-	explicitWorktreeRR := httptest.NewRecorder()
-	srv.handleResponses(explicitWorktreeRR, explicitWorktreeReq)
+	explicitWorktreeReq := webtest.JSON(http.MethodPost, "/v1/responses", fmt.Sprintf(`{"input":"external worktree","worktree_dir":%q}`, managed.Dir))
+	explicitWorktreeRR := webtest.Serve(srv.handleResponses, explicitWorktreeReq)
 	explicitWorktreeSession, err := store.Get(ctx, explicitWorktreeRR.Header().Get("x-session-id"))
 	if explicitWorktreeRR.Code != http.StatusOK || err != nil || explicitWorktreeSession == nil || explicitWorktreeSession.ProjectID != "" || !sameServePath(explicitWorktreeSession.CWD, managed.Dir) || !sameServePath(explicitWorktreeSession.WorktreeDir, managed.Dir) {
 		t.Fatalf("explicit third-party worktree status=%d session=%#v err=%v body=%s", explicitWorktreeRR.Code, explicitWorktreeSession, err, explicitWorktreeRR.Body.String())
 	}
-	explicitExternalReq := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(fmt.Sprintf(`{"input":"external project","project_id":%q}`, project.ID)))
-	explicitExternalReq.Header.Set("Content-Type", "application/json")
-	explicitExternalRR := httptest.NewRecorder()
-	srv.handleResponses(explicitExternalRR, explicitExternalReq)
+	explicitExternalReq := webtest.JSON(http.MethodPost, "/v1/responses", fmt.Sprintf(`{"input":"external project","project_id":%q}`, project.ID))
+	explicitExternalRR := webtest.Serve(srv.handleResponses, explicitExternalReq)
 	explicitExternalSession, err := store.Get(ctx, explicitExternalRR.Header().Get("x-session-id"))
 	if explicitExternalRR.Code != http.StatusOK || err != nil || explicitExternalSession == nil || explicitExternalSession.ProjectID != project.ID || !sameServePath(explicitExternalSession.CWD, repo) {
 		t.Fatalf("explicit third-party project status=%d session=%#v err=%v body=%s", explicitExternalRR.Code, explicitExternalSession, err, explicitExternalRR.Body.String())
 	}
 
 	srv.bootstrapProjectID = project.ID
-	legacyReq := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"input":"legacy UI","client_message_id":"msg-legacy-default","use_default_workspace":true}`))
-	legacyReq.Header.Set("Content-Type", "application/json")
+	legacyReq := webtest.JSON(http.MethodPost, "/v1/responses", `{"input":"legacy UI","client_message_id":"msg-legacy-default","use_default_workspace":true}`)
 	legacyReq.Header.Set("X-Term-LLM-UI-Version", "old")
-	legacyRR := httptest.NewRecorder()
-	srv.handleResponses(legacyRR, legacyReq)
-	if legacyRR.Code != http.StatusOK {
-		t.Fatalf("legacy default translation status=%d body=%s", legacyRR.Code, legacyRR.Body.String())
-	}
+	legacyRR := webtest.Serve(srv.handleResponses, legacyReq)
+	webtest.Status(t, legacyRR, http.StatusOK, "legacy default translation")
 	legacySession, err := store.Get(ctx, legacyRR.Header().Get("x-session-id"))
 	if err != nil || legacySession == nil || legacySession.ProjectID != project.ID || !sameServePath(legacySession.CWD, repo) {
 		t.Fatalf("legacy default translation binding = %#v, %v", legacySession, err)
 	}
 	archivedState := true
-	if _, err := store.UpdateProject(ctx, project.ID, session.ProjectUpdate{Archived: &archivedState}); err != nil {
-		t.Fatal(err)
-	}
-	archivedLegacyReq := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"input":"stale archived bootstrap","client_message_id":"msg-legacy-archived","use_default_workspace":true}`))
-	archivedLegacyReq.Header.Set("Content-Type", "application/json")
+	must.NoErr(t, must.ErrOf(store.UpdateProject(ctx, project.ID, session.ProjectUpdate{Archived: &archivedState})))
+	archivedLegacyReq := webtest.JSON(http.MethodPost, "/v1/responses", `{"input":"stale archived bootstrap","client_message_id":"msg-legacy-archived","use_default_workspace":true}`)
 	archivedLegacyReq.Header.Set("X-Term-LLM-UI-Version", "old")
-	archivedLegacyRR := httptest.NewRecorder()
-	srv.handleResponses(archivedLegacyRR, archivedLegacyReq)
+	archivedLegacyRR := webtest.Serve(srv.handleResponses, archivedLegacyReq)
 	if archivedLegacyRR.Code != http.StatusConflict || !strings.Contains(archivedLegacyRR.Body.String(), "refresh_required") {
 		t.Fatalf("archived bootstrap translation status=%d body=%s", archivedLegacyRR.Code, archivedLegacyRR.Body.String())
 	}
 	archivedState = false
-	if _, err := store.UpdateProject(ctx, project.ID, session.ProjectUpdate{Archived: &archivedState}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.UpdateProject(ctx, project.ID, session.ProjectUpdate{Archived: &archivedState})))
 
 	srv.projectsEnabled = false
 	srv.cfg.ui = true
 	srv.worktreeRootOnce = sync.Once{}
 	srv.worktreeRootFn = worktreeRootForTest(repo)
-	disabledGitReq := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"input":"disabled Git","client_message_id":"msg-disabled-git","use_default_workspace":true}`))
-	disabledGitReq.Header.Set("Content-Type", "application/json")
+	disabledGitReq := webtest.JSON(http.MethodPost, "/v1/responses", `{"input":"disabled Git","client_message_id":"msg-disabled-git","use_default_workspace":true}`)
 	disabledGitReq.Header.Set("X-Term-LLM-UI-Version", "test")
-	disabledGitRR := httptest.NewRecorder()
-	srv.handleResponses(disabledGitRR, disabledGitReq)
+	disabledGitRR := webtest.Serve(srv.handleResponses, disabledGitReq)
 	disabledGitSession, err := store.Get(ctx, disabledGitRR.Header().Get("x-session-id"))
 	if disabledGitRR.Code != http.StatusOK || err != nil || disabledGitSession == nil || disabledGitSession.ProjectID != "" || !sameServePath(disabledGitSession.CWD, repo) {
 		t.Fatalf("disabled Git default status=%d session=%#v err=%v body=%s", disabledGitRR.Code, disabledGitSession, err, disabledGitRR.Body.String())
@@ -1215,11 +978,9 @@ func TestFirstPartyResponseBindsProjectAndManagedWorktreeBeforeProvider(t *testi
 
 	srv.worktreeRootOnce = sync.Once{}
 	srv.worktreeRootFn = func() (string, error) { return "", errors.New("not a Git repository") }
-	disabledNonGitReq := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"input":"disabled non-Git","client_message_id":"msg-disabled-nongit","use_default_workspace":true}`))
-	disabledNonGitReq.Header.Set("Content-Type", "application/json")
+	disabledNonGitReq := webtest.JSON(http.MethodPost, "/v1/responses", `{"input":"disabled non-Git","client_message_id":"msg-disabled-nongit","use_default_workspace":true}`)
 	disabledNonGitReq.Header.Set("X-Term-LLM-UI-Version", "test")
-	disabledNonGitRR := httptest.NewRecorder()
-	srv.handleResponses(disabledNonGitRR, disabledNonGitReq)
+	disabledNonGitRR := webtest.Serve(srv.handleResponses, disabledNonGitReq)
 	disabledNonGitSession, err := store.Get(ctx, disabledNonGitRR.Header().Get("x-session-id"))
 	if disabledNonGitRR.Code != http.StatusOK || err != nil || disabledNonGitSession == nil || disabledNonGitSession.ProjectID != "" || disabledNonGitSession.CWD != "" || disabledNonGitSession.WorktreeDir != "" {
 		t.Fatalf("disabled non-Git default status=%d session=%#v err=%v body=%s", disabledNonGitRR.Code, disabledNonGitSession, err, disabledNonGitRR.Body.String())
@@ -1231,9 +992,7 @@ func TestConcurrentFreshResponsesFirstBindingWinsAndLoserConflicts(t *testing.T)
 	ctx := context.Background()
 	projectA, projectB := &session.Project{Name: "A", CanonicalDir: t.TempDir()}, &session.Project{Name: "B", CanonicalDir: t.TempDir()}
 	for _, project := range []*session.Project{projectA, projectB} {
-		if err := store.CreateProject(ctx, project); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.CreateProject(ctx, project))
 	}
 	provider := mockprovider.NewMockProvider("mock")
 	provider.AddTextResponse("winner")
@@ -1247,8 +1006,7 @@ func TestConcurrentFreshResponsesFirstBindingWinsAndLoserConflicts(t *testing.T)
 	const sessionID = "concurrent-project-bind"
 	makeRequest := func(projectID, messageID, model string) *http.Request {
 		body := fmt.Sprintf(`{"input":"hello","client_message_id":%q,"project_id":%q,"model":%q}`, messageID, projectID, model)
-		req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
+		req := webtest.JSON(http.MethodPost, "/v1/responses", body)
 		req.Header.Set("X-Term-LLM-UI-Version", "test")
 		req.Header.Set("session_id", sessionID)
 		return req
@@ -1264,8 +1022,7 @@ func TestConcurrentFreshResponsesFirstBindingWinsAndLoserConflicts(t *testing.T)
 		project, messageID, model := project, fmt.Sprintf("msg-racer-%d", i), fmt.Sprintf("model-racer-%d", i)
 		go func() {
 			<-start
-			rr := httptest.NewRecorder()
-			srv.handleResponses(rr, makeRequest(project.ID, messageID, model))
+			rr := webtest.Serve(srv.handleResponses, makeRequest(project.ID, messageID, model))
 			results <- result{project: project, model: model, rr: rr}
 		}()
 	}
@@ -1304,25 +1061,21 @@ func TestResponseProjectValidationFailsBeforeRuntimeOrProvider(t *testing.T) {
 
 	request := func(sessionID, projectID string) *httptest.ResponseRecorder {
 		body := fmt.Sprintf(`{"input":"hello","client_message_id":"msg-project-validation","project_id":%q}`, projectID)
-		req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
+		req := webtest.JSON(http.MethodPost, "/v1/responses", body)
 		req.Header.Set("X-Term-LLM-UI-Version", "test")
 		if sessionID != "" {
 			req.Header.Set("session_id", sessionID)
 		}
-		rr := httptest.NewRecorder()
-		srv.handleResponses(rr, req)
+		rr := webtest.Serve(srv.handleResponses, req)
 		return rr
 	}
 
 	if rr := request("", ""); rr.Code != http.StatusBadRequest || !strings.Contains(rr.Body.String(), "project_required") {
 		t.Fatalf("first-party omission status=%d body=%s", rr.Code, rr.Body.String())
 	}
-	legacyReq := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"input":"legacy","client_message_id":"msg-stale-assets","use_default_workspace":true}`))
-	legacyReq.Header.Set("Content-Type", "application/json")
+	legacyReq := webtest.JSON(http.MethodPost, "/v1/responses", `{"input":"legacy","client_message_id":"msg-stale-assets","use_default_workspace":true}`)
 	legacyReq.Header.Set("X-Term-LLM-UI-Version", "old")
-	legacyRR := httptest.NewRecorder()
-	srv.handleResponses(legacyRR, legacyReq)
+	legacyRR := webtest.Serve(srv.handleResponses, legacyReq)
 	if legacyRR.Code != http.StatusConflict || !strings.Contains(legacyRR.Body.String(), "refresh_required") {
 		t.Fatalf("unusable legacy default status=%d body=%s", legacyRR.Code, legacyRR.Body.String())
 	}
@@ -1331,34 +1084,22 @@ func TestResponseProjectValidationFailsBeforeRuntimeOrProvider(t *testing.T) {
 	}
 
 	archived := &session.Project{Name: "Archived", CanonicalDir: t.TempDir()}
-	if err := store.CreateProject(ctx, archived); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, archived))
 	archive := true
-	if _, err := store.UpdateProject(ctx, archived.ID, session.ProjectUpdate{Archived: &archive}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.UpdateProject(ctx, archived.ID, session.ProjectUpdate{Archived: &archive})))
 	if rr := request("", archived.ID); rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), "project_archived") {
 		t.Fatalf("archived project status=%d body=%s", rr.Code, rr.Body.String())
 	}
-	if err := os.Remove(archived.CanonicalDir); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(archived.CanonicalDir))
 	if rr := request("", archived.ID); rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), "project_unavailable") {
 		t.Fatalf("archived unavailable project status=%d body=%s", rr.Code, rr.Body.String())
 	}
 
 	unavailableDir := filepath.Join(t.TempDir(), "unavailable")
-	if err := os.Mkdir(unavailableDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(unavailableDir, 0o755))
 	unavailable := &session.Project{Name: "Unavailable", CanonicalDir: unavailableDir}
-	if err := store.CreateProject(ctx, unavailable); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(unavailableDir); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, unavailable))
+	must.NoErr(t, os.Remove(unavailableDir))
 	if rr := request("", unavailable.ID); rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), "project_unavailable") {
 		t.Fatalf("unavailable project status=%d body=%s", rr.Code, rr.Body.String())
 	}
@@ -1366,15 +1107,11 @@ func TestResponseProjectValidationFailsBeforeRuntimeOrProvider(t *testing.T) {
 	rootA, rootB := t.TempDir(), t.TempDir()
 	projectA, projectB := &session.Project{Name: "A", CanonicalDir: rootA}, &session.Project{Name: "B", CanonicalDir: rootB}
 	for _, project := range []*session.Project{projectA, projectB} {
-		if err := store.CreateProject(ctx, project); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.CreateProject(ctx, project))
 	}
 	now := time.Now()
 	historical := &session.Session{ID: "response-historical-assignment-bypass", Provider: "mock", Model: "mock", CWD: rootA, Origin: session.OriginWeb, CreatedAt: now, UpdatedAt: now, Status: session.StatusComplete}
-	if err := store.Create(ctx, historical); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, historical))
 	if rr := request(historical.ID, projectA.ID); rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), "workspace_conflict") {
 		t.Fatalf("historical assignment bypass status=%d body=%s", rr.Code, rr.Body.String())
 	}
@@ -1383,9 +1120,7 @@ func TestResponseProjectValidationFailsBeforeRuntimeOrProvider(t *testing.T) {
 		t.Fatalf("Responses API assigned historical session: %#v, %v", unchanged, err)
 	}
 	bound := &session.Session{ID: "response-project-conflict", Provider: "mock", Model: "mock", ProjectID: projectA.ID, CWD: rootA, Origin: session.OriginWeb, CreatedAt: now, UpdatedAt: now, Status: session.StatusComplete}
-	if err := store.Create(ctx, bound); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, bound))
 	if rr := request(bound.ID, projectB.ID); rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), "workspace_conflict") {
 		t.Fatalf("conflicting project status=%d body=%s", rr.Code, rr.Body.String())
 	}
@@ -1402,9 +1137,7 @@ func TestProjectSessionCursorIsBoundToItsGroup(t *testing.T) {
 		"/v1/sessions?scope=all&project_id=prj_a",
 		"/v1/sessions?scope=bogus",
 	} {
-		req := httptest.NewRequest(http.MethodGet, target, nil)
-		rr := httptest.NewRecorder()
-		srv.handleSessions(rr, req)
+		rr := webtest.Serve(srv.handleSessions, httptest.NewRequest(http.MethodGet, target, nil))
 		if rr.Code != http.StatusBadRequest {
 			t.Fatalf("%s status=%d body=%s, want 400", target, rr.Code, rr.Body.String())
 		}
@@ -1415,9 +1148,7 @@ func TestRecentSessionListingPaginatesAcrossProjects(t *testing.T) {
 	srv, store := newServeProjectTestServer(t)
 	ctx := context.Background()
 	project := &session.Project{Name: "Alpha", CanonicalDir: t.TempDir()}
-	if err := store.CreateProject(ctx, project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, project))
 	base := time.Now().Add(-time.Hour).Truncate(time.Second)
 	for i := 0; i < 5; i++ {
 		now := base.Add(time.Duration(i) * time.Minute)
@@ -1426,14 +1157,11 @@ func TestRecentSessionListingPaginatesAcrossProjects(t *testing.T) {
 			sess.ProjectID = project.ID
 			sess.CWD = project.CanonicalDir
 		}
-		if err := store.Create(ctx, sess); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(ctx, sess))
 	}
 	page := func(target string) ([]string, string) {
 		t.Helper()
-		rr := httptest.NewRecorder()
-		srv.handleSessions(rr, httptest.NewRequest(http.MethodGet, target, nil))
+		rr := webtest.Serve(srv.handleSessions, httptest.NewRequest(http.MethodGet, target, nil))
 		if rr.Code != http.StatusOK {
 			t.Fatalf("%s status=%d body=%s", target, rr.Code, rr.Body.String())
 		}
@@ -1443,9 +1171,7 @@ func TestRecentSessionListingPaginatesAcrossProjects(t *testing.T) {
 			} `json:"sessions"`
 			NextCursor string `json:"next_cursor"`
 		}
-		if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &payload))
 		ids := make([]string, 0, len(payload.Sessions))
 		for _, entry := range payload.Sessions {
 			ids = append(ids, entry.ID)
@@ -1457,8 +1183,7 @@ func TestRecentSessionListingPaginatesAcrossProjects(t *testing.T) {
 	if len(got) != 2 || cursor == "" {
 		t.Fatalf("first page = %v cursor=%q, want 2 sessions and a cursor", got, cursor)
 	}
-	wrongScope := httptest.NewRecorder()
-	srv.handleSessions(wrongScope, httptest.NewRequest(http.MethodGet, "/v1/sessions?limit=2&cursor="+cursor, nil))
+	wrongScope := webtest.Serve(srv.handleSessions, httptest.NewRequest(http.MethodGet, "/v1/sessions?limit=2&cursor="+cursor, nil))
 	if wrongScope.Code != http.StatusBadRequest || !strings.Contains(wrongScope.Body.String(), "invalid_cursor") {
 		t.Fatalf("cross-scope cursor status=%d body=%s", wrongScope.Code, wrongScope.Body.String())
 	}
@@ -1482,23 +1207,16 @@ func TestSidebarRecentCursorContinuesGlobalListing(t *testing.T) {
 	srv, store := newServeProjectTestServer(t)
 	ctx := context.Background()
 	project := &session.Project{Name: "Alpha", CanonicalDir: t.TempDir()}
-	if err := store.CreateProject(ctx, project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, project))
 	base := time.Now().Add(-time.Hour).Truncate(time.Second)
 	for i := 0; i < 32; i++ {
 		now := base.Add(time.Duration(i) * time.Second)
 		sess := &session.Session{ID: fmt.Sprintf("sidebar-recent-%02d", i), Provider: "mock", Model: "mock", ProjectID: project.ID, CWD: project.CanonicalDir, Origin: session.OriginWeb, CreatedAt: now, UpdatedAt: now, Status: session.StatusComplete}
-		if err := store.Create(ctx, sess); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(ctx, sess))
 	}
 
-	rr := httptest.NewRecorder()
-	srv.handleSidebar(rr, httptest.NewRequest(http.MethodGet, "/v1/sidebar?per_project=12", nil))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("sidebar status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSidebar, httptest.NewRequest(http.MethodGet, "/v1/sidebar?per_project=12", nil))
+	webtest.Status(t, rr, http.StatusOK, "sidebar")
 	var sidebar struct {
 		RecentSessions []struct {
 			ID string `json:"id"`
@@ -1509,21 +1227,16 @@ func TestSidebarRecentCursorContinuesGlobalListing(t *testing.T) {
 		t.Fatalf("sidebar recent page=%d cursor=%q err=%v", len(sidebar.RecentSessions), sidebar.RecentNextCursor, err)
 	}
 
-	next := httptest.NewRecorder()
 	target := "/v1/sessions?scope=all&limit=30&cursor=" + url.QueryEscape(sidebar.RecentNextCursor)
-	srv.handleSessions(next, httptest.NewRequest(http.MethodGet, target, nil))
-	if next.Code != http.StatusOK {
-		t.Fatalf("recent continuation status=%d body=%s", next.Code, next.Body.String())
-	}
+	next := webtest.Serve(srv.handleSessions, httptest.NewRequest(http.MethodGet, target, nil))
+	webtest.Status(t, next, http.StatusOK, "recent continuation")
 	var continuation struct {
 		Sessions []struct {
 			ID string `json:"id"`
 		} `json:"sessions"`
 		NextCursor string `json:"next_cursor"`
 	}
-	if err := json.Unmarshal(next.Body.Bytes(), &continuation); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(next.Body.Bytes(), &continuation))
 	if len(continuation.Sessions) != 2 || continuation.NextCursor != "" {
 		t.Fatalf("continuation=%#v cursor=%q", continuation.Sessions, continuation.NextCursor)
 	}
@@ -1547,9 +1260,7 @@ func TestFlatSessionListingPaginatesWhenProjectsDisabled(t *testing.T) {
 	srv.projectsEnabled = false
 	ctx := context.Background()
 	legacy := &session.Project{Name: "Legacy", CanonicalDir: t.TempDir()}
-	if err := store.CreateProject(ctx, legacy); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, legacy))
 	base := time.Now().Add(-time.Hour).Truncate(time.Second)
 	for i := 0; i < 5; i++ {
 		now := base.Add(time.Duration(i) * time.Minute)
@@ -1560,14 +1271,11 @@ func TestFlatSessionListingPaginatesWhenProjectsDisabled(t *testing.T) {
 			sess.ProjectID = legacy.ID
 			sess.CWD = legacy.CanonicalDir
 		}
-		if err := store.Create(ctx, sess); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(ctx, sess))
 	}
 	page := func(target string) ([]string, string) {
 		t.Helper()
-		rr := httptest.NewRecorder()
-		srv.handleSessions(rr, httptest.NewRequest(http.MethodGet, target, nil))
+		rr := webtest.Serve(srv.handleSessions, httptest.NewRequest(http.MethodGet, target, nil))
 		if rr.Code != http.StatusOK {
 			t.Fatalf("%s status=%d body=%s", target, rr.Code, rr.Body.String())
 		}
@@ -1577,9 +1285,7 @@ func TestFlatSessionListingPaginatesWhenProjectsDisabled(t *testing.T) {
 			} `json:"sessions"`
 			NextCursor string `json:"next_cursor"`
 		}
-		if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &payload))
 		ids := make([]string, 0, len(payload.Sessions))
 		for _, entry := range payload.Sessions {
 			ids = append(ids, entry.ID)
@@ -1621,21 +1327,14 @@ func TestSidebarAndStatusHTTPExposeBoundedProjectMetadata(t *testing.T) {
 	srv.cfgRef = &config.Config{Providers: map[string]config.ProviderConfig{}}
 	ctx := context.Background()
 	project := &session.Project{Name: "HTTP project", CanonicalDir: t.TempDir()}
-	if err := store.CreateProject(ctx, project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(ctx, project))
 	for i := 0; i < 3; i++ {
 		now := time.Now().Add(time.Duration(i) * time.Second)
 		sess := &session.Session{ID: fmt.Sprintf("http-project-%d", i), Provider: "ChatGPT (gpt-5.6-sol, effort=low)", Model: "gpt-5.6-sol", Agent: "developer", ProjectID: project.ID, CWD: project.CanonicalDir, CreatedAt: now, UpdatedAt: now, Status: session.StatusComplete}
-		if err := store.Create(ctx, sess); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(ctx, sess))
 	}
-	sidebarRR := httptest.NewRecorder()
-	srv.handleSidebar(sidebarRR, httptest.NewRequest(http.MethodGet, "/v1/sidebar?per_project=1&include_archived_projects=1", nil))
-	if sidebarRR.Code != http.StatusOK {
-		t.Fatalf("sidebar status=%d body=%s", sidebarRR.Code, sidebarRR.Body.String())
-	}
+	sidebarRR := webtest.Serve(srv.handleSidebar, httptest.NewRequest(http.MethodGet, "/v1/sidebar?per_project=1&include_archived_projects=1", nil))
+	webtest.Status(t, sidebarRR, http.StatusOK, "sidebar")
 	var sidebarPayload struct {
 		Groups         []session.SidebarGroup `json:"groups"`
 		RecentSessions []struct {
@@ -1663,11 +1362,8 @@ func TestSidebarAndStatusHTTPExposeBoundedProjectMetadata(t *testing.T) {
 		t.Fatalf("recent sidebar metadata = %#v", recent)
 	}
 
-	statusRR := httptest.NewRecorder()
-	srv.handleSessionsStatus(statusRR, httptest.NewRequest(http.MethodGet, "/v1/sessions/status", nil))
-	if statusRR.Code != http.StatusOK {
-		t.Fatalf("status endpoint=%d body=%s", statusRR.Code, statusRR.Body.String())
-	}
+	statusRR := webtest.Serve(srv.handleSessionsStatus, httptest.NewRequest(http.MethodGet, "/v1/sessions/status", nil))
+	webtest.Status(t, statusRR, http.StatusOK, "status endpoint")
 	var statusPayload struct {
 		Sessions []struct {
 			ID          string `json:"id"`
@@ -1690,29 +1386,17 @@ func TestProjectWorktreeSwitchMovesExistingConversation(t *testing.T) {
 	srv, store := newServeProjectTestServer(t)
 	repo := newGitRepoForBindingTest(t)
 	project := &session.Project{Name: "Switch project", CanonicalDir: repo}
-	if err := store.CreateProject(context.Background(), project); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateProject(context.Background(), project))
 	wt, err := worktree.Create(context.Background(), repo, worktree.CreateOptions{Name: "switch-target"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	now := time.Now()
 	sess := &session.Session{ID: "switch-session", Provider: "mock", Model: "mock", Origin: session.OriginWeb, CreatedAt: now, UpdatedAt: now, Status: session.StatusActive}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.BindSessionWorkspace(context.Background(), sess.ID, session.SessionWorkspaceBinding{ProjectID: project.ID, CWD: repo}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess))
+	must.NoErr(t, must.ErrOf(store.BindSessionWorkspace(context.Background(), sess.ID, session.SessionWorkspaceBinding{ProjectID: project.ID, CWD: repo})))
 	toolCfg := tools.DefaultToolConfig()
 	manager, err := tools.NewToolManager(&toolCfg, &config.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := manager.SetBaseDir(repo); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, manager.SetBaseDir(repo))
 	rt := &serveRuntime{toolMgr: manager, sessionMeta: sess}
 	srv.sessionMgr = &serveSessionManager{sessions: map[string]*serveRuntime{sess.ID: rt}}
 
@@ -1720,16 +1404,11 @@ func TestProjectWorktreeSwitchMovesExistingConversation(t *testing.T) {
 		body, _ := json.Marshal(worktreeSwitchRequest{Dir: dir})
 		req := httptest.NewRequest(http.MethodPost, "/v1/projects/"+project.ID+"/worktrees/switch", bytes.NewReader(body))
 		req.Header.Set(requestSessionIDHeader, sess.ID)
-		rr := httptest.NewRecorder()
-		srv.handleProjectByID(rr, req)
+		rr := webtest.Serve(srv.handleProjectByID, req)
 		return rr
 	}
-	if rr := switchRequest(t.TempDir()); rr.Code != http.StatusBadRequest {
-		t.Fatalf("unmanaged switch status=%d body=%s", rr.Code, rr.Body.String())
-	}
-	if rr := switchRequest(wt.Dir); rr.Code != http.StatusOK {
-		t.Fatalf("switch to worktree status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, switchRequest(t.TempDir()), http.StatusBadRequest, "unmanaged switch")
+	webtest.Status(t, switchRequest(wt.Dir), http.StatusOK, "switch to worktree")
 	persisted, err := store.Get(context.Background(), sess.ID)
 	if err != nil || !sameServePath(persisted.CWD, wt.Dir) || !sameServePath(persisted.WorktreeDir, wt.Dir) {
 		t.Fatalf("worktree binding = %#v, %v", persisted, err)
@@ -1737,9 +1416,7 @@ func TestProjectWorktreeSwitchMovesExistingConversation(t *testing.T) {
 	if !sameServePath(manager.BaseDir(), wt.Dir) || rt.sessionMeta == nil || !sameServePath(rt.sessionMeta.WorktreeDir, wt.Dir) {
 		t.Fatalf("live worktree binding = base %q session %#v", manager.BaseDir(), rt.sessionMeta)
 	}
-	if rr := switchRequest(""); rr.Code != http.StatusOK {
-		t.Fatalf("switch to root status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, switchRequest(""), http.StatusOK, "switch to root")
 	persisted, err = store.Get(context.Background(), sess.ID)
 	if err != nil || !sameServePath(persisted.CWD, repo) || persisted.WorktreeDir != "" {
 		t.Fatalf("root binding = %#v, %v", persisted, err)
@@ -1750,9 +1427,7 @@ func TestProjectWorktreeSwitchMovesExistingConversation(t *testing.T) {
 	rt.mu.Lock()
 	busyResponse := switchRequest(wt.Dir)
 	rt.mu.Unlock()
-	if busyResponse.Code != http.StatusConflict {
-		t.Fatalf("busy switch status=%d body=%s", busyResponse.Code, busyResponse.Body.String())
-	}
+	webtest.Status(t, busyResponse, http.StatusConflict, "busy switch")
 	persisted, err = store.Get(context.Background(), sess.ID)
 	if err != nil || !sameServePath(persisted.CWD, repo) || persisted.WorktreeDir != "" {
 		t.Fatalf("binding changed after busy switch = %#v, %v", persisted, err)
@@ -1767,17 +1442,13 @@ func TestProjectScopedWorktreesUseIndependentRepositoriesAndLegacyAlias(t *testi
 	projectA := &session.Project{Name: "A", CanonicalDir: repoA}
 	projectB := &session.Project{Name: "B", CanonicalDir: repoB}
 	for _, project := range []*session.Project{projectA, projectB} {
-		if err := store.CreateProject(context.Background(), project); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.CreateProject(context.Background(), project))
 	}
 	for _, test := range []struct {
 		project *session.Project
 		root    string
 	}{{projectA, repoA}, {projectB, repoB}} {
-		req := httptest.NewRequest(http.MethodGet, "/v1/projects/"+test.project.ID+"/worktrees", nil)
-		rr := httptest.NewRecorder()
-		srv.handleProjectByID(rr, req)
+		rr := webtest.Serve(srv.handleProjectByID, httptest.NewRequest(http.MethodGet, "/v1/projects/"+test.project.ID+"/worktrees", nil))
 		if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), filepath.Clean(test.root)) {
 			t.Fatalf("project %s worktrees status=%d body=%s", test.project.Name, rr.Code, rr.Body.String())
 		}
@@ -1787,10 +1458,8 @@ func TestProjectScopedWorktreesUseIndependentRepositoriesAndLegacyAlias(t *testi
 	}
 	createdDirs := make(map[string]string)
 	for _, project := range []*session.Project{projectA, projectB} {
-		req := httptest.NewRequest(http.MethodPost, "/v1/projects/"+project.ID+"/worktrees", strings.NewReader(`{"name":"independent"}`))
-		req.Header.Set("Content-Type", "application/json")
-		rr := httptest.NewRecorder()
-		srv.handleProjectByID(rr, req)
+		req := webtest.JSON(http.MethodPost, "/v1/projects/"+project.ID+"/worktrees", `{"name":"independent"}`)
+		rr := webtest.Serve(srv.handleProjectByID, req)
 		if rr.Code != http.StatusOK {
 			t.Fatalf("create project %s worktree status=%d body=%s", project.Name, rr.Code, rr.Body.String())
 		}
@@ -1804,16 +1473,12 @@ func TestProjectScopedWorktreesUseIndependentRepositoriesAndLegacyAlias(t *testi
 		}
 		createdDirs[project.ID] = payload.Worktree.Dir
 	}
-	listA := httptest.NewRecorder()
-	srv.handleProjectByID(listA, httptest.NewRequest(http.MethodGet, "/v1/projects/"+projectA.ID+"/worktrees", nil))
+	listA := webtest.Serve(srv.handleProjectByID, httptest.NewRequest(http.MethodGet, "/v1/projects/"+projectA.ID+"/worktrees", nil))
 	if !strings.Contains(listA.Body.String(), createdDirs[projectA.ID]) || strings.Contains(listA.Body.String(), createdDirs[projectB.ID]) {
 		t.Fatalf("project A list crossed repository boundary: %s", listA.Body.String())
 	}
-	crossDiff := httptest.NewRecorder()
-	srv.handleProjectByID(crossDiff, httptest.NewRequest(http.MethodGet, "/v1/projects/"+projectA.ID+"/worktrees/diff?dir="+url.QueryEscape(createdDirs[projectB.ID]), nil))
-	if crossDiff.Code != http.StatusBadRequest {
-		t.Fatalf("cross-project diff status=%d body=%s", crossDiff.Code, crossDiff.Body.String())
-	}
+	crossDiff := webtest.Serve(srv.handleProjectByID, httptest.NewRequest(http.MethodGet, "/v1/projects/"+projectA.ID+"/worktrees/diff?dir="+url.QueryEscape(createdDirs[projectB.ID]), nil))
+	webtest.Status(t, crossDiff, http.StatusBadRequest, "cross-project diff")
 	for _, mutation := range []struct {
 		method, path, body string
 	}{
@@ -1826,26 +1491,18 @@ func TestProjectScopedWorktreesUseIndependentRepositoriesAndLegacyAlias(t *testi
 		if mutation.body != "" {
 			req.Header.Set("Content-Type", "application/json")
 		}
-		rr := httptest.NewRecorder()
-		srv.handleProjectByID(rr, req)
+		rr := webtest.Serve(srv.handleProjectByID, req)
 		if rr.Code != http.StatusBadRequest {
 			t.Fatalf("cross-project %s status=%d body=%s", mutation.path, rr.Code, rr.Body.String())
 		}
 	}
 	archiveB := true
-	if _, err := store.UpdateProject(context.Background(), projectB.ID, session.ProjectUpdate{Archived: &archiveB}); err != nil {
-		t.Fatal(err)
-	}
-	merge := httptest.NewRecorder()
-	mergeReq := httptest.NewRequest(http.MethodPost, "/v1/projects/"+projectB.ID+"/worktrees/merge", strings.NewReader(`{"dir":`+mustJSONQuote(createdDirs[projectB.ID])+`}`))
-	mergeReq.Header.Set("Content-Type", "application/json")
-	srv.handleProjectByID(merge, mergeReq)
-	if merge.Code != http.StatusOK {
-		t.Fatalf("archived project B merge status=%d body=%s", merge.Code, merge.Body.String())
-	}
+	must.NoErr(t, must.ErrOf(store.UpdateProject(context.Background(), projectB.ID, session.ProjectUpdate{Archived: &archiveB})))
+	mergeReq := webtest.JSON(http.MethodPost, "/v1/projects/"+projectB.ID+"/worktrees/merge", `{"dir":`+mustJSONQuote(createdDirs[projectB.ID])+`}`)
+	merge := webtest.Serve(srv.handleProjectByID, mergeReq)
+	webtest.Status(t, merge, http.StatusOK, "archived project B merge")
 	srv.worktreeRootFn = worktreeRootForTest(repoA)
-	legacy := httptest.NewRecorder()
-	srv.handleWorktrees(legacy, httptest.NewRequest(http.MethodGet, "/v1/worktrees", nil))
+	legacy := webtest.Serve(srv.handleWorktrees, httptest.NewRequest(http.MethodGet, "/v1/worktrees", nil))
 	if legacy.Code != http.StatusOK || legacy.Header().Get("Deprecation") != "true" || !strings.Contains(legacy.Body.String(), filepath.Clean(repoA)) {
 		t.Fatalf("legacy worktrees status=%d headers=%v body=%s", legacy.Code, legacy.Header(), legacy.Body.String())
 	}
@@ -1855,14 +1512,10 @@ func TestBootstrapMatchingRulesAreConservative(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	gitRoot := newGitRepoForBindingTest(t)
 	gitSub := filepath.Join(gitRoot, "nested")
-	if err := os.MkdirAll(gitSub, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(gitSub, 0o755))
 	otherGit := newGitRepoForBindingTest(t)
 	managed, err := worktree.Create(context.Background(), gitRoot, worktree.CreateOptions{Name: "bootstrap-match"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	gitProject := resolvedProjectPath{CanonicalDir: gitRoot, Git: true}
 	for _, tc := range []struct {
 		name string
@@ -1889,9 +1542,7 @@ func TestBootstrapMatchingRulesAreConservative(t *testing.T) {
 		t.Fatal("exact non-Git root did not match")
 	}
 	nonGitSub := filepath.Join(nonGit, "nested")
-	if err := os.MkdirAll(nonGitSub, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(nonGitSub, 0o755))
 	if sessionMatchesProjectBinding(session.Session{CWD: nonGitSub}, nonGitProject) {
 		t.Fatal("non-Git subdirectory matched an exact-root project")
 	}
@@ -1907,19 +1558,13 @@ func TestInitializeServeProjectsBootstrapsAndBackfillsOnlyOnce(t *testing.T) {
 	_ = srv
 	gitRoot := newGitRepoForBindingTest(t)
 	gitSub := filepath.Join(gitRoot, "nested")
-	if err := os.MkdirAll(gitSub, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(gitSub, 0o755))
 	managed, err := worktree.Create(ctx, gitRoot, worktree.CreateOptions{Name: "bootstrap-e2e"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	other := t.TempDir()
 	createHistorical := func(id, cwd, worktreeDir string) {
 		now := time.Now()
-		if err := store.Create(ctx, &session.Session{ID: id, Provider: "mock", Model: "mock", CWD: cwd, WorktreeDir: worktreeDir, CreatedAt: now, UpdatedAt: now, Status: session.StatusComplete}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(ctx, &session.Session{ID: id, Provider: "mock", Model: "mock", CWD: cwd, WorktreeDir: worktreeDir, CreatedAt: now, UpdatedAt: now, Status: session.StatusComplete}))
 	}
 	createHistorical("bootstrap-root", gitRoot, "")
 	createHistorical("bootstrap-subdir", gitSub, "")
@@ -1955,22 +1600,16 @@ func TestInitializeServeProjectsBootstrapsAndBackfillsOnlyOnce(t *testing.T) {
 	_, nonGitStore := newServeProjectTestServer(t)
 	nonGitRoot := t.TempDir()
 	nonGitSub := filepath.Join(nonGitRoot, "nested")
-	if err := os.Mkdir(nonGitSub, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(nonGitSub, 0o755))
 	now := time.Now()
 	for _, historical := range []*session.Session{
 		{ID: "non-git-exact", Provider: "mock", Model: "mock", CWD: nonGitRoot, CreatedAt: now, UpdatedAt: now, Status: session.StatusComplete},
 		{ID: "non-git-subdir", Provider: "mock", Model: "mock", CWD: nonGitSub, CreatedAt: now, UpdatedAt: now, Status: session.StatusComplete},
 	} {
-		if err := nonGitStore.Create(ctx, historical); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, nonGitStore.Create(ctx, historical))
 	}
 	_, nonGitID, err := initializeServeProjects(ctx, nonGitStore, nonGitRoot, true, false, &warnings)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	exact, _ := nonGitStore.Get(ctx, "non-git-exact")
 	subdir, _ := nonGitStore.Get(ctx, "non-git-subdir")
 	if exact.ProjectID != nonGitID || subdir.ProjectID != "" {
@@ -2004,13 +1643,9 @@ func TestUIResponseInputBindingConflictRejectsSend(t *testing.T) {
 	srv, store := newServeProjectTestServer(t)
 	ctx := context.Background()
 	sess := &session.Session{ID: "binding-conflict", Provider: "mock", ProviderKey: "mock", Model: "mock", CWD: t.TempDir()}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	ticket, err := ProcessSessionInputs().Acquire(ctx, store, sess.ID, InputBinding("", t.TempDir()))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ticket.Finish(SessionInputSelection{Prompt: "original"})
 	t.Cleanup(func() {
 		ProcessSessionInputs().Invalidate(store, sess.ID)
@@ -2026,9 +1661,7 @@ func TestUIResponseInputBindingConflictRejectsSend(t *testing.T) {
 		req:           responsesCreateRequest{Stream: true, ClientMessageID: "unsent"},
 		inputMessages: []core.Message{core.UserText("follow-up")},
 	})
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("status = %d, want 409; body = %s", rec.Code, rec.Body.String())
-	}
+	webtest.Status(t, rec, http.StatusConflict)
 	if !strings.Contains(rec.Body.String(), "session input binding changed") || !strings.Contains(rec.Body.String(), "conflict_error") {
 		t.Fatalf("missing actionable binding error: %s", rec.Body.String())
 	}

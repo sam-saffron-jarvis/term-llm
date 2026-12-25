@@ -13,20 +13,18 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/exchange"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"gopkg.in/yaml.v3"
 )
 
 func exchangeTestKey(t *testing.T, issuer string) string {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	private := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
 	data, err := json.Marshal(map[string]string{"issuer": issuer, "rsa": string(private), "unrelated": "sensitive-content"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(data)
 }
 func exchangeDefinition() exchange.Config {
@@ -81,9 +79,7 @@ func TestExchangeAdminLifecycle(t *testing.T) {
 	token := caller(t, s, "relay-route")
 	approved := func() {
 		t.Helper()
-		if _, err := s.store.authorize(token, s.snap.routes[0]); err != nil {
-			t.Fatalf("exchange edit dropped the client's grant: %v", err)
-		}
+		must.NoErr(t, must.ErrOf(s.store.authorize(token, s.snap.routes[0])), "exchange edit dropped the client's grant")
 	}
 	health := s.snap.routes[0].healthFingerprint
 	putSecret("service-one", true)
@@ -132,25 +128,17 @@ func TestExchangeBindingsRejectUnsafeRoutes(t *testing.T) {
 func TestExchangeFileModeProvisionAfterStartup(t *testing.T) {
 	initial := testService(t)
 	opts := initial.opts
-	if err := initial.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initial.Close())
 	cfg := relayConfig("https://api.example")
 	cfg.Secrets = map[string]SecretRef{"signing": {Stored: "signing", Format: "json"}}
 	cfg.Exchanges = map[string]exchange.Config{"reports": exchangeDefinition()}
 	cfg.Routes[0].SetHeaders = map[string]HeaderRule{"Authorization": {Exchange: "reports", Prefix: "Bearer "}}
 	data, err := yaml.Marshal(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	opts.ConfigFile = filepath.Join(t.TempDir(), "proxy.yaml")
-	if err := os.WriteFile(opts.ConfigFile, data, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(opts.ConfigFile, data, 0600))
 	s, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer s.Close()
 	cookie, csrf := loginAdmin(t, s)
 	pending := s.snap.exchanges["reports"]
@@ -158,14 +146,10 @@ func TestExchangeFileModeProvisionAfterStartup(t *testing.T) {
 		t.Fatal("missing signing secret did not fail closed")
 	}
 	token := caller(t, s, "relay-route")
-	if rr := relayRequest(s, token, "GET", "/posts.json", nil, nil); rr.Code != 502 {
-		t.Fatalf("unavailable route: %d", rr.Code)
-	}
+	webtest.Status(t, relayRequest(s, token, "GET", "/posts.json", nil, nil), 502, "unavailable route")
 	rr := adminRequest(s, "PUT", "secrets", map[string]any{"name": "signing", "format": "json", "value": exchangeTestKey(t, "service")}, cookie, csrf)
 	if rr.Code != 200 || s.snap.exchanges["reports"].Status().Issuer != "service" {
 		t.Fatalf("provisioning: %d %s", rr.Code, rr.Body)
 	}
-	if _, err := s.store.authorize(token, s.snap.routes[0]); err != nil {
-		t.Fatalf("storing the signing secret dropped the client's grant: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.authorize(token, s.snap.routes[0])), "storing the signing secret dropped the client's grant")
 }

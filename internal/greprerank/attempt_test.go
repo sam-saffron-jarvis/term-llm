@@ -13,6 +13,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/classify"
 	"github.com/term-llm/term-llm/internal/classify/typesafe"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func okBackend() *fakeBackend {
@@ -43,16 +44,10 @@ func TestAttemptBeginStartsNoClock(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRR(okBackend(), Options{Budget: 10 * time.Millisecond})
 		a, err := r.Begin(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		time.Sleep(50 * time.Millisecond)
-		if err := a.Context().Err(); err != nil {
-			t.Fatalf("context expired without Start: %v", err)
-		}
-		if err := a.Finish(nil); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, a.Context().Err(), "context expired without Start")
+		must.NoErr(t, a.Finish(nil))
 		if a.Context().Err() == nil {
 			t.Fatal("Finish must cancel the worker context")
 		}
@@ -103,9 +98,7 @@ func TestAttemptParentCancelNeutral(t *testing.T) {
 	for i := 0; i < 2*breakerFailures; i++ {
 		ctx, cancel := context.WithCancel(context.Background())
 		a, err := r.Begin(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		a.Start()
 		cancel()
 		if err := a.Finish(a.Context().Err()); !errors.Is(err, context.Canceled) {
@@ -122,9 +115,7 @@ func TestAttemptParentCancelNeutral(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, err := r.Begin(context.Background())
-	if err != nil {
-		t.Fatalf("breaker tripped by neutral outcomes: %v", err)
-	}
+	must.NoErr(t, err, "breaker tripped by neutral outcomes")
 	a.Finish(ErrInput)
 }
 
@@ -175,9 +166,7 @@ func TestAttemptNeutralAndNormalised(t *testing.T) {
 		}
 	}
 	// Only the last two count; skips must not have tripped anything.
-	if _, err := r.Begin(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(r.Begin(context.Background())))
 }
 
 func TestAttemptStartConcurrent(t *testing.T) {
@@ -217,9 +206,7 @@ func TestAttemptRankSuccessResetsBreaker(t *testing.T) {
 	for i := 0; i < breakerFailures-1; i++ {
 		r.Rank(context.Background(), "i", "p", mkItems(3))
 	}
-	if _, err := r.Begin(context.Background()); err != nil {
-		t.Fatalf("success did not reset failures: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(r.Begin(context.Background())), "success did not reset failures")
 }
 
 func TestBuildRequestsHonoursContext(t *testing.T) {
@@ -228,9 +215,7 @@ func TestBuildRequestsHonoursContext(t *testing.T) {
 	if _, err := buildRequests(ctx, "m", "i", "p", mkItems(120)); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	if _, err := buildRequests(context.Background(), "m", "i", "p", mkItems(120)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(buildRequests(context.Background(), "m", "i", "p", mkItems(120))))
 }
 
 func TestAttemptRankExpiredContextNoBackendCall(t *testing.T) {
@@ -259,9 +244,7 @@ func TestTransportRetryAfterBeyondBudget(t *testing.T) {
 	}))
 	defer srv.Close()
 	client, err := typesafe.NewClient(typesafe.Options{APIKey: "k", BaseURL: srv.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	r := New(func() (classify.Backend, error) { return client, nil }, "m", Options{Budget: 50 * time.Millisecond})
 	start := time.Now()
 	_, err = r.Rank(context.Background(), "i", "p", mkItems(3))
@@ -280,9 +263,7 @@ func TestSkippedAndInputAreNeutralAndDistinct(t *testing.T) {
 	r := newRR(okBackend(), Options{MaxCandidates: 5})
 	for i := 0; i < 2*breakerFailures; i++ {
 		a, err := r.Begin(context.Background())
-		if err != nil {
-			t.Fatalf("breaker tripped: %v", err)
-		}
+		must.NoErr(t, err, "breaker tripped")
 		a.Start()
 		_, rerr := a.Rank("i", "p", mkItems(1))
 		if got := a.Finish(rerr); got != ErrSkipped {
@@ -327,9 +308,7 @@ func TestAttemptCauseOrdering(t *testing.T) {
 		for i := 0; i < 2*breakerFailures; i++ {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
 			a, err := r.Begin(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			a.Start()
 			<-a.Context().Done()
 			if err := a.Finish(a.Context().Err()); !errors.Is(err, context.DeadlineExceeded) {
@@ -342,9 +321,7 @@ func TestAttemptCauseOrdering(t *testing.T) {
 		for i := 0; i < breakerFailures; i++ {
 			ctx, cancel := context.WithCancel(context.Background())
 			a, err := r2.Begin(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			a.Start()
 			<-a.Context().Done()
 			cancel()
@@ -355,8 +332,6 @@ func TestAttemptCauseOrdering(t *testing.T) {
 		if _, err := r2.Begin(context.Background()); !errors.Is(err, ErrBreakerOpen) {
 			t.Fatalf("budget failures not counted: %v", err)
 		}
-		if _, err := r.Begin(context.Background()); err != nil {
-			t.Fatalf("parent deadlines counted: %v", err)
-		}
+		must.NoErr(t, must.ErrOf(r.Begin(context.Background())), "parent deadlines counted")
 	})
 }

@@ -16,14 +16,15 @@ import (
 	"github.com/term-llm/term-llm/internal/filetrack"
 	planpkg "github.com/term-llm/term-llm/internal/plan"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func newFileChangesTestServer(t *testing.T) (*serveServer, *filetrack.Store) {
 	t.Helper()
 	store, err := filetrack.Open(":memory:", filetrack.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { store.Close() })
 
 	srv := &serveServer{fileTrackStoreFn: func() *filetrack.Store { return store }}
@@ -32,9 +33,7 @@ func newFileChangesTestServer(t *testing.T) (*serveServer, *filetrack.Store) {
 
 func getSessionPath(t *testing.T, srv *serveServer, path string) (int, map[string]any) {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, path, nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
+	rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodGet, path, nil))
 	var body map[string]any
 	if rr.Body.Len() > 0 {
 		_ = json.Unmarshal(rr.Body.Bytes(), &body)
@@ -48,15 +47,11 @@ func TestHandleSessionsSelectedSessionSideloadsStartupMetadata(t *testing.T) {
 		Enabled: true,
 		Path:    filepath.Join(t.TempDir(), "sessions.db"),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { sessionStore.Close() })
 
 	fileStore, err := filetrack.Open(filepath.Join(t.TempDir(), "file_history.db"), filetrack.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { fileStore.Close() })
 
 	now := time.Now()
@@ -67,26 +62,20 @@ func TestHandleSessionsSelectedSessionSideloadsStartupMetadata(t *testing.T) {
 			t.Fatalf("Create(%s): %v", sess.ID, err)
 		}
 	}
-	if _, err := fileStore.RecordAttributedChange(ctx, filetrack.ChangeRecord{
+	must.NoErr(t, must.ErrOf(fileStore.RecordAttributedChange(ctx, filetrack.ChangeRecord{
 		SessionID: changed.ID, RunID: "run-1", ToolName: "write_file", Path: "/work/changed.go",
 		Before: []byte("old\nkeep\n"), After: []byte("new\nkeep\nextra\n"),
 		Provenance: filetrack.ProvenanceDirect, ClaimCoverage: filetrack.CoverageComplete, BaselineState: filetrack.BaselineNormal,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})))
 	for i := 2; i <= 4; i++ {
-		if err := fileStore.RecordRunStart(ctx, filetrack.RunRecord{SessionID: changed.ID, RunID: fmt.Sprintf("run-%d", i)}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, fileStore.RecordRunStart(ctx, filetrack.RunRecord{SessionID: changed.ID, RunID: fmt.Sprintf("run-%d", i)}))
 	}
 	planStore := sessionStore.(session.PlanSnapshotStore)
-	if _, err := planStore.SavePlanSnapshot(ctx, changed.ID, planpkg.Snapshot{Plan: []planpkg.Step{
+	must.NoErr(t, must.ErrOf(planStore.SavePlanSnapshot(ctx, changed.ID, planpkg.Snapshot{Plan: []planpkg.Step{
 		{Step: "Finished", Status: planpkg.StatusCompleted},
 		{Step: "Working", Status: planpkg.StatusInProgress},
 		{Step: "Later", Status: planpkg.StatusPending},
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	}})))
 
 	srv := &serveServer{
 		store:            sessionStore,
@@ -113,9 +102,7 @@ func TestHandleSessionsSelectedSessionSideloadsStartupMetadata(t *testing.T) {
 	}
 	request := func(selector string) selectedSession {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodGet, "/v1/sessions?selected_session="+selector, nil)
-		rr := httptest.NewRecorder()
-		srv.handleSessions(rr, req)
+		rr := webtest.Serve(srv.handleSessions, httptest.NewRequest(http.MethodGet, "/v1/sessions?selected_session="+selector, nil))
 		if rr.Code != http.StatusOK {
 			t.Fatalf("GET selected_session=%s: status=%d body=%s", selector, rr.Code, rr.Body.String())
 		}
@@ -123,9 +110,7 @@ func TestHandleSessionsSelectedSessionSideloadsStartupMetadata(t *testing.T) {
 			Sessions []json.RawMessage `json:"sessions"`
 			Selected selectedSession   `json:"selected_session"`
 		}
-		if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body))
 		if strings.Contains(selector, "selected_only=1") && len(body.Sessions) != 0 {
 			t.Fatalf("selected_only returned %d sidebar sessions, want none", len(body.Sessions))
 		}
@@ -155,13 +140,11 @@ func TestHandleSessionsSelectedSessionSideloadsStartupMetadata(t *testing.T) {
 		t.Fatalf("plan summary = %#v", got)
 	}
 
-	if _, err := fileStore.RecordAttributedChange(ctx, filetrack.ChangeRecord{
+	must.NoErr(t, must.ErrOf(fileStore.RecordAttributedChange(ctx, filetrack.ChangeRecord{
 		SessionID: changed.ID, RunID: "run-4", ToolName: "write_file", Path: "/work/latest.go",
 		Before: []byte("old\nkeep\n"), After: []byte("new\nkeep\nextra\n"),
 		Provenance: filetrack.ProvenanceDirect, ClaimCoverage: filetrack.CoverageComplete, BaselineState: filetrack.BaselineNormal,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})))
 	// A nonempty latest turn still includes exact counts, not the count-only
 	// fallback or the historical path from run-1.
 	latestSelected := request(changed.ID)
@@ -174,29 +157,16 @@ func TestHandleSessionsWithoutSelectionDoesNotLoadFileChanges(t *testing.T) {
 	// A plain sidebar listing has no selected_session sideload. This guards the
 	// many-row endpoint against per-session file-history or plan lookups.
 	ctx := context.Background()
-	store, err := session.NewStore(session.Config{
-		Enabled: true,
-		Path:    filepath.Join(t.TempDir(), "sessions.db"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { store.Close() })
+	store := sessiontest.New(t)
 	for _, id := range []string{"one", "two"} {
-		if err := store.Create(ctx, &session.Session{ID: id, CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(ctx, &session.Session{ID: id, CreatedAt: time.Now(), UpdatedAt: time.Now()}))
 	}
 	srv := &serveServer{store: store, fileTrackStoreFn: func() *filetrack.Store {
 		t.Fatal("plain session listing must not open file tracking")
 		return nil
 	}}
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessions(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSessions, httptest.NewRequest(http.MethodGet, "/v1/sessions", nil))
+	webtest.Status(t, rr, http.StatusOK)
 }
 
 func TestSessionFileChangesEndpoints(t *testing.T) {
@@ -214,9 +184,7 @@ func TestSessionFileChangesEndpoints(t *testing.T) {
 		if rec.ToolName == "" {
 			rec.ToolName = "write_file"
 		}
-		if _, err := store.RecordAttributedChange(ctx, rec); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(store.RecordAttributedChange(ctx, rec)))
 	}
 	mustStoreRecord(filetrack.ChangeRecord{
 		SessionID: "sess-1", Path: "/work/a.go",
@@ -323,8 +291,7 @@ func TestSessionFileChangesEndpoints(t *testing.T) {
 			t.Fatalf("window hunks = %#v", hunks)
 		}
 		req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-window/file-changes/content?path=/work/shared.md&side=after&scope=last_3_turns&snapshot_seq=5", nil)
-		rr := httptest.NewRecorder()
-		srv.handleSessionByID(rr, req)
+		rr := webtest.Serve(srv.handleSessionByID, req)
 		if rr.Code != http.StatusOK || rr.Body.String() != "four\n" {
 			t.Fatalf("pinned Markdown status=%d body=%q", rr.Code, rr.Body.String())
 		}
@@ -334,8 +301,7 @@ func TestSessionFileChangesEndpoints(t *testing.T) {
 			want []byte
 		}{{side: "before", want: windowPNG1}, {side: "after", want: windowPNG3}} {
 			req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-window/file-changes/content?path=/work/window.png&side="+tc.side+"&scope=last_3_turns&snapshot_seq=5", nil)
-			rr := httptest.NewRecorder()
-			srv.handleSessionByID(rr, req)
+			rr := webtest.Serve(srv.handleSessionByID, req)
 			if rr.Code != http.StatusOK || string(rr.Body.Bytes()) != string(tc.want) {
 				t.Fatalf("%s image status=%d body=%q", tc.side, rr.Code, rr.Body.Bytes())
 			}
@@ -364,8 +330,7 @@ func TestSessionFileChangesEndpoints(t *testing.T) {
 			{path: "/work/window.png", side: "after", want: string(windowPNG3)},
 		} {
 			req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-window/file-changes/content?scope=all_turns&snapshot_seq=5&path="+tc.path+"&side="+tc.side, nil)
-			rr := httptest.NewRecorder()
-			srv.handleSessionByID(rr, req)
+			rr := webtest.Serve(srv.handleSessionByID, req)
 			if rr.Code != http.StatusOK || rr.Body.String() != tc.want {
 				t.Fatalf("%s %s content status=%d body=%q", tc.path, tc.side, rr.Code, rr.Body.String())
 			}
@@ -404,8 +369,7 @@ func TestSessionFileChangesEndpoints(t *testing.T) {
 		} {
 			req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-markdown/file-changes/content?path="+tc.path+"&side="+tc.side, nil)
 			req.Header.Set("Authorization", "Bearer test")
-			rr := httptest.NewRecorder()
-			srv.handleSessionByID(rr, req)
+			rr := webtest.Serve(srv.handleSessionByID, req)
 			if rr.Code != http.StatusOK || rr.Body.String() != tc.want {
 				t.Fatalf("%s %s: status=%d body=%q", tc.path, tc.side, rr.Code, rr.Body.String())
 			}
@@ -455,8 +419,7 @@ func TestSessionFileChangesEndpoints(t *testing.T) {
 			want []byte
 		}{{"before", pngBefore}, {"after", pngAfter}} {
 			req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-image/file-changes/content?path=/work/preview.png&side="+tc.side, nil)
-			rr := httptest.NewRecorder()
-			srv.handleSessionByID(rr, req)
+			rr := webtest.Serve(srv.handleSessionByID, req)
 			if rr.Code != http.StatusOK || rr.Header().Get("Content-Type") != "image/png" {
 				t.Fatalf("%s content status = %d, type = %q", tc.side, rr.Code, rr.Header().Get("Content-Type"))
 			}
@@ -479,8 +442,7 @@ func TestSessionFileChangesEndpoints(t *testing.T) {
 			{path: "/work/deleted.gif", side: "before", want: "GIF89adeleted"},
 		} {
 			req := httptest.NewRequest(http.MethodGet, "/v1/sessions/sess-image/file-changes/content?path="+tc.path+"&side="+tc.side, nil)
-			rr := httptest.NewRecorder()
-			srv.handleSessionByID(rr, req)
+			rr := webtest.Serve(srv.handleSessionByID, req)
 			if rr.Code != http.StatusOK || rr.Header().Get("Content-Type") != "image/gif" || rr.Body.String() != tc.want {
 				t.Fatalf("%s %s: status=%d type=%q body=%q", tc.path, tc.side, rr.Code, rr.Header().Get("Content-Type"), rr.Body.String())
 			}
@@ -545,21 +507,15 @@ func TestSessionFileChangesEndpoints(t *testing.T) {
 	})
 
 	t.Run("method not allowed", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodPost, "/v1/sessions/sess-1/file-changes", nil)
-		rr := httptest.NewRecorder()
-		srv.handleSessionByID(rr, req)
-		if rr.Code != http.StatusMethodNotAllowed {
-			t.Fatalf("status = %d, want 405", rr.Code)
-		}
+		rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(http.MethodPost, "/v1/sessions/sess-1/file-changes", nil))
+		webtest.Status(t, rr, http.StatusMethodNotAllowed)
 	})
 }
 
 func TestSessionFileChangesOlderTurns(t *testing.T) {
 	srv, store := newFileChangesTestServer(t)
 	for turn := 1; turn <= 4; turn++ {
-		if err := store.RecordRunStart(context.Background(), filetrack.RunRecord{SessionID: "empty-turns", RunID: fmt.Sprintf("run-%d", turn)}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.RecordRunStart(context.Background(), filetrack.RunRecord{SessionID: "empty-turns", RunID: fmt.Sprintf("run-%d", turn)}))
 		code, body := getSessionPath(t, srv, "/v1/sessions/empty-turns/file-changes")
 		if code != http.StatusOK || body["has_older_turns"] != (turn > 3) {
 			t.Fatalf("turn %d: status=%d body=%#v", turn, code, body)
@@ -579,25 +535,17 @@ func TestSessionFileChangesRequireLiveSession(t *testing.T) {
 	srv, store := newFileChangesTestServer(t)
 	ctx := context.Background()
 
-	sessions, err := session.NewStore(session.Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { sessions.Close() })
+	sessions := sessiontest.Open(t, ":memory:")
 	live := &session.Session{ID: "live-session", Mode: "chat"}
-	if err := sessions.Create(ctx, live); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, sessions.Create(ctx, live))
 	srv.store = sessions
 
 	for _, id := range []string{"live-session", "deleted-session"} {
-		if _, err := store.RecordAttributedChange(ctx, filetrack.ChangeRecord{
+		must.NoErr(t, must.ErrOf(store.RecordAttributedChange(ctx, filetrack.ChangeRecord{
 			SessionID: id, RunID: "run-1", ToolName: "write_file", Path: "/work/f.txt",
 			After: []byte("x\n"), BeforeMissing: true, Provenance: filetrack.ProvenanceDirect,
 			ClaimCoverage: filetrack.CoverageComplete, BaselineState: filetrack.BaselineNormal,
-		}); err != nil {
-			t.Fatal(err)
-		}
+		})))
 	}
 
 	code, _ := getSessionPath(t, srv, "/v1/sessions/live-session/file-changes")

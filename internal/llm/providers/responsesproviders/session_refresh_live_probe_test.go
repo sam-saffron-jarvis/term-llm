@@ -20,6 +20,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/providers/responses"
 	rp "github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLiveSessionRefreshHistoricalTool(t *testing.T) {
@@ -34,9 +35,7 @@ func TestLiveSessionRefreshHistoricalTool(t *testing.T) {
 		t.Fatal("probe only supports the two explicitly requested providers")
 	}
 	cfg, err := config.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	const name = "retired_probe_tool"
 	const sentinel = "PROBE_RESULT_7319"
 	spec := core.ToolSpec{Name: name, Description: "Synthetic compatibility probe; returns a fixed test marker and has no side effects.", Schema: map[string]interface{}{"type": "object", "properties": map[string]interface{}{}, "required": []string{}, "additionalProperties": false}}
@@ -46,9 +45,7 @@ func TestLiveSessionRefreshHistoricalTool(t *testing.T) {
 	newProvider := func(t *testing.T) core.Provider {
 		t.Helper()
 		p, err := NewProviderByNameNoRetry(cfg, target, model)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if chatgpt, ok := p.(*rp.ChatGPTProvider); ok {
 			if transport := os.Getenv("TERM_LLM_SESSION_REFRESH_PROBE_TRANSPORT"); transport != "" {
 				if transport != "http" && transport != "websocket" {
@@ -82,9 +79,7 @@ func TestLiveSessionRefreshHistoricalTool(t *testing.T) {
 		req.MaxOutputTokens = 1024
 		req.MaxTurns = 3
 		s, err := p.Stream(ctx, req)
-		if err != nil {
-			t.Fatalf("Stream: %v", err)
-		}
+		must.NoErr(t, err, "Stream")
 		defer s.Close()
 		var text strings.Builder
 		var calls []core.ToolCall
@@ -145,7 +140,7 @@ func TestLiveSessionRefreshHistoricalTool(t *testing.T) {
 
 	// Verify that the Responses adapter keeps this as a real, paired call/result;
 	// otherwise successful replay would say nothing about unknown tool names.
-	items := responses.BuildResponsesInput(synthetic)
+	items := responses.BuildResponsesInputWithFilePolicy(synthetic, nil)
 	var wireCalls, wireResults int
 	for _, item := range items {
 		if item.Type == "function_call" && item.Name == name && item.CallID == "call_retired_probe_7319" {

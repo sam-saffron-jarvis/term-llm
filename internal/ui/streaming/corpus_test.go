@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCorpusStreamingParity(t *testing.T) {
@@ -41,9 +43,7 @@ func loadCorpusDocuments(t testing.TB) []corpusDocument {
 	t.Helper()
 	root := filepath.Join("testdata", "corpus")
 	entries, err := os.ReadDir(root)
-	if err != nil {
-		t.Fatalf("read corpus: %v", err)
-	}
+	must.NoErr(t, err, "read corpus")
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	docs := make([]corpusDocument, 0, len(entries))
 	for _, entry := range entries {
@@ -102,9 +102,7 @@ func normalizeStreamingSourceForDirect(input []byte) []byte {
 func renderDirectBytes(t testing.TB, input []byte) []byte {
 	t.Helper()
 	out, err := renderDirectBytesResult(input)
-	if err != nil {
-		t.Fatalf("direct render failed: %v", err)
-	}
+	must.NoErr(t, err, "direct render failed")
 	return out
 }
 
@@ -120,9 +118,7 @@ func renderDirectBytesResult(input []byte) ([]byte, error) {
 func renderStreamedBytes(t testing.TB, chunks [][]byte) []byte {
 	t.Helper()
 	out, err := renderStreamedBytesResult(chunks)
-	if err != nil {
-		t.Fatalf("streamed render failed: %v", err)
-	}
+	must.NoErr(t, err, "streamed render failed")
 	return out
 }
 

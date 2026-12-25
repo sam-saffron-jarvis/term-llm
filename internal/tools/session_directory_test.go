@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSessionDirectoryRequiresOriginatingTurnAuthority(t *testing.T) {
@@ -135,9 +136,7 @@ func TestSessionDirectoryOutputIsBoundedAndRelative(t *testing.T) {
 	}
 	body := sessionDirectoryOutput(entries, now)
 	encoded, err := json.Marshal(body)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !body.Truncated || len(body.Sessions) != sessionDirectoryMaxEntries {
 		t.Fatalf("bounds = %+v", body)
 	}

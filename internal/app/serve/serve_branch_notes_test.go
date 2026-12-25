@@ -16,6 +16,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 type pathNotesGateProvider struct {
@@ -58,33 +60,22 @@ func notesFixture(t *testing.T) (*serveServer, string, string, int64) {
 	t.Helper()
 	ctx := context.Background()
 	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "notes.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	source := &session.Session{ID: "notes-source", Name: "Forkable example", Provider: "mock", Model: "source-model"}
-	if err := store.Create(ctx, source); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, source))
 	anchor := session.NewMessage(source.ID, core.UserText("before the branch"), -1)
 	for _, m := range []*session.Message{anchor, session.NewMessage(source.ID, core.AssistantText("later finding"), -1)} {
-		if err := store.AddMessage(ctx, source.ID, m); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, source.ID, m))
 	}
 	child, err := store.(session.ConversationBranchStore).CreateBranch(ctx, source.ID, session.CreateBranchOptions{AnchorMessageID: anchor.ID, IdempotencyKey: "web"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	srv := &serveServer{store: store}
 	return srv, source.ID, child.Session.ID, anchor.ID
 }
 
 func notesRoute(s *serveServer, method, child, suffix string) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(method, "/v1/sessions/"+child+"/"+suffix, strings.NewReader(`{"mode":"notes"}`))
-	r.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	s.handleSessionByID(w, r)
+	w := webtest.Serve(s.handleSessionByID, webtest.JSON(method, "/v1/sessions/"+child+"/"+suffix, `{"mode":"notes"}`))
 	return w
 }
 
@@ -192,9 +183,7 @@ func TestWebPathNotesRejectLatePlacement(t *testing.T) {
 				addTurn()
 				close(release)
 			}
-			if w := waitNotesGate(t, post); w.Code != http.StatusConflict {
-				t.Fatalf("late POST: %d %s", w.Code, w.Body)
-			}
+			webtest.Status(t, waitNotesGate(t, post), http.StatusConflict, "late POST")
 			messages, _ := srv.store.GetMessages(context.Background(), child, 0, 0)
 			if len(messages) != 2 {
 				t.Fatalf("late note was appended: %v", messages)
@@ -208,15 +197,13 @@ func TestWebPathNotesRouteAuth(t *testing.T) {
 	srv.cfg.requireAuth, srv.cfg.token = true, "mock-token"
 	for _, method := range []string{http.MethodGet, http.MethodDelete, http.MethodPost} {
 		for _, valid := range []bool{false, true} {
-			r := httptest.NewRequest(method, "/v1/sessions/"+child+"/path-notes", strings.NewReader(`{"mode":"notes"}`))
-			r.Header.Set("Content-Type", "application/json")
+			r := webtest.JSON(method, "/v1/sessions/"+child+"/path-notes", `{"mode":"notes"}`)
 			want := http.StatusUnauthorized
 			if valid {
 				want = http.StatusOK
 				r.Header.Set("Authorization", "Bearer mock-token")
 			}
-			w := httptest.NewRecorder()
-			srv.auth(srv.handleSessionByID)(w, r)
+			w := webtest.Serve(srv.auth(srv.handleSessionByID), r)
 			if w.Code != want {
 				t.Fatalf("%s auth=%t: %d %s", method, valid, w.Code, w.Body)
 			}
@@ -245,9 +232,7 @@ func TestWebPathNotesCancelDoesNotAffectIndependentDurableWork(t *testing.T) {
 		result <- note
 	}()
 	waitNotesGate(t, flightPreview)
-	if w := notesRoute(srv, http.MethodDelete, child, "path-notes"); w.Code != 200 {
-		t.Fatalf("DELETE: %d %s", w.Code, w.Body)
-	}
+	webtest.Status(t, notesRoute(srv, http.MethodDelete, child, "path-notes"), 200, "DELETE")
 	requireCancelledPOST(t, waitNotesGate(t, web))
 	close(flightRelease)
 	if note := waitNotesGate(t, result); note == nil || note.Text != "- A useful finding" {
@@ -266,9 +251,7 @@ func requireCancelledPOST(t *testing.T, w *httptest.ResponseRecorder) {
 func TestWebPathNotesSkipBeforePOSTAndMissingStatus(t *testing.T) {
 	srv, source, child, _ := notesFixture(t)
 	requireNotesJSON[wire.PathNotesStatus](t, notesRoute(srv, http.MethodGet, source, "path-notes"), 200)
-	if w := notesRoute(srv, http.MethodGet, "missing", "path-notes"); w.Code != 404 {
-		t.Fatalf("missing GET: %d %s", w.Code, w.Body)
-	}
+	webtest.Status(t, notesRoute(srv, http.MethodGet, "missing", "path-notes"), 404, "missing GET")
 	srv.pathNotesProviderFactory = func(_, _ string) (core.Provider, error) {
 		t.Fatal("a delayed POST ran the helper")
 		return nil, nil
@@ -294,9 +277,7 @@ func TestWebPathNotesDeleteDuringSaveReturnsSnapshot(t *testing.T) {
 		t.Fatalf("saving DELETE: %+v, work error: %v", response, ctx.Err())
 	}
 	note := session.NewPathNoteMessage(child, "finished", core.PathNoteProvenance{SourceSessionID: source, AnchorMessageID: anchor}, -1)
-	if err := srv.store.AddMessage(ctx, child, note); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, srv.store.AddMessage(ctx, child, note))
 	srv.branchNotes.Finish(child, job)
 	response = requireNotesJSON[wire.PathNotesCancellation](t, notesRoute(srv, http.MethodDelete, child, "path-notes"), 200)
 	if !response.NoteSaved || response.Cancelled {
@@ -309,9 +290,7 @@ func TestWebPathNotesDeadlineIsNotRequestTimeout(t *testing.T) {
 	srv.pathNotesProviderFactory = func(_, _ string) (core.Provider, error) {
 		return mockprovider.NewMockProvider("mock").AddError(context.DeadlineExceeded), nil
 	}
-	if w := notesRoute(srv, http.MethodPost, child, "path-notes"); w.Code != http.StatusGatewayTimeout {
-		t.Fatalf("deadline POST: %d %s", w.Code, w.Body)
-	}
+	webtest.Status(t, notesRoute(srv, http.MethodPost, child, "path-notes"), http.StatusGatewayTimeout, "deadline POST")
 }
 
 func TestWebPathNotesBusyChildCanRetry(t *testing.T) {
@@ -338,9 +317,7 @@ func TestWebPathNotesForThreadReadWholeConversation(t *testing.T) {
 	srv, source, _, _ := notesFixture(t)
 	ctx := context.Background()
 	thread, err := srv.store.(session.ConversationBranchStore).CreateBranch(ctx, source, session.CreateBranchOptions{IdempotencyKey: "thread"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("- Whole conversation")
 	srv.pathNotesProviderFactory = func(_, _ string) (core.Provider, error) { return provider, nil }
 	if result := requireNotesJSON[wire.PreparePathNotesResponse](t, notesRoute(srv, http.MethodPost, thread.Session.ID, "path-notes"), 200); !result.NoteSaved {

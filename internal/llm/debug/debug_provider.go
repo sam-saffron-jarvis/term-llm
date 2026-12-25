@@ -4,9 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	. "github.com/term-llm/term-llm/internal/llm/core"
-	"github.com/term-llm/term-llm/internal/llm/core/stream"
-	"github.com/term-llm/term-llm/internal/llm/engine"
 	"os"
 	"regexp"
 	"strconv"
@@ -14,10 +11,11 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
-)
 
-// Preset is the exported name of debugPreset.
-type Preset = debugPreset
+	. "github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/llm/engine"
+)
 
 // debugPreset defines streaming rate configuration.
 type debugPreset struct {
@@ -498,20 +496,6 @@ func (d *DebugProvider) streamCompletionText(ctx context.Context, send stream.Se
 		InputTokens:  50,
 		OutputTokens: 10,
 	}})
-}
-
-// GetPresets returns a copy of available presets for testing.
-func GetPresets() map[string]debugPreset {
-	result := make(map[string]debugPreset)
-	for k, v := range presets {
-		result[k] = v
-	}
-	return result
-}
-
-// parseDebugVariant extracts the variant from a model string like "fast" or "".
-func parseDebugVariant(model string) string {
-	return strings.TrimSpace(model)
 }
 
 // debugActionType distinguishes text streaming from tool calls in DSL sequences.

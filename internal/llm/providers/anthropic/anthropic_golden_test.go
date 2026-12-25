@@ -1,8 +1,8 @@
-package anthropic
+package anthropic_test
 
 // Golden wire tests for the Anthropic Messages adapter (direct and Bedrock).
 //
-// Each scenario under testdata/anthropic_golden/<name>/ stores, per turn:
+// Each scenario under internal/llm/testdata/anthropic_golden/<name>/ stores, per turn:
 //   - turnN.response + turnN.response.json: the HTTP response replayed to the
 //     adapter (recorded from the live API, or handwritten for edge cases);
 //   - turnN.request.json: the canonical request the direct adapter must send;
@@ -14,7 +14,7 @@ package anthropic
 // Updating rewrites them from the current implementation, so review any diff
 // as a wire-format change. Regenerate request/event goldens from fixtures with
 //
-//	UPDATE_ANTHROPIC_GOLDEN=1 go test ./internal/llm/providers/anthropic -run 'AnthropicGolden'
+//	UPDATE_ANTHROPIC_GOLDEN=1 go test ./internal/llm/providers/anthropic -run 'Test(Anthropic|Bedrock)Golden'
 //
 // and refresh live fixtures (direct API only) with
 //
@@ -47,12 +47,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	llmstream "github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/llm/providers/anthropic"
+	"github.com/term-llm/term-llm/internal/llm/providers/bedrock"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
-// The fixtures are shared with the root llm package, whose Bedrock golden test
-// replays the same scenarios.
+// The fixtures live in internal/llm/testdata/anthropic_golden because other
+// packages (root llm registry tests and internal/app/proxy tests) also read them.
 const anthropicGoldenDir = "../../testdata/anthropic_golden"
 
 var anthropicGoldenUpdateFlag = flag.Bool("update-anthropic-golden", false, "rewrite Anthropic golden files")
@@ -118,6 +123,15 @@ type goldenEvent struct {
 	Error         *goldenError    `json:"error,omitempty"`
 }
 
+// goldenRetryable reports whether the root llm retry layer would try again after err.
+func goldenRetryable(err error) bool {
+	failing := mockprovider.NewMockProvider("golden").AddError(err)
+	stream, _ := llm.WrapWithRetry(failing, llm.RetryConfig{MaxAttempts: 2}).Stream(context.Background(), core.Request{})
+	defer stream.Close()
+	ev, _ := stream.Recv()
+	return ev.Type == core.EventRetry
+}
+
 func normalizeGoldenEvent(ev core.Event) goldenEvent {
 	out := goldenEvent{Type: string(ev.Type), Text: ev.Text}
 	switch ev.Type {
@@ -138,7 +152,7 @@ func normalizeGoldenEvent(ev core.Event) goldenEvent {
 		out.Usage = ev.Use
 	case core.EventError:
 		var incomplete *llmstream.StreamIncompleteError
-		out.Error = &goldenError{Incomplete: errors.As(ev.Err, &incomplete), Retryable: isRetryable(ev.Err)}
+		out.Error = &goldenError{Incomplete: errors.As(ev.Err, &incomplete), Retryable: goldenRetryable(ev.Err)}
 	}
 	return out
 }
@@ -224,21 +238,15 @@ func goldenJSON(t *testing.T, v any) []byte {
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(v); err != nil {
-		t.Fatalf("marshal golden: %v", err)
-	}
+	must.NoErr(t, enc.Encode(v), "marshal golden")
 	return buf.Bytes()
 }
 
 func compareOrUpdateGolden(t *testing.T, path string, got []byte) {
 	t.Helper()
 	if anthropicGoldenUpdate() {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, got, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		must.NoErr(t, os.WriteFile(path, got, 0o644))
 		return
 	}
 	want, err := os.ReadFile(path)
@@ -272,44 +280,6 @@ func goldenDiff(want, got string) string {
 }
 
 // ---- conversation helpers ----
-
-// goldenAssistantFromEvents rebuilds the assistant turn the engine would
-// replay: reasoning (with signature), text, and tool calls.
-func goldenAssistantFromEvents(events []core.Event) (core.Message, []core.ToolCall) {
-	var reasoning, text strings.Builder
-	var encrypted string
-	var calls []core.ToolCall
-	for _, ev := range events {
-		switch ev.Type {
-		case core.EventReasoningDelta:
-			reasoning.WriteString(ev.Text)
-			// Like the engine, the last encrypted payload of a turn wins.
-			if ev.ReasoningEncryptedContent != "" {
-				encrypted = ev.ReasoningEncryptedContent
-			}
-		case core.EventTextDelta:
-			text.WriteString(ev.Text)
-		case core.EventToolCall:
-			if ev.Tool != nil {
-				calls = append(calls, *ev.Tool)
-			}
-		}
-	}
-	msg := core.Message{Role: core.RoleAssistant}
-	if encrypted != "" || reasoning.Len() > 0 || text.Len() > 0 {
-		msg.Parts = append(msg.Parts, core.Part{
-			Type:                      core.PartText,
-			Text:                      text.String(),
-			ReasoningContent:          reasoning.String(),
-			ReasoningEncryptedContent: encrypted,
-		})
-	}
-	for i := range calls {
-		call := calls[i]
-		msg.Parts = append(msg.Parts, core.Part{Type: core.PartToolCall, ToolCall: &call})
-	}
-	return msg, calls
-}
 
 var goldenReadFileTool = core.ToolSpec{
 	Name:        "read_file",
@@ -389,7 +359,7 @@ func goldenToolLoop(base core.Request, isError bool) []goldenTurn {
 	return []goldenTurn{
 		func([]core.Message, []core.Event) core.Request { return base },
 		func(history []core.Message, prev []core.Event) core.Request {
-			assistant, calls := goldenAssistantFromEvents(prev)
+			assistant, calls := anthropic.GoldenAssistantFromEventsForTest(prev)
 			next := base
 			next.Messages = append(append([]core.Message(nil), history...), assistant)
 			next.Messages = append(next.Messages, goldenToolResultsFor(calls, isError)...)
@@ -666,9 +636,7 @@ func encodeGoldenEventStreamJSON(t *testing.T, payload []byte) []byte {
 		Headers []goldenEventStreamHeader `json:"headers,omitempty"`
 		Payload string                    `json:"payload,omitempty"`
 	}
-	if err := json.Unmarshal(payload, &frames); err != nil {
-		t.Fatalf("decode event-stream fixture: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(payload, &frames), "decode event-stream fixture")
 	var out bytes.Buffer
 	for _, f := range frames {
 		if len(f.Chunk) > 0 {
@@ -707,26 +675,6 @@ func goldenIsolateEnv(t *testing.T) {
 	}
 }
 
-func drainGoldenStream(t *testing.T, stream core.Stream) []core.Event {
-	t.Helper()
-	defer stream.Close()
-	var events []core.Event
-	for {
-		ev, err := stream.Recv()
-		if errors.Is(err, io.EOF) {
-			return events
-		}
-		if err != nil {
-			events = append(events, core.Event{Type: core.EventError, Err: err})
-			return events
-		}
-		events = append(events, ev)
-		if ev.Type == core.EventDone {
-			return events
-		}
-	}
-}
-
 type goldenProviderFactory func(t *testing.T, baseURL string, sc anthropicGoldenScenario) core.Provider
 
 func runAnthropicGoldenScenario(t *testing.T, sc anthropicGoldenScenario, bedrock bool, newProvider goldenProviderFactory) [][]goldenEvent {
@@ -754,7 +702,7 @@ func runAnthropicGoldenScenario(t *testing.T, sc anthropicGoldenScenario, bedroc
 		if err != nil {
 			events = []core.Event{{Type: core.EventError, Err: err}}
 		} else {
-			events = drainGoldenStream(t, stream)
+			events = anthropic.DrainGoldenStreamForTest(t, stream)
 		}
 		cancel()
 
@@ -783,26 +731,21 @@ func runAnthropicGoldenScenario(t *testing.T, sc anthropicGoldenScenario, bedroc
 
 func newGoldenDirectProvider(t *testing.T, baseURL string, sc anthropicGoldenScenario) core.Provider {
 	t.Helper()
-	p, err := NewAnthropicProviderWithBaseURL("test-key", sc.model, AnthropicCredAPIKey, baseURL)
-	if err != nil {
-		t.Fatalf("NewAnthropicProviderWithBaseURL: %v", err)
-	}
+	p, err := anthropic.NewAnthropicProviderWithOptions("test-key", sc.model, anthropic.AnthropicCredAPIKey, anthropic.AnthropicProviderOptions{BaseURL: baseURL})
+	must.NoErr(t, err, "NewAnthropicProviderWithOptions")
 	return p
 }
 
-// goldenRedirectTransport sends every request to the fixture server while
-// preserving the original path, raw path, query, and headers.
-type goldenRedirectTransport struct {
-	target *url.URL
-	base   http.RoundTripper
-}
-
-func (rt goldenRedirectTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	clone := r.Clone(r.Context())
-	clone.URL.Scheme = rt.target.Scheme
-	clone.URL.Host = rt.target.Host
-	clone.Host = rt.target.Host
-	return rt.base.RoundTrip(clone)
+func newGoldenBedrockProvider(t *testing.T, baseURL string, sc anthropicGoldenScenario) core.Provider {
+	t.Helper()
+	target, err := url.Parse(baseURL)
+	must.NoErr(t, err)
+	original := http.DefaultTransport
+	http.DefaultTransport = anthropic.NewGoldenRedirectTransportForTest(target, original.(*http.Transport).Clone())
+	t.Cleanup(func() { http.DefaultTransport = original })
+	p, err := bedrock.NewWithBaseURL(sc.model, "us-west-2", "", "AKIDGOLDENEXAMPLE", "golden-secret", "golden-session", nil, nil, "")
+	must.NoErr(t, err, "NewBedrockProvider")
+	return p
 }
 
 func TestAnthropicGolden(t *testing.T) {
@@ -828,17 +771,58 @@ func TestAnthropicGoldenListModels(t *testing.T) {
 	srv := &goldenServer{t: t, dir: dir, scenario: sc, live: anthropicGoldenLive(), turn: 1}
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
-	p, err := NewAnthropicProviderWithBaseURL("test-key", sc.model, AnthropicCredAPIKey, ts.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	p, err := anthropic.NewAnthropicProviderWithOptions("test-key", sc.model, anthropic.AnthropicCredAPIKey, anthropic.AnthropicProviderOptions{BaseURL: ts.URL})
+	must.NoErr(t, err)
 	models, err := p.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels: %v", err)
-	}
+	must.NoErr(t, err, "ListModels")
 	if len(srv.requests) == 0 {
 		t.Fatal("ListModels sent no request")
 	}
 	compareOrUpdateGolden(t, filepath.Join(dir, "turn1.request.json"), goldenJSON(t, srv.requests[len(srv.requests)-1]))
 	compareOrUpdateGolden(t, filepath.Join(dir, "models.json"), goldenJSON(t, models))
+}
+
+func TestBedrockGolden(t *testing.T) {
+	if anthropicGoldenLive() {
+		t.Skip("Bedrock goldens replay direct-API fixtures")
+	}
+	scenarios := append(anthropicGoldenScenarios(), bedrockOnlyGoldenScenarios()...)
+	for _, sc := range scenarios {
+		if sc.noBedrock {
+			continue
+		}
+		t.Run(sc.name, func(t *testing.T) {
+			goldenIsolateEnv(t)
+			events := runAnthropicGoldenScenario(t, sc, true, newGoldenBedrockProvider)
+			eventsPath := filepath.Join(anthropicGoldenDir, sc.name, "events.json")
+			if sc.bedrockOnly {
+				compareOrUpdateGolden(t, filepath.Join(anthropicGoldenDir, sc.name, "bedrock.events.json"), goldenJSON(t, events))
+				return
+			}
+			// Bedrock must surface exactly the same events as the direct API
+			// for the same Anthropic stream content.
+			want, err := os.ReadFile(eventsPath)
+			if err != nil {
+				t.Fatalf("read %s: %v", eventsPath, err)
+			}
+			if got := goldenJSON(t, events); !bytes.Equal(bytes.TrimSpace(want), bytes.TrimSpace(got)) {
+				t.Errorf("bedrock events differ from direct events\n%s", goldenDiff(string(want), string(got)))
+			}
+		})
+	}
+}
+
+func bedrockOnlyGoldenScenarios() []anthropicGoldenScenario {
+	var out []anthropicGoldenScenario
+	for _, name := range []string{
+		"bedrock_arn_model", "bedrock_exception_throttling", "bedrock_exception_no_type",
+		"bedrock_error_message", "bedrock_non_chunk_event", "bedrock_http_429",
+	} {
+		model := "claude-sonnet-4-6"
+		if name == "bedrock_arn_model" {
+			model = "arn:aws:bedrock:us-west-2:123456789012:application-inference-profile/abc123"
+		}
+		out = append(out, anthropicGoldenScenario{name: name, model: model, bedrockOnly: true, turns: goldenSingleTurn(core.Request{Messages: goldenUser("edge")})})
+	}
+	return out
 }

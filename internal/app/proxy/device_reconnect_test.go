@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestDeviceReconnectMetadata(t *testing.T) {
@@ -27,9 +29,7 @@ func TestDeviceReconnectMetadata(t *testing.T) {
 			s := testService(t)
 			admin, csrf := loginAdmin(t, s)
 			a := accountRecord{AccountInfo: AccountInfo{Name: "work", Kind: tc.kind, State: "needs_login", Generation: 2}, identityHash: tc.digest, credentials: accountCredentials{AccountID: tc.id}, operator: tc.operator}
-			if err := s.store.replaceAccount(context.Background(), a, 0); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.store.replaceAccount(context.Background(), a, 0))
 			w := adminRequest(s, "GET", "accounts", nil, admin, "")
 			got := readChatGPTSetupReply[struct {
 				Accounts []map[string]any `json:"accounts"`

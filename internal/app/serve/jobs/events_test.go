@@ -3,6 +3,8 @@ package jobs
 import (
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestJobsV2ListRunEventsSinceIDOrdersByInsertion(t *testing.T) {
@@ -11,14 +13,10 @@ func TestJobsV2ListRunEventsSinceIDOrdersByInsertion(t *testing.T) {
 
 	_, err := mgr.db.Exec(`INSERT INTO jobs_v2 (id, name, enabled, runner_type, runner_config, trigger_type, trigger_config, concurrency_policy, max_concurrent_runs, timeout_seconds, misfire_policy, created_at, updated_at) VALUES (?, ?, 1, ?, ?, ?, ?, 'forbid', 1, 60, 'skip', ?, ?)`,
 		"job_events_since", "events-since", RunnerProgram, `{"command":"echo","args":["x"]}`, TriggerManual, `{}`, now, now)
-	if err != nil {
-		t.Fatalf("insert job: %v", err)
-	}
+	must.NoErr(t, err, "insert job")
 	_, err = mgr.db.Exec(`INSERT INTO job_runs_v2 (id, job_id, attempt, trigger, scheduled_for, status, created_at, updated_at) VALUES (?, ?, 1, 'manual', ?, ?, ?, ?)`,
 		"run_events_since", "job_events_since", now, RunRunning, now, now)
-	if err != nil {
-		t.Fatalf("insert run: %v", err)
-	}
+	must.NoErr(t, err, "insert run")
 
 	insertEvent := func(message string, createdAt time.Time) int64 {
 		t.Helper()
@@ -39,9 +37,7 @@ func TestJobsV2ListRunEventsSinceIDOrdersByInsertion(t *testing.T) {
 	thirdID := insertEvent("third", now.Add(time.Second))
 
 	events, total, err := mgr.ListRunEvents("run_events_since", firstID, 10, 0)
-	if err != nil {
-		t.Fatalf("ListRunEvents failed: %v", err)
-	}
+	must.NoErr(t, err, "ListRunEvents failed")
 	if total != 2 {
 		t.Fatalf("total = %d, want 2", total)
 	}

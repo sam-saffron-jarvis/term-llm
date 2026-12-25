@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Released v8 on-disk shape, before adding providers or removing secret origins.
@@ -51,20 +52,12 @@ func newProxyV8Fixture(t *testing.T, config string) (*store, Options) {
 	t.Helper()
 	root := t.TempDir()
 	opts := Options{StateDir: filepath.Join(root, "state"), Auth: "token", AdminTokenFile: filepath.Join(root, "admin")}
-	if err := os.Mkdir(opts.StateDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(opts.AdminTokenFile, []byte(strings.Repeat("a", 64)), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(opts.StateDir, 0700))
+	must.NoErr(t, os.WriteFile(opts.AdminTokenFile, []byte(strings.Repeat("a", 64)), 0600))
 	path := filepath.Join(opts.StateDir, "proxy.db")
-	if err := os.WriteFile(path, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, nil, 0600))
 	db, err := sql.Open("sqlite", sqliteutil.FileURI(path))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db.SetMaxOpenConns(1)
 	s := &store{db: db}
 	t.Cleanup(func() { _ = s.close() })
@@ -78,9 +71,7 @@ func seedClaudeV8(t *testing.T, st *store) string {
 	t.Helper()
 	const dst = "https://api.anthropic.com"
 	target, err := url.Parse(dst)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	authority := routeAuthority(Route{Account: "plan"}, dst+":443", target)
 	const account = `{"credentials":{"mode":"shared_vault"},"claude_shared_id":"unchanged"}`
 	execProxySQL(t, st, `INSERT INTO accounts VALUES('plan','claude-code','needs_login',1,0,1,?),
@@ -97,9 +88,7 @@ func seedClaudeV8(t *testing.T, st *store) string {
 func openMigratedProxy(t *testing.T, opts Options) *Service {
 	t.Helper()
 	s, err := Open(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 	return s
 }
@@ -151,9 +140,7 @@ func assertMigratedClaudeGrant(t *testing.T, s *Service, authority string) {
 	if canonical.Profile != "claude-bin" || canonical.Provider != "claude-bin" || canonical.LocalPrefix != "/claude-bin/" || canonical.authority != authority {
 		t.Fatal("canonical Claude route changed authority or did not migrate")
 	}
-	if _, err := s.store.authorize(legacyProxyToken, canonical); err != nil {
-		t.Fatal("original grant lost authorization", err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.authorize(legacyProxyToken, canonical)), "original grant lost authorization")
 	old := canonical
 	old.Name = "claude-code"
 	if _, err := s.store.authorize(legacyProxyToken, old); !errors.Is(err, sql.ErrNoRows) {
@@ -173,17 +160,11 @@ func assertMigratedClaudeGrant(t *testing.T, s *Service, authority string) {
 func assertMigratedSchemaAndSecrets(t *testing.T, st *store) {
 	t.Helper()
 	fresh, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer fresh.Close()
-	if _, err := fresh.Exec(schema); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(fresh.Exec(schema)))
 	got, err := sqliteutil.SchemaSignature(context.Background(), st.db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want, err := sqliteutil.SchemaSignature(context.Background(), fresh)
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatal("fresh and migrated schemas differ", err)
@@ -201,14 +182,12 @@ func TestProviderMigrationV9FilePrecheckAndStaleDB(t *testing.T) {
 	st, opts := newProxyV8Fixture(t, `{"routes":[{"name":"stale","allow":["GET /*"]}],"providers":{"bad":{"model":"obsolete"}}}`)
 	authority := seedClaudeV8(t, st)
 	opts.ConfigFile = filepath.Join(filepath.Dir(opts.StateDir), "proxy.yml")
-	if err := os.WriteFile(opts.ConfigFile, []byte(`routes:
+	must.NoErr(t, os.WriteFile(opts.ConfigFile, []byte(`routes:
   - name: legacy
     set_headers: {X-Private: {value: literal-private}}
 secrets:
   token: {stored: token, origin: origin-private}
-`), 0600); err != nil {
-		t.Fatal(err)
-	}
+`), 0600))
 	s, err := Open(opts)
 	if s != nil {
 		_ = s.Close()
@@ -220,9 +199,7 @@ secrets:
 		t.Fatalf("legacy file reached SQLite upgrade, version=%d", n)
 	}
 	withStar := strings.Replace(convertedClaudeFile, "    account: plan\n", "    account: plan\n    allow: ['GET /v1/*']\n", 1)
-	if err := os.WriteFile(opts.ConfigFile, []byte(withStar), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(opts.ConfigFile, []byte(withStar), 0600))
 	s, err = Open(opts)
 	if s != nil {
 		_ = s.Close()
@@ -230,9 +207,7 @@ secrets:
 	if err == nil || !strings.Contains(err.Error(), `route "claude-bin" contains a legacy '*' Allow entry`) || proxyCount(t, st, "PRAGMA user_version") != 8 {
 		t.Fatalf("file mode did not roll back the Allow scan: %v", err)
 	}
-	if err := os.WriteFile(opts.ConfigFile, []byte(convertedClaudeFile), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(opts.ConfigFile, []byte(convertedClaudeFile), 0600))
 	s = openMigratedProxy(t, opts)
 	assertMigratedClaudeGrant(t, s, authority)
 	if label := s.snap.config.Providers["claude-bin"].Label; label != "Claude Code plan" {
@@ -282,9 +257,7 @@ func TestProviderMigrationV9RollsBack(t *testing.T) {
 
 func TestProviderMigrationV9StructuralOnly(t *testing.T) {
 	st, _ := newProxyV8Fixture(t, `{"routes":[{"name":"openai","local_prefix":"/openai/","upstream":"srv://unresolvable.invalid","enabled":true,"set_headers":{"Authorization":{"secret":"missing","prefix":"Bearer "}}}]}`)
-	if err := st.initialize(); err != nil {
-		t.Fatal("schema migration attempted upstream resolution or secret lookup", err)
-	}
+	must.NoErr(t, st.initialize(), "schema migration attempted upstream resolution or secret lookup")
 	if v := proxyCount(t, st, "PRAGMA user_version"); v != schemaVersion {
 		t.Fatalf("structural validation did not publish marker: %d", v)
 	}

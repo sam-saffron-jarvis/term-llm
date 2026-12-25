@@ -5,16 +5,6 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 )
 
-// ResolveAgentModelOverride resolves an agent model override without mutating cfg.
-func ResolveAgentModelOverride(cfg *config.Config, model string) (provider, resolvedModel string, resolved bool, err error) {
-	return appagent.ResolveModelOverride(cfg, model)
-}
-
-// ApplyAgentModelOverride applies an agent model override to cfg.
-func ApplyAgentModelOverride(cfg *config.Config, model string) error {
-	return appagent.ApplyModelOverride(cfg, model)
-}
-
 // SpawnModelCatalog validates spawn_agent model overrides.
 type SpawnModelCatalog = appagent.SpawnModelCatalog
 

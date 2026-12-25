@@ -9,6 +9,7 @@ import (
 	"github.com/term-llm/term-llm/internal/credentials"
 	"github.com/term-llm/term-llm/internal/oauth"
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGrokPreflightCannotPromptInsideTUI(t *testing.T) {
@@ -22,19 +23,15 @@ func TestGrokPreflightCannotPromptInsideTUI(t *testing.T) {
 	var output bytes.Buffer
 	grokAuthOutput = &output
 	closeLog, err := runtimeoutput.Start(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer closeLog()
 	for _, expired := range []bool{false, true} {
 		if expired {
-			if err := credentials.SaveGrokCredentials(&credentials.GrokCredentials{
+			must.NoErr(t, credentials.SaveGrokCredentials(&credentials.GrokCredentials{
 				AccessToken: "expired", RefreshToken: "invalid", AccountID: "acct_1", ExpiresAt: time.Now().Add(-time.Hour).Unix(),
-			}); err != nil {
-				t.Fatal(err)
-			}
+			}))
 		}
-		_, err := NewGrokProvider("grok-4.6")
+		_, err := NewGrokProviderWithOptions("grok-4.6", GrokProviderOptions{})
 		if err == nil {
 			t.Fatalf("expired=%v: expected auth failure", expired)
 		}

@@ -22,6 +22,8 @@ import (
 	apphub "github.com/term-llm/term-llm/internal/app/serve/hub"
 	"github.com/term-llm/term-llm/internal/hub"
 	"github.com/term-llm/term-llm/internal/passkeyauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 // TestServeRoutesGolden snapshots the actual ServeMux registrations, including
@@ -42,9 +44,7 @@ func TestServeRoutesGolden(t *testing.T) {
 	labels := hubAuthMatrix(t)
 	for group, source := range sources {
 		f, err := parser.ParseFile(token.NewFileSet(), source, nil, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if group == "hub" {
 			outer = append(outer, "[outer hub]\n"+outerRouteChain(t, f, "hubServer", "handler"))
 		}
@@ -64,9 +64,7 @@ func TestServeRoutesGolden(t *testing.T) {
 			switch p := call.Args[0].(type) {
 			case *ast.BasicLit:
 				pattern, err = strconv.Unquote(p.Value)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			case *ast.Ident:
 				if p.Name != "hubNodeOrderPath" {
 					return true
@@ -110,14 +108,10 @@ func checkServeGolden(t *testing.T, name, content string) {
 	got := []byte(content)
 	golden := filepath.Join("testdata", name)
 	if os.Getenv("UPDATE_SERVE_ROUTES_GOLDEN") == "1" {
-		if err := os.WriteFile(golden, got, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(golden, got, 0o644))
 	}
 	want, err := os.ReadFile(golden)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !bytes.Equal(got, want) {
 		t.Fatalf("serve HTTP contract changed; regenerate only after reviewing %s\nwant:\n%s\ngot:\n%s", golden, want, got)
 	}
@@ -170,9 +164,7 @@ func outerRouteChain(t *testing.T, file *ast.File, receiver, name string) string
 			if !started {
 				continue
 			}
-			if err := format.Node(&output, token.NewFileSet(), statement); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, format.Node(&output, token.NewFileSet(), statement))
 			output.WriteByte('\n')
 		}
 		if !started {
@@ -259,17 +251,13 @@ func newHubAuthProbeEnv(t *testing.T) *hubAuthProbeEnv {
 	t.Helper()
 	baseDir := t.TempDir()
 	authDir := filepath.Join(baseDir, "auth")
-	if err := os.Mkdir(authDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(authDir, 0o700))
 	endpoint, err := passkeyauth.ParseEndpoint(passkeyauth.EndpointOptions{
 		PublicURL:        "http://localhost:8090/hub/",
 		BasePath:         "/hub",
 		BasePathExplicit: true,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return &hubAuthProbeEnv{baseDir: baseDir, authDir: authDir, endpoint: endpoint}
 }
 
@@ -373,25 +361,17 @@ func probeHubAuth(t *testing.T, env *hubAuthProbeEnv, mode string, request hubAu
 				UserName:  browserauth.HubUserName,
 				WriteFile: discardPasskeyWrite,
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			sessions := passkeyauth.NewSessions(nil, nil)
 			bootstrap, err := passkeyauth.NewGrants(passkeyauth.GrantBootstrap, []byte("abcdefghijklmnopqrst"), nil, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			recovery, _ := passkeyauth.NewGrants(passkeyauth.GrantRecovery, nil, nil, nil)
 			runtime, err := browserauth.NewRuntime(env.endpoint, pstore, sessions, bootstrap, recovery, nil, browserauth.HubRPDisplayName)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			s.authMode = "passkey"
 			s.passkey = runtime
 			issued, err := s.passkey.Sessions.Create("credential")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			session = &http.Cookie{Name: browserauth.SessionCookieName, Value: issued.Token}
 		}
 		newRequest := func(mounted bool) *http.Request {
@@ -402,8 +382,7 @@ func probeHubAuth(t *testing.T, env *hubAuthProbeEnv, mode string, request hubAu
 			if mounted {
 				path = "/hub" + path
 			}
-			r := httptest.NewRequest(method, "http://localhost:8090"+path, strings.NewReader(request.body))
-			r.Header.Set("Content-Type", "application/json")
+			r := webtest.JSON(method, "http://localhost:8090"+path, request.body)
 			r.Header.Set("Origin", "http://localhost:8090")
 			if variant.cookie {
 				r.AddCookie(&http.Cookie{Name: hubAuthCookieName, Value: variant.token})
@@ -422,8 +401,7 @@ func probeHubAuth(t *testing.T, env *hubAuthProbeEnv, mode string, request hubAu
 			return r
 		}
 		s.auth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { gate = true; w.WriteHeader(http.StatusNoContent) })).ServeHTTP(httptest.NewRecorder(), newRequest(false))
-		w := httptest.NewRecorder()
-		s.handler().ServeHTTP(w, newRequest(true))
+		w := webtest.Serve(s.handler().ServeHTTP, newRequest(true))
 		result = hubAuthResponse(t, w)
 	})
 	return gate, result
@@ -438,9 +416,7 @@ func hubAuthResponse(t *testing.T, w *httptest.ResponseRecorder) string {
 			var failure struct {
 				Message string `json:"message"`
 			}
-			if err := json.Unmarshal(raw, &failure); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(raw, &failure))
 			body = failure.Message
 		} else {
 			keys := make([]string, 0, len(object))

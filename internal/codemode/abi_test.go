@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/tetratelabs/wazero"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestPinnedABI(t *testing.T) {
@@ -21,9 +23,7 @@ func TestPinnedABI(t *testing.T) {
 	r := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfig().WithCompilationCache(compilationCache))
 	defer r.Close(ctx)
 	mod, err := r.CompileModule(ctx, wasm)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, f := range mod.ImportedFunctions() {
 		ns, n, _ := f.Import()
 		t.Logf("import %s.%s %v -> %v", ns, n, f.ParamTypes(), f.ResultTypes())

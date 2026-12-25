@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/mcp"
 	runpkg "github.com/term-llm/term-llm/internal/run"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMCPPolicyRunnerLoadsSelectionOnce(t *testing.T) {
@@ -22,17 +23,11 @@ func TestMCPPolicyRunnerLoadsSelectionOnce(t *testing.T) {
 			writeServePolicy(t, "mcp: {servers: {selected: {agents: [single-load]}}}")
 			root := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
 			dir := filepath.Join(root, "agents", "single-load")
-			if err := os.MkdirAll(dir, 0700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: single-load\n"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(dir, 0700))
+			must.NoErr(t, os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: single-load\n"), 0600))
 			connections := filepath.Join(root, "mcp.json")
 			if mode == "failed" {
-				if err := os.WriteFile(connections, []byte("{temporary"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(connections, []byte("{temporary"), 0600))
 			}
 			cfg := &config.Config{DefaultProvider: "mock", Providers: map[string]config.ProviderConfig{"mock": {Model: "mock-model"}}}
 			loads := 0
@@ -65,9 +60,7 @@ func TestMCPPolicyRunnerLoadsSelectionOnce(t *testing.T) {
 				req.AgentName = ""
 			}
 			env, err := newCmdRunner(cfg, opts).(*cmdRunner).prepare(context.Background(), req, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer env.Close()
 			want := 1
 			if mode == "empty" || mode == "borrowed" {

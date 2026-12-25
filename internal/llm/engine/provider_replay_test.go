@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"io"
 	"testing"
 )
@@ -73,18 +74,14 @@ func TestEnginePersistsProviderReplayToolActivity(t *testing.T) {
 	})
 
 	stream, err := engine.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("search")}})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 	for {
 		_, recvErr := stream.Recv()
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatalf("Recv: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "Recv")
 	}
 
 	if len(completed) != 1 || len(completed[0].Parts) != 3 {
@@ -114,9 +111,7 @@ func TestEngineSnapshotsToolActivityBeforeLaterStreamFailure(t *testing.T) {
 	})
 
 	stream, err := engine.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("search")}})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 	var streamErr error
 	for {
@@ -124,9 +119,7 @@ func TestEngineSnapshotsToolActivityBeforeLaterStreamFailure(t *testing.T) {
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatalf("Recv: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "Recv")
 		if event.Type == core.EventError {
 			streamErr = event.Err
 		}
@@ -177,18 +170,14 @@ func TestEngineCommitsReplayOnlyActivityAfterUncommittedRetry(t *testing.T) {
 	})
 
 	stream, err := engine.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("search")}, Tools: []core.ToolSpec{tool.Spec()}, MaxTurns: 4})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 	for {
 		event, recvErr := stream.Recv()
 		if recvErr == io.EOF {
 			break
 		}
-		if recvErr != nil {
-			t.Fatalf("Recv: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "Recv")
 		if event.Type == core.EventError {
 			t.Fatalf("unexpected stream error: %v", event.Err)
 		}

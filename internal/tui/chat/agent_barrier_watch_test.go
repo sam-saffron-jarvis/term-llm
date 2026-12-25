@@ -8,6 +8,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/tui/chat/agentbarrier"
 )
@@ -23,9 +24,7 @@ func TestAgentBarrierWatchWakesTUIWithNoteAndPersistsNotice(t *testing.T) {
 		State: session.AgentWatchStatePending, CreatedAt: now, UpdatedAt: now,
 		Targets: []session.AgentWatchTarget{{ChildSessionID: done.ID, RunGeneration: 1, Position: 0}, {ChildSessionID: running.ID, RunGeneration: 1, Position: 1}},
 	}
-	if err := store.CreateAgentWatch(t.Context(), watch); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.CreateAgentWatch(t.Context(), watch))
 	runner := &barrierTestRunner{requests: make(chan runpkg.Request, 2)}
 	m.SetRunner(runner)
 	visible := newTestChatModel(false)
@@ -46,9 +45,7 @@ func TestAgentBarrierWatchWakesTUIWithNoteAndPersistsNotice(t *testing.T) {
 		t.Fatalf("after TUI watch wake done=%+v running=%+v", storedDone, storedRunning)
 	}
 	messages, err := store.GetMessages(t.Context(), parent, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	persisted := false
 	for _, row := range messages {
 		text := row.TextContent
@@ -66,9 +63,7 @@ func TestAgentBarrierWatchWakesTUIWithNoteAndPersistsNotice(t *testing.T) {
 	// Unrelated sibling later wakes through the barrier (and is acknowledged);
 	// the satisfied watch is not offered again.
 	storedRunning.Status, storedRunning.StopReason = "completed", "completed"
-	if err := store.PutAgentRun(t.Context(), storedRunning); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(t.Context(), storedRunning))
 	c.retryAt = time.Time{}
 	driveBarrierCommands(t, visible, c.checkCmd(manager))
 	req = receiveBarrierRequest(t, runner)
@@ -88,18 +83,14 @@ func TestAgentBarrierWatchCoalescesWithEagerAndBarrier(t *testing.T) {
 	parent := m.SessionID()
 	eager := putBarrierChild(t, store, parent, "coalesce-done", "completed")
 	eager.NotifyWhenDone, eager.NotifyOrigin = true, tools.QueueAgentOriginTUI
-	if err := store.PutAgentRun(t.Context(), eager); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(t.Context(), eager))
 	sibling := putBarrierChild(t, store, parent, "coalesce-running", "running")
 	now := time.Now().UTC()
-	if err := store.CreateAgentWatch(t.Context(), session.AgentWatch{
+	must.NoErr(t, store.CreateAgentWatch(t.Context(), session.AgentWatch{
 		ID: "coalesce-tui-watch", ParentSessionID: parent, Mode: session.AgentWatchModeAny, Note: "coalesced",
 		State: session.AgentWatchStatePending, CreatedAt: now, UpdatedAt: now,
 		Targets: []session.AgentWatchTarget{{ChildSessionID: eager.ID, RunGeneration: 1, Position: 0}, {ChildSessionID: sibling.ID, RunGeneration: 1, Position: 1}},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	wake, err := agentbarrier.PendingWakeState(t.Context(), store, parent)
 	if err != nil || wake.Barrier || len(wake.Events) != 1 || wake.Events[0].ID != eager.ID || len(wake.Watches) != 1 || wake.Watches[0].Claim.WatchID != "coalesce-tui-watch" {
 		t.Fatalf("TUI coalesced wake = %+v err=%v", wake, err)

@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestResponsesErrorRedactionDoesNotBreakSchemaClassification(t *testing.T) {
@@ -22,9 +24,7 @@ func TestResponsesErrorRedactionDoesNotBreakSchemaClassification(t *testing.T) {
 	}))
 	defer server.Close()
 	client := &ResponsesClient{BaseURL: server.URL + "/responses", HTTPClient: server.Client()}
-	if err := client.SetConfiguredHeaders(map[string]string{"X-Gateway": reflected}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.SetConfiguredHeaders(map[string]string{"X-Gateway": reflected}))
 	_, err := client.Stream(t.Context(), ResponsesRequest{Model: "test", Stream: true}, false)
 	if err == nil || strings.Contains(err.Error(), reflected) {
 		t.Fatalf("expected redacted provider error, got %v", err)
@@ -54,19 +54,13 @@ func TestResponsesWebSocketRedactsEventErrorsWithoutLosingProtocolCode(t *testin
 	defer server.Close()
 	client := &ResponsesClient{BaseURL: server.URL + "/responses", UseWebSocket: true}
 	defer client.CloseWebSocket()
-	if err := client.SetConfiguredHeaders(map[string]string{"X-Gateway": reflected}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.SetConfiguredHeaders(map[string]string{"X-Gateway": reflected}))
 	s, err := client.Stream(t.Context(), ResponsesRequest{Model: "test", Stream: true, ForceWebSocket: true}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer s.Close()
 	for {
 		event, recvErr := s.Recv()
-		if recvErr != nil {
-			t.Fatalf("expected WebSocket error event: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "expected WebSocket error event")
 		if event.Type == EventError {
 			err = event.Err
 			break
@@ -114,19 +108,13 @@ func TestResponsesWebSocketRedactsCloseReasonAndTerminationDiagnostic(t *testing
 	defer server.Close()
 	client := &ResponsesClient{BaseURL: server.URL + "/responses", UseWebSocket: true}
 	defer client.CloseWebSocket()
-	if err := client.SetConfiguredHeaders(map[string]string{"X-Gateway": secret}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.SetConfiguredHeaders(map[string]string{"X-Gateway": secret}))
 	s, err := client.Stream(t.Context(), ResponsesRequest{Model: "test", Stream: true, ForceWebSocket: true}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer s.Close()
 	for {
 		event, recvErr := s.Recv()
-		if recvErr != nil {
-			t.Fatalf("expected WebSocket termination event: %v", recvErr)
-		}
+		must.NoErr(t, recvErr, "expected WebSocket termination event")
 		if event.Type == EventError {
 			err = event.Err
 			break
@@ -191,9 +179,7 @@ func TestResponsesConfiguredHeadersAcrossTransports(t *testing.T) {
 		UseWebSocket: true, ExtraHeaders: map[string]string{"X-Identity": "native"},
 		GetAuthHeader: func() string { return "Bearer native" }, OnAuthRetry: func(context.Context) error { return nil },
 	}
-	if err := client.SetConfiguredHeaders(map[string]string{"X-Gateway": "extra", "X-Identity": "fake", "Authorization": "fake", "X-Request": "fake", "OpenAI-Beta": "fake", "Sec-WebSocket-Key": "fake"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.SetConfiguredHeaders(map[string]string{"X-Gateway": "extra", "X-Identity": "fake", "Authorization": "fake", "X-Request": "fake", "OpenAI-Beta": "fake", "Sec-WebSocket-Key": "fake"}))
 	req := ResponsesRequest{Model: "test", Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "hi"}}, Stream: true, ExtraHeaders: map[string]string{"X-Request": "request"}}
 	for _, transport := range []string{"HTTP retry", "same endpoint WebSocket", "independent WebSocket endpoint"} {
 		t.Run(transport, func(t *testing.T) {
@@ -205,15 +191,11 @@ func TestResponsesConfiguredHeadersAcrossTransports(t *testing.T) {
 				clone.WebSocketURL, _ = responsesWebSocketURL(server.URL + "/independent")
 			}
 			s, err := clone.Stream(context.Background(), req, false)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer s.Close()
 			for {
 				event, err := s.Recv()
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if event.Type == EventDone {
 					break
 				}

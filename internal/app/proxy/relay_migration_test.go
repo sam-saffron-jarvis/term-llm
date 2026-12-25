@@ -8,6 +8,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/moneytimeline"
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestProxyV13RelayValuesMigration(t *testing.T) {
@@ -20,9 +21,7 @@ func TestProxyV13RelayValuesMigration(t *testing.T) {
 		INSERT INTO grants(caller,route,authority) VALUES('legacy','api','unchanged');`, hashToken(token))
 	ctx := t.Context()
 	before, err := sqliteutil.SchemaSignature(ctx, st.db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	reject := errors.New("fixture failure after schema and marker writes")
 	if err := sqliteutil.WithImmediateMigrationTx(ctx, st.db, func(tx sqliteutil.Executor) error {
 		if err := migrateRelayValuesV13(tx); err != nil {
@@ -39,24 +38,18 @@ func TestProxyV13RelayValuesMigration(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(before, after) || proxyCount(t, st, "PRAGMA user_version") != 12 {
 		t.Fatalf("rollback did not restore v12: %v", err)
 	}
-	if err := st.initialize(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, st.initialize())
 	if proxyCount(t, st, "PRAGMA user_version") != schemaVersion || proxyCount(t, st, `SELECT count(*) FROM grants WHERE caller='legacy' AND route='api' AND authority='unchanged' AND client_values='{}'`) != 1 {
 		t.Fatal("migration did not retain the existing grant")
 	}
 	got, err := sqliteutil.SchemaSignature(ctx, st.db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want, err := sqliteutil.SchemaSignature(ctx, testService(t).store.db)
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("fresh and migrated schemas differ: %v", err)
 	}
 	t.Cleanup(func() { _ = st.close() })
-	if err := st.prepareStatements(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, st.prepareStatements())
 	if c, err := st.authorize(token, activeRoute{Route: Route{Name: "api"}, authority: "unchanged"}); err != nil || c.ID != "legacy" {
 		t.Fatalf("legacy token lost authority: %v, %v", c, err)
 	}

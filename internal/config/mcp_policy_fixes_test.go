@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMCPPolicySavePreservesWizardPolicy(t *testing.T) {
@@ -15,20 +17,14 @@ func TestMCPPolicySavePreservesWizardPolicy(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", home)
 			writeTestConfig(t, home, "mcp: {servers: {Prod.DB: {agents: []}, allowed: {agents: [migration-data]}, open: {}}}")
 			before, err := LoadMCPPolicy()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			cfg := &Config{}
 			if emptyMap {
 				cfg.MCP.Servers = map[string]MCPServerPolicy{}
 			}
-			if err := Save(cfg); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, Save(cfg))
 			after, err := LoadMCPPolicy()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !reflect.DeepEqual(before, after) {
 				t.Fatalf("wizard erased policy: %#v -> %#v", before, after)
 			}
@@ -46,9 +42,7 @@ func TestMCPPolicySaveRejectsCorruptExistingConfig(t *testing.T) {
 				t.Fatal("wizard overwrote corrupt policy")
 			}
 			data, err := os.ReadFile(filepath.Join(home, "term-llm", "config.yaml"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if string(data) != body {
 				t.Fatalf("failed save changed config: %s", data)
 			}
@@ -58,17 +52,11 @@ func TestMCPPolicySaveRejectsCorruptExistingConfig(t *testing.T) {
 
 func TestMCPPolicySaveOmitsEmptySection(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if err := Save(&Config{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Save(&Config{}))
 	path, err := GetConfigPath()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	body, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Contains(string(body), "mcp:") {
 		t.Fatalf("stray empty policy: %s", body)
 	}

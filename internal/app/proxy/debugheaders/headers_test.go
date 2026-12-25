@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRecordHeaderValues(t *testing.T) {
@@ -35,18 +37,14 @@ func TestRecordHeaderValues(t *testing.T) {
 				tc.patterns = DefaultNamePatterns()
 			}
 			names, err := CompileNames(tc.patterns)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var got Summary
 			transport := Transport{
 				CallerHeader: "X-Caller",
 				Names:        names,
 				Redact:       func(v string) string { return strings.ReplaceAll(v, secret, "[redacted]") },
 				Observe: func(_ string, data []byte) {
-					if err := json.Unmarshal(data, &got); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, json.Unmarshal(data, &got))
 				},
 			}
 			if tc.configured {
@@ -62,9 +60,7 @@ func TestRecordHeaderValues(t *testing.T) {
 
 func TestDefaultNamePatterns(t *testing.T) {
 	names, err := CompileNames(DefaultNamePatterns())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for hidden, headers := range map[bool][]string{
 		true: {
 			"Authorization", "Proxy-Authorization", "Www-Authenticate", "Cookie", "Set-Cookie", "Api-Key", "X-Api-Key",

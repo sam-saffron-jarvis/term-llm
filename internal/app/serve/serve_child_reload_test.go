@@ -18,6 +18,8 @@ import (
 	"github.com/term-llm/term-llm/internal/restart"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -33,9 +35,7 @@ func TestHostedChildReloadDrainsOutstandingAskUser(t *testing.T) {
 	t.Cleanup(f.srv.responseRuns.Close)
 
 	parentRun := newResponseRun("resp-parent", f.parent.ID, "", "fast", time.Now().Unix(), nil)
-	if err := f.srv.responseRuns.create(parentRun); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, f.srv.responseRuns.create(parentRun))
 	f.srv.responseRuns.setActiveRun(f.parent.ID, parentRun.id)
 	childID := fmt.Sprintf("reload-asking-child-%d", childBarrierTestSeq.Add(1))
 	handle := f.srv.ensureChildRuns().ChildRunStarted(childRunInfo{
@@ -50,9 +50,7 @@ func TestHostedChildReloadDrainsOutstandingAskUser(t *testing.T) {
 		close(replacement)
 		return errors.New("fixture exec failure")
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 
 	// Reconstruct the pre-1a tool surface without letting the new model make
@@ -90,14 +88,10 @@ func TestHostedChildReloadDrainsOutstandingAskUser(t *testing.T) {
 	if phase := c.Status().Phase; phase != "draining" {
 		t.Fatalf("reload phase with pending prompt = %q, want draining", phase)
 	}
-	if rr := postChildAskUser(t, f.srv, f.parent.ID, parentRun.id, callID, "v2", false); rr.Code != http.StatusOK {
-		t.Fatalf("answer during reload = %d %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, postChildAskUser(t, f.srv, f.parent.ID, parentRun.id, callID, "v2", false), http.StatusOK, "answer during reload")
 	select {
 	case <-done:
-		if runErr != nil {
-			t.Fatal(runErr)
-		}
+		must.NoErr(t, runErr)
 	case <-time.After(3 * time.Second):
 		t.Fatal("answer did not unblock delegated run")
 	}
@@ -138,19 +132,13 @@ func TestHostedChildReloadSettlesBeforeReplacement(t *testing.T) {
 			f.srv.responseRuns = newServeResponseRunManager()
 			defer f.srv.responseRuns.Close()
 			id := fmt.Sprintf("reload-child-%d", childBarrierTestSeq.Add(1))
-			if err := f.store.Create(t.Context(), &session.Session{ID: id, ParentID: f.parent.ID, IsSubagent: true, Provider: "mock", Model: "mock-model", Mode: session.ModeChat}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, f.store.Create(t.Context(), &session.Session{ID: id, ParentID: f.parent.ID, IsSubagent: true, Provider: "mock", Model: "mock-model", Mode: session.ModeChat}))
 			if lifecycle {
-				if err := session.AsAgentRunStore(f.store).PutAgentRun(t.Context(), session.AgentRun{ID: id + "-pending", ParentSessionID: id, AgentName: "developer", Status: "completed", StopReason: "completed", OwnerInstanceID: "previous-host", RunGeneration: 1, UpdatedAt: time.Now()}); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, session.AsAgentRunStore(f.store).PutAgentRun(t.Context(), session.AgentRun{ID: id + "-pending", ParentSessionID: id, AgentName: "developer", Status: "completed", StopReason: "completed", OwnerInstanceID: "previous-host", RunGeneration: 1, UpdatedAt: time.Now()}))
 			}
 			handle := f.srv.ensureChildRuns().ChildRunStarted(childRunInfo{ChildSessionID: id, ParentSessionID: f.parent.ID, CallID: "spawn-reload", Agent: "developer", Prompt: "work"}).(*childRunHandle)
 			path := filepath.Join(t.TempDir(), "input.txt")
-			if err := os.WriteFile(path, []byte("test input"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, []byte("test input"), 0600))
 			args, _ := json.Marshal(map[string]any{"path": path})
 			mock := mockprovider.NewMockProvider("mock")
 			if lifecycle {
@@ -177,9 +165,7 @@ func TestHostedChildReloadSettlesBeforeReplacement(t *testing.T) {
 				replacement <- struct{}{}
 				return errors.New("fixture exec failure")
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stop()
 			done := make(chan error, 1)
 			finished := make(chan struct{})
@@ -190,13 +176,9 @@ func TestHostedChildReloadSettlesBeforeReplacement(t *testing.T) {
 			// Model the nested detached owner taken by the agent manager before
 			// launching a child. It too must survive until the runner returns.
 			owned, releaseParent, err := c.Root(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			childCtx, releaseChild, err := restart.Detached(owned)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			releaseParent()
 			defer func() {
 				select {

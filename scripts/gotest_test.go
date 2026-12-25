@@ -7,15 +7,15 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGoTestWrapperPreservesRunAndIsolation(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	script, err := filepath.Abs("gotest.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	log := filepath.Join(root, "args")
 	writeExecutable(t, filepath.Join(root, "go"), `#!/bin/sh
 set -eu
@@ -45,17 +45,13 @@ printf '%s\n' "$HOME" > "$TEST_ROOT/home"
 		t.Fatalf("wrapper: %v: %s", err, out)
 	}
 	args, err := os.ReadFile(log)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := []string{"-run", pattern, "-count=1", "./internal/a", "./internal/b"}
 	if got := strings.Split(strings.TrimSuffix(string(args), "\n"), "\n"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("arguments %q; want %q", got, want)
 	}
 	home, err := os.ReadFile(filepath.Join(root, "home"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := os.Stat(strings.TrimSpace(string(home))); !os.IsNotExist(err) {
 		t.Fatalf("isolated HOME was not cleaned up: %v", err)
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // A /thread path starts empty, so its notes are its only row and the browser
@@ -21,31 +22,21 @@ import (
 func TestHandleResponses_ThreadFirstMessageKeepsPathNote(t *testing.T) {
 	ctx := context.Background()
 	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	must.NoErr(t, err, "NewStore")
 	defer store.Close()
 	source := &session.Session{ID: "thread-source", Provider: "mock", Model: "mock-model"}
-	if err := store.Create(ctx, source); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, source))
 	for _, msg := range []*session.Message{
 		session.NewMessage(source.ID, core.UserText("investigate"), -1),
 		session.NewMessage(source.ID, core.AssistantText("found it"), -1),
 	} {
-		if err := store.AddMessage(ctx, source.ID, msg); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, source.ID, msg))
 	}
 	thread, err := store.(session.ConversationBranchStore).CreateBranch(ctx, source.ID, session.CreateBranchOptions{IdempotencyKey: "thread"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	threadID := thread.Session.ID
 	note := session.NewPathNoteMessage(threadID, "- carried finding", core.PathNoteProvenance{SourceSessionID: source.ID}, -1)
-	if err := store.AddMessage(ctx, threadID, note); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, threadID, note))
 
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("answer")
 	runtime := &serveRuntime{
@@ -66,9 +57,7 @@ func TestHandleResponses_ThreadFirstMessageKeepsPathNote(t *testing.T) {
 	}
 
 	messages, err := store.GetMessages(ctx, threadID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var roles []string
 	noteIndex, userIndex := -1, -1
 	for i, msg := range messages {

@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGeneralTransportFlushAndPassiveObserver(t *testing.T) {
@@ -28,9 +30,7 @@ func TestGeneralTransportFlushAndPassiveObserver(t *testing.T) {
 			})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil).WithContext(ctx))
 			exec := make(chan struct{}, 1)
 			stop, err := c.Bind(context.Background(), func(context.Context) error { exec <- struct{}{}; return errors.New("fixture exec") })
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stop()
 			c.Request()
 			if !passive {
@@ -76,9 +76,7 @@ func TestTransportHijackedConnectionReleasesOwnership(t *testing.T) {
 		exec <- struct{}{}
 		return errors.New("fixture exec")
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer stop()
 	transport.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		transport.ConnState(conn, http.StateHijacked)

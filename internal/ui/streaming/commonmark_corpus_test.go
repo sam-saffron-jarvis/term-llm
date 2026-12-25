@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCommonMarkFullSpecMarkdownStreamingParity(t *testing.T) {
@@ -26,12 +28,8 @@ func TestCommonMarkFullSpecMarkdownStreamingParity(t *testing.T) {
 
 	want := <-directResult
 	got := <-streamedResult
-	if want.err != nil {
-		t.Fatalf("direct render failed: %v", want.err)
-	}
-	if got.err != nil {
-		t.Fatalf("streamed render failed: %v", got.err)
-	}
+	must.NoErr(t, want.err, "direct render failed")
+	must.NoErr(t, got.err, "streamed render failed")
 	assertRenderedEqual(t, want.output, got.output, chunks)
 }
 

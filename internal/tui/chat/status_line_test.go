@@ -9,6 +9,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/ui"
 )
@@ -33,12 +34,10 @@ func TestRenderStatusLineShowsDetachedBackgroundRunCount(t *testing.T) {
 	manager := NewMainRunManager(context.Background())
 	defer manager.Close(time.Second)
 	for _, sessionID := range []string{m.SessionID(), "detached-session"} {
-		if _, err := manager.Start(sessionID, MainRunExecution{Execute: func(ctx context.Context, _ func(ui.StreamEvent)) error {
+		must.NoErr(t, must.ErrOf(manager.Start(sessionID, MainRunExecution{Execute: func(ctx context.Context, _ func(ui.StreamEvent)) error {
 			<-ctx.Done()
 			return ctx.Err()
-		}}); err != nil {
-			t.Fatal(err)
-		}
+		}})))
 	}
 	m.SetMainRunManager(manager)
 	m.backgroundRunCount = manager.ActiveCount()

@@ -13,6 +13,7 @@ import (
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestProxyTransportPinsEndpointAndHost(t *testing.T) {
@@ -43,20 +44,14 @@ func TestProxyTransportPinsEndpointAndHost(t *testing.T) {
 				observed = req
 				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: http.NoBody}, nil
 			}), endpoint, token, "")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, tc.target, strings.NewReader("{}"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			req.Host = "caller.example"
 			req.Header["authorization"] = []string{"Bearer caller"}
 			req.Header["X-Caller"] = []string{"keep"}
 			resp, err := transport.RoundTrip(req)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			resp.Body.Close()
 
 			wantAuth := ""
@@ -138,9 +133,7 @@ func TestCreateHTTPTransportProxyPinsOriginalEndpointAndRefusesRedirects(t *test
 	})
 	client := NewClient("library", cfg.Servers["library"])
 	transport, err := client.createHTTPTransport()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	streamable := transport.(*sdkmcp.StreamableClientTransport)
 	if streamable.OAuthHandler != nil {
 		t.Fatal("proxy transport attached OAuthHandler")
@@ -163,13 +156,9 @@ func TestCreateHTTPTransportProxyPinsOriginalEndpointAndRefusesRedirects(t *test
 	}
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, origin.URL+"/mcp/library/", strings.NewReader("{}"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	resp, err := streamable.HTTPClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, _ = io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
 	if got, _ := auth.Load().(string); got != "Bearer "+token {
@@ -192,21 +181,15 @@ func TestCreateHTTPTransportProxyPinsOriginalEndpointAndRefusesRedirects(t *test
 	mutated.URL = evil.URL + "/mcp/library/"
 	client2 := NewClient("library", mutated)
 	transport2, err := client2.createHTTPTransport()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	streamable2 := transport2.(*sdkmcp.StreamableClientTransport)
 	if streamable2.Endpoint != origin.URL+"/mcp/library/" {
 		t.Fatalf("mutated URL changed Endpoint to %q", streamable2.Endpoint)
 	}
 	req2, err := http.NewRequestWithContext(t.Context(), http.MethodPost, evil.URL+"/mcp/library/", strings.NewReader("{}"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	resp2, err := streamable2.HTTPClient.Do(req2)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, _ = io.Copy(io.Discard, resp2.Body)
 	resp2.Body.Close()
 	if got, _ := evilAuth.Load().(string); got != "" {
@@ -230,14 +213,10 @@ func TestCreateHTTPTransportProxyPinsOriginalEndpointAndRefusesRedirects(t *test
 	})
 	redirectClient := NewClient("redirect", redirectCfg.Servers["redirect"])
 	redirectTransport, err := redirectClient.createHTTPTransport()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	redirectHTTP := redirectTransport.(*sdkmcp.StreamableClientTransport).HTTPClient
 	redirectReq, err := http.NewRequestWithContext(t.Context(), http.MethodPost, redirector.URL+"/mcp", strings.NewReader("{}"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := redirectHTTP.Do(redirectReq); !errors.Is(err, errProxyRedirect) {
 		t.Fatalf("redirect error = %v, want %v", err, errProxyRedirect)
 	}
@@ -277,9 +256,7 @@ func TestManagerEnableProxyUsesPinnedEndpointWithoutSamplingOrOAuth(t *testing.T
 	manager := NewManagerWithConfig(cfg)
 	manager.SetSamplingProvider(nil, "", false)
 	defer manager.StopAll()
-	if err := manager.Enable(t.Context(), "library"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.Enable(t.Context(), "library"))
 	if status, err := waitForServerStatus(t, manager, "library", StatusReady, 5*time.Second); status != StatusReady || err != nil {
 		t.Fatalf("status=%s err=%v", status, err)
 	}
@@ -302,27 +279,21 @@ func TestManagerEnableProxyUsesPinnedEndpointWithoutSamplingOrOAuth(t *testing.T
 	if got, _ := sawHost.Load().(string); got != "public.example" {
 		t.Fatalf("Host = %q", got)
 	}
-	if _, err := manager.CallCatalogTool(t.Context(), "library", "read_sample", "library__read_sample", []byte(`{}`)); err != nil {
-		t.Fatalf("proxy tool call: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(manager.CallCatalogTool(t.Context(), "library", "read_sample", "library__read_sample", []byte(`{}`))), "proxy tool call")
 
 	// A newly installed local server must not make the still-running Bridge
 	// connection appear shared with linked devices after a catalogue reload.
 	local := &Config{Servers: map[string]ServerConfig{
 		"library": {Command: "local-library", LinkedDevices: true},
 	}}
-	if err := local.Save(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, local.Save())
 	if err := manager.LoadConfig(); err == nil {
 		t.Fatal("reload relabelled a running Bridge connection as a local server")
 	}
 	if !manager.Config().Servers["library"].IsProxy() || len(manager.LinkedDeviceServers("")) != 0 {
 		t.Fatal("failed reload exposed the running Bridge connection")
 	}
-	if err := manager.Disable("library"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.Disable("library"))
 	if err := manager.LoadConfig(); err != nil || manager.Config().Servers["library"].IsProxy() {
 		t.Fatalf("reload after disabling the old connection: %v", err)
 	}
@@ -334,18 +305,12 @@ func TestProxyTransportNoTokenInjectionWhenEmpty(t *testing.T) {
 		observed = req.Header.Clone()
 		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
 	}), "https://proxy.example/mcp", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "https://proxy.example/mcp", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req.Header.Set("Authorization", "Bearer caller")
 	resp, err := transport.RoundTrip(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	resp.Body.Close()
 	if got := observed.Get("Authorization"); got != "" {
 		t.Fatalf("empty proxy token left Authorization = %q", got)
@@ -364,9 +329,7 @@ func TestCreateHTTPTransportProxyDoesNotUseHeadersOrOAuth(t *testing.T) {
 	server.OAuth = &OAuthConfig{ClientID: "public-client"}
 	client := NewClient("library", server)
 	transport, err := client.createHTTPTransport()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	streamable := transport.(*sdkmcp.StreamableClientTransport)
 	if streamable.OAuthHandler != nil {
 		t.Fatal("proxy server attached OAuthHandler")

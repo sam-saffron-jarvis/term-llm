@@ -12,14 +12,13 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func testProgramJob(t *testing.T, cfg ProgramConfig) Job {
 	t.Helper()
 	raw, err := json.Marshal(cfg)
-	if err != nil {
-		t.Fatalf("marshal config: %v", err)
-	}
+	must.NoErr(t, err, "marshal config")
 	return Job{ID: "job-program-test", Name: "program-test", RunnerType: RunnerProgram, RunnerConfig: raw}
 }
 
@@ -31,9 +30,7 @@ func TestProgramRunnerShellArgsBecomePositionalParameters(t *testing.T) {
 		Shell:   true,
 	})
 	result, err := runner.Run(context.Background(), job, nil)
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
+	must.NoErr(t, err, "Run")
 	if strings.TrimSpace(result.Stdout) != "alpha beta" {
 		t.Fatalf("stdout = %q, want alpha beta", result.Stdout)
 	}
@@ -61,9 +58,7 @@ func TestProgramRunnerTruncatesCapturedOutput(t *testing.T) {
 		Shell:   true,
 	})
 	result, err := runner.Run(context.Background(), job, nil)
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
+	must.NoErr(t, err, "Run")
 	if !result.Truncated {
 		t.Fatal("expected truncated result")
 	}
@@ -93,9 +88,7 @@ func TestProgramRunnerDoesNotLeakBackgroundChildren(t *testing.T) {
 		t.Fatalf("Run: %v (stdout=%q stderr=%q)", err, result.Stdout, result.Stderr)
 	}
 	pidRaw, err := os.ReadFile(pidPath)
-	if err != nil {
-		t.Fatalf("read child pid: %v", err)
-	}
+	must.NoErr(t, err, "read child pid")
 	pid, err := strconv.Atoi(strings.TrimSpace(string(pidRaw)))
 	if err != nil {
 		t.Fatalf("parse child pid %q: %v", string(pidRaw), err)

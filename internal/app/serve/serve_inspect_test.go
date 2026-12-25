@@ -21,33 +21,28 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/share"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
 func inspectRequest(s *serveServer, method, path string) *httptest.ResponseRecorder {
-	rr := httptest.NewRecorder()
-	s.handleSessionByID(rr, httptest.NewRequest(method, path, nil))
+	rr := webtest.Serve(s.handleSessionByID, httptest.NewRequest(method, path, nil))
 	return rr
 }
 
 func appendInspectMessage(t *testing.T, store session.Store, id string, message core.Message) *session.Message {
 	t.Helper()
 	msg := session.NewMessage(id, message, -1)
-	if err := store.AddMessage(context.Background(), id, msg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(context.Background(), id, msg))
 	return msg
 }
 
 func decodeInspect(t *testing.T, rr *httptest.ResponseRecorder) inspect.Document {
 	t.Helper()
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusOK)
 	var d inspect.Document
-	if err := json.Unmarshal(rr.Body.Bytes(), &d); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &d))
 	return d
 }
 
@@ -86,9 +81,7 @@ func TestServeInspectHiddenRowsAndExclusions(t *testing.T) {
 		}
 	}
 	bodies := inspectRequest(srv, "GET", "/v1/sessions/"+sess.ID+"/inspect/bodies?ids="+strings.Join(ids, ","))
-	if bodies.Code != 200 {
-		t.Fatalf("bodies %d: %s", bodies.Code, bodies.Body.String())
-	}
+	webtest.Status(t, bodies, 200, "bodies")
 	for _, response := range []*httptest.ResponseRecorder{rr, bodies} {
 		if strings.Contains(response.Body.String(), "SECRET_") {
 			t.Fatalf("secret leaked: %s", response.Body.String())
@@ -116,8 +109,7 @@ func TestServeInspectColdRuntimeAndHTTP(t *testing.T) {
 			first := inspectRequest(srv, "GET", path)
 			request := httptest.NewRequest("GET", path, nil)
 			request.Header.Set("If-None-Match", first.Header().Get("ETag"))
-			rr := httptest.NewRecorder()
-			srv.handleSessionByID(rr, request)
+			rr := webtest.Serve(srv.handleSessionByID, request)
 			if first.Code != 200 || first.Header().Get("ETag") == "" || rr.Code != 304 || rr.Body.Len() != 0 || rr.Header().Get("X-Transcript-Rev") != first.Header().Get("X-Transcript-Rev") {
 				t.Fatalf("ETag first %d/%v repeat %d/%s", first.Code, first.Header(), rr.Code, rr.Body.String())
 			}
@@ -128,17 +120,14 @@ func TestServeInspectColdRuntimeAndHTTP(t *testing.T) {
 				}
 			}
 			unknown := inspectRequest(srv, "GET", "/v1/sessions/unknown"+suffix)
-			if unknown.Code != 404 {
-				t.Fatalf("unknown status=%d", unknown.Code)
-			}
+			webtest.Status(t, unknown, 404, "unknown")
 		})
 	}
 	gzipPath := path + "/bodies?ids=" + d.Blocks[0].ID
 	plain := inspectRequest(srv, "GET", gzipPath)
 	request := httptest.NewRequest("GET", gzipPath, nil)
 	request.Header.Set("Accept-Encoding", "gzip")
-	zipped := httptest.NewRecorder()
-	srv.handleSessionByID(zipped, request)
+	zipped := webtest.Serve(srv.handleSessionByID, request)
 	reader, err := gzip.NewReader(zipped.Body)
 	if err != nil {
 		t.Fatalf("gzip response: %v headers=%v", err, zipped.Header())
@@ -235,9 +224,7 @@ func TestServeInspectCacheKeepalive(t *testing.T) {
 	srv, store, sess := newTranscriptHandlerServer(t)
 	path := "/v1/sessions/" + sess.ID + "/inspect"
 	record := `{"session_id":"` + sess.ID + `","requests":2,"spent_usd":0.05,"last":{"started":"2026-12-23T10:00:00Z","model":"claude-opus-5-6","requests":2,"max_requests":6,"spent_usd":0.05,"stopped":"limit"}}`
-	if err := session.EngineRecords(store).SaveSessionRecord(t.Context(), sess.ID, "prompt_cache_keepalive", []byte(record)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, session.EngineRecords(store).SaveSessionRecord(t.Context(), sess.ID, "prompt_cache_keepalive", []byte(record)))
 	check := func(name string) {
 		t.Helper()
 		rr := inspectRequest(srv, "GET", path)
@@ -287,18 +274,14 @@ func TestServeInspectBodiesValidationAndIsolation(t *testing.T) {
 	msg := appendInspectMessage(t, store, sess.ID, core.UserText(strings.Repeat("世", inspect.MaxBodyBytes)))
 	id := fmt.Sprintf("m%d.p0.user", msg.ID)
 	other := &session.Session{ID: "other", Provider: "mock", Model: "test"}
-	if err := store.Create(context.Background(), other); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), other))
 	foreign := appendInspectMessage(t, store, other.ID, core.UserText("other session secret"))
 	foreignID := fmt.Sprintf("m%d.p0.user", foreign.ID)
 	path := "/v1/sessions/" + sess.ID + "/inspect/bodies?ids="
 	for _, raw := range []string{"../secret", "m1.p0.user/../../x", "runtime.tool.-1", "m1.p0.user,", "m1.p-1.user", strings.Repeat("m1.p0.user,", 64) + "m1.p0.user", strings.Repeat("x", inspectBodiesMaxQueryBytes+1)} {
 		t.Run(fmt.Sprintf("invalid-%d-%s", len(raw), raw[:min(16, len(raw))]), func(t *testing.T) {
 			rr := inspectRequest(srv, "GET", path+url.QueryEscape(raw))
-			if rr.Code != 400 {
-				t.Fatalf("invalid IDs: %d %s", rr.Code, rr.Body.String())
-			}
+			webtest.Status(t, rr, 400, "invalid IDs")
 		})
 	}
 	rr := inspectRequest(srv, "GET", path+strings.Join([]string{id, foreignID, "m99999.p0.user"}, ","))
@@ -318,9 +301,7 @@ func TestServeInspectBodiesValidationAndIsolation(t *testing.T) {
 func TestServeInspectValidatedChildren(t *testing.T) {
 	srv, store, sess := newTranscriptHandlerServer(t)
 	for _, child := range []*session.Session{{ID: "another-parent"}, {ID: "child", ParentID: sess.ID}, {ID: "stranger", ParentID: "another-parent"}} {
-		if err := store.Create(context.Background(), child); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.Create(context.Background(), child))
 	}
 	for _, tt := range []struct {
 		name, content string
@@ -353,9 +334,7 @@ func TestServeInspectNotInShares(t *testing.T) {
 	publisher := &serveSharePublisherMock{}
 	srv.sharing.PublisherFactory = func() (share.Publisher, error) { return publisher, nil }
 	rr := serveShareRequest(t, srv, `{"anchor_message_id":`+formatInt64(anchor)+`,"scope":"response","public":true}`)
-	if rr.Code != http.StatusCreated {
-		t.Fatalf("share %d: %s", rr.Code, rr.Body.String())
-	}
+	webtest.Status(t, rr, http.StatusCreated, "share")
 	for name, content := range publisher.files {
 		if strings.Contains(content, "INSPECT_ONLY") || strings.Contains(content, "runtime.system_prompt") || strings.Contains(content, `"schema_version"`) {
 			t.Fatalf("share %s contains inspect data", name)
@@ -411,9 +390,7 @@ func TestServeInspectStoreCapabilitiesAndErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			srv.store = tt.store
 			rr := inspectRequest(srv, "GET", path)
-			if rr.Code != tt.status {
-				t.Fatalf("status %d: %s", rr.Code, rr.Body.String())
-			}
+			webtest.Status(t, rr, tt.status)
 			if tt.status == 200 && decodeInspect(t, rr).TranscriptRev != -1 {
 				t.Fatal("missing capability must return rev -1")
 			}
@@ -424,9 +401,7 @@ func TestServeInspectStoreCapabilitiesAndErrors(t *testing.T) {
 func TestParseInspectBodyIDs(t *testing.T) {
 	for _, raw := range []string{"", "m1.p0.user", "m0.compaction_boundary", "i9.p4.reasoning", "runtime.system_prompt,runtime.tool.12", "m1.p0.user,m1.p0.user"} {
 		t.Run(raw, func(t *testing.T) {
-			if _, err := parseInspectBodyIDs(raw); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(parseInspectBodyIDs(raw)))
 		})
 	}
 }
@@ -435,9 +410,7 @@ func TestServeInspectModelTimeline(t *testing.T) {
 	srv, store, sess := newTranscriptHandlerServer(t)
 	sess.Provider, sess.ProviderKey, sess.Model = "Claude label", "claude-bin", "opus-max"
 	sess.ReasoningMode, sess.Agent = "pro", "reviewer"
-	if err := store.Update(context.Background(), sess); err != nil {
-		t.Fatalf("update inspect model metadata: %v", err)
-	}
+	must.NoErr(t, store.Update(context.Background(), sess), "update inspect model metadata")
 	marker := core.ModelSwapMarker{FromProvider: "openai", FromModel: "gpt-5-high", FromAgent: "dev", ToProvider: "claude-bin", ToModel: "opus-max", ToAgent: "reviewer", Strategy: "handover", Status: "succeeded"}
 	appendInspectMessage(t, store, sess.ID, core.ModelSwapEventMessage(marker))
 	for _, message := range engine.ReconstructHandoverHistory("", "outgoing briefing", "openai:gpt-5-high", "claude-bin:opus-max") {
@@ -484,19 +457,14 @@ func (p inspectSpeedProvider) Stream(ctx context.Context, req core.Request) (cor
 func TestServeInspectPersistsResolvedSpeedTier(t *testing.T) {
 	srv, store, sess := newTranscriptHandlerServer(t)
 	sess.Provider, sess.ProviderKey, sess.Model = "ChatGPT", "chatgpt", "gpt-6.2-sol-high-ultrafast"
-	if err := store.Update(t.Context(), sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Update(t.Context(), sess))
 	p := inspectSpeedProvider{mockprovider.NewMockProvider("ChatGPT").AddTextResponse("fast").AddTextResponse("standard")}
 	rt := &serveRuntime{provider: p, providerKey: "chatgpt", engine: engine.NewEngine(p, nil), store: store, defaultModel: sess.Model}
 	path := "/v1/sessions/" + sess.ID + "/inspect"
 	for _, tt := range []struct{ requested, want string }{{core.ServiceTierUltrafast, core.ServiceTierFast}, {"", ""}} {
-		_, err := rt.Run(t.Context(), true, false, []core.Message{core.UserText("hello")}, core.Request{
+		must.NoErr(t, must.ErrOf(rt.Run(t.Context(), true, false, []core.Message{core.UserText("hello")}, core.Request{
 			SessionID: sess.ID, Model: sess.Model, ServiceTier: tt.requested, ServiceTierSet: true,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		})))
 		d := decodeInspect(t, inspectRequest(srv, http.MethodGet, path))
 		if got := d.Header.CurrentModel; got.Model != "gpt-6.2-sol" || got.Effort != "high" || got.ServiceTier != tt.want {
 			t.Fatalf("inspect current model = %+v, want tier %q", got, tt.want)

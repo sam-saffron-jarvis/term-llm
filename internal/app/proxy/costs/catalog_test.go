@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/app/proxy/requesthistory"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
 	"github.com/term-llm/term-llm/internal/modelsdev"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const haikuCatalogFixture = `{"anthropic":{"models":{"claude-haiku-5-5":{"cost":{"input":0.1,"output":0.5,"cache_read":0.01,"cache_write":0.125,"tiers":[{"input":0.5,"output":2.5,"cache_read":0.05,"cache_write":0.625,"tier":{"type":"context","size":100000}}]}}}}}`
@@ -23,9 +24,7 @@ func proxyCatalog(t *testing.T, body string) *modelsdev.Client {
 	defer server.Close()
 	client := modelsdev.NewClient(t.TempDir(), server.Client())
 	client.Endpoint = server.URL
-	if err := client.Refresh(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.Refresh(context.Background()))
 	// The upstream is gone before any request is priced: only the snapshot is used.
 	return client
 }

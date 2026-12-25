@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	usagedata "github.com/term-llm/term-llm/internal/usage"
 )
 
@@ -51,9 +52,7 @@ func TestOpenRouterUsagePeriod(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			c, o := openRouterTestCommand(t)
-			if err := c.ParseFlags(tt.flags); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, c.ParseFlags(tt.flags))
 			since, until, err := o.openRouterUsagePeriod(c, now)
 			if tt.bad {
 				if err == nil {
@@ -61,9 +60,7 @@ func TestOpenRouterUsagePeriod(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if since.Format(time.RFC3339) != tt.since || until.Format(time.RFC3339) != tt.until {
 				t.Fatalf("period %s / %s", since, until)
 			}
@@ -164,9 +161,7 @@ func TestOpenRouterUsageOutput(t *testing.T) {
 	c.SetContext(context.WithValue(context.Background(), contextKey{}, "forwarded"))
 	var out bytes.Buffer
 	c.SetOut(&out)
-	if err := o.Run(c, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, o.Run(c, nil))
 	for _, want := range []string{"MODEL", "vendor/model", "100", "20", "$0.012345", "TOTAL", "Account balance", "inclusive", "exclusive"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("missing %q: %s", want, out.String())
@@ -177,21 +172,15 @@ func TestOpenRouterUsageOutput(t *testing.T) {
 	}
 	out.Reset()
 	o.Daily = true
-	if err := o.Run(c, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, o.Run(c, nil))
 	if !strings.Contains(out.String(), "UTC DAY") || strings.Contains(out.String(), "vendor/model") {
 		t.Fatal(out.String())
 	}
 	out.Reset()
 	o.JSON = true
-	if err := o.Run(c, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, o.Run(c, nil))
 	var got usagedata.OpenRouterReport
-	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(out.Bytes(), &got))
 	if got.Models[0].Model != report.Models[0].Model || got.Totals.CachedTokens != 90 {
 		t.Fatal("JSON not full report")
 	}
@@ -210,17 +199,13 @@ func TestOpenRouterUsageOutput(t *testing.T) {
 	report.KeyUsage = &usagedata.OpenRouterKeyUsage{Usage: 3, UsageDaily: 1}
 	out.Reset()
 	c.SetOut(&out)
-	if err := o.Run(c, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, o.Run(c, nil))
 	if !strings.Contains(out.String(), "Requested-period model/daily breakdown unavailable") || !strings.Contains(out.String(), "This key only (not requested-period totals)") {
 		t.Fatal(out.String())
 	}
 	o.JSON = true
 	out.Reset()
-	if err := o.Run(c, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, o.Run(c, nil))
 	for _, want := range []string{`"totals": null`, `"models": []`, `"daily": []`} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatal(out.String())
@@ -230,9 +215,7 @@ func TestOpenRouterUsageOutput(t *testing.T) {
 
 func TestOpenRouterUsageMidnightEmptyPeriod(t *testing.T) {
 	c, o := openRouterTestCommand(t)
-	if err := c.ParseFlags([]string{"--days=1"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, c.ParseFlags([]string{"--days=1"}))
 	_, _, err := o.openRouterUsagePeriod(c, time.Date(2026, 10, 18, 0, 0, 0, 0, time.UTC))
 	if err == nil || !strings.Contains(err.Error(), "--days 2") {
 		t.Fatalf("error = %v", err)
@@ -244,9 +227,7 @@ func TestOpenRouterCacheAndCompactTable(t *testing.T) {
 	amounts := usagedata.OpenRouterAmounts{Requests: 120000, InputTokens: 12780000, OutputTokens: 987398793874, CacheHitPercent: &percent}
 	r := &usagedata.OpenRouterReport{Totals: &amounts, Models: []usagedata.OpenRouterModelUsage{{Model: "test/model", OpenRouterAmounts: amounts}}}
 	var out bytes.Buffer
-	if err := writeOpenRouterUsageText(&out, r, false); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, writeOpenRouterUsageText(&out, r, false))
 	for _, want := range []string{"CACHE %", "97.2%", "120k", "12.78M", "987.4B"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q: %s", want, out.String())
@@ -259,9 +240,7 @@ func TestOpenRouterCacheAndCompactTable(t *testing.T) {
 	r.Totals = &amounts
 	r.Models[0].OpenRouterAmounts = amounts
 	out.Reset()
-	if err := writeOpenRouterUsageText(&out, r, true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, writeOpenRouterUsageText(&out, r, true))
 	if !strings.Contains(out.String(), "—") {
 		t.Fatal("unknown cache ratio should be a dash")
 	}

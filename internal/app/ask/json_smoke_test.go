@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -43,9 +44,7 @@ func TestAskJSONEndToEndSmoke(t *testing.T) {
 		Search:    false,
 	}
 
-	if err := StreamJSON(context.Background(), ch, emitter, stats, info); err != nil {
-		t.Fatalf("streamJSON returned error: %v", err)
-	}
+	must.NoErr(t, StreamJSON(context.Background(), ch, emitter, stats, info), "streamJSON returned error")
 
 	var decoded []map[string]any
 	for i, line := range strings.Split(strings.TrimRight(buf.String(), "\n"), "\n") {

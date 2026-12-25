@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/providerusage"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestParseClaudeBinUsageOutput(t *testing.T) {
@@ -17,13 +18,9 @@ func TestParseClaudeBinUsageOutput(t *testing.T) {
 	}, "\n")
 
 	raw, err := parseClaudeBinUsageOutput([]byte(output))
-	if err != nil {
-		t.Fatalf("parseClaudeBinUsageOutput: %v", err)
-	}
+	must.NoErr(t, err, "parseClaudeBinUsageOutput")
 	var report claudeBinUsageReport
-	if err := json.Unmarshal(raw, &report); err != nil {
-		t.Fatalf("decode report: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &report), "decode report")
 	if report.SubscriptionType == nil || *report.SubscriptionType != "max" {
 		t.Fatalf("subscription type = %v, want max", report.SubscriptionType)
 	}
@@ -59,9 +56,7 @@ func TestWriteClaudeBinUsage(t *testing.T) {
 	}
 	now := time.Date(2026, 8, 17, 12, 0, 0, 0, time.UTC)
 	var out bytes.Buffer
-	if err := writeClaudeBinUsage(&out, report, now); err != nil {
-		t.Fatalf("writeClaudeBinUsage: %v", err)
-	}
+	must.NoErr(t, writeClaudeBinUsageWithSource(&out, report, now, providerusage.FormatOptions{}, "Live from Claude Code"), "writeClaudeBinUsageWithSource")
 	got := out.String()
 	for _, want := range []string{
 		"Claude",
@@ -96,9 +91,7 @@ func TestWriteClaudeBinUsageASCIIUsesSharedForecastLanguage(t *testing.T) {
 	}
 	now := time.Date(2026, 8, 17, 8, 0, 0, 0, time.UTC)
 	var out bytes.Buffer
-	if err := writeClaudeBinUsageWithOptions(&out, report, now, providerusage.FormatOptions{ASCII: true}); err != nil {
-		t.Fatalf("writeClaudeBinUsageWithOptions: %v", err)
-	}
+	must.NoErr(t, writeClaudeBinUsageWithSource(&out, report, now, providerusage.FormatOptions{ASCII: true}, "Live from Claude Code"), "writeClaudeBinUsageWithSource")
 	for _, want := range []string{"[##############-|------]", "Projected: ~89%"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("ASCII output missing %q:\n%s", want, out.String())
@@ -108,9 +101,7 @@ func TestWriteClaudeBinUsageASCIIUsesSharedForecastLanguage(t *testing.T) {
 
 func TestWriteClaudeBinUsageExplainsUnavailableLimits(t *testing.T) {
 	var out bytes.Buffer
-	if err := writeClaudeBinUsage(&out, claudeBinUsageReport{}, time.Now()); err != nil {
-		t.Fatalf("writeClaudeBinUsage: %v", err)
-	}
+	must.NoErr(t, writeClaudeBinUsageWithSource(&out, claudeBinUsageReport{}, time.Now(), providerusage.FormatOptions{}, "Live from Claude Code"), "writeClaudeBinUsageWithSource")
 	for _, want := range []string{"Plan usage is unavailable", "user:profile", "API-key"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("output missing %q\nfull output:\n%s", want, out.String())

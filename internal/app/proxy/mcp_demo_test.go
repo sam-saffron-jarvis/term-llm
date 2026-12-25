@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const demoOrigin = "https://bridge.example.com"
@@ -40,15 +42,11 @@ func newDemoWithAdmin(t *testing.T, asJSON bool, mode string) *demoBridge {
 	dir := t.TempDir()
 	d := &demoBridge{t: t, admin: randomToken(""), library: &demoLibrary{t: t, streamDone: make(chan struct{})}}
 	d.opts = Options{Auth: "bearer", StateDir: filepath.Join(dir, "state"), AdminTokenFile: filepath.Join(dir, "admin"), RequestTimeout: 10 * time.Second}
-	if err := os.WriteFile(d.opts.AdminTokenFile, []byte(d.admin), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(d.opts.AdminTokenFile, []byte(d.admin), 0600))
 	if mode == "passkey" {
 		d.opts.Auth = "passkey"
 		d.opts.PasskeyBootstrapTokenFile = filepath.Join(dir, "bootstrap")
-		if err := os.WriteFile(d.opts.PasskeyBootstrapTokenFile, []byte(hostSecret), 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(d.opts.PasskeyBootstrapTokenFile, []byte(hostSecret), 0600))
 	}
 	if mode == "stateless" {
 		d.library.sdk = demoResourcesServer()
@@ -73,9 +71,7 @@ func newDemoWithAdmin(t *testing.T, asJSON bool, mode string) *demoBridge {
 
 func (d *demoBridge) open() {
 	s, err := Open(d.opts)
-	if err != nil {
-		d.t.Fatal(err)
-	}
+	must.NoErr(d.t, err)
 	s.mcp.Client.Transport = demoLocalTransport(d.issuer, d.resource)
 	d.service.Store(s)
 }
@@ -106,14 +102,10 @@ func (d *demoBridge) api(path string, in, out any) {
 	var body bytes.Buffer
 	if in != nil {
 		method = "POST"
-		if err := json.NewEncoder(&body).Encode(in); err != nil {
-			d.t.Fatal(err)
-		}
+		must.NoErr(d.t, json.NewEncoder(&body).Encode(in))
 	}
 	req, err := http.NewRequestWithContext(d.t.Context(), method, demoOrigin+"/_proxy/api/"+path, &body)
-	if err != nil {
-		d.t.Fatal(err)
-	}
+	must.NoErr(d.t, err)
 	req.Header.Set("Authorization", "Bearer "+d.admin)
 	req.Header.Set("Origin", demoOrigin)
 	req.Header.Set("Content-Type", "application/json")
@@ -187,18 +179,14 @@ func (d *demoBridge) signIn() {
 	}
 	issuer := &http.Client{Transport: demoLocalTransport(d.issuer, d.resource), CheckRedirect: d.browser.CheckRedirect, Timeout: 10 * time.Second}
 	auth, err := issuer.Get(start.URL)
-	if err != nil {
-		d.t.Fatal("authorize failed")
-	}
+	must.NoErr(d.t, err, "authorize failed")
 	auth.Body.Close()
 	callback := auth.Header.Get("Location")
 	if auth.StatusCode != 303 || !strings.HasPrefix(callback, draft.Callback+"?") {
 		d.t.Fatal("wrong redirect URI")
 	}
 	res, err := d.browser.Get(callback)
-	if err != nil {
-		d.t.Fatal("callback failed")
-	}
+	must.NoErr(d.t, err, "callback failed")
 	res.Body.Close()
 	if res.StatusCode != 303 || res.Header.Get("Location") != "/_proxy/mcp/complete?result=review" {
 		d.t.Fatalf("expected clean callback redirect, got %d", res.StatusCode)
@@ -275,9 +263,7 @@ func TestMCPDemoBridge(t *testing.T) {
 			}
 			raw.send("DELETE", "", 404)
 			// Preserve custody and approvals but not volatile handles across restart.
-			if err := d.service.Load().Close(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, d.service.Load().Close())
 			d.open()
 			c.send("POST", `{"jsonrpc":"2.0","id":4,"method":"tools/list","params":{}}`, 404)
 			c.session = ""

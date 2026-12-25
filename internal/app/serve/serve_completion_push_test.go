@@ -21,21 +21,17 @@ import (
 	appnotify "github.com/term-llm/term-llm/internal/app/notify"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 func TestCompletionPushTimeoutDoesNotStarveOutbox(t *testing.T) {
 	for _, exhaustBatch := range []bool{false, true} {
 		t.Run(fmt.Sprintf("exhaustBatch=%t", exhaustBatch), func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "sessions.db")
-			store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer store.Close()
+			store := sessiontest.Open(t, path)
 			db, err := sql.Open("sqlite", path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer db.Close()
 			cfg := &config.Config{}
 			cfg.Serve.WebPush.VAPIDPublicKey = "test-key"
@@ -46,18 +42,14 @@ func TestCompletionPushTimeoutDoesNotStarveOutbox(t *testing.T) {
 					Endpoint: "https://push.example/" + name, KeyP256DH: "key", KeyAuth: "auth",
 					VAPIDKeyID: appnotify.WebPushKeyID(cfg.Serve.WebPush.VAPIDPublicKey),
 				})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				seedCompletionCandidate(t, s, store, name, "session_"+name, sub.ID)
 			}
 			assertRow := func(name, wantStatus string, wantAttempts int) string {
 				t.Helper()
 				var status, next string
 				var attempts int
-				if err := db.QueryRow(`SELECT status, attempt_count, next_attempt_at FROM completion_push_outbox WHERE response_id = ?`, name).Scan(&status, &attempts, &next); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, db.QueryRow(`SELECT status, attempt_count, next_attempt_at FROM completion_push_outbox WHERE response_id = ?`, name).Scan(&status, &attempts, &next))
 				if status != wantStatus || attempts != wantAttempts {
 					t.Fatalf("%s: status=%s attempts=%d; want %s/%d", name, status, attempts, wantStatus, wantAttempts)
 				}
@@ -74,9 +66,7 @@ func TestCompletionPushTimeoutDoesNotStarveOutbox(t *testing.T) {
 			var slowAttempt context.Context
 			send := func(ctx context.Context, _ *session.PushSubscription, payload []byte, _ *webpush.Options) (int, time.Duration, error) {
 				var envelope completionPushPayload
-				if err := json.Unmarshal(payload, &envelope); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, json.Unmarshal(payload, &envelope))
 				calls = append(calls, envelope.ResponseID)
 				if envelope.ResponseID == "slow" {
 					if _, ok := ctx.Deadline(); !ok {
@@ -99,14 +89,10 @@ func TestCompletionPushTimeoutDoesNotStarveOutbox(t *testing.T) {
 				if slowAttempt == nil || slowAttempt.Err() == nil {
 					t.Fatal("healthy send started before slow attempt was cancelled")
 				}
-				if err := ctx.Err(); err != nil {
-					t.Fatalf("healthy send received expired context: %v", err)
-				}
+				must.NoErr(t, ctx.Err(), "healthy send received expired context")
 				return http.StatusCreated, 0, nil
 			}
-			if _, err := db.Exec(`UPDATE completion_push_outbox SET next_attempt_at = '2000-01-01 00:00:00'`); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(db.Exec(`UPDATE completion_push_outbox SET next_attempt_at = '2000-01-01 00:00:00'`)))
 			before := assertRow("slow", "pending", 0)
 			s.dispatchCompletionPushesWithSender(ctx, attemptTimeout, send)
 			next := assertRow("slow", "pending", 1)
@@ -124,9 +110,7 @@ func TestCompletionPushTimeoutDoesNotStarveOutbox(t *testing.T) {
 				// Retry timestamps have whole-second precision. Keep slow ineligible
 				// during healthy catchup even if its first backoff crosses a second
 				// boundary; the explicit retry loop below controls its eligibility.
-				if _, err := db.Exec(`UPDATE completion_push_outbox SET next_attempt_at = datetime('now', '+1 day') WHERE response_id = 'slow'`); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(db.Exec(`UPDATE completion_push_outbox SET next_attempt_at = datetime('now', '+1 day') WHERE response_id = 'slow'`)))
 				s.dispatchCompletionPushesWithSender(context.Background(), attemptTimeout, send)
 			}
 			assertRow("healthy", "delivered", 1)
@@ -134,9 +118,7 @@ func TestCompletionPushTimeoutDoesNotStarveOutbox(t *testing.T) {
 			// Advance eligibility directly instead of waiting through exponential backoff.
 			// Preserve the existing cutoff: seven retries, then the eighth failure is dead.
 			for attempt := 2; attempt <= 8; attempt++ {
-				if _, err := db.Exec(`UPDATE completion_push_outbox SET next_attempt_at = '2000-01-01 00:00:00' WHERE response_id = 'slow'`); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(db.Exec(`UPDATE completion_push_outbox SET next_attempt_at = '2000-01-01 00:00:00' WHERE response_id = 'slow'`)))
 				s.dispatchCompletionPushesWithSender(context.Background(), time.Millisecond, send)
 				status := "pending"
 				if attempt == 8 {
@@ -175,7 +157,7 @@ func TestCompletionPushNamesNodeAndChat(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			store := newSessionDirectoryTestStore(t)
+			store := sessiontest.New(t)
 			if tc.chat != nil {
 				chat := *tc.chat
 				chat.ID = "sess-1"
@@ -184,14 +166,10 @@ func TestCompletionPushNamesNodeAndChat(t *testing.T) {
 
 			s := &serveServer{store: store, cfg: tc.cfg}
 			raw, err := s.completionNotificationPayload(context.Background(), session.CompletionNotification{ResponseID: "resp-1", SessionID: "sess-1", Source: "/ui", Outcome: session.ResponseRunState(tc.outcome)})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 
 			var payload completionPushPayload
-			if err := json.Unmarshal(raw, &payload); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(raw, &payload))
 			if payload.Title != tc.wantTitle || payload.Body != tc.wantBody {
 				t.Errorf("display = %q / %q, want %q / %q", payload.Title, payload.Body, tc.wantTitle, tc.wantBody)
 			}
@@ -241,18 +219,12 @@ func TestCompletionPushRecordSize(t *testing.T) {
 			}))
 			defer endpoint.Close()
 			browserKey, err := ecdh.P256().GenerateKey(rand.Reader)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			privateKey, publicKey, err := webpush.GenerateVAPIDKeys()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			path := filepath.Join(t.TempDir(), "sessions.db")
 			store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer store.Close()
 			cfg := &config.Config{}
 			cfg.Serve.WebPush.VAPIDPublicKey = publicKey
@@ -267,29 +239,19 @@ func TestCompletionPushRecordSize(t *testing.T) {
 				KeyAuth:    base64.RawURLEncoding.EncodeToString(make([]byte, 16)),
 				VAPIDKeyID: appnotify.WebPushKeyID(publicKey),
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			seedCompletionCandidate(t, s, store, "resp-1", "sess-1", sub.ID)
 			dbFixture, err := sql.Open("sqlite", path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer dbFixture.Close()
-			if _, err := dbFixture.Exec(`UPDATE completion_push_outbox SET next_attempt_at='2000-01-01 00:00:00'`); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(dbFixture.Exec(`UPDATE completion_push_outbox SET next_attempt_at='2000-01-01 00:00:00'`)))
 			s.dispatchCompletionPushes()
 			db, err := sql.Open("sqlite", path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer db.Close()
 			var status, lastError string
 			var attempts int
-			if err := db.QueryRow(`SELECT status, attempt_count, last_error FROM completion_push_outbox WHERE response_id = 'resp-1'`).Scan(&status, &attempts, &lastError); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, db.QueryRow(`SELECT status, attempt_count, last_error FROM completion_push_outbox WHERE response_id = 'resp-1'`).Scan(&status, &attempts, &lastError))
 			wantStatus, wantRequests := "delivered", int32(1)
 			if tt.rejectAll {
 				wantStatus = "dead"
@@ -304,16 +266,12 @@ func TestCompletionPushRecordSize(t *testing.T) {
 				t.Fatalf("status=%s attempts=%d requests=%d; want %s/1/%d", status, attempts, requests.Load(), wantStatus, wantRequests)
 			}
 			due, err := store.ClaimCompletionNotifications(context.Background(), "retry-probe", time.Now().Add(time.Hour), time.Minute, 25)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if len(due) != 0 {
 				t.Errorf("push remains eligible for retry: %v", due)
 			}
 			active, err := store.GetPushSubscription(context.Background(), sub.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if active == nil || active.Status != "active" {
 				t.Errorf("payload size failure invalidated subscription: %+v", active)
 			}

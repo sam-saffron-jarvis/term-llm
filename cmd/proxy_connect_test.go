@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestProxyRunClaudeCommandIsIsolatedAndNeverAcceptsVendorCredentials(t *testing.T) {
@@ -40,9 +42,7 @@ func TestProxyRunClaudeHelpDocumentsNativeArgumentSeparator(t *testing.T) {
 	root.SetOut(&out)
 	root.SetErr(&out)
 	root.SetArgs([]string{"run", "claude", "--help"})
-	if err := root.Execute(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, root.Execute())
 	help := out.String()
 	for _, want := range []string{"--url", "--token", "--claude-command", "proxy run claude -- --resume"} {
 		if !strings.Contains(help, want) {
@@ -73,9 +73,7 @@ func TestProxyRunAgyHelpDocumentsPersonalLogin(t *testing.T) {
 	var out bytes.Buffer
 	root.SetOut(&out)
 	root.SetArgs([]string{"run", "agy", "--help"})
-	if err := root.Execute(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, root.Execute())
 	for _, want := range []string{"personal Antigravity subscription", "proxy run agy -- acp --login", "--agy-command", "--url", "--token"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("agy help missing %q", want)
@@ -98,9 +96,7 @@ func TestProxyRunColabCommandAndHelp(t *testing.T) {
 	root.SetOut(&out)
 	root.SetErr(&out)
 	root.SetArgs([]string{"run", "colab", "--help"})
-	if err := root.Execute(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, root.Execute())
 	help := out.String()
 	for _, want := range []string{"--url", "--token-file", "--colab-command", "TERM_LLM_COLAB_PROXY_URL", "TERM_LLM_COLAB_PROXY_TOKEN_FILE", "-f script.py"} {
 		if !strings.Contains(help, want) {

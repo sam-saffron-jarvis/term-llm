@@ -12,6 +12,8 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestWebReasoningStreamProjectionAndReplay(t *testing.T) {
@@ -20,9 +22,7 @@ func TestWebReasoningStreamProjectionAndReplay(t *testing.T) {
 	state := newResponseRunStreamState("debug", "")
 	send := func(kind core.ReasoningKind, text string) {
 		t.Helper()
-		if err := s.appendResponseRunEvent(nil, run, state, core.Event{Type: core.EventReasoningDelta, ReasoningKind: kind, Text: text, ReasoningItemID: "one"}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, s.appendResponseRunEvent(nil, run, state, core.Event{Type: core.EventReasoningDelta, ReasoningKind: kind, Text: text, ReasoningItemID: "one"}))
 	}
 	send(core.ReasoningKindSummary, "**Checking")
 	send(core.ReasoningKindSummary, " the path**\n\nBody")
@@ -34,15 +34,11 @@ func TestWebReasoningStreamProjectionAndReplay(t *testing.T) {
 		t.Fatalf("events=%d", len(events))
 	}
 	var payload map[string]any
-	if err := json.Unmarshal(events[1].Data, &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(events[1].Data, &payload))
 	if payload["text"] != "Body" || payload["title"] != "Checking the path" || payload["reasoning_index"] != float64(0) {
 		t.Fatalf("replacement: %#v", payload)
 	}
-	if err := json.Unmarshal(events[2].Data, &payload); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(events[2].Data, &payload))
 	if payload["delta"] != " text" {
 		t.Fatalf("extension: %#v", payload)
 	}
@@ -55,9 +51,7 @@ func TestWebReasoningStreamProjectionAndReplay(t *testing.T) {
 		t.Fatalf("replay=%#v", replay)
 	}
 	run.unsubscribe(replay.ch)
-	if err := s.appendResponseRunEvent(nil, run, state, core.Event{Type: core.EventAttemptDiscard}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.appendResponseRunEvent(nil, run, state, core.Event{Type: core.EventAttemptDiscard}))
 	if len(run.recoveryMessages) != 0 {
 		t.Fatal("discard retained thoughts")
 	}
@@ -75,27 +69,17 @@ func TestWebReasoningIndexSurvivesReload(t *testing.T) {
 	state := newResponseRunStreamState("debug", "")
 	think := func(run *responseRun, state *responseRunStreamState, text string) {
 		t.Helper()
-		if err := s.appendResponseRunEvent(nil, run, state, core.Event{Type: core.EventReasoningDelta, ReasoningKind: core.ReasoningKindSummary, Text: text}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, s.appendResponseRunEvent(nil, run, state, core.Event{Type: core.EventReasoningDelta, ReasoningKind: core.ReasoningKindSummary, Text: text}))
 	}
 	think(run, state, "first")
-	if err := s.appendResponseRunEvent(nil, run, state, core.Event{Type: core.EventTextDelta, Text: "answer"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.appendResponseRunEvent(nil, run, state, core.Event{Type: core.EventTextDelta, Text: "answer"}))
 	think(run, state, "second")
 	saved, err := snapshotWebRun(run, state, &core.Continuation{Turn: 1}, &serveRuntime{providerKey: "debug"}, true, startResponseRunOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	raw, err := json.Marshal(saved)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var restored webRunContinuation
-	if err := json.Unmarshal(raw, &restored); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &restored))
 	resumed := restoreWebRun(&restored, func() {})
 	think(resumed, restored.streamState(), "after reload")
 	var thoughts []string
@@ -116,17 +100,11 @@ func TestWebReasoningBurstBoundaries(t *testing.T) {
 			run := newResponseRun("r", "s", "", "debug", 0, nil)
 			state := newResponseRunStreamState("debug", "")
 			thought := core.Event{Type: core.EventReasoningDelta, ReasoningKind: core.ReasoningKindSummary, Text: "before"}
-			if err := s.appendResponseRunEvent(nil, run, state, thought); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.appendResponseRunEvent(nil, run, state, thought))
 			ev := core.Event{Type: typ, ToolActivity: &core.ToolActivity{ID: "native", Name: "web_search", Status: core.ToolActivityCompleted}, Text: "visible", SteeringID: "steer", Tool: &core.ToolCall{ID: "call", Name: "read_file"}, ToolCallID: "call", ToolName: "read_file", PreviousModel: "old", Model: "new", ModelSwitchBoundaryID: "swap", ProviderTurnIndexSet: true, ProviderTurnIndex: 1}
-			if err := s.appendResponseRunEvent(&serveRuntime{}, run, state, ev); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.appendResponseRunEvent(&serveRuntime{}, run, state, ev))
 			thought.Text = "after"
-			if err := s.appendResponseRunEvent(nil, run, state, thought); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.appendResponseRunEvent(nil, run, state, thought))
 			if run.recoveryMessages[len(run.recoveryMessages)-1].ReasoningIndex != 1 {
 				t.Fatal("no new index")
 			}
@@ -188,15 +166,10 @@ func TestWebReasoningCapabilities(t *testing.T) {
 	t.Setenv("TERM_LLM_SHOW_RAW_REASONING", "")
 	s := &serveServer{}
 	get := func() (map[string]any, string) {
-		w := httptest.NewRecorder()
-		s.handleCapabilities(w, httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil))
-		if w.Code != http.StatusOK {
-			t.Fatalf("status=%d", w.Code)
-		}
+		w := webtest.Serve(s.handleCapabilities, httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil))
+		webtest.Status(t, w, http.StatusOK)
 		var p map[string]any
-		if err := json.Unmarshal(w.Body.Bytes(), &p); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &p))
 		return p["reasoning"].(map[string]any), w.Header().Get("ETag")
 	}
 	defaults, etag := get()
@@ -246,9 +219,7 @@ func TestWebReasoningConfigIsResolvedOncePerRun(t *testing.T) {
 		if i == 1 {
 			s.cfgRef.Reasoning.MaxSummaryChars = 99
 		}
-		if err := s.appendResponseRunEvent(nil, run, state, core.Event{Type: core.EventReasoningDelta, ReasoningKind: core.ReasoningKindSummary, Text: text}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, s.appendResponseRunEvent(nil, run, state, core.Event{Type: core.EventReasoningDelta, ReasoningKind: core.ReasoningKindSummary, Text: text}))
 	}
 	if string(run.recoveryMessages[0].Content) != "abcd" {
 		t.Fatalf("policy changed mid-run: %#v", run.recoveryMessages)

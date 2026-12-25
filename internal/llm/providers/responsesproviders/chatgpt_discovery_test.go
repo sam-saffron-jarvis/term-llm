@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/providers/responses"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"reflect"
 	"testing"
 )
@@ -38,20 +39,14 @@ func TestChatGPTDiscoveryWireTranslationCoalescesNamespaceChildren(t *testing.T)
 		{Type: PartDiscoveryCall, DiscoveryCall: call},
 		{Type: PartDiscoveryOutput, DiscoveryOutput: output},
 	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	items := responses.BuildResponsesInput(messages)
+	must.NoErr(t, err)
+	items := responses.BuildResponsesInputWithFilePolicy(messages, nil)
 	if len(items) != 2 {
 		t.Fatalf("input items = %#v", items)
 	}
 	var callWire, outputWire map[string]any
-	if err := json.Unmarshal(items[0].Raw, &callWire); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(items[1].Raw, &outputWire); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(items[0].Raw, &callWire))
+	must.NoErr(t, json.Unmarshal(items[1].Raw, &outputWire))
 	if callWire["type"] != "tool_search_call" || callWire["execution"] != "client" || callWire["call_id"] != "search-1" {
 		t.Fatalf("call wire = %#v", callWire)
 	}
@@ -93,9 +88,7 @@ func TestChatGPTDiscoveryWireKeepsSameChildNameInSeparateNamespaces(t *testing.T
 		{Spec: ToolSpec{Name: "beta__lookup", Schema: map[string]any{}, Namespace: &core.ToolNamespaceIdentity{Name: "beta", ChildName: "lookup"}}},
 	}}
 	raw, err := buildResponsesDiscoveryOutputItem(output)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var wire struct {
 		Tools []struct {
 			Type  string `json:"type"`
@@ -105,9 +98,7 @@ func TestChatGPTDiscoveryWireKeepsSameChildNameInSeparateNamespaces(t *testing.T
 			} `json:"tools"`
 		} `json:"tools"`
 	}
-	if err := json.Unmarshal(raw, &wire); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &wire))
 	if len(wire.Tools) != 2 || wire.Tools[0].Name != "alpha" || wire.Tools[1].Name != "beta" || wire.Tools[0].Tools[0].Name != "lookup" || wire.Tools[1].Tools[0].Name != "lookup" {
 		t.Fatalf("namespace output = %s", raw)
 	}
@@ -199,7 +190,7 @@ func TestChatGPTForcedToolSearchWithReplayedWebSearch(t *testing.T) {
 	if !reflect.DeepEqual(req.Tools, []any{search}) || req.ToolChoice != "required" {
 		t.Fatalf("tools=%#v tool_choice=%#v, want only tool_search with required", req.Tools, req.ToolChoice)
 	}
-	for _, item := range responses.BuildResponsesInput(req.Messages) {
+	for _, item := range responses.BuildResponsesInputWithFilePolicy(req.Messages, nil) {
 		if len(item.Raw) > 0 && responses.IsWebSearchCall(item.Raw) {
 			t.Fatalf("input still replays web_search_call: %s", item.Raw)
 		}
@@ -239,10 +230,8 @@ func TestChatGPTTranslatesRestoredToolDiscoveryReplay(t *testing.T) {
 	// restored shape (replay inserted ahead of the latest turn) translates.
 	active := []Message{original[0], original[1], UserText("latest")}
 	translated, err := translateChatGPTDiscoveryMessages(active)
-	if err != nil {
-		t.Fatal(err)
-	}
-	items := responses.BuildResponsesInput(translated)
+	must.NoErr(t, err)
+	items := responses.BuildResponsesInputWithFilePolicy(translated, nil)
 	var foundCall, foundOutput, foundNamespace bool
 	for _, item := range items {
 		if len(item.Raw) == 0 {
@@ -276,7 +265,7 @@ func TestResponsesContentOnlyToolOmitsOutputSchema(t *testing.T) {
 		}},
 	}
 	// MCP content is human-readable, not necessarily JSON matching its output schema.
-	input := responses.BuildResponsesInput([]Message{
+	input := responses.BuildResponsesInputWithFilePolicy([]Message{
 		{Role: RoleAssistant, Parts: []Part{{Type: core.PartToolCall, ToolCall: &ToolCall{
 			ID: "call_windows", Name: spec.Name, Arguments: json.RawMessage(`{}`),
 		}}}},
@@ -285,7 +274,7 @@ func TestResponsesContentOnlyToolOmitsOutputSchema(t *testing.T) {
 				ID: "call_windows", Name: spec.Name, Content: "Found 0 window(s).",
 				ContentParts: []core.ToolContentPart{{Type: core.ToolContentPartText, Text: "Found 0 window(s)."}},
 			},
-		}}}})
+		}}}}, nil)
 	if len(input) != 2 || input[1].Output != "Found 0 window(s)." {
 		t.Fatalf("tool result = %#v", input)
 	}
@@ -305,19 +294,13 @@ func TestResponsesContentOnlyToolOmitsOutputSchema(t *testing.T) {
 				raw, err := buildResponsesDiscoveryOutputItem(core.ToolDiscoveryOutput{
 					CallID: "search", Tools: []core.DiscoveredTool{{Spec: selected}},
 				})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				wire = raw
 			}
 			raw, err := json.Marshal(wire)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var decoded any
-			if err := json.Unmarshal(raw, &decoded); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(raw, &decoded))
 			var check func(any)
 			check = func(value any) {
 				switch value := value.(type) {

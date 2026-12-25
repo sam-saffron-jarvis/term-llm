@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 type searchRequestStore struct {
@@ -44,11 +46,8 @@ func TestHandleSessionsSearchSort(t *testing.T) {
 			store := &searchRequestStore{}
 			srv := &serveServer{store: store}
 			req := httptest.NewRequest(http.MethodGet, "/v1/sessions/search?q=needle&limit=99&categories=web&include_archived=1&project_id=p1"+tc.query, nil)
-			rr := httptest.NewRecorder()
-			srv.handleSessionsSearch(rr, req)
-			if rr.Code != tc.status {
-				t.Fatalf("status = %d; body = %s", rr.Code, rr.Body.String())
-			}
+			rr := webtest.Serve(srv.handleSessionsSearch, req)
+			webtest.Status(t, rr, tc.status)
 			if tc.status != http.StatusOK {
 				if len(store.options) != 0 {
 					t.Fatal("invalid sort reached store")
@@ -83,9 +82,7 @@ func TestHandleSessionsSearchSnippetOptOut(t *testing.T) {
 				SessionID: "match", ProviderKey: "mock", MessageID: 42, Snippet: snippet,
 			}}}
 			srv := &serveServer{store: store}
-			req := httptest.NewRequest(http.MethodGet, "/v1/sessions/search?q=needle"+tc.arg, nil)
-			rr := httptest.NewRecorder()
-			srv.handleSessionsSearch(rr, req)
+			rr := webtest.Serve(srv.handleSessionsSearch, httptest.NewRequest(http.MethodGet, "/v1/sessions/search?q=needle"+tc.arg, nil))
 			if rr.Code != http.StatusOK || len(store.options) != 1 || store.options[0].OmitSnippet != tc.omit {
 				t.Fatalf("status = %d, options = %#v, body = %s", rr.Code, store.options, rr.Body.String())
 			}
@@ -96,9 +93,7 @@ func TestHandleSessionsSearchSnippetOptOut(t *testing.T) {
 					Snippet   json.RawMessage `json:"snippet"`
 				} `json:"sessions"`
 			}
-			if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &body))
 			if len(body.Sessions) != 1 || body.Sessions[0].ID != "match" || body.Sessions[0].MessageID != 42 {
 				t.Fatalf("unexpected matches: %s", rr.Body.String())
 			}
@@ -116,9 +111,7 @@ func TestHandleSessionsSearchSnippetOptOut(t *testing.T) {
 func TestHandleSessionsSearchPreservesTrailingWhitespace(t *testing.T) {
 	store := &searchRequestStore{}
 	srv := &serveServer{store: store}
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/search?q=discourse+githu+", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionsSearch(rr, req)
+	rr := webtest.Serve(srv.handleSessionsSearch, httptest.NewRequest(http.MethodGet, "/v1/sessions/search?q=discourse+githu+", nil))
 	if rr.Code != http.StatusOK || len(store.options) != 1 || store.options[0].Query != "discourse githu " {
 		t.Fatalf("status = %d, options = %#v", rr.Code, store.options)
 	}
@@ -128,8 +121,7 @@ func TestHandleSessionsSearchPrefixOptIn(t *testing.T) {
 	for _, param := range []string{"", "&prefix=0", "&prefix=invalid", "&prefix=1"} {
 		store := &searchRequestStore{}
 		req := httptest.NewRequest(http.MethodGet, "/v1/sessions/search?q=design+form"+param, nil)
-		rr := httptest.NewRecorder()
-		(&serveServer{store: store}).handleSessionsSearch(rr, req)
+		rr := webtest.Serve((&serveServer{store: store}).handleSessionsSearch, req)
 		if rr.Code != http.StatusOK || len(store.options) != 1 || store.options[0].Prefix != (param == "&prefix=1") {
 			t.Fatalf("%q: status %d, options %#v", param, rr.Code, store.options)
 		}

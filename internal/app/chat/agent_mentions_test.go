@@ -9,6 +9,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -22,9 +23,7 @@ func TestRuntimeAgentMentionCapabilityTracksRegisteredToolAndLiveEngineFilter(t 
 			DefaultTimeout: 30,
 		},
 	}, &config.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	runner := &capturingSpawnRunner{catalogNames: []string{"codebase", "reviewer", "web-researcher"}}
 	manager.GetSpawnAgentTool().SetRunner(runner)
 	eng := engine.NewEngine(mockprovider.NewMockProvider("mock"), nil)
@@ -46,9 +45,7 @@ func TestRuntimeAgentMentionCapabilityTracksRegisteredToolAndLiveEngineFilter(t 
 	}
 
 	eng.RestoreAllowedToolsFilter(nil, false)
-	if err := capability.ValidateAgentMention("codebase"); err != nil {
-		t.Fatalf("restored filter validation = %v", err)
-	}
+	must.NoErr(t, capability.ValidateAgentMention("codebase"), "restored filter validation")
 
 	deniedEngine := engine.NewEngine(mockprovider.NewMockProvider("denied"), nil)
 	manager.SetupEngine(deniedEngine)
@@ -61,9 +58,7 @@ func TestRuntimeAgentMentionCapabilityTracksRegisteredToolAndLiveEngineFilter(t 
 	allowedEngine := engine.NewEngine(mockprovider.NewMockProvider("allowed"), nil)
 	manager.SetupEngine(allowedEngine)
 	currentEngine = allowedEngine
-	if err := capability.ValidateAgentMention("codebase"); err != nil {
-		t.Fatalf("deny-to-allow replacement used stale eng: %v", err)
-	}
+	must.NoErr(t, capability.ValidateAgentMention("codebase"), "deny-to-allow replacement used stale eng")
 
 	manager.GetSpawnAgentTool().SetRemainingDepth(0)
 	if err := capability.ValidateAgentMention("codebase"); err == nil || !strings.Contains(err.Error(), "depth") {

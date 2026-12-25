@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCreateHTTPTransport_RedirectCredentials(t *testing.T) {
@@ -65,9 +67,7 @@ func TestCreateHTTPTransport_RedirectCredentials(t *testing.T) {
 					OAuth: &OAuthConfig{Disabled: true},
 				})
 				transport, err := client.createHTTPTransport()
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				httpClient := transport.(*sdkmcp.StreamableClientTransport).HTTPClient
 				// Outermost layer is limitedBodyTransport; unwrap to reach headerTransport.
 				lbt := httpClient.Transport.(*limitedBodyTransport)
@@ -78,9 +78,7 @@ func TestCreateHTTPTransport_RedirectCredentials(t *testing.T) {
 					base.TLSClientConfig = origin.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
 				}
 				req, err := http.NewRequestWithContext(t.Context(), method, client.config.URL, strings.NewReader("{}"))
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				for name, value := range headers {
 					req.Header.Set(name, value)
 				}
@@ -89,9 +87,7 @@ func TestCreateHTTPTransport_RedirectCredentials(t *testing.T) {
 					req.Header.Set("Accept", "text/event-stream")
 				}
 				resp, err := httpClient.Do(req)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				_, _ = io.Copy(io.Discard, resp.Body)
 				resp.Body.Close()
 				first := <-initial
@@ -137,21 +133,15 @@ func TestHeaderTransport_OriginBoundary(t *testing.T) {
 				observed = req.Header.Clone()
 				return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
 			}), map[string]string{"x-secret": "configured-secret"}, "https://example.com/mcp")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, tt.url, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			// Start directly at the alternate endpoint, without a redirect, as
 			// an SSE endpoint announcement or reconnect could do.
 			req.Header.Set("X-Secret", "caller-secret")
 			req.Header.Set("Accept", "text/event-stream")
 			resp, err := transport.RoundTrip(req)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			resp.Body.Close()
 			if got := observed.Get("X-Secret"); got != tt.want {
 				t.Errorf("secret header = %q, want %q", got, tt.want)
@@ -182,13 +172,9 @@ func TestHeaderTransportLoopbackHost(t *testing.T) {
 	}))
 	defer tunnel.Close()
 	tr, err := newHeaderTransport(http.DefaultTransport, map[string]string{"hOsT": authority, "Authorization": "Bearer test"}, tunnel.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	resp, err := (&http.Client{Transport: tr}).Get(tunnel.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	resp.Body.Close()
 }
 
@@ -210,9 +196,7 @@ func TestLoopbackHeaderTransportSnapshotsAndStripsHeaders(t *testing.T) {
 		observed = r
 		return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
 	}), headers, "http://localhost:8082/mcp/docs/")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	headers["Host"] = "changed.example"
 	req, _ := http.NewRequest(http.MethodGet, "http://localhost:8082/mcp/docs/", nil)
 	req.Header = nil

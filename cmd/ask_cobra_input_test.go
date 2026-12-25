@@ -9,6 +9,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/prompt"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestPrepareAskInputUsesCobraInputAndKeepsSmallTextInline(t *testing.T) {
@@ -21,9 +22,7 @@ func TestPrepareAskInputUsesCobraInputAndKeepsSmallTextInline(t *testing.T) {
 	}
 
 	got, err := ask.PrepareInput("question", nil, reader, hasStdin, config.AskConfig{StdinInlineMaxBytes: 10, StdinMaxBytes: 1024})
-	if err != nil {
-		t.Fatalf("PrepareInput: %v", err)
-	}
+	must.NoErr(t, err, "PrepareInput")
 	if len(got.StagedPaths) != 0 {
 		t.Fatalf("staged paths = %v, want none", got.StagedPaths)
 	}

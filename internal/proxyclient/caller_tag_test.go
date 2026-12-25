@@ -4,6 +4,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRegisterCallerTagChanges(t *testing.T) {
@@ -12,14 +14,10 @@ func TestRegisterCallerTagChanges(t *testing.T) {
 	binding := Binding{Root: root, Token: secret, Kind: "chatgpt"}
 	tagged := binding
 	tagged.Token += ".first"
-	if err := Register([]Binding{binding, tagged}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Register([]Binding{binding, tagged}))
 	for _, token := range []string{tagged.Token, secret + ".second", secret} {
 		binding.Token = token
-		if err := Register([]Binding{binding}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, Register([]Binding{binding}))
 		if got, ok := Lookup(root); !ok || got.Token != token {
 			t.Fatal("binding did not use the current token")
 		}
@@ -50,9 +48,7 @@ func TestNativeStateDirIgnoresCallerTag(t *testing.T) {
 				t.Skip("requires a supported native worker platform")
 			}
 			plain, err := stateDir(root, secret)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			tagged, err := stateDir(root, secret+".abcd")
 			if err != nil || tagged != plain {
 				t.Fatal("tag changed the native state directory", err)

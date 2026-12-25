@@ -10,6 +10,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func receiveWorkTest[T any](t *testing.T, ch <-chan T) T {
@@ -100,15 +101,9 @@ func TestInterruptSessionWorkFencesActualExecution(t *testing.T) {
 			if e.SessionWorkSettling(sid) {
 				t.Fatal("fence remained after execution returned")
 			}
-			if err := waitAgain(sourceCtx); err != nil {
-				t.Fatalf("second waiter did not share settlement: %v", err)
-			}
-			if err := wait(sourceCtx); err != nil {
-				t.Fatalf("waiter could not retry after cancellation: %v", err)
-			}
-			if err := call(ctx); err != nil {
-				t.Fatalf("new work was not admitted after settlement: %v", err)
-			}
+			must.NoErr(t, waitAgain(sourceCtx), "second waiter did not share settlement")
+			must.NoErr(t, wait(sourceCtx), "waiter could not retry after cancellation")
+			must.NoErr(t, call(ctx), "new work was not admitted after settlement")
 		})
 	}
 }
@@ -158,18 +153,14 @@ func TestInterruptSessionWorkDrainsDetachedCellLeases(t *testing.T) {
 	free()
 	deadline, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	if err := wait(deadline); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, wait(deadline))
 	if e.SessionWorkSettling("owner") || e.HasLiveCodeModeCells("owner") {
 		t.Fatal("settled script did not release fence and capacity")
 	}
 	if view, err := e.WaitCodeMode(neighborCtx, neighbor.CellID, 0, 0); err != nil || isCodeModeTerminal(view.Status) {
 		t.Fatalf("interruption affected another session: %+v, %v", view, err)
 	}
-	if err := e.InterruptSessionWork("neighbor")(deadline); err != nil {
-		t.Fatalf("cell without tools did not settle: %v", err)
-	}
+	must.NoErr(t, e.InterruptSessionWork("neighbor")(deadline), "cell without tools did not settle")
 	stopped := awaitCodeModeTerminal(t, e, neighborCtx, neighbor)
 	if stopped.Status != "cancelled" {
 		t.Fatalf("idle script was not interrupted: %+v", stopped)
@@ -191,9 +182,7 @@ func TestInterruptSessionWorkFencesSourceBeforeToolStarts(t *testing.T) {
 	defer cancelSource()
 	req := core.Request{SessionID: "source"}
 	s, err := e.Stream(ctx, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 	receiveWorkTest(t, started)
 	wait := e.InterruptSessionWork("source")
@@ -209,9 +198,7 @@ func TestInterruptSessionWorkFencesSourceBeforeToolStarts(t *testing.T) {
 	}
 	cancelSource()
 	free()
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 	deadline, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	if err := wait(deadline); err != nil || e.SessionWorkSettling("source") {
@@ -226,14 +213,10 @@ func TestParkSteeringFreezeDoesNotCommitOrReplay(t *testing.T) {
 	e.QueueSteering(entry)
 	ctx := core.ContextWithSessionID(t.Context(), "owner")
 	done, err := e.beginToolWork(ctx, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer done()
 	owner := SteeringTransition{OperationID: "rush", Fence: 2}
-	if _, err := e.FreezeSteering(owner); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(e.FreezeSteering(owner)))
 	if e.ParkSteeringFreeze(SteeringTransition{OperationID: "rush", Fence: 1}) || !e.SteeringTransitioning() {
 		t.Fatal("stale owner parked the queue")
 	}

@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 // Provider client-config headers are injected upstream by the proxy, lose to
@@ -42,16 +44,13 @@ func TestProviderClientHeadersInjectedUpstreamNotAdvertised(t *testing.T) {
 	req := httptest.NewRequest("POST", "/frontier/chat/completions", strings.NewReader("{}"))
 	req.Header.Set("X-Caller-Key", "Local "+token)
 	req.Header.Set("X-Discourse-AI-Site", "spoofed")
-	rr := httptest.NewRecorder()
-	s.ServeHTTP(rr, req)
+	rr := webtest.Serve(s.ServeHTTP, req)
 	if rr.Code != http.StatusNoContent || hits.Load() != 1 {
 		t.Fatalf("forward = %d hits %d: %s", rr.Code, hits.Load(), rr.Body)
 	}
 
 	c, _, err := s.store.createCaller("discovery", []string{"frontier"}, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	disc := httptest.NewRecorder()
 	s.clientProviders(disc, c, nil)
 	body := disc.Body.String()

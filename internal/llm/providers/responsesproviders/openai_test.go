@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/openaiapi"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestParseModelEffort(t *testing.T) {
@@ -51,9 +52,7 @@ func TestOpenAIProviderStreamUsesMessagesForContinuationRequests(t *testing.T) {
 	}
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte("event: response.completed\n"))
 		_, _ = w.Write([]byte("data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_next\"}}\n\n"))
@@ -79,16 +78,12 @@ func TestOpenAIProviderStreamUsesMessagesForContinuationRequests(t *testing.T) {
 			UserText("new question"),
 		},
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	for {
 		ev, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("Recv() error = %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 		if ev.Type == EventDone {
 			break
 		}
@@ -113,9 +108,7 @@ func TestOpenAIProviderStreamSendsExplicitParallelToolCallsFalse(t *testing.T) {
 	}
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte("data: [DONE]\n\n"))
 	}))
@@ -145,16 +138,12 @@ func TestOpenAIProviderStreamSendsExplicitParallelToolCallsFalse(t *testing.T) {
 		}},
 		ParallelToolCalls: false,
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	for {
 		ev, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("Recv() error = %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 		if ev.Type == EventDone {
 			break
 		}
@@ -181,9 +170,7 @@ func TestOpenAIProviderStreamSendsExplicitZeroTemperatureAndTopP(t *testing.T) {
 	}
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte("data: [DONE]\n\n"))
 	}))
@@ -206,16 +193,12 @@ func TestOpenAIProviderStreamSendsExplicitZeroTemperatureAndTopP(t *testing.T) {
 		TopP:           0,
 		TopPSet:        true,
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 
 	for {
 		ev, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("Recv() error = %v", err)
-		}
+		must.NoErr(t, err, "Recv() error")
 		if ev.Type == EventDone {
 			break
 		}
@@ -238,9 +221,7 @@ func TestOpenAIProviderStreamSendsExplicitZeroTemperatureAndTopP(t *testing.T) {
 func TestOpenAIProviderStreamIncludesProviderDefaultServiceTier(t *testing.T) {
 	var got ResponsesRequest
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte("event: response.completed\n"))
 		_, _ = w.Write([]byte("data: {\"type\":\"response.completed\",\"response\":{}}\n\n"))
@@ -259,9 +240,7 @@ func TestOpenAIProviderStreamIncludesProviderDefaultServiceTier(t *testing.T) {
 	}
 
 	stream, err := provider.Stream(context.Background(), Request{Messages: []Message{UserText("hello")}})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 	drainStreamToDone(t, stream)
 
@@ -273,9 +252,7 @@ func TestOpenAIProviderStreamIncludesProviderDefaultServiceTier(t *testing.T) {
 func TestOpenAIProviderStreamServiceTierOmittedByDefaultAndClearOverride(t *testing.T) {
 	var got ResponsesRequest
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
+		must.NoErr(t, json.NewDecoder(r.Body).Decode(&got), "decode request")
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte("event: response.completed\n"))
 		_, _ = w.Write([]byte("data: {\"type\":\"response.completed\",\"response\":{}}\n\n"))
@@ -297,9 +274,7 @@ func TestOpenAIProviderStreamServiceTierOmittedByDefaultAndClearOverride(t *test
 		Messages:       []Message{UserText("hello")},
 		ServiceTierSet: true,
 	})
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
+	must.NoErr(t, err, "Stream() error")
 	defer stream.Close()
 	drainStreamToDone(t, stream)
 
@@ -335,10 +310,8 @@ func TestOpenAIProviderListModels(t *testing.T) {
 		}, nil
 	})}
 
-	models, err := NewOpenAIProvider("test-key", "gpt-5.2").ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels: %v", err)
-	}
+	models, err := NewOpenAIProviderWithOptions("test-key", "gpt-5.2", OpenAIProviderOptions{}).ListModels(context.Background())
+	must.NoErr(t, err, "ListModels")
 	if gotAuth != "Bearer test-key" {
 		t.Fatalf("authorization = %q", gotAuth)
 	}
@@ -364,7 +337,7 @@ func TestOpenAIProviderListModelsReturnsStatusError(t *testing.T) {
 		}, nil
 	})}
 
-	_, err := NewOpenAIProvider("test-key", "gpt-5.2").ListModels(context.Background())
+	_, err := NewOpenAIProviderWithOptions("test-key", "gpt-5.2", OpenAIProviderOptions{}).ListModels(context.Background())
 	var statusErr *HTTPStatusError
 	if !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusTooManyRequests || statusErr.Header.Get("Retry-After") != "3" {
 		t.Fatalf("err = %v, want 429 HTTPStatusError with headers", err)
@@ -429,18 +402,12 @@ func TestOpenAIProviderEndpointAppliesToListModelsAndStream(t *testing.T) {
 			defaultHTTPClient = server.Client()
 
 			provider := NewOpenAIProviderWithOptions("test-key", "gpt-5.2", OpenAIProviderOptions{Endpoint: cfg.OpenAIEndpoint()})
-			if _, err := provider.ListModels(context.Background()); err != nil {
-				t.Fatalf("ListModels: %v", err)
-			}
+			must.NoErr(t, must.ErrOf(provider.ListModels(context.Background())), "ListModels")
 			stream, err := provider.Stream(context.Background(), Request{Messages: []Message{UserText("hi")}})
-			if err != nil {
-				t.Fatalf("Stream: %v", err)
-			}
+			must.NoErr(t, err, "Stream")
 			for {
 				ev, err := stream.Recv()
-				if err != nil {
-					t.Fatalf("Recv: %v", err)
-				}
+				must.NoErr(t, err, "Recv")
 				if ev.Type == EventDone {
 					break
 				}
@@ -496,15 +463,11 @@ func TestOpenAIProviderWebSocketUsesEndpointHeaders(t *testing.T) {
 		},
 	})
 	stream, err := provider.Stream(context.Background(), Request{Messages: []Message{UserText("hi")}})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 	for {
 		ev, err := stream.Recv()
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
-		}
+		must.NoErr(t, err, "Recv")
 		if ev.Type == EventDone {
 			break
 		}
@@ -534,17 +497,11 @@ func TestOpenAIProviderDelegatedEndpointIgnoresOpenAIEnvHeaders(t *testing.T) {
 	}))
 	defer server.Close()
 	root := server.URL + "/delegated"
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "openai", Token: "proxy-token"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: "openai", Token: "proxy-token"}}))
 	provider := NewOpenAIProviderWithOptions("proxy-token", "gpt-5.2", OpenAIProviderOptions{Endpoint: openaiapi.Endpoint{BaseURL: root, Headers: map[string]string{"X-Extra": "local-only", "OpenAI-Beta": "local-only"}}})
-	if _, err := provider.ListModels(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(provider.ListModels(context.Background())))
 	s, err := provider.Stream(context.Background(), Request{Messages: []Message{UserText("hi")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainOpenCodeGoStream(t, s)
 }
 

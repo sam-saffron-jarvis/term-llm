@@ -10,6 +10,7 @@ import (
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/skills"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -217,9 +218,7 @@ func TestCancelIsolatedSkillRunDoesNotCancelParent(t *testing.T) {
 		"skill-1": {ID: "skill-1", Name: "review", Status: "running", Cancel: func() { childCancelled = true }},
 	}
 
-	if err := m.cancelSkillRun("skill-1"); err != nil {
-		t.Fatalf("cancelSkillRun() error = %v", err)
-	}
+	must.NoErr(t, m.cancelSkillRun("skill-1"), "cancelSkillRun() error")
 	if !childCancelled || parentCancelled {
 		t.Fatalf("cancellation targets: child=%v parent=%v", childCancelled, parentCancelled)
 	}

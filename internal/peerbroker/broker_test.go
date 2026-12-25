@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/json"
@@ -14,37 +15,31 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func newBrokerClient(t *testing.T, cfg Config) (*Handler, *Client, *httptest.Server) {
 	t.Helper()
 	h, err := NewHandler(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	srv := httptest.NewServer(h)
 	client, err := NewClient(srv.URL, srv.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { h.Close(); srv.Close() })
 	return h, client, srv
 }
 
 func mustKey(t *testing.T) ed25519.PrivateKey {
 	t.Helper()
-	_, key, err := GenerateHostKey()
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	must.NoErr(t, err)
 	return key
 }
 func mustRegister(t *testing.T, client *Client, key ed25519.PrivateKey, admission string, devices []DeviceCapabilityHash) *Registration {
 	t.Helper()
 	registration, err := client.RegisterHost(context.Background(), key, admission, devices)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return registration
 }
 
@@ -67,9 +62,7 @@ func TestRegistrationAdmissionSignatureAndHashReplacement(t *testing.T) {
 		t.Fatal("device capability hash not installed")
 	}
 	h.mu.Unlock()
-	if _, err := client.Renew(context.Background(), registration.HostID, registration.LeaseCapability, []DeviceCapabilityHash{{DeviceID: "tablet", Hash: HashCapability(secondCap)}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(client.Renew(context.Background(), registration.HostID, registration.LeaseCapability, []DeviceCapabilityHash{{DeviceID: "tablet", Hash: HashCapability(secondCap)}})))
 	h.mu.Lock()
 	_, oldExists := stored.devices["phone"]
 	newDevice := stored.devices["tablet"]
@@ -85,9 +78,7 @@ func TestSignedRegistrationCoversDeviceHashesAndChallengeIsOneUse(t *testing.T) 
 	publicKey := key.Public().(ed25519.PublicKey)
 	encodedKey := base64.RawURLEncoding.EncodeToString(publicKey)
 	var challenge Challenge
-	if err := client.do(context.Background(), http.MethodPost, "/v2/challenges", "", challengeRequest{PublicKey: encodedKey}, http.StatusCreated, &challenge); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.do(context.Background(), http.MethodPost, "/v2/challenges", "", challengeRequest{PublicKey: encodedKey}, http.StatusCreated, &challenge))
 	signedDevices := []DeviceCapabilityHash{{DeviceID: "phone", Hash: HashCapability("signed-secret")}}
 	tamperedDevices := []DeviceCapabilityHash{{DeviceID: "phone", Hash: HashCapability("attacker-secret")}}
 	signature := ed25519.Sign(key, registrationPayload(publicKey, challenge.ID, challenge.Nonce, signedDevices, nil))
@@ -108,9 +99,7 @@ func TestHostGeneratedInvitationStoredHashedAndOneUse(t *testing.T) {
 	capability := "host-generated-invitation-secret"
 	expires := time.Now().Add(time.Minute)
 	slot, err := client.RegisterInvitation(context.Background(), registration.HostID, registration.LeaseCapability, "invite_1", HashCapability(capability), expires)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if slot.InvitationID != "invite_1" {
 		t.Fatalf("slot = %+v", slot)
 	}
@@ -125,9 +114,7 @@ func TestHostGeneratedInvitationStoredHashedAndOneUse(t *testing.T) {
 	}
 
 	conn, err := client.DialInvitation(context.Background(), registration.HostID, "invite_1", capability)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if conn.Ready.Role != PeerInvitation {
 		t.Fatalf("ready = %+v", conn.Ready)
 	}
@@ -162,15 +149,11 @@ func TestHostRevokesInvitationBeforeUse(t *testing.T) {
 	_, client, _ := newBrokerClient(t, Config{})
 	registration := mustRegister(t, client, mustKey(t), "", nil)
 	capability := strings.Repeat("i", MinCredentialLen)
-	if _, err := client.RegisterInvitation(context.Background(), registration.HostID, registration.LeaseCapability, "invite_revoke", HashCapability(capability), time.Now().Add(time.Minute)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(client.RegisterInvitation(context.Background(), registration.HostID, registration.LeaseCapability, "invite_revoke", HashCapability(capability), time.Now().Add(time.Minute))))
 	if err := client.RevokeInvitation(context.Background(), registration.HostID, "wrong", "invite_revoke"); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("wrong lease revoke error = %v", err)
 	}
-	if err := client.RevokeInvitation(context.Background(), registration.HostID, registration.LeaseCapability, "invite_revoke"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.RevokeInvitation(context.Background(), registration.HostID, registration.LeaseCapability, "invite_revoke"))
 	if _, err := client.DialInvitation(context.Background(), registration.HostID, "invite_revoke", capability); err == nil {
 		t.Fatal("revoked invitation remained usable")
 	}
@@ -180,9 +163,7 @@ func TestICEStaticAndCoturnREST(t *testing.T) {
 	now := time.Unix(2_000_000_000, 0)
 	secret := strings.Repeat("s", MinCredentialLen)
 	cfg, err := (Config{Now: func() time.Time { return now }, STUNURLs: []string{"stun:relay.example:3478"}, Coturn: &CoturnConfig{URLs: []string{"turn:relay.example:3478"}, SharedSecret: secret, TTL: 5 * time.Minute, Username: "mobile"}}).withDefaults()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h := &Handler{cfg: cfg}
 	creds, minted, err := h.mintICELegacy(context.Background(), "host", PeerDevice, "phone")
 	if err != nil || !minted {
@@ -228,9 +209,7 @@ func TestPeerEndpointsDistinguishOfflineExpiryAndRevocation(t *testing.T) {
 	_, err = client.DialDevice(context.Background(), hostID, deviceID, wrong)
 	assertBrokerCode(t, err, CodeUnauthorized)
 
-	if _, err := client.Renew(context.Background(), hostID, registration.LeaseCapability, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(client.Renew(context.Background(), hostID, registration.LeaseCapability, nil)))
 	_, err = client.ICE(context.Background(), hostID, PeerDevice, deviceID, deviceCap)
 	assertBrokerCode(t, err, CodeUnauthorized)
 	_, err = client.DialDevice(context.Background(), hostID, deviceID, deviceCap)
@@ -264,41 +243,27 @@ func TestICEQuotaIsPerPrincipalResetByRenewalAndSkipsStaticOnly(t *testing.T) {
 	}
 	registration := mustRegister(t, client, mustKey(t), "", devices)
 	for range 2 {
-		if _, err := client.ICE(context.Background(), registration.HostID, PeerDevice, "one", deviceOne); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(client.ICE(context.Background(), registration.HostID, PeerDevice, "one", deviceOne)))
 	}
 	if _, err := client.ICE(context.Background(), registration.HostID, PeerDevice, "one", deviceOne); !errors.Is(err, ErrRateLimited) {
 		t.Fatalf("per-device quota error = %v", err)
 	}
-	if _, err := client.ICE(context.Background(), registration.HostID, PeerDevice, "two", deviceTwo); err != nil {
-		t.Fatalf("one device starved another: %v", err)
-	}
-	if _, err := client.ICE(context.Background(), registration.HostID, PeerHost, "", registration.LeaseCapability); err != nil {
-		t.Fatalf("device mints starved host: %v", err)
-	}
-	if _, err := client.Renew(context.Background(), registration.HostID, registration.LeaseCapability, devices); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := client.ICE(context.Background(), registration.HostID, PeerDevice, "one", deviceOne); err != nil {
-		t.Fatalf("renewal did not reset quota: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(client.ICE(context.Background(), registration.HostID, PeerDevice, "two", deviceTwo)), "one device starved another")
+	must.NoErr(t, must.ErrOf(client.ICE(context.Background(), registration.HostID, PeerHost, "", registration.LeaseCapability)), "device mints starved host")
+	must.NoErr(t, must.ErrOf(client.Renew(context.Background(), registration.HostID, registration.LeaseCapability, devices)))
+	must.NoErr(t, must.ErrOf(client.ICE(context.Background(), registration.HostID, PeerDevice, "one", deviceOne)), "renewal did not reset quota")
 
 	_, staticClient, _ := newBrokerClient(t, Config{MaxICEMintsPerLease: 1})
 	staticRegistration := mustRegister(t, staticClient, mustKey(t), "", devices[:1])
 	for range 4 {
-		if _, err := staticClient.ICE(context.Background(), staticRegistration.HostID, PeerDevice, "one", deviceOne); err != nil {
-			t.Fatalf("static-only ICE was unnecessarily quota limited: %v", err)
-		}
+		must.NoErr(t, must.ErrOf(staticClient.ICE(context.Background(), staticRegistration.HostID, PeerDevice, "one", deviceOne)), "static-only ICE was unnecessarily quota limited")
 	}
 }
 
 func TestNoStoreAndTransportPolicy(t *testing.T) {
 	_, _, srv := newBrokerClient(t, Config{})
 	resp, err := http.Get(srv.URL + "/missing")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer resp.Body.Close()
 	if got := resp.Header.Get("Cache-Control"); got != "no-store" {
 		t.Fatalf("Cache-Control = %q", got)
@@ -309,9 +274,7 @@ func TestNoStoreAndTransportPolicy(t *testing.T) {
 	if err := (ServeOptions{Host: "0.0.0.0", Port: 8091, MaxHosts: 1}).Validate(); err == nil {
 		t.Fatal("non-loopback listener without TLS accepted")
 	}
-	if err := (ServeOptions{Host: "127.0.0.1", Port: 8091, MaxHosts: 1}).Validate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, (ServeOptions{Host: "127.0.0.1", Port: 8091, MaxHosts: 1}).Validate())
 }
 
 func TestSecretRedaction(t *testing.T) {
@@ -371,19 +334,13 @@ func TestInvitationICEIsSTUNOnlyWithoutTURNMintOrQuota(t *testing.T) {
 			} else {
 				registration, err = client.RegisterHost(context.Background(), key, "", nil)
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			invitationCapability := strings.Repeat("i", MinCredentialLen)
-			if _, err := client.RegisterInvitation(context.Background(), registration.HostID, registration.LeaseCapability, "invite", HashCapability(invitationCapability), now.Add(time.Minute)); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(client.RegisterInvitation(context.Background(), registration.HostID, registration.LeaseCapability, "invite", HashCapability(invitationCapability), now.Add(time.Minute))))
 
 			for range 3 {
 				ice, err := client.ICE(context.Background(), registration.HostID, PeerInvitation, "invite", invitationCapability)
-				if err != nil {
-					t.Fatalf("invitation ICE: %v", err)
-				}
+				must.NoErr(t, err, "invitation ICE")
 				if len(ice.ICEServers) != 1 || len(ice.ICEServers[0].URLs) != 1 || !strings.HasPrefix(ice.ICEServers[0].URLs[0], "stun:") || ice.ICEServers[0].Username != "" || ice.ICEServers[0].Credential != "" || !ice.ExpiresAt.IsZero() {
 					t.Fatalf("invitation ICE = %+v, want STUN only", ice)
 				}
@@ -391,9 +348,7 @@ func TestInvitationICEIsSTUNOnlyWithoutTURNMintOrQuota(t *testing.T) {
 			if provider.calls != 0 {
 				t.Fatalf("invitation called TURN provider %d times", provider.calls)
 			}
-			if _, err := client.ICE(context.Background(), registration.HostID, PeerHost, "", registration.LeaseCapability); err != nil {
-				t.Fatalf("invitation consumed host mint quota: %v", err)
-			}
+			must.NoErr(t, must.ErrOf(client.ICE(context.Background(), registration.HostID, PeerHost, "", registration.LeaseCapability)), "invitation consumed host mint quota")
 			if provider.calls != 1 {
 				t.Fatalf("host TURN provider calls = %d, want 1", provider.calls)
 			}
@@ -410,13 +365,9 @@ func TestTURNProviderBoundaryMintsBrokerPolicy(t *testing.T) {
 	_, client, _ := newBrokerClient(t, Config{TURNProvider: provider, Now: func() time.Time { return now }})
 	policy := NewHostICEConfig([]ConfiguredICEServer{{URLs: provider.URLs(), CredentialSource: CredentialSourceBroker}})
 	registration, err := client.RegisterHostWithPolicy(context.Background(), mustKey(t), "", nil, &policy)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ice, err := client.ICE(context.Background(), registration.HostID, PeerHost, "", registration.LeaseCapability)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if provider.calls != 1 || len(ice.ICEServers) != 1 || ice.ICEServers[0].Username != "managed:"+registration.HostID || !ice.ExpiresAt.Equal(now.Add(time.Hour)) {
 		t.Fatalf("managed TURN response = %+v calls=%d", ice, provider.calls)
 	}
@@ -454,18 +405,14 @@ func TestTURNProviderRevalidatesDeviceAuthorityAfterMint(t *testing.T) {
 	devices := []DeviceCapabilityHash{{DeviceID: "device", Hash: HashCapability(deviceCapability)}}
 	policy := NewHostICEConfig([]ConfiguredICEServer{{URLs: provider.URLs(), CredentialSource: CredentialSourceBroker}})
 	registration, err := client.RegisterHostWithPolicy(context.Background(), mustKey(t), "", devices, &policy)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result := make(chan error, 1)
 	go func() {
 		_, iceErr := client.ICE(context.Background(), registration.HostID, PeerDevice, "device", deviceCapability)
 		result <- iceErr
 	}()
 	<-provider.started
-	if _, err := client.Renew(context.Background(), registration.HostID, registration.LeaseCapability, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(client.Renew(context.Background(), registration.HostID, registration.LeaseCapability, nil)))
 	close(provider.release)
 	if err := <-result; !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("ICE completed after device authority was revoked: %v", err)
@@ -480,9 +427,7 @@ func TestICEPolicyValidationRequiresValidRegistrationSignature(t *testing.T) {
 	publicKey := key.Public().(ed25519.PublicKey)
 	encodedKey := base64.RawURLEncoding.EncodeToString(publicKey)
 	var challenge Challenge
-	if err := client.do(context.Background(), http.MethodPost, "/v2/challenges", "", challengeRequest{PublicKey: encodedKey}, http.StatusCreated, &challenge); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.do(context.Background(), http.MethodPost, "/v2/challenges", "", challengeRequest{PublicKey: encodedKey}, http.StatusCreated, &challenge))
 	policy := []wireICEServer{{URLs: []string{"turns:private-provider.example:5349"}, CredentialSource: "broker"}}
 	request := registerRequest{
 		PublicKey: encodedKey, ChallengeID: challenge.ID,
@@ -509,9 +454,7 @@ func TestICEPolicySignatureBinding(t *testing.T) {
 	encodedKey := base64.RawURLEncoding.EncodeToString(publicKey)
 
 	var challenge Challenge
-	if err := client.do(context.Background(), http.MethodPost, "/v2/challenges", "", challengeRequest{PublicKey: encodedKey}, http.StatusCreated, &challenge); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.do(context.Background(), http.MethodPost, "/v2/challenges", "", challengeRequest{PublicKey: encodedKey}, http.StatusCreated, &challenge))
 
 	// Policy that will be signed
 	signedPolicy := []wireICEServer{
@@ -540,9 +483,7 @@ func TestICEPolicySignatureBinding(t *testing.T) {
 
 	// Get a new challenge for the valid registration
 	var challenge2 Challenge
-	if err := client.do(context.Background(), http.MethodPost, "/v2/challenges", "", challengeRequest{PublicKey: encodedKey}, http.StatusCreated, &challenge2); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.do(context.Background(), http.MethodPost, "/v2/challenges", "", challengeRequest{PublicKey: encodedKey}, http.StatusCreated, &challenge2))
 
 	// Should succeed with matching policy
 	signature2 := ed25519.Sign(key, registrationPayload(publicKey, challenge2.ID, challenge2.Nonce, nil, &signedPolicy))
@@ -552,9 +493,7 @@ func TestICEPolicySignatureBinding(t *testing.T) {
 		Signature:   base64.RawURLEncoding.EncodeToString(signature2),
 		ICEPolicy:   &signedPolicy,
 	}
-	if err := client.do(context.Background(), http.MethodPost, "/v2/hosts", "", request2, http.StatusCreated, &out); err != nil {
-		t.Fatalf("valid policy registration failed: %v", err)
-	}
+	must.NoErr(t, client.do(context.Background(), http.MethodPost, "/v2/hosts", "", request2, http.StatusCreated, &out), "valid policy registration failed")
 }
 
 func TestICEPolicyExplicitEmptyDisablesLegacyDefaults(t *testing.T) {
@@ -565,13 +504,9 @@ func TestICEPolicyExplicitEmptyDisablesLegacyDefaults(t *testing.T) {
 	})
 	policy := NewHostICEConfig(nil)
 	registration, err := client.RegisterHostWithPolicy(context.Background(), mustKey(t), "", nil, &policy)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ice, err := client.ICE(context.Background(), registration.HostID, PeerHost, "", registration.LeaseCapability)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(ice.ICEServers) != 0 || !ice.ExpiresAt.IsZero() {
 		t.Fatalf("explicit host-only ICE policy fell back to broker defaults: %+v", ice)
 	}
@@ -598,9 +533,7 @@ func TestICEPolicyArbitraryRelayRejection(t *testing.T) {
 	encodedKey := base64.RawURLEncoding.EncodeToString(publicKey)
 
 	var challenge Challenge
-	if err := client.do(context.Background(), http.MethodPost, "/v2/challenges", "", challengeRequest{PublicKey: encodedKey}, http.StatusCreated, &challenge); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.do(context.Background(), http.MethodPost, "/v2/challenges", "", challengeRequest{PublicKey: encodedKey}, http.StatusCreated, &challenge))
 
 	signature := ed25519.Sign(key, registrationPayload(publicKey, challenge.ID, challenge.Nonce, nil, &arbitraryPolicy))
 	request := registerRequest{
@@ -631,9 +564,7 @@ func TestICEPolicyStaticDeliveryToHostAndDevice(t *testing.T) {
 	encodedKey := base64.RawURLEncoding.EncodeToString(publicKey)
 
 	var challenge Challenge
-	if err := client.do(context.Background(), http.MethodPost, "/v2/challenges", "", challengeRequest{PublicKey: encodedKey}, http.StatusCreated, &challenge); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.do(context.Background(), http.MethodPost, "/v2/challenges", "", challengeRequest{PublicKey: encodedKey}, http.StatusCreated, &challenge))
 
 	policy := []wireICEServer{
 		{URLs: []string{"stun:stun.example:3478"}},
@@ -653,15 +584,11 @@ func TestICEPolicyStaticDeliveryToHostAndDevice(t *testing.T) {
 	}
 
 	var registration Registration
-	if err := client.do(context.Background(), http.MethodPost, "/v2/hosts", "", request, http.StatusCreated, &registration); err != nil {
-		t.Fatalf("registration with static policy failed: %v", err)
-	}
+	must.NoErr(t, client.do(context.Background(), http.MethodPost, "/v2/hosts", "", request, http.StatusCreated, &registration), "registration with static policy failed")
 
 	// Verify host receives static credentials
 	hostICE, err := client.ICE(context.Background(), registration.HostID, PeerHost, "", registration.LeaseCapability)
-	if err != nil {
-		t.Fatalf("host ICE failed: %v", err)
-	}
+	must.NoErr(t, err, "host ICE failed")
 	if len(hostICE.ICEServers) != 2 {
 		t.Fatalf("host ICE servers = %d, want 2", len(hostICE.ICEServers))
 	}
@@ -671,18 +598,14 @@ func TestICEPolicyStaticDeliveryToHostAndDevice(t *testing.T) {
 
 	// Verify approved device receives static credentials
 	deviceICE, err := client.ICE(context.Background(), registration.HostID, PeerDevice, "phone", deviceCap)
-	if err != nil {
-		t.Fatalf("device ICE failed: %v", err)
-	}
+	must.NoErr(t, err, "device ICE failed")
 	if len(deviceICE.ICEServers) != 2 {
 		t.Fatalf("device ICE servers = %d, want 2", len(deviceICE.ICEServers))
 	}
 	if deviceICE.ICEServers[1].Username != staticUsername || deviceICE.ICEServers[1].Credential != staticPassword {
 		t.Fatalf("device did not receive static credentials: %+v", deviceICE.ICEServers[1])
 	}
-	if _, err := client.Renew(context.Background(), registration.HostID, registration.LeaseCapability, devices); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(client.Renew(context.Background(), registration.HostID, registration.LeaseCapability, devices)))
 	afterRenewal, err := client.ICE(context.Background(), registration.HostID, PeerDevice, "phone", deviceCap)
 	if err != nil || len(afterRenewal.ICEServers) != 2 || afterRenewal.ICEServers[1].Credential != staticPassword {
 		t.Fatalf("renewal did not retain validated ICE policy: servers=%v err=%v", afterRenewal, err)
@@ -714,9 +637,7 @@ func TestICEPolicyInvitationFilteringOfStatic(t *testing.T) {
 	encodedKey := base64.RawURLEncoding.EncodeToString(publicKey)
 
 	var challenge Challenge
-	if err := client.do(context.Background(), http.MethodPost, "/v2/challenges", "", challengeRequest{PublicKey: encodedKey}, http.StatusCreated, &challenge); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.do(context.Background(), http.MethodPost, "/v2/challenges", "", challengeRequest{PublicKey: encodedKey}, http.StatusCreated, &challenge))
 
 	policy := []wireICEServer{
 		{URLs: []string{"stun:stun.example:3478"}},
@@ -732,23 +653,17 @@ func TestICEPolicyInvitationFilteringOfStatic(t *testing.T) {
 	}
 
 	var registration Registration
-	if err := client.do(context.Background(), http.MethodPost, "/v2/hosts", "", request, http.StatusCreated, &registration); err != nil {
-		t.Fatalf("registration failed: %v", err)
-	}
+	must.NoErr(t, client.do(context.Background(), http.MethodPost, "/v2/hosts", "", request, http.StatusCreated, &registration), "registration failed")
 
 	// Create an invitation
 	inviteCap := strings.Repeat("i", MinCredentialLen)
 	expires := time.Now().Add(time.Minute)
 	_, err := client.RegisterInvitation(context.Background(), registration.HostID, registration.LeaseCapability, "invite1", HashCapability(inviteCap), expires)
-	if err != nil {
-		t.Fatalf("invitation creation failed: %v", err)
-	}
+	must.NoErr(t, err, "invitation creation failed")
 
 	// Verify invitation does NOT receive static credentials
 	inviteICE, err := client.ICE(context.Background(), registration.HostID, PeerInvitation, "invite1", inviteCap)
-	if err != nil {
-		t.Fatalf("invitation ICE failed: %v", err)
-	}
+	must.NoErr(t, err, "invitation ICE failed")
 
 	// Should only have STUN, not the static TURN
 	if len(inviteICE.ICEServers) != 1 {
@@ -785,9 +700,7 @@ func TestICEPolicyBrokerMintedCredentials(t *testing.T) {
 	encodedKey := base64.RawURLEncoding.EncodeToString(publicKey)
 
 	var challenge Challenge
-	if err := client.do(context.Background(), http.MethodPost, "/v2/challenges", "", challengeRequest{PublicKey: encodedKey}, http.StatusCreated, &challenge); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.do(context.Background(), http.MethodPost, "/v2/challenges", "", challengeRequest{PublicKey: encodedKey}, http.StatusCreated, &challenge))
 
 	policy := []wireICEServer{
 		{URLs: []string{"stun:stun.example:3478"}},
@@ -807,15 +720,11 @@ func TestICEPolicyBrokerMintedCredentials(t *testing.T) {
 	}
 
 	var registration Registration
-	if err := client.do(context.Background(), http.MethodPost, "/v2/hosts", "", request, http.StatusCreated, &registration); err != nil {
-		t.Fatalf("registration failed: %v", err)
-	}
+	must.NoErr(t, client.do(context.Background(), http.MethodPost, "/v2/hosts", "", request, http.StatusCreated, &registration), "registration failed")
 
 	// Verify host receives broker-minted credentials
 	hostICE, err := client.ICE(context.Background(), registration.HostID, PeerHost, "", registration.LeaseCapability)
-	if err != nil {
-		t.Fatalf("host ICE failed: %v", err)
-	}
+	must.NoErr(t, err, "host ICE failed")
 	if len(hostICE.ICEServers) != 2 {
 		t.Fatalf("host ICE servers = %d, want 2", len(hostICE.ICEServers))
 	}
@@ -860,9 +769,7 @@ func TestICEPolicyQuotaOnlyForMinted(t *testing.T) {
 	encodedBrokerKey := base64.RawURLEncoding.EncodeToString(brokerPublicKey)
 
 	var brokerChallenge Challenge
-	if err := brokerClient.do(context.Background(), http.MethodPost, "/v2/challenges", "", challengeRequest{PublicKey: encodedBrokerKey}, http.StatusCreated, &brokerChallenge); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, brokerClient.do(context.Background(), http.MethodPost, "/v2/challenges", "", challengeRequest{PublicKey: encodedBrokerKey}, http.StatusCreated, &brokerChallenge))
 
 	brokerPolicy := []wireICEServer{
 		{URLs: []string{"turns:relay.example:5349?transport=tcp"}, CredentialSource: "broker"},
@@ -877,9 +784,7 @@ func TestICEPolicyQuotaOnlyForMinted(t *testing.T) {
 	}
 
 	var brokerRegistration Registration
-	if err := brokerClient.do(context.Background(), http.MethodPost, "/v2/hosts", "", brokerRequest, http.StatusCreated, &brokerRegistration); err != nil {
-		t.Fatalf("broker registration failed: %v", err)
-	}
+	must.NoErr(t, brokerClient.do(context.Background(), http.MethodPost, "/v2/hosts", "", brokerRequest, http.StatusCreated, &brokerRegistration), "broker registration failed")
 
 	// Exhaust quota
 	for i := 0; i < 2; i++ {
@@ -901,9 +806,7 @@ func TestICEPolicyQuotaOnlyForMinted(t *testing.T) {
 	encodedStaticKey := base64.RawURLEncoding.EncodeToString(staticPublicKey)
 
 	var staticChallenge Challenge
-	if err := staticClient.do(context.Background(), http.MethodPost, "/v2/challenges", "", challengeRequest{PublicKey: encodedStaticKey}, http.StatusCreated, &staticChallenge); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, staticClient.do(context.Background(), http.MethodPost, "/v2/challenges", "", challengeRequest{PublicKey: encodedStaticKey}, http.StatusCreated, &staticChallenge))
 
 	staticPolicy := []wireICEServer{
 		{URLs: []string{"stun:stun.example:3478"}},
@@ -919,9 +822,7 @@ func TestICEPolicyQuotaOnlyForMinted(t *testing.T) {
 	}
 
 	var staticRegistration Registration
-	if err := staticClient.do(context.Background(), http.MethodPost, "/v2/hosts", "", staticRequest, http.StatusCreated, &staticRegistration); err != nil {
-		t.Fatalf("static registration failed: %v", err)
-	}
+	must.NoErr(t, staticClient.do(context.Background(), http.MethodPost, "/v2/hosts", "", staticRequest, http.StatusCreated, &staticRegistration), "static registration failed")
 
 	// Should be able to make many requests without hitting quota
 	for i := 0; i < 10; i++ {
@@ -1038,9 +939,7 @@ func TestICEPolicyLegacyCompatibility(t *testing.T) {
 
 	// Should receive global STUN/coturn
 	hostICE, err := client.ICE(context.Background(), registration.HostID, PeerHost, "", registration.LeaseCapability)
-	if err != nil {
-		t.Fatalf("legacy host ICE failed: %v", err)
-	}
+	must.NoErr(t, err, "legacy host ICE failed")
 
 	if len(hostICE.ICEServers) != 2 {
 		t.Fatalf("legacy ICE servers = %d, want 2", len(hostICE.ICEServers))

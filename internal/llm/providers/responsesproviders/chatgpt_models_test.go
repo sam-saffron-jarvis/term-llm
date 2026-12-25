@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/credentials"
+	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestChatGPTListModelsFetchesAndCachesServiceTiers(t *testing.T) {
@@ -61,23 +63,19 @@ func TestChatGPTListModelsFetchesAndCachesServiceTiers(t *testing.T) {
 	}, "gpt-5.5-medium")
 
 	models, err := provider.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels: %v", err)
-	}
+	must.NoErr(t, err, "ListModels")
 	if calls != 1 {
 		t.Fatalf("calls = %d, want 1", calls)
 	}
 	if len(models) != 1 || models[0].ID != "gpt-5.5" || models[0].InputLimit != 123 {
 		t.Fatalf("unexpected models: %#v", models)
 	}
-	if !ModelSupportsFast(models[0]) {
+	if !core.ModelSupportsSpeedTier(models[0], ServiceTierFast) {
 		t.Fatalf("expected fast support: %#v", models[0])
 	}
 
 	models, err = provider.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("cached ListModels: %v", err)
-	}
+	must.NoErr(t, err, "cached ListModels")
 	if calls != 1 {
 		t.Fatalf("calls after cache = %d, want 1", calls)
 	}
@@ -88,12 +86,10 @@ func TestChatGPTRefreshModelsBypassesFreshCache(t *testing.T) {
 	origClient := chatGPTHTTPClient
 	defer func() { chatGPTHTTPClient = origClient }()
 
-	if err := saveChatGPTModelsCache(chatGPTModelsCache{
+	must.NoErr(t, saveChatGPTModelsCache(chatGPTModelsCache{
 		AccountID: "test-account", FetchedAt: time.Now(), ClientVersion: chatGPTModelsClientVersion,
 		Models: []ModelInfo{{ID: "old-model"}},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	calls := 0
 	chatGPTHTTPClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		calls++
@@ -117,12 +113,10 @@ func TestChatGPTRefreshModelsReportsFailureWithoutFallback(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	origClient := chatGPTHTTPClient
 	defer func() { chatGPTHTTPClient = origClient }()
-	if err := saveChatGPTModelsCache(chatGPTModelsCache{
+	must.NoErr(t, saveChatGPTModelsCache(chatGPTModelsCache{
 		AccountID: "test-account", FetchedAt: time.Now(), ClientVersion: chatGPTModelsClientVersion,
 		Models: []ModelInfo{{ID: "old-model"}},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	chatGPTHTTPClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		return nil, errors.New("network down")
 	})}
@@ -158,7 +152,7 @@ func TestChatGPTListModelsFallsBackToStaleCache(t *testing.T) {
 	origClient := chatGPTHTTPClient
 	defer func() { chatGPTHTTPClient = origClient }()
 
-	if err := saveChatGPTModelsCache(chatGPTModelsCache{
+	must.NoErr(t, saveChatGPTModelsCache(chatGPTModelsCache{
 		AccountID:     "test-account",
 		FetchedAt:     time.Now().Add(-time.Hour),
 		ClientVersion: chatGPTModelsClientVersion,
@@ -168,9 +162,7 @@ func TestChatGPTListModelsFallsBackToStaleCache(t *testing.T) {
 			ReasoningEfforts:       []string{"medium", "max", "ultra"},
 			DefaultReasoningEffort: "ultra",
 		}},
-	}); err != nil {
-		t.Fatalf("save cache: %v", err)
-	}
+	}), "save cache")
 
 	chatGPTHTTPClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		return nil, errors.New("network down")
@@ -183,9 +175,7 @@ func TestChatGPTListModelsFallsBackToStaleCache(t *testing.T) {
 	}, "gpt-5.5-medium")
 
 	models, fresh, err := provider.ListModelsWithFreshness(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels stale fallback: %v", err)
-	}
+	must.NoErr(t, err, "ListModels stale fallback")
 	if fresh {
 		t.Fatal("expected stale fallback to report fresh=false")
 	}
@@ -202,7 +192,7 @@ func TestChatGPTListModelsFallsBackToStaleCache(t *testing.T) {
 
 func TestChatGPTModelInfoDecodesReasoningMetadata(t *testing.T) {
 	var response chatGPTModelsResponse
-	if err := json.Unmarshal([]byte(`{
+	must.NoErr(t, json.Unmarshal([]byte(`{
 		"models": [
 			{
 				"slug": "gpt-5.6-sol",
@@ -216,9 +206,7 @@ func TestChatGPTModelInfoDecodesReasoningMetadata(t *testing.T) {
 				"default_reasoning_level": "medium"
 			}
 		]
-	}`), &response); err != nil {
-		t.Fatalf("json.Unmarshal() error = %v", err)
-	}
+	}`), &response), "json.Unmarshal() error")
 	if len(response.Models) != 1 {
 		t.Fatalf("models = %#v", response.Models)
 	}
@@ -278,17 +266,13 @@ func TestChatGPTListModelsRetainsHiddenModelsForExplicitSelection(t *testing.T) 
 
 func TestChatGPTCacheIsAccountScoped(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	if err := saveChatGPTModelsCache(chatGPTModelsCache{
+	must.NoErr(t, saveChatGPTModelsCache(chatGPTModelsCache{
 		AccountID:     "account-a",
 		FetchedAt:     time.Now(),
 		ClientVersion: chatGPTModelsClientVersion,
 		Models:        []ModelInfo{{ID: "private-preview"}},
-	}); err != nil {
-		t.Fatalf("save cache: %v", err)
-	}
-	if _, err := loadChatGPTModelsCacheForAccount(chatGPTModelsClientVersion, "account-a"); err != nil {
-		t.Fatalf("load matching account: %v", err)
-	}
+	}), "save cache")
+	must.NoErr(t, must.ErrOf(loadChatGPTModelsCacheForAccount(chatGPTModelsClientVersion, "account-a")), "load matching account")
 	if _, err := loadChatGPTModelsCacheForAccount(chatGPTModelsClientVersion, "account-b"); err == nil {
 		t.Fatal("expected cache from another account to be rejected")
 	}
@@ -313,11 +297,9 @@ func TestChatGPTRequestSpeedCatalogFreshness(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("XDG_DATA_HOME", t.TempDir())
 			if tc.cacheAge > 0 {
-				if err := saveChatGPTModelsCache(chatGPTModelsCache{AccountID: "test-account", FetchedAt: time.Now().Add(-tc.cacheAge), ClientVersion: chatGPTModelsClientVersion,
+				must.NoErr(t, saveChatGPTModelsCache(chatGPTModelsCache{AccountID: "test-account", FetchedAt: time.Now().Add(-tc.cacheAge), ClientVersion: chatGPTModelsClientVersion,
 					Models: []ModelInfo{{ID: "sol", AdditionalSpeedTiers: []string{"fast"}}, {ID: "plain", AdditionalSpeedTiers: []string{"fast"}}},
-				}); err != nil {
-					t.Fatal(err)
-				}
+				}))
 			}
 			calls := 0
 			chatGPTHTTPClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
@@ -329,9 +311,7 @@ func TestChatGPTRequestSpeedCatalogFreshness(t *testing.T) {
 			})}
 			p := NewChatGPTProviderWithCredsAndOptions(&credentials.ChatGPTCredentials{AccessToken: "test", AccountID: "test-account", ExpiresAt: time.Now().Add(time.Hour).Unix()}, tc.model, ChatGPTProviderOptions{ServiceTier: tc.configured})
 			model, _, tier, err := p.requestModelSelection(context.Background(), Request{ServiceTier: tc.explicit})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if model != tc.wantModel || tier != tc.wantTier || calls > 1 || (calls == 1) != tc.fetch {
 				t.Fatalf("model=%q, tier=%q, catalog calls=%d; want %q, %q, fetch=%t", model, tier, calls, tc.wantModel, tc.wantTier, tc.fetch)
 			}

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLazySearcherRetriesCredentialFailure(t *testing.T) {
@@ -19,20 +20,14 @@ func TestLazySearcherRetriesCredentialFailure(t *testing.T) {
 	cfg.Search.Provider = "brave"
 	cfg.Search.Brave.APIKey = "file://" + path
 	searcher := NewLazySearcher(cfg)
-	if err := Available(cfg); err != nil {
-		t.Fatalf("availability resolved a secret: %v", err)
-	}
+	must.NoErr(t, Available(cfg), "availability resolved a secret")
 	// An empty query avoids network access even if a regression falls back to DDG.
 	if _, err := searcher.Search(context.Background(), "", 1); err == nil || !strings.Contains(err.Error(), "search.brave.api_key") {
 		t.Fatalf("expected credential error instead of fallback, got %v", err)
 	}
-	if err := os.WriteFile(path, []byte("unlocked"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("unlocked"), 0o600))
 	resolved, err := searcher.(*lazySearcher).searcher()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	brave, ok := resolved.(*BraveSearcher)
 	if !ok || brave.apiKey != "unlocked" {
 		t.Fatalf("retry did not construct configured provider: %#v", resolved)
@@ -73,17 +68,13 @@ func TestExaMCPFallbackUsesResolvedEndpoint(t *testing.T) {
 		t.Run(endpoint, func(t *testing.T) {
 			t.Setenv("TERM_LLM_EXA_URL", endpoint)
 			path := filepath.Join(t.TempDir(), "endpoint")
-			if err := os.WriteFile(path, []byte(endpoint), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, []byte(endpoint), 0o600))
 			for _, raw := range []string{endpoint, "${TERM_LLM_EXA_URL}", "file://" + path} {
 				cfg := &config.Config{}
 				cfg.Search.Provider = "exa_mcp"
 				cfg.Search.ExaMCP.URL = raw
 				searcher, err := NewSearcher(cfg)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				client := searcher.(*ExaMCPClient)
 				wantKey := ""
 				if endpoint == config.DefaultSearchExaMCPURL {

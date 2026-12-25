@@ -7,6 +7,7 @@ import (
 
 	servejobs "github.com/term-llm/term-llm/internal/app/serve/jobs"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestResultCollectorsDiscardAbandonedAttempts(t *testing.T) {
@@ -44,9 +45,7 @@ func TestResultCollectorsDiscardAbandonedAttempts(t *testing.T) {
 			sink := &spawnRunSink{}
 			collector := &runnerEventCollector{sink: sink}
 			for _, ev := range events {
-				if err := collector.Event(ev); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, collector.Event(ev))
 			}
 			result := collector.Result("session")
 			if result.Response != wantText || result.Thinking != wantThinking {
@@ -70,9 +69,7 @@ func TestResultCollectorsDiscardAbandonedAttempts(t *testing.T) {
 					flushed = message
 				}
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if res.Response != wantText || res.Thinking != wantThinking || flushed != wantText {
 				t.Errorf("job result = %q / %q, flush = %q; want %q / %q", res.Response, res.Thinking, flushed, wantText, wantThinking)
 			}
@@ -87,21 +84,15 @@ func TestResultCollectorsDiscardAbandonedAttempts(t *testing.T) {
 				return nil
 			})
 			storedJob, err := mgr.CreateJob(jobsV2Job{Name: "retry-result", Enabled: true, RunnerType: jobsV2RunnerLLM, RunnerConfig: job.RunnerConfig, TriggerType: jobsV2TriggerManual, TriggerConfig: json.RawMessage(`{}`)})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			run, err := mgr.TriggerJob(storedJob.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			completed := waitJobsV2HostCompletion(t, completions)
 			if completed.ID != run.ID {
 				t.Fatalf("completed run ID = %q, want %q", completed.ID, run.ID)
 			}
 			stored, err := mgr.GetRun(run.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if stored.Response != wantText || stored.Thinking != wantThinking {
 				t.Errorf("persisted result = %q / %q; want %q / %q", stored.Response, stored.Thinking, wantText, wantThinking)
 			}

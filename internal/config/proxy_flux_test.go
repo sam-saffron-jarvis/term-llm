@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/image"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestProxyAllRevokedFluxNeverUsesLocalKeyOrEndpoint(t *testing.T) {
@@ -33,26 +34,18 @@ func TestProxyAllRevokedFluxNeverUsesLocalKeyOrEndpoint(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", home)
 	t.Setenv("BFL_API_KEY", "must-not-use-local-key")
 	dir := filepath.Join(home, "term-llm")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0700))
 	// If custody is bypassed the old configured vendor root also points at
 	// the test server. The test never uses the Internet on a regression.
 	body := "proxy:\n  url: " + srv.URL + "\n  token: " + token + "\nimage:\n  flux:\n    base_url: " + srv.URL + "/would-be-vendor\n"
-	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(body), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(body), 0600))
 	cfg, err := config.LoadWithoutCredentials()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cfg.Image.Flux.BaseURL != srv.URL+"/_proxy/client/unavailable/flux" {
 		t.Fatal("revoked Flux route did not fail closed")
 	}
 	p, err := image.NewImageProvider(cfg, "flux:test-model")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := p.Generate(context.Background(), image.GenerateRequest{Prompt: "hello"}); err == nil || !strings.Contains(err.Error(), "403") {
 		t.Fatalf("revoked Flux request: %v", err)
 	}

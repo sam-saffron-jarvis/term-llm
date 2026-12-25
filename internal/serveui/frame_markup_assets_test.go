@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"slices"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // An async entry is not necessarily cold: a second static import from the
@@ -18,13 +20,9 @@ func TestFrameMarkupLoadsOnlyOnIntent(t *testing.T) {
 		IsDynamicEntry bool
 	}
 	body, err := StaticAsset("dist/asset-manifest.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	graph := map[string]chunk{}
-	if err := json.Unmarshal(body, &graph); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(body, &graph))
 	const editor = "src/components/frame-markup/frame-markup-session.tsx"
 	lazy := graph[editor]
 	if !lazy.IsDynamicEntry || len(lazy.CSS) != 1 {
@@ -68,9 +66,7 @@ func TestFrameMarkupLoadsOnlyOnIntent(t *testing.T) {
 		}
 		for _, file := range append([]string{node.File}, node.CSS...) {
 			data, err := StaticAsset("dist/" + file)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			for asset, marker := range markers {
 				if file == asset || (asset != manual.File && bytes.Contains(data, marker)) {
 					t.Errorf("view-only asset %s unexpectedly contains %q", file, marker)

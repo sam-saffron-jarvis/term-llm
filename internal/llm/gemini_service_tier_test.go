@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // service_tier works the same in a local provider block and in the client
@@ -43,28 +44,18 @@ func TestGeminiServiceTierFromConfig(t *testing.T) {
 			t.Setenv("HOME", home)
 			t.Setenv("XDG_CONFIG_HOME", home)
 			t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
-			if err := os.MkdirAll(filepath.Join(home, "term-llm"), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(filepath.Join(home, "term-llm"), 0o700))
 			body := "proxy:\n  url: " + srv.URL + "\n  token: sk-tlp-" + strings.Repeat("b", 64) + "\n  providers: [gemini-flex]\n"
 			if tc.local != "" {
 				body += "providers:\n  gemini-flex:\n    " + tc.local + "\n"
 			}
-			if err := os.WriteFile(filepath.Join(home, "term-llm", "config.yaml"), []byte(body), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(home, "term-llm", "config.yaml"), []byte(body), 0o600))
 			cfg, err := config.Load()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			provider, err := NewProviderByNameNoRetry(cfg, "gemini-flex", "")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			stream, err := provider.Stream(t.Context(), core.Request{Messages: []core.Message{core.UserText("hi")}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if text, err := readToEnd(stream); text != "ok" || err != nil {
 				t.Fatalf("received %q, %v", text, err)
 			}

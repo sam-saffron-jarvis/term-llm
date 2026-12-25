@@ -8,6 +8,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/lifecycle"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestProgramStatusDiscovery(t *testing.T) {
@@ -48,9 +49,7 @@ func TestProgramStatusRespectsLifecyclePolicy(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, report, err := discoverAll(config.LifecycleConfig{Enabled: true, Adapters: test.adapters, OSC: "off"}, false, testRuntime(test.env))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if report.ProgramStatus.Enabled != test.want || report.OSC.Enabled {
 				t.Fatalf("report = %#v", report)
 			}
@@ -116,9 +115,7 @@ func TestManagerProgramStatusOutputAndCleanup(t *testing.T) {
 	t.Setenv("TERM_LLM_LIFECYCLE", "")
 	t.Setenv("HERDR_ENV", "")
 	manager, err := New(config.LifecycleConfig{Enabled: true, Adapters: []string{"herdr"}, OSC: "off"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer manager.Close()
 	control := manager.Report(lifecycle.Snapshot{State: lifecycle.Idle})
 	if control.Sequence != "\x1b]7501;state=idle:app=term-llm\x1b\\" || control.RefreshAfter != 0 {

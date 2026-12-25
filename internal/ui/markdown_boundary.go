@@ -2,46 +2,6 @@ package ui
 
 import "strings"
 
-// FindSafeBoundary finds the last byte position where markdown context is complete.
-// Returns -1 if no safe boundary exists.
-//
-// A safe boundary is a position after which we can split the text without
-// breaking markdown rendering. Safe positions are:
-// - After complete paragraphs (\n\n)
-// - After closed code blocks (balanced ``` markers)
-// - When not inside incomplete inline markers (**, `, etc.)
-func FindSafeBoundary(text string) int {
-	if len(text) < 20 {
-		return -1 // Too short to bother caching
-	}
-
-	// Find all paragraph boundaries and check them from last to first
-	// We want the latest safe boundary
-	pos := len(text)
-	for {
-		paraEnd := strings.LastIndex(text[:pos], "\n\n")
-		if paraEnd == -1 {
-			return -1 // No paragraph boundary found
-		}
-
-		safePos := paraEnd + 2
-
-		// Skip if inside code block
-		if isInCodeBlock(text, safePos) {
-			pos = paraEnd
-			continue
-		}
-
-		// Check if inline markers are balanced up to this point
-		if areInlineMarkersBalanced(text[:safePos]) {
-			return safePos
-		}
-
-		// Try earlier boundary
-		pos = paraEnd
-	}
-}
-
 // FindSafeBoundaryIncremental finds a safe boundary only scanning from lastSafePos.
 // This is O(delta) instead of O(n) for streaming scenarios.
 // Returns -1 if no new safe boundary exists beyond lastSafePos.
@@ -118,33 +78,6 @@ func countCodeFencesFast(text string) int {
 				}
 			}
 			lineStart = i + 1
-		}
-	}
-	return count
-}
-
-// isInCodeBlock returns true if position pos is inside an unclosed code block.
-// Code blocks are delimited by ``` at the start of a line.
-func isInCodeBlock(text string, pos int) bool {
-	if pos > len(text) {
-		pos = len(text)
-	}
-
-	prefix := text[:pos]
-	count := countCodeFences(prefix)
-
-	// Odd number of fences means we're inside a code block
-	return count%2 == 1
-}
-
-// countCodeFences counts ``` markers that appear at the start of a line.
-func countCodeFences(text string) int {
-	count := 0
-	lines := strings.Split(text, "\n")
-	for _, line := range lines {
-		trimmed := strings.TrimLeft(line, " \t")
-		if strings.HasPrefix(trimmed, "```") {
-			count++
 		}
 	}
 	return count

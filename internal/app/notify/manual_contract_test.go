@@ -26,6 +26,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/notification"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"golang.org/x/crypto/hkdf"
 )
 
@@ -40,13 +41,9 @@ type manualPushRequest struct {
 func captureManualProducer(t *testing.T) []byte {
 	t.Helper()
 	key, err := ecdh.P256().GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	auth := make([]byte, 16)
-	if _, err := rand.Read(auth); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(rand.Read(auth)))
 	requests := make(chan manualPushRequest, 10)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
@@ -58,9 +55,7 @@ func captureManualProducer(t *testing.T) []byte {
 	}))
 	t.Cleanup(server.Close)
 	private, public, err := webpush.GenerateVAPIDKeys()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cfg := &config.Config{Serve: config.ServeConfig{BasePath: "/chat", WebPush: config.WebPushConfig{
 		VAPIDPublicKey: public, VAPIDPrivateKey: private,
 	}}}
@@ -81,9 +76,7 @@ func captureManualProducer(t *testing.T) []byte {
 	var previousID string
 	for range 2 {
 		before := time.Now()
-		if err := RunWeb(context.Background(), deps, WebOptions{Message: message, Stderr: io.Discard}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, RunWeb(context.Background(), deps, WebOptions{Message: message, Stderr: io.Discard}))
 		if len(requests) != 2 {
 			t.Fatalf("manual producer sent %d requests, want 2", len(requests))
 		}
@@ -98,9 +91,7 @@ func captureManualProducer(t *testing.T) []byte {
 			}
 			payload := decryptManualPush(t, r.body, key, auth)
 			var envelope notification.Envelope
-			if err := json.Unmarshal(payload, &envelope); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(payload, &envelope))
 			if envelope.Version != 2 || envelope.Kind != "manual" || envelope.Title != "term-llm" || envelope.Body != message {
 				t.Fatalf("actual producer lost manual content: %s", payload)
 			}
@@ -149,9 +140,7 @@ func TestManualPushProducerToWorkerContract(t *testing.T) {
 	}
 	payload := captureManualProducer(t)
 	fixture := filepath.Join(t.TempDir(), "manual-push.json")
-	if err := os.WriteFile(fixture, payload, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(fixture, payload, 0o600))
 	worker := filepath.Join("..", "..", "serveui", "static", "sw.js")
 	// Keep the fixture on disk so the VM consumes the exact decrypted producer
 	// bytes through the real push event handler and formatter.
@@ -210,12 +199,8 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), context);
 		if !filepath.IsAbs(dir) {
 			t.Fatal("fixture export directory must be absolute")
 		}
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "manual.json"), payload, 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(dir, 0700))
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "manual.json"), payload, 0600))
 	}
 }
 
@@ -227,18 +212,12 @@ func decryptManualPush(t *testing.T, record []byte, receiver *ecdh.PrivateKey, a
 		t.Fatal("invalid aes128gcm record")
 	}
 	sender, err := ecdh.P256().NewPublicKey(record[21:86])
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	shared, err := receiver.ECDH(sender)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	derive := func(secret, salt, info []byte, size int) []byte {
 		result := make([]byte, size)
-		if _, err := io.ReadFull(hkdf.New(sha256.New, secret, salt, info), result); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(io.ReadFull(hkdf.New(sha256.New, secret, salt, info), result)))
 		return result
 	}
 	info := append([]byte("WebPush: info\x00"), receiver.PublicKey().Bytes()...)
@@ -247,17 +226,11 @@ func decryptManualPush(t *testing.T, record []byte, receiver *ecdh.PrivateKey, a
 	cek := derive(ikm, record[:16], []byte("Content-Encoding: aes128gcm\x00"), 16)
 	nonce := derive(ikm, record[:16], []byte("Content-Encoding: nonce\x00"), 12)
 	block, err := aes.NewCipher(cek)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	plain, err := gcm.Open(nil, nonce, record[86:], nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	plain = bytes.TrimRight(plain, "\x00")
 	if len(plain) == 0 || plain[len(plain)-1] != 2 {
 		t.Fatal("invalid aes128gcm padding delimiter")

@@ -8,15 +8,14 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // writeConfigFixture writes a config file and returns its path.
 func writeConfigFixture(t *testing.T, contents string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(contents), 0o600), "write config")
 	return path
 }
 
@@ -83,14 +82,10 @@ sessions:
 	if !ok {
 		t.Fatalf("expected the unknown section to be reported, got %+v", findings)
 	}
-	if err := finding.Fix(context.Background()); err != nil {
-		t.Fatalf("apply fix: %v", err)
-	}
+	must.NoErr(t, finding.Fix(context.Background()), "apply fix")
 
 	updated, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read config: %v", err)
-	}
+	must.NoErr(t, err, "read config")
 	text := string(updated)
 	if !strings.Contains(text, "# keep this comment") {
 		t.Fatalf("fix dropped an unrelated comment:\n%s", text)
@@ -107,9 +102,7 @@ sessions:
 		t.Fatalf("expected exactly one backup, got %v (err %v)", matches, err)
 	}
 	backup, err := os.ReadFile(matches[0])
-	if err != nil {
-		t.Fatalf("read backup: %v", err)
-	}
+	must.NoErr(t, err, "read backup")
 	if string(backup) != original {
 		t.Fatalf("backup does not hold the original file:\n%s", backup)
 	}

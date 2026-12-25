@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func clearProviderDiscoveryEnv(t *testing.T) {
@@ -181,9 +183,7 @@ func TestLoad_ProviderDiscoveryConfigDeclaredBlocks(t *testing.T) {
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir config dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755), "mkdir config dir")
 	configYAML := `provider_discovery: config
 default_provider: anthropic
 providers:
@@ -194,14 +194,10 @@ providers:
   grok-bin:
     enabled: true
 `
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600), "write config")
 
 	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
+	must.NoErr(t, err, "Load")
 	if got := cfg.ProviderDiscoveryMode(); got != ProviderDiscoveryConfig {
 		t.Fatalf("mode = %q, want config", got)
 	}
@@ -217,12 +213,8 @@ func TestLoad_RejectsInvalidProviderDiscovery(t *testing.T) {
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("mkdir config dir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte("provider_discovery: strict\n"), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755), "mkdir config dir")
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte("provider_discovery: strict\n"), 0o600), "write config")
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "provider_discovery") {
 		t.Fatalf("Load error = %v, want invalid provider_discovery", err)
 	}

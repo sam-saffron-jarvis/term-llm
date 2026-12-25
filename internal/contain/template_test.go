@@ -9,13 +9,12 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLoadTemplateDefaultIsAgent(t *testing.T) {
 	tmpl, err := LoadTemplate("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if tmpl.Name != "agent" || !tmpl.Builtin {
 		t.Fatalf("default template = %+v, want built-in agent", tmpl)
 	}
@@ -35,13 +34,9 @@ func TestCreateWorkspaceBuiltinBasic(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	cwd := t.TempDir()
 	dir, err := CreateWorkspace("mybox", CreateOptions{Template: "basic", CWD: cwd})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	compose, err := os.ReadFile(filepath.Join(dir, "compose.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	text := string(compose)
 	for _, want := range []string{`org.term-llm.contain.name: "mybox"`, `org.term-llm.contain.config_dir: "` + dir + `"`} {
 		if !strings.Contains(text, want) {
@@ -51,36 +46,24 @@ func TestCreateWorkspaceBuiltinBasic(t *testing.T) {
 	if strings.Contains(text, "{{") {
 		t.Fatalf("compose.yaml still contains placeholders:\n%s", text)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "README.md")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(filepath.Join(dir, "README.md"))))
 }
 
 func TestCreateWorkspaceRendersEnvFilesWithPrivatePermissions(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	templateDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(templateDir, "compose.yaml"), []byte("services:\n  app:\n    image: alpine\n    env_file: .env\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(templateDir, ".env"), []byte("SECRET={{secret}}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(templateDir, "compose.yaml"), []byte("services:\n  app:\n    image: alpine\n    env_file: .env\n"), 0o644))
+	must.NoErr(t, os.WriteFile(filepath.Join(templateDir, ".env"), []byte("SECRET={{secret}}\n"), 0o644))
 	dir, err := CreateWorkspace("envbox", CreateOptions{Template: templateDir, CWD: t.TempDir(), Values: map[string]string{"secret": "topsecret"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	envPath := filepath.Join(dir, ".env")
 	data, err := os.ReadFile(envPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if string(data) != "SECRET=topsecret\n" {
 		t.Fatalf(".env = %q", data)
 	}
 	info, err := os.Stat(envPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf(".env mode = %v, want 0600", info.Mode().Perm())
 	}
@@ -89,43 +72,25 @@ func TestCreateWorkspaceRendersEnvFilesWithPrivatePermissions(t *testing.T) {
 func TestCreateWorkspaceBuiltinAgent(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	configDir, err := config.GetConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(configDir, 0o755))
 	oauthJSON := []byte(`{"access_token":"secret"}`)
-	if err := os.WriteFile(filepath.Join(configDir, "chatgpt_oauth.json"), oauthJSON, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "chatgpt_oauth.json"), oauthJSON, 0o600))
 	imageDockerfile, err := AgentImageDockerfilePath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(imageDockerfile), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(imageDockerfile, []byte("FROM scratch\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(filepath.Dir(imageDockerfile), 0o755))
+	must.NoErr(t, os.WriteFile(imageDockerfile, []byte("FROM scratch\n"), 0o644))
 	dir, err := CreateWorkspace("bot", CreateOptions{Template: "agent", CWD: t.TempDir(), NoInput: true, Values: map[string]string{
 		"agent_distro": "arch",
 		"provider":     "chatgpt",
 		"web_port":     "9090",
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	compose, err := os.ReadFile(filepath.Join(dir, "compose.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	text := string(compose)
 	hash, err := AgentImageHash()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, want := range []string{"bot agent workspace", "workspace: /home/agent", "shell: /bin/zsh", "dockerfile: \"Dockerfile.${AGENT_DISTRO:-arch}\"", "AGENT_BASE_IMAGE: \"${AGENT_BASE_IMAGE:-archlinux:latest}\"", "TERM_LLM_VERSION: \"${TERM_LLM_VERSION:-latest}\"", "platform: \"${AGENT_PLATFORM:-linux/amd64}\"", "image: term-llm-agent:${AGENT_DISTRO:-arch}-bot-" + hash, "AGENT_NAME: \"bot\"", "user: root", "- bot-state:/home/agent", "org.term-llm.contain.user: \"agent\"", "restart: unless-stopped"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("agent compose missing %q:\n%s", want, text)
@@ -134,28 +99,20 @@ func TestCreateWorkspaceBuiltinAgent(t *testing.T) {
 	if strings.Contains(text, "{{") {
 		t.Fatalf("agent compose.yaml still contains placeholders:\n%s", text)
 	}
-	if _, err := os.Stat(filepath.Join(dir, ".env")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(filepath.Join(dir, ".env"))))
 	envData, err := os.ReadFile(filepath.Join(dir, ".env"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	wantOAuth := "TERM_LLM_CHATGPT_OAUTH_JSON_B64=" + base64.StdEncoding.EncodeToString(oauthJSON)
 	if !strings.Contains(string(envData), "WEB_PORT=9090") || !strings.Contains(string(envData), "TERM_LLM_PROVIDER=chatgpt") || !strings.Contains(string(envData), "AGENT_DISTRO=arch") || !strings.Contains(string(envData), "AGENT_PLATFORM=linux/amd64") || !strings.Contains(string(envData), "AGENT_BASE_IMAGE=archlinux:latest") || !strings.Contains(string(envData), wantOAuth) || strings.Contains(string(envData), "{{") {
 		t.Fatalf("env not rendered correctly:\n%s", envData)
 	}
 	envInfo, err := os.Stat(filepath.Join(dir, ".env"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if envInfo.Mode().Perm() != 0o600 {
 		t.Fatalf(".env mode = %v, want 0600", envInfo.Mode().Perm())
 	}
 	imageData, err := os.ReadFile(imageDockerfile)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(imageData), managedImageMarker) {
 		t.Fatalf("agent template did not sync managed image; Dockerfile = %s", imageData)
 	}
@@ -166,13 +123,9 @@ func TestCreateWorkspaceBuiltinAgentDefaultDistro(t *testing.T) {
 	dir, err := CreateWorkspace("defaultbot", CreateOptions{Template: "agent", CWD: t.TempDir(), NoInput: true, Values: map[string]string{
 		"provider": "skip",
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	envData, err := os.ReadFile(filepath.Join(dir, ".env"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	envText := string(envData)
 	wantDistro := defaultAgentDistro()
 	if !strings.Contains(envText, "AGENT_DISTRO="+wantDistro) {
@@ -198,27 +151,19 @@ func TestCreateWorkspaceBuiltinAgentFedora(t *testing.T) {
 		"agent_distro": "fedora",
 		"provider":     "skip",
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	compose, err := os.ReadFile(filepath.Join(dir, "compose.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	text := string(compose)
 	hash, err := AgentImageHash()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, want := range []string{"dockerfile: \"Dockerfile.${AGENT_DISTRO:-arch}\"", "image: term-llm-agent:${AGENT_DISTRO:-arch}-fedorabot-" + hash, "platform: \"${AGENT_PLATFORM:-linux/amd64}\""} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("fedora compose missing %q:\n%s", want, text)
 		}
 	}
 	envData, err := os.ReadFile(filepath.Join(dir, ".env"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	envText := string(envData)
 	for _, want := range []string{"AGENT_DISTRO=fedora", "AGENT_PLATFORM=" + nativeLinuxPlatform(), "AGENT_BASE_IMAGE=fedora:43", "TERM_LLM_PROVIDER=skip"} {
 		if !strings.Contains(envText, want) {
@@ -226,17 +171,13 @@ func TestCreateWorkspaceBuiltinAgentFedora(t *testing.T) {
 		}
 	}
 	fedoraDockerfile := filepath.Join(filepath.Dir(AgentImageDockerfilePathMust(t)), "Dockerfile.fedora")
-	if _, err := os.Stat(fedoraDockerfile); err != nil {
-		t.Fatalf("fedora Dockerfile was not synced: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(fedoraDockerfile)), "fedora Dockerfile was not synced")
 }
 
 func AgentImageDockerfilePathMust(t *testing.T) string {
 	t.Helper()
 	path, err := AgentImageDockerfilePath()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return path
 }
 
@@ -254,16 +195,10 @@ func TestCreateWorkspaceRejectsUnknownAgentDistro(t *testing.T) {
 func TestCreateWorkspaceExternalFile(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	tmpl := filepath.Join(t.TempDir(), "template.yaml")
-	if err := os.WriteFile(tmpl, []byte("services:\n  app:\n    image: alpine\n    labels:\n      name: '{{name}}'\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(tmpl, []byte("services:\n  app:\n    image: alpine\n    labels:\n      name: '{{name}}'\n"), 0o644))
 	dir, err := CreateWorkspace("box", CreateOptions{Template: tmpl, CWD: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "compose.yaml")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(os.Stat(filepath.Join(dir, "compose.yaml"))))
 	if _, err := os.Stat(filepath.Join(dir, "template.yaml")); !os.IsNotExist(err) {
 		t.Fatalf("single-file template copied sibling/original unexpectedly: %v", err)
 	}
@@ -272,34 +207,20 @@ func TestCreateWorkspaceExternalFile(t *testing.T) {
 func TestCreateWorkspaceExternalDirectory(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	src := t.TempDir()
-	if err := os.WriteFile(filepath.Join(src, "docker-compose.yml"), []byte("services:\n  app:\n    image: alpine\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(src, "scripts"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(src, "docker-compose.yml"), []byte("services:\n  app:\n    image: alpine\n"), 0o644))
+	must.NoErr(t, os.Mkdir(filepath.Join(src, "scripts"), 0o755))
 	script := filepath.Join(src, "scripts", "run.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\necho {{name}}\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(src, ".DS_Store"), []byte("junk"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(script, []byte("#!/bin/sh\necho {{name}}\n"), 0o755))
+	must.NoErr(t, os.WriteFile(filepath.Join(src, ".DS_Store"), []byte("junk"), 0o644))
 
 	dir, err := CreateWorkspace("box", CreateOptions{Template: src, CWD: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "compose.yaml")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(os.Stat(filepath.Join(dir, "compose.yaml"))))
 	if _, err := os.Stat(filepath.Join(dir, "docker-compose.yml")); !os.IsNotExist(err) {
 		t.Fatalf("docker-compose.yml was not renamed: %v", err)
 	}
 	info, err := os.Stat(filepath.Join(dir, "scripts", "run.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if info.Mode()&0o111 == 0 {
 		t.Fatalf("executable bit not preserved: %v", info.Mode())
 	}
@@ -310,17 +231,13 @@ func TestCreateWorkspaceExternalDirectory(t *testing.T) {
 
 func TestCreateWorkspaceDoesNotOverwriteAndUnknownPlaceholderErrors(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if _, err := CreateWorkspace("box", CreateOptions{Template: "basic", CWD: t.TempDir()}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(CreateWorkspace("box", CreateOptions{Template: "basic", CWD: t.TempDir()})))
 	if _, err := CreateWorkspace("box", CreateOptions{Template: "basic", CWD: t.TempDir()}); err == nil {
 		t.Fatal("CreateWorkspace overwrote existing target")
 	}
 
 	tmpl := filepath.Join(t.TempDir(), "bad.yaml")
-	if err := os.WriteFile(tmpl, []byte("services: {{missing}}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(tmpl, []byte("services: {{missing}}\n"), 0o644))
 	if _, err := CreateWorkspace("bad", CreateOptions{Template: tmpl, CWD: t.TempDir()}); err == nil || !strings.Contains(err.Error(), "unknown template placeholder") {
 		t.Fatalf("unknown placeholder error = %v", err)
 	}
@@ -361,9 +278,7 @@ func TestExtractClaudeOAuthToken(t *testing.T) {
 func TestAddClaudeCodeOAuthTemplateValueNoInputSkips(t *testing.T) {
 	values := map[string]string{"provider": "claude-bin"}
 	var stdout bytes.Buffer
-	if err := addClaudeCodeOAuthTemplateValue(values, CreateOptions{NoInput: true, Stdout: &stdout}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, addClaudeCodeOAuthTemplateValue(values, CreateOptions{NoInput: true, Stdout: &stdout}))
 	if got := values["claude_code_oauth_token"]; got != "" {
 		t.Fatalf("token = %q, want empty when no-input", got)
 	}
@@ -374,9 +289,7 @@ func TestAddClaudeCodeOAuthTemplateValueNoInputSkips(t *testing.T) {
 
 func TestAddClaudeCodeOAuthTemplateValuePreservesProvided(t *testing.T) {
 	values := map[string]string{"provider": "claude-bin", "claude_code_oauth_token": "sk-ant-oat01-prefilled"}
-	if err := addClaudeCodeOAuthTemplateValue(values, CreateOptions{NoInput: true}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, addClaudeCodeOAuthTemplateValue(values, CreateOptions{NoInput: true}))
 	if got := values["claude_code_oauth_token"]; got != "sk-ant-oat01-prefilled" {
 		t.Fatalf("preset token clobbered: %q", got)
 	}
@@ -384,9 +297,7 @@ func TestAddClaudeCodeOAuthTemplateValuePreservesProvided(t *testing.T) {
 
 func TestAddClaudeCodeOAuthTemplateValueNonClaudeProviderEmpty(t *testing.T) {
 	values := map[string]string{"provider": "chatgpt"}
-	if err := addClaudeCodeOAuthTemplateValue(values, CreateOptions{NoInput: true}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, addClaudeCodeOAuthTemplateValue(values, CreateOptions{NoInput: true}))
 	if _, ok := values["claude_code_oauth_token"]; !ok {
 		t.Fatal("expected empty token placeholder so .env render does not fail")
 	}
@@ -398,26 +309,16 @@ func TestAddClaudeCodeOAuthTemplateValueNonClaudeProviderEmpty(t *testing.T) {
 func TestCreateWorkspaceClaudeBinNoInputRendersEmptyToken(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	imageDockerfile, err := AgentImageDockerfilePath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(imageDockerfile), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(imageDockerfile, []byte("FROM scratch\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(filepath.Dir(imageDockerfile), 0o755))
+	must.NoErr(t, os.WriteFile(imageDockerfile, []byte("FROM scratch\n"), 0o644))
 	dir, err := CreateWorkspace("claudebox", CreateOptions{Template: "agent", CWD: t.TempDir(), NoInput: true, Values: map[string]string{
 		"provider": "claude-bin",
 		"web_port": "9091",
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	envData, err := os.ReadFile(filepath.Join(dir, ".env"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(envData), "TERM_LLM_PROVIDER=claude-bin") {
 		t.Fatalf(".env did not select claude-bin provider:\n%s", envData)
 	}
@@ -434,27 +335,17 @@ func TestCreateWorkspaceClaudeBinNoInputRendersEmptyToken(t *testing.T) {
 func TestCreateWorkspaceClaudeBinUsesProvidedToken(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	imageDockerfile, err := AgentImageDockerfilePath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(imageDockerfile), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(imageDockerfile, []byte("FROM scratch\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(filepath.Dir(imageDockerfile), 0o755))
+	must.NoErr(t, os.WriteFile(imageDockerfile, []byte("FROM scratch\n"), 0o644))
 	dir, err := CreateWorkspace("claudeprovided", CreateOptions{Template: "agent", CWD: t.TempDir(), NoInput: true, Values: map[string]string{
 		"provider":                "claude-bin",
 		"web_port":                "9092",
 		"claude_code_oauth_token": "sk-ant-oat01-test-token-value",
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	envData, err := os.ReadFile(filepath.Join(dir, ".env"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, want := range []string{"TERM_LLM_CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-test-token-value", "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-test-token-value"} {
 		if !strings.Contains(string(envData), want) {
 			t.Fatalf(".env did not include provided token as %s:\n%s", want, envData)

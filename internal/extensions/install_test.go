@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const (
@@ -68,9 +70,7 @@ func TestSourceDefaultID(t *testing.T) {
 		"someone/term-llm-extension-glow": "glow",
 	} {
 		src, err := ParseSource(in)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if got := src.DefaultID(); got != want {
 			t.Errorf("DefaultID(%q) = %q, want %q", in, got, want)
 		}
@@ -97,21 +97,13 @@ func makeTarball(t *testing.T, entries ...tarEntry) []byte {
 		if h.Typeflag != tar.TypeReg {
 			h.Size = 0
 		}
-		if err := tw.WriteHeader(h); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, tw.WriteHeader(h))
 		if h.Typeflag == tar.TypeReg {
-			if _, err := tw.Write([]byte(e.body)); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(tw.Write([]byte(e.body))))
 		}
 	}
-	if err := tw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := gz.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tw.Close())
+	must.NoErr(t, gz.Close())
 	return buf.Bytes()
 }
 
@@ -132,9 +124,7 @@ func TestExtractTarballKeepsOnlyExtensionFiles(t *testing.T) {
 		tarEntry{name: "themes/other/style.css", body: "other"},
 	)
 	files, err := ExtractTarball(bytes.NewReader(archive), "themes/dracula")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := []string{"LICENSE", "extension.yaml", "fonts/a.woff2", "style.css"}
 	if got := sortedKeys(files); !reflect.DeepEqual(got, want) {
 		t.Fatalf("files = %v, want %v", got, want)
@@ -198,9 +188,7 @@ func TestGitHubFetcherResolvesAndDownloads(t *testing.T) {
 		t.Fatalf("Authorization = %q", auth[0])
 	}
 	files, err := f.Download(context.Background(), src, commit)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if string(files["style.css"]) != "body{}" {
 		t.Fatalf("files = %v", sortedKeys(files))
 	}
@@ -245,9 +233,7 @@ func newTestInstaller(t *testing.T) (*Installer, *fakeFetcher) {
 func readFile(t *testing.T, p string) string {
 	t.Helper()
 	b, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(b)
 }
 
@@ -256,15 +242,11 @@ func TestInstallUpdateRollbackRemove(t *testing.T) {
 	in, f := newTestInstaller(t)
 
 	plan, err := in.PlanInstall(ctx, "someone/term-llm-glow", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if plan.ID != "glow" || plan.HasJS || plan.Current != nil || plan.Manifest.Title != "Theme" {
 		t.Fatalf("plan = %+v", plan)
 	}
-	if err := in.Apply(plan); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, in.Apply(plan))
 	if got := readFile(t, filepath.Join(in.Dir, "glow", "style.css")); got != "a{}" {
 		t.Fatalf("style.css = %q", got)
 	}
@@ -284,9 +266,7 @@ func TestInstallUpdateRollbackRemove(t *testing.T) {
 
 	f.head = commitB
 	update, err := in.PlanUpdate(ctx, "glow", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !update.AddsJS() {
 		t.Fatal("update from CSS-only to JS should report AddsJS")
 	}
@@ -294,9 +274,7 @@ func TestInstallUpdateRollbackRemove(t *testing.T) {
 	if !reflect.DeepEqual(update.Changes, want) {
 		t.Fatalf("Changes = %+v, want %+v", update.Changes, want)
 	}
-	if err := in.Apply(update); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, in.Apply(update))
 	if _, err := os.Stat(filepath.Join(in.Dir, "glow", "old.css")); !os.IsNotExist(err) {
 		t.Fatalf("old.css survived the update: %v", err)
 	}
@@ -316,9 +294,7 @@ func TestInstallUpdateRollbackRemove(t *testing.T) {
 	}
 
 	settings, _ := SettingsBytes(nil, []string{"local", "glow"})
-	if err := WriteSettings(in.Dir, settings); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, WriteSettings(in.Dir, settings))
 	removed, err := in.Remove("glow")
 	if err != nil || !removed.WasEnabled || removed.InConfig {
 		t.Fatalf("Remove = %+v, %v", removed, err)
@@ -341,12 +317,8 @@ func TestInstallUpdateRollbackRemove(t *testing.T) {
 func TestInstallNeverTouchesHandMadeExtensions(t *testing.T) {
 	in, _ := newTestInstaller(t)
 	local := filepath.Join(in.Dir, "glow")
-	if err := os.MkdirAll(local, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(local, "extension.yaml"), []byte(cssManifest), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(local, 0755))
+	must.NoErr(t, os.WriteFile(filepath.Join(local, "extension.yaml"), []byte(cssManifest), 0644))
 	if _, err := in.PlanInstall(context.Background(), "someone/glow", ""); err == nil || !strings.Contains(err.Error(), "local extension") {
 		t.Fatalf("install over local err = %v", err)
 	}
@@ -356,24 +328,18 @@ func TestInstallNeverTouchesHandMadeExtensions(t *testing.T) {
 	if _, err := in.Remove("glow"); err == nil {
 		t.Fatal("remove of a hand-made extension succeeded")
 	}
-	if _, err := os.Stat(filepath.Join(local, "extension.yaml")); err != nil {
-		t.Fatalf("local extension was touched: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(filepath.Join(local, "extension.yaml"))), "local extension was touched")
 }
 
 func TestApplyRejectsStalePlan(t *testing.T) {
 	ctx := context.Background()
 	in, f := newTestInstaller(t)
 	plan, _ := in.PlanInstall(ctx, "someone/glow", "")
-	if err := in.Apply(plan); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, in.Apply(plan))
 	f.head = commitB
 	first, _ := in.PlanUpdate(ctx, "glow", "")
 	second, _ := in.PlanUpdate(ctx, "glow", "")
-	if err := in.Apply(first); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, in.Apply(first))
 	if err := in.Apply(second); err == nil || !strings.Contains(err.Error(), "changed since") {
 		t.Fatalf("stale Apply err = %v", err)
 	}
@@ -400,15 +366,11 @@ func TestPlanInstallRejectsInvalidID(t *testing.T) {
 func TestPlanInstallRefusesIDAlreadyEnabled(t *testing.T) {
 	in, _ := newTestInstaller(t)
 	settings, _ := SettingsBytes(nil, []string{"glow"})
-	if err := WriteSettings(in.Dir, settings); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, WriteSettings(in.Dir, settings))
 	if _, err := in.PlanInstall(context.Background(), "someone/glow", ""); err == nil || !strings.Contains(err.Error(), "enabled list") {
 		t.Fatalf("err = %v", err)
 	}
-	if _, err := in.PlanInstall(context.Background(), "someone/glow", "glow-two"); err != nil {
-		t.Fatalf("install under another name: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(in.PlanInstall(context.Background(), "someone/glow", "glow-two")), "install under another name")
 }
 
 func TestConfigEnabledListCountsWithoutSettingsFile(t *testing.T) {
@@ -419,18 +381,14 @@ func TestConfigEnabledListCountsWithoutSettingsFile(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 	plan, err := in.PlanInstall(ctx, "someone/glow", "other")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// A config change while the prompt waits is caught when applying.
 	in.ConfigEnabled = []string{"other"}
 	if err := in.Apply(plan); err == nil || !strings.Contains(err.Error(), "enabled list") {
 		t.Fatalf("Apply err = %v", err)
 	}
 	in.ConfigEnabled = nil
-	if err := in.Apply(plan); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, in.Apply(plan))
 	in.ConfigEnabled = []string{"other"}
 	removed, err := in.Remove("other")
 	if err != nil || removed.WasEnabled || !removed.InConfig {
@@ -442,23 +400,15 @@ func TestUpdateReportsDroppedLocalFiles(t *testing.T) {
 	ctx := context.Background()
 	in, f := newTestInstaller(t)
 	plan, _ := in.PlanInstall(ctx, "someone/glow", "")
-	if err := in.Apply(plan); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, in.Apply(plan))
 	dir := filepath.Join(in.Dir, "glow")
 	for name, body := range map[string]string{"src/theme.ts": "x", ".git/HEAD": "ref", "style.css": "edited"} {
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0755))
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, name), []byte(body), 0644))
 	}
 	f.head = commitB
 	update, err := in.PlanUpdate(ctx, "glow", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !reflect.DeepEqual(update.Changes.Dropped, []string{".git/", "src/theme.ts"}) {
 		t.Fatalf("Dropped = %v", update.Changes.Dropped)
 	}
@@ -471,14 +421,10 @@ func TestApplyFailureKeepsRollbackCopy(t *testing.T) {
 	ctx := context.Background()
 	in, f := newTestInstaller(t)
 	plan, _ := in.PlanInstall(ctx, "someone/glow", "")
-	if err := in.Apply(plan); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, in.Apply(plan))
 	f.head = commitB
 	update, _ := in.PlanUpdate(ctx, "glow", "")
-	if err := in.Apply(update); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, in.Apply(update))
 	f.head = commitA
 	back, _ := in.PlanUpdate(ctx, "glow", "")
 	saved := lockWriter
@@ -501,9 +447,7 @@ func TestApplyFailureKeepsRollbackCopy(t *testing.T) {
 func TestReadLockRejectsTamperedRecords(t *testing.T) {
 	dir := t.TempDir()
 	bad := `{"version":1,"extensions":{"glow":{"source":{"owner":"o","repo":"r","path":"../x"},"commit":"` + commitA + `"}}}`
-	if err := os.WriteFile(filepath.Join(dir, LockFile), []byte(bad), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, LockFile), []byte(bad), 0644))
 	if _, err := ReadLock(dir); err == nil {
 		t.Fatal("ReadLock accepted a traversal path")
 	}
@@ -526,7 +470,5 @@ func TestNewGitHubFetcherRefusesTokenOverPlainHTTP(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 	t.Setenv("GITHUB_API_URL", "http://127.0.0.1:9999")
-	if _, err := NewGitHubFetcher(); err != nil {
-		t.Fatalf("loopback: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(NewGitHubFetcher()), "loopback")
 }

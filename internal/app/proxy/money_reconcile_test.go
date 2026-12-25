@@ -7,15 +7,14 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func insertMoneyReconcileRequest(t *testing.T, db *sql.DB, id string, started int64, raw string) {
 	t.Helper()
-	_, err := db.Exec(`INSERT INTO requests(id,started,caller,route,method,path,outcome,data)
-		VALUES(?,?,'device','route','POST','/','complete',?)`, id, started, raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.Exec(`INSERT INTO requests(id,started,caller,route,method,path,outcome,data)
+		VALUES(?,?,'device','route','POST','/','complete',?)`, id, started, raw)))
 }
 
 func TestMoneyReconcileTimeCursorCrossesBatchTies(t *testing.T) {
@@ -32,14 +31,10 @@ func TestMoneyReconcileTimeCursorCrossesBatchTies(t *testing.T) {
 	insertMoneyReconcileRequest(t, s.db, "tie-right", since+1, `{}`)
 	insertMoneyReconcileRequest(t, s.db, "after", until+1, `{}`)
 
-	if err := s.reconcileMoneyHistory(context.Background(), since, until); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.reconcileMoneyHistory(context.Background(), since, until))
 	var total, outside int
-	if err := s.db.QueryRow(`SELECT count(*),count(CASE WHEN started NOT BETWEEN ? AND ? THEN 1 END)
-		FROM money_history`, since, until).Scan(&total, &outside); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.db.QueryRow(`SELECT count(*),count(CASE WHEN started NOT BETWEEN ? AND ? THEN 1 END)
+		FROM money_history`, since, until).Scan(&total, &outside))
 	if total != 130 || outside != 0 {
 		t.Fatalf("recovered %d rows (%d outside the interval), want 130 in range", total, outside)
 	}
@@ -53,13 +48,9 @@ func TestMoneyReconcileTimeCursorCrossesBatchTies(t *testing.T) {
 		{"tie-right", since + 1, "unmeasured"},
 	} {
 		var raw string
-		if err := s.db.QueryRow("SELECT data FROM money_history WHERE request_id=?", tc.id).Scan(&raw); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, s.db.QueryRow("SELECT data FROM money_history WHERE request_id=?", tc.id).Scan(&raw))
 		var row MoneyRecord
-		if err := json.Unmarshal([]byte(raw), &row); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(raw), &row))
 		if row.Started.UnixMilli() != tc.at || row.Money.Kind != tc.kind || row.DeviceID != "device" || row.Provider != "route" {
 			t.Errorf("recovered %s = %s", tc.id, raw)
 		}
@@ -100,9 +91,7 @@ func TestMoneyReconcileUsageBackfillCandidates(t *testing.T) {
 			s := testService(t).store
 			const at = 100
 			insertMoneyReconcileRequest(t, s.db, "request", at, tc.request)
-			if _, err := s.db.Exec("INSERT INTO money_history(request_id,started,caller,route,data) VALUES('request',?,'device','route',?)", at, tc.money); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(s.db.Exec("INSERT INTO money_history(request_id,started,caller,route,data) VALUES('request',?,'device','route',?)", at, tc.money)))
 			// Verify the filtering happens before decoding in Go, not just that
 			// prepareUsageBackfill eventually decides to leave the row alone.
 			var id, money, request string
@@ -111,14 +100,10 @@ func TestMoneyReconcileUsageBackfillCandidates(t *testing.T) {
 				t.Fatalf("query error = %v, want candidate = %v", err, tc.candidate)
 			}
 			for i := 0; i < 2; i++ {
-				if err := s.reconcileMoneyHistory(context.Background(), at, at); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, s.reconcileMoneyHistory(context.Background(), at, at))
 			}
 			var got string
-			if err := s.db.QueryRow("SELECT data FROM money_history WHERE request_id='request'").Scan(&got); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.db.QueryRow("SELECT data FROM money_history WHERE request_id='request'").Scan(&got))
 			if !tc.backfill {
 				if got != tc.money {
 					t.Fatalf("money changed: got %q, want %q", got, tc.money)
@@ -130,9 +115,7 @@ func TestMoneyReconcileUsageBackfillCandidates(t *testing.T) {
 				t.Fatalf("invalid usage fixture: %+v, %v", rec.Usage, err)
 			}
 			encoded, err := json.Marshal(rec.Usage)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			prefix := tc.money[:len(tc.money)-1]
 			if tc.money != `{}` {
 				prefix += ","

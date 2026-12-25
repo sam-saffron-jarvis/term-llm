@@ -10,6 +10,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/costs"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRequestSpeedTier(t *testing.T) {
@@ -79,21 +80,13 @@ func TestRequestSpeedTierHistoryJSON(t *testing.T) {
 	legacy := current
 	legacy.ID, legacy.SpeedTierBasis = "legacy", ""
 	for _, record := range []Record{current, legacy} {
-		if err := s.store.start(context.Background(), &record); err != nil {
-			t.Fatal(err)
-		}
-		if err := s.store.finish(record); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, s.store.start(context.Background(), &record))
+		must.NoErr(t, s.store.finish(record))
 	}
 	var stored string
-	if err := s.store.db.QueryRow(`SELECT data FROM requests WHERE id = ?`, current.ID).Scan(&stored); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.db.QueryRow(`SELECT data FROM requests WHERE id = ?`, current.ID).Scan(&stored))
 	var persisted map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(stored), &persisted); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(stored), &persisted))
 	if persisted["speed_tier"] != nil || persisted["speed_tier_source"] != nil || persisted["speed_tier_basis"] == nil {
 		t.Fatalf("unexpected persisted speed evidence: %s", stored)
 	}

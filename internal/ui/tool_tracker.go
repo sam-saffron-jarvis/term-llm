@@ -1362,38 +1362,6 @@ func (t *ToolTracker) ResizeStreamRenderers(width int) {
 	}
 }
 
-// CountLines counts the number of newlines in content
-func CountLines(content string) int {
-	count := 0
-	for _, c := range content {
-		if c == '\n' {
-			count++
-		}
-	}
-	return count
-}
-
-// SplitLines splits content by newlines. Unlike strings.Split, this does NOT
-// include an empty trailing element for content ending in newline.
-// Example: "hello\nworld\n" → ["hello", "world"] (not ["hello", "world", ""])
-func SplitLines(content string) []string {
-	if content == "" {
-		return nil
-	}
-	var lines []string
-	start := 0
-	for i, c := range content {
-		if c == '\n' {
-			lines = append(lines, content[start:i])
-			start = i + 1
-		}
-	}
-	if start < len(content) {
-		lines = append(lines, content[start:])
-	}
-	return lines
-}
-
 // RenderUnflushed renders all non-pending, non-flushed segments with proper leading spacing.
 func (t *ToolTracker) RenderUnflushed(width int, renderMd func(string, int) string, includeImages bool) string {
 	return t.RenderUnflushedWithImageRenderer(width, renderMd, includeImages, nil)

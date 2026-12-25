@@ -16,27 +16,27 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+func openClaudeForwardCA(stateDir string) (*claudeForwardCA, error) {
+	return claudeProxyProvider.openCA(stateDir)
+}
 
 func claudeForwardPrivateTempDir(t testing.TB) string {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.Chmod(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Chmod(dir, 0o700))
 	return dir
 }
 
 func TestClaudeForwardCAPersistenceAndTrust(t *testing.T) {
 	dir := claudeForwardPrivateTempDir(t)
 	first, err := openClaudeForwardCA(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	second, err := openClaudeForwardCA(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if first.certificatePEM != second.certificatePEM {
 		t.Fatal("CA changed across restart")
 	}
@@ -61,9 +61,7 @@ func TestClaudeForwardCAPersistenceAndTrust(t *testing.T) {
 		t.Fatal("missing narrow CA constraints", err)
 	}
 	info, err := os.Stat(filepath.Join(dir, claudeForwardCAFile))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 		t.Fatalf("CA mode %o", info.Mode().Perm())
 	}
@@ -120,33 +118,21 @@ func TestClaudeForwardCARefusesUnsafeExistingState(t *testing.T) {
 			path := filepath.Join(dir, claudeForwardCAFile)
 			sentinel := []byte("never overwrite this private sentinel")
 			target := filepath.Join(t.TempDir(), "untouched")
-			if err := os.WriteFile(target, sentinel, 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(target, sentinel, 0600))
 			switch kind {
 			case "invalid":
-				if err := os.WriteFile(path, sentinel, 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(path, sentinel, 0600))
 			case "symlink":
 				if err := os.Symlink(target, path); err != nil {
 					t.Skip(err)
 				}
 			case "directory":
-				if err := os.Mkdir(path, 0700); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Mkdir(path, 0700))
 			case "public-file":
-				if err := os.WriteFile(path, sentinel, 0o600); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Chmod(path, 0o644); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.WriteFile(path, sentinel, 0o600))
+				must.NoErr(t, os.Chmod(path, 0o644))
 			case "public-directory":
-				if err := os.Chmod(dir, 0755); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Chmod(dir, 0755))
 			case "symlink-directory":
 				link := filepath.Join(t.TempDir(), "linked-state")
 				if err := os.Symlink(dir, link); err != nil {
@@ -174,27 +160,17 @@ func TestClaudeForwardCARefusesUnsafeExistingState(t *testing.T) {
 func TestClaudeForwardCAConstrainsOtherIssuedNames(t *testing.T) {
 	dir := claudeForwardPrivateTempDir(t)
 	ca, err := openClaudeForwardCA(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	data, err := os.ReadFile(filepath.Join(dir, claudeForwardCAFile))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pair, err := tls.X509KeyPair(data, data)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	root, err := x509.ParseCertificate(pair.Certificate[0])
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM([]byte(ca.certificatePEM))
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, host := range []string{claudeAPIHost, claudeOAuthHost, "other.example", "child." + claudeAPIHost, "child." + claudeOAuthHost, "127.0.0.1", "::1"} {
 		template := &x509.Certificate{SerialNumber: big.NewInt(42), NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 		if ip := net.ParseIP(host); ip != nil {
@@ -203,13 +179,9 @@ func TestClaudeForwardCAConstrainsOtherIssuedNames(t *testing.T) {
 			template.DNSNames = []string{host}
 		}
 		der, err := x509.CreateCertificate(rand.Reader, template, root, key.Public(), pair.PrivateKey)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		leaf, err := x509.ParseCertificate(der)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		// SAN matches in every case. Only the critical root constraints explain
 		// why non-Anthropic leaves fail, even if the CA key were reused elsewhere.
 		_, err = leaf.Verify(x509.VerifyOptions{Roots: roots, DNSName: host})
@@ -220,30 +192,20 @@ func TestClaudeForwardCAConstrainsOtherIssuedNames(t *testing.T) {
 }
 
 func TestClaudeForwardCARejectsMissingIPExclusions(t *testing.T) {
-	data, err := generateClaudeForwardCA()
-	if err != nil {
-		t.Fatal(err)
-	}
+	data, err := claudeProxyProvider.generateCA()
+	must.NoErr(t, err)
 	pair, err := tls.X509KeyPair(data, data)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cert, err := x509.ParseCertificate(pair.Certificate[0])
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, private := pem.Decode(data)
 	cert.ExcludedIPRanges = nil
 	der, err := x509.CreateCertificate(rand.Reader, cert, cert, cert.PublicKey, pair.PrivateKey)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	unsafe := append(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), private...)
 	dir := claudeForwardPrivateTempDir(t)
 	path := filepath.Join(dir, claudeForwardCAFile)
-	if err := os.WriteFile(path, unsafe, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, unsafe, 0600))
 	if _, err := openClaudeForwardCA(dir); err == nil {
 		t.Fatal("accepted a CA without IP name exclusions")
 	}
@@ -257,9 +219,7 @@ func TestClaudeForwardCAV2DoesNotReuseLegacyInjectedIdentityTrust(t *testing.T) 
 	dir := claudeForwardPrivateTempDir(t)
 	legacy := filepath.Join(dir, "claude-forward-ca.pem")
 	sentinel := []byte("legacy CA deliberately not reused or overwritten")
-	if err := os.WriteFile(legacy, sentinel, 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(legacy, sentinel, 0600))
 	ca, err := openClaudeForwardCA(dir)
 	if err != nil || ca == nil {
 		t.Fatal("legacy trust blocked versioned vault trust", err)

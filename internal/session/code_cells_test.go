@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session/codecelldb"
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCodeCellIDBranchReservations(t *testing.T) {
@@ -24,15 +25,11 @@ func TestCodeCellIDBranchReservations(t *testing.T) {
 	}
 	check(source.ID, "s3k9x", true)
 	branch, err := store.CreateBranch(ctx, source.ID, CreateBranchOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	check(branch.Session.ID, "s3k9x", false)
 	check(branch.Session.ID, "s3k9y", true)
 	check(source.ID, "s3k9y", true)
-	if err := store.Delete(ctx, source.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Delete(ctx, source.ID))
 	check(branch.Session.ID, "s3k9x", false)
 	if _, err := CodeCellIDReserver(NewLoggingStore(store, nil))(ctx, source.ID, "s3k9z"); !errors.Is(err, core.ErrCodeModeCellSessionMissing) {
 		t.Fatalf("missing session error = %v", err)
@@ -45,17 +42,13 @@ func TestCodeCellIDUnsupportedStoreFallsBack(t *testing.T) {
 	open := func(readOnly bool) *SQLiteStore {
 		t.Helper()
 		store, err := NewSQLiteStore(Config{Enabled: true, Path: path, ReadOnly: readOnly})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		t.Cleanup(func() { _ = store.Close() })
 		return store
 	}
 	writable := open(false)
 	const sessionID = "reservation-test"
-	if err := writable.Create(ctx, &Session{ID: sessionID}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, writable.Create(ctx, &Session{ID: sessionID}))
 	check := func(t *testing.T, store *SQLiteStore) {
 		t.Helper()
 		if ok, err := CodeCellIDReserver(store)(ctx, sessionID, "s3k9x"); ok || !errors.Is(err, core.ErrCodeModeCellSessionMissing) {
@@ -64,9 +57,7 @@ func TestCodeCellIDUnsupportedStoreFallsBack(t *testing.T) {
 	}
 	t.Run("read-only", func(t *testing.T) { check(t, open(true)) })
 	t.Run("no table", func(t *testing.T) {
-		if _, err := writable.db.Exec(`DROP TABLE session_code_cells`); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(writable.db.Exec(`DROP TABLE session_code_cells`)))
 		writable.hasCodeCellIDs = false
 		check(t, writable)
 	})
@@ -78,9 +69,7 @@ func TestCodeCellIDMigrationFromV81(t *testing.T) {
 	migrated, existing := newBranchTestStore(t)
 	message := addBranchTestMessage(t, migrated, existing.ID, core.UserText("preserved"))
 	// Synthetic v81 fixture: v82 adds only this table and does not backfill.
-	if _, err := migrated.db.Exec(`DROP TABLE session_code_cells; UPDATE schema_version SET version = 81`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(migrated.db.Exec(`DROP TABLE session_code_cells; UPDATE schema_version SET version = 81`)))
 	original := migrations
 	t.Cleanup(func() { migrations = original })
 	migrations = append([]migration(nil), original...)
@@ -102,15 +91,11 @@ func TestCodeCellIDMigrationFromV81(t *testing.T) {
 		t.Fatalf("v82 DDL survived rollback: exists=%t, err=%v", exists, err)
 	}
 	migrations = original
-	if err := initSchema(migrated.db); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, initSchema(migrated.db))
 	signature := func(db *sql.DB) []string {
 		t.Helper()
 		sig, err := sqliteutil.SchemaSignature(ctx, db)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return sig
 	}
 	if !reflect.DeepEqual(signature(fresh.db), signature(migrated.db)) {

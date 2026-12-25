@@ -14,6 +14,8 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/term-llm/term-llm/internal/hub"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func seedDelegationsFile(t *testing.T, path string, records []hub.Delegation) {
@@ -21,12 +23,8 @@ func seedDelegationsFile(t *testing.T, path string, records []hub.Delegation) {
 	data, err := json.Marshal(struct {
 		Delegations []hub.Delegation `json:"delegations"`
 	}{Delegations: records})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, append(data, '\n'), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.WriteFile(path, append(data, '\n'), 0o600))
 }
 
 func TestHubDelegationListContainsSilentReverseNode(t *testing.T) {
@@ -84,9 +82,7 @@ func TestHubDelegationListContainsSilentReverseNode(t *testing.T) {
 	// Prove heartbeat liveness, not just a connected registry flag: the peer
 	// must answer an actual ping while it withholds the jobs response.
 	beforePong := connection.lastSeenValue()
-	if err := connection.conn.WriteControl(websocket.PingMessage, []byte("containment"), time.Now().Add(2*time.Second)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, connection.conn.WriteControl(websocket.PingMessage, []byte("containment"), time.Now().Add(2*time.Second)))
 	pongWatchdog := time.After(2 * time.Second)
 	for !connection.lastSeenValue().After(beforePong) {
 		select {
@@ -102,15 +98,11 @@ func TestHubDelegationListContainsSilentReverseNode(t *testing.T) {
 	case <-time.After(4 * time.Second):
 		t.Fatal("delegation dashboard read exceeded refresh budget with a heartbeat-live silent reverse node")
 	}
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", rec.Code, rec.Body)
-	}
+	webtest.Status(t, rec, http.StatusOK)
 	var result struct {
 		Delegations []hub.Delegation `json:"delegations"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &result))
 	for _, d := range result.Delegations {
 		if d.ID == "healthy-record" {
 			if d.Status != "succeeded" {

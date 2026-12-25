@@ -4,19 +4,17 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMigration39RemovesRetiredV38SideSessions(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sessions.db")
 	store, err := NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctx := context.Background()
 	root := &Session{ID: "root", Provider: "mock", Model: "model"}
-	if err := store.Create(ctx, root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, root))
 	for _, stmt := range []string{
 		"ALTER TABLE sessions ADD COLUMN root_id TEXT REFERENCES sessions(id)",
 		"ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'root' CHECK (kind IN ('root', 'side'))",
@@ -34,14 +32,10 @@ func TestMigration39RemovesRetiredV38SideSessions(t *testing.T) {
 			t.Fatalf("seed v38 with %q: %v", stmt, err)
 		}
 	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Close())
 
 	store, err = NewSQLiteStore(Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	var version int
 	if err := store.db.QueryRow("SELECT version FROM schema_version").Scan(&version); err != nil || version != schemaVersion {

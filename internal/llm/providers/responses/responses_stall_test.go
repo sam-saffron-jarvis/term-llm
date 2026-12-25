@@ -7,6 +7,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // A stall ends a response like a closed connection does: the calls that were
@@ -24,16 +26,12 @@ data: {"type":"response.output_item.done","output_index":0,"item":{"type":"funct
 		})}}
 		started := time.Now()
 		stream, err := client.Stream(t.Context(), ResponsesRequest{Model: "gpt-test", Stream: true, Input: []ResponsesInputItem{{Type: "message", Role: "user", Content: "hi"}}}, false)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer stream.Close()
 		var calls []string
 		for {
 			event, err := stream.Recv()
-			if err != nil {
-				t.Fatalf("stream ended without an error event: %v", err)
-			}
+			must.NoErr(t, err, "stream ended without an error event")
 			if event.Type == EventToolCall {
 				calls = append(calls, event.Tool.Name)
 			}

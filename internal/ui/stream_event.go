@@ -277,11 +277,6 @@ func MediaEvent(media core.MediaArtifact) StreamEvent {
 	return StreamEvent{Type: StreamEventMedia, Media: media}
 }
 
-// DiffEvent creates a diff event from edit/write tools
-func DiffEvent(path, old, new string, line int) StreamEvent {
-	return DiffEventWithOperation(path, old, new, line, "")
-}
-
 // DiffEventWithOperation creates a diff event with an operation hint.
 func DiffEventWithOperation(path, old, new string, line int, operation string) StreamEvent {
 	return StreamEvent{

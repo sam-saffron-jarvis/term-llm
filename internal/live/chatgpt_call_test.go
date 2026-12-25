@@ -12,6 +12,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func testAuth() Auth {
@@ -44,15 +45,11 @@ func TestCreateCallSendsCodexRealtimeRequest(t *testing.T) {
 		SessionID:    "sess_1",
 		InitialItems: []InitialItem{{Role: RoleUser, Text: "hi"}, {Role: RoleAssistant, Text: "hello"}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	const offer = "v=0\r\na=offer\r\n"
-	result, err := CreateCall(context.Background(), server.Client(), server.URL+"/backend-api/codex", testAuth(), "sess_1",
+	result, err := createChatGPTCall(context.Background(), server.Client(), server.URL+"/backend-api/codex", testAuth(), nil, "sess_1",
 		CallRequest{SDP: offer, Session: sessionJSON})
-	if err != nil {
-		t.Fatalf("CreateCall: %v", err)
-	}
+	must.NoErr(t, err, "createChatGPTCall")
 
 	if gotMethod != http.MethodPost {
 		t.Fatalf("method = %s", gotMethod)
@@ -102,9 +99,7 @@ func TestCreateCallSendsCodexRealtimeRequest(t *testing.T) {
 			} `json:"initial_items"`
 		} `json:"session"`
 	}
-	if err := json.Unmarshal(gotBody, &body); err != nil {
-		t.Fatalf("decode body: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(gotBody, &body), "decode body")
 	// SDP is whitespace-significant: the provider rejects an offer whose final
 	// CRLF was trimmed with "failed to unmarshal SDP: EOF".
 	if body.SDP != offer {
@@ -170,7 +165,7 @@ func TestCreateCallSeparatesStaleTokensFromDeniedAccess(t *testing.T) {
 			}))
 			defer server.Close()
 
-			_, err := CreateCall(context.Background(), server.Client(), server.URL, testAuth(), "sess_1", CallRequest{SDP: "offer"})
+			_, err := createChatGPTCall(context.Background(), server.Client(), server.URL, testAuth(), nil, "sess_1", CallRequest{SDP: "offer"})
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("error = %v, want %v", err, tc.want)
 			}
@@ -221,7 +216,7 @@ func TestCreateCallRequiresCallID(t *testing.T) {
 	}))
 	defer server.Close()
 
-	if _, err := CreateCall(context.Background(), server.Client(), server.URL, testAuth(), "", CallRequest{SDP: "offer"}); err == nil {
+	if _, err := createChatGPTCall(context.Background(), server.Client(), server.URL, testAuth(), nil, "", CallRequest{SDP: "offer"}); err == nil {
 		t.Fatal("expected an error when Location is missing")
 	}
 }
@@ -250,13 +245,9 @@ func TestSessionJSONHonoursConfiguredModelVoiceAndContext(t *testing.T) {
 	cfg.ChatGPT.Model = "gpt-live-test"
 	cfg.ChatGPT.Voice = "maple"
 	payload, err := SessionJSON(cfg, SessionOptions{Context: "authoritative host facts"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var decoded map[string]any
-	if err := json.Unmarshal(payload, &decoded); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(payload, &decoded))
 	if decoded["model"] != "gpt-live-test" {
 		t.Fatalf("model = %v", decoded["model"])
 	}
@@ -351,9 +342,7 @@ func TestChatGPTLiveSharesConfiguredHeadersAcrossTrustedEndpoints(t *testing.T) 
 		return auth, nil
 	}, server.Client())
 	session, err := provider.Start(context.Background(), "v=0\r\n", SessionOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer func() { _ = session.Close(context.Background()) }()
 }
 

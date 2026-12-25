@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestDecodeConnectRequestMessages(t *testing.T) {
@@ -20,21 +22,15 @@ func TestDecodeConnectRequestMessages(t *testing.T) {
 	capture = append(capture, http2Frame(http2DataFrameType, 1, 1, payload[7:])...)
 	dir := t.TempDir()
 	requestPath := filepath.Join(dir, "request.bin")
-	if err := os.WriteFile(requestPath, capture, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(requestPath, capture, 0o600))
 	files, err := decodeConnectRequestMessages(requestPath, dir, "cursor")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(files) != 2 {
 		t.Fatalf("decoded files = %v", files)
 	}
 	for i, want := range []string{"plain protobuf marker", "compressed protobuf marker"} {
 		body, err := os.ReadFile(filepath.Join(dir, filepath.Base(files[i])))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if string(body) != want {
 			t.Fatalf("message %d = %q, want %q", i, body, want)
 		}

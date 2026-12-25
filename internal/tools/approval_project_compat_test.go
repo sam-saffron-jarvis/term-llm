@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestGitIdentitySeparateGitDirectory(t *testing.T) {
@@ -40,9 +42,7 @@ func TestGitIdentityPhysicalFileSymlink(t *testing.T) {
 		runGitTestCommand(t, root, "init", "-q")
 	}
 	target := filepath.Join(other, "target")
-	if err := os.WriteFile(target, []byte("outside trusted checkout"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(target, []byte("outside trusted checkout"), 0o600))
 	alias := filepath.Join(trusted, "alias")
 	if err := os.Symlink(target, alias); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
@@ -50,9 +50,7 @@ func TestGitIdentityPhysicalFileSymlink(t *testing.T) {
 	if got := DetectGitRepo(alias); !got.IsRepo || got.Root != other {
 		t.Fatalf("file symlink must use physical target checkout: %+v", got)
 	}
-	if err := os.Remove(target); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(target))
 	if got := DetectGitRepo(alias); got.IsRepo {
 		t.Fatalf("dangling file symlink must fail closed: %+v", got)
 	}
@@ -87,9 +85,7 @@ func TestApprovalProjectInvalidGitEntryStopsAncestorTrust(t *testing.T) {
 	runGitTestCommand(t, trusted, "init", "-q")
 	persistMakeApproval(t, trusted)
 	path := filepath.Join(trusted, "nested")
-	if err := os.MkdirAll(filepath.Join(path, ".git"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(path, ".git"), 0o700))
 	mgr := NewApprovalManager(NewToolPermissions())
 	mgr.PromptFunc = func(*ApprovalRequest) (ConfirmOutcome, string) { return Cancel, "" }
 	requireMakeApproval(t, mgr, path, Cancel)
@@ -121,9 +117,7 @@ func TestGitIdentityPhysicalParentAfterSymlink(t *testing.T) {
 		runGitTestCommand(t, root, "init", "-q")
 	}
 	subdir := filepath.Join(other, "child")
-	if err := os.Mkdir(subdir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Mkdir(subdir, 0o700))
 	alias := filepath.Join(trusted, "alias")
 	if err := os.Symlink(subdir, alias); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
@@ -151,9 +145,7 @@ func TestApprovalProjectSavePatternUsesPhysicalWorkDir(t *testing.T) {
 			switch variant {
 			case "symlink_parent":
 				child := filepath.Join(physical, "child")
-				if err := os.Mkdir(child, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Mkdir(child, 0o700))
 				alias := filepath.Join(wrong, "alias")
 				if err := os.Symlink(child, alias); err != nil {
 					t.Skipf("symlinks unavailable: %v", err)
@@ -161,9 +153,7 @@ func TestApprovalProjectSavePatternUsesPhysicalWorkDir(t *testing.T) {
 				workDir = alias + string(filepath.Separator) + ".."
 			case "trailing_space":
 				physical = wrong + " "
-				if err := os.Mkdir(physical, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Mkdir(physical, 0o700))
 				t.Cleanup(func() { _ = os.RemoveAll(physical) })
 				workDir = physical
 			case "empty_cwd":

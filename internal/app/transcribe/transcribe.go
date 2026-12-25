@@ -15,6 +15,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
+	"github.com/term-llm/term-llm/internal/mediautil"
 	"github.com/term-llm/term-llm/internal/procutil"
 )
 
@@ -53,18 +54,19 @@ func NewWhisperCLI() *WhisperCLI {
 	return w
 }
 
-// Run transcribes filePath using the whisper CLI.
-func (w *WhisperCLI) Run(ctx context.Context, cfg *config.Config, filePath, language string) (string, error) {
-	whisperBin, err := exec.LookPath("whisper")
+// Run transcribes filePath using whisper.cpp's whisper-cli. modelPath may be
+// empty to use WHISPER_MODEL, the local_whisper provider or a default location.
+func (w *WhisperCLI) Run(ctx context.Context, cfg *config.Config, filePath, language, modelPath string) (string, error) {
+	whisperBin, err := exec.LookPath("whisper-cli")
 	if err != nil {
-		return "", fmt.Errorf("whisper binary not found in PATH (install whisper.cpp)")
+		return "", fmt.Errorf("whisper-cli not found in PATH (install whisper.cpp)")
 	}
 
-	modelPath := os.Getenv("WHISPER_MODEL")
 	if modelPath == "" {
-		if providerCfg, ok := cfg.Providers["local_whisper"]; ok && providerCfg.Model != "" {
-			modelPath = providerCfg.Model
-		}
+		modelPath = os.Getenv("WHISPER_MODEL")
+	}
+	if modelPath == "" {
+		modelPath = cfg.Providers["local_whisper"].Model
 	}
 	if modelPath == "" {
 		home, _ := os.UserHomeDir()
@@ -82,13 +84,17 @@ func (w *WhisperCLI) Run(ctx context.Context, cfg *config.Config, filePath, lang
 		}
 	}
 	if modelPath == "" {
-		return "", fmt.Errorf("no whisper model found; set WHISPER_MODEL or providers.local_whisper.model in config")
+		return "", fmt.Errorf("no whisper model found; use --model, WHISPER_MODEL or providers.local_whisper.model")
+	}
+	modelPath = mediautil.ExpandPath(modelPath)
+	if _, err := os.Stat(modelPath); err != nil {
+		return "", fmt.Errorf("whisper model: %w", err)
 	}
 
-	args := []string{"-m", modelPath, "-f", filePath, "--print-special", "false", "-np"}
-	if language != "" {
-		args = append(args, "--language", language)
+	if language == "" {
+		language = "auto" // whisper.cpp assumes English otherwise.
 	}
+	args := []string{"-m", modelPath, "-f", filePath, "-l", language, "-np"}
 
 	stdout, stderr, truncated, err := w.Runner(ctx, whisperBin, args)
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -100,11 +106,20 @@ func (w *WhisperCLI) Run(ctx context.Context, cfg *config.Config, filePath, lang
 	if truncated {
 		return "", fmt.Errorf("whisper-cli: output exceeded %d bytes", w.OutputLimit)
 	}
-	if err != nil {
-		if msg := strings.TrimSpace(stderr); msg != "" {
+	// Some releases exit 0 after rejecting the language or failing to read the file.
+	if err != nil || strings.TrimSpace(stdout) == "" {
+		if msg := whisperError(stderr); msg != "" {
 			return "", fmt.Errorf("whisper-cli: %s", msg)
 		}
+	}
+	if err != nil {
+		if msg := strings.TrimSpace(stderr); msg != "" {
+			return "", fmt.Errorf("whisper-cli: %w: %s", err, msg)
+		}
 		return "", fmt.Errorf("whisper-cli: %w", err)
+	}
+	if cfg.Transcription.Timestamps {
+		return strings.TrimSpace(stdout), nil
 	}
 
 	re := regexp.MustCompile(`^\[[\d:.,\s>-]+\]\s*`)
@@ -116,6 +131,17 @@ func (w *WhisperCLI) Run(ctx context.Context, cfg *config.Config, filePath, lang
 		}
 	}
 	return w.Truncator(ctx, filePath, strings.Join(lines, " ")), nil
+}
+
+// whisperError returns whisper.cpp's first "error:" line. The rest of its stderr
+// is decoder progress and, after a bad argument, the whole usage text.
+func whisperError(stderr string) string {
+	for line := range strings.Lines(stderr) {
+		if msg, ok := strings.CutPrefix(line, "error:"); ok {
+			return strings.TrimSpace(msg)
+		}
+	}
+	return ""
 }
 
 func (w *WhisperCLI) run(ctx context.Context, whisperBin string, args []string) (string, string, bool, error) {
@@ -188,11 +214,23 @@ func DetectAudioMimeType(filePath string) (string, error) {
 // Audio transcribes filePath via the configured provider, applying option overrides.
 func Audio(ctx context.Context, cfg *config.Config, opts Options, filePath, language string) (string, error) {
 	providerOverride := strings.TrimSpace(opts.Provider)
-	if strings.TrimSpace(opts.Model) != "" {
-		cfg.Transcription.Model = strings.TrimSpace(opts.Model)
-	}
+	model := strings.TrimSpace(opts.Model)
 	if opts.Timestamps {
 		cfg.Transcription.Timestamps = true
+	}
+
+	const whisperCLI = "whisper-cli"
+	configured := cfg.Transcription.Provider == whisperCLI
+	if providerOverride == whisperCLI || providerOverride == "" && configured {
+		// transcription.model names another provider's model unless this one is configured.
+		if model == "" && configured {
+			model = cfg.Transcription.Model
+		}
+		return NewWhisperCLI().Run(ctx, cfg, filePath, language, model)
+	}
+
+	if model != "" {
+		cfg.Transcription.Model = model
 	}
 	return llm.TranscribeWithConfig(ctx, cfg, filePath, language, providerOverride)
 }

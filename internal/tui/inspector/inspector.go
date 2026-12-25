@@ -78,16 +78,6 @@ type Model struct {
 	compactionCount         int
 }
 
-// New creates a new inspector model
-func New(messages []session.Message, width, height int, styles *ui.Styles) *Model {
-	return NewWithStore(messages, width, height, styles, nil)
-}
-
-// NewWithStore creates a new inspector model with a session store for subagent message fetching
-func NewWithStore(messages []session.Message, width, height int, styles *ui.Styles, store session.Store) *Model {
-	return NewWithConfig(messages, width, height, styles, store, nil)
-}
-
 // NewWithConfig creates a new inspector model with full configuration
 func NewWithConfig(messages []session.Message, width, height int, styles *ui.Styles, store session.Store, cfg *Config) *Model {
 	if styles == nil {

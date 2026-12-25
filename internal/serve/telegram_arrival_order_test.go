@@ -3,7 +3,6 @@ package serve
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -12,6 +11,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 // Admission orders persistence, not provider dispatch. Hold the replacement's
@@ -38,11 +39,7 @@ func (b *arrivalOrderBot) Send(c tgbotapi.Chattable) (tgbotapi.Message, error) {
 }
 
 func TestStreamReply_AdmissionCancellationBeforeProviderStartPreservesPhoto(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "early-cancel.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("replacement answer")
 	mgr := &telegramSessionMgr{
 		sessions: make(map[int64]*telegramSession),
@@ -54,9 +51,7 @@ func TestStreamReply_AdmissionCancellationBeforeProviderStartPreservesPhoto(t *t
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	sess, err := mgr.getOrCreate(ctx, 42)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	bot := &fakeBotSender{}
 	photo := core.UserImageMessageWithPath("image/jpeg", "/9j/2wBDAAg=", "", "first photo")
 	photoCtx, cancelPhoto := context.WithCancel(ctx)
@@ -77,9 +72,7 @@ func TestStreamReply_AdmissionCancellationBeforeProviderStartPreservesPhoto(t *t
 	if requests := provider.RecordedRequests(); len(requests) != 0 {
 		t.Fatalf("cancelled photo reached provider: %d requests", len(requests))
 	}
-	if err := mgr.streamReply(ctx, bot, sess, 42, core.UserText("/stop")); err != nil {
-		t.Fatalf("replacement: %v", err)
-	}
+	must.NoErr(t, mgr.streamReply(ctx, bot, sess, 42, core.UserText("/stop")), "replacement")
 	requests := provider.RecordedRequests()
 	if len(requests) != 1 {
 		t.Fatalf("provider requests = %d, want only replacement", len(requests))
@@ -97,9 +90,7 @@ func TestStreamReply_AdmissionCancellationBeforeProviderStartPreservesPhoto(t *t
 		t.Fatalf("replacement lost ordered photo history: %+v", users)
 	}
 	persisted, err := store.GetMessages(ctx, sess.meta.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var persistedUsers []session.Message
 	for _, msg := range persisted {
 		if msg.Role == core.RoleUser {

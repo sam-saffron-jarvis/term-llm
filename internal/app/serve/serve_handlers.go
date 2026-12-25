@@ -194,11 +194,6 @@ func (s *serveServer) renderIndexHTML() []byte {
 	}
 }
 
-func (s *serveServer) buildIndexHTML(vapidKey string) []byte {
-	html, _ := s.buildIndexHTMLCacheable(vapidKey)
-	return html
-}
-
 // buildIndexHTMLCacheable reports whether every injected value is final and the
 // page may be reused across requests.
 func (s *serveServer) buildIndexHTMLCacheable(vapidKey string) ([]byte, bool) {
@@ -2899,12 +2894,6 @@ func (s *serveServer) runtimeForProviderModelRequest(ctx context.Context, sessio
 		return nil, false, fmt.Errorf("session %q already uses provider %q (requested %q)", sessionID, existingProvider, providerName)
 	}
 	return rt, true, nil
-}
-
-// runtimeForFreshProviderRequest starts a fresh conversation, optionally using
-// a specific provider, even when the caller reuses an existing session ID.
-func (s *serveServer) runtimeForFreshProviderRequest(ctx context.Context, sessionID string, providerName string) (*serveRuntime, bool, error) {
-	return s.runtimeForFreshAgentProviderRequest(ctx, sessionID, providerName, "")
 }
 
 func (s *serveServer) runtimeForFreshAgentProviderRequest(ctx context.Context, sessionID string, providerName string, requestedAgent string) (*serveRuntime, bool, error) {

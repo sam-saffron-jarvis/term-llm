@@ -83,12 +83,6 @@ var minifiedRule = &Rule{ID: "minified", Label: "contains minified code that is 
 // ignoredURL is a URL that is a namespace identifier, not a request.
 var ignoredURL = regexp.MustCompile(`//www\.w3\.org/`)
 
-// StaticCheck scans an extension's text files for the rule set. It never runs
-// the code.
-func StaticCheck(files map[string][]byte) []Finding {
-	return StaticCheckChanges(nil, files)
-}
-
 // StaticCheckChanges reports only lines that are new relative to previous, so an
 // update is checked for what it adds. A nil previous checks every line.
 func StaticCheckChanges(previous, files map[string][]byte) []Finding {

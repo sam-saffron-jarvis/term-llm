@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type cleanupTestStore struct {
@@ -43,22 +44,18 @@ func TestPromoteToRootAndCleanup(t *testing.T) {
 			t.Parallel()
 			repo := newGitRepoForWorktreeTest(t)
 			wt, err := Create(context.Background(), repo, CreateOptions{Name: "promote-cleanup-" + strings.ReplaceAll(tt.name, " ", "-")})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			cleanupWorktreeTest(t, wt.Dir)
-			if err := os.WriteFile(filepath.Join(wt.Dir, "promoted.txt"), []byte("promoted\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(wt.Dir, "promoted.txt"), []byte("promoted\n"), 0o644))
 			summaries := []session.SessionSummary{{ID: "current", WorktreeDir: wt.Dir, Status: session.StatusActive}}
 			if tt.otherInUse {
 				summaries = append(summaries, session.SessionSummary{ID: "other", WorktreeDir: wt.Dir, Status: session.StatusActive})
 			}
-			res, cleanup, err := PromoteToRootAndCleanup(context.Background(), wt.Dir, "feature/"+strings.ReplaceAll(tt.name, " ", "-"), PromoteOptions{}, &cleanupTestStore{summaries: summaries}, tt.excludeID)
-			if err != nil {
-				t.Fatalf("PromoteToRootAndCleanup: %v", err)
-			}
-			if cleanup.Removed != tt.wantRemoved || res.OriginalWorktreeStillExists == tt.wantRemoved {
+			res, err := PromoteToRoot(context.Background(), wt.Dir, "feature/"+strings.ReplaceAll(tt.name, " ", "-"), PromoteOptions{})
+			must.NoErr(t, err, "PromoteToRoot")
+			cleanup, err := CleanupAfterOperation(context.Background(), wt.Dir, &cleanupTestStore{summaries: summaries}, tt.excludeID)
+			must.NoErr(t, err, "CleanupAfterOperation")
+			if cleanup.Removed != tt.wantRemoved {
 				t.Fatalf("result=%+v cleanup=%+v, want removed=%v", res, cleanup, tt.wantRemoved)
 			}
 			if tt.otherInUse && (len(cleanup.InUse) != 1 || cleanup.InUse[0].ID != "other") {
@@ -107,23 +104,17 @@ func TestMergeBackAndCleanup(t *testing.T) {
 			t.Parallel()
 			repo := newGitRepoForWorktreeTest(t)
 			wt, err := Create(context.Background(), repo, CreateOptions{Name: "cleanup-" + strings.ReplaceAll(tt.name, " ", "-")})
-			if err != nil {
-				t.Fatalf("Create: %v", err)
-			}
+			must.NoErr(t, err, "Create")
 			dir := wt.Dir
 			cleanupWorktreeTest(t, dir)
-			if err := os.WriteFile(filepath.Join(dir, "new.txt"), []byte("cleanup test\n"), 0o644); err != nil {
-				t.Fatalf("WriteFile: %v", err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(dir, "new.txt"), []byte("cleanup test\n"), 0o644), "WriteFile")
 
 			var store session.Store
 			if tt.store != nil {
 				store = tt.store(dir)
 			}
 			res, cleanup, err := MergeBackAndCleanup(context.Background(), dir, MergeOptions{}, store, tt.excludeID)
-			if err != nil {
-				t.Fatalf("MergeBackAndCleanup: %v", err)
-			}
+			must.NoErr(t, err, "MergeBackAndCleanup")
 			if !res.Applied {
 				t.Fatalf("merge result = %+v, want applied", res)
 			}
@@ -149,13 +140,9 @@ func TestMergeBackAndCleanupNoChangesRemovesWorktree(t *testing.T) {
 	t.Parallel()
 	repo := newGitRepoForWorktreeTest(t)
 	wt, err := Create(context.Background(), repo, CreateOptions{Name: "cleanup-no-changes"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	res, cleanup, err := MergeBackAndCleanup(context.Background(), wt.Dir, MergeOptions{}, nil, "")
-	if err != nil {
-		t.Fatalf("MergeBackAndCleanup: %v", err)
-	}
+	must.NoErr(t, err, "MergeBackAndCleanup")
 	if res.Applied || !cleanup.Removed {
 		t.Fatalf("result=%+v cleanup=%+v, want no-op merge with removal", res, cleanup)
 	}
@@ -168,20 +155,14 @@ func TestMergeBackAndCleanupConflictKeepsWorktree(t *testing.T) {
 	t.Parallel()
 	repo := newGitRepoForWorktreeTest(t)
 	wt, err := Create(context.Background(), repo, CreateOptions{Name: "cleanup-conflict"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, err, "Create")
 	dir := wt.Dir
 	cleanupWorktreeTest(t, dir)
 
-	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("root changed\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(repo, "file.txt"), []byte("root changed\n"), 0o644))
 	runGitForWorktreeTest(t, repo, "add", "file.txt")
 	runGitForWorktreeTest(t, repo, "commit", "-m", "root change")
-	if err := os.WriteFile(filepath.Join(dir, "file.txt"), []byte("worktree changed\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "file.txt"), []byte("worktree changed\n"), 0o644))
 
 	_, cleanup, err := MergeBackAndCleanup(context.Background(), dir, MergeOptions{}, nil, "")
 	if !errors.Is(err, ErrConflict) {
@@ -190,7 +171,5 @@ func TestMergeBackAndCleanupConflictKeepsWorktree(t *testing.T) {
 	if cleanup.Removed {
 		t.Fatalf("cleanup = %+v, want preserved worktree", cleanup)
 	}
-	if _, err := os.Stat(dir); err != nil {
-		t.Fatalf("worktree should remain after conflict: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(os.Stat(dir)), "worktree should remain after conflict")
 }

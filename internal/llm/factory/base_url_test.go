@@ -11,6 +11,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/credentials"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNativeFactoryBaseURLInference(t *testing.T) {
@@ -36,15 +37,11 @@ func TestNativeFactoryBaseURLInference(t *testing.T) {
 			defer server.Close()
 			cfg := &config.ProviderConfig{Type: tc.kind, BaseURL: server.URL + "/nested/v1///", Model: "test-model", ResolvedAPIKey: "test-key"}
 			provider, err := Create(string(tc.kind), cfg, Options{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			stream, err := provider.Stream(ctx, core.Request{Messages: []core.Message{core.UserText("hello")}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, _ = stream.Recv()
 			stream.Close()
 			select {
@@ -70,15 +67,11 @@ func TestBedrockFactoryBaseURLInference(t *testing.T) {
 	defer server.Close()
 	cfg := &config.ProviderConfig{Type: config.ProviderTypeBedrock, BaseURL: server.URL + "/nested/", Region: "us-east-1", Model: "test-model"}
 	provider, err := Create("bedrock", cfg, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	stream, err := provider.Stream(ctx, core.Request{Messages: []core.Message{core.UserText("hi")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, _ = stream.Recv()
 	stream.Close()
 	select {
@@ -95,12 +88,8 @@ func TestOAuthFactoryModelDiscoveryUsesConfiguredRoot(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	expires := time.Now().Add(time.Hour).Unix()
-	if err := credentials.SaveChatGPTCredentials(&credentials.ChatGPTCredentials{AccessToken: "test", AccountID: "account", ExpiresAt: expires}); err != nil {
-		t.Fatal(err)
-	}
-	if err := credentials.SaveGrokCredentials(&credentials.GrokCredentials{AccessToken: "test", RefreshToken: "refresh", AccountID: "account", ExpiresAt: expires}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, credentials.SaveChatGPTCredentials(&credentials.ChatGPTCredentials{AccessToken: "test", AccountID: "account", ExpiresAt: expires}))
+	must.NoErr(t, credentials.SaveGrokCredentials(&credentials.GrokCredentials{AccessToken: "test", RefreshToken: "refresh", AccountID: "account", ExpiresAt: expires}))
 	for _, kind := range []config.ProviderType{config.ProviderTypeChatGPT, config.ProviderTypeGrok} {
 		t.Run(string(kind), func(t *testing.T) {
 			seen := make(chan string, 1)
@@ -114,17 +103,13 @@ func TestOAuthFactoryModelDiscoveryUsesConfiguredRoot(t *testing.T) {
 			}))
 			defer server.Close()
 			provider, err := Create(string(kind), &config.ProviderConfig{Type: kind, BaseURL: server.URL + "/proxy/"}, Options{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			lister := provider.(interface {
 				ListModels(context.Context) ([]core.ModelInfo, error)
 			})
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			if _, err := lister.ListModels(ctx); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(lister.ListModels(ctx)))
 			select {
 			case got := <-seen:
 				if got != "/proxy/models" {

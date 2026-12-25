@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestClaudeUnacknowledgedFailureDiscardsNativeCursor(t *testing.T) {
@@ -33,9 +34,7 @@ func TestClaudeUnacknowledgedFailureDiscardsNativeCursor(t *testing.T) {
 				return crash
 			}
 			stream, err := h.provider.Stream(context.Background(), core.Request{Messages: messages})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			for {
 				var event core.Event
 				event, err = stream.Recv()
@@ -117,9 +116,7 @@ func TestClaudePromptTooLongDiscardsNativeSession(t *testing.T) {
 	}
 	messages = append(messages, core.AssistantText("earlier reply"), core.UserText("hi"))
 	stream, err := h.provider.Stream(context.Background(), core.Request{Messages: messages})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for {
 		var event core.Event
 		event, err = stream.Recv()
@@ -190,9 +187,7 @@ func TestClaudeRetryAfterAPIErrorRepeatsOnlyThePrompt(t *testing.T) {
 		return errors.New("claude API error: overloaded")
 	}
 	stream, err := h.provider.Stream(t.Context(), core.Request{Messages: history})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if event, err := stream.Recv(); err != nil || event.Err == nil {
 		t.Fatalf("event = %+v, %v, want the API error", event, err)
 	}

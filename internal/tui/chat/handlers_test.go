@@ -16,6 +16,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools"
 	sessionsui "github.com/term-llm/term-llm/internal/tui/sessions"
 	"github.com/term-llm/term-llm/internal/ui"
@@ -422,25 +424,15 @@ func TestCtrlCCancelsStreamingApprovalWithoutQuitting(t *testing.T) {
 }
 
 func TestPromptHistoryRecallsCurrentSessionThenCrossSessionByDate(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: t.TempDir() + "/sessions.db"})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.Open(t, t.TempDir()+"/sessions.db")
 	ctx := context.Background()
 
 	current := &session.Session{ID: session.NewID(), Provider: "mock", Model: "mock-model", Mode: session.ModeChat, Agent: "jarvis"}
-	if err := store.Create(ctx, current); err != nil {
-		t.Fatalf("Create current: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, current), "Create current")
 	otherAgent := &session.Session{ID: session.NewID(), Provider: "mock", Model: "mock-model", Mode: session.ModeChat, Agent: "reviewer"}
-	if err := store.Create(ctx, otherAgent); err != nil {
-		t.Fatalf("Create otherAgent: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, otherAgent), "Create otherAgent")
 	defaultAgent := &session.Session{ID: session.NewID(), Provider: "mock", Model: "mock-model", Mode: session.ModeChat}
-	if err := store.Create(ctx, defaultAgent); err != nil {
-		t.Fatalf("Create defaultAgent: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, defaultAgent), "Create defaultAgent")
 
 	base := time.Date(2026, 6, 9, 12, 0, 0, 0, time.UTC)
 	addPrompt := func(sess *session.Session, text string, at time.Time) session.Message {
@@ -539,21 +531,13 @@ func TestPromptHistoryRecallsCurrentSessionThenCrossSessionByDate(t *testing.T) 
 }
 
 func TestPromptHistoryWorksDuringStreamingSteeringComposer(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: t.TempDir() + "/sessions.db"})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.Open(t, t.TempDir()+"/sessions.db")
 	ctx := context.Background()
 
 	sess := &session.Session{ID: session.NewID(), Provider: "mock", Model: "mock-model", Mode: session.ModeChat, Agent: "jarvis"}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create sess: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create sess")
 	msg := session.NewMessage(sess.ID, core.UserText("streaming history prompt"), -1)
-	if err := store.AddMessage(ctx, sess.ID, msg); err != nil {
-		t.Fatalf("AddMessage: %v", err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, msg), "AddMessage")
 
 	m := newTestChatModel(false)
 	m.store = store
@@ -1141,9 +1125,7 @@ func TestHandleKeyMsg_SimpleStreamKeepsUnconsumableSteerAsDraft(t *testing.T) {
 		AddTurn(mockprovider.MockTurn{Text: "simple response", Delay: time.Second})
 	m.engine = engine.NewEngine(provider, nil)
 	stream, err := m.engine.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("hello")}})
-	if err != nil {
-		t.Fatalf("Stream: %v", err)
-	}
+	must.NoErr(t, err, "Stream")
 	defer stream.Close()
 	m.streaming = true
 	m.setTextareaValue("also inspect the schema")
@@ -1218,7 +1200,7 @@ func TestRestorePendingSteeringDraft_RestoresImageParts(t *testing.T) {
 	m := newTestChatModel(false)
 	m.engine.QueueSteering(engine.QueuedSteering{
 		ID:      "img-draft",
-		Message: core.UserImageMessage("image/png", base64.StdEncoding.EncodeToString([]byte("img")), "describe"),
+		Message: core.UserImageMessageWithPath("image/png", base64.StdEncoding.EncodeToString([]byte("img")), "", "describe"),
 	})
 
 	m.restorePendingSteeringDraft()
@@ -1818,14 +1800,14 @@ func TestPasteCollapse_ExpandPlaceholdersOnSend(t *testing.T) {
 	}
 
 	input := fmt.Sprintf("fix this: [Pasted text #1 +%d chars]", len(content))
-	expanded := m.expandPastePlaceholders(input)
+	expanded := m.expandedPastePlaceholders(input)
 
 	expected := "fix this: " + content
 	if expanded != expected {
 		t.Fatalf("expected %q, got %q", expected, expanded)
 	}
-	if len(m.pasteChunks) != 0 {
-		t.Fatal("expected pasteChunks cleared after expansion")
+	if len(m.pasteChunks) != 1 {
+		t.Fatal("expected pasteChunks preserved by non-mutating expansion")
 	}
 }
 

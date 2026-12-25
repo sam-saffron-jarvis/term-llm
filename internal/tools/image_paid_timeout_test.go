@@ -15,6 +15,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type imageTimeoutTransport func(*http.Request) (*http.Response, error)
@@ -41,9 +42,7 @@ func TestNativeImageToolRequestBudget(t *testing.T) {
 				args := ImageGenerateArgs{Prompt: "hello"}
 				if edit {
 					args.InputImage = filepath.Join(cfg.Image.OutputDir, "input.png")
-					if err := os.WriteFile(args.InputImage, png, 0600); err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, os.WriteFile(args.InputImage, png, 0600))
 				}
 				old := http.DefaultTransport
 				t.Cleanup(func() { http.DefaultTransport = old })

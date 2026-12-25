@@ -11,15 +11,15 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
 func newGitRepoForBindingTest(t *testing.T) string {
 	t.Helper()
 	repo := filepath.Join(t.TempDir(), "repo")
-	if err := os.CopyFS(repo, os.DirFS(ensureBindingTestRepoTemplate(t))); err != nil {
-		t.Fatalf("copy git test template: %v", err)
-	}
+	must.NoErr(t, os.CopyFS(repo, os.DirFS(ensureBindingTestRepoTemplate(t))), "copy git test template")
 	return repo
 }
 
@@ -54,48 +54,32 @@ func TestBindWorktreeSessionUsesToolManagerBaseDir(t *testing.T) {
 	worktreeDir := filepath.Join(t.TempDir(), "linked")
 	runGitForBindingTest(t, repo, "worktree", "add", "--detach", worktreeDir, "HEAD")
 
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	sess := &session.Session{ID: "sess-bind", Provider: "mock", Model: "tiny", Mode: session.ModeChat, CWD: repo, CreatedAt: time.Now(), UpdatedAt: time.Now(), Status: session.StatusActive}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create session: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create session")
 
 	toolCfg := tools.DefaultToolConfig()
 	toolCfg.Enabled = []string{tools.ReadFileToolName}
 	mgr, err := tools.NewToolManager(&toolCfg, &config.Config{})
-	if err != nil {
-		t.Fatalf("NewToolManager: %v", err)
-	}
+	must.NoErr(t, err, "NewToolManager")
 
-	if err := BindWorktreeSession(ctx, store, sess, mgr, worktreeDir); err != nil {
-		t.Fatalf("BindWorktreeSession: %v", err)
-	}
+	must.NoErr(t, BindWorktreeSession(ctx, store, sess, mgr, worktreeDir), "BindWorktreeSession")
 	if mgr.BaseDir() != worktreeDir {
 		t.Fatalf("BaseDir = %q, want %q", mgr.BaseDir(), worktreeDir)
 	}
 	persisted, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get session: %v", err)
-	}
+	must.NoErr(t, err, "Get session")
 	if persisted.WorktreeDir != worktreeDir || persisted.CWD != worktreeDir {
 		t.Fatalf("persisted worktree/cwd = %q/%q, want %q", persisted.WorktreeDir, persisted.CWD, worktreeDir)
 	}
 
-	if err := BindRootSession(ctx, store, persisted, mgr, repo); err != nil {
-		t.Fatalf("BindRootSession: %v", err)
-	}
+	must.NoErr(t, BindRootSession(ctx, store, persisted, mgr, repo), "BindRootSession")
 	if mgr.BaseDir() != repo {
 		t.Fatalf("root BaseDir = %q, want %q", mgr.BaseDir(), repo)
 	}
 	persisted, err = store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get after root bind: %v", err)
-	}
+	must.NoErr(t, err, "Get after root bind")
 	if persisted.WorktreeDir != "" || persisted.CWD != repo {
 		t.Fatalf("root persisted worktree/cwd = %q/%q, want empty/%q", persisted.WorktreeDir, persisted.CWD, repo)
 	}
@@ -106,19 +90,13 @@ func TestSyncPersistedSessionRuntimeDefaultsWebUIToGitRoot(t *testing.T) {
 
 	ctx := context.Background()
 	repo := newGitRepoForBindingTest(t)
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	toolCfg := tools.DefaultToolConfig()
 	toolCfg.Enabled = []string{tools.ShellToolName}
 	toolCfg.ShellAllow = []string{"pwd"}
 	toolCfg.RequireExplicitWorkingDir = true
 	mgr, err := tools.NewToolManager(&toolCfg, &config.Config{})
-	if err != nil {
-		t.Fatalf("NewToolManager: %v", err)
-	}
+	must.NoErr(t, err, "NewToolManager")
 
 	srv := &serveServer{
 		cfg:            serveServerConfig{ui: true},
@@ -129,9 +107,7 @@ func TestSyncPersistedSessionRuntimeDefaultsWebUIToGitRoot(t *testing.T) {
 	srv.syncPersistedSessionRuntime(ctx, "sess-root-default", rt, "tiny", "", "", false, "", true)
 
 	persisted, err := store.Get(ctx, "sess-root-default")
-	if err != nil {
-		t.Fatalf("Get session: %v", err)
-	}
+	must.NoErr(t, err, "Get session")
 	if persisted == nil {
 		t.Fatal("session was not created")
 	}
@@ -156,26 +132,18 @@ func TestSyncPersistedSessionRuntimeKeepsOmittedAPIWorkspaceUnbound(t *testing.T
 
 	ctx := context.Background()
 	repo := newGitRepoForBindingTest(t)
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	toolCfg := tools.DefaultToolConfig()
 	toolCfg.Enabled = []string{tools.ReadFileToolName}
 	toolCfg.RequireExplicitWorkingDir = true
 	mgr, err := tools.NewToolManager(&toolCfg, &config.Config{})
-	if err != nil {
-		t.Fatalf("NewToolManager: %v", err)
-	}
+	must.NoErr(t, err, "NewToolManager")
 	srv := &serveServer{cfg: serveServerConfig{ui: true}, store: store, worktreeRootFn: func() (string, error) { return repo, nil }}
 	rt := &serveRuntime{toolMgr: mgr, defaultModel: "tiny", providerKey: "mock"}
 	srv.syncPersistedSessionRuntime(ctx, "sess-api-unbound", rt, "tiny", "", "", false, "", false)
 
 	persisted, err := store.Get(ctx, "sess-api-unbound")
-	if err != nil {
-		t.Fatalf("Get session: %v", err)
-	}
+	must.NoErr(t, err, "Get session")
 	if persisted == nil || persisted.CWD != "" || persisted.WorktreeDir != "" || mgr.BaseDir() != "" {
 		t.Fatalf("omitted API workspace was bound: session=%#v BaseDir=%q", persisted, mgr.BaseDir())
 	}
@@ -189,26 +157,18 @@ func TestSyncPersistedSessionRuntimeBindsWorktreeDir(t *testing.T) {
 	worktreeDir := filepath.Join(t.TempDir(), "linked-sync")
 	runGitForBindingTest(t, repo, "worktree", "add", "--detach", worktreeDir, "HEAD")
 
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	toolCfg := tools.DefaultToolConfig()
 	toolCfg.Enabled = []string{tools.ReadFileToolName}
 	mgr, err := tools.NewToolManager(&toolCfg, &config.Config{})
-	if err != nil {
-		t.Fatalf("NewToolManager: %v", err)
-	}
+	must.NoErr(t, err, "NewToolManager")
 
 	srv := &serveServer{store: store}
 	rt := &serveRuntime{toolMgr: mgr, defaultModel: "tiny", providerKey: "mock"}
 	srv.syncPersistedSessionRuntime(ctx, "sess-sync-wt", rt, "tiny", "", "", false, worktreeDir, false)
 
 	persisted, err := store.Get(ctx, "sess-sync-wt")
-	if err != nil {
-		t.Fatalf("Get session: %v", err)
-	}
+	must.NoErr(t, err, "Get session")
 	if persisted == nil {
 		t.Fatal("session was not created")
 	}
@@ -230,12 +190,8 @@ func TestSyncPersistedSessionRuntimeDoesNotRetargetConflictingWorktree(t *testin
 	runGitForBindingTest(t, repo, "worktree", "add", "--detach", first, "HEAD")
 	runGitForBindingTest(t, repo, "worktree", "add", "--detach", second, "HEAD")
 
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
-	if err := store.Create(ctx, &session.Session{
+	store := sessiontest.New(t)
+	must.NoErr(t, store.Create(ctx, &session.Session{
 		ID:          "sess-conflict",
 		Provider:    "mock",
 		ProviderKey: "mock",
@@ -247,27 +203,19 @@ func TestSyncPersistedSessionRuntimeDoesNotRetargetConflictingWorktree(t *testin
 		CreatedAt:   time.Now(),
 		UpdatedAt:   time.Now(),
 		Status:      session.StatusActive,
-	}); err != nil {
-		t.Fatalf("Create session: %v", err)
-	}
+	}), "Create session")
 	toolCfg := tools.DefaultToolConfig()
 	toolCfg.Enabled = []string{tools.ReadFileToolName}
 	mgr, err := tools.NewToolManager(&toolCfg, &config.Config{})
-	if err != nil {
-		t.Fatalf("NewToolManager: %v", err)
-	}
-	if err := mgr.SetBaseDir(first); err != nil {
-		t.Fatalf("SetBaseDir first: %v", err)
-	}
+	must.NoErr(t, err, "NewToolManager")
+	must.NoErr(t, mgr.SetBaseDir(first), "SetBaseDir first")
 
 	srv := &serveServer{store: store}
 	rt := &serveRuntime{toolMgr: mgr, defaultModel: "tiny", providerKey: "mock"}
 	srv.syncPersistedSessionRuntime(ctx, "sess-conflict", rt, "tiny", "", "", false, second, false)
 
 	persisted, err := store.Get(ctx, "sess-conflict")
-	if err != nil {
-		t.Fatalf("Get session: %v", err)
-	}
+	must.NoErr(t, err, "Get session")
 	if persisted.WorktreeDir != first || persisted.CWD != first {
 		t.Fatalf("persisted worktree/cwd = %q/%q, want %q", persisted.WorktreeDir, persisted.CWD, first)
 	}
@@ -280,19 +228,11 @@ func TestRestoreWorktreeBindingFallsBackFromStaleCWD(t *testing.T) {
 	ctx := context.Background()
 	repo := newGitRepoForBindingTest(t)
 	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("Getwd: %v", err)
-	}
-	if err := os.Chdir(repo); err != nil {
-		t.Fatalf("Chdir repo: %v", err)
-	}
+	must.NoErr(t, err, "Getwd")
+	must.NoErr(t, os.Chdir(repo), "Chdir repo")
 	t.Cleanup(func() { _ = os.Chdir(oldWD) })
 
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	sess := &session.Session{
 		ID:        "stale-cwd",
 		Provider:  "mock",
@@ -303,26 +243,18 @@ func TestRestoreWorktreeBindingFallsBackFromStaleCWD(t *testing.T) {
 		UpdatedAt: time.Now(),
 		Status:    session.StatusActive,
 	}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create session: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create session")
 	toolCfg := tools.DefaultToolConfig()
 	toolCfg.Enabled = []string{tools.ReadFileToolName}
 	mgr, err := tools.NewToolManager(&toolCfg, &config.Config{})
-	if err != nil {
-		t.Fatalf("NewToolManager: %v", err)
-	}
+	must.NoErr(t, err, "NewToolManager")
 
-	if err := RestoreWorktreeBinding(ctx, store, sess, mgr); err != nil {
-		t.Fatalf("RestoreWorktreeBinding: %v", err)
-	}
+	must.NoErr(t, RestoreWorktreeBinding(ctx, store, sess, mgr), "RestoreWorktreeBinding")
 	if !sameServePath(mgr.BaseDir(), repo) {
 		t.Fatalf("BaseDir = %q, want repo %q", mgr.BaseDir(), repo)
 	}
 	persisted, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get session: %v", err)
-	}
+	must.NoErr(t, err, "Get session")
 	if persisted.WorktreeDir != "" || !sameServePath(persisted.CWD, repo) {
 		t.Fatalf("persisted worktree/cwd = %q/%q, want empty/%q", persisted.WorktreeDir, persisted.CWD, repo)
 	}

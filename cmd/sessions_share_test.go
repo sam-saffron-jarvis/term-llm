@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	sharepkg "github.com/term-llm/term-llm/internal/share"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type sessionsSharePublisherMock struct {
@@ -61,20 +62,12 @@ func TestSessionsShareCreatesThenUpdatesAndPersistsWholeSession(t *testing.T) {
 	sessionsShareVisibility, sessionsShareNew, sessionsShareJSON, sessionsShareIncludeRawReasoning = "private", false, true, false
 
 	store, err := session.NewStore(session.Config{Enabled: true, Path: sessionDBPath})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	now := time.Now().UTC()
 	sess := &session.Session{ID: "session-share-cli", Name: "CLI share", Provider: "mock", Model: "mock", Mode: session.ModeChat, CreatedAt: now, UpdatedAt: now}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AddMessage(context.Background(), sess.ID, session.NewMessage(sess.ID, core.UserText("hello"), -1)); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess))
+	must.NoErr(t, store.AddMessage(context.Background(), sess.ID, session.NewMessage(sess.ID, core.UserText("hello"), -1)))
+	must.NoErr(t, store.Close())
 
 	publisher := &sessionsSharePublisherMock{}
 	newSessionSharePublisher = func(config.ShareConfig) (sharepkg.Publisher, error) { return publisher, nil }
@@ -83,9 +76,7 @@ func TestSessionsShareCreatesThenUpdatesAndPersistsWholeSession(t *testing.T) {
 		var output bytes.Buffer
 		command := &cobra.Command{}
 		command.SetOut(&output)
-		if err := runSessionsShare(command, []string{sess.ID}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, runSessionsShare(command, []string{sess.ID}))
 		var decoded sessionsapp.ShareOutput
 		if err := json.Unmarshal(output.Bytes(), &decoded); err != nil {
 			t.Fatalf("decode output %q: %v", output.String(), err)
@@ -98,9 +89,7 @@ func TestSessionsShareCreatesThenUpdatesAndPersistsWholeSession(t *testing.T) {
 	}
 
 	check, err := session.NewStore(session.Config{Enabled: true, Path: sessionDBPath})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	persisted, err := check.Get(context.Background(), sess.ID)
 	_ = check.Close()
 	if err != nil || persisted.Share == nil || persisted.Share.Provider != "acme" || persisted.Share.Scope != session.ShareScopeSession {
@@ -117,9 +106,7 @@ func TestSessionsShareCreatesThenUpdatesAndPersistsWholeSession(t *testing.T) {
 	command := &cobra.Command{}
 	command.SetOut(&output)
 	command.SetErr(&warnings)
-	if err := runSessionsShare(command, []string{sess.ID}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runSessionsShare(command, []string{sess.ID}))
 	if publisher.createCalls != 2 || !strings.Contains(warnings.String(), "replace the saved share state") || !strings.Contains(warnings.String(), "may remain active") {
 		t.Fatalf("new share warning=%q createCalls=%d", warnings.String(), publisher.createCalls)
 	}
@@ -129,9 +116,7 @@ func TestSessionsShareCreatesThenUpdatesAndPersistsWholeSession(t *testing.T) {
 	sessionsShareNew, sessionsShareJSON = false, false
 	output.Reset()
 	command.SetOut(&output)
-	if err := runSessionsShare(command, []string{sess.ID}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runSessionsShare(command, []string{sess.ID}))
 	text := output.String()
 	if !strings.Contains(text, "Note: Private links expire.") || !strings.Contains(text, "Help: Run acme login.") || strings.Index(text, "Note:") > strings.Index(text, "Updated share") {
 		t.Fatalf("provider guidance was not shown before publishing: %q", text)

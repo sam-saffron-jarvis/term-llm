@@ -4,14 +4,12 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSessionGoalPersistenceRoundTrip(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("NewSQLiteStore() error = %v", err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 
 	now := time.Date(2026, 7, 8, 12, 0, 0, 0, time.UTC)
 	goal := NewGoal("port /goal", 5000, now)
@@ -26,14 +24,10 @@ func TestSessionGoalPersistenceRoundTrip(t *testing.T) {
 		UpdatedAt: now,
 		Goal:      goal,
 	}
-	if err := store.Create(context.Background(), sess); err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
+	must.NoErr(t, store.Create(context.Background(), sess), "Create() error")
 
 	got, err := store.Get(context.Background(), sess.ID)
-	if err != nil {
-		t.Fatalf("Get() error = %v", err)
-	}
+	must.NoErr(t, err, "Get() error")
 	if got == nil || got.Goal == nil {
 		t.Fatalf("Get() goal = nil")
 	}
@@ -44,21 +38,15 @@ func TestSessionGoalPersistenceRoundTrip(t *testing.T) {
 	updated := got.Goal.Clone()
 	updated.Status = GoalStatusPaused
 	updated.TokensUsed = 456
-	if err := store.UpdateGoal(context.Background(), sess.ID, updated); err != nil {
-		t.Fatalf("UpdateGoal() error = %v", err)
-	}
+	must.NoErr(t, store.UpdateGoal(context.Background(), sess.ID, updated), "UpdateGoal() error")
 	got, err = store.Get(context.Background(), sess.ID)
-	if err != nil {
-		t.Fatalf("Get() after UpdateGoal error = %v", err)
-	}
+	must.NoErr(t, err, "Get() after UpdateGoal error")
 	if got.Goal == nil || got.Goal.Status != GoalStatusPaused || got.Goal.TokensUsed != 456 {
 		t.Fatalf("updated goal = %+v", got.Goal)
 	}
 
 	list, err := store.List(context.Background(), ListOptions{Limit: 10})
-	if err != nil {
-		t.Fatalf("List() error = %v", err)
-	}
+	must.NoErr(t, err, "List() error")
 	if len(list) != 1 || list[0].Goal == nil || list[0].Goal.Status != GoalStatusPaused {
 		t.Fatalf("list goal = %+v", list)
 	}

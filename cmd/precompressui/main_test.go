@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCompressDirReplacesCompressibleFiles(t *testing.T) {
@@ -18,12 +20,8 @@ func TestCompressDirReplacesCompressibleFiles(t *testing.T) {
 	write := func(name string, data []byte) {
 		t.Helper()
 		path := filepath.Join(dir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, data, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		must.NoErr(t, os.WriteFile(path, data, 0o644))
 	}
 	write("chunks/app-abcdefgh.js", js)
 	write("assets/font-abcdefgh.woff2", font)
@@ -31,25 +29,19 @@ func TestCompressDirReplacesCompressibleFiles(t *testing.T) {
 	write("chunks/tiny-abcdefgh.js.gz", []byte("stale"))
 
 	res, err := compressDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if res.files != 1 || res.rawBytes != len(js) {
 		t.Fatalf("result = %+v, want one compressed file of %d bytes", res, len(js))
 	}
 
 	assertMissing(t, filepath.Join(dir, "chunks/app-abcdefgh.js"))
 	stored, err := os.ReadFile(filepath.Join(dir, "chunks/app-abcdefgh.js.gz"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := gunzip(t, stored); !bytes.Equal(got, js) {
 		t.Fatal("compressed file does not round-trip")
 	}
 	zr, err := gzip.NewReader(bytes.NewReader(stored))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !zr.ModTime.IsZero() || zr.Name != "" || zr.OS != 255 {
 		t.Fatalf("gzip header is not deterministic: mtime=%v name=%q os=%d", zr.ModTime, zr.Name, zr.OS)
 	}
@@ -64,9 +56,7 @@ func TestCompressDirReplacesCompressibleFiles(t *testing.T) {
 
 	// A second run is a no-op and produces identical bytes.
 	again, err := compressDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if again.files != 0 {
 		t.Fatalf("second run compressed %d files, want 0", again.files)
 	}
@@ -78,13 +68,9 @@ func TestCompressDirReplacesCompressibleFiles(t *testing.T) {
 func TestGzipBytesIsDeterministic(t *testing.T) {
 	data := []byte(strings.Repeat("deterministic ", 500))
 	first, err := gzipBytes(data)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	second, err := gzipBytes(data)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !bytes.Equal(first, second) {
 		t.Fatal("gzip output differs between runs")
 	}
@@ -100,12 +86,8 @@ func assertMissing(t *testing.T, path string) {
 func gunzip(t *testing.T, data []byte) []byte {
 	t.Helper()
 	zr, err := gzip.NewReader(bytes.NewReader(data))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	out, err := io.ReadAll(zr)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return out
 }

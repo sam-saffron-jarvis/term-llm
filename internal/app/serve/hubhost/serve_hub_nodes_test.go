@@ -13,6 +13,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/term-llm/term-llm/internal/hub"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func hubNodeTestResponse(body string) *http.Response {
@@ -31,9 +32,7 @@ func TestHubCollectNodesIsolatesDirectWorkflows(t *testing.T) {
 			s := newHubServer(hub.NewRegistry(fakeHubResolver{nodes: nodes}), nil)
 			s.basePath = "/hub"
 			s.nodeOrder = hub.NewNodeOrderStore(filepath.Join(t.TempDir(), "order.json"))
-			if _, err := s.nodeOrder.Reorder(nodes, []string{"slow", "healthy"}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(s.nodeOrder.Reorder(nodes, []string{"slow", "healthy"})))
 			blocked := make(chan struct{})
 			release := make(chan struct{})
 			healthySessions := make(chan struct{})
@@ -134,9 +133,7 @@ func attachHubNodeTestReverse(t *testing.T, s *hubServer, n hub.Node, respond fu
 	}))
 	t.Cleanup(server.Close)
 	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	waitHubHealthSignal(t, attached)
 	go func() {
@@ -313,17 +310,13 @@ func TestHubCollectNodesPreservesAttentionWithBadHealth(t *testing.T) {
 	s := newHubServer(hub.NewRegistry(fakeHubResolver{nodes: nodes}), nil)
 	s.basePath = "/hub"
 	projection, err := hub.OpenAttentionProjectionStore(filepath.Join(t.TempDir(), "attention.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer projection.Close()
 	s.attentionStore = projection
-	if err := projection.ReplaceNode(context.Background(), "healthy", "store", "", []hub.SessionActivity{
+	must.NoErr(t, projection.ReplaceNode(context.Background(), "healthy", "store", "", []hub.SessionActivity{
 		{SessionID: "needs-input", Kind: "input_required"},
 		{SessionID: "unseen", Kind: "terminal_unseen"},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	s.prober = hub.NewProber(hubHealthTestTransport(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Path == "/chat/healthz" {
 			if r.URL.Host == "bad" {

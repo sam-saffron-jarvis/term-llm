@@ -6,6 +6,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNotificationHostFailureAfterIncorporatedHumanSteering(t *testing.T) {
@@ -20,30 +21,20 @@ func TestNotificationHostFailureAfterIncorporatedHumanSteering(t *testing.T) {
 	child = putNotificationChild(t, s, ctx, sid, "source", child.ID, child.RunGeneration, "completed")
 	lease = admitNotificationTestRun(t, s, ctx, sid, "wake", &NotificationTurnAdmission{AwaitedEvents: []AgentRun{child}}, child)
 	var oldTurn string
-	if err := s.db.QueryRow(`SELECT turn_id FROM notification_response_turns WHERE response_id='wake'`).Scan(&oldTurn); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.db.QueryRow(`SELECT turn_id FROM notification_response_turns WHERE response_id='wake'`).Scan(&oldTurn))
 	msg := core.UserText("change the task during synthesis")
 	msg.ClientMessageID = "steering"
-	if err := s.SavePendingSteering(ctx, PendingSteering{SessionID: sid, ID: msg.ClientMessageID, Message: msg, Origin: engine.SteeringOriginUser, NotificationOrigin: &human}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.SavePendingSteering(ctx, PendingSteering{SessionID: sid, ID: msg.ClientMessageID, Message: msg, Origin: engine.SteeringOriginUser, NotificationOrigin: &human}))
 	fence := ResponseRunFence{ResponseID: lease.ResponseID, OwnerInstanceID: "owner", FencingToken: lease.FencingToken}
-	if _, err := s.AppendMessagesWithTranscriptRev(WithResponseRunFence(ctx, fence), sid, []*Message{NewMessage(sid, msg, -1)}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.AppendMessagesWithTranscriptRev(WithResponseRunFence(ctx, fence), sid, []*Message{NewMessage(sid, msg, -1)})))
 	var newTurn, state string
 	var awaited int
-	if err := s.db.QueryRow(`SELECT n.turn_id,n.state,(SELECT COUNT(*) FROM notification_awaited_agents w WHERE w.turn_id=n.turn_id) FROM notification_turns n JOIN notification_response_turns r ON r.turn_id=n.turn_id WHERE r.response_id='wake'`).Scan(&newTurn, &state, &awaited); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.db.QueryRow(`SELECT n.turn_id,n.state,(SELECT COUNT(*) FROM notification_awaited_agents w WHERE w.turn_id=n.turn_id) FROM notification_turns n JOIN notification_response_turns r ON r.turn_id=n.turn_id WHERE r.response_id='wake'`).Scan(&newTurn, &state, &awaited))
 	if newTurn == oldTurn || state != "running" || awaited != 0 {
 		t.Fatalf("steering did not establish fresh human turn: old=%s new=%s state=%s awaited=%d", oldTurn, newTurn, state, awaited)
 	}
 	attention := terminalNotificationTestRun(t, s, ctx, lease, ResponseRunFailed, func(v *ResponseRunTerminal) { v.Recoverable = true })
-	if err := s.db.QueryRow(`SELECT state FROM notification_turns WHERE turn_id=?`, newTurn).Scan(&state); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.db.QueryRow(`SELECT state FROM notification_turns WHERE turn_id=?`, newTurn).Scan(&state))
 	if state != "settled" || !attention.Changed || notificationCount(t, s, "pending") != 1 {
 		t.Fatalf("human failure stranded: state=%s attention=%+v", state, attention)
 	}
@@ -54,12 +45,8 @@ func TestNotificationHostFailureAfterIncorporatedHumanSteering(t *testing.T) {
 	lease = admitNotificationTestRun(t, s, ctx, sid, "retry", &NotificationTurnAdmission{PreviousResponseID: "wake", AwaitedEvents: []AgentRun{child}}, child)
 	terminalNotificationTestRun(t, s, ctx, lease, ResponseRunCompleted, nil)
 	var linked, stranded int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM notification_response_turns WHERE response_id='retry'`).Scan(&linked); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM notification_turns WHERE state='waiting_join'`).Scan(&stranded); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.db.QueryRow(`SELECT COUNT(*) FROM notification_response_turns WHERE response_id='retry'`).Scan(&linked))
+	must.NoErr(t, s.db.QueryRow(`SELECT COUNT(*) FROM notification_turns WHERE state='waiting_join'`).Scan(&stranded))
 	if linked != 0 || stranded != 0 || notificationCount(t, s, "pending") != 1 {
 		t.Fatalf("retry inherited superseded authority or stranded human: linked=%d waiting=%d", linked, stranded)
 	}
@@ -93,9 +80,7 @@ func TestNotificationRecoverableFailureRequiresResumableAwaitedGeneration(t *tes
 				"stale_response": `UPDATE notification_awaited_agents SET response_id='source'`,
 			}
 			if query := mutations[mode]; query != "" {
-				if _, err := s.db.Exec(query); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(s.db.Exec(query)))
 			}
 			// Actual host wakes have no per-run AwaitedEvents on failure.
 			attention := terminalNotificationTestRun(t, s, ctx, lease, ResponseRunFailed, func(v *ResponseRunTerminal) { v.Recoverable = true })
@@ -105,9 +90,7 @@ func TestNotificationRecoverableFailureRequiresResumableAwaitedGeneration(t *tes
 				wantCount = 0
 			}
 			var state string
-			if err := s.db.QueryRow(`SELECT state FROM notification_turns WHERE current_response_id='wake'`).Scan(&state); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.db.QueryRow(`SELECT state FROM notification_turns WHERE current_response_id='wake'`).Scan(&state))
 			if (state == "waiting_join") != deferred || attention.Changed == deferred || notificationCount(t, s, "pending") != wantCount {
 				t.Fatalf("mode=%s state=%s attention=%+v", mode, state, attention)
 			}
@@ -117,9 +100,7 @@ func TestNotificationRecoverableFailureRequiresResumableAwaitedGeneration(t *tes
 					t.Fatalf("recoverable host failure ACKed child: %+v %v", got, err)
 				}
 				var turnID string
-				if err := s.db.QueryRow(`SELECT turn_id FROM notification_response_turns WHERE response_id='source'`).Scan(&turnID); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, s.db.QueryRow(`SELECT turn_id FROM notification_response_turns WHERE response_id='source'`).Scan(&turnID))
 				lease = admitNotificationTestRun(t, s, ctx, sid, "retry", &NotificationTurnAdmission{AwaitedEvents: []AgentRun{child}}, child)
 				attention = terminalNotificationTestRun(t, s, ctx, lease, ResponseRunCompleted, nil)
 				got, err = s.GetAgentRun(ctx, child.ID)
@@ -150,21 +131,15 @@ func TestNotificationRecoverableHostFailurePreservesUnfinishedSibling(t *testing
 				v.AwaitingAgentJoin, v.AwaitedEvents = true, []AgentRun{first, sibling}
 			})
 			var turnID string
-			if err := s.db.QueryRow(`SELECT turn_id FROM notification_response_turns WHERE response_id='source'`).Scan(&turnID); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.db.QueryRow(`SELECT turn_id FROM notification_response_turns WHERE response_id='source'`).Scan(&turnID))
 			first = putNotificationChild(t, s, ctx, sid, "source", first.ID, first.RunGeneration, "completed")
 			lease = admitNotificationTestRun(t, s, ctx, sid, "eager-wake", &NotificationTurnAdmission{AwaitedEvents: []AgentRun{first}}, first)
 			// Collection during synthesis retires the only currently ready event,
 			// but the exact unfinished sibling can still resume this turn later.
-			if err := s.CollectAgentRunGeneration(ctx, first.ID, first.RunGeneration, time.Now()); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.CollectAgentRunGeneration(ctx, first.ID, first.RunGeneration, time.Now()))
 			attention := terminalNotificationTestRun(t, s, ctx, lease, ResponseRunFailed, func(v *ResponseRunTerminal) { v.Recoverable = true })
 			var state string
-			if err := s.db.QueryRow(`SELECT state FROM notification_turns WHERE turn_id=?`, turnID).Scan(&state); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.db.QueryRow(`SELECT state FROM notification_turns WHERE turn_id=?`, turnID).Scan(&state))
 			if state != "waiting_join" || attention.Changed || notificationCount(t, s, "pending") != 0 {
 				t.Fatalf("unfinished sibling finalized early: state=%s attention=%+v", state, attention)
 			}

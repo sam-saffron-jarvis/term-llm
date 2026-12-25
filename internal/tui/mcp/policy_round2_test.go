@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	internalmcp "github.com/term-llm/term-llm/internal/mcp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestMCPPolicyBrowseTestsUseInstalledLocalName(t *testing.T) {
@@ -30,16 +31,12 @@ func TestMCPPolicyBrowseTestsUseInstalledLocalName(t *testing.T) {
 				t.Fatalf("install=%+v", msg)
 			}
 			cfg, err := internalmcp.LoadConfig()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if _, ok := cfg.Servers[tc.local]; !ok {
 				t.Fatal("installer used different local key")
 			}
 			path := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm", "config.yaml")
-			if err := os.WriteFile(path, []byte("mcp: {servers: {"+tc.local+": {agents: []}}}"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, []byte("mcp: {servers: {"+tc.local+": {agents: []}}}"), 0600))
 			result := model.testServer(0)().(testResultMsg)
 			var denied *internalmcp.PermissionError
 			if !errors.As(result.err, &denied) || denied.Server != tc.local {

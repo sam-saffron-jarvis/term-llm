@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/termimage"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestTerminalImageWrapperUsesTermimageKittyImplementation(t *testing.T) {
@@ -17,9 +18,10 @@ func TestTerminalImageWrapperUsesTermimageKittyImplementation(t *testing.T) {
 	termimage.ClearCache()
 
 	path := writeTerminalTestPNG(t)
-	result, err := RenderImageToString(path)
-	if err != nil {
-		t.Fatalf("RenderImageToString() error = %v", err)
+	result, err := renderViaTermimage(path)
+	must.NoErr(t, err, "renderViaTermimage() error")
+	if capabilityFromProtocol(result.Protocol) == CapNone {
+		t.Fatalf("expected non-none terminal image capability, got protocol %v", result.Protocol)
 	}
 	if result.Full == "" {
 		t.Fatal("expected Kitty terminal image output")
@@ -33,8 +35,8 @@ func TestTerminalImageWrapperUsesTermimageKittyImplementation(t *testing.T) {
 	if !strings.Contains(result.Full, "a=p,U=1") || !strings.Contains(result.Full, "\U0010eeee") {
 		t.Fatalf("console image display should use Kitty Unicode placeholders for scrollback stability: %q", result.Full)
 	}
-	if result.Placeholder == "" || !strings.Contains(result.Placeholder, "\U0010eeee") {
-		t.Fatalf("placeholder/display should contain Kitty placeholder cells: %q", result.Placeholder)
+	if result.Display == "" || !strings.Contains(result.Display, "\U0010eeee") {
+		t.Fatalf("placeholder/display should contain Kitty placeholder cells: %q", result.Display)
 	}
 }
 
@@ -44,9 +46,7 @@ func TestTerminalImageWriterAdvancesOneLineAfterKittyPlaceholders(t *testing.T) 
 
 	path := writeTerminalTestPNG(t)
 	var buf bytes.Buffer
-	if err := RenderImageToWriter(&buf, path); err != nil {
-		t.Fatalf("RenderImageToWriter() error = %v", err)
-	}
+	must.NoErr(t, RenderImageToWriter(&buf, path), "RenderImageToWriter() error")
 	out := buf.String()
 	if !strings.Contains(out, "a=p,U=1") || !strings.Contains(out, "\U0010eeee") {
 		t.Fatalf("expected Kitty Unicode placeholder rendering, got %q", out)
@@ -83,12 +83,8 @@ func writeTerminalTestPNG(t *testing.T) string {
 		}
 	}
 	f, err := os.CreateTemp(t.TempDir(), "terminal-image-*.png")
-	if err != nil {
-		t.Fatalf("create temp image: %v", err)
-	}
+	must.NoErr(t, err, "create temp image")
 	defer f.Close()
-	if err := png.Encode(f, img); err != nil {
-		t.Fatalf("encode temp image: %v", err)
-	}
+	must.NoErr(t, png.Encode(f, img), "encode temp image")
 	return f.Name()
 }

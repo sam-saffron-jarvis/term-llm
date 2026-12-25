@@ -17,6 +17,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 type webBranchSnapshotTestStore struct {
@@ -45,55 +47,39 @@ func (s *webBranchSnapshotTestStore) GetBranchTree(ctx context.Context, sessionI
 func TestWebBranchContextSnapshotLimitedOnlyWhenRowsAreOmitted(t *testing.T) {
 	ctx := context.Background()
 	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	const (
 		sourceID   = "snapshot-limited-source"
 		responseID = "resp-snapshot-limited"
 	)
-	if err := store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", Model: "mock-model", Status: session.StatusActive}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.ReplaceMessages(ctx, sourceID, []session.Message{
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", Model: "mock-model", Status: session.StatusActive}))
+	must.NoErr(t, store.ReplaceMessages(ctx, sourceID, []session.Message{
 		*session.NewMessage(sourceID, core.UserText("request"), -1),
 		*session.NewMessage(sourceID, core.AssistantText("durable answer"), -1),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	messages, err := store.GetMessages(ctx, sourceID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	manager := newServeResponseRunManager()
 	t.Cleanup(manager.Close)
 	run := newResponseRun(responseID, sourceID, "", "mock-model", time.Now().Unix(), nil)
 	run.anchorRowID = messages[1].ID
 	run.anchorAvailable = true
-	if err := manager.create(run); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.create(run))
 	manager.setActiveRun(sourceID, responseID)
 	srv := &serveServer{store: store, responseRuns: manager}
 
 	snapshot, err := srv.branchFeature().LoadContextSnapshot(ctx, sourceID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if snapshot.Limited || len(snapshot.Messages) != 2 {
 		t.Fatalf("active snapshot without omitted rows = %#v, want full unlimited snapshot", snapshot)
 	}
 
 	partial := session.NewMessage(sourceID, core.AssistantText("unsafe partial output"), -1)
 	partial.ResponseID = responseID
-	if err := store.AddMessage(ctx, sourceID, partial); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sourceID, partial))
 	snapshot, err = srv.branchFeature().LoadContextSnapshot(ctx, sourceID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !snapshot.Limited || len(snapshot.Messages) != 2 || snapshot.Messages[1].TextContent != "durable answer" {
 		t.Fatalf("active snapshot with omitted row = %#v, want limited durable prefix", snapshot)
 	}
@@ -102,21 +88,15 @@ func TestWebBranchContextSnapshotLimitedOnlyWhenRowsAreOmitted(t *testing.T) {
 func TestWebBranchContextSnapshotStopsAfterBoundedInconsistentSamples(t *testing.T) {
 	ctx := context.Background()
 	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	const sourceID = "snapshot-moving-source"
-	if err := store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", Model: "mock-model", Status: session.StatusActive}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", Model: "mock-model", Status: session.StatusActive}))
 	manager := newServeResponseRunManager()
 	t.Cleanup(manager.Close)
 	for _, responseID := range []string{"resp-snapshot-a", "resp-snapshot-b"} {
 		run := newResponseRun(responseID, sourceID, "", "mock-model", time.Now().Unix(), nil)
-		if err := manager.create(run); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, manager.create(run))
 	}
 	manager.setActiveRun(sourceID, "resp-snapshot-a")
 	wrapped := &webBranchSnapshotTestStore{Store: store}
@@ -139,8 +119,7 @@ func TestWebBranchContextSnapshotStopsAfterBoundedInconsistentSamples(t *testing
 
 	wrapped.getMessagesCalls = 0
 	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sourceID+"/tree?include_branch_points=1", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
+	rr := webtest.Serve(srv.handleSessionByID, req)
 	if rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), "branch points are changing") {
 		t.Fatalf("moving branch-point response = %d %s, want visible conflict", rr.Code, rr.Body.String())
 	}
@@ -152,9 +131,7 @@ func TestWebBranchContextSnapshotStopsAfterBoundedInconsistentSamples(t *testing
 func TestWebBranchTreePointsPruneActiveResponseOutputAndUnsafeSteering(t *testing.T) {
 	ctx := context.Background()
 	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	const (
 		sourceID   = "active-tree-source"
@@ -185,49 +162,36 @@ func TestWebBranchTreePointsPruneActiveResponseOutputAndUnsafeSteering(t *testin
 	if points := webBranchTreePointsForActiveRun(fallbackMessages, 999); len(points) != 0 {
 		t.Fatalf("missing active anchor exposed branch points: %#v", points)
 	}
-	if err := store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", ProviderKey: "mock", Model: "mock-model", Status: session.StatusActive}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", ProviderKey: "mock", Model: "mock-model", Status: session.StatusActive}))
 	partialAssistant := *session.NewMessage(sourceID, core.AssistantText("unfinished answer"), -1)
 	partialAssistant.ResponseID = responseID
 	partialTool := *session.NewMessage(sourceID, core.ToolResultMessage("call-active", "read_file", "unfinished tool output", nil), -1)
 	partialTool.ResponseID = responseID
-	if err := store.ReplaceMessages(ctx, sourceID, []session.Message{
+	must.NoErr(t, store.ReplaceMessages(ctx, sourceID, []session.Message{
 		*session.NewMessage(sourceID, core.UserText("completed request"), -1),
 		*session.NewMessage(sourceID, core.AssistantText("completed answer"), -1),
 		*session.NewMessage(sourceID, core.UserText("active request"), -1),
 		partialAssistant,
 		partialTool,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	messages, err := store.GetMessages(ctx, sourceID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	manager := newServeResponseRunManager()
 	t.Cleanup(manager.Close)
 	run := newResponseRun(responseID, sourceID, "", "mock-model", time.Now().Unix(), nil)
 	run.anchorRowID = messages[2].ID
 	run.anchorAvailable = true
-	if err := manager.create(run); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.create(run))
 	manager.setActiveRun(sourceID, responseID)
 	srv := &serveServer{store: store, responseRuns: manager}
 
 	loadPoints := func() []webBranchTreePoint {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sourceID+"/tree?include_branch_points=1", nil)
-		rr := httptest.NewRecorder()
-		srv.handleSessionByID(rr, req)
-		if rr.Code != http.StatusOK {
-			t.Fatalf("tree status/body = %d %s", rr.Code, rr.Body.String())
-		}
+		rr := webtest.Serve(srv.handleSessionByID, req)
+		webtest.Status(t, rr, http.StatusOK, "tree")
 		var response webBranchTreeResponse
-		if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &response))
 		return response.BranchPoints
 	}
 
@@ -236,9 +200,7 @@ func TestWebBranchTreePointsPruneActiveResponseOutputAndUnsafeSteering(t *testin
 		t.Fatalf("active branch points = %#v, want active user anchored at completed answer with no partial suffix", points)
 	}
 
-	if err := store.AddMessage(ctx, sourceID, session.NewMessage(sourceID, core.UserText("mid-run steering"), -1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sourceID, session.NewMessage(sourceID, core.UserText("mid-run steering"), -1)))
 	points = loadPoints()
 	if len(points) != 2 || points[1].MessageID != messages[2].ID || points[1].LaterMessageCount != 0 {
 		t.Fatalf("steering affected the safe active branch snapshot: %#v", points)
@@ -248,60 +210,42 @@ func TestWebBranchTreePointsPruneActiveResponseOutputAndUnsafeSteering(t *testin
 func TestSessionBranchEndpointAllowsActiveSourceAtStableAnchor(t *testing.T) {
 	ctx := context.Background()
 	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	const (
 		sourceID   = "active-branch-source"
 		responseID = "resp-active-branch"
 	)
-	if err := store.Create(ctx, &session.Session{ID: sourceID, Name: "Active parent", Provider: "mock", ProviderKey: "mock", Model: "mock-model", Status: session.StatusActive}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: sourceID, Name: "Active parent", Provider: "mock", ProviderKey: "mock", Model: "mock-model", Status: session.StatusActive}))
 	partial := *session.NewMessage(sourceID, core.AssistantText("still streaming"), -1)
 	partial.ResponseID = responseID
-	if err := store.ReplaceMessages(ctx, sourceID, []session.Message{
+	must.NoErr(t, store.ReplaceMessages(ctx, sourceID, []session.Message{
 		*session.NewMessage(sourceID, core.UserText("completed request"), -1),
 		*session.NewMessage(sourceID, core.AssistantText("stable answer"), -1),
 		*session.NewMessage(sourceID, core.UserText("active request"), -1),
 		partial,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	messages, err := store.GetMessages(ctx, sourceID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	manager := newServeResponseRunManager()
 	t.Cleanup(manager.Close)
 	run := newResponseRun(responseID, sourceID, "", "mock-model", time.Now().Unix(), nil)
 	run.anchorRowID = messages[2].ID
 	run.anchorAvailable = true
-	if err := manager.create(run); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.create(run))
 	manager.setActiveRun(sourceID, responseID)
 	srv := &serveServer{store: store, responseRuns: manager}
 
 	// expected_rev is intentionally stale. Active output may advance the full
 	// transcript head, but it cannot mutate the completed anchor copied below.
 	body := fmt.Sprintf(`{"anchor_message_id":%d,"expected_rev":0,"idempotency_key":"active-stable-anchor"}`, messages[1].ID)
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+sourceID+"/branches", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusCreated {
-		t.Fatalf("active branch status/body = %d %s", rr.Code, rr.Body.String())
-	}
+	req := webtest.JSON(http.MethodPost, "/v1/sessions/"+sourceID+"/branches", body)
+	rr := webtest.Serve(srv.handleSessionByID, req)
+	webtest.Status(t, rr, http.StatusCreated, "active branch")
 	var created createSessionBranchResponse
-	if err := json.Unmarshal(rr.Body.Bytes(), &created); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &created))
 	childMessages, err := store.GetMessages(ctx, created.Session.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(childMessages) != 2 || childMessages[1].TextContent != "stable answer" {
 		t.Fatalf("active branch copied messages = %#v, want completed prefix only", childMessages)
 	}
@@ -310,23 +254,17 @@ func TestSessionBranchEndpointAllowsActiveSourceAtStableAnchor(t *testing.T) {
 	}
 
 	body = fmt.Sprintf(`{"anchor_message_id":%d,"idempotency_key":"active-partial-anchor"}`, messages[3].ID)
-	req = httptest.NewRequest(http.MethodPost, "/v1/sessions/"+sourceID+"/branches", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr = httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
+	req = webtest.JSON(http.MethodPost, "/v1/sessions/"+sourceID+"/branches", body)
+	rr = webtest.Serve(srv.handleSessionByID, req)
 	if rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), "not stable") {
 		t.Fatalf("partial active anchor status/body = %d %s", rr.Code, rr.Body.String())
 	}
 
 	steering := session.NewMessage(sourceID, core.UserText("mid-run steering"), -1)
-	if err := store.AddMessage(ctx, sourceID, steering); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sourceID, steering))
 	body = fmt.Sprintf(`{"anchor_message_id":%d,"idempotency_key":"active-steering-anchor"}`, steering.ID)
-	req = httptest.NewRequest(http.MethodPost, "/v1/sessions/"+sourceID+"/branches", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr = httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
+	req = webtest.JSON(http.MethodPost, "/v1/sessions/"+sourceID+"/branches", body)
+	rr = webtest.Serve(srv.handleSessionByID, req)
 	if rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), "not stable") {
 		t.Fatalf("steering anchor status/body = %d %s", rr.Code, rr.Body.String())
 	}
@@ -335,34 +273,26 @@ func TestSessionBranchEndpointAllowsActiveSourceAtStableAnchor(t *testing.T) {
 func TestSessionBranchEndpointAllowsPreRunAnchorWhileBoundaryUnavailable(t *testing.T) {
 	ctx := context.Background()
 	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	const (
 		sourceID   = "unavailable-boundary-source"
 		responseID = "resp-unavailable-boundary"
 	)
-	if err := store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", ProviderKey: "mock", Model: "mock-model", Status: session.StatusActive}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", ProviderKey: "mock", Model: "mock-model", Status: session.StatusActive}))
 	// Mid-run snapshot rewrites and compaction rebuild run output from engine
 	// messages, so these rows carry no response ID.
 	tool := *session.NewMessage(sourceID, core.ToolResultMessage("call-active", "shell", "done", nil), -1)
 	partial := *session.NewMessage(sourceID, core.AssistantText("still streaming"), -1)
-	if err := store.ReplaceMessages(ctx, sourceID, []session.Message{
+	must.NoErr(t, store.ReplaceMessages(ctx, sourceID, []session.Message{
 		*session.NewMessage(sourceID, core.UserText("completed request"), -1),
 		*session.NewMessage(sourceID, core.AssistantText("stable answer"), -1),
 		*session.NewMessage(sourceID, core.UserText("active request"), -1),
 		tool,
 		partial,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	messages, err := store.GetMessages(ctx, sourceID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	manager := newServeResponseRunManager()
 	t.Cleanup(manager.Close)
 	run := newResponseRun(responseID, sourceID, "", "mock-model", time.Now().Unix(), nil)
@@ -370,9 +300,7 @@ func TestSessionBranchEndpointAllowsPreRunAnchorWhileBoundaryUnavailable(t *test
 	// Mid-run snapshot rewrites and compaction withdraw the published boundary
 	// until the next durable turn completes.
 	run.invalidateDurableBoundary()
-	if err := manager.create(run); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.create(run))
 	manager.setActiveRun(sourceID, responseID)
 	wrapped := &webBranchSnapshotTestStore{Store: store}
 	srv := &serveServer{store: wrapped, responseRuns: manager}
@@ -380,10 +308,7 @@ func TestSessionBranchEndpointAllowsPreRunAnchorWhileBoundaryUnavailable(t *test
 	branch := func(anchorID int64, key string) *httptest.ResponseRecorder {
 		t.Helper()
 		body := fmt.Sprintf(`{"anchor_message_id":%d,"idempotency_key":%q}`, anchorID, key)
-		req := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+sourceID+"/branches", strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		rr := httptest.NewRecorder()
-		srv.handleSessionByID(rr, req)
+		rr := webtest.Serve(srv.handleSessionByID, webtest.JSON(http.MethodPost, "/v1/sessions/"+sourceID+"/branches", body))
 		return rr
 	}
 
@@ -392,13 +317,9 @@ func TestSessionBranchEndpointAllowsPreRunAnchorWhileBoundaryUnavailable(t *test
 		t.Fatalf("pre-run anchor status/body = %d %s, want created", rr.Code, rr.Body.String())
 	}
 	var created createSessionBranchResponse
-	if err := json.Unmarshal(rr.Body.Bytes(), &created); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &created))
 	childMessages, err := store.GetMessages(ctx, created.Session.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(childMessages) != 2 || childMessages[1].TextContent != "stable answer" {
 		t.Fatalf("pre-run branch copied messages = %#v, want completed prefix only", childMessages)
 	}
@@ -433,9 +354,7 @@ func TestSessionBranchEndpointAllowsPreRunAnchorWhileBoundaryUnavailable(t *test
 	// A different run taking over while validation reads the transcript makes
 	// the sampled boundary meaningless for the rows that were read.
 	next := newResponseRun("resp-unavailable-boundary-next", sourceID, "", "mock-model", time.Now().Unix(), nil)
-	if err := manager.create(next); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.create(next))
 	wrapped.afterGetMessages = func() { manager.setActiveRun(sourceID, next.id) }
 	rr = branch(messages[1].ID, "run-changed-anchor")
 	if rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), "boundary changed") {
@@ -446,46 +365,27 @@ func TestSessionBranchEndpointAllowsPreRunAnchorWhileBoundaryUnavailable(t *test
 func TestSessionBranchEndpointUsesAnchorDespiteLegacyExpectedRev(t *testing.T) {
 	ctx := context.Background()
 	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	const sourceID = "idle-drift-branch-source"
-	if err := store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", ProviderKey: "mock", Model: "mock-model", Status: session.StatusActive}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.ReplaceMessages(ctx, sourceID, []session.Message{
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", ProviderKey: "mock", Model: "mock-model", Status: session.StatusActive}))
+	must.NoErr(t, store.ReplaceMessages(ctx, sourceID, []session.Message{
 		*session.NewMessage(sourceID, core.UserText("stable request"), -1),
 		*session.NewMessage(sourceID, core.AssistantText("stable answer"), -1),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	messages, _ := store.GetMessages(ctx, sourceID, 0, 0)
 	staleState, err := store.(session.TranscriptUndoRedoStore).TranscriptMutationState(ctx, sourceID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AddMessage(ctx, sourceID, session.NewMessage(sourceID, core.UserText("unrelated later suffix"), -1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, store.AddMessage(ctx, sourceID, session.NewMessage(sourceID, core.UserText("unrelated later suffix"), -1)))
 
 	srv := &serveServer{store: store}
 	body := fmt.Sprintf(`{"anchor_message_id":%d,"expected_rev":%d,"idempotency_key":"idle-drift"}`, messages[1].ID, staleState.Rev)
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+sourceID+"/branches", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	srv.handleSessionByID(rr, req)
-	if rr.Code != http.StatusCreated {
-		t.Fatalf("idle drift branch status/body = %d %s", rr.Code, rr.Body.String())
-	}
+	rr := webtest.Serve(srv.handleSessionByID, webtest.JSON(http.MethodPost, "/v1/sessions/"+sourceID+"/branches", body))
+	webtest.Status(t, rr, http.StatusCreated, "idle drift branch")
 	var created createSessionBranchResponse
-	if err := json.Unmarshal(rr.Body.Bytes(), &created); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &created))
 	childMessages, err := store.GetMessages(ctx, created.Session.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(childMessages) != 2 || childMessages[1].TextContent != "stable answer" {
 		t.Fatalf("idle drift branch copied messages = %#v", childMessages)
 	}
@@ -494,37 +394,29 @@ func TestSessionBranchEndpointUsesAnchorDespiteLegacyExpectedRev(t *testing.T) {
 func TestSessionPathNotesUseLatestDurableActivePrefix(t *testing.T) {
 	ctx := context.Background()
 	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	const (
 		sourceID   = "active-notes-source"
 		responseID = "resp-active-notes"
 	)
-	if err := store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", ProviderKey: "mock", Model: "mock-model", Status: session.StatusActive}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: sourceID, Provider: "mock", ProviderKey: "mock", Model: "mock-model", Status: session.StatusActive}))
 	partial := *session.NewMessage(sourceID, core.AssistantText("unsafe partial output"), -1)
 	partial.ResponseID = responseID
-	if err := store.ReplaceMessages(ctx, sourceID, []session.Message{
+	must.NoErr(t, store.ReplaceMessages(ctx, sourceID, []session.Message{
 		*session.NewMessage(sourceID, core.UserText("first request"), -1),
 		*session.NewMessage(sourceID, core.AssistantText("first answer"), -1),
 		*session.NewMessage(sourceID, core.UserText("later durable finding"), -1),
 		*session.NewMessage(sourceID, core.AssistantText("later durable answer"), -1),
 		partial,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	messages, _ := store.GetMessages(ctx, sourceID, 0, 0)
 	manager := newServeResponseRunManager()
 	t.Cleanup(manager.Close)
 	run := newResponseRun(responseID, sourceID, "", "mock-model", time.Now().Unix(), nil)
 	run.anchorRowID = messages[3].ID
 	run.anchorAvailable = true
-	if err := manager.create(run); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.create(run))
 	manager.setActiveRun(sourceID, responseID)
 	provider := mockprovider.NewMockProvider("mock").AddTextResponse("- Keep the durable finding.")
 	srv := &serveServer{
@@ -534,29 +426,16 @@ func TestSessionPathNotesUseLatestDurableActivePrefix(t *testing.T) {
 	}
 
 	branchBody := fmt.Sprintf(`{"anchor_message_id":%d,"idempotency_key":"active-notes-branch"}`, messages[1].ID)
-	branchReq := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+sourceID+"/branches", strings.NewReader(branchBody))
-	branchReq.Header.Set("Content-Type", "application/json")
-	branchRR := httptest.NewRecorder()
-	srv.handleSessionByID(branchRR, branchReq)
-	if branchRR.Code != http.StatusCreated {
-		t.Fatalf("active notes branch status/body = %d %s", branchRR.Code, branchRR.Body.String())
-	}
+	branchRR := webtest.Serve(srv.handleSessionByID, webtest.JSON(http.MethodPost, "/v1/sessions/"+sourceID+"/branches", branchBody))
+	webtest.Status(t, branchRR, http.StatusCreated, "active notes branch")
 	var created createSessionBranchResponse
-	if err := json.Unmarshal(branchRR.Body.Bytes(), &created); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(branchRR.Body.Bytes(), &created))
 
-	notesReq := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+created.Session.ID+"/path-notes", strings.NewReader(`{"mode":"notes"}`))
-	notesReq.Header.Set("Content-Type", "application/json")
-	notesRR := httptest.NewRecorder()
-	srv.handleSessionByID(notesRR, notesReq)
-	if notesRR.Code != http.StatusOK {
-		t.Fatalf("active path notes status/body = %d %s", notesRR.Code, notesRR.Body.String())
-	}
+	notesReq := webtest.JSON(http.MethodPost, "/v1/sessions/"+created.Session.ID+"/path-notes", `{"mode":"notes"}`)
+	notesRR := webtest.Serve(srv.handleSessionByID, notesReq)
+	webtest.Status(t, notesRR, http.StatusOK, "active path notes")
 	var notes wire.PreparePathNotesResponse
-	if err := json.Unmarshal(notesRR.Body.Bytes(), &notes); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(notesRR.Body.Bytes(), &notes))
 	if !notes.Ready || !notes.Limited || !strings.Contains(notes.Message, "in-progress output was omitted") {
 		t.Fatalf("active path notes response = %#v", notes)
 	}
@@ -571,9 +450,7 @@ func TestSessionPathNotesUseLatestDurableActivePrefix(t *testing.T) {
 		t.Fatalf("path notes source = %q", requestText)
 	}
 	childMessages, err := store.GetMessages(ctx, created.Session.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(childMessages) != 3 {
 		t.Fatalf("child messages after active notes = %#v", childMessages)
 	}
@@ -582,21 +459,15 @@ func TestSessionPathNotesUseLatestDurableActivePrefix(t *testing.T) {
 func TestSessionBranchEndpointsCreateChildBeforePreparingContext(t *testing.T) {
 	ctx := context.Background()
 	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	const sourceID = "immediate-branch-source"
-	if err := store.Create(ctx, &session.Session{ID: sourceID, Name: "Parent chat", Provider: "mock", ProviderKey: "mock", Model: "mock-model", Status: session.StatusActive}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.ReplaceMessages(ctx, sourceID, []session.Message{
+	must.NoErr(t, store.Create(ctx, &session.Session{ID: sourceID, Name: "Parent chat", Provider: "mock", ProviderKey: "mock", Model: "mock-model", Status: session.StatusActive}))
+	must.NoErr(t, store.ReplaceMessages(ctx, sourceID, []session.Message{
 		*session.NewMessage(sourceID, core.UserText("first"), -1),
 		*session.NewMessage(sourceID, core.AssistantText("first answer"), -1),
 		*session.NewMessage(sourceID, core.UserText("later finding"), -1),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	messages, _ := store.GetMessages(ctx, sourceID, 0, 0)
 	points := webBranchTreePoints(messages)
 	if len(points) != 2 || points[0].Role != "user" || points[0].AnchorMessageID != 0 || points[0].LaterMessageCount != 2 ||
@@ -610,24 +481,16 @@ func TestSessionBranchEndpointsCreateChildBeforePreparingContext(t *testing.T) {
 		pathNotesProviderFactory: func(_, _ string) (core.Provider, error) { return provider, nil },
 	}
 	treeReq := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sourceID+"/tree?include_branch_points=1", nil)
-	treeRR := httptest.NewRecorder()
-	srv.handleSessionByID(treeRR, treeReq)
+	treeRR := webtest.Serve(srv.handleSessionByID, treeReq)
 	var treeResponse webBranchTreeResponse
 	if treeRR.Code != http.StatusOK || json.Unmarshal(treeRR.Body.Bytes(), &treeResponse) != nil || len(treeResponse.BranchPoints) != 2 {
 		t.Fatalf("tree branch points status/body = %d %s", treeRR.Code, treeRR.Body.String())
 	}
 	branchBody := fmt.Sprintf(`{"anchor_message_id":%d,"expected_rev":%d,"idempotency_key":"immediate-branch"}`, messages[1].ID, state.Rev)
-	branchReq := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+sourceID+"/branches", strings.NewReader(branchBody))
-	branchReq.Header.Set("Content-Type", "application/json")
-	branchRR := httptest.NewRecorder()
-	srv.handleSessionByID(branchRR, branchReq)
-	if branchRR.Code != http.StatusCreated {
-		t.Fatalf("branch status/body = %d %s", branchRR.Code, branchRR.Body.String())
-	}
+	branchRR := webtest.Serve(srv.handleSessionByID, webtest.JSON(http.MethodPost, "/v1/sessions/"+sourceID+"/branches", branchBody))
+	webtest.Status(t, branchRR, http.StatusCreated, "branch")
 	var created createSessionBranchResponse
-	if err := json.Unmarshal(branchRR.Body.Bytes(), &created); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(branchRR.Body.Bytes(), &created))
 	if created.Session.ID == "" || created.Session.ID == sourceID || created.ParentSessionID != sourceID || created.ParentTitle != "Parent chat" || created.CopiedAnchorMessageID == 0 {
 		t.Fatalf("created branch = %#v", created)
 	}
@@ -636,30 +499,20 @@ func TestSessionBranchEndpointsCreateChildBeforePreparingContext(t *testing.T) {
 		t.Fatalf("child should exist before helper: messages=%#v requests=%d", childMessages, len(provider.Requests))
 	}
 
-	branchReplayReq := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+sourceID+"/branches", strings.NewReader(branchBody))
-	branchReplayReq.Header.Set("Content-Type", "application/json")
-	branchReplayRR := httptest.NewRecorder()
-	srv.handleSessionByID(branchReplayRR, branchReplayReq)
+	branchReplayRR := webtest.Serve(srv.handleSessionByID, webtest.JSON(http.MethodPost, "/v1/sessions/"+sourceID+"/branches", branchBody))
 	var replayed createSessionBranchResponse
 	if branchReplayRR.Code != http.StatusOK || json.Unmarshal(branchReplayRR.Body.Bytes(), &replayed) != nil || !replayed.Reused || replayed.ForkAfterMessageID != messages[1].ID {
 		t.Fatalf("branch replay status/body = %d %s", branchReplayRR.Code, branchReplayRR.Body.String())
 	}
 	mismatchBody := fmt.Sprintf(`{"anchor_message_id":%d,"idempotency_key":"immediate-branch"}`, messages[0].ID)
-	mismatchReq := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+sourceID+"/branches", strings.NewReader(mismatchBody))
-	mismatchReq.Header.Set("Content-Type", "application/json")
-	mismatchRR := httptest.NewRecorder()
-	srv.handleSessionByID(mismatchRR, mismatchReq)
+	mismatchRR := webtest.Serve(srv.handleSessionByID, webtest.JSON(http.MethodPost, "/v1/sessions/"+sourceID+"/branches", mismatchBody))
 	if mismatchRR.Code != http.StatusConflict || !strings.Contains(mismatchRR.Body.String(), "different branch point") {
 		t.Fatalf("mismatched replay status/body = %d %s", mismatchRR.Code, mismatchRR.Body.String())
 	}
 
-	notesReq := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+created.Session.ID+"/path-notes", strings.NewReader(`{"mode":"notes"}`))
-	notesReq.Header.Set("Content-Type", "application/json")
-	notesRR := httptest.NewRecorder()
-	srv.handleSessionByID(notesRR, notesReq)
-	if notesRR.Code != http.StatusOK {
-		t.Fatalf("notes status/body = %d %s", notesRR.Code, notesRR.Body.String())
-	}
+	notesReq := webtest.JSON(http.MethodPost, "/v1/sessions/"+created.Session.ID+"/path-notes", `{"mode":"notes"}`)
+	notesRR := webtest.Serve(srv.handleSessionByID, notesReq)
+	webtest.Status(t, notesRR, http.StatusOK, "notes")
 	childMessages, _ = store.GetMessages(ctx, created.Session.ID, 0, 0)
 	if len(childMessages) != 3 || len(provider.Requests) != 1 {
 		t.Fatalf("path notes not appended once: messages=%#v requests=%d", childMessages, len(provider.Requests))
@@ -669,18 +522,14 @@ func TestSessionBranchEndpointsCreateChildBeforePreparingContext(t *testing.T) {
 		t.Fatalf("path note provenance = %#v", provenance)
 	}
 
-	replayReq := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+created.Session.ID+"/path-notes", strings.NewReader(`{"mode":"notes"}`))
-	replayReq.Header.Set("Content-Type", "application/json")
-	replayRR := httptest.NewRecorder()
-	srv.handleSessionByID(replayRR, replayReq)
+	replayReq := webtest.JSON(http.MethodPost, "/v1/sessions/"+created.Session.ID+"/path-notes", `{"mode":"notes"}`)
+	replayRR := webtest.Serve(srv.handleSessionByID, replayReq)
 	if replayRR.Code != http.StatusOK || len(provider.Requests) != 1 {
 		t.Fatalf("replay status/requests = %d/%d body=%s", replayRR.Code, len(provider.Requests), replayRR.Body.String())
 	}
 
 	tree, err := store.(session.ConversationBranchStore).GetBranchTree(ctx, created.Session.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	edge, ok := branchnotes.DirectBranchNode(tree, created.Session.ID)
 	if !ok || edge.CopiedAnchorMessageID != created.CopiedAnchorMessageID {
 		t.Fatalf("tree copied anchor = %#v", edge)

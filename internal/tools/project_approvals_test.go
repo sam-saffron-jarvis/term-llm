@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLoadProjectApprovals_EmptyRoot(t *testing.T) {
@@ -20,16 +22,12 @@ func TestLoadProjectApprovals_EmptyRoot(t *testing.T) {
 func TestLoadProjectApprovals_NewProject(t *testing.T) {
 	// Use a temp directory as the "repo root"
 	tempDir, err := os.MkdirTemp("", "test-repo-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	// Override XDG_CONFIG_HOME to use temp directory for storage
 	configDir, err := os.MkdirTemp("", "test-config-*")
-	if err != nil {
-		t.Fatalf("failed to create config dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create config dir")
 	defer os.RemoveAll(configDir)
 
 	oldXDG := os.Getenv("XDG_CONFIG_HOME")
@@ -37,9 +35,7 @@ func TestLoadProjectApprovals_NewProject(t *testing.T) {
 	defer os.Setenv("XDG_CONFIG_HOME", oldXDG)
 
 	pa, err := LoadProjectApprovals(tempDir)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 	if pa == nil {
 		t.Fatal("expected non-nil ProjectApprovals")
 	}
@@ -65,9 +61,7 @@ func TestProjectApprovals_PersistApproval(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			repo := t.TempDir()
 			approvals, err := LoadProjectApprovals(repo)
-			if err != nil {
-				t.Fatalf("LoadProjectApprovals: %v", err)
-			}
+			must.NoErr(t, err, "LoadProjectApprovals")
 			if kind == "read" {
 				err = approvals.ApproveRead()
 			} else {
@@ -80,9 +74,7 @@ func TestProjectApprovals_PersistApproval(t *testing.T) {
 				t.Fatalf("approval state after %s: read=%v write=%v", kind, approvals.IsReadApproved(), approvals.IsWriteApproved())
 			}
 			reloaded, err := LoadProjectApprovals(repo)
-			if err != nil {
-				t.Fatalf("reload: %v", err)
-			}
+			must.NoErr(t, err, "reload")
 			if reloaded.IsReadApproved() != (kind == "read") || reloaded.IsWriteApproved() != (kind == "write") {
 				t.Fatalf("persisted %s state: read=%v write=%v", kind, reloaded.IsReadApproved(), reloaded.IsWriteApproved())
 			}
@@ -92,15 +84,11 @@ func TestProjectApprovals_PersistApproval(t *testing.T) {
 
 func TestProjectApprovals_IsPathApproved(t *testing.T) {
 	tempDir, err := os.MkdirTemp("", "test-repo-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	configDir, err := os.MkdirTemp("", "test-config-*")
-	if err != nil {
-		t.Fatalf("failed to create config dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create config dir")
 	defer os.RemoveAll(configDir)
 
 	oldXDG := os.Getenv("XDG_CONFIG_HOME")
@@ -108,9 +96,7 @@ func TestProjectApprovals_IsPathApproved(t *testing.T) {
 	defer os.Setenv("XDG_CONFIG_HOME", oldXDG)
 
 	pa, err := LoadProjectApprovals(tempDir)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	testFile := filepath.Join(tempDir, "src", "main.go")
 
@@ -120,9 +106,7 @@ func TestProjectApprovals_IsPathApproved(t *testing.T) {
 	}
 
 	// Approve read for entire repo
-	if err := pa.ApproveRead(); err != nil {
-		t.Fatalf("ApproveRead failed: %v", err)
-	}
+	must.NoErr(t, pa.ApproveRead(), "ApproveRead failed")
 
 	// Now should be approved for read
 	if !pa.IsPathApproved(testFile, false) {
@@ -135,9 +119,7 @@ func TestProjectApprovals_IsPathApproved(t *testing.T) {
 	}
 
 	// Approve write
-	if err := pa.ApproveWrite(); err != nil {
-		t.Fatalf("ApproveWrite failed: %v", err)
-	}
+	must.NoErr(t, pa.ApproveWrite(), "ApproveWrite failed")
 
 	// Now should be approved for write too
 	if !pa.IsPathApproved(testFile, true) {
@@ -147,15 +129,11 @@ func TestProjectApprovals_IsPathApproved(t *testing.T) {
 
 func TestProjectApprovals_IsPathApproved_IndividualPaths(t *testing.T) {
 	tempDir, err := os.MkdirTemp("", "test-repo-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	configDir, err := os.MkdirTemp("", "test-config-*")
-	if err != nil {
-		t.Fatalf("failed to create config dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create config dir")
 	defer os.RemoveAll(configDir)
 
 	oldXDG := os.Getenv("XDG_CONFIG_HOME")
@@ -163,22 +141,14 @@ func TestProjectApprovals_IsPathApproved_IndividualPaths(t *testing.T) {
 	defer os.Setenv("XDG_CONFIG_HOME", oldXDG)
 
 	pa, err := LoadProjectApprovals(tempDir)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	// Approve a specific directory
 	srcDir := filepath.Join(tempDir, "src")
-	if err := os.MkdirAll(srcDir, 0755); err != nil {
-		t.Fatalf("mkdir src dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(srcDir, 0755), "mkdir src dir")
 	mainFile := filepath.Join(srcDir, "main.go")
-	if err := os.WriteFile(mainFile, []byte("package main"), 0644); err != nil {
-		t.Fatalf("write main.go: %v", err)
-	}
-	if err := pa.ApprovePath(srcDir); err != nil {
-		t.Fatalf("ApprovePath failed: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(mainFile, []byte("package main"), 0644), "write main.go")
+	must.NoErr(t, pa.ApprovePath(srcDir), "ApprovePath failed")
 
 	// File in approved directory should be approved
 	if !pa.IsPathApproved(mainFile, false) {
@@ -192,9 +162,7 @@ func TestProjectApprovals_IsPathApproved_IndividualPaths(t *testing.T) {
 
 	// Verify persistence
 	pa2, err := LoadProjectApprovals(tempDir)
-	if err != nil {
-		t.Fatalf("reload failed: %v", err)
-	}
+	must.NoErr(t, err, "reload failed")
 	if !pa2.IsPathApproved(mainFile, false) {
 		t.Error("path approval should persist after reload")
 	}
@@ -214,25 +182,15 @@ func TestProjectApprovals_IsPathApproved_RejectsSymlinkEscape(t *testing.T) {
 
 	approvedDir := filepath.Join(repoRoot, "approved")
 	outsideDir := t.TempDir()
-	if err := os.MkdirAll(approvedDir, 0755); err != nil {
-		t.Fatalf("mkdir approved: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(approvedDir, 0755), "mkdir approved")
 	secret := filepath.Join(outsideDir, "secret.txt")
-	if err := os.WriteFile(secret, []byte("secret"), 0644); err != nil {
-		t.Fatalf("write secret: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(secret, []byte("secret"), 0644), "write secret")
 	link := filepath.Join(approvedDir, "secret-link.txt")
-	if err := os.Symlink(secret, link); err != nil {
-		t.Fatalf("symlink: %v", err)
-	}
+	must.NoErr(t, os.Symlink(secret, link), "symlink")
 
 	pa, err := LoadProjectApprovals(repoRoot)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if err := pa.ApprovePath(approvedDir); err != nil {
-		t.Fatalf("ApprovePath failed: %v", err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, pa.ApprovePath(approvedDir), "ApprovePath failed")
 	if pa.IsPathApproved(link, false) {
 		t.Fatal("symlink escape should not inherit project path approval")
 	}
@@ -240,15 +198,11 @@ func TestProjectApprovals_IsPathApproved_RejectsSymlinkEscape(t *testing.T) {
 
 func TestProjectApprovals_ShellPatterns(t *testing.T) {
 	tempDir, err := os.MkdirTemp("", "test-repo-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	configDir, err := os.MkdirTemp("", "test-config-*")
-	if err != nil {
-		t.Fatalf("failed to create config dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create config dir")
 	defer os.RemoveAll(configDir)
 
 	oldXDG := os.Getenv("XDG_CONFIG_HOME")
@@ -256,9 +210,7 @@ func TestProjectApprovals_ShellPatterns(t *testing.T) {
 	defer os.Setenv("XDG_CONFIG_HOME", oldXDG)
 
 	pa, err := LoadProjectApprovals(tempDir)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	// Initially no patterns approved
 	if unfilteredProjectShellAllowedForTest(pa, "go test ./...") {
@@ -266,9 +218,7 @@ func TestProjectApprovals_ShellPatterns(t *testing.T) {
 	}
 
 	// Approve a pattern
-	if err := pa.ApproveShellPattern("go test *"); err != nil {
-		t.Fatalf("ApproveShellPattern failed: %v", err)
-	}
+	must.NoErr(t, pa.ApproveShellPattern("go test *"), "ApproveShellPattern failed")
 
 	// Matching command should be approved
 	if !unfilteredProjectShellAllowedForTest(pa, "go test ./...") {
@@ -282,9 +232,7 @@ func TestProjectApprovals_ShellPatterns(t *testing.T) {
 
 	// Verify persistence
 	pa2, err := LoadProjectApprovals(tempDir)
-	if err != nil {
-		t.Fatalf("reload failed: %v", err)
-	}
+	must.NoErr(t, err, "reload failed")
 	if !unfilteredProjectShellAllowedForTest(pa2, "go test ./...") {
 		t.Error("shell pattern should persist after reload")
 	}
@@ -301,16 +249,10 @@ func TestProjectApprovals_CompoundShellPatterns(t *testing.T) {
 	defer os.Setenv("XDG_CONFIG_HOME", oldXDG)
 
 	pa, err := LoadProjectApprovals(tempDir)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
-	if err := pa.ApproveShellPattern("gh *"); err != nil {
-		t.Fatalf("ApproveShellPattern gh failed: %v", err)
-	}
-	if err := pa.ApproveShellPattern("echo *"); err != nil {
-		t.Fatalf("ApproveShellPattern echo failed: %v", err)
-	}
+	must.NoErr(t, pa.ApproveShellPattern("gh *"), "ApproveShellPattern gh failed")
+	must.NoErr(t, pa.ApproveShellPattern("echo *"), "ApproveShellPattern echo failed")
 
 	cmd := `gh pr view 1 --json title && echo "---DIFF---" && gh pr diff 1`
 	if !unfilteredProjectShellAllowedForTest(pa, cmd) {
@@ -351,15 +293,11 @@ func TestProjectApprovals_NilSafe(t *testing.T) {
 
 func TestProjectApprovals_DuplicateApprovals(t *testing.T) {
 	tempDir, err := os.MkdirTemp("", "test-repo-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	configDir, err := os.MkdirTemp("", "test-config-*")
-	if err != nil {
-		t.Fatalf("failed to create config dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create config dir")
 	defer os.RemoveAll(configDir)
 
 	oldXDG := os.Getenv("XDG_CONFIG_HOME")
@@ -367,18 +305,12 @@ func TestProjectApprovals_DuplicateApprovals(t *testing.T) {
 	defer os.Setenv("XDG_CONFIG_HOME", oldXDG)
 
 	pa, err := LoadProjectApprovals(tempDir)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	// Approve same path multiple times
 	path := filepath.Join(tempDir, "src")
-	if err := pa.ApprovePath(path); err != nil {
-		t.Fatalf("ApprovePath failed: %v", err)
-	}
-	if err := pa.ApprovePath(path); err != nil {
-		t.Fatalf("ApprovePath (duplicate) failed: %v", err)
-	}
+	must.NoErr(t, pa.ApprovePath(path), "ApprovePath failed")
+	must.NoErr(t, pa.ApprovePath(path), "ApprovePath (duplicate) failed")
 
 	// Should only have one entry
 	if len(pa.ApprovedPaths) != 1 {
@@ -386,12 +318,8 @@ func TestProjectApprovals_DuplicateApprovals(t *testing.T) {
 	}
 
 	// Same for shell patterns
-	if err := pa.ApproveShellPattern("go test *"); err != nil {
-		t.Fatalf("ApproveShellPattern failed: %v", err)
-	}
-	if err := pa.ApproveShellPattern("go test *"); err != nil {
-		t.Fatalf("ApproveShellPattern (duplicate) failed: %v", err)
-	}
+	must.NoErr(t, pa.ApproveShellPattern("go test *"), "ApproveShellPattern failed")
+	must.NoErr(t, pa.ApproveShellPattern("go test *"), "ApproveShellPattern (duplicate) failed")
 
 	if len(pa.ShellPatterns) != 1 {
 		t.Errorf("expected 1 shell pattern, got %d", len(pa.ShellPatterns))
@@ -424,15 +352,11 @@ func TestGenerateShellPattern(t *testing.T) {
 
 func TestProjectApprovals_StorageLocation(t *testing.T) {
 	tempDir, err := os.MkdirTemp("", "test-repo-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create temp dir")
 	defer os.RemoveAll(tempDir)
 
 	configDir, err := os.MkdirTemp("", "test-config-*")
-	if err != nil {
-		t.Fatalf("failed to create config dir: %v", err)
-	}
+	must.NoErr(t, err, "failed to create config dir")
 	defer os.RemoveAll(configDir)
 
 	oldXDG := os.Getenv("XDG_CONFIG_HOME")
@@ -440,14 +364,10 @@ func TestProjectApprovals_StorageLocation(t *testing.T) {
 	defer os.Setenv("XDG_CONFIG_HOME", oldXDG)
 
 	pa, err := LoadProjectApprovals(tempDir)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	must.NoErr(t, err)
 
 	// Save something
-	if err := pa.ApproveRead(); err != nil {
-		t.Fatalf("ApproveRead failed: %v", err)
-	}
+	must.NoErr(t, pa.ApproveRead(), "ApproveRead failed")
 
 	repoSlug := slugifyApprovalPathPart(filepath.Base(tempDir))
 	contextSlug := slugifyApprovalPathPart(filepath.Base(filepath.Dir(tempDir)))
@@ -476,9 +396,7 @@ func TestProjectApprovals_StorageLocationHumanReadable(t *testing.T) {
 
 	repoRoot := filepath.Join(string(filepath.Separator), "home", "dev", "Source", "term-llm")
 	got, err := projectApprovalsFilePath(repoRoot)
-	if err != nil {
-		t.Fatalf("projectApprovalsFilePath failed: %v", err)
-	}
+	must.NoErr(t, err, "projectApprovalsFilePath failed")
 
 	want := filepath.Join(
 		configDir,
@@ -525,15 +443,11 @@ func TestProjectApprovals_StorageLocationRootFallback(t *testing.T) {
 
 	repoRoot := filepath.Clean(string(filepath.Separator))
 	absRoot, err := filepath.Abs(repoRoot)
-	if err != nil {
-		t.Fatalf("filepath.Abs failed: %v", err)
-	}
+	must.NoErr(t, err, "filepath.Abs failed")
 	absRoot = filepath.Clean(absRoot)
 
 	got, err := projectApprovalsFilePath(repoRoot)
-	if err != nil {
-		t.Fatalf("projectApprovalsFilePath failed: %v", err)
-	}
+	must.NoErr(t, err, "projectApprovalsFilePath failed")
 
 	want := filepath.Join(
 		configDir,

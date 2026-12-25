@@ -4,14 +4,23 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+// WithTerminalWidth sets the terminal width for accurate line counting
+// during partial rendering. This is used to calculate how many lines
+// the rendered output occupies for cursor repositioning.
+func WithTerminalWidth(width int) StreamRendererOption {
+	return func(sr *StreamRenderer) {
+		sr.termWidth = width
+	}
+}
 
 func TestFirstPendingLineFromCurrentContent(t *testing.T) {
 	var buf bytes.Buffer
 	sr, err := NewRenderer(&buf, newTestMarkdownRenderer(testRenderWidth))
-	if err != nil {
-		t.Fatalf("NewRenderer failed: %v", err)
-	}
+	must.NoErr(t, err, "NewRenderer failed")
 	sr.pendingLines = []string{"  first line\n", "second line\n"}
 	sr.lineBuf.WriteString("partial")
 
@@ -117,9 +126,7 @@ func TestFindSafePoint(t *testing.T) {
 	// Create a minimal renderer for testing
 	var buf bytes.Buffer
 	sr, err := NewRenderer(&buf, newTestMarkdownRenderer(testRenderWidth))
-	if err != nil {
-		t.Fatalf("Failed to create renderer: %v", err)
-	}
+	must.NoErr(t, err, "Failed to create renderer")
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -200,10 +207,7 @@ func TestTerminalControllerClearLines(t *testing.T) {
 	var buf bytes.Buffer
 	tc := newTerminalController(&buf, 80)
 
-	err := tc.ClearLines(3)
-	if err != nil {
-		t.Fatalf("ClearLines failed: %v", err)
-	}
+	must.NoErr(t, tc.ClearLines(3), "ClearLines failed")
 
 	output := buf.String()
 
@@ -227,10 +231,7 @@ func TestTerminalControllerClearZeroLines(t *testing.T) {
 	var buf bytes.Buffer
 	tc := newTerminalController(&buf, 80)
 
-	err := tc.ClearLines(0)
-	if err != nil {
-		t.Fatalf("ClearLines(0) failed: %v", err)
-	}
+	must.NoErr(t, tc.ClearLines(0), "ClearLines(0) failed")
 
 	if buf.Len() != 0 {
 		t.Errorf("ClearLines(0) should not output anything, got: %q", buf.String())
@@ -248,9 +249,7 @@ func TestNewRendererWithOptions(t *testing.T) {
 			WithTerminalWidth(120),
 		},
 	)
-	if err != nil {
-		t.Fatalf("NewRendererWithOptions failed: %v", err)
-	}
+	must.NoErr(t, err, "NewRendererWithOptions failed")
 
 	if !sr.partialEnabled {
 		t.Error("partialEnabled should be true")
@@ -277,9 +276,7 @@ func TestNewRendererWithOptionsFlowingMode(t *testing.T) {
 			WithPartialRendering(),
 		},
 	)
-	if err != nil {
-		t.Fatalf("NewRendererWithOptions failed: %v", err)
-	}
+	must.NoErr(t, err, "NewRendererWithOptions failed")
 
 	if sr.termWidth != 0 {
 		t.Errorf("termWidth = %d, want 0 (flowing mode)", sr.termWidth)
@@ -299,9 +296,7 @@ func TestPartialRenderingBackwardsCompatibility(t *testing.T) {
 	var buf bytes.Buffer
 
 	sr, err := NewRenderer(&buf, newTestMarkdownRenderer(testRenderWidth))
-	if err != nil {
-		t.Fatalf("NewRenderer failed: %v", err)
-	}
+	must.NoErr(t, err, "NewRenderer failed")
 
 	if sr.partialEnabled {
 		t.Error("partialEnabled should be false by default")
@@ -313,14 +308,10 @@ func TestPartialRenderingBackwardsCompatibility(t *testing.T) {
 
 	// Write some content and ensure it works
 	_, err = sr.Write([]byte("# Hello World\n\n"))
-	if err != nil {
-		t.Fatalf("Write failed: %v", err)
-	}
+	must.NoErr(t, err, "Write failed")
 
 	err = sr.Close()
-	if err != nil {
-		t.Fatalf("Close failed: %v", err)
-	}
+	must.NoErr(t, err, "Close failed")
 
 	// Should have produced some output
 	if buf.Len() == 0 {
@@ -331,9 +322,7 @@ func TestPartialRenderingBackwardsCompatibility(t *testing.T) {
 func TestCurrentBlockContent(t *testing.T) {
 	var buf bytes.Buffer
 	sr, err := NewRenderer(&buf, newTestMarkdownRenderer(testRenderWidth))
-	if err != nil {
-		t.Fatalf("NewRenderer failed: %v", err)
-	}
+	must.NoErr(t, err, "NewRenderer failed")
 
 	// Simulate partial state
 	sr.pendingLines = []string{"line1\n", "line2\n"}
@@ -357,9 +346,7 @@ func TestPartialStateClearing(t *testing.T) {
 			WithTerminalWidth(80),
 		},
 	)
-	if err != nil {
-		t.Fatalf("NewRendererWithOptions failed: %v", err)
-	}
+	must.NoErr(t, err, "NewRendererWithOptions failed")
 
 	// Set up some partial state
 	sr.partialState = partialState{
@@ -370,9 +357,7 @@ func TestPartialStateClearing(t *testing.T) {
 
 	// Clear the state
 	err = sr.clearPartialState()
-	if err != nil {
-		t.Fatalf("clearPartialState failed: %v", err)
-	}
+	must.NoErr(t, err, "clearPartialState failed")
 
 	// State should be reset
 	if sr.partialState.safeMarkdown != "" {
@@ -407,9 +392,7 @@ func TestPartialRendering_IncompleteBoldPreservesLeadingSpace(t *testing.T) {
 			WithTerminalWidth(80),
 		},
 	)
-	if err != nil {
-		t.Fatalf("NewRendererWithOptions failed: %v", err)
-	}
+	must.NoErr(t, err, "NewRendererWithOptions failed")
 
 	// "first second" is one phrase; the incomplete bold starts right after
 	// "first ". If findSafePoint trims the trailing space, the renderer would
@@ -417,9 +400,7 @@ func TestPartialRendering_IncompleteBoldPreservesLeadingSpace(t *testing.T) {
 	// "second" glued to the previous line. We verify the two words remain
 	// separated by checking the rendered safeMarkdown state directly.
 	_, err = sr.Write([]byte("first second **wor"))
-	if err != nil {
-		t.Fatalf("Write failed: %v", err)
-	}
+	must.NoErr(t, err, "Write failed")
 
 	// Verify safeMarkdown preserves the space: should be "first second "
 	// (13 chars) not "first second" (12 chars, space trimmed).
@@ -455,14 +436,10 @@ func TestPartialRendering_CompleteBoldThenIncomplete(t *testing.T) {
 			WithTerminalWidth(80),
 		},
 	)
-	if err != nil {
-		t.Fatalf("NewRendererWithOptions failed: %v", err)
-	}
+	must.NoErr(t, err, "NewRendererWithOptions failed")
 
 	_, err = sr.Write([]byte("hello **world** more **inc"))
-	if err != nil {
-		t.Fatalf("Write failed: %v", err)
-	}
+	must.NoErr(t, err, "Write failed")
 
 	// The safe content must preserve the trailing space before "**inc".
 	wantSafe := "hello **world** more "
@@ -512,18 +489,12 @@ func TestFlowingPartialPreviewAvoidsFullSnapshotRerenderAfterFirstTick(t *testin
 		renderer,
 		[]StreamRendererOption{WithPartialRendering()},
 	)
-	if err != nil {
-		t.Fatalf("NewRendererWithOptions failed: %v", err)
-	}
+	must.NoErr(t, err, "NewRendererWithOptions failed")
 
-	if _, err := sr.Write([]byte("# Title\n\n")); err != nil {
-		t.Fatalf("Write committed block failed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(sr.Write([]byte("# Title\n\n"))), "Write committed block failed")
 
 	renderer.resetCalls()
-	if _, err := sr.Write([]byte("Hello")); err != nil {
-		t.Fatalf("Write first partial failed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(sr.Write([]byte("Hello"))), "Write first partial failed")
 	if len(renderer.calls) != 1 || string(renderer.calls[0]) != "Hello" {
 		var calls []string
 		for _, call := range renderer.calls {
@@ -533,9 +504,7 @@ func TestFlowingPartialPreviewAvoidsFullSnapshotRerenderAfterFirstTick(t *testin
 	}
 
 	renderer.resetCalls()
-	if _, err := sr.Write([]byte(" world")); err != nil {
-		t.Fatalf("Write second partial failed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(sr.Write([]byte(" world"))), "Write second partial failed")
 
 	if len(renderer.calls) != 1 {
 		var calls []string
@@ -560,17 +529,11 @@ func TestFlowingPartialPreviewUsesFullRenderForGlobalMarkdown(t *testing.T) {
 		renderer,
 		[]StreamRendererOption{WithPartialRendering()},
 	)
-	if err != nil {
-		t.Fatalf("NewRendererWithOptions failed: %v", err)
-	}
+	must.NoErr(t, err, "NewRendererWithOptions failed")
 
-	if _, err := sr.Write([]byte("# Title\n\n")); err != nil {
-		t.Fatalf("Write committed block failed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(sr.Write([]byte("# Title\n\n"))), "Write committed block failed")
 	renderer.resetCalls()
-	if _, err := sr.Write([]byte("> global quote")); err != nil {
-		t.Fatalf("Write partial blockquote failed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(sr.Write([]byte("> global quote"))), "Write partial blockquote failed")
 
 	if len(renderer.calls) != 2 {
 		var calls []string
@@ -595,9 +558,7 @@ func TestFlowingPartialPreviewMatchesFullRenderAcrossUpdates(t *testing.T) {
 		newTestMarkdownRenderer(testRenderWidth),
 		[]StreamRendererOption{WithPartialRendering()},
 	)
-	if err != nil {
-		t.Fatalf("NewRendererWithOptions failed: %v", err)
-	}
+	must.NoErr(t, err, "NewRendererWithOptions failed")
 
 	input := "# Title\n\nThis is the first paragraph"
 	for _, chunk := range []string{"# Title\n\n", "This is the first ", "paragraph"} {
@@ -607,9 +568,7 @@ func TestFlowingPartialPreviewMatchesFullRenderAcrossUpdates(t *testing.T) {
 	}
 
 	want, err := newTestMarkdownRenderer(testRenderWidth).Render([]byte(input))
-	if err != nil {
-		t.Fatalf("direct render failed: %v", err)
-	}
+	must.NoErr(t, err, "direct render failed")
 	want = normalizeNewlines(want)
 	stableLen := len(want)
 	for stableLen > 0 && want[stableLen-1] == '\n' {
@@ -628,19 +587,13 @@ func TestFlowingPartialPreviewDoesNotSeparateAdjacentPipeProse(t *testing.T) {
 		newTestMarkdownRenderer(testRenderWidth),
 		[]StreamRendererOption{WithPartialRendering()},
 	)
-	if err != nil {
-		t.Fatalf("NewRendererWithOptions failed: %v", err)
-	}
+	must.NoErr(t, err, "NewRendererWithOptions failed")
 
 	input := "Alpha beta\nuse `a | b` to pipe\n"
-	if _, err := sr.Write([]byte(input)); err != nil {
-		t.Fatalf("Write failed: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(sr.Write([]byte(input))), "Write failed")
 
 	want, err := newTestMarkdownRenderer(testRenderWidth).Render([]byte(input))
-	if err != nil {
-		t.Fatalf("direct render failed: %v", err)
-	}
+	must.NoErr(t, err, "direct render failed")
 	want = bytes.TrimRight(normalizeNewlines(want), "\n")
 	if got := buf.Bytes(); !bytes.Equal(got, want) {
 		t.Fatalf("partial preview mismatch\nwant: %q\ngot:  %q", want, got)

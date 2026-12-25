@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/ui"
 )
@@ -37,9 +38,7 @@ func updateScriptClickModel(t *testing.T, m *Model, msg tea.Msg) *Model {
 func startScriptTool(t *testing.T, m *Model, callID, name, source, cellID string) *Model {
 	t.Helper()
 	args, err := json.Marshal(map[string]string{"code": source, "cell_id": cellID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return updateScriptClickModel(t, m, streamEventMsg{event: ui.ToolStartEvent(callID, name, "fresh async JavaScript cell", args)})
 }
 

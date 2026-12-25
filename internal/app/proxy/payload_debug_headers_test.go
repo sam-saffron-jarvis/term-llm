@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/debugheaders"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestPayloadDebugShowsWhetherOpenCodeGoKeyWasSent(t *testing.T) {
@@ -46,8 +47,7 @@ func TestPayloadDebugShowsWhetherOpenCodeGoKeyWasSent(t *testing.T) {
 			req.Header.Set("X-Opencode-Client", "term-llm")
 			req.Header.Set("X-Opencode-Session", "session-never-archive")
 			req.Header.Set("X-Private-Auth", "private-custom-credential")
-			out := httptest.NewRecorder()
-			s.ServeHTTP(out, req)
+			out := webtest.Serve(s.ServeHTTP, req)
 			id := out.Header().Get("X-Term-LLM-Proxy-Request-ID")
 			if out.Code != http.StatusUnauthorized || id == "" {
 				t.Fatalf("want forwarded 401 with request ID, got %d (%s)", out.Code, out.Body.String())

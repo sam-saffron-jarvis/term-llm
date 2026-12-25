@@ -20,6 +20,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/providers/agyacp"
 	"github.com/term-llm/term-llm/internal/llm/providers/clibin"
 	"github.com/term-llm/term-llm/internal/providerspec"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestSupportedModelListProviderTypesIncludesCLIProviders(t *testing.T) {
@@ -41,9 +42,7 @@ func TestClaudeBinModelListerFallsBackToCuratedList(t *testing.T) {
 		return nil, errors.New("claude not installed")
 	}}
 	models, err := lister.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels: %v", err)
-	}
+	must.NoErr(t, err, "ListModels")
 	var opus *core.ModelInfo
 	for i := range models {
 		if models[i].ID == "opus-max" {
@@ -80,9 +79,7 @@ func TestVibeBinModelListerFallsBackToCuratedList(t *testing.T) {
 		return nil, errors.New("vibe-acp not installed")
 	}}
 	models, err := lister.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels: %v", err)
-	}
+	must.NoErr(t, err, "ListModels")
 	ids := make([]string, 0, len(models))
 	for _, m := range models {
 		ids = append(ids, m.ID)
@@ -137,9 +134,7 @@ if [ "$1" = "models" ]; then
 fi
 exit 1
 `
-	if err := os.WriteFile(filepath.Join(binDir, "agy"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(binDir, "agy"), []byte(script), 0o755))
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -156,23 +151,17 @@ exit 1
 	})
 
 	readOut, writeOut, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	oldStdout := os.Stdout
 	os.Stdout = writeOut
 	err = opts.Run(nil, nil)
 	_ = writeOut.Close()
 	os.Stdout = oldStdout
-	if err != nil {
-		t.Fatalf("runModels: %v", err)
-	}
+	must.NoErr(t, err, "runModels")
 	defer readOut.Close()
 
 	var models []core.ModelInfo
-	if err := json.NewDecoder(readOut).Decode(&models); err != nil {
-		t.Fatalf("decode output: %v", err)
-	}
+	must.NoErr(t, json.NewDecoder(readOut).Decode(&models), "decode output")
 	got := make([]string, 0, len(models))
 	for _, model := range models {
 		got = append(got, model.ID)
@@ -229,13 +218,9 @@ func TestRunModelsQueriesConfiguredOllamaEndpoint(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	configDir := filepath.Join(configHome, "term-llm")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(configDir, 0o755))
 	configYAML := fmt.Sprintf("default_provider: ollama\nproviders:\n  ollama:\n    type: ollama\n    base_url: %s\n    api_key: ollama-key\n    headers:\n      X-Gateway-Tenant: tenant\n    model: remote-only:latest\n", server.URL)
-	if err := os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(configDir, "config.yaml"), []byte(configYAML), 0o600))
 
 	opts := Options{LoadConfig: config.Load}
 	oldProvider, oldJSON := opts.Provider, opts.JSON
@@ -245,21 +230,15 @@ func TestRunModelsQueriesConfiguredOllamaEndpoint(t *testing.T) {
 	})
 
 	readOut, writeOut, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	oldStdout := os.Stdout
 	os.Stdout = writeOut
 	err = opts.Run(nil, nil)
 	_ = writeOut.Close()
 	os.Stdout = oldStdout
-	if err != nil {
-		t.Fatalf("runModels: %v", err)
-	}
+	must.NoErr(t, err, "runModels")
 	var models []core.ModelInfo
-	if err := json.NewDecoder(readOut).Decode(&models); err != nil {
-		t.Fatalf("decode output: %v", err)
-	}
+	must.NoErr(t, json.NewDecoder(readOut).Decode(&models), "decode output")
 	_ = readOut.Close()
 
 	got := make([]string, 0, len(models))
@@ -386,9 +365,7 @@ func TestRunGeminiModelsCachesNativeAliasList(t *testing.T) {
 	if err := llm.RefreshGeminiModelsIfStale(t.Context(), cfg.Providers["work"]); err == nil || calls.Load() != 1 {
 		t.Fatalf("automatic refresh: calls=%d err=%v", calls.Load(), err)
 	}
-	if err := runWorkModels(cfg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runWorkModels(cfg))
 	if got := llm.ModelIDsForConfiguredProvider(cfg, "work"); !slices.Contains(got, "live-only") {
 		t.Fatalf("alias offline catalog = %v, missing live-only", got)
 	}
@@ -420,9 +397,7 @@ func TestRunGeminiModelsSnapshotsCredential(t *testing.T) {
 	}))
 	defer server.Close()
 	cfg := &config.Config{Providers: map[string]config.ProviderConfig{"work": {Type: config.ProviderTypeGemini, BaseURL: server.URL, APIKey: "file://" + path}}}
-	if err := runWorkModels(cfg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runWorkModels(cfg))
 	if got := llm.ModelIDsForConfiguredProvider(cfg, "work"); len(got) != 0 {
 		t.Errorf("rotated credential got previous catalog: %v", got)
 	}
@@ -446,9 +421,7 @@ func TestRunGeminiModelsCustomEndpointCredentials(t *testing.T) {
 	}))
 	defer srv.Close()
 	path := filepath.Join(t.TempDir(), "endpoint")
-	if err := os.WriteFile(path, []byte(srv.URL), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(srv.URL), 0600))
 	pc := config.ProviderConfig{Type: config.ProviderTypeGemini, BaseURL: srv.URL}
 	cfg := &config.Config{Providers: map[string]config.ProviderConfig{"work": pc}}
 	if err := runWorkModels(cfg); err == nil {
@@ -456,7 +429,5 @@ func TestRunGeminiModelsCustomEndpointCredentials(t *testing.T) {
 	}
 	pc.BaseURL, pc.APIKey = "file://"+path, "$(printf fake-explicit)"
 	cfg.Providers["work"] = pc
-	if err := runWorkModels(cfg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runWorkModels(cfg))
 }

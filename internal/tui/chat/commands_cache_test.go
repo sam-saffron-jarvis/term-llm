@@ -2,7 +2,6 @@ package chat
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +10,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 )
 
 type cacheLifetimeProvider struct {
@@ -24,17 +25,11 @@ func (p *cacheLifetimeProvider) Stream(ctx context.Context, req core.Request) (c
 }
 
 func TestCacheCommandAppliesToTheNextTurn(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	m := newTestChatModel(false)
 	m.store = store
 	m.sess = &session.Session{ID: "chat", Provider: "mock", Model: "mock-model", Mode: session.ModeChat}
-	if err := store.Create(t.Context(), m.sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(t.Context(), m.sess))
 
 	run := func(input, want string) {
 		t.Helper()
@@ -69,17 +64,11 @@ func TestCacheCommandAppliesToTheNextTurn(t *testing.T) {
 
 // The statistics concern every provider, and most of all a running tool.
 func TestCacheStatsOpensInspect(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	m := newTestChatModel(false)
 	m.store = store
 	m.sess = &session.Session{ID: "chat", Provider: "mock", Model: "mock-model", Mode: session.ModeChat}
-	if err := store.Create(t.Context(), m.sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(t.Context(), m.sess))
 	check := func(want string) {
 		t.Helper()
 		m.inspectorMode, m.inspectorModel, m.footerMessage = false, nil, ""
@@ -96,9 +85,7 @@ func TestCacheStatsOpensInspect(t *testing.T) {
 	}
 	check("No keepalives recorded")
 	record := `{"session_id":"chat","requests":2,"spent_usd":0.05,"last":{"started":"2026-12-23T10:00:00Z","model":"gpt-6-luna","interval":270000000000,"requests":2,"max_requests":3,"spent_usd":0.05,"stopped":"tools_finished"}}`
-	if err := session.EngineRecords(store).SaveSessionRecord(t.Context(), "chat", "prompt_cache_keepalive", []byte(record)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, session.EngineRecords(store).SaveSessionRecord(t.Context(), "chat", "prompt_cache_keepalive", []byte(record)))
 	m.streaming = true
 	check("2 of at most 3")
 	if len(m.messages) != 0 || !m.streaming {

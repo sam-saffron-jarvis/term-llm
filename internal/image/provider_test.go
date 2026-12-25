@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNewImageProviderGeminiModelPrecedence(t *testing.T) {
@@ -26,9 +27,7 @@ func TestNewImageProviderGeminiModelPrecedence(t *testing.T) {
 			cfg.Image.Gemini.Model = tt.cfgModel
 
 			p, err := NewImageProvider(cfg, tt.override)
-			if err != nil {
-				t.Fatalf("NewImageProvider failed: %v", err)
-			}
+			must.NoErr(t, err, "NewImageProvider failed")
 
 			gp, ok := p.(*GeminiProvider)
 			if !ok {
@@ -62,9 +61,7 @@ func TestNewImageProviderOpenAIModelPrecedence(t *testing.T) {
 			cfg.Image.OpenAI.Model = tt.cfgModel
 
 			p, err := NewImageProvider(cfg, tt.override)
-			if err != nil {
-				t.Fatalf("NewImageProvider failed: %v", err)
-			}
+			must.NoErr(t, err, "NewImageProvider failed")
 
 			op, ok := p.(*OpenAIProvider)
 			if !ok {
@@ -83,9 +80,7 @@ func TestNewImageProviderGeminiSizePrecedence(t *testing.T) {
 	cfg.Image.Gemini.ImageSize = "2K"
 
 	p, err := NewImageProvider(cfg, "gemini")
-	if err != nil {
-		t.Fatalf("NewImageProvider failed: %v", err)
-	}
+	must.NoErr(t, err, "NewImageProvider failed")
 
 	gp := p.(*GeminiProvider)
 	if gp.defaultSize != "2K" {
@@ -101,9 +96,7 @@ func TestNewImageProviderGrokAliasRemainsXAIAPIKeyProvider(t *testing.T) {
 	cfg.Image.XAI.APIKey = "test-key"
 	cfg.Image.XAI.Model = "grok-2-image-1212"
 	provider, err := NewImageProvider(cfg, "grok")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, ok := provider.(*XAIProvider); !ok {
 		t.Fatalf("image provider grok created %T, want *XAIProvider", provider)
 	}

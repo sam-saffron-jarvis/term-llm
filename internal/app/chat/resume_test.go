@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type resumeStore struct {
@@ -56,9 +57,7 @@ func TestResolveChatResumeSession_ExplicitPrefix(t *testing.T) {
 	}
 
 	got, err := resolveChatResumeSession(context.Background(), store, "abc")
-	if err != nil {
-		t.Fatalf("resolveChatResumeSession() error = %v", err)
-	}
+	must.NoErr(t, err, "resolveChatResumeSession() error")
 	if got != sess {
 		t.Fatalf("resolveChatResumeSession() returned wrong session: got %v want %v", got, sess)
 	}
@@ -69,9 +68,7 @@ func TestResolveChatResumeSession_UsesCurrentWhenNoID(t *testing.T) {
 	store := &resumeStore{current: sess}
 
 	got, err := resolveChatResumeSession(context.Background(), store, "")
-	if err != nil {
-		t.Fatalf("resolveChatResumeSession() error = %v", err)
-	}
+	must.NoErr(t, err, "resolveChatResumeSession() error")
 	if got != sess {
 		t.Fatalf("resolveChatResumeSession() returned wrong session: got %v want %v", got, sess)
 	}
@@ -88,9 +85,7 @@ func TestResolveChatResumeSession_FallsBackToMostRecentSummary(t *testing.T) {
 	}
 
 	got, err := resolveChatResumeSession(context.Background(), store, "")
-	if err != nil {
-		t.Fatalf("resolveChatResumeSession() error = %v", err)
-	}
+	must.NoErr(t, err, "resolveChatResumeSession() error")
 	if got != sess {
 		t.Fatalf("resolveChatResumeSession() returned wrong session: got %v want %v", got, sess)
 	}

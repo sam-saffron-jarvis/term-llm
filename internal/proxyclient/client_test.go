@@ -6,13 +6,13 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLookupUsesSchemeAuthorityAndPathBoundary(t *testing.T) {
 	root := "https://binding-boundary.example.test/team/chatgpt"
-	if err := Register([]Binding{{Root: root, Kind: "chatgpt", Token: strings.Repeat("t", 32)}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Register([]Binding{{Root: root, Kind: "chatgpt", Token: strings.Repeat("t", 32)}}))
 	for _, endpoint := range []string{root, root + "/responses", "wss://binding-boundary.example.test/team/chatgpt/responses"} {
 		if _, ok := Lookup(endpoint); !ok {
 			t.Errorf("not bound: %s", endpoint)
@@ -38,15 +38,11 @@ func TestScopedRedirectNeverReachesAnotherHostForCustomKey(t *testing.T) {
 		http.Redirect(w, r, escape.URL, http.StatusTemporaryRedirect)
 	}))
 	defer origin.Close()
-	if err := Register([]Binding{{Root: origin.URL + "/root", Token: "scoped-not-upstream"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Register([]Binding{{Root: origin.URL + "/root", Token: "scoped-not-upstream"}}))
 	req, _ := http.NewRequest("POST", origin.URL+"/root/messages", strings.NewReader("synthetic"))
 	req.Header.Set("x-api-key", "scoped-not-upstream")
 	resp, err := Do(origin.Client(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer resp.Body.Close()
 	if resp.StatusCode != 307 || seen {
 		t.Fatal("scoped redirect escaped")
@@ -60,14 +56,10 @@ func TestNoVendorAuthStillAuthenticatesToExplicitProxyRoot(t *testing.T) {
 		io.WriteString(w, "{}")
 	}))
 	defer server.Close()
-	if err := Register([]Binding{{Root: server.URL + "/ollama", Token: "machine-token"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Register([]Binding{{Root: server.URL + "/ollama", Token: "machine-token"}}))
 	req, _ := http.NewRequest("GET", server.URL+"/ollama/api/tags", nil)
 	resp, err := Do(server.Client(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	resp.Body.Close()
 	if req.Header.Get("Authorization") != "" {
 		t.Error("caller request mutated")
@@ -75,9 +67,7 @@ func TestNoVendorAuthStillAuthenticatesToExplicitProxyRoot(t *testing.T) {
 }
 func TestRelatedRequiresSamePrincipalAndCredentialKind(t *testing.T) {
 	root := "https://related.example.test/mount/"
-	if err := Register([]Binding{{Root: root + "chatgpt", Kind: "chatgpt", Token: "first", RelatedRoots: map[string]string{"chatgpt-backend": root + "chatgpt-backend", "other": root + "other", "unregistered": root + "not-there"}}, {Root: root + "chatgpt-backend", Kind: "chatgpt", Token: "first"}, {Root: root + "other", Kind: "chatgpt", Token: "other"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Register([]Binding{{Root: root + "chatgpt", Kind: "chatgpt", Token: "first", RelatedRoots: map[string]string{"chatgpt-backend": root + "chatgpt-backend", "other": root + "other", "unregistered": root + "not-there"}}, {Root: root + "chatgpt-backend", Kind: "chatgpt", Token: "first"}, {Root: root + "other", Kind: "chatgpt", Token: "other"}}))
 	if _, ok := Related(root+"chatgpt/responses", "chatgpt-backend"); !ok {
 		t.Fatal("no explicit sibling")
 	}

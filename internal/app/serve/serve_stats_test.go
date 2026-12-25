@@ -20,6 +20,9 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/ui"
 )
@@ -28,17 +31,14 @@ func TestServeStatsRuntimeStreamAndIdleSnapshot(t *testing.T) {
 	p := mockprovider.NewMockProvider("mock").AddTurn(mockprovider.MockTurn{Text: "answer", Usage: core.Usage{InputTokens: 11, OutputTokens: 3, CachedInputTokens: 5, CacheWriteTokens: 7}})
 	rt := &serveRuntime{provider: p, engine: engine.NewEngine(p, nil), defaultModel: "gpt-5.6-luna"}
 	// Observe through the actual web runtime consumer, not a parallel test-only accounting path.
-	_, err := rt.RunWithEvents(context.Background(), false, false, []core.Message{core.UserText("hi")}, core.Request{Model: "gpt-5.6-luna", MaxTurns: 2}, func(e core.Event) error {
+	must.NoErr(t, must.ErrOf(rt.RunWithEvents(context.Background(), false, false, []core.Message{core.UserText("hi")}, core.Request{Model: "gpt-5.6-luna", MaxTurns: 2}, func(e core.Event) error {
 		if e.Type == core.EventUsage {
 			if got := rt.statsSnapshot(); got == nil || got.Metrics.InputTokens != 11 {
 				t.Fatalf("accounting must precede delivery: %+v", got)
 			}
 		}
 		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	})))
 	first := rt.statsSnapshot()
 	if first.Metrics != (webSessionMetrics{InputTokens: 11, OutputTokens: 3, CachedInputTokens: 5, CacheWriteTokens: 7, LLMTurns: 1}) {
 		t.Fatalf("metrics %+v", first.Metrics)
@@ -146,38 +146,23 @@ func TestServeStatsSubagentBillingAndTiming(t *testing.T) {
 func TestServeStatsEndpointHistoricAndBusyNonmutating(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "stats.db")
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.Open(t, dbPath)
 	meta := &session.Session{ID: "stats-history", Model: "gpt-5.6-luna", ProviderKey: "mock", InputTokens: 100, OutputTokens: 20, LLMTurns: 2, CompactionSeq: 999, CompactionCount: 1}
-	if err := store.Create(ctx, meta); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, meta))
 	db, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer db.Close()
-	if _, err := db.ExecContext(ctx, "UPDATE sessions SET compaction_seq=999, compaction_count=1 WHERE id=?", meta.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(db.ExecContext(ctx, "UPDATE sessions SET compaction_seq=999, compaction_count=1 WHERE id=?", meta.ID)))
 	rt := &serveRuntime{}
 	rt.Touch()
 	lastUsed := rt.LastUsed()
 	srv := &serveServer{store: store, sessionMgr: &serveSessionManager{sessions: map[string]*serveRuntime{meta.ID: rt}}}
 	read := func() serveStatsResponse {
 		t.Helper()
-		rr := httptest.NewRecorder()
-		srv.handleSessionByID(rr, httptest.NewRequest("GET", "/v1/sessions/"+meta.ID+"/stats", nil))
-		if rr.Code != 200 {
-			t.Fatalf("%d %s", rr.Code, rr.Body.String())
-		}
+		rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest("GET", "/v1/sessions/"+meta.ID+"/stats", nil))
+		webtest.Status(t, rr, 200)
 		var got serveStatsResponse
-		if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &got))
 		return got
 	}
 	history := read()
@@ -233,11 +218,8 @@ func TestServeStatsEndpointHistoricAndBusyNonmutating(t *testing.T) {
 		method, path string
 		code         int
 	}{{"POST", meta.ID, 405}, {"GET", "missing", 404}} {
-		rr := httptest.NewRecorder()
-		srv.handleSessionByID(rr, httptest.NewRequest(tc.method, "/v1/sessions/"+tc.path+"/stats", nil))
-		if rr.Code != tc.code {
-			t.Fatalf("status %d expected %d", rr.Code, tc.code)
-		}
+		rr := webtest.Serve(srv.handleSessionByID, httptest.NewRequest(tc.method, "/v1/sessions/"+tc.path+"/stats", nil))
+		webtest.Status(t, rr, tc.code)
 	}
 }
 
@@ -266,19 +248,13 @@ func TestServeStatsActualWebRunnerSpawnWiring(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	root := t.TempDir()
 	dir := filepath.Join(root, "stats-child")
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: stats-child\nmodel: debug:fast\nskills: none\nmax_turns: 1\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0755))
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "agent.yaml"), []byte("name: stats-child\nmodel: debug:fast\nskills: none\nmax_turns: 1\n"), 0644))
 	cfg := &config.Config{DefaultProvider: "debug", Providers: map[string]config.ProviderConfig{"debug": {Model: "fast", FastModel: "fast"}}, Agents: config.AgentsConfig{SearchPaths: []string{root}}}
 	flags := serveRuntimeFixtureOptions()
 	flags.Tools = "spawn_agent"
 	rt, err := newServeAgentRuntime(context.Background(), serveRuntimeRequest{SessionID: "stats-parent", Provider: "debug", Model: "fast", RuntimeDir: t.TempDir()}, serveAgentRuntimeOptions{flags: flags, toolsSet: true, cfg: cfg, approval: runapproval.ResolvedMode{Mode: tools.ModePrompt}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer rt.Close()
 	spawn := rt.toolMgr.GetSpawnAgentTool()
 	if spawn == nil {
@@ -286,9 +262,7 @@ func TestServeStatsActualWebRunnerSpawnWiring(t *testing.T) {
 	}
 	ctx := core.ContextWithCallID(core.ContextWithSessionID(context.Background(), "stats-parent"), "child")
 	output, err := spawn.Execute(ctx, json.RawMessage(`{"agent_name":"stats-child","prompt":"`+shortDebugChildPrompt+`","model":"debug:fast"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Contains(output.Content, `"error":`) {
 		t.Fatal(output.Content)
 	}
@@ -319,9 +293,7 @@ func TestServeStatsChildSinkDiscardAndActualModels(t *testing.T) {
 	want.AddSubagentUsageForModel("gpt-5.6-sol", core.Usage{InputTokens: 5, OutputTokens: 0, CachedInputTokens: 0, CacheWriteTokens: 0})
 	want.AddSubagentUsageForModel("gpt-5.6-luna", core.Usage{InputTokens: 2, OutputTokens: 0, CachedInputTokens: 0, CacheWriteTokens: 0})
 	price, err := ui.EstimateSessionStatsCost(want, "")
-	if err != nil {
-		t.Fatalf("price delegated usage: %v", err)
-	}
+	must.NoErr(t, err, "price delegated usage")
 	// Delegated spend belongs to the child sessions, so it is priced per model
 	// here and left out of the runtime's own cost.
 	var rows float64
@@ -341,9 +313,7 @@ func TestServeStatsHelperWiringAndRollback(t *testing.T) {
 	rt.configureSideQuestionContext()
 	rt.sideProviderFactory = func(_, _ string) (core.Provider, error) { return provider, nil }
 	events, _, err := rt.startSideQuestion(sideQuestionStart{Question: "question"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for range events {
 	}
 	rt.sideQuestion.ClearHistory()
@@ -376,28 +346,18 @@ func TestServeStatsHelperWiringAndRollback(t *testing.T) {
 
 func TestServeStatsManualCompactionWiring(t *testing.T) {
 	ctx := context.Background()
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "manual.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	meta := &session.Session{ID: "manual-stats", Provider: "mock", ProviderKey: "mock", Model: "gpt-5.6-luna"}
-	if err := store.Create(ctx, meta); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, meta))
 	messages := []core.Message{core.UserText("first question"), core.AssistantText("first answer"), core.UserText("second question"), core.AssistantText("second answer")}
 	var rows []session.Message
 	for i, m := range messages {
 		rows = append(rows, *session.NewMessage(meta.ID, m, i))
 	}
-	if err := store.ReplaceMessages(ctx, meta.ID, rows); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.ReplaceMessages(ctx, meta.ID, rows))
 	provider := mockprovider.NewMockProvider("mock").AddTurn(mockprovider.MockTurn{Text: "Continue from the second answer.", Usage: core.Usage{InputTokens: 20, OutputTokens: 5}})
 	rt := &serveRuntime{provider: provider, providerKey: "mock", defaultModel: meta.Model, engine: engine.NewEngine(provider, nil), store: store, sessionMeta: meta, history: messages, historyPersisted: true}
-	if _, err := rt.compactSession(ctx, meta.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(rt.compactSession(ctx, meta.ID)))
 	got := rt.statsSnapshot()
 	if got == nil || got.Metrics.InputTokens != 20 || got.Metrics.OutputTokens != 5 || got.CostUSD == nil {
 		t.Fatalf("manual compaction accounting %+v", got)
@@ -506,13 +466,9 @@ func TestServeStatsCompactionContextContract(t *testing.T) {
 			srv := &serveServer{sessionMgr: &serveSessionManager{sessions: map[string]*serveRuntime{"context": rt}}}
 			rr := httptest.NewRecorder()
 			srv.handleSessionStats(rr, httptest.NewRequest("GET", "/v1/sessions/context/stats", nil), "context")
-			if rr.Code != 200 {
-				t.Fatalf("%d: %s", rr.Code, rr.Body.String())
-			}
+			webtest.Status(t, rr, 200)
 			var got serveStatsResponse
-			if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &got))
 			rows := map[string]string{}
 			for _, section := range got.Sections {
 				if section.Title == "Current Context / Window Pressure" {
@@ -537,9 +493,7 @@ func TestServeStatsConcurrentDiscardAndSnapshotIsolation(t *testing.T) {
 	rt.recordSubagentStats("child", tools.SubagentEvent{Type: tools.SubagentEventUsage, Model: "child-model", InputTokens: 7})
 	retained := rt.statsSnapshot()
 	want, err := json.Marshal(retained)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() {
@@ -633,10 +587,7 @@ func TestServeStatsIgnoresBackgroundScriptChildEvents(t *testing.T) {
 func TestStatsLiveUsageMustNotInheritStoredWindow(t *testing.T) {
 	p := mockprovider.NewMockProvider("mock").WithCapabilities(core.Capabilities{ManagesOwnContext: true}).AddTurn(mockprovider.MockTurn{Text: "done", Context: &core.ContextUsage{UsedTokens: 321}})
 	rt := &serveRuntime{provider: p, engine: engine.NewEngine(p, nil)}
-	_, err := rt.RunWithEvents(t.Context(), false, false, []core.Message{core.UserText("hi")}, core.Request{Model: "opus", MaxTurns: 2}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(rt.RunWithEvents(t.Context(), false, false, []core.Message{core.UserText("hi")}, core.Request{Model: "opus", MaxTurns: 2}, nil)))
 	meta := &session.Session{ProviderKey: "claude-bin", Model: "opus", LastTotalTokens: 100, LastContextWindow: 1000000}
 	header := contextUsageSnapshot(rt.engine, nil, 0)
 	if header == nil || header.InputLimit != 0 || header.UsedTokens != 321 {

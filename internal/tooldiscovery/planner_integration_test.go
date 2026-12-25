@@ -20,6 +20,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	internalmcp "github.com/term-llm/term-llm/internal/mcp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const discoveryTestServerEnv = "TERM_LLM_TOOL_DISCOVERY_TEST_SERVER"
@@ -76,9 +77,7 @@ func startDiscoveryTestManagerWith(t *testing.T, server internalmcp.ServerConfig
 	// failing early when process startup is slow on a busy runner.
 	ctx, cancel := context.WithTimeout(t.Context(), 35*time.Second)
 	defer cancel()
-	if err := manager.Enable(ctx, "federation"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.Enable(ctx, "federation"))
 	for {
 		select {
 		case update := <-updates:
@@ -103,9 +102,7 @@ func drainStream(t *testing.T, stream core.Stream) {
 		if errors.Is(err, io.EOF) {
 			return
 		}
-		if err != nil {
-			t.Fatalf("stream: %v", err)
-		}
+		must.NoErr(t, err, "stream")
 	}
 }
 
@@ -124,9 +121,7 @@ func TestAlwaysLoadPinsOnlyAuthorisedTool(t *testing.T) {
 		"pinned": {Command: os.Args[0], Env: map[string]string{discoveryTestServerEnv: "1"}, AlwaysLoad: []string{"special_action", "missing_tool"}},
 	}})
 	defer manager.StopAll()
-	if err := manager.Enable(context.Background(), "pinned"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.Enable(context.Background(), "pinned"))
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		status, statusErr := manager.ServerStatus("pinned")
@@ -140,13 +135,9 @@ func TestAlwaysLoadPinsOnlyAuthorisedTool(t *testing.T) {
 	}
 	provider := mockprovider.NewMockProvider("pinned").AddTextResponse("done")
 	eng := engine.NewEngine(provider, nil)
-	if _, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Threshold: 24}, manager, eng); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Threshold: 24}, manager, eng)))
 	stream, err := eng.Stream(context.Background(), core.Request{EnableToolDiscovery: true, SessionID: "pinned", Messages: []core.Message{core.UserText("hi")}, MaxTurns: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 	if got := toolNames(provider.RecordedRequests()[0].Tools); len(got) != 1 || got[0] != "pinned__special_action" {
 		t.Fatalf("always_load surface = %v", got)
@@ -172,9 +163,7 @@ func TestAmbiguousOriginalNameDoesNotActivate(t *testing.T) {
 	}})
 	defer manager.StopAll()
 	for _, name := range []string{"alpha", "beta"} {
-		if err := manager.Enable(context.Background(), name); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, manager.Enable(context.Background(), name))
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -197,13 +186,9 @@ func TestAmbiguousOriginalNameDoesNotActivate(t *testing.T) {
 	provider.AddToolCall("search", ToolSearchName, map[string]any{"tool_names": []string{"special_action"}})
 	provider.AddTextResponse("resolved ambiguity")
 	eng := engine.NewEngine(provider, nil)
-	if _, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred"}, manager, eng); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred"}, manager, eng)))
 	stream, err := eng.Stream(context.Background(), core.Request{EnableToolDiscovery: true, SessionID: "ambiguous", Messages: []core.Message{core.UserText("load special_action")}, MaxTurns: 3})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 	requests := provider.RecordedRequests()
 	if len(requests) != 2 {
@@ -233,13 +218,9 @@ func TestDefaultDynamicWorkingSetHandlesLargeCatalogue(t *testing.T) {
 	provider.AddToolCall("search-3", ToolSearchName, map[string]any{"tool_names": []string{"special_action"}})
 	provider.AddTextResponse("working set handled")
 	eng := engine.NewEngine(provider, nil)
-	if _, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Threshold: 24}, manager, eng); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Threshold: 24}, manager, eng)))
 	stream, err := eng.Stream(context.Background(), core.Request{EnableToolDiscovery: true, SessionID: "working-set", Messages: []core.Message{core.UserText("load many")}, MaxTurns: 5})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 	diagnostics, _ := eng.ToolDiscoveryDiagnostics("working-set")
 	if diagnostics.DynamicLimit != config.DefaultToolDiscoveryMaxActiveTools || diagnostics.DynamicActive != 17 || diagnostics.DeferredCount != 8 {
@@ -257,13 +238,9 @@ func TestExactNameActivationLoadsValidToolsWhenOneNameIsUnavailable(t *testing.T
 	provider := mockprovider.NewMockProvider("partial-exact")
 	eng := engine.NewEngine(provider, nil)
 	planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred"}, manager, eng)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req := core.Request{SessionID: "partial-exact", MaxTurns: 3}
-	if _, err := planner.BeginRun(context.Background(), provider, &req, "partial-exact-run"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(planner.BeginRun(context.Background(), provider, &req, "partial-exact-run")))
 	defer planner.EndRun("partial-exact-run")
 
 	ctx := core.ContextWithToolRunID(context.Background(), "partial-exact-run")
@@ -271,9 +248,7 @@ func TestExactNameActivationLoadsValidToolsWhenOneNameIsUnavailable(t *testing.T
 		"tool_names": ["realistic_operation_00", "discourse_list_categories"]
 	}`)
 	output, err := (&SearchTool{planner: planner}).Execute(ctx, args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(output.Content, "Loaded 1 tools") ||
 		!strings.Contains(output.Content, "federation__realistic_operation_00") ||
 		!strings.Contains(output.Content, "Unavailable or denied requested tool(s): discourse_list_categories.") {
@@ -281,9 +256,7 @@ func TestExactNameActivationLoadsValidToolsWhenOneNameIsUnavailable(t *testing.T
 	}
 
 	output, err = (&SearchTool{planner: planner}).Execute(ctx, args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(output.Content, "Already active: federation__realistic_operation_00.") ||
 		!strings.Contains(output.Content, "Unavailable or denied requested tool(s): discourse_list_categories.") {
 		t.Fatalf("repeated partial activation output = %q", output.Content)
@@ -296,13 +269,9 @@ func TestDynamicWorkingSetEvictsNeverExecutedBeforeLRU(t *testing.T) {
 	provider := mockprovider.NewMockProvider("eviction")
 	eng := engine.NewEngine(provider, nil)
 	planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", MaxActiveTools: 2}, manager, eng)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req := core.Request{SessionID: "eviction", MaxTurns: 5}
-	if _, err := planner.BeginRun(context.Background(), provider, &req, "eviction-run"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(planner.BeginRun(context.Background(), provider, &req, "eviction-run")))
 	defer planner.EndRun("eviction-run")
 
 	if _, _, evicted, omitted, _, _, err := planner.activate("eviction-run", searchInput{ToolNames: []string{"realistic_operation_00", "realistic_operation_01"}, MaxResults: 5}); err != nil || len(evicted) != 0 || omitted != 0 {
@@ -336,9 +305,7 @@ func TestDynamicWorkingSetEvictsNeverExecutedBeforeLRU(t *testing.T) {
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("active tools = %v, want %v", got, want)
 	}
-	if _, err := planner.PrepareTurn(context.Background(), provider, &req, "eviction-run", 3, 5); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(planner.PrepareTurn(context.Background(), provider, &req, "eviction-run", 3, 5)))
 	diagnostics := planner.Diagnostics("eviction")
 	if diagnostics.DynamicLimit != 2 || diagnostics.DynamicActive != 2 || diagnostics.EvictionCount != 3 || len(diagnostics.RecentEvictions) != 3 {
 		t.Fatalf("eviction diagnostics = %+v", diagnostics)
@@ -361,13 +328,9 @@ func TestSessionlessRunTracksExecutionForEviction(t *testing.T) {
 	provider.AddToolCall("search-2", ToolSearchName, map[string]any{"tool_names": []string{"realistic_operation_02"}})
 	provider.AddTextResponse("done")
 	eng := engine.NewEngine(provider, nil)
-	if _, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", MaxActiveTools: 2}, manager, eng); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", MaxActiveTools: 2}, manager, eng)))
 	stream, err := eng.Stream(context.Background(), core.Request{EnableToolDiscovery: true, Messages: []core.Message{core.UserText("run without a durable session")}, MaxTurns: 5})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 	requests := provider.RecordedRequests()
 	last := requests[len(requests)-1]
@@ -385,20 +348,14 @@ func TestDynamicWorkingSetPrefersUnsentEvictionVictim(t *testing.T) {
 	provider := mockprovider.NewMockProvider("unsent-eviction")
 	eng := engine.NewEngine(provider, nil)
 	planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", MaxActiveTools: 3}, manager, eng)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req := core.Request{SessionID: "unsent-eviction", MaxTurns: 5}
-	if _, err := planner.BeginRun(context.Background(), provider, &req, "unsent-eviction-run"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(planner.BeginRun(context.Background(), provider, &req, "unsent-eviction-run")))
 	defer planner.EndRun("unsent-eviction-run")
 	if _, _, _, _, _, _, err := planner.activate("unsent-eviction-run", searchInput{ToolNames: []string{"realistic_operation_00", "realistic_operation_01"}, MaxResults: 5}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := planner.PrepareTurn(context.Background(), provider, &req, "unsent-eviction-run", 0, 5); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(planner.PrepareTurn(context.Background(), provider, &req, "unsent-eviction-run", 0, 5)))
 	if _, _, _, _, _, _, err := planner.activate("unsent-eviction-run", searchInput{ToolNames: []string{"realistic_operation_02"}, MaxResults: 5}); err != nil {
 		t.Fatal(err)
 	}
@@ -419,13 +376,9 @@ func TestDynamicWorkingSetNeverEvictsPinnedTools(t *testing.T) {
 	provider := mockprovider.NewMockProvider("pinned-eviction")
 	eng := engine.NewEngine(provider, nil)
 	planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", MaxActiveTools: 1}, manager, eng)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req := core.Request{SessionID: "pinned-eviction", MaxTurns: 4, ToolChoice: core.ToolChoice{Mode: core.ToolChoiceName, Name: "federation__special_action"}}
-	if _, err := planner.BeginRun(context.Background(), provider, &req, "pinned-eviction-run"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(planner.BeginRun(context.Background(), provider, &req, "pinned-eviction-run")))
 	defer planner.EndRun("pinned-eviction-run")
 	if _, _, _, _, _, _, err := planner.activate("pinned-eviction-run", searchInput{ToolNames: []string{"realistic_operation_00"}, MaxResults: 5}); err != nil {
 		t.Fatal(err)
@@ -464,17 +417,11 @@ func TestDeferredToolNoticeDescribesServers(t *testing.T) {
 	provider := mockprovider.NewMockProvider("deferred-instruction")
 	eng := engine.NewEngine(provider, nil)
 	planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Strategy: "portable"}, manager, eng)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req := core.Request{SessionID: "instruction", Messages: []core.Message{core.UserText("list the workflows on my site")}, MaxTurns: 4}
-	if _, err := planner.BeginRun(context.Background(), provider, &req, "instruction-run"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(planner.BeginRun(context.Background(), provider, &req, "instruction-run")))
 	defer planner.EndRun("instruction-run")
-	if _, err := planner.PrepareTurn(context.Background(), provider, &req, "instruction-run", 0, 4); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(planner.PrepareTurn(context.Background(), provider, &req, "instruction-run", 0, 4)))
 	for _, want := range []string{deferredToolSearchInstructionMarker, "MUST call tool_search", "before saying the capability is unavailable", "User loaded these MCP servers", "federation: 25 tools", "Tools provided by discovery-test.", "Example tool names:", "realistic_operation_00", "special_action"} {
 		if !strings.Contains(req.ToolDiscoveryNotice, want) {
 			t.Fatalf("notice is missing %q: %q", want, req.ToolDiscoveryNotice)
@@ -530,9 +477,7 @@ func TestDeferredToolNoticeKeepsSentMessages(t *testing.T) {
 			t.Parallel()
 			provider := &nativeScriptProvider{supported: true, turns: turns}
 			eng := engine.NewEngine(provider, nil)
-			if _, err := NewPlanner(config.ToolDiscoveryConfig{Strategy: string(strategy)}, startDiscoveryTestManager(t), eng); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Strategy: string(strategy)}, startDiscoveryTestManager(t), eng)))
 			var history []core.Message
 			eng.SetTurnCompletedCallback(func(_ context.Context, _ int, messages []core.Message, _ core.TurnMetrics) error {
 				history = append(history, messages...)
@@ -541,9 +486,7 @@ func TestDeferredToolNoticeKeepsSentMessages(t *testing.T) {
 			for _, prompt := range []string{"first", "second"} {
 				history = append(history, core.UserText(prompt))
 				stream, err := eng.Stream(context.Background(), core.Request{EnableToolDiscovery: true, SessionID: "notice", Messages: append([]core.Message(nil), history...), MaxTurns: 10})
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				drainStream(t, stream)
 			}
 			if len(provider.requests) != 4 {
@@ -574,9 +517,7 @@ func TestGenericProviderDeferredDiscoveryAndSessionActivation(t *testing.T) {
 	provider.AddTextResponse("done")
 	registry := engine.NewToolRegistry()
 	eng := engine.NewEngine(provider, registry)
-	if _, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "auto", Threshold: 24}, manager, eng); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Mode: "auto", Threshold: 24}, manager, eng)))
 	if specs := registry.AllSpecs(); len(specs) != 0 {
 		t.Fatalf("deferred wrappers leaked through AllSpecs: %v", toolNames(specs))
 	}
@@ -587,9 +528,7 @@ func TestGenericProviderDeferredDiscoveryAndSessionActivation(t *testing.T) {
 	stream, err := eng.Stream(context.Background(), core.Request{EnableToolDiscovery: true,
 		SessionID: "session-a", Messages: []core.Message{core.UserText("perform the special action")}, MaxTurns: 3,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 	requests := provider.RecordedRequests()
 	if len(requests) != 3 {
@@ -620,9 +559,7 @@ func TestGenericProviderDeferredDiscoveryAndSessionActivation(t *testing.T) {
 	provider.Reset()
 	provider.AddTextResponse("still active")
 	stream, err = eng.Stream(context.Background(), core.Request{EnableToolDiscovery: true, SessionID: "session-a", Messages: []core.Message{core.UserText("continue")}, MaxTurns: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 	last := provider.RecordedRequests()[0]
 	if got := toolNames(last.Tools); len(got) != 1 || got[0] != "federation__special_action" {
@@ -633,9 +570,7 @@ func TestGenericProviderDeferredDiscoveryAndSessionActivation(t *testing.T) {
 	provider.Reset()
 	provider.AddTextResponse("isolated")
 	stream, err = eng.Stream(context.Background(), core.Request{EnableToolDiscovery: true, SessionID: "session-b", Messages: []core.Message{core.UserText("unrelated")}, MaxTurns: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 	if got := toolNames(provider.RecordedRequests()[0].Tools); len(got) != 0 {
 		t.Fatalf("activation leaked to another session: %v", got)
@@ -655,13 +590,9 @@ func TestPolicyTighteningResetsProviderConversation(t *testing.T) {
 	provider := &resetCountingProvider{MockProvider: mockprovider.NewMockProvider("stateful")}
 	provider.AddTextResponse("first")
 	eng := engine.NewEngine(provider, nil)
-	if _, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "eager", Threshold: 24}, manager, eng); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Mode: "eager", Threshold: 24}, manager, eng)))
 	stream, err := eng.Stream(context.Background(), core.Request{EnableToolDiscovery: true, SessionID: "policy", Messages: []core.Message{core.UserText("first")}, MaxTurns: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 	if provider.resets != 0 {
 		t.Fatalf("initial additive surface reset provider %d times", provider.resets)
@@ -672,9 +603,7 @@ func TestPolicyTighteningResetsProviderConversation(t *testing.T) {
 	provider.Reset()
 	provider.AddTextResponse("second")
 	stream, err = eng.Stream(context.Background(), core.Request{EnableToolDiscovery: true, SessionID: "policy", Messages: []core.Message{core.UserText("second")}, MaxTurns: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 	if provider.resets != 1 {
 		t.Fatalf("policy tightening resets = %d, want 1", provider.resets)
@@ -694,13 +623,9 @@ func TestFixedCLIBridgeResolvesEager(t *testing.T) {
 	provider := &bridgeMockProvider{MockProvider: mockprovider.NewMockProvider("Cursor CLI test")}
 	provider.AddTextResponse("done")
 	eng := engine.NewEngine(provider, nil)
-	if _, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Threshold: 0}, manager, eng); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Threshold: 0}, manager, eng)))
 	stream, err := eng.Stream(context.Background(), core.Request{EnableToolDiscovery: true, SessionID: "bridge", Messages: []core.Message{core.UserText("hi")}, MaxTurns: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 	request := provider.RecordedRequests()[0]
 	if got := len(request.Tools); got != 25 {
@@ -731,13 +656,9 @@ func TestDeferringCLIBridgeGetsEveryToolWithDeferLoadingHints(t *testing.T) {
 	provider.AddTextResponse("done")
 	eng := engine.NewEngine(provider, nil)
 	// default auto mode: the 25-tool catalogue is over the threshold of 24
-	if _, err := NewPlanner(config.ToolDiscoveryConfig{}, manager, eng); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{}, manager, eng)))
 	stream, err := eng.Stream(context.Background(), core.Request{EnableToolDiscovery: true, SessionID: "bridge", Messages: []core.Message{core.UserText("hi")}, MaxTurns: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 	request := provider.RecordedRequests()[0]
 	var loaded []string
@@ -768,9 +689,7 @@ func TestAutoModeDefersFormerlyEagerToolsAfterCatalogueGrowth(t *testing.T) {
 		"beta":  {Command: os.Args[0], Env: map[string]string{discoveryTestServerEnv: "1"}},
 	}})
 	defer manager.StopAll()
-	if err := manager.Enable(context.Background(), "alpha"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.Enable(context.Background(), "alpha"))
 	waitReady := func(name string, planner *Planner) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
@@ -793,26 +712,18 @@ func TestAutoModeDefersFormerlyEagerToolsAfterCatalogueGrowth(t *testing.T) {
 	provider := mockprovider.NewMockProvider("growth").AddTextResponse("eager").AddTextResponse("deferred")
 	eng := engine.NewEngine(provider, nil)
 	planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "auto", Threshold: 25}, manager, eng)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	stream, err := eng.Stream(context.Background(), core.Request{EnableToolDiscovery: true, SessionID: "growth", Messages: []core.Message{core.UserText("first")}, MaxTurns: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 	if got := len(provider.RecordedRequests()[0].Tools); got != 25 {
 		t.Fatalf("initial eager surface = %d tools, want 25", got)
 	}
 
-	if err := manager.Enable(context.Background(), "beta"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, manager.Enable(context.Background(), "beta"))
 	waitReady("beta", planner)
 	stream, err = eng.Stream(context.Background(), core.Request{EnableToolDiscovery: true, SessionID: "growth", Messages: []core.Message{core.UserText("second")}, MaxTurns: 3})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 	requests := provider.RecordedRequests()
 	if got := toolNames(requests[len(requests)-1].Tools); len(got) != 1 || got[0] != ToolSearchName {
@@ -829,13 +740,9 @@ func TestAutoEagerAtThresholdAndForcedChoicePinning(t *testing.T) {
 	manager := startDiscoveryTestManager(t)
 	provider := mockprovider.NewMockProvider("generic").AddTextResponse("done")
 	eng := engine.NewEngine(provider, nil)
-	if _, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "auto", Threshold: 25}, manager, eng); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Mode: "auto", Threshold: 25}, manager, eng)))
 	stream, err := eng.Stream(context.Background(), core.Request{EnableToolDiscovery: true, SessionID: "eager", Messages: []core.Message{core.UserText("hi")}, MaxTurns: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 	request := provider.RecordedRequests()[0]
 	if got := len(request.Tools); got != 25 {
@@ -850,18 +757,14 @@ func TestAutoEagerAtThresholdAndForcedChoicePinning(t *testing.T) {
 	provider.ResetTurns()
 	provider.Reset()
 	provider.AddTextResponse("forced")
-	if _, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Threshold: 24}, manager, eng); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred", Threshold: 24}, manager, eng)))
 	eng.ResetSessionState("forced")
 	stream, err = eng.Stream(context.Background(), core.Request{
 		EnableToolDiscovery: true,
 		SessionID:           "forced", Messages: []core.Message{core.UserText("force")}, MaxTurns: 1,
 		ToolChoice: core.ToolChoice{Mode: core.ToolChoiceName, Name: "federation__special_action"},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 	if got := toolNames(provider.RecordedRequests()[0].Tools); len(got) != 1 || got[0] != "federation__special_action" {
 		t.Fatalf("forced deferred tool was not pinned on the final request: %v", got)
@@ -890,9 +793,7 @@ func TestForcedToolChoicePlannerBypassIsLimitedToAuthorisedDeferredMCP(t *testin
 			if tt.allowed != nil {
 				eng.SetAllowedToolsFilter(tt.allowed)
 			}
-			if _, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred"}, manager, eng); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred"}, manager, eng)))
 			stream, err := eng.Stream(context.Background(), core.Request{
 				EnableToolDiscovery: true,
 				SessionID:           "forced-" + strings.ReplaceAll(tt.name, " ", "-"),
@@ -906,9 +807,7 @@ func TestForcedToolChoicePlannerBypassIsLimitedToAuthorisedDeferredMCP(t *testin
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			drainStream(t, stream)
 			requests := provider.RecordedRequests()
 			if len(requests) == 0 || !hasTool(requests[0].Tools, tt.wantVisible) {
@@ -941,9 +840,7 @@ func TestPlannerOwnedSearchDoesNotWeakenToolAllowlist(t *testing.T) {
 	eng := engine.NewEngine(provider, nil)
 	provider.tighten = func() { eng.SetAllowedToolsFilter([]string{}) }
 	planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred"}, manager, eng)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if planner.AllowsPlannerTool("", ToolSearchName) || planner.AllowsPlannerTool("unknown", ToolSearchName) || planner.AllowsPlannerTool("unknown", "other") {
 		t.Fatal("planner authorised a control tool outside its exact active run boundary")
 	}
@@ -953,9 +850,7 @@ func TestPlannerOwnedSearchDoesNotWeakenToolAllowlist(t *testing.T) {
 		Messages:            []core.Message{core.UserText("perform the special action")},
 		MaxTurns:            3,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 	if eng.IsToolAllowed(ToolSearchName) {
 		t.Fatal("planner-owned execution weakened IsToolAllowed after policy tightening")
@@ -984,18 +879,14 @@ func TestDiscoveryFinalTurnCutoff(t *testing.T) {
 		t.Run(fmt.Sprintf("maxTurns=%d", tt.maxTurns), func(t *testing.T) {
 			provider := mockprovider.NewMockProvider("cutoff").AddTextResponse("done")
 			eng := engine.NewEngine(provider, nil)
-			if _, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred"}, manager, eng); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred"}, manager, eng)))
 			stream, err := eng.Stream(context.Background(), core.Request{
 				EnableToolDiscovery: true,
 				SessionID:           fmt.Sprintf("cutoff-%d", tt.maxTurns),
 				Messages:            []core.Message{core.UserText("answer")},
 				MaxTurns:            tt.maxTurns,
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			drainStream(t, stream)
 			requests := provider.RecordedRequests()
 			if len(requests) != 1 {
@@ -1023,9 +914,7 @@ func TestForcedSearchRejectedAtAndAfterCutoff(t *testing.T) {
 	provider := mockprovider.NewMockProvider("forced-cutoff")
 	eng := engine.NewEngine(provider, nil)
 	planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred"}, manager, eng)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for i, tt := range []struct {
 		name       string
 		maxTurns   int
@@ -1040,9 +929,7 @@ func TestForcedSearchRejectedAtAndAfterCutoff(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			runID := fmt.Sprintf("forced-cutoff-%d", i)
 			req := core.Request{SessionID: runID, ToolChoice: core.ToolChoice{Mode: core.ToolChoiceAuto}}
-			if _, err := planner.BeginRun(context.Background(), provider, &req, runID); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(planner.BeginRun(context.Background(), provider, &req, runID)))
 			defer planner.EndRun(runID)
 			choice := core.ToolChoice{Mode: core.ToolChoiceName, Name: ToolSearchName}
 			if tt.lastChoice {
@@ -1062,9 +949,7 @@ func TestForcedSearchRejectedAtAndAfterCutoff(t *testing.T) {
 		runProvider.AddToolCall("external", "federation__special_action", map[string]any{"project_id": "P-1"})
 		runEngine := engine.NewEngine(runProvider, nil)
 		runPlanner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred"}, manager, runEngine)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		lastChoice := core.ToolChoice{Mode: core.ToolChoiceName, Name: ToolSearchName}
 		stream, err := runEngine.Stream(context.Background(), core.Request{
 			EnableToolDiscovery: true,
@@ -1074,9 +959,7 @@ func TestForcedSearchRejectedAtAndAfterCutoff(t *testing.T) {
 			LastTurnToolChoice:  &lastChoice,
 			MaxTurns:            3,
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer stream.Close()
 		var cutoffErr error
 		for {
@@ -1107,14 +990,10 @@ func TestPlannerRequestOptInAndToolChoicePayloadBoundary(t *testing.T) {
 	manager := startDiscoveryTestManager(t)
 	provider := mockprovider.NewMockProvider("opt-in").AddTextResponse("plain").AddTextResponse("discovery")
 	eng := engine.NewEngine(provider, nil)
-	if _, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred"}, manager, eng); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred"}, manager, eng)))
 
 	stream, err := eng.Stream(context.Background(), core.Request{Messages: []core.Message{core.UserText("plain")}, MaxTurns: 3})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 	first := provider.RecordedRequests()[0]
 	if len(first.Tools) != 0 || first.ToolChoice.Mode != "" {
@@ -1122,9 +1001,7 @@ func TestPlannerRequestOptInAndToolChoicePayloadBoundary(t *testing.T) {
 	}
 
 	stream, err = eng.Stream(context.Background(), core.Request{EnableToolDiscovery: true, SessionID: "opted", Messages: []core.Message{core.UserText("discover")}, MaxTurns: 3})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 	second := provider.RecordedRequests()[1]
 	if !hasTool(second.Tools, ToolSearchName) || second.ToolChoice.Mode != core.ToolChoiceAuto {
@@ -1136,18 +1013,14 @@ func TestPlannerRequestOptInAndToolChoicePayloadBoundary(t *testing.T) {
 	plainEngine := engine.NewEngine(plainProvider, nil)
 	local := &testLocalTool{name: "local_only"}
 	plainEngine.RegisterTool(local)
-	if _, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred"}, emptyManager, plainEngine); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred"}, emptyManager, plainEngine)))
 	stream, err = plainEngine.Stream(context.Background(), core.Request{
 		EnableToolDiscovery: true,
 		Messages:            []core.Message{core.UserText("local")},
 		Tools:               []core.ToolSpec{local.Spec()},
 		MaxTurns:            1,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drainStream(t, stream)
 	if got := plainProvider.RecordedRequests()[0].ToolChoice.Mode; got != "" {
 		t.Fatalf("unchanged tool surface changed empty ToolChoice to %q", got)
@@ -1173,9 +1046,7 @@ func TestAttachEngineCleansOldPlannerOwnership(t *testing.T) {
 	manager := startDiscoveryTestManager(t)
 	oldEngine := engine.NewEngine(mockprovider.NewMockProvider("old"), nil)
 	planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred"}, manager, oldEngine)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	newEngine := engine.NewEngine(mockprovider.NewMockProvider("new"), nil)
 	planner.AttachEngine(newEngine)
 	if _, ok := oldEngine.ToolDiscoveryDiagnostics("session"); ok {
@@ -1193,12 +1064,8 @@ func TestAttachEngineCleansOldPlannerOwnership(t *testing.T) {
 
 	sharedEngine := engine.NewEngine(mockprovider.NewMockProvider("shared-old"), nil)
 	oldPlanner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred"}, manager, sharedEngine)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred"}, manager, sharedEngine); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred"}, manager, sharedEngine)))
 	oldPlanner.AttachEngine(engine.NewEngine(mockprovider.NewMockProvider("shared-new"), nil))
 	if _, ok := sharedEngine.ToolDiscoveryDiagnostics("session"); !ok {
 		t.Fatal("old planner detached a newer planner owner")
@@ -1212,9 +1079,7 @@ func TestPlannerSessionStateIsBounded(t *testing.T) {
 	t.Parallel()
 	manager := internalmcp.NewManagerWithConfig(&internalmcp.Config{Servers: map[string]internalmcp.ServerConfig{}})
 	planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred"}, manager, engine.NewEngine(mockprovider.NewMockProvider("bounded"), nil))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	planner.mu.Lock()
 	for i := 0; i < maxPlannerSessionStates+50; i++ {
 		planner.stateLocked(fmt.Sprintf("session:%03d", i))
@@ -1238,9 +1103,7 @@ func TestAlwaysLoadUsesCallerCatalogueSnapshot(t *testing.T) {
 		"server": {AlwaysLoad: []string{"pinned"}},
 	}})
 	planner, err := NewPlanner(config.ToolDiscoveryConfig{Mode: "deferred"}, manager, engine.NewEngine(mockprovider.NewMockProvider("snapshot"), nil))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	snapshot := &internalmcp.CatalogueSnapshot{Generation: 7, Tools: []internalmcp.CatalogTool{{Name: "server__pinned"}}}
 	if got := planner.alwaysLoadSet(snapshot); !got["server__pinned"] || len(got) != 1 {
 		t.Fatalf("alwaysLoadSet(snapshot) = %#v, want caller generation tool", got)

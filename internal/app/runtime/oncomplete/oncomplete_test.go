@@ -3,13 +3,13 @@ package oncomplete
 import (
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRunOnCompleteCapture_CapturesStdout(t *testing.T) {
 	result, err := RunCapture("cat", "hello")
-	if err != nil {
-		t.Fatalf("RunOnCompleteCapture error: %v", err)
-	}
+	must.NoErr(t, err, "RunOnCompleteCapture error")
 	if result.Stdout != "hello" {
 		t.Errorf("stdout = %q, want %q", result.Stdout, "hello")
 	}
@@ -63,9 +63,7 @@ func TestRunOnCompleteCapture_ReturnsWhenBackgroundChildKeepsPipeOpen(t *testing
 	started := time.Now()
 	result, err := RunCapture("(sleep 10) & printf done", "")
 	elapsed := time.Since(started)
-	if err != nil {
-		t.Fatalf("error = %v, want nil", err)
-	}
+	must.NoErr(t, err)
 	if result.Stdout != "done" {
 		t.Fatalf("stdout = %q, want %q", result.Stdout, "done")
 	}

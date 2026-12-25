@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/moneytimeline"
 	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func timelinePlanEstimate(kind, currency string, micros int64) Money {
@@ -29,9 +30,7 @@ func TestTimelineStoredPlanOnlyOnDefaultAPI(t *testing.T) {
 		t.Fatalf("default timeline status %d: %s", w.Code, w.Body.String())
 	}
 	var got moneytimeline.Response
-	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &got))
 	if got.Range != "30d" || !reflect.DeepEqual(got.Currencies, []string{"USD"}) {
 		t.Fatalf("unexpected default range or currencies: %s", w.Body.String())
 	}
@@ -52,12 +51,8 @@ func TestTimelineStoredPlanMixesCostsWithoutChangingSummaryOrBudget(t *testing.T
 	s := testService(t)
 	now := time.Date(2026, 11, 17, 12, 30, 0, 0, time.UTC)
 	settings, err := json.Marshal(MoneySettings{Timezone: "UTC", Budget: &MoneyBudget{Currency: "USD", LimitMicros: 1000}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.store.db.Exec("UPDATE money_settings SET data=? WHERE id=1", string(settings)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("UPDATE money_settings SET data=? WHERE id=1", string(settings))))
 	for id, row := range map[string]Money{
 		"plan-usd": timelinePlanEstimate("estimated_floor", "USD", 40),
 		"plan-eur": timelinePlanEstimate("estimated", "EUR", 30),
@@ -69,13 +64,9 @@ func TestTimelineStoredPlanMixesCostsWithoutChangingSummaryOrBudget(t *testing.T
 	}
 	ctx := context.Background()
 	before, err := s.moneySummary(ctx, now)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got, err := s.moneyTimeline(ctx, now, "today", "total", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	series := got.Buckets[len(got.Buckets)-1].Series
 	want := []moneytimeline.Cost{
 		{Currency: "AUD", Micros: 20, Estimated: true},
@@ -164,9 +155,7 @@ func TestTimelineStoredPlanGroupsByClientAndProviderOnLocalDates(t *testing.T) {
 	} {
 		t.Run(tc.group, func(t *testing.T) {
 			got, err := s.moneyTimeline(context.Background(), now, "7d", tc.group, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			before, after := got.Buckets[5], got.Buckets[6]
 			if before.Label != "2026-11-17" || after.Label != "2026-11-18" || !after.Start.Equal(midnight) ||
 				len(before.Series) != 1 || len(after.Series) != len(tc.current) {

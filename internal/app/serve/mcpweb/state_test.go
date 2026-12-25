@@ -8,6 +8,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/mcp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestBuildStateMarksRuntimeProxyServers(t *testing.T) {
@@ -39,16 +41,12 @@ func TestBuildStateMarksRuntimeProxyServers(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	WriteSelection(w, manager, nil, "bridge-docs,local,shared", "device-1", "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("WriteSelection status = %d, body = %s", w.Code, w.Body.String())
-	}
+	webtest.Status(t, w, http.StatusOK, "WriteSelection")
 	var selection struct {
 		Servers []linkedMCPServer `json:"servers"`
 		Enabled []string          `json:"enabled"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &selection); err != nil {
-		t.Fatalf("decode linked selection: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(w.Body.Bytes(), &selection), "decode linked selection")
 	if len(selection.Servers) != 1 || selection.Servers[0].Name != "shared" {
 		t.Fatalf("linked servers = %+v, want only the shared local server", selection.Servers)
 	}
@@ -64,13 +62,9 @@ func TestBuildStateMarksRuntimeProxyServers(t *testing.T) {
 func containsProxyBodyField(t *testing.T, body string) bool {
 	t.Helper()
 	var fields map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(body), &fields); err != nil {
-		t.Fatalf("decode linked selection body: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(body), &fields), "decode linked selection body")
 	var servers []map[string]json.RawMessage
-	if err := json.Unmarshal(fields["servers"], &servers); err != nil {
-		t.Fatalf("decode linked servers: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(fields["servers"], &servers), "decode linked servers")
 	for _, server := range servers {
 		if _, ok := server["proxy"]; ok {
 			return true

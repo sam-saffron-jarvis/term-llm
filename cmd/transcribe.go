@@ -17,10 +17,10 @@ var transcribeCmd = &cobra.Command{
 
 func init() {
 	transcribeCmd.Flags().StringVar(&transcribeOptions.Language, "language", "", "Language hint for transcription (e.g. \"en\", \"ja\")")
-	transcribeCmd.Flags().StringVar(&transcribeOptions.Model, "model", "", "Transcription model override")
-	transcribeCmd.Flags().BoolVar(&transcribeOptions.Timestamps, "timestamps", false, "Request timestamp metadata where supported (ElevenLabs emits JSON with word timestamps)")
+	transcribeCmd.Flags().StringVar(&transcribeOptions.Model, "model", "", "Transcription model override (a model file for whisper-cli)")
+	transcribeCmd.Flags().BoolVar(&transcribeOptions.Timestamps, "timestamps", false, "Request timestamp metadata where supported (ElevenLabs emits JSON with word timestamps, whisper-cli one line per segment)")
 	transcribeCmd.Flags().BoolVar(&transcribeOptions.Porcelain, "porcelain", false, "Output only the transcript text")
-	transcribeCmd.Flags().StringVar(&transcribeOptions.Provider, "provider", "", `Transcription provider override: "openai", "chatgpt" (ChatGPT login, experimental), "mistral" (Voxtral), "venice", "elevenlabs", "local" (whisper.cpp server), "whisper-cli". Defaults to transcription.provider in config, or "openai".`)
+	transcribeCmd.Flags().StringVar(&transcribeOptions.Provider, "provider", "", `Transcription provider override: "openai", "chatgpt" (ChatGPT login, experimental), "mistral" (Voxtral), "venice", "elevenlabs", "local" (whisper.cpp server), "whisper-cli" (whisper.cpp program, no server). Defaults to transcription.provider in config, or "openai".`)
 	_ = transcribeCmd.RegisterFlagCompletionFunc("provider", staticCompletion("openai", "chatgpt", "mistral", "venice", "elevenlabs", "local", "whisper-cli"))
 	_ = transcribeCmd.RegisterFlagCompletionFunc("model", transcribeModelCompletion)
 
@@ -37,6 +37,8 @@ func transcribeModelCompletion(cmd *cobra.Command, _ []string, _ string) ([]stri
 		return []string{"voxtral-mini-latest", "voxtral-small-latest"}, cobra.ShellCompDirectiveNoFileComp
 	case "chatgpt":
 		return nil, cobra.ShellCompDirectiveNoFileComp
+	case "whisper-cli":
+		return nil, cobra.ShellCompDirectiveDefault // A model file.
 	default:
 		return []string{"whisper-1", "gpt-4o-transcribe", "gpt-4o-mini-transcribe"}, cobra.ShellCompDirectiveNoFileComp
 	}
@@ -51,8 +53,4 @@ func runTranscribe(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	return transcribe.Run(ctx, cfg, transcribeOptions, args[0], cmd.OutOrStdout(), cmd.ErrOrStderr())
-}
-
-func detectAudioMimeType(filePath string) (string, error) {
-	return transcribe.DetectAudioMimeType(filePath)
 }

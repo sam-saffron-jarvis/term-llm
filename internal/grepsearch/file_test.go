@@ -7,13 +7,13 @@ import (
 	"path/filepath"
 	"regexp"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestScanCancellationStopsExpansionWithinFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "matches.txt")
-	if err := os.WriteFile(path, []byte("needle\nneedle\nneedle\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("needle\nneedle\nneedle\n"), 0600))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	calls := 0
@@ -32,19 +32,15 @@ func TestScanCancellationStopsExpansionWithinFile(t *testing.T) {
 
 func TestScanPlainContextAndCapUnchanged(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "matches.txt")
-	if err := os.WriteFile(path, []byte("before\nneedle\nafter\nneedle\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("before\nneedle\nafter\nneedle\n"), 0600))
 	calls := 0
-	if err := Scan(nil, path, regexp.MustCompile("needle"), 1, func(lines []string, index int) error {
+	must.NoErr(t, Scan(nil, path, regexp.MustCompile("needle"), 1, func(lines []string, index int) error {
 		calls++
 		if index != 1 || len(lines) != 4 || lines[0] != "before" || lines[2] != "after" {
 			t.Fatalf("source=%v index=%d", lines, index)
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if calls != 1 {
 		t.Fatalf("visited %d matches", calls)
 	}

@@ -6,19 +6,14 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestToolDiscoveryReplayPartsRoundTripForSessionResume(t *testing.T) {
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: ":memory:"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := openTestStore(t, ":memory:")
 	ctx := context.Background()
 	sess := &Session{ID: NewID(), Provider: "chatgpt", ProviderKey: "chatgpt", Model: "gpt-5.6-luna-medium"}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	message := NewMessage(sess.ID, core.Message{Role: core.RoleAssistant, Parts: []core.Part{
 		{Type: core.PartDiscoveryCall, DiscoveryCall: &core.ToolDiscoveryCall{ID: "search-1", Arguments: json.RawMessage(`{"query":"eta"}`)}},
 		{Type: core.PartDiscoveryOutput, DiscoveryOutput: &core.ToolDiscoveryOutput{
@@ -32,13 +27,9 @@ func TestToolDiscoveryReplayPartsRoundTripForSessionResume(t *testing.T) {
 		}},
 		{Type: core.PartToolCall, ToolCall: &core.ToolCall{ID: "call-1", Name: "federation__eta", Namespace: "federation", ChildName: "eta", Arguments: json.RawMessage(`{"id":"42"}`)}},
 	}}, 0)
-	if err := store.AddMessage(ctx, sess.ID, message); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, message))
 	messages, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(messages) != 1 || len(messages[0].Parts) != 3 {
 		t.Fatalf("messages = %#v", messages)
 	}
@@ -66,9 +57,7 @@ func TestToolDiscoveryReplayPartsRoundTripForSessionResume(t *testing.T) {
 func TestPersistedDiscoverySpecWithoutNamespaceMetadataRemainsReadable(t *testing.T) {
 	var output core.ToolDiscoveryOutput
 	legacy := []byte(`{"call_id":"search-old","tools":[{"spec":{"Name":"legacy__eta","Description":"ETA","Schema":{"type":"object"}},"schema_hash":"old"}]}`)
-	if err := json.Unmarshal(legacy, &output); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(legacy, &output))
 	if len(output.Tools) != 1 || output.Tools[0].Spec.Name != "legacy__eta" || output.Tools[0].Spec.Namespace != nil {
 		t.Fatalf("legacy discovery output = %#v", output)
 	}

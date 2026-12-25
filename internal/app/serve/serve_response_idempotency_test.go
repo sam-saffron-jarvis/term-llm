@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestResponsesConcurrentIdempotencyAdmission(t *testing.T) {
@@ -65,9 +66,7 @@ func TestResponsesConcurrentIdempotencyAdmission(t *testing.T) {
 			var responseID string
 			for i := 0; i < callers; i++ {
 				result := <-results
-				if result.err != nil {
-					t.Fatal(result.err)
-				}
+				must.NoErr(t, result.err)
 				response := result.response
 				defer response.Body.Close()
 				if response.StatusCode != http.StatusOK || response.Header.Get("x-response-id") == "" {
@@ -84,9 +83,7 @@ func TestResponsesConcurrentIdempotencyAdmission(t *testing.T) {
 				responses = append(responses, response)
 			}
 			conflict, err := send("different input")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			conflict.Body.Close()
 			if conflict.StatusCode != http.StatusConflict {
 				t.Fatalf("different fingerprint status=%d", conflict.StatusCode)
@@ -94,9 +91,7 @@ func TestResponsesConcurrentIdempotencyAdmission(t *testing.T) {
 			release()
 			for _, response := range responses {
 				body, err := io.ReadAll(response.Body)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if !strings.Contains(string(body), "event: response.completed") || strings.Contains(string(body), "event: response.failed") {
 					t.Fatalf("expected successful completion: %s", body)
 				}
@@ -115,9 +110,7 @@ func TestResponseIdempotencyAdmissionCancellation(t *testing.T) {
 	mgr := newServeResponseRunManager()
 	defer mgr.Close()
 	release, err := mgr.admitIdempotency(context.Background(), "session", "key")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer release()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -135,17 +128,13 @@ func TestResponseIdempotencyAdmissionCancellation(t *testing.T) {
 	// Unrelated keys are independent, and releasing is safe on both the streaming
 	// path and the handler's deferred failure cleanup.
 	other, err := mgr.admitIdempotency(context.Background(), "session", "other")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	other()
 	release()
 	release()
 	retryCtx, cancelRetry := context.WithTimeout(context.Background(), time.Second)
 	defer cancelRetry()
 	again, err := mgr.admitIdempotency(retryCtx, "session", "key")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	again()
 }

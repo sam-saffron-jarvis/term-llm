@@ -3,7 +3,6 @@ package session
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -12,12 +11,7 @@ import (
 
 func BenchmarkSQLiteStoreReplaceMessagesLargeSnapshot(b *testing.B) {
 	ctx := context.Background()
-	dbPath := filepath.Join(b.TempDir(), "sessions.db")
-	store, err := NewSQLiteStore(Config{Enabled: true, Path: dbPath})
-	if err != nil {
-		b.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer store.Close()
+	store := newTestStore(b)
 
 	sess := &Session{ID: NewID(), Provider: "test", Model: "test-model", Mode: ModeChat}
 	if err := store.Create(ctx, sess); err != nil {

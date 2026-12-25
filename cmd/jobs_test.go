@@ -15,18 +15,15 @@ import (
 
 	"github.com/spf13/cobra"
 	servejobs "github.com/term-llm/term-llm/internal/app/serve/jobs"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNormalizeJSONPayload_YAML(t *testing.T) {
 	input := []byte("name: nightly\ntrigger_type: manual\nrunner_config:\n  command: echo\n")
 	out, err := normalizeJSONPayload(input)
-	if err != nil {
-		t.Fatalf("normalizeJSONPayload failed: %v", err)
-	}
+	must.NoErr(t, err, "normalizeJSONPayload failed")
 	var decoded map[string]any
-	if err := json.Unmarshal(out, &decoded); err != nil {
-		t.Fatalf("json unmarshal failed: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(out, &decoded), "json unmarshal failed")
 	if decoded["name"] != "nightly" {
 		t.Fatalf("name = %v, want nightly", decoded["name"])
 	}
@@ -35,17 +32,11 @@ func TestNormalizeJSONPayload_YAML(t *testing.T) {
 func TestReadPayload_File(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "job.yaml")
-	if err := os.WriteFile(path, []byte("name: test-job\n"), 0644); err != nil {
-		t.Fatalf("write file: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("name: test-job\n"), 0644), "write file")
 	out, err := readPayload(path, "")
-	if err != nil {
-		t.Fatalf("readPayload failed: %v", err)
-	}
+	must.NoErr(t, err, "readPayload failed")
 	var decoded map[string]any
-	if err := json.Unmarshal(out, &decoded); err != nil {
-		t.Fatalf("json unmarshal failed: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(out, &decoded), "json unmarshal failed")
 	if decoded["name"] != "test-job" {
 		t.Fatalf("name = %v, want test-job", decoded["name"])
 	}
@@ -63,9 +54,7 @@ func TestJobsClientResolveJobID_ByName(t *testing.T) {
 
 	c := &jobsClient{baseURL: srv.URL, http: srv.Client()}
 	id, err := c.resolveJobID(context.Background(), "nightly")
-	if err != nil {
-		t.Fatalf("resolveJobID failed: %v", err)
-	}
+	must.NoErr(t, err, "resolveJobID failed")
 	if id != "job_123" {
 		t.Fatalf("id = %s, want job_123", id)
 	}
@@ -161,9 +150,7 @@ func TestRunJobsActive_JSONFiltersActiveRunsAndUsesPagedRequests(t *testing.T) {
 	output := captureStdout(t, func() {
 		runErr = runJobsActive(cmd, nil)
 	})
-	if runErr != nil {
-		t.Fatalf("runJobsActive failed: %v", runErr)
-	}
+	must.NoErr(t, runErr, "runJobsActive failed")
 
 	var runs []jobsActiveRun
 	if err := json.Unmarshal([]byte(output), &runs); err != nil {
@@ -232,9 +219,7 @@ func TestRunJobsActive_TableOutput(t *testing.T) {
 	output := captureStdout(t, func() {
 		runErr = runJobsActive(cmd, nil)
 	})
-	if runErr != nil {
-		t.Fatalf("runJobsActive failed: %v", runErr)
-	}
+	must.NoErr(t, runErr, "runJobsActive failed")
 	if !strings.Contains(output, "JOB_ID") || !strings.Contains(output, "RUN_ID") {
 		t.Fatalf("expected table header in output, got: %s", output)
 	}
@@ -328,9 +313,7 @@ func runJobsListHelper(t *testing.T, srv *httptest.Server, all bool) string {
 	output := captureStdout(t, func() {
 		runErr = runJobsList(cmd, nil)
 	})
-	if runErr != nil {
-		t.Fatalf("runJobsList failed: %v", runErr)
-	}
+	must.NoErr(t, runErr, "runJobsList failed")
 	return output
 }
 
@@ -448,9 +431,7 @@ func captureStdout(t *testing.T, fn func()) string {
 	t.Helper()
 	oldStdout := os.Stdout
 	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("os.Pipe failed: %v", err)
-	}
+	must.NoErr(t, err, "os.Pipe failed")
 	os.Stdout = w
 	defer func() {
 		os.Stdout = oldStdout
@@ -458,15 +439,9 @@ func captureStdout(t *testing.T, fn func()) string {
 
 	fn()
 
-	if err := w.Close(); err != nil {
-		t.Fatalf("close writer: %v", err)
-	}
+	must.NoErr(t, w.Close(), "close writer")
 	out, err := io.ReadAll(r)
-	if err != nil {
-		t.Fatalf("read stdout: %v", err)
-	}
-	if err := r.Close(); err != nil {
-		t.Fatalf("close reader: %v", err)
-	}
+	must.NoErr(t, err, "read stdout")
+	must.NoErr(t, r.Close(), "close reader")
 	return string(out)
 }

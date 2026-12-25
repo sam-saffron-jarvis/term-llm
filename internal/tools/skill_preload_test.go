@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/skills"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func preloadTestSetup(t *testing.T, user bool, manifest string, files map[string]string) (*skills.Setup, string) {
@@ -32,12 +33,8 @@ func preloadTestSetup(t *testing.T, user bool, manifest string, files map[string
 	files["SKILL.md"] = manifest
 	for name, content := range files {
 		path := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		must.NoErr(t, os.WriteFile(path, []byte(content), 0o700))
 	}
 	setup, err := skills.NewSetupWithOptions(&config.SkillsConfig{
 		Enabled: true, AutoInvoke: false, IncludeProjectSkills: true,
@@ -51,9 +48,7 @@ func preloadTestSetup(t *testing.T, user bool, manifest string, files map[string
 func preloadTestRuntime(t *testing.T, cfg *config.Config, enabled []string) (*engine.Engine, *ToolManager) {
 	t.Helper()
 	manager, err := NewToolManager(&ToolConfig{Enabled: enabled}, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(manager.ApprovalMgr.Close)
 	eng := engine.NewEngine(mockprovider.NewMockProvider("mock"), nil)
 	t.Cleanup(eng.CloseCodeMode)
@@ -93,9 +88,7 @@ func TestPreloadScriptToolsUseNormalScopeWithoutChangingParentPolicy(t *testing.
 			})
 			eng, manager := preloadTestRuntime(t, &config.Config{}, []string{ReadFileToolName, GrepToolName})
 			eng.SetAllowedToolsFilter([]string{ReadFileToolName, "probe_script"})
-			if err := PreloadSkillCapabilities(eng, manager, setup); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, PreloadSkillCapabilities(eng, manager, setup))
 			if !eng.IsToolAllowed(ReadFileToolName) || eng.IsToolAllowed(GrepToolName) {
 				t.Fatal("preload narrowed or widened the parent's existing policy")
 			}
@@ -114,16 +107,12 @@ func TestPreloadScriptToolsUseNormalScopeWithoutChangingParentPolicy(t *testing.
 				t.Fatalf("preloaded instructions = %q, %v", instructions, err)
 			}
 			// Reading instructions again must not register/replace tools.
-			if _, err := setup.PreloadedInstructions(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(setup.PreloadedInstructions()))
 			if again, _ := eng.Tools().Get("probe_script"); again != tool {
 				t.Fatal("prompt read re-registered capabilities")
 			}
 			output, err := tool.Execute(context.Background(), json.RawMessage(`{}`))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			_, statErr := os.Stat(filepath.Join(dir, "ran"))
 			if user {
 				if output.IsError || statErr != nil || !strings.Contains(output.Content, "fixture-result") {
@@ -201,9 +190,7 @@ func TestPreloadCodeModuleAdmission(t *testing.T) {
 					t.Fatalf("rejected instructions retained: %q", refreshed)
 				}
 			} else {
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				instructions, err := setup.PreloadedInstructions()
 				if err != nil || strings.Contains(instructions, "Code mode module admitted") != tc.wantAdmitted {
 					t.Fatalf("admission instructions = %q, %v", instructions, err)
@@ -225,9 +212,7 @@ func TestPreloadCodeModuleAdmission(t *testing.T) {
 func assertPreloadedModuleImport(t *testing.T, eng *engine.Engine, want string) {
 	t.Helper()
 	result, err := eng.ExecCodeMode(context.Background(), `const m = await import('skill:probe'); text(m.answer);`, 2*time.Second, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var output strings.Builder
 	for attempts := 0; attempts < 10; attempts++ {
 		for _, part := range result.Parts {
@@ -243,18 +228,14 @@ func assertPreloadedModuleImport(t *testing.T, eng *engine.Engine, want string) 
 			t.Fatalf("preloaded module import failed: %+v", result)
 		}
 		result, err = eng.WaitCodeMode(context.Background(), result.CellID, 2*time.Second, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	t.Fatal("module import did not finish")
 }
 
 func TestPreloadPromptOnlyCapabilitiesAreUnavailable(t *testing.T) {
 	setup, _ := preloadTestSetup(t, true, strings.Replace(preloadScriptManifest, "---\nUse", "code-mode:\n  module: index.mjs\n  files: [index.mjs]\n---\nUse", 1), map[string]string{"index.mjs": "throw new Error('must not execute during preload');"})
-	if err := PreloadSkillCapabilities(nil, nil, setup); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, PreloadSkillCapabilities(nil, nil, setup))
 	instructions, err := setup.PreloadedInstructions()
 	if err != nil || !strings.Contains(instructions, "Declared script tools are not available") || !strings.Contains(instructions, "code mode module (skill:probe), which is not available") || strings.Contains(instructions, "module admitted") {
 		t.Fatalf("prompt-only capabilities incorrectly claimed: %q, %v", instructions, err)
@@ -271,31 +252,21 @@ func TestPreloadReappliesCapabilitiesForContextRollbackAndNewEngine(t *testing.T
 	})
 	cfg := &config.Config{Skills: config.SkillsConfig{AllowProjectCodeModules: true, AllowProjectScriptTools: true}}
 	eng, manager := preloadTestRuntime(t, cfg, []string{CodeExecToolName})
-	if err := PreloadSkillCapabilities(eng, manager, first); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, PreloadSkillCapabilities(eng, manager, first))
 	firstPrompt, _ := first.PreloadedInstructions()
 	second, _ := preloadTestSetup(t, false, manifest, map[string]string{
 		"scripts/probe.sh": "#!/bin/sh\necho second\n", "index.mjs": "export const answer = 7;",
 	})
-	if err := PreloadSkillCapabilities(eng, manager, second); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, PreloadSkillCapabilities(eng, manager, second))
 	assertPreloadedModuleImport(t, eng, "7")
 	assertPreloadedScriptOutput(t, eng, "second")
 	// The prior context is restored on the SAME engine, with cached resolution.
-	if err := os.Remove(filepath.Join(firstDir, "SKILL.md")); err != nil {
-		t.Fatal(err)
-	}
-	if err := PreloadSkillCapabilities(eng, manager, first); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(filepath.Join(firstDir, "SKILL.md")))
+	must.NoErr(t, PreloadSkillCapabilities(eng, manager, first))
 	assertPreloadedModuleImport(t, eng, "42")
 	assertPreloadedScriptOutput(t, eng, "first")
 	otherEngine, otherManager := preloadTestRuntime(t, cfg, []string{CodeExecToolName})
-	if err := PreloadSkillCapabilities(otherEngine, otherManager, first); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, PreloadSkillCapabilities(otherEngine, otherManager, first))
 	assertPreloadedModuleImport(t, otherEngine, "42")
 	assertPreloadedScriptOutput(t, otherEngine, "first")
 	// Re-admission checks current trust and replaces, rather than accumulating,
@@ -308,9 +279,7 @@ func TestPreloadReappliesCapabilitiesForContextRollbackAndNewEngine(t *testing.T
 		t.Fatalf("revoked module's prompt retained: %q", refreshed)
 	}
 	cfg.Skills.AllowProjectCodeModules = true
-	if err := PreloadSkillCapabilities(eng, manager, first); err != nil {
-		t.Fatalf("successful re-admission retained old error: %v", err)
-	}
+	must.NoErr(t, PreloadSkillCapabilities(eng, manager, first), "successful re-admission retained old error")
 	if instructions, err := first.PreloadedInstructions(); err != nil || !strings.Contains(instructions, "Code mode module admitted") {
 		t.Fatalf("latest admission not rendered: %q, %v", instructions, err)
 	}
@@ -333,17 +302,13 @@ func TestPreloadDoesNotExecuteModuleTopLevel(t *testing.T) {
 		"index.mjs": "throw new Error('module top-level must not run during admission');",
 	})
 	eng, manager := preloadTestRuntime(t, &config.Config{}, []string{CodeExecToolName, ReadFileToolName})
-	if err := PreloadSkillCapabilities(eng, manager, setup); err != nil {
-		t.Fatalf("preload evaluated module top-level: %v", err)
-	}
+	must.NoErr(t, PreloadSkillCapabilities(eng, manager, setup), "preload evaluated module top-level")
 }
 
 func TestPreloadScriptWithoutToolManagerReportsUnavailable(t *testing.T) {
 	setup, _ := preloadTestSetup(t, true, preloadScriptManifest, map[string]string{})
 	eng := engine.NewEngine(mockprovider.NewMockProvider("mock"), nil)
-	if err := PreloadSkillCapabilities(eng, nil, setup); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, PreloadSkillCapabilities(eng, nil, setup))
 	instructions, err := setup.PreloadedInstructions()
 	if err != nil || !strings.Contains(instructions, "Declared script tools are not available here") {
 		t.Fatalf("unavailable tools not reported: %q, %v", instructions, err)

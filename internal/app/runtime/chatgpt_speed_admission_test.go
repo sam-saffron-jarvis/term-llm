@@ -14,6 +14,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestChatGPTSpeedSuffixAdmission(t *testing.T) {
@@ -49,12 +50,10 @@ func TestChatGPTSpeedSuffixAdmission(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	if err := proxyclient.Register([]proxyclient.Binding{
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{
 		{Root: srv.URL + "/sol", Kind: "chatgpt", Token: "test-scoped-proxy-token"},
 		{Root: srv.URL + "/fast-only", Kind: "chatgpt", Token: "test-scoped-proxy-token"},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 
 	for _, tc := range []struct {
 		name, route, model, tier, effort, overrideEffort string
@@ -90,17 +89,11 @@ func TestChatGPTSpeedSuffixAdmission(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			p, err := llm.NewProviderByNameNoRetry(cfg, selected.Provider, selected.Model)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			stream, err := p.Stream(t.Context(), core.Request{ReasoningEffort: tc.overrideEffort, Messages: []core.Message{core.UserText("test")}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer stream.Close()
 			for {
 				if _, err := stream.Recv(); err == io.EOF {

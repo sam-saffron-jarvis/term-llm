@@ -3,6 +3,7 @@ package clibin
 import (
 	"context"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"os"
 	"path/filepath"
 	"testing"
@@ -19,12 +20,8 @@ func TestRefreshGrokBinModelsIfStale(t *testing.T) {
 		return []byte("Default model: grok-4.6\nAvailable models:\n  * grok-4.6 (default)\n"), nil
 	}
 
-	if err := RefreshGrokBinModelsIfStale(context.Background(), "", nil); err != nil {
-		t.Fatalf("initial refresh: %v", err)
-	}
-	if err := RefreshGrokBinModelsIfStale(context.Background(), "", nil); err != nil {
-		t.Fatalf("fresh-cache refresh: %v", err)
-	}
+	must.NoErr(t, RefreshGrokBinModelsIfStale(context.Background(), "", nil), "initial refresh")
+	must.NoErr(t, RefreshGrokBinModelsIfStale(context.Background(), "", nil), "fresh-cache refresh")
 	if calls != 1 {
 		t.Fatalf("model command calls = %d, want 1", calls)
 	}
@@ -104,9 +101,7 @@ fi
 echo "unexpected args: $*" >&2
 exit 1
 `
-	if err := os.WriteFile(filepath.Join(binDir, "grok"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(binDir, "grok"), []byte(script), 0o755))
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	grokModelsCommandOutput = func(context.Context, *GrokBinProvider, string) ([]byte, error) {
 		return []byte("You are logged in with grok.com.\n\nDefault model: grok-4.6\n\nAvailable models:\n  * grok-4.6 (default)\n  - grok-4.5\n"), nil
@@ -114,9 +109,7 @@ exit 1
 	t.Cleanup(func() { grokModelsCommandOutput = defaultGrokModelsCommandOutput })
 
 	models, err := NewGrokBinProvider("", nil).ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("ListModels: %v", err)
-	}
+	must.NoErr(t, err, "ListModels")
 	wantLive := []string{"grok-4.6", "grok-4.5"}
 	if !equalSlice(modelIDs(models), wantLive) {
 		t.Fatalf("ListModels IDs = %v, want %v", modelIDs(models), wantLive)

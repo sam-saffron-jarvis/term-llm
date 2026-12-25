@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestEngineHarness_SimpleTextResponse(t *testing.T) {
@@ -25,9 +26,7 @@ func TestEngineHarness_SimpleTextResponse(t *testing.T) {
 		Messages: []core.Message{core.UserText("Hello")},
 	})
 
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	must.NoErr(t, err, "Run() error")
 
 	testutil.AssertContains(t, output, "Hello! I'm a mock LLM.")
 
@@ -47,9 +46,7 @@ func TestEngineHarness_MultiTurnConversation(t *testing.T) {
 	output1, err := h.Run(context.Background(), core.Request{
 		Messages: []core.Message{core.UserText("Hi there")},
 	})
-	if err != nil {
-		t.Fatalf("Run() turn 1 error = %v", err)
-	}
+	must.NoErr(t, err, "Run() turn 1 error")
 	testutil.AssertContains(t, output1, "Hello!")
 
 	// For second turn, create a new harness (simulating a fresh conversation)
@@ -64,9 +61,7 @@ func TestEngineHarness_MultiTurnConversation(t *testing.T) {
 			core.UserText("How are you?"),
 		},
 	})
-	if err != nil {
-		t.Fatalf("Run() turn 2 error = %v", err)
-	}
+	must.NoErr(t, err, "Run() turn 2 error")
 	testutil.AssertContains(t, output2, "I'm doing well")
 }
 
@@ -94,9 +89,7 @@ func TestEngineHarness_ColdHistoryIgnoresEncryptedReasoningForCompaction(t *test
 	// A tool-enabled request exercises the turn loop's pre-turn compaction.
 	tool := h.AddMockTool("read_file", "unused")
 	output, err := h.Run(t.Context(), core.Request{Messages: messages, Tools: []core.ToolSpec{tool.Spec()}})
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	must.NoErr(t, err, "Run() error")
 	for _, event := range h.Events {
 		if event.Type == core.EventCompaction {
 			t.Error("unexpected compaction of cold history with encrypted reasoning")
@@ -189,9 +182,7 @@ func TestEngineHarness_ToolCall(t *testing.T) {
 		Tools:    h.Registry.AllSpecs(),
 	})
 
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	must.NoErr(t, err, "Run() error")
 
 	// Verify text output
 	testutil.AssertContains(t, output, "The file defines the main entry point")
@@ -205,9 +196,7 @@ func TestEngineHarness_ToolCall(t *testing.T) {
 	var args struct {
 		Path string `json:"path"`
 	}
-	if err := json.Unmarshal(mockReadFile.LastArgs(), &args); err != nil {
-		t.Fatalf("failed to parse tool args: %v", err)
-	}
+	must.NoErr(t, json.Unmarshal(mockReadFile.LastArgs(), &args), "failed to parse tool args")
 	if args.Path != "main.go" {
 		t.Errorf("expected path 'main.go', got %q", args.Path)
 	}
@@ -243,9 +232,7 @@ func TestEngineHarness_MultipleToolCalls(t *testing.T) {
 		Tools:    h.Registry.AllSpecs(),
 	})
 
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	must.NoErr(t, err, "Run() error")
 
 	testutil.AssertContains(t, output, "Found the function")
 
@@ -288,9 +275,7 @@ func TestEngineHarness_ToolError(t *testing.T) {
 		Tools:    h.Registry.AllSpecs(),
 	})
 
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	must.NoErr(t, err, "Run() error")
 
 	testutil.AssertContains(t, output, "error")
 }
@@ -303,13 +288,9 @@ func TestEngineHarness_ScreenCapture(t *testing.T) {
 
 	h.Provider.AddTextResponse("This is a test response with multiple words.")
 
-	_, err := h.Run(context.Background(), core.Request{
+	must.NoErr(t, must.ErrOf(h.Run(context.Background(), core.Request{
 		Messages: []core.Message{core.UserText("Test")},
-	})
-
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	})), "Run() error")
 
 	// Verify frames were captured
 	if h.Screen.FrameCount() == 0 {
@@ -347,9 +328,7 @@ func TestEngineHarness_StreamingChunks(t *testing.T) {
 		Messages: []core.Message{core.UserText("Say something long")},
 	})
 
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	must.NoErr(t, err, "Run() error")
 
 	// Verify complete text was received
 	if output != longText {
@@ -412,13 +391,10 @@ func TestEngineHarness_MaxToolOutputChars(t *testing.T) {
 	// Turn 2: LLM responds after seeing truncated result
 	h.Provider.AddTextResponse("File is large.")
 
-	_, err := h.Run(context.Background(), core.Request{
+	must.NoErr(t, must.ErrOf(h.Run(context.Background(), core.Request{
 		Messages: []core.Message{core.UserText("Read big.txt")},
 		Tools:    h.Registry.AllSpecs(),
-	})
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	})), "Run() error")
 
 	// Inspect the messages sent to the provider on turn 2
 	if len(h.Provider.Requests) < 2 {
@@ -481,13 +457,10 @@ func TestEngineHarness_MaxToolOutputCharsDisabled(t *testing.T) {
 	// Turn 2: LLM responds
 	h.Provider.AddTextResponse("OK")
 
-	_, err := h.Run(context.Background(), core.Request{
+	must.NoErr(t, must.ErrOf(h.Run(context.Background(), core.Request{
 		Messages: []core.Message{core.UserText("Read big.txt")},
 		Tools:    h.Registry.AllSpecs(),
-	})
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	})), "Run() error")
 
 	// Tool result should NOT be truncated
 	turn2Msgs := h.Provider.Requests[1].Messages

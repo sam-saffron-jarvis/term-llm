@@ -11,6 +11,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -54,24 +56,18 @@ func TestBeginResponseModelSwapRestoresWorkspace(t *testing.T) {
 			ctx := context.Background()
 			srv, store := newServeProjectTestServer(t)
 			project := &session.Project{Name: "Swap project", CanonicalDir: t.TempDir()}
-			if err := store.CreateProject(ctx, project); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.CreateProject(ctx, project))
 			sess := &session.Session{
 				ID: session.NewID(), Provider: "mock", ProviderKey: "mock", Model: "old-model",
 				Mode: session.ModeChat, Origin: session.OriginWeb,
 				ProjectID: project.ID, CWD: project.CanonicalDir,
 			}
-			if err := store.Create(ctx, sess); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(ctx, sess))
 			newToolManager := func() *tools.ToolManager {
 				t.Helper()
 				cfg := tools.ToolConfig{Enabled: []string{tools.ReadFileToolName}, RequireExplicitWorkingDir: true}
 				mgr, err := tools.NewToolManager(&cfg, nil)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				return mgr
 			}
 			previous, prevProvider := newCloseTrackingServeRuntime()
@@ -95,16 +91,12 @@ func TestBeginResponseModelSwapRestoresWorkspace(t *testing.T) {
 				return candidate, nil
 			}
 
-			if err := srv.ensureRuntimeBaseDirForSession(ctx, sess.ID, previous); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, srv.ensureRuntimeBaseDirForSession(ctx, sess.ID, previous))
 			previous.toolMgr.ApprovalMgr.WorkspacePromptFunc = func(string) (tools.WorkspaceApprovalResult, error) {
 				return tools.WorkspaceApprovalResult{Approved: true}, nil
 			}
 			path := filepath.Join(project.CanonicalDir, "file.txt")
-			if err := os.WriteFile(path, []byte("workspace fixture"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(path, []byte("workspace fixture"), 0o600))
 			if outcome, err := previous.toolMgr.ApprovalMgr.CheckPathApproval(tools.ReadFileToolName, path, path, false); err != nil || outcome != tools.ProceedAlways {
 				t.Fatalf("confirm primary workspace: outcome=%v err=%v", outcome, err)
 			}
@@ -137,9 +129,7 @@ func TestBeginResponseModelSwapRestoresWorkspace(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if got := swap.candidate.toolMgr.BaseDir(); !sameServePath(got, project.CanonicalDir) {
 				t.Fatalf("candidate working directory = %q, want %q", got, project.CanonicalDir)
 			}
@@ -196,24 +186,16 @@ func TestModelSwapStartMessageIncludesEffortWhenModelAlsoChanges(t *testing.T) {
 }
 
 func TestPersistModelSwapMarkerSurvivesCancelledRequestContext(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	ctx := context.Background()
 	sess := &session.Session{ID: session.NewID(), Provider: "new", Model: "new-model", Mode: session.ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 	history := []core.Message{core.UserText("continue"), core.AssistantText("reply")}
-	if err := store.ReplaceMessages(ctx, sess.ID, []session.Message{
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, []session.Message{
 		*session.NewMessage(sess.ID, history[0], 0),
 		*session.NewMessage(sess.ID, history[1], 1),
-	}); err != nil {
-		t.Fatalf("ReplaceMessages: %v", err)
-	}
+	}), "ReplaceMessages")
 
 	candidate := &serveRuntime{store: store, history: copyLLMMessageSlice(history)}
 	server := &serveServer{store: store}
@@ -223,9 +205,7 @@ func TestPersistModelSwapMarkerSurvivesCancelledRequestContext(t *testing.T) {
 	server.persistModelSwapMarker(cancelledCtx, sess.ID, plan, candidate, "succeeded", "naive")
 
 	messages, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages")
 	if len(messages) != 3 || messages[1].Role != core.RoleEvent {
 		t.Fatalf("cancelled request context lost durable model-swap marker: %#v", messages)
 	}
@@ -233,23 +213,17 @@ func TestPersistModelSwapMarkerSurvivesCancelledRequestContext(t *testing.T) {
 
 func TestPersistModelSwapMarkerUsesServerStoreWhenCandidateStoreMissing(t *testing.T) {
 	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
+	must.NoErr(t, err, "NewStore")
 	defer store.Close()
 
 	ctx := context.Background()
 	sess := &session.Session{ID: session.NewID(), Provider: "new", Model: "new-model", Mode: session.ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 	history := []core.Message{core.UserText("continue"), core.AssistantText("reply")}
-	if err := store.ReplaceMessages(ctx, sess.ID, []session.Message{
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, []session.Message{
 		*session.NewMessage(sess.ID, history[0], 0),
 		*session.NewMessage(sess.ID, history[1], 1),
-	}); err != nil {
-		t.Fatalf("ReplaceMessages: %v", err)
-	}
+	}), "ReplaceMessages")
 
 	candidate := &serveRuntime{history: copyLLMMessageSlice(history)}
 	server := &serveServer{store: store}
@@ -257,9 +231,7 @@ func TestPersistModelSwapMarkerUsesServerStoreWhenCandidateStoreMissing(t *testi
 	server.persistModelSwapMarker(ctx, sess.ID, plan, candidate, "succeeded", "naive")
 
 	messages, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages")
 	if len(messages) != 3 || messages[0].Role != core.RoleUser || messages[1].Role != core.RoleEvent || messages[2].Role != core.RoleAssistant {
 		t.Fatalf("server-store fallback persisted wrong marker order: %#v", messages)
 	}
@@ -269,24 +241,16 @@ func TestPersistModelSwapMarkerUsesServerStoreWhenCandidateStoreMissing(t *testi
 }
 
 func TestPersistModelSwapMarkerTreatsZeroValueSessionAsUncompacted(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	ctx := context.Background()
 	sess := &session.Session{ID: session.NewID(), Provider: "new", Model: "new-model", Mode: session.ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 	history := []core.Message{core.UserText("continue"), core.AssistantText("reply")}
-	if err := store.ReplaceMessages(ctx, sess.ID, []session.Message{
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, []session.Message{
 		*session.NewMessage(sess.ID, history[0], 0),
 		*session.NewMessage(sess.ID, history[1], 1),
-	}); err != nil {
-		t.Fatalf("ReplaceMessages: %v", err)
-	}
+	}), "ReplaceMessages")
 
 	viewStore := &modelSwapSessionViewStore{
 		Store: store,
@@ -298,9 +262,7 @@ func TestPersistModelSwapMarkerTreatsZeroValueSessionAsUncompacted(t *testing.T)
 	server.persistModelSwapMarker(ctx, sess.ID, plan, candidate, "succeeded", "naive")
 
 	messages, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages")
 	if len(messages) != 3 || messages[1].Role != core.RoleEvent {
 		t.Fatalf("zero-value session was misclassified as compacted: %#v", messages)
 	}
@@ -310,21 +272,13 @@ func TestPersistModelSwapMarkerTreatsZeroValueSessionAsUncompacted(t *testing.T)
 // reads the boundary in the write transaction, so persisting the marker is safe:
 // the archive and boundary survive and the marker lands in the active tail.
 func TestPersistModelSwapMarkerKeepsArchiveWithoutCompactionMetadata(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	ctx := context.Background()
 	sess := &session.Session{ID: session.NewID(), Provider: "new", Model: "new-model", Mode: session.ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 	for _, msg := range []core.Message{core.UserText("old prompt"), core.AssistantText("old reply")} {
-		if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)); err != nil {
-			t.Fatalf("AddMessage: %v", err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)), "AddMessage")
 	}
 	activeHistory := []core.Message{
 		core.UserText("compacted context"),
@@ -335,13 +289,9 @@ func TestPersistModelSwapMarkerKeepsArchiveWithoutCompactionMetadata(t *testing.
 	for _, msg := range activeHistory {
 		compacted = append(compacted, *session.NewMessage(sess.ID, msg, -1))
 	}
-	if err := store.CompactMessages(ctx, sess.ID, compacted); err != nil {
-		t.Fatalf("CompactMessages: %v", err)
-	}
+	must.NoErr(t, store.CompactMessages(ctx, sess.ID, compacted), "CompactMessages")
 	before, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get before marker: %v", err)
-	}
+	must.NoErr(t, err, "Get before marker")
 
 	viewStore := &modelSwapSessionViewStore{Store: store, err: errors.New("metadata unavailable")}
 	candidate := &serveRuntime{store: viewStore, history: copyLLMMessageSlice(activeHistory)}
@@ -350,16 +300,12 @@ func TestPersistModelSwapMarkerKeepsArchiveWithoutCompactionMetadata(t *testing.
 	server.persistModelSwapMarker(ctx, sess.ID, plan, candidate, "succeeded", "naive")
 
 	after, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get after marker: %v", err)
-	}
+	must.NoErr(t, err, "Get after marker")
 	if after.CompactionSeq != before.CompactionSeq || after.CompactionCount != before.CompactionCount {
 		t.Fatalf("marker write cleared boundary from %d/%d to %d/%d", before.CompactionSeq, before.CompactionCount, after.CompactionSeq, after.CompactionCount)
 	}
 	messages, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages")
 	if len(messages) < 2 || messages[0].TextContent != "old prompt" || messages[1].TextContent != "old reply" {
 		t.Fatalf("marker write rewrote pre-compaction scrollback: %#v", messages)
 	}
@@ -367,9 +313,7 @@ func TestPersistModelSwapMarkerKeepsArchiveWithoutCompactionMetadata(t *testing.
 		t.Fatal("marker history was not persisted")
 	}
 	active, err := session.LoadActiveMessages(ctx, store, after)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var sawMarker bool
 	for _, msg := range active {
 		sawMarker = sawMarker || msg.Role == core.RoleEvent
@@ -380,25 +324,17 @@ func TestPersistModelSwapMarkerKeepsArchiveWithoutCompactionMetadata(t *testing.
 }
 
 func TestPersistModelSwapMarkerHoldsRuntimeLockThroughPersistence(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	ctx := context.Background()
 	sess := &session.Session{ID: session.NewID(), Provider: "new", Model: "new-model", Mode: session.ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 
 	history := []core.Message{core.UserText("continue"), core.AssistantText("reply")}
-	if err := store.ReplaceMessages(ctx, sess.ID, []session.Message{
+	must.NoErr(t, store.ReplaceMessages(ctx, sess.ID, []session.Message{
 		*session.NewMessage(sess.ID, history[0], 0),
 		*session.NewMessage(sess.ID, history[1], 1),
-	}); err != nil {
-		t.Fatalf("ReplaceMessages: %v", err)
-	}
+	}), "ReplaceMessages")
 
 	blocking := &blockingModelSwapReplaceStore{
 		Store:   store,
@@ -429,21 +365,13 @@ func TestPersistModelSwapMarkerHoldsRuntimeLockThroughPersistence(t *testing.T) 
 }
 
 func TestPersistModelSwapMarkerPreservesCompactedScrollback(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 
 	ctx := context.Background()
 	sess := &session.Session{ID: session.NewID(), Provider: "new", Model: "new-model", Mode: session.ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
+	must.NoErr(t, store.Create(ctx, sess), "Create")
 	for _, msg := range []core.Message{core.UserText("old prompt"), core.AssistantText("old reply")} {
-		if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)); err != nil {
-			t.Fatalf("AddMessage: %v", err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)), "AddMessage")
 	}
 
 	activeHistory := []core.Message{
@@ -455,13 +383,9 @@ func TestPersistModelSwapMarkerPreservesCompactedScrollback(t *testing.T) {
 	for _, msg := range activeHistory {
 		compacted = append(compacted, *session.NewMessage(sess.ID, msg, -1))
 	}
-	if err := store.CompactMessages(ctx, sess.ID, compacted); err != nil {
-		t.Fatalf("CompactMessages: %v", err)
-	}
+	must.NoErr(t, store.CompactMessages(ctx, sess.ID, compacted), "CompactMessages")
 	before, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get before marker: %v", err)
-	}
+	must.NoErr(t, err, "Get before marker")
 
 	candidate := &serveRuntime{store: store, history: copyLLMMessageSlice(activeHistory)}
 	server := &serveServer{store: store}
@@ -469,17 +393,13 @@ func TestPersistModelSwapMarkerPreservesCompactedScrollback(t *testing.T) {
 	server.persistModelSwapMarker(ctx, sess.ID, plan, candidate, "succeeded", "naive")
 
 	after, err := store.Get(ctx, sess.ID)
-	if err != nil {
-		t.Fatalf("Get after marker: %v", err)
-	}
+	must.NoErr(t, err, "Get after marker")
 	if after.CompactionSeq != before.CompactionSeq || after.CompactionCount != before.CompactionCount {
 		t.Fatalf("compaction boundary changed from seq/count %d/%d to %d/%d", before.CompactionSeq, before.CompactionCount, after.CompactionSeq, after.CompactionCount)
 	}
 
 	messages, err := store.GetMessages(ctx, sess.ID, 0, 0)
-	if err != nil {
-		t.Fatalf("GetMessages: %v", err)
-	}
+	must.NoErr(t, err, "GetMessages")
 	if len(messages) < 2 || messages[0].TextContent != "old prompt" || messages[1].TextContent != "old reply" {
 		t.Fatalf("pre-compaction scrollback was not preserved: %#v", messages)
 	}
@@ -499,27 +419,17 @@ func TestPersistModelSwapMarkerPreservesCompactedScrollback(t *testing.T) {
 // context. A whole-transcript read fed archived rows to the model and, through
 // ReplaceMessages, copied them into the compacted session's active tail.
 func TestLoadPersistedLLMHistoryReturnsActiveContext(t *testing.T) {
-	store, err := session.NewStore(session.Config{Enabled: true, Path: filepath.Join(t.TempDir(), "sessions.db")})
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	ctx := context.Background()
 	sess := &session.Session{ID: session.NewID(), Provider: "p", Model: "m", Mode: session.ModeChat}
-	if err := store.Create(ctx, sess); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.Create(ctx, sess))
 	for _, msg := range []core.Message{core.UserText("archived prompt"), core.AssistantText("archived reply")} {
-		if err := store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, store.AddMessage(ctx, sess.ID, session.NewMessage(sess.ID, msg, -1)))
 	}
-	if err := store.CompactMessages(ctx, sess.ID, []session.Message{
+	must.NoErr(t, store.CompactMessages(ctx, sess.ID, []session.Message{
 		*session.NewMessage(sess.ID, core.UserText("summary"), -1),
 		*session.NewMessage(sess.ID, core.AssistantText("ack"), -1),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 
 	got := (&serveServer{store: store}).loadPersistedLLMHistory(ctx, sess.ID)
 	if len(got) != 2 || core.MessageText(got[0]) != "summary" || core.MessageText(got[1]) != "ack" {

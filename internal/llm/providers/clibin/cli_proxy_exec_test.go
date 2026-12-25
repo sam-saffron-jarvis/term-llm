@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // These variables opt in to running a REAL vendor executable against a
@@ -266,13 +267,9 @@ func writeCLIProxyExecWrapper(t *testing.T, work, name, jail, real string) strin
 	t.Helper()
 	jailLog := filepath.Join(work, "egress.log")
 	bin := filepath.Join(work, "bin")
-	if err := os.MkdirAll(bin, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(bin, 0o700))
 	wrapper := fmt.Sprintf("#!/bin/sh\nexec %q %q -- %q \"$@\"\n", jail, jailLog, real)
-	if err := os.WriteFile(filepath.Join(bin, name), []byte(wrapper), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(bin, name), []byte(wrapper), 0o700))
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+"/usr/bin:/bin")
 	return jailLog
 }
@@ -309,12 +306,8 @@ func TestRealCursorExecutableStaysOnScopedProxyRoutes(t *testing.T) {
 	fakeHome, fakeXDG := filepath.Join(work, "user-home"), filepath.Join(work, "user-xdg")
 	poison := `{"accessToken":"` + fileCanary + `","refreshToken":"` + fileCanary + `","apiKey":"` + fileCanary + `"}`
 	for _, dir := range []string{filepath.Join(fakeXDG, "cursor"), filepath.Join(fakeHome, ".config", "cursor"), filepath.Join(fakeHome, ".cursor")} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "auth.json"), []byte(poison), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(dir, 0o700))
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "auth.json"), []byte(poison), 0o600))
 	}
 	t.Setenv("HOME", fakeHome)
 	t.Setenv("XDG_CONFIG_HOME", fakeXDG)
@@ -347,9 +340,7 @@ func TestRealCursorExecutableStaysOnScopedProxyRoutes(t *testing.T) {
 				"type": "object", "properties": map[string]interface{}{"path": map[string]interface{}{"type": "string"}}, "required": []string{"path"},
 			}}},
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		result, err := core.CollectTextStream(stream, nil)
 		stream.Close()
 		if err != nil || !strings.Contains(result.Text, "OK") {
@@ -400,14 +391,10 @@ func TestRealGrokExecutableStaysOnScopedProxyRoute(t *testing.T) {
 	jailLog := writeCLIProxyExecWrapper(t, work, "grok", jail, realGrok)
 	// Poisoned local state: a login and API key the adapter must never use.
 	fakeHome := filepath.Join(work, "user-home")
-	if err := os.MkdirAll(filepath.Join(fakeHome, ".grok"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Join(fakeHome, ".grok"), 0o700))
 	const fileCanary, envCanary = "poisoned-auth-file-canary", "poisoned-env-key-canary"
 	poison := `{"access_token":"` + fileCanary + `","refresh_token":"` + fileCanary + `","expires_in":3600}`
-	if err := os.WriteFile(filepath.Join(fakeHome, ".grok", "auth.json"), []byte(poison), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(fakeHome, ".grok", "auth.json"), []byte(poison), 0o600))
 	t.Setenv("HOME", fakeHome)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(work, "cache"))
 	t.Setenv("XAI_API_KEY", envCanary)
@@ -425,17 +412,13 @@ func TestRealGrokExecutableStaysOnScopedProxyRoute(t *testing.T) {
 	defer provider.CleanupMCP()
 
 	models, err := provider.ListModels(context.Background())
-	if err != nil {
-		t.Fatalf("model listing through scoped route: %v", err)
-	}
+	must.NoErr(t, err, "model listing through scoped route")
 	if len(models) != 1 || models[0].ID != "grok-fixture" {
 		t.Fatalf("models = %+v", models)
 	}
 
 	const toolMarker = "local-read-file-roundtrip-marker"
-	if err := os.WriteFile(filepath.Join(work, "fixture.txt"), []byte(toolMarker), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(work, "fixture.txt"), []byte(toolMarker), 0o600))
 	var toolCalls []string
 	provider.SetToolExecutor(func(context.Context, string, json.RawMessage) (core.ToolOutput, error) {
 		return core.ToolOutput{}, fmt.Errorf("the engine, not the provider, executes bridged tools")
@@ -448,9 +431,7 @@ func TestRealGrokExecutableStaysOnScopedProxyRoute(t *testing.T) {
 			"type": "object", "properties": map[string]interface{}{"path": map[string]interface{}{"type": "string"}}, "required": []string{"path"},
 		}}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// The test stands in for the engine: bridged tool calls are executed locally.
 	result, err := core.CollectTextStream(stream, func(event core.Event) error {
 		if event.Type == core.EventToolCall && event.ToolResponse != nil && event.Tool != nil {
@@ -470,9 +451,7 @@ func TestRealGrokExecutableStaysOnScopedProxyRoute(t *testing.T) {
 		return nil
 	})
 	stream.Close()
-	if err != nil {
-		t.Fatalf("ACP turn through scoped route: %v", err)
-	}
+	must.NoErr(t, err, "ACP turn through scoped route")
 	if !strings.Contains(result.Text, "FIXTURE-OK") {
 		t.Fatalf("text = %q", result.Text)
 	}
@@ -557,9 +536,7 @@ func TestRealVibeExecutableStaysOnScopedProxyRoute(t *testing.T) {
 			"type": "object", "properties": map[string]interface{}{"path": map[string]interface{}{"type": "string"}}, "required": []string{"path"},
 		}}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	result, err := core.CollectTextStream(stream, func(event core.Event) error {
 		if event.Type == core.EventToolCall && event.ToolResponse != nil && event.Tool != nil {
 			toolCalls = append(toolCalls, event.Tool.Name+" "+string(event.Tool.Arguments))
@@ -607,13 +584,9 @@ func TestRealVibeExecutableStaysOnScopedProxyRoute(t *testing.T) {
 func cursorProxyExecLegacyTurn(t *testing.T, provider *CursorBinProvider, prompt, jailLog string, gateway *cliProxyExecGateway) {
 	t.Helper()
 	home, cleanup, err := provider.homeForRequest(true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer cleanup()
-	if err := provider.writeCursorMCPConfig(home, cliMCPEndpoint{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, provider.writeCursorMCPConfig(home, cliMCPEndpoint{}))
 	args := provider.buildCursorArgs(core.Request{}, "", nil, home)
 	for i, arg := range args {
 		if arg == "--allowed-tools" {
@@ -622,9 +595,7 @@ func cursorProxyExecLegacyTurn(t *testing.T, provider *CursorBinProvider, prompt
 		}
 	}
 	env, _, err := startCLIWireAudit("cursor-bin", provider.buildCommandEnv(home))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "cursor-agent", provider.cursorProxyArgs(args)...)

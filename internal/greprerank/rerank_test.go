@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/term-llm/term-llm/internal/classify"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type fakeBackend struct {
@@ -82,9 +83,7 @@ func TestRequestBuilding(t *testing.T) {
 				t.Fatalf("bad request %d %q", len(req.Questions), req.Model)
 			}
 			var st map[string]string
-			if err := json.Unmarshal(req.State, &st); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(req.State, &st))
 			if st["search_intent"] != "find <x> “é”" || st["grep_pattern"] != "pat\"" || len(st) != 3 {
 				t.Fatalf("state %v", st)
 			}
@@ -104,9 +103,7 @@ func TestRequestBuilding(t *testing.T) {
 				}
 				seen[id] = true
 			}
-			if err := req.Validate(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, req.Validate())
 		}
 		if len(seen) != n {
 			t.Fatalf("n=%d seen=%d", n, len(seen))
@@ -118,9 +115,7 @@ func TestResultsFormatMatchesEval(t *testing.T) {
 	fb := &fakeBackend{fn: scoreBy(func(int) float64 { return 1 })}
 	r := newRR(fb, Options{})
 	items := []Item{{"a.go", "> one\n two"}, {"b.go", "> three"}}
-	if _, err := r.Rank(context.Background(), "i", "p", items); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(r.Rank(context.Background(), "i", "p", items)))
 	var st map[string]string
 	_ = json.Unmarshal(fb.reqs[0].State, &st)
 	if want := "1. a.go\n> one\n two\n\n2. b.go\n> three"; st["results"] != want {
@@ -207,9 +202,7 @@ func TestRankingOrderTiesThreshold(t *testing.T) {
 	fb := &fakeBackend{fn: scoreBy(func(n int) float64 { return scores[n] })}
 	r := newRR(fb, Options{Threshold: .5})
 	res, err := r.Rank(context.Background(), "i", "p", mkItems(6))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := []int{1, 4, 0, 2}
 	if fmt.Sprint(res.Kept) != fmt.Sprint(want) || res.Culled != 2 || res.BelowThresholdAll {
 		t.Fatalf("%+v", res)
@@ -223,9 +216,7 @@ func TestAllBelowThresholdTop3(t *testing.T) {
 	fb := &fakeBackend{fn: scoreBy(func(n int) float64 { return float64(n) / 100 })}
 	r := newRR(fb, Options{Threshold: .5})
 	res, err := r.Rank(context.Background(), "i", "p", mkItems(5))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !res.BelowThresholdAll || fmt.Sprint(res.Kept) != "[4 3 2]" || res.Culled != 2 {
 		t.Fatalf("%+v", res)
 	}
@@ -245,9 +236,7 @@ func TestRankingAcrossChunks(t *testing.T) {
 	})}
 	r := newRR(fb, Options{Threshold: .5, MaxCandidates: 150})
 	res, err := r.Rank(context.Background(), "i", "p", mkItems(120))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(res.Kept) != 60 || res.Kept[0] != 1 || res.Kept[59] != 119 || res.Culled != 60 {
 		t.Fatalf("%v", res.Kept)
 	}
@@ -382,9 +371,7 @@ func TestParentCancelNotCounted(t *testing.T) {
 		t.Fatal(err)
 	}
 	fb.fn = scoreBy(func(int) float64 { return 1 })
-	if _, err := r.Rank(context.Background(), "i", "p", mkItems(3)); err != nil {
-		t.Fatalf("breaker tripped by cancels: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(r.Rank(context.Background(), "i", "p", mkItems(3))), "breaker tripped by cancels")
 	waitSemEmpty(t)
 }
 
@@ -406,9 +393,7 @@ func TestBreaker(t *testing.T) {
 	_ = rank()
 	_ = rank()
 	fail.Store(false)
-	if err := rank(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rank())
 	fail.Store(true)
 	_ = rank()
 	_ = rank()
@@ -436,9 +421,7 @@ func TestBreaker(t *testing.T) {
 	}
 	now = now.Add(61 * time.Second)
 	fail.Store(false)
-	if err := rank(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rank())
 	fail.Store(true)
 	_ = rank()
 	_ = rank()
@@ -574,9 +557,7 @@ func TestSlowOpenExceedsBudgetThenReused(t *testing.T) {
 		}
 		close(release)
 		r.SetClock(time.Now)
-		if _, err := r.Rank(context.Background(), "i", "p", mkItems(2)); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(r.Rank(context.Background(), "i", "p", mkItems(2))))
 		if opens.Load() != 1 {
 			t.Fatal(opens.Load())
 		}
@@ -625,9 +606,7 @@ func TestSemaphoreLimitsConcurrency(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 	close(release)
-	if err := <-errc; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, <-errc)
 	if max.Load() != MaxConcurrent {
 		t.Fatalf("max=%d", max.Load())
 	}

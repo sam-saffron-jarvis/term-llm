@@ -10,21 +10,16 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"github.com/term-llm/term-llm/internal/gitcommit"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestCommitStagingCannotBeDismissedAndReviewCursorIsClamped(t *testing.T) {
 	m, dir := commitTUIModel(t)
-	if err := os.WriteFile(filepath.Join(dir, "base.txt"), []byte("changed\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "base.txt"), []byte("changed\n"), 0644))
 	repo, err := gitcommit.Open(context.Background(), dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	state, err := repo.Inspect(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	m.commit = &CommitState{Phase: CommitStaging, Repo: repo, Status: state, Selected: map[string]bool{}}
 	updated, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	m = updated.(*Model)
@@ -42,18 +37,12 @@ func TestCommitStagingCannotBeDismissedAndReviewCursorIsClamped(t *testing.T) {
 
 func TestCommitStaleFailureRequiresReviewAndEscCannotOrphanCommit(t *testing.T) {
 	m, dir := commitTUIModel(t)
-	if err := os.WriteFile(filepath.Join(dir, "base.txt"), []byte("changed\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "base.txt"), []byte("changed\n"), 0644))
 	repo, err := gitcommit.Open(context.Background(), dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	before, _ := repo.Inspect(context.Background())
 	staged, err := repo.Stage(context.Background(), gitcommit.StageRequest{Mode: gitcommit.StageAll, StatusToken: before.StatusToken}, before.Fingerprint)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	editor := textarea.New()
 	editor.SetValue("Preserved message")
 	m.commit = &CommitState{Phase: CommitCommitting, Repo: repo, Status: staged, Message: editor, Generated: "Generated", Dirty: true}

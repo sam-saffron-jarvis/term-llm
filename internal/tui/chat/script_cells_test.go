@@ -10,6 +10,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -42,9 +43,7 @@ func TestLaterChatTurnPendingWaitResolvesScriptLabel(t *testing.T) {
 			"code": "await tools.block_fixture({})", "label": "Only in the roster", "max_wait": 0,
 		}).AddTextResponse("Started the transfer.")
 		ctx := core.ContextWithSessionID(t.Context(), m.SessionID())
-		if _, err := h.Stream(ctx, core.Request{Messages: []core.Message{core.UserText("Start transfer")}, Tools: h.Registry.AllSpecs()}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, must.ErrOf(h.Stream(ctx, core.Request{Messages: []core.Message{core.UserText("Start transfer")}, Tools: h.Registry.AllSpecs()})))
 		cells := h.Engine.CodeModeCells(m.SessionID())
 		if len(cells) != 1 || !cells[0].Live || cells[0].Label != "Only in the roster" {
 			t.Fatalf("expected a detached, labelled cell: %+v", cells)
@@ -58,9 +57,7 @@ func TestLaterChatTurnPendingWaitResolvesScriptLabel(t *testing.T) {
 func assertPendingChatScriptWait(t *testing.T, m *Model, cellID, label string) {
 	t.Helper()
 	args, err := json.Marshal(map[string]string{"cell_id": cellID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	m.handleStreamToolStart(streamEventMsg{}, ui.ToolStartEvent("wait", "wait_script", "", args), &streamCommandBuffer{})
 	seg := ui.FindSegmentByCallID(m.tracker, "wait")
 	if seg == nil || seg.ToolStatus != ui.ToolPending {

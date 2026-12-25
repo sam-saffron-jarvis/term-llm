@@ -10,6 +10,13 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/filemime"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+)
+
+var (
+	openAIResponsesAcceptedFileMIMETypeSet = filemime.AcceptedFileMIMETypeSet()
+	uploadMediaTypeAliases                 = filemime.UploadMediaTypeAliases()
+	extensionCanonicalMediaTypes           = filemime.ExtensionCanonicalMediaTypes()
 )
 
 // sortedKeys returns the keys of a MIME set in deterministic order.
@@ -345,7 +352,7 @@ func TestPortableTextEmbedTypesAreDerivedFromTheTextLikeSet(t *testing.T) {
 	// Alias keys resolve before the lookup, so the portable list must not carry
 	// them as unreachable entries.
 	for alias := range uploadMediaTypeAliases {
-		if allowed := filemime.MimeSet(portable.TextEmbedMimeTypes)[alias]; allowed {
+		if slices.Contains(portable.TextEmbedMimeTypes, alias) {
 			t.Errorf("portable text embed types contain the alias key %q", alias)
 		}
 	}
@@ -368,9 +375,7 @@ func TestTextLikeMIMETypesExcludeAliasKeys(t *testing.T) {
 func TestOpenAIResponsesAcceptedFileMIMETypesMatchVendorList(t *testing.T) {
 	path := filepath.Join("testdata", "openai_accepted_file_mime_types.txt")
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read vendor list: %v", err)
-	}
+	must.NoErr(t, err, "read vendor list")
 	var vendor []string
 	for _, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)

@@ -16,6 +16,8 @@ import (
 
 	"github.com/term-llm/term-llm/internal/awsauth"
 	"github.com/term-llm/term-llm/internal/oauth"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestAccountRefreshProtocolKinds(t *testing.T) {
@@ -69,8 +71,7 @@ func TestAccountRefreshProtocolKinds(t *testing.T) {
 			req := httptest.NewRequest("POST", "/account/responses", strings.NewReader("{}"))
 			req.Header.Set("Authorization", "Bearer "+token)
 			req.Header.Set("X-Userid", "placeholder")
-			rr := httptest.NewRecorder()
-			s.ServeHTTP(rr, req)
+			rr := webtest.Serve(s.ServeHTTP, req)
 			if rr.Code != 200 || issuer.Load() != 1 || inference.Load() != 1 {
 				t.Fatal("protocol", rr.Code, issuer.Load(), inference.Load())
 			}
@@ -89,9 +90,7 @@ func TestAccountCopilotReturnedOriginIsNotAuthority(t *testing.T) {
 	testAccount(t, s, "copilot", up, true)
 	token := configureAccount(t, s, accountRoute(up.URL))
 	for range 2 {
-		if rr := accountCall(s, token); rr.Code != 502 {
-			t.Fatal(rr.Code)
-		}
+		webtest.Status(t, accountCall(s, token), 502)
 	}
 	if calls.Load() != 1 {
 		t.Fatal("untrusted returned origin retried")
@@ -136,9 +135,7 @@ func TestAccountAWSSignsRewrittenBoundedBody(t *testing.T) {
 	a := testAccount(t, s, "aws-sigv4", up, false)
 	a.operator.Region = "us-west-2"
 	a.credentials = accountCredentials{AccessKeyID: "synthetic-access-key", SecretAccessKey: "synthetic-secret-key", SessionToken: "synthetic-session", ExpiresAt: a.ExpiresAt}
-	if e := s.store.replaceAccount(context.Background(), a, 1); e != nil {
-		t.Fatal(e)
-	}
+	must.NoErr(t, s.store.replaceAccount(context.Background(), a, 1))
 	r := accountRoute(up.URL)
 	r.Upstream = up.URL
 	r.Allow = []string{"POST /model/"}
@@ -149,8 +146,7 @@ func TestAccountAWSSignsRewrittenBoundedBody(t *testing.T) {
 	req.Header.Set("X-Amz-Security-Token", "placeholder")
 	req.Header.Set("X-Amz-Credential", "worker-credential")
 	req.Header.Set("X-Amz-Date", "20000101T000000Z")
-	rr := httptest.NewRecorder()
-	s.ServeHTTP(rr, req)
+	rr := webtest.Serve(s.ServeHTTP, req)
 	if rr.Code != 200 || calls.Load() != 1 {
 		t.Fatalf("AWS request %d %s calls=%d", rr.Code, rr.Body.String(), calls.Load())
 	}
@@ -159,8 +155,7 @@ func TestAccountAWSSignsRewrittenBoundedBody(t *testing.T) {
 	req = httptest.NewRequest("POST", path, strings.NewReader(strings.Repeat("x", 64)))
 	req.ContentLength = -1
 	req.Header.Set("Authorization", "Bearer "+token)
-	rr = httptest.NewRecorder()
-	s.ServeHTTP(rr, req)
+	rr = webtest.Serve(s.ServeHTTP, req)
 	if rr.Code != 502 || calls.Load() != 1 {
 		t.Fatal("oversized signing body dispatched", rr.Code, calls.Load())
 	}
@@ -174,9 +169,7 @@ func TestAccountAWSSignsRewrittenBoundedBody(t *testing.T) {
 func TestAccountWaiterCancellationAndMissingAccount(t *testing.T) {
 	s := testService(t)
 	unlock, err := s.accountLock(context.Background(), "account")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer unlock()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -223,16 +216,12 @@ func TestAccountAttributionBoundsAndDuplicateIdentity(t *testing.T) {
 	}
 	s := testService(t)
 	rec := Record{ID: "bounded-labels", Provider: strings.Repeat("p", 100), App: strings.Repeat("a", 100)}
-	if err := s.store.start(context.Background(), &rec); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.start(context.Background(), &rec))
 	if len(rec.Provider) != 80 || len(rec.App) != 80 {
 		t.Fatal("start attribution unbounded")
 	}
 	rec.Provider = strings.Repeat("p", 200)
-	if err := s.store.finish(rec); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.finish(rec))
 	records, _, err := s.store.records(nil, 5)
 	if err != nil || len(records) != 1 || len(records[0].Provider) != 80 {
 		t.Fatal("finish attribution unbounded", err)

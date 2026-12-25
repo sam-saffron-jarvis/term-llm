@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/complexity"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestReportSizes(t *testing.T) {
@@ -45,9 +46,7 @@ func TestWriteReports(t *testing.T) {
 		t.Fatalf("text = %q", out.String())
 	}
 	out.Reset()
-	if err := writeJSONReport(&out, report, 20); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, writeJSONReport(&out, report, 20))
 	if !strings.Contains(out.String(), "high") || strings.Contains(out.String(), `"low"`) {
 		t.Fatalf("json = %q", out.String())
 	}

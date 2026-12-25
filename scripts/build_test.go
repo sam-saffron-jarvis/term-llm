@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestBuildSigning(t *testing.T) {
@@ -15,9 +17,7 @@ func TestBuildSigning(t *testing.T) {
 		t.Skip("make unavailable")
 	}
 	makefile, err := os.ReadFile("../Makefile")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	text := func(s string) *string { return &s }
 	for _, tc := range []struct {
 		name, host, target                      string
@@ -75,9 +75,7 @@ func TestBuildSigning(t *testing.T) {
 			dir := t.TempDir()
 			home := filepath.Join(dir, "home")
 			xdg := filepath.Join(dir, "xdg config")
-			if err := os.MkdirAll(home, 0700); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.MkdirAll(home, 0700))
 			if tc.xdg == "relative" {
 				xdg = "relative-config"
 			}
@@ -91,35 +89,21 @@ func TestBuildSigning(t *testing.T) {
 				if contents == nil {
 					return
 				}
-				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(*contents), 0600); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0700))
+				must.NoErr(t, os.WriteFile(path, []byte(*contents), 0600))
 			}
 			writeConfig(configPath, tc.config)
 			writeConfig(filepath.Join(home, ".config", "term-llm", "codesign-identity"), tc.homeConfig)
 			switch tc.configKind {
 			case "broken symlink":
-				if err := os.MkdirAll(filepath.Dir(configPath), 0700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(filepath.Join(dir, "missing-identity"), configPath); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(filepath.Dir(configPath), 0700))
+				must.NoErr(t, os.Symlink(filepath.Join(dir, "missing-identity"), configPath))
 			case "directory":
-				if err := os.MkdirAll(configPath, 0700); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.MkdirAll(configPath, 0700))
 			case "unreadable":
-				if err := os.Chmod(configPath, 0000); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Chmod(configPath, 0000))
 			}
-			if err := os.WriteFile(filepath.Join(dir, "Makefile"), makefile, 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(dir, "Makefile"), makefile, 0600))
 			writeExecutable(t, filepath.Join(dir, "go"), `#!/bin/sh
 set -eu
 case "$1" in

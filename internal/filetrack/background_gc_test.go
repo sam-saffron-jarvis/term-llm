@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // Hold a real SQLite writer until startup maintenance is canceled. Channels,
@@ -33,9 +35,7 @@ func startLockedBackgroundGC(t *testing.T, store *Store) <-chan error {
 	})
 	select {
 	case err := <-ready:
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	case <-time.After(2 * time.Second):
 		t.Fatal("background GC did not acquire writer")
 	}
@@ -65,16 +65,10 @@ func TestForegroundRecordingPreemptsBackgroundGC(t *testing.T) {
 			finished := startLockedBackgroundGC(t, store)
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			if err := tt.record(ctx, store); err != nil {
-				t.Fatalf("foreground recording blocked by startup GC: %v", err)
-			}
-			if err := <-finished; err != nil {
-				t.Fatalf("release maintenance writer: %v", err)
-			}
+			must.NoErr(t, tt.record(ctx, store), "foreground recording blocked by startup GC")
+			must.NoErr(t, <-finished, "release maintenance writer")
 			var runs int
-			if err := store.db.QueryRow("SELECT COUNT(*) FROM filetrack_runs WHERE session_id='s' AND run_id='r'").Scan(&runs); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.db.QueryRow("SELECT COUNT(*) FROM filetrack_runs WHERE session_id='s' AND run_id='r'").Scan(&runs))
 			if runs != 1 {
 				t.Fatalf("persisted runs = %d, want 1", runs)
 			}
@@ -84,17 +78,13 @@ func TestForegroundRecordingPreemptsBackgroundGC(t *testing.T) {
 
 func TestBackgroundGCCannotStartAfterForegroundRecording(t *testing.T) {
 	store := openTestStore(t, Options{})
-	if err := store.RecordRunStart(context.Background(), RunRecord{SessionID: "s", RunID: "r"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.RecordRunStart(context.Background(), RunRecord{SessionID: "s", RunID: "r"}))
 	// A delayed startup must be rejected synchronously, not launch a worker
 	// that might race the next foreground write.
 	store.backgroundGC.start(func(context.Context) {
 		t.Error("startup GC ran after foreground recording")
 	})
-	if err := store.backgroundGC.stop(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.backgroundGC.stop(context.Background()))
 }
 
 func TestCloseDrainsBackgroundGCBeforeClosingSQLite(t *testing.T) {
@@ -104,15 +94,11 @@ func TestCloseDrainsBackgroundGCBeforeClosingSQLite(t *testing.T) {
 	go func() { closed <- store.Close() }()
 	select {
 	case err := <-closed:
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	case <-time.After(2 * time.Second):
 		t.Fatal("Close did not cancel and drain startup GC")
 	}
-	if err := <-finished; err != nil {
-		t.Fatalf("maintenance could not finish before SQLite closed: %v", err)
-	}
+	must.NoErr(t, <-finished, "maintenance could not finish before SQLite closed")
 }
 
 func TestBackgroundGCStopHonorsCallerCancellation(t *testing.T) {
@@ -139,9 +125,7 @@ func TestBackgroundGCStopHonorsCallerCancellation(t *testing.T) {
 
 func TestStartBackgroundGCCompletesSweep(t *testing.T) {
 	store := openTestStore(t, Options{})
-	if _, err := store.db.Exec("INSERT INTO blobs(hash,size,data) VALUES('orphan',1,X'00')"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.Exec("INSERT INTO blobs(hash,size,data) VALUES('orphan',1,X'00')")))
 	store.StartBackgroundGC("", 0)
 	select {
 	case <-store.backgroundGC.done:
@@ -149,9 +133,7 @@ func TestStartBackgroundGCCompletesSweep(t *testing.T) {
 		t.Fatal("startup GC did not finish")
 	}
 	var count int
-	if err := store.db.QueryRow("SELECT COUNT(*) FROM blobs").Scan(&count); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.db.QueryRow("SELECT COUNT(*) FROM blobs").Scan(&count))
 	if count != 0 {
 		t.Fatalf("orphan blobs after startup GC = %d, want 0", count)
 	}

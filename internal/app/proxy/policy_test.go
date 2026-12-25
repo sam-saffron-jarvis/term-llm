@@ -10,7 +10,13 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
+
+func routeAuthority(r Route, origin string, u *url.URL) string {
+	return routeScope(r).Destination(r.Upstream, origin, u)
+}
 
 func TestPolicyLegacyAuthorityGoldens(t *testing.T) {
 	// Independent pre-extension vectors from workspace LEGACY-AUTHORITY-GOLDENS.json.
@@ -56,9 +62,7 @@ func TestPolicyValidationAndMatching(t *testing.T) {
 		}
 	}
 	r := Route{Allow: []string{"POST /responses", "GET /models/"}}
-	if err := validatePolicy(&r); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, validatePolicy(&r))
 	for _, tc := range []struct {
 		method, path string
 		want         bool
@@ -86,9 +90,7 @@ func TestPolicyExactValidationAndMatching(t *testing.T) {
 		}
 	}
 	r := Route{Allow: []string{"GET =/models", "POST /legacy"}}
-	if err := validatePolicy(&r); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, validatePolicy(&r))
 	for _, tc := range []struct {
 		method, path string
 		want         bool
@@ -125,18 +127,12 @@ func TestPolicyCatchAllValidation(t *testing.T) {
 func TestPolicyCatchAllMatchingAndAuthority(t *testing.T) {
 	r := Route{Upstream: "https://example.test", Allow: []string{"GET /plain"}}
 	u, err := url.Parse(r.Upstream)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	origin, err := Origin(r.Upstream)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	before := routeAuthority(r, origin, u)
 	r.Allow = append(r.Allow, "GET /v1/*")
-	if err := validatePolicy(&r); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, validatePolicy(&r))
 	if routeAuthority(r, origin, u) == before {
 		t.Fatal("adding a catch-all did not invalidate authority")
 	}
@@ -163,9 +159,7 @@ func TestPolicyCatchAllMatchingAndAuthority(t *testing.T) {
 func TestPolicyBedrockChecksModelPathsBeforeDispatch(t *testing.T) {
 	s := testService(t)
 	a := accountRecord{AccountInfo: AccountInfo{Name: "account", Kind: "aws-sigv4"}}
-	if err := s.store.replaceAccount(context.Background(), a, 0); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.replaceAccount(context.Background(), a, 0))
 	r := activeRoute{Route: Route{Account: a.Name, Allow: []string{"POST /model/"}}}
 	if !s.routePolicyAllows(r, "POST", "/model/arn%3Aaws%3Abedrock%2Fprofile/converse") {
 		t.Fatal("Bedrock's plain prefix must match an escaped model ID")
@@ -217,12 +211,8 @@ func TestPolicyCatchAllForwardsOpaqueTarget(t *testing.T) {
 			}
 			configure(t, s, Config{Routes: []Route{r}, Providers: map[string]Provider{"jina": {Label: "Jina"}}}, map[string]material{"key": {Value: "reader-key"}})
 			token := caller(t, s, r.Name)
-			if w := rulesRequest(s, "GET", mount+target, Auth{Header: "Authorization", Prefix: "Bearer "}, token); w.Code != 204 {
-				t.Fatalf("GET: %d %s", w.Code, w.Body.String())
-			}
-			if w := rulesRequest(s, "POST", mount+target, Auth{Header: "Authorization", Prefix: "Bearer "}, token); w.Code != 403 {
-				t.Fatalf("POST: %d %s", w.Code, w.Body.String())
-			}
+			webtest.Status(t, rulesRequest(s, "GET", mount+target, Auth{Header: "Authorization", Prefix: "Bearer "}, token), 204, "GET")
+			webtest.Status(t, rulesRequest(s, "POST", mount+target, Auth{Header: "Authorization", Prefix: "Bearer "}, token), 403, "POST")
 			if n := calls.Load(); n != 1 {
 				t.Fatalf("upstream received %d requests, want 1", n)
 			}

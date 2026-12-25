@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestNewVeniceProviderTrimsAPIKey(t *testing.T) {
@@ -36,21 +38,15 @@ func TestResolveModel(t *testing.T) {
 }
 
 func TestValidateEnums(t *testing.T) {
-	if err := ValidateDuration("5s"); err != nil {
-		t.Fatalf("ValidateDuration(5s): %v", err)
-	}
+	must.NoErr(t, ValidateDuration("5s"), "ValidateDuration(5s)")
 	if err := ValidateDuration("-3s"); err == nil {
 		t.Fatal("expected invalid duration error")
 	}
-	if err := ValidateResolution("720p"); err != nil {
-		t.Fatalf("ValidateResolution(720p): %v", err)
-	}
+	must.NoErr(t, ValidateResolution("720p"), "ValidateResolution(720p)")
 	if err := ValidateResolution("bad"); err == nil {
 		t.Fatal("expected invalid resolution error")
 	}
-	if err := ValidateAspectRatio("16:9"); err != nil {
-		t.Fatalf("ValidateAspectRatio(16:9): %v", err)
-	}
+	must.NoErr(t, ValidateAspectRatio("16:9"), "ValidateAspectRatio(16:9)")
 	if err := ValidateAspectRatio("wide"); err == nil {
 		t.Fatal("expected invalid aspect ratio error")
 	}
@@ -115,9 +111,7 @@ func TestVeniceProviderQuoteQueueRetrieve(t *testing.T) {
 		AspectRatio: "16:9",
 		Resolution:  ptr("720p"),
 	})
-	if err != nil {
-		t.Fatalf("Quote error: %v", err)
-	}
+	must.NoErr(t, err, "Quote error")
 	if quote.Amount != 0.09 {
 		t.Fatalf("quote = %v, want 0.09", quote.Amount)
 	}
@@ -135,9 +129,7 @@ func TestVeniceProviderQuoteQueueRetrieve(t *testing.T) {
 			{Path: "romeo-2.jpg", Data: []byte{0xff, 0xd8, 0xff, 0xdb}},
 		},
 	})
-	if err != nil {
-		t.Fatalf("Queue error: %v", err)
-	}
+	must.NoErr(t, err, "Queue error")
 	if job.QueueID != "queue-123" || job.Model != "venice-video-model" {
 		t.Fatalf("job = %+v", job)
 	}
@@ -149,17 +141,13 @@ func TestVeniceProviderQuoteQueueRetrieve(t *testing.T) {
 	}
 
 	processing, err := provider.Retrieve(context.Background(), *job, false, false)
-	if err != nil {
-		t.Fatalf("Retrieve processing error: %v", err)
-	}
+	must.NoErr(t, err, "Retrieve processing error")
 	if processing.Done || processing.Status != "PROCESSING" {
 		t.Fatalf("processing response = %+v", processing)
 	}
 
 	complete, err := provider.Retrieve(context.Background(), *job, false, false)
-	if err != nil {
-		t.Fatalf("Retrieve complete error: %v", err)
-	}
+	must.NoErr(t, err, "Retrieve complete error")
 	if !complete.Done {
 		t.Fatal("expected completed retrieval")
 	}

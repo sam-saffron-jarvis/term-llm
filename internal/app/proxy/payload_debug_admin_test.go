@@ -6,25 +6,22 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/fileprivacy"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func enableDebugAdmin(t *testing.T, s *Service, cookie *http.Cookie, csrf string) payloadDebugStatus {
 	t.Helper()
 	out := adminRequest(s, "POST", "debug", map[string]bool{"enabled": true, "acknowledge_sensitive": true}, cookie, csrf)
-	if out.Code != 200 {
-		t.Fatalf("enable: %d %s", out.Code, out.Body.String())
-	}
+	webtest.Status(t, out, 200, "enable")
 	var status payloadDebugStatus
-	if err := json.Unmarshal(out.Body.Bytes(), &status); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(out.Body.Bytes(), &status))
 	return status
 }
 
@@ -54,18 +51,14 @@ func TestPayloadDebugAdminSecurityAndAcknowledgment(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			data, _ := json.Marshal(tt.body)
-			req := httptest.NewRequest("POST", "http://localhost/_proxy/api/debug", bytes.NewReader(data))
-			req.Header.Set("Content-Type", "application/json")
+			req := webtest.JSON("POST", "http://localhost/_proxy/api/debug", string(data))
 			req.Header.Set("Origin", tt.origin)
 			req.Header.Set("X-CSRF-Token", tt.csrf)
 			if tt.cookie != nil {
 				req.AddCookie(tt.cookie)
 			}
-			out := httptest.NewRecorder()
-			s.ServeHTTP(out, req)
-			if out.Code != tt.code {
-				t.Fatalf("got %d: %s", out.Code, out.Body.String())
-			}
+			out := webtest.Serve(s.ServeHTTP, req)
+			webtest.Status(t, out, tt.code)
 		})
 	}
 	if _, err := os.Lstat(s.payloadDebugDirectory()); !os.IsNotExist(err) {
@@ -73,9 +66,7 @@ func TestPayloadDebugAdminSecurityAndAcknowledgment(t *testing.T) {
 	}
 	out := adminRequest(s, "GET", "debug", nil, cookie, csrf)
 	var before payloadDebugStatus
-	if err := json.Unmarshal(out.Body.Bytes(), &before); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(out.Body.Bytes(), &before))
 	if before.Enabled || before.Directory != filepath.Join(s.opts.StateDir, "debug-payloads") || before.RecordLimit != 1000 || before.PreviewLimitBytes != 65536 {
 		t.Fatal(before)
 	}
@@ -111,9 +102,7 @@ func TestPayloadDebugAdminPreviewsAndList(t *testing.T) {
 		Captures []payloadCaptureSummary `json:"captures"`
 		Limit    int                     `json:"limit"`
 	}
-	if err := json.Unmarshal(out.Body.Bytes(), &list); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(out.Body.Bytes(), &list))
 	if out.Code != 200 || len(list.Captures) != 1 || list.Captures[0].ID != "px_new" || list.Limit != 1 || len(list.Captures[0].Files) != 3 {
 		t.Fatal(out.Code, out.Body.String())
 	}
@@ -133,15 +122,11 @@ func TestPayloadDebugAdminPreviewsAndList(t *testing.T) {
 			BytesReturned     int `json:"bytes_returned"`
 			Truncated         bool
 		}
-		if err := json.Unmarshal(out.Body.Bytes(), &preview); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(out.Body.Bytes(), &preview))
 		wantBytes := len(tt.content)
 		if tt.encoding == "base64" {
 			decoded, err := base64.StdEncoding.DecodeString(tt.content)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			wantBytes = len(decoded)
 		}
 		if preview.BytesReturned != wantBytes {
@@ -154,9 +139,7 @@ func TestPayloadDebugAdminPreviewsAndList(t *testing.T) {
 			t.Fatal(out.Header())
 		}
 	}
-	if err := os.WriteFile(filepath.Join(newest.dir, "secret.txt"), []byte("not exposed"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(newest.dir, "secret.txt"), []byte("not exposed"), 0600))
 	for _, tt := range []struct {
 		path string
 		code int
@@ -201,21 +184,15 @@ func TestPayloadDebugAdminDecodedWebSocket(t *testing.T) {
 			Total             int `json:"total_bytes"`
 			Bytes             int `json:"bytes_returned"`
 		}
-		if err := json.Unmarshal(out.Body.Bytes(), &got); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(out.Body.Bytes(), &got))
 		if out.Code != 200 || got.Encoding != tc.encoding || !strings.Contains(got.Content, tc.content) || got.Bytes != len(wire) || got.Total != len(wire) || out.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("unexpected frame preview: %d %+v", out.Code, got)
 		}
 	}
 	for _, invalid := range []string{path + "?view=decoded&view=decoded", path + "?view=raw", "debug/captures/px_frames/request.body?view=decoded"} {
-		if out := adminRequest(s, "GET", invalid, nil, cookie, csrf); out.Code != 400 {
-			t.Fatalf("invalid view accepted: %d", out.Code)
-		}
+		webtest.Status(t, adminRequest(s, "GET", invalid, nil, cookie, csrf), 400, "invalid view accepted")
 	}
-	if out := adminRequest(s, "GET", path+"?view=decoded", nil, nil, ""); out.Code != 401 {
-		t.Fatalf("unauthenticated preview returned %d", out.Code)
-	}
+	webtest.Status(t, adminRequest(s, "GET", path+"?view=decoded", nil, nil, ""), 401, "unauthenticated preview")
 }
 
 func TestPayloadDebugAdminRejectsUnsafePaths(t *testing.T) {
@@ -236,17 +213,13 @@ func TestPayloadDebugAdminRejectsUnsafePaths(t *testing.T) {
 					source = s.payloadDebug.root
 				}
 				moved := source + "-moved"
-				if err := os.Rename(source, moved); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Rename(source, moved))
 				if err := os.Symlink(moved, source); err != nil {
 					t.Skip(err)
 				}
 			case "file symlink":
 				moved := path + "-moved"
-				if err := os.Rename(path, moved); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Rename(path, moved))
 				if err := os.Symlink(moved, path); err != nil {
 					t.Skip(err)
 				}
@@ -257,13 +230,9 @@ func TestPayloadDebugAdminRejectsUnsafePaths(t *testing.T) {
 				if kind == "public archive" {
 					path = s.payloadDebug.root
 				}
-				if err := os.Chmod(path, 0777); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, os.Chmod(path, 0777))
 				info, err := os.Stat(path)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if fileprivacy.CheckFile(info) == nil {
 					t.Skip("platform does not enforce Unix privacy bits")
 				}
@@ -281,17 +250,11 @@ func TestPayloadDebugAdminRejectsUnsafePaths(t *testing.T) {
 func TestPayloadDebugDefaultDirectoryProtectedFromSecrets(t *testing.T) {
 	s := testService(t)
 	dir := s.payloadDebugDirectory()
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(dir, 0700))
 	path := filepath.Join(dir, "secret")
-	if err := os.WriteFile(path, []byte("not a credential"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("not a credential"), 0600))
 	st, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !forbiddenSecretFile(path, st, []string{dir}) {
 		t.Fatal("default archive accepted as secret")
 	}
@@ -314,9 +277,7 @@ func TestPayloadDebugAdminSkipsIncompleteManifests(t *testing.T) {
 	c.finish(rec)
 	for _, id := range []string{"px_partial", "px_oversize", "px_missing"} {
 		dir := filepath.Join(s.payloadDebug.root, id)
-		if err := os.Mkdir(dir, 0700); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.Mkdir(dir, 0700))
 		if id == "px_missing" {
 			continue
 		}
@@ -324,25 +285,19 @@ func TestPayloadDebugAdminSkipsIncompleteManifests(t *testing.T) {
 		if id == "px_oversize" {
 			data = bytes.Repeat([]byte("x"), int(debugMetadataLimit)+1)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "manifest.json"), data, 0600); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(filepath.Join(dir, "manifest.json"), data, 0600))
 	}
 	out := adminRequest(s, "GET", "debug/captures", nil, cookie, csrf)
 	var list struct {
 		Captures []payloadCaptureSummary `json:"captures"`
 	}
-	if err := json.Unmarshal(out.Body.Bytes(), &list); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(out.Body.Bytes(), &list))
 	if out.Code != 200 || len(list.Captures) != 1 || list.Captures[0].ID != "px_complete" {
 		t.Fatal(out.Code, out.Body.String())
 	}
 	// Unsafe files are not confused with a safe but incomplete write/crash.
 	path := filepath.Join(s.payloadDebug.root, "px_partial", "manifest.json")
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(path))
 	if err := os.Symlink(filepath.Join(c.dir, "manifest.json"), path); err != nil {
 		t.Skip(err)
 	}
@@ -383,9 +338,7 @@ func TestPayloadDebugAdminRecordLimitAndNewestWindow(t *testing.T) {
 		var list struct {
 			Captures []payloadCaptureSummary `json:"captures"`
 		}
-		if err := json.Unmarshal(out.Body.Bytes(), &list); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(out.Body.Bytes(), &list))
 		if out.Code != 200 || len(list.Captures) != tt.want || list.Captures[0].ID != "px_overflow" {
 			t.Fatal(out.Code, len(list.Captures), out.Body.String())
 		}

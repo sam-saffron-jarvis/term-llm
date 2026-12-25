@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestFallbackTranscriptIndexerProvidesMonotonicCoherentContract(t *testing.T) {
@@ -17,26 +18,18 @@ func TestFallbackTranscriptIndexerProvidesMonotonicCoherentContract(t *testing.T
 		Parts:           core.UserText("hello").Parts,
 		ClientMessageID: "client-fallback",
 	}, -1)
-	if err := store.AddMessage(ctx, sess.ID, user); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, user))
 	first, err := adapter.GetTranscriptSnapshot(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if first.Rev <= 0 || len(first.Items) != 1 || first.Items[0].ClientMessageID != "client-fallback" {
 		t.Fatalf("first fallback snapshot = %#v", first)
 	}
 
 	assistant := NewMessage(sess.ID, core.AssistantText("answer"), -1)
 	assistant.ClientMessageID = "must-not-leak"
-	if err := store.AddMessage(ctx, sess.ID, assistant); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.AddMessage(ctx, sess.ID, assistant))
 	second, err := adapter.GetTranscriptSnapshot(ctx, sess.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if second.Rev <= first.Rev || len(second.Items) != 2 {
 		t.Fatalf("second fallback snapshot = %#v, first rev=%d", second, first.Rev)
 	}
@@ -50,9 +43,7 @@ func TestFallbackTranscriptIndexerProvidesMonotonicCoherentContract(t *testing.T
 		EndSeq:   second.Items[1].Seq,
 		EndID:    second.Items[1].ID,
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if rev != second.Rev || len(bodies) != 2 {
 		t.Fatalf("fallback bodies rev=%d len=%d, want rev=%d len=2", rev, len(bodies), second.Rev)
 	}

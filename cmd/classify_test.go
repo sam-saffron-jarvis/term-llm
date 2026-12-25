@@ -19,6 +19,7 @@ import (
 	"github.com/term-llm/term-llm/internal/classify"
 	"github.com/term-llm/term-llm/internal/classify/backends"
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type classifyTestServer struct {
@@ -53,9 +54,7 @@ func newClassifyTestServer(t *testing.T) *classifyTestServer {
 				}
 			}
 			body, err := json.Marshal(map[string]any{"model": "jev-test", "answers": answers, "usage": map[string]int{"input_tokens": 1, "output_tokens": 2}, "extra": true})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			w.Write(body)
 		case "/v1/models":
 			w.Header().Set("Content-Type", "application/json")
@@ -92,17 +91,13 @@ func executeClassifyTest(t *testing.T, args []string, in string, stdinData bool,
 func writeTemp(t *testing.T, name, content string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), name)
-	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(content), 0644))
 	return path
 }
 
 func TestClassifyCommandRegisteredOnRoot(t *testing.T) {
 	cmd, _, err := rootCmd.Find([]string{"classify"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cmd == nil || cmd.Name() != "classify" {
 		t.Fatalf("root classify command = %v", cmd)
 	}
@@ -112,9 +107,7 @@ func TestClassifyPositionalStateAndQuestionsJSONWrapper(t *testing.T) {
 	srv := newClassifyTestServer(t)
 	questions := writeTemp(t, "questions.json", `{"questions":{"result":{"type":"choice","instructions":"Pick yes or no","criteria":{"yes":"Yes","no":"No"}}}}`)
 	out, err := executeClassifyTest(t, []string{"hello", "world", "--questions", questions, "--model", "jev-cli"}, "", false, nil, srv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(out, `"extra":true`) {
 		t.Fatalf("json output did not preserve raw response: %s", out)
 	}
@@ -141,10 +134,7 @@ result:
     yes: valid
     no: invalid
 `)
-	_, err := executeClassifyTest(t, []string{"--file", state, "--state-json", "--questions", questions, "--format", "table"}, "", false, nil, srv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(executeClassifyTest(t, []string{"--file", state, "--state-json", "--questions", questions, "--format", "table"}, "", false, nil, srv)))
 	var got map[string]any
 	if err := json.Unmarshal(srv.requests[0].State, &got); err != nil || got["ticket"].(float64) != 123 {
 		t.Fatalf("state json = %s err %v", srv.requests[0].State, err)
@@ -161,9 +151,7 @@ func TestClassifyStdinStateAllowsQuestionsFromStdinOnlyWhenNotState(t *testing.T
 		t.Fatalf("expected stdin conflict, got %v", err)
 	}
 	out, err := executeClassifyTest(t, []string{"state text", "--questions", "-", "--format", "value"}, questions, true, nil, srv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if out != "yes\n" {
 		t.Fatalf("value output = %q", out)
 	}
@@ -227,9 +215,7 @@ func TestClassifySugarQuestionTypes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			srv := newClassifyTestServer(t)
-			if _, err := executeClassifyTest(t, tt.args, "", false, nil, srv); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(executeClassifyTest(t, tt.args, "", false, nil, srv)))
 			q := srv.requests[0].Questions["result"]
 			if q.Type != tt.wantType || string(q.Criteria) != tt.wantCriteria {
 				t.Fatalf("question = %#v criteria %s, want %s %s", q, q.Criteria, tt.wantType, tt.wantCriteria)
@@ -243,9 +229,7 @@ func TestClassifyOutputFileAndAnswerValue(t *testing.T) {
 	questions := writeTemp(t, "questions.json", `{"result":{"type":"choice","instructions":"Pick","criteria":{"yes":"","no":""}}}`)
 	outPath := filepath.Join(t.TempDir(), "out.txt")
 	out, err := executeClassifyTest(t, []string{"state", "--questions", questions, "--format", "value", "--answer", "result", "--output", outPath}, "", false, nil, srv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if out != "" {
 		t.Fatalf("stdout = %q, want empty", out)
 	}
@@ -259,24 +243,18 @@ func TestClassifyModelsJSONTableAndConnectionFlags(t *testing.T) {
 	srv := newClassifyTestServer(t)
 	cfg := &config.Config{Classify: config.ClassifyConfig{Providers: map[string]config.ClassifyProviderConfig{"typesafe": {APIKey: "test-key", BaseURL: "http://unused.invalid", TimeoutSeconds: 99}}}}
 	out, err := executeClassifyTest(t, []string{"models", "--base-url", srv.server.URL, "--timeout", "2s", "--format", "json"}, "", false, cfg, srv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(out, `"extra":true`) {
 		t.Fatalf("models json did not preserve raw: %s", out)
 	}
 	outPath := filepath.Join(t.TempDir(), "models.txt")
 	out, err = executeClassifyTest(t, []string{"models", "--base-url", srv.server.URL, "--format", "table", "--output", outPath}, "", false, cfg, srv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if out != "" {
 		t.Fatalf("models stdout = %q, want empty with --output", out)
 	}
 	data, err := os.ReadFile(outPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	out = string(data)
 	if !strings.Contains(out, "MODEL") || !strings.Contains(out, "a-model") || strings.Index(out, "a-model") > strings.Index(out, "z-model") {
 		t.Fatalf("models table not useful/sorted: %s", out)
@@ -287,13 +265,9 @@ func TestClassifyPrettyPrintIndentsJSONWithoutChangingContent(t *testing.T) {
 	srv := newClassifyTestServer(t)
 	args := []string{"state", "--type", "choice", "--question", "Pick", "--option", "yes", "--option", "no"}
 	compact, err := executeClassifyTest(t, args, "", false, nil, srv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pretty, err := executeClassifyTest(t, append(append([]string{}, args...), "--pretty-print"), "", false, nil, srv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Contains(compact, "\n  ") {
 		t.Fatalf("default output should stay compact: %q", compact)
 	}
@@ -301,20 +275,14 @@ func TestClassifyPrettyPrintIndentsJSONWithoutChangingContent(t *testing.T) {
 		t.Fatalf("pretty output not indented: %q", pretty)
 	}
 	var compactValue, prettyValue any
-	if err := json.Unmarshal([]byte(compact), &compactValue); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal([]byte(pretty), &prettyValue); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(compact), &compactValue))
+	must.NoErr(t, json.Unmarshal([]byte(pretty), &prettyValue))
 	if fmt.Sprint(compactValue) != fmt.Sprint(prettyValue) {
 		t.Fatalf("pretty output changed content:\n%s\n%s", compact, pretty)
 	}
 
 	models, err := executeClassifyTest(t, []string{"models", "--format", "json", "--pretty-print"}, "", false, nil, srv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(models, "\n  \"models\": [") || !strings.Contains(models, `"extra": true`) {
 		t.Fatalf("models pretty output = %q", models)
 	}
@@ -334,9 +302,7 @@ func TestClassifyTimeoutFromConfigAndFlags(t *testing.T) {
 	})
 	cmd.SetArgs([]string{"state", "--type", "choice", "--question", "Pick", "--option", "yes", "--option", "no", "--timeout", "250ms"})
 	cmd.SetOut(&bytes.Buffer{})
-	if err := cmd.Execute(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cmd.Execute())
 	if len(got) != 1 || got[0] != 250*time.Millisecond {
 		t.Fatalf("timeout = %v", got)
 	}
@@ -426,9 +392,7 @@ func TestClassifyStateJSONPreservesNumberLexemes(t *testing.T) {
 	srv := newClassifyTestServer(t)
 	state := writeTemp(t, "state.json", `{"big":123456789012345678901234567890,"exp":1.2300e+10}`)
 	questions := writeTemp(t, "questions.json", `{"result":{"type":"choice","instructions":"Pick","criteria":{"yes":null}}}`)
-	if _, err := executeClassifyTest(t, []string{"--file", state, "--state-json", "--questions", questions}, "", false, nil, srv); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(executeClassifyTest(t, []string{"--file", state, "--state-json", "--questions", questions}, "", false, nil, srv)))
 	got := string(srv.requests[0].State)
 	if got != `{"big":123456789012345678901234567890,"exp":1.2300e+10}` {
 		t.Fatalf("state = %s", got)
@@ -464,9 +428,7 @@ func TestClassifyQuestionParsingStrictness(t *testing.T) {
 func TestClassifyYAMLNumericKeysArePreservedAsStrings(t *testing.T) {
 	srv := newClassifyTestServer(t)
 	questions := writeTemp(t, "questions.yaml", "123:\n  type: choice\n  instructions: Pick\n  criteria:\n    1: one\n")
-	if _, err := executeClassifyTest(t, []string{"state", "--questions", questions, "--format", "value", "--answer", "123"}, "", false, nil, srv); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(executeClassifyTest(t, []string{"state", "--questions", questions, "--format", "value", "--answer", "123"}, "", false, nil, srv)))
 	if _, ok := srv.requests[0].Questions["123"]; !ok {
 		t.Fatalf("questions = %#v, want numeric id as string", srv.requests[0].Questions)
 	}
@@ -478,9 +440,7 @@ func TestClassifyYAMLNumericKeysArePreservedAsStrings(t *testing.T) {
 func TestClassifyTableEscapesUntrustedFields(t *testing.T) {
 	resp := &classify.Response{Answers: map[string]classify.Answer{"bad\n\x1b[31m": {Type: "choice", Choice: strPtr("yes\nno"), Confidence: floatPtr(1)}}}
 	out, err := formatClassifyResponse(resp, &classifyOptions{format: "table"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	body := string(out)
 	if strings.Contains(body, "bad\n") || strings.Contains(body, "\x1b") || !strings.Contains(body, `"bad "`) || !strings.Contains(body, `"yes no"`) {
 		t.Fatalf("table output not escaped: %q", body)
@@ -540,9 +500,7 @@ func TestClassifyQuestionsIDCanBeQuestions(t *testing.T) {
 		`{"questions":{"questions":{"type":"noul","instructions":"Urgent?"}}}`,
 	} {
 		questions, err := parseQuestions([]byte(input))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if len(questions) != 1 || questions["questions"].Type != "noul" {
 			t.Fatalf("unexpected questions: %#v", questions)
 		}
@@ -563,13 +521,9 @@ func TestClassifyOutputFilePermissions(t *testing.T) {
 			}
 			args = append(args, "--output", path)
 			out, err := executeClassifyTest(t, args, "", false, nil, srv)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			info, err := os.Stat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if info.Mode().Perm() != 0600 || info.Size() == 0 || out != "" {
 				t.Fatalf("output: mode=%o size=%d stdout=%q", info.Mode().Perm(), info.Size(), out)
 			}
@@ -631,9 +585,7 @@ func TestClassifyEmptyPipeWithDefaultStdinDetection(t *testing.T) {
 		t.Run(source, func(t *testing.T) {
 			srv := newClassifyTestServer(t)
 			reader, writer, err := os.Pipe()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer reader.Close()
 			writer.Close()
 			command := newClassifyCmd(classifyDeps{loadConfig: func() (*config.Config, error) {
@@ -648,9 +600,7 @@ func TestClassifyEmptyPipeWithDefaultStdinDetection(t *testing.T) {
 				args = append(args, "--file", writeTemp(t, "state.txt", "hello"))
 			}
 			command.SetArgs(args)
-			if err := command.Execute(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, command.Execute())
 			if len(srv.requests) != 1 {
 				t.Fatalf("requests=%d", len(srv.requests))
 			}
@@ -665,9 +615,7 @@ func TestClassifyValueIgnoresExtraAnswerIDs(t *testing.T) {
 	defer server.Close()
 	cfg := &config.Config{Classify: config.ClassifyConfig{Providers: map[string]config.ClassifyProviderConfig{"typesafe": {APIKey: "test-key", BaseURL: server.URL, Model: "jev-test"}}}}
 	out, err := executeClassifyTest(t, []string{"hello", "--type", "noul", "--question", "Urgent?", "--format", "value"}, "", true, cfg, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if out != "0.75\n" {
 		t.Fatalf("output=%q", out)
 	}
@@ -691,9 +639,7 @@ func TestClassifyProviderOverridesAndLazyCredentials(t *testing.T) {
 					cfg.Classify.DefaultProvider = "typesafe"
 					args = append(args, flag, "custom")
 				}
-				if _, err := executeClassifyTest(t, args, "", false, cfg, srv); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(executeClassifyTest(t, args, "", false, cfg, srv)))
 				if !models && srv.requests[0].Model != "alias-model" {
 					t.Fatalf("model: %s", srv.requests[0].Model)
 				}
@@ -744,9 +690,7 @@ func classifyCompletions(t *testing.T, args ...string) ([]string, string) {
 	root.SetOut(&out)
 	root.SetErr(&bytes.Buffer{})
 	root.SetArgs(append([]string{cobra.ShellCompNoDescRequestCmd}, args...))
-	if err := root.Execute(); err != nil {
-		t.Fatalf("completion request failed: %v", err)
-	}
+	must.NoErr(t, root.Execute(), "completion request failed")
 	lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n")
 	if len(lines) == 0 {
 		t.Fatalf("completion produced no output")
@@ -796,16 +740,10 @@ func TestClassifyEnumFlagCompletions(t *testing.T) {
 func TestClassifyProviderModelAndBaseURLCompletions(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	path, err := config.GetConfigPath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o700))
 	raw := "classify:\n  providers:\n    custom:\n      type: typesafe\n      model: custom-model\n      base_url: https://classify.example\n"
-	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte(raw), 0o600))
 
 	got, directive := classifyCompletions(t, "classify", "state", "--provider", "")
 	assertClassifyCompletions(t, got, directive, []string{"cloudflare", "custom", "openai", "typesafe"})
@@ -856,9 +794,7 @@ func TestClassifyOpenAIProviderSendsImages(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "env-openai-key")
 	t.Setenv("TYPESAFE_API_KEY", "")
 	png := filepath.Join(t.TempDir(), "red.png")
-	if err := os.WriteFile(png, []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(png, []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"), 0o600))
 	for _, tc := range []struct {
 		name   string
 		args   []string
@@ -886,9 +822,7 @@ func TestClassifyOpenAIProviderSendsImages(t *testing.T) {
 			var out bytes.Buffer
 			c.SetOut(&out)
 			c.SetErr(&bytes.Buffer{})
-			if err := c.Execute(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, c.Execute())
 			if got.Model != config.DefaultOpenAIDecisionsModel || string(got.State) != tc.state || len(got.Images) != tc.images {
 				t.Fatalf("request: model=%q state=%s images=%d", got.Model, got.State, len(got.Images))
 			}
@@ -921,9 +855,7 @@ func TestClassifySystemOneProviderWithImagesSendsImages(t *testing.T) {
 	c.SetArgs([]string{"--image", "data:image/png;base64,iVBO", "-p", "self", "--type", "noul", "--question", "Is it red?", "--format", "value"})
 	c.SetOut(&bytes.Buffer{})
 	c.SetErr(&bytes.Buffer{})
-	if err := c.Execute(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, c.Execute())
 	if got.Model != "d3" || len(got.Images) != 1 {
 		t.Fatalf("request: model=%q images=%d", got.Model, len(got.Images))
 	}
@@ -946,9 +878,7 @@ func TestClassifyTypeSafeDefaultsToAssetImages(t *testing.T) {
 	c.SetArgs([]string{"--image", "data:image/png;base64,iVBO", "--type", "noul", "--question", "Is it red?", "--format", "value"})
 	c.SetOut(&bytes.Buffer{})
 	c.SetErr(&bytes.Buffer{})
-	if err := c.Execute(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, c.Execute())
 	if len(got.Images) != 1 {
 		t.Fatalf("images = %d, want 1", len(got.Images))
 	}
@@ -956,9 +886,7 @@ func TestClassifyTypeSafeDefaultsToAssetImages(t *testing.T) {
 
 func TestClassifyImageRejections(t *testing.T) {
 	text := filepath.Join(t.TempDir(), "notes.txt")
-	if err := os.WriteFile(text, []byte("hello"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(text, []byte("hello"), 0o600))
 	for _, tc := range []struct {
 		name, provider, image, want string
 	}{
@@ -1003,9 +931,7 @@ func (c *recordingClassifyClient) ListModels(context.Context) (*classify.ModelsR
 
 func TestClassifyImageDataURLNormalization(t *testing.T) {
 	got, err := classifyImageDataURL("DATA:IMAGE/PNG;BASE64,iVBO\nRw0K\n")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got != "data:image/png;base64,iVBORw0K" {
 		t.Fatalf("normalized = %q", got)
 	}
@@ -1029,9 +955,7 @@ func TestClassifyCloudflareProviderAcceptsImages(t *testing.T) {
 	c.SetArgs([]string{"--image", "data:image/png;base64,iVBORw0KGgo=", "-p", "cloudflare", "--type", "noul", "--question", "Is it red?", "--format", "value"})
 	c.SetOut(&bytes.Buffer{})
 	c.SetErr(&bytes.Buffer{})
-	if err := c.Execute(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, c.Execute())
 	if got.Model != config.DefaultCloudflareClassifyModel || len(got.Images) != 1 {
 		t.Fatalf("request: model=%q images=%d", got.Model, len(got.Images))
 	}

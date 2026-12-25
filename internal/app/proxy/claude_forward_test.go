@@ -16,7 +16,17 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+func (s *Service) claudeForwarder() (*claudeForwarder, error) {
+	return s.nativeForwarder(claudeProxyProvider)
+}
+
+func (s *Service) claudeForwardRouteLocked(name, token string) (activeRoute, Caller, error) {
+	return s.nativeForwardRouteLocked(name, token, claudeProxyProvider)
+}
 
 type claudeForwardFixture struct {
 	service     *Service
@@ -55,9 +65,7 @@ func newClaudeForwardFixtureOn(t *testing.T, network testNetwork, concurrency in
 	f.service.opts.MaxConcurrent = concurrency
 	f.service.slots = make(chan struct{}, concurrency)
 	vendorCA, err := openClaudeForwardCA(claudeForwardPrivateTempDir(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	up := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Public startup probes are distinct from authenticated API traffic and
 		// OAuth POSTs. Keep their matching independent of the production helper.
@@ -136,7 +144,7 @@ func newClaudeForwardFixtureOn(t *testing.T, network testNetwork, concurrency in
 	roots.AppendCertsFromPEM([]byte(vendorCA.certificatePEM))
 	f.service.transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
 	f.service.transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-		if !claudeForwardAuthority(addr) {
+		if nativeProviderForAuthority(addr) != claudeProxyProvider {
 			return nil, fmt.Errorf("unexpected vendor target")
 		}
 		return dialVendor(ctx, network, addr)
@@ -180,14 +188,10 @@ type claudeForwardBootstrapReply struct {
 func (f *claudeForwardFixture) bootstrap(t *testing.T, token string) claudeForwardBootstrapReply {
 	t.Helper()
 	req, err := http.NewRequest("GET", f.server.URL+"/claude/"+claudeForwardDiscovery, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req.Header.Set("X-Scoped-Key", "Local "+token)
 	resp, err := f.server.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
 		body, _ := io.ReadAll(resp.Body)
@@ -197,9 +201,7 @@ func (f *claudeForwardFixture) bootstrap(t *testing.T, token string) claudeForwa
 		t.Fatal("bootstrap is cacheable")
 	}
 	var result claudeForwardBootstrapReply
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.NewDecoder(resp.Body).Decode(&result))
 	if result.ProxyURL != f.server.URL || result.Route != "claude" || stringsContainsPrivateKey(result.CertificatePEM) {
 		t.Fatalf("unsafe bootstrap response %+v", result)
 	}
@@ -216,19 +218,13 @@ func (c *claudeForwardTestReaderConn) Read(p []byte) (int, error) { return c.rea
 func (f *claudeForwardFixture) connect(t *testing.T, target, auth string) (net.Conn, *bufio.Reader, int) {
 	t.Helper()
 	conn, err := f.dial(t.Context(), "tcp", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { conn.Close() })
 	conn.SetDeadline(time.Now().Add(5 * time.Second))
-	if _, err := fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n%s\r\n", target, target, auth); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n%s\r\n", target, target, auth)))
 	reader := bufio.NewReader(conn)
 	resp, err := http.ReadResponse(reader, &http.Request{Method: "CONNECT"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if resp.StatusCode != 200 {
 		resp.Body.Close()
 	}
@@ -253,9 +249,7 @@ func (f *claudeForwardFixture) nativeRouteHost(t *testing.T, route, host, token 
 		t.Fatalf("CONNECT status %d", status)
 	}
 	conn := tls.Client(&claudeForwardTestReaderConn{Conn: raw, reader: reader}, &tls.Config{RootCAs: f.roots, ServerName: host, NextProtos: []string{"http/1.1"}, MinVersion: tls.VersionTLS12})
-	if err := conn.Handshake(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, conn.Handshake())
 	if conn.ConnectionState().NegotiatedProtocol != "http/1.1" {
 		t.Fatal("native tunnel is not HTTP/1.1")
 	}
@@ -269,18 +263,12 @@ func claudeForwardNativeCall(t *testing.T, conn net.Conn, reader *bufio.Reader, 
 		body = `{"model":"fixture"}`
 	}
 	_, err := fmt.Fprintf(conn, "%s %s HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\nContent-Length: %d\r\n%s\r\n%s", method, path, host, token, len(body), extra, body)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	resp, err := http.ReadResponse(reader, &http.Request{Method: method})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	data, err := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return resp.StatusCode, string(data)
 }
 

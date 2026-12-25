@@ -7,6 +7,7 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	rp "github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAstraModelProfiles(t *testing.T) {
@@ -36,10 +37,8 @@ func TestAstraModelProfiles(t *testing.T) {
 func TestAstraPersistentRequiresBaseGrant(t *testing.T) {
 	for _, allowed := range []string{rp.Astra63, rp.Astra63 + "-low"} {
 		cfg := &config.Config{Providers: map[string]config.ProviderConfig{"openai": {Model: rp.Astra63 + "-low", AllowedModels: []string{allowed}}}}
-		p := wrapWithProviderModelPolicy(cfg, "openai", "", rp.NewOpenAIProvider("test", rp.Astra63+"-low"), DefaultRetryConfig()).(*RetryProvider)
-		if err := p.checkModel(&core.Request{}); err != nil {
-			t.Fatal(err)
-		}
+		p := wrapWithProviderModelPolicy(cfg, "openai", "", rp.NewOpenAIProviderWithOptions("test", rp.Astra63+"-low", rp.OpenAIProviderOptions{}), DefaultRetryConfig()).(*RetryProvider)
+		must.NoErr(t, p.checkModel(&core.Request{}))
 		if err := p.checkModel(&core.Request{Persistent: core.NewPersistentTurn()}); (err == nil) != (allowed == rp.Astra63) {
 			t.Fatalf("allowlist %s: %v", allowed, err)
 		}

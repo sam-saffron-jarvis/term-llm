@@ -14,7 +14,30 @@ import (
 
 	"github.com/term-llm/term-llm/internal/hub"
 	"github.com/term-llm/term-llm/internal/modelpolicy"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+func NewHubDelegateToolWithClient(client *hubDelegationClient) *HubDelegateTool {
+	return &HubDelegateTool{client: client}
+}
+
+func NewHubCheckDelegationToolWithClient(client *hubDelegationClient) *HubCheckDelegationTool {
+	return &HubCheckDelegationTool{client: client}
+}
+
+// resetHubDelegationForTest clears the in-process config and returns a
+// restore function.
+func resetHubDelegationForTest() func() {
+	hubDelegationCfg.Lock()
+	prevURL, prevNode, prevToken, prevFromEnv := hubDelegationCfg.url, hubDelegationCfg.nodeID, hubDelegationCfg.token, hubDelegationCfg.tokenFromEnv
+	hubDelegationCfg.url, hubDelegationCfg.nodeID, hubDelegationCfg.token, hubDelegationCfg.tokenFromEnv = "", "", "", false
+	hubDelegationCfg.Unlock()
+	return func() {
+		hubDelegationCfg.Lock()
+		hubDelegationCfg.url, hubDelegationCfg.nodeID, hubDelegationCfg.token, hubDelegationCfg.tokenFromEnv = prevURL, prevNode, prevToken, prevFromEnv
+		hubDelegationCfg.Unlock()
+	}
+}
 
 // fakeHub fakes the Hub delegation API the node tools talk to.
 type fakeHub struct {
@@ -86,9 +109,7 @@ func TestHubDelegateMissingConfig(t *testing.T) {
 
 	out, err := NewHubDelegateTool().Execute(context.Background(),
 		json.RawMessage(`{"target_node":"beta","prompt":"x"}`))
-	if err != nil {
-		t.Fatalf("Execute returned hard error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned hard error")
 	text := out.Content
 	for _, needle := range []string{"TERM_LLM_HUB_URL", "TERM_LLM_HUB_NODE_ID", "TERM_LLM_HUB_TOKEN", "not configured"} {
 		if !strings.Contains(text, needle) {
@@ -109,9 +130,7 @@ func TestHubDelegateClientFromEnvCaptureScrubsToken(t *testing.T) {
 		t.Fatalf("HubTokenFromEnvironment = %q", got)
 	}
 	c, err := newHubDelegationClient()
-	if err != nil {
-		t.Fatalf("newHubDelegationClient: %v", err)
-	}
+	must.NoErr(t, err, "newHubDelegationClient")
 	if c.hubURL != "http://127.0.0.1:8090" || c.nodeID != "alpha" || c.token != "tkn-secret" {
 		t.Fatalf("client = %+v", c)
 	}
@@ -132,9 +151,7 @@ func TestConfigureHubDelegationStaysOutOfEnv(t *testing.T) {
 
 	ConfigureHubDelegation("http://127.0.0.1:9999", "alpha", "flag-secret")
 	c, err := newHubDelegationClient()
-	if err != nil {
-		t.Fatalf("newHubDelegationClient: %v", err)
-	}
+	must.NoErr(t, err, "newHubDelegationClient")
 	if c.token != "flag-secret" {
 		t.Fatalf("token = %q", c.token)
 	}
@@ -180,9 +197,7 @@ func TestHubDelegationClientDoesNotFollowRedirects(t *testing.T) {
 
 	ConfigureHubDelegation(redirector.URL, "alpha", "alpha-token")
 	c, err := newHubDelegationClient()
-	if err != nil {
-		t.Fatalf("newHubDelegationClient: %v", err)
-	}
+	must.NoErr(t, err, "newHubDelegationClient")
 	var out hubDelegationEnvelope
 	err = c.doJSON(context.Background(), http.MethodGet, "/api/delegations/dlg", nil, &out)
 	if redirected.Load() {
@@ -199,9 +214,7 @@ func TestHubDelegateCreate(t *testing.T) {
 
 	out, err := tool.Execute(context.Background(), json.RawMessage(
 		`{"target_node":"beta","prompt":"do it","agent_name":"developer","timeout_seconds":120,"cwd":"/work/sub","parent_delegation_id":"dlg_parent"}`))
-	if err != nil {
-		t.Fatalf("Execute: %v", err)
-	}
+	must.NoErr(t, err, "Execute")
 	var result HubDelegationResult
 	if err := json.Unmarshal([]byte(out.Content), &result); err != nil {
 		t.Fatalf("decode output %q: %v", out.Content, err)
@@ -233,17 +246,13 @@ func TestHubDelegateParentFromContext(t *testing.T) {
 	// Inside a delegated job the runner stamps the context; the tool must
 	// chain from it even when the model omits parent_delegation_id.
 	ctx := WithHubDelegationID(context.Background(), "dlg_trusted")
-	if _, err := tool.Execute(ctx, json.RawMessage(`{"target_node":"beta","prompt":"x"}`)); err != nil {
-		t.Fatalf("Execute: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(ctx, json.RawMessage(`{"target_node":"beta","prompt":"x"}`))), "Execute")
 	if got := f.lastCreate["parent_delegation_id"]; got != "dlg_trusted" {
 		t.Fatalf("parent_delegation_id = %v, want dlg_trusted", got)
 	}
 
 	// A model-provided parent id must not override the trusted context.
-	if _, err := tool.Execute(ctx, json.RawMessage(`{"target_node":"beta","prompt":"x","parent_delegation_id":"dlg_spoofed"}`)); err != nil {
-		t.Fatalf("Execute: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(tool.Execute(ctx, json.RawMessage(`{"target_node":"beta","prompt":"x","parent_delegation_id":"dlg_spoofed"}`))), "Execute")
 	if got := f.lastCreate["parent_delegation_id"]; got != "dlg_trusted" {
 		t.Fatalf("parent_delegation_id = %v, want dlg_trusted (context wins)", got)
 	}
@@ -258,9 +267,7 @@ func TestHubDelegateWait(t *testing.T) {
 
 	out, err := tool.Execute(context.Background(), json.RawMessage(
 		`{"target_node":"beta","prompt":"do it","wait":true}`))
-	if err != nil {
-		t.Fatalf("Execute: %v", err)
-	}
+	must.NoErr(t, err, "Execute")
 	var result HubDelegationResult
 	_ = json.Unmarshal([]byte(out.Content), &result)
 	if result.Status != hub.DelegationStatusSucceeded || result.Response != "remote result" {
@@ -291,9 +298,7 @@ func TestHubCheckDelegationWaits(t *testing.T) {
 	tool.pollIntervalOverride = time.Millisecond
 
 	out, err := tool.Execute(context.Background(), json.RawMessage(`{"delegation_ids":["dlg_test"]}`))
-	if err != nil {
-		t.Fatalf("Execute: %v", err)
-	}
+	must.NoErr(t, err, "Execute")
 	var resp struct {
 		Delegations []HubDelegationResult `json:"delegations"`
 	}
@@ -310,9 +315,7 @@ func TestHubCheckDelegationNoWait(t *testing.T) {
 	tool := NewHubCheckDelegationToolWithClient(f.client())
 
 	out, err := tool.Execute(context.Background(), json.RawMessage(`{"delegation_ids":["dlg_test"],"wait":false}`))
-	if err != nil {
-		t.Fatalf("Execute: %v", err)
-	}
+	must.NoErr(t, err, "Execute")
 	var resp struct {
 		Delegations []HubDelegationResult `json:"delegations"`
 	}

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestReadVideoWireRequestAndAlignedSamples(t *testing.T) {
@@ -23,18 +24,12 @@ func TestReadVideoWireRequestAndAlignedSamples(t *testing.T) {
 	if err := os.Remove(clip); err != nil {
 		t.Skipf("cannot unlink open video fixture: %v", err)
 	}
-	if _, err := f.Seek(7, 0); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(f.Seek(7, 0)))
 	meta, err := ReadVideo(t.Context(), f, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var m videoMetadata
 	var keys map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(meta.Content), &m); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(meta.Content), &m))
 	if err := json.Unmarshal([]byte(meta.Content), &keys); err != nil || len(keys) != 5 || len(meta.ContentParts) != 0 {
 		t.Fatalf("unexpected metadata output: %q", meta.Content)
 	}
@@ -78,9 +73,7 @@ func TestReadVideoDisplayCropAndSilentSource(t *testing.T) {
 	renderInspectMedia(t, ffmpeg, "-display_rotation", "90", "-i", coded, "-c", "copy", rotated)
 	f := openVideoFixture(t, rotated)
 	meta, err := ReadVideo(t.Context(), f, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var m videoMetadata
 	if err := json.Unmarshal([]byte(meta.Content), &m); err != nil || m.Width != 64 || m.Height != 192 || m.HasAudio {
 		t.Fatalf("unexpected display metadata: %q (%v)", meta.Content, err)
@@ -108,9 +101,7 @@ func TestReadVideoDisplayCropAndSilentSource(t *testing.T) {
 		{`{"start_seconds":1,"end_seconds":2,"modalities":["frames"],"frames":{"fps":1}}`, ErrInvalidVideoRequest},
 	} {
 		var req VideoRequest
-		if err := json.Unmarshal([]byte(tc.request), &req); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(tc.request), &req))
 		if _, err := ReadVideo(t.Context(), f, &req); !errors.Is(err, tc.want) {
 			t.Errorf("%s: got %v, want %v", tc.request, err, tc.want)
 		}
@@ -130,9 +121,7 @@ func TestReadVideoWebMTimeline(t *testing.T) {
 				"-output_ts_offset", tc.offset, clip)
 			f := openVideoFixture(t, clip)
 			meta, err := ReadVideo(t.Context(), f, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			var m videoMetadata
 			if err := json.Unmarshal([]byte(meta.Content), &m); err != nil || !m.HasAudio || math.Abs(m.DurationSeconds-2) > 0.03 {
 				t.Fatalf("expected a two-second WebM on the read timeline, got %q (%v)", meta.Content, err)
@@ -242,9 +231,7 @@ func TestReadVideoRejectsUnsafeOrOutOfBoundsRequests(t *testing.T) {
 func openVideoFixture(t *testing.T, path string) *os.File {
 	t.Helper()
 	f, err := os.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { f.Close() })
 	return f
 }
@@ -252,12 +239,8 @@ func openVideoFixture(t *testing.T, path string) *os.File {
 func readVideoFixture(t *testing.T, f *os.File, wire string) core.ToolOutput {
 	t.Helper()
 	var req VideoRequest
-	if err := json.Unmarshal([]byte(wire), &req); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(wire), &req))
 	out, err := ReadVideo(t.Context(), f, &req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return out
 }

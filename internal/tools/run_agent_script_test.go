@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestRunAgentScriptTool(t *testing.T) {
@@ -86,9 +88,7 @@ func TestRunAgentScriptTool(t *testing.T) {
 
 			argsJSON, _ := json.Marshal(tt.args)
 			output, err := tool.Execute(context.Background(), argsJSON)
-			if err != nil {
-				t.Fatalf("Execute returned error: %v", err)
-			}
+			must.NoErr(t, err, "Execute returned error")
 
 			text := output.Content
 			wantIsError := tt.wantErr != ""
@@ -138,19 +138,13 @@ func TestRunAgentScriptTool_ExecutionFailureStatus(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			agentDir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(agentDir, "test.sh"), []byte(tt.content), tt.mode); err != nil {
-				t.Fatalf("write script: %v", err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "test.sh"), []byte(tt.content), tt.mode), "write script")
 			tool := NewRunAgentScriptTool(&ToolConfig{AgentDir: agentDir}, DefaultOutputLimits())
 			args, err := json.Marshal(RunAgentScriptArgs{Script: "test.sh"})
-			if err != nil {
-				t.Fatalf("marshal args: %v", err)
-			}
+			must.NoErr(t, err, "marshal args")
 
 			output, err := tool.Execute(context.Background(), args)
-			if err != nil {
-				t.Fatalf("Execute returned error: %v", err)
-			}
+			must.NoErr(t, err, "Execute returned error")
 			if !output.IsError {
 				t.Errorf("expected IsError=true, got output: %s", output.Content)
 			}
@@ -163,9 +157,7 @@ func TestRunAgentScriptTool_ExecutionFailureStatus(t *testing.T) {
 
 func TestRunAgentScriptTool_ContextFailureStatus(t *testing.T) {
 	agentDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(agentDir, "wait.sh"), []byte("#!/bin/sh\n"), 0755); err != nil {
-		t.Fatalf("write script: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "wait.sh"), []byte("#!/bin/sh\n"), 0755), "write script")
 	oldCommand := runAgentScriptCommand
 	runAgentScriptCommand = func(ctx context.Context, _ string, _ []string, _ string, _, _ *limitedBuffer) error {
 		<-ctx.Done()
@@ -174,9 +166,7 @@ func TestRunAgentScriptTool_ContextFailureStatus(t *testing.T) {
 	t.Cleanup(func() { runAgentScriptCommand = oldCommand })
 	tool := NewRunAgentScriptTool(&ToolConfig{AgentDir: agentDir}, DefaultOutputLimits())
 	args, err := json.Marshal(RunAgentScriptArgs{Script: "wait.sh"})
-	if err != nil {
-		t.Fatalf("marshal args: %v", err)
-	}
+	must.NoErr(t, err, "marshal args")
 	tests := []struct {
 		name         string
 		context      func() (context.Context, context.CancelFunc)
@@ -206,9 +196,7 @@ func TestRunAgentScriptTool_ContextFailureStatus(t *testing.T) {
 			ctx, cancel := tt.context()
 			defer cancel()
 			output, err := tool.Execute(ctx, args)
-			if err != nil {
-				t.Fatalf("Execute returned error: %v", err)
-			}
+			must.NoErr(t, err, "Execute returned error")
 			if !output.IsError || output.TimedOut != tt.wantTimedOut {
 				t.Fatalf("context-failed script flags = IsError:%v TimedOut:%v; want true, %v", output.IsError, output.TimedOut, tt.wantTimedOut)
 			}
@@ -241,9 +229,7 @@ func TestRunAgentScriptTool_SymlinkEscape(t *testing.T) {
 
 	args, _ := json.Marshal(RunAgentScriptArgs{Script: "evil.sh"})
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 
 	text := output.Content
 	if !strings.Contains(text, "SYMLINK_ESCAPE") {
@@ -262,9 +248,7 @@ func TestRunAgentScriptTool_DirectoryTarget(t *testing.T) {
 
 	args, _ := json.Marshal(RunAgentScriptArgs{Script: "notascript.sh"})
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 
 	text := output.Content
 	if !strings.Contains(text, "directory, not a file") {
@@ -282,10 +266,7 @@ func TestRunAgentScriptTool_ArgsAreNotShellExpanded(t *testing.T) {
 	t.Cleanup(func() { runAgentScriptCommand = executeAgentScriptCommand })
 
 	agentDir := t.TempDir()
-	writeErr := os.WriteFile(filepath.Join(agentDir, "echo.sh"), []byte("#!/bin/sh\nprintf '%s\\n' \"$1\"\n"), 0755)
-	if writeErr != nil {
-		t.Fatalf("write script: %v", writeErr)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "echo.sh"), []byte("#!/bin/sh\nprintf '%s\\n' \"$1\"\n"), 0755), "write script")
 
 	cfg := &ToolConfig{AgentDir: agentDir}
 	tool := NewRunAgentScriptTool(cfg, DefaultOutputLimits())
@@ -295,9 +276,7 @@ func TestRunAgentScriptTool_ArgsAreNotShellExpanded(t *testing.T) {
 		Args:   "hello; echo injected",
 	})
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 
 	text := output.Content
 	if !strings.Contains(text, "hello;") {
@@ -311,13 +290,9 @@ func TestRunAgentScriptTool_ArgsAreNotShellExpanded(t *testing.T) {
 func TestRunAgentScriptTool_ScriptPathWithSpaces(t *testing.T) {
 	parent := t.TempDir()
 	agentDir := filepath.Join(parent, "agent dir")
-	if err := os.MkdirAll(agentDir, 0755); err != nil {
-		t.Fatalf("mkdir agent dir: %v", err)
-	}
+	must.NoErr(t, os.MkdirAll(agentDir, 0755), "mkdir agent dir")
 	scriptPath := filepath.Join(agentDir, "echo.sh")
-	if err := os.WriteFile(scriptPath, []byte("#!/bin/sh\necho spaced\n"), 0755); err != nil {
-		t.Fatalf("write script: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(scriptPath, []byte("#!/bin/sh\necho spaced\n"), 0755), "write script")
 	var executedPath string
 	runAgentScriptCommand = func(_ context.Context, script string, _ []string, _ string, stdout, _ *limitedBuffer) error {
 		executedPath = script
@@ -331,9 +306,7 @@ func TestRunAgentScriptTool_ScriptPathWithSpaces(t *testing.T) {
 	args, _ := json.Marshal(RunAgentScriptArgs{Script: "echo.sh"})
 
 	output, err := tool.Execute(context.Background(), args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 	if executedPath != scriptPath {
 		t.Fatalf("executed script path = %q, want %q", executedPath, scriptPath)
 	}
@@ -346,9 +319,7 @@ func TestRunAgentScriptTool_TimeoutKillsGrandchildren(t *testing.T) {
 	t.Parallel()
 
 	agentDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(agentDir, "hang.sh"), []byte("#!/bin/sh\nsleep 60 & wait\n"), 0755); err != nil {
-		t.Fatalf("write script: %v", err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(agentDir, "hang.sh"), []byte("#!/bin/sh\nsleep 60 & wait\n"), 0755), "write script")
 
 	cfg := &ToolConfig{AgentDir: agentDir}
 	tool := NewRunAgentScriptTool(cfg, DefaultOutputLimits())
@@ -362,9 +333,7 @@ func TestRunAgentScriptTool_TimeoutKillsGrandchildren(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	output, err := tool.Execute(ctx, args)
-	if err != nil {
-		t.Fatalf("Execute returned error: %v", err)
-	}
+	must.NoErr(t, err, "Execute returned error")
 	if !output.TimedOut {
 		t.Fatalf("expected timeout for grandchild-holding script, got: %s", output.Content)
 	}

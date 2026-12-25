@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/term-llm/term-llm/internal/termimage"
 	"github.com/term-llm/term-llm/internal/testutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/ui"
 )
 
@@ -262,9 +263,7 @@ func TestRealBubbleTeaPostFramePipelineLifecycleOrdering(t *testing.T) {
 		)
 	}
 	capture := testutil.NewByteCapture()
-	if err := runPostFramePipelineProbe(t, probe, capture); err != nil {
-		t.Fatalf("Bubble Tea Run() error = %v", err)
-	}
+	must.NoErr(t, runPostFramePipelineProbe(t, probe, capture), "Bubble Tea Run() error")
 
 	writes := capture.Writes()
 	rawWrite := testWriteContaining(writes, probeRawMarker, 0)
@@ -339,9 +338,7 @@ func TestRealBubbleTeaPostFramePipelineExecProcessHandoff(t *testing.T) {
 		return afterProbeFrame(p, probeShellInitial, probeShellStartMsg{})
 	}
 	capture := testutil.NewByteCapture()
-	if err := runPostFramePipelineProbe(t, probe, capture); err != nil {
-		t.Fatalf("Bubble Tea Run() error = %v", err)
-	}
+	must.NoErr(t, runPostFramePipelineProbe(t, probe, capture), "Bubble Tea Run() error")
 
 	writes := capture.Writes()
 	initialPlacement := testWriteContaining(writes, "a=p", 0)
@@ -509,9 +506,7 @@ func TestRealBubbleTeaPersistentPostFrameFailurePausesUntilNextGeneration(t *tes
 	}
 	program := tea.NewProgram(probe, programOpts...)
 	probe.model.SetProgram(program)
-	if _, err := program.Run(); err != nil {
-		t.Fatalf("successful renderer frame became a program error: %v", err)
-	}
+	must.NoErr(t, must.ErrOf(program.Run()), "successful renderer frame became a program error")
 
 	writes := writer.capture.Writes()
 	retryFrame := testWriteContaining(writes, probeRetryFrame, 0)

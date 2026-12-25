@@ -18,10 +18,6 @@ type Host struct {
 	peers   *apphub.ClientPeerResolver
 }
 
-// NewHost returns a Host for mode with an empty recorder that keys report
-// rate limits on the direct peer address.
-func NewHost(mode Mode) *Host { return &Host{mode: mode, reports: NewRecorder()} }
-
 // Configure resolves the mode (--csp over serve.csp) and returns a Host whose
 // report rate limits key on the client address, honouring X-Forwarded-For
 // only from trustedProxies (the --passkey-trusted-proxy list).

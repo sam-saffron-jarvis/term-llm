@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestLiveCallErrorsRedactConfiguredHeaders(t *testing.T) {
@@ -34,13 +35,9 @@ func TestOpenAIRealtimeSessionJSONUsesGARealtimeShapeAndDelegationTool(t *testin
 	cfg := config.LiveConfig{Instructions: "configured"}
 	cfg.OpenAI.Model = "gpt-realtime-2.1"
 	payload, err := openAIRealtimeSessionJSON(cfg, SessionOptions{Context: "host facts"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var got openAIRealtimeSessionPayload
-	if err := json.Unmarshal(payload, &got); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(payload, &got))
 	if got.Type != "realtime" || got.Model != "gpt-realtime-2.1" {
 		t.Fatalf("session identity = %q/%q", got.Type, got.Model)
 	}
@@ -74,9 +71,7 @@ func TestOpenAILiveSessionPayloadUsesClientDelegationAndStartupHistory(t *testin
 			{Role: RoleUser, Text: "   "},
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if payload.Model != config.DefaultLiveOpenAIModel || payload.Audio.Output.Voice != cfg.OpenAI.ResolvedVoice() {
 		t.Fatalf("identity = model %q, voice %q", payload.Model, payload.Audio.Output.Voice)
 	}
@@ -156,13 +151,9 @@ func TestCreateOpenAILiveCallSendsDocumentedJSONAndReadsResponse(t *testing.T) {
 	defer server.Close()
 
 	payload, err := openAILiveSessionPayloadFor(config.LiveConfig{}, SessionOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got, err := createOpenAILiveCall(context.Background(), server.Client(), server.URL+"/v1", openAIAuth{APIKey: "sk-test"}, offer, payload)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got.CallID != "live_public123" || got.AnswerSDP != answer {
 		t.Fatalf("call response = %+v", got)
 	}
@@ -205,13 +196,9 @@ func TestCreateOpenAIRealtimeCallSendsMultipartAndPreservesSDP(t *testing.T) {
 	cfg := config.LiveConfig{}
 	cfg.OpenAI.Model = "gpt-realtime-2.1"
 	session, err := openAIRealtimeSessionJSON(cfg, SessionOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got, err := createOpenAICall(context.Background(), server.Client(), server.URL+"/v1", openAIAuth{APIKey: "sk-test"}, offer, session)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got.CallID != "rtc_public123" || got.AnswerSDP != answer {
 		t.Fatalf("call response = %+v", got)
 	}

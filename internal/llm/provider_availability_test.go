@@ -9,6 +9,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func clearProviderEnv(t *testing.T) {
@@ -124,13 +125,9 @@ func TestAgyAvailabilityUsesBindingOrPath(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		binary += ".exe"
 	}
-	if err := os.WriteFile(filepath.Join(dir, binary), []byte("fixture"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, binary), []byte("fixture"), 0700))
 	root := "https://availability.example.test/agy"
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: proxyclient.AgyNativeKind, Token: "sk-tlp-available"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: root, Kind: proxyclient.AgyNativeKind, Token: "sk-tlp-available"}}))
 	yes, no := true, false
 	for _, tc := range []struct {
 		pc   config.ProviderConfig

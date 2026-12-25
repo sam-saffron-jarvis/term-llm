@@ -1,7 +1,6 @@
 package serve
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -17,6 +16,9 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/notification"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 type notificationRecheckStore struct {
@@ -36,29 +38,19 @@ func TestCompletionDispatchRechecksReadAndPresence(t *testing.T) {
 	for _, action := range []string{"read", "presence", "optout", "deliver"} {
 		t.Run(action, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "sessions.db")
-			sqlite, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer sqlite.Close()
+			sqlite := sessiontest.Open(t, path)
 			store := &notificationRecheckStore{SQLiteStore: sqlite}
 			cfg := &config.Config{}
 			cfg.Serve.WebPush.VAPIDPublicKey = "test-key"
 			cfg.Serve.WebPush.VAPIDPrivateKey = "test-private"
 			s := &serveServer{store: store, cfgRef: cfg}
 			sub, err := sqlite.UpsertPushSubscription(context.Background(), &session.PushSubscription{Endpoint: "https://example.invalid/not-used", KeyP256DH: "key", KeyAuth: "auth", VAPIDKeyID: appnotify.WebPushKeyID("test-key")})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			candidate := seedCompletionCandidate(t, s, sqlite, "final", "session", sub.ID)
 			db, err := sql.Open("sqlite", path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer db.Close()
-			if _, err := db.Exec(`UPDATE completion_push_outbox SET next_attempt_at='2000-01-01 00:00:00'`); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(db.Exec(`UPDATE completion_push_outbox SET next_attempt_at='2000-01-01 00:00:00'`)))
 			store.beforeSubscriptionRead = func() {
 				switch action {
 				case "read":
@@ -68,17 +60,13 @@ func TestCompletionDispatchRechecksReadAndPresence(t *testing.T) {
 				case "optout":
 					err = sqlite.DeletePushSubscriptionByID(context.Background(), sub.ID)
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			sends := 0
 			s.dispatchCompletionPushesWithSender(context.Background(), time.Second, func(_ context.Context, got *session.PushSubscription, payload []byte, opts *webpush.Options) (int, time.Duration, error) {
 				sends++
 				var envelope completionPushPayload
-				if err := json.Unmarshal(payload, &envelope); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, json.Unmarshal(payload, &envelope))
 				if got.ID != sub.ID || envelope.Version != 2 || envelope.Kind != "completion" || envelope.WindowID != candidate.WindowID || envelope.AttentionSeq != candidate.AttentionSeq || envelope.StoreInstanceID != candidate.StoreInstanceID || envelope.TurnID == "" {
 					t.Fatalf("lost owner/read identity: %+v", envelope)
 				}
@@ -97,12 +85,8 @@ func TestCompletionDispatchRechecksReadAndPresence(t *testing.T) {
 			if action == "presence" {
 				var status string
 				var seen int64
-				if err := db.QueryRow(`SELECT status FROM completion_push_outbox`).Scan(&status); err != nil {
-					t.Fatal(err)
-				}
-				if err := db.QueryRow(`SELECT seen_through_seq FROM session_attention`).Scan(&seen); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, db.QueryRow(`SELECT status FROM completion_push_outbox`).Scan(&status))
+				must.NoErr(t, db.QueryRow(`SELECT seen_through_seq FROM session_attention`).Scan(&seen))
 				if status != "pending" || seen != 0 {
 					t.Fatalf("presence faked read/consumed event: status=%s seen=%d", status, seen)
 				}
@@ -112,36 +96,24 @@ func TestCompletionDispatchRechecksReadAndPresence(t *testing.T) {
 }
 
 func TestNotificationPresenceHTTPBindingAndFailClosedOrigin(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sessions.db")
-	store, err := session.NewSQLiteStore(session.Config{Enabled: true, Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := sessiontest.New(t)
 	cfg := &config.Config{}
 	cfg.Serve.WebPush.VAPIDPublicKey = "test-key"
 	s := &serveServer{store: store, cfgRef: cfg}
 	sub, err := store.UpsertPushSubscription(context.Background(), &session.PushSubscription{Endpoint: "https://example.invalid/enrolled", KeyP256DH: "key", KeyAuth: "auth", VAPIDKeyID: appnotify.WebPushKeyID("test-key")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	p := session.NotificationPresence{Version: 2, Source: "/node/Studio", WindowID: "window_owner", DocumentID: "document_owner", SubscriptionID: sub.ID, Sequence: 1, Active: true, ExpiresAt: time.Now().Add(time.Minute)}
 	send := func(p session.NotificationPresence) *httptest.ResponseRecorder {
 		body, _ := json.Marshal(p)
-		r := httptest.NewRequest(http.MethodPost, "/v1/push/presence", bytes.NewReader(body))
-		r.Header.Set("Content-Type", "application/json")
+		r := webtest.JSON(http.MethodPost, "/v1/push/presence", string(body))
 		w := httptest.NewRecorder()
 		s.notifications.HandlePresence(s, w, r)
 		return w
 	}
-	if w := send(p); w.Code != 200 {
-		t.Fatalf("presence status%d: %s", w.Code, w.Body.String())
-	}
+	webtest.Status(t, send(p), 200, "presence")
 	p.DocumentID = "document_clone"
 	p.Sequence = 2
-	if w := send(p); w.Code != 409 {
-		t.Fatalf("clone stole live window: %d", w.Code)
-	}
+	webtest.Status(t, send(p), 409, "clone stole live window")
 	for _, source := range []string{"https://elsewhere.invalid/ui", "//elsewhere/ui", "/ui/../bad", "/ui/%2e%2e/bad", "/ui?x=1", "/ui#frag", "/ui%5cbad"} {
 		if servenotification.ValidSource(source) {
 			t.Errorf("unsafe source accepted: %s", source)

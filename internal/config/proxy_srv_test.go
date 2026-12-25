@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func stubProxySRV(t *testing.T, lookup func(string, string, string) (string, []*net.SRV, error)) {
@@ -48,9 +49,7 @@ providers:
       token: test-native-client-token
 `)
 	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	const globalRoot = "https://srv-global.example.test:8443/gateway%20one"
 	const nativeRoot = "https://srv-native.example.test/team/claude-bin"
 	if cfg.Proxy.URL != globalRoot || cfg.Image.OpenAI.BaseURL != unavailableProxyEndpoint(globalRoot, "openai") {

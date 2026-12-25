@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/sqliteutil"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const removeProxyV10 = `DROP INDEX requests_method; DROP INDEX requests_outcome; DROP INDEX requests_paths; `
@@ -23,9 +24,7 @@ UPDATE configuration SET data=?; PRAGMA user_version=9`, emptyProviderConfig)
 func TestProxyV10RequestIndexMigration(t *testing.T) {
 	ctx := context.Background()
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	db.SetMaxOpenConns(1)
 	defer db.Close()
 	st := &store{db: db}
@@ -47,17 +46,13 @@ INSERT INTO money_history VALUES('req',10,'client','provider','{}')`)
 		t.Fatal("failed migration changed the v9 store")
 	}
 	execProxySQL(t, st, `DROP INDEX requests_outcome`)
-	if err := st.initialize(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, st.initialize())
 	if proxyCount(t, st, "PRAGMA user_version") != schemaVersion || snapshot() != before {
 		t.Fatal("upgrade did not publish the current marker or changed data")
 	}
 	fresh := testService(t)
 	want, err := sqliteutil.SchemaSignature(ctx, fresh.store.db)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got, err := sqliteutil.SchemaSignature(ctx, db)
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("fresh and migrated schema differ: %v\ngot %v\nwant %v", err, got, want)

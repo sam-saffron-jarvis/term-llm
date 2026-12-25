@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestPreparedAuthorizationObservesCurrentAuthority(t *testing.T) {
@@ -19,9 +21,7 @@ func TestPreparedAuthorizationObservesCurrentAuthority(t *testing.T) {
 	materials := map[string]material{"key": boundMaterial(t, r.Upstream, "real")}
 	configure(t, s, Config{Routes: []Route{r}}, materials)
 	c, token, err := s.store.createCaller("prepared caller", []string{"r"}, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	original := s.snap.routes[0]
 	check := func(stage string, active activeRoute, allowed bool) {
 		t.Helper()
@@ -38,13 +38,9 @@ func TestPreparedAuthorizationObservesCurrentAuthority(t *testing.T) {
 		}
 	}
 	check("initial grant", original, true)
-	if err := s.store.updateGrants(c.ID, nil, s.snap, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.updateGrants(c.ID, nil, s.snap, nil))
 	check("removed grant", original, false)
-	if err := s.store.updateGrants(c.ID, []string{"r"}, s.snap, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.updateGrants(c.ID, []string{"r"}, s.snap, nil))
 	check("explicit regrant", original, true)
 
 	r.Upstream = "https://example.test/expanded/"
@@ -52,44 +48,30 @@ func TestPreparedAuthorizationObservesCurrentAuthority(t *testing.T) {
 	current := s.snap.routes[0]
 	check("changed route authority", current, false)
 	check("stale route authority", original, false)
-	if err := s.store.updateGrants(c.ID, []string{"r"}, s.snap, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.updateGrants(c.ID, []string{"r"}, s.snap, nil))
 	check("regrant changed authority", current, true)
 	check("old authority after regrant", original, false)
 
 	// A prepared authorization must also survive the same live schema changes
 	// used by migration recovery, without retaining the invalidated grant.
-	if _, err := s.store.db.Exec(removeProxyV14 + removeProxyV13 + removeProxyV12 + removeProxyV10 + removeProxyV7 + removeProxyV6 + "DROP TABLE accounts; DROP TABLE money_history; DROP TABLE money_settings; ALTER TABLE grants RENAME COLUMN authority TO origin; PRAGMA user_version=1;"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.store.initialize(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec(removeProxyV14+removeProxyV13+removeProxyV12+removeProxyV10+removeProxyV7+removeProxyV6+"DROP TABLE accounts; DROP TABLE money_history; DROP TABLE money_settings; ALTER TABLE grants RENAME COLUMN authority TO origin; PRAGMA user_version=1;")))
+	must.NoErr(t, s.store.initialize())
 	check("migration invalidated grant", current, false)
-	if err := s.store.updateGrants(c.ID, []string{"r"}, s.snap, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.store.updateGrants(c.ID, []string{"r"}, s.snap, nil))
 	check("regrant after migration", current, true)
-	if _, err := s.store.db.Exec("UPDATE callers SET revoked=1 WHERE id=?", c.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.store.db.Exec("UPDATE callers SET revoked=1 WHERE id=?", c.ID)))
 	check("revoked caller", current, false)
 }
 
 func TestPreparedAuditStatementsPersistRecordsAndSequence(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state")
 	s, err := openStore(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = s.close() })
 	first := Record{ID: "first", Started: 1001, CallerID: "caller", Route: "r", Method: "POST", Path: "/one", Outcome: "unknown"}
 	second := Record{ID: "second", Started: 1002, CallerID: "caller", Route: "r", Method: "GET", Path: "/two", Outcome: "unknown"}
 	for _, r := range []*Record{&first, &second} {
-		if err := s.start(context.Background(), r); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, s.start(context.Background(), r))
 	}
 	if first.Seq <= 0 || second.Seq <= first.Seq {
 		t.Fatalf("non-monotonic admission sequences: %d, %d", first.Seq, second.Seq)
@@ -109,9 +91,7 @@ func TestPreparedAuditStatementsPersistRecordsAndSequence(t *testing.T) {
 	}
 	first.Ended, first.Status, first.Outcome = 1010, 201, "ok"
 	first.Sent, first.Received = 20, 30
-	if err := s.finish(first); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.finish(first))
 	check := func(st *store) {
 		t.Helper()
 		records, next, err := st.records(nil, 10)
@@ -125,13 +105,9 @@ func TestPreparedAuditStatementsPersistRecordsAndSequence(t *testing.T) {
 		}
 	}
 	check(s)
-	if err := s.close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.close())
 	reopened, err := openStore(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = reopened.close() })
 	check(reopened)
 	third := Record{ID: "third", Path: "/three", Outcome: "unknown"}
@@ -154,19 +130,13 @@ CREATE TRIGGER allow_start INSTEAD OF INSERT ON requests BEGIN SELECT 1; END;`, 
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			db, err := sql.Open("sqlite", ":memory:")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			db.SetMaxOpenConns(1)
 			s := &store{db: db}
 			t.Cleanup(func() { _ = s.close() })
-			if _, err := db.Exec(schema); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(db.Exec(schema)))
 			if tt.change != "" {
-				if _, err := db.Exec(tt.change); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(db.Exec(tt.change)))
 			}
 			err = s.prepareStatements()
 			if tt.failure != "" {
@@ -176,12 +146,8 @@ CREATE TRIGGER allow_start INSTEAD OF INSERT ON requests BEGIN SELECT 1; END;`, 
 				// Check before another close: failed preparation itself must release
 				// previously prepared statements and the database connection.
 			} else {
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := s.close(); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
+				must.NoErr(t, s.close())
 			}
 			assertStoreResourcesClosed(t, s)
 			var wg sync.WaitGroup
@@ -218,16 +184,10 @@ func assertStoreResourcesClosed(t *testing.T, s *store) {
 func TestOpenStoreReportsPrepareFailure(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state")
 	s, err := openStore(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(func() { _ = s.close() })
-	if _, err := s.db.Exec("DROP TABLE requests"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(s.db.Exec("DROP TABLE requests")))
+	must.NoErr(t, s.close())
 	failed, err := openStore(dir)
 	if failed != nil {
 		_ = failed.close()
@@ -245,36 +205,24 @@ func TestProxyReadersFollowCommittedWAL(t *testing.T) {
 	r := route("r", "/r/", "https://example.test/base/", "X-Local", "key")
 	configure(t, s, Config{Routes: []Route{r}}, map[string]material{"key": boundMaterial(t, r.Upstream, "real")})
 	caller, token, err := s.store.createCaller("wal", []string{"r"}, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	st := s.store
 	if _, err := st.readDB.Exec("UPDATE callers SET revoked=1 WHERE 0"); err == nil {
 		t.Fatal("read-only pool accepted a write")
 	}
 	tx, err := st.db.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer tx.Rollback()
-	if _, err = tx.Exec("UPDATE callers SET revoked=1 WHERE id=?", caller.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = tx.Exec(`UPDATE money_settings SET data='{"timezone":"UTC"}' WHERE id=1`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(tx.Exec("UPDATE callers SET revoked=1 WHERE id=?", caller.ID)))
+	must.NoErr(t, must.ErrOf(tx.Exec(`UPDATE money_settings SET data='{"timezone":"UTC"}' WHERE id=1`)))
 	// A deadline makes an accidental read on the occupied writer fail, not hang.
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	if settings, err := st.loadMoneySettings(ctx); err != nil || settings.Timezone == "UTC" {
 		t.Fatalf("uncommitted price view %+v, %v", settings, err)
 	}
-	if _, err = st.authorize(token, s.snap.routes[0]); err != nil {
-		t.Fatal(err)
-	}
-	if err = tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(st.authorize(token, s.snap.routes[0])))
+	must.NoErr(t, tx.Commit())
 	if settings, err := st.loadMoneySettings(ctx); err != nil || settings.Timezone != "UTC" {
 		t.Fatalf("stale price view %+v, %v", settings, err)
 	}
@@ -288,9 +236,7 @@ func TestExternalDBRevocationIsImmediatelyObserved(t *testing.T) {
 	r := route("r", "/r/", "https://example.test/base/", "X-Local", "key")
 	configure(t, s, Config{Routes: []Route{r}}, map[string]material{"key": boundMaterial(t, r.Upstream, "real")})
 	c, token, err := s.store.createCaller("external", []string{"r"}, s.snap)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Warm multiple readDB connections before an external connection revokes the caller.
 	var wg sync.WaitGroup
 	for range 8 {
@@ -302,13 +248,9 @@ func TestExternalDBRevocationIsImmediatelyObserved(t *testing.T) {
 	}
 	wg.Wait()
 	extDB, err := sql.Open("sqlite", filepath.Join(s.opts.StateDir, "proxy.db")+"?_pragma=busy_timeout(3000)")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer extDB.Close()
-	if _, err := extDB.Exec("UPDATE callers SET revoked=1 WHERE id=?", c.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(extDB.Exec("UPDATE callers SET revoked=1 WHERE id=?", c.ID)))
 	for range 16 {
 		if _, err := s.store.authorize(token, s.snap.routes[0]); !errors.Is(err, sql.ErrNoRows) {
 			t.Fatalf("expected immediate denial after external DB revocation, got %v", err)

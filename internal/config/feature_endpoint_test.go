@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/proxyclient"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestResolveFeatureEndpointHeaderScopes(t *testing.T) {
@@ -43,9 +44,7 @@ func TestOpenAIFeatureCanSuppressInheritedPlatformHeader(t *testing.T) {
 
 func TestDelegatedFeatureDoesNotResolveLocalHeaders(t *testing.T) {
 	const base = "https://delegate-feature-headers.test/openai"
-	if err := proxyclient.Register([]proxyclient.Binding{{Root: base, Token: "proxy-token"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, proxyclient.Register([]proxyclient.Binding{{Root: base, Token: "proxy-token"}}))
 	t.Setenv("OPENAI_ORG_ID", "local-organization")
 	e, err := (&Config{}).OpenAIEndpointForFeature("image.openai.base_url", base, map[string]string{"X-Private": "$(exit 1)"})
 	if err != nil || e.BaseURL != base || len(e.Headers) != 0 {
@@ -64,9 +63,7 @@ func TestInferenceResolvesHeaderSnapshotWithoutMutatingInput(t *testing.T) {
 	t.Setenv("PROVIDER_HEADER_TENANT", "tenant")
 	original := ProviderConfig{Headers: map[string]string{"x-tenant": "${PROVIDER_HEADER_TENANT}"}}
 	resolved := original
-	if err := resolved.ResolveForInference(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, resolved.ResolveForInference())
 	if resolved.Headers["X-Tenant"] != "tenant" || original.Headers["x-tenant"] != "${PROVIDER_HEADER_TENANT}" {
 		t.Fatal("resolution did not preserve the unmodified source snapshot")
 	}

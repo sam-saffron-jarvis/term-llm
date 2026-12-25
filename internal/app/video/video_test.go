@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/providerhttp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 	media "github.com/term-llm/term-llm/internal/video"
 )
 
@@ -78,9 +79,7 @@ func TestGenerateReceiptAndSafeSave(t *testing.T) {
 			o.DeleteRemote = del
 			p := &fakeProvider{output: o.Output, t: t}
 			r, err := Generate(context.Background(), p, o)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if r.Status != "completed" || !strings.Contains(stderr.String(), "queue_id=job") || r.Recovery == "" {
 				t.Fatalf("result %+v stderr %s", r, stderr.String())
 			}
@@ -229,9 +228,7 @@ func TestVideoOverallBudgetDefaultAndOverrides(t *testing.T) {
 				} else {
 					_, err = Generate(context.Background(), p, o)
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			})
 		}
 	}
@@ -249,9 +246,7 @@ func TestVideoOverallDefaultPreservesLongParent(t *testing.T) {
 			t.Error("default shortened parent")
 		}
 	}}
-	if _, err := Generate(ctx, p, o); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(Generate(ctx, p, o)))
 }
 func TestVideoInvalidRequestNeverPreflightsOrSpends(t *testing.T) {
 	for _, kind := range []string{"duration", "resolution", "aspect", "delete-no-wait"} {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/providerhttp"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type jobsV2NotifyTransientTestError struct{}
@@ -30,9 +31,7 @@ func TestJobsV2NotifyRetriesTransientFailures(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatalf("newJobsV2ManagerWithNotifier: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2ManagerWithNotifier")
 	defer func() { _ = mgr.Close() }()
 
 	job, err := mgr.CreateJob(Job{
@@ -43,22 +42,16 @@ func TestJobsV2NotifyRetriesTransientFailures(t *testing.T) {
 		TriggerType:   TriggerManual,
 		TriggerConfig: json.RawMessage(`{}`),
 	})
-	if err != nil {
-		t.Fatalf("CreateJob: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob")
 	run, err := mgr.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatalf("TriggerJob: %v", err)
-	}
+	must.NoErr(t, err, "TriggerJob")
 
 	mgr.notifyRunDone(run, RunSucceeded, RunResult{Stdout: "ok"}, exitReasonNatural, false, "")
 	if attempts != jobsV2NotifyMaxAttempts {
 		t.Fatalf("notification attempts = %d, want %d", attempts, jobsV2NotifyMaxAttempts)
 	}
 	events, _, err := mgr.ListRunEvents(run.ID, 0, 20, 0)
-	if err != nil {
-		t.Fatalf("ListRunEvents: %v", err)
-	}
+	must.NoErr(t, err, "ListRunEvents")
 	for _, ev := range events {
 		if ev.EventType == "notify_failed" {
 			t.Fatalf("unexpected notify_failed event after successful retry: %#v", events)
@@ -72,9 +65,7 @@ func TestJobsV2NotifyPermanentHTTPFailureDoesNotRetry(t *testing.T) {
 		attempts++
 		return providerhttp.NewStatusErrorString("Telegram", http.StatusBadRequest, "400 Bad Request", nil, "bad chat")
 	})
-	if err != nil {
-		t.Fatalf("newJobsV2ManagerWithNotifier: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2ManagerWithNotifier")
 	defer func() { _ = mgr.Close() }()
 
 	job, err := mgr.CreateJob(Job{
@@ -85,22 +76,16 @@ func TestJobsV2NotifyPermanentHTTPFailureDoesNotRetry(t *testing.T) {
 		TriggerType:   TriggerManual,
 		TriggerConfig: json.RawMessage(`{}`),
 	})
-	if err != nil {
-		t.Fatalf("CreateJob: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob")
 	run, err := mgr.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatalf("TriggerJob: %v", err)
-	}
+	must.NoErr(t, err, "TriggerJob")
 
 	mgr.notifyRunDone(run, RunSucceeded, RunResult{Stdout: "ok"}, exitReasonNatural, false, "")
 	if attempts != 1 {
 		t.Fatalf("notification attempts = %d, want 1 for permanent HTTP failure", attempts)
 	}
 	events, _, err := mgr.ListRunEvents(run.ID, 0, 20, 0)
-	if err != nil {
-		t.Fatalf("ListRunEvents: %v", err)
-	}
+	must.NoErr(t, err, "ListRunEvents")
 	notifyFailures := 0
 	for _, ev := range events {
 		if ev.EventType == "notify_failed" {
@@ -118,9 +103,7 @@ func TestJobsV2NotifyFailureDoesNotChangeRunStatus(t *testing.T) {
 		attempts.Add(1)
 		return jobsV2NotifyTransientTestError{}
 	})
-	if err != nil {
-		t.Fatalf("newJobsV2ManagerWithNotifier: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2ManagerWithNotifier")
 	defer func() { _ = mgr.Close() }()
 
 	job, err := mgr.CreateJob(Job{
@@ -131,21 +114,13 @@ func TestJobsV2NotifyFailureDoesNotChangeRunStatus(t *testing.T) {
 		TriggerType:   TriggerManual,
 		TriggerConfig: json.RawMessage(`{}`),
 	})
-	if err != nil {
-		t.Fatalf("CreateJob: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob")
 	run, err := mgr.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatalf("TriggerJob: %v", err)
-	}
+	must.NoErr(t, err, "TriggerJob")
 
-	if err := mgr.finishRun(run.ID, RunSucceeded, RunResult{Stdout: "ok"}, nil, run.Attempt); err != nil {
-		t.Fatalf("finishRun: %v", err)
-	}
+	must.NoErr(t, mgr.finishRun(run.ID, RunSucceeded, RunResult{Stdout: "ok"}, nil, run.Attempt), "finishRun")
 	updated, err := mgr.GetRun(run.ID)
-	if err != nil {
-		t.Fatalf("GetRun: %v", err)
-	}
+	must.NoErr(t, err, "GetRun")
 	if updated.Status != RunSucceeded {
 		t.Fatalf("status = %s, want succeeded", updated.Status)
 	}
@@ -189,9 +164,7 @@ func TestJobsV2FinishRunDoesNotBlockOnCompletionNotification(t *testing.T) {
 			return ctx.Err()
 		}
 	})
-	if err != nil {
-		t.Fatalf("newJobsV2ManagerWithNotifier: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2ManagerWithNotifier")
 	defer func() { _ = mgr.Close() }()
 	defer close(releaseNotify)
 
@@ -203,18 +176,12 @@ func TestJobsV2FinishRunDoesNotBlockOnCompletionNotification(t *testing.T) {
 		TriggerType:   TriggerManual,
 		TriggerConfig: json.RawMessage(`{}`),
 	})
-	if err != nil {
-		t.Fatalf("CreateJob: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob")
 	run, err := mgr.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatalf("TriggerJob: %v", err)
-	}
+	must.NoErr(t, err, "TriggerJob")
 
 	started := time.Now()
-	if err := mgr.finishRun(run.ID, RunSucceeded, RunResult{Stdout: "ok"}, nil, run.Attempt); err != nil {
-		t.Fatalf("finishRun: %v", err)
-	}
+	must.NoErr(t, mgr.finishRun(run.ID, RunSucceeded, RunResult{Stdout: "ok"}, nil, run.Attempt), "finishRun")
 	if elapsed := time.Since(started); elapsed > 200*time.Millisecond {
 		t.Fatalf("finishRun blocked on notification for %v", elapsed)
 	}
@@ -235,9 +202,7 @@ func TestJobsV2CloseCancelsCompletionNotification(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	})
-	if err != nil {
-		t.Fatalf("newJobsV2ManagerWithNotifier: %v", err)
-	}
+	must.NoErr(t, err, "newJobsV2ManagerWithNotifier")
 
 	job, err := mgr.CreateJob(Job{
 		Name:          "notify-shutdown",
@@ -247,16 +212,10 @@ func TestJobsV2CloseCancelsCompletionNotification(t *testing.T) {
 		TriggerType:   TriggerManual,
 		TriggerConfig: json.RawMessage(`{}`),
 	})
-	if err != nil {
-		t.Fatalf("CreateJob: %v", err)
-	}
+	must.NoErr(t, err, "CreateJob")
 	run, err := mgr.TriggerJob(job.ID)
-	if err != nil {
-		t.Fatalf("TriggerJob: %v", err)
-	}
-	if err := mgr.finishRun(run.ID, RunSucceeded, RunResult{Stdout: "ok"}, nil, run.Attempt); err != nil {
-		t.Fatalf("finishRun: %v", err)
-	}
+	must.NoErr(t, err, "TriggerJob")
+	must.NoErr(t, mgr.finishRun(run.ID, RunSucceeded, RunResult{Stdout: "ok"}, nil, run.Attempt), "finishRun")
 
 	select {
 	case <-notifyStarted:
@@ -265,9 +224,7 @@ func TestJobsV2CloseCancelsCompletionNotification(t *testing.T) {
 	}
 	closeCtx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if err := mgr.CloseContext(closeCtx); err != nil {
-		t.Fatalf("CloseContext: %v", err)
-	}
+	must.NoErr(t, mgr.CloseContext(closeCtx), "CloseContext")
 	if got := attempts.Load(); got != 1 {
 		t.Fatalf("notification attempts after shutdown = %d, want 1", got)
 	}

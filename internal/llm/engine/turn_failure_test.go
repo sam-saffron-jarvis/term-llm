@@ -12,6 +12,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	corestream "github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/restart"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestTerminalBridgeFailureJournalsOutsideStreamHandlers(t *testing.T) {
@@ -23,9 +24,7 @@ func TestTerminalBridgeFailureJournalsOutsideStreamHandlers(t *testing.T) {
 		{Type: core.EventToolCall, Tool: &core.ToolCall{Namespace: "unexpected"}},
 	}}}
 	e := NewEngine(provider, nil)
-	if err := e.RegisterTool(tool); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.RegisterTool(tool))
 	var journals int
 	e.SetTurnCompletedCallback(func(_ context.Context, turn int, batch []core.Message, _ core.TurnMetrics) error {
 		journals++
@@ -58,16 +57,12 @@ func TestCommittedRecoverySuspendsAtNextTurnWithoutSearch(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				coordinator := &restart.Coordinator{InterruptAfter: time.Millisecond}
 				root, release, err := coordinator.Root(context.Background())
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer release()
 				ctx, closeTask := coordinator.NewTask(root)
 				defer closeTask()
 				stop, err := coordinator.Bind(ctx, func(context.Context) error { return errors.New("fixture replacement") })
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				defer stop()
 				tool := &continuationTool{}
 				call := core.ToolCall{ID: "recovered", Name: tool.Spec().Name, Arguments: json.RawMessage(`{}`)}
@@ -84,9 +79,7 @@ func TestCommittedRecoverySuspendsAtNextTurnWithoutSearch(t *testing.T) {
 					return &sliceStream{events: []core.Event{event, {Type: core.EventError, Err: &corestream.StreamIncompleteError{}}}}, nil
 				})
 				e := NewEngine(provider, nil)
-				if err := e.RegisterTool(tool); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, e.RegisterTool(tool))
 				// Interrupt after the recovered transcript is committed but before
 				// either recovery path can open the next provider turn.
 				e.SetTurnCompletedCallback(func(context.Context, int, []core.Message, core.TurnMetrics) error {
@@ -129,9 +122,7 @@ func TestBridgeSettlementPreventsReactiveCompactionReplay(t *testing.T) {
 				}, nil
 			})
 			e := NewEngine(provider, nil)
-			if err := e.RegisterTool(tool); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, e.RegisterTool(tool))
 			e.SetCompaction(10000, DefaultCompactionConfig())
 			err := e.runLoop(context.Background(), core.Request{Tools: e.Tools().AllSpecs(), Messages: []core.Message{core.UserText("run")}}, corestream.Sender{})
 			if !errors.Is(err, cause) || provider.callCount() != 1 || tool.calls.Load() != 1 {

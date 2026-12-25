@@ -13,6 +13,8 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	runpkg "github.com/term-llm/term-llm/internal/run"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools"
 	"github.com/term-llm/term-llm/internal/tui/chat/agentbarrier"
 	"github.com/term-llm/term-llm/internal/ui"
@@ -51,9 +53,7 @@ func putBarrierChild(t *testing.T, store session.AgentRunDeliveryStore, parent, 
 	t.Helper()
 	row := session.AgentRun{ID: id, ParentSessionID: parent, AgentName: "developer", RunGeneration: 1, Status: status,
 		StopReason: status, OwnerInstanceID: "remote-live-owner", UpdatedAt: time.Now(), Output: "SECRET CHILD OUTPUT", Prompt: "SECRET CHILD PROMPT"}
-	if err := store.PutAgentRun(t.Context(), row); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(t.Context(), row))
 	return row
 }
 
@@ -104,9 +104,7 @@ func TestAgentBarrierBackgroundWakePreservesDraftAndOffersAllOrigins(t *testing.
 	first := putBarrierChild(t, store, m.SessionID(), "unflagged", "completed")
 	second := putBarrierChild(t, store, m.SessionID(), "other-origin", "completed")
 	second.NotifyOrigin = "web"
-	if err := store.PutAgentRun(t.Context(), second); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(t.Context(), second))
 	m.setTextareaValue("unfinished composer draft")
 	m.files = []FileAttachment{{Path: "draft.go"}}
 	release := make(chan struct{})
@@ -130,9 +128,7 @@ func TestAgentBarrierBackgroundWakePreservesDraftAndOffersAllOrigins(t *testing.
 		t.Fatalf("not a host synthetic message: %#v", notice)
 	}
 	stored, err := store.GetMessages(t.Context(), m.SessionID(), 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	synthetic := stored[len(stored)-1]
 	if !core.HasGoalSteeringPart(synthetic.Parts) || synthetic.TextContent != "" || synthetic.ClientMessageID != "" {
 		t.Fatalf("missing persisted synthetic provenance: %+v", synthetic)
@@ -181,14 +177,9 @@ func TestAgentBarrierWaitsForLastSiblingAndParentFinalize(t *testing.T) {
 	}
 	sibling.Status = "completed"
 	sibling.StopReason = "completed"
-	if err := store.PutAgentRun(t.Context(), sibling); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(t.Context(), sibling))
 	entered, finalize := make(chan struct{}), make(chan struct{})
-	_, err := manager.Start(m.SessionID(), MainRunExecution{Execute: func(_ context.Context, emit func(ui.StreamEvent)) error { emit(ui.DoneEvent(0)); return nil }, Finalize: func(error) { close(entered); <-finalize }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(manager.Start(m.SessionID(), MainRunExecution{Execute: func(_ context.Context, emit func(ui.StreamEvent)) error { emit(ui.DoneEvent(0)); return nil }, Finalize: func(error) { close(entered); <-finalize }})))
 	<-entered
 	m.streaming = false // StreamDone can precede Finalize; it must not admit a wake.
 	c.retryAt = time.Time{}
@@ -215,22 +206,16 @@ func TestAgentBarrierReloadsStaleTranscriptAndSettingsBeforeRetry(t *testing.T) 
 	m.SetMainRunManager(manager)
 	c := manager.agentBarriers[m.SessionID()]
 	row := putBarrierChild(t, store, m.SessionID(), "child", "completed")
-	other := otherProcessStore(t, path)
+	other := sessiontest.Open(t, path)
 	changed, err := other.Get(t.Context(), m.SessionID())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	changed.Model = "remote-model"
 	changed.Search = true
 	changed.Tools = "read_file"
-	if err := other.Update(t.Context(), changed); err != nil {
-		t.Fatal(err)
-	}
-	if err := other.AddMessage(t.Context(), changed.ID, session.NewMessage(changed.ID, core.UserText("remote user turn"), -1)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, other.Update(t.Context(), changed))
+	must.NoErr(t, other.AddMessage(t.Context(), changed.ID, session.NewMessage(changed.ID, core.UserText("remote user turn"), -1)))
 	m.setTextareaValue("local draft")
-	prepared := c.prepareCmd(manager, []session.AgentRun{row})().(AgentBarrierMsg)
+	prepared := c.prepareWakeCmd(manager, []session.AgentRun{row}, nil, true)().(AgentBarrierMsg)
 	if !errors.Is(prepared.err, errTranscriptStale) {
 		t.Fatalf("expected stale admission, got %v", prepared.err)
 	}
@@ -260,10 +245,8 @@ func TestAgentBarrierReloadsStaleTranscriptAndSettingsBeforeRetry(t *testing.T) 
 func TestAgentBarrierAdmissionCollectionRaceIsQuiet(t *testing.T) {
 	m, store, manager, c := barrierFixture(t)
 	row := putBarrierChild(t, store, m.SessionID(), "child", "completed")
-	if err := store.CollectAgentRunGeneration(t.Context(), row.ID, row.RunGeneration, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	result := c.prepareCmd(manager, []session.AgentRun{row})().(AgentBarrierMsg)
+	must.NoErr(t, store.CollectAgentRunGeneration(t.Context(), row.ID, row.RunGeneration, time.Now()))
+	result := c.prepareWakeCmd(manager, []session.AgentRun{row}, nil, true)().(AgentBarrierMsg)
 	if !errors.Is(result.err, session.ErrSessionTurnOwned) {
 		t.Fatalf("admitted invalidated offer: %v", result.err)
 	}
@@ -311,14 +294,12 @@ func TestAgentBarrierExplicitStopIsTurnScopedAndModelCancellationDoesNotSuppress
 	older := putBarrierChild(t, store, m.SessionID(), "older", "completed")
 	current := putBarrierChild(t, store, m.SessionID(), "current", "completed")
 	current.ParentResponseID = "current-turn"
-	if err := store.PutAgentRun(t.Context(), current); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.PutAgentRun(t.Context(), current))
 	ctx := core.ContextWithSessionID(session.WithResponseRunFence(t.Context(), session.ResponseRunFence{ResponseID: "current-turn"}), m.SessionID())
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 	stopped := &atomic.Bool{}
-	if err := agentbarrier.Complete(cancelled, context.WithoutCancel(cancelled), context.WithoutCancel(cancelled), store, stopped, nil, nil); !errors.Is(err, context.Canceled) {
+	if err := agentbarrier.CompleteWake(cancelled, context.WithoutCancel(cancelled), context.WithoutCancel(cancelled), store, stopped, nil, nil, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancellation = %v", err)
 	}
 	got, _ := store.GetAgentRun(t.Context(), current.ID)
@@ -326,7 +307,7 @@ func TestAgentBarrierExplicitStopIsTurnScopedAndModelCancellationDoesNotSuppress
 		t.Fatal("model cancellation suppressed failsafe")
 	}
 	stopped.Store(true)
-	if err := agentbarrier.Complete(cancelled, context.WithoutCancel(cancelled), context.WithoutCancel(cancelled), store, stopped, nil, nil); !errors.Is(err, context.Canceled) {
+	if err := agentbarrier.CompleteWake(cancelled, context.WithoutCancel(cancelled), context.WithoutCancel(cancelled), store, stopped, nil, nil, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("explicit stop = %v", err)
 	}
 	got, _ = store.GetAgentRun(t.Context(), current.ID)
@@ -489,7 +470,7 @@ func TestAgentBarrierAdmissionRejectsNewOutstandingSibling(t *testing.T) {
 	// The sibling was not present when the host assembled the offer. Only the
 	// AgentBarrier admission marker can reject this still-pending generation.
 	putBarrierChild(t, store, m.SessionID(), "new-sibling", "running")
-	result := c.prepareCmd(manager, []session.AgentRun{offered})().(AgentBarrierMsg)
+	result := c.prepareWakeCmd(manager, []session.AgentRun{offered}, nil, true)().(AgentBarrierMsg)
 	if !errors.Is(result.err, session.ErrSessionTurnOwned) {
 		t.Fatalf("barrier admitted with new outstanding sibling: %v", result.err)
 	}

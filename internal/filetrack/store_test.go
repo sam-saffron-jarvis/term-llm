@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func recordTestChange(ctx context.Context, store *Store, rec ChangeRecord) (*Change, error) {
@@ -32,9 +34,7 @@ func recordTestChange(ctx context.Context, store *Store, rec ChangeRecord) (*Cha
 func openTestStore(t *testing.T, opts Options) *Store {
 	t.Helper()
 	store, err := Open(filepath.Join(t.TempDir(), "file_history.db"), opts)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
+	must.NoErr(t, err, "open store")
 	t.Cleanup(func() { store.Close() })
 	return store
 }
@@ -42,9 +42,7 @@ func openTestStore(t *testing.T, opts Options) *Store {
 func TestOpenCreatesPrivateSQLiteFiles(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "nested", "file_history.db")
 	store, err := Open(dbPath, Options{})
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
+	must.NoErr(t, err, "Open")
 	defer store.Close()
 
 	for _, path := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
@@ -65,41 +63,27 @@ func TestOpenCreatesPrivateSQLiteFiles(t *testing.T) {
 func TestOpenPreservesVacuumModeWithoutWritingOnReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "file_history.db")
 	store, err := Open(path, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, store.Close())
 
 	// Independent observers detect commits by other connections, including
 	// redundant PRAGMA auto_vacuum assignments that leave the mode unchanged.
 	for _, dbPath := range []string{path, filepath.Join(filepath.Dir(path), "file_observations.db")} {
 		t.Run(filepath.Base(dbPath), func(t *testing.T) {
 			observer, err := sql.Open("sqlite", dbPath)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer observer.Close()
 			observer.SetMaxOpenConns(1)
 			var mode, before, after int
-			if err := observer.QueryRow("PRAGMA auto_vacuum").Scan(&mode); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, observer.QueryRow("PRAGMA auto_vacuum").Scan(&mode))
 			if mode != 2 {
 				t.Fatalf("auto_vacuum = %d, want incremental (2)", mode)
 			}
-			if err := observer.QueryRow("PRAGMA data_version").Scan(&before); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, observer.QueryRow("PRAGMA data_version").Scan(&before))
 			reopened, err := Open(path, Options{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer reopened.Close()
-			if err := observer.QueryRow("PRAGMA data_version").Scan(&after); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, observer.QueryRow("PRAGMA data_version").Scan(&after))
 			if after != before {
 				t.Fatalf("reopening committed an unnecessary write: data_version %d -> %d", before, after)
 			}
@@ -109,19 +93,13 @@ func TestOpenPreservesVacuumModeWithoutWritingOnReopen(t *testing.T) {
 				db = reopened.observationDB
 			}
 			conn, err := db.Conn(context.Background())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer conn.Close()
-			if err := db.QueryRow("PRAGMA auto_vacuum").Scan(&mode); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, db.QueryRow("PRAGMA auto_vacuum").Scan(&mode))
 			if mode != 2 {
 				t.Fatalf("new connection auto_vacuum = %d, want 2", mode)
 			}
-			if err := observer.QueryRow("PRAGMA data_version").Scan(&after); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, observer.QueryRow("PRAGMA data_version").Scan(&after))
 			if after != before {
 				t.Fatal("opening a second connection wrote the database")
 			}
@@ -133,20 +111,12 @@ func TestConfigureFileTrackingDBPreservesExistingData(t *testing.T) {
 	for _, mode := range []int{0, 1, 2} {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
 			db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "legacy.db"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			defer db.Close()
-			if _, err := db.Exec(fmt.Sprintf("PRAGMA auto_vacuum = %d; CREATE TABLE sentinel (value TEXT); INSERT INTO sentinel VALUES ('retained')", mode)); err != nil {
-				t.Fatal(err)
-			}
-			if err := configureFileTrackingDB(db); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(db.Exec(fmt.Sprintf("PRAGMA auto_vacuum = %d; CREATE TABLE sentinel (value TEXT); INSERT INTO sentinel VALUES ('retained')", mode))))
+			must.NoErr(t, configureFileTrackingDB(db))
 			var gotMode int
-			if err := db.QueryRow("PRAGMA auto_vacuum").Scan(&gotMode); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, db.QueryRow("PRAGMA auto_vacuum").Scan(&gotMode))
 			wantMode := 2
 			if mode == 0 {
 				// Existing NONE databases need a full VACUUM to change mode;
@@ -225,9 +195,7 @@ func TestRecordChangeKinds(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			change, err := recordTestChange(ctx, store, tt.rec)
-			if err != nil {
-				t.Fatalf("RecordChange: %v", err)
-			}
+			must.NoErr(t, err, "RecordChange")
 			if tt.wantNil {
 				if change != nil {
 					t.Fatalf("expected nil change, got %+v", change)
@@ -272,27 +240,19 @@ func TestRecordChangeConcurrentSeqs(t *testing.T) {
 	wg.Wait()
 	close(errCh)
 	for err := range errCh {
-		if err != nil {
-			t.Fatalf("RecordChange: %v", err)
-		}
+		must.NoErr(t, err, "RecordChange")
 	}
 
 	rows, err := store.db.QueryContext(ctx, "SELECT seq FROM file_changes WHERE session_id = ? ORDER BY seq", "parallel-session")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer rows.Close()
 	seen := make(map[int]bool, n)
 	for rows.Next() {
 		var seq int
-		if err := rows.Scan(&seq); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, rows.Scan(&seq))
 		seen[seq] = true
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rows.Err())
 	for seq := 1; seq <= n; seq++ {
 		if !seen[seq] {
 			t.Fatalf("missing seq %d in %v", seq, seen)
@@ -307,43 +267,33 @@ func TestRelativeAndAbsolutePathsMerge(t *testing.T) {
 	t.Chdir(dir)
 
 	abs := filepath.Join(dir, "dup.txt")
-	if _, err := recordTestChange(ctx, store, ChangeRecord{
+	must.NoErr(t, must.ErrOf(recordTestChange(ctx, store, ChangeRecord{
 		SessionID:     "s1",
 		Path:          "dup.txt",
 		BeforeMissing: true,
 		After:         []byte("one\n"),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := recordTestChange(ctx, store, ChangeRecord{
+	})))
+	must.NoErr(t, must.ErrOf(recordTestChange(ctx, store, ChangeRecord{
 		SessionID: "s1",
 		Path:      abs,
 		Before:    []byte("one\n"),
 		After:     []byte("two\n"),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})))
 
 	changes, err := store.ListSessionChanges(ctx, "s1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(changes) != 1 || changes[0].Path != abs || changes[0].Kind != KindCreate {
 		t.Fatalf("changes = %+v, want one canonical create for %s", changes, abs)
 	}
 
 	content, err := store.GetFileDiffContent(ctx, "s1", "dup.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if content == nil || content.Path != abs || string(content.After) != "two\n" {
 		t.Fatalf("content = %+v", content)
 	}
 
 	paths, err := store.SessionPaths(ctx, "s1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(paths) != 1 || paths[0] != abs {
 		t.Fatalf("paths = %+v, want [%s]", paths, abs)
 	}
@@ -364,9 +314,7 @@ func TestBlobDedup(t *testing.T) {
 	}
 
 	var blobCount int
-	if err := store.db.QueryRow("SELECT COUNT(*) FROM blobs").Scan(&blobCount); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.db.QueryRow("SELECT COUNT(*) FROM blobs").Scan(&blobCount))
 	if blobCount != 1 {
 		t.Fatalf("blob count = %d, want 1 (content-addressed dedup)", blobCount)
 	}
@@ -380,9 +328,7 @@ func TestPerFileCapTruncates(t *testing.T) {
 		SessionID: "s1", Path: "/tmp/big.txt",
 		After: []byte(strings.Repeat("x", 100) + "\n"), BeforeMissing: true,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !change.Truncated {
 		t.Fatal("expected truncated change for oversized content")
 	}
@@ -405,9 +351,7 @@ func TestBinaryContentTruncates(t *testing.T) {
 		SessionID: "s1", Path: "/tmp/bin.dat",
 		After: []byte{0x00, 0x01, 0x02, 0xFF}, BeforeMissing: true,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !change.Truncated || !change.IsBinary {
 		t.Fatalf("expected unsupported binary to be binary+truncated, got %+v", change)
 	}
@@ -434,9 +378,7 @@ func TestImageContentIsRetained(t *testing.T) {
 			change, err := recordTestChange(ctx, store, ChangeRecord{
 				SessionID: "s1", Path: tt.path, Before: before, After: after,
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if change.Truncated || !change.IsBinary {
 				t.Fatalf("expected retained binary image, got %+v", change)
 			}
@@ -445,9 +387,7 @@ func TestImageContentIsRetained(t *testing.T) {
 			}
 
 			content, err := store.GetFileDiffContent(ctx, "s1", tt.path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if content == nil || !content.IsImage {
 				t.Fatalf("image diff content = %+v", content)
 			}
@@ -455,13 +395,9 @@ func TestImageContentIsRetained(t *testing.T) {
 				t.Fatal("image diff metadata should not load blob bodies")
 			}
 			beforeSide, err := store.GetFileDiffSide(ctx, "s1", tt.path, "before")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			afterSide, err := store.GetFileDiffSide(ctx, "s1", tt.path, "after")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if beforeSide == nil || afterSide == nil || beforeSide.MediaType != tt.mediaType || afterSide.MediaType != tt.mediaType {
 				t.Fatalf("image sides = before %+v, after %+v", beforeSide, afterSide)
 			}
@@ -488,17 +424,13 @@ func TestGetFileDiffSideLoadsOnlyRequestedImage(t *testing.T) {
 
 	// If serving the baseline also loads the current side, this deliberately
 	// broken current blob will make the request fail.
-	if _, err := store.db.Exec("UPDATE blobs SET compression = 'broken' WHERE hash = ?", change.AfterHash); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.Exec("UPDATE blobs SET compression = 'broken' WHERE hash = ?", change.AfterHash)))
 	changes := mustList(t, store, "s1")
 	if len(changes) != 1 || changes[0].Truncated {
 		t.Fatalf("image list metadata = %+v, want retained image without loading bodies", changes)
 	}
 	side, err := store.GetFileDiffSide(ctx, "s1", "/tmp/image.png", "before")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if side == nil || side.MediaType != "image/png" || !bytes.Equal(side.Data, before) {
 		t.Fatalf("before side = %+v", side)
 	}
@@ -526,9 +458,7 @@ func TestSessionBudgetExhaustion(t *testing.T) {
 		SessionID: "s1", Path: "/tmp/a.txt",
 		After: []byte("0123456789012345678\n"), BeforeMissing: true, // 20 bytes
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if first.Truncated {
 		t.Fatal("first change should fit the budget")
 	}
@@ -537,9 +467,7 @@ func TestSessionBudgetExhaustion(t *testing.T) {
 		SessionID: "s1", Path: "/tmp/b.txt",
 		After: []byte("0123456789012345678\n"), BeforeMissing: true,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !second.Truncated {
 		t.Fatal("second change should exceed the session budget and truncate")
 	}
@@ -559,9 +487,7 @@ func TestCumulativeResolution(t *testing.T) {
 		}
 
 		content, err := store.GetFileDiffContent(ctx, "s", "/f")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if len(content.Before) != 0 || string(content.After) != "v2\n" {
 			t.Fatalf("diff content = %q → %q, want empty → v2", content.Before, content.After)
 		}
@@ -588,9 +514,7 @@ func TestCumulativeResolution(t *testing.T) {
 		}
 
 		content, err := store.GetFileDiffContent(ctx, "s", "/f")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if string(content.Before) != "orig\n" || string(content.After) != "new\n" {
 			t.Fatalf("diff content = %q → %q, want orig → new", content.Before, content.After)
 		}
@@ -632,13 +556,9 @@ func TestCumulativeResolution(t *testing.T) {
 				t.Fatalf("changes = %+v", changes)
 			}
 			before, err := store.GetFileDiffSide(ctx, "s", "/image.png", "before")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			after, err := store.GetFileDiffSide(ctx, "s", "/image.png", "after")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if string(before.Data) != string(png("a")) || string(after.Data) != string(png("c")) {
 				t.Fatalf("image sides = %q → %q", before.Data, after.Data)
 			}
@@ -683,9 +603,7 @@ func TestCumulativeResolution(t *testing.T) {
 				t.Fatalf("changes = %+v, want truncated mixed span", changes)
 			}
 			content, err := store.GetFileDiffContent(ctx, "s", "/mixed")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if content == nil || !content.Truncated || content.IsImage || len(content.Before) != 0 || len(content.After) != 0 {
 				t.Fatalf("mixed content = %+v", content)
 			}
@@ -699,28 +617,20 @@ func TestSeqSurvivesReopen(t *testing.T) {
 	ctx := context.Background()
 
 	store, err := Open(path, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	first, err := recordTestChange(ctx, store, ChangeRecord{
 		SessionID: "s", Path: "/f", After: []byte("v1\n"), BeforeMissing: true,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	store.Close()
 
 	store, err = Open(path, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	second, err := recordTestChange(ctx, store, ChangeRecord{
 		SessionID: "s", Path: "/f", Before: []byte("v1\n"), After: []byte("v2\n"),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if second.Seq != first.Seq+1 {
 		t.Fatalf("seq after reopen = %d, want %d", second.Seq, first.Seq+1)
 	}
@@ -733,9 +643,7 @@ func TestSessionPaths(t *testing.T) {
 	mustRecord(t, store, ChangeRecord{SessionID: "other", Path: "/c", After: []byte("3\n"), BeforeMissing: true})
 
 	paths, err := store.SessionPaths(context.Background(), "s")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(paths) != 2 {
 		t.Fatalf("paths = %v, want 2 entries", paths)
 	}
@@ -749,24 +657,18 @@ func TestBlobRoundTrip(t *testing.T) {
 	change, err := recordTestChange(ctx, store, ChangeRecord{
 		SessionID: "s", Path: "/f", After: content, BeforeMissing: true,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	got, err := store.getBlob(ctx, change.AfterHash)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !bytes.Equal(got, content) {
 		t.Fatal("blob round trip mismatch")
 	}
 
 	var stored int
 	var compression string
-	if err := store.db.QueryRow("SELECT LENGTH(data), compression FROM blobs WHERE hash = ?", change.AfterHash).
-		Scan(&stored, &compression); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.db.QueryRow("SELECT LENGTH(data), compression FROM blobs WHERE hash = ?", change.AfterHash).
+		Scan(&stored, &compression))
 	if compression != "gzip" || stored >= len(content) {
 		t.Fatalf("expected gzip-compressed blob smaller than %d, got %d (%s)", len(content), stored, compression)
 	}
@@ -778,25 +680,17 @@ func TestGCSweepsStaleSessionsAndBlobs(t *testing.T) {
 	mustRecord(t, store, ChangeRecord{SessionID: "gone", Path: "/f", After: []byte("v\n"), BeforeMissing: true})
 
 	// Empty sessions DB path: only the age sweep and blob sweep run.
-	if err := store.GC(ctx, "", 0); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.GC(ctx, "", 0))
 	// Rows survive without an age limit or sessions DB.
 	if paths, _ := store.SessionPaths(ctx, "gone"); len(paths) != 1 {
 		t.Fatal("rows should survive GC without constraints")
 	}
 
 	// Manually delete the change rows, then verify the blob sweep collects orphans.
-	if _, err := store.db.Exec("DELETE FROM file_changes"); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.GC(ctx, "", 0); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(store.db.Exec("DELETE FROM file_changes")))
+	must.NoErr(t, store.GC(ctx, "", 0))
 	var blobCount int
-	if err := store.db.QueryRow("SELECT COUNT(*) FROM blobs").Scan(&blobCount); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.db.QueryRow("SELECT COUNT(*) FROM blobs").Scan(&blobCount))
 	if blobCount != 0 {
 		t.Fatalf("blob count after GC = %d, want 0", blobCount)
 	}
@@ -809,29 +703,19 @@ func TestGCAgainstSessionsDB(t *testing.T) {
 	// Minimal stand-in for sessions.db: just the sessions(id) table the GC reads.
 	sessionsPath := filepath.Join(dir, "sessions.db")
 	sessDB, err := sql.Open("sqlite", sessionsPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := sessDB.Exec("CREATE TABLE sessions (id TEXT PRIMARY KEY)"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := sessDB.Exec("INSERT INTO sessions (id) VALUES ('live')"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, must.ErrOf(sessDB.Exec("CREATE TABLE sessions (id TEXT PRIMARY KEY)")))
+	must.NoErr(t, must.ErrOf(sessDB.Exec("INSERT INTO sessions (id) VALUES ('live')")))
 	sessDB.Close()
 
 	store, err := Open(filepath.Join(dir, "file_history.db"), Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 
 	mustRecord(t, store, ChangeRecord{SessionID: "live", Path: "/keep", After: []byte("k\n"), BeforeMissing: true})
 	mustRecord(t, store, ChangeRecord{SessionID: "deleted", Path: "/drop", After: []byte("d\n"), BeforeMissing: true})
 
-	if err := store.GC(ctx, sessionsPath, 0); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.GC(ctx, sessionsPath, 0))
 
 	if paths, _ := store.SessionPaths(ctx, "live"); len(paths) != 1 {
 		t.Fatal("live session rows must survive GC")
@@ -844,9 +728,7 @@ func TestGCAgainstSessionsDB(t *testing.T) {
 func TestGCEnforcesTotalBudget(t *testing.T) {
 	dir := t.TempDir()
 	store, err := Open(filepath.Join(dir, "file_history.db"), Options{MaxTotalBytes: 256 * 1024})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	ctx := context.Background()
 
@@ -870,19 +752,13 @@ func TestGCEnforcesTotalBudget(t *testing.T) {
 		})
 	}
 
-	if err := store.GC(ctx, "", 0); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, store.GC(ctx, "", 0))
 
 	conn, err := store.db.Conn(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer conn.Close()
 	size, err := databaseSize(ctx, conn)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if size > 256*1024 {
 		t.Fatalf("db size after GC = %d, want <= %d", size, 256*1024)
 	}
@@ -900,9 +776,7 @@ func TestRecordChangeEnforcesTotalBudget(t *testing.T) {
 	dir := t.TempDir()
 	const maxTotalBytes = 256 * 1024
 	store, err := Open(filepath.Join(dir, "file_history.db"), Options{MaxTotalBytes: maxTotalBytes})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer store.Close()
 	ctx := context.Background()
 
@@ -927,14 +801,10 @@ func TestRecordChangeEnforcesTotalBudget(t *testing.T) {
 	}
 
 	conn, err := store.db.Conn(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer conn.Close()
 	size, err := databaseSize(ctx, conn)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if size > maxTotalBytes {
 		t.Fatalf("db size after ordinary records = %d, want <= %d", size, maxTotalBytes)
 	}
@@ -974,9 +844,7 @@ func TestRecorderSwallowsAndConverts(t *testing.T) {
 		SessionID: "s", ToolName: "write_file", Path: "/f", After: []byte("a\nb\n"), BeforeMissing: true,
 		Provenance: ProvenanceDirect, ClaimCoverage: CoverageComplete, BaselineState: BaselineNormal,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if fc == nil {
 		t.Fatal("expected file change")
 	}
@@ -1002,9 +870,7 @@ func mustRecord(t *testing.T, store *Store, rec ChangeRecord) *Change {
 func mustList(t *testing.T, store *Store, sessionID string) []CumulativeChange {
 	t.Helper()
 	changes, err := store.ListSessionChanges(context.Background(), sessionID)
-	if err != nil {
-		t.Fatalf("ListSessionChanges: %v", err)
-	}
+	must.NoErr(t, err, "ListSessionChanges")
 	return changes
 }
 
@@ -1025,9 +891,7 @@ func TestRecordChangeSessionLockDoesNotGateOtherSessions(t *testing.T) {
 	}()
 	select {
 	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	case <-time.After(time.Second):
 		t.Fatal("session B file tracking waited for session A's session lock")
 	}
@@ -1060,9 +924,7 @@ func TestRecordChangeConcurrentAcrossSessions(t *testing.T) {
 	wg.Wait()
 	close(errCh)
 	for err := range errCh {
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	for sessionIndex := 0; sessionIndex < sessions; sessionIndex++ {
 		changes := mustList(t, store, fmt.Sprintf("session-%d", sessionIndex))

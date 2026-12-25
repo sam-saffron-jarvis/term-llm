@@ -19,6 +19,7 @@ import (
 	"github.com/term-llm/term-llm/internal/app/proxy/providerplan"
 	"github.com/term-llm/term-llm/internal/app/proxy/requesthistory"
 	"github.com/term-llm/term-llm/internal/app/proxy/usagetap"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 const observedResponseJSON = `{"type":"response.completed","response":{"id":"r","model":"exact-model","usage":{"input_tokens":12,"input_tokens_details":{"cached_tokens":4},"output_tokens":7,"output_tokens_details":{"reasoning_tokens":2},"total_tokens":19}}}`
@@ -58,16 +59,12 @@ func TestUsageObserverBytesAndJSON(t *testing.T) {
 				if err == io.EOF {
 					break
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			if calls != 0 {
 				t.Fatal("published before Close")
 			}
-			if err := resp.Body.Close(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, resp.Body.Close())
 			resp.Body.Close()
 			if out.String() != data || calls != 1 || body.closeCalls.Load() != 1 {
 				t.Fatal("byte mutation or lifecycle", calls, body.closeCalls.Load())
@@ -76,9 +73,7 @@ func TestUsageObserverBytesAndJSON(t *testing.T) {
 				t.Fatal(got)
 			}
 			encoded, err := json.Marshal(got)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !bytes.Contains(encoded, []byte(`"protocol":"responses"`)) || !bytes.Contains(encoded, []byte(`"cached_input":4`)) || bytes.Contains(encoded, []byte(`"Input"`)) {
 				t.Fatal(string(encoded))
 			}
@@ -98,9 +93,7 @@ func TestUsageObserverUnknownEncoding(t *testing.T) {
 			var got usagetap.ObservedUsage
 			NewUsageObserver(providerplan.Route{}, resp, func(u usagetap.ObservedUsage) { got = u })
 			out, err := io.ReadAll(resp.Body)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			resp.Body.Close()
 			if !bytes.Equal(out, zipped.Bytes()) || got.Usage.Source != usagetap.Unknown || got.Usage.Input != -1 {
 				t.Fatal(got)
@@ -189,9 +182,7 @@ func TestUsageObserverOversizeAndUnknown(t *testing.T) {
 		var got usagetap.ObservedUsage
 		NewUsageObserver(providerplan.Route{}, resp, func(u usagetap.ObservedUsage) { got = u })
 		out, err := io.ReadAll(resp.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		resp.Body.Close()
 		if string(out) != tt.data || got.Usage.Source != usagetap.Unknown {
 			t.Fatal(got)
@@ -244,9 +235,7 @@ func TestUsageObserverWebSocket(t *testing.T) {
 				t.Fatal("lost duplex interface")
 			}
 			sent := []byte{129, 128, 1, 2, 3, 4}
-			if _, err := duplex.Write(sent); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, must.ErrOf(duplex.Write(sent)))
 			if !bytes.Equal(body.written.Bytes(), sent) {
 				t.Fatal("changed client bytes")
 			}
@@ -260,9 +249,7 @@ func TestUsageObserverWebSocket(t *testing.T) {
 			} else {
 				var err error
 				out, err = io.ReadAll(duplex)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 			}
 			duplex.Close()
 			if !bytes.Equal(out, frames) {
@@ -300,9 +287,7 @@ func TestUsageObserverPanicIsolation(t *testing.T) {
 		if err != nil || string(out) != observedResponseJSON {
 			t.Fatal(err)
 		}
-		if err = resp.Body.Close(); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, resp.Body.Close())
 		if got.Usage.Source != usagetap.Unknown {
 			t.Fatal(got)
 		}
@@ -383,9 +368,7 @@ func TestUsageObserverBedrock(t *testing.T) {
 		var got usagetap.ObservedUsage
 		NewUsageObserver(providerplan.Route{}, resp, func(u usagetap.ObservedUsage) { got = u })
 		out, err := io.ReadAll(resp.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		resp.Body.Close()
 		if !bytes.Equal(out, tt.data) || got.Protocol != usagetap.Bedrock || got.Usage.Source != usagetap.Reported || got.Usage.Input != 5 || got.Usage.CachedInput != 7 || got.Usage.Output != 8 {
 			t.Fatal(got)
@@ -397,9 +380,7 @@ func TestUsageObserverRecordHook(t *testing.T) {
 	rec := &requesthistory.Record{}
 	resp := usageResponse("/v1/responses", "application/json", io.NopCloser(strings.NewReader(observedResponseJSON)))
 	ObserveResponseUsage(providerplan.Route{Usage: "auto"}, resp, rec)
-	if _, err := io.ReadAll(resp.Body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, must.ErrOf(io.ReadAll(resp.Body)))
 	if rec.Usage != nil {
 		t.Fatal("published before close")
 	}
@@ -464,9 +445,7 @@ func TestUsageObserverWebSocketMultiResponseCloseAndCancel(t *testing.T) {
 			var out []byte
 			if mode == "close before EOF" || mode == "cancel before EOF" {
 				out = make([]byte, len(frames))
-				if _, err := io.ReadFull(resp.Body, out); err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, must.ErrOf(io.ReadFull(resp.Body, out)))
 			} else {
 				var err error
 				out, err = io.ReadAll(resp.Body)
@@ -506,17 +485,13 @@ func TestUsageObserverDoesNotPromoteVendorCostToCharge(t *testing.T) {
 	rec := &requesthistory.Record{}
 	ObserveResponseUsage(providerplan.Route{}, resp, rec)
 	out, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	resp.Body.Close()
 	if string(out) != data || rec.Usage == nil || rec.Usage.Usage.Input != 194 || rec.Usage.Usage.Source != usagetap.Reported {
 		t.Fatal(rec.Usage)
 	}
 	encoded, err := json.Marshal(rec.Usage)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, field := range []string{`"cost"`, `"cost_details"`, `"charge"`, `"currency"`} {
 		if bytes.Contains(encoded, []byte(field)) {
 			t.Fatalf("unverified monetary field persisted: %s", encoded)

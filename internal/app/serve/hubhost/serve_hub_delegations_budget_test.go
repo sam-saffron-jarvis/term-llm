@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/hub"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 type hubJSONDeadlineTransport func(*http.Request) (*http.Response, error)
@@ -42,9 +44,7 @@ func TestHubNodeJSONWholeResponseDeadline(t *testing.T) {
 				}
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{}`)), Header: make(http.Header)}, nil
 			})
-			if err := s.doNodeJSON(ctx, hub.Node{ID: "direct", URL: "http://node.invalid"}, http.MethodGet, "/jobs", nil, &map[string]any{}); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, s.doNodeJSON(ctx, hub.Node{ID: "direct", URL: "http://node.invalid"}, http.MethodGet, "/jobs", nil, &map[string]any{}))
 		})
 	}
 }
@@ -93,18 +93,11 @@ func TestFairDashboardDelegationTargets(t *testing.T) {
 func TestHubDelegationDashboardPreservesRefreshErrorStatus(t *testing.T) {
 	s, _ := newDelegationHub(t)
 	d := hub.Delegation{ID: "orphan", TargetNode: "unregistered", JobID: "job", Status: "running", UpdatedAt: time.Now().Add(-48 * time.Hour)}
-	if err := s.delegations.Add(d); err != nil {
-		t.Fatal(err)
-	}
-	rec := httptest.NewRecorder()
-	s.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/delegations", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status=%d", rec.Code)
-	}
+	must.NoErr(t, s.delegations.Add(d))
+	rec := webtest.Serve(s.handler().ServeHTTP, httptest.NewRequest(http.MethodGet, "/api/delegations", nil))
+	webtest.Status(t, rec, http.StatusOK)
 	stored, _, err := s.delegations.Get(d.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if stored.Status != "running" {
 		t.Fatalf("dashboard read terminalized a refresh error: %+v", stored)
 	}

@@ -303,10 +303,6 @@ func (msg AgentBarrierMsg) releasePrepared() {
 	}
 }
 
-func (c *agentBarrierCoordinator) prepareCmd(manager *MainRunManager, events []session.AgentRun) tea.Cmd {
-	return c.prepareWakeCmd(manager, events, nil, true)
-}
-
 func (c *agentBarrierCoordinator) prepareWakeCmd(manager *MainRunManager, events []session.AgentRun, watches []tools.AgentWatchMatch, barrier bool) tea.Cmd {
 	// Capture settings on Update; the worker never mutates the Tea model.
 	m := c.model

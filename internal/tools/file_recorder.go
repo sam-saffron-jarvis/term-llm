@@ -28,11 +28,6 @@ type FilesystemObservationRecorder interface {
 	RecordFilesystemObservation(ctx context.Context, obs filetrack.FilesystemObservation) (*core.FilesystemObservationSummary, error)
 }
 
-type RunFileRecorder interface {
-	RecordRunStart(ctx context.Context, run filetrack.RunRecord) error
-	RecordRunComplete(ctx context.Context, run filetrack.RunRecord) error
-}
-
 // FileChangeRecorder retains the compatibility method for embedders. Built-in
 // tools require/use the explicit classified interfaces above and never route a
 // shell detection through RecordChange.

@@ -153,13 +153,6 @@ func (p *GeminiProvider) Start(ctx context.Context, _ string, opts SessionOption
 	return session, nil
 }
 
-func (p *GeminiProvider) baseURL() string {
-	if value := strings.TrimSpace(p.cfg.Gemini.BaseURL); value != "" {
-		return value
-	}
-	return config.DefaultLiveGeminiBaseURL
-}
-
 func geminiLiveURL(baseURL, apiKey string) (string, error) {
 	parsed, err := url.Parse(strings.TrimSpace(baseURL))
 	if err != nil {
@@ -296,10 +289,6 @@ type geminiSession struct {
 	diagnostics           *geminiDiagnostics
 	diagnosticText        func(string) string
 	closeOnce             sync.Once
-}
-
-func newGeminiSession(conn *websocket.Conn) *geminiSession {
-	return newGeminiSessionWithDiagnostics(conn, nil)
 }
 
 func newGeminiSessionWithDiagnostics(conn *websocket.Conn, diagnostics *geminiDiagnostics) *geminiSession {

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"golang.org/x/oauth2"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 type installerTestTransport func(*http.Request) (*http.Response, error)
@@ -37,12 +39,9 @@ func TestForgetInstallationFencesDeliveredCallback(t *testing.T) {
 			c, other := ForInstaller("one"), ForInstaller("two")
 			seed := func(c *Coordinator, endpoint string) {
 				t.Helper()
-				_, err := c.store.Update(endpoint, func(*Session) (*Session, error) {
+				must.NoErr(t, must.ErrOf(c.store.Update(endpoint, func(*Session) (*Session, error) {
 					return &Session{Config: OAuth2Config{ClientID: "client"}, Token: &oauth2.Token{AccessToken: "existing"}}, nil
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
+				})))
 			}
 			if signedIn {
 				seed(c, endpoint)
@@ -80,13 +79,9 @@ func TestForgetInstallationFencesDeliveredCallback(t *testing.T) {
 				return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})}
 			flow, err := c.Start(t.Context(), alias, Options{ClientID: "client", HTTPClient: client}, "https://callback.example/oauth", true)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			u, err := url.Parse(flow.AuthorizationURL)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if _, ok := c.CompleteCallback(u.Query().Get("state"), "code", "", ""); !ok {
 				t.Fatal("callback not delivered")
 			}
@@ -100,9 +95,7 @@ func TestForgetInstallationFencesDeliveredCallback(t *testing.T) {
 			if c.Cancel(endpoint, flow.ID) {
 				t.Fatal("ordinary cancellation should still refuse a delivered callback")
 			}
-			if err := ForgetInstallation(ctx, "one", alias); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, ForgetInstallation(ctx, "one", alias))
 			// Unblock the token response without closing twice on a failing assertion.
 			releaseToken <- struct{}{}
 			select {

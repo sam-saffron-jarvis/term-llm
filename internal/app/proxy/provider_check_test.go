@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/providercheck"
 	"github.com/term-llm/term-llm/internal/proxyprofile"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func providerCheck(t *testing.T, s *Service, name string, want int) providercheck.Result {
@@ -101,10 +102,8 @@ func TestProviderCheckStaticKeyAndAvailability(t *testing.T) {
 	}
 	providerCheck(t, s, "missing", 404)
 	admin, _ := loginAdmin(t, s)
-	if w := adminRequest(s, "POST", "providers/keyed/test", nil, admin, ""); w.Code != 403 {
-		t.Fatalf("check without CSRF: %d", w.Code)
-	}
-	infos, _ := s.snap.adminProviders(nil)
+	webtest.Status(t, adminRequest(s, "POST", "providers/keyed/test", nil, admin, ""), 403, "check without CSRF")
+	infos, _ := s.snap.adminProvidersWithHealth(nil, nil, nil)
 	testable := map[string]bool{}
 	for _, info := range infos {
 		testable[info.ID] = info.Testable

@@ -4,13 +4,13 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestInitializeWorkspaceCreatesRealFixtureBackends(t *testing.T) {
 	root := t.TempDir()
-	if err := InitializeWorkspace(root); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, InitializeWorkspace(root))
 	for _, path := range []string{
 		"records/federation.json",
 		"documents/DOC-5.md",
@@ -83,9 +83,7 @@ func TestAggregateHasExactlyTwoHundredUniqueDomainQualifiedToolsAndOracles(t *te
 func TestRequiredCatalogueProfiles(t *testing.T) {
 	for _, size := range []int{6, 12, 18, 24, 25, 32, 42, 64, 100, 200} {
 		limits, err := ProfileLimits(size)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		total := 0
 		for _, limit := range limits {
 			if limit < 0 || limit > 20 {

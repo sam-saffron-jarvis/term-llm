@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/modelsdev"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 // The costs package's tests keep their own copies of these small fixtures.
@@ -37,9 +38,7 @@ func proxyCatalog(t testing.TB, body string) *modelsdev.Client {
 	defer server.Close()
 	client := modelsdev.NewClient(t.TempDir(), server.Client())
 	client.Endpoint = server.URL
-	if err := client.Refresh(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, client.Refresh(context.Background()))
 	// The upstream is gone before any request is priced: only the snapshot is used.
 	return client
 }

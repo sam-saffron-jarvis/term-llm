@@ -9,27 +9,22 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/uploads"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestAskAudioFileAndStdinKeepApprovedOriginal(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	raw, err := base64.StdEncoding.DecodeString("UklGRjQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YRAAAAAAAAAAAAAAAAAAAAAAAAAA")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	path := filepath.Join(t.TempDir(), "recording.wav")
-	if err := os.WriteFile(path, raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, raw, 0o600))
 	for _, stdin := range []bool{true, false} {
 		files := []string{path}
 		if stdin {
 			files = nil
 		}
 		prepared, err := PrepareInput("Listen to the recording", files, bytes.NewReader(raw), stdin, testAskConfig())
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		CleanupPreparedInput(prepared)
 		var file *core.ToolFileData
 		for _, part := range prepared.Message.Parts {

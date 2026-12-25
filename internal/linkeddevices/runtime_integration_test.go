@@ -24,13 +24,13 @@ import (
 	"github.com/term-llm/term-llm/internal/pairing"
 	"github.com/term-llm/term-llm/internal/peer"
 	"github.com/term-llm/term-llm/internal/peerbroker"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
 func TestRuntimePairsConnectsAndRevokesRealDevice(t *testing.T) {
 	brokerHandler, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	broker := httptest.NewServer(brokerHandler)
 	defer broker.Close()
 
@@ -72,32 +72,24 @@ func TestRuntimePairsConnectsAndRevokesRealDevice(t *testing.T) {
 	})
 	dataDir := t.TempDir()
 	runtime, err := linkeddevices.New(linkeddevices.Options{ApproverIdentity: func(context.Context) *pairing.Person { return &pairing.Person{ID: "alice", Name: "Alice Example"} }, DataDir: dataDir, Target: "agent", StoreInstanceID: "store-one", BasePath: "/", Authenticated: true, AgentName: "agent", HostLabel: "Test agent", BrokerURL: broker.URL, Handler: inner, Endpoint: endpoint})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runtime.Close()
 
 	owner := httptest.NewServer(runtime.Handler())
 	defer owner.Close()
 	response, err := http.Post(owner.URL+"/v1/linked-devices/invitations", "application/json", strings.NewReader("{}"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if response.StatusCode != http.StatusCreated {
 		data, _ := io.ReadAll(response.Body)
 		response.Body.Close()
 		t.Fatalf("create invitation = %d: %s", response.StatusCode, data)
 	}
 	var invite linkeddevices.Status
-	if err := json.NewDecoder(response.Body).Decode(&invite); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.NewDecoder(response.Body).Decode(&invite))
 	response.Body.Close()
 	// A late server Start racing the first owner action must not register a
 	// second lease and invalidate the invitation socket.
-	if err := runtime.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runtime.Start())
 	if invite.Invitation == nil || !strings.HasPrefix(invite.Invitation.QRDataURL, "data:image/png;base64,") {
 		t.Fatalf("missing real invitation QR: %+v", invite)
 	}
@@ -108,9 +100,7 @@ func TestRuntimePairsConnectsAndRevokesRealDevice(t *testing.T) {
 	sasCh := make(chan string, 1)
 	deviceState := t.TempDir() + "/device.json"
 	device, err := testdevice.New(testdevice.Config{DeviceName: "Synthetic test device", StatePath: deviceState, Endpoint: endpoint, OnSAS: func(code string) { sasCh <- code }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	pairResult := make(chan error, 1)
@@ -135,19 +125,13 @@ func TestRuntimePairsConnectsAndRevokesRealDevice(t *testing.T) {
 		t.Fatalf("approve = %d: %s", response.StatusCode, data)
 	}
 	response.Body.Close()
-	if err := <-pairResult; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, <-pairResult)
 
 	session, err := device.Connect(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer session.Close()
 	response, err = session.HTTPClient().Get("http://peer/v1/sessions")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	body, _ := io.ReadAll(response.Body)
 	response.Body.Close()
 	if response.StatusCode != http.StatusOK || !strings.Contains(string(body), `"s1"`) {
@@ -164,9 +148,7 @@ func TestRuntimePairsConnectsAndRevokesRealDevice(t *testing.T) {
 
 	// Server-owned enablement, identity and grants survive restart. The
 	// invitation does not, and the device reconnects without another QR.
-	if err := session.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, session.Close())
 	for {
 		status := runtime.Status()
 		if len(status.Devices) == 1 && status.Devices[0].Connection == "offline" {
@@ -183,43 +165,29 @@ func TestRuntimePairsConnectsAndRevokesRealDevice(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("disconnect did not cancel the trusted peer lifetime")
 	}
-	if err := runtime.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runtime.Close())
 	owner.Close()
 	runtime, err = linkeddevices.New(linkeddevices.Options{DataDir: dataDir, Target: "agent", StoreInstanceID: "store-one", BasePath: "/", Authenticated: true, AgentName: "agent", HostLabel: "Test agent", BrokerURL: broker.URL, Handler: inner, Endpoint: endpoint})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runtime.Close()
-	if err := runtime.Start(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runtime.Start())
 	owner = httptest.NewServer(runtime.Handler())
 	defer owner.Close()
 	device, err = testdevice.New(testdevice.Config{StatePath: deviceState, Endpoint: endpoint})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	session, err = device.Connect(ctx)
-	if err != nil {
-		t.Fatalf("reconnect after restart: %v", err)
-	}
+	must.NoErr(t, err, "reconnect after restart")
 	defer session.Close()
 
 	response, err = session.HTTPClient().Post("http://peer/v1/live/sessions/live_capability/%74ext", "application/json", strings.NewReader(`{"text":"alias"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	response.Body.Close()
 	if response.StatusCode != http.StatusForbidden {
 		t.Fatalf("encoded Live action alias = %d, want 403", response.StatusCode)
 	}
 
 	response, err = session.HTTPClient().Get("http://peer/v1/linked-devices")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	response.Body.Close()
 	if response.StatusCode != http.StatusForbidden {
 		t.Fatalf("device owner API = %d, want 403", response.StatusCode)
@@ -232,9 +200,7 @@ func TestRuntimePairsConnectsAndRevokesRealDevice(t *testing.T) {
 	streamRequest, _ := http.NewRequest(http.MethodGet, "http://peer/v1/live/sessions/live_capability/audio/output", nil)
 	streamRequest.Header.Set("X-Term-LLM-Live-Audio-Capability", "one-use-test-capability")
 	streamResponse, err := session.HTTPClient().Do(streamRequest)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	<-streamStarted
 	principal := <-peerPrincipal
 	if principal.ApprovedBy == nil || principal.ApprovedBy.Name != "Alice Example" {
@@ -245,9 +211,7 @@ func TestRuntimePairsConnectsAndRevokesRealDevice(t *testing.T) {
 	}
 	request, _ := http.NewRequest(http.MethodDelete, owner.URL+"/v1/linked-devices/devices/"+pairing.DeviceID, nil)
 	response, err = http.DefaultClient.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	response.Body.Close()
 	if response.StatusCode != http.StatusNoContent {
 		t.Fatalf("revoke = %d", response.StatusCode)
@@ -271,9 +235,7 @@ func TestRuntimePairsConnectsAndRevokesRealDevice(t *testing.T) {
 func TestRuntimeDiagnosticsReportActualPionLifecycleAndRequest(t *testing.T) {
 	t.Parallel()
 	brokerHandler, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer brokerHandler.Close()
 	broker := httptest.NewServer(brokerHandler)
 	defer broker.Close()
@@ -293,9 +255,7 @@ func TestRuntimeDiagnosticsReportActualPionLifecycleAndRequest(t *testing.T) {
 		Authenticated: true, BrokerURL: broker.URL, Endpoint: linkedDevicesLoopbackEndpoint(), Handler: handler,
 		Now: clock.Next, Diagnostics: collector.Observe,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runtime.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -304,19 +264,13 @@ func TestRuntimeDiagnosticsReportActualPionLifecycleAndRequest(t *testing.T) {
 		StatePath: t.TempDir() + "/device.json", Endpoint: linkedDevicesLoopbackEndpoint(), Now: clock.Next,
 		OnSAS: func(code string) { sas <- code },
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pairRuntimeDevice(t, ctx, runtime, device, sas)
 	session, err := device.Connect(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer session.Close()
 	response, err := session.HTTPClient().Get("http://peer/v1/models?token=must-not-appear")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	body, readErr := io.ReadAll(response.Body)
 	response.Body.Close()
 	if readErr != nil || string(body) != "models" {
@@ -361,9 +315,7 @@ func TestRuntimeDiagnosticsReportActualPionLifecycleAndRequest(t *testing.T) {
 func TestConcurrentRequestsFailAcrossReconnectWithoutMutationReplay(t *testing.T) {
 	t.Parallel()
 	brokerHandler, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer brokerHandler.Close()
 	broker := httptest.NewServer(brokerHandler)
 	defer broker.Close()
@@ -404,22 +356,16 @@ func TestConcurrentRequestsFailAcrossReconnectWithoutMutationReplay(t *testing.T
 		DataDir: t.TempDir(), Target: "failure-generation", StoreInstanceID: "failure-generation-store", BasePath: "/",
 		Authenticated: true, BrokerURL: broker.URL, Endpoint: linkedDevicesLoopbackEndpoint(), Handler: handler, Diagnostics: collector.Observe,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runtime.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	sas := make(chan string, 1)
 	device, err := testdevice.New(testdevice.Config{StatePath: t.TempDir() + "/device.json", Endpoint: linkedDevicesLoopbackEndpoint(), OnSAS: func(code string) { sas <- code }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pairRuntimeDevice(t, ctx, runtime, device, sas)
 	oldSession, err := device.Connect(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer oldSession.Close()
 
 	mutationResult := make(chan error, 1)
@@ -441,9 +387,7 @@ func TestConcurrentRequestsFailAcrossReconnectWithoutMutationReplay(t *testing.T
 	}()
 	waitTestSignal(t, ctx, mutationStarted, "mutation dispatch")
 	waitTestSignal(t, ctx, readStarted, "read dispatch")
-	if err := oldSession.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, oldSession.Close())
 	for name, result := range map[string]<-chan error{"mutation": mutationResult, "read": readResult} {
 		select {
 		case err := <-result:
@@ -458,9 +402,7 @@ func TestConcurrentRequestsFailAcrossReconnectWithoutMutationReplay(t *testing.T
 	waitTestSignal(t, ctx, readCanceled, "read handler cancellation")
 
 	newSession, err := device.Connect(ctx)
-	if err != nil {
-		t.Fatalf("reconnect while old handlers drain: %v", err)
-	}
+	must.NoErr(t, err, "reconnect while old handlers drain")
 	defer newSession.Close()
 	assertFreshGenerationRead(t, newSession)
 	close(releaseOld)
@@ -510,9 +452,7 @@ func TestConcurrentRequestsFailAcrossReconnectWithoutMutationReplay(t *testing.T
 func assertFreshGenerationRead(t *testing.T, session *testdevice.Session) {
 	t.Helper()
 	response, err := session.HTTPClient().Get("http://peer/v1/models")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	body, readErr := io.ReadAll(response.Body)
 	response.Body.Close()
 	if readErr != nil || response.StatusCode != http.StatusOK || string(body) != "fresh-generation" {
@@ -533,9 +473,7 @@ func TestReplacementDuringAcceptedRenewalCannotReceivePairAnswerOrLeaveGrant(t *
 	now := time.Now()
 	provider := &trackingTURNProvider{urls: []string{"turns:managed.example:5349?transport=tcp"}, now: now}
 	brokerHandler, err := peerbroker.NewHandler(peerbroker.Config{TURNProvider: provider})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	controlled := newBlockedRenewBroker(brokerHandler)
 	broker := httptest.NewServer(controlled)
 	defer broker.Close()
@@ -550,25 +488,17 @@ func TestReplacementDuringAcceptedRenewalCannotReceivePairAnswerOrLeaveGrant(t *
 		DataDir: t.TempDir(), Target: "renew-duplicate", StoreInstanceID: "renew-duplicate-store", BasePath: "/",
 		Authenticated: true, BrokerURL: broker.URL, ICEPolicy: &policy, Handler: http.NotFoundHandler(),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runtime.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var invitationURL string
-	if err := runtime.NewInvitation(ctx, func(raw string) (string, error) { invitationURL = raw; return "qr", nil }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runtime.NewInvitation(ctx, func(raw string) (string, error) { invitationURL = raw; return "qr", nil }))
 	link, err := pairing.ParseLink(invitationURL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sas := make(chan string, 1)
 	device, err := testdevice.New(testdevice.Config{DeviceName: "Original", StatePath: t.TempDir() + "/device.json", OnSAS: func(code string) { sas <- code }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pairResult := make(chan error, 1)
 	go func() { _, pairErr := device.Pair(ctx, invitationURL); pairResult <- pairErr }()
 	code := <-sas
@@ -587,9 +517,7 @@ func TestReplacementDuringAcceptedRenewalCannotReceivePairAnswerOrLeaveGrant(t *
 		t.Fatal("approved reconnect capability hash did not reach broker renewal")
 	}
 	client, err := peerbroker.NewClient(link.Broker, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	hostHash := sha256.Sum256(link.HostKey)
 	hostID := base64.RawURLEncoding.EncodeToString(hostHash[:])
 	if _, err := client.DialInvitation(ctx, hostID, link.BrokerInvitationID(), link.InvitationCapability); err == nil {
@@ -613,9 +541,7 @@ func TestReplacementDuringAcceptedRenewalCannotReceivePairAnswerOrLeaveGrant(t *
 
 func TestSilentDuplicateInvitationSocketBurnsPendingApproval(t *testing.T) {
 	brokerHandler, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	broker := httptest.NewServer(brokerHandler)
 	defer broker.Close()
 	defer brokerHandler.Close()
@@ -623,20 +549,14 @@ func TestSilentDuplicateInvitationSocketBurnsPendingApproval(t *testing.T) {
 		DataDir: t.TempDir(), Target: "silent-duplicate", StoreInstanceID: "silent-duplicate-store", BasePath: "/",
 		Authenticated: true, BrokerURL: broker.URL, Handler: http.NotFoundHandler(),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runtime.Close()
 	owner := httptest.NewServer(runtime.Handler())
 	defer owner.Close()
 	response, err := http.Post(owner.URL+"/v1/linked-devices/invitations", "application/json", strings.NewReader("{}"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var invitation linkeddevices.Status
-	if err := json.NewDecoder(response.Body).Decode(&invitation); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.NewDecoder(response.Body).Decode(&invitation))
 	response.Body.Close()
 	if invitation.Invitation == nil {
 		t.Fatal("invitation missing")
@@ -645,9 +565,7 @@ func TestSilentDuplicateInvitationSocketBurnsPendingApproval(t *testing.T) {
 	defer cancel()
 	sas := make(chan string, 1)
 	first, err := testdevice.New(testdevice.Config{DeviceName: "First", StatePath: t.TempDir() + "/first.json", OnSAS: func(code string) { sas <- code }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	firstResult := make(chan error, 1)
 	go func() { _, pairErr := first.Pair(ctx, invitation.Invitation.URL); firstResult <- pairErr }()
 	var code, pendingID string
@@ -663,13 +581,9 @@ func TestSilentDuplicateInvitationSocketBurnsPendingApproval(t *testing.T) {
 		return pendingID != ""
 	})
 	link, err := pairing.ParseLink(invitation.Invitation.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	client, err := peerbroker.NewClient(link.Broker, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	hostHash := sha256.Sum256(link.HostKey)
 	hostID := base64.RawURLEncoding.EncodeToString(hostHash[:])
 	if _, err := client.DialInvitation(ctx, hostID, link.BrokerInvitationID(), link.InvitationCapability); err == nil {
@@ -693,9 +607,7 @@ func TestSilentDuplicateInvitationSocketBurnsPendingApproval(t *testing.T) {
 
 func TestDuplicateInvitationThroughBrokerBurnsPendingApproval(t *testing.T) {
 	brokerHandler, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	broker := httptest.NewServer(brokerHandler)
 	defer broker.Close()
 	defer brokerHandler.Close()
@@ -703,20 +615,14 @@ func TestDuplicateInvitationThroughBrokerBurnsPendingApproval(t *testing.T) {
 		DataDir: t.TempDir(), Target: "duplicate", StoreInstanceID: "duplicate-store", BasePath: "/",
 		Authenticated: true, BrokerURL: broker.URL, Handler: http.NotFoundHandler(),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runtime.Close()
 	owner := httptest.NewServer(runtime.Handler())
 	defer owner.Close()
 	response, err := http.Post(owner.URL+"/v1/linked-devices/invitations", "application/json", strings.NewReader("{}"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var invitation linkeddevices.Status
-	if err := json.NewDecoder(response.Body).Decode(&invitation); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.NewDecoder(response.Body).Decode(&invitation))
 	response.Body.Close()
 	if invitation.Invitation == nil {
 		t.Fatal("invitation missing")
@@ -773,9 +679,7 @@ func TestDuplicateInvitationThroughBrokerBurnsPendingApproval(t *testing.T) {
 
 func TestStaleInvitationResponseCannotOverwriteResetGeneration(t *testing.T) {
 	brokerHandler, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	controlled := newBlockedInvitationBroker(brokerHandler)
 	broker := httptest.NewServer(controlled)
 	defer broker.Close()
@@ -784,9 +688,7 @@ func TestStaleInvitationResponseCannotOverwriteResetGeneration(t *testing.T) {
 		DataDir: t.TempDir(), Target: "stale-invitation", StoreInstanceID: "stale-invitation-store", BasePath: "/",
 		Authenticated: true, BrokerURL: broker.URL, Handler: http.NotFoundHandler(),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runtime.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -797,18 +699,12 @@ func TestStaleInvitationResponseCannotOverwriteResetGeneration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("old invitation registration did not reach broker")
 	}
-	if err := runtime.Reset(ctx); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runtime.Reset(ctx))
 	var replacementURL string
-	if err := runtime.NewInvitation(ctx, func(raw string) (string, error) { replacementURL = raw; return "new-qr", nil }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runtime.NewInvitation(ctx, func(raw string) (string, error) { replacementURL = raw; return "new-qr", nil }))
 	sas := make(chan string, 1)
 	device, err := testdevice.New(testdevice.Config{DeviceName: "Replacement", StatePath: t.TempDir() + "/replacement.json", OnSAS: func(code string) { sas <- code }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pairResult := make(chan error, 1)
 	go func() { _, pairErr := device.Pair(ctx, replacementURL); pairResult <- pairErr }()
 	code := <-sas
@@ -827,19 +723,13 @@ func TestStaleInvitationResponseCannotOverwriteResetGeneration(t *testing.T) {
 	if len(status.PendingRequests) != 1 || status.PendingRequests[0].ID != pendingID {
 		t.Fatalf("stale invitation replaced current pending request: %+v", status)
 	}
-	if err := runtime.Approve(ctx, pendingID, code); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-pairResult; err != nil {
-		t.Fatalf("replacement invitation did not pair: %v", err)
-	}
+	must.NoErr(t, runtime.Approve(ctx, pendingID, code))
+	must.NoErr(t, <-pairResult, "replacement invitation did not pair")
 }
 
 func TestRegistrationCannotPublishAcrossResetResume(t *testing.T) {
 	brokerHandler, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	controlled := newControlledReadyBroker(brokerHandler)
 	broker := httptest.NewServer(controlled)
 	defer broker.Close()
@@ -849,9 +739,7 @@ func TestRegistrationCannotPublishAcrossResetResume(t *testing.T) {
 		DataDir: t.TempDir(), Target: "registration-generation", StoreInstanceID: "registration-store", BasePath: "/",
 		Authenticated: true, BrokerURL: broker.URL, Handler: http.NotFoundHandler(),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runtime.Close()
 	oldFingerprint := runtime.Status().HostFingerprint
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -874,12 +762,8 @@ func TestRegistrationCannotPublishAcrossResetResume(t *testing.T) {
 	resumeDone := make(chan error, 1)
 	go func() { resumeDone <- runtime.Enable(ctx) }()
 	close(controlled.release)
-	if err := <-resetDone; err != nil {
-		t.Fatal(err)
-	}
-	if err := <-resumeDone; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, <-resetDone)
+	must.NoErr(t, <-resumeDone)
 	if err := <-firstEnable; err == nil {
 		t.Fatal("stale initial registration unexpectedly succeeded")
 	}
@@ -891,22 +775,16 @@ func TestRegistrationCannotPublishAcrossResetResume(t *testing.T) {
 	owner := httptest.NewServer(runtime.Handler())
 	defer owner.Close()
 	response, err := http.Post(owner.URL+"/v1/linked-devices/invitations", "application/json", strings.NewReader("{}"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var invitation linkeddevices.Status
-	if err := json.NewDecoder(response.Body).Decode(&invitation); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.NewDecoder(response.Body).Decode(&invitation))
 	response.Body.Close()
 	if response.StatusCode != http.StatusCreated || invitation.Invitation == nil {
 		t.Fatalf("post-reset invitation = %d %+v", response.StatusCode, invitation)
 	}
 	sas := make(chan string, 1)
 	device, err := testdevice.New(testdevice.Config{DeviceName: "Replacement identity", StatePath: t.TempDir() + "/device.json", OnSAS: func(code string) { sas <- code }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	paired := make(chan error, 1)
 	go func() { _, pairErr := device.Pair(ctx, invitation.Invitation.URL); paired <- pairErr }()
 	var code, pendingID string
@@ -921,12 +799,8 @@ func TestRegistrationCannotPublishAcrossResetResume(t *testing.T) {
 		}
 		return pendingID != ""
 	})
-	if err := runtime.Approve(ctx, pendingID, code); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-paired; err != nil {
-		t.Fatalf("pairing through replacement identity: %v", err)
-	}
+	must.NoErr(t, runtime.Approve(ctx, pendingID, code))
+	must.NoErr(t, <-paired, "pairing through replacement identity")
 }
 
 type blockedInvitationBroker struct {
@@ -949,8 +823,7 @@ func (b *blockedInvitationBroker) ServeHTTP(w http.ResponseWriter, request *http
 		b.next.ServeHTTP(w, request)
 		return
 	}
-	recorder := httptest.NewRecorder()
-	b.next.ServeHTTP(recorder, request)
+	recorder := webtest.Serve(b.next.ServeHTTP, request)
 	close(b.accepted)
 	<-b.release
 	for key, values := range recorder.Header() {
@@ -995,8 +868,7 @@ func (b *blockedRenewBroker) ServeHTTP(w http.ResponseWriter, request *http.Requ
 		b.next.ServeHTTP(w, request)
 		return
 	}
-	recorder := httptest.NewRecorder()
-	b.next.ServeHTTP(recorder, request)
+	recorder := webtest.Serve(b.next.ServeHTTP, request)
 	close(b.accepted)
 	<-b.release
 	for key, values := range recorder.Header() {
@@ -1079,9 +951,7 @@ func (b *replaceableBroker) replace(handler http.Handler) {
 func TestReconnectCancelsInvitationThatBrokerLeaseCannotRetain(t *testing.T) {
 	t.Parallel()
 	first, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	switcher := &replaceableBroker{handler: first}
 	broker := httptest.NewServer(switcher)
 	defer broker.Close()
@@ -1091,23 +961,17 @@ func TestReconnectCancelsInvitationThatBrokerLeaseCannotRetain(t *testing.T) {
 		DataDir: t.TempDir(), Target: "reconnect-invite", StoreInstanceID: "reconnect-invite-store", BasePath: "/",
 		Authenticated: true, BrokerURL: broker.URL, Handler: http.NotFoundHandler(), ReconnectInitial: 10 * time.Millisecond,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runtime.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if err := runtime.NewInvitation(ctx, func(string) (string, error) { return "qr", nil }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runtime.NewInvitation(ctx, func(string) (string, error) { return "qr", nil }))
 	if status := runtime.Status(); status.State != linkeddevices.StateInviting {
 		t.Fatalf("invitation was not advertised before reconnect: %+v", status)
 	}
 	first.Close()
 	second, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer second.Close()
 	switcher.replace(second)
 	waitRuntimeStatus(t, ctx, runtime, func(status linkeddevices.Status) bool {
@@ -1120,9 +984,7 @@ func TestReconnectCancelsInvitationThatBrokerLeaseCannotRetain(t *testing.T) {
 func TestRuntimeRecoversBrokerRestartAndStopResume(t *testing.T) {
 	t.Parallel()
 	first, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	switcher := &replaceableBroker{handler: first}
 	broker := httptest.NewServer(switcher)
 	defer broker.Close()
@@ -1134,9 +996,7 @@ func TestRuntimeRecoversBrokerRestartAndStopResume(t *testing.T) {
 		Authenticated: true, BrokerURL: broker.URL, Endpoint: linkedDevicesLoopbackEndpoint(), Handler: http.NotFoundHandler(), Diagnostics: collector.Observe,
 		ReconnectInitial: 10 * time.Millisecond,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer runtime.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -1145,22 +1005,16 @@ func TestRuntimeRecoversBrokerRestartAndStopResume(t *testing.T) {
 		DeviceName: "Restart device", StatePath: t.TempDir() + "/device.json", Endpoint: linkedDevicesLoopbackEndpoint(),
 		OnSAS: func(code string) { sas <- code },
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pairRuntimeDevice(t, ctx, runtime, device, sas)
 	session, err := device.Connect(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_ = session.Close()
 
 	first.Close()
 	waitRuntimeStatus(t, ctx, runtime, func(status linkeddevices.Status) bool { return !status.BrokerConnected })
 	second, err := peerbroker.NewHandler(peerbroker.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer second.Close()
 	switcher.replace(second)
 	waitRuntimeStatus(t, ctx, runtime, func(status linkeddevices.Status) bool { return status.BrokerConnected })
@@ -1178,27 +1032,19 @@ func TestRuntimeRecoversBrokerRestartAndStopResume(t *testing.T) {
 		t.Fatalf("broker connected events = %d, want initial and recovered; events=%+v", connected, events)
 	}
 	session, err = device.Connect(ctx)
-	if err != nil {
-		t.Fatalf("connect after broker restart: %v", err)
-	}
+	must.NoErr(t, err, "connect after broker restart")
 	_ = session.Close()
 
-	if err := runtime.Stop(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runtime.Stop())
 	if status := runtime.Status(); status.State != linkeddevices.StateStopped {
 		t.Fatalf("stopped status = %+v", status)
 	}
 	resumeCtx, resumeCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer resumeCancel()
-	if err := runtime.Enable(resumeCtx); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runtime.Enable(resumeCtx))
 	waitRuntimeStatus(t, resumeCtx, runtime, func(status linkeddevices.Status) bool { return status.BrokerConnected })
 	session, err = device.Connect(resumeCtx)
-	if err != nil {
-		t.Fatalf("connect after resume: %v", err)
-	}
+	must.NoErr(t, err, "connect after resume")
 	_ = session.Close()
 }
 
@@ -1330,13 +1176,9 @@ func pairRuntimeDevice(t *testing.T, ctx context.Context, runtime *linkeddevices
 	owner := httptest.NewServer(runtime.Handler())
 	defer owner.Close()
 	response, err := http.Post(owner.URL+"/v1/linked-devices/invitations", "application/json", strings.NewReader("{}"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var invite linkeddevices.Status
-	if err := json.NewDecoder(response.Body).Decode(&invite); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.NewDecoder(response.Body).Decode(&invite))
 	response.Body.Close()
 	if invite.Invitation == nil {
 		t.Fatal("invitation missing")
@@ -1356,12 +1198,8 @@ func pairRuntimeDevice(t *testing.T, ctx context.Context, runtime *linkeddevices
 		}
 		return pending != ""
 	})
-	if err := runtime.Approve(ctx, pending, code); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-paired; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, runtime.Approve(ctx, pending, code))
+	must.NoErr(t, <-paired)
 }
 
 func waitRuntimeStatus(t *testing.T, ctx context.Context, runtime *linkeddevices.Runtime, ready func(linkeddevices.Status) bool) {
@@ -1381,17 +1219,11 @@ func waitRuntimeStatus(t *testing.T, ctx context.Context, runtime *linkeddevices
 func postJSON(t *testing.T, client *http.Client, url string, value any) *http.Response {
 	t.Helper()
 	data, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	request, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(data))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	request.Header.Set("Content-Type", "application/json")
 	response, err := client.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return response
 }

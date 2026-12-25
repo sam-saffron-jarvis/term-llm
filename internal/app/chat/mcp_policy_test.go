@@ -16,6 +16,8 @@ import (
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil/mcptest"
+	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -28,24 +30,16 @@ func TestMCPPolicyChatResumeRepairsStaleSelection(t *testing.T) {
 			t.Chdir(t.TempDir())
 			mcptest.WriteConfig(t, map[string]mcp.ServerConfig{"denied": {Command: "must-not-start"}})
 			root := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
-			if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte("default_provider: debug\nproviders: {debug: {model: fast}}\nsessions: {enabled: true}\nskills: {enabled: false}\nchat: {terminal_title: off}\nmcp: {servers: {denied: {agents: []}}}\n"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, os.WriteFile(filepath.Join(root, "config.yaml"), []byte("default_provider: debug\nproviders: {debug: {model: fast}}\nsessions: {enabled: true}\nskills: {enabled: false}\nchat: {terminal_title: off}\nmcp: {servers: {denied: {agents: []}}}\n"), 0600))
 			db := filepath.Join(t.TempDir(), "sessions.db")
 			store, err := session.NewStore(session.Config{Enabled: true, Path: db})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			sess := &session.Session{ID: session.NewID(), MCP: selected, CWD: t.TempDir(), Provider: "debug", ProviderKey: "debug", Model: "fast", Mode: session.ModeChat}
 			if selected == "missing-agent" {
 				sess.Agent = "missing-definition"
 			}
-			if err := store.Create(context.Background(), sess); err != nil {
-				t.Fatal(err)
-			}
-			if err := store.Close(); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, store.Create(context.Background(), sess))
+			must.NoErr(t, store.Close())
 			t.Cleanup(appserve.SwapProcessSessionInputs(appserve.NewSessionInputCoordinator()))
 			r := testInvocation()
 			var warnings bytes.Buffer
@@ -63,11 +57,7 @@ func TestMCPPolicyChatResumeRepairsStaleSelection(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), "agent not found") {
 					t.Fatalf("missing agent error=%v", err)
 				}
-				check, openErr := session.NewStore(session.Config{Enabled: true, Path: db})
-				if openErr != nil {
-					t.Fatal(openErr)
-				}
-				defer check.Close()
+				check := sessiontest.Open(t, db)
 				saved, getErr := check.Get(context.Background(), sess.ID)
 				if getErr != nil || saved.Agent != "missing-definition" || saved.MCP != selected {
 					t.Fatalf("failed resume mutated state: %+v %v", saved, getErr)
@@ -79,9 +69,7 @@ func TestMCPPolicyChatResumeRepairsStaleSelection(t *testing.T) {
 			}
 			defer rt.cleanupResources()
 			saved, err := rt.store.Get(context.Background(), sess.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if saved.MCP != "" || rt.sess.MCP != "" {
 				t.Fatalf("stale selection retained: %+v", saved)
 			}
@@ -95,14 +83,10 @@ func TestMCPPolicyChatResumeRepairsStaleSelection(t *testing.T) {
 func TestMCPPolicyChatLoadFailureIsNonfatalAndClosed(t *testing.T) {
 	mcptest.WriteConfig(t, map[string]mcp.ServerConfig{"db": {Command: "must-not-start"}})
 	root := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
-	if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte("mcp: [invalid"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "config.yaml"), []byte("mcp: [invalid"), 0600))
 	var warnings bytes.Buffer
 	prepared, err := mcpstart.PrepareSelection("", "db", false, &warnings, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	manager := prepared.Manager
 	selection, err := prepareChatMCP(context.Background(), prepared, nil, nil)
 	if err != nil || selection != "" {
@@ -122,14 +106,10 @@ func TestMCPPolicyChatLoadFailureIsNonfatalAndClosed(t *testing.T) {
 func TestMCPPolicyChatDefaultsAndExplicitSelections(t *testing.T) {
 	mcptest.WriteConfig(t, map[string]mcp.ServerConfig{"denied": {}, "open": {}})
 	root := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "term-llm")
-	if err := os.WriteFile(filepath.Join(root, "config.yaml"), []byte("mcp: {servers: {denied: {agents: []}}}"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "config.yaml"), []byte("mcp: {servers: {denied: {agents: []}}}"), 0600))
 	var warnings bytes.Buffer
 	prepared, err := mcpstart.PrepareSelection("", "denied,removed,open,open", false, &warnings, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	manager := prepared.Manager
 	got, err := prepareChatMCP(context.Background(), prepared, nil, nil)
 	if err != nil || got != "open" {
