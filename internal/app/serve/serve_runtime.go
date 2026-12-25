@@ -867,10 +867,7 @@ func (rt *serveRuntime) restorePersistedHistory(ctx context.Context, sess *sessi
 		log.Printf("[serve] session history restore failed for %s: %v", sess.ID, err)
 		return false
 	}
-	llmMsgs := make([]core.Message, 0, len(msgs))
-	for _, m := range msgs {
-		llmMsgs = append(llmMsgs, m.ToLLMMessage())
-	}
+	llmMsgs := webHistoryMessages(msgs)
 	rt.history = llmMsgs
 	rt.historyPersisted = true
 	if rt.inputs.Load() != nil || !rt.borrowedEngine { // Durable API continuations have no UI selection.
@@ -1717,7 +1714,7 @@ func (rt *serveRuntime) runOnce(ctx context.Context, stateful bool, replaceHisto
 	persistence.mu.Unlock()
 	if (collaborationBinding.Required || rushInitial != nil) && !replaceHistory {
 		if persistence.initialPersisted && !initialBoundaryPublished {
-			rt.history = append([]core.Message(nil), messages...)
+			rt.history = append([]core.Message(nil), core.StripEphemeralMessages(messages)...)
 			rt.historyPersisted = true
 		}
 		if !persistence.initialPersisted || !initialBoundaryPublished {
@@ -2070,7 +2067,7 @@ func lastUserText(messages []core.Message) string {
 		}
 		var parts []string
 		for _, p := range msg.Parts {
-			if p.Type == core.PartText && strings.TrimSpace(p.Text) != "" {
+			if p.Type == core.PartText && !p.Ephemeral && strings.TrimSpace(p.Text) != "" {
 				parts = append(parts, strings.TrimSpace(p.Text))
 			}
 		}

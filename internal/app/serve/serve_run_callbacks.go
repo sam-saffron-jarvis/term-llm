@@ -39,6 +39,7 @@ func (p *serveRunPersistence) responseCompleted(ctx context.Context, turnIndex i
 }
 
 func (p *serveRunPersistence) turnCompleted(ctx context.Context, turnIndex int, messages []core.Message, metrics core.TurnMetrics) error {
+	messages = core.StripEphemeralMessages(messages)
 	if len(messages) > 0 && messages[0].Role == core.RoleAssistant {
 		p.rt.refreshResponseDeadline()
 	}

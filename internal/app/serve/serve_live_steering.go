@@ -32,8 +32,12 @@ func (d *serveLiveDelegator) steerSession(ctx context.Context, sessionID string,
 	if s == nil || s.sessionMgr == nil || sessionID == "" {
 		return false, errors.New("the session runtime is unavailable")
 	}
+	return d.steerRun(ctx, sessionID, request, s.ensureResponseRuns().activeRun(sessionID), nil)
+}
+
+func (d *serveLiveDelegator) steerRun(ctx context.Context, sessionID string, request live.DelegationRequest, run *responseRun, cursor *liveRunCursor) (bool, error) {
+	s := d.server
 	manager := s.ensureResponseRuns()
-	run := manager.activeRun(sessionID)
 	if run == nil {
 		return false, nil
 	}
@@ -58,6 +62,12 @@ func (d *serveLiveDelegator) steerSession(ctx context.Context, sessionID string,
 	}
 	id = "live-steering:" + id
 	message := core.ExpandedUserText(strings.TrimSpace(request.Input), live.DelegationPrompt(request.Input, request.TranscriptDelta))
+	message = d.maybeAttachLiveHandover(ctx, runtime, sessionID, request.ID, activeExecutingModel(runtime), message)
+	if cursor != nil {
+		run.mu.Lock()
+		*cursor = liveRunCursor{after: run.lastSequenceNumber, pending: id}
+		run.mu.Unlock()
+	}
 	var admissionErr error
 	owned := manager.withExpectedActiveRun(sessionID, run.id, run.runEpoch, func() {
 		_, _, admissionErr = runtime.InterruptMessage(linkedLiveContext(ctx, d.live), message, message.DisplayText, id, nil, interruptDeliverySteer)
@@ -68,6 +78,7 @@ func (d *serveLiveDelegator) steerSession(ctx context.Context, sessionID string,
 	if errors.Is(admissionErr, errSteeringRunFinished) {
 		return false, nil
 	}
+	d.live.consumeDelegationAudio(request.ID)
 	if admissionErr != nil {
 		return false, admissionErr
 	}

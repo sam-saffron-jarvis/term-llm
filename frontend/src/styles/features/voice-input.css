@@ -1,0 +1,48 @@
+.voice-input {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  margin-inline-end: 0.2rem;
+}
+
+.message.user > .message-meta:has(.voice-input) {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
+}
+
+button.voice-input {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  padding: 0.1rem 0.35rem;
+  margin-inline: -0.35rem 0.2rem;
+  cursor: pointer;
+  min-height: 1.75rem;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+@media (hover: hover) {
+  button.voice-input:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+}
+
+button.voice-input:focus-visible,
+button.voice-input.playing {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+button.voice-input.error {
+  color: var(--error-text);
+}

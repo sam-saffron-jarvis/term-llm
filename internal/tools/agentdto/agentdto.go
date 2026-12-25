@@ -43,6 +43,8 @@ type SpawnAgentResult struct {
 	TurnsUsed       int       `json:"turns_used,omitempty"`
 	LastActivity    time.Time `json:"last_activity,omitempty"`
 	CurrentTool     string    `json:"current_tool,omitempty"`
+	// ProviderActivity is a live phase, not a change to lifecycle status.
+	ProviderActivity string `json:"provider_activity,omitempty"`
 	// Interventions records corrections a human made to this delegated run while
 	// it was executing. They are local corrections inside the assignment this
 	// call already made; they never redefine the assignment itself.

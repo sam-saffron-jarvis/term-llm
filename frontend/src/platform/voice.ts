@@ -1,4 +1,5 @@
 import { liveAudioSocketSupported } from '../api/live-socket';
+import type { VoiceHandoverClip } from '../domain/voice-handover';
 
 export type VoicePhase =
   | 'idle'
@@ -61,6 +62,7 @@ export interface VoiceSnapshot {
   total?: number;
   elapsedMs?: number;
   transcript?: string;
+  handoverAudio?: VoiceHandoverClip;
   error?: string;
   retryable?: boolean;
   retainedBlob?: boolean;

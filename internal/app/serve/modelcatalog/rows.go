@@ -1,6 +1,7 @@
 package modelcatalog
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/term-llm/term-llm/internal/config"
@@ -40,6 +41,10 @@ func Rows(cfg *config.Config, provider string, models []core.ModelInfo) []map[st
 		}
 		if len(m.InputModalities) > 0 {
 			item["input_modalities"] = m.InputModalities
+		}
+		if llm.SupportsNativeAudioInputForConfig(cfg, provider, id) &&
+			(len(m.InputModalities) == 0 || slices.Contains(m.InputModalities, "audio")) {
+			item["voice_handover"] = true
 		}
 		if m.PersistentBudgetSeconds > 0 {
 			item["persistent_budget_seconds"] = m.PersistentBudgetSeconds

@@ -261,6 +261,7 @@ func (s *serveServer) handleLiveSessions(w http.ResponseWriter, r *http.Request)
 	record.capabilities = live.ConfigCapabilities(s.liveConfig())
 	record.delegationMode, record.delegationContext = delegationMode, delegationContext
 	record.clientTools = clientTools
+	record.audioHandover.SetEnabled(request.AudioHandover)
 	record.linkedOwner = linkeddevices.NewLiveOwner(r)
 	if err := s.registerLiveSession(record); err != nil {
 		writeOpenAIError(w, http.StatusConflict, "conflict_error", err.Error())
@@ -296,6 +297,9 @@ func (s *serveServer) handleLiveSessions(w http.ResponseWriter, r *http.Request)
 		"live_id": liveID, "session_id": sessionID, "transport": "webrtc", "sdp": providerSession.AnswerSDP(),
 		// Echoed so a client can tell it got the mode it asked for, not assume it.
 		"delegation_mode": delegationMode,
+	}
+	if record.audioHandover.Enabled() {
+		response["audio_handover"] = true
 	}
 	if _, ok := providerSession.(live.PCMSession); ok {
 		if enabled, _ := s.liveDebugOptions(); enabled {
@@ -390,6 +394,12 @@ func (s *serveServer) handleLiveResultRoute(w http.ResponseWriter, r *http.Reque
 			route.handle(w, r, liveID, id)
 			return
 		}
+		if route.prefix == "delegations/" {
+			if id, ok := strings.CutSuffix(rest, "/audio"); ok {
+				s.handleLiveDelegationAudio(w, r, liveID, id)
+				return
+			}
+		}
 		// The call exists; it is the result sub-path that does not. Naming the
 		// right entity keeps a client from retrying the call id.
 		writeOpenAIError(w, http.StatusNotFound, "invalid_request_error", route.missing)
@@ -423,7 +433,10 @@ func (s *serveServer) handleLiveSessionText(w http.ResponseWriter, r *http.Reque
 		writeOpenAIError(w, http.StatusConflict, "conflict_error", "the live session is still starting")
 		return
 	}
+	// Some providers publish a synthetic delegation before AppendUserText returns.
+	record.audioHandover.MarkTypedInput()
 	if err := controller.AppendUserText(r.Context(), request.Text); err != nil {
+		record.audioHandover.ClearTypedInput()
 		writeOpenAIError(w, http.StatusBadGateway, "server_error", err.Error())
 		return
 	}
@@ -597,10 +610,17 @@ func (l *liveSession) observe(update live.Update) {
 	case live.UpdateStarted:
 		l.appendBindingEvent(liveEventStarted, nil)
 	case live.UpdateTranscript:
+		if strings.EqualFold(update.Role, "user") && strings.TrimSpace(update.Text) != "" {
+			l.audioHandover.ClearTypedInput()
+		}
 		l.appendEvent(liveEventTranscript, map[string]any{
 			"role": update.Role, "text": update.Text, "final": update.Final, "interim": update.Interim,
 		})
 	case live.UpdateDelegation:
+		switch update.State {
+		case live.DelegationFailed, live.DelegationRefused, live.DelegationDone:
+			l.consumeDelegationAudio(update.DelegationID)
+		}
 		data := map[string]any{"delegation_id": update.DelegationID, "state": string(update.State)}
 		if strings.TrimSpace(update.Text) != "" {
 			data["text"] = update.Text

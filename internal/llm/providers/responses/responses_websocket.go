@@ -730,7 +730,7 @@ func (c *ResponsesClient) streamWebSocketPrepared(ctx context.Context, req Respo
 		}()
 		defer stopWatchingContext()
 
-		handler := newResponsesStreamEventHandler(c, responseStateGeneration, debugRaw, "Responses WebSocket", c.websocketServerStateEnabled(), wireReq.SessionID, wireReq.suppressReasoningSummaryDeltas())
+		handler := newResponsesStreamEventHandler(c, responseStateGeneration, debugRaw, "Responses WebSocket", wireReq.websocketResponseStateAllowed(c), wireReq.SessionID, wireReq.suppressReasoningSummaryDeltas())
 		handler.diagnosticText, handler.ordered = diagnosticText, wireReq.orderedOutput()
 		retriedFullState := false
 		var (
@@ -855,7 +855,7 @@ func (c *ResponsesClient) streamWebSocketPrepared(ctx context.Context, req Respo
 					c.wsContinuationBaseline = nil
 					wireReq.PreviousResponseID = ""
 					wireReq.Input = fullRequestInput
-					handler = newResponsesStreamEventHandler(c, responseStateGeneration, debugRaw, "Responses WebSocket", c.websocketServerStateEnabled(), wireReq.SessionID, wireReq.suppressReasoningSummaryDeltas())
+					handler = newResponsesStreamEventHandler(c, responseStateGeneration, debugRaw, "Responses WebSocket", wireReq.websocketResponseStateAllowed(c), wireReq.SessionID, wireReq.suppressReasoningSummaryDeltas())
 					handler.diagnosticText, handler.ordered = diagnosticText, wireReq.orderedOutput()
 					if debugRaw {
 						debugRawSection(debugRaw, "Responses WebSocket Full-State Retry", err.Error())
@@ -886,13 +886,6 @@ func (c *ResponsesClient) streamWebSocketPrepared(ctx context.Context, req Respo
 
 		retainedForTool := c.finalizeWebSocketStreamState(parentCtx, conn, handler, wireReq, fullRequestInput)
 		responseActive = false
-		lastReq := wireReq
-		// Future continuation checks only compare non-input request metadata. Do
-		// not rebuild or retain the full transcript during local tool execution.
-		lastReq.Input = nil
-		lastReq.Messages, lastReq.video = nil, nil
-		lastReq.PreviousResponseID = ""
-		c.wsLastRequest = &lastReq
 
 		if err := handler.Finish(send); err != nil {
 			if retainedForTool {
@@ -956,11 +949,11 @@ func isPreviousResponseIDRejected(err error) bool {
 
 func (c *ResponsesClient) prepareWebSocketContinuationLocked(req ResponsesRequest, buildContinuationInput func() []ResponsesInputItem, buildFullInput func() []ResponsesInputItem) ResponsesRequest {
 	lastResponseID, _, responseStateSessionID := c.responseState()
-	if responseStateSessionID != req.SessionID || req.withoutAudioContinuation || req.omittedVideo {
+	if responseStateSessionID != req.SessionID || req.disablesContinuation() {
 		lastResponseID = ""
 	}
 	fullInput := buildFullInput()
-	if !c.websocketServerStateEnabled() || lastResponseID == "" {
+	if !req.websocketResponseStateAllowed(c) || lastResponseID == "" {
 		req.PreviousResponseID = ""
 		req.Input = fullInput
 		return req

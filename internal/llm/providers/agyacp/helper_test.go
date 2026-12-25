@@ -193,7 +193,11 @@ func TestACPHelper(t *testing.T) {
 		}
 		switch message.Method {
 		case "initialize":
-			a.reply(message.ID, initializeFixture)
+			fixture := initializeFixture
+			if os.Getenv("TERM_LLM_AGY_TEST_AUDIO") == "1" {
+				fixture = bytes.Replace(fixture, []byte(`"audio":false`), []byte(`"audio":true`), 1)
+			}
+			a.reply(message.ID, fixture)
 		case "session/new":
 			if os.Getenv("TERM_LLM_AGY_TEST_AUTH") == "1" {
 				a.send(map[string]any{"jsonrpc": "2.0", "id": message.ID, "error": map[string]any{"code": -32000, "message": "Authentication required"}})

@@ -113,6 +113,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/app/serve/sideweb` — owns the web side-question lifecycle, action dispatch and in-memory receipts.
 - `internal/app/serve/skillfiles` — exposes native skill catalogs, bundle files, drafts and previews to the owner Web API.
 - `internal/app/serve/uiasset` — serves embedded UI assets using a shared process-wide ETag and gzip cache.
+- `internal/app/serve/voicehandover` — manages bounded, ephemeral in-memory audio preparation and single-use handover bindings for native audio-capable executing models.
 - `internal/app/serve/webagents` — resolves the Web UI's agent picker defaults and approval capabilities without constructing providers, runtimes, or MCP servers.
 - `internal/app/serve/webwake` — evaluates pending web host agent lifecycles.
 - `internal/app/serve/widgetweb` — serves widget proxy and administrative HTTP endpoints.

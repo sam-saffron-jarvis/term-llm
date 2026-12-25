@@ -225,3 +225,41 @@ func TestWaitAgentAnyParksCodeModePermit(t *testing.T) {
 		}
 	})
 }
+
+// The second child is already terminal when we take the snapshot. Its final
+// save completes while we are attaching to the first, still-running child.
+type settlingSiblingHost struct {
+	scopedAttachHost
+	slow, saved chan struct{}
+}
+
+func (h *settlingSiblingHost) Snapshot(ctx context.Context, parent string, ids []string) []State {
+	states := h.scopedAttachHost.Snapshot(ctx, parent, ids)
+	states[0].Done = h.slow
+	states[1].Done, states[1].Record.Status = h.saved, "failed"
+	return states
+}
+
+func (h *settlingSiblingHost) Attach(handle any) any {
+	if handle == "slow" {
+		close(h.saved)
+	}
+	return h.scopedAttachHost.Attach(handle)
+}
+
+func TestWaitAgentSettlementDuringAttachment(t *testing.T) {
+	for name, args := range map[string]WaitArgs{"any": {ReturnWhen: "any"}, "fail_fast": {FailFast: true}} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				host := &settlingSiblingHost{slow: make(chan struct{}), saved: make(chan struct{})}
+				args.AgentIDs, args.MaxWait = []string{"slow", "saved"}, new(60)
+				start := time.Now()
+				out, err := Wait(t.Context(), "parent", args, host)
+				must.NoErr(t, err)
+				if time.Since(start) != 0 || out.Content != `[{"status_only":true},{}]` {
+					t.Fatalf("settled sibling waited %s: %s", time.Since(start), out.Content)
+				}
+			})
+		})
+	}
+}

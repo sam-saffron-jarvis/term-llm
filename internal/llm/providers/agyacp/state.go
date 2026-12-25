@@ -20,6 +20,7 @@ import (
 )
 
 type providerState struct {
+	VoiceTurn           bool     `json:"voiceTurn,omitempty"` // Never a resumable or forkable native conversation.
 	RetryableNotice     bool     `json:"retryableNotice,omitempty"`
 	Format              string   `json:"format"`
 	SessionID           string   `json:"sessionID"`
@@ -81,9 +82,9 @@ func transcriptIDMatches(messages []core.Message, n int, want string) bool {
 }
 func stableMessages(req core.Request) []core.Message {
 	if req.ProviderConversation != nil {
-		return req.ProviderConversation.Messages
+		return core.StripEphemeralMessages(req.ProviderConversation.Messages)
 	}
-	return core.SavedMessages(req.Messages)
+	return core.StripEphemeralMessages(core.SavedMessages(req.Messages))
 }
 
 // boundaryValid reports whether the native session still lines up with the
@@ -109,10 +110,14 @@ func (s *providerState) boundaryValid(req core.Request, stable []core.Message) b
 func (p *Provider) ExportProviderState() ([]byte, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.state.SessionID == "" {
+	state := &p.state
+	if p.voiceSaved != nil {
+		state = p.voiceSaved
+	}
+	if state.SessionID == "" {
 		return nil, false
 	}
-	data, err := json.Marshal(p.state)
+	data, err := json.Marshal(state)
 	return data, err == nil
 }
 func (p *Provider) ImportProviderState(data []byte) error {
@@ -132,7 +137,7 @@ func (p *Provider) ImportProviderState(data []byte) error {
 	if err := json.Unmarshal(data, &state); err != nil {
 		return fmt.Errorf("decode agy ACP state: %w", err)
 	}
-	if !validID(state.SessionID) || state.MessagesSent < 0 {
+	if state.VoiceTurn || !validID(state.SessionID) || state.MessagesSent < 0 {
 		return fmt.Errorf("invalid agy ACP state")
 	}
 	dir := filepath.Clean(state.SessionDir)
@@ -295,6 +300,7 @@ func (p *Provider) deleteSession(ctx context.Context, owner string) error {
 			return fmt.Errorf("agy ACP store directory must be a real directory: %s", dir)
 		}
 	}
+	p.clearVoiceFence(owner)
 	dirs, err := os.ReadDir(sessionsDir)
 	if os.IsNotExist(err) {
 		return nil

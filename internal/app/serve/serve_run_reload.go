@@ -125,6 +125,11 @@ func snapshotWebRun(run *responseRun, stream *responseRunStreamState, engine *co
 	if run.persistence.failed || run.persistence.inflight != 0 {
 		return nil, errors.New("response persistence is not settled for reload")
 	}
+	if engine != nil {
+		cleanEngine := *engine
+		cleanEngine.Request.Messages = core.StripEphemeralMessages(engine.Request.Messages)
+		engine = &cleanEngine
+	}
 	saved := &webRunContinuation{Engine: engine, Provider: runtimeProviderKey(runtime), Stateful: stateful, UI: options.uiSession, ClientTools: run.typedClientTools != nil && run.typedClientTools.origin == nil, LinkedDeviceID: run.linkedDeviceID, AwaitedEvents: append([]session.AgentRun(nil), run.awaitedEvents...), AgentCompletion: options.agentCompletion, AgentBarrier: options.agentBarrier, AgentEvents: options.agentEvents, AgentWatches: append([]session.AgentWatchClaim(nil), run.agentWatches...),
 		Ledger: webLedgerView{run.persistence.maxRev, run.persistence.outputKeys, run.persistence.nextOutputID},
 		Stream: webStreamView{stream.outputIndex, stream.toolsSeen, stream.assistantBoundaryPending, stream.assistantSegmentOrdinal, stream.model, stream.reasoningEffort, stream.reasoningEffortSet, stream.toolStartedAt, stream.thought.NextIndex()},

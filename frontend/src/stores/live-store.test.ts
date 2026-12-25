@@ -677,4 +677,49 @@ describe('LiveStore', () => {
     store.dispose();
     events.close();
   });
+
+  it('signals assistant speech start on non-final deltas and clears prior session audio on binding hint switches', async () => {
+    const events = eventStream();
+    const endpoints = { liveEvents: vi.fn(async () => events.response) } as unknown as Endpoints;
+    const call = new FakeLiveCall();
+    const calls: string[] = [];
+    Object.assign(call, {
+      noteAssistantSpeechStart: () => calls.push('assistant-start'),
+      noteAssistantTurnComplete: () => calls.push('assistant-complete'),
+      clearHandoverSession: (sessionId: string) => calls.push(`clear:${sessionId}`),
+      pinDelegationAudio: (delegationId: string, sessionId: string) =>
+        calls.push(`pin:${delegationId}:${sessionId}`),
+    });
+    const store = new LiveStore(endpoints, () => 'session-one', call);
+    store.applyCapability({ enabled: true });
+    await store.start();
+
+    events.push(1, 'live.transcript', {
+      role: 'assistant',
+      text: 'Sure, checking…',
+      final: false,
+    });
+    events.push(2, 'live.transcript', {
+      role: 'assistant',
+      text: 'Sure, checking.',
+      final: true,
+    });
+    // Binding hint switches session without a preceding live.session_changed event:
+    // prior session audio must be cleared BEFORE pinning the new session's delegation.
+    events.push(3, 'live.delegation', {
+      delegation_id: 'del_new',
+      state: 'queued',
+      session_id: 'session-two',
+    });
+
+    await vi.waitFor(() => expect(calls).toContain('pin:del_new:session-two'));
+    expect(calls).toEqual([
+      'assistant-start',
+      'assistant-complete',
+      'clear:session-one',
+      'pin:del_new:session-two',
+    ]);
+    store.dispose();
+    events.close();
+  });
 });

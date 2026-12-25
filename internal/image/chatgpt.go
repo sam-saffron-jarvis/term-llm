@@ -17,7 +17,8 @@ import (
 )
 
 const (
-	chatGPTImageGenerateEndpoint = "https://chatgpt.com/backend-api/codex/images/generations"
+	chatGPTImageRoot             = "https://chatgpt.com/backend-api/codex"
+	chatGPTImageGenerateEndpoint = chatGPTImageRoot + "/images/generations"
 	chatGPTImageQualityAuto      = "auto"
 	chatGPTImageBackgroundAuto   = "auto"
 )
@@ -80,10 +81,18 @@ func (p *ChatGPTProvider) Generate(ctx context.Context, req GenerateRequest) (*I
 		Quality:    imageOption(req.Quality, chatGPTImageQualityAuto),
 		Size:       chatGPTImageSize(req.Size, req.AspectRatio),
 	}
+	if req.GIF != nil {
+		base := strings.TrimSuffix(p.generateEndpoint, "/images/generations")
+		if err := req.validateGIF(gifFrameLimit("chatgpt", p.model, base)); err != nil {
+			return nil, err
+		}
+		payload.OutputFormat, payload.GIFOptions = "gif", req.GIF
+	}
 	debug := req.Debug || req.DebugRaw
 	debugRawImageLog(debug, "ChatGPT Image Request", "POST %s\nmodel=%s prompt=%q quality=%s size=%s",
 		p.generateEndpoint, payload.Model, payload.Prompt, payload.Quality, payload.Size)
-	return p.doRequest(ctx, p.generateEndpoint, payload, debug)
+	result, err := p.doRequest(ctx, p.generateEndpoint, payload, debug)
+	return generationResult(req.GIF, result, err)
 }
 
 func (p *ChatGPTProvider) Edit(ctx context.Context, req EditRequest) (*ImageResult, error) {
@@ -178,11 +187,13 @@ func chatGPTImageSize(size, aspectRatio string) string {
 }
 
 type chatGPTImageGenerationRequest struct {
-	Model      string `json:"model"`
-	Prompt     string `json:"prompt"`
-	Background string `json:"background"`
-	Quality    string `json:"quality"`
-	Size       string `json:"size"`
+	*GIFOptions
+	OutputFormat string `json:"output_format,omitempty"`
+	Model        string `json:"model"`
+	Prompt       string `json:"prompt"`
+	Background   string `json:"background"`
+	Quality      string `json:"quality"`
+	Size         string `json:"size"`
 }
 
 type chatGPTImageEditRequest struct {

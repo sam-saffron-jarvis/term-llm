@@ -238,6 +238,9 @@ func (e *Engine) ListPendingSteering() []QueuedSteering {
 	}
 	out := make([]QueuedSteering, len(e.pendingSteering))
 	copy(out, e.pendingSteering)
+	for i := range out {
+		out[i].Message = core.StripEphemeralParts(out[i].Message)
+	}
 	return out
 }
 
@@ -391,7 +394,7 @@ func appendTurnSteering(ctx context.Context, send corestream.Sender, req *core.R
 		steeringMsg := steering.Message
 		steeringMsg.Role = core.RoleUser
 		req.Messages = append(req.Messages, steeringMsg)
-		steeringMsgs = append(steeringMsgs, steeringMsg)
+		steeringMsgs = append(steeringMsgs, core.StripEphemeralParts(steeringMsg))
 	}
 	if turnCallback != nil {
 		cbCtx, cancel := callbackContext(ctx)
@@ -399,11 +402,12 @@ func appendTurnSteering(ctx context.Context, send corestream.Sender, req *core.R
 		cancel()
 	}
 	for _, steering := range steering {
+		durableMsg := core.StripEphemeralParts(steering.Message)
 		text := steering.DisplayText
 		if text == "" {
-			text = core.MessageText(steering.Message)
+			text = core.MessageText(durableMsg)
 		}
-		if err := send.Send(core.Event{Type: core.EventSteering, Text: text, SteeringID: steering.ID, Message: steering.Message, SteeringStatus: core.SteeringCommitted}); err != nil {
+		if err := send.Send(core.Event{Type: core.EventSteering, Text: text, SteeringID: steering.ID, Message: durableMsg, SteeringStatus: core.SteeringCommitted}); err != nil {
 			return err
 		}
 	}

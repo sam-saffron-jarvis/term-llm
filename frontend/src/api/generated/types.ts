@@ -70,7 +70,7 @@ export type SessionActivityMetrics = { "input_tokens": number; "output_tokens": 
 
 export type SessionActivityResponse = { "active"?: SessionActivityActiveTime; "cells"?: (CoreCodeModeCellSummary)[]; "session_id": string; "metrics"?: SessionActivityMetrics; "agents": (ChildRunProjection)[] | null; "jobs": (ActivityJobRun)[] | null; "agents_availability": string; "jobs_availability": string; "agents_partial": boolean; "jobs_partial": boolean; };
 
-export type SessionMessageEntry = { "author"?: SessionAuthor; "id": number; "sequence": number; "role": string; "parts": (SessionMessagePartEntry)[] | null; "created_at": number; "compaction_tail"?: boolean; "client_message_id"?: string; "response_id"?: string; "assistant_segment_ordinal"?: number; "segment_start_sequence"?: number; "segment_end_sequence"?: number; };
+export type SessionMessageEntry = { "voice_input"?: CoreVoiceInput; "author"?: SessionAuthor; "id": number; "sequence": number; "role": string; "parts": (SessionMessagePartEntry)[] | null; "created_at": number; "compaction_tail"?: boolean; "client_message_id"?: string; "response_id"?: string; "assistant_segment_ordinal"?: number; "segment_start_sequence"?: number; "segment_end_sequence"?: number; };
 
 export type SessionMessagePartEntry = { "child_calls"?: (CoreCodeModeCallOutcome)[]; "reasoning_kind"?: string; "reasoning_title"?: string; "created_at"?: number; "type": string; "text"?: string; "skill_activation"?: CoreSkillActivationProvenance; "path_note"?: CorePathNoteProvenance; "job_notification"?: CoreJobNotificationProvenance; "diff_comment"?: CoreDiffComment; "model_swap"?: CoreModelSwapMarker; "compaction"?: CoreCompactionInfo; "tool_name"?: string; "tool_info"?: string; "tool_arguments"?: string; "tool_call_id"?: string; "tool_status"?: string; "duration_ms"?: number; "ask_user_summary"?: string; "image_url"?: string; "images"?: (string)[]; "media"?: (WebMediaEntry)[]; "tool_error"?: boolean; "guardian_reviews"?: (CoreGuardianReview)[]; "spawn_agent"?: ToolsSpawnAgentResult; "spawn_agent_tool_calls"?: number; "agent_session_ids"?: (string)[]; "agent_targets"?: (SessionactivityAgentTarget)[]; "mime_type"?: string; "file_url"?: string; "size_bytes"?: number; "kind"?: string; "width"?: number; "height"?: number; "content_parts"?: (Record<string, unknown> | null)[]; "parent_tool_call_id"?: string; };
 
@@ -152,6 +152,8 @@ export type CorePathNoteProvenance = { "source_session_id": string; "anchor_mess
 
 export type CoreSkillActivationProvenance = { "name": string; "source": string; "source_path": string; "origin": string; "execution": string; "raw_arguments"?: string; "agent"?: string; "model"?: string; "allowed_tools"?: (string)[]; "allowed_tools_present"?: boolean; "run_id"?: string; "child_session_id"?: string; "status"?: string; "started_at"?: string; "completed_at"?: string; "activated_at": string; };
 
+export type CoreVoiceInput = { "source": string; "duration_ms"?: number; "reason"?: string; "playback_id"?: string; };
+
 export type SessionAuthor = AuthordbAuthor;
 
 export type SessionResponseRunState = NotificationdbResponseRunState;
@@ -178,4 +180,4 @@ export type ShareVisibility = string;
 
 export type ToolsSpawnAgentResult = AgentdtoSpawnAgentResult;
 
-export type AgentdtoSpawnAgentResult = { "agent_name": string; "output"?: string; "error"?: string; "type"?: string; "duration_ms"?: number; "session_id"?: string; "agent_id"?: string; "handle"?: string; "label"?: string; "run_generation"?: number; "configured_model"?: string; "cwd"?: string; "turns_granted"?: number; "wake_policy"?: string; "status"?: string; "resumable": boolean; "next"?: string; "notice"?: string; "turns_used"?: number; "last_activity"?: string; "current_tool"?: string; "interventions"?: (string)[]; "intervention_disposition"?: string; "cancelled_by_user"?: boolean; };
+export type AgentdtoSpawnAgentResult = { "agent_name": string; "output"?: string; "error"?: string; "type"?: string; "duration_ms"?: number; "session_id"?: string; "agent_id"?: string; "handle"?: string; "label"?: string; "run_generation"?: number; "configured_model"?: string; "cwd"?: string; "turns_granted"?: number; "wake_policy"?: string; "status"?: string; "resumable": boolean; "next"?: string; "notice"?: string; "turns_used"?: number; "last_activity"?: string; "current_tool"?: string; "provider_activity"?: string; "interventions"?: (string)[]; "intervention_disposition"?: string; "cancelled_by_user"?: boolean; };

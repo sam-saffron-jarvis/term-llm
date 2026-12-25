@@ -1356,4 +1356,39 @@ describe('LiveCall', () => {
     vi.stubGlobal('MediaRecorder', undefined);
     expect(liveCapability()).toEqual({ supported: true, reason: '' });
   });
+
+  it('prepares handover energy monitor before getUserMedia and stops it if permission fails or call stops', async () => {
+    let resolveMedia!: (stream: MediaStream) => void;
+    const getUserMedia = vi.fn(
+      () =>
+        new Promise<MediaStream>((resolve) => {
+          resolveMedia = resolve;
+        }),
+    );
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia },
+    });
+    const events: string[] = [];
+    const call = new LiveCall(vi.fn(), vi.fn(), {
+      audioHandoverOptions: {
+        createEnergyMonitor: () => ({
+          prepare: () => events.push('prepare'),
+          start: () => events.push('start'),
+          stop: () => events.push('stop'),
+        }),
+      },
+    });
+
+    const pending = call.start('session-handover');
+    // Prepared synchronously inside the start gesture before getUserMedia settles.
+    expect(events).toEqual(['prepare']);
+    await call.stop();
+    const track = mediaTrack();
+    resolveMedia(mediaStream(track));
+    await expect(pending).resolves.toBeNull();
+    expect(events).toEqual(['prepare', 'stop']);
+    expect(track.stop).toHaveBeenCalledOnce();
+    call.dispose();
+  });
 });

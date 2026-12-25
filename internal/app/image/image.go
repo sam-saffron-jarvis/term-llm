@@ -10,12 +10,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/config"
 	media "github.com/term-llm/term-llm/internal/image"
 	"github.com/term-llm/term-llm/internal/mediautil"
 )
 
 // Options captures explicit CLI presence independently of default values.
 type Options struct {
+	GIF                                    bool
+	Animation                              media.GIFOptions
 	TimeoutExplicit                        bool
 	Operation, EditModel                   string
 	Controls                               media.VeniceControls
@@ -29,6 +32,12 @@ type Options struct {
 
 // Validate runs before prompt/stdin or local file reads.
 func (o Options) Validate(hasPrompt bool) error {
+	if !o.GIF && (o.Animation.FrameCount != nil || o.Animation.FrameDurationMS != nil) {
+		return fmt.Errorf("--frame-count and --frame-duration-ms require --gif")
+	}
+	if o.GIF && (len(o.Inputs) > 0 || o.Operation != "") {
+		return fmt.Errorf("--gif is only supported for generation")
+	}
 	if o.Timeout <= 0 {
 		return fmt.Errorf("timeout must be greater than 0")
 	}
@@ -68,6 +77,25 @@ func (o Options) Validate(hasPrompt bool) error {
 		}
 	}
 	return nil
+}
+
+func (o Options) generateRequest(prompt string) media.GenerateRequest {
+	req := media.GenerateRequest{
+		Venice: o.controls(), Prompt: prompt, Size: o.Size, AspectRatio: o.AspectRatio,
+		Quality: o.Quality, Background: o.Background, Debug: o.Debug, DebugRaw: o.DebugRaw,
+	}
+	if o.GIF {
+		req.GIF = &o.Animation
+	}
+	return req
+}
+
+// ValidateGIF checks the effective route and output before provider setup.
+func (o Options) ValidateGIF(cfg *config.Config, override, output string) error {
+	if output == "-" {
+		output = ""
+	}
+	return o.generateRequest("").ValidateGIF(cfg, override, len(o.Inputs) > 0 || o.Operation != "", output)
 }
 
 func (o Options) controls() *media.VeniceControls {
@@ -114,7 +142,7 @@ func (o Options) Prepare(provider media.ImageProvider, prompt string, read func(
 	}
 	if len(o.Inputs) == 0 {
 		return "Generating image", func(ctx context.Context) (*media.ImageResult, error) {
-			return provider.Generate(ctx, media.GenerateRequest{Venice: o.controls(), Prompt: prompt, Size: o.Size, AspectRatio: o.AspectRatio, Quality: o.Quality, Background: o.Background, Debug: o.Debug, DebugRaw: o.DebugRaw})
+			return provider.Generate(ctx, o.generateRequest(prompt))
 		}, nil
 	}
 	if !provider.SupportsEdit() {

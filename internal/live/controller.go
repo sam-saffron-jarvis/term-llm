@@ -735,12 +735,8 @@ func (c *Controller) drainQueuedDelegations(ctx context.Context) {
 	}
 }
 
-// runSteeringDelegations processes delegations for hosts that can steer a
-// running turn. New requests are always offered to Steer first, even while a
-// previous Run blocks, so corrections arrive promptly. At most one Run (and
-// its output stream) is ever active; Steer admissions complete as guidance
-// without starting a second Run. Like runDelegations it ends with the session:
-// on Close, or when the event stream ends, after finishing what it retained.
+// The first Run owns spoken output even if it joins an existing Web task.
+// While that stream is active, admit follow-ups as steering without replay.
 func (c *Controller) runSteeringDelegations(ctx context.Context) {
 	ctx, cancel := context.WithCancel(ctx)
 	queue := c.queue
@@ -767,7 +763,11 @@ func (c *Controller) runSteeringDelegations(ctx context.Context) {
 		}
 		if len(pending) > 0 {
 			request := pending[0]
-			admitted, err := c.delegator.(SteeringDelegator).Steer(ctx, request)
+			var admitted bool
+			var err error
+			if active != nil {
+				admitted, err = c.delegator.(SteeringDelegator).Steer(ctx, request)
+			}
 			switch {
 			case err != nil:
 				c.appendDelegation(ctx, request.ID, DelegationChunk{Channel: ChannelSpeakable, Text: delegationFailureText(err)})

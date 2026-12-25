@@ -1489,6 +1489,7 @@ export class AppStore {
     // overstates its delegation modes, unless the host explicitly granted
     // device tools: the profile itself removes them otherwise.
     this.liveStore.applyCapability(data.live, { linkedDevices: linkedDevicesActive, deviceTools });
+    this.runtime.applyVoiceHandoverCapability(data.voice_handover);
     const admission = recordValue(data.response_admission);
     this.runEngine.admissionInstance.value =
       admission?.version === 1 && typeof admission.instance_id === 'string'

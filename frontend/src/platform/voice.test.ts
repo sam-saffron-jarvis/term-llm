@@ -140,6 +140,58 @@ describe('voice platform operation', () => {
     await vi.waitFor(() => expect(operation.snapshot.phase).toBe('complete'));
     expect(uploadedName).toBe('recording.mp4');
     expect(operation.snapshot.transcript).toBe('hello from voice');
+    expect(operation.snapshot.handoverAudio?.blob.size).toBeGreaterThan(0);
+    const consumed = operation.consumeHandoverAudio(operation.snapshot.generation);
+    expect(consumed?.blob.size).toBeGreaterThan(0);
+    expect(operation.snapshot.handoverAudio).toBeUndefined();
+    expect(operation.consumeHandoverAudio(operation.snapshot.generation)).toBeUndefined();
+    operation.dispose();
+  });
+
+  it('uploads recordings regardless of suspended/quiet mics, lets server decide silence, and preserves blob on retry', async () => {
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: vi.fn(async () => stream()) },
+    });
+    let attempt = 0;
+    const upload = vi.fn(async () => {
+      attempt += 1;
+      if (attempt === 1) return { text: '' }; // Server silence / empty transcript
+      if (attempt === 2) throw new Error('Network unavailable');
+      return { text: 'quiet speaker succeeded' };
+    });
+    const operation = new VoiceOperation(upload);
+    const snapshots: Array<ReturnType<typeof operation.consumeHandoverAudio>> = [];
+    operation.subscribe((snap) => snapshots.push(snap.handoverAudio));
+
+    await operation.start('session-one', 1);
+    operation.stop();
+    await vi.waitFor(() => expect(operation.snapshot.phase).toBe('failed'));
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(operation.snapshot.transcript).toBeUndefined();
+    expect(operation.snapshot.retainedBlob).toBe(true);
+    expect(operation.snapshot.retryable).toBe(true);
+
+    // Retry re-uploads the retained blob; transient failure still preserves it.
+    operation.retry();
+    await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(operation.snapshot.phase).toBe('failed'));
+    expect(operation.snapshot.retainedBlob).toBe(true);
+    expect(operation.snapshot.retryable).toBe(true);
+
+    // Second retry succeeds with the exact retained blob and exposes handoverAudio.
+    operation.retry();
+    await vi.waitFor(() => expect(operation.snapshot.phase).toBe('complete'));
+    expect(upload).toHaveBeenCalledTimes(3);
+    expect(operation.snapshot.transcript).toBe('quiet speaker succeeded');
+    expect(operation.snapshot.handoverAudio?.blob.size).toBeGreaterThan(0);
+
+    // Wrong generation does not consume; matching generation consumes and notifies listeners.
+    expect(operation.consumeHandoverAudio(operation.snapshot.generation - 1)).toBeUndefined();
+    const clip = operation.consumeHandoverAudio(operation.snapshot.generation);
+    expect(clip?.blob.size).toBeGreaterThan(0);
+    expect(operation.snapshot.handoverAudio).toBeUndefined();
+    expect(snapshots.at(-1)).toBeUndefined();
     operation.dispose();
   });
 });

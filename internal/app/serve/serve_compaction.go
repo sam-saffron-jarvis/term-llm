@@ -158,10 +158,7 @@ func (rt *serveRuntime) installCompactedHistory(updated []session.Message, refre
 	if refreshed != nil {
 		rt.sessionMeta = refreshed
 	}
-	compacted := make([]core.Message, 0, len(updated))
-	for _, message := range updated {
-		compacted = append(compacted, message.ToLLMMessage())
-	}
+	compacted := webHistoryMessages(updated)
 	if len(compacted) == 0 {
 		compacted = append(compacted, result.NewMessages...)
 	}

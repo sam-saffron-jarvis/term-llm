@@ -112,11 +112,11 @@ func TestServeLiveAppliesQueuedRunEventsBeforeTicking(t *testing.T) {
 	queue := make(chan responseRunEvent, 4)
 	queue <- event(t, 2, "response.approval.resolved", map[string]any{"approval_id": "appr_1"})
 	queue <- event(t, 3, "response.tool_exec.start", map[string]any{"call_id": "c1", "tool_name": "shell", "tool_info": "Run tests"})
-	after := int64(0)
+	cursor := liveRunCursor{}
 	backlog := []responseRunEvent{event(t, 1, "response.approval.prompt", map[string]any{"approval_id": "appr_1", "title": "Run tests"})}
-	done, err := (&serveLiveDelegator{}).applyRunBacklog(backlog, queue, &after, emit, progress)
-	if done || err != nil || after != 3 || len(queue) != 0 {
-		t.Fatalf("done=%v err=%v after=%d queued=%d", done, err, after, len(queue))
+	done, err := (&serveLiveDelegator{}).applyRunBacklog(backlog, queue, &cursor, emit, progress)
+	if done || err != nil || cursor.after != 3 || len(queue) != 0 {
+		t.Fatalf("done=%v err=%v after=%d queued=%d", done, err, cursor.after, len(queue))
 	}
 	progress.Tick()
 	for _, chunk := range chunks {
@@ -129,8 +129,31 @@ func TestServeLiveAppliesQueuedRunEventsBeforeTicking(t *testing.T) {
 	closed := make(chan responseRunEvent)
 	close(closed)
 	for _, events := range []chan responseRunEvent{closed, nil} {
-		if done, err := (&serveLiveDelegator{}).applyRunBacklog(nil, events, &after, emit, progress); done || err != nil {
+		if done, err := (&serveLiveDelegator{}).applyRunBacklog(nil, events, &cursor, emit, progress); done || err != nil {
 			t.Fatalf("done=%v err=%v", done, err)
 		}
+	}
+}
+
+func TestLiveJoinOnlySpeaksFromMatchingSteer(t *testing.T) {
+	cursor := liveRunCursor{pending: "our-question"}
+	var spoken strings.Builder
+	emit := func(chunk live.DelegationChunk) { spoken.WriteString(chunk.Text) }
+	progress := liveprogress.New(emit, time.Now)
+	for i, event := range []responseRunEvent{
+		{Event: "response.output_text.delta", Data: []byte(`{"delta":"earlier text"}`)},
+		{Event: "response.steering", Data: []byte(`{"client_message_id":"other-question"}`)},
+		{Event: "response.output_text.delta", Data: []byte(`{"delta":"another answer"}`)},
+		{Event: "response.steering", Data: []byte(`{"client_message_id":"our-question"}`)},
+		{Event: "response.output_text.delta", Data: []byte(`{"delta":"twenty minutes"}`)},
+	} {
+		event.Sequence = int64(i + 1)
+		done, err := cursor.applyRunEvent(event, emit, progress)
+		if done || err != nil {
+			t.Fatalf("event %d: done=%t err=%v", i, done, err)
+		}
+	}
+	if spoken.String() != "twenty minutes" || cursor.after != 5 {
+		t.Fatalf("heard %q at %d", spoken.String(), cursor.after)
 	}
 }

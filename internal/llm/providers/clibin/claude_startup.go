@@ -49,6 +49,7 @@ var errClaudeStartup = errors.New("claude-bin: Claude Code did not start a model
 // Only record fixed protocol labels and timings here: on cancellation neither
 // the command line nor either pipe's contents belong in the service log.
 type claudeStartup struct {
+	claudeActivity
 	mu      sync.Mutex
 	started time.Time
 	pid     int
@@ -127,17 +128,32 @@ func (w *claudeStartup) progressLocked(kind string) {
 		w.first = kind
 		w.milestone(kind)
 	}
+	switch kind {
+	case "result":
+		w.stopActivityLocked()
+	case "thinking_tokens", "thinking":
+		w.noteLocked("thinking")
+	case "compacting":
+		w.noteLocked("compacting")
+	default:
+		w.noteLocked("responding")
+	}
 }
 
 // observeLine runs at the scanner, before downstream backpressure can hide
 // progress. Use the same decode to identify the terminal frame for stdin EOF.
 func (w *claudeStartup) observeLine(line string) bool {
+	type block struct {
+		Type string `json:"type"`
+	}
 	var frame struct {
 		Type    string `json:"type"`
 		Subtype string `json:"subtype"`
 		Status  string `json:"status"`
 		Event   struct {
-			Type string `json:"type"`
+			Type         string `json:"type"`
+			Delta        block  `json:"delta"`
+			ContentBlock block  `json:"content_block"`
 		} `json:"event"`
 	}
 	if json.Unmarshal([]byte(line), &frame) != nil {
@@ -160,6 +176,7 @@ func (w *claudeStartup) observeLine(line string) bool {
 			w.milestone("init")
 		case "api_retry":
 			w.last = "api_retry"
+			w.noteLocked("retrying")
 		case "status":
 			if frame.Status == "compacting" {
 				w.last = "compacting"
@@ -174,6 +191,9 @@ func (w *claudeStartup) observeLine(line string) bool {
 		switch frame.Event.Type {
 		case "message_start", "message_delta", "message_stop", "content_block_start", "content_block_delta", "content_block_stop":
 			w.last = frame.Event.Type
+			if frame.Event.Delta.Type == "thinking_delta" || frame.Event.ContentBlock.Type == "thinking" {
+				w.last = "thinking"
+			}
 			w.progressLocked(w.last)
 		}
 	case "assistant", "streamlined_text", "result":
@@ -191,6 +211,7 @@ func (w *claudeStartup) finish(ctx context.Context, stderrLines int) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.stopLocked()
+	w.stopActivityLocked()
 	log := runtimeoutput.Debug
 	message := "claude-bin process exited"
 	if errors.Is(context.Cause(ctx), errClaudeStartup) {

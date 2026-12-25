@@ -139,7 +139,7 @@ func (rt *serveRuntime) refreshSideQuestionSnapshot(anchor sidequestion.Anchor) 
 // directory and make an established lane look like it had moved. The last known
 // branch point is left alone; it still points at a persisted row.
 func (rt *serveRuntime) advanceSideQuestionTranscript(messages []core.Message) {
-	rt.sideQuestion.Advance(append([]core.Message(nil), messages...), rt.sideQuestionProviderIdentity())
+	rt.sideQuestion.Advance(append([]core.Message(nil), core.StripEphemeralMessages(messages)...), rt.sideQuestionProviderIdentity())
 }
 
 // invalidateSideQuestionSnapshot drops the anchor and the lane branched from it

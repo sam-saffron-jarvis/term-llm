@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { initialProjection, reduceResponse, ResponseProtocolError } from './response';
 import { convertServerMessages, mergeDurableProjection } from './transcript';
 import type { ActiveRun } from './types';
+import { voiceInputLabel } from './voice-input';
 
 const run: ActiveRun = {
   responseId: 'r1',
@@ -21,6 +22,66 @@ const event = (type: string, sequence_number: number, rest: Record<string, unkno
 });
 
 describe('response projection', () => {
+  it('keeps the voice receipt on just its user bubble, from admission through reload', () => {
+    const initial = initialProjection(run);
+    const user = {
+      id: 'pending_m1',
+      clientMessageId: 'm1',
+      role: 'user' as const,
+      content: 'Lunch',
+      created: 1,
+    };
+    initial.messages = [user];
+    const voice_input = {
+      source: 'dictation',
+      duration_ms: 8140,
+      playback_id: 'a'.repeat(64),
+    };
+    const started = reduceResponse(
+      initial,
+      event('response.created', 1, {
+        response: { id: 'r1', client_message_id: 'm1', voice_input },
+      }),
+    );
+    const visible = mergeDurableProjection([user], started.messages);
+    expect(visible).toHaveLength(1);
+    expect(visible[0].voiceInput).toEqual(voice_input);
+    expect(voiceInputLabel(visible[0].voiceInput!)).toBe('Dictation · Audio + text · 8.1s');
+    const steering = reduceResponse(
+      started,
+      event('response.steering', 2, {
+        client_message_id: 'm2',
+        text: 'Dinner',
+        voice_input: { source: 'live', reason: 'timeout', playback_id: 'b'.repeat(64) },
+      }),
+    );
+    expect(voiceInputLabel(steering.messages[1].voiceInput!)).toBe('Live · Text only · Timed out');
+    const rows = convertServerMessages([
+      {
+        role: 'user',
+        id: 1,
+        client_message_id: 'm1',
+        voice_input,
+        parts: [{ type: 'text', text: 'Lunch' }],
+      },
+      {
+        role: 'user',
+        id: 2,
+        client_message_id: 'm2',
+        voice_input: { source: 'live', reason: 'timeout' },
+        parts: [{ type: 'text', text: 'Dinner' }],
+      },
+      { role: 'user', id: 3, parts: [{ type: 'text', text: 'Typed' }] },
+    ]);
+    const merged = mergeDurableProjection(rows, steering.messages);
+    expect(merged.map((row) => row.voiceInput)).toEqual([
+      voice_input,
+      { source: 'live', reason: 'timeout' },
+      undefined,
+    ]);
+    expect(merged.map((row) => row.content)).toEqual(['Lunch', 'Dinner', 'Typed']);
+  });
+
   it('captures the completed cursor without changing ownership or accepting stale cursors', () => {
     const completed = reduceResponse(
       initialProjection(run),

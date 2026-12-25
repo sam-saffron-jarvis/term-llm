@@ -15,7 +15,7 @@ const audioBlobsDir = "transcript-audio"
 // StoreAudioBlob writes one content-addressed, private transcript recording.
 // Repeated transcript snapshots and archived copies refer to the same bytes.
 func StoreAudioBlob(raw []byte) (string, error) {
-	key := audioBlobDigest(raw)
+	key := AudioBlobDigest(raw)
 	root, err := audioBlobRoot(true)
 	if err != nil {
 		return "", err
@@ -71,7 +71,7 @@ func ReadAudioBlob(key string, maxBytes int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if audioBlobDigest(raw) != key {
+	if AudioBlobDigest(raw) != key {
 		return nil, ErrInvalidUpload
 	}
 	return raw, nil
@@ -111,7 +111,8 @@ func audioBlobRoot(create bool) (*os.Root, error) {
 	return root.OpenRoot(audioBlobsDir)
 }
 
-func audioBlobDigest(raw []byte) string {
+// AudioBlobDigest identifies a private recording before publishing its bytes.
+func AudioBlobDigest(raw []byte) string {
 	digest := sha256.Sum256(raw)
 	return hex.EncodeToString(digest[:])
 }

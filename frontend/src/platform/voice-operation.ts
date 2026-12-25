@@ -1,4 +1,9 @@
 import {
+  VOICE_HANDOVER_MAX_BYTES,
+  VOICE_HANDOVER_MAX_DURATION_MS,
+  type VoiceHandoverClip,
+} from '../domain/voice-handover';
+import {
   idleVoiceSnapshot,
   voiceCapability,
   voiceError,
@@ -51,6 +56,7 @@ export class VoiceOperation {
   private stallTimer = 0;
   private overallTimer = 0;
   private startedAt = 0;
+  private recordedDurationMs = 0;
   private transcribeStartedAt = 0;
   private stoppedTracks = new WeakSet<MediaStreamTrack>();
   private disposed = false;
@@ -105,6 +111,7 @@ export class VoiceOperation {
     };
     this.listener(this.snapshotValue);
     this.prepared = null;
+    this.recordedDurationMs = 0;
     this.chunks = [];
     try {
       stream ??= await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -182,9 +189,13 @@ export class VoiceOperation {
     window.clearTimeout(this.finalizationTimer);
     this.finalizationTimer = 0;
     this.stopTracks();
+    // Do not reject locally on AudioContext RMS energy: suspended contexts and
+    // quiet/low-gain microphones must still upload so /v1/transcribe decides
+    // silence authoritatively without losing the recording on retry.
     const type =
       this.recorder?.mimeType || this.preparedType || this.chunks[0]?.type || 'audio/webm';
     const blob = new Blob(this.chunks, { type });
+    this.chunks = [];
     if (!blob.size) {
       this.fail(
         new Error('The recording was empty. Try again and speak after recording starts.'),
@@ -201,6 +212,8 @@ export class VoiceOperation {
       );
       return;
     }
+    this.recordedDurationMs =
+      this.startedAt > 0 ? Math.max(0, performance.now() - this.startedAt) : 0;
     this.prepared = blob;
     this.preparedType = blob.type || type;
     void this.transcribe(generation);
@@ -264,11 +277,21 @@ export class VoiceOperation {
       const transcript = String(result.text || '').trim();
       if (!transcript) throw new Error('The transcription was empty. Retry or record again.');
       this.clearTranscribeTimers();
+      const mediaType = this.preparedType || blob.type || 'audio/webm';
+      const durationMs = Math.max(0, this.recordedDurationMs, this.snapshotValue.durationMs);
+      const handoverAudio: VoiceHandoverClip | undefined =
+        blob.size > 0 &&
+        blob.size <= VOICE_HANDOVER_MAX_BYTES &&
+        durationMs <= VOICE_HANDOVER_MAX_DURATION_MS
+          ? { blob, mediaType, durationMs }
+          : undefined;
       this.prepared = null;
+      this.recordedDurationMs = 0;
       this.update(
         {
           phase: 'complete',
           transcript,
+          handoverAudio,
           stage: undefined,
           error: undefined,
           retryable: false,
@@ -310,18 +333,34 @@ export class VoiceOperation {
     const generation = this.snapshotValue.generation + 1;
     this.cleanupOperation(false);
     this.prepared = null;
+    this.recordedDurationMs = 0;
     this.chunks = [];
     this.snapshotValue = {
       ...this.snapshotValue,
       generation,
       phase: 'cancelled',
       transcript: undefined,
+      handoverAudio: undefined,
       error: undefined,
       retryable: false,
       retainedBlob: false,
       stage: undefined,
     };
     this.listener(this.snapshotValue);
+  }
+
+  /**
+   * Atomically returns and releases the completed recording's ephemeral handover
+   * clip so VoiceOperation (and any subscribed snapshots) drop the Blob reference
+   * immediately once the composer consumes it.
+   */
+  consumeHandoverAudio(generation = this.snapshotValue.generation): VoiceHandoverClip | undefined {
+    if (this.disposed || generation !== this.snapshotValue.generation) return undefined;
+    const clip = this.snapshotValue.handoverAudio;
+    if (!clip) return undefined;
+    this.snapshotValue = { ...this.snapshotValue, handoverAudio: undefined };
+    this.listener(this.snapshotValue);
+    return clip;
   }
 
   settle(): void {
@@ -339,6 +378,7 @@ export class VoiceOperation {
     this.update(
       {
         phase: 'failed',
+        handoverAudio: undefined,
         error: classified.message,
         retryable: classified.retryable,
         retainedBlob: retainedBlob && Boolean(this.prepared?.size),
@@ -391,6 +431,10 @@ export class VoiceOperation {
   dispose(): void {
     if (this.disposed) return;
     this.cleanupOperation(true);
+    this.prepared = null;
+    this.recordedDurationMs = 0;
+    this.chunks = [];
+    this.snapshotValue = { ...this.snapshotValue, handoverAudio: undefined };
     this.disposed = true;
     this.listener = () => {};
   }

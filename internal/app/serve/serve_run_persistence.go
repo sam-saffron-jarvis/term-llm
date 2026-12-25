@@ -57,6 +57,7 @@ type serveRunPersistence struct {
 }
 
 func newServeRunPersistence(rt *serveRuntime, sessionID string, turnIndex int, spec serveRunSpec, baseHistory, inputMessages []core.Message, systemPromptInjected bool, injectedPlatform string) *serveRunPersistence {
+	inputMessages = core.StripEphemeralMessages(inputMessages)
 	p := &serveRunPersistence{rt: rt, sessionID: sessionID, turnIndex: turnIndex, stateful: spec.stateful, persisted: spec.persisted, replaceHistory: spec.replaceHistory, batchInitial: spec.batchInitial, baseHistory: baseHistory, inputMessages: inputMessages, systemPromptInjected: systemPromptInjected, injectedPlatform: injectedPlatform, pendingAssistantIdx: -1}
 	p.appendOnlyPersisted = spec.persisted && !spec.replaceHistory && rt.historyPersisted && (!isIdentifiedUserBatch(inputMessages) || spec.batchInitial)
 	// Snapshot writes replace the active context; the store keeps a compacted
@@ -335,10 +336,7 @@ func (p *serveRunPersistence) applyCompaction(cbCtx context.Context, result *eng
 		if refreshed != nil {
 			p.rt.sessionMeta = refreshed
 		}
-		compacted = make([]core.Message, 0, len(updated))
-		for _, msg := range updated {
-			compacted = append(compacted, msg.ToLLMMessage())
-		}
+		compacted = webHistoryMessages(updated)
 	}
 	if session.HasCompactionBoundary(p.rt.sessionMeta) &&
 		(p.rt.sessionMeta.CompactionSeq != previousCompactionSeq || p.rt.sessionMeta.CompactionCount > previousCompactionCount) {
@@ -356,7 +354,7 @@ func (p *serveRunPersistence) applyCompaction(cbCtx context.Context, result *eng
 			p.rt.recordDurableModelUsage(cbCtx, p.rt.sessionMeta.ID, result.Model, session.ModelUsageCompaction, result.Usage, 1, 0)
 		}
 	}
-	p.baseHistory = compacted
+	p.baseHistory = core.StripEphemeralMessages(compacted)
 	// The run now continues from a compaction boundary: later writes replace
 	// the active tail, never reset the transcript.
 	p.resetTranscript = false
