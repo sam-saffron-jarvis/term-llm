@@ -211,20 +211,23 @@ Agent, skill, AI, memory, job, cost and title-refresh helpers are owner-only (no
 ```js
 export function activate(ui) {
   ui.header.mount(({ element }) => ui.onSessionCostChanged(cost => {
-    const { usd, partial } = cost?.total.spend ?? {};
+    const { usd, partial } = cost?.total.effective ?? {};
     element.textContent = usd ? `${partial ? '≥' : ''}$${usd.toFixed(2)}` : '';
   }));
 }
 ```
 
-`ui.header.mount` returns unregister. Its slot persists across chats beside the controls (title row on phones). Here the renderer returns the `onSessionCostChanged` unsubscribe function for cleanup.
+`ui.header.mount` returns unregister. Its slot persists beside the controls (title row on phones). The renderer returns unsubscribe for cleanup.
 
-Callbacks fire immediately and on recorded usage (`null` for drafts, loading or unavailable data). `total` combines `own` and `descendants` across nested and archived agents. Pass `{ agents: true }` as the second argument for `agents` (up to 200 sessions with `own` and `total`). `agentsTruncated` never limits totals.
+Callbacks fire immediately and on recorded usage (`null` while loading, unavailable or unsent). `total` combines `own` and `descendants`, including archived agents. Pass `{ agents: true }` second for `agents` (up to 200 sessions with `own` and `total`). `agentsTruncated` never limits totals.
 
-- `spend.usd`: OpenRouter charges (`reportedUsd`) plus estimated metered usage (`estimatedUsd`). Subscriptions add zero.
-- `apiValue.usd`: all usage at API list prices, including subscriptions. Never add it to spend.
+Choose one; never add these:
 
-For either, `null` means unknown and `partial` marks a lower bound. Older records often lack billing details. Estimates exclude credits, discounts, free tiers, plan overages and long-context rates. Deleted agents may disappear.
+- `effective.usd`: reported charges where available, otherwise list price, including subscriptions.
+- `spend.usd`: metered charges (`reportedUsd` plus `estimatedUsd`). Subscriptions add zero.
+- `apiValue.usd`: everything at list price.
+
+`null` means unknown; `partial` marks a lower bound. Older records often lack billing details. Estimates exclude credits, discounts, free tiers, plan overages and long-context rates. Deleted agents may disappear.
 
 ### Prompt navigation
 

@@ -4,7 +4,7 @@ import type { SessioncostCost, SessioncostReport } from './generated/types';
 
 const refreshDelay = 250;
 
-const amounts = ({ spend, api_value: value }: SessioncostCost) =>
+const amounts = ({ spend, api_value, effective }: SessioncostCost) =>
   Object.freeze({
     spend: Object.freeze({
       usd: spend.usd,
@@ -12,7 +12,8 @@ const amounts = ({ spend, api_value: value }: SessioncostCost) =>
       estimatedUsd: spend.estimated_usd,
       partial: spend.partial,
     }),
-    apiValue: Object.freeze({ usd: value.usd, partial: value.partial }),
+    apiValue: Object.freeze(api_value),
+    effective: Object.freeze(effective),
   });
 
 const project = (cost: SessioncostReport) =>

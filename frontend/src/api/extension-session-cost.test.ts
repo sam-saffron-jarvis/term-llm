@@ -13,6 +13,7 @@ let interest: ReturnType<typeof vi.fn>;
 const amount = (spend: number | null, value: number): SessioncostCost => ({
   spend: { usd: spend, reported_usd: 0, estimated_usd: spend ?? 0, partial: spend === null },
   api_value: { usd: value, partial: false },
+  effective: { usd: value, partial: false },
 });
 const report = (id: string, value: number): SessioncostReport => ({
   session_id: id,
@@ -64,10 +65,12 @@ describe('session cost', () => {
       total: {
         spend: { usd: null, reportedUsd: 0, estimatedUsd: 0, partial: true },
         apiValue: { usd: 5, partial: false },
+        effective: { usd: 5, partial: false },
       },
       own: {
         spend: { usd: 0, reportedUsd: 0, estimatedUsd: 0, partial: false },
         apiValue: { usd: 1, partial: false },
+        effective: { usd: 1, partial: false },
       },
       descendants: expect.anything(),
       agents: [expect.objectContaining({ sessionId: 's1', parentSessionId: '', depth: 0 })],
@@ -89,6 +92,20 @@ describe('session cost', () => {
     store.activeSessionId.value = 's2';
     await settle();
     expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the receipt-adjusted total distinct from plan spend and retail value', async () => {
+    store.activeSessionId.value = 's1';
+    const result = report('s1', 10);
+    result.total.spend = { usd: 2, reported_usd: 2, estimated_usd: 0, partial: false };
+    result.total.effective = { usd: 7, partial: false };
+    read.mockResolvedValue(result);
+    const listener = vi.fn();
+    extensionHost(store, 'meter').onSessionCostChanged(listener);
+    await settle();
+    const { total } = listener.mock.lastCall![0] as ExtensionSessionCost;
+    expect(total.effective).toEqual({ usd: 7, partial: false });
+    expect(Object.isFrozen(total.effective)).toBe(true);
   });
 
   it('requests a breakdown only while someone wants one, without reconnecting', async () => {

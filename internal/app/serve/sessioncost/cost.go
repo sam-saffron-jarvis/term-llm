@@ -23,8 +23,8 @@ type Spend struct {
 	Partial      bool     `json:"partial"`
 }
 
-// APIValue is what all the work, subscription work included, would cost at API
-// list prices. It overlaps Spend, so the two must not be added.
+// APIValue is a dollar valuation of API usage. USD is nil if none of the
+// work could be priced, or a lower bound when some prices are missing.
 type APIValue struct {
 	USD     *float64 `json:"usd"`
 	Partial bool     `json:"partial"`
@@ -38,10 +38,11 @@ func (v APIValue) Known() float64 {
 	return *v.USD
 }
 
-// Cost is one amount of work seen both ways.
+// Cost gives overlapping views of the same work. Never add them together.
 type Cost struct {
-	Spend    Spend    `json:"spend"`
-	APIValue APIValue `json:"api_value"`
+	Spend     Spend    `json:"spend"`     // Metered work only.
+	APIValue  APIValue `json:"api_value"` // All work at API list price.
+	Effective APIValue `json:"effective"` // Receipts where available, list price otherwise.
 }
 
 // Agent is one session of the delegation tree.
@@ -176,8 +177,10 @@ func (r *rollup) priceSession(node *session.UsageTreeSession) (own, delegated ta
 type tally struct {
 	tokens                     int
 	reported, estimated, value float64
-	charged, valued            bool // Some work was charged, or priced, at a known amount.
+	withoutReceipt             float64 // List price for work without receipts, including plans.
+	charged, valued            bool    // Some work was charged, or priced, at a known amount.
 	chargePartial, partial     bool
+	effectivePartial           bool
 }
 
 func billableTokens(u core.Usage) int {
@@ -186,7 +189,7 @@ func billableTokens(u core.Usage) int {
 
 func (t *tally) unattributed(u core.Usage) {
 	t.tokens += billableTokens(u)
-	t.partial, t.chargePartial = true, true
+	t.partial, t.chargePartial, t.effectivePartial = true, true, true
 }
 
 func (r *rollup) price(t *tally, node *session.UsageTreeSession, row session.ModelUsage) {
@@ -204,6 +207,13 @@ func (r *rollup) price(t *tally, node *session.UsageTreeSession, row session.Mod
 		t.value, t.valued = t.value+list, true
 	} else {
 		t.partial = true
+	}
+	// A receipt replaces this row's estimate, even if the charge was zero.
+	// Once rows are combined, that overlap cannot be inferred from the totals.
+	if !reported && priced {
+		t.withoutReceipt += list
+	} else if !reported {
+		t.effectivePartial = true
 	}
 	switch mode := usage.Billing.Mode; {
 	case mode == core.BillingSubscription:
@@ -230,23 +240,34 @@ func (r *rollup) listPrice(model string, usage core.Usage) (float64, bool) {
 
 func (t tally) plus(other tally) tally {
 	return tally{
-		tokens:   t.tokens + other.tokens,
-		reported: t.reported + other.reported, estimated: t.estimated + other.estimated, value: t.value + other.value,
-		charged: t.charged || other.charged, valued: t.valued || other.valued,
-		chargePartial: t.chargePartial || other.chargePartial, partial: t.partial || other.partial,
+		tokens:           t.tokens + other.tokens,
+		reported:         t.reported + other.reported,
+		estimated:        t.estimated + other.estimated,
+		value:            t.value + other.value,
+		withoutReceipt:   t.withoutReceipt + other.withoutReceipt,
+		charged:          t.charged || other.charged,
+		valued:           t.valued || other.valued,
+		chargePartial:    t.chargePartial || other.chargePartial,
+		partial:          t.partial || other.partial,
+		effectivePartial: t.effectivePartial || other.effectivePartial,
 	}
 }
 
 func (t tally) cost() Cost {
 	cost := Cost{
-		Spend:    Spend{ReportedUSD: t.reported, EstimatedUSD: t.estimated, Partial: t.chargePartial},
-		APIValue: APIValue{Partial: t.partial},
+		Spend:     Spend{ReportedUSD: t.reported, EstimatedUSD: t.estimated, Partial: t.chargePartial},
+		APIValue:  APIValue{Partial: t.partial},
+		Effective: APIValue{Partial: t.effectivePartial},
 	}
 	if spend := t.reported + t.estimated; t.charged || !t.chargePartial {
 		cost.Spend.USD = &spend
 	}
 	if t.valued || !t.partial {
 		cost.APIValue.USD = &t.value
+	}
+	if t.valued || t.charged || !t.effectivePartial {
+		usd := t.reported + t.withoutReceipt
+		cost.Effective.USD = &usd
 	}
 	return cost
 }
