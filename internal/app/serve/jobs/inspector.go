@@ -57,9 +57,10 @@ type InspectorRun struct {
 	SessionID         string `json:"session_id,omitempty"` // local candidate; the Web host checks navigability
 }
 
+// inspectorJobColumns projects only an assignment marker into Labels.
 func inspectJob(job Job) InspectorJob {
 	item := InspectorJob{
-		CanControl: job.TriggerType == TriggerCron || (job.TriggerType == TriggerManual && job.Enabled),
+		CanControl: job.TriggerType == TriggerCron || (job.TriggerType == TriggerManual && job.Enabled && len(job.Labels) == 0),
 		ID:         job.ID, Name: inspectorMetadata(job.Name), Enabled: job.Enabled,
 		RunnerType: job.RunnerType, TriggerType: job.TriggerType,
 	}
@@ -170,7 +171,8 @@ const inspectorJobColumns = `id, name, enabled, runner_type,
 		 FROM json_each(trigger_config) WHERE lower(key) IN ('expression', 'timezone', 'run_at') AND type = 'text')
 	ELSE '{}' END AS trigger_config,
 	schedule_timezone, '' AS concurrency_policy, 0 AS max_concurrent_runs, NULL AS retry_policy,
-	0 AS timeout_seconds, '' AS misfire_policy, NULL AS labels, next_run_at, created_at, updated_at`
+	0 AS timeout_seconds, '' AS misfire_policy,
+	CASE WHEN ` + assignmentSQL + ` THEN 'true' END AS labels, next_run_at, created_at, updated_at`
 
 func (m *Manager) getInspectorSummary(id string) (Run, error) {
 	row := m.db.QueryRow(`SELECT `+inspectorSummaryColumns+` FROM job_runs_v2 WHERE id = ?`, id)

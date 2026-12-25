@@ -269,7 +269,8 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		// Session context policy registration and validation is loaded by the JS host only.
 		"dist/chunks/extension-context-policies.js": {raw: 1_300, gzip: 650},
 		// Title watchers, memory and jobs share the lazy extension transport.
-		"dist/chunks/extension-tools.js": {raw: 3_200, gzip: 1_400},
+		// On-demand job definitions and controls bring it to 4,169 / 1,829 bytes.
+		"dist/chunks/extension-tools.js": {raw: 4_250, gzip: 1_850},
 		// Agent files, native session navigation and project slots are only
 		// imported by that lazy host. Keep them out of the stock shell.
 		"dist/chunks/extension-projects.js": {raw: 3_450, gzip: 1_700},
@@ -314,7 +315,8 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		"dist/chunks/ContextCard.js":  {raw: 3_500, gzip: 1_500},
 		"dist/assets/ContextCard.css": {raw: 2_800, gzip: 1_100},
 		// Opening MCP loads the server list; only Add loads the install form.
-		"dist/chunks/MCPModal.js":     {raw: 10_950, gzip: 4_100},
+		// Allow small gzip variations from hashed imports (10,747 raw, 4,100–4,102 gzip).
+		"dist/chunks/MCPModal.js":     {raw: 10_950, gzip: 4_120},
 		"dist/chunks/MCPAddServer.js": {raw: 6_800, gzip: 2_900},
 		"dist/assets/MCPModal.css":    {raw: 12_500, gzip: 3_100},
 		// Attachment storage and transfer load only when a draft needs them.

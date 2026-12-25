@@ -73,3 +73,91 @@ func TestControlScheduleAndManual(t *testing.T) {
 		}
 	}
 }
+
+func TestControlPauseSurvivesPatch(t *testing.T) {
+	m := newJobsV2ManagerWithoutLoops(t)
+	j, err := m.CreateJob(Job{
+		Name: "patch", Enabled: true, TriggerType: TriggerCron,
+		TriggerConfig: json.RawMessage(`{"expression":"0 0 * * *","timezone":"UTC"}`),
+		RunnerType:    RunnerProgram, RunnerConfig: json.RawMessage(`{"command":"never-run"}`),
+	})
+	must.NoErr(t, err)
+	// An edit must not skip an already-due occurrence, even without a race.
+	due := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	_, err = m.db.Exec(`UPDATE jobs_v2 SET next_run_at=? WHERE id=?`, due, j.ID)
+	must.NoErr(t, err)
+	edited, err := m.UpdateJobPatch(j.ID, JobRequest{TimeoutSeconds: 9})
+	must.NoErr(t, err)
+	if edited.NextRunAt == nil || !edited.NextRunAt.Equal(due) {
+		t.Fatal("timeout edit skipped due start")
+	}
+	for i := range 32 {
+		done := make(chan error, 1)
+		go func() {
+			_, err := m.UpdateJobPatch(j.ID, JobRequest{TimeoutSeconds: 10 + i})
+			done <- err
+		}()
+		_, err := m.control(t.Context(), controlRequest{ID: j.ID, Op: "pause"})
+		must.NoErr(t, <-done)
+		must.NoErr(t, err)
+		paused, err := m.GetJob(j.ID)
+		must.NoErr(t, err)
+		if paused.Enabled || paused.NextRunAt != nil || paused.TimeoutSeconds != 10+i {
+			t.Fatalf("lost pause or edit on iteration %d", i)
+		}
+		if _, err := m.triggerJob(j, "run_now"); !errors.Is(err, errControlConflict) {
+			t.Fatalf("stale manual start: %v", err)
+		}
+		enabled := true
+		resumed, err := m.UpdateJobPatch(j.ID, JobRequest{Enabled: &enabled})
+		must.NoErr(t, err)
+		if !resumed.Enabled || resumed.NextRunAt == nil || !resumed.NextRunAt.After(due) {
+			t.Fatal("resume did not restore schedule")
+		}
+	}
+}
+
+func TestControlManualAssignments(t *testing.T) {
+	for _, tc := range []struct {
+		name, labels string
+		reusable     bool
+	}{
+		{"ordinary", `{"other":"private"}`, true},
+		{"queued", `{"other":true,"term_llm_queue_agent":"ephemeral"}`, false},
+		{"delegated", `{"hub_delegation":{"id":"private"}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newJobsV2ManagerWithoutLoops(t)
+			j, err := m.CreateJob(Job{
+				Name: "ordinary-name", Enabled: true, TriggerType: TriggerManual,
+				RunnerType: RunnerProgram, RunnerConfig: json.RawMessage(`{"command":"never-run"}`),
+			})
+			must.NoErr(t, err)
+			_, err = m.UpdateJobPatch(j.ID, JobRequest{Labels: json.RawMessage(tc.labels)})
+			must.NoErr(t, err)
+			source := NewReader(m)
+			item, err := source.inspectJob(t.Context(), j.ID)
+			must.NoErr(t, err)
+			page, _, err := source.inspectJobs(t.Context(), 10, 0)
+			must.NoErr(t, err)
+			if len(page) != 1 || page[0].CanControl != tc.reusable || item.CanControl != tc.reusable {
+				t.Fatal("incorrect control eligibility")
+			}
+			_, err = m.control(t.Context(), controlRequest{ID: j.ID, Op: "run_now"})
+			if tc.reusable {
+				must.NoErr(t, err)
+				return
+			}
+			if !errors.Is(err, errControlConflict) {
+				t.Fatalf("assignment control: %v", err)
+			}
+			// The label was added after this snapshot. Enqueue must recheck it.
+			if _, err = m.triggerJob(j, "run_now"); !errors.Is(err, errControlConflict) {
+				t.Fatalf("stale assignment: %v", err)
+			}
+			// Native dispatch must still be able to start the original assignment.
+			_, err = m.TriggerJob(j.ID)
+			must.NoErr(t, err)
+		})
+	}
+}

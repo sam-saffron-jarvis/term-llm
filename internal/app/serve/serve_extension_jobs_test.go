@@ -517,3 +517,38 @@ func TestExtensionJobsDefinition(t *testing.T) {
 		}
 	}
 }
+
+func TestExtensionJobsRemoteEndpointErrors(t *testing.T) {
+	t.Setenv("TERM_LLM_JOBS_DEFINITIONS", "1")
+	t.Setenv("TERM_LLM_JOBS_CONTROL", "1")
+	for _, tc := range []struct {
+		name, body   string
+		status, want int
+	}{
+		{"missing", `{"error":{"type":"not_found","message":"private"}}`, 404, 404},
+		{"old server", "404 page not found\n", 404, 501},
+		{"unsupported", "private", 501, 501},
+		{"oversized", strings.Repeat("private", 1024), 404, 503},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer backend.Close()
+			t.Setenv("TERM_LLM_JOBS_SERVER", backend.URL)
+			h := ownerJobsWeb(nil, nil).httpHandler()
+			definition := requestExtensionJobs(t, h, "op=definition&id=job_x", tc.want)
+			req := httptest.NewRequest(http.MethodPost, ownerJobsPath+"/control", strings.NewReader(`{"id":"job_x","op":"run_now"}`))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+ownerJobsToken)
+			control := webtest.Serve(h.ServeHTTP, req)
+			webtest.Status(t, control, tc.want)
+			if calls.Load() != 2 || strings.Contains(definition.Body.String()+control.Body.String(), "private") {
+				t.Fatal("unexpected replay or backend error disclosure")
+			}
+		})
+	}
+}

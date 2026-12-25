@@ -88,13 +88,18 @@ func (m *Manager) definition(ctx context.Context, id string) (InspectorDefinitio
 
 // argv values are separate strings. A credential flag can name the next
 // element, so running a text redactor on each string alone is insufficient.
-var secretFlag = regexp.MustCompile(`^(?:-[ubH]|(?i)--[\w-]*(?:token|secret|passw(?:ord|d)|api[-_]?key|credential|cookie|authorization|user|header|private[-_]?key)|[\w]+_(?:TOKEN|SECRET|PASSWORD|KEY))$`)
+const credentialOption = `--[\w-]*(?:token|secret|pass(?:word|wd)?|pwd|auth|(?:api|private|access|secret)[-_]?key|credentials?|cookie|authorization|user|header|oauth2-bearer)`
+const credentialName = `(?:[\w]+_(?:token|secret|password|key)|pgpassword)`
+
+var secretFlag = regexp.MustCompile(`^(?:-[ubH]|(?i:` + credentialOption + `|` + credentialName + `))$`)
+var attachedSecret = regexp.MustCompile(`^-[ubH].`)
 
 // Supplement the shared detectors for generic token flags and assignments in
 // free text. Keep the surrounding task description visible.
 var definitionSecrets = func() *secrettext.Redactor {
 	redactor, err := secrettext.New(nil, []string{
-		`(?i)(?:--[\w-]*(?:token|secret)(?:=|\s+)|\b(?:[\w]+_(?:token|secret|password|key)|token|secret)\s*[:=]\s*)(?:"[^"\n]*"|'[^'\n]*'|[^\s]+)`,
+		`(?:^|\s)-[ubH](?:"[^"\n]*"|'[^'\n]*'|[^\s]+)`,
+		`(?i)(?:` + credentialOption + `(?:=|\s+)|\b(?:` + credentialName + `|token|secret)\s*[:=]\s*)(?:"[^"\n]*"|'[^'\n]*'|[^\s]+)`,
 	})
 	if err != nil {
 		panic(err)
@@ -136,7 +141,7 @@ func (d InspectorDefinition) preview(id string) (InspectorDefinition, error) {
 			}
 			flag, _, inline := strings.Cut(arg, "=")
 			sensitive := secretFlag.MatchString(flag)
-			if hidden || sensitive && inline {
+			if hidden || sensitive && inline || attachedSecret.MatchString(arg) {
 				d.Redacted = true
 				p.Args[i] = "[redacted]"
 			} else {

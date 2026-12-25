@@ -209,10 +209,28 @@ func (m *Manager) UpdateJob(id string, req Job) (Job, error) {
 }
 
 func (m *Manager) UpdateJobPatch(id string, req JobRequest) (Job, error) {
-	current, err := m.GetJob(id)
+	// Keep the read and write together: an unrelated PATCH must not restore
+	// enabled or next_run_at from before a pause or scheduler advance.
+	tx, err := m.db.Begin()
 	if err != nil {
 		return Job{}, err
 	}
+	defer func() { _ = tx.Rollback() }()
+	before, err := scanJobV2(tx.QueryRow(`SELECT `+jobColumns+` FROM jobs_v2 WHERE id=?`, id))
+	if err != nil {
+		return Job{}, err
+	}
+	if err := applyJobPatch(tx, before, req); err != nil {
+		return Job{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Job{}, err
+	}
+	m.notifyScheduler()
+	return m.GetJob(id)
+}
+
+func mergeJobPatch(current Job, req JobRequest) Job {
 	if strings.TrimSpace(req.Name) != "" {
 		current.Name = req.Name
 	}
@@ -252,20 +270,30 @@ func (m *Manager) UpdateJobPatch(id string, req JobRequest) (Job, error) {
 	if req.Enabled != nil {
 		current.Enabled = *req.Enabled
 	}
+	return current
+}
 
+func applyJobPatch(tx *sql.Tx, before Job, req JobRequest) error {
+	current := mergeJobPatch(before, req)
 	cfg, err := parseTriggerConfig(current.TriggerType, current.TriggerConfig, current.ScheduleTimezone)
 	if err != nil {
-		return Job{}, err
+		return err
 	}
 	if err := validateJobsV2MisfirePolicy(current.MisfirePolicy); err != nil {
-		return Job{}, err
+		return err
 	}
 	if err := validateJobsV2RunnerConfig(current.RunnerType, current.RunnerConfig); err != nil {
-		return Job{}, err
+		return err
 	}
-	next := initialNextRun(current.TriggerType, cfg, current.ScheduleTimezone)
+	next := before.NextRunAt
+	if !current.Enabled {
+		next = nil
+	} else if !before.Enabled || current.TriggerType != before.TriggerType ||
+		string(current.TriggerConfig) != string(before.TriggerConfig) || current.ScheduleTimezone != before.ScheduleTimezone {
+		next = initialNextRun(current.TriggerType, cfg, current.ScheduleTimezone)
+	}
 
-	_, err = m.db.Exec(`UPDATE jobs_v2 SET name = ?, enabled = ?, runner_type = ?, runner_config = ?, trigger_type = ?, trigger_config = ?, schedule_timezone = ?, concurrency_policy = ?, max_concurrent_runs = ?, retry_policy = ?, timeout_seconds = ?, misfire_policy = ?, labels = ?, next_run_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+	_, err = tx.Exec(`UPDATE jobs_v2 SET name = ?, enabled = ?, runner_type = ?, runner_config = ?, trigger_type = ?, trigger_config = ?, schedule_timezone = ?, concurrency_policy = ?, max_concurrent_runs = ?, retry_policy = ?, timeout_seconds = ?, misfire_policy = ?, labels = ?, next_run_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
 		current.Name,
 		boolToInt(current.Enabled),
 		current.RunnerType,
@@ -280,17 +308,9 @@ func (m *Manager) UpdateJobPatch(id string, req JobRequest) (Job, error) {
 		current.MisfirePolicy,
 		nullableRaw(current.Labels),
 		next,
-		id,
+		current.ID,
 	)
-	if err != nil {
-		return Job{}, err
-	}
-	updated, err := m.GetJob(id)
-	if err != nil {
-		return Job{}, err
-	}
-	m.notifyScheduler()
-	return updated, nil
+	return err
 }
 
 func (m *Manager) DeleteJob(id string, cancelActive bool) error {
@@ -316,15 +336,15 @@ func (m *Manager) TriggerJob(id string) (Run, error) {
 	if err != nil {
 		return Run{}, err
 	}
-	return m.triggerJob(job)
+	return m.triggerJob(job, "manual")
 }
 
-func (m *Manager) triggerJob(job Job) (Run, error) {
+func (m *Manager) triggerJob(job Job, trigger string) (Run, error) {
 	if !job.Enabled {
 		return Run{}, fmt.Errorf("job is disabled")
 	}
 
-	runID, active, queued, err := m.enqueueRunWithConcurrencyLimit(job, "manual", time.Now().UTC(), nil, nil)
+	runID, active, queued, err := m.enqueueRunWithConcurrencyLimit(job, trigger, time.Now().UTC(), nil, nil)
 	if err != nil {
 		return Run{}, err
 	}

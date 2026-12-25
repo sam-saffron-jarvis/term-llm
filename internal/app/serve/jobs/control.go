@@ -61,7 +61,9 @@ func (s *HTTP) Control(w http.ResponseWriter, r *http.Request, id string) {
 	switch {
 	case errors.Is(err, errControlConflict), errors.Is(err, readStatusError(http.StatusConflict)):
 		wire.WriteOpenAIError(w, 409, "conflict", "job changed, busy or ineligible; refresh before continuing")
-	case errors.Is(err, sql.ErrNoRows):
+	case errors.Is(err, errUnsupportedEndpoint):
+		wire.WriteOpenAIError(w, 501, "unsupported", "jobs server does not support controls")
+	case errors.Is(err, sql.ErrNoRows), errors.Is(err, ErrReadNotFound):
 		wire.WriteOpenAIError(w, 404, "not_found", "job not found")
 	case err != nil:
 		wire.WriteOpenAIError(w, 503, "unavailable", "job action not confirmed; check history before retrying")
@@ -105,7 +107,7 @@ func (m *Manager) control(ctx context.Context, req controlRequest) (controlRecei
 		if !j.Enabled {
 			return controlReceipt{}, errControlConflict
 		}
-		run, err := m.triggerJob(j)
+		run, err := m.triggerJob(j, "run_now")
 		return controlReceipt{ID: j.ID, Enabled: true, RunID: run.ID}, err
 	}
 	enable := req.Op == "resume"

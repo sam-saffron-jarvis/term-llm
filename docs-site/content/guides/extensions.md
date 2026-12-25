@@ -378,7 +378,7 @@ Ordinary, pinned, project and search rows expose `data-session-id` and, when kno
 
 `ui.jobs.list({limit?, offset?})` and `runs({jobId?, limit?, offset?})` return `{items, total}` (default 50, maximum 200). `read(id)` returns a schedule with optional `lastRun` and `nextRunAt`, not runner configuration.
 
-`definition(id)` fetches a sensitive, read-only preview: `program.command` and `args`, or `llm.instructions`, plus working directory, timeout, concurrency, retry and misfire policies. Environment variables are omitted. Check `redacted` and `truncated`; detection is heuristic. Never save previews as definitions.
+`definition(id)` fetches a sensitive, read-only preview: `program.command` and `args`, or `llm.instructions`, plus working directory, timeout, concurrency, retry and misfire policies. Omits environment, `system_message`, `read_dir`, `write_dir`, `search`, `max_output_tokens` and `model_policy`. Check `redacted` and `truncated`; detection is heuristic. Never save previews as definitions.
 
 `run(runId)` reads one attempt. Render `response`, `stdout`, `stderr`, `error` as sensitive text (64 KiB each). `outputTruncated`/`outputUnavailable` describe previews; `truncated` describes execution. Refresh only open active attempts. Local `sessionId` supports `ui.sessions.open(sessionId)`.
 
@@ -387,7 +387,7 @@ const { program, llm } = await ui.jobs.definition(job.id);
 preview.textContent = program?.command ?? llm?.instructions;
 ```
 
-When `canControl` is true, `pause(id)` and `resume(id)` affect future cron starts only. `runNow(id)` queues enabled cron/manual jobs without rescheduling. Pass the expected name second. One-offs are excluded. Conflicts return 409. After ambiguous failures check history; never replay.
+When `canControl` is true, `pause(id)` and `resume(id)` affect future cron starts only. `runNow(id)` queues enabled cron/manual jobs without rescheduling. Pass the expected name second. One-offs, queued agent assignments and Hub delegations are excluded. Conflicts return 409. After ambiguous failures check history; never replay.
 
 Split hosts: `TERM_LLM_JOBS_SERVER` (including mount) and optional `TERM_LLM_JOBS_TOKEN` grant owner-wide reads. Upgrade both services; Web opts into definitions and controls independently via `TERM_LLM_JOBS_DEFINITIONS=1` and `TERM_LLM_JOBS_CONTROL=1`.
 
