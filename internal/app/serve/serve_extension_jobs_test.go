@@ -394,7 +394,7 @@ func TestExtensionJobsProgramRunKeepsExecutionTruncationSeparate(t *testing.T) {
 func TestExtensionJobsControls(t *testing.T) {
 	mgr := newJobsV2HostManager(t, 0, nil, nil)
 	j, err := mgr.CreateJob(jobsV2Job{
-		Name: "fixture", Enabled: true, RunnerType: jobsV2RunnerProgram, TriggerType: jobsV2TriggerCron,
+		Name: "fixture", Enabled: true, RunnerType: jobsV2RunnerProgram, TriggerType: servejobs.TriggerCron,
 		RunnerConfig:  json.RawMessage(`{"command":"private-command"}`),
 		TriggerConfig: json.RawMessage(`{"expression":"0 0 * * *","timezone":"UTC"}`),
 	})
@@ -456,7 +456,7 @@ func TestExtensionJobsControls(t *testing.T) {
 func TestExtensionJobsDefinition(t *testing.T) {
 	m := newJobsV2HostManager(t, 0, nil, nil)
 	program, err := m.CreateJob(jobsV2Job{
-		Name: "report", RunnerType: jobsV2RunnerProgram, TriggerType: jobsV2TriggerManual,
+		Name: "report", RunnerType: jobsV2RunnerProgram, TriggerType: servejobs.TriggerManual,
 		RunnerConfig: json.RawMessage(`{
    "command":"daily-report", "args":["--date","today","--token","private-value","--password=private-inline"],
    "env":["PRIVATE=private-env"], "cwd":"/reports", "new_field":"private-future"
@@ -466,7 +466,7 @@ func TestExtensionJobsDefinition(t *testing.T) {
 	})
 	must.NoErr(t, err)
 	agent, err := m.CreateJob(jobsV2Job{
-		Name: "triage", RunnerType: jobsV2RunnerLLM, TriggerType: jobsV2TriggerManual,
+		Name: "triage", RunnerType: jobsV2RunnerLLM, TriggerType: servejobs.TriggerManual,
 		RunnerConfig: json.RawMessage(`{
    "agent_name":"helper", "instructions":"Summarize token usage. password=private-value",
    "cwd":"/work", "model":"fast", "session_id":"private-session",
