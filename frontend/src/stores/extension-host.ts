@@ -6,6 +6,7 @@ import {
   type ExtensionProjectsHost,
 } from './extension-projects';
 import type { SessionCostListener } from '../api/extension-session-cost';
+import { subscribeExtensionActivity, type ActivityListener } from './extension-activity';
 import type { ContextUsage } from '../domain/types';
 import { iconElement } from '../components/Icon';
 import { activationTimeout } from '../api/extensions';
@@ -46,6 +47,7 @@ export interface ExtensionHost extends ExtensionProjectsHost {
   mount: HTMLElement;
   getContext(): { sessionId: string; version: string; prefix: string };
   onSessionChanged(callback: (sessionId: string) => void): () => void;
+  onActivityChanged(callback: ActivityListener): () => void;
   getContextUsage(): Readonly<ContextUsage> | null;
   onContextUsageChanged(callback: (usage: Readonly<ContextUsage> | null) => void): () => void;
   /** Null while loading, for an unsent chat, and when no cost is available. */
@@ -65,28 +67,31 @@ export function extensionHost(
   db?: ExtensionDatabase,
   activation?: AbortSignal,
 ): ExtensionHost {
+  const { activeSessionId, config } = store;
   const projects = (store.extensionProjects.value ??= new ExtensionProjects(store));
-  const root = document.getElementById('root')!;
-  const mount = document.createElement('div');
+  const doc = document;
+  const mount = doc.createElement('div');
   const contextUsage = computed(() => store.activeSession.value?.contextUsage ?? null);
   const publicContextUsage = (
     usage: ContextUsage | null = contextUsage.peek(),
   ): Readonly<ContextUsage> | null => (usage ? Object.freeze({ ...usage }) : null);
   mount.dataset.extension = id;
-  document.getElementById('extension-mount')!.append(mount);
+  doc.getElementById('extension-mount')!.append(mount);
   return Object.freeze({
-    root,
+    root: doc.getElementById('root')!,
     mount,
     ...(db && { db }),
     memory: extensionMemory(store),
     ...projects.forExtension(id, activation),
     getContext: () => ({
-      sessionId: store.activeSessionId.peek(),
-      version: store.config.version,
-      prefix: store.config.prefix,
+      sessionId: activeSessionId.peek(),
+      version: config.version,
+      prefix: config.prefix,
     }),
     onSessionChanged: (callback: (id: string) => void) =>
-      effect(() => callback(store.activeSessionId.value)),
+      effect(() => callback(activeSessionId.value)),
+    onActivityChanged: (callback: ActivityListener) =>
+      subscribeExtensionActivity(store, id, callback, activation),
     getContextUsage: publicContextUsage,
     onContextUsageChanged: (callback: (usage: Readonly<ContextUsage> | null) => void) =>
       effect(() => callback(publicContextUsage(contextUsage.value))),

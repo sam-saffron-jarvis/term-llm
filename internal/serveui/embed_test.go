@@ -257,6 +257,9 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		// Only JavaScript extensions load the host; stock and CSS-only pages skip it.
 		// Keep optional APIs in separate chunks; host: 1.70/0.91 kB raw/gzip.
 		"dist/chunks/extension-host.js": {raw: 1_750, gzip: 940},
+		// Active-chat activity phase watcher loads only with the JS host:
+		// measured 1.85 kB raw, under 1.00 kB gzipped.
+		"dist/chunks/extension-activity.js": {raw: 1_900, gzip: 1_020},
 		// One cost watch handles shared reads, opt-in agent detail and lifetime
 		// cleanup across listeners: 1.95 kB raw, under 0.96 kB gzipped.
 		"dist/chunks/extension-session-cost.js": {raw: 1_975, gzip: 960},

@@ -59,6 +59,12 @@ export default defineConfig({
               includeDependenciesRecursively: false,
             },
             {
+              // Active-chat activity phases: only the JS host imports it.
+              name: 'extension-activity',
+              test: /\/src\/stores\/extension-activity\.ts$/,
+              includeDependenciesRecursively: false,
+            },
+            {
               name: 'extension-tools',
               test: /\/src\/api\/extension-(?:memory|jobs|titles|post)\.ts$/,
               includeDependenciesRecursively: false,

@@ -197,11 +197,11 @@ Generation-specific direct and Hub URLs bypass service-worker caching. Private c
 
 ## JavaScript helpers
 
-Export `activate(ui)` from your JavaScript module. Prefer CSS and `ui.mount` over private selectors in `ui.root` (Preact). CSS cannot restyle terminal content.
+Export `activate(ui)` from JS. Prefer CSS and `ui.mount` over private `ui.root` selectors (Preact); terminal content ignores CSS.
 
 - `getContext()`: `sessionId`, frontend `version`, app `prefix`.
-- `getContextUsage()`: snapshot or `null`. Mark estimates `~`. `usedTokens` measures occupancy; `cachedInputTokens` is cumulative. Percentages require `inputLimit`. Only term-llm-managed compaction exposes `autoCompactAt`.
-- `onSessionChanged(callback)` and `onContextUsageChanged(callback)` fire immediately and on changes; usage includes loads and completed responses. Both return unsubscribe.
+- `getContextUsage()`: snapshot or `null`. Mark estimates `~`; `usedTokens` is occupancy, `cachedInputTokens` cumulative. Percentages need `inputLimit`; only term-llm-managed compaction sets `autoCompactAt`.
+- `onSessionChanged(callback)`, `onContextUsageChanged(callback)` and `onActivityChanged(callback)` fire immediately and on changes, returning unsubscribe. Usage includes loads and completed responses; activity reports active-chat `{sessionId, phase}` (`idle`, `working`, `waiting`, `compacting`, `offline`, `completed`, `failed`).
 - `insertComposerText(text)` appends without sending; `icon(name)` returns fresh SVG including replacements.
 
 Agent, skill, AI, memory, job, cost and title-refresh helpers are owner-only (no linked devices).
@@ -217,9 +217,9 @@ export function activate(ui) {
 }
 ```
 
-`ui.header.mount` returns unregister. Its slot persists across chats beside the controls (title row on phones). Here the renderer returns the `onSessionCostChanged` unsubscribe function for cleanup.
+`ui.header.mount` returns unregister; its slot persists across chats beside controls (phone title row). Here the renderer returns `onSessionCostChanged`'s unsubscribe for cleanup.
 
-Callbacks fire immediately and on recorded usage (`null` for drafts, loading or unavailable data). `total` combines `own` and `descendants` across nested and archived agents. Pass `{ agents: true }` as the second argument for `agents` (up to 200 sessions with `own` and `total`). `agentsTruncated` never limits totals.
+Callbacks fire immediately and on recorded usage (`null` for drafts, loading or unavailable data). `total` combines `own` and `descendants` across nested and archived agents. Pass `{ agents: true }` second for `agents` (up to 200 sessions with `own` and `total`). `agentsTruncated` never limits totals.
 
 - `spend.usd`: OpenRouter charges (`reportedUsd`) plus estimated metered usage (`estimatedUsd`). Subscriptions add zero.
 - `apiValue.usd`: all usage at API list prices, including subscriptions. Never add it to spend.
