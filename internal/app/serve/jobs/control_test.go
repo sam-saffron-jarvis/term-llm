@@ -135,7 +135,7 @@ func TestControlManualAssignments(t *testing.T) {
 			must.NoErr(t, err)
 			_, err = m.UpdateJobPatch(j.ID, JobRequest{Labels: json.RawMessage(tc.labels)})
 			must.NoErr(t, err)
-			source := NewReader(m)
+			source := NewReader(m, "")
 			item, err := source.inspectJob(t.Context(), j.ID)
 			must.NoErr(t, err)
 			page, _, err := source.inspectJobs(t.Context(), 10, 0)

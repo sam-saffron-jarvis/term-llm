@@ -70,16 +70,29 @@ type Reader struct {
 	token   string
 }
 
-func NewReader(local *Manager) *Reader {
+func NewReader(local *Manager, server string) *Reader {
 	if local != nil {
 		return &Reader{local: local}
 	}
-	base := strings.TrimRight(strings.TrimSpace(os.Getenv("TERM_LLM_JOBS_SERVER")), "/")
-	parsed, err := url.Parse(base)
-	if err != nil || parsed.Hostname() == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil || parsed.ForceQuery || parsed.RawQuery != "" || strings.Contains(base, "#") {
+	if server == "" {
+		server = os.Getenv("TERM_LLM_JOBS_SERVER")
+	}
+	base := ServerURL(server)
+	if base == "" {
 		return nil
 	}
 	return &Reader{baseURL: base, token: strings.TrimSpace(os.Getenv("TERM_LLM_JOBS_TOKEN"))}
+}
+
+// ServerURL normalizes a Jobs API base including its mount, or returns an
+// empty string for an invalid endpoint. Credentials belong in the environment.
+func ServerURL(raw string) string {
+	base := strings.TrimRight(strings.TrimSpace(raw), "/")
+	parsed, err := url.Parse(base)
+	if err != nil || parsed.Hostname() == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil || parsed.ForceQuery || parsed.RawQuery != "" || strings.Contains(base, "#") {
+		return ""
+	}
+	return base
 }
 
 func (s *Reader) Local() bool { return s.local != nil }

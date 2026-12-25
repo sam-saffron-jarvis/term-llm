@@ -119,7 +119,9 @@ func TestExtensionJobsValidationEmptyMissingUnavailable(t *testing.T) {
 	for _, server := range []string{"", "http://", "file:///unsafe", "https://user:pass@example.invalid", "http://example.invalid/path?", "https://example.invalid/#"} {
 		t.Setenv("TERM_LLM_JOBS_SERVER", server)
 		t.Setenv("TERM_LLM_JOBS_TOKEN", "test-secret")
-		requestExtensionJobs(t, ownerJobsWeb(nil, nil).httpHandler(), "op=list", http.StatusServiceUnavailable)
+		remote := ownerJobsWeb(nil, nil).httpHandler()
+		requestExtensionJobs(t, remote, "op=list", http.StatusServiceUnavailable)
+		requestExtensionJobs(t, remote, "op=definition&id=job_x", http.StatusServiceUnavailable)
 	}
 }
 
@@ -187,7 +189,6 @@ func TestExtensionJobsLocalAndMountedRemoteParity(t *testing.T) {
 		h.ServeHTTP(w, r)
 	}))
 	t.Cleanup(remoteServer.Close)
-	t.Setenv("TERM_LLM_JOBS_CONTROL", "1")
 	t.Setenv("TERM_LLM_JOBS_SERVER", remoteServer.URL+"/mounted/")
 	t.Setenv("TERM_LLM_JOBS_TOKEN", " backend-token ")
 	remote := ownerJobsWeb(nil, store).httpHandler()
@@ -394,16 +395,18 @@ func TestExtensionJobsProgramRunKeepsExecutionTruncationSeparate(t *testing.T) {
 func TestExtensionJobsControls(t *testing.T) {
 	mgr := newJobsV2HostManager(t, 0, nil, nil)
 	j, err := mgr.CreateJob(jobsV2Job{
-		Name: "fixture", Enabled: true, RunnerType: jobsV2RunnerProgram, TriggerType: jobsV2TriggerCron,
+		Name: "fixture", Enabled: true, RunnerType: jobsV2RunnerProgram, TriggerType: servejobs.TriggerCron,
 		RunnerConfig:  json.RawMessage(`{"command":"private-command"}`),
 		TriggerConfig: json.RawMessage(`{"expression":"0 0 * * *","timezone":"UTC"}`),
 	})
 	must.NoErr(t, err)
 	local := ownerJobsWeb(mgr, nil).httpHandler()
-	remote := ownerJobsWeb(nil, nil).httpHandler()
 	backend := httptest.NewServer(local)
 	defer backend.Close()
-	t.Setenv("TERM_LLM_JOBS_SERVER", backend.URL+"/chat")
+	t.Setenv("TERM_LLM_JOBS_SERVER", "http://127.0.0.1:1")
+	split := ownerJobsWeb(nil, nil)
+	split.cfg.jobsServer = backend.URL + "/chat/"
+	remote := split.httpHandler()
 	t.Setenv("TERM_LLM_JOBS_TOKEN", ownerJobsToken)
 	t.Setenv("TERM_LLM_JOBS_CONTROL", "")
 	send := func(h http.Handler, op string, linked bool, status int) string {
@@ -424,19 +427,22 @@ func TestExtensionJobsControls(t *testing.T) {
 		return w.Body.String()
 	}
 	send(local, "pause", true, 403)
-	send(remote, "pause", false, 403)
+	send(remote, "pause", true, 403)
 	send(local, "delete", false, 400)
-	if strings.Contains(requestExtensionJobs(t, remote, "op=read&id="+j.ID, 200).Body.String(), "can_control") {
-		t.Fatal("read-only remote advertised controls")
+	requestExtensionJobs(t, remote, "op=definition&id="+j.ID, 200)
+	if !decodeExtensionJobs[servejobs.InspectorJob](t, requestExtensionJobs(t, remote, "op=read&id="+j.ID, 200)).CanControl {
+		t.Fatal("split host dropped scheduler control eligibility")
 	}
-	t.Setenv("TERM_LLM_JOBS_CONTROL", "1")
 	send(remote, "pause", false, 200)
 	send(local, "pause", false, 409)
-	send(local, "resume", false, 200)
-	send(remote, "resume", false, 409)
+	send(remote, "resume", false, 200)
+	send(local, "resume", false, 409)
 	if result := send(remote, "run_now", false, 200); !strings.Contains(result, `"run_id":"run_`) {
 		t.Fatalf("bad receipt: %s", result)
 	}
+	t.Setenv("TERM_LLM_JOBS_SERVER", "")
+	remote = ownerJobsWeb(nil, nil).httpHandler()
+	send(remote, "pause", false, 503)
 	var calls atomic.Int32
 	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -456,7 +462,7 @@ func TestExtensionJobsControls(t *testing.T) {
 func TestExtensionJobsDefinition(t *testing.T) {
 	m := newJobsV2HostManager(t, 0, nil, nil)
 	program, err := m.CreateJob(jobsV2Job{
-		Name: "report", RunnerType: jobsV2RunnerProgram, TriggerType: jobsV2TriggerManual,
+		Name: "report", RunnerType: jobsV2RunnerProgram, TriggerType: servejobs.TriggerManual,
 		RunnerConfig: json.RawMessage(`{
    "command":"daily-report", "args":["--date","today","--token","private-value","--password=private-inline"],
    "env":["PRIVATE=private-env"], "cwd":"/reports", "new_field":"private-future"
@@ -466,7 +472,7 @@ func TestExtensionJobsDefinition(t *testing.T) {
 	})
 	must.NoErr(t, err)
 	agent, err := m.CreateJob(jobsV2Job{
-		Name: "triage", RunnerType: jobsV2RunnerLLM, TriggerType: jobsV2TriggerManual,
+		Name: "triage", RunnerType: jobsV2RunnerLLM, TriggerType: servejobs.TriggerManual,
 		RunnerConfig: json.RawMessage(`{
    "agent_name":"helper", "instructions":"Summarize token usage. password=private-value",
    "cwd":"/work", "model":"fast", "session_id":"private-session",
@@ -480,11 +486,10 @@ func TestExtensionJobsDefinition(t *testing.T) {
 	t.Setenv("TERM_LLM_JOBS_SERVER", srv.URL+"/chat")
 	t.Setenv("TERM_LLM_JOBS_TOKEN", ownerJobsToken)
 	t.Setenv("TERM_LLM_JOBS_DEFINITIONS", "")
-	t.Setenv("TERM_LLM_JOBS_CONTROL", "1")
 	remote := ownerJobsWeb(nil, nil).httpHandler()
-	requestExtensionJobs(t, remote, "op=definition&id="+agent.ID, 403)
-	t.Setenv("TERM_LLM_JOBS_DEFINITIONS", "1")
-	t.Setenv("TERM_LLM_JOBS_CONTROL", "")
+	linked := linkedPolicyRequest(http.MethodGet, ownerJobsPath+"?op=definition&id="+agent.ID, "", policyTestPrincipal("fixture"))
+	linked.Header.Set("Authorization", "Bearer "+ownerJobsToken)
+	webtest.Status(t, webtest.Serve(remote.ServeHTTP, linked), http.StatusForbidden)
 	for _, h := range []http.Handler{local, remote} {
 		for _, q := range []string{"op=list", "op=read&id=" + agent.ID, "op=read&id=" + program.ID} {
 			body := requestExtensionJobs(t, h, q, 200).Body.String()
@@ -520,8 +525,9 @@ func TestExtensionJobsDefinition(t *testing.T) {
 }
 
 func TestExtensionJobsRemoteEndpointErrors(t *testing.T) {
-	t.Setenv("TERM_LLM_JOBS_DEFINITIONS", "1")
-	t.Setenv("TERM_LLM_JOBS_CONTROL", "1")
+	// The deprecated settings no longer mask the scheduler's response.
+	t.Setenv("TERM_LLM_JOBS_DEFINITIONS", "0")
+	t.Setenv("TERM_LLM_JOBS_CONTROL", "0")
 	for _, tc := range []struct {
 		name, body   string
 		status, want int

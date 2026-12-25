@@ -38,7 +38,7 @@ Runs:
 ### Jobs CLI
 
 ```bash
-# Set TOKEN to the bearer token configured for or printed by the jobs server.
+# Use the scheduler's bearer token.
 export TERM_LLM_JOBS_SERVER=http://127.0.0.1:8080
 export TERM_LLM_JOBS_TOKEN="$TOKEN"
 term-llm jobs list
@@ -62,9 +62,15 @@ term-llm jobs run events run_abc123
 term-llm jobs run cancel run_abc123
 ```
 
-`jobs runs` (default 50) and `jobs run events` (default 200) accept `--limit` and `--offset`. Set `TERM_LLM_JOBS_SERVER` to the API base: include `/ui` or your custom `--base-path` for `serve web jobs`, but no prefix for `serve jobs`.
+`jobs runs` and `jobs run events` accept `--limit` (defaults: 50 and 200) and `--offset`.
 
-`queue_agent` and `wait_for_jobs` use the combined server's API and token automatically, preserving `notify_when_done` for the originating Web session. Otherwise they use `TERM_LLM_JOBS_SERVER` and `TERM_LLM_JOBS_TOKEN`.
+`serve web jobs` uses its own scheduler and token, preserving `notify_when_done` for the originating Web session. For separate processes:
+
+```bash
+term-llm serve web --port 8081 --jobs-server http://127.0.0.1:8080
+```
+
+`--jobs-server` overrides `TERM_LLM_JOBS_SERVER` for Web, `queue_agent` and `wait_for_jobs`. Use `TERM_LLM_JOBS_TOKEN` for authentication. Include the scheduler's `--base-path` (`/ui` by default) for combined servers, none for `serve jobs`.
 
 ### Trigger Types
 

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
 	"regexp"
 	"strings"
 
@@ -165,18 +164,12 @@ func (s *Reader) inspectDefinition(ctx context.Context, id string) (InspectorDef
 	if s.Local() {
 		return s.local.definition(ctx, id)
 	}
-	// Existing remote read grants cover summaries and output, not instructions.
-	if os.Getenv("TERM_LLM_JOBS_DEFINITIONS") != "1" {
-		return InspectorDefinition{}, errDefinitionsDisabled
-	}
 	var d InspectorDefinition
 	if err := s.getJSON(ctx, "/v2/jobs/"+id+"/definition", inspectorRunBudget, &d); err != nil {
 		return InspectorDefinition{}, recordReadError(err)
 	}
 	return d.preview(id)
 }
-
-var errDefinitionsDisabled = errors.New("remote job definitions are not enabled")
 
 func (s *HTTP) serveDefinition(w http.ResponseWriter, r *http.Request, id string) {
 	w.Header().Set("Cache-Control", "private, no-store")

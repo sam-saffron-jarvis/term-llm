@@ -389,7 +389,7 @@ preview.textContent = program?.command ?? llm?.instructions;
 
 When `canControl` is true, `pause(id)` and `resume(id)` affect future cron starts only. `runNow(id)` queues enabled cron/manual jobs without rescheduling. Pass the expected name second. One-offs, queued agent assignments and Hub delegations are excluded. Conflicts return 409. After ambiguous failures check history; never replay.
 
-Split hosts: `TERM_LLM_JOBS_SERVER` (including mount) and optional `TERM_LLM_JOBS_TOKEN` grant owner-wide reads. Upgrade both services; Web opts into definitions and controls independently via `TERM_LLM_JOBS_DEFINITIONS=1` and `TERM_LLM_JOBS_CONTROL=1`.
+Split hosts: `--jobs-server` overrides `TERM_LLM_JOBS_SERVER` for owner previews and controls. `TERM_LLM_JOBS_DEFINITIONS` and `TERM_LLM_JOBS_CONTROL` are deprecated and ignored, even when `0`.
 
 ## Server-side SQLite
 

@@ -29,6 +29,7 @@ type serveServerConfig struct {
 	debug                   bool // CLI flag verbatim; raw implies debug, so readers derive it (liveDebugOptions)
 	debugRaw                bool
 	basePath                string // e.g. "/ui" or "/chat", always without trailing slash
+	jobsServer              string
 	publicURL               string // explicit browser-visible origin + optional prefix for OAuth callbacks
 	uiTitle                 string
 	locationSharingDisabled bool

@@ -257,7 +257,7 @@ func runServeWith(parentCtx context.Context, deps serveDeps, opts *Options, args
 		toolMap: toolMap, mediaPublisher: mediaPublisher, collaborationController: collaborationController,
 		hasWeb: hasWeb,
 	}
-	runtimeOptions.jobsServerURL, runtimeOptions.jobsServerToken = serveJobsToolClientConfig(hasJobs, hasWeb, hasAPI, opts.Host, opts.Port, opts.BasePath, token)
+	runtimeOptions.jobsServerURL, runtimeOptions.jobsServerToken = serveJobsToolClientConfig(hasJobs, hasWeb || hasAPI, opts, token)
 	agentRuntimeFactory := newServeAgentRuntimeFactory(runtimeOptions, func() *serveServer { return s })
 
 	runtimeFactory := func(ctx context.Context, request serveRuntimeRequest) (*serveRuntime, error) {
@@ -331,6 +331,7 @@ func runServeWith(parentCtx context.Context, deps serveDeps, opts *Options, args
 				debugRaw:                deps.DebugRaw,
 				basePath:                opts.BasePath,
 				publicURL:               opts.PublicURL,
+				jobsServer:              opts.JobsServer,
 				uiTitle:                 resolvedTitle,
 				locationSharingDisabled: locationSharingDisabled,
 				sidebarSessions:         append([]string(nil), sidebarSessions...),

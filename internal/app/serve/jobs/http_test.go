@@ -42,7 +42,7 @@ func TestJobsHTTPValidatesAgentThroughHost(t *testing.T) {
 	must.NoErr(t, err)
 	defer func() { _ = mgr.Close() }()
 	host := &testHTTPHost{err: errors.New("agent unavailable")}
-	h := NewHTTP(mgr, host)
+	h := NewHTTP(mgr, host, "")
 	w := webtest.Serve(h.Jobs, webtest.JSON(http.MethodPost, "/v2/jobs", `{"runner_type":"llm","runner_config":{"agent_name":"planner"}}`))
 	if host.agent != "planner" || w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "agent unavailable") {
 		t.Fatalf("agent = %q, response = %d %s", host.agent, w.Code, w.Body.String())

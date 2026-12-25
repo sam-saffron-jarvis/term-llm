@@ -42,6 +42,7 @@ type Options struct {
 	Yolo                   bool
 	Auto                   bool
 	TelegramCarryoverChars int
+	JobsServer             string
 	JobsWorkers            int
 	Setup                  bool
 	Verbose                bool

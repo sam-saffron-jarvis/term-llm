@@ -61,7 +61,7 @@ func (s Handler) projectActivityJobRun(ctx context.Context, source *servejobs.Re
 }
 
 func (s Handler) collectActivityJobs(ctx context.Context, refs []jobReference, snapshot *SessionActivityResponse) {
-	source := servejobs.NewReader(s.Jobs)
+	source := servejobs.NewReader(s.Jobs, s.JobsServer)
 	if source != nil {
 		snapshot.JobsAvailability = "available"
 	}

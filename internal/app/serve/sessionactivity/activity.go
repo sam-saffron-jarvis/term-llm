@@ -53,11 +53,12 @@ type ActivityJobRun struct {
 // Handler owns the scoped, read-only activity snapshot. Children is the host's
 // existing live projection; no second child-state implementation is introduced.
 type Handler struct {
-	Active   func(*session.Session) *ActiveTime
-	Store    session.Store
-	Cells    func(string) []core.CodeModeCellSummary
-	Children func(context.Context, string) ([]ChildRunProjection, bool, error)
-	Jobs     *servejobs.Manager
+	Active     func(*session.Session) *ActiveTime
+	Store      session.Store
+	Cells      func(string) []core.CodeModeCellSummary
+	Children   func(context.Context, string) ([]ChildRunProjection, bool, error)
+	Jobs       *servejobs.Manager
+	JobsServer string
 }
 
 func (s Handler) ServeSession(w http.ResponseWriter, r *http.Request, sessionID string) {

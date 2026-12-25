@@ -7,14 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/serve/wire"
 )
-
-// An existing split-host reader grant must never turn into a writer on upgrade.
-func remoteControls() bool { return os.Getenv("TERM_LLM_JOBS_CONTROL") == "1" }
 
 type controlRequest struct {
 	ID     string `json:"id"`
@@ -52,10 +48,10 @@ func (s *HTTP) Control(w http.ResponseWriter, r *http.Request, id string) {
 	var err error
 	if s.jobsV2 != nil {
 		result, err = s.jobsV2.control(r.Context(), req)
-	} else if source := NewReader(nil); source != nil && remoteControls() && id == "" {
+	} else if source := NewReader(nil, s.server); source != nil && id == "" {
 		result, err = source.forwardControl(r.Context(), req)
 	} else {
-		wire.WriteOpenAIError(w, 403, "permission_error", "remote job controls are not enabled")
+		writeInspectorUnavailable(w)
 		return
 	}
 	switch {

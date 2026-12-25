@@ -49,7 +49,7 @@ func (s Handler) ServeRun(w http.ResponseWriter, r *http.Request, sessionID, run
 	snapshot := SessionActivityResponse{Agents: []ChildRunProjection{}}
 	scope := s.collectActivityAgents(ctx, sessionID, &snapshot)
 	refs, _ := s.collectActivityJobReferences(ctx, scope)
-	source := servejobs.NewReader(s.Jobs)
+	source := servejobs.NewReader(s.Jobs, s.JobsServer)
 	if source == nil {
 		writeError(w, http.StatusServiceUnavailable, "server_error", "job activity is unavailable")
 		return

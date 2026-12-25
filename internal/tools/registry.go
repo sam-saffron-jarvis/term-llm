@@ -268,7 +268,7 @@ func (r *LocalToolRegistry) registerTool(specName string) error {
 	return nil
 }
 
-// SetJobsServer binds queued-job tools to the jobs API hosted by this serve process.
+// SetJobsServer binds queued-job tools to the local or explicitly selected Jobs API.
 // Other runtimes retain their environment-configured jobs client.
 func (r *LocalToolRegistry) SetJobsServer(baseURL, token string) {
 	r.mu.Lock()

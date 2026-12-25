@@ -59,7 +59,6 @@ type remoteInspectorJob struct {
 
 func (job remoteInspectorJob) projection() InspectorJob {
 	item := job.InspectorJob
-	item.CanControl = item.CanControl && remoteControls()
 	if !item.Enabled {
 		item.NextRunAt = nil
 	}
