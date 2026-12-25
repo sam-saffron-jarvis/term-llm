@@ -440,12 +440,32 @@ func copyTextLinux(text string) error {
 func CopyImage(imagePath string, imageData []byte) error {
 	switch runtime.GOOS {
 	case "darwin":
+		if http.DetectContentType(imageData) == "image/gif" {
+			return copyGIFMacOS(imageData)
+		}
 		return copyImageMacOS(imagePath)
 	case "linux":
 		return copyImageLinux(imageData)
 	default:
 		return fmt.Errorf("clipboard not supported on %s", runtime.GOOS)
 	}
+}
+
+// Publish the original GIF, not an NSImage/TIFF rendering of its first frame.
+// Pass bytes on stdin so the path never enters the script or the argument list.
+const macGIFScript = `ObjC.import('AppKit')
+const data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile
+const board = $.NSPasteboard.generalPasteboard
+board.clearContents
+if (!board.setDataForType(data, 'com.compuserve.gif')) throw Error('Cannot write GIF to pasteboard')`
+
+func copyGIFMacOS(data []byte) error {
+	cmd := exec.Command("osascript", "-l", "JavaScript", "-e", macGIFScript)
+	cmd.Stdin = bytes.NewReader(data)
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("copy GIF to macOS pasteboard: %w", err)
+	}
+	return nil
 }
 
 func copyImageMacOS(imagePath string) error {

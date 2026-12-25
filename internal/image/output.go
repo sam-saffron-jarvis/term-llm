@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/clipboard"
 	"github.com/term-llm/term-llm/internal/pathutil"
+	"github.com/term-llm/term-llm/internal/termimage"
 )
 
 // SaveImage saves image data to the configured output directory
@@ -67,6 +68,18 @@ func saveImageFile(data []byte, dir, filename string) (string, error) {
 
 		return path, nil
 	}
+}
+
+// Display preserves animations on capable terminals. Other protocols retain
+// their existing static preview (or no output for text-only terminals).
+func (r *ImageResult) Display(imagePath string) error {
+	if r.animation != nil {
+		protocol := termimage.Select(termimage.Request{Mode: termimage.ModeOneShot}, termimage.DefaultEnvironment()).Protocol
+		if protocol == termimage.ProtocolITerm || protocol == termimage.ProtocolKitty {
+			return termimage.WriteGIF(os.Stdout, protocol, r.Data, r.animation)
+		}
+	}
+	return DisplayImage(imagePath)
 }
 
 // DisplayImage displays the image in terminal using the shared termimage renderer.

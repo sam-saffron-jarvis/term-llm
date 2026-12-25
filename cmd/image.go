@@ -247,7 +247,7 @@ func runImage(cmd *cobra.Command, args []string) error {
 
 	// Display via icat
 	if !imageNoDisplay && outputPath != "" {
-		if err := image.DisplayImage(outputPath); err != nil {
+		if err := result.Display(outputPath); err != nil {
 			if imageDebug {
 				fmt.Fprintf(os.Stderr, "Display warning: %v\n", err)
 			}

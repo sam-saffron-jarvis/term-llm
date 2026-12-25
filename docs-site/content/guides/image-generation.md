@@ -20,7 +20,7 @@ Images save under `~/Pictures/term-llm/` or `-o PATH`; `-o -` writes stdout. Int
 
 ### Animated GIFs
 
-`--gif` or `"gif": {}` in `image_generate` requests 9 frames at 200 ms each. Only ChatGPT (2–16 frames) and OpenAI `gpt-image-2.6-flare` or `gpt-image-2.6-sunburst` (2–64) expose GIF controls on native routes. Use `"gif": {"frame_count": 4, "frame_duration_ms": 200}` (20–2000 ms). Describe the loop. Omit size, aspect ratio and input images. Save as `.gif`; terminal previews may be static. A rejected animation never falls back to a still image.
+`--gif` or `"gif": {}` in `image_generate` requests 9 frames at 200 ms each. Native routes: ChatGPT (2–16 frames), OpenAI `gpt-image-2.6-flare` and `gpt-image-2.6-sunburst` (2–64). Use `"gif": {"frame_count": 4, "frame_duration_ms": 200}` (20–2000 ms). Describe the loop; omit size, aspect ratio and inputs. Save as `.gif`. The CLI preserves GIFs on the macOS clipboard and animates in compatible Kitty and iTerm2 terminals. Other terminals may show static previews.
 
 ### Providers and portable options
 
