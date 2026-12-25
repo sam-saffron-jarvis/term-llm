@@ -23,6 +23,7 @@ export async function steer(
   draft: { text: string; revision: number; attachments: Attachment[] },
 ): Promise<void> {
   const session = actions.sessionStore.activeSession.peek();
+  const composerOwnerKey = actions.composer.ownerKey();
   const value = (options.inputText ?? content).trim();
   const displayContent = (options.displayContent ?? value).trim();
   const attachments = options.contentParts ? [] : draft.attachments;
@@ -66,6 +67,20 @@ export async function steer(
     if (actions.stops.peek()[session.id] || !actions.trackIntent(session.id, intent, true))
       return update(actions, id);
     if (options.onTransportStarted) actions.steeringReceipts.set(id, options.onTransportStarted);
+    const dictationHandover =
+      !options.contentParts?.length && !options.preserveComposer
+        ? actions.composer.consumeDictationHandover(composerOwnerKey, value)
+        : null;
+    const voiceHandoverId = await actions.uploadDictationHandover(
+      session.id,
+      id,
+      'steer',
+      session.activeProvider,
+      session.activeModel,
+      dictationHandover,
+    );
+    if (!actions.steering.peek().some((candidate) => candidate.id === id) || actions.isDisposed)
+      return;
     const parts = options.contentParts?.length ? options.contentParts : attachmentParts;
     const contentParts = [...parts, ...(value ? [{ type: 'input_text', text: value }] : [])];
     dispatched = true;
@@ -76,6 +91,7 @@ export async function steer(
         ...(parts.length ? { content: contentParts } : {}),
         steering_id: id,
         client_message_id: id,
+        ...(voiceHandoverId ? { voice_handover_id: voiceHandoverId } : {}),
         ...(responseId ? { expected_response_id: responseId } : {}),
         ...(epoch ? { expected_run_epoch: epoch } : {}),
         delivery: 'steer',

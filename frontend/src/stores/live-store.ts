@@ -1,6 +1,7 @@
 import { computed, signal, type ReadonlySignal, type Signal } from '@preact/signals';
 import { decodeSSE } from '../api/client';
 import type { Endpoints } from '../api/endpoints';
+import type { VoiceHandoverClip } from '../domain/voice-handover';
 import type { LivePhase, LiveSnapshot, LiveStartResponse, LiveTransport } from '../platform/live';
 import { liveCapability } from '../platform/voice';
 import type { LiveCallTools } from './live-call-tools';
@@ -31,6 +32,12 @@ interface LiveCallHandle {
   start(sessionId: string): Promise<LiveStartResponse | null>;
   stop(): Promise<void>;
   dispose(): void;
+  pinDelegationAudio?(delegationId: string, sessionId: string): void;
+  takeDelegationAudio?(delegationId: string, sessionId: string): Promise<VoiceHandoverClip | null>;
+  releaseDelegationAudio?(delegationId: string): void;
+  clearHandoverSession?(sessionId: string): void;
+  clearHandoverForTypedInput?(): void;
+  noteAssistantTurnComplete?(): void;
 }
 
 export interface LiveEventData {
@@ -195,6 +202,8 @@ export class LiveStore {
   private streamAbort: AbortController | null = null;
   private disposed = false;
   private readonly activeDelegations = new Map<string, LiveDelegation>();
+  private readonly handledHandoverRequests = new Set<string>();
+  private readonly handoverAborts = new Set<AbortController>();
   private tools: LiveCallTools | null = null;
 
   constructor(
@@ -245,13 +254,21 @@ export class LiveStore {
     if (this.call) return this.call;
     return this.attachCall(
       new LiveCall(
-        (sdp, sessionId, audioTransport) =>
-          this.endpoints.liveStart(
-            sdp,
-            sessionId,
-            audioTransport,
-            this.tools?.startTools(sessionId),
-          ),
+        (sdp, sessionId, audioTransport, audioHandover) =>
+          audioHandover
+            ? this.endpoints.liveStart(
+                sdp,
+                sessionId,
+                audioTransport,
+                this.tools?.startTools(sessionId),
+                true,
+              )
+            : this.endpoints.liveStart(
+                sdp,
+                sessionId,
+                audioTransport,
+                this.tools?.startTools(sessionId),
+              ),
         this.endpoints.liveStop,
         {
           transport: this.transport,
@@ -370,6 +387,8 @@ export class LiveStore {
     const liveId = this.liveId.peek();
     const clean = text.trim();
     if (!liveId || !clean) return false;
+    // Typed input must never inherit an earlier spoken mic clip.
+    this.call?.clearHandoverForTypedInput?.();
     try {
       await this.endpoints.liveText(liveId, clean);
       return true;
@@ -439,7 +458,7 @@ export class LiveStore {
             await this.endFromServer(generation);
             return;
           }
-          this.applyEvent(message.event, data);
+          this.applyEvent(message.event, data, generation, liveId);
         }
       } catch (error) {
         if (!this.current(generation, liveId) || controller.signal.aborted || abortError(error))
@@ -452,7 +471,12 @@ export class LiveStore {
     }
   }
 
-  private applyEvent(event: string, data: LiveEventData): void {
+  private applyEvent(
+    event: string,
+    data: LiveEventData,
+    generation = this.generation,
+    liveId = this.liveId.peek(),
+  ): void {
     if (event === 'live.started') {
       this.adoptBindingHint(data.session_id);
       this.phase.value = 'listening';
@@ -463,6 +487,9 @@ export class LiveStore {
     if (event === 'live.session_changed') {
       const sessionId = String(data.session_id || '');
       if (!sessionId) return;
+      const previousSessionId = this.sessionId.peek();
+      if (previousSessionId && previousSessionId !== sessionId)
+        this.call?.clearHandoverSession?.(previousSessionId);
       const sessionNumber = Number(data.session_number) || 0;
       const title = String(data.title || '');
       this.sessionId.value = sessionId;
@@ -491,6 +518,8 @@ export class LiveStore {
       if (data.final && text.trim() && !repeatedInterrupted)
         this.retainTurn({ role: data.role, text });
       if (data.final || !text) delete this.partialOrder[data.role];
+      if (data.role === 'assistant' && data.final && this.activeDelegations.size === 0)
+        this.call?.noteAssistantTurnComplete?.();
       if (!this.working.peek())
         this.phase.value = data.role === 'assistant' && !data.final ? 'speaking' : 'listening';
       return;
@@ -508,6 +537,12 @@ export class LiveStore {
       if (!data.delegation_id || !data.state) return;
       const delegationId = data.delegation_id;
       const state = data.state;
+      if (state === 'queued') {
+        this.call?.pinDelegationAudio?.(
+          delegationId,
+          String(data.session_id || this.sessionId.peek()),
+        );
+      }
       if (state === 'queued' || state === 'running') {
         const entry: LiveDelegation = {
           delegationId,
@@ -518,6 +553,7 @@ export class LiveStore {
         this.delegation.value = entry;
         this.phase.value = 'working';
       } else {
+        this.call?.releaseDelegationAudio?.(delegationId);
         // The only delegation text the panel may show is a genuine failure's. A
         // refusal's text is protocol guidance addressed to the voice model — which
         // speaks an explanation in its own words — so it never surfaces here, in
@@ -556,6 +592,25 @@ export class LiveStore {
     }
     if (event === 'live.tool_calls_requested') {
       this.tools?.runRound(data);
+      return;
+    }
+    if (event === 'live.audio_handover_requested') {
+      void import('./live-handover-runner')
+        .then(({ fulfillLiveAudioHandover }) =>
+          fulfillLiveAudioHandover({
+            endpoints: this.endpoints,
+            liveId,
+            data,
+            isCurrent: () => this.current(generation, liveId),
+            takeAudio: (delegationId, sessionId) =>
+              this.call?.takeDelegationAudio
+                ? this.call.takeDelegationAudio(delegationId, sessionId)
+                : Promise.resolve(null),
+            handledRequests: this.handledHandoverRequests,
+            aborts: this.handoverAborts,
+          }),
+        )
+        .catch(() => undefined);
       return;
     }
     if (event === 'live.error') {
@@ -613,6 +668,9 @@ export class LiveStore {
     this.generation += 1;
     this.streamAbort?.abort();
     this.streamAbort = null;
+    for (const abort of this.handoverAborts) abort.abort();
+    this.handoverAborts.clear();
+    this.handledHandoverRequests.clear();
     return this.generation;
   }
 

@@ -21,10 +21,11 @@ func (rt *serveRuntime) InterruptMessage(ctx context.Context, msg core.Message, 
 	if steeringID != "" && msg.Role == core.RoleUser {
 		msg.ClientMessageID = steeringID
 	}
+	durableMsg := core.StripEphemeralParts(msg)
 	fingerprint := ""
 	if steeringID != "" {
 		var err error
-		fingerprint, err = steeringFingerprint(msg, displayText, delivery)
+		fingerprint, err = steeringFingerprint(durableMsg, displayText, delivery)
 		if err != nil {
 			return engine.InterruptSteer, false, err
 		}
@@ -32,9 +33,9 @@ func (rt *serveRuntime) InterruptMessage(ctx context.Context, msg core.Message, 
 
 	classifyText := strings.TrimSpace(displayText)
 	if classifyText == "" {
-		classifyText = strings.TrimSpace(core.MessageText(msg))
+		classifyText = strings.TrimSpace(core.MessageText(durableMsg))
 	}
-	if summary := core.MessageAttachmentSummary(msg); summary != "" {
+	if summary := core.MessageAttachmentSummary(durableMsg); summary != "" {
 		if classifyText != "" {
 			classifyText += " "
 		}
@@ -45,7 +46,7 @@ func (rt *serveRuntime) InterruptMessage(ctx context.Context, msg core.Message, 
 	// Cancellation remains a shared control; guidance uses the turn's immutable
 	// selection, never mutable runtime fields protected by the long-held run lock.
 	cancelOnly := false
-	if delivery == interruptDeliveryAuto && core.MessageAttachmentSummary(msg) == "" {
+	if delivery == interruptDeliveryAuto && core.MessageAttachmentSummary(durableMsg) == "" {
 		action, immediate := engine.ClassifyInterruptImmediate(classifyText)
 		cancelOnly = immediate && action == engine.InterruptCancel
 	}
@@ -119,10 +120,12 @@ func (rt *serveRuntime) InterruptMessage(ctx context.Context, msg core.Message, 
 			state.cancel()
 		}
 	case engine.InterruptSteer:
-		entry := engine.QueuedSteering{ID: steeringID, Message: msg, DisplayText: displayText, Origin: engine.SteeringOriginForMessage(msg)}
+		entry := engine.QueuedSteering{ID: steeringID, Message: msg, DisplayText: displayText, Origin: engine.SteeringOriginForMessage(durableMsg)}
 		if len(origins) > 0 {
 			entry.Origin = origins[0]
 		}
+		durableEntry := entry
+		durableEntry.Message = durableMsg
 		rt.steeringMutationMu.Lock()
 		// Classification may have outlived the authorized turn. Teardown
 		// closes done before draining this queue under the same lock.
@@ -144,13 +147,13 @@ func (rt *serveRuntime) InterruptMessage(ctx context.Context, msg core.Message, 
 			break
 		}
 		if persistPendingSteering != nil {
-			if err := persistPendingSteering(ctx, entry); err != nil {
+			if err := persistPendingSteering(ctx, durableEntry); err != nil {
 				resultErr = fmt.Errorf("persist pending steering: %w", err)
 				rt.steeringMutationMu.Unlock()
 				break
 			}
 		}
-		rt.grantUploadedFileReads([]core.Message{msg})
+		rt.grantUploadedFileReads([]core.Message{durableMsg})
 		_, queueStatus := rt.engine.QueueSteeringWithStatus(entry)
 		switch queueStatus {
 		case engine.SteeringQueueTransitioning, engine.SteeringQueueRushOwned, engine.SteeringQueueFollowUpOwned, engine.SteeringQueueCommitted:
@@ -161,7 +164,7 @@ func (rt *serveRuntime) InterruptMessage(ctx context.Context, msg core.Message, 
 		if resultErr != nil && removePendingSteering != nil {
 			removePendingSteering(context.WithoutCancel(ctx), steeringID)
 		}
-		state.publishSteeringAdmission(entry, resultErr)
+		state.publishSteeringAdmission(durableEntry, resultErr)
 		rt.steeringMutationMu.Unlock()
 	}
 	rt.completeSteeringCall(steeringID, call, action, resultErr)

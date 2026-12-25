@@ -300,6 +300,7 @@ type SearchResult struct {
 
 // NewMessage creates a new Message from an llm.Message with the given session ID and sequence.
 func NewMessage(sessionID string, msg core.Message, sequence int) *Message {
+	msg = core.StripEphemeralParts(msg)
 	m := &Message{
 		SessionID:       sessionID,
 		Role:            msg.Role,

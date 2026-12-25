@@ -137,6 +137,7 @@ func (s *serveLiveComponent) rebindLiveSession(record *liveSession, target liveS
 	delete(s.liveByChat, previous)
 	s.liveByChat[targetID] = record.id
 	record.revokeClientToolLeasesLocked("live session owner changed", -1)
+	record.audioHandover.Abandon(previous, false)
 	record.sessionID = targetID
 	record.lastActivity = time.Now()
 	// Publish inside the same critical section so two racing rebinds cannot emit

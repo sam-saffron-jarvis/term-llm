@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/app/serve/voicehandover"
 	"github.com/term-llm/term-llm/internal/linkeddevices"
 	"github.com/term-llm/term-llm/internal/live"
 	"github.com/term-llm/term-llm/internal/llm/core"
@@ -57,6 +58,7 @@ type liveSession struct {
 	clientToolRequests   []*liveClientToolRequest
 	clientToolLeases     core.ClientToolLeaseRegistry
 	clientToolGeneration uint64
+	audioHandover        voicehandover.LiveTracker
 	events               []liveSessionEvent
 	eventHead            int
 	nextSequence         int
@@ -313,4 +315,5 @@ func (l *liveSession) abandonClientWaitersLocked() {
 	for _, entry := range l.clientToolRequests {
 		entry.abandonLocked()
 	}
+	l.audioHandover.Abandon("", true)
 }

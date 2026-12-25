@@ -20,6 +20,7 @@ import {
 import { type ClientToolOutputItem } from '../domain/client-tools';
 import { applyRuntimeToRequest } from '../domain/runtime';
 import { errorMessage } from '../domain/text';
+import type { VoiceHandoverClip } from '../domain/voice-handover';
 import { mergeDurableProjection, sanitizeContextUsage } from '../domain/transcript';
 import type { ActiveRun, Attachment, Message, Session } from '../domain/types';
 import {
@@ -701,6 +702,7 @@ export class RunEngine {
 
   async send(options: SendOptions = {}): Promise<void> {
     const promptContent = this.composer.prompt.value.trim();
+    const composerOwnerKey = this.composer.ownerKey();
     const composerDraftId = this.composer.storageId();
     const composerDraftRev = this.composer.draftRevision();
     const inputText = options.inputText ?? promptContent;
@@ -819,6 +821,13 @@ export class RunEngine {
       messages: [...entry.messages, optimistic],
       lastMessageAt: Date.now(),
     }));
+    const dictationHandover =
+      options.fromComposer &&
+      !options.recoveredSteeringId &&
+      !options.contentParts?.length &&
+      !options.preserveComposer
+        ? this.composer.consumeDictationHandover(composerOwnerKey, inputText)
+        : null;
     if (!options.preserveComposer)
       this.composer.clearSubmitted(
         sessionId,
@@ -839,10 +848,27 @@ export class RunEngine {
       this.services.config.notificationVersion === 2
         ? this.services.notificationController.originHeaders()
         : undefined;
+    const baseRequestBody = this.responseRequestBody(session);
+    const effectiveProvider = String(
+      baseRequestBody.provider || session.activeProvider || this.runtime.selectedProvider.peek(),
+    );
+    const effectiveModel = String(
+      baseRequestBody.model || session.activeModel || this.runtime.selectedModel.peek(),
+    );
+    const voiceHandoverId = await this.uploadDictationHandover(
+      sessionId,
+      clientMessageId,
+      'response',
+      effectiveProvider,
+      effectiveModel,
+      dictationHandover,
+      streamOwner.abort.signal,
+    );
     const requestBody: Record<string, unknown> = {
-      ...this.responseRequestBody(session),
+      ...baseRequestBody,
       client_message_id: clientMessageId,
       recover_unsent: options.recoveredSteeringId ? true : undefined,
+      ...(voiceHandoverId ? { voice_handover_id: voiceHandoverId } : {}),
       input: [
         {
           type: 'message',
@@ -2296,6 +2322,30 @@ export class RunEngine {
 
   get isDisposed() {
     return this.disposed;
+  }
+
+  async uploadDictationHandover(
+    scope: string,
+    clientMessageId: string,
+    purpose: 'response' | 'steer',
+    provider: string | undefined,
+    model: string | undefined,
+    clip: VoiceHandoverClip | null,
+    parentSignal?: AbortSignal,
+  ): Promise<string> {
+    if (!clip || !scope || !clientMessageId || this.disposed || parentSignal?.aborted) return '';
+    const { uploadDictationHandoverClip } = await import('./dictation-handover-upload');
+    return uploadDictationHandoverClip(
+      this.services.endpoints,
+      this.runtime,
+      scope,
+      clientMessageId,
+      purpose,
+      provider,
+      model,
+      clip,
+      parentSignal,
+    );
   }
 
   retireSteering(sessionId: string, id: string, removed = false) {

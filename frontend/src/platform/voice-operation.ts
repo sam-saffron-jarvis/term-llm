@@ -1,4 +1,16 @@
 import {
+  VOICE_HANDOVER_MAX_BYTES,
+  VOICE_HANDOVER_MAX_DURATION_MS,
+  type VoiceHandoverClip,
+} from '../domain/voice-handover';
+import {
+  MIC_ENERGY_POLL_MS,
+  MIC_MIN_ACTIVE_SPEECH_MS,
+  MIC_SPEECH_RMS_THRESHOLD,
+  createMicEnergyMonitor,
+  type MicEnergyMonitor,
+} from './mic-energy';
+import {
   idleVoiceSnapshot,
   voiceCapability,
   voiceError,
@@ -52,10 +64,17 @@ export class VoiceOperation {
   private overallTimer = 0;
   private startedAt = 0;
   private transcribeStartedAt = 0;
+  private energyMonitor: MicEnergyMonitor | null = null;
+  private energySamples = 0;
+  private activeSpeechMs = 0;
+  private lastEnergyAt = 0;
   private stoppedTracks = new WeakSet<MediaStreamTrack>();
   private disposed = false;
 
-  constructor(private readonly upload: VoiceUpload) {
+  constructor(
+    private readonly upload: VoiceUpload,
+    private readonly options: { createEnergyMonitor?: () => MicEnergyMonitor } = {},
+  ) {
     this.snapshotValue = idleVoiceSnapshot();
   }
 
@@ -113,6 +132,19 @@ export class VoiceOperation {
         return;
       }
       this.stream = stream;
+      this.energySamples = 0;
+      this.activeSpeechMs = 0;
+      this.lastEnergyAt = performance.now();
+      const monitor = (this.options.createEnergyMonitor || createMicEnergyMonitor)();
+      this.energyMonitor = monitor;
+      monitor.start(stream, (rms) => {
+        if (generation !== this.snapshotValue.generation) return;
+        const now = performance.now();
+        const dt = Math.max(0, Math.min(250, now - this.lastEnergyAt || MIC_ENERGY_POLL_MS));
+        this.lastEnergyAt = now;
+        this.energySamples += 1;
+        if (rms >= MIC_SPEECH_RMS_THRESHOLD) this.activeSpeechMs += dt;
+      });
       const selectedType = selectVoiceMIME();
       const recorder = selectedType
         ? new MediaRecorder(stream, { mimeType: selectedType })
@@ -182,6 +214,14 @@ export class VoiceOperation {
     window.clearTimeout(this.finalizationTimer);
     this.finalizationTimer = 0;
     this.stopTracks();
+    if (this.energySamples > 0 && this.activeSpeechMs < MIC_MIN_ACTIVE_SPEECH_MS) {
+      this.fail(
+        new Error('No speech detected. Try again and speak after recording starts.'),
+        false,
+        generation,
+      );
+      return;
+    }
     const type =
       this.recorder?.mimeType || this.preparedType || this.chunks[0]?.type || 'audio/webm';
     const blob = new Blob(this.chunks, { type });
@@ -264,11 +304,20 @@ export class VoiceOperation {
       const transcript = String(result.text || '').trim();
       if (!transcript) throw new Error('The transcription was empty. Retry or record again.');
       this.clearTranscribeTimers();
+      const mediaType = this.preparedType || blob.type || 'audio/webm';
+      const durationMs = Math.max(0, this.snapshotValue.durationMs);
+      const handoverAudio: VoiceHandoverClip | undefined =
+        blob.size > 0 &&
+        blob.size <= VOICE_HANDOVER_MAX_BYTES &&
+        durationMs <= VOICE_HANDOVER_MAX_DURATION_MS
+          ? { blob, mediaType, durationMs }
+          : undefined;
       this.prepared = null;
       this.update(
         {
           phase: 'complete',
           transcript,
+          handoverAudio,
           stage: undefined,
           error: undefined,
           retryable: false,
@@ -349,6 +398,8 @@ export class VoiceOperation {
   }
 
   private stopTracks(): void {
+    this.energyMonitor?.stop();
+    this.energyMonitor = null;
     this.stream?.getTracks().forEach((track) => {
       if (this.stoppedTracks.has(track)) return;
       this.stoppedTracks.add(track);

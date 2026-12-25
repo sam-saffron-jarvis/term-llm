@@ -154,7 +154,7 @@ func (p *OpenAIProvider) ListModels(ctx context.Context) ([]ModelInfo, error) {
 	models := make([]ModelInfo, 0, len(modelsResp.Data))
 	for _, m := range modelsResp.Data {
 		info := ModelInfo{ID: m.ID, Created: m.Created, InputLimit: InputLimitForModel(m.ID)}
-		if m.ID == Astra63 && p.endpoint.BaseURL == openaiapi.DefaultBaseURL {
+		if m.ID == Astra63 && p.supportsAstraMedia() {
 			info = OpenAIAstra63()
 			info.Created = m.Created
 		}
@@ -165,6 +165,17 @@ func (p *OpenAIProvider) ListModels(ctx context.Context) ([]ModelInfo, error) {
 
 func (p *OpenAIProvider) supportsAstraMedia() bool {
 	return p.endpoint.BaseURL == openaiapi.DefaultBaseURL || p.delegatesOpenAI()
+}
+
+// SupportsNativeAudioInput verifies that this OpenAI provider targets an
+// official or delegated OpenAI endpoint with an audio-capable executing model.
+func (p *OpenAIProvider) SupportsNativeAudioInput(_ context.Context, model string) bool {
+	if p == nil || !p.supportsAstraMedia() {
+		return false
+	}
+	reqModel, _ := parseOpenAIModelEffort(p.providerName, model)
+	base := chooseModel(reqModel, p.model)
+	return base == Astra63
 }
 
 // A delegated API root is not evidence of OpenAI support by itself. Check

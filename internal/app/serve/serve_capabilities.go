@@ -49,7 +49,8 @@ func (s *serveServer) handleCapabilities(w http.ResponseWriter, r *http.Request)
 			"enabled": shellEnabled, "version": 1,
 			"transport": "http_sse", "replay_bytes": serveShellReplayBytes,
 		},
-		"live": liveCapability,
+		"live":           liveCapability,
+		"voice_handover": s.voiceHandoverCapability(),
 		"event_feed": map[string]any{
 			"version": 1, "sse": true, "long_poll": true,
 			"heartbeat_ms": serveEventHeartbeat.Milliseconds(), "replay_limit": serveEventReplayLimit,

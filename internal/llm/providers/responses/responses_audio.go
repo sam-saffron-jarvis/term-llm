@@ -18,6 +18,22 @@ func NeedsMediaCapabilities(messages []core.Message) bool {
 	return hasResponsesMedia(messages, true)
 }
 
+// NeedsNonEphemeralMediaCapabilities reports whether messages contain explicit
+// user audio uploads or tool media (excluding ephemeral voice handover parts).
+func NeedsNonEphemeralMediaCapabilities(messages []core.Message) bool {
+	for _, msg := range messages {
+		for _, part := range msg.Parts {
+			if part.Ephemeral {
+				continue
+			}
+			if isResponsesMediaPart(msg.Role, part, true) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func hasResponsesMedia(messages []core.Message, includeFrames bool) bool {
 	for _, msg := range messages {
 		for _, part := range msg.Parts {
@@ -51,12 +67,18 @@ func prepareResponsesAudio(ctx context.Context, req *ResponsesRequest) (bool, er
 	if !hasResponsesMedia(req.Messages, false) {
 		return false, nil
 	}
-	// Messages must be the source of truth for media validation and notices.
-	req.Input = nil
 	if !req.AudioInput {
+		req.Messages = core.StripEphemeralMessages(req.Messages)
+		if !hasResponsesMedia(req.Messages, false) {
+			return false, nil
+		}
+		// Messages must be the source of truth for media validation and notices.
+		req.Input = nil
 		req.withoutAudioContinuation = true
 		return true, nil
 	}
+	// Messages must be the source of truth for media validation and notices.
+	req.Input = nil
 	return prepareBudgetedAudio(ctx, req, core.MaxInputAudioBytes)
 }
 
@@ -67,10 +89,30 @@ func prepareBudgetedAudio(ctx context.Context, req *ResponsesRequest, limit int6
 	// Reserve space for the current turn before historical media. Walk the
 	// copy backwards without reordering the transcript or its wire items.
 	for i := len(messages) - 1; i >= 0; i-- {
+		if i < currentTurn {
+			messages[i] = core.StripEphemeralParts(messages[i])
+		}
 		msg := messages[i]
 		copied := false
+		dropEphemeral := false
 		for j, part := range msg.Parts {
 			if !isResponsesMediaPart(msg.Role, part, false) {
+				continue
+			}
+			if part.Ephemeral && msg.Role == core.RoleUser {
+				prepared, err := budget.prepareEphemeralPart(ctx, part)
+				if err != nil {
+					if ctx.Err() != nil {
+						return true, ctx.Err()
+					}
+					dropEphemeral = true
+					break
+				}
+				if !copied {
+					messages[i].Parts = slices.Clone(msg.Parts)
+					copied = true
+				}
+				messages[i].Parts[j] = prepared
 				continue
 			}
 			prepared, err := budget.preparePart(ctx, part, i >= currentTurn)
@@ -83,10 +125,27 @@ func prepareBudgetedAudio(ctx context.Context, req *ResponsesRequest, limit int6
 			}
 			messages[i].Parts[j] = prepared
 		}
+		if dropEphemeral {
+			messages[i] = core.StripEphemeralParts(messages[i])
+		}
 	}
 	req.Messages = messages
 	req.withoutAudioContinuation = budget.omitted
 	return true, nil
+}
+
+func (b *responsesAudioBudget) prepareEphemeralPart(ctx context.Context, part Part) (Part, error) {
+	file := *part.FileData
+	raw, _, err := readResponsesAudioUpload(&file)
+	if err != nil {
+		return Part{}, err
+	}
+	file.Base64, file.DurationMS, err = b.prepare(ctx, file.MediaType, raw)
+	if err != nil {
+		return Part{}, err
+	}
+	part.FileData = &file
+	return part, nil
 }
 
 func latestResponsesUserIndex(messages []Message) int {

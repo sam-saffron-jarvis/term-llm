@@ -513,13 +513,19 @@ function ConversationComposer() {
       appliedVoiceGeneration.current = voiceState.generation;
       const inserted = insertTranscriptAtCaret(store.prompt.peek(), voiceState.transcript, cursor);
       store.prompt.value = inserted.value;
+      store.composer.recordDictationHandover(
+        voiceState.owner,
+        voiceState.transcript,
+        inserted.value,
+        voiceSnapshot.peek().handoverAudio,
+      );
       setCursor(inserted.caret);
       requestAnimationFrame(() => {
         textarea.current?.focus();
         textarea.current?.setSelectionRange(inserted.caret, inserted.caret);
       });
     }
-  }, [voiceState, store, cursor]);
+  }, [voiceState, voiceSnapshot, store, cursor]);
   // Kept apart from the insertion effect: inserting moves the caret, which
   // re-runs that effect and would clear this timer before it fires.
   useEffect(() => {
@@ -1000,6 +1006,16 @@ function ConversationComposer() {
     !hasDraft &&
     (liveActive ||
       (store.liveStore.enabled.value && store.liveStore.capability.value.supported && !runActive));
+  // Allow launching Live even while a completion is actively streaming on the
+  // same session, keeping Stop accessible and preserving the running turn.
+  const canLaunchLiveWhileRunning =
+    runActive &&
+    !liveActive &&
+    store.liveStore.enabled.value &&
+    store.liveStore.capability.value.supported;
+  const liveLaunchLabel =
+    store.liveStore.phase.value === 'failed' ? 'Retry live voice' : 'Start live voice';
+  const liveLaunchProvisional = !sessionId || sessionId.startsWith('draft_');
   const liveTextMode =
     liveActive &&
     !canSteer &&
@@ -1493,6 +1509,19 @@ function ConversationComposer() {
                 onClick={() => void store.cancel()}
               >
                 Stop
+              </button>
+            )}
+            {canLaunchLiveWhileRunning && (
+              <button
+                class="composer-icon-btn live-launch-btn"
+                id="liveBtn"
+                type="button"
+                title={liveLaunchLabel}
+                aria-label={liveLaunchLabel}
+                disabled={connecting || voiceBusy || bindingBlocked || liveLaunchProvisional}
+                onClick={toggleLiveCall}
+              >
+                <Icon name="live" />
               </button>
             )}
             {!linkedDevicesMode && (

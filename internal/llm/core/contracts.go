@@ -196,6 +196,13 @@ type ProviderStateImporter interface {
 	ImportProviderState([]byte) error
 }
 
+// NativeAudioInputSupport is optionally implemented by providers that can verify
+// whether a specific executing model supports native audio input on their active
+// endpoint or account catalog.
+type NativeAudioInputSupport interface {
+	SupportsNativeAudioInput(ctx context.Context, model string) bool
+}
+
 // Capabilities describe optional provider features.
 type Capabilities struct {
 	NativeWebSearch         bool // Provider has native web search capability
@@ -497,6 +504,7 @@ type Part struct {
 	DiffComment               *DiffComment               // Inline-diff comment anchor; persisted but not sent to providers.
 	JobNotification           *JobNotificationProvenance // Queued-job completion metadata; persisted but not sent to providers.
 	Compaction                *CompactionInfo            `json:",omitempty"` // On a compaction summary's text; persisted but not sent to providers.
+	Ephemeral                 bool                       `json:"-"`          // Request-only handover part; stripped before durable storage, history, queues, and unrelated later turns.
 }
 
 // DiffCommentContextLine preserves one exact nearby line from the diff that the

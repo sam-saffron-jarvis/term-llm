@@ -34,6 +34,7 @@ export const liveEndpoints = (api: APIClient) => ({
     sessionId: string,
     audioTransport?: 'websocket_pcm' | 'http_pcm',
     clientTools?: readonly unknown[],
+    audioHandover?: boolean,
   ) =>
     api.json<LiveSessionStartResponse>(
       '/v1/live/sessions',
@@ -44,6 +45,7 @@ export const liveEndpoints = (api: APIClient) => ({
           session_id: sessionId,
           ...(audioTransport ? { audio_transport: audioTransport } : {}),
           ...(clientTools?.length ? { client_tools: clientTools } : {}),
+          ...(audioHandover ? { audio_handover: true } : {}),
         }),
       },
       { policy: 'mutation', auth: 'session', retries: 0, timeoutMs: 0 },
@@ -99,11 +101,59 @@ export const liveEndpoints = (api: APIClient) => ({
       { method: 'POST', body: JSON.stringify(result) },
       { policy: 'mutation', auth: 'session', retries: 0 },
     ),
+  liveDelegationAudio: (
+    liveId: string,
+    delegationId: string,
+    requestId: string,
+    sessionId: string,
+    payload: { blob: Blob; mediaType: string } | null,
+    signal?: AbortSignal,
+  ) =>
+    api.request(
+      `/v1/live/sessions/${encoded(liveId)}/delegations/${encoded(delegationId)}/audio`,
+      {
+        method: 'POST',
+        signal,
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': payload ? payload.mediaType || 'audio/webm' : 'application/json',
+          'X-Term-LLM-Handover-Request-ID': requestId,
+          'X-Term-LLM-Handover-Session-ID': sessionId,
+        },
+        body: payload ? payload.blob : JSON.stringify({ available: false }),
+      },
+      { policy: 'mutation', auth: 'session', retries: 0, timeoutMs: 5_000 },
+    ),
   liveEvents: (liveId: string, after: number, signal: AbortSignal) =>
     api.request(
       `/v1/live/sessions/${encoded(liveId)}/events${after > 0 ? `?after=${after}` : ''}`,
       { signal, headers: { Accept: 'text/event-stream' } },
       { policy: 'stream', retries: 0, timeoutMs: 0, auth: 'session' },
+    ),
+  voiceHandover: (
+    blob: Blob,
+    options: {
+      scope: string;
+      clientMessageId: string;
+      purpose: 'response' | 'steer';
+      mediaType: string;
+      signal?: AbortSignal;
+    },
+  ) =>
+    api.json<{ handover_id?: string; duration_ms?: number; skipped?: boolean; reason?: string }>(
+      '/v1/voice-handover',
+      {
+        method: 'POST',
+        signal: options.signal,
+        headers: {
+          'Content-Type': options.mediaType || 'audio/webm',
+          'X-Term-LLM-Handover-Scope': options.scope,
+          'X-Term-LLM-Handover-Client-Message-ID': options.clientMessageId,
+          'X-Term-LLM-Handover-Purpose': options.purpose,
+        },
+        body: blob,
+      },
+      { policy: 'mutation', auth: 'session', retries: 0, timeoutMs: 2_500 },
     ),
 });
 

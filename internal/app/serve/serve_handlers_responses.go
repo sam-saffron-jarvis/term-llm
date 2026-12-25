@@ -807,6 +807,7 @@ func (s *serveServer) handleResolvedResponses(w http.ResponseWriter, r *http.Req
 		ctx, runner, closeForeground := s.typedForegroundClientToolRunner(ctx, runtime, llmReq.Tools, rr.firstParty)
 		defer closeForeground()
 		turn := s.notifications.TurnAdmission(s, ctx, inputMessages, previousResponseID)
+		inputMessages = s.attachDictationHandoverMessages(ctx, runtime, effectiveProvider, effectiveModel, idempotencyScope, sessionID, req.ClientMessageID, req.VoiceHandoverID, inputMessages)
 		started := s.streamResponseRun(ctx, w, runtime, stateful, replaceHistory, inputMessages, llmReq, sessionID, startResponseRunOptions{
 			idleContextPolicy:         s.responseIdleContextPolicy(ctx, r, rr, stateful, modelSwapExec, followUpClaims),
 			clientToolRunner:          runner,
@@ -831,6 +832,7 @@ func (s *serveServer) handleResolvedResponses(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	inputMessages = s.attachDictationHandoverMessages(ctx, runtime, effectiveProvider, effectiveModel, idempotencyScope, sessionID, req.ClientMessageID, req.VoiceHandoverID, inputMessages)
 	s.executeSynchronousResponse(ctx, w, runtime, stateful, replaceHistory, inputMessages, llmReq, sessionID, previousResponseID, modelSwapExec, resetResponseIDsOnSuccess, releaseAdmission)
 }
 func (s *serveServer) populateResponsesToolResultNames(ctx context.Context, sessionID string, runtime *serveRuntime, messages []core.Message) {

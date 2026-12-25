@@ -120,6 +120,7 @@ func (s *serveServer) httpHandler() http.Handler {
 	inner.HandleFunc("/v1/chat/completions", s.auth(s.cors(s.handleChatCompletions)))
 	inner.HandleFunc("/v1/messages", s.auth(s.cors(s.handleAnthropicMessages)))
 	inner.HandleFunc("/v1/transcribe", s.auth(s.cors(s.handleTranscribe)))
+	inner.HandleFunc("/v1/voice-handover", s.auth(s.cors(s.handleVoiceHandover)))
 	inner.HandleFunc("GET /v1/live/sessions/{liveID}/audio", s.auth(s.handleLiveSessionAudioRoute))
 	inner.HandleFunc("/v1/live/sessions", s.auth(s.cors(s.handleLiveSessions)))
 	inner.HandleFunc("/v1/live/sessions/", s.auth(s.cors(s.handleLiveSessionByID)))

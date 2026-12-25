@@ -1851,7 +1851,6 @@ func (s *serveServer) handleSessionInterrupt(w http.ResponseWriter, r *http.Requ
 	mentionMessages := []core.Message{msg}
 	s.augmentMessagesWithMentions(r.Context(), rt, sessionID, "", mentionMessages)
 	msg = mentionMessages[0]
-
 	var fastProvider core.Provider
 	if delivery == interruptDeliveryAuto {
 		var fastErr error
@@ -1864,6 +1863,7 @@ func (s *serveServer) handleSessionInterrupt(w http.ResponseWriter, r *http.Requ
 	if clientMessageID == "" {
 		clientMessageID = strings.TrimSpace(req.SteeringID)
 	}
+	msg = s.attachDictationHandoverSteer(r.Context(), rt, sessionID, clientMessageID, req.VoiceHandoverID, msg)
 	var childIntervention *childRunHandle
 	if delivery == interruptDeliverySteer && clientMessageID != "" {
 		childIntervention = s.ensureChildRuns().lookup(sessionID)

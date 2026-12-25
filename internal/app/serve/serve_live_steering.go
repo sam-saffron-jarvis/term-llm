@@ -58,6 +58,7 @@ func (d *serveLiveDelegator) steerSession(ctx context.Context, sessionID string,
 	}
 	id = "live-steering:" + id
 	message := core.ExpandedUserText(strings.TrimSpace(request.Input), live.DelegationPrompt(request.Input, request.TranscriptDelta))
+	message = d.maybeAttachLiveHandover(ctx, runtime, sessionID, request.ID, activeExecutingModel(runtime), message)
 	var admissionErr error
 	owned := manager.withExpectedActiveRun(sessionID, run.id, run.runEpoch, func() {
 		_, _, admissionErr = runtime.InterruptMessage(linkedLiveContext(ctx, d.live), message, message.DisplayText, id, nil, interruptDeliverySteer)
@@ -68,6 +69,7 @@ func (d *serveLiveDelegator) steerSession(ctx context.Context, sessionID string,
 	if errors.Is(admissionErr, errSteeringRunFinished) {
 		return false, nil
 	}
+	d.live.consumeDelegationAudio(request.ID)
 	if admissionErr != nil {
 		return false, admissionErr
 	}
