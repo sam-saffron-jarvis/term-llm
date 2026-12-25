@@ -78,10 +78,10 @@ func liveControlAnswerClippingKeepsRunes() string {
 // controlToolNames are the call-scoped tools that belong to the routing lane and
 // must never be attached to a delegated chat turn.
 func controlToolNames() []string {
-	return []string{tools.SessionDirectoryToolName, tools.LiveSwitchSessionToolName, tools.LiveNewSessionToolName, tools.LiveSettingsToolName}
+	return []string{tools.SessionDirectoryToolName, tools.LiveSwitchSessionToolName, ListModelsToolName, SwitchModelToolName, tools.LiveNewSessionToolName, tools.LiveSettingsToolName}
 }
 
-// liveControlToolNames is the whole surface one routing turn is offered: the four
+// liveControlToolNames is the whole surface one routing turn is offered: the
 // call-scoped control tools and the host-local handoff.
 func liveControlToolNames() []string {
 	return append(controlToolNames(), PassToWorkspaceToolName)

@@ -43,6 +43,9 @@ export interface LiveEventData {
   message?: string;
   session_id?: string;
   session_number?: number;
+  provider?: string;
+  model?: string;
+  effort?: string;
   title?: string;
   request_id?: string;
   deadline_ms?: number;
@@ -211,6 +214,12 @@ export class LiveStore {
     // Voice delegations are host turns, so the page's tools reach them only
     // through the call: declared with it, and run here when a turn stops on one.
     private readonly clientTools?: LiveClientTools,
+    private readonly onModelChanged?: (
+      id: string,
+      provider: string,
+      model: string,
+      effort: string,
+    ) => void,
   ) {
     if (call) this.attachCall(call);
   }
@@ -469,6 +478,12 @@ export class LiveStore {
       this.sessionNumber.value = sessionNumber;
       this.sessionTitle.value = title;
       this.onSessionChanged({ sessionId, sessionNumber, title });
+      return;
+    }
+    if (event === 'live.model_changed') {
+      const { session_id: id, provider, model, effort } = data;
+      if (id && id === this.sessionId.peek() && provider && model)
+        this.onModelChanged?.(id, provider, model, effort || '');
       return;
     }
     if (event === 'live.transcript') {

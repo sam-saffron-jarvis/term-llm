@@ -250,7 +250,9 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		// Deleting attached files once the server has them, and finding ones left
 		// behind, adds +0.69/+0.26 kB to a 543.66/164.61 kB build, measuring
 		// 544.36/164.88 kB. Keep the raw cap; raise gzip by that growth only.
-		"dist/app.js":                      {raw: 549_850, gzip: 164_950},
+		// Live model picker synchronization adds 656 raw / 174 gzip bytes
+		// (545011/165060). Keep the raw cap and the previous gzip headroom.
+		"dist/app.js":                      {raw: 549_850, gzip: 165_124},
 		"dist/chunks/FilePreviewModal.js":  {raw: 9_600, gzip: 3_800},
 		"dist/assets/FilePreviewModal.css": {raw: 4_800, gzip: 1_500},
 		"dist/chunks/branch-progress.js":   {raw: 7_700, gzip: 2_800},

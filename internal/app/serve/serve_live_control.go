@@ -143,7 +143,24 @@ func (s *serveServer) withLiveControlAuthority(ctx context.Context, record *live
 	}
 	ctx = tools.ContextWithSessionDirectory(ctx, sessionID, s.sessionDirectoryForTool)
 	ctx = tools.ContextWithLiveNewSession(ctx, sessionID, s.liveNewSessionForTool(record))
-	return tools.ContextWithLiveSwitchSession(ctx, sessionID, s.liveSwitchSessionForTool(record))
+	ctx = tools.ContextWithLiveSwitchSession(ctx, sessionID, s.liveSwitchSessionForTool(record))
+	return livecontrol.ContextWithLiveModels(ctx, sessionID, s.liveModelControlForTool(record, sessionID))
+}
+
+// withLiveModelAuthority installs only model-control authority for the
+// restricted classifier model resolver, leaving session mutations unreachable.
+func (s *serveServer) withLiveModelAuthority(ctx context.Context, record *liveSession, sessionID string) context.Context {
+	ctx = core.ContextWithSessionID(ctx, sessionID)
+	if record == nil || sessionID == "" || !s.liveConfig().ControlAuthorityAllowed() {
+		return ctx
+	}
+	return livecontrol.ContextWithLiveModels(ctx, sessionID, s.liveModelControlForTool(record, sessionID))
+}
+
+func (s *serveServer) liveModelControlForTool(record *liveSession, sessionID string) livecontrol.LiveModelControlFunc {
+	return func(ctx context.Context, target, query, provider string) (string, error) {
+		return s.liveModelControl(ctx, record, sessionID, target, query, provider)
+	}
 }
 
 func (s *serveServer) runLiveRoute(ctx context.Context, record *liveSession, sessionID string, request live.RouteRequest) (live.RouteResult, error) {
@@ -152,6 +169,10 @@ func (s *serveServer) runLiveRoute(ctx context.Context, record *liveSession, ses
 
 func (s *serveServer) resolveLiveSwitch(ctx context.Context, record *liveSession, sessionID string, request live.RouteRequest) (livecontrol.SwitchOutcome, error) {
 	return livecontrol.NewExecutor(liveControlHost{s, record}).ResolveSwitch(ctx, sessionID, request)
+}
+
+func (s *serveServer) resolveLiveModel(ctx context.Context, record *liveSession, sessionID string, request live.RouteRequest) (livecontrol.ModelOutcome, error) {
+	return livecontrol.NewExecutor(liveControlHost{s, record}).ResolveModel(ctx, sessionID, request)
 }
 
 // liveControlTarget decides which provider and model answer one routing turn.

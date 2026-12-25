@@ -2,6 +2,7 @@ import { authorFrom } from '../domain/authors';
 import type { AgentChoice } from '../domain/agent-choice';
 import { ThinkingStore } from './thinking-store';
 import {
+  batch,
   computed,
   effect,
   signal,
@@ -395,6 +396,27 @@ export class AppStore {
       {
         definitions: (sessionId) => this.webMCP.definitions(sessionId),
         run: (call, signal) => this.webMCP.run(call, signal),
+      },
+      (id, provider, model, effort) => {
+        batch(() => {
+          this.sessionStore.patch(id, {
+            activeProvider: provider,
+            activeModel: model,
+            activeEffort: effort,
+            confirmedEffort: effort,
+            activeReasoningMode: '',
+          });
+          // Never apply a delayed event to another chat or change saved defaults.
+          if (this.activeSession.peek()?.id !== id || this.draftActive.peek()) return;
+          this.selectedProvider.value = provider;
+          this.selectedModel.value = model;
+          this.selectedEffort.value = effort;
+          this.selectedReasoningMode.value = '';
+          this.runtime.models.value = this.runtime.modelCatalogs.peek()[provider] || [];
+          void this.runtime
+            .loadModels(provider)
+            .catch((error) => this.services.toast(error, 'error'));
+        });
       },
     );
     this.showWidgets = signal(storage.getItem(this.keys.showWidgetsSidebar) !== '0');

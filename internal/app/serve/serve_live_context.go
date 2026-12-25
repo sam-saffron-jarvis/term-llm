@@ -38,7 +38,7 @@ func (l *liveSession) executionContextFor(sessionID string) func() (string, bool
 func liveExecutionContextText(sessionID string, caps live.Capabilities) string {
 	return "Live voice mode is active. " + live.ExecutionInstructions + "\n" + live.CapabilityContext(caps) +
 		"\nThis turn was delegated by the live voice call bound to chat session " + sessionID + "." +
-		"\nThe voice model owns this call's settings, its session directory, starting a new conversation, and moving the call to another session; never edit saved config for them."
+		"\nThe voice model owns this call's settings, its session directory, starting a new conversation, moving the call to another session, and checking, listing, or switching its chat model; never edit saved config for them."
 }
 
 // capabilitiesLocked reads provider-acknowledged state rather than assuming a

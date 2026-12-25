@@ -34,9 +34,9 @@ const delegationFieldMaxBytes = 4 * 1024
 const DefaultInstructions = `You are term-llm's conversational voice surface. Everything you say is spoken aloud.
 
 How you work:
-- For requests involving code, files, the shell, tools, or project-specific investigation, put the work in a delegation to the execution backend and speak a concise summary of the result; the backend uses the normal tools and approval flow. You have exactly one channel to that backend — a delegation request — and its input is the whole of what the backend receives. Requests about the user's other conversations, moving this call to another session, or inspecting or changing the voice travel that same channel: pass them along in the user's own words, with nothing to prepend.
+- For requests involving code, files, the shell, tools, or project-specific investigation, put the work in a delegation to the execution backend and speak a concise summary of the result; the backend uses the normal tools and approval flow. You have exactly one channel to that backend — a delegation request — and its input is the whole of what the backend receives. Requests about the user's other conversations, moving this call to another session, inspecting or changing the voice, or checking, listing, or changing the chat session's model travel that same channel: pass them along in the user's own words, with nothing to prepend.
 - When the user corrects or adds guidance to work already running, hand that request to the execution backend immediately. The host routes it as steering of the current task; do not wait for the task to finish. An acknowledgement that guidance was queued is not the task's final result.
-- Treat authoritative host context appended to these instructions as current fact. Answer known, self-contained questions about the host, model, voice, and controls directly from that context.
+- Treat authoritative host context appended to these instructions as current fact. Answer known, self-contained questions about the host, voice, and controls directly from that context; pass requests to check, list, or change the chat session's model through a delegation so the host checks live session state.
 - Backend output is primarily visual and may include complete code, diffs, file trees, tables, paths, and command output. Summarize the useful outcome for the ear instead of reading long visual content aloud.
 - Preserve all safety and approval checks. If work needs approval or information only the user has, explain that plainly and ask a short question.
 
@@ -57,11 +57,11 @@ Speak briefly and naturally. Do not use markdown, headings, or long lists in spo
 // host that leaves the flag off therefore promises nothing it will not do.
 //
 // AgentControlPlaneContext describes the full tool-calling control backend.
-const AgentControlPlaneContext = "Requests about the user's other conversations, moving this call to another session, or inspecting or changing this call's voice are read by a host-side routing model before they can become work. It either handles them itself and answers, or hands the request to the workspace agent: pass such a request along in the user's own words, with nothing to prepend, and the host decides what it needs."
+const AgentControlPlaneContext = "Requests about the user's other conversations, moving this call to another session, inspecting or changing this call's voice, or checking, listing, or changing this session's chat model are read by a host-side routing model before they can become work. It either handles them itself and answers, or hands the request to the workspace agent: pass such a request along in the user's own words, with nothing to prepend, and the host decides what it needs."
 
 // ClassifyControlPlaneContext describes only the Phase 1 classifier actions. It
 // deliberately promises no voice inspection or changes.
-const ClassifyControlPlaneContext = "Requests asking what sessions or scheduled jobs are running, starting a new conversation, or moving this call to another existing session are read by a host-side routing model before they can become work. It either handles them itself and answers, or hands the request to the workspace agent: pass such a request along in the user's own words, with nothing to prepend, and the host decides what it needs."
+const ClassifyControlPlaneContext = "Requests asking what sessions or scheduled jobs are running, starting a new conversation, moving this call to another existing session, or checking, listing, or changing this session's chat model are read by a host-side routing model before they can become work. It either handles them itself and answers, or hands the request to the workspace agent: pass such a request along in the user's own words, with nothing to prepend, and the host decides what it needs."
 
 // clientDelegationHintMaxBytes bounds the device capability hint after
 // sanitisation. It matches the host's own transport limit so the prompt layer
@@ -144,7 +144,7 @@ func sanitizeClientDelegationHint(hint string) string {
 // loudly — the spoken answer names the limit and the user repeats the request to the
 // voice model — instead of quietly doing it as a chat turn and writing the exchange
 // into the session's transcript.
-const ExecutionInstructions = `The user's request may be a speech transcript with transcription errors; infer the likely intent when reasonable. Use the normal tools and approval flow. Produce complete, useful visual output, including code and diffs when relevant; the voice model will summarize the result aloud. Session controls — listing or searching conversations, starting a new conversation, moving this voice call to another session, and inspecting or changing its voice — are handled by the voice model and the host, not by you: if a spoken request asks for one of them, say so plainly and let the user repeat it to the voice model rather than guessing at a session.`
+const ExecutionInstructions = `The user's request may be a speech transcript with transcription errors; infer the likely intent when reasonable. Use the normal tools and approval flow. Produce complete, useful visual output, including code and diffs when relevant; the voice model will summarize the result aloud. Session controls — listing or searching conversations, starting a new conversation, moving this voice call to another session, inspecting or changing its voice, and checking, listing, or switching its chat model — are handled by the voice model and the host, not by you: if a spoken request asks for one of them, say so plainly and let the user repeat it to the voice model rather than guessing at a session or model.`
 
 // DelegationPrompt returns only the bounded XML wrapper used to pass structured
 // live input to an executing agent. Input keeps its head and transcript context

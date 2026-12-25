@@ -89,7 +89,7 @@ func TestInstructionsCarryNoControlWireFormat(t *testing.T) {
 	forbidden := []string{
 		"control:", "CONTROL:", "NOT_CONTROL", "#control",
 		`"tool"`, "{", "}", "payload", "prefix", "sentinel", "JSON",
-		"session_directory", "live_switch_session", "live_settings",
+		"session_directory", "live_switch_session", "live_settings", "list_models", "switch_model",
 		"session assistant", "never speak", "addressing",
 	}
 	for i, line := range strings.Split(DefaultInstructions, "\n") {
@@ -159,9 +159,14 @@ func TestControlPlaneContextIsTheConditionalHostPromise(t *testing.T) {
 	if !strings.Contains(AgentControlPlaneContext, "routing model") || !strings.Contains(AgentControlPlaneContext, "the host decides") {
 		t.Fatalf("the conditional context does not state who handles the request: %s", AgentControlPlaneContext)
 	}
-	for _, forbidden := range []string{"control:", "session_directory", "live_switch_session", "live_settings"} {
-		if strings.Contains(AgentControlPlaneContext, forbidden) {
-			t.Fatalf("the conditional context leaks the control wire format (%q): %s", forbidden, AgentControlPlaneContext)
+	for _, forbidden := range []string{"control:", "session_directory", "live_switch_session", "live_settings", "list_models", "switch_model"} {
+		if strings.Contains(AgentControlPlaneContext, forbidden) || strings.Contains(ClassifyControlPlaneContext, forbidden) {
+			t.Fatalf("the conditional context leaks the control wire format (%q)", forbidden)
+		}
+	}
+	for _, ctxText := range []string{AgentControlPlaneContext, ClassifyControlPlaneContext} {
+		if !strings.Contains(ctxText, "chat model") {
+			t.Fatalf("the conditional context does not mention chat model controls: %s", ctxText)
 		}
 	}
 	// Appending it is the whole mechanism, and with it absent the resolved prompt must
@@ -181,7 +186,7 @@ func TestControlPlaneContextIsTheConditionalHostPromise(t *testing.T) {
 // controlToolNamesInInstructions lists the tool names a delegated turn must never be
 // told about.
 func controlToolNamesInInstructions() []string {
-	return []string{"session_directory", "live_switch_session", "live_new_session", "live_settings"}
+	return []string{"session_directory", "live_switch_session", "live_new_session", "live_settings", "list_models", "switch_model"}
 }
 
 // instructionBullet returns one top-level bullet of DefaultInstructions, from its

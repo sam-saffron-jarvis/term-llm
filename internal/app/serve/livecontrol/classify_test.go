@@ -75,7 +75,7 @@ func TestClassifyRouterHostUnavailableAndLongRequestsFailOpen(t *testing.T) {
 }
 
 func TestClassifyRouterUsesHostEffectsAndLazyResolver(t *testing.T) {
-	for _, label := range []string{liveclassify.IntentStatus, liveclassify.IntentNewSession, liveclassify.IntentSwitchSession} {
+	for _, label := range []string{liveclassify.IntentStatus, liveclassify.IntentNewSession, liveclassify.IntentSwitchSession, liveclassify.IntentModelControl} {
 		t.Run(label, func(t *testing.T) {
 			host := &classifyHost{available: true, bound: "chat"}
 			router := NewClassifyRouter(host, classifierFunc(func(_ context.Context, state liveclassify.State) (liveclassify.Decision, error) {
@@ -94,12 +94,22 @@ func TestClassifyRouterUsesHostEffectsAndLazyResolver(t *testing.T) {
 					return SwitchOutcome{Kind: SwitchSucceeded, Answer: "Switched."}, nil
 				}
 			}
+			modelResolved := false
+			router.ModelResolver = func() func(context.Context, string, live.RouteRequest) (ModelOutcome, error) {
+				modelResolved = true
+				return func(_ context.Context, id string, request live.RouteRequest) (ModelOutcome, error) {
+					if id != "chat" || request.Input != "spoken request" {
+						t.Fatalf("model resolver arguments = %q, %+v", id, request)
+					}
+					return ModelOutcome{Kind: ModelSwitched, Answer: "Switched the chat model to Astra (openai)."}, nil
+				}
+			}
 			result, err := router.Route(context.Background(), live.RouteRequest{Input: "spoken request"})
 			if err != nil || !result.Handled || result.Answer == "" || !host.touched || host.stateReads != 1 {
 				t.Fatalf("result = %+v, %v, host = %+v", result, err, host)
 			}
-			if resolved != (label == liveclassify.IntentSwitchSession) || host.newSession != (label == liveclassify.IntentNewSession) {
-				t.Fatalf("wrong host effect: resolver=%v newSession=%v", resolved, host.newSession)
+			if resolved != (label == liveclassify.IntentSwitchSession) || modelResolved != (label == liveclassify.IntentModelControl) || host.newSession != (label == liveclassify.IntentNewSession) {
+				t.Fatalf("wrong host effect: resolver=%v modelResolver=%v newSession=%v", resolved, modelResolved, host.newSession)
 			}
 		})
 	}

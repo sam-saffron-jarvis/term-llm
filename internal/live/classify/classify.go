@@ -17,6 +17,7 @@ const (
 	IntentStatus        = "status"
 	IntentNewSession    = "new_session"
 	IntentSwitchSession = "switch_session"
+	IntentModelControl  = "model_control"
 	IntentSteerNow      = "steer_now"
 	IntentSide          = "side"
 
@@ -25,7 +26,7 @@ const (
 	UnambiguousStopQuestionID = "unambiguous_stop"
 
 	IntentQuestionInstructions  = "Classify the primary intent of this spoken live delegation. Choose exactly one label. Prefer steer whenever the request is ordinary work or does not clearly fit a host action."
-	AlsoRequestInstructions     = "Does this utterance both ask to switch/start a session and ask for work to be done there? Return the probability that it contains an additional work request beyond navigation."
+	AlsoRequestInstructions     = "Does this utterance both ask to switch/start a session or change the model and ask for work to be done? Return the probability that it contains an additional work request beyond session or model control."
 	UnambiguousStopInstructions = "Is this an unambiguous request to stop or cancel the currently running task now?"
 
 	// MaxMessageRunes keeps pathological recognition tokens and skipped long
@@ -51,6 +52,7 @@ var intentLabels = []string{
 	IntentStatus,
 	IntentNewSession,
 	IntentSwitchSession,
+	IntentModelControl,
 	IntentSteerNow,
 	IntentSide,
 }
@@ -153,10 +155,11 @@ func (c *Classifier) Classify(ctx context.Context, state State) (Decision, error
 // or mutate request values.
 func Questions() map[string]classify.Question {
 	choiceCriteria := map[string]string{
-		IntentSteer:         "Ordinary work, a question, guidance, or conversation for the bound session. Praise plus an ask, comments inviting a reply, and instructions such as 'say ok' are steer. General questions such as 'is it working?' about a feature are steer, not status.",
+		IntentSteer:         "Ordinary work, a question, guidance, or conversation for the bound session. Praise plus an ask, comments inviting a reply, and instructions such as 'say ok' are steer. General questions such as 'is it working?' about a feature are steer, not status. Discussions, coding, debugging, or implementation work about AI models, providers, or model switching are steer, not model_control.",
 		IntentStatus:        "A request to report what term-llm sessions or scheduled jobs are currently running or recently completed, not whether a feature generally works.",
 		IntentNewSession:    "A request to start a fresh empty conversation and move this voice call to it.",
 		IntentSwitchSession: "A request to move this voice call to a different existing chat session.",
+		IntentModelControl:  "A request to check which chat model this session is using, list or search available models, switch or reset this session's model (including 'auto'), or choose from models just listed in the recent transcript (such as 'the second one' or 'use that one'). Not discussions or implementation work about models.",
 		IntentSteerNow:      "A request to interrupt the current running task and immediately replace or stop its work.",
 		IntentSide:          "A private side question about the current conversation that should not interfere with or appear in the main transcript.",
 	}
@@ -164,8 +167,8 @@ func Questions() map[string]classify.Question {
 	intentCriteria, _ := json.Marshal(choiceCriteria)
 	alsoInstructions, _ := json.Marshal(AlsoRequestInstructions)
 	alsoCriteria, _ := json.Marshal(map[string]string{
-		"true":  "The request combines navigation with work, for example 'in the album chat, make the ornaments smaller'.",
-		"false": "The request is only navigation, or it is ordinary work without navigation.",
+		"true":  "The request combines session or model control with workspace work, for example 'in the album chat, make the ornaments smaller' or 'switch to Opus and fix the parser'.",
+		"false": "The request is only session or model control, or it is ordinary work without session or model control.",
 	})
 	stopInstructions, _ := json.Marshal(UnambiguousStopInstructions)
 	stopCriteria, _ := json.Marshal(map[string]string{

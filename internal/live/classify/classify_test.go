@@ -38,6 +38,10 @@ func TestGatePhaseOneTable(t *testing.T) {
 		{"switch above", IntentSwitchSession, 0.70, 0, IntentSwitchSession},
 		{"switch below", IntentSwitchSession, 0.69, 0, IntentSteer},
 		{"switch mixed", IntentSwitchSession, 0.99, 0.9, IntentSteer},
+		{"model above", IntentModelControl, 0.70, 0, IntentModelControl},
+		{"model below", IntentModelControl, 0.69, 0, IntentSteer},
+		{"model mixed", IntentModelControl, 0.99, 0.5, IntentSteer},
+		{"model mixed below boundary", IntentModelControl, 0.99, 0.499, IntentModelControl},
 		{"steer now above stays steer", IntentSteerNow, 1, 0, IntentSteer},
 		{"steer now below stays steer", IntentSteerNow, 0, 0, IntentSteer},
 		{"side above stays steer", IntentSide, 1, 0, IntentSteer},
@@ -96,8 +100,8 @@ func TestClassifierAnswerValidation(t *testing.T) {
 		{"missing probabilities", `{"model":"jev-latest","answers":{"intent":{"type":"choice","choice":"steer"},"also_request":{"type":"noul","noul":0},"unambiguous_stop":{"type":"noul","noul":0}}}`, "probabilities are required"},
 		{"missing one probability", responseWithProbabilities(IntentSteer, map[string]float64{IntentSteer: 1}, 0, 0), "probability \"status\" is missing"},
 		{"out of range probability", strings.Replace(validResponse(IntentSteer, 0.9, 0, 0), `"status":0.01`, `"status":1.01`, 1), "between 0 and 1"},
-		{"missing also request", `{"model":"jev-latest","answers":{"intent":{"type":"choice","choice":"steer","probabilities":{"steer":1,"status":0,"new_session":0,"switch_session":0,"steer_now":0,"side":0}},"unambiguous_stop":{"type":"noul","noul":0}}}`, "missing answer"},
-		{"missing stop value", `{"model":"jev-latest","answers":{"intent":{"type":"choice","choice":"steer","probabilities":{"steer":1,"status":0,"new_session":0,"switch_session":0,"steer_now":0,"side":0}},"also_request":{"type":"noul","noul":0},"unambiguous_stop":{"type":"noul"}}}`, "missing noul"},
+		{"missing also request", `{"model":"jev-latest","answers":{"intent":{"type":"choice","choice":"steer","probabilities":{"steer":1,"status":0,"new_session":0,"switch_session":0,"model_control":0,"steer_now":0,"side":0}},"unambiguous_stop":{"type":"noul","noul":0}}}`, "missing answer"},
+		{"missing stop value", `{"model":"jev-latest","answers":{"intent":{"type":"choice","choice":"steer","probabilities":{"steer":1,"status":0,"new_session":0,"switch_session":0,"model_control":0,"steer_now":0,"side":0}},"also_request":{"type":"noul","noul":0},"unambiguous_stop":{"type":"noul"}}}`, "missing noul"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(tc.body)) }))
@@ -160,7 +164,7 @@ func testClassifier(t *testing.T, baseURL string, timeout time.Duration) *Classi
 func validResponse(choice string, probability, also, stop float64) string {
 	probabilities := map[string]float64{
 		IntentSteer: 0.01, IntentStatus: 0.01, IntentNewSession: 0.01,
-		IntentSwitchSession: 0.01, IntentSteerNow: 0.01, IntentSide: 0.01,
+		IntentSwitchSession: 0.01, IntentModelControl: 0.01, IntentSteerNow: 0.01, IntentSide: 0.01,
 	}
 	if _, ok := probabilities[choice]; ok {
 		probabilities[choice] = probability

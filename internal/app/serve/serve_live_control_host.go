@@ -28,6 +28,9 @@ func (h liveControlHost) ControlProvider(ctx context.Context, id string) (core.P
 func (h liveControlHost) ControlAuthority(ctx context.Context, id string) context.Context {
 	return h.server.withLiveControlAuthority(ctx, h.record, id)
 }
+func (h liveControlHost) ModelAuthority(ctx context.Context, id string) context.Context {
+	return h.server.withLiveModelAuthority(ctx, h.record, id)
+}
 func (h liveControlHost) ControlBindingLabel(ctx context.Context, id string) string {
 	return h.server.liveControlBindingLabel(ctx, id)
 }
