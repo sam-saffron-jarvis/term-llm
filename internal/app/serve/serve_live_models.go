@@ -16,7 +16,7 @@ func (r liveModelResult) encode() (string, error) {
 	return string(data), err
 }
 
-func (s *serveServer) liveModelControl(ctx context.Context, record *liveSession, sessionID, target, query, provider string) (string, error) {
+func (s *serveServer) liveModelControl(ctx context.Context, record *liveSession, sessionID, target, query, provider string, currentOnly bool) (string, error) {
 	if record == nil || sessionID == "" || s.store == nil || s.sessionMgr == nil || !s.liveConfig().ControlAuthorityAllowed() || record.delegationMode == liveDelegationModeClient {
 		return "", errors.New("live model selection is unavailable")
 	}
@@ -31,6 +31,9 @@ func (s *serveServer) liveModelControl(ctx context.Context, record *liveSession,
 	}
 	current := liveModelRef{Provider: settings.provider, Model: settings.model, Label: settings.model}
 	result := liveModelResult{Status: "listed", Current: current}
+	if currentOnly && target == "" {
+		return result.encode()
+	}
 	target = strings.TrimSpace(target)
 	var next liveModelRef
 	if !strings.EqualFold(target, "auto") {
@@ -43,6 +46,9 @@ func (s *serveServer) liveModelControl(ctx context.Context, record *liveSession,
 		}
 		if target == "" || !exact || len(matches) == 0 {
 			result.Matches, result.HasMore = matches, more
+			if matches == nil {
+				result.Matches = []liveModelRef{}
+			}
 			if target != "" {
 				result.Status = "ambiguous"
 				if len(matches) == 0 {

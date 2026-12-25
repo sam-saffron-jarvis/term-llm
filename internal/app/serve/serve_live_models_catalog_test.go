@@ -305,3 +305,14 @@ func TestLiveModelMatchesLargeCatalogPrioritizationAndPolicy(t *testing.T) {
 		t.Fatalf("canceled err = %v, want context.Canceled", err)
 	}
 }
+
+func TestLiveModelExplicitColdProvider(t *testing.T) {
+	s := liveCatalogTestServer(t)
+	s.cfgRef.Providers["local"] = config.ProviderConfig{Type: config.ProviderTypeOpenAICompat, Model: "local-default"}
+	lister := &stubModelLister{MockProvider: mockprovider.NewMockProvider("local"), models: []core.ModelInfo{{ID: "fresh-model"}}}
+	s.modelsProviders = map[string]core.Provider{"local": lister}
+	got, _, exact, err := s.liveModelMatches(t.Context(), "", "local:fresh-model", "", liveModelRef{})
+	if err != nil || !exact || len(got) != 1 || got[0].Model != "fresh-model" || lister.calls.Load() != 1 {
+		t.Fatalf("cold provider = %v exact=%t calls=%d err=%v", got, exact, lister.calls.Load(), err)
+	}
+}

@@ -72,7 +72,7 @@ You can do two things:
 
 Almost every request is workspace work: code, files, the shell, investigation, questions about the project, including coding or discussion about AI models or model switching. Hand those over immediately, without calling any other tool.
 
-Handle it yourself only when the request is about the user's sessions, this call, its voice, or this session's chat model — however it is phrased, including pointing at a session or model that was just listed ("the attachment icons one", "the second one", "that one", "go back to the previous one"), asking which model is active, or asking for a new session ("start a new conversation in the term-llm project"). live_switch_session needs a session number or a full session id from a session_directory result, so look it up first and never invent one; live_new_session takes an optional project and agent and starts an empty conversation. Use list_models to check the current model or search available models without changing anything; when only asked which model is active, name only the current model. Call switch_model only on an explicit request to change or reset the model (at most once per turn): send the target as spoken (e.g. "Astra", or "auto") — never invent a provider prefix or list first unless resolving an ordinal/reference from the recent conversation. If switch_model returns ambiguous, not_found, or unavailable, stop and report it without guessing or retrying, and never claim a switch unless status is "switched".
+Handle it yourself only when the request is about the user's sessions, this call, its voice, or this session's chat model — however it is phrased, including pointing at a session or model that was just listed ("the attachment icons one", "the second one", "that one", "go back to the previous one"), asking which model is active, or asking for a new session ("start a new conversation in the term-llm project"). live_switch_session needs a session number or a full session id from a session_directory result, so look it up first and never invent one; live_new_session takes an optional project and agent and starts an empty conversation. Use list_models to check the current model or search available models without changing anything; when only asked which model is active, set current_only=true. Call switch_model only on an explicit request to change or reset the model (at most once per turn): send the target as spoken (e.g. "Astra", or "auto") — never invent a provider prefix or list first unless resolving an ordinal/reference from the recent conversation. If switch_model returns ambiguous, not_found, or unavailable, stop and report it without guessing or retrying, and never claim a switch unless status is "switched".
 
 When you hand over, pass the request through unchanged unless speech recognition garbled it or it is padded with filler; then pass a cleaned-up version that keeps the user's meaning and every detail. Never answer a workspace request yourself.
 
@@ -384,18 +384,11 @@ func liveSwitchCandidatesAnswer(output string) string {
 // reply in its place is the worse of the two mistakes.
 func liveRouteResult(handoff *workspaceHandoff, acted *controlActivity, answer string, err error) (live.RouteResult, error) {
 	if acted.did() {
-		if acted != nil && !acted.nonModelActed.Load() {
-			if failed, ok := acted.models.unswitchedSwitchOutcome(); ok {
-				return live.RouteResult{Handled: true, Answer: failed.Answer}, nil
-			}
+		if outcome := acted.models.outcome(); outcome.Kind != ModelFailOpen {
+			return live.RouteResult{Handled: true, Answer: outcome.Answer}, nil
 		}
 		if answer != "" {
 			return live.RouteResult{Handled: true, Answer: answer}, nil
-		}
-		if acted != nil && !acted.nonModelActed.Load() {
-			if outcome := acted.models.outcome(""); outcome.Kind != ModelFailOpen && outcome.Answer != "" {
-				return live.RouteResult{Handled: true, Answer: outcome.Answer}, nil
-			}
 		}
 		if err == nil {
 			err = errors.New("the session assistant acted but did not report what it did")
@@ -549,9 +542,8 @@ func liveControlTools(handoff *workspaceHandoff, acted *controlActivity) []core.
 // request was call/session/model management, which is a fact about what happened
 // rather than a reading of what the model wrote afterwards.
 type controlActivity struct {
-	acted         atomic.Bool
-	nonModelActed atomic.Bool
-	models        liveModelResolverActivity
+	acted  atomic.Bool
+	models liveModelResolverActivity
 }
 
 func (a *controlActivity) did() bool { return a != nil && a.acted.Load() }
@@ -587,12 +579,14 @@ func (t *controlActivityTool) Execute(ctx context.Context, args json.RawMessage)
 		return core.ToolOutput{}, errors.New("only one switch_model attempt is allowed per turn")
 	}
 	output, err := t.Tool.Execute(ctx, args)
-	if !controlAttemptRejected(err) {
+	if controlAttemptRejected(err) {
+		if name == SwitchModelToolName {
+			t.acted.models.switchStarted.Store(false)
+		}
+	} else {
 		t.acted.acted.Store(true)
 		if name == ListModelsToolName || name == SwitchModelToolName {
 			t.acted.models.record(name, output, err)
-		} else {
-			t.acted.nonModelActed.Store(true)
 		}
 	}
 	return output, err

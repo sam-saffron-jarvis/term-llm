@@ -719,10 +719,10 @@ func TestLiveClassifyRouterModelResolverEndToEndAndIsolation(t *testing.T) {
 
 	// 3. Asking only the current model replies concisely without dumping choices.
 	agent = mockprovider.NewMockProvider("model-resolver-3")
-	agent.AddToolCall("ls", livecontrol.ListModelsToolName, map[string]any{}).AddTextResponse("You are using astra on openai.")
+	agent.AddToolCall("ls", livecontrol.ListModelsToolName, map[string]any{"current_only": true}).AddTextResponse("You are using astra on openai.")
 	res, err = router.Route(t.Context(), live.RouteRequest{Input: "which model are we using?"})
 	must.NoErr(t, err)
-	if !res.Handled || res.Answer != "You are using astra on openai." {
+	if !res.Handled || res.Answer != "Current model: astra (openai)." {
 		t.Fatalf("current model route = %+v", res)
 	}
 }

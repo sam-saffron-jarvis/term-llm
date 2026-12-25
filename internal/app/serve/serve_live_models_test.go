@@ -41,7 +41,7 @@ func liveModelHarness(t *testing.T) *voiceNewSessionHarness {
 
 func controlModel(t *testing.T, h *voiceNewSessionHarness, target string) liveModelResult {
 	t.Helper()
-	raw, err := h.server.liveModelControl(t.Context(), h.record, "model-test", target, "", "")
+	raw, err := h.server.liveModelControl(t.Context(), h.record, "model-test", target, "", "", false)
 	must.NoErr(t, err)
 	var result liveModelResult
 	must.NoErr(t, json.Unmarshal([]byte(raw), &result))
@@ -106,12 +106,12 @@ func TestLiveModelSwitchGuards(t *testing.T) {
 		t.Fatalf("failed = %+v", got)
 	}
 	for _, bad := range []string{"other", ""} {
-		if _, err := h.server.liveModelControl(ctx, h.record, bad, "astra", "", ""); err == nil {
+		if _, err := h.server.liveModelControl(ctx, h.record, bad, "astra", "", "", false); err == nil {
 			t.Fatal("stale binding accepted")
 		}
 	}
 	h.server.cfgRef.Live.ControlPlane = config.LiveControlPlaneOff
-	if _, err := h.server.liveModelControl(ctx, h.record, "model-test", "astra", "", ""); err == nil {
+	if _, err := h.server.liveModelControl(ctx, h.record, "model-test", "astra", "", "", false); err == nil {
 		t.Fatal("disabled controls accepted")
 	}
 	sess, err := h.store.Get(ctx, "model-test")

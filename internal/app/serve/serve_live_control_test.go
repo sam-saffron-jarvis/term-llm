@@ -1501,10 +1501,10 @@ func TestLiveControlPlaneAgentModelControlsAndNoFalseSuccess(t *testing.T) {
 	h.server.liveControlProviderFactory = func(string) (core.Provider, error) { return agent, nil }
 	router := &serveLiveControlExecutor{server: h.server, live: h.record}
 
-	agent.AddToolCall("ls", livecontrol.ListModelsToolName, map[string]any{}).AddTextResponse("This session is using sol.")
+	agent.AddToolCall("ls", livecontrol.ListModelsToolName, map[string]any{"current_only": true}).AddTextResponse("This session is using astra.")
 	res, err := router.Route(t.Context(), live.RouteRequest{Input: "which model are we using?"})
 	must.NoErr(t, err)
-	if !res.Handled || res.Answer != "This session is using sol." {
+	if !res.Handled || res.Answer != "Current model: sol (openai)." {
 		t.Fatalf("list route = %+v", res)
 	}
 

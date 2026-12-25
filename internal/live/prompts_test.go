@@ -164,8 +164,11 @@ func TestControlPlaneContextIsTheConditionalHostPromise(t *testing.T) {
 			t.Fatalf("the conditional context leaks the control wire format (%q)", forbidden)
 		}
 	}
+	if strings.Contains(DefaultInstructions, modelControlContext) || !strings.Contains(DefaultInstructions, "host, model, voice") {
+		t.Fatal("with routing off, current-model questions must still be answerable from host context")
+	}
 	for _, ctxText := range []string{AgentControlPlaneContext, ClassifyControlPlaneContext} {
-		if !strings.Contains(ctxText, "chat model") {
+		if !strings.Contains(ctxText, modelControlContext) {
 			t.Fatalf("the conditional context does not mention chat model controls: %s", ctxText)
 		}
 	}

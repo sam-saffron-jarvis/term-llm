@@ -158,8 +158,8 @@ func (s *serveServer) withLiveModelAuthority(ctx context.Context, record *liveSe
 }
 
 func (s *serveServer) liveModelControlForTool(record *liveSession, sessionID string) livecontrol.LiveModelControlFunc {
-	return func(ctx context.Context, target, query, provider string) (string, error) {
-		return s.liveModelControl(ctx, record, sessionID, target, query, provider)
+	return func(ctx context.Context, target, query, provider string, currentOnly bool) (string, error) {
+		return s.liveModelControl(ctx, record, sessionID, target, query, provider, currentOnly)
 	}
 }
 

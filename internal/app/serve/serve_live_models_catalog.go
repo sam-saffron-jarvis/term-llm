@@ -40,19 +40,33 @@ func (s *serveServer) liveModelMatches(ctx context.Context, sessionID, query, pr
 		return nil, false, false, nil
 	}
 	recent, now := s.liveModelRecent(ctx, cfg), time.Now()
+	// Bare names use local/cached catalogs. Only a named provider may trigger
+	// remote discovery, and only if its local catalog cannot settle the request.
+	explicit := len(scoped) == 1 && (provider != "" || strings.HasPrefix(strings.ToLower(strings.TrimSpace(query)), strings.ToLower(scoped[0])+":"))
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
 	var candidates []modelcatalog.LiveCandidate
 	for _, p := range scoped {
 		opts, _ := s.mentionSearch.ModelOptions(s, p, false, now)
-		if pc := cfg.Providers[p]; config.InferProviderType(p, pc.Type) == config.ProviderTypeAgyBin && len(pc.Models) == 0 && len(s.cachedMentionModels(p, now)) == 0 && (len(opts) == 0 || (len(opts) == 1 && llm.IsModelOrEffortVariantForConfig(cfg, p, strings.TrimSpace(pc.Model), opts[0].ID))) {
-			discCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			if listed, _, err := s.listModels(discCtx, p, false); err == nil && len(listed) > 0 {
+		pc := cfg.Providers[p]
+		localACP := config.InferProviderType(p, pc.Type) == config.ProviderTypeAgyBin && len(pc.Models) == 0 && len(s.cachedMentionModels(p, now)) == 0
+		if localACP && (len(opts) == 0 || len(opts) == 1 && llm.IsModelOrEffortVariantForConfig(cfg, p, pc.Model, opts[0].ID)) {
+			if listed, _, err := s.listModels(ctx, p, false); err == nil && len(listed) > 0 {
 				opts = llm.MentionModelOptions(cfg, p, listed)
 			}
-			cancel()
+			explicit = false // Do not repeat discovery on an empty result.
 		}
 		candidates = modelcatalog.AppendLiveCandidates(candidates, cfg, p, opts, policy, agentName, current.Provider, recent)
 	}
 	matches, more, exact := modelcatalog.MatchLive(cfg, candidates, eligible, modelQuery)
+	if explicit && !exact && len(cfg.Providers[scoped[0]].Models) == 0 {
+		p := scoped[0]
+		if rows, _, err := s.listModels(ctx, p, false); err == nil && len(rows) > 0 {
+			opts := llm.MentionModelOptions(cfg, p, rows)
+			refreshed := modelcatalog.AppendLiveCandidates(nil, cfg, p, opts, policy, agentName, current.Provider, recent)
+			matches, more, exact = modelcatalog.MatchLive(cfg, refreshed, eligible, modelQuery)
+		}
+	}
 	return matches, more, exact, nil
 }
 

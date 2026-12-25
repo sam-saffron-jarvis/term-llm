@@ -24,11 +24,11 @@ const (
 
 const liveModelResolverSystemPrompt = `Resolve one spoken request about this chat session's model using only list_models and switch_model.
 - Use list_models to check the current model or list/search models; never call switch_model unless the user explicitly asks to change or reset the model (or picks from models just listed in the recent conversation, like "the second one").
-- If asked only which model is active, reply with only the current model in one short sentence without listing other options.
+- If asked only which model is active, set current_only=true.
 - For an explicit switch, call switch_model once directly with the exact target the user spoke (e.g. "Astra" or "auto")—never invent a provider:model prefix, never list first, and never retry after ambiguous, not_found, or unavailable. Only use "provider:model" when the user named that provider or picked an already-listed choice.
 - Never claim a switch unless switch_model returned status "switched". For non-model requests, call no tools.`
 
-type LiveModelControlFunc func(ctx context.Context, target, query, provider string) (string, error)
+type LiveModelControlFunc func(ctx context.Context, target, query, provider string, currentOnly bool) (string, error)
 
 type liveModelKey struct{}
 type liveModelBinding struct {
@@ -86,17 +86,21 @@ func (*ListModelsTool) Spec() core.ToolSpec {
 		Schema: map[string]any{
 			"type": "object", "additionalProperties": false,
 			"properties": map[string]any{
-				"query":    map[string]any{"type": "string", "description": "Optional search filter."},
-				"provider": map[string]any{"type": "string", "description": "Optional provider filter."},
+				"current_only": map[string]any{"type": "boolean", "description": "Only report the active chat model; skip searching."},
+				"query":        map[string]any{"type": "string", "description": "Optional search filter."},
+				"provider":     map[string]any{"type": "string", "description": "Optional provider filter."},
 			},
 		},
 	}
 }
 
 func (*ListModelsTool) Execute(ctx context.Context, args json.RawMessage) (core.ToolOutput, error) {
-	var p struct{ Query, Provider string }
+	var p struct {
+		Query, Provider string
+		CurrentOnly     bool `json:"current_only"`
+	}
 	return runLiveModelTool(ctx, args, &p, true, ListModelsToolName, func(fn LiveModelControlFunc) (string, error) {
-		return fn(ctx, "", strings.TrimSpace(p.Query), strings.TrimSpace(p.Provider))
+		return fn(ctx, "", strings.TrimSpace(p.Query), strings.TrimSpace(p.Provider), p.CurrentOnly)
 	})
 }
 
@@ -123,7 +127,7 @@ func (*SwitchModelTool) Execute(ctx context.Context, args json.RawMessage) (core
 		if target == "" {
 			return "", tools.NewToolError(tools.ErrInvalidParams, "a target model or 'auto' is required")
 		}
-		return fn(ctx, target, "", "")
+		return fn(ctx, target, "", "", false)
 	})
 }
 
@@ -155,13 +159,13 @@ type ModelOutcome struct {
 // ResolveModel runs the restricted model-only resolver for classify mode.
 func (e *Executor) ResolveModel(ctx context.Context, sessionID string, request live.RouteRequest) (ModelOutcome, error) {
 	activity := &liveModelResolverActivity{}
-	answer, err := e.runResolverTurn(ctx, sessionID, request, "live model resolver", liveModelResolverSystemPrompt, e.host.ModelAuthority, func(cancel context.CancelFunc) []core.Tool {
+	_, err := e.runResolverTurn(ctx, sessionID, request, "live model resolver", liveModelResolverSystemPrompt, e.host.ModelAuthority, func(cancel context.CancelFunc) []core.Tool {
 		return []core.Tool{
 			&liveModelResolverTool{Tool: &ListModelsTool{}, activity: activity},
 			&liveModelResolverTool{Tool: &SwitchModelTool{}, activity: activity, cancel: cancel, finishing: true},
 		}
 	})
-	if outcome := activity.outcome(answer); err == nil || outcome.Kind != ModelFailOpen {
+	if outcome := activity.outcome(); err == nil || outcome.Kind != ModelFailOpen {
 		return outcome, nil
 	}
 	return ModelOutcome{Kind: ModelError}, err
@@ -173,7 +177,7 @@ type ModelResult struct {
 	Status   string     `json:"status"`
 	Current  modelRef   `json:"current"`
 	Previous *modelRef  `json:"previous,omitempty"`
-	Matches  []modelRef `json:"matches,omitempty"`
+	Matches  []modelRef `json:"matches"`
 	HasMore  bool       `json:"has_more"`
 	Reason   string     `json:"reason,omitempty"`
 }
@@ -202,7 +206,11 @@ func (t *liveModelResolverTool) Execute(ctx context.Context, args json.RawMessag
 		return core.ToolOutput{}, errors.New("only one switch_model attempt is allowed per turn")
 	}
 	output, err := t.Tool.Execute(ctx, args)
-	if !controlAttemptRejected(err) {
+	if controlAttemptRejected(err) {
+		if t.Tool.Spec().Name == SwitchModelToolName {
+			t.activity.switchStarted.Store(false)
+		}
+	} else {
 		t.activity.record(t.Tool.Spec().Name, output, err)
 		if t.cancel != nil {
 			t.cancel()
@@ -234,7 +242,7 @@ func (a *liveModelResolverActivity) record(name string, output core.ToolOutput, 
 	}
 }
 
-func (a *liveModelResolverActivity) outcome(prose string) ModelOutcome {
+func (a *liveModelResolverActivity) outcome() ModelOutcome {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.switchResult != nil {
@@ -244,13 +252,20 @@ func (a *liveModelResolverActivity) outcome(prose string) ModelOutcome {
 		return ModelOutcome{Kind: ModelUnavailable, Answer: "I couldn't change the model right now. No change."}
 	}
 	if a.lastList != nil && a.lastList.Status == "listed" {
-		if text := strings.TrimSpace(prose); text != "" && !claimsModelSwitch(text) {
-			return ModelOutcome{Kind: ModelListed, Answer: liveControlClipAnswer(text)}
+		r := a.lastList
+		text := "Current model: " + modelLabel(r.Current) + "."
+		if r.Matches != nil {
+			labels := modelLabels(r.Matches)
+			if len(labels) == 0 {
+				text += " No matches."
+			} else {
+				text += " Choices: " + strings.Join(labels, ", ") + "."
+			}
+			if r.HasMore {
+				text += " More available; narrow by model or provider."
+			}
 		}
-		if cur := modelLabel(a.lastList.Current); cur != "" {
-			return ModelOutcome{Kind: ModelListed, Answer: liveControlClipAnswer("Current model: " + cur + ".")}
-		}
-		return ModelOutcome{Kind: ModelListed, Answer: "No matching models were found."}
+		return ModelOutcome{Kind: ModelListed, Answer: liveControlClipAnswer(text)}
 	}
 	if a.lastList != nil || a.listFailed {
 		return ModelOutcome{Kind: ModelUnavailable, Answer: "I couldn't check the available models right now."}
@@ -258,22 +273,14 @@ func (a *liveModelResolverActivity) outcome(prose string) ModelOutcome {
 	return ModelOutcome{Kind: ModelFailOpen}
 }
 
-func (a *liveModelResolverActivity) unswitchedSwitchOutcome() (ModelOutcome, bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.switchResult != nil && a.switchResult.Status != "switched" {
-		return modelSwitchOutcome(*a.switchResult), true
+func modelLabels(matches []modelRef) []string {
+	var labels []string
+	for _, ref := range matches[:min(modelcatalog.LiveMaxMatches, len(matches))] {
+		if label := modelLabel(ref); label != "" {
+			labels = append(labels, label)
+		}
 	}
-	if a.switchFailed {
-		return ModelOutcome{Kind: ModelUnavailable, Answer: "I couldn't change the model right now. No change."}, true
-	}
-	return ModelOutcome{}, false
-}
-
-func claimsModelSwitch(text string) bool {
-	lower := strings.ToLower(text)
-	return strings.Contains(lower, "switched") || strings.Contains(lower, "swapped") ||
-		strings.Contains(lower, "changed the model") || strings.Contains(lower, "changed to")
+	return labels
 }
 
 func modelSwitchOutcome(res ModelResult) ModelOutcome {
@@ -288,12 +295,7 @@ func modelSwitchOutcome(res ModelResult) ModelOutcome {
 		}
 		return ModelOutcome{Kind: ModelSwitched, Answer: liveControlClipAnswer("Switched the chat model to " + target + ".")}
 	case "ambiguous":
-		labels := make([]string, 0, min(modelcatalog.LiveMaxMatches, len(res.Matches)))
-		for _, ref := range res.Matches[:min(modelcatalog.LiveMaxMatches, len(res.Matches))] {
-			if label := modelLabel(ref); label != "" {
-				labels = append(labels, label)
-			}
-		}
+		labels := modelLabels(res.Matches)
 		if len(labels) == 0 {
 			return ModelOutcome{Kind: ModelAmbiguous, Answer: "Multiple models matched, so the model did not change. Which model did you mean?"}
 		}
