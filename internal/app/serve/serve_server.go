@@ -19,6 +19,7 @@ import (
 	"github.com/term-llm/term-llm/internal/app/serve/notification"
 	"github.com/term-llm/term-llm/internal/app/serve/sharing"
 	serveshell "github.com/term-llm/term-llm/internal/app/serve/shell"
+	"github.com/term-llm/term-llm/internal/app/serve/voicehandover"
 	"github.com/term-llm/term-llm/internal/app/serve/webagents"
 	"github.com/term-llm/term-llm/internal/app/serve/widgetweb"
 	"github.com/term-llm/term-llm/internal/app/uploads"
@@ -43,6 +44,8 @@ type serveServer struct {
 	admissionInstanceID      string
 	uploadHandler            uploads.ReferenceHandler
 	linkedUploads            uploads.LinkedUploads
+	voiceHandoverOnce        sync.Once
+	voiceHandover            *voicehandover.Store
 	reloadRunsUnregister     func()
 	browserAuth              *browserauth.Handler
 	reloadHTTPOnce           sync.Once

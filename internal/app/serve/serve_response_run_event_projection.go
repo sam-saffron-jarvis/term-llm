@@ -269,6 +269,9 @@ func (s *serveServer) appendResponseSteering(runtime *serveRuntime, run *respons
 	if atts := s.steeringAttachmentsForEvent(ev.Message); len(atts) > 0 {
 		payload["attachments"] = atts
 	}
+	if ev.Message.VoiceInput != nil {
+		payload["voice_input"] = ev.Message.VoiceInput
+	}
 	authorship.AddSteeringAuthor(s.store, payload, &ev.Message)
 	return run.appendEvent("response.steering", payload)
 }

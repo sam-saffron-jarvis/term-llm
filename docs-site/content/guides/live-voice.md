@@ -9,7 +9,7 @@ next:
   url: /guides/search/
 ---
 
-Live voice lets you hold a spoken conversation in the [web workspace](/guides/web-ui-and-api/). The voice model talks to you; when you ask for real work, it hands that work to your ordinary chat session, which runs it with the same engine, tools, approvals, and transcript as a typed message.
+Talk to the voice model in the [web workspace](/guides/web-ui-and-api/). It handles conversation and delegates work to your chat session, with the usual tools and approvals.
 
 Live voice is off by default. Enable it in `config.yaml` and sign in to the ChatGPT provider:
 
@@ -20,17 +20,25 @@ live:
 
 See [the `live.*` reference](/reference/configuration/#live-voice) for every live voice setting.
 
-When live voice is available and the composer is empty, the send button becomes the **Live** button. Click it, allow microphone access, and talk. Typing while a call is open sends the text into the same conversation instead of starting a separate turn. Starting from a new chat first creates its persistent session with the selected project, provider, model, and agent, so spoken work requests have a real session to run in.
+Click **Live** in the empty composer and allow microphone access. During a reply, **Live** appears alongside **Stop**. Spoken corrections steer the running task without cancelling it. Starting Live in a new chat creates a session with your selected project, provider, model and agent.
 
 The default `chatgpt` provider uses the [shared OAuth store](/reference/configuration/#native-oauth-credential-directory), not a Codex executable.
 
 ## Who owns what
 
-For the `chatgpt` and `openai` providers, the browser owns the WebRTC audio path: it captures the microphone, creates the `RTCPeerConnection`, and plays the provider's reply. The server handles only signaling and control. Gemini uses the server-proxied PCM transport described below. Both browser media implementations load only when a call starts, so browsers that never start a call do not download them.
+ChatGPT and OpenAI stream call audio directly over WebRTC. Gemini routes PCM through the server. Both transports load on demand.
 
-**term-llm negotiates the call.** The `chatgpt` provider exchanges the browser's SDP offer with the ChatGPT backend, then joins the call's sideband WebSocket using the same account. The model is `gpt-live-1-codex`, using the V3/frameless protocol and its default voice, `cove`.
+**Who receives your recording?** Web includes a microphone clip with delegated requests, steering and dictation for audio-enabled `gpt-6.3-astra` (ChatGPT/OpenAI) or `agy-bin` Gemini (Neon, Carbon, Hydrogen, Helium and both Orchestrators). ACP must advertise audio; otherwise only text goes to the model. Each ACP recording uses a disposable native conversation. Editing dictated words or combining dictations drops the clip. Silence inserts nothing.
 
-**term-llm owns the conversation.** When the voice model sends `delegation.created` on the sideband, term-llm's live controller passes the spoken request and recent spoken context as structured data. The host starts a normal response run in the bound session with the same engine, tools, and approvals. It batches streamed assistant text into `delegation.context.append` frames and returns them over the sideband so the model can speak the result.
+Tap **▶ Audio + text** to hear the attached clip, even after reloading. Tap again to stop. **Text only** explains why no clip was attached. Playback never calls a model. Tools and later turns don't resend the recording.
+
+Personal Web chats save attached clips privately in `transcript-audio` when the message commits, not the whole call. Playback requires owner access and a matching message. Removing that message revokes access through it but doesn't erase shared audio files.
+
+Clients opt in with `audio_handover: true`. Live allows 1.5 seconds to begin uploading, then 3.5 seconds to finish and decode. Older clients send text immediately.
+
+**term-llm negotiates the call.** The `chatgpt` provider exchanges the browser's SDP offer with the ChatGPT backend, then joins the call's sideband WebSocket using the same account. The defaults are `gpt-live-1.2-codex` and the `cove` voice on the V3/frameless protocol.
+
+**term-llm owns the conversation.** On `delegation.created`, the controller sends the request and recent spoken context to the bound session. The host streams the answer back in `delegation.context.append` frames for the voice model to speak.
 
 While the run works, term-llm also sends progress notes rendered by fixed templates from the run's events, never by a model:
 
@@ -207,11 +215,11 @@ For opt-in browser audio counters, provider wire diagnostics, and PCM artifact c
 
 Each chat session supports one live session. A second browser tab that clicks **Live** on the same session receives `409`; rebinding onto a session already driven by another call is also refused.
 
-An idle delegation starts an ordinary response run. While a web response is running, delegated follow-ups enter the **standard steering queue** immediately. The UI shows the recognized request as pending guidance, and it becomes a user transcript entry when the agent consumes it. Corrections neither cancel the task nor wait for its entire answer. Only execution handoffs are steered, not partial speech or conversational greetings.
+Idle delegations start normal responses. During a Web reply, spoken follow-ups enter the **steering queue** and appear in chat when consumed. Joining mid-reply speaks the answer from that point, without replaying earlier output. Greetings and partial speech aren't steering.
 
-Control requests are the exception. term-llm classifies them before creating a session queue entry, so they can be answered while the bound session runs a task and are never offered to steering. A dedicated control worker handles one request at a time in submission order, preventing a control turn from delaying transcript, interruption, or delegation delivery. A control request counts as call activity, so a call containing only control requests is not reaped as idle.
+A dedicated worker classifies control requests before steering, processing them in order without blocking transcripts, interruptions or delegation delivery. Controls count as call activity and can run during a task.
 
-Typed text during a running live task uses the same steering channel directly instead of passing through the voice model again. The original delegation remains the one spoken-output stream; follow-up admission is acknowledged without replaying that answer. Steering uses normal persistence, cancellation, and run-ownership checks. A terminal-owned session without a web response uses bounded busy retries.
+Typed guidance goes straight to the same steering queue. Follow-ups share one spoken answer stream, with normal persistence, cancellation and ownership checks. Terminal-owned sessions without Web responses use bounded busy retries.
 
 Runaway output is not read aloud in full. The model speaks the beginning and end of a long reply with a truncation notice between them.
 
@@ -235,10 +243,13 @@ PCM playback preserves queued speech when the provider generates faster than rea
 | `DELETE /v1/live/sessions/{live_id}` | End the call; idempotent. |
 | `POST /v1/live/sessions/{live_id}/text` | Inject typed text into the running conversation. |
 | `POST /v1/live/sessions/{live_id}/session` | Rebind the call with `{"session_id":"42"}` for a durable number or a full session ID. Returns `200 {"live_id","session_id","session_number","title","no_op"}`; `409` when another live call drives the target or the call has ended; `404` for an unknown `live_id`; and `400` for an invalid body, unknown target, or partial session ID. |
+| `POST /v1/live/sessions/{live_id}/delegations/{delegation_id}/audio` | Answer `live.audio_handover_requested` with mic audio or `{"available":false}`. |
+| `POST /v1/voice-handover` | Stage dictation audio for one message or interruption. |
+| `GET /v1/sessions/{id}/voice/{playback_id}` | Play a saved microphone clip (WAV, byte ranges). |
 | `POST /v1/live/sessions/{live_id}/delegations/{delegation_id}/result` | Return one client-executed delegation result. Client delegation mode only. |
 | `POST /v1/live/sessions/{live_id}/client_tools` | Replace the page tools declared for the call with `{"tools":[...]}`. Server delegation mode only. |
 | `POST /v1/live/sessions/{live_id}/tool_calls/{request_id}/result` | Return the outputs of one round of page tool calls a delegated turn stopped on. Server delegation mode only. |
-| `GET /v1/live/sessions/{live_id}/events` | Stream `live.started`, `live.transcript`, `live.delegation`, `live.delegation_requested`, `live.tool_calls_requested`, `live.tool_calls_cancelled`, `live.interrupted`, `live.error`, `live.session_changed`, and `live.ended` over SSE, with `?after=` replay. |
+| `GET /v1/live/sessions/{live_id}/events` | Stream `live.started`, `live.transcript`, `live.delegation`, `live.audio_handover_requested`, `live.delegation_requested`, `live.tool_calls_requested`, `live.tool_calls_cancelled`, `live.interrupted`, `live.error`, `live.session_changed`, and `live.ended` over SSE, with `?after=` replay. |
 
 `live.session_changed` carries `{"session_id","session_number","title"}` and is emitted once per real rebind from the same lock that performs the change, so racing switches cannot arrive out of order. A no-op switch emits nothing. `live.started` and every `live.delegation` event also carry `session_id`, read under that lock when publishing the event. A concurrent rebind therefore cannot leave a later event naming the session the call just left. If a reconnect occurs after the 512-event ring buffer has evicted the change, a later event can still recover the current binding.
 

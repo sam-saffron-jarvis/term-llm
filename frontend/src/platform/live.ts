@@ -1,5 +1,11 @@
 import { decodeSSE } from '../api/client';
 import { liveAudioSocketOpen, openLiveAudioSocket, type LiveAudioSocket } from '../api/live-socket';
+import type { VoiceHandoverClip } from '../domain/voice-handover';
+import {
+  LiveMicHandoverCapture,
+  liveAudioHandoverSupported,
+  type LiveMicHandoverOptions,
+} from './live-audio-handover';
 import type { LivePCMArtifactCapture } from './live-pcm-diagnostics';
 import {
   PCM_OUTPUT_PROCESSOR_NAME,
@@ -28,6 +34,7 @@ export interface LiveStartResponse {
   audio_url?: string;
   audio_capability?: string;
   diagnostics?: boolean;
+  audio_handover?: boolean;
 }
 
 export interface LiveStopResponse {
@@ -49,6 +56,7 @@ export type LiveStart = (
   sdp: string,
   sessionId: string,
   audioTransport?: 'websocket_pcm' | 'http_pcm',
+  audioHandover?: boolean,
 ) => Promise<LiveStartResponse>;
 export type LiveStop = (liveId: string) => Promise<LiveStopResponse>;
 export type LiveAudioOutput = (
@@ -104,6 +112,7 @@ export interface LiveCallOptions {
     options?: AudioWorkletNodeOptions,
   ) => AudioWorkletNode;
   captureModuleURL?: string;
+  audioHandoverOptions?: LiveMicHandoverOptions;
 }
 
 const PCM_INPUT_RATE = 16_000;
@@ -249,6 +258,7 @@ export class LiveCall {
   private cancelICEWait: (() => void) | null = null;
   private diagnostics: LiveDiagnosticState | null = null;
   private pcmArtifactDiagnostics: LivePCMArtifactCapture | null = null;
+  private handoverCapture: LiveMicHandoverCapture | null = null;
   private stoppedTracks = new WeakSet<MediaStreamTrack>();
   private disposed = false;
 
@@ -320,11 +330,17 @@ export class LiveCall {
     };
     this.listener(this.snapshotValue);
 
+    let handoverCapture: LiveMicHandoverCapture | null = null;
     try {
       const pcmTransport = this.transport === 'websocket_pcm' || this.transport === 'http_pcm';
       // Try to unlock during the gesture, but Safari may park this promise
       // until capture starts. The post-capture resume in startPCM is authoritative.
       if (pcmTransport) void this.preparePCMAudioContext().catch(() => undefined);
+      if (this.wantsAudioHandover()) {
+        handoverCapture = new LiveMicHandoverCapture(this.options.audioHandoverOptions);
+        handoverCapture.prepare();
+        this.handoverCapture = handoverCapture;
+      }
       const mediaRequest = navigator.mediaDevices.getUserMedia({
         audio: {
           channelCount: 1,
@@ -335,16 +351,23 @@ export class LiveCall {
       });
       const stream = await mediaRequest;
       if (!this.current(generation)) {
+        handoverCapture?.stop();
+        if (this.handoverCapture === handoverCapture) this.handoverCapture = null;
         this.stopStream(stream);
         return null;
       }
       this.stream = stream;
+      handoverCapture?.start(stream);
       this.update({ phase: 'connecting' }, generation);
       return pcmTransport
         ? await this.startPCM(stream, sessionId, generation)
         : await this.startWebRTC(stream, sessionId, generation);
     } catch (error) {
       if (this.current(generation)) this.fail(error, generation);
+      else {
+        handoverCapture?.stop();
+        if (this.handoverCapture === handoverCapture) this.handoverCapture = null;
+      }
       return null;
     }
   }
@@ -377,10 +400,16 @@ export class LiveCall {
 
     const sdp = peer.localDescription?.sdp || offer.sdp || '';
     if (!sdp) throw new Error('The browser did not create a live voice offer.');
-    const started = await this.startEndpoint(sdp, sessionId);
+    const started = this.wantsAudioHandover()
+      ? await this.startEndpoint(sdp, sessionId, undefined, true)
+      : await this.startEndpoint(sdp, sessionId);
     if (!this.current(generation)) {
       if (started.live_id) void this.stopEndpoint(started.live_id).catch(() => undefined);
       return null;
+    }
+    if (!started.audio_handover) {
+      this.handoverCapture?.stop();
+      this.handoverCapture = null;
     }
     if (!started.live_id || !started.sdp)
       throw new Error('The live voice server returned an incomplete connection answer.');
@@ -479,10 +508,16 @@ export class LiveCall {
     sink.connect(context.destination);
 
     const transport = this.transport === 'http_pcm' ? 'http_pcm' : 'websocket_pcm';
-    const started = await this.startEndpoint('', sessionId, transport);
+    const started = this.wantsAudioHandover()
+      ? await this.startEndpoint('', sessionId, transport, true)
+      : await this.startEndpoint('', sessionId, transport);
     if (!this.current(generation)) {
       if (started.live_id) void this.stopEndpoint(started.live_id).catch(() => undefined);
       return null;
+    }
+    if (!started.audio_handover) {
+      this.handoverCapture?.stop();
+      this.handoverCapture = null;
     }
     if (!started.live_id || started.transport !== transport)
       throw new Error('The live voice server returned an incomplete PCM connection.');
@@ -1114,11 +1149,47 @@ export class LiveCall {
     this.listener = () => {};
   }
 
+  pinDelegationAudio(delegationId: string, sessionId: string): void {
+    this.handoverCapture?.pinForDelegation(delegationId, sessionId);
+  }
+
+  takeDelegationAudio(delegationId: string, sessionId: string): Promise<VoiceHandoverClip | null> {
+    return this.handoverCapture
+      ? this.handoverCapture.takePinned(delegationId, sessionId)
+      : Promise.resolve(null);
+  }
+
+  releaseDelegationAudio(delegationId: string): void {
+    this.handoverCapture?.releaseDelegation(delegationId);
+  }
+
+  clearHandoverSession(sessionId: string): void {
+    this.handoverCapture?.clearSession(sessionId);
+  }
+
+  clearHandoverForTypedInput(): void {
+    this.handoverCapture?.clearForTypedInput();
+  }
+
+  noteAssistantSpeechStart(): void {
+    this.handoverCapture?.noteAssistantSpeechStart();
+  }
+
+  noteAssistantTurnComplete(): void {
+    this.handoverCapture?.noteAssistantTurnComplete();
+  }
+
+  private wantsAudioHandover(): boolean {
+    return Boolean(this.options.audioHandoverOptions) || liveAudioHandoverSupported();
+  }
+
   private current(generation: number): boolean {
     return !this.disposed && generation === this.snapshotValue.generation;
   }
 
   private cleanupMedia(): void {
+    this.handoverCapture?.stop();
+    this.handoverCapture = null;
     this.disableDiagnostics();
     this.cancelICEWait?.();
     this.cancelICEWait = null;

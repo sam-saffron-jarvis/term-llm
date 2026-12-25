@@ -67,9 +67,15 @@ func (r *ResponsesRequest) preparePersistentReplay() {
 }
 
 func (r ResponsesRequest) httpResponseStateAllowed(c *ResponsesClient) bool {
-	// Persistent public API requests use stateless HTTP, but can still use
-	// connection-local response IDs over WebSocket (including store: false).
-	return !c.DisableServerState && r.Persistent == nil
+	// Persistent public API requests use stateless HTTP, and turns carrying
+	// ephemeral microphone audio must never store or chain server state.
+	return !c.DisableServerState && r.Persistent == nil && !r.ephemeralAudio
+}
+
+func (r ResponsesRequest) websocketResponseStateAllowed(c *ResponsesClient) bool {
+	// Ephemeral microphone audio must never be retained in connection-local or
+	// server-side response state for later turns.
+	return c.websocketServerStateEnabled() && !r.ephemeralAudio
 }
 
 type orderedOutputState struct {

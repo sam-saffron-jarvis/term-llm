@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
@@ -49,6 +50,21 @@ type chatGPTPersistentGrant struct {
 	audio   bool
 }
 
+// SupportsNativeAudioInput verifies that this ChatGPT account advertises audio
+// input for the executing Astra model.
+func (p *ChatGPTProvider) SupportsNativeAudioInput(ctx context.Context, model string) bool {
+	if p == nil {
+		return false
+	}
+	selected := strings.TrimSuffix(strings.TrimSpace(chooseModel(model, p.model)), "-fast")
+	base, _ := parseModelEffortForProvider("chatgpt", selected)
+	if base != Astra63 {
+		return false
+	}
+	info, _ := p.astraAccountFacts(ctx)
+	return slices.Contains(info.InputModalities, "audio")
+}
+
 func (p *ChatGPTProvider) astraInputs(ctx context.Context, req Request, model string) (bool, error) {
 	if model != Astra63 {
 		if req.Persistent != nil {
@@ -56,7 +72,9 @@ func (p *ChatGPTProvider) astraInputs(ctx context.Context, req Request, model st
 		}
 		return false, nil
 	}
-	media := responses.NeedsMediaCapabilities(req.Messages)
+	explicitMedia := responses.NeedsNonEphemeralMediaCapabilities(req.Messages)
+	ephemeralAudio := responses.HasCurrentTurnEphemeralAudio(req.Messages)
+	media := explicitMedia || ephemeralAudio
 	if req.Persistent == nil && !media {
 		return false, nil
 	}
@@ -82,6 +100,9 @@ func (p *ChatGPTProvider) astraInputs(ctx context.Context, req Request, model st
 		}
 	}
 	if !fresh && !audio {
+		if req.Persistent == nil && !explicitMedia && ephemeralAudio {
+			return false, nil
+		}
 		return false, fmt.Errorf("could not verify audio support: refresh the ChatGPT model catalog")
 	}
 	return media && audio, nil

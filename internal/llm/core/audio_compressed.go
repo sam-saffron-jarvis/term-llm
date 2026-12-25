@@ -37,6 +37,15 @@ var audioDecodeSlots = make(chan struct{}, 2)
 // PCM/float WAV is checked in-process. Supported compressed containers decode to
 // mono PCM16 at 24 kHz using a bounded, pipe-only local ffmpeg invocation.
 func PrepareAudio(ctx context.Context, mediaType string, raw []byte, maxDecodedBytes int64) ([]byte, int64, error) {
+	return prepareAudio(ctx, mediaType, raw, maxDecodedBytes, &preparedAudio)
+}
+
+// PrepareTransientAudio validates mic audio without retaining it in the global upload cache.
+func PrepareTransientAudio(ctx context.Context, mediaType string, raw []byte, maxDecodedBytes int64) ([]byte, int64, error) {
+	return prepareAudio(ctx, mediaType, raw, maxDecodedBytes, nil)
+}
+
+func prepareAudio(ctx context.Context, mediaType string, raw []byte, maxDecodedBytes int64, cache *preparedAudioCache) ([]byte, int64, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, 0, err
 	}
@@ -61,7 +70,7 @@ func PrepareAudio(ctx context.Context, mediaType string, raw []byte, maxDecodedB
 	if mediaType == "audio/webm" && !IsAudioOnlyWebM(raw) {
 		return nil, 0, errors.New("invalid WebM recording: attach a WebM with audio tracks only")
 	}
-	return prepareCompressedAudio(ctx, demuxer, raw, maxDecodedBytes)
+	return cache.prepareCompressedAudio(ctx, demuxer, raw, maxDecodedBytes)
 }
 
 func audioDemuxer(mediaType string) string {
@@ -79,9 +88,12 @@ func audioDemuxer(mediaType string) string {
 	}
 }
 
-func prepareCompressedAudio(ctx context.Context, demuxer string, raw []byte, maxBytes int64) ([]byte, int64, error) {
-	key := preparedAudioKey{digest: sha256.Sum256(raw), demuxer: demuxer}
-	if wav, duration, ok, err := preparedAudio.get(key, maxBytes); ok {
+func (cache *preparedAudioCache) prepareCompressedAudio(ctx context.Context, demuxer string, raw []byte, maxBytes int64) ([]byte, int64, error) {
+	var key preparedAudioKey
+	if cache != nil {
+		key = preparedAudioKey{digest: sha256.Sum256(raw), demuxer: demuxer}
+	}
+	if wav, duration, ok, err := cache.get(key, maxBytes); ok {
 		return wav, duration, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, audioDecodeTimeout)
@@ -92,7 +104,7 @@ func prepareCompressedAudio(ctx context.Context, demuxer string, raw []byte, max
 	case <-ctx.Done():
 		return nil, 0, ctx.Err()
 	}
-	if wav, duration, ok, err := preparedAudio.get(key, maxBytes); ok {
+	if wav, duration, ok, err := cache.get(key, maxBytes); ok {
 		return wav, duration, err
 	}
 	pcm, err := decodeCompressedAudio(ctx, cancel, demuxer, raw, maxBytes-pcmWAVHeaderBytes)
@@ -101,7 +113,7 @@ func prepareCompressedAudio(ctx context.Context, demuxer string, raw []byte, max
 	}
 	wav := wrapPCM16AsWAV(pcm)
 	duration := (int64(len(pcm))*1000 + pcmBytesPerSecond - 1) / pcmBytesPerSecond
-	preparedAudio.put(key, wav, duration)
+	cache.put(key, wav, duration)
 	return wav, duration, nil
 }
 
@@ -216,6 +228,9 @@ type preparedAudioCache struct {
 var preparedAudio = preparedAudioCache{byKey: make(map[preparedAudioKey]*list.Element)}
 
 func (c *preparedAudioCache) get(key preparedAudioKey, maxBytes int64) ([]byte, int64, bool, error) {
+	if c == nil {
+		return nil, 0, false, nil
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	elem := c.byKey[key]
@@ -231,7 +246,7 @@ func (c *preparedAudioCache) get(key preparedAudioKey, maxBytes int64) ([]byte, 
 }
 
 func (c *preparedAudioCache) put(key preparedAudioKey, wav []byte, duration int64) {
-	if len(wav) > maxAudioCacheBytes {
+	if c == nil || len(wav) > maxAudioCacheBytes {
 		return
 	}
 	c.mu.Lock()

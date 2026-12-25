@@ -27,6 +27,11 @@ type LiveStartRequest struct {
 	// rather than after the call starts, is what lets the first spoken request use
 	// them.
 	ClientTools []json.RawMessage `json:"client_tools"`
+	// AudioHandover advertises that the client can respond to
+	// live.audio_handover_requested events with pinned local mic audio (or an
+	// immediate unavailable notice). Legacy clients omit this so delegations do
+	// not wait on an unsupported handover round-trip.
+	AudioHandover bool `json:"audio_handover,omitempty"`
 }
 
 // Delegation validates the delegation half of a start request. Mode and

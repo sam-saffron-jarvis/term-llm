@@ -174,7 +174,7 @@ func (c *runCompactionController) applySoftHardFallback(originalTools []core.Too
 	if len(messages) == 0 {
 		messages = messagesWithoutTrailingBriefPrompt(c.req.Messages)
 	}
-	result, err := env.Compact(c.ctx, c.engine.provider, c.req.Model, c.systemPrompt, nonSystemMessages(messages), *c.config)
+	result, err := env.Compact(c.ctx, c.engine.provider, c.req.Model, c.systemPrompt, nonSystemMessages(core.StripEphemeralMessages(messages)), *c.config)
 	if err != nil {
 		runtimeoutput.Debug("soft compaction hard fallback failed", "error", err)
 		return false
@@ -213,7 +213,7 @@ func (c *runCompactionController) compactReactiveOverflow(originalTools []core.T
 	if c.softActive {
 		return c.applySoftHardFallback(originalTools, originalChoice), nil
 	}
-	result, compactErr := env.Compact(c.ctx, c.engine.provider, c.req.Model, c.systemPrompt, nonSystemMessages(c.req.Messages), *c.config)
+	result, compactErr := env.Compact(c.ctx, c.engine.provider, c.req.Model, c.systemPrompt, nonSystemMessages(core.StripEphemeralMessages(c.req.Messages)), *c.config)
 	if compactErr == nil && c.apply(result) {
 		return true, nil
 	}
@@ -266,7 +266,7 @@ func (c *runCompactionController) beforeTurn() error {
 	if c.config == nil || !c.eligible(c.req.Messages) {
 		return nil
 	}
-	softReached := !c.softInjected && !pendingStallGuardNudge(c.req.Messages) && len(c.req.Tools) > 0 && c.softReached(c.req.Messages)
+	softReached := !c.softInjected && !core.HasEphemeralAudio(c.req.Messages) && !pendingStallGuardNudge(c.req.Messages) && len(c.req.Tools) > 0 && c.softReached(c.req.Messages)
 	// Providers that execute tools inside their stream must use the isolated
 	// helper, even at the soft threshold, rather than a tool-enabled brief.
 	if c.hardReached(c.req.Messages) || (softReached && (c.req.Persistent != nil || c.engine.provider.Capabilities().InlineToolLoop)) {

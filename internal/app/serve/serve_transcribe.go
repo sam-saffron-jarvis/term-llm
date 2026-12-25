@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/app/serve/voicehandover"
 	transcribe "github.com/term-llm/term-llm/internal/app/transcribe"
 	"github.com/term-llm/term-llm/internal/llm"
 )
@@ -146,6 +147,11 @@ func (s *serveServer) handleTranscribe(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+	}
+
+	if voicehandover.IsSilentAudioFile(r.Context(), tempPath, header.Header.Get("Content-Type"), filename) {
+		writeJSON(w, http.StatusOK, map[string]any{"text": ""})
+		return
 	}
 
 	transcript, err := llm.TranscribeWithConfig(r.Context(), s.cfgRef, tempPath, strings.TrimSpace(r.FormValue("language")), "")

@@ -276,6 +276,10 @@ func (s *serveServer) routeSessionCommit(w http.ResponseWriter, r *http.Request,
 }
 
 func (s *serveServer) routeSessionResources(w http.ResponseWriter, r *http.Request, sessionID, requestedSessionID, suffix string) bool {
+	if key, ok := strings.CutPrefix(suffix, "voice/"); ok {
+		s.handleVoicePlayback(w, r, sessionID, key)
+		return true
+	}
 	if suffix == "file" {
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")

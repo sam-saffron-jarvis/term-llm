@@ -132,6 +132,7 @@ func (rt *serveRuntime) commitIdleContext(ctx context.Context, store *session.SQ
 	if err != nil || len(rows) == 0 {
 		return serveRunHistoryPreparation{}, 0, err
 	}
+	commitVoicePlaybacks(input)
 	if hasPromptWindow {
 		rt.publishCompactedPrompt(req.SessionID, binding, nextPrompt)
 	}

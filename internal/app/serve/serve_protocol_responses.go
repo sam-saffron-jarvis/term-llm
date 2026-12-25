@@ -70,6 +70,8 @@ type responsesCreateRequest struct {
 	ProjectID           string                         `json:"project_id,omitempty"`
 	WorktreeDir         string                         `json:"worktree_dir,omitempty"`
 	ModelSwap           *responsesModelSwapRequest     `json:"model_swap,omitempty"`
+	DictationFallback   string                         `json:"dictation_fallback,omitempty"`
+	VoiceHandoverID     string                         `json:"voice_handover_id,omitempty"`
 }
 
 func responseRequestFingerprint(req responsesCreateRequest) (string, error) {
@@ -77,6 +79,8 @@ func responseRequestFingerprint(req responsesCreateRequest) (string, error) {
 	req.IdempotencyKey = ""
 	req.UIContext = nil
 	req.ContextPolicy = nil // A run-local hint, never part of replay identity.
+	req.VoiceHandoverID = ""
+	req.DictationFallback = ""
 	return wire.ResponseRequestFingerprint(req)
 }
 

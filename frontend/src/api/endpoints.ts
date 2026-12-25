@@ -62,6 +62,7 @@ export interface LiveSessionStartResponse {
   audio_url?: string;
   audio_capability?: string;
   diagnostics?: boolean;
+  audio_handover?: boolean;
 }
 
 export interface LiveSessionStopResponse {
@@ -588,6 +589,7 @@ export const endpoints = (api: APIClient) => ({
   liveSwitchSession: liveRoute(api, (routes) => routes.liveSwitchSession),
   liveClientTools: liveRoute(api, (routes) => routes.liveClientTools),
   liveToolResult: liveRoute(api, (routes) => routes.liveToolResult),
+  liveDelegationAudio: liveRoute(api, (routes) => routes.liveDelegationAudio),
   liveEvents: liveRoute(api, (routes) => routes.liveEvents),
   shellCreate: (id: string, cols: number, rows: number) =>
     sessionPost<ShellCreateResponse>(api, id, 'shell', { cols, rows }),
@@ -953,6 +955,7 @@ export const endpoints = (api: APIClient) => ({
     body: FormData,
     controls?: { signal?: AbortSignal; onProgress?: (loaded: number, total?: number) => void },
   ) => api.upload<Record<string, unknown>>('/v1/transcribe', body, controls),
+  voiceHandover: liveRoute(api, (routes) => routes.voiceHandover),
   pushSubscribe: (body: unknown) =>
     api.post<{ id: string; state: 'active' | 'stale'; vapid_key_id: string }>(
       '/v1/push/subscribe',

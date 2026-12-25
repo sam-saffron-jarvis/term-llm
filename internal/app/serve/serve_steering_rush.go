@@ -132,6 +132,7 @@ func (s *serveServer) handleSteeringRush(w http.ResponseWriter, r *http.Request,
 	replacement := "resp_" + randomSuffix()
 	pending := make([]session.PendingSteering, 0, len(entries))
 	for _, entry := range entries {
+		entry.Message = core.StripEphemeralParts(entry.Message)
 		pending = append(pending, runpkg.PendingSteeringRow(sessionID, entry))
 	}
 	admissionCtx, admissionCancel := context.WithTimeout(session.ContextWithNotificationOrigin(context.WithoutCancel(r.Context()), s.notifications.Origin(s, r, isFirstPartyUIResponseRequest(r))), 4*time.Second)

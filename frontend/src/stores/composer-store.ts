@@ -1,4 +1,4 @@
-import { batch, computed, signal, type ReadonlySignal } from '@preact/signals';
+import { batch, computed, effect, signal, type ReadonlySignal } from '@preact/signals';
 import type { Session, Attachment } from '../domain/types';
 import {
   DEFAULT_ATTACHMENT_POLICY,
@@ -7,6 +7,12 @@ import {
   isNativeImageType,
   type AttachmentPolicy,
 } from '../domain/attachments';
+import {
+  matchesDictationHandover,
+  type DictationHandoverState,
+  type DictationInput,
+  type VoiceHandoverClip,
+} from '../domain/voice-handover';
 import { DRAFT_BLOB_DATABASE } from '../platform/persistent-cache';
 import { readDrafts, saveDraft, type DraftMessage } from '../platform/storage';
 import { errorMessage } from '../domain/text';
@@ -59,6 +65,10 @@ export class ComposerStore {
   private newDraftID: string;
   private requestedDraftID = '';
   private runtimeDraftID = `draft_${uuid()}`;
+  // Strictly in-memory dictation handover audio for the current composer draft.
+  // Never written to localStorage/IndexedDB or inherited across swaps/retries.
+  private dictationHandover: DictationHandoverState | null = null;
+  private readonly disposeHandoverWatcher: () => void;
 
   constructor(
     private readonly services: AppStoreServices,
@@ -66,6 +76,52 @@ export class ComposerStore {
   ) {
     const storedDraftID = services.storage.getItem(services.keys.draftSessionActive) || '';
     this.newDraftID = storedDraftID.startsWith('draft:') ? storedDraftID : `draft:${uuid()}`;
+    this.disposeHandoverWatcher = effect(() => {
+      const value = this.prompt.value;
+      if (this.dictationHandover) this.syncDictationHandover(this.ownerKey(), value);
+    });
+  }
+
+  recordDictationHandover(
+    ownerKey: string,
+    transcript: string,
+    currentPrompt: string,
+    clip?: VoiceHandoverClip,
+  ): void {
+    if (!ownerKey || !transcript.trim() || !currentPrompt.trim()) {
+      this.dictationHandover = null;
+      return;
+    }
+    // Once a draft is edited or combines dictations, keep only the reason.
+    // Do not let retyping or a third recording re-arm a partial clip.
+    if (this.dictationHandover?.ownerKey === ownerKey) {
+      this.dictationHandover = { ownerKey, transcript: '', fallback: 'multiple' };
+    } else if (!clip) {
+      this.dictationHandover = { ownerKey, transcript: '', fallback: 'unavailable' };
+    } else {
+      this.dictationHandover = { ownerKey, transcript: transcript.trim(), clip };
+      this.syncDictationHandover(ownerKey, currentPrompt);
+    }
+  }
+
+  syncDictationHandover(ownerKey: string, currentPrompt: string): void {
+    const current = this.dictationHandover;
+    if (!current) return;
+    if (current.ownerKey !== ownerKey || !currentPrompt.trim()) this.dictationHandover = null;
+    else if ('clip' in current && !matchesDictationHandover(currentPrompt, current.transcript))
+      this.dictationHandover = { ownerKey, transcript: '', fallback: 'edited' };
+  }
+
+  consumeDictationHandover(ownerKey: string, currentPrompt: string): DictationInput | null {
+    this.syncDictationHandover(ownerKey, currentPrompt);
+    const current = this.dictationHandover;
+    this.dictationHandover = null;
+    if (!current) return null;
+    return 'clip' in current ? { clip: current.clip } : { fallback: current.fallback };
+  }
+
+  clearDictationHandover(): void {
+    this.dictationHandover = null;
   }
 
   ownerKey(): string {
@@ -86,6 +142,7 @@ export class ComposerStore {
   }
 
   beginNewDraft(fromSession: boolean, selectedProject: string): void {
+    this.dictationHandover = null;
     const requested = this.requestedDraftID;
     this.requestedDraftID = '';
     if (fromSession || (requested && requested !== this.newDraftID)) {
@@ -225,6 +282,7 @@ export class ComposerStore {
   }
 
   restore(id: string, owner: ComposerOwner): void {
+    this.dictationHandover = null;
     this.releaseResources(this.attachments.peek());
     const draft = readDrafts(this.services.storage, this.services.keys.draftMessages).find(
       (entry) => entry.sessionId === id,
@@ -618,6 +676,8 @@ export class ComposerStore {
   }
 
   dispose(): void {
+    this.disposeHandoverWatcher();
+    this.dictationHandover = null;
     this.releaseResources(this.attachments.peek());
     this.attachmentFiles?.close();
   }

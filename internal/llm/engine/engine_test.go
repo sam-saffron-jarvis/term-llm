@@ -6639,3 +6639,30 @@ func TestEngineForcedRetrySpentByRecoveredToolWork(t *testing.T) {
 		t.Fatalf("tool calls = %d, want 1", tool.calls.Load())
 	}
 }
+
+func TestVoiceHandoverStopsAfterFirstSuccessfulProviderTurn(t *testing.T) {
+	tool := &countingTool{}
+	registry := NewToolRegistry()
+	registry.Register(tool)
+	provider := mockprovider.NewMockProvider("voice")
+	provider.AddToolCall("t1", tool.Spec().Name, map[string]any{}).AddTextResponse("finished")
+	msg := core.AttachVoiceHandover(core.UserText("go"), []byte("recording"), 300, "")
+	stream, err := NewEngine(provider, registry).Stream(t.Context(), core.Request{Messages: []core.Message{msg}, Tools: []core.ToolSpec{tool.Spec()}, MaxTurns: 3})
+	must.NoErr(t, err)
+	for {
+		_, err = stream.Recv()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		must.NoErr(t, err)
+	}
+	requests := provider.RecordedRequests()
+	if len(requests) != 2 || !core.HasEphemeralAudio(requests[0].Messages) || core.HasEphemeralAudio(requests[1].Messages) {
+		t.Fatal("expected audio only on the initial provider request")
+	}
+	for _, msg := range requests[1].Messages {
+		if strings.Contains(core.MessageText(msg), core.VoiceHandoverInstruction) {
+			t.Fatal("handover instructions replayed after tool result")
+		}
+	}
+}

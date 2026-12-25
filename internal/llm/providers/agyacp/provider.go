@@ -3,6 +3,7 @@ package agyacp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"weak"
 
 	"github.com/term-llm/term-llm/internal/filelock"
 	"github.com/term-llm/term-llm/internal/llm/core"
@@ -53,6 +55,12 @@ type Provider struct {
 	flush           atomic.Bool
 	forkCap         atomic.Int32 // 0=unknown, 1=supported, -1=unsupported
 	outputBudget    byteBudget
+
+	audioCapability      atomic.Int32                                 // 0=unknown, 1=supported, -1=unsupported
+	voiceSaved           *providerState                               // guarded by mu; native voice sessions are not exportable
+	interruptedVoiceTurn string                                       // guarded by turnMu
+	sentVoice            map[weak.Pointer[core.ToolFileData]]struct{} // last turn only; never retain the recording
+
 	// Command and timers are injectable in package tests, never via config/argv.
 	command   func(string, ...string) *exec.Cmd
 	auxiliary func(context.Context, string, ...string) *exec.Cmd
@@ -186,6 +194,29 @@ func (p *Provider) run(ctx context.Context, req core.Request, send stream.Sender
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	model := req.Model
+	if model == "" {
+		model = p.model
+	}
+	if err := p.checkVoiceFence(req); err != nil {
+		return err
+	}
+	err := p.runPrompt(ctx, req, send, model)
+	if !errors.Is(err, errVoiceUnavailable) {
+		return err
+	}
+	// Only initialization ran. Resume the original cursor with text; never
+	// retry a prompt here once ACP may have received it.
+	req.Messages = core.StripEphemeralMessages(req.Messages)
+	return p.runPrompt(ctx, req, send, model)
+}
+
+func (p *Provider) runPrompt(ctx context.Context, req core.Request, send stream.Sender, model string) error {
+	endVoice, err := p.prepareVoicePrompt(&req, model)
+	if err != nil {
+		return err
+	}
+	defer endVoice()
 	if err := p.prepareState(req); err != nil {
 		return err
 	}
@@ -227,9 +258,8 @@ func (p *Provider) run(ctx context.Context, req core.Request, send stream.Sender
 	p.mu.Lock()
 	t.proc = proc
 	p.mu.Unlock()
-	model := req.Model
-	if model == "" {
-		model = p.model
+	if !p.recordAudioCapability(proc) && p.state.VoiceTurn {
+		return errVoiceUnavailable
 	}
 	if err := p.configure(ctx, proc, model, req.ReasoningEffort); err != nil {
 		return p.processError(err)
@@ -249,6 +279,11 @@ func (p *Provider) run(ctx context.Context, req core.Request, send stream.Sender
 		p.mu.Unlock()
 		return err
 	}
+	if p.state.VoiceTurn {
+		if err := p.fenceVoicePrompt(req.SessionID); err != nil {
+			return err
+		}
+	}
 	response, err := p.prompt(ctx, proc, t, blocks)
 	if err != nil {
 		if authenticationRequired(err) {
@@ -260,6 +295,9 @@ func (p *Provider) run(ctx context.Context, req core.Request, send stream.Sender
 	}
 	if response.StopReason == "" {
 		return fmt.Errorf("agy ACP prompt response has no stop reason")
+	}
+	if p.state.VoiceTurn {
+		p.rememberSentVoice(req.Messages)
 	}
 	return p.finalizePromptTurn(req, t, response.StopReason, response.Usage, send)
 }

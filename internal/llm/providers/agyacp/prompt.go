@@ -39,6 +39,13 @@ func (b *promptBuilder) add(part core.Part) error {
 			b.blocks = append(b.blocks, acpContent{Type: "image", Data: part.ImageData.Base64, MimeType: part.ImageData.MediaType})
 		}
 	case core.PartFile:
+		if part.Ephemeral && core.IsAudioFilePart(part) {
+			if err := b.flush(); err != nil {
+				return err
+			}
+			b.blocks = append(b.blocks, acpContent{Type: "audio", MimeType: core.WAVMediaType, Data: part.FileData.Base64})
+			return nil
+		}
 		if part.FileData != nil && part.FileData.Base64 == "" {
 			// Reference-only uploads (audio, video, undecodable images) carry
 			// their saved-path notice in Text, not inline bytes.

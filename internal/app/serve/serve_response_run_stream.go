@@ -775,8 +775,22 @@ func (s *serveServer) startResponseRun(runtime *serveRuntime, stateful bool, rep
 	if effort := strings.TrimSpace(llmReq.ReasoningEffort); effort != "" {
 		createdResponse["reasoning_effort"] = effort
 	}
+	if options.uiSession && runtimeProviderKey(runtime) != "" {
+		createdResponse["provider"] = runtimeProviderKey(runtime)
+	}
 	if options.modelSwap != nil && options.modelSwap.plan.enabled {
 		createdResponse["provider"] = options.modelSwap.plan.requestedProvider
+	}
+	for i := len(inputMessages) - 1; i >= 0; i-- {
+		msg := inputMessages[i]
+		if msg.Role != core.RoleUser {
+			continue
+		}
+		if msg.VoiceInput != nil && msg.ClientMessageID != "" {
+			createdResponse["client_message_id"] = msg.ClientMessageID
+			createdResponse["voice_input"] = msg.VoiceInput
+		}
+		break
 	}
 	var createdErr error
 	if options.resume == nil {

@@ -63,6 +63,7 @@ import {
 } from './transcript-scroll';
 import { formatElapsedDuration, subscribeElapsedClock } from '../platform/elapsed-clock';
 import type { ComponentChildren } from 'preact';
+import type { CoreVoiceInput } from '../api/generated/types';
 
 // Draft-only controls do not belong in the eager transcript payload.
 export const NewChatControls = lazyComponent(() =>
@@ -82,6 +83,11 @@ export const ToolDetails = lazyComponent(() =>
   import('./ToolDetails')
     .then((module) => module.ToolDetails)
     .catch(() => () => <p role="alert">Tool details could not be loaded. Reload to try again.</p>),
+);
+
+// Keep voice receipt formatting and playback off the eager transcript path.
+const VoiceInputReceipt = lazyComponent<{ input: CoreVoiceInput }>(() =>
+  import('./VoiceInputReceipt').then((module) => module.VoiceInputReceipt).catch(() => () => null),
 );
 
 function toolSummary(tool: ToolCall): string {
@@ -922,6 +928,9 @@ function MessageMeta({
           )}
           {interrupt[2]}
         </span>
+      )}
+      {message.role === 'user' && message.voiceInput && (
+        <VoiceInputReceipt input={message.voiceInput} />
       )}
       <MessageTime created={message.created} clock={clock} />
       {children}

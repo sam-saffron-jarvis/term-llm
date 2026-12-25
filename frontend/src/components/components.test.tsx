@@ -6155,8 +6155,10 @@ describe('Preact-owned chat surfaces', () => {
     );
   });
 
-  it('keeps the running-response indicator instead of the live button while a turn streams', () => {
+  it('keeps Stop in the send slot while exposing Live voice launch during an active stream', async () => {
     const store = createStore();
+    const cancel = vi.spyOn(store, 'cancel').mockResolvedValue();
+    const startLive = vi.spyOn(store.liveStore, 'start').mockResolvedValue(true);
     store.liveStore.enabled.value = true;
     store.liveStore.capability.value = { supported: true, reason: '' };
     store.runs.value = {
@@ -6178,9 +6180,16 @@ describe('Preact-owned chat surfaces', () => {
     );
 
     const send = screen.getByRole('button', { name: 'Stop' });
+    expect(send).toHaveAttribute('id', 'sendBtn');
     expect(send).toHaveClass('loading');
     expect(send).not.toHaveClass('live');
-    expect(screen.queryByRole('button', { name: 'Start live voice' })).not.toBeInTheDocument();
+
+    const live = screen.getByRole('button', { name: 'Start live voice' });
+    expect(live).toHaveAttribute('id', 'liveBtn');
+    expect(live).toBeEnabled();
+    await userEvent.click(live);
+    expect(startLive).toHaveBeenCalledOnce();
+    expect(cancel).not.toHaveBeenCalled();
   });
 
   it('morphs the send icon into the steering icon while streaming with a draft', async () => {

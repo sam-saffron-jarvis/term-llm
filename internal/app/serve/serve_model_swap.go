@@ -187,10 +187,7 @@ func (s *serveServer) loadPersistedLLMHistory(ctx context.Context, sessionID str
 	if err != nil || len(stored) == 0 {
 		return nil
 	}
-	messages := make([]core.Message, 0, len(stored))
-	for _, msg := range stored {
-		messages = append(messages, msg.ToLLMMessage())
-	}
+	messages := webHistoryMessages(stored)
 	return messages
 }
 

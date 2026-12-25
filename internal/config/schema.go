@@ -113,7 +113,7 @@ const (
 	DefaultLiveClassifySwitchSession  = 0.70
 	DefaultLiveClassifySteerNow       = 0.80
 	DefaultLiveClassifySide           = 0.85
-	DefaultLiveChatGPTModel           = "gpt-live-1-codex"
+	DefaultLiveChatGPTModel           = "gpt-live-1.2-codex"
 	DefaultLiveChatGPTVoice           = "cove"
 	DefaultLiveChatGPTCallBaseURL     = "https://chatgpt.com/backend-api/codex"
 	DefaultLiveChatGPTSidebandBaseURL = "https://api.openai.com/v1"

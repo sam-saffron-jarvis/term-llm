@@ -17,8 +17,8 @@ func TestSessionJSONDefaultsToCodexV3Voice(t *testing.T) {
 	must.NoErr(t, err)
 	var session sessionPayload
 	must.NoErr(t, json.Unmarshal(payload, &session))
-	if session.Model != "gpt-live-1-codex" || session.Audio.Output.Voice != "cove" {
-		t.Fatalf("default V3 model/voice = %q/%q, want gpt-live-1-codex/cove", session.Model, session.Audio.Output.Voice)
+	if session.Model != "gpt-live-1.2-codex" || session.Audio.Output.Voice != "cove" {
+		t.Fatalf("default V3 model/voice = %q/%q, want gpt-live-1.2-codex/cove", session.Model, session.Audio.Output.Voice)
 	}
 }
 

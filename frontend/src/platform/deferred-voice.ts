@@ -139,6 +139,10 @@ export class DeferredVoiceOperation {
     this.cancel();
   }
 
+  consumeHandoverAudio(generation: number) {
+    return this.operation?.consumeHandoverAudio(generation);
+  }
+
   settle(): void {
     if (this.operation) this.operation.settle();
     else if (this.snapshot.phase === 'cancelled') this.publish(idleVoiceSnapshot());

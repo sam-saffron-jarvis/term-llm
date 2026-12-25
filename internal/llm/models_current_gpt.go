@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"slices"
 	"strings"
 
 	rp "github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
@@ -23,6 +24,7 @@ const PersistentModel = rp.Astra63
 // The ChatGPT adapter also requires a fresh grant from its own account catalog.
 // This is not reasoning.mode=pro and must not enable other Responses controls.
 func SupportsPersistentReasoning(provider, model string) bool {
+	model = strings.TrimSpace(model)
 	switch resolveProviderType(strings.ToLower(strings.TrimSpace(provider))) {
 	case "chatgpt":
 		model = strings.TrimSuffix(model, "-fast")
@@ -30,6 +32,11 @@ func SupportsPersistentReasoning(provider, model string) bool {
 	default:
 		return false
 	}
-	base, _ := BaseModelAndEffortForProvider(provider, model)
-	return base == PersistentModel
+	if model == PersistentModel {
+		return true
+	}
+	// An account catalog may omit efforts. Check the pinned model's own
+	// suffixes here, leaving account authorization to the adapter.
+	effort, ok := strings.CutPrefix(model, PersistentModel+"-")
+	return ok && slices.Contains(rp.OpenAIAstra63().ReasoningEfforts, effort)
 }

@@ -2,6 +2,7 @@ import type { CoreCompactionInfo } from '../api/generated/types';
 import { codeModeDisplayTool, isCodeModeTool, readCodeModeReceipt } from './code-mode';
 import { publishedMediaKind } from './published-media';
 import { authorFrom } from './authors';
+import { voiceInputFrom } from './voice-input';
 import { responseContentParts, responseSubagentProgress } from './response';
 import { parseSeenRev } from './attention-seen';
 import { agentTargetSnapshots } from './subagent-targets';
@@ -292,7 +293,10 @@ function messageSourceHead(message: Message): Message['durableSourceHead'] {
   return sourceHead({ id: id ?? message.durableRowId, sequence: message.serverSeq });
 }
 function withSource(entry: Message, message: ServerMessage): Message {
-  if (entry.role === 'user') entry.author = authorFrom(message.author);
+  if (entry.role === 'user') {
+    entry.author = authorFrom(message.author);
+    if (message.voice_input) entry.voiceInput = voiceInputFrom(message.voice_input);
+  }
   entry.durableSourceHead = laterSourceHead(entry.durableSourceHead, sourceHead(message), true);
   const responseID = message.response_id ?? message.responseId;
   const clientMessageID = message.client_message_id ?? message.clientMessageId;
@@ -1345,6 +1349,15 @@ export function mergeDurableProjection(durable: Message[], projected: Message[])
   // servers also coalesced tools across model changes. Use the live stream to
   // recover both boundaries before adopting durable rows.
   const durableRows = [...durable];
+  // A matching optimistic row is already in the session before it has been
+  // saved. Let the server's creation event annotate it during the stream.
+  for (const { clientMessageId, voiceInput } of projected) {
+    if (!voiceInput || !clientMessageId) continue;
+    const index = durableRows.findIndex(
+      (row) => row.role === 'user' && !row.durableRowId && row.clientMessageId === clientMessageId,
+    );
+    if (index >= 0) durableRows[index] = { ...durableRows[index], voiceInput };
+  }
   for (let markerIndex = 0; markerIndex < projected.length; markerIndex += 1) {
     if (!['model-swap', 'reasoning'].includes(projected[markerIndex].role)) continue;
     const before = projected[markerIndex - 1];

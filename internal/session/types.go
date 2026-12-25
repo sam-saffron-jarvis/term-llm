@@ -300,6 +300,7 @@ type SearchResult struct {
 
 // NewMessage creates a new Message from an llm.Message with the given session ID and sequence.
 func NewMessage(sessionID string, msg core.Message, sequence int) *Message {
+	msg = core.StripEphemeralParts(msg)
 	m := &Message{
 		SessionID:       sessionID,
 		Role:            msg.Role,
@@ -316,6 +317,9 @@ func NewMessage(sessionID string, msg core.Message, sequence int) *Message {
 		m.AssistantSegmentOrdinal = -1
 	}
 	m.TextContent = m.ExtractTextContent()
+	if msg.Role == core.RoleUser && msg.VoiceInput != nil {
+		m.Parts = append(append([]core.Part(nil), m.Parts...), core.Part{Type: core.PartVoiceInput, VoiceInput: msg.VoiceInput})
+	}
 	if msg.DisplayText != "" {
 		m.TextContent = msg.DisplayText
 		m.Parts = append(append([]core.Part(nil), m.Parts...), core.Part{Type: core.PartDisplayText, Text: msg.DisplayText})
@@ -461,14 +465,14 @@ func (m *Message) DisplayText() string {
 // must still identify nudges, and the engine strips the marker at encoding.
 func providerMessageParts(parts []core.Part) []core.Part {
 	for i, part := range parts {
-		if part.Type != core.PartDisplayText && part.Type != core.PartSkillActivation && part.Type != core.PartAgentMention && part.Type != core.PartPathNote && part.Type != core.PartDiffComment && part.Type != core.PartGoalSteering && part.Type != core.PartJobNotification {
+		if part.Type != core.PartVoiceInput && part.Type != core.PartDisplayText && part.Type != core.PartSkillActivation && part.Type != core.PartAgentMention && part.Type != core.PartPathNote && part.Type != core.PartDiffComment && part.Type != core.PartGoalSteering && part.Type != core.PartJobNotification {
 			continue
 		}
 		converted := make([]core.Part, 0, len(parts))
 		converted = append(converted, parts[:i]...)
 		for _, candidate := range parts[i:] {
 			switch candidate.Type {
-			case core.PartDisplayText, core.PartSkillActivation, core.PartPathNote, core.PartDiffComment, core.PartGoalSteering, core.PartJobNotification:
+			case core.PartVoiceInput, core.PartDisplayText, core.PartSkillActivation, core.PartPathNote, core.PartDiffComment, core.PartGoalSteering, core.PartJobNotification:
 				continue
 			case core.PartAgentMention:
 				candidate.Type, candidate.PromptExcerpt = core.PartText, new("")

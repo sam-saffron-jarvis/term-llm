@@ -7,6 +7,7 @@ export interface ModelOption {
   provider?: string;
   efforts?: string[];
   input_modalities?: string[];
+  voice_handover?: boolean;
   input_limit?: number;
   reasoning_modes?: string[];
   service_tiers?: Array<{ id?: string; name?: string; description?: string } | string | null>;

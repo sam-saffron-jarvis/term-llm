@@ -114,6 +114,9 @@ func (s *serveServer) liveSessionOptions(ctx context.Context, sessionID string, 
 	if hint := live.ClientDelegationContext(delegationContext); hint != "" {
 		opts.Context += "\n" + hint
 	}
+	if s.ensureResponseRuns().activeRun(sessionID) != nil {
+		opts.Context += "\nA task is already running in this chat session. Preserve it and delegate follow-up guidance or corrections immediately so the host routes them as steering."
+	}
 	if s.store == nil {
 		return opts
 	}

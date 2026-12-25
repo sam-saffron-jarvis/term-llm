@@ -23,6 +23,7 @@ export interface RuntimeStoreOptions {
 export class RuntimeStore {
   readonly providers = signal<RuntimeOption[]>([]);
   readonly models = signal<RuntimeOption[]>([]);
+  voiceHandoverCapability: unknown = null;
   readonly modelsLoadingProvider = signal<string | null>(null);
   readonly modelCatalogs = signal<Record<string, RuntimeOption[]>>({});
   private modelRequest: Promise<void> = Promise.resolve();
@@ -293,6 +294,10 @@ export class RuntimeStore {
     );
   }
 
+  applyVoiceHandoverCapability(value: unknown): void {
+    this.voiceHandoverCapability = value;
+  }
+
   private async fetchModels(provider: string, fingerprint: string): Promise<void> {
     const epoch = ++this.modelEpoch;
     this.modelAbort?.abort();
@@ -436,6 +441,7 @@ function parseModelList(data: Record<string, unknown>, provider: string): Runtim
       name: String(entry.display_name || entry.name || entry.id || ''),
       provider: String(entry.provider || provider || ''),
       alias: entry.alias === true,
+      voice_handover: entry.voice_handover === true,
       efforts: Array.isArray(entry.reasoning_efforts)
         ? entry.reasoning_efforts.map(String)
         : Array.isArray(entry.efforts)

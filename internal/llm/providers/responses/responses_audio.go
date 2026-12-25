@@ -18,6 +18,22 @@ func NeedsMediaCapabilities(messages []core.Message) bool {
 	return hasResponsesMedia(messages, true)
 }
 
+// NeedsNonEphemeralMediaCapabilities reports whether messages contain explicit
+// user audio uploads or tool media (excluding ephemeral voice handover parts).
+func NeedsNonEphemeralMediaCapabilities(messages []core.Message) bool {
+	for _, msg := range messages {
+		for _, part := range msg.Parts {
+			if part.Ephemeral {
+				continue
+			}
+			if isResponsesMediaPart(msg.Role, part, true) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func hasResponsesMedia(messages []core.Message, includeFrames bool) bool {
 	for _, msg := range messages {
 		for _, part := range msg.Parts {
@@ -41,6 +57,28 @@ func isResponsesMediaPart(role core.Role, part core.Part, includeFrames bool) bo
 	})
 }
 
+// HasCurrentTurnEphemeralAudio reports whether any user message in the
+// unanswered tail (including consecutive batched steering messages) carries an
+// ephemeral audio part.
+func HasCurrentTurnEphemeralAudio(messages []core.Message) bool {
+	return core.HasEphemeralAudio(messages[ephemeralHandoverStart(messages):])
+}
+
+func hasEphemeralParts(messages []Message) bool {
+	for _, msg := range messages {
+		for _, part := range msg.Parts {
+			if part.Ephemeral {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (r ResponsesRequest) disablesContinuation() bool {
+	return r.withoutAudioContinuation || r.omittedVideo || r.ephemeralAudio
+}
+
 // prepareResponsesAudio runs before HTTP/SSE or WebSocket setup. Both paths
 // share this one materialization and enforce the logical request budget on all
 // retained recordings, even when a continuation sends only the newest suffix.
@@ -49,49 +87,139 @@ func prepareResponsesAudio(ctx context.Context, req *ResponsesRequest) (bool, er
 		return false, err
 	}
 	if !hasResponsesMedia(req.Messages, false) {
+		if hasEphemeralParts(req.Messages) {
+			req.Messages = core.StripEphemeralMessages(req.Messages)
+			req.Input = nil
+		}
 		return false, nil
 	}
-	// Messages must be the source of truth for media validation and notices.
-	req.Input = nil
 	if !req.AudioInput {
+		req.Messages = core.StripEphemeralMessages(req.Messages)
+		if !hasResponsesMedia(req.Messages, false) {
+			req.Input = nil
+			return false, nil
+		}
+		// Messages must be the source of truth for media validation and notices.
+		req.Input = nil
 		req.withoutAudioContinuation = true
 		return true, nil
 	}
+	// Messages must be the source of truth for media validation and notices.
+	req.Input = nil
 	return prepareBudgetedAudio(ctx, req, core.MaxInputAudioBytes)
 }
 
 func prepareBudgetedAudio(ctx context.Context, req *ResponsesRequest, limit int64) (bool, error) {
 	messages := slices.Clone(req.Messages)
-	currentTurn := latestResponsesUserIndex(messages)
+	currentTurn := latestResponsesUserTurnStart(messages)
+	ephemeralStart := ephemeralHandoverStart(messages)
 	budget := responsesAudioBudget{remaining: limit}
+	keptMedia := false
+	ephemeralAudio := false
 	// Reserve space for the current turn before historical media. Walk the
 	// copy backwards without reordering the transcript or its wire items.
 	for i := len(messages) - 1; i >= 0; i-- {
-		msg := messages[i]
-		copied := false
-		for j, part := range msg.Parts {
-			if !isResponsesMediaPart(msg.Role, part, false) {
-				continue
-			}
-			prepared, err := budget.preparePart(ctx, part, i >= currentTurn)
-			if err != nil {
-				return true, err
-			}
-			if !copied {
-				messages[i].Parts = slices.Clone(msg.Parts)
-				copied = true
-			}
-			messages[i].Parts[j] = prepared
+		if i < ephemeralStart {
+			messages[i] = core.StripEphemeralParts(messages[i])
 		}
+		prepared, msgMedia, msgEphemeral, err := budget.prepareMessageAudio(ctx, messages[i], i >= currentTurn)
+		if err != nil {
+			return true, err
+		}
+		messages[i] = prepared
+		keptMedia = keptMedia || msgMedia
+		ephemeralAudio = ephemeralAudio || msgEphemeral
 	}
 	req.Messages = messages
 	req.withoutAudioContinuation = budget.omitted
-	return true, nil
+	req.ephemeralAudio = ephemeralAudio
+	if ephemeralAudio {
+		req.Store = boolPtr(false)
+	}
+	return keptMedia || budget.omitted, nil
 }
 
-func latestResponsesUserIndex(messages []Message) int {
+func (b *responsesAudioBudget) prepareMessageAudio(ctx context.Context, msg Message, latest bool) (Message, bool, bool, error) {
+	copied := false
+	dropEphemeral := false
+	keptExplicit := false
+	keptEphemeral := false
+	for j, part := range msg.Parts {
+		if !isResponsesMediaPart(msg.Role, part, false) {
+			continue
+		}
+		if part.Ephemeral && msg.Role == core.RoleUser {
+			if dropEphemeral {
+				continue
+			}
+			prepared, err := b.prepareEphemeralPart(ctx, part)
+			if err != nil {
+				if ctx.Err() != nil {
+					return msg, false, false, ctx.Err()
+				}
+				dropEphemeral = true
+				continue
+			}
+			if !copied {
+				msg.Parts = slices.Clone(msg.Parts)
+				copied = true
+			}
+			msg.Parts[j] = prepared
+			keptEphemeral = true
+			continue
+		}
+		prepared, err := b.preparePart(ctx, part, latest)
+		if err != nil {
+			return msg, false, false, err
+		}
+		if !copied {
+			msg.Parts = slices.Clone(msg.Parts)
+			copied = true
+		}
+		msg.Parts[j] = prepared
+		keptExplicit = true
+	}
+	if dropEphemeral {
+		msg = core.StripEphemeralParts(msg)
+		keptEphemeral = false
+	}
+	return msg, keptExplicit || keptEphemeral, keptEphemeral, nil
+}
+
+func (b *responsesAudioBudget) prepareEphemeralPart(ctx context.Context, part Part) (Part, error) {
+	file := *part.FileData
+	raw, _, err := readResponsesAudioUpload(&file)
+	if err != nil {
+		return Part{}, err
+	}
+	file.Base64, file.DurationMS, err = b.prepare(ctx, file.MediaType, raw)
+	if err != nil {
+		return Part{}, err
+	}
+	part.FileData = &file
+	return part, nil
+}
+
+// ephemeralHandoverStart returns the first index after the last assistant or
+// tool message so consecutive batched steering messages in the current turn
+// keep their ephemeral clips while historical turns are stripped.
+func ephemeralHandoverStart(messages []Message) int {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == core.RoleAssistant || messages[i].Role == core.RoleTool {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+// latestResponsesUserTurnStart returns the start index of the latest contiguous
+// user message run so batched steering messages share current-turn budget priority.
+func latestResponsesUserTurnStart(messages []Message) int {
 	for i := len(messages) - 1; i >= 0; i-- {
 		if messages[i].Role == core.RoleUser {
+			for i > 0 && messages[i-1].Role == core.RoleUser {
+				i--
+			}
 			return i
 		}
 	}

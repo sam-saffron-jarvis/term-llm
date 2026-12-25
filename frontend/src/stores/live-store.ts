@@ -1,10 +1,9 @@
 import { computed, signal, type ReadonlySignal, type Signal } from '@preact/signals';
-import { decodeSSE } from '../api/client';
 import type { Endpoints } from '../api/endpoints';
+import type { VoiceHandoverClip } from '../domain/voice-handover';
 import type { LivePhase, LiveSnapshot, LiveStartResponse, LiveTransport } from '../platform/live';
 import { liveCapability } from '../platform/voice';
 import type { LiveCallTools } from './live-call-tools';
-import { delay } from './live-delay';
 import type { ClientToolBridge } from './webmcp-store';
 
 export interface LiveTurn {
@@ -25,12 +24,19 @@ export interface LiveDelegation {
   text?: string;
 }
 
-interface LiveCallHandle {
+export interface LiveCallHandle {
   readonly snapshot: LiveSnapshot;
   subscribe(listener: (snapshot: LiveSnapshot) => void): () => void;
   start(sessionId: string): Promise<LiveStartResponse | null>;
   stop(): Promise<void>;
   dispose(): void;
+  pinDelegationAudio?(delegationId: string, sessionId: string): void;
+  takeDelegationAudio?(delegationId: string, sessionId: string): Promise<VoiceHandoverClip | null>;
+  releaseDelegationAudio?(delegationId: string): void;
+  clearHandoverSession?(sessionId: string): void;
+  clearHandoverForTypedInput?(): void;
+  noteAssistantSpeechStart?(): void;
+  noteAssistantTurnComplete?(): void;
 }
 
 export interface LiveEventData {
@@ -111,22 +117,6 @@ export interface LiveSessionLabel {
 
 const RECENT_TURN_LIMIT = 20;
 
-/**
- * The text a terminal delegation contributes to the panel, which is the error line
- * and nothing else. A refusal is not an error: the host declined the request's form
- * or routing and told the voice model how to retry, so the user is owed no message
- * for it and the model explains in its own words. Only a failure is reported.
- */
-function delegationFailureText(state: LiveDelegationState, text?: string): string {
-  return state === 'failed' && text ? text : '';
-}
-
-function abortError(error: unknown): boolean {
-  return error instanceof DOMException
-    ? error.name === 'AbortError'
-    : (error as { name?: string } | null)?.name === 'AbortError';
-}
-
 export class LiveStore {
   readonly enabled = signal(false);
   /**
@@ -191,10 +181,8 @@ export class LiveStore {
   private transport: LiveTransport = 'webrtc';
   private unsubscribeCall: () => void = () => {};
   private generation = 0;
-  private eventCursor = 0;
   private streamAbort: AbortController | null = null;
   private disposed = false;
-  private readonly activeDelegations = new Map<string, LiveDelegation>();
   private tools: LiveCallTools | null = null;
 
   constructor(
@@ -245,13 +233,21 @@ export class LiveStore {
     if (this.call) return this.call;
     return this.attachCall(
       new LiveCall(
-        (sdp, sessionId, audioTransport) =>
-          this.endpoints.liveStart(
-            sdp,
-            sessionId,
-            audioTransport,
-            this.tools?.startTools(sessionId),
-          ),
+        (sdp, sessionId, audioTransport, audioHandover) =>
+          audioHandover
+            ? this.endpoints.liveStart(
+                sdp,
+                sessionId,
+                audioTransport,
+                this.tools?.startTools(sessionId),
+                true,
+              )
+            : this.endpoints.liveStart(
+                sdp,
+                sessionId,
+                audioTransport,
+                this.tools?.startTools(sessionId),
+              ),
         this.endpoints.liveStop,
         {
           transport: this.transport,
@@ -303,20 +299,19 @@ export class LiveStore {
     if (this.active.peek()) return true;
 
     const generation = this.invalidateStream();
-    this.eventCursor = 0;
     this.partialUser.value = '';
     this.partialAssistant.value = '';
     this.recentTurns.value = [];
     this.turnSequence = 0;
     this.partialOrder = {};
     this.delegation.value = null;
-    this.activeDelegations.clear();
     // A new call starts with no page tools unless its start request declares them.
     this.tools?.reset();
     this.lastError.value = '';
     this.sessionNumber.value = 0;
     this.sessionTitle.value = '';
     let call: LiveCallHandle;
+    let events: typeof import('./live-event-stream');
     let sessionId: string;
     try {
       // A new-chat draft has no durable session yet. Materialize it with the
@@ -324,7 +319,7 @@ export class LiveStore {
       sessionId = await this.ensureSession();
       if (!this.current(generation)) return false;
       if (!sessionId) throw new Error('A chat session is required for live voice.');
-      call = await this.ensureCall();
+      [call, events] = await Promise.all([this.ensureCall(), import('./live-event-stream')]);
     } catch (error) {
       if (!this.current(generation)) return false;
       this.lastError.value =
@@ -339,7 +334,17 @@ export class LiveStore {
     this.sessionId.value = started.session_id;
     const controller = new AbortController();
     this.streamAbort = controller;
-    void this.superviseEvents(generation, started.live_id, controller);
+    void events.followLiveEvents({
+      endpoints: this.endpoints,
+      liveId: started.live_id,
+      call,
+      signal: controller.signal,
+      store: this,
+      tools: this.tools,
+      current: () => this.current(generation, started.live_id),
+      onEvent: (event, data) => this.applyEvent(event, data),
+      onEnd: () => this.endFromServer(generation),
+    });
     return true;
   }
 
@@ -353,16 +358,7 @@ export class LiveStore {
       this.lastError.value =
         error instanceof Error ? error.message : 'The live voice session could not be closed.';
     } finally {
-      this.liveId.value = '';
-      this.sessionId.value = '';
-      this.sessionNumber.value = 0;
-      this.sessionTitle.value = '';
-      this.phase.value = 'ended';
-      this.delegation.value = null;
-      this.activeDelegations.clear();
-      this.tools?.abandon();
-      this.partialUser.value = '';
-      this.partialAssistant.value = '';
+      this.clearCall();
     }
   }
 
@@ -370,6 +366,8 @@ export class LiveStore {
     const liveId = this.liveId.peek();
     const clean = text.trim();
     if (!liveId || !clean) return false;
+    // Typed input must never inherit an earlier spoken mic clip.
+    this.call?.clearHandoverForTypedInput?.();
     try {
       await this.endpoints.liveText(liveId, clean);
       return true;
@@ -396,62 +394,6 @@ export class LiveStore {
     if (snapshot.error) this.lastError.value = snapshot.error;
   }
 
-  private async superviseEvents(
-    generation: number,
-    liveId: string,
-    controller: AbortController,
-  ): Promise<void> {
-    let retry = 250;
-    while (this.current(generation, liveId) && !controller.signal.aborted) {
-      try {
-        const response = await this.endpoints.liveEvents(
-          liveId,
-          this.eventCursor,
-          controller.signal,
-        );
-        if (!this.current(generation, liveId)) {
-          await response.body?.cancel();
-          return;
-        }
-        if (!response.ok || !response.body) {
-          const body = await response.text();
-          if (response.status === 404 || response.status === 410) {
-            await this.endFromServer(generation);
-            return;
-          }
-          throw new Error(body || `Live event stream returned ${response.status}`);
-        }
-        if (this.lastError.peek() === 'Live updates disconnected. Reconnecting…')
-          this.lastError.value = '';
-        retry = 250;
-        for await (const message of decodeSSE(response.body, controller.signal)) {
-          if (!this.current(generation, liveId)) return;
-          const sequence = Math.max(0, Number(message.id) || 0);
-          if (sequence && sequence <= this.eventCursor) continue;
-          if (sequence) this.eventCursor = sequence;
-          let data: LiveEventData;
-          try {
-            data = JSON.parse(message.data || '{}') as LiveEventData;
-          } catch {
-            continue;
-          }
-          if (message.event === 'live.ended') {
-            await this.endFromServer(generation);
-            return;
-          }
-          this.applyEvent(message.event, data);
-        }
-      } catch (error) {
-        if (!this.current(generation, liveId) || controller.signal.aborted || abortError(error))
-          return;
-        this.lastError.value = 'Live updates disconnected. Reconnecting…';
-      }
-      if (!this.current(generation, liveId) || controller.signal.aborted) return;
-      await delay(retry, controller.signal);
-      retry = Math.min(5_000, retry * 2);
-    }
-  }
-
   private applyEvent(event: string, data: LiveEventData): void {
     if (event === 'live.started') {
       this.adoptBindingHint(data.session_id);
@@ -463,6 +405,9 @@ export class LiveStore {
     if (event === 'live.session_changed') {
       const sessionId = String(data.session_id || '');
       if (!sessionId) return;
+      const previousSessionId = this.sessionId.peek();
+      if (previousSessionId && previousSessionId !== sessionId)
+        this.call?.clearHandoverSession?.(previousSessionId);
       const sessionNumber = Number(data.session_number) || 0;
       const title = String(data.title || '');
       this.sessionId.value = sessionId;
@@ -491,6 +436,10 @@ export class LiveStore {
       if (data.final && text.trim() && !repeatedInterrupted)
         this.retainTurn({ role: data.role, text });
       if (data.final || !text) delete this.partialOrder[data.role];
+      if (data.role === 'assistant') {
+        if (data.final) this.call?.noteAssistantTurnComplete?.();
+        else if (!data.final && text.trim()) this.call?.noteAssistantSpeechStart?.();
+      }
       if (!this.working.peek())
         this.phase.value = data.role === 'assistant' && !data.final ? 'speaking' : 'listening';
       return;
@@ -503,61 +452,7 @@ export class LiveStore {
       if (!this.working.peek()) this.phase.value = 'listening';
       return;
     }
-    if (event === 'live.delegation') {
-      this.adoptBindingHint(data.session_id);
-      if (!data.delegation_id || !data.state) return;
-      const delegationId = data.delegation_id;
-      const state = data.state;
-      if (state === 'queued' || state === 'running') {
-        const entry: LiveDelegation = {
-          delegationId,
-          state,
-          ...(data.text ? { text: data.text } : {}),
-        };
-        this.activeDelegations.set(delegationId, entry);
-        this.delegation.value = entry;
-        this.phase.value = 'working';
-      } else {
-        // The only delegation text the panel may show is a genuine failure's. A
-        // refusal's text is protocol guidance addressed to the voice model — which
-        // speaks an explanation in its own words — so it never surfaces here, in
-        // an error or anywhere else.
-        const failure = delegationFailureText(state, data.text);
-        this.activeDelegations.delete(delegationId);
-        const current = this.delegation.peek();
-        // A follow-up may finish while the original delegation is still
-        // running. Preserve the displayed original instead of clearing working.
-        if (current && current.delegationId !== delegationId) {
-          if (failure) this.lastError.value = failure;
-          return;
-        }
-        if (this.activeDelegations.size > 0) {
-          const remaining = [...this.activeDelegations.values()].at(-1)!;
-          this.delegation.value = remaining;
-          this.phase.value = 'working';
-          if (failure) this.lastError.value = failure;
-        } else {
-          this.delegation.value = {
-            delegationId,
-            state,
-            ...(failure ? { text: failure } : {}),
-          };
-          // A refusal returns to listening exactly as `done` does: the in-flight
-          // delegation is over and there is nothing left for the user to fix.
-          this.phase.value = 'listening';
-          if (failure) this.lastError.value = failure;
-        }
-      }
-      return;
-    }
-    if (event === 'live.tool_calls_cancelled') {
-      this.tools?.cancelRound(String(data.request_id || ''));
-      return;
-    }
-    if (event === 'live.tool_calls_requested') {
-      this.tools?.runRound(data);
-      return;
-    }
+    if (event === 'live.delegation') this.adoptBindingHint(data.session_id);
     if (event === 'live.error') {
       this.lastError.value = String(data.message || 'Live voice reported an error.');
       this.phase.value = 'failed';
@@ -581,7 +476,9 @@ export class LiveStore {
    */
   private adoptBindingHint(sessionId: unknown): void {
     const next = String(sessionId || '');
-    if (!next || next === this.sessionId.peek()) return;
+    const previous = this.sessionId.peek();
+    if (!next || next === previous) return;
+    if (previous) this.call?.clearHandoverSession?.(previous);
     this.sessionId.value = next;
     const label = this.resolveSessionLabel(next);
     this.sessionNumber.value = label?.sessionNumber || 0;
@@ -597,13 +494,16 @@ export class LiveStore {
     } catch {
       // The server has already declared the session terminal; local cleanup is sufficient.
     }
+    this.clearCall();
+  }
+
+  private clearCall(): void {
     this.liveId.value = '';
     this.sessionId.value = '';
     this.sessionNumber.value = 0;
     this.sessionTitle.value = '';
     this.phase.value = 'ended';
     this.delegation.value = null;
-    this.activeDelegations.clear();
     this.tools?.abandon();
     this.partialUser.value = '';
     this.partialAssistant.value = '';
