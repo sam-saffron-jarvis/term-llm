@@ -96,21 +96,7 @@ func renderKitty(img stdimage.Image, req Request, cellW, cellH int, cacheKey str
 	// around preserving SGR 58 through redrawable viewports.
 	fmt.Fprintf(&upload, "\x1b_Ga=d,i=%d,q=2\x1b\\", imageID)
 
-	const chunkSize = 4096
-	for i := 0; i < len(b64Data); i += chunkSize {
-		end := i + chunkSize
-		more := 1
-		if end >= len(b64Data) {
-			end = len(b64Data)
-			more = 0
-		}
-		chunk := b64Data[i:end]
-		if i == 0 {
-			fmt.Fprintf(&upload, "\x1b_Ga=t,t=d,f=100,i=%d,q=2,m=%d;%s\x1b\\", imageID, more, chunk)
-		} else {
-			fmt.Fprintf(&upload, "\x1b_Gm=%d;%s\x1b\\", more, chunk)
-		}
-	}
+	writeKittyPNG(&upload, fmt.Sprintf("a=t,t=d,f=100,i=%d,q=2,", imageID), "", b64Data)
 	place := KittyPlaceSequence(imageID, cols, displayRows)
 	display := kittyPlaceholderGrid(imageID, cols, displayRows)
 	uploadStr := upload.String()
@@ -126,6 +112,23 @@ func renderKitty(img stdimage.Image, req Request, cellW, cellH int, cacheKey str
 		PlacementID: 0,
 		CacheKey:    fmt.Sprintf("%s|kitty-id=%d", cacheKey, imageID),
 	}, nil
+}
+
+// Animation continuations also need a=f; normal image chunks use only m.
+func writeKittyPNG(upload *bytes.Buffer, header, continuation, b64Data string) {
+	const chunkSize = 4096
+	for i := 0; i < len(b64Data); i += chunkSize {
+		end := i + chunkSize
+		more := 1
+		if end >= len(b64Data) {
+			end = len(b64Data)
+			more = 0
+		}
+		if i != 0 {
+			header = continuation
+		}
+		fmt.Fprintf(upload, "\x1b_G%sm=%d;%s\x1b\\", header, more, b64Data[i:end])
+	}
 }
 
 func cropImage(img stdimage.Image, rect stdimage.Rectangle) stdimage.Image {

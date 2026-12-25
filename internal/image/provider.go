@@ -3,6 +3,7 @@ package image
 import (
 	"context"
 	"fmt"
+	"image/gif"
 	"strconv"
 	"strings"
 
@@ -11,8 +12,9 @@ import (
 
 // ImageResult contains the generated image and metadata
 type ImageResult struct {
-	Data     []byte // Encoded image bytes
-	MimeType string // "image/png", "image/jpeg", etc.
+	animation *gif.GIF // Reuse the budget-checked decode for terminal playback.
+	Data      []byte   // Encoded image bytes
+	MimeType  string   // "image/png", "image/jpeg", etc.
 }
 
 // GenerateRequest contains parameters for image generation

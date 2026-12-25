@@ -226,7 +226,10 @@ func scaledForCells(img stdimage.Image, cols, rows, cellW, cellH int) stdimage.I
 }
 
 func fitCells(img stdimage.Image, req Request, cellW, cellH int) (int, int) {
-	bounds := img.Bounds()
+	return fitBounds(img.Bounds(), req, cellW, cellH)
+}
+
+func fitBounds(bounds stdimage.Rectangle, req Request, cellW, cellH int) (int, int) {
 	maxCols := min(req.MaxCols, len(rowColDiacritics))
 	maxRows := min(req.MaxRows, len(rowColDiacritics))
 	if maxCols < 1 {

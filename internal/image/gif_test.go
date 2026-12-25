@@ -93,7 +93,7 @@ func TestGIFGenerationWire(t *testing.T) {
 			for _, options := range []*GIFOptions{{}, {FrameCount: &frames, FrameDurationMS: &ms}} {
 				result, err := p.Generate(t.Context(), GenerateRequest{Prompt: "wave", GIF: options})
 				must.NoErr(t, err)
-				if result.MimeType != "image/gif" || !bytes.Equal(result.Data, animated) || body["output_format"] != "gif" || body["size"] != "auto" || body["gif"] != nil {
+				if result.animation == nil || len(result.animation.Image) != frames || result.MimeType != "image/gif" || !bytes.Equal(result.Data, animated) || body["output_format"] != "gif" || body["size"] != "auto" || body["gif"] != nil {
 					t.Fatalf("unexpected GIF result or payload: %v", body)
 				}
 				if options.FrameCount == nil {
@@ -122,7 +122,7 @@ func TestGIFValidationAndSave(t *testing.T) {
 	oversized := bytes.Clone(data)
 	copy(oversized[6:10], "\xff\xff\xff\xff")
 	for _, bad := range [][]byte{gifFixture(t, 1), gifFixture(t, 65), data[:len(data)-1], oversized, []byte("GIF89a")} {
-		if err := validateAnimation(bad); err == nil {
+		if _, err := decodeAnimation(bad); err == nil {
 			t.Fatal("accepted invalid or excessive animation")
 		}
 	}

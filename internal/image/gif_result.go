@@ -17,32 +17,33 @@ func generationResult(options *GIFOptions, result *ImageResult, err error) (*Ima
 		}
 		return result, nil
 	}
-	if err := validateAnimation(result.Data); err != nil {
+	result.animation, err = decodeAnimation(result.Data)
+	if err != nil {
 		return nil, fmt.Errorf("provider did not return a valid animated GIF: %w", err)
 	}
 	result.MimeType = "image/gif"
 	return result, nil
 }
 
-func validateAnimation(data []byte) error {
+func decodeAnimation(data []byte) (*gif.GIF, error) {
 	cfg, err := gif.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// DecodeAll retains a paletted buffer per frame. Limit both the number of
 	// frames and total canvas pixels before allocating any of those buffers.
 	pixels := int64(cfg.Width) * int64(cfg.Height)
 	if pixels == 0 || !withinGIFBudget(data, pixels) {
-		return fmt.Errorf("invalid GIF structure or animation exceeds decoding budget")
+		return nil, fmt.Errorf("invalid GIF structure or animation exceeds decoding budget")
 	}
 	animation, err := gif.DecodeAll(bytes.NewReader(data))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(animation.Image) < 2 {
-		return fmt.Errorf("only one frame")
+		return nil, fmt.Errorf("only one frame")
 	}
-	return nil
+	return animation, nil
 }
 
 // Walk GIF blocks, skipping palettes and length-prefixed sub-blocks. The
