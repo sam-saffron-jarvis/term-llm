@@ -212,6 +212,7 @@ func (t *memoryCreateFragmentTool) Execute(ctx context.Context, args json.RawMes
 type memoryUpdateFragmentTool struct {
 	store      *memorydb.Store
 	agent      string
+	readBytes  int
 	dryRun     bool
 	collector  *memoryExtractionCollector
 	protection *memoryProtection
@@ -272,6 +273,18 @@ func (t *memoryUpdateFragmentTool) Execute(ctx context.Context, args json.RawMes
 	if err := protectionOrDefault(t.protection).fragment(payload.Path, payload.Content); err != nil {
 		return core.ToolOutput{}, err
 	}
+	// Updates replace the whole fragment. Refuse when memory_get_fragment could
+	// only have shown part of it, or the unseen remainder would be lost.
+	existing, err := t.store.GetFragment(ctx, t.agent, fragPath)
+	if err != nil {
+		return core.ToolOutput{}, err
+	}
+	if existing != nil {
+		size, limit := len(protectionOrDefault(t.protection).sanitize(existing.Content)), fragmentReadLimit(t.readBytes)
+		if size > limit {
+			return core.ToolOutput{}, fmt.Errorf("fragment is unchanged: its %d bytes exceed the %d-byte read limit, so replacing it would lose unread content; record new facts in a separate fragment", size, limit)
+		}
+	}
 	var id string
 	if !t.dryRun {
 		var updated bool
@@ -297,7 +310,7 @@ func registerMemoryExtractionTools(engine *engine.Engine, store *memorydb.Store,
 		&memoryListFragmentsTool{store: store, agent: agent, protection: protection},
 		&memoryGetFragmentTool{store: store, agent: agent, readBytes: readBytes, protection: protection},
 		&memoryCreateFragmentTool{store: store, agent: agent, dryRun: dryRun, collector: collector, protection: protection},
-		&memoryUpdateFragmentTool{store: store, agent: agent, dryRun: dryRun, collector: collector, protection: protection},
+		&memoryUpdateFragmentTool{store: store, agent: agent, readBytes: readBytes, dryRun: dryRun, collector: collector, protection: protection},
 	}
 	specs := make([]core.ToolSpec, 0, len(tools))
 	for _, tool := range tools {

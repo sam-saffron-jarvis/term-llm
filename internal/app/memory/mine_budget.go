@@ -22,7 +22,7 @@ const (
 	DefaultMineMaxOutputTokens     = 2048
 	memoryMineFragmentSearchLimit  = 8
 	memoryMineFragmentListLimit    = 20
-	memoryMineFragmentReadChars    = 6000
+	DefaultMineReadBytes           = maxFragmentWriteBytes
 	memoryMineFragmentSnippetChars = 320
 	memoryMineTruncateMarker       = "... [truncated for memory mining budget]"
 )
@@ -471,6 +471,15 @@ func (t *memoryListFragmentsTool) Execute(ctx context.Context, args json.RawMess
 	return core.TextOutput(string(data)), nil
 }
 
+// fragmentReadLimit never exceeds what a mining write may contain, so by default
+// the miner can fully read, and therefore update, anything it wrote itself.
+func fragmentReadLimit(readBytes int) int {
+	if readBytes > 0 {
+		return min(readBytes, maxFragmentWriteBytes)
+	}
+	return maxFragmentWriteBytes
+}
+
 type memoryGetFragmentTool struct {
 	store      *memorydb.Store
 	agent      string
@@ -526,12 +535,8 @@ func (t *memoryGetFragmentTool) Execute(ctx context.Context, args json.RawMessag
 	}
 	content := protectionOrDefault(t.protection).sanitize(frag.Content)
 	safePath := protectionOrDefault(t.protection).sanitize(frag.Path)
-	readLimit := memoryMineFragmentReadChars
-	if t.readBytes > 0 && t.readBytes < readLimit {
-		readLimit = t.readBytes
-	}
-	if len(content) > readLimit {
-		content = content[:readLimit] + "\n... [truncated]"
+	if readLimit := fragmentReadLimit(t.readBytes); len(content) > readLimit {
+		content = content[:readLimit] + "\n... [truncated; this fragment cannot be updated, record new facts in a separate fragment]"
 	}
 	response := map[string]any{
 		"agent":   protectionOrDefault(t.protection).sanitize(t.agent),
