@@ -71,7 +71,7 @@ export async function steer(
       !options.contentParts?.length && !options.preserveComposer
         ? actions.composer.consumeDictationHandover(composerOwnerKey, value)
         : null;
-    const voiceHandoverId = await actions.uploadDictationHandover(
+    const dictationFields = await actions.uploadDictationHandover(
       session.id,
       id,
       'steer',
@@ -91,7 +91,7 @@ export async function steer(
         ...(parts.length ? { content: contentParts } : {}),
         steering_id: id,
         client_message_id: id,
-        ...(voiceHandoverId ? { voice_handover_id: voiceHandoverId } : {}),
+        ...dictationFields,
         ...(responseId ? { expected_response_id: responseId } : {}),
         ...(epoch ? { expected_run_epoch: epoch } : {}),
         delivery: 'steer',

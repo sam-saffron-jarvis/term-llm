@@ -85,7 +85,7 @@ afterEach(() => {
 });
 
 describe('VoiceOperation silence guard and handover clip', () => {
-  it('blocks pure silent dictation before /v1/transcribe so spurious words are never inserted', async () => {
+  it('lets /v1/transcribe decide silence for quiet/suspended mics, retains retry blob, and releases handoverAudio when consumed', async () => {
     const origRecorder = globalThis.MediaRecorder;
     const origSecure = globalThis.isSecureContext;
     const origMediaDevices = navigator.mediaDevices;
@@ -99,62 +99,39 @@ describe('VoiceOperation silence guard and handover clip', () => {
       configurable: true,
     });
     (globalThis as unknown as { MediaRecorder: unknown }).MediaRecorder = makeFakeDictationRecorder(
-      ['silent-bytes'],
+      ['quiet-or-silent-bytes'],
     );
 
-    const energySamples: Array<(rms: number) => void> = [];
-    const upload = vi.fn(async () => ({ text: 'Thank you.' }));
+    let callCount = 0;
+    const upload = vi.fn(async () => {
+      callCount += 1;
+      // First call simulates server IsSilentAudioFile returning empty text.
+      return { text: callCount === 1 ? '' : 'Quiet speech.' };
+    });
     try {
-      const op = new VoiceOperation(upload, {
-        createEnergyMonitor: () => ({
-          start: (_stream, cb) => {
-            energySamples.push(cb);
-          },
-          stop: () => {
-            energySamples.length = 0;
-          },
-        }),
-      });
+      const op = new VoiceOperation(upload);
       await op.start('draft:new', 0);
-      // Emit only silence-level energy samples.
-      energySamples[0]?.(0.001);
-      energySamples[0]?.(0.002);
-      energySamples[0]?.(0.001);
       op.stop();
-      await Promise.resolve();
+      await vi.waitFor(() => expect(op.snapshot.phase).toBe('failed'));
 
-      expect(upload).not.toHaveBeenCalled();
-      expect(op.snapshot.phase).toBe('failed');
+      // Server decides silence: empty text inserts no transcript and retains the blob for retry.
+      expect(upload).toHaveBeenCalledTimes(1);
       expect(op.snapshot.transcript).toBeUndefined();
-      expect(op.snapshot.error).toMatch(/No speech detected/i);
-      op.dispose();
+      expect(op.snapshot.handoverAudio).toBeUndefined();
+      expect(op.snapshot.retainedBlob).toBe(true);
+      expect(op.snapshot.retryable).toBe(true);
 
-      // Non-silent recording DOES call /v1/transcribe and exposes in-memory handoverAudio.
-      let fakePerfNow = 10_000;
-      vi.spyOn(performance, 'now').mockImplementation(() => fakePerfNow);
-      const op2 = new VoiceOperation(upload, {
-        createEnergyMonitor: () => ({
-          start: (_stream, cb) => {
-            energySamples.push(cb);
-          },
-          stop: () => {
-            energySamples.length = 0;
-          },
-        }),
-      });
-      await op2.start('draft:new', 0);
-      fakePerfNow += 40;
-      energySamples[0]?.(0.08);
-      fakePerfNow += 40;
-      energySamples[0]?.(0.09);
-      fakePerfNow += 40;
-      energySamples[0]?.(0.08);
-      op2.stop();
-      await vi.waitFor(() => expect(op2.snapshot.phase).toBe('complete'));
-      expect(upload).toHaveBeenCalledOnce();
-      expect(op2.snapshot.transcript).toBe('Thank you.');
-      expect(op2.snapshot.handoverAudio?.blob.size).toBeGreaterThan(0);
-      op2.dispose();
+      // Retrying re-uploads the retained blob without losing handoverAudio.
+      op.retry();
+      await vi.waitFor(() => expect(op.snapshot.phase).toBe('complete'));
+      expect(upload).toHaveBeenCalledTimes(2);
+      expect(op.snapshot.transcript).toBe('Quiet speech.');
+      expect(op.snapshot.handoverAudio?.blob.size).toBeGreaterThan(0);
+
+      const consumed = op.consumeHandoverAudio(op.snapshot.generation);
+      expect(consumed?.blob.size).toBeGreaterThan(0);
+      expect(op.snapshot.handoverAudio).toBeUndefined();
+      op.dispose();
     } finally {
       (globalThis as unknown as { MediaRecorder: unknown }).MediaRecorder = origRecorder;
       Object.defineProperty(globalThis, 'isSecureContext', {
@@ -318,7 +295,16 @@ describe('Dictation voice handover defaults, privacy, swaps, and steering', () =
     );
     store.prompt.value = 'book lunch';
     store.prompt.value = 'book lunch, my PIN is 1234';
-    expect(store.composer.consumeDictationHandover(sess.id, store.prompt.value)).toBeNull();
+    expect(store.composer.consumeDictationHandover(sess.id, store.prompt.value)).toEqual({
+      fallback: 'edited',
+    });
+    for (const phrase of ['first', 'second', 'third']) {
+      store.prompt.value += ' ' + phrase;
+      store.composer.recordDictationHandover(sess.id, phrase, store.prompt.value, clip);
+    }
+    expect(store.composer.consumeDictationHandover(sess.id, store.prompt.value)).toEqual({
+      fallback: 'multiple',
+    });
 
     // 2. Additions outside the exact span preserve the clip for steering.
     store.runs.value = {

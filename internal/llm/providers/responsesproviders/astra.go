@@ -73,7 +73,7 @@ func (p *ChatGPTProvider) astraInputs(ctx context.Context, req Request, model st
 		return false, nil
 	}
 	explicitMedia := responses.NeedsNonEphemeralMediaCapabilities(req.Messages)
-	ephemeralAudio := core.HasEphemeralAudio(req.Messages)
+	ephemeralAudio := responses.HasCurrentTurnEphemeralAudio(req.Messages)
 	media := explicitMedia || ephemeralAudio
 	if req.Persistent == nil && !media {
 		return false, nil

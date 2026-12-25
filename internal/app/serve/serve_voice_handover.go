@@ -28,78 +28,75 @@ func (s *serveServer) handleVoiceHandover(w http.ResponseWriter, r *http.Request
 	s.ensureVoiceHandoverStore().HandleUpload(w, r, writeOpenAIError)
 }
 
-// attachDictationHandoverMessages attaches an ephemeral voice handover WAV and
-// short instruction to the matching user message when the actual executing
-// model supports native audio input. Missing, expired, mismatched, or
-// ineligible handovers fall back silently to text-only execution.
-func (s *serveServer) attachDictationHandoverMessages(
-	ctx context.Context,
-	runtime *serveRuntime,
-	provider, model, scope, sessionID, clientMessageID, handoverID string,
-	messages []core.Message,
+// Match only the final user input; never attach a clip to another message.
+func (s *serveServer) attachDictationHandoverMessages(ctx context.Context, rt *serveRuntime,
+	provider, model, scope, sessionID string, req responsesCreateRequest, messages []core.Message,
 ) []core.Message {
-	handoverID = strings.TrimSpace(handoverID)
-	if handoverID == "" || runtime == nil || len(messages) == 0 {
+	if (req.VoiceHandoverID == "" && req.DictationFallback == "") || rt == nil {
 		return messages
 	}
-	store := s.ensureVoiceHandoverStore()
-	if !llm.ProviderSupportsNativeAudioInput(ctx, s.cfgRef, provider, model, runtime.provider) {
-		store.Discard(handoverID)
-		return messages
+	if strings.TrimSpace(scope) == "" {
+		scope = sessionID
 	}
-	expectedScope := strings.TrimSpace(scope)
-	if expectedScope == "" {
-		expectedScope = strings.TrimSpace(sessionID)
-	}
-	clip, ok := store.Take(handoverID, expectedScope, clientMessageID, voicehandover.PurposeResponse)
-	if !ok {
-		return messages
-	}
-	idx := -1
 	for i := len(messages) - 1; i >= 0; i-- {
 		if messages[i].Role != core.RoleUser {
 			continue
 		}
-		if clientMessageID != "" && messages[i].ClientMessageID == clientMessageID {
-			idx = i
-			break
+		if messages[i].ClientMessageID != "" && messages[i].ClientMessageID != req.ClientMessageID {
+			return messages
 		}
-		if idx == -1 {
-			idx = i
-		}
+		out := slices.Clone(messages)
+		out[i] = s.dictationInput(ctx, rt, provider, model, dictationSubmission{
+			scope: scope, clientMessageID: req.ClientMessageID, purpose: voicehandover.PurposeResponse,
+			id: req.VoiceHandoverID, fallback: req.DictationFallback,
+		}, out[i])
+		return out
 	}
-	if idx < 0 {
-		return messages
-	}
-	out := slices.Clone(messages)
-	out[idx] = core.AttachVoiceHandover(out[idx], clip.WAV, clip.DurationMS, core.VoiceHandoverInstruction)
-	return out
+	return messages
 }
 
-// attachDictationHandoverSteer attaches an ephemeral dictation handover WAV to
-// a steered user message when the active run's executing model supports native
-// audio input.
-func (s *serveServer) attachDictationHandoverSteer(
-	ctx context.Context,
-	rt *serveRuntime,
-	sessionID, clientMessageID, handoverID string,
-	msg core.Message,
-) core.Message {
-	handoverID = strings.TrimSpace(handoverID)
-	if handoverID == "" || rt == nil {
+type dictationSubmission struct {
+	scope, clientMessageID, id, fallback, purpose string
+}
+
+func (s *serveServer) attachDictationHandoverSteer(ctx context.Context, rt *serveRuntime, sessionID, clientMessageID string, req sessionInterruptRequest, msg core.Message) core.Message {
+	if (req.VoiceHandoverID == "" && req.DictationFallback == "") || rt == nil {
+		return msg
+	}
+	input := dictationSubmission{
+		scope: sessionID, clientMessageID: clientMessageID, purpose: voicehandover.PurposeSteer,
+		id: req.VoiceHandoverID, fallback: req.DictationFallback,
+	}
+	return s.dictationInput(ctx, rt, runtimeProviderKey(rt), activeExecutingModel(rt), input, msg)
+}
+
+func (s *serveServer) dictationInput(ctx context.Context, rt *serveRuntime, provider, model string, input dictationSubmission, msg core.Message) core.Message {
+	id, fallback := input.id, input.fallback
+	// Clients can report a reason for sending text only, not claim attachment.
+	switch fallback {
+	case "edited", "multiple", "unavailable", "unsupported":
+		msg.VoiceInput = &core.VoiceInput{Source: "dictation", Reason: fallback}
+		if id != "" {
+			s.ensureVoiceHandoverStore().Discard(id)
+		}
+		return msg
+	}
+	if strings.TrimSpace(id) == "" {
 		return msg
 	}
 	store := s.ensureVoiceHandoverStore()
-	provider := runtimeProviderKey(rt)
-	model := activeExecutingModel(rt)
+	msg.VoiceInput = &core.VoiceInput{Source: "dictation"}
 	if !llm.ProviderSupportsNativeAudioInput(ctx, s.cfgRef, provider, model, rt.provider) {
-		store.Discard(handoverID)
+		store.Discard(id)
+		msg.VoiceInput.Reason = "unsupported"
 		return msg
 	}
-	clip, ok := store.Take(handoverID, sessionID, clientMessageID, voicehandover.PurposeSteer)
+	clip, ok := store.Take(id, input.scope, input.clientMessageID, input.purpose)
 	if !ok {
+		msg.VoiceInput.Reason = "unavailable"
 		return msg
 	}
+	msg.VoiceInput.DurationMS = clip.DurationMS
 	return core.AttachVoiceHandover(msg, clip.WAV, clip.DurationMS, core.VoiceHandoverInstruction)
 }
 

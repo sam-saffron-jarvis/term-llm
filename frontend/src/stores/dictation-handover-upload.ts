@@ -3,6 +3,7 @@ import {
   VOICE_HANDOVER_UPLOAD_TIMEOUT_MS,
   supportsVoiceHandover,
   type VoiceHandoverClip,
+  type DictationFields,
 } from '../domain/voice-handover';
 import type { RuntimeStore } from './runtime-store';
 
@@ -16,7 +17,9 @@ export async function uploadDictationHandoverClip(
   model: string | undefined,
   clip: VoiceHandoverClip,
   parentSignal?: AbortSignal,
-): Promise<string> {
+): Promise<DictationFields> {
+  const unavailable = { dictation_fallback: 'unavailable' } as const;
+  if (parentSignal?.aborted || (purpose === 'steer' && (!provider || !model))) return unavailable;
   if (
     !supportsVoiceHandover({
       capability: runtime.voiceHandoverCapability,
@@ -28,8 +31,8 @@ export async function uploadDictationHandoverClip(
       model,
     })
   )
-    return '';
-  if (typeof endpoints.voiceHandover !== 'function') return '';
+    return { dictation_fallback: 'unsupported' };
+  if (typeof endpoints.voiceHandover !== 'function') return unavailable;
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), VOICE_HANDOVER_UPLOAD_TIMEOUT_MS);
   const onParentAbort = () => controller.abort();
@@ -42,10 +45,11 @@ export async function uploadDictationHandoverClip(
       mediaType: clip.mediaType,
       signal: controller.signal,
     });
-    return typeof result?.handover_id === 'string' ? result.handover_id.trim() : '';
+    const id = typeof result?.handover_id === 'string' ? result.handover_id.trim() : '';
+    return id ? { voice_handover_id: id } : unavailable;
   } catch {
     // Ephemeral audio handover is strictly best-effort; never fail or retry a send.
-    return '';
+    return unavailable;
   } finally {
     window.clearTimeout(timer);
     parentSignal?.removeEventListener('abort', onParentAbort);

@@ -15,6 +15,7 @@ import (
 // inside the live conversation (compactInline) and falling back to
 // env.Compact's isolated summarizer when that fails.
 func (c *runCompactionController) compactCached(messages []core.Message) (*CompactionResult, error) {
+	messages = core.StripEphemeralMessages(messages)
 	return c.compactInlineOr(messages, func() (*CompactionResult, error) {
 		return env.Compact(c.ctx, c.engine.provider, c.req.Model, c.systemPrompt, nonSystemMessages(messages), *c.config)
 	})

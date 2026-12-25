@@ -330,11 +330,17 @@ export class LiveCall {
     };
     this.listener(this.snapshotValue);
 
+    let handoverCapture: LiveMicHandoverCapture | null = null;
     try {
       const pcmTransport = this.transport === 'websocket_pcm' || this.transport === 'http_pcm';
       // Try to unlock during the gesture, but Safari may park this promise
       // until capture starts. The post-capture resume in startPCM is authoritative.
       if (pcmTransport) void this.preparePCMAudioContext().catch(() => undefined);
+      if (this.wantsAudioHandover()) {
+        handoverCapture = new LiveMicHandoverCapture(this.options.audioHandoverOptions);
+        handoverCapture.prepare();
+        this.handoverCapture = handoverCapture;
+      }
       const mediaRequest = navigator.mediaDevices.getUserMedia({
         audio: {
           channelCount: 1,
@@ -345,20 +351,23 @@ export class LiveCall {
       });
       const stream = await mediaRequest;
       if (!this.current(generation)) {
+        handoverCapture?.stop();
+        if (this.handoverCapture === handoverCapture) this.handoverCapture = null;
         this.stopStream(stream);
         return null;
       }
       this.stream = stream;
-      if (this.wantsAudioHandover()) {
-        this.handoverCapture = new LiveMicHandoverCapture(this.options.audioHandoverOptions);
-        this.handoverCapture.start(stream);
-      }
+      handoverCapture?.start(stream);
       this.update({ phase: 'connecting' }, generation);
       return pcmTransport
         ? await this.startPCM(stream, sessionId, generation)
         : await this.startWebRTC(stream, sessionId, generation);
     } catch (error) {
       if (this.current(generation)) this.fail(error, generation);
+      else {
+        handoverCapture?.stop();
+        if (this.handoverCapture === handoverCapture) this.handoverCapture = null;
+      }
       return null;
     }
   }
@@ -1160,6 +1169,10 @@ export class LiveCall {
 
   clearHandoverForTypedInput(): void {
     this.handoverCapture?.clearForTypedInput();
+  }
+
+  noteAssistantSpeechStart(): void {
+    this.handoverCapture?.noteAssistantSpeechStart();
   }
 
   noteAssistantTurnComplete(): void {

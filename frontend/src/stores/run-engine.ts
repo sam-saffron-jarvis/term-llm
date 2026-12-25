@@ -20,7 +20,7 @@ import {
 import { type ClientToolOutputItem } from '../domain/client-tools';
 import { applyRuntimeToRequest } from '../domain/runtime';
 import { errorMessage } from '../domain/text';
-import type { VoiceHandoverClip } from '../domain/voice-handover';
+import type { DictationInput, DictationFields } from '../domain/voice-handover';
 import { mergeDurableProjection, sanitizeContextUsage } from '../domain/transcript';
 import type { ActiveRun, Attachment, Message, Session } from '../domain/types';
 import {
@@ -855,7 +855,7 @@ export class RunEngine {
     const effectiveModel = String(
       baseRequestBody.model || session.activeModel || this.runtime.selectedModel.peek(),
     );
-    const voiceHandoverId = await this.uploadDictationHandover(
+    const dictationFields = await this.uploadDictationHandover(
       sessionId,
       clientMessageId,
       'response',
@@ -868,7 +868,7 @@ export class RunEngine {
       ...baseRequestBody,
       client_message_id: clientMessageId,
       recover_unsent: options.recoveredSteeringId ? true : undefined,
-      ...(voiceHandoverId ? { voice_handover_id: voiceHandoverId } : {}),
+      ...dictationFields,
       input: [
         {
           type: 'message',
@@ -2330,10 +2330,11 @@ export class RunEngine {
     purpose: 'response' | 'steer',
     provider: string | undefined,
     model: string | undefined,
-    clip: VoiceHandoverClip | null,
+    input: DictationInput | null,
     parentSignal?: AbortSignal,
-  ): Promise<string> {
-    if (!clip || !scope || !clientMessageId || this.disposed || parentSignal?.aborted) return '';
+  ): Promise<DictationFields> {
+    if (!input || !scope || !clientMessageId || this.disposed || parentSignal?.aborted) return {};
+    if ('fallback' in input) return { dictation_fallback: input.fallback };
     const { uploadDictationHandoverClip } = await import('./dictation-handover-upload');
     return uploadDictationHandoverClip(
       this.services.endpoints,
@@ -2343,7 +2344,7 @@ export class RunEngine {
       purpose,
       provider,
       model,
-      clip,
+      input.clip,
       parentSignal,
     );
   }

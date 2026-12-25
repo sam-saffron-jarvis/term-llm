@@ -23,6 +23,7 @@ type sessionInterruptRequest struct {
 	Delivery           string          `json:"delivery,omitempty"`
 	ExpectedResponseID string          `json:"expected_response_id,omitempty"`
 	ExpectedRunEpoch   int64           `json:"expected_run_epoch,omitempty"`
+	DictationFallback  string          `json:"dictation_fallback,omitempty"`
 	VoiceHandoverID    string          `json:"voice_handover_id,omitempty"`
 }
 

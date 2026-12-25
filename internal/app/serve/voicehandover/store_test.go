@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
+	"net/http"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -100,6 +101,41 @@ func TestAbandonedClipReleasedWithoutAnotherRequest(t *testing.T) {
 		synctest.Wait()
 		if len(store.entries) != 0 || store.totalBytes != 0 {
 			t.Fatal("abandoned speech retained in idle store")
+		}
+	})
+}
+
+func TestLiveHandoverExpiryAndDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var tracker LiveTracker
+		tracker.SetEnabled(true)
+		requests := make(chan string, 1)
+		received := make(chan bool, 1)
+		publish := func(payload map[string]any) bool { requests <- payload["request_id"].(string); return true }
+		go func() { _, ok := tracker.Request(t.Context(), "s", "d", publish); received <- ok }()
+		id := <-requests
+		if tracker.beginUpload("d", id, "other") != http.StatusConflict {
+			t.Fatal("accepted wrong session")
+		}
+		time.Sleep(time.Second)
+		if tracker.beginUpload("d", id, "s") != http.StatusOK {
+			t.Fatal("on-time upload rejected")
+		}
+		time.Sleep(time.Second)
+		status, _, _ := tracker.Complete("d", id, "s", &Clip{WAV: []byte("wav")})
+		if status != http.StatusOK || !<-received {
+			t.Fatal("in-flight upload lost at start deadline")
+		}
+		time.Sleep(EntryTTL + time.Millisecond)
+		synctest.Wait()
+		if tracker.entries[0].clip.WAV != nil {
+			t.Fatal("abandoned retry retained audio")
+		}
+		if _, ok := tracker.Request(t.Context(), "s", "expired", publish); ok || tracker.FallbackReason("expired") != "timeout" {
+			t.Fatal("timeout did not fall back to text")
+		}
+		if _, ok := tracker.Request(t.Context(), "s", "term-llm-typed-1", func(map[string]any) bool { t.Fatal("requested typed audio"); return false }); ok || tracker.FallbackReason("term-llm-typed-1") != "typed" {
+			t.Fatal("typed should have no clip")
 		}
 	})
 }

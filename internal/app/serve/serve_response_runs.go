@@ -40,6 +40,7 @@ type responseRunRecoveryTool struct {
 }
 
 type responseRunRecoveryMessage struct {
+	VoiceInput              *core.VoiceInput
 	ReasoningIndex          int
 	ReasoningKind           string
 	ReasoningTitle          string

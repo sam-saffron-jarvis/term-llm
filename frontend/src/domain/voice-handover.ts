@@ -14,11 +14,13 @@ export interface VoiceHandoverClip {
   durationMs: number;
 }
 
-export interface DictationHandoverState {
-  ownerKey: string;
-  transcript: string;
-  clip: VoiceHandoverClip;
-}
+export type DictationInput =
+  { clip: VoiceHandoverClip } | { fallback: 'edited' | 'multiple' | 'unavailable' };
+export type DictationHandoverState = { ownerKey: string; transcript: string } & DictationInput;
+export type DictationFields = {
+  voice_handover_id?: string;
+  dictation_fallback?: 'edited' | 'multiple' | 'unsupported' | 'unavailable';
+};
 
 export interface VoiceHandoverEligibilityInput {
   capability: unknown;
@@ -84,23 +86,25 @@ export function supportsVoiceHandover(input: VoiceHandoverEligibilityInput): boo
   ).trim();
   if (!effectiveModel) return false;
 
-  const modelInfo = input.modelFor(effectiveProvider, effectiveModel);
-  if (modelSupportsVoiceHandover(modelInfo)) return true;
+  const withoutFast = effectiveModel.endsWith('-fast')
+    ? effectiveModel.slice(0, -'-fast'.length)
+    : effectiveModel;
+  const baseModel = splitModelEffort(withoutFast).model;
+  const variants = [...new Set([effectiveModel, withoutFast, baseModel])].map((id) =>
+    input.modelFor(effectiveProvider, id),
+  );
   if (
-    Array.isArray(modelInfo?.input_modalities) &&
-    modelInfo.input_modalities.length > 0 &&
-    !modelInfo.input_modalities.includes('audio')
+    variants.some(
+      (info) => info?.input_modalities?.length && !info.input_modalities.includes('audio'),
+    )
   )
     return false;
+  if (variants.some(modelSupportsVoiceHandover)) return true;
 
   const eligibleModels = Array.isArray(eligibleRecord?.models)
     ? eligibleRecord.models.map((item) => String(item || '').trim()).filter(Boolean)
     : [];
   if (!eligibleModels.length) return false;
-  const withoutFast = effectiveModel.endsWith('-fast')
-    ? effectiveModel.slice(0, -'-fast'.length)
-    : effectiveModel;
-  const baseModel = splitModelEffort(withoutFast).model;
   return (
     eligibleModels.includes(effectiveModel) ||
     eligibleModels.includes(withoutFast) ||
@@ -118,5 +122,14 @@ export function matchesDictationHandover(currentText: string, transcript: string
   const current = currentText.trim();
   const dictated = transcript.trim();
   if (!current || !dictated) return false;
-  return current.includes(dictated);
+  const start = current.indexOf(dictated);
+  if (start < 0 || current.lastIndexOf(dictated) !== start) return false;
+  // A substring embedded in another word ("yes" → "yesterday") is an edit.
+  const word = /[\p{L}\p{M}\p{N}_]/u;
+  const before = Array.from(current.slice(0, start)).at(-1) || '';
+  const after = Array.from(current.slice(start + dictated.length))[0] || '';
+  return (
+    !(word.test(before) && word.test(dictated[0])) &&
+    !(word.test(after) && word.test(dictated.at(-1)!))
+  );
 }

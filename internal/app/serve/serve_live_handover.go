@@ -47,13 +47,17 @@ func (d *serveLiveDelegator) maybeAttachLiveHandover(ctx context.Context, runtim
 	if d == nil || d.server == nil || d.live == nil || runtime == nil || strings.TrimSpace(delegationID) == "" {
 		return msg
 	}
+	msg.VoiceInput = &core.VoiceInput{Source: "live"}
 	provider := runtimeProviderKey(runtime)
 	if !llm.ProviderSupportsNativeAudioInput(ctx, d.server.cfgRef, provider, model, runtime.provider) {
+		msg.VoiceInput.Reason = "unsupported"
 		return msg
 	}
 	clip, ok := d.live.requestDelegationAudio(ctx, sessionID, delegationID)
 	if !ok {
+		msg.VoiceInput.Reason = d.live.audioHandover.FallbackReason(delegationID)
 		return msg
 	}
+	msg.VoiceInput.DurationMS = clip.DurationMS
 	return core.AttachVoiceHandover(msg, clip.WAV, clip.DurationMS, core.LiveVoiceHandoverInstruction)
 }

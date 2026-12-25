@@ -7,7 +7,12 @@ import {
   isNativeImageType,
   type AttachmentPolicy,
 } from '../domain/attachments';
-import type { DictationHandoverState, VoiceHandoverClip } from '../domain/voice-handover';
+import {
+  matchesDictationHandover,
+  type DictationHandoverState,
+  type DictationInput,
+  type VoiceHandoverClip,
+} from '../domain/voice-handover';
 import { DRAFT_BLOB_DATABASE } from '../platform/persistent-cache';
 import { readDrafts, saveDraft, type DraftMessage } from '../platform/storage';
 import { errorMessage } from '../domain/text';
@@ -83,41 +88,36 @@ export class ComposerStore {
     currentPrompt: string,
     clip?: VoiceHandoverClip,
   ): void {
-    if (!clip || !ownerKey || !transcript.trim() || !currentPrompt.trim()) {
+    if (!ownerKey || !transcript.trim() || !currentPrompt.trim()) {
       this.dictationHandover = null;
       return;
     }
-    // Combining multiple dictations in one message cannot safely represent the
-    // full message with a single recording; drop handover instead of sending half.
-    if (this.dictationHandover && this.dictationHandover.ownerKey === ownerKey) {
-      this.dictationHandover = null;
-      return;
+    // Once a draft is edited or combines dictations, keep only the reason.
+    // Do not let retyping or a third recording re-arm a partial clip.
+    if (this.dictationHandover?.ownerKey === ownerKey) {
+      this.dictationHandover = { ownerKey, transcript: '', fallback: 'multiple' };
+    } else if (!clip) {
+      this.dictationHandover = { ownerKey, transcript: '', fallback: 'unavailable' };
+    } else {
+      this.dictationHandover = { ownerKey, transcript: transcript.trim(), clip };
+      this.syncDictationHandover(ownerKey, currentPrompt);
     }
-    this.dictationHandover = { ownerKey, transcript: transcript.trim(), clip };
   }
 
   syncDictationHandover(ownerKey: string, currentPrompt: string): void {
     const current = this.dictationHandover;
     if (!current) return;
-    if (
-      current.ownerKey !== ownerKey ||
-      !currentPrompt.trim() ||
-      !currentPrompt.includes(current.transcript)
-    )
-      this.dictationHandover = null;
+    if (current.ownerKey !== ownerKey || !currentPrompt.trim()) this.dictationHandover = null;
+    else if ('clip' in current && !matchesDictationHandover(currentPrompt, current.transcript))
+      this.dictationHandover = { ownerKey, transcript: '', fallback: 'edited' };
   }
 
-  consumeDictationHandover(ownerKey: string, currentPrompt: string): VoiceHandoverClip | null {
+  consumeDictationHandover(ownerKey: string, currentPrompt: string): DictationInput | null {
+    this.syncDictationHandover(ownerKey, currentPrompt);
     const current = this.dictationHandover;
     this.dictationHandover = null;
     if (!current) return null;
-    if (
-      current.ownerKey !== ownerKey ||
-      !currentPrompt.trim() ||
-      !currentPrompt.includes(current.transcript)
-    )
-      return null;
-    return current.clip;
+    return 'clip' in current ? { clip: current.clip } : { fallback: current.fallback };
   }
 
   clearDictationHandover(): void {

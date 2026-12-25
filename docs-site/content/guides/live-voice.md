@@ -28,9 +28,11 @@ The default `chatgpt` provider uses the [shared OAuth store](/reference/configur
 
 ChatGPT and OpenAI stream call audio directly over WebRTC. Gemini routes PCM through the server. Both transports load on demand.
 
-**Who receives your recording?** When the executing model is audio-enabled `gpt-6.3-astra` on ChatGPT or OpenAI, the browser also sends a compressed microphone clip through term-llm to that model alongside the text. This applies to delegated tasks, steering and Web dictation. Editing the dictated words drops the clip. Silence alone inserts no text. If a clip is unavailable, the request proceeds with the transcript. Chat history keeps the text, not the clip.
+**Who receives your recording?** For audio-enabled `gpt-6.3-astra` on ChatGPT or OpenAI, Web sends a microphone clip alongside delegated requests, steering and dictation. Editing dictated words or combining dictations drops the clip. Silence inserts nothing.
 
-Clients opt in with `audio_handover: true` at call creation. The server waits up to 1.5 seconds for each requested clip. Older clients send text without waiting.
+**Audio + text** shows the attached duration, not proof of playback. **Text only** explains why no clip was attached. History keeps these labels and text, never recordings. After a successful model turn, tools continue without the clip.
+
+Clients opt in with `audio_handover: true`. Live allows 1.5 seconds to begin uploading, then 3.5 seconds to finish and decode. Older clients send text immediately.
 
 **term-llm negotiates the call.** The `chatgpt` provider exchanges the browser's SDP offer with the ChatGPT backend, then joins the call's sideband WebSocket using the same account. The defaults are `gpt-live-1.2-codex` and the `cove` voice on the V3/frameless protocol.
 
@@ -211,11 +213,11 @@ For opt-in browser audio counters, provider wire diagnostics, and PCM artifact c
 
 Each chat session supports one live session. A second browser tab that clicks **Live** on the same session receives `409`; rebinding onto a session already driven by another call is also refused.
 
-An idle delegation starts a normal response. During a Web reply, delegated follow-ups enter the **standard steering queue** as pending guidance. They appear in the transcript when consumed. Partial speech and greetings are not steering.
+Idle delegations start normal responses. During a Web reply, spoken follow-ups enter the **steering queue** and appear in chat when consumed. Joining mid-reply speaks the answer from that point, without replaying earlier output. Greetings and partial speech aren't steering.
 
-Control requests are the exception. term-llm classifies them before creating a session queue entry, so they can be answered while the bound session runs a task and are never offered to steering. A dedicated control worker handles one request at a time in submission order, preventing a control turn from delaying transcript, interruption, or delegation delivery. A control request counts as call activity, so a call containing only control requests is not reaped as idle.
+A dedicated worker classifies control requests before steering, processing them in order without blocking transcripts, interruptions or delegation delivery. Controls count as call activity and can run during a task.
 
-Typed text during a running live task uses the same steering channel directly instead of passing through the voice model again. The original delegation remains the one spoken-output stream; follow-up admission is acknowledged without replaying that answer. Steering uses normal persistence, cancellation, and run-ownership checks. A terminal-owned session without a web response uses bounded busy retries.
+Typed guidance goes straight to the same steering queue. Follow-ups share one spoken answer stream, with normal persistence, cancellation and ownership checks. Terminal-owned sessions without Web responses use bounded busy retries.
 
 Runaway output is not read aloud in full. The model speaks the beginning and end of a long reply with a truncation notice between them.
 

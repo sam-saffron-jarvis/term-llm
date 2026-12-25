@@ -33,14 +33,16 @@ export async function fulfillLiveAudioHandover(params: {
   const controller = new AbortController();
   aborts.add(controller);
   const deadlineMs = Number(data.deadline_ms) || 0;
-  const remainingMs = deadlineMs > 0 ? Math.max(100, deadlineMs - Date.now()) : 2_000;
-  const timer = window.setTimeout(() => controller.abort(), Math.min(5_000, remainingMs + 500));
+  const remainingMs =
+    deadlineMs > 0 ? Math.min(1500, Math.max(100, deadlineMs - Date.now())) : 1500;
+  let clipTimer = 0;
+  const timer = window.setTimeout(() => controller.abort(), Math.min(5_000, remainingMs + 3500));
   try {
     const clip = await Promise.race([
       takeAudio(delegationId, sessionId),
-      new Promise<null>((resolve) =>
-        window.setTimeout(() => resolve(null), Math.max(50, remainingMs)),
-      ),
+      new Promise<null>((resolve) => {
+        clipTimer = window.setTimeout(() => resolve(null), remainingMs);
+      }),
     ]);
     if (!isCurrent() || controller.signal.aborted) return;
     const payload = clip ? { blob: clip.blob, mediaType: clip.mediaType } : null;
@@ -56,6 +58,7 @@ export async function fulfillLiveAudioHandover(params: {
     // Best-effort handover: server falls back cleanly to text on failure or timeout.
   } finally {
     window.clearTimeout(timer);
+    window.clearTimeout(clipTimer);
     aborts.delete(controller);
   }
 }

@@ -122,6 +122,26 @@ func uploadDictationHandoverClip(t *testing.T, srv *serveServer, scope, clientMs
 	return rr.Code, out
 }
 
+func assertVoiceInput(t *testing.T, srv *serveServer, saved []session.Message, want core.VoiceInput) {
+	t.Helper()
+	for i := range saved {
+		m := &saved[i]
+		if m.Role != core.RoleUser {
+			continue
+		}
+		entry, ok := srv.sessionMessageEntryForMessage(m, sessionMessageProjectionIndex{})
+		if !ok || entry.VoiceInput == nil || *entry.VoiceInput != want {
+			continue
+		}
+		prompt := m.ToLLMMessage()
+		if prompt.VoiceInput != nil || core.HasPartType(prompt.Parts, core.PartVoiceInput) || core.HasEphemeralAudio([]core.Message{prompt}) {
+			t.Fatal("voice metadata or audio replayed to provider")
+		}
+		return
+	}
+	t.Fatalf("missing persisted voice input: %+v", want)
+}
+
 func TestCapabilitiesAdvertisesVoiceHandoverDefaults(t *testing.T) {
 	srv, _, _ := newVoiceHandoverTestServer(t, "openai", rp.Astra63, true)
 	rr := webtest.Serve(srv.handleCapabilities, httptest.NewRequest(http.MethodGet, "/v1/capabilities", nil))
@@ -219,6 +239,7 @@ func TestDictationVoiceHandoverDraftAndExistingSessionEphemeral(t *testing.T) {
 	// Durable SQLite transcript and runtime history must NOT contain ephemeral audio.
 	saved, err := store.GetMessages(context.Background(), sessionID, 50, 0)
 	must.NoErr(t, err)
+	assertVoiceInput(t, srv, saved, core.VoiceInput{Source: "dictation", DurationMS: 300})
 	for _, m := range saved {
 		if core.HasEphemeralAudio([]core.Message{m.ToLLMMessage()}) || strings.Contains(m.TextContent, core.VoiceHandoverInstruction) {
 			t.Fatalf("ephemeral handover leaked to SQLite transcript: %+v", m)
@@ -381,6 +402,7 @@ func TestDictationVoiceHandoverSteerEphemeral(t *testing.T) {
 	}
 	saved, err := store.GetMessages(context.Background(), sessionID, 50, 0)
 	must.NoErr(t, err)
+	assertVoiceInput(t, srv, saved, core.VoiceInput{Source: "dictation", DurationMS: 300})
 	for _, m := range saved {
 		if core.HasEphemeralAudio([]core.Message{m.ToLLMMessage()}) || strings.Contains(m.TextContent, core.VoiceHandoverInstruction) {
 			t.Fatalf("SQLite transcript retained ephemeral audio after dictation steer: %+v", m)
@@ -595,6 +617,7 @@ func TestLiveVoiceHandoverNegotiationTypedSuppressionAndMidCompletionSteering(t 
 		}
 		saved, err := store.GetMessages(context.Background(), sessionID, 50, 0)
 		must.NoErr(t, err)
+		assertVoiceInput(t, srv, saved, core.VoiceInput{Source: "live", DurationMS: 300})
 		for _, m := range saved {
 			if core.HasEphemeralAudio([]core.Message{m.ToLLMMessage()}) || strings.Contains(m.TextContent, core.LiveVoiceHandoverInstruction) {
 				t.Fatalf("ephemeral live audio leaked into durable SQLite transcript: %+v", m)
@@ -684,6 +707,7 @@ func TestLiveVoiceHandoverNegotiationTypedSuppressionAndMidCompletionSteering(t 
 		}
 		saved, err := store.GetMessages(context.Background(), "sess-live-idle", 50, 0)
 		must.NoErr(t, err)
+		assertVoiceInput(t, srv, saved, core.VoiceInput{Source: "live", DurationMS: 300})
 		for _, m := range saved {
 			if core.HasEphemeralAudio([]core.Message{m.ToLLMMessage()}) {
 				t.Fatal("ephemeral audio leaked to durable store on idle live delegation")
@@ -718,6 +742,9 @@ func TestLiveVoiceHandoverNegotiationTypedSuppressionAndMidCompletionSteering(t 
 		if len(provider.Requests) != 2 || core.HasEphemeralAudio(provider.Requests[1].Messages) {
 			t.Fatal("unavailable fallback unexpectedly received ephemeral audio")
 		}
+		saved, err = store.GetMessages(t.Context(), "sess-live-idle", 50, 0)
+		must.NoErr(t, err)
+		assertVoiceInput(t, srv, saved, core.VoiceInput{Source: "live", Reason: "unavailable"})
 	})
 
 	t.Run("session switch abandons pending handover cleanly", func(t *testing.T) {

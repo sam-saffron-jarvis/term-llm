@@ -1,6 +1,7 @@
 import type { CoreCompactionInfo } from '../api/generated/types';
 import { publishedMediaKind } from './published-media';
 import { authorFrom } from './authors';
+import { voiceInputFrom } from './voice-input';
 import { parsePendingToolCalls } from './client-tools';
 import { normalizeSteering } from './steering';
 import type {
@@ -492,9 +493,19 @@ export function reduceResponse(
   };
   const next: ResponseProjection = { ...projection, run };
   switch (event.type) {
-    case 'response.created':
+    case 'response.created': {
+      const response = event.response as Record<string, unknown> | undefined;
+      const id = text(response?.client_message_id);
+      const voiceInput = voiceInputFrom(response?.voice_input);
+      if (id && voiceInput)
+        messages = messages.map((message) =>
+          message.role === 'user' && message.clientMessageId === id
+            ? { ...message, voiceInput }
+            : message,
+        );
       return {
         ...next,
+        messages,
         run: {
           ...run,
           status: 'streaming',
@@ -502,6 +513,7 @@ export function reduceResponse(
           startedAt: number(event.started_at, run.startedAt || Date.now()),
         },
       };
+    }
     case 'response.output_text.new_segment': {
       messages = closeToolGroups(messages);
       [messages] = assistant(
@@ -831,6 +843,7 @@ export function reduceResponse(
             role: 'user',
             content: text(event.text || event.content || event.message),
             author: authorFrom(event.author),
+            voiceInput: voiceInputFrom(event.voice_input),
             attachments: responseAttachments(event.attachments),
             clientMessageId,
             created: Date.now(),

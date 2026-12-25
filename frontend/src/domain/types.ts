@@ -1,4 +1,8 @@
-import type { CoreCompactionInfo, CorePathNoteProvenance } from '../api/generated/types';
+import type {
+  CoreCompactionInfo,
+  CorePathNoteProvenance,
+  CoreVoiceInput,
+} from '../api/generated/types';
 
 export interface Author {
   id: string;
@@ -228,6 +232,7 @@ export interface Message {
   swapStatus?: string;
   swapStrategy?: string;
   diffComments?: DiffComment[];
+  voiceInput?: CoreVoiceInput;
   [key: string]: unknown;
 }
 

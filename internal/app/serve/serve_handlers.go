@@ -762,6 +762,7 @@ const (
 )
 
 type sessionMessageEntry struct {
+	VoiceInput              *core.VoiceInput          `json:"voice_input,omitempty"`
 	Author                  *session.Author           `json:"author,omitempty"`
 	ID                      int64                     `json:"id"`
 	Sequence                int                       `json:"sequence"`
@@ -1562,6 +1563,8 @@ func (s *serveServer) appendSessionMessageParts(entry *sessionMessageEntry, msg 
 	}
 	for _, p := range msg.Parts {
 		switch p.Type {
+		case core.PartVoiceInput:
+			entry.VoiceInput = p.VoiceInput
 		case core.PartDiffComment:
 			appendSessionMessageDiffCommentPart(entry, p)
 		case core.PartText:
@@ -1863,7 +1866,7 @@ func (s *serveServer) handleSessionInterrupt(w http.ResponseWriter, r *http.Requ
 	if clientMessageID == "" {
 		clientMessageID = strings.TrimSpace(req.SteeringID)
 	}
-	msg = s.attachDictationHandoverSteer(r.Context(), rt, sessionID, clientMessageID, req.VoiceHandoverID, msg)
+	msg = s.attachDictationHandoverSteer(r.Context(), rt, sessionID, clientMessageID, req, msg)
 	var childIntervention *childRunHandle
 	if delivery == interruptDeliverySteer && clientMessageID != "" {
 		childIntervention = s.ensureChildRuns().lookup(sessionID)

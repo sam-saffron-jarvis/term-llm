@@ -19,6 +19,7 @@ const (
 	LiveEventRequested  = "live.audio_handover_requested"
 	LiveDefaultTimeout  = 1500 * time.Millisecond
 	LiveHistoryLimit    = 32
+	liveUploadTimeout   = 3500 * time.Millisecond
 	LiveRequestIDHeader = "X-Term-LLM-Handover-Request-ID"
 	LiveSessionIDHeader = "X-Term-LLM-Handover-Session-ID"
 )
@@ -34,6 +35,17 @@ type liveEntry struct {
 	consumed     bool
 	clip         Clip
 	hasClip      bool
+	uploading    bool
+	expiry       *time.Timer
+}
+
+func (e *liveEntry) releaseLocked() {
+	if e.expiry != nil {
+		e.expiry.Stop()
+		e.expiry = nil
+	}
+	e.clip = Clip{}
+	e.hasClip = false
 }
 
 func (e *liveEntry) abandonLocked() {
@@ -110,8 +122,7 @@ func (t *LiveTracker) Abandon(sessionID string, endCall bool) {
 			continue
 		}
 		entry.abandonLocked()
-		entry.clip = Clip{}
-		entry.hasClip = false
+		entry.releaseLocked()
 	}
 }
 
@@ -128,8 +139,7 @@ func (t *LiveTracker) Consume(delegationID string) {
 		return
 	}
 	entry.consumed = true
-	entry.clip = Clip{}
-	entry.hasClip = false
+	entry.releaseLocked()
 }
 
 // Request asks the live client for the pinned mic clip for delegationID (if
@@ -166,7 +176,7 @@ func (t *LiveTracker) Request(
 		t.mu.Unlock()
 		return t.waitEntry(ctx, entry, wait, deadline)
 	}
-	if t.typedInputPending {
+	if t.typedInputPending || strings.HasPrefix(delegationID, "term-llm-typed-") {
 		t.typedInputPending = false
 		t.recordLocked(&liveEntry{delegationID: delegationID, sessionID: sessionID, settled: true})
 		t.mu.Unlock()
@@ -205,6 +215,49 @@ func (t *LiveTracker) Request(
 	return t.waitEntry(ctx, entry, wait, deadline)
 }
 
+// FallbackReason returns a bounded UI explanation without exposing request IDs.
+func (t *LiveTracker) FallbackReason(id string) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if entry := t.lookupLocked(id); entry != nil {
+		if entry.requestID == "" {
+			return "typed"
+		}
+		if entry.abandoned && !time.Now().Before(entry.deadline) {
+			return "timeout"
+		}
+	}
+	return "unavailable"
+}
+
+// Check the binding before reading or decoding audio. A valid upload that
+// starts in time gets a bounded transfer/decode window, never a rolling lease.
+func (t *LiveTracker) beginUpload(id, requestID, sessionID string) int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	entry := t.lookupLocked(id)
+	switch {
+	case t.ended:
+		return http.StatusGone
+	case entry == nil:
+		return http.StatusNotFound
+	case entry.sessionID != sessionID || subtle.ConstantTimeCompare([]byte(entry.requestID), []byte(requestID)) != 1:
+		return http.StatusConflict
+	case entry.abandoned:
+		return http.StatusGone
+	case entry.settled:
+		return http.StatusAlreadyReported
+	case time.Now().After(entry.deadline):
+		entry.abandonLocked()
+		return http.StatusGone
+	case entry.uploading:
+		return http.StatusConflict
+	}
+	entry.uploading = true
+	entry.deadline = time.Now().Add(liveUploadTimeout)
+	return http.StatusOK
+}
+
 // Complete settles a pending delegation audio handover request.
 func (t *LiveTracker) Complete(delegationID, requestID, sessionID string, clip *Clip) (status int, duplicate bool, msg string) {
 	t.mu.Lock()
@@ -233,6 +286,15 @@ func (t *LiveTracker) Complete(delegationID, requestID, sessionID string, clip *
 		return http.StatusGone, false, "live delegation audio request expired"
 	}
 	if clip != nil && len(clip.WAV) > 0 {
+		total := len(clip.WAV)
+		for _, other := range t.entries {
+			total += len(other.clip.WAV)
+		}
+		if total > MaxTotalBytes {
+			entry.abandonLocked()
+			return http.StatusRequestEntityTooLarge, false, "live audio limit exceeded"
+		}
+		entry.expiry = time.AfterFunc(EntryTTL, func() { t.expireEntry(entry) })
 		entry.clip = *clip
 		entry.hasClip = true
 	}
@@ -258,8 +320,20 @@ func (t *LiveTracker) HandleLiveUpload(w http.ResponseWriter, r *http.Request, d
 		return
 	}
 
-	clip, ok := parseLiveHandoverPayload(w, r, writeErr)
+	switch status := t.beginUpload(delegationID, requestID, sessionID); status {
+	case http.StatusAlreadyReported:
+		writeHandoverJSON(w, http.StatusOK, map[string]any{"ok": true, "duplicate": true})
+		return
+	case http.StatusOK:
+	default:
+		writeErr(w, status, "invalid_request_error", "live audio request expired or mismatched")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), liveUploadTimeout)
+	defer cancel()
+	clip, ok := parseLiveHandoverPayload(w, r.WithContext(ctx), writeErr)
 	if !ok {
+		t.Complete(delegationID, requestID, sessionID, nil)
 		return
 	}
 	status, duplicate, errMsg := t.Complete(delegationID, requestID, sessionID, clip)
@@ -335,29 +409,35 @@ func (t *LiveTracker) recordLocked(entry *liveEntry) {
 	if len(t.entries) > LiveHistoryLimit {
 		evict := t.entries[0]
 		evict.abandonLocked()
-		evict.clip = Clip{}
-		evict.hasClip = false
+		evict.releaseLocked()
 		t.entries = t.entries[1:]
 	}
 }
 
 func (t *LiveTracker) waitEntry(ctx context.Context, entry *liveEntry, wait <-chan struct{}, deadline time.Time) (Clip, bool) {
-	remaining := time.Until(deadline)
-	if remaining <= 0 {
-		t.expireEntry(entry)
-		return Clip{}, false
-	}
-	timer := time.NewTimer(remaining)
+	timer := time.NewTimer(time.Until(deadline))
 	defer timer.Stop()
-
-	select {
-	case <-wait:
-	case <-timer.C:
-		t.expireEntry(entry)
-		return Clip{}, false
-	case <-ctx.Done():
-		t.expireEntry(entry)
-		return Clip{}, false
+waitLoop:
+	for {
+		select {
+		case <-wait:
+			break waitLoop
+		case <-timer.C:
+			t.mu.Lock()
+			if !entry.settled && time.Now().Before(entry.deadline) {
+				timer.Reset(time.Until(entry.deadline))
+				t.mu.Unlock()
+				continue
+			}
+			if !entry.settled {
+				entry.abandonLocked()
+			}
+			t.mu.Unlock()
+			break waitLoop
+		case <-ctx.Done():
+			t.expireEntry(entry)
+			return Clip{}, false
+		}
 	}
 
 	t.mu.Lock()
@@ -374,8 +454,7 @@ func (t *LiveTracker) expireEntry(entry *liveEntry) {
 	if !entry.settled {
 		entry.abandonLocked()
 	}
-	entry.clip = Clip{}
-	entry.hasClip = false
+	entry.releaseLocked()
 }
 
 func newLiveRequestID() (string, error) {

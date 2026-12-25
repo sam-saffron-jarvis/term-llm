@@ -185,6 +185,19 @@
   margin-bottom: 0;
 }
 
+.voice-input {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  margin-inline-end: 0.2rem;
+}
+
+.message.user > .message-meta:has(.voice-input) {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
+}
+
 /* A user message has the same copy button, after its time and mirrored to the
    bubble's edge by the icon's stroke. */
 .message.user > .message-meta {

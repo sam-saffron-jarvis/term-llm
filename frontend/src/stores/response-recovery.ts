@@ -1,3 +1,4 @@
+import { voiceInputFrom } from '../domain/voice-input';
 import { batch, type Signal } from '@preact/signals';
 import type { SessionStore } from './session-store';
 import type { RunEngine } from './run-engine';
@@ -128,6 +129,9 @@ export function projectSnapshot(
           : {}),
         ...(tools ? { tools } : {}),
         ...(clientMessageId ? { clientMessageId } : {}),
+        ...(role === 'user' && raw.voice_input
+          ? { voiceInput: voiceInputFrom(raw.voice_input) }
+          : {}),
         ...(Number.isFinite(segmentOrdinal) ? { assistantSegmentOrdinal: segmentOrdinal } : {}),
         ...(Number.isFinite(segmentStartSequence) ? { segmentStartSequence } : {}),
         ...(Number.isFinite(segmentEndSequence) ? { segmentEndSequence } : {}),

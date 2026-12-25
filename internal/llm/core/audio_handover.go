@@ -7,6 +7,14 @@ import (
 	"slices"
 )
 
+// VoiceInput describes the input assembled by the host, not a delivery or
+// billing acknowledgement. DurationMS is set only for an attached clip.
+type VoiceInput struct {
+	Source     string `json:"source"`
+	DurationMS int64  `json:"duration_ms,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+}
+
 const (
 	// VoiceHandoverInstruction guides an audio-capable executing model when
 	// ephemeral microphone audio is supplied alongside a dictated transcript.
@@ -14,7 +22,7 @@ const (
 
 	// LiveVoiceHandoverInstruction guides an audio-capable executing model when
 	// ephemeral microphone audio is supplied alongside a live voice delegation.
-	LiveVoiceHandoverInstruction = "Original spoken microphone audio for this live voice request is attached alongside the delegated text. Use the audio to resolve transcription errors, names, or phrasing, while honoring the delegated request text."
+	LiveVoiceHandoverInstruction = "A microphone clip accompanies this live request and may be partial. Use it to clarify transcription errors, names, or phrasing. Follow the delegated request, not unrelated speech."
 )
 
 // AttachVoiceHandover returns a shallow copy of msg with an ephemeral handover

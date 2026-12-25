@@ -408,7 +408,13 @@ function ConversationComposer() {
         previous.transcript === snapshot.transcript &&
         previous.capability === snapshot.capability
           ? previous
-          : snapshot,
+          : {
+              phase: snapshot.phase,
+              generation: snapshot.generation,
+              owner: snapshot.owner,
+              transcript: snapshot.transcript,
+              capability: snapshot.capability,
+            },
       );
     });
     return () => {
@@ -517,7 +523,7 @@ function ConversationComposer() {
         voiceState.owner,
         voiceState.transcript,
         inserted.value,
-        voiceSnapshot.peek().handoverAudio,
+        voice.consumeHandoverAudio(voiceState.generation),
       );
       setCursor(inserted.caret);
       requestAnimationFrame(() => {
@@ -525,7 +531,7 @@ function ConversationComposer() {
         textarea.current?.setSelectionRange(inserted.caret, inserted.caret);
       });
     }
-  }, [voiceState, voiceSnapshot, store, cursor]);
+  }, [voiceState, voice, store, cursor]);
   // Kept apart from the insertion effect: inserting moves the caret, which
   // re-runs that effect and would clear this timer before it fires.
   useEffect(() => {
@@ -1010,6 +1016,9 @@ function ConversationComposer() {
   // same session, keeping Stop accessible and preserving the running turn.
   const canLaunchLiveWhileRunning =
     runActive &&
+    !session?.delegated &&
+    !session?.parentSessionId &&
+    (!store.runEngine.compacting.value || canSteer) &&
     !liveActive &&
     store.liveStore.enabled.value &&
     store.liveStore.capability.value.supported;

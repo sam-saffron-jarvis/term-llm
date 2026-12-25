@@ -1,3 +1,4 @@
+import { voiceInputLabel } from '../domain/voice-input';
 import { Fragment } from 'preact';
 import { forkEdge, forkPlacement } from '../domain/fork';
 import { ForkDivider, PathNoteCard, PathNotesPending } from './PathNotesLoader';
@@ -921,6 +922,20 @@ function MessageMeta({
             <span class="interrupt-spinner" />
           )}
           {interrupt[2]}
+        </span>
+      )}
+      {message.role === 'user' && message.voiceInput && (
+        <span
+          class="voice-input"
+          dir="ltr"
+          title={
+            message.voiceInput.duration_ms
+              ? 'Microphone audio attached to this request. Chat history keeps only the text and this label.'
+              : 'No microphone audio attached to this request.'
+          }
+        >
+          <Icon name="microphone" class="glyph-icon" />
+          {voiceInputLabel(message.voiceInput)}
         </span>
       )}
       <MessageTime created={message.created} clock={clock} />

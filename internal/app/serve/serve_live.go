@@ -433,11 +433,13 @@ func (s *serveServer) handleLiveSessionText(w http.ResponseWriter, r *http.Reque
 		writeOpenAIError(w, http.StatusConflict, "conflict_error", "the live session is still starting")
 		return
 	}
+	// Some providers publish a synthetic delegation before AppendUserText returns.
+	record.audioHandover.MarkTypedInput()
 	if err := controller.AppendUserText(r.Context(), request.Text); err != nil {
+		record.audioHandover.ClearTypedInput()
 		writeOpenAIError(w, http.StatusBadGateway, "server_error", err.Error())
 		return
 	}
-	record.audioHandover.MarkTypedInput()
 	record.touch()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -615,6 +617,10 @@ func (l *liveSession) observe(update live.Update) {
 			"role": update.Role, "text": update.Text, "final": update.Final, "interim": update.Interim,
 		})
 	case live.UpdateDelegation:
+		switch update.State {
+		case live.DelegationFailed, live.DelegationRefused, live.DelegationDone:
+			l.consumeDelegationAudio(update.DelegationID)
+		}
 		data := map[string]any{"delegation_id": update.DelegationID, "state": string(update.State)}
 		if strings.TrimSpace(update.Text) != "" {
 			data["text"] = update.Text

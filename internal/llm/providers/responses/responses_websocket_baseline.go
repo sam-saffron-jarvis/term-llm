@@ -137,9 +137,16 @@ func hasFingerprintPrefix(items, prefix [][sha256.Size]byte) bool {
 }
 
 func (c *ResponsesClient) finalizeWebSocketStreamState(parentCtx context.Context, conn *responsesWebSocketConnection, handler *responsesStreamEventHandler, wireReq ResponsesRequest, fullRequestInput []ResponsesInputItem) bool {
+	if wireReq.ephemeralAudio {
+		// Close the socket after an ephemeral-audio turn so connection-local
+		// server state cannot retain the microphone clip for later turns.
+		c.discardWebSocketLocked()
+		return false
+	}
 	if handler.recoveredIncomplete {
 		c.wsContinuationBaseline = nil
 		conn.finishResponse()
+		c.recordWebSocketLastRequestLocked(wireReq)
 		return false
 	}
 	lastResponseID, _, stateSessionID := c.responseState()
@@ -152,5 +159,16 @@ func (c *ResponsesClient) finalizeWebSocketStreamState(parentCtx context.Context
 	if !retainedForTool {
 		conn.finishResponse()
 	}
+	c.recordWebSocketLastRequestLocked(wireReq)
 	return retainedForTool
+}
+
+func (c *ResponsesClient) recordWebSocketLastRequestLocked(wireReq ResponsesRequest) {
+	lastReq := wireReq
+	// Future continuation checks only compare non-input request metadata. Do
+	// not rebuild or retain the full transcript during local tool execution.
+	lastReq.Input = nil
+	lastReq.Messages, lastReq.video = nil, nil
+	lastReq.PreviousResponseID = ""
+	c.wsLastRequest = &lastReq
 }

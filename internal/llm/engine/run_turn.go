@@ -667,6 +667,9 @@ func (e *Engine) runProviderTurn(state *engineRunTurnContext, attempt int) (retu
 		return err
 	}
 
+	// Keep clips for transport retries, but not for tools, compaction or another
+	// provider turn. New steering is drained only after this boundary.
+	run.req.Messages = core.StripEphemeralMessages(run.req.Messages)
 	observeMainModelSelection(ctx, &run.req, stream, compaction)
 	// Search is only performed once (either pre-emptively or in first turn)
 	run.req.Search = false

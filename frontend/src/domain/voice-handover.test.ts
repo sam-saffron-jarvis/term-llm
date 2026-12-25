@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { matchesDictationHandover, modelSupportsVoiceHandover } from './voice-handover';
+import {
+  matchesDictationHandover,
+  modelSupportsVoiceHandover,
+  supportsVoiceHandover,
+} from './voice-handover';
 
 describe('matchesDictationHandover', () => {
   it('accepts exact untouched transcript and additions outside the span', () => {
@@ -14,6 +18,8 @@ describe('matchesDictationHandover', () => {
   });
 
   it('rejects interior edits, full deletion, and empty text', () => {
+    expect(matchesDictationHandover('yesterday', 'yes')).toBe(false);
+    expect(matchesDictationHandover('yes yes', 'yes')).toBe(false);
     expect(matchesDictationHandover('book dinner', 'book lunch')).toBe(false);
     expect(matchesDictationHandover('fix the paser', 'fix the parser')).toBe(false);
     expect(matchesDictationHandover('', 'book lunch')).toBe(false);
@@ -29,4 +35,22 @@ describe('modelSupportsVoiceHandover', () => {
     expect(modelSupportsVoiceHandover({ id: 'gpt-5.4', name: 'GPT-5.4' })).toBe(false);
     expect(modelSupportsVoiceHandover(undefined)).toBe(false);
   });
+});
+
+it('uses account modality denial for suffixed models before any upload', () => {
+  for (const suffix of ['-high', '-fast']) {
+    expect(
+      supportsVoiceHandover({
+        capability: {
+          enabled: true,
+          eligible_providers: { openai: { models: ['gpt-6.3-astra'] } },
+        },
+        providers: [],
+        selectedProvider: 'openai',
+        selectedModel: 'gpt-6.3-astra' + suffix,
+        modelFor: (_, id) =>
+          id === 'gpt-6.3-astra' ? { id, name: 'Astra', input_modalities: ['text'] } : undefined,
+      }),
+    ).toBe(false);
+  }
 });

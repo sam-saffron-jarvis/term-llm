@@ -154,14 +154,14 @@ func (c *ResponsesClient) Stream(ctx context.Context, req ResponsesRequest, debu
 	buildFullInput, buildContinuationInput := responsesRequestInputBuilders(req)
 
 	lastResponseID, responseStateGeneration, responseStateSessionID := c.responseState()
-	if responseStateSessionID != req.SessionID || req.withoutAudioContinuation || req.omittedVideo {
+	if responseStateSessionID != req.SessionID || req.disablesContinuation() {
 		lastResponseID = ""
 	}
 
 	wsReq := req
 	httpPayload := req
 	if lastResponseID != "" {
-		if c.websocketServerStateEnabled() {
+		if wsReq.websocketResponseStateAllowed(c) {
 			wsReq.PreviousResponseID = lastResponseID
 			// WebSocket continuation derives its suffix from the full ordered input
 			// under wsMu; never trust a pre-trimmed caller suffix for local state.

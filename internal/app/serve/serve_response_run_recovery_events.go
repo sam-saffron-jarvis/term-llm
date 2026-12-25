@@ -103,6 +103,7 @@ func (r *responseRun) applyRecoveryResponseSteering(event string, payload map[st
 	if id == "" {
 		id = r.nextRecoveryMessageIDLocked("user")
 	}
+	voice, _ := payload["voice_input"].(*core.VoiceInput)
 	r.recoveryMessages = append(r.recoveryMessages, responseRunRecoveryMessage{
 		ID:              id,
 		Role:            "user",
@@ -110,6 +111,7 @@ func (r *responseRun) applyRecoveryResponseSteering(event string, payload map[st
 		Created:         time.Now().UnixMilli(),
 		Attachments:     attachments,
 		InterruptState:  "steer",
+		VoiceInput:      voice,
 		ClientMessageID: id,
 	})
 	return

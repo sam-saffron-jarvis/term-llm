@@ -375,6 +375,7 @@ const (
 	PartStallGuardNudge   PartType = "stall_guard_nudge"  // Persisted marker for synthetic stall-guard prompts; the marker and text are hidden from human transcripts.
 	PartJobNotification   PartType = "job_notification"   // Persisted marker for queued-job completion notices; adjacent text is sent to providers, the marker is not.
 	PartConversationStart PartType = "conversation_start" // Persisted immutable time anchor for the conversation; marker is never sent to providers.
+	PartVoiceInput        PartType = "voice_input"        // UI-only receipt, never provider content.
 	PartDisplayText       PartType = "display_text"       // Persistence-only visible text; never sent to providers.
 	PartPlatformContext   PartType = "platform_context"   // Persisted active interaction-mode context; marker is never sent to providers.
 )
@@ -394,6 +395,8 @@ type Message struct {
 	SegmentStartSequence    int64  `json:",omitempty"` // First response event sequence for this assistant segment, when known.
 	SegmentEndSequence      int64  `json:",omitempty"` // Last response event sequence covered by this persisted segment, when known.
 	RequestOnly             bool   `json:",omitempty"` // Sent to the model but never saved, so nothing that outlives the request may count on it.
+
+	VoiceInput *VoiceInput `json:",omitempty"` // UI metadata; never part of the prompt.
 }
 
 // ReasoningKind classifies provider reasoning/thinking payloads for safe display.
@@ -501,6 +504,7 @@ type Part struct {
 	DiscoveryOutput           *ToolDiscoveryOutput       // Planner-selected trusted schemas paired to a discovery call.
 	SkillActivation           *SkillActivationProvenance // Direct user activation metadata; persisted but not provider content.
 	PathNote                  *PathNoteProvenance        // Branch-context metadata; persisted but not sent to providers.
+	VoiceInput                *VoiceInput                `json:",omitempty"`
 	DiffComment               *DiffComment               // Inline-diff comment anchor; persisted but not sent to providers.
 	JobNotification           *JobNotificationProvenance // Queued-job completion metadata; persisted but not sent to providers.
 	Compaction                *CompactionInfo            `json:",omitempty"` // On a compaction summary's text; persisted but not sent to providers.
