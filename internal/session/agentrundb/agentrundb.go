@@ -32,6 +32,7 @@ type Run struct {
 	Status           string               `json:"status"`
 	StopReason       string               `json:"stop_reason,omitempty"`
 	CurrentTool      string               `json:"current_tool,omitempty"`
+	ProviderActivity string               `json:"provider_activity,omitempty"` // Live only; not persisted.
 	TurnsUsed        int                  `json:"turns_used"`
 	TurnsGranted     int                  `json:"turns_granted"`
 	Output           string               `json:"output,omitempty"`

@@ -48,6 +48,9 @@ func WakePolicy(record session.AgentRun) string {
 
 func ReceiptMetadataMap(record session.AgentRun) map[string]any {
 	fields := map[string]any{"wake_policy": WakePolicy(record)}
+	if record.ProviderActivity != "" {
+		fields["provider_activity"] = record.ProviderActivity
+	}
 	if record.Label != "" {
 		fields["label"] = record.Label
 	}
