@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 )
 
@@ -48,10 +47,7 @@ func (rt *serveRuntime) resetAfterTranscriptMutation(ctx context.Context, sessio
 	if err != nil {
 		return fmt.Errorf("reload active transcript: %w", err)
 	}
-	history := make([]core.Message, 0, len(messages))
-	for i := range messages {
-		history = append(history, messages[i].ToLLMMessage())
-	}
+	history := webHistoryMessages(messages)
 	rt.history = history
 	rt.historyPersisted = true
 	rt.sessionMeta = sess

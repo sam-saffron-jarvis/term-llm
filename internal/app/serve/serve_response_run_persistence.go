@@ -103,7 +103,11 @@ func runResponseRunPersistence(ctx context.Context, messages []core.Message, per
 			FencingToken: run.fencingToken, DurableOutputCount: outputCount}
 		run.mu.Unlock()
 	}
-	return persist(fence)
+	rev, err = persist(fence)
+	if err == nil {
+		commitVoicePlaybacks(messages)
+	}
+	return rev, err
 }
 
 func (r *responseRun) readDurableHandoff() responseRunDurableHandoff {

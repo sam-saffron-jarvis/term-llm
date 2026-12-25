@@ -13,6 +13,7 @@ type VoiceInput struct {
 	Source     string `json:"source"`
 	DurationMS int64  `json:"duration_ms,omitempty"`
 	Reason     string `json:"reason,omitempty"`
+	PlaybackID string `json:"playback_id,omitempty"` // Private transcript recording, never a provider attachment.
 }
 
 const (

@@ -22,7 +22,7 @@ const (
 	MaxDurationMS int64 = 180_000
 	// MaxEntries bounds concurrent pending dictation clips held in memory.
 	MaxEntries = 32
-	// MaxTotalBytes bounds aggregate decoded WAV bytes held in memory across all pending clips.
+	// MaxTotalBytes bounds aggregate original and decoded bytes held in memory across all pending clips.
 	MaxTotalBytes = 32 << 20
 	// EntryTTL bounds how long an unconsumed dictation clip stays in memory.
 	EntryTTL = 60 * time.Second
@@ -43,7 +43,12 @@ var (
 type Clip struct {
 	WAV        []byte
 	DurationMS int64
+	// Keep the compressed original only until attachment. For WAV, reuse WAV itself.
+	compressed []byte
+	mediaType  string
 }
+
+func (c Clip) size() int { return len(c.WAV) + len(c.compressed) }
 
 // PrepareClip normalizes compressed or WAV input via core.PrepareTransientAudio, enforces
 // handover size/duration limits, and rejects silent recordings.
@@ -71,7 +76,11 @@ func PrepareClip(ctx context.Context, mediaType string, raw []byte) (Clip, error
 	if core.IsSilentWAV(wav) {
 		return Clip{}, ErrSilentAudio
 	}
-	return Clip{WAV: wav, DurationMS: durationMS}, nil
+	clip := Clip{WAV: wav, DurationMS: durationMS, mediaType: canonical}
+	if canonical != core.WAVMediaType {
+		clip.compressed = raw
+	}
+	return clip, nil
 }
 
 // PutInput binds a prepared dictation clip to one logical submission.
@@ -139,7 +148,7 @@ func (s *Store) Put(ctx context.Context, input PutInput) (string, Clip, error) {
 	if err != nil {
 		return "", Clip{}, err
 	}
-	if int64(len(clip.WAV)) > MaxTotalBytes {
+	if int64(clip.size()) > MaxTotalBytes {
 		return "", Clip{}, ErrTooLarge
 	}
 	id, err := newHandoverID()
@@ -154,7 +163,7 @@ func (s *Store) Put(ctx context.Context, input PutInput) (string, Clip, error) {
 	}
 	now := s.clock()
 	s.sweepExpiredLocked(now)
-	for len(s.entries) >= MaxEntries || s.totalBytes+int64(len(clip.WAV)) > MaxTotalBytes {
+	for len(s.entries) >= MaxEntries || s.totalBytes+int64(clip.size()) > MaxTotalBytes {
 		if !s.evictOldestLocked() {
 			break
 		}
@@ -170,7 +179,7 @@ func (s *Store) Put(ctx context.Context, input PutInput) (string, Clip, error) {
 		cleanup: time.AfterFunc(s.entryTTL(), func() { s.Discard(id) }),
 	}
 	s.order = append(s.order, id)
-	s.totalBytes += int64(len(clip.WAV))
+	s.totalBytes += int64(clip.size())
 	return id, clip, nil
 }
 
@@ -266,7 +275,7 @@ func (s *Store) deleteLocked(id string) {
 	}
 	entry.cleanup.Stop()
 	delete(s.entries, id)
-	s.totalBytes -= int64(len(entry.clip.WAV))
+	s.totalBytes -= int64(entry.clip.size())
 }
 
 func newHandoverID() (string, error) {

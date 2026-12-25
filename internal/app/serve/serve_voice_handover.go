@@ -30,7 +30,7 @@ func (s *serveServer) handleVoiceHandover(w http.ResponseWriter, r *http.Request
 
 // Match only the final user input; never attach a clip to another message.
 func (s *serveServer) attachDictationHandoverMessages(ctx context.Context, rt *serveRuntime,
-	provider, model, scope, sessionID string, req responsesCreateRequest, messages []core.Message,
+	provider, model, scope, sessionID string, req responsesCreateRequest, messages []core.Message, save bool,
 ) []core.Message {
 	if (req.VoiceHandoverID == "" && req.DictationFallback == "") || rt == nil {
 		return messages
@@ -48,7 +48,7 @@ func (s *serveServer) attachDictationHandoverMessages(ctx context.Context, rt *s
 		out := slices.Clone(messages)
 		out[i] = s.dictationInput(ctx, rt, provider, model, dictationSubmission{
 			scope: scope, clientMessageID: req.ClientMessageID, purpose: voicehandover.PurposeResponse,
-			id: req.VoiceHandoverID, fallback: req.DictationFallback,
+			id: req.VoiceHandoverID, fallback: req.DictationFallback, save: save,
 		}, out[i])
 		return out
 	}
@@ -57,6 +57,7 @@ func (s *serveServer) attachDictationHandoverMessages(ctx context.Context, rt *s
 
 type dictationSubmission struct {
 	scope, clientMessageID, id, fallback, purpose string
+	save                                          bool
 }
 
 func (s *serveServer) attachDictationHandoverSteer(ctx context.Context, rt *serveRuntime, sessionID, clientMessageID string, req sessionInterruptRequest, msg core.Message) core.Message {
@@ -64,7 +65,7 @@ func (s *serveServer) attachDictationHandoverSteer(ctx context.Context, rt *serv
 		return msg
 	}
 	input := dictationSubmission{
-		scope: sessionID, clientMessageID: clientMessageID, purpose: voicehandover.PurposeSteer,
+		scope: sessionID, clientMessageID: clientMessageID, purpose: voicehandover.PurposeSteer, save: true,
 		id: req.VoiceHandoverID, fallback: req.DictationFallback,
 	}
 	return s.dictationInput(ctx, rt, runtimeProviderKey(rt), activeExecutingModel(rt), input, msg)
@@ -96,8 +97,7 @@ func (s *serveServer) dictationInput(ctx context.Context, rt *serveRuntime, prov
 		msg.VoiceInput.Reason = "unavailable"
 		return msg
 	}
-	msg.VoiceInput.DurationMS = clip.DurationMS
-	return core.AttachVoiceHandover(msg, clip.WAV, clip.DurationMS, core.VoiceHandoverInstruction)
+	return s.attachVoiceClip(ctx, msg, clip, core.VoiceHandoverInstruction, input.save)
 }
 
 func activeExecutingModel(rt *serveRuntime) string {

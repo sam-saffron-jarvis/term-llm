@@ -64,6 +64,7 @@ func (p *astraRecordingProvider) SupportsNativeAudioInput(context.Context, strin
 
 func newVoiceHandoverTestServer(t *testing.T, providerName, defaultModel string, audioSupported bool) (*serveServer, *astraRecordingProvider, session.Store) {
 	t.Helper()
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	store := sessiontest.New(t)
 	provider := &astraRecordingProvider{
 		MockProvider:   mockprovider.NewMockProvider(providerName),
@@ -130,9 +131,29 @@ func assertVoiceInput(t *testing.T, srv *serveServer, saved []session.Message, w
 			continue
 		}
 		entry, ok := srv.sessionMessageEntryForMessage(m, sessionMessageProjectionIndex{})
-		if !ok || entry.VoiceInput == nil || *entry.VoiceInput != want {
+		if !ok || entry.VoiceInput == nil {
 			continue
 		}
+		got := *entry.VoiceInput
+		id := got.PlaybackID
+		got.PlaybackID = ""
+		if got != want {
+			continue
+		}
+		if want.DurationMS != 0 {
+			if !playbackKey.MatchString(id) {
+				t.Fatalf("missing %s recording", want.Source)
+			}
+			r := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+m.SessionID+"/voice/"+id, nil)
+			rr := webtest.Serve(srv.handleSessionByID, r)
+			webtest.Status(t, rr, http.StatusOK)
+			if !bytes.Equal(rr.Body.Bytes(), buildServeTestWAV(0.25, int(want.DurationMS))) {
+				t.Fatal("playback differs from the sent mic clip")
+			}
+		} else if id != "" {
+			t.Fatal("text-only input was playable")
+		}
+
 		prompt := m.ToLLMMessage()
 		if prompt.VoiceInput != nil || core.HasPartType(prompt.Parts, core.PartVoiceInput) || core.HasEphemeralAudio([]core.Message{prompt}) {
 			t.Fatal("voice metadata or audio replayed to provider")

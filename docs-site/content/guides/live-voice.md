@@ -30,7 +30,9 @@ ChatGPT and OpenAI stream call audio directly over WebRTC. Gemini routes PCM thr
 
 **Who receives your recording?** For audio-enabled `gpt-6.3-astra` on ChatGPT or OpenAI, Web sends a microphone clip alongside delegated requests, steering and dictation. Editing dictated words or combining dictations drops the clip. Silence inserts nothing.
 
-**Audio + text** shows the attached duration, not proof of playback. **Text only** explains why no clip was attached. History keeps these labels and text, never recordings. After a successful model turn, tools continue without the clip.
+Tap **▶ Audio + text** to hear the attached clip, even after reloading. Tap again to stop. **Text only** explains why no clip was attached. Playback never calls a model. Tools and later turns don't resend the recording.
+
+Personal Web chats save attached clips privately in `transcript-audio` when the message commits, not the whole call. Playback requires owner access and a matching message. Removing that message revokes access through it but doesn't erase shared audio files.
 
 Clients opt in with `audio_handover: true`. Live allows 1.5 seconds to begin uploading, then 3.5 seconds to finish and decode. Older clients send text immediately.
 
@@ -243,6 +245,7 @@ PCM playback preserves queued speech when the provider generates faster than rea
 | `POST /v1/live/sessions/{live_id}/session` | Rebind the call with `{"session_id":"42"}` for a durable number or a full session ID. Returns `200 {"live_id","session_id","session_number","title","no_op"}`; `409` when another live call drives the target or the call has ended; `404` for an unknown `live_id`; and `400` for an invalid body, unknown target, or partial session ID. |
 | `POST /v1/live/sessions/{live_id}/delegations/{delegation_id}/audio` | Answer `live.audio_handover_requested` with mic audio or `{"available":false}`. |
 | `POST /v1/voice-handover` | Stage dictation audio for one message or interruption. |
+| `GET /v1/sessions/{id}/voice/{playback_id}` | Play a saved microphone clip (WAV, byte ranges). |
 | `POST /v1/live/sessions/{live_id}/delegations/{delegation_id}/result` | Return one client-executed delegation result. Client delegation mode only. |
 | `POST /v1/live/sessions/{live_id}/client_tools` | Replace the page tools declared for the call with `{"tools":[...]}`. Server delegation mode only. |
 | `POST /v1/live/sessions/{live_id}/tool_calls/{request_id}/result` | Return the outputs of one round of page tool calls a delegated turn stopped on. Server delegation mode only. |

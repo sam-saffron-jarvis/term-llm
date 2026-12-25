@@ -397,6 +397,9 @@ type Message struct {
 	RequestOnly             bool   `json:",omitempty"` // Sent to the model but never saved, so nothing that outlives the request may count on it.
 
 	VoiceInput *VoiceInput `json:",omitempty"` // UI metadata; never part of the prompt.
+	// CommitVoicePlayback is an in-process one-shot, invoked only after the
+	// user row commits. Neither pending steering nor a reload serializes it.
+	CommitVoicePlayback func() `json:"-"`
 }
 
 // ReasoningKind classifies provider reasoning/thinking payloads for safe display.

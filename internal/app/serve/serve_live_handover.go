@@ -58,6 +58,5 @@ func (d *serveLiveDelegator) maybeAttachLiveHandover(ctx context.Context, runtim
 		msg.VoiceInput.Reason = d.live.audioHandover.FallbackReason(delegationID)
 		return msg
 	}
-	msg.VoiceInput.DurationMS = clip.DurationMS
-	return core.AttachVoiceHandover(msg, clip.WAV, clip.DurationMS, core.LiveVoiceHandoverInstruction)
+	return d.server.attachVoiceClip(linkedLiveContext(ctx, d.live), msg, clip, core.LiveVoiceHandoverInstruction, true)
 }

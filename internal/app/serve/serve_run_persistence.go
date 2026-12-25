@@ -336,10 +336,7 @@ func (p *serveRunPersistence) applyCompaction(cbCtx context.Context, result *eng
 		if refreshed != nil {
 			p.rt.sessionMeta = refreshed
 		}
-		compacted = make([]core.Message, 0, len(updated))
-		for _, msg := range updated {
-			compacted = append(compacted, msg.ToLLMMessage())
-		}
+		compacted = webHistoryMessages(updated)
 	}
 	if session.HasCompactionBoundary(p.rt.sessionMeta) &&
 		(p.rt.sessionMeta.CompactionSeq != previousCompactionSeq || p.rt.sessionMeta.CompactionCount > previousCompactionCount) {

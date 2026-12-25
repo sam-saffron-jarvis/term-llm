@@ -286,9 +286,9 @@ func (t *LiveTracker) Complete(delegationID, requestID, sessionID string, clip *
 		return http.StatusGone, false, "live delegation audio request expired"
 	}
 	if clip != nil && len(clip.WAV) > 0 {
-		total := len(clip.WAV)
+		total := clip.size()
 		for _, other := range t.entries {
-			total += len(other.clip.WAV)
+			total += other.clip.size()
 		}
 		if total > MaxTotalBytes {
 			entry.abandonLocked()

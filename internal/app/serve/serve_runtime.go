@@ -867,10 +867,7 @@ func (rt *serveRuntime) restorePersistedHistory(ctx context.Context, sess *sessi
 		log.Printf("[serve] session history restore failed for %s: %v", sess.ID, err)
 		return false
 	}
-	llmMsgs := make([]core.Message, 0, len(msgs))
-	for _, m := range msgs {
-		llmMsgs = append(llmMsgs, m.ToLLMMessage())
-	}
+	llmMsgs := webHistoryMessages(msgs)
 	rt.history = llmMsgs
 	rt.historyPersisted = true
 	if rt.inputs.Load() != nil || !rt.borrowedEngine { // Durable API continuations have no UI selection.

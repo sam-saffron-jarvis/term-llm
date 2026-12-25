@@ -32,7 +32,11 @@ describe('response projection', () => {
       created: 1,
     };
     initial.messages = [user];
-    const voice_input = { source: 'dictation', duration_ms: 8140 };
+    const voice_input = {
+      source: 'dictation',
+      duration_ms: 8140,
+      playback_id: 'a'.repeat(64),
+    };
     const started = reduceResponse(
       initial,
       event('response.created', 1, {
@@ -41,13 +45,14 @@ describe('response projection', () => {
     );
     const visible = mergeDurableProjection([user], started.messages);
     expect(visible).toHaveLength(1);
+    expect(visible[0].voiceInput).toEqual(voice_input);
     expect(voiceInputLabel(visible[0].voiceInput!)).toBe('Dictation · Audio + text · 8.1s');
     const steering = reduceResponse(
       started,
       event('response.steering', 2, {
         client_message_id: 'm2',
         text: 'Dinner',
-        voice_input: { source: 'live', reason: 'timeout' },
+        voice_input: { source: 'live', reason: 'timeout', playback_id: 'b'.repeat(64) },
       }),
     );
     expect(voiceInputLabel(steering.messages[1].voiceInput!)).toBe('Live · Text only · Timed out');

@@ -1,4 +1,3 @@
-import { voiceInputLabel } from '../domain/voice-input';
 import { Fragment } from 'preact';
 import { forkEdge, forkPlacement } from '../domain/fork';
 import { ForkDivider, PathNoteCard, PathNotesPending } from './PathNotesLoader';
@@ -64,6 +63,7 @@ import {
 } from './transcript-scroll';
 import { formatElapsedDuration, subscribeElapsedClock } from '../platform/elapsed-clock';
 import type { ComponentChildren } from 'preact';
+import type { CoreVoiceInput } from '../api/generated/types';
 
 // Draft-only controls do not belong in the eager transcript payload.
 export const NewChatControls = lazyComponent(() =>
@@ -83,6 +83,11 @@ export const ToolDetails = lazyComponent(() =>
   import('./ToolDetails')
     .then((module) => module.ToolDetails)
     .catch(() => () => <p role="alert">Tool details could not be loaded. Reload to try again.</p>),
+);
+
+// Keep voice receipt formatting and playback off the eager transcript path.
+const VoiceInputReceipt = lazyComponent<{ input: CoreVoiceInput }>(() =>
+  import('./VoiceInputReceipt').then((module) => module.VoiceInputReceipt).catch(() => () => null),
 );
 
 function toolSummary(tool: ToolCall): string {
@@ -925,18 +930,7 @@ function MessageMeta({
         </span>
       )}
       {message.role === 'user' && message.voiceInput && (
-        <span
-          class="voice-input"
-          dir="ltr"
-          title={
-            message.voiceInput.duration_ms
-              ? 'Microphone audio attached to this request. Chat history keeps only the text and this label.'
-              : 'No microphone audio attached to this request.'
-          }
-        >
-          <Icon name="microphone" class="glyph-icon" />
-          {voiceInputLabel(message.voiceInput)}
-        </span>
+        <VoiceInputReceipt input={message.voiceInput} />
       )}
       <MessageTime created={message.created} clock={clock} />
       {children}
