@@ -301,7 +301,10 @@ func awaitEarly(ctx context.Context, parent string, a WaitArgs, list []State, h 
 			}
 			cases = append(cases, reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(state.Done)})
 		}
-		if len(cases) == 1 {
+		// A terminal child can finish its final save while we attach to a
+		// sibling. If settled() then skipped its Done above, recheck before
+		// blocking on just the remaining children and the wait budget.
+		if len(cases) == 1 || earlyResult(a, list) >= 0 {
 			break
 		}
 		if _, err := core.WithCodeModeWait(ctx, func() (int, error) {
