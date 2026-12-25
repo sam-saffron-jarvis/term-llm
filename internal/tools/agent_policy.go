@@ -22,6 +22,7 @@ func applyAgentReceiptMetadata(result *SpawnAgentResult, record session.AgentRun
 	if result == nil {
 		return
 	}
+	result.ProviderActivity = record.ProviderActivity
 	result.Label = record.Label
 	result.Handle = record.Handle
 	result.RunGeneration = record.RunGeneration

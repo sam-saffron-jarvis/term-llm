@@ -42,7 +42,7 @@ func (p *ClaudeBinProvider) forcesIsolationEnv(key string) bool {
 // by --thinking-display: an unknown option, or a value it does not accept.
 func claudeRejectedThinkingDisplay(err error) bool {
 	var cmdErr *CLICommandError
-	return errors.As(err, &cmdErr) && strings.Contains(cmdErr.StderrTail, "'"+claudeThinkingDisplayFlag)
+	return errors.As(err, &cmdErr) && !cmdErr.ToolsExecuted && strings.Contains(cmdErr.StderrTail, "'"+claudeThinkingDisplayFlag)
 }
 
 func withoutThinkingDisplay(args []string) []string {

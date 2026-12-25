@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
@@ -156,5 +157,40 @@ wait
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("still blocked on descendant's stdout after cancellation")
+	}
+}
+
+func TestClaudeCrashAfterToolIsNotStartupRejection(t *testing.T) {
+	p := NewClaudeBinProvider("opus-max", nil)
+	for _, code := range []int{1, 2} {
+		err := p.userFacingClaudeCommandError(&ClaudeCommandError{ExitCode: code, ToolsExecuted: true, StderrTail: "unknown option '--thinking-display': prompt is too long"})
+		var unsafe *stream.ReplayUnsafeError
+		if !errors.As(err, &unsafe) || claudeRejectedThinkingDisplay(err) || isPromptTooLong(err) {
+			t.Fatalf("unexpected retry after tool: %v", err)
+		}
+	}
+}
+
+func TestClaudeSubprocessHandledExitOne(t *testing.T) {
+	must.NoErr(t, runFakeClaudeCommand(t, `#!/bin/sh
+read -r prompt
+echo '{"type":"result","subtype":"error_max_turns","is_error":true}'
+exit 1
+`))
+}
+
+func TestClaudeSubprocessRequiresResult(t *testing.T) {
+	for _, line := range []string{
+		`{"type":"streamlined_text","text":"working"}`,
+		`{"type":"result"}`,
+		`{"type":"result","subtype":"unknown","result":"working"}`,
+		`{"type":"result","is_error":true,"errors":["private error"]}`,
+		`{"type":"result","subtype":"error_during_execution"}`,
+		`{"type":"result","usage":"invalid"}`,
+	} {
+		err := runFakeClaudeCommand(t, "#!/bin/sh\nread -r prompt\necho '"+line+"'\n")
+		if err == nil || strings.Contains(err.Error(), "private error") {
+			t.Fatalf("expected a bounded failure for %s, got %v", line, err)
+		}
 	}
 }

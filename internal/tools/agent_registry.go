@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/restart"
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
 	"github.com/term-llm/term-llm/internal/session"
@@ -55,6 +56,7 @@ type agentEntry struct {
 	startedAt           time.Time
 	media               []core.MediaArtifact
 	currentTool         string
+	activity            *stream.Activity
 	err                 error
 	queued              bool
 	childRemainingDepth int
@@ -161,6 +163,7 @@ func (m *agentManager) start(ctx context.Context, name, prompt, requestedModel, 
 		detached = ContextWithAgentApprovalScope(detached, scope)
 	}
 	detached = ContextWithSubagentEventCallback(detached, nil)
+	detached, e.activity = stream.WithActivity(detached, id)
 	// The child outlives this tool call, whose reload operation is released
 	// when it returns. Take the child's own ownership now, before launching it;
 	// an inherited, already-released operation rejects the child's runner.
@@ -372,6 +375,21 @@ func (m *agentManager) get(ctx context.Context, id, parent string) (session.Agen
 	return lookupAgentRun(ctx, m.store, m.owner, id, parent)
 }
 
+// Only project live activity onto status receipts, never durable records.
+func (e *agentEntry) liveSnapshotLocked() session.AgentRun {
+	record := e.snapshotLocked()
+	record.CurrentTool = e.currentTool
+	if record.Status == "running" {
+		phase, at := e.activity.Snapshot()
+		record.ProviderActivity = phase
+		// The quiet warning itself is not model progress.
+		if phase == "quiet" || at.After(record.UpdatedAt) {
+			record.UpdatedAt = at
+		}
+	}
+	return record
+}
+
 func lookupAgentRun(ctx context.Context, store session.AgentRunStore, owner, id, parent string) (session.AgentRun, *agentEntry, error) {
 	var e *agentEntry
 	if value, ok := processAgentEntries.Load(id); ok {
@@ -380,8 +398,7 @@ func lookupAgentRun(ctx context.Context, store session.AgentRunStore, owner, id,
 	var record session.AgentRun
 	if e != nil {
 		e.manager.mu.Lock()
-		record = e.snapshotLocked()
-		record.CurrentTool = e.currentTool
+		record = e.liveSnapshotLocked()
 		e.manager.mu.Unlock()
 	}
 	if e == nil && store != nil {
@@ -425,8 +442,7 @@ func (m *agentManager) snapshot(ctx context.Context, parent string) ([]session.A
 	processAgentEntries.Range(func(_, value any) bool {
 		e := value.(*agentEntry)
 		e.manager.mu.Lock()
-		record := e.snapshotLocked()
-		record.CurrentTool = e.currentTool
+		record := e.liveSnapshotLocked()
 		e.manager.mu.Unlock()
 		if record.ParentSessionID == parent && !seen[record.ID] {
 			runs = append(runs, record)

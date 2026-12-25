@@ -213,6 +213,8 @@ type cliToolRequest struct {
 }
 
 type cliTurnBridge struct {
+	// Optional activity observer for the lifetime of an admitted MCP call.
+	toolStarted func() func()
 	// toolReqCh routes wrapped MCP tool requests through the active turn dispatcher,
 	// ensuring deterministic ordering relative to streamed stdout lines.
 	toolReqCh chan cliToolRequest
@@ -325,6 +327,9 @@ func (s *cliToolBridgeState) wrappedResultExecutor(format cliToolResultFormatter
 		}
 		bridge.seenCallIDs[callID] = struct{}{}
 		s.eventsMu.Unlock()
+		if bridge.toolStarted != nil {
+			defer bridge.toolStarted()()
+		}
 		releaseReservation := func() {
 			s.eventsMu.Lock()
 			delete(bridge.seenCallIDs, callID)

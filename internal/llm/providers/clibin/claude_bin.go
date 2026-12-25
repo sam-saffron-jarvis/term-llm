@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
-
+	"github.com/term-llm/term-llm/internal/llm/core/stream"
 	"github.com/term-llm/term-llm/internal/mcphttp"
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
 )
@@ -503,6 +503,18 @@ func (p *ClaudeBinProvider) userFacingClaudeCommandError(err *ClaudeCommandError
 	if err == nil {
 		return nil
 	}
+	if err.ToolsExecuted {
+		// Later failures aren't startup rejections. Keep the existing bounded
+		// crash diagnostic, but don't publish previously suppressed exit-1 output.
+		failure := &UserFacingProviderError{
+			Summary: fmt.Sprintf("Claude Code exited after tool use (exit %d); check partial work before continuing", err.ExitCode),
+			Cause:   err,
+		}
+		if err.ExitCode != 1 {
+			failure.Detail = firstUsefulCLIDiagnosticLine(err.StderrTail)
+		}
+		return &stream.ReplayUnsafeError{Err: failure}
+	}
 	detail := firstUsefulCLIDiagnosticLine(err.StderrTail)
 	if detail == "" {
 		detail = firstUsefulCLIDiagnosticLine(err.StdoutTail)
@@ -674,10 +686,15 @@ func (p *ClaudeBinProvider) runClaudeCommand(
 		return fmt.Errorf("failed to start claude: %w", err)
 	}
 	w.start(cmd.Process.Pid, cancel)
+	w.watchActivity(send)
+	if !ephemeral {
+		defer stream.TrackActivity(ctx, w.activity)()
+	}
 
 	bridge := &claudeTurnBridge{
-		toolReqCh: make(chan claudeToolRequest, 64),
-		done:      make(chan struct{}),
+		toolStarted: w.toolStarted,
+		toolReqCh:   make(chan claudeToolRequest, 64),
+		done:        make(chan struct{}),
 	}
 	stopScanner := sync.OnceFunc(func() { close(bridge.done) })
 	if exposeToolBridge {
@@ -778,7 +795,9 @@ func (p *ClaudeBinProvider) runClaudeCommand(
 	// (notably unsupported flags) rather than substituting a broken pipe.
 	if cmdErr != nil && !claudeForcedTermination(cmd.ProcessState, forcedExit) {
 		exitCode := cmd.ProcessState.ExitCode()
-		if exitCode != 1 || !(toolsExecuted || handledTerminalResult) {
+		// A tool commits work, not the turn. Only known terminal outcomes
+		// (interrupt, turn budget or permission denial) explain exit 1.
+		if exitCode != 1 || !handledTerminalResult {
 			claudeErr := p.newClaudeCommandError(cmdErr, exitCode, args, effort, userPrompt, cmd.Dir, toolsExecuted, stdoutTail, stderrDrain.tail)
 			runtimeoutput.Error("claude command failed", "exit_code", exitCode, "pid", cmd.Process.Pid, "tools_executed", toolsExecuted)
 			return p.userFacingClaudeCommandError(claudeErr)
@@ -791,12 +810,12 @@ func (p *ClaudeBinProvider) runClaudeCommand(
 		runtimeoutput.Warn("claude-bin forced cleanup after terminal result", "pid", cmd.Process.Pid)
 	}
 
-	if lastUsage != nil {
-		if err := send.Send(core.Event{Type: core.EventUsage, Use: lastUsage}); err != nil {
-			return err
-		}
+	// Only a decoded result supplies the aggregate, even when all counts
+	// are zero. Per-call usage checkpoints do not prove completion.
+	if lastUsage == nil {
+		return &stream.ReplayUnsafeError{Err: errors.New("Claude Code exited without a terminal result; work may be incomplete")}
 	}
-	return nil
+	return send.Send(core.Event{Type: core.EventUsage, Use: lastUsage})
 }
 
 func (p *ClaudeBinProvider) dispatchClaudeEvents(
@@ -982,8 +1001,8 @@ func (p *ClaudeBinProvider) handleClaudeLine(
 			// Check for API errors (rate limits, auth issues, etc.). Claude Code
 			// reports permission denials as terminal result errors too; surface
 			// those as model-visible text so the conversation can fail gracefully.
-			if resultMsg.IsError && resultMsg.Result != "" && !permissionDenied && !maxTurnsReached && !nativeInterrupted {
-				return fmt.Errorf("claude API error: %s", resultMsg.Result)
+			if err := resultMsg.failure(permissionDenied || maxTurnsReached || nativeInterrupted); err != nil {
+				return err
 			}
 
 			fallbackText := ""
@@ -1348,7 +1367,8 @@ func extractClaudeAssistantText(msg claudeAssistantMessage) string {
 // isPromptTooLong checks whether the error from claude CLI indicates the
 // prompt exceeded the model's context window.
 func isPromptTooLong(err error) bool {
-	return strings.Contains(strings.ToLower(err.Error()), "prompt is too long")
+	var unsafe *stream.ReplayUnsafeError
+	return !errors.As(err, &unsafe) && strings.Contains(strings.ToLower(err.Error()), "prompt is too long")
 }
 
 // truncateToolResultsAt returns a copy of messages with oversized tool result
@@ -1643,6 +1663,25 @@ type claudeResultMessage struct {
 		CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
 	} `json:"usage"`
 	TotalCostUSD float64 `json:"total_cost_usd"`
+}
+
+// Older CLIs emit result text without a subtype. An empty envelope or
+// unfamiliar subtype isn't evidence of success. Errors may have only a private
+// errors array, which must not be forwarded as assistant text.
+func (m claudeResultMessage) failure(handled bool) error {
+	if handled {
+		return nil
+	}
+	if m.IsError || strings.HasPrefix(m.Subtype, "error") {
+		if strings.TrimSpace(m.Result) == "" {
+			return errors.New("claude API error: Claude Code reported an unsuccessful turn")
+		}
+		return fmt.Errorf("claude API error: %s", m.Result)
+	}
+	if m.Subtype == "success" || (m.Subtype == "" && strings.TrimSpace(m.Result) != "") {
+		return nil
+	}
+	return &stream.ReplayUnsafeError{Err: errors.New("Claude Code returned an unrecognized terminal result; work may be incomplete")}
 }
 
 func (m claudeResultMessage) hasPermissionDenial() bool {

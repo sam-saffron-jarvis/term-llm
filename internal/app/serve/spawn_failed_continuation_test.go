@@ -23,7 +23,7 @@ const childOverloaded = "API Error: 529 Overloaded. This is a server-side issue,
 // The fake CLI uses the real local MCP tool bridge, parser, engine, child runner
 // and SQLite persistence. No provider requests leave the process's local host.
 func TestFailedClaudeChildContinuesAfterReload(t *testing.T) {
-	for _, mode := range []string{"native", "transcript_fallback", "initialization_failure", "crash_after_mcp"} {
+	for _, mode := range []string{"native", "transcript_fallback", "initialization_failure", "crash_after_mcp", "exit_one_after_mcp", "truncated_after_mcp"} {
 		t.Run(mode, func(t *testing.T) {
 			native := mode == "native"
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -48,6 +48,12 @@ if not os.path.exists(os.environ["FAKE_CLAUDE_EFFECT"]):
     response = urllib.request.urlopen(urllib.request.Request(cfg["url"], data=body, headers=headers)).read().decode()
     if not os.path.exists(os.environ["FAKE_CLAUDE_EFFECT"]):
         raise Exception("tool failed: " + response)
+    if os.environ["FAKE_CLAUDE_MODE"] == "exit_one_after_mcp":
+        print(json.dumps({"type":"streamlined_text","text":"step one"}), flush=True)
+        print("unknown option '--thinking-display': prompt is too long", file=sys.stderr, flush=True)
+        sys.exit(1)
+    if os.environ["FAKE_CLAUDE_MODE"] == "truncated_after_mcp":
+        sys.exit(0)
     if os.environ["FAKE_CLAUDE_MODE"] == "crash_after_mcp":
         print("fake Claude crashed after committed MCP tool", file=sys.stderr, flush=True)
         sys.exit(2)
@@ -86,11 +92,18 @@ else:
 			var first tools.SpawnAgentResult
 			must.NoErr(t, json.Unmarshal([]byte(out.Content), &first))
 			expectedError := "claude API error: " + childOverloaded
-			if mode == "initialization_failure" {
+			switch mode {
+			case "initialization_failure":
 				expectedError = "claude API error: authentication failed"
-			}
-			if mode == "crash_after_mcp" {
+			case "crash_after_mcp":
 				expectedError = "fake Claude crashed after committed MCP tool"
+			case "exit_one_after_mcp":
+				expectedError = "exit 1"
+				if first.Output != "step one" {
+					t.Fatalf("lost partial output: %s", out.Content)
+				}
+			case "truncated_after_mcp":
+				expectedError = "without a terminal result"
 			}
 			if first.Status != "failed" || !strings.Contains(first.Error, expectedError) {
 				t.Fatalf("failure = %s", out.Content)
@@ -129,7 +142,7 @@ else:
 			}
 			stateStore := store.(session.ProviderStateStore)
 			state, err := stateStore.LoadProviderState(ctx, id, "claude-bin")
-			if err != nil || (len(state) == 0) != (mode == "crash_after_mcp") {
+			if err != nil || (len(state) == 0) != strings.HasSuffix(mode, "_after_mcp") {
 				t.Fatalf("failed child provider state = %s, %v", state, err)
 			}
 			if mode == "transcript_fallback" {

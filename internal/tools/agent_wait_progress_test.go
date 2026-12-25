@@ -3,11 +3,14 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/llm/core/stream"
+	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
@@ -106,4 +109,49 @@ func TestWaitAgentAllForwardsProgressWhileBlocked(t *testing.T) {
 			t.Fatalf("wait_agent all result = %s err=%v", result.out.Content, err)
 		}
 	})
+}
+
+// A quiet provider is still running. A parent can inspect it without collecting,
+// restarting it, or relying on the child emitting visible text.
+func TestWaitAgentReportsLiveActivity(t *testing.T) {
+	runner := &activityRunner{lifecycleRunner: &lifecycleRunner{entered: make(chan string, 1), release: make(chan struct{})}}
+	spawn := NewSpawnAgentTool(SpawnConfig{MaxParallel: 1, MaxDepth: 2}, 0)
+	spawn.SetRunner(runner)
+	ctx := core.ContextWithSessionID(t.Context(), session.NewID())
+	child := lifecycleResult(t, lifecycleCall(t, spawn, ctx, `{"agent_name":"developer","prompt":"work","wait":0}`))
+	<-runner.entered
+	release := sync.OnceFunc(func() { close(runner.release) })
+	defer release()
+	read := func(name, args string) SpawnAgentResult {
+		t.Helper()
+		out := lifecycleCall(t, &agentControlTool{name: name, spawn: spawn}, ctx, args)
+		var rows []SpawnAgentResult
+		must.NoErr(t, json.Unmarshal([]byte(out.Content), &rows))
+		if len(rows) != 1 {
+			t.Fatal(out.Content)
+		}
+		return rows[0]
+	}
+	ids := `{"agent_ids":["` + child.AgentID + `"]`
+	for _, row := range []SpawnAgentResult{
+		read(ListAgentsToolName, `{}`),
+		read(WaitAgentToolName, ids+`,"mode":"peek"}`),
+		read(WaitAgentToolName, ids+`,"max_wait":0}`),
+	} {
+		if row.ProviderActivity != "quiet" || row.Status != "running" || row.AgentID != child.AgentID || time.Since(row.LastActivity) < 5*time.Minute {
+			t.Fatalf("live receipt: %+v", row)
+		}
+	}
+	release()
+	if final := read(WaitAgentToolName, ids+`}`); final.ProviderActivity != "" || final.Status != "completed" || final.Output != "done" {
+		t.Fatalf("final receipt: %+v", final)
+	}
+}
+
+type activityRunner struct{ *lifecycleRunner }
+
+func (r *activityRunner) RunAgentWithCallbackAndOptions(ctx context.Context, name, prompt string, depth int, id string, cb SubagentEventCallback, opts SpawnAgentRunOptions) (SpawnAgentRunResult, error) {
+	ctx = core.ContextWithSessionID(ctx, opts.ChildSessionID)
+	defer stream.TrackActivity(ctx, func() (string, time.Time) { return "quiet", time.Now().Add(-5 * time.Minute) })()
+	return r.lifecycleRunner.RunAgentWithCallbackAndOptions(ctx, name, prompt, depth, id, cb, opts)
 }
