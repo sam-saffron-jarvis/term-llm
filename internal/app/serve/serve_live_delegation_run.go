@@ -39,3 +39,25 @@ func (d *serveLiveDelegator) startDelegatedRun(runtime *serveRuntime, sessionID,
 	}
 	return run, nil
 }
+
+// Live has no browser-supplied effort. Read it once after the session pin,
+// before run metadata is built, so an effort-only change cannot slip between
+// selection and admission. Page-tool continuations use the same path.
+func (s *serveServer) applyLiveReasoning(call *liveSession, runtime *serveRuntime, id string, req *core.Request) {
+	if call == nil {
+		return
+	}
+	provider := runtimeProviderKey(runtime)
+	settings := s.persistedRuntimeSettings(context.Background(), id, provider)
+	base, _ := normalizeProviderModelEffort(provider, req.Model, "")
+	if settings.provider != provider || settings.model != base || base == "" {
+		return
+	}
+	req.Model, req.ReasoningEffort = settings.model, settings.effort
+	if settings.reasoningMode != "" {
+		if req.Responses == nil {
+			req.Responses = &core.ResponsesOptions{}
+		}
+		req.Responses.ReasoningMode = settings.reasoningMode
+	}
+}

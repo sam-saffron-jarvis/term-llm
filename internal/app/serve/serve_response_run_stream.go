@@ -586,6 +586,7 @@ func (s *serveServer) startResponseRun(runtime *serveRuntime, stateful bool, rep
 		}
 		defer release()
 	}
+	s.applyLiveReasoning(options.live, runtime, sessionID, &llmReq)
 	if runtime.compacting.Load() {
 		return nil, errServeSessionBusy
 	}

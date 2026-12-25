@@ -66,6 +66,9 @@ type ClassifyRouter struct {
 	// Resolver is deliberately a lazy factory. Non-switch labels never construct
 	// an engine with mutating bindings.
 	Resolver func() func(context.Context, string, live.RouteRequest) (SwitchOutcome, error)
+	// ModelResolver is deliberately a lazy factory. Non-model labels never
+	// construct an engine with model-switching bindings.
+	ModelResolver func() func(context.Context, string, live.RouteRequest) (ModelOutcome, error)
 }
 
 func (r *ClassifyRouter) Route(ctx context.Context, request live.RouteRequest) (result live.RouteResult, err error) {
@@ -175,6 +178,22 @@ func (r *ClassifyRouter) act(ctx context.Context, gated string, sessionID string
 		}
 		switch outcome.Kind {
 		case SwitchSucceeded, SwitchRefused, SwitchAmbiguous:
+			record.ActedLabel = gated
+			return live.RouteResult{Handled: true, Answer: outcome.Answer}, ""
+		default:
+			return passThrough, ""
+		}
+	case liveclassify.IntentModelControl:
+		if r.ModelResolver == nil {
+			return passThrough, DecisionErrorResolver
+		}
+		outcome, err := r.ModelResolver()(ctx, sessionID, request)
+		record.ResolverOutcome = string(outcome.Kind)
+		if err != nil {
+			return passThrough, DecisionErrorResolver
+		}
+		switch outcome.Kind {
+		case ModelSwitched, ModelListed, ModelAmbiguous, ModelNotFound, ModelUnavailable:
 			record.ActedLabel = gated
 			return live.RouteResult{Handled: true, Answer: outcome.Answer}, ""
 		default:

@@ -89,6 +89,11 @@ func (s *serveServer) newLiveClassifyRouter(record *liveSession) live.Router {
 			return s.resolveLiveSwitch(ctx, record, sessionID, request)
 		}
 	}
+	router.ModelResolver = func() func(context.Context, string, live.RouteRequest) (livecontrol.ModelOutcome, error) {
+		return func(ctx context.Context, sessionID string, request live.RouteRequest) (livecontrol.ModelOutcome, error) {
+			return s.resolveLiveModel(ctx, record, sessionID, request)
+		}
+	}
 	return router
 }
 

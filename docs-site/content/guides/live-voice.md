@@ -47,7 +47,7 @@ While the run works, term-llm also sends progress notes rendered by fixed templa
 
 The OpenAI Realtime and Gemini transports return a delegation's output only once it completes, so they drop these notes rather than adding stale progress to the result.
 
-Requests *about* the call rather than *within* the bound session never become chat turns when the control lane is enabled. A fast routing model reads every delegation first and either answers a session-management request itself or hands it to the workspace agent. Asking which sessions are running, moving the call, or changing the voice therefore leaves no message or run in the bound session and does not extend its provider history, including in the session the call leaves. With the control lane disabled—the default—there is no router, and those requests run as ordinary work in the bound session.
+A host router can handle call controls without adding chat messages or running the workspace agent. With routing off (the default), delegations go directly to the workspace.
 
 ### Prompts, context, and controls
 
@@ -69,9 +69,15 @@ The control lane is selected with `live.control_plane: off|agent|classify`. It i
 
 The selector does not gate actions the browser can take on a live call. The `live.session_changed` binding, `POST /v1/live/sessions/{live_id}/session`, and the web UI's in-place follow-along after a rebind need no model or router and work with the lane off. `live_settings` is also available to an ordinary delegated turn when that agent is configured to use it.
 
+##### Choosing the chat model
+
+Ask either router “Which model and effort?”, “List Claude models”, “Switch to Astra high”, “Set effort to low” or “Reset effort to default”. Only the bound chat changes; the call stays connected. Busy chats and unsupported efforts leave both settings unchanged. Request work separately after switching.
+
+Bare names search local and cached catalogs. Name the provider for direct discovery. Ambiguity yields up to five choices; specify one. “Switch to auto” restores agent defaults. The Web picker follows `live.model_changed`.
+
 ##### Classify backend
 
-The classifier labels each short spoken delegation as ordinary **work or guidance**, **status**, **start a new conversation**, **switch to an existing conversation**, **interrupt now**, or a **private side question**. Phase 1 acts only on status, new conversation, and switch. Ordinary work passes through unchanged. Interrupt-now and side-question labels are measured but also pass through unchanged until their run-ownership contracts ship.
+The classifier handles status, new conversations, session switches and chat model controls. Work, guidance, interrupt-now and side questions pass through unchanged.
 
 Requests longer than 40 words skip classification as a cost and latency exception, not as a safety rule. The live classifier uses a three-second default deadline in place of the provider type's built-in timeout, with any classify provider type. A longer explicit `classify.providers.<name>.timeout_seconds` is clamped to the controller's remaining routing budget (currently 13 seconds), leaving the 30-second switch resolver and a two-second handoff margin inside the 45-second controller backstop. A navigation request that also asks for work—“in the album chat, make the ornaments smaller”—also passes through in full: Phase 1 does not split it, extract a remainder, or promise navigate-then-continue delivery. The classify backend does not stop active work, answer private side questions, or change voices. Use the `agent` backend for current-call voice control through `live_settings`.
 
@@ -102,7 +108,7 @@ One **fast-model routing turn** sits in front of every delegation:
 
 The request becomes a chat turn in the bound session only when the workspace agent should handle it. Session listing, call moves, and voice changes leave no message, run, or provider-history extension in either the current session or the session the call leaves.
 
-The router is one inexpensive turn against an ephemeral engine with exactly five tools:
+Router tools:
 
 | Tool | Purpose |
 | --- | --- |
@@ -110,9 +116,11 @@ The router is one inexpensive turn against an ephemeral engine with exactly five
 | `session_directory` | Lists recent sessions or searches titles and visible messages. Returns up to 10 numbers, titles, statuses, and excerpts. Filters: `query`, `project`, `include_archived`, and `running_only` (without a query, covers running sessions of any age). |
 | `live_switch_session` | Bind the call to an existing session by durable number or full session ID. Both `{"session":42}` and `{"session":"20260917-130000-3f5c1a9b2d4e6f70"}` are accepted. Titles, descriptions, and partial IDs are not; use `session_directory` first. |
 | `live_new_session` | Start a new empty conversation and bind the call to it. Both arguments are optional. `project` and `agent` default to the current conversation's values, and a name the host cannot resolve exactly is refused with the available choices rather than guessed. |
+| `list_models` | Current model, effort and up to five matches, filtered by optional `query` and `provider`. `current_only` skips discovery. |
+| `switch_model` | `target`: unique name, `provider:model`, `auto`, or `current` for effort only. Optional `effort` accepts supported levels or `default`. |
 | `pass_to_workspace` | Hand the request to the workspace agent, for example `{"request":"run the session store tests"}`. This host-local tool is not in the registry, needs no authority context, and writes only to the routing turn that created it. |
 
-The host grants the four session tools only inside a router turn and supplies a context bound to the live call. A model cannot forge that authority: merely naming a session does not grant it, and an unauthorized call returns `PERMISSION_DENIED`. Authority stays pinned to the session the call was bound to when the turn began, so a switch during the turn cannot remove it. Ended calls reject routing, and an old call cannot affect its replacement. `session_directory`, `live_switch_session`, and `live_new_session` are not installed in delegated chat turns. Only `live_settings`, which an agent may be configured to use, keeps its binding outside the control lane.
+Control authority belongs to the call and its bound session, not a model-supplied ID. Ended calls cannot affect replacements. Only `live_settings` can also be configured in delegated chat turns.
 
 Starting a conversation uses the same path as the browser and binds the call only after creation. The result has the same workspace resolution, provider and model defaults, and `session.created` publication as a conversation created in the UI. Rebinding uses the ordinary switch and emits the same `live.session_changed` event and host note. If creation succeeds but binding fails, the answer names the conversation, which remains available to switch to.
 
@@ -249,7 +257,9 @@ PCM playback preserves queued speech when the provider generates faster than rea
 | `POST /v1/live/sessions/{live_id}/delegations/{delegation_id}/result` | Return one client-executed delegation result. Client delegation mode only. |
 | `POST /v1/live/sessions/{live_id}/client_tools` | Replace the page tools declared for the call with `{"tools":[...]}`. Server delegation mode only. |
 | `POST /v1/live/sessions/{live_id}/tool_calls/{request_id}/result` | Return the outputs of one round of page tool calls a delegated turn stopped on. Server delegation mode only. |
-| `GET /v1/live/sessions/{live_id}/events` | Stream `live.started`, `live.transcript`, `live.delegation`, `live.audio_handover_requested`, `live.delegation_requested`, `live.tool_calls_requested`, `live.tool_calls_cancelled`, `live.interrupted`, `live.error`, `live.session_changed`, and `live.ended` over SSE, with `?after=` replay. |
+| `GET /v1/live/sessions/{live_id}/events` | Stream `live.started`, `live.transcript`, `live.delegation`, `live.audio_handover_requested`, `live.delegation_requested`, `live.tool_calls_requested`, `live.tool_calls_cancelled`, `live.interrupted`, `live.error`, `live.session_changed`, `live.model_changed`, and `live.ended` over SSE, with `?after=` replay. |
+
+`live.model_changed` carries `session_id`, `provider`, `model`, `effort`, and `reasoning_mode` for the picker.
 
 `live.session_changed` carries `{"session_id","session_number","title"}` and is emitted once per real rebind from the same lock that performs the change, so racing switches cannot arrive out of order. A no-op switch emits nothing. `live.started` and every `live.delegation` event also carry `session_id`, read under that lock when publishing the event. A concurrent rebind therefore cannot leave a later event naming the session the call just left. If a reconnect occurs after the 512-event ring buffer has evicted the change, a later event can still recover the current binding.
 

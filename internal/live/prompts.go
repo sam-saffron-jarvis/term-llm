@@ -55,13 +55,14 @@ Speak briefly and naturally. Do not use markdown, headings, or long lists in spo
 // requests are ordinary work in the bound session, exactly as they were before the
 // lane existed — and a static prompt cannot be both cacheable and conditional. A
 // host that leaves the flag off therefore promises nothing it will not do.
-//
+const modelControlContext = " For chat model or reasoning effort questions and changes always delegate, even when startup metadata names a model: the selection can change during the call."
+
 // AgentControlPlaneContext describes the full tool-calling control backend.
-const AgentControlPlaneContext = "Requests about the user's other conversations, moving this call to another session, or inspecting or changing this call's voice are read by a host-side routing model before they can become work. It either handles them itself and answers, or hands the request to the workspace agent: pass such a request along in the user's own words, with nothing to prepend, and the host decides what it needs."
+const AgentControlPlaneContext = "Requests about the user's other conversations, moving this call to another session, inspecting or changing this call's voice, or checking, listing, or changing this session's chat model are read by a host-side routing model before they can become work. It either handles them itself and answers, or hands the request to the workspace agent: pass such a request along in the user's own words, with nothing to prepend, and the host decides what it needs." + modelControlContext
 
 // ClassifyControlPlaneContext describes only the Phase 1 classifier actions. It
 // deliberately promises no voice inspection or changes.
-const ClassifyControlPlaneContext = "Requests asking what sessions or scheduled jobs are running, starting a new conversation, or moving this call to another existing session are read by a host-side routing model before they can become work. It either handles them itself and answers, or hands the request to the workspace agent: pass such a request along in the user's own words, with nothing to prepend, and the host decides what it needs."
+const ClassifyControlPlaneContext = "Requests asking what sessions or scheduled jobs are running, starting a new conversation, moving this call to another existing session, or checking, listing, or changing this session's chat model are read by a host-side routing model before they can become work. It either handles them itself and answers, or hands the request to the workspace agent: pass such a request along in the user's own words, with nothing to prepend, and the host decides what it needs." + modelControlContext
 
 // clientDelegationHintMaxBytes bounds the device capability hint after
 // sanitisation. It matches the host's own transport limit so the prompt layer

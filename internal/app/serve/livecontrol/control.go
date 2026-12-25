@@ -67,16 +67,16 @@ const (
 const SystemPrompt = `You triage one spoken request for a term-llm voice call.
 
 You can do two things:
-1. Manage the call itself — list or search the user's chat sessions, start a new conversation, move this call to a different session, or inspect or change its voice — using the session tools.
+1. Manage the call itself — list or search the user's chat sessions, start a new conversation, move this call to a different session, inspect or change its voice, or check, list, or switch this session's chat model — using the call-control tools.
 2. Hand everything else to the workspace agent with pass_to_workspace.
 
-Almost every request is workspace work: code, files, the shell, investigation, questions about the project. Hand those over immediately, without calling any other tool.
+Almost every request is workspace work: code, files, the shell, investigation, questions about the project, including coding or discussion about AI models or model switching. Hand those over immediately, without calling any other tool.
 
-Handle it yourself only when the request is about the user's sessions, this call, or its voice — however it is phrased, including pointing at a session that was just listed ("the attachment icons one", "that one", "go back to the previous one") or asking for a new one ("start a new conversation in the term-llm project"). live_switch_session needs a session number or a full session id from a session_directory result, so look it up first and never invent one; live_new_session takes an optional project and agent and starts an empty conversation.
+Handle it yourself only when the request is about the user's sessions, this call, its voice, or this session's chat model or reasoning effort — however it is phrased, including pointing at a session or model that was just listed ("the attachment icons one", "the second one", "that one", "go back to the previous one"), asking which model is active, or asking for a new session ("start a new conversation in the term-llm project"). live_switch_session needs a session number or a full session id from a session_directory result, so look it up first and never invent one; live_new_session takes an optional project and agent and starts an empty conversation. Use list_models to check the current model or search available models without changing anything; when only asked which model or effort is active, set current_only=true. Call switch_model only on an explicit request to change or reset the model or reasoning effort (at most once per turn): send the target as spoken (e.g. "Astra", or "auto") — never invent a provider prefix or list first unless resolving an ordinal/reference from the recent conversation. If switch_model returns ambiguous, not_found, or unavailable, stop and report it without guessing or retrying, and never claim a switch unless status is "switched".
 
 When you hand over, pass the request through unchanged unless speech recognition garbled it or it is padded with filler; then pass a cleaned-up version that keeps the user's meaning and every detail. Never answer a workspace request yourself.
 
-When you handle it yourself, answer in one or two short sentences that will be read aloud, naming the session you acted on.`
+When you handle it yourself, answer in one or two short sentences that will be read aloud, naming the session or model you acted on.`
 
 const liveSwitchResolverSystemPrompt = `You resolve one spoken request to move a term-llm voice call to an existing chat session.
 
@@ -89,6 +89,7 @@ If one target is clear, switch and briefly confirm it by name. If there is no un
 type Host interface {
 	ControlProvider(context.Context, string) (core.Provider, error)
 	ControlAuthority(context.Context, string) context.Context
+	ModelAuthority(context.Context, string) context.Context
 	ControlBindingLabel(context.Context, string) string
 }
 
@@ -195,53 +196,69 @@ type SwitchOutcome struct {
 // classifier has confidently selected switch_session. Its evidence, not prose,
 // determines the outcome.
 func (e *Executor) ResolveSwitch(ctx context.Context, sessionID string, request live.RouteRequest) (SwitchOutcome, error) {
+	activity := &liveSwitchResolverActivity{}
+	_, err := e.runResolverTurn(ctx, sessionID, request, "live switch resolver", liveSwitchResolverSystemPrompt, e.host.ControlAuthority, func(context.CancelFunc) []core.Tool {
+		return []core.Tool{
+			&liveSwitchResolverTool{Tool: &tools.SessionDirectoryTool{}, activity: activity},
+			&liveSwitchResolverTool{Tool: &tools.LiveSwitchSessionTool{}, activity: activity},
+		}
+	})
+	outcome := activity.outcome()
+	if err != nil {
+		if outcome.Kind != SwitchFailOpen {
+			return outcome, nil
+		}
+		return SwitchOutcome{Kind: SwitchError}, err
+	}
+	return outcome, nil
+}
+
+func (e *Executor) runResolverTurn(
+	ctx context.Context,
+	sessionID string,
+	request live.RouteRequest,
+	label, systemPrompt string,
+	authority func(context.Context, string) context.Context,
+	buildTools func(context.CancelFunc) []core.Tool,
+) (string, error) {
 	provider, err := e.host.ControlProvider(ctx, sessionID)
 	if err != nil || provider == nil {
 		if err == nil {
-			err = errors.New("no switch resolver model is configured")
+			err = fmt.Errorf("no %s model is configured", label)
 		}
-		return SwitchOutcome{Kind: SwitchError}, fmt.Errorf("live switch resolver unavailable: %w", err)
+		return "", fmt.Errorf("%s unavailable: %w", label, err)
 	}
-	turnCtx, cancel := context.WithTimeout(e.host.ControlAuthority(ctx, sessionID), TurnTimeout)
+	turnCtx, cancel := context.WithTimeout(authority(ctx, sessionID), TurnTimeout)
 	defer cancel()
-	activity := &liveSwitchResolverActivity{}
-	engine, specs := newLiveToolEngine(provider, []core.Tool{
-		&liveSwitchResolverTool{Tool: &tools.SessionDirectoryTool{}, activity: activity},
-		&liveSwitchResolverTool{Tool: &tools.LiveSwitchSessionTool{}, activity: activity},
-	})
-	stream, err := engine.Stream(turnCtx, core.Request{
+	eng, specs := newLiveToolEngine(provider, buildTools(cancel))
+	stream, err := eng.Stream(turnCtx, core.Request{
 		Messages: []core.Message{
-			core.SystemText(liveSwitchResolverSystemPrompt),
+			core.SystemText(systemPrompt),
 			core.UserText(e.userMessage(ctx, sessionID, request)),
 		},
 		Ephemeral: true, SessionID: sessionID, Tools: specs,
 		MaxTurns: MaxTurns, DisableExternalWebFetch: true,
 	})
 	if err != nil {
-		return SwitchOutcome{Kind: SwitchError}, fmt.Errorf("live switch resolver: %w", err)
+		return "", fmt.Errorf("%s: %w", label, err)
 	}
 	defer stream.Close()
+	var text strings.Builder
 	for {
 		event, recvErr := stream.Recv()
 		if errors.Is(recvErr, io.EOF) {
-			break
+			return liveControlClipAnswer(strings.TrimSpace(text.String())), nil
 		}
 		if recvErr != nil {
-			outcome := activity.outcome()
-			if outcome.Kind != SwitchFailOpen {
-				return outcome, nil
-			}
-			return SwitchOutcome{Kind: SwitchError}, fmt.Errorf("live switch resolver turn: %w", recvErr)
+			return "", fmt.Errorf("%s turn: %w", label, recvErr)
+		}
+		if event.Type == core.EventTextDelta {
+			text.WriteString(event.Text)
 		}
 		if event.Type == core.EventError && event.Err != nil {
-			outcome := activity.outcome()
-			if outcome.Kind != SwitchFailOpen {
-				return outcome, nil
-			}
-			return SwitchOutcome{Kind: SwitchError}, fmt.Errorf("live switch resolver turn: %w", event.Err)
+			return "", fmt.Errorf("%s turn: %w", label, event.Err)
 		}
 	}
-	return activity.outcome(), nil
 }
 
 type liveSwitchResolverActivity struct {
@@ -367,6 +384,9 @@ func liveSwitchCandidatesAnswer(output string) string {
 // reply in its place is the worse of the two mistakes.
 func liveRouteResult(handoff *workspaceHandoff, acted *controlActivity, answer string, err error) (live.RouteResult, error) {
 	if acted.did() {
+		if outcome := acted.models.outcome(); outcome.Kind != ModelFailOpen {
+			return live.RouteResult{Handled: true, Answer: outcome.Answer}, nil
+		}
 		if answer != "" {
 			return live.RouteResult{Handled: true, Answer: answer}, nil
 		}
@@ -433,7 +453,7 @@ func (*passToWorkspaceTool) Spec() core.ToolSpec {
 	return core.ToolSpec{
 		Name: PassToWorkspaceToolName,
 		Description: "Hand this request to the workspace agent, which has the files, shell, and project context. Use it for everything that is not " +
-			"about the user's sessions, this call, or its voice. Pass the user's request through unchanged, or cleaned up when speech recognition " +
+			"about the user's sessions, this call, its voice, or this session's chat model. Pass the user's request through unchanged, or cleaned up when speech recognition " +
 			"garbled it or it is padded with filler.",
 		Schema: map[string]any{
 			"type": "object",
@@ -490,36 +510,40 @@ func liveControlPreviewText(text string) string {
 	return strings.TrimSpace(text[:cut]) + "…"
 }
 
-// liveControlScopedTools are the call-scoped tools: they act on the call and the
-// user's sessions, and each one requires the host-built authority context, so a
-// schema in a registry grants nothing.
+// liveControlScopedTools are the call-scoped tools: they act on the call, the
+// user's sessions, and the current session's model, and each one requires the
+// host-built authority context, so a schema in a registry grants nothing.
 func liveControlScopedTools() []core.Tool {
 	return []core.Tool{
 		&tools.SessionDirectoryTool{},
 		&tools.LiveSwitchSessionTool{},
+		&ListModelsTool{},
+		&SwitchModelTool{},
 		&tools.LiveNewSessionTool{},
 		&tools.LiveSettingsTool{},
 	}
 }
 
-// liveControlTools is the whole surface one routing turn can reach: the four
-// call-scoped tools and the host-local handoff. Registration grants nothing on its
-// own — each control tool still requires the host-built context — and no other tool
-// is registered or allowed.
+// liveControlTools is the whole surface one routing turn can reach: the
+// call-scoped control tools and the host-local handoff. Registration grants
+// nothing on its own — each control tool still requires the host-built context —
+// and no other tool is registered or allowed.
 func liveControlTools(handoff *workspaceHandoff, acted *controlActivity) []core.Tool {
-	tools := make([]core.Tool, 0, 5)
-	for _, tool := range liveControlScopedTools() {
-		tools = append(tools, &controlActivityTool{Tool: tool, acted: acted})
+	scoped := liveControlScopedTools()
+	registered := make([]core.Tool, 0, len(scoped)+1)
+	for _, tool := range scoped {
+		registered = append(registered, &controlActivityTool{Tool: tool, acted: acted})
 	}
-	return append(tools, &passToWorkspaceTool{handoff: handoff})
+	return append(registered, &passToWorkspaceTool{handoff: handoff})
 }
 
-// controlActivity records whether the router reached for a session tool. It is the
-// evidence the outcome is decided on: a control tool that ran proves the request was
-// session management, which is a fact about what happened rather than a reading of
-// what the model wrote afterwards.
+// controlActivity records whether the router reached for a control tool. It is
+// the evidence the outcome is decided on: a control tool that ran proves the
+// request was call/session/model management, which is a fact about what happened
+// rather than a reading of what the model wrote afterwards.
 type controlActivity struct {
-	acted atomic.Bool
+	acted  atomic.Bool
+	models liveModelResolverActivity
 }
 
 func (a *controlActivity) did() bool { return a != nil && a.acted.Load() }
@@ -547,9 +571,23 @@ type controlActivityTool struct {
 }
 
 func (t *controlActivityTool) Execute(ctx context.Context, args json.RawMessage) (core.ToolOutput, error) {
+	name := t.Tool.Spec().Name
+	if name == SwitchModelToolName && !t.acted.models.switchStarted.CompareAndSwap(false, true) {
+		if _, err := liveModelAuthority(ctx); err != nil {
+			return core.ToolOutput{}, err
+		}
+		return core.ToolOutput{}, errors.New("only one switch_model attempt is allowed per turn")
+	}
 	output, err := t.Tool.Execute(ctx, args)
-	if !controlAttemptRejected(err) {
+	if controlAttemptRejected(err) {
+		if name == SwitchModelToolName {
+			t.acted.models.switchStarted.Store(false)
+		}
+	} else {
 		t.acted.acted.Store(true)
+		if name == ListModelsToolName || name == SwitchModelToolName {
+			t.acted.models.record(name, output, err)
+		}
 	}
 	return output, err
 }

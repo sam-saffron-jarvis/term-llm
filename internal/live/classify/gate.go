@@ -23,9 +23,9 @@ func Gate(decision Decision, cfg GateConfig) string {
 		if confidence >= cfg.NewSession && decision.AlsoRequest < 0.5 {
 			return IntentNewSession
 		}
-	case IntentSwitchSession:
+	case IntentSwitchSession, IntentModelControl:
 		if confidence >= cfg.SwitchSession && decision.AlsoRequest < 0.5 {
-			return IntentSwitchSession
+			return decision.Intent
 		}
 	case IntentSteer, IntentSteerNow, IntentSide:
 		// steer_now and side are classified and logged in Phase 1, but deliberately

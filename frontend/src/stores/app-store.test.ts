@@ -8568,6 +8568,41 @@ describe('live voice session control', () => {
 
   beforeEach(() => history.replaceState(null, '', '/ui/chat/1'));
 
+  it('applies only a bound Live model change without navigating or saving defaults', () => {
+    const store = new AppStore(config);
+    store.sessions.value = [liveSession('s1', 1, 'First'), liveSession('s2', 2, 'Second')];
+    store.activeSessionId.value = 's1';
+    store.draftActive.value = false;
+    const stop = openCall(store);
+    const load = vi.spyOn(store.runtime, 'loadModels').mockResolvedValue();
+    const saved = localStorage.getItem(store.keys.selectedModel);
+    try {
+      receiveLiveEvent(store, 'live.model_changed', {
+        session_id: 's1',
+        provider: 'chatgpt',
+        model: 'astra',
+        effort: 'high',
+        reasoning_mode: 'pro',
+      });
+      receiveLiveEvent(store, 'live.model_changed', {
+        session_id: 's2',
+        provider: 'other',
+        model: 'ignored',
+      });
+      expect(store.activeSession.value?.activeModel).toBe('astra');
+      expect(store.selectedProvider.value).toBe('chatgpt');
+      expect(store.selectedModel.value).toBe('astra');
+      expect(store.selectedEffort.value).toBe('high');
+      expect(store.activeSession.value?.confirmedEffort).toBe('high');
+      expect(store.selectedReasoningMode.value).toBe('pro');
+      expect(load).toHaveBeenCalledExactlyOnceWith('chatgpt');
+      expect(stop).not.toHaveBeenCalled();
+      expect(localStorage.getItem(store.keys.selectedModel)).toBe(saved);
+    } finally {
+      store.dispose();
+    }
+  });
+
   it('follows a voice-initiated switch in place without hanging up the call', async () => {
     const store = new AppStore(config);
     const first = liveSession('s1', 1, 'First');

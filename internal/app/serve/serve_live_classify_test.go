@@ -23,9 +23,12 @@ import (
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/live"
 	liveclassify "github.com/term-llm/term-llm/internal/live/classify"
+	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
+	"github.com/term-llm/term-llm/internal/tools"
 )
 
 type recordingDecisionLog struct {
@@ -258,6 +261,22 @@ func TestLiveClassifyRouterPhaseOneActions(t *testing.T) {
 		}
 		result, err := router.Route(context.Background(), live.RouteRequest{Input: "switch to target"})
 		if err != nil || !result.Handled || result.Answer != "Switched to Target." || called != 1 {
+			t.Fatalf("result = %+v called=%d err=%v", result, called, err)
+		}
+	})
+
+	t.Run("model control", func(t *testing.T) {
+		router, _, _, cleanup := newLiveClassifyRouterHarness(t, liveClassifyResponse(liveclassify.IntentModelControl, 0.93, 0))
+		defer cleanup()
+		called := 0
+		router.ModelResolver = func() func(context.Context, string, live.RouteRequest) (livecontrol.ModelOutcome, error) {
+			called++
+			return func(context.Context, string, live.RouteRequest) (livecontrol.ModelOutcome, error) {
+				return livecontrol.ModelOutcome{Kind: livecontrol.ModelSwitched, Answer: "Switched the chat model to astra (openai)."}, nil
+			}
+		}
+		result, err := router.Route(context.Background(), live.RouteRequest{Input: "switch to astra"})
+		if err != nil || !result.Handled || result.Answer != "Switched the chat model to astra (openai)." || called != 1 {
 			t.Fatalf("result = %+v called=%d err=%v", result, called, err)
 		}
 	})
@@ -561,7 +580,7 @@ func TestLiveClassifyRouterLogsDecisionsAndHonoursLogState(t *testing.T) {
 }
 
 func TestLiveClassifyRouterMixedNavigationFailsOpenWholeRequest(t *testing.T) {
-	for _, label := range []string{liveclassify.IntentNewSession, liveclassify.IntentSwitchSession} {
+	for _, label := range []string{liveclassify.IntentNewSession, liveclassify.IntentSwitchSession, liveclassify.IntentModelControl} {
 		router, _, _, cleanup := newLiveClassifyRouterHarness(t, liveClassifyResponse(label, 0.99, 0.8))
 		const original = "in the album chat make the ornaments smaller"
 		result, err := router.Route(context.Background(), live.RouteRequest{Input: original})
@@ -621,7 +640,7 @@ func testLiveClassifier(t *testing.T, body string, delay, timeout time.Duration)
 func liveClassifyResponse(label string, confidence, also float64) string {
 	probabilities := map[string]float64{
 		liveclassify.IntentSteer: 0.01, liveclassify.IntentStatus: 0.01, liveclassify.IntentNewSession: 0.01,
-		liveclassify.IntentSwitchSession: 0.01, liveclassify.IntentSteerNow: 0.01, liveclassify.IntentSide: 0.01,
+		liveclassify.IntentSwitchSession: 0.01, liveclassify.IntentModelControl: 0.01, liveclassify.IntentSteerNow: 0.01, liveclassify.IntentSide: 0.01,
 	}
 	if _, ok := probabilities[label]; ok {
 		probabilities[label] = confidence
@@ -635,4 +654,75 @@ func liveClassifyResponse(label string, confidence, also float64) string {
 		},
 	})
 	return string(body)
+}
+
+func TestLiveClassifyRouterModelResolverEndToEndAndIsolation(t *testing.T) {
+	h := liveModelHarness(t)
+	h.server.cfgRef.Live = classifyLiveConfig()
+	h.server.cfgRef.Providers["chatgpt"] = config.ProviderConfig{
+		Type: "chatgpt", APIKey: "sk-test", Model: "astra", Models: []string{"astra"}, AllowedModels: []string{"astra"},
+	}
+	h.server.providerCreds.Detect = func(name string) bool { return name == "openai" || name == "chatgpt" }
+
+	// Model-only authority must deny all session mutation and settings tools.
+	modelCtx := h.server.withLiveModelAuthority(t.Context(), h.record, "model-test")
+	for name, tool := range map[string]core.Tool{
+		tools.SessionDirectoryToolName:  &tools.SessionDirectoryTool{},
+		tools.LiveSwitchSessionToolName: &tools.LiveSwitchSessionTool{},
+		tools.LiveNewSessionToolName:    &tools.LiveNewSessionTool{},
+		tools.LiveSettingsToolName:      &tools.LiveSettingsTool{},
+	} {
+		if _, err := tool.Execute(modelCtx, controlAuthorityProbeArgs(name, "model-test")); !isPermissionDenied(err) {
+			t.Fatalf("%s unexpectedly allowed under model-only authority: %v", name, err)
+		}
+	}
+
+	classifier, closeHTTP := testLiveClassifier(t, liveClassifyResponse(liveclassify.IntentModelControl, 0.96, 0), 0, time.Second)
+	defer closeHTTP()
+	h.server.liveClassifier = classifier
+	agent := mockprovider.NewMockProvider("model-resolver")
+	h.server.liveControlProviderFactory = func(string) (core.Provider, error) { return agent, nil }
+	router := h.server.newLiveClassifyRouter(h.record)
+
+	// 1. Ambiguous bare spoken name stops after 1 attempt with no speculative switch.
+	agent.
+		AddToolCall("sw1", livecontrol.SwitchModelToolName, map[string]any{"target": "astra"}).
+		AddToolCall("sw2", livecontrol.SwitchModelToolName, map[string]any{"target": "chatgpt:astra"}).
+		AddTextResponse("Switched to ChatGPT!")
+	res, err := router.Route(t.Context(), live.RouteRequest{Input: "Can you swap to Astra?"})
+	must.NoErr(t, err)
+	if !res.Handled || strings.Contains(strings.ToLower(res.Answer), "switched") || !strings.Contains(res.Answer, "Multiple models matched") || len(agent.RecordedRequests()) != 1 {
+		t.Fatalf("ambiguous route = %+v, requests=%d", res, len(agent.RecordedRequests()))
+	}
+	sess, err := h.store.Get(t.Context(), "model-test")
+	must.NoErr(t, err)
+	if sess.Model != "sol" {
+		t.Fatalf("ambiguous request mutated model to %q", sess.Model)
+	}
+
+	// 2. Follow-up choosing explicit provider:model succeeds and updates persisted model.
+	agent = mockprovider.NewMockProvider("model-resolver-2")
+	agent.AddToolCall("sw3", livecontrol.SwitchModelToolName, map[string]any{"target": "openai:astra"})
+	res, err = router.Route(t.Context(), live.RouteRequest{
+		Input:           "use the openai one",
+		TranscriptDelta: "assistant: " + res.Answer,
+	})
+	must.NoErr(t, err)
+	if !res.Handled || !strings.Contains(res.Answer, "Switched the chat model to astra (openai)") {
+		t.Fatalf("followup switch route = %+v", res)
+	}
+	sess, err = h.store.Get(t.Context(), "model-test")
+	must.NoErr(t, err)
+	if sess.Model != "astra" {
+		t.Fatalf("followup switch persisted model = %q, want astra", sess.Model)
+	}
+
+	// 3. Asking only the current model replies concisely without dumping choices.
+	agent = mockprovider.NewMockProvider("model-resolver-3")
+	agent.AddToolCall("ls", livecontrol.ListModelsToolName, map[string]any{"current_only": true}).AddTextResponse("You are using astra on openai.")
+	res, err = router.Route(t.Context(), live.RouteRequest{Input: "which model are we using?"})
+	must.NoErr(t, err)
+	if !res.Handled || res.Answer != "Current model: astra (openai) at default effort." {
+		t.Fatalf("current model route = %+v", res)
+	}
 }

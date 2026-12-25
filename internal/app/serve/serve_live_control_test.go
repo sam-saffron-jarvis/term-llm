@@ -28,10 +28,10 @@ import (
 // controlToolNames are the call-scoped tools that belong to the routing lane and
 // must never be attached to a delegated chat turn.
 func controlToolNames() []string {
-	return []string{tools.SessionDirectoryToolName, tools.LiveSwitchSessionToolName, tools.LiveNewSessionToolName, tools.LiveSettingsToolName}
+	return []string{tools.SessionDirectoryToolName, tools.LiveSwitchSessionToolName, livecontrol.ListModelsToolName, livecontrol.SwitchModelToolName, tools.LiveNewSessionToolName, tools.LiveSettingsToolName}
 }
 
-// liveControlToolNames is the whole surface one routing turn is offered: the four
+// liveControlToolNames is the whole surface one routing turn is offered: the
 // call-scoped control tools and the host-local handoff.
 func liveControlToolNames() []string {
 	return append(controlToolNames(), livecontrol.PassToWorkspaceToolName)
@@ -126,6 +126,13 @@ func TestLiveSwitchResolverOutcomeMatrixAndRestrictedTools(t *testing.T) {
 			name: "new session denied by surface",
 			setup: func(h *controlLaneHarness) {
 				h.agent.AddToolCall("denied", tools.LiveNewSessionToolName, map[string]any{}).AddTextResponse("done")
+			},
+			want: livecontrol.SwitchFailOpen,
+		},
+		{
+			name: "model switch denied by surface",
+			setup: func(h *controlLaneHarness) {
+				h.agent.AddToolCall("denied", livecontrol.SwitchModelToolName, map[string]any{"target": "auto"}).AddTextResponse("done")
 			},
 			want: livecontrol.SwitchFailOpen,
 		},
@@ -1007,11 +1014,21 @@ func TestLiveControlTargetChoosesTheRoutingModel(t *testing.T) {
 // what a model-authored or ordinary turn could carry — must deny each of them, while
 // the context the host installs for the same turn must not.
 func TestLiveRouterCannotForgeItsOwnAuthority(t *testing.T) {
+	clearProviderCredentialEnv(t)
 	h := newControlLaneHarness(t, "authority-source")
+	h.server.cfgRef.DefaultProvider = "openai"
+	h.server.cfgRef.Providers = map[string]config.ProviderConfig{
+		"openai": {Type: "openai", APIKey: "sk-test", Model: "sol", Models: []string{"sol", "astra"}, AllowedModels: []string{"sol", "astra"}},
+	}
+	h.server.providerCreds.Detect = func(name string) bool { return name == "openai" }
+	sess, err := h.store.Get(context.Background(), "authority-source")
+	must.NoErr(t, err)
+	sess.Provider, sess.ProviderKey, sess.Model = "openai", "openai", "sol"
+	must.NoErr(t, h.store.Update(context.Background(), sess))
 	// The probe runs the tools the routing engine actually registers, not the raw
 	// implementations behind them: the registered surface is what a model can call, so
 	// that is where the denial has to hold.
-	probe := &controlAuthorityProbe{inner: h.agent, sessionID: "authority-source", probed: controlRegisteredTools(t, h.agent)}
+	probe := &controlAuthorityProbe{t: t, inner: h.agent, sessionID: "authority-source"}
 	h.server.liveControlProviderFactory = func(string) (core.Provider, error) { return probe, nil }
 	// The turn has to reach for a session tool, because that is what now proves the
 	// request was session management: a router that only talks is not treated as
@@ -1055,9 +1072,9 @@ func TestLiveRouterCannotForgeItsOwnAuthority(t *testing.T) {
 // registered surface — the wrappers and whatever else the engine puts in front of them
 // — outside the claim, and that is the surface a model calls.
 type controlAuthorityProbe struct {
+	t         *testing.T
 	inner     core.Provider
 	sessionID string
-	probed    []core.Tool
 
 	mu         sync.Mutex
 	hostErrs   []error
@@ -1084,9 +1101,10 @@ func (p *controlAuthorityProbe) Name() string                    { return p.inne
 func (p *controlAuthorityProbe) Credential() string              { return p.inner.Credential() }
 func (p *controlAuthorityProbe) Capabilities() core.Capabilities { return p.inner.Capabilities() }
 func (p *controlAuthorityProbe) Stream(ctx context.Context, req core.Request) (core.Stream, error) {
-	hostErrs := make([]error, 0, len(p.probed))
-	forgedErrs := make([]error, 0, len(p.probed))
-	for _, tool := range p.probed {
+	probed := controlRegisteredTools(p.t, p.inner)
+	hostErrs := make([]error, 0, len(probed))
+	forgedErrs := make([]error, 0, len(probed))
+	for _, tool := range probed {
 		args := controlAuthorityProbeArgs(tool.Spec().Name, p.sessionID)
 		_, hostErr := tool.Execute(ctx, args)
 		forged := core.ContextWithSessionID(context.Background(), p.sessionID)
@@ -1107,6 +1125,8 @@ func controlAuthorityProbeArgs(name, sessionID string) json.RawMessage {
 	switch name {
 	case tools.LiveSwitchSessionToolName:
 		return json.RawMessage(`{"session":"` + sessionID + `"}`)
+	case livecontrol.SwitchModelToolName:
+		return json.RawMessage(`{"target":"auto"}`)
 	default:
 		return json.RawMessage(`{}`)
 	}
@@ -1129,6 +1149,8 @@ func TestLiveSessionLaneInstallsNoSessionControlBindings(t *testing.T) {
 		tools.SessionDirectoryToolName:  &tools.SessionDirectoryTool{},
 		tools.LiveNewSessionToolName:    &tools.LiveNewSessionTool{},
 		tools.LiveSwitchSessionToolName: &tools.LiveSwitchSessionTool{},
+		livecontrol.ListModelsToolName:  &livecontrol.ListModelsTool{},
+		livecontrol.SwitchModelToolName: &livecontrol.SwitchModelTool{},
 	} {
 		if _, err := tool.Execute(ctx, controlAuthorityProbeArgs(name, "bindings-session")); !isPermissionDenied(err) {
 			t.Fatalf("%s executed in a delegated turn: %v", name, err)
@@ -1177,6 +1199,8 @@ func TestLiveControlAuthorityIsInstalledOnlyWithTheControlPlane(t *testing.T) {
 			for toolName, tool := range map[string]core.Tool{
 				tools.LiveNewSessionToolName:    &tools.LiveNewSessionTool{},
 				tools.LiveSwitchSessionToolName: &tools.LiveSwitchSessionTool{},
+				livecontrol.ListModelsToolName:  &livecontrol.ListModelsTool{},
+				livecontrol.SwitchModelToolName: &livecontrol.SwitchModelTool{},
 			} {
 				if _, err := tool.Execute(ctx, controlAuthorityProbeArgs(toolName, "gate-session")); !isPermissionDenied(err) {
 					t.Fatalf("%s was installed with live.control_plane off: %v", toolName, err)
@@ -1468,4 +1492,44 @@ func stopLiveHarnessLifecycle(t *testing.T, srv *serveServer) {
 			srv.responseLifecycleWG.Wait()
 		}
 	})
+}
+
+func TestLiveControlPlaneAgentModelControlsAndNoFalseSuccess(t *testing.T) {
+	h := liveModelHarness(t)
+	h.server.cfgRef.Live.ControlPlane = config.LiveControlPlaneAgent
+	agent := mockprovider.NewMockProvider("control")
+	h.server.liveControlProviderFactory = func(string) (core.Provider, error) { return agent, nil }
+	router := &serveLiveControlExecutor{server: h.server, live: h.record}
+
+	agent.AddToolCall("ls", livecontrol.ListModelsToolName, map[string]any{"current_only": true}).AddTextResponse("This session is using astra.")
+	res, err := router.Route(t.Context(), live.RouteRequest{Input: "which model are we using?"})
+	must.NoErr(t, err)
+	if !res.Handled || res.Answer != "Current model: sol (openai) at default effort." {
+		t.Fatalf("list route = %+v", res)
+	}
+
+	agent.AddToolCall("sw", livecontrol.SwitchModelToolName, map[string]any{"target": "astra"}).AddTextResponse("Switched to astra.")
+	res, err = router.Route(t.Context(), live.RouteRequest{Input: "switch to astra"})
+	must.NoErr(t, err)
+	if !res.Handled || !strings.Contains(res.Answer, "astra") {
+		t.Fatalf("switch route = %+v", res)
+	}
+	sess, err := h.store.Get(t.Context(), "model-test")
+	must.NoErr(t, err)
+	if sess.Model != "astra" {
+		t.Fatalf("persisted model = %q, want astra", sess.Model)
+	}
+
+	// Missing model must never report false success even if prose claims it switched.
+	agent.AddToolCall("bad", livecontrol.SwitchModelToolName, map[string]any{"target": "missing-model"}).AddTextResponse("Switched to missing-model!")
+	res, err = router.Route(t.Context(), live.RouteRequest{Input: "switch to missing-model"})
+	must.NoErr(t, err)
+	if !res.Handled || strings.Contains(strings.ToLower(res.Answer), "switched") || !strings.Contains(res.Answer, "astra") {
+		t.Fatalf("missing switch route = %+v", res)
+	}
+	sess, err = h.store.Get(t.Context(), "model-test")
+	must.NoErr(t, err)
+	if sess.Model != "astra" {
+		t.Fatalf("failed switch changed model to %q", sess.Model)
+	}
 }

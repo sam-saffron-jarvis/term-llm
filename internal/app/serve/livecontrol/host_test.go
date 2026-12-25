@@ -11,10 +11,12 @@ import (
 )
 
 type controlHost struct {
-	provider   core.Provider
-	selected   string
-	authorized string
-	directory  bool
+	provider        core.Provider
+	selected        string
+	authorized      string
+	modelAuthorized string
+	directory       bool
+	modelControl    LiveModelControlFunc
 }
 
 func (h *controlHost) ControlProvider(_ context.Context, id string) (core.Provider, error) {
@@ -24,10 +26,21 @@ func (h *controlHost) ControlProvider(_ context.Context, id string) (core.Provid
 func (h *controlHost) ControlAuthority(ctx context.Context, id string) context.Context {
 	h.authorized = id
 	ctx = core.ContextWithSessionID(ctx, id)
+	if h.modelControl != nil {
+		ctx = ContextWithLiveModels(ctx, id, h.modelControl)
+	}
 	return tools.ContextWithSessionDirectory(ctx, id, func(context.Context, tools.SessionDirectoryQuery) ([]tools.SessionDirectoryEntry, error) {
 		h.directory = true
 		return nil, nil
 	})
+}
+func (h *controlHost) ModelAuthority(ctx context.Context, id string) context.Context {
+	h.modelAuthorized = id
+	ctx = core.ContextWithSessionID(ctx, id)
+	if h.modelControl != nil {
+		return ContextWithLiveModels(ctx, id, h.modelControl)
+	}
+	return ctx
 }
 func (*controlHost) ControlBindingLabel(context.Context, string) string {
 	return "#42 current conversation"
