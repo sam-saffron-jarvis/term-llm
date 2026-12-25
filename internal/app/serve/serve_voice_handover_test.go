@@ -559,20 +559,14 @@ func TestLiveVoiceHandoverNegotiationTypedSuppressionAndMidCompletionSteering(t 
 		goodReq.Header.Set(voicehandover.LiveSessionIDHeader, sessionID)
 		webtest.Status(t, webtest.Serve(srv.handleLiveSessionByID, goodReq), http.StatusOK)
 
-		waitForLiveCondition(t, "steered delegation admitted", func() bool {
-			for _, ev := range liveEventSnapshot(record) {
-				if ev.Type == liveEventDelegation && ev.Data["delegation_id"] == "del-steer" && ev.Data["state"] == string(live.DelegationDone) {
-					return true
-				}
-			}
-			return false
-		})
-
-		// Verify pending steering queue inspector strips ephemeral audio before tool finishes.
 		rt, ok := srv.sessionMgr.Get(sessionID)
 		if !ok {
 			t.Fatal("runtime missing")
 		}
+		waitForLiveCondition(t, "steered delegation admitted", func() bool {
+			return len(rt.engine.ListPendingSteering()) == 1
+		})
+		// The first Live request follows the Web task until its answer is spoken.
 		for _, entry := range rt.engine.ListPendingSteering() {
 			if core.HasEphemeralAudio([]core.Message{entry.Message}) {
 				t.Fatal("ListPendingSteering leaked ephemeral audio")
@@ -607,6 +601,17 @@ func TestLiveVoiceHandoverNegotiationTypedSuppressionAndMidCompletionSteering(t 
 			}
 		}
 
+		waitForLiveCondition(t, "joined call received the answer", func() bool {
+			liveSess.mu.Lock()
+			defer liveSess.mu.Unlock()
+			var heard strings.Builder
+			for _, chunk := range liveSess.delegated {
+				if chunk.Channel == live.ChannelSpeakable && !chunk.Progress {
+					heard.WriteString(chunk.Text)
+				}
+			}
+			return heard.String() == "steered completion"
+		})
 		// Now send typed input during Live -> next delegation must NOT request audio handover!
 		textReq := webtest.JSON(http.MethodPost, "/v1/live/sessions/"+liveID+"/text", `{"text":"summarize that"}`)
 		webtest.Status(t, webtest.Serve(srv.handleLiveSessionByID, textReq), http.StatusOK)

@@ -45,14 +45,14 @@ func (d *serveLiveDelegator) Run(ctx context.Context, request live.DelegationReq
 	if sessionID == "" {
 		return errors.New("the live call is not bound to a chat session")
 	}
-	if activeID := s.ensureResponseRuns().activeRunID(sessionID); activeID != "" {
-		admitted, err := d.steerSession(ctx, sessionID, request)
+	if run := s.ensureResponseRuns().activeRun(sessionID); run != nil {
+		var cursor liveRunCursor
+		admitted, err := d.steerRun(ctx, sessionID, request, run, &cursor)
 		if err != nil {
 			return err
 		}
 		if admitted {
-			emit(live.DelegationChunk{Channel: live.ChannelQuiet, Text: "Guidance queued for the running task."})
-			return nil
+			return d.followRun(ctx, run, emit, liveprogress.New(emit, time.Now), cursor)
 		}
 		return live.ErrDelegationBusy
 	}
@@ -91,11 +91,21 @@ func (d *serveLiveDelegator) previousResponseID(ctx context.Context, runtime *se
 
 // streamRunProgress lets the caller's tracker span every run of a delegation.
 func (d *serveLiveDelegator) streamRunProgress(ctx context.Context, run *responseRun, emit func(live.DelegationChunk), progress *liveprogress.Progress) error {
+	return d.followRun(ctx, run, emit, progress, liveRunCursor{})
+}
+
+// A call joining a pre-existing task must not read back the task's backlog,
+// or unrelated text generated while its first question is still queued.
+type liveRunCursor struct {
+	after   int64
+	pending string
+}
+
+func (d *serveLiveDelegator) followRun(ctx context.Context, run *responseRun, emit func(live.DelegationChunk), progress *liveprogress.Progress, cursor liveRunCursor) error {
 	ticker := time.NewTicker(liveprogress.TickInterval)
 	defer ticker.Stop()
-	after := int64(0)
 	for {
-		subscription := run.subscribe(after)
+		subscription := run.subscribe(cursor.after)
 		if subscription.snapshotRequired {
 			return errors.New("the response stream fell too far behind")
 		}
@@ -103,7 +113,7 @@ func (d *serveLiveDelegator) streamRunProgress(ctx context.Context, run *respons
 		// A replayed backlog, and whatever reached the subscription meanwhile, is
 		// folded before anything is announced, so a prompt answered within it is
 		// never spoken as still pending.
-		if done, err := d.applyRunBacklog(subscription.replay, events, &after, emit, progress); done {
+		if done, err := d.applyRunBacklog(subscription.replay, events, &cursor, emit, progress); done {
 			if events != nil {
 				run.unsubscribe(events)
 			}
@@ -122,7 +132,7 @@ func (d *serveLiveDelegator) streamRunProgress(ctx context.Context, run *respons
 			case <-ticker.C:
 				// The ticker can win the select over queued events; fold them
 				// first so the tick sees the state they leave.
-				if done, err := d.applyRunBacklog(nil, events, &after, emit, progress); done {
+				if done, err := d.applyRunBacklog(nil, events, &cursor, emit, progress); done {
 					run.unsubscribe(events)
 					return err
 				}
@@ -132,7 +142,7 @@ func (d *serveLiveDelegator) streamRunProgress(ctx context.Context, run *respons
 					closed = true
 					continue
 				}
-				done, err := d.applyRunBacklog([]responseRunEvent{event}, events, &after, emit, progress)
+				done, err := d.applyRunBacklog([]responseRunEvent{event}, events, &cursor, emit, progress)
 				if done {
 					run.unsubscribe(events)
 					return err
@@ -156,10 +166,9 @@ const liveRunDrainLimit = 256
 // leaves: a prompt and its answer that arrive together are never announced. It
 // never waits for an event; a nil or closed channel ends the batch, and the
 // caller's next receive sees the close.
-func (d *serveLiveDelegator) applyRunBacklog(backlog []responseRunEvent, events <-chan responseRunEvent, after *int64, emit func(live.DelegationChunk), progress *liveprogress.Progress) (bool, error) {
+func (d *serveLiveDelegator) applyRunBacklog(backlog []responseRunEvent, events <-chan responseRunEvent, cursor *liveRunCursor, emit func(live.DelegationChunk), progress *liveprogress.Progress) (bool, error) {
 	for _, event := range backlog {
-		*after = event.Sequence
-		if done, err := d.applyRunEvent(event, emit, progress); done {
+		if done, err := cursor.applyRunEvent(event, emit, progress); done {
 			return true, err
 		}
 	}
@@ -169,8 +178,7 @@ func (d *serveLiveDelegator) applyRunBacklog(backlog []responseRunEvent, events 
 			if !open {
 				return false, nil
 			}
-			*after = event.Sequence
-			if done, err := d.applyRunEvent(event, emit, progress); done {
+			if done, err := cursor.applyRunEvent(event, emit, progress); done {
 				return true, err
 			}
 		default:
@@ -183,7 +191,25 @@ func (d *serveLiveDelegator) applyRunBacklog(backlog []responseRunEvent, events 
 // applyRunEvent maps one run event to voice output and reports whether the run
 // reached a terminal state. Progress state is updated but not ticked; the
 // caller decides when notes are due.
-func (d *serveLiveDelegator) applyRunEvent(event responseRunEvent, emit func(live.DelegationChunk), progress *liveprogress.Progress) (bool, error) {
+func (cursor *liveRunCursor) applyRunEvent(event responseRunEvent, emit func(live.DelegationChunk), progress *liveprogress.Progress) (bool, error) {
+	cursor.after = event.Sequence
+	if cursor.pending != "" {
+		switch event.Event {
+		case "response.steering":
+			var message struct {
+				ID string `json:"client_message_id"`
+			}
+			if json.Unmarshal(event.Data, &message) == nil && message.ID == cursor.pending {
+				cursor.pending = ""
+			}
+			return false, nil
+		case "response.completed":
+			return true, errors.New("the task finished before it received the voice request")
+		case "response.failed", "response.cancelled":
+		default:
+			return false, nil
+		}
+	}
 	switch event.Event {
 	case "response.output_text.delta":
 		var payload struct {
