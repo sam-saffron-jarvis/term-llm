@@ -45,6 +45,8 @@ function imageDimensions(name: string, previewURL: string, signal: AbortSignal) 
 /** File-only work and a transfer queue local to this composer. */
 export class ComposerAttachmentFiles {
   private readonly storage: DraftBlobStore;
+  /** Uploaded originals, in memory only, so a reopened draft still shows its thumbnails. */
+  private readonly uploaded = new Map<string, Blob>();
   private readonly uploadQueue: Array<() => Promise<void>> = [];
   private activeUploads = 0;
 
@@ -52,6 +54,7 @@ export class ComposerAttachmentFiles {
     private readonly blobs: typeof import('../platform/draft-blobs'),
     private readonly composer: AttachmentFilesHost,
     private readonly linkedDevicesMode: ReadonlySignal<boolean>,
+    private readonly local: Storage,
     private readonly endpoints: AppStoreServices['endpoints'],
     private readonly uploadScope: () => string,
     private readonly update: (id: string, patch: Partial<Attachment>) => void,
@@ -72,9 +75,21 @@ export class ComposerAttachmentFiles {
     this.storage.close();
   }
 
-  async readDataURL(blobRef: string): Promise<string | undefined> {
-    const record = await this.storage.get(blobRef);
-    if (record) return this.blobs.blobToDataURL(record.blob);
+  /** Lets go of files that were sent or removed. */
+  async forget(ids: string[]): Promise<void> {
+    for (const id of ids) this.uploaded.delete(id);
+    await this.deleteUnneeded(ids);
+  }
+
+  /** Deletes saved copies the server has or nobody needs: of these files, or any left behind. */
+  async deleteUnneeded(ids?: string[]): Promise<void> {
+    // A copy that can't be deleted now is swept on the next visit.
+    await this.storage.deleteUnneeded(this.local, ids).catch(() => undefined);
+  }
+
+  async readDataURL({ blobRef, file }: Attachment): Promise<string | undefined> {
+    const original = (blobRef && (await this.storage.get(blobRef))?.blob) || file;
+    if (original) return this.blobs.blobToDataURL(original);
   }
 
   async restore(
@@ -87,7 +102,8 @@ export class ComposerAttachmentFiles {
     const attachment = current();
     if (!attachment) return;
     const uploadId = this.scopedUploadId(attachment);
-    if (!record || record.draftId !== draftId) {
+    const original = record?.draftId === draftId ? record.blob : this.uploaded.get(id);
+    if (!original) {
       if (uploadId) {
         this.update(id, { status: 'ready', progress: 1, error: '' });
       } else if (this.uploadRefs || attachment.uploadScope) {
@@ -103,15 +119,13 @@ export class ComposerAttachmentFiles {
       }
       return;
     }
-    const previewURL = isNativeImageType(record.mime)
-      ? URL.createObjectURL(record.blob)
-      : undefined;
+    const previewURL = isNativeImageType(original.type) ? URL.createObjectURL(original) : undefined;
     if (!current()) {
       if (previewURL) URL.revokeObjectURL(previewURL);
       return;
     }
     this.update(id, {
-      file: record.blob,
+      file: original,
       previewURL,
       ...this.localStatus(uploadId),
     });
@@ -145,18 +159,19 @@ export class ComposerAttachmentFiles {
         updated: Date.now(),
       });
       if (!current()) return;
+      // Selection/retry authorizes a transfer; a later policy upgrade does not.
+      let uploadId = this.scopedUploadId(attachment);
       // Save the local original before transferring it, so reload or retry
-      // after an upload failure doesn't need the original File object.
+      // after an upload failure doesn't need the original File object. Another
+      // node's upload ID is no use here and would mark the original as sent.
       this.update(id, {
         blobRef: id,
         checksum,
-        ...(refs && !attachment.uploadId ? { uploadScope: this.uploadScope() } : {}),
+        ...(refs && !uploadId ? { uploadId, uploadScope: this.uploadScope() } : {}),
       });
       if (!current()) return;
       this.composer.persist();
       if (!current()) return;
-      // Selection/retry authorizes a transfer; a later policy upgrade does not.
-      let uploadId = this.scopedUploadId(attachment);
       if (refs && !uploadId && this.uploadRefs) uploadId = await this.upload(job);
       if (!current()) return;
       const dataURL = this.inlineAllowed() ? await this.blobs.blobToDataURL(source) : undefined;
@@ -172,10 +187,14 @@ export class ComposerAttachmentFiles {
         ...this.localStatus(uploadId),
       });
       retained = true;
+      if (uploadId) this.uploaded.set(id, source);
       if (current()) this.composer.persist();
     } finally {
       signal.removeEventListener('abort', revokePreview);
       if (!retained) revokePreview();
+      // The server has it, or it was removed while being saved. A failed or
+      // interrupted upload stays in the saved draft, which keeps the copy.
+      void this.deleteUnneeded([id]);
     }
   }
 

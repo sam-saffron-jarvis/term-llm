@@ -39,7 +39,7 @@ func TestRenderedAgentBootstrapEnablesScriptBundleAndDirectTools(t *testing.T) {
 		advertised[spec.Name] = true
 	}
 	for _, name := range []string{"spawn_script", "wait_script", "cancel_script", "read_file", "write_file", "edit_file", "glob", "grep", "shell", "ask_user", "spawn_agent", "view_image", "show_media", "image_generate"} {
-		if !advertised[name] || !manager.Registry.IsEnabled(name) {
+		if !advertised[name] || !cfg.IsToolEnabled(name) {
 			t.Errorf("rendered scaffold did not advertise and enable %s through manager", name)
 		}
 	}

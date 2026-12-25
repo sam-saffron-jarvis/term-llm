@@ -256,12 +256,6 @@ func (c EmbedConfig) VoyageKey() CredentialRef {
 	return Cred(c.Voyage.APIKey, "VOYAGE_API_KEY")
 }
 
-// OllamaBaseURLRef returns the Ollama embedding endpoint, which supports the
-// same deferred syntax (including srv://) as provider endpoints.
-func (c EmbedConfig) OllamaBaseURLRef() CredentialRef {
-	return Cred(c.Ollama.BaseURL)
-}
-
 // --- Search --------------------------------------------------------------
 
 // ExaKey returns the Exa search credential.

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/app/proxy/routeconfig"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
@@ -199,7 +200,7 @@ func TestClaudeSetupPreservesMoneySecretsAndBootstrapRefs(t *testing.T) {
 	refs := map[string]SecretRef{"stored": {Stored: "stored"}}
 	bootstrap := map[string]AccountRef{"other-account": {Kind: "chatgpt", File: filepath.Join(t.TempDir(), "not-read")}}
 	configure(t, s, Config{Routes: []Route{}, Secrets: refs, Accounts: bootstrap}, map[string]material{"stored": secret})
-	money := MoneySettings{Timezone: "Australia/Sydney", Budget: &MoneyBudget{Currency: "AUD", LimitMicros: 12300000}, Rates: []MoneyRate{testMoneyRate()}}
+	money := MoneySettings{Timezone: "Australia/Sydney", Budget: &routeconfig.MoneyBudget{Currency: "AUD", LimitMicros: 12300000}, Rates: []MoneyRate{testMoneyRate()}}
 	data, _ := json.Marshal(money)
 	must.NoErr(t, must.ErrOf(s.store.db.Exec("UPDATE money_settings SET data=? WHERE id=1", string(data))))
 	before := claudeSetupDBState(t, s, "money_settings", "secrets", "accounts")

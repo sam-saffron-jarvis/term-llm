@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	appserver "github.com/term-llm/term-llm/internal/app/serve/server"
 	"github.com/term-llm/term-llm/internal/hub"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 )
@@ -158,7 +159,7 @@ func testHubReverseLargeCanceledUpload(t *testing.T) {
 	case <-ping:
 	case err := <-peerFailure:
 		t.Fatal(err)
-	case <-time.After(hubReversePingInterval + 10*time.Second):
+	case <-time.After(appserver.ReversePingInterval + 10*time.Second):
 		t.Fatal("default ping starved behind large JSON writer")
 	}
 	synctest.Wait() // Process the pong without advancing virtual time to another fragment.

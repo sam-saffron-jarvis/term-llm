@@ -12,13 +12,7 @@ import {
 } from './commit-store-types';
 import type { CommitWorkflow } from './commit-workflow';
 
-export type {
-  CommitChange,
-  CommitPhase,
-  CommitStatus,
-  CommitUIState,
-  PublishForm,
-} from './commit-store-types';
+export type { CommitChange } from './commit-store-types';
 
 /** Mirrors the modal-chunk fallback: a failed workflow chunk is dismissible and retryable. */
 const LOAD_ERROR = 'Could not load commit controls. Reload the page to retry.';

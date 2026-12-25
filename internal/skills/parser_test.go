@@ -526,9 +526,6 @@ tools:
 	skill, err := ParseSkillMDContent(content, true)
 	must.NoErr(t, err)
 
-	if !skill.HasTools() {
-		t.Fatal("expected skill to have tools")
-	}
 	if len(skill.Tools) != 2 {
 		t.Fatalf("expected 2 tools, got %d", len(skill.Tools))
 	}
@@ -574,7 +571,7 @@ Body here.
 `
 	skill, err := ParseSkillMDContent(content, true)
 	must.NoErr(t, err)
-	if skill.HasTools() {
+	if len(skill.Tools) != 0 {
 		t.Error("expected skill to have no tools")
 	}
 }

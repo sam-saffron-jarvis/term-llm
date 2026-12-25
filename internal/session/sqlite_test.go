@@ -870,8 +870,8 @@ func TestSQLiteStoreMigration27BackfillsChatBubbleMessageCount(t *testing.T) {
 		NewMessage("sess1", core.AssistantText("I found the answer."), 5),
 	}
 	for _, msg := range seedMessages {
-		partsJSON, err := msg.PartsJSON()
-		must.NoErr(t, err, "PartsJSON")
+		partsJSON, err := msg.PartsJSONForStorage(false)
+		must.NoErr(t, err, "PartsJSONForStorage")
 		must.NoErr(t, must.ErrOf(db.Exec(`
 			INSERT INTO messages (session_id, role, parts, text_content, duration_ms, turn_index, created_at, sequence, compaction_tail)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,

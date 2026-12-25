@@ -181,7 +181,7 @@ func TestAgentBarrierReattachedHumanStopAndGenericCancel(t *testing.T) {
 				next.setStreamCancelRequested(true)
 				next.streamCancelFunc()
 			} else {
-				manager.Cancel(m.SessionID())
+				manager.cancelRun(m.SessionID(), "", false)
 			}
 			waitBarrierRun(t, manager, m.SessionID())
 			if got := <-runner.childEnd; got != human {

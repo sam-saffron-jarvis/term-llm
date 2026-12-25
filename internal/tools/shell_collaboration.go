@@ -62,11 +62,6 @@ func (f *CollaborativeShellActivityFence) Snapshot() (int64, uint64) {
 	return f.offset, f.browserInputRevision
 }
 
-func (f *CollaborativeShellActivityFence) Offset() int64 {
-	offset, _ := f.Snapshot()
-	return offset
-}
-
 func (f *CollaborativeShellActivityFence) Advance(offset int64, browserInputRevision ...uint64) {
 	if f == nil {
 		return

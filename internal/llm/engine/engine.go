@@ -108,16 +108,15 @@ type FileTrackingRunLifecycle interface {
 }
 
 type Engine struct {
-	codeModeMu         sync.Mutex
-	codeModeCell       *nestedCell // legacy synchronous lane only; async cells live in codeModeSessions
-	codeModeCapture    core.CodeModeAuthorityCapture
-	codeModules        map[string]codeModule
-	codeModeDirectOnly map[string]bool
-	codeModeSessions   *codeModeSessions
-	provider           core.Provider
-	tools              *ToolRegistry
-	debugLogger        DebugLogger
-	fileTrackingRuns   FileTrackingRunLifecycle
+	codeModeMu       sync.Mutex
+	codeModeCell     *nestedCell // legacy synchronous lane only; async cells live in codeModeSessions
+	codeModeCapture  core.CodeModeAuthorityCapture
+	codeModules      map[string]codeModule
+	codeModeSessions *codeModeSessions
+	provider         core.Provider
+	tools            *ToolRegistry
+	debugLogger      DebugLogger
+	fileTrackingRuns FileTrackingRunLifecycle
 
 	// indirectVision routes user image parts through textual path references so
 	// text-only models can call view_image instead of receiving image bytes.
@@ -435,12 +434,6 @@ func (e *Engine) RegisterTool(tool core.Tool) error {
 	return e.tools.Register(tool)
 }
 
-// RegisterToolOverride intentionally shadows an occupied name for a scoped
-// replacement. UnregisterTool restores the previous binding.
-func (e *Engine) RegisterToolOverride(tool core.Tool, reason string) error {
-	return e.tools.RegisterOverride(tool, reason)
-}
-
 // SetToolSurfacePlanner installs the planner that owns dynamic provider visibility.
 func (e *Engine) SetToolSurfacePlanner(planner core.ToolSurfacePlanner) {
 	e.toolPlannerMu.Lock()
@@ -494,21 +487,6 @@ func (e *Engine) ToolDiscoveryActiveSpecs(sessionID string) []core.ToolSpec {
 // Calls outside a run only register the tool; durable activation belongs to the planner/tool.
 func (e *Engine) AddDynamicTool(tool core.Tool) error {
 	if err := e.tools.Register(tool); err != nil {
-		return err
-	}
-	e.pendingToolsMu.Lock()
-	runID := e.activeToolRunID
-	e.pendingToolsMu.Unlock()
-	if runID != "" {
-		e.AddDynamicToolForRun(runID, tool)
-	}
-	return nil
-}
-
-// AddDynamicToolOverride is AddDynamicTool with an explicit scoped replacement.
-// UnregisterTool restores the shadowed binding.
-func (e *Engine) AddDynamicToolOverride(tool core.Tool, reason string) error {
-	if err := e.tools.RegisterOverride(tool, reason); err != nil {
 		return err
 	}
 	e.pendingToolsMu.Lock()
@@ -743,30 +721,9 @@ func (e *Engine) SetFileTrackingRunLifecycle(recorder FileTrackingRunLifecycle) 
 	e.callbackMu.Unlock()
 }
 
-// SetAllowedTools sets the list of tools that can be executed.
-// When set, only tools in this list can run; all others are blocked.
-// Pass nil or empty slice to allow all tools.
-// Late-bound names are retained, but execution still requires registration.
-func (e *Engine) SetAllowedTools(tools []string) {
-	e.allowedMu.Lock()
-	defer e.allowedMu.Unlock()
-
-	if len(tools) == 0 {
-		e.allowedTools = nil
-		return
-	}
-
-	e.allowedTools = make(map[string]bool, len(tools))
-	for _, name := range tools {
-		// Preserve explicit names for tools registered later (notably MCP catalogue
-		// entries and dynamically activated skills). Execution still requires a
-		// registered wrapper, so this grants no authority to a nonexistent tool.
-		e.allowedTools[name] = true
-	}
-}
-
-// SetAllowedToolsFilter applies a present tool allowlist. Unlike
-// SetAllowedTools, an empty slice is meaningful and blocks every callable tool.
+// SetAllowedToolsFilter applies a present tool allowlist: only listed tools can
+// run, and an empty slice blocks every callable tool. ClearAllowedTools removes
+// the filter.
 func (e *Engine) SetAllowedToolsFilter(tools []string) {
 	e.allowedMu.Lock()
 	defer e.allowedMu.Unlock()

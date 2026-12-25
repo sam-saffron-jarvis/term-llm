@@ -7,22 +7,6 @@ import (
 	"strings"
 )
 
-// Steer queues a text user message to be inserted after the current turn's tool results,
-// right before the next LLM turn begins. Safe to call from any goroutine.
-func (e *Engine) Steer(text string) {
-	e.SteerWithID("", text)
-}
-
-// SteerWithID behaves like Steer but preserves a caller-supplied stable
-// identifier.
-func (e *Engine) SteerWithID(id, text string) {
-	_ = e.QueueSteering(QueuedSteering{
-		ID:          id,
-		Message:     core.UserText(text),
-		DisplayText: text,
-	})
-}
-
 // QueueSteering appends a structured steering to the FIFO pending queue
 // and returns its stable ID. The message role is normalized to RoleUser.
 func (e *Engine) QueueSteering(entry QueuedSteering) string {
@@ -146,17 +130,6 @@ func (e *Engine) ClaimSteering(ids []string) []SteeringClaimStatus {
 	return statuses
 }
 
-// ClaimSteeringEntry atomically transfers a queued steering to a normal
-// follow-up request. A committed result means the engine already drained the ID
-// and the caller must not submit it again.
-func (e *Engine) ClaimSteeringEntry(id string) SteeringClaimStatus {
-	statuses := e.ClaimSteering([]string{id})
-	if len(statuses) == 0 {
-		return SteeringClaimNotFound
-	}
-	return statuses[0]
-}
-
 // CancelSteering removes a queued, not-yet-committed steering without
 // transferring its identity to follow-up ownership.
 func (e *Engine) CancelSteering(id string) bool {
@@ -268,52 +241,10 @@ func (e *Engine) ListPendingSteering() []QueuedSteering {
 	return out
 }
 
-// DrainSteeringText returns pending steering text and drains all queued
-// steering. It is retained for legacy recovery paths; new callers should
-// use DrainSteering or ListPendingSteering.
-func (e *Engine) DrainSteeringText() string {
-	entries := e.DrainSteering()
-	var b strings.Builder
-	for _, entry := range entries {
-		text := entry.DisplayText
-		if text == "" {
-			text = core.MessageText(entry.Message)
-		}
-		if strings.TrimSpace(text) == "" {
-			continue
-		}
-		if b.Len() > 0 {
-			b.WriteByte('\n')
-		}
-		b.WriteString(text)
-	}
-	return b.String()
-}
-
 // DrainSteering drains all queued steering and marks returned entries
 // committed. Draining is the atomic handoff after which cancellation fails.
 func (e *Engine) DrainSteering() []QueuedSteering {
 	return e.drainSteering()
-}
-
-// PeekSteering returns a text summary of currently pending steering.
-func (e *Engine) PeekSteering() string {
-	entries := e.ListPendingSteering()
-	var b strings.Builder
-	for _, entry := range entries {
-		text := entry.DisplayText
-		if text == "" {
-			text = core.MessageText(entry.Message)
-		}
-		if strings.TrimSpace(text) == "" {
-			continue
-		}
-		if b.Len() > 0 {
-			b.WriteByte('\n')
-		}
-		b.WriteString(text)
-	}
-	return b.String()
 }
 
 func rememberBoundedSteeringID(ids map[string]struct{}, order []string, id string) (map[string]struct{}, []string) {

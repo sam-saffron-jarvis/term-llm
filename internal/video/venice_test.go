@@ -1,6 +1,7 @@
 package video
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -140,13 +141,14 @@ func TestVeniceProviderQuoteQueueRetrieve(t *testing.T) {
 		t.Fatal("expected queue request to include reference_image_urls")
 	}
 
-	processing, err := provider.Retrieve(context.Background(), *job, false, false)
+	var data bytes.Buffer
+	processing, err := provider.RetrieveTo(context.Background(), *job, &data, false)
 	must.NoErr(t, err, "Retrieve processing error")
-	if processing.Done || processing.Status != "PROCESSING" {
-		t.Fatalf("processing response = %+v", processing)
+	if processing.Done || processing.Status != "PROCESSING" || data.Len() != 0 {
+		t.Fatalf("processing response = %+v, data = %q", processing, data.String())
 	}
 
-	complete, err := provider.Retrieve(context.Background(), *job, false, false)
+	complete, err := provider.RetrieveTo(context.Background(), *job, &data, false)
 	must.NoErr(t, err, "Retrieve complete error")
 	if !complete.Done {
 		t.Fatal("expected completed retrieval")
@@ -154,8 +156,8 @@ func TestVeniceProviderQuoteQueueRetrieve(t *testing.T) {
 	if complete.MimeType != "video/mp4" {
 		t.Fatalf("MimeType = %q, want video/mp4", complete.MimeType)
 	}
-	if string(complete.Data) != "fake-mp4-data" {
-		t.Fatalf("unexpected data %q", string(complete.Data))
+	if data.String() != "fake-mp4-data" {
+		t.Fatalf("unexpected data %q", data.String())
 	}
 }
 

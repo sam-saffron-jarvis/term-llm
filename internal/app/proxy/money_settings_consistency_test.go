@@ -9,6 +9,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/term-llm/term-llm/internal/app/proxy/routeconfig"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
@@ -42,7 +43,7 @@ func assertMoneySettingsViews(t *testing.T, s *Service, want MoneySettings) {
 func TestMoneySettingsConfigImportExportStateAndRestartAgree(t *testing.T) {
 	s := testService(t)
 	cookie, csrf := loginAdmin(t, s)
-	settings := MoneySettings{Timezone: "Australia/Sydney", Budget: &MoneyBudget{Currency: "AUD", LimitMicros: 40000000}, Rates: []MoneyRate{testMoneyRate()}}
+	settings := MoneySettings{Timezone: "Australia/Sydney", Budget: &routeconfig.MoneyBudget{Currency: "AUD", LimitMicros: 40000000}, Rates: []MoneyRate{testMoneyRate()}}
 	revision := s.snap.revision
 	webtest.Status(t, adminRequest(s, "PUT", "money", settings, cookie, csrf), 200)
 	if s.snap.revision != revision+1 {
@@ -89,7 +90,7 @@ func TestMoneySettingsAndConfigurationRollBackTogether(t *testing.T) {
 	must.NoErr(t, must.ErrOf(s.store.db.Exec("CREATE TRIGGER reject_settings BEFORE UPDATE ON money_settings BEGIN SELECT RAISE(ABORT,'synthetic'); END")))
 	for _, path := range []string{"money", "config", "import"} {
 		t.Run(path, func(t *testing.T) {
-			settings := MoneySettings{Timezone: "UTC", Budget: &MoneyBudget{Currency: "USD", LimitMicros: 123}}
+			settings := MoneySettings{Timezone: "UTC", Budget: &routeconfig.MoneyBudget{Currency: "USD", LimitMicros: 123}}
 			method := "PUT"
 			var body any = settings
 			if path == "config" {
@@ -115,7 +116,7 @@ func TestMoneySettingsAndConfigurationRollBackTogether(t *testing.T) {
 }
 func TestMoneySettingsCanonicalTableOverridesLegacyStaleMirror(t *testing.T) {
 	s := testService(t)
-	canonical := MoneySettings{Timezone: "UTC", Budget: &MoneyBudget{Currency: "EUR", LimitMicros: 100}}
+	canonical := MoneySettings{Timezone: "UTC", Budget: &routeconfig.MoneyBudget{Currency: "EUR", LimitMicros: 100}}
 	raw, err := json.Marshal(canonical)
 	must.NoErr(t, err)
 	// Simulate the pre-fix split store. Readers must never export the stale mirror.

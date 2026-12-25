@@ -5,6 +5,7 @@ import (
 
 	appmemory "github.com/term-llm/term-llm/internal/app/memory"
 	appruntime "github.com/term-llm/term-llm/internal/app/runtime"
+	runapproval "github.com/term-llm/term-llm/internal/app/runtime/approval"
 	appserve "github.com/term-llm/term-llm/internal/app/serve"
 	"github.com/term-llm/term-llm/internal/tools"
 )
@@ -14,14 +15,14 @@ func TestServeJobsRunnerOptionsUseCapturedResolvedApproval(t *testing.T) {
 	serveFlags = ServeOptions{Provider: "global-provider", Auto: false, Yolo: true}
 	t.Cleanup(func() { serveFlags = oldFlags })
 
-	resolved := resolvedApprovalMode{Mode: tools.ModeAuto, Source: approvalModeSourceSurfaceConfig}
+	resolved := resolvedApprovalMode{Mode: tools.ModeAuto, Source: runapproval.ModeSourceSurfaceConfig}
 	source := serveRuntimeFixtureOptions()
 	source.Provider, source.Tools, source.SystemMessage, source.Debug = "captured-provider", "read_file", "captured-system", true
 	source.Search = true
 	sessionStore := appruntime.SessionStoreOverrides{NoSession: true, DBPath: "sessions.db"}
 	paths := appmemory.Paths{DBPath: "memory.db", DefaultDBPath: "default.db"}
 	opts := appserve.ServeJobsRunnerOptions(source, true, resolved, sessionStore, paths)
-	if opts.ApprovalMode != tools.ModeAuto || opts.ApprovalSource != approvalModeSourceSurfaceConfig || !opts.ApprovalModeSet || !opts.ApprovalHeadless {
+	if opts.ApprovalMode != tools.ModeAuto || opts.ApprovalSource != runapproval.ModeSourceSurfaceConfig || !opts.ApprovalModeSet || !opts.ApprovalHeadless {
 		t.Fatalf("serve jobs approval options = mode:%v source:%s set:%t headless:%t", opts.ApprovalMode, opts.ApprovalSource, opts.ApprovalModeSet, opts.ApprovalHeadless)
 	}
 	if opts.SessionStore != sessionStore || opts.MemoryPaths != paths {

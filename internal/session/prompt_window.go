@@ -16,9 +16,6 @@ type PromptWindow = promptwindowdb.Window
 // PromptWindowBinding aliases the normalized (agent, runtime_dir) binding.
 type PromptWindowBinding = promptwindowdb.Binding
 
-// PromptWindowState aliases the durable prompt-window lifecycle state.
-type PromptWindowState = promptwindowdb.State
-
 const (
 	PromptWindowNone        = promptwindowdb.StateNone
 	PromptWindowPinned      = promptwindowdb.StatePinned

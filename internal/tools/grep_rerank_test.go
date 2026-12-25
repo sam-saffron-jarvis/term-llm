@@ -446,34 +446,17 @@ func TestGrepRerankStaticDescriptorsIgnoreEnvironment(t *testing.T) {
 	}
 }
 
-func TestGrepRerankRegistryAndSetLimitsPreserveReranker(t *testing.T) {
+func TestGrepRerankRegistryWiresReranker(t *testing.T) {
 	cfg := rerankTestConfig(t, withTypesafeKey)
 	f := installRerankFactory(t, newScoringFake())
 	reg, err := NewLocalToolRegistry(&ToolConfig{Enabled: []string{GrepToolName}}, cfg, nil)
 	must.NoErr(t, err)
-	grepSpec := func() core.ToolSpec {
-		tool, ok := reg.Get(GrepToolName)
-		if !ok {
-			t.Fatal("grep tool not registered")
-		}
-		return tool.Spec()
+	grep, ok := reg.Get(GrepToolName)
+	if !ok {
+		t.Fatal("grep tool not registered")
 	}
-	if !hasIntent(grepSpec()) {
+	if !hasIntent(grep.Spec()) {
 		t.Fatal("registry grep lacks intent when configured")
-	}
-	before, _ := reg.Get(GrepToolName)
-	limits := DefaultOutputLimits()
-	limits.MaxResults = 7
-	reg.SetLimits(limits)
-	after, _ := reg.Get(GrepToolName)
-	if before == after {
-		t.Fatal("SetLimits should have recreated grep (test premise)")
-	}
-	if !hasIntent(grepSpec()) {
-		t.Fatal("SetLimits dropped the reranker")
-	}
-	if after.(*GrepTool).reranker != before.(*GrepTool).reranker {
-		t.Fatal("SetLimits must keep the registry-owned reranker instance")
 	}
 	if f.opens.Load() != 0 {
 		t.Fatal("registry construction opened the backend")
@@ -481,10 +464,9 @@ func TestGrepRerankRegistryAndSetLimitsPreserveReranker(t *testing.T) {
 
 	plain, err := NewLocalToolRegistry(&ToolConfig{Enabled: []string{GrepToolName}}, nil, nil)
 	must.NoErr(t, err)
-	plain.SetLimits(limits)
 	tool, _ := plain.Get(GrepToolName)
 	if hasIntent(tool.Spec()) {
-		t.Fatal("unconfigured registry exposes intent after SetLimits")
+		t.Fatal("unconfigured registry exposes intent")
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/app/serve/browserauth"
+	apphub "github.com/term-llm/term-llm/internal/app/serve/hub"
 	"github.com/term-llm/term-llm/internal/hub"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/testutil/webtest"
@@ -61,7 +62,7 @@ func TestHubCacheScopeShellInjection(t *testing.T) {
 		r := httptest.NewRequest(http.MethodGet, "/", nil)
 		r.Header.Set("Accept", "text/html")
 		if cookie != "" {
-			r.AddCookie(&http.Cookie{Name: hubAuthCookieName, Value: cookie})
+			r.AddCookie(&http.Cookie{Name: apphub.AuthCookieName, Value: cookie})
 		}
 		w := webtest.Serve(s.handler().ServeHTTP, r)
 		if w.Header().Get("Cache-Control") != "no-store" {

@@ -98,33 +98,6 @@ func TestCodeModeExposureReplacementNarrowsAndWideningNeedsNewCell(t *testing.T)
 	}
 }
 
-func TestCodeModeDirectOnlyCompatibilityIsNarrowingAndLive(t *testing.T) {
-	e := newCodeEngine()
-	leaf := codeTestTool{name: "leaf"}
-	e.RegisterTool(leaf)
-	e.RegisterTool(undeclaredCodeTestTool{codeTestTool{name: "unknown"}})
-	e.RegisterTool(finishingCodeTestTool{codeTestTool{name: "output"}})
-	c := admitTestCell(t, e)
-	e.SetCodeModeDirectOnly([]string{"leaf"})
-	if _, err := c.Describe(context.Background(), []string{leaf.name}); err == nil {
-		t.Fatal("compatibility exclusion did not narrow a live cell")
-	}
-	if err := e.AdmitCodeModule("blocked", nil, []string{leaf.name}, func() bool { return true }); err == nil {
-		t.Fatal("compatibility exclusion bypassed by module dependency")
-	}
-	c.Close()
-	excluded := admitTestCell(t, e)
-	e.SetCodeModeDirectOnly(nil)
-	if _, err := excluded.Describe(context.Background(), []string{leaf.name}); err == nil {
-		t.Fatal("clearing exclusions widened an existing ceiling")
-	}
-	excluded.Close()
-	next := admitTestCell(t, e)
-	if got := next.Names(); !slices.Equal(got, []string{"leaf"}) {
-		t.Fatalf("clearing exclusions granted undeclared/finishing exposure: %v", got)
-	}
-}
-
 func TestCodeModeExposureRecheckedAfterPermitWait(t *testing.T) {
 	e := newCodeEngine()
 	var calls atomic.Int32
@@ -159,7 +132,7 @@ func TestCodeModeExposureRecheckedAfterPermitWait(t *testing.T) {
 			runtime.Gosched()
 		}
 	}
-	e.SetCodeModeDirectOnly([]string{"leaf"})
+	e.SetAllowedToolsFilter([]string{})
 	for range cap(c.permits) {
 		<-c.permits
 	}

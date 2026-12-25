@@ -686,11 +686,6 @@ func (rt *serveRuntime) releaseClaimedPendingSteering(ctx context.Context, sessi
 	}
 }
 
-func (rt *serveRuntime) Interrupt(ctx context.Context, msg string, fastProvider core.Provider) (engine.InterruptAction, error) {
-	action, _, err := rt.InterruptMessage(ctx, core.UserText(msg), msg, "", fastProvider, interruptDeliveryAuto)
-	return action, err
-}
-
 func (rt *serveRuntime) QueueActiveRunRuntimeSwitch(model, reasoningEffort string) error {
 	if rt == nil || rt.engine == nil {
 		return fmt.Errorf("session has no active stream")

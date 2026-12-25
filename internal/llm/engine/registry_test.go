@@ -25,10 +25,4 @@ func TestToolRegistryDeferredVisibilityDoesNotAffectExecution(t *testing.T) {
 	if got := registry.AllSpecs(); len(got) != 0 {
 		t.Fatalf("deferred tool leaked into provider specs: %#v", got)
 	}
-	if !registry.SetVisibility("deferred", true) {
-		t.Fatal("could not expose deferred tool")
-	}
-	if got := registry.AllSpecs(); len(got) != 1 || got[0].Name != "deferred" {
-		t.Fatalf("visible specs = %#v", got)
-	}
 }

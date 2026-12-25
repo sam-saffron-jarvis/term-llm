@@ -10,15 +10,15 @@ import (
 
 func TestPolicyIntersection(t *testing.T) {
 	p := Policy{}.With("boss", []string{"debug:*"}).With("child", []string{"debug:allowed"})
-	must.NoErr(t, p.Check("child", "debug", "allowed"))
-	if p.Check("child", "debug", "denied") == nil {
+	must.NoErr(t, p.CheckWithConfig(nil, "child", "debug", "allowed"))
+	if p.CheckWithConfig(nil, "child", "debug", "denied") == nil {
 		t.Fatal("own restriction ignored")
 	}
 	var denied *DeniedError
-	if err := p.Check("child", "other", "allowed"); !errors.As(err, &denied) || denied.RuleAgent != "boss" || !denied.Inherited || !strings.Contains(err.Error(), "parent agent \"boss\"") {
+	if err := p.CheckWithConfig(nil, "child", "other", "allowed"); !errors.As(err, &denied) || denied.RuleAgent != "boss" || !denied.Inherited || !strings.Contains(err.Error(), "parent agent \"boss\"") {
 		t.Fatalf("inherited denial: %v", err)
 	}
-	must.NoErr(t, (Policy{}).Check("any", "other", "anything"), "empty policy restricted")
+	must.NoErr(t, (Policy{}).CheckWithConfig(nil, "any", "other", "anything"), "empty policy restricted")
 	if !p.Append(Policy{}.With("grandchild", []string{"debug:allowed"})).Restricted() {
 		t.Fatal("append lost rules")
 	}
@@ -40,7 +40,7 @@ func TestPersistentRequiresBareModelAcrossAgentRules(t *testing.T) {
 		pinned := Policy{}.With("parent", []string{provider + ":" + base + "-low"})
 		child := Policy{}.With("child", []string{provider + ":*"})
 		allow := Policy{}.With("parent", []string{provider + ":" + base}).Append(child)
-		if !pinned.Allows(provider, base+"-low") {
+		if pinned.CheckWithConfig(nil, "", provider, base+"-low") != nil {
 			t.Fatal("ordinary effort denied")
 		}
 		for _, p := range []Policy{pinned, pinned.Append(child)} {

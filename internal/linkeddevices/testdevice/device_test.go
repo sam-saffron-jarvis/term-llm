@@ -40,7 +40,7 @@ func TestPairConnectPersistAndReconnect(t *testing.T) {
 	must.NoErr(t, err)
 	host, err := pairing.NewHost(hostIdentity, grants, pairing.HostOptions{Broker: brokerServer.URL, HostLabel: "Test host", BasePath: "/api/"})
 	must.NoErr(t, err)
-	registration, err := brokerClient.RegisterHostWithSigner(ctx, hostIdentity.PublicKey(), "", nil, func(payload []byte) ([]byte, error) {
+	registration, err := brokerClient.RegisterHostWithSignerAndPolicy(ctx, hostIdentity.PublicKey(), "", nil, nil, func(payload []byte) ([]byte, error) {
 		return hostIdentity.Sign(payload), nil
 	})
 	must.NoErr(t, err)

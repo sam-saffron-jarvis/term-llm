@@ -24,15 +24,6 @@ func (cfg *ProviderConfig) OpenAIEndpoint() openaiapi.Endpoint {
 	return openaiapi.Resolve(openaiapi.Endpoint{BaseURL: cfg.BaseURL, Headers: cfg.Headers})
 }
 
-// OpenAIEndpoint returns the OpenAI Platform endpoint for API-key features
-// without their own provider entry (embeddings, images, transcription). It
-// reuses providers.openai base_url and headers when that entry is the native
-// OpenAI provider, so one setting scopes every OpenAI API-key request. Only
-// those fields are resolved; the entry's api_key is left untouched.
-func (c *Config) OpenAIEndpoint() (openaiapi.Endpoint, error) {
-	return c.OpenAIEndpointForFeature("providers.openai.base_url", "", nil)
-}
-
 // ResolveHeaderValues resolves each configured header value (${ENV}, $(),
 // op://, file://, srv://). Headers whose value resolves to blank are dropped.
 // Errors name the failing header as "headers.<name>: ..." without its value.

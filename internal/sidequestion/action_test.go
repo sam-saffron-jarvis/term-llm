@@ -79,7 +79,7 @@ func TestActionIsolatedFromBranch(t *testing.T) {
 	first, err := lane.PrepareTurn(r)
 	must.NoErr(t, err)
 	must.NoErr(t, must.ErrOf(first.Run(t.Context(), nil)))
-	before := lane.RequestPrefix()
+	before := CloneMessages(lane.requestPrefix)
 	r.Action = ActionNotify
 	r.Question = "Tell main to verify that."
 	r.History = []Entry{{Question: "expired", Response: "expired"}}
@@ -89,7 +89,7 @@ func TestActionIsolatedFromBranch(t *testing.T) {
 	turn, err := lane.PrepareTurn(r)
 	must.NoErr(t, err)
 	result, err := runSilent(t, turn)
-	if err != nil || result.Proposal == nil || result.Proposal.Text != "Verify widget loading." || turn.Mode() != TurnReplay {
+	if err != nil || result.Proposal == nil || result.Proposal.Text != "Verify widget loading." || turn.mode != TurnReplay {
 		t.Fatalf("unexpected result: %+v %v", result, err)
 	}
 	req := replay.Requests[0]
@@ -100,14 +100,14 @@ func TestActionIsolatedFromBranch(t *testing.T) {
 		strings.Contains(messageText(msgs), "expired") || len(msgs) != len(r.Anchor.Messages)+HistoryLimit*2+2 || msgs[len(msgs)-1].Parts[0].Text != r.Question {
 		t.Fatalf("bad replay: %+v", req)
 	}
-	if !reflect.DeepEqual(before, lane.RequestPrefix()) || live.forks != 1 || len(lane.Usage()) != 1 {
+	if !reflect.DeepEqual(before, lane.requestPrefix) || live.forks != 1 || len(lane.Usage()) != 1 {
 		t.Fatal("action mutated branch")
 	}
 	r.Action = ""
 	r.Question = "Next?"
 	next, err := lane.PrepareTurn(r)
 	must.NoErr(t, err)
-	if next.Mode() != TurnResume || !reflect.DeepEqual(next.Request().Messages, append(before, core.UserText(r.Question))) {
+	if next.mode != TurnResume || !reflect.DeepEqual(next.request.Messages, append(before, core.UserText(r.Question))) {
 		t.Fatal("action leaked into resume")
 	}
 }

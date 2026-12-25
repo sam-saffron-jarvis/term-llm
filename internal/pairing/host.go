@@ -91,8 +91,6 @@ func validBasePath(path string) bool {
 	return strings.HasPrefix(path, "/") && !strings.ContainsAny(path, "?#\\\r\n") &&
 		!strings.Contains(path, "..") && (&url.URL{Path: path}).EscapedPath() == path
 }
-func (h *Host) Identity() *Identity { return h.id }
-func (h *Host) Grants() *GrantStore { return h.grants }
 
 // NewPairingForInvitation creates a one-use pairing link bound to a broker
 // invitation. brokerExpiresAt caps the local invitation lifetime.

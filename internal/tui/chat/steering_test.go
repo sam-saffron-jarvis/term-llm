@@ -79,7 +79,7 @@ func TestTUICancelRushBeforeAdmissionKeepsGuidanceAndAllowsNewRun(t *testing.T) 
 	manager, engine, source := startSteeringTestRun(t, "session")
 	command, err := manager.Rush("session", source.RunID, engine, nil)
 	must.NoErr(t, err)
-	manager.Cancel("session")
+	manager.cancelRun("session", "", false)
 	ready := command().(steeringReadyMsg)
 	if ready.err == nil {
 		t.Fatal("cancelled handoff succeeded")
@@ -111,7 +111,7 @@ func TestTUICancelAfterInputCommitKeepsUnansweredUserRowsVisible(t *testing.T) {
 	model.steeringHandoff = coordinator.ID
 	ready := command().(steeringReadyMsg)
 	must.NoErr(t, ready.err)
-	manager.Cancel(model.SessionID())
+	manager.cancelRun(model.SessionID(), "", false)
 	_, next := model.handleSteeringReady(ready)
 	if next != nil {
 		t.Fatal("Stop launched a replacement")
@@ -189,7 +189,7 @@ func TestTUICancelRushWaitsForActualBridgedToolWithoutStore(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("Rush did not cancel source")
 	}
-	manager.Cancel("session")
+	manager.cancelRun("session", "", false)
 	if !engine.SteeringTransitioning() {
 		t.Fatal("Stop released freeze while actual tool still runs")
 	}
@@ -408,4 +408,13 @@ func TestRushInitialRowsImmediatelyInvalidateRenderedHistory(t *testing.T) {
 
 func queueSteeringText(model *Model, id, text string) {
 	model.queueSteering(id, core.Part{Type: core.PartText, Text: text}, nil)
+}
+
+// drainSteeringText empties the engine's queue and returns its texts, one per line.
+func drainSteeringText(model *Model) string {
+	var texts []string
+	for _, entry := range model.engine.DrainSteering() {
+		texts = append(texts, entry.DisplayText)
+	}
+	return strings.Join(texts, "\n")
 }

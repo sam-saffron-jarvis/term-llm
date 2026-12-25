@@ -295,12 +295,6 @@ func (d *recordingLiveDelegator) Steer(context.Context, live.DelegationRequest) 
 	return false, nil
 }
 
-func (d *recordingLiveDelegator) counts() (runs, steers int) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.calls, d.steered
-}
-
 // inputs returns what the session lane was asked to run, in order.
 func (d *recordingLiveDelegator) inputs() []string {
 	d.mu.Lock()

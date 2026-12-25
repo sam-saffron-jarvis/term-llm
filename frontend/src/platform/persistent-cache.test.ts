@@ -2,12 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
 import {
   IndexedDBBackend,
-  MemoryBackend,
   PersistentCache,
   deletePersistentUICaches,
   type CacheBackend,
   type CacheLimits,
 } from './persistent-cache';
+import { MemoryBackend } from '../test/memory-backend';
 
 const limits: CacheLimits = { maxEntries: 3, maxBytes: 100, maxRecordBytes: 100 };
 const key = (namespace: string, id: string) => `${namespace}\u0000${id}`;
@@ -29,7 +29,7 @@ describe('PersistentCache', () => {
       await cache.put('scope', 'b', 'bb', bounded);
       expect(await cache.get('scope', 'a')).toMatchObject({ value: 'aa', updated: 1 });
       await cache.put('scope', 'c', 'cc', bounded);
-      expect((await cache.entries('scope')).map((row) => row.id).sort()).toEqual(['a', 'c']);
+      expect([...backend.rows.keys()].sort()).toEqual([key('scope', 'a'), key('scope', 'c')]);
       expect(await cache.get('scope', 'b')).toBeNull();
     },
   );
@@ -68,21 +68,19 @@ describe('PersistentCache', () => {
     const cache = new PersistentCache(backend, failure);
     expect(await cache.get('scope', 'a')).toBeNull();
     expect(await cache.put('scope', 'a', {}, limits)).toBe(false);
-    expect(await cache.entries('scope')).toEqual([]);
     await cache.delete('scope', 'a');
     await cache.purge('scope');
     await cache.clear();
-    expect(failure).toHaveBeenCalledTimes(6);
+    expect(failure).toHaveBeenCalledTimes(5);
   });
 
   it('purges only namespaces under the requested scope prefix', async () => {
-    const cache = new PersistentCache(new MemoryBackend());
+    const backend = new MemoryBackend();
+    const cache = new PersistentCache(backend);
     for (const namespace of ['account|sessions', 'account|discovery', 'account-other|sessions'])
       await cache.put(namespace, 'a', namespace, limits);
     await cache.purge('account|');
-    expect(await cache.entries('account|sessions')).toEqual([]);
-    expect(await cache.entries('account|discovery')).toEqual([]);
-    expect(await cache.get('account-other|sessions', 'a')).not.toBeNull();
+    expect([...backend.rows.keys()]).toEqual([key('account-other|sessions', 'a')]);
   });
 
   it('halves the byte budget and retries once after quota failure', async () => {
@@ -105,7 +103,7 @@ describe('PersistentCache', () => {
       .mockImplementation(originalPut);
     expect(await cache.put('scope', 'e', 'eeee', budget)).toBe(true);
     expect(put).toHaveBeenCalledTimes(2);
-    expect((await cache.entries('scope')).map((row) => row.id).sort()).toEqual(['d', 'e']);
+    expect([...backend.rows.keys()].sort()).toEqual([key('scope', 'd'), key('scope', 'e')]);
     expect(failure).not.toHaveBeenCalled();
   });
 

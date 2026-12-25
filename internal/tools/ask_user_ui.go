@@ -29,13 +29,6 @@ var (
 	// Container with left border accent (for interactive UI)
 	askContainerStyle = tuiutil.AccentPanelStyle(askAccentColor)
 
-	// Compact container for summary display (no vertical padding)
-	askSummaryStyle = lipgloss.NewStyle().
-			BorderStyle(lipgloss.NormalBorder()).
-			BorderLeft(true).
-			BorderForeground(askAccentColor).
-			PaddingLeft(1)
-
 	// Tab styles - simple horizontal tabs
 	askActiveTabStyle = lipgloss.NewStyle().
 				Background(askAccentColor).
@@ -681,34 +674,6 @@ func (m *AskUserModel) renderHelp() string {
 	parts = append(parts, "esc dismiss")
 
 	return askHelpStyle.Render(strings.Join(parts, "  "))
-}
-
-// RenderSummary returns a styled summary of the user's choices.
-func (m *AskUserModel) RenderSummary() string {
-	var b strings.Builder
-
-	for i, q := range m.questions {
-		if i > 0 {
-			b.WriteString("\n")
-		}
-		b.WriteString(askCheckStyle.Render("✓ "))
-		b.WriteString(askReviewLabelStyle.Render(q.Question + " "))
-		if q.MultiSelect {
-			// Build comma-separated list of selected options
-			var labels []string
-			for _, idx := range m.answers[i].selected {
-				if idx >= 0 && idx < len(q.Options) {
-					labels = append(labels, q.Options[idx].Label)
-				}
-			}
-			b.WriteString(askReviewValueStyle.Render(strings.Join(labels, ", ")))
-		} else {
-			b.WriteString(askReviewValueStyle.Render(m.answers[i].text))
-		}
-	}
-
-	// Return styled container with trailing newlines for separation
-	return askSummaryStyle.Render(b.String()) + "\n\n"
 }
 
 // RenderPlainSummary returns a plain text summary (styling applied at display time).

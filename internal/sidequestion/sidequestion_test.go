@@ -592,8 +592,8 @@ func TestForkPrefixMatchesMainConversation(t *testing.T) {
 			defer lane.Close()
 			turn, err := lane.PrepareTurn(r)
 			must.NoErr(t, err)
-			if turn.Mode() != TurnFork {
-				t.Fatalf("mode = %v, want fork", turn.Mode())
+			if turn.mode != TurnFork {
+				t.Fatalf("mode = %v, want fork", turn.mode)
 			}
 			if n := len(live.forkRequest); n != len(prefix)+2 {
 				t.Fatalf("fork messages = %d, want prefix plus policy and question (%d)", n, len(prefix)+2)

@@ -226,10 +226,6 @@ func (b *serveEventBroker) idleCursor(id int) uint64 {
 	return 0
 }
 
-func (b *serveEventBroker) Subscribe(after *uint64) (serveEventSubscription, error) {
-	return b.subscribe(after, nil)
-}
-
 func (b *serveEventBroker) subscribe(after *uint64, channels map[string]struct{}) (serveEventSubscription, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

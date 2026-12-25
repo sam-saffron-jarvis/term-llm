@@ -380,61 +380,6 @@ func (t *ToolTracker) CompletedSegments() []*Segment {
 	return completed
 }
 
-// AllCompletedSegments returns all non-pending segments regardless of Flushed status.
-// Use this for the final View() to ensure nothing is lost when segments were flushed
-// to scrollback during streaming but we need the complete content for the final render.
-func (t *ToolTracker) AllCompletedSegments() []*Segment {
-	var completed []*Segment
-	for i := range t.Segments {
-		if t.Segments[i].Type == SegmentTool && t.Segments[i].ToolStatus == ToolPending {
-			continue
-		}
-		completed = append(completed, &t.Segments[i])
-	}
-	return completed
-}
-
-// AllSegments returns all segments regardless of Flushed status.
-// Use for alt screen mode where we render everything in View().
-func (t *ToolTracker) AllSegments() []Segment {
-	return t.Segments
-}
-
-// UnflushedSegments returns segments with unflushed content for final rendering.
-// For text segments with partial flushes (FlushedPos > 0), creates a copy with only
-// the unflushed portion. This ensures we don't duplicate content that was already
-// printed to scrollback during streaming.
-func (t *ToolTracker) UnflushedSegments() []*Segment {
-	var result []*Segment
-	for i := range t.Segments {
-		seg := &t.Segments[i]
-		// Skip fully flushed segments
-		if seg.Flushed {
-			continue
-		}
-		// Skip pending tools
-		if seg.Type == SegmentTool && seg.ToolStatus == ToolPending {
-			continue
-		}
-		// For text segments with partial flushes, create a copy with unflushed portion
-		if seg.Type == SegmentText && seg.FlushedPos > 0 {
-			text := seg.GetText()
-			if seg.FlushedPos < len(text) {
-				// Create a partial segment with only unflushed content
-				partial := &Segment{
-					Type:     SegmentText,
-					Text:     text[seg.FlushedPos:],
-					Complete: seg.Complete,
-				}
-				result = append(result, partial)
-			}
-			continue
-		}
-		result = append(result, seg)
-	}
-	return result
-}
-
 // AddTextSegment adds or appends to a text segment.
 // width is used to create the streaming markdown renderer for proper formatting.
 // Returns true if this created a new segment.
@@ -635,11 +580,6 @@ func (t *ToolTracker) AddImageSegment(path string) {
 		Complete:  true,
 	})
 	t.Version++
-}
-
-// AddDiffSegment adds a diff segment for inline display.
-func (t *ToolTracker) AddDiffSegment(path, old, new string, line int) {
-	t.AddDiffSegmentWithOperation(path, old, new, line, "")
 }
 
 // AddDiffSegmentWithOperation adds a diff segment with an operation hint for inline display.

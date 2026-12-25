@@ -65,12 +65,6 @@ func (s *guardianFallbackClassifyStub) callCount() int {
 	return s.calls
 }
 
-func (s *guardianFallbackClassifyStub) stateBytes() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return len(s.state)
-}
-
 // guardianEscalationStub records escalations written by the composite reviewer.
 type guardianEscalationStub struct {
 	mu      sync.Mutex
@@ -390,7 +384,7 @@ func TestGuardianClassifyFallbackSetupFailures(t *testing.T) {
 		cfg := guardianFallbackTestConfig(config.GuardianFallbackConfig{Provider: "chatgpt", Model: "gpt-5.6-luna-low"})
 		mgr := tools.NewApprovalManager(tools.NewToolPermissions())
 		defer mgr.Close()
-		err := installGuardianReviewerCallbacks(cfg, mgr, true)
+		err := installGuardianReviewerCallbacks(cfg, mgr)
 		if err == nil || !strings.Contains(err.Error(), "guardian fallback") || !strings.Contains(err.Error(), "no credentials") {
 			t.Fatalf("install error = %v", err)
 		}
@@ -411,7 +405,7 @@ func TestGuardianClassifyFallbackSetupFailures(t *testing.T) {
 		cfg.Guardian.Backend = "llm"
 		mgr := tools.NewApprovalManager(tools.NewToolPermissions())
 		defer mgr.Close()
-		if err := installGuardianReviewerCallbacks(cfg, mgr, true); err == nil || !strings.Contains(err.Error(), "guardian.fallback requires guardian.backend: classify") {
+		if err := installGuardianReviewerCallbacks(cfg, mgr); err == nil || !strings.Contains(err.Error(), "guardian.fallback requires guardian.backend: classify") {
 			t.Fatalf("install error = %v", err)
 		}
 		if err := ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}); err == nil {
@@ -423,7 +417,7 @@ func TestGuardianClassifyFallbackSetupFailures(t *testing.T) {
 		cfg := guardianFallbackTestConfig(config.GuardianFallbackConfig{LogPath: t.TempDir() + "/escalations.jsonl"})
 		mgr := tools.NewApprovalManager(tools.NewToolPermissions())
 		defer mgr.Close()
-		if err := installGuardianReviewerCallbacks(cfg, mgr, true); err == nil || !strings.Contains(err.Error(), "guardian.fallback.log_path requires") {
+		if err := installGuardianReviewerCallbacks(cfg, mgr); err == nil || !strings.Contains(err.Error(), "guardian.fallback.log_path requires") {
 			t.Fatalf("install error = %v", err)
 		}
 		if err := ApplyResolvedMode(cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}); err == nil {
@@ -464,8 +458,8 @@ func TestGuardianClassifyFallbackCleansReplacedPool(t *testing.T) {
 	})
 	cfg := guardianFallbackTestConfig(config.GuardianFallbackConfig{Provider: "chatgpt", Model: "gpt-5.6-luna-low"})
 	mgr := tools.NewApprovalManager(tools.NewToolPermissions())
-	must.NoErr(t, installGuardianReviewerCallbacks(cfg, mgr, false), "first install")
-	must.NoErr(t, installGuardianReviewerCallbacks(cfg, mgr, false), "second install")
+	must.NoErr(t, installGuardianReviewerCallbacks(cfg, mgr), "first install")
+	must.NoErr(t, installGuardianReviewerCallbacks(cfg, mgr), "second install")
 	if got := cleaned.Load(); got != 1 {
 		t.Fatalf("cleanup after replacement = %d, want 1", got)
 	}

@@ -760,8 +760,4 @@ func TestRegistrySetFileChangeRecorder(t *testing.T) {
 	}
 
 	assertWired("after SetFileChangeRecorder")
-
-	// SetLimits re-creates the shell tool; the recorder must survive.
-	registry.SetLimits(DefaultOutputLimits())
-	assertWired("after SetLimits")
 }

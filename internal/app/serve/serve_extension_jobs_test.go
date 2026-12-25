@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	servejobs "github.com/term-llm/term-llm/internal/app/serve/jobs"
+	"github.com/term-llm/term-llm/internal/jobs"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
@@ -134,7 +135,7 @@ func TestExtensionJobsLocalAndMountedRemoteParity(t *testing.T) {
 	finish := make(chan struct{})
 	completed := make(chan jobsV2Run, 1)
 	mgr := newJobsV2HostManager(t, 1, map[jobsV2RunnerType]jobsV2Runner{
-		jobsV2RunnerLLM: jobsV2HostRunnerFunc(func(ctx context.Context, _ jobsV2Job, pw progressWriter) (jobsV2RunResult, error) {
+		jobsV2RunnerLLM: jobsV2HostRunnerFunc(func(ctx context.Context, _ jobsV2Job, pw servejobs.ProgressWriter) (jobsV2RunResult, error) {
 			pw("response_flush", "partial report", nil)
 			close(flushed)
 			select {
@@ -143,7 +144,7 @@ func TestExtensionJobsLocalAndMountedRemoteParity(t *testing.T) {
 			}
 			return jobsV2RunResult{
 				Response: output, Thinking: "private-reasoning" + output, Stdout: output, Stderr: output,
-				SessionID: sessionID, ExitCode: 17, ExitReason: exitReasonException, Truncated: true,
+				SessionID: sessionID, ExitCode: 17, ExitReason: jobs.ExitReasonException, Truncated: true,
 				TurnCount: 2, InputTokens: 54, OutputTokens: 11,
 			}, errors.New(output)
 		}),
@@ -152,7 +153,7 @@ func TestExtensionJobsLocalAndMountedRemoteParity(t *testing.T) {
 		return nil
 	})
 	program, err := mgr.CreateJob(jobsV2Job{
-		Name: "Backup", RunnerType: jobsV2RunnerProgram, TriggerType: jobsV2TriggerOnce,
+		Name: "Backup", RunnerType: jobsV2RunnerProgram, TriggerType: servejobs.TriggerOnce,
 		RunnerConfig:  json.RawMessage(`{"command":"private-command","env":{"PRIVATE_ENV":"do-not-project"}}`),
 		TriggerConfig: json.RawMessage(`{"run_at":"2078-05-06T00:00:00Z","extra":"private-trigger"}`),
 	})
@@ -163,7 +164,7 @@ func TestExtensionJobsLocalAndMountedRemoteParity(t *testing.T) {
 	must.NoErr(t, err)
 	job, err := mgr.CreateJob(jobsV2Job{
 		Name: "Report", Enabled: true, RunnerType: jobsV2RunnerLLM, RunnerConfig: runnerConfig,
-		TriggerType: jobsV2TriggerCron, TriggerConfig: json.RawMessage(`{"expression":"0 0 * * *","timezone":"Australia/Sydney"}`),
+		TriggerType: servejobs.TriggerCron, TriggerConfig: json.RawMessage(`{"expression":"0 0 * * *","timezone":"Australia/Sydney"}`),
 	})
 	must.NoErr(t, err)
 	queued, err := mgr.TriggerJob(job.ID)
@@ -219,7 +220,7 @@ func TestExtensionJobsLocalAndMountedRemoteParity(t *testing.T) {
 		t.Errorf("got %d mounted requests, want 7 (local must not hit remote)", calls.Load())
 	}
 	llm := decodeExtensionJobs[servejobs.InspectorJob](t, requestExtensionJobs(t, local, "op=read&id="+job.ID, http.StatusOK))
-	if llm.RunnerType != jobsV2RunnerLLM || llm.Agent != "planner" || llm.CronExpression != "0 0 * * *" || llm.Timezone != "Australia/Sydney" || llm.NextRunAt == nil || llm.LastRun == nil || llm.LastRun.Status != jobsV2RunFailed || llm.LastRun.ID != queued.ID {
+	if llm.RunnerType != jobsV2RunnerLLM || llm.Agent != "planner" || llm.CronExpression != "0 0 * * *" || llm.Timezone != "Australia/Sydney" || llm.NextRunAt == nil || llm.LastRun == nil || llm.LastRun.Status != servejobs.RunFailed || llm.LastRun.ID != queued.ID {
 		t.Fatalf("LLM schedule = %+v", llm)
 	}
 	once := decodeExtensionJobs[servejobs.InspectorJob](t, requestExtensionJobs(t, local, "op=read&id="+program.ID, http.StatusOK))
@@ -236,7 +237,7 @@ func TestExtensionJobsLocalAndMountedRemoteParity(t *testing.T) {
 	}{{local, sessionID}, {remote, ""}} {
 		w := requestExtensionJobs(t, tc.web, query, http.StatusOK)
 		run := decodeExtensionJobs[servejobs.InspectorRun](t, w)
-		if run.SessionID != tc.wantSession || !run.Truncated || !run.OutputTruncated || run.OutputUnavailable || run.Status != jobsV2RunFailed || run.ExitCode == nil || *run.ExitCode != 17 || run.ExitReason != exitReasonException || run.InputTokens != 54 || run.OutputTokens != 11 || run.TurnCount != 2 || run.Attempt != 1 || run.StartedAt == nil || run.FinishedAt == nil {
+		if run.SessionID != tc.wantSession || !run.Truncated || !run.OutputTruncated || run.OutputUnavailable || run.Status != servejobs.RunFailed || run.ExitCode == nil || *run.ExitCode != 17 || run.ExitReason != jobs.ExitReasonException || run.InputTokens != 54 || run.OutputTokens != 11 || run.TurnCount != 2 || run.Attempt != 1 || run.StartedAt == nil || run.FinishedAt == nil {
 			t.Fatalf("run summary, link or flags differ: %+v, %q, %v, %v", run.InspectorRunSummary, run.SessionID, run.OutputTruncated, run.OutputUnavailable)
 		}
 		for _, value := range []string{run.Response, run.Stdout, run.Stderr, run.Error} {
@@ -344,7 +345,7 @@ func TestExtensionJobsLegacyRemoteProjectsNativeFields(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		parts := strings.Split(r.URL.Path, "/")
 		next := time.Date(2078, 5, 6, 0, 0, 0, 0, time.UTC)
-		job := servejobs.Job{ID: "job_1", Name: "report", Enabled: false, NextRunAt: &next, RunnerType: jobsV2RunnerLLM, TriggerType: jobsV2TriggerCron,
+		job := servejobs.Job{ID: "job_1", Name: "report", Enabled: false, NextRunAt: &next, RunnerType: jobsV2RunnerLLM, TriggerType: servejobs.TriggerCron,
 			RunnerConfig:  json.RawMessage(`{"agent_name":"planner","instructions":"private instructions"}`),
 			TriggerConfig: json.RawMessage(`{"expression":"0 0 * * *","timezone":"UTC"}`),
 		}
@@ -352,7 +353,7 @@ func TestExtensionJobsLegacyRemoteProjectsNativeFields(t *testing.T) {
 		case "jobs":
 			_ = json.NewEncoder(w).Encode(job)
 		case "runs":
-			_ = json.NewEncoder(w).Encode(servejobs.Run{ID: "run_1", JobID: job.ID, Status: jobsV2RunFailed, Error: "known error", Thinking: "private thinking"})
+			_ = json.NewEncoder(w).Encode(servejobs.Run{ID: "run_1", JobID: job.ID, Status: servejobs.RunFailed, Error: "known error", Thinking: "private thinking"})
 		}
 	}))
 	t.Cleanup(backend.Close)
@@ -368,7 +369,7 @@ func TestExtensionJobsLegacyRemoteProjectsNativeFields(t *testing.T) {
 func TestExtensionJobsProgramRunKeepsExecutionTruncationSeparate(t *testing.T) {
 	completed := make(chan jobsV2Run, 1)
 	mgr := newJobsV2HostManager(t, 1, map[jobsV2RunnerType]jobsV2Runner{
-		jobsV2RunnerProgram: jobsV2HostRunnerFunc(func(context.Context, jobsV2Job, progressWriter) (jobsV2RunResult, error) {
+		jobsV2RunnerProgram: jobsV2HostRunnerFunc(func(context.Context, jobsV2Job, servejobs.ProgressWriter) (jobsV2RunResult, error) {
 			return jobsV2RunResult{Stdout: "captured output", Stderr: "warning", Truncated: true}, nil
 		}),
 	}, func(_ context.Context, run jobsV2Run, _ jobsV2Job, _ jobsV2RunStatus, _ jobsV2RunResult, _ string, _ bool, _ string) error {
@@ -376,7 +377,7 @@ func TestExtensionJobsProgramRunKeepsExecutionTruncationSeparate(t *testing.T) {
 		return nil
 	})
 	job, err := mgr.CreateJob(jobsV2Job{
-		Name: "Program", Enabled: true, RunnerType: jobsV2RunnerProgram, TriggerType: jobsV2TriggerManual,
+		Name: "Program", Enabled: true, RunnerType: jobsV2RunnerProgram, TriggerType: servejobs.TriggerManual,
 		RunnerConfig: json.RawMessage(`{"command":"fixture-never-started"}`),
 	})
 	must.NoErr(t, err)
@@ -385,7 +386,7 @@ func TestExtensionJobsProgramRunKeepsExecutionTruncationSeparate(t *testing.T) {
 	waitJobsV2HostCompletion(t, completed)
 	w := requestExtensionJobs(t, ownerJobsWeb(mgr, nil).httpHandler(), "op=run&id="+queued.ID, http.StatusOK)
 	run := decodeExtensionJobs[servejobs.InspectorRun](t, w)
-	if run.Status != jobsV2RunSucceeded || !run.Truncated || run.OutputTruncated || run.OutputUnavailable || run.Stdout != "captured output" || run.Stderr != "warning" {
+	if run.Status != servejobs.RunSucceeded || !run.Truncated || run.OutputTruncated || run.OutputUnavailable || run.Stdout != "captured output" || run.Stderr != "warning" {
 		t.Fatalf("unexpected program detail: %+v", run)
 	}
 }

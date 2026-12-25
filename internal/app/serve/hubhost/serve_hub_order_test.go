@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/serve/browserauth"
+	apphub "github.com/term-llm/term-llm/internal/app/serve/hub"
 	"github.com/term-llm/term-llm/internal/hub"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/testutil/webtest"
@@ -183,7 +184,7 @@ func TestHubNodeOrderOperatorSavesAnOrderThatSurvivesRestart(t *testing.T) {
 
 	// The browser dashboard authenticates with the Hub cookie instead.
 	cookie := orderRequest("/api/nodes/order", "alpha", "gamma")
-	cookie.AddCookie(&http.Cookie{Name: hubAuthCookieName, Value: "hub-secret"})
+	cookie.AddCookie(&http.Cookie{Name: apphub.AuthCookieName, Value: "hub-secret"})
 	if got := committedOrder(t, serveHub(h, cookie)); !slices.Equal(got, []string{"alpha", "silent", "gamma", "beta"}) {
 		t.Fatalf("subset reorder committed = %v", got)
 	}
@@ -257,7 +258,7 @@ func orderAuthModes() []orderAuthMode {
 			name: "bearer",
 			hub:  func(t *testing.T) *hubServer { return newBearerOrderHub(t) },
 			operator: func(_ *testing.T, _ *hubServer, req *http.Request) {
-				req.AddCookie(&http.Cookie{Name: hubAuthCookieName, Value: "hub-secret"})
+				req.AddCookie(&http.Cookie{Name: apphub.AuthCookieName, Value: "hub-secret"})
 			},
 		},
 		{
@@ -421,7 +422,7 @@ func TestHubNodeOrderValidatesRequests(t *testing.T) {
 		{"duplicate", orderRequest("/api/nodes/order", "alpha", "alpha"), http.StatusBadRequest, "invalid_node_order"},
 		{"invalid id", orderRequest("/api/nodes/order", "alpha", "../beta"), http.StatusBadRequest, "invalid_node_order"},
 		{"unknown node", orderRequest("/api/nodes/order", "alpha", "ghost"), http.StatusNotFound, "node_not_found"},
-		{"too large", raw("application/json", `{"node_ids":["`+strings.Repeat("a", hubNodeOrderBodyLimit)+`"]}`), http.StatusRequestEntityTooLarge, "request_too_large"},
+		{"too large", raw("application/json", `{"node_ids":["`+strings.Repeat("a", apphub.NodeOrderBodyLimit)+`"]}`), http.StatusRequestEntityTooLarge, "request_too_large"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

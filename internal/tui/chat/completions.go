@@ -12,7 +12,6 @@ type CompletionsModel struct {
 	items    []Command
 	filtered []Command
 	cursor   int
-	query    string
 	visible  bool
 	width    int
 	height   int
@@ -37,7 +36,6 @@ func (c *CompletionsModel) SetSize(width, height int) {
 // Show displays the completions popup
 func (c *CompletionsModel) Show() {
 	c.visible = true
-	c.query = ""
 	c.cursor = 0
 	c.filtered = c.items
 }
@@ -45,26 +43,12 @@ func (c *CompletionsModel) Show() {
 // Hide hides the completions popup
 func (c *CompletionsModel) Hide() {
 	c.visible = false
-	c.query = ""
 	c.cursor = 0
 }
 
 // IsVisible returns whether the popup is visible
 func (c *CompletionsModel) IsVisible() bool {
 	return c.visible
-}
-
-// SetQuery updates the filter query
-func (c *CompletionsModel) SetQuery(query string) {
-	c.query = query
-	c.filtered = FilterCommands(query)
-	if len(c.filtered) == 0 {
-		c.Hide()
-		return
-	}
-	if c.cursor >= len(c.filtered) {
-		c.cursor = max(0, len(c.filtered)-1)
-	}
 }
 
 // SetItems sets custom completion items (for dynamic completions like server names)

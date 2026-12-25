@@ -755,14 +755,6 @@ export class HubStore {
     this.securityLoading.value = false;
   }
 
-  async toggleSecurity(): Promise<void> {
-    if (this.securityOpen.value) {
-      this.closeSecurity();
-    } else {
-      await this.openSecurity();
-    }
-  }
-
   async loadSecurity(): Promise<void> {
     if (this.securityLoading.value || this.disposed) return;
     const controller = new AbortController();

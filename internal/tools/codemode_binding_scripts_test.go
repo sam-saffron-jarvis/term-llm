@@ -48,7 +48,7 @@ func TestCodeModeScriptAuthorityFreezesSourceAndWorkingDir(t *testing.T) {
 	// Replace the live registration with a different source directory and
 	// retarget the registry working directory after admission.
 	must.NoErr(t, registry.RegisterCustomTools([]agents.CustomToolDef{def}, dirB))
-	must.NoErr(t, registry.SetBaseDir(dirB))
+	must.NoErr(t, registry.SetBaseDirWithContext(context.Background(), dirB))
 	ctx := core.ContextWithSessionID(context.Background(), "script-session")
 	out := lifecycleCall(t, bound, ctx, `{}`)
 	if out.IsError || !strings.Contains(out.Content, "source-a") {

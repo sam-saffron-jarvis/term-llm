@@ -19,7 +19,8 @@ const delegationFieldMaxBytes = 4 * 1024
 // nothing about what that decision is: with the control plane off — the default —
 // a request about another conversation or about the voice simply becomes work in the
 // bound session, so the claim that the host routes those requests is only true when
-// a host has appended ControlPlaneContext through SessionOptions.Context.
+// a host has appended one of the control-plane contexts below through
+// SessionOptions.Context.
 //
 // That division is the fix for two production failures in one hour, both caused by
 // asking the voice model to recognise a session control. First the model was told to
@@ -61,9 +62,6 @@ const AgentControlPlaneContext = "Requests about the user's other conversations,
 // ClassifyControlPlaneContext describes only the Phase 1 classifier actions. It
 // deliberately promises no voice inspection or changes.
 const ClassifyControlPlaneContext = "Requests asking what sessions or scheduled jobs are running, starting a new conversation, or moving this call to another existing session are read by a host-side routing model before they can become work. It either handles them itself and answers, or hands the request to the workspace agent: pass such a request along in the user's own words, with nothing to prepend, and the host decides what it needs."
-
-// ControlPlaneContext is retained as the agent backend's compatibility name.
-const ControlPlaneContext = AgentControlPlaneContext
 
 // clientDelegationHintMaxBytes bounds the device capability hint after
 // sanitisation. It matches the host's own transport limit so the prompt layer

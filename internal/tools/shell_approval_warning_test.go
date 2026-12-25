@@ -136,7 +136,7 @@ func TestShellApprovalAdvancedPatternRequiresExplicitChoice(t *testing.T) {
 func TestShellApprovalPatternNumberRequiresConfirmation(t *testing.T) {
 	model := repoShellApprovalModel("python build.py", t.TempDir())
 	for range 2 {
-		if model.UpdateEmbedded(tea.KeyPressMsg{Code: '3', Text: "3"}) || model.IsDone() {
+		if model.UpdateEmbedded(tea.KeyPressMsg{Code: '3', Text: "3"}) || model.Done {
 			t.Fatal("number shortcut immediately confirmed a persistent broad grant")
 		}
 		if model.cursor != 2 || model.options[model.cursor].Choice != ApprovalChoicePattern {

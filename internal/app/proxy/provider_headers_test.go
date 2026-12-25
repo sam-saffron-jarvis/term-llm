@@ -61,10 +61,10 @@ func TestProviderClientHeadersInjectedUpstreamNotAdvertised(t *testing.T) {
 
 func TestProviderClientHeadersOnlyAdvertisedConfigIsDropped(t *testing.T) {
 	cfg := &proxyprofile.ClientProviderConfig{Headers: map[string]string{"X-Site": "a"}}
-	if got := cfg.Advertised(); got != nil {
+	if got := cfg.AdvertisedFor(nil); got != nil {
 		t.Fatalf("headers-only config advertised as %+v", got)
 	}
 	if len(cfg.Headers) != 1 {
-		t.Fatal("Advertised mutated stored config")
+		t.Fatal("AdvertisedFor mutated stored config")
 	}
 }

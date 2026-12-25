@@ -1,6 +1,11 @@
-const DATABASE = 'term_llm_draft_blobs';
+import type { Attachment } from '../domain/types';
+import { DRAFT_BLOB_DATABASE } from './persistent-cache';
+import { STORAGE_BASE_KEYS, readJSON, storageKeysWithPrefix } from './storage';
+
 const STORE = 'attachments';
 const VERSION = 1;
+/** A file is saved just before its draft says so; a sweep must not delete it in between. */
+const SWEEP_AFTER_MS = 60_000;
 
 export interface DraftBlobRecord {
   id: string;
@@ -18,6 +23,20 @@ const requestResult = <T>(request: IDBRequest<T>): Promise<T> =>
     request.onerror = () => reject(request.error || new Error('IndexedDB request failed'));
   });
 
+/**
+ * Files that only this browser has: a draft or pending send lists them without an upload ID.
+ * Every Hub node on this origin shares the file database, so this reads the records of all
+ * nodes, not just the open one's.
+ */
+function unsentFiles(local: Storage): Set<unknown> {
+  const { draftMessages, pendingIntents } = STORAGE_BASE_KEYS;
+  const attachments = [draftMessages, pendingIntents]
+    .flatMap((base) => storageKeysWithPrefix(local, base))
+    .flatMap((key) => readJSON<{ attachments?: Attachment[] }>(local, key, {}).attachments || []);
+  return new Set(attachments.filter(({ uploadId }) => !uploadId).map(({ blobRef }) => blobRef));
+}
+
+/** Originals of attached files, kept only until the server has them. */
 export class DraftBlobStore {
   private database: Promise<IDBDatabase> | null = null;
 
@@ -28,7 +47,7 @@ export class DraftBlobStore {
         reject(new Error('Attachment draft storage is unavailable in this browser.'));
         return;
       }
-      const request = indexedDB.open(DATABASE, VERSION);
+      const request = indexedDB.open(DRAFT_BLOB_DATABASE, VERSION);
       request.onupgradeneeded = () => {
         const db = request.result;
         if (!db.objectStoreNames.contains(STORE)) {
@@ -37,7 +56,11 @@ export class DraftBlobStore {
           store.createIndex('updated', 'updated', { unique: false });
         }
       };
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        // Don't block another page that is deleting the database.
+        request.result.onversionchange = () => this.close();
+        resolve(request.result);
+      };
       request.onerror = () =>
         reject(request.error || new Error('Could not open attachment drafts.'));
     });
@@ -57,55 +80,27 @@ export class DraftBlobStore {
     });
   }
 
+  /** Deletes the given files, or without IDs every settled one, except those still unsent. */
+  async deleteUnneeded(local: Storage, ids?: IDBValidKey[]): Promise<void> {
+    const db = await this.open();
+    const store = db.transaction(STORE, 'readwrite').objectStore(STORE);
+    // Keys alone, because reading the records would load every file.
+    ids ??= await requestResult(
+      store.index('updated').getAllKeys(IDBKeyRange.upperBound(Date.now() - SWEEP_AFTER_MS)),
+    );
+    const unsent = unsentFiles(local);
+    for (const id of ids) if (!unsent.has(id)) store.delete(id);
+  }
+
   async get(id: string): Promise<DraftBlobRecord | null> {
     const db = await this.open();
-    return (await requestResult(db.transaction(STORE).objectStore(STORE).get(id))) || null;
-  }
-
-  async delete(id: string): Promise<void> {
-    const db = await this.open();
-    const transaction = db.transaction(STORE, 'readwrite');
-    transaction.objectStore(STORE).delete(id);
-    await new Promise<void>((resolve, reject) => {
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () =>
-        reject(transaction.error || new Error('Could not delete attachment.'));
-    });
-  }
-
-  async deleteDraft(draftId: string): Promise<void> {
-    const db = await this.open();
-    const transaction = db.transaction(STORE, 'readwrite');
-    const index = transaction.objectStore(STORE).index('draftId');
-    const keys = await requestResult(index.getAllKeys(draftId));
-    keys.forEach((key) => transaction.objectStore(STORE).delete(key));
-    await new Promise<void>((resolve, reject) => {
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () =>
-        reject(transaction.error || new Error('Could not clear attachments.'));
-    });
-  }
-
-  async deleteOrphans(referencedIds: ReadonlySet<string>): Promise<number> {
-    const db = await this.open();
-    const transaction = db.transaction(STORE, 'readwrite');
-    const store = transaction.objectStore(STORE);
-    const records = await requestResult(store.getAll());
-    let deleted = 0;
-    for (const record of records) {
-      if (!referencedIds.has(record.id)) {
-        store.delete(record.id);
-        deleted += 1;
-      }
-    }
-    await new Promise<void>((resolve, reject) => {
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () =>
-        reject(transaction.error || new Error('Could not reconcile attachment drafts.'));
-      transaction.onabort = () =>
-        reject(transaction.error || new Error('Attachment reconciliation aborted.'));
-    });
-    return deleted;
+    const record: DraftBlobRecord | undefined = await requestResult(
+      db.transaction(STORE).objectStore(STORE).get(id),
+    );
+    if (!record) return null;
+    // Copied into memory: Safari and Firefox can lose a stored Blob's bytes once its record or
+    // database is deleted (webkit.org/b/216298, bugzil.la/2033168).
+    return { ...record, blob: new Blob([await record.blob.arrayBuffer()], { type: record.mime }) };
   }
 
   close(): void {

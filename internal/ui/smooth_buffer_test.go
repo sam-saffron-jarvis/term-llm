@@ -12,7 +12,7 @@ func TestSmoothBuffer_BasicWrite(t *testing.T) {
 	if b.Len() != 11 {
 		t.Errorf("expected len 11, got %d", b.Len())
 	}
-	if b.IsEmpty() {
+	if b.Len() == 0 {
 		t.Error("expected non-empty buffer")
 	}
 }
@@ -25,7 +25,7 @@ func TestSmoothBuffer_NextWords_SingleWord(t *testing.T) {
 	if words != "hello" {
 		t.Errorf("expected 'hello', got %q", words)
 	}
-	if !b.IsEmpty() {
+	if b.Len() != 0 {
 		t.Error("expected empty buffer after extracting single word")
 	}
 }
@@ -74,7 +74,7 @@ func TestSmoothBuffer_NextWords_ChunksLongWords(t *testing.T) {
 	}
 
 	// Remaining should still be in buffer
-	if b.IsEmpty() {
+	if b.Len() == 0 {
 		t.Error("expected remaining content in buffer")
 	}
 }
@@ -87,7 +87,7 @@ func TestSmoothBuffer_FlushAll(t *testing.T) {
 	if content != "hello world how are you" {
 		t.Errorf("expected full content, got %q", content)
 	}
-	if !b.IsEmpty() {
+	if b.Len() != 0 {
 		t.Error("expected empty buffer after flush")
 	}
 }
@@ -117,7 +117,7 @@ func TestSmoothBuffer_Reset(t *testing.T) {
 	b.MarkDone()
 
 	b.Reset()
-	if !b.IsEmpty() {
+	if b.Len() != 0 {
 		t.Error("expected empty buffer after reset")
 	}
 	if b.IsDrained() {

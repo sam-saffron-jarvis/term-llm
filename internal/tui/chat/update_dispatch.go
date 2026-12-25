@@ -313,26 +313,6 @@ func (m *Model) dispatchConversationUpdate(message tea.Msg, cmds *[]tea.Cmd, flu
 	case sessionSavedMsg:
 		// Session saved successfully, nothing to do
 
-	case sessionLoadedMsg:
-		if msg.sess != nil {
-			if m.SessionID() != msg.sess.ID {
-				m.streamView.Clear()
-				m.resetRetainedStreamTracker()
-			}
-			m.sess = msg.sess
-			m.messages = msg.messages
-			m.noteTranscriptRev(context.Background())
-			m.seedStatsFromSession()
-			m.configureContextManagementForSession()
-			m.resetTitleGenerationStateForSession()
-			m.olderScrollbackLoaded = true
-			m.invalidateHistoryCache()
-			m.scrollOffset = 0
-			if m.store != nil {
-				_ = m.store.SetCurrent(context.Background(), m.sess.ID)
-			}
-		}
-
 	case FlushBeforeAskUserMsg:
 		return handledUpdate(m.flushBeforeExternalUI(msg.Done))
 

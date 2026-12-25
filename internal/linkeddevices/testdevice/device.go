@@ -260,9 +260,6 @@ type Session struct {
 // HTTPClient returns an HTTP client backed by the peer DataChannel.
 func (s *Session) HTTPClient() *http.Client { return s.client }
 
-// Pairing returns the authority metadata applying to bridged requests.
-func (s *Session) Pairing() Pairing { return s.pairing }
-
 // SelectedPair reports the active Pion candidate pair for integration diagnostics.
 func (s *Session) SelectedPair() (peer.SelectedPairStats, bool, error) {
 	return s.endpoint.SelectedPair()

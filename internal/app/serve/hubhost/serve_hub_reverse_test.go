@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	appserver "github.com/term-llm/term-llm/internal/app/serve/server"
 	"github.com/term-llm/term-llm/internal/hub"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/testutil/webtest"
@@ -307,7 +308,7 @@ func TestHubReverseNodeSessionsSummary(t *testing.T) {
 }
 
 func TestHubReverseNodeProxyStreamsChunkedResponse(t *testing.T) {
-	large := strings.Repeat("0123456789abcdef", (hubReverseChunkSize*3)/16)
+	large := strings.Repeat("0123456789abcdef", (appserver.ReverseChunkSize*3)/16)
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/chat/stream" {
 			t.Fatalf("backend path = %q", r.URL.Path)

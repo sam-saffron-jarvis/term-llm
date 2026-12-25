@@ -204,8 +204,6 @@ func (p *GrokBinProvider) Capabilities() core.Capabilities {
 	}
 }
 
-func (p *GrokBinProvider) SetPreferOAuth(prefer bool) { p.preferOAuth = prefer }
-
 func (p *GrokBinProvider) SetEnv(env map[string]string) {
 	if len(env) == 0 {
 		p.extraEnv = nil

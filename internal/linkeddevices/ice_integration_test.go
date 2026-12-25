@@ -138,7 +138,7 @@ func TestConfiguredStaticTURNRelaysBothPeersAndActualBytes(t *testing.T) {
 		return len(status.Devices) == 1 && status.Devices[0].Connection == "relay"
 	})
 	selected, ok, err := session.SelectedPair()
-	if err != nil || !ok || !selected.Relayed() || selected.LocalCandidateType != "relay" || selected.RemoteCandidateType != "relay" {
+	if err != nil || !ok || selected.LocalCandidateType != "relay" || selected.RemoteCandidateType != "relay" {
 		t.Fatalf("device selected pair: ok=%v err=%v stats=%+v", ok, err, selected)
 	}
 

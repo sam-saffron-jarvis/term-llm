@@ -2,7 +2,6 @@ package responses
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/term-llm/term-llm/internal/config"
 )
@@ -53,46 +52,3 @@ func CloneClientForkConversation(c *ResponsesClient) (*ResponsesClient, bool) {
 func WithWebSocketContinuationLifetime(ctx context.Context) context.Context {
 	return withResponsesWebSocketContinuationLifetime(ctx)
 }
-
-// OutputItem is the decoded shape of a Responses output item.
-type OutputItem = responsesOutputItem
-
-// WebSocketBetaHeader is the OpenAI-Beta value that enables Responses WebSockets.
-const WebSocketBetaHeader = responsesWebSocketBetaHeader
-
-// MaxPreferredTextEmbedBytes bounds uploads preferred as inline text.
-const MaxPreferredTextEmbedBytes = maxPreferredTextEmbedBytes
-
-// ComposeBetaHeader appends addition to a comma-separated OpenAI-Beta value once.
-func ComposeBetaHeader(existing, addition string) string {
-	return composeBetaHeader(existing, addition)
-}
-
-// BuildAssistantItems converts assistant message parts to Responses input items.
-func BuildAssistantItems(parts []Part) []ResponsesInputItem {
-	return buildResponsesAssistantItems(parts)
-}
-
-// TrimContinuationToDiscoveryOutput keeps the input items a discovery continuation needs.
-func TrimContinuationToDiscoveryOutput(input []ResponsesInputItem) []ResponsesInputItem {
-	return trimResponsesContinuationToDiscoveryOutput(input)
-}
-
-// IsWebSearchCall reports whether raw is a hosted web_search_call output item.
-func IsWebSearchCall(raw json.RawMessage) bool { return isResponsesWebSearchCall(raw) }
-
-// ResponseStateSessionID returns the session that owns the tracked response chain.
-func (c *ResponsesClient) ResponseStateSessionID() string {
-	_, _, sessionID := c.responseState()
-	return sessionID
-}
-
-// SetResponseStateSessionID overrides the tracked response chain's session owner.
-func (c *ResponsesClient) SetResponseStateSessionID(sessionID string) {
-	c.responseStateMu.Lock()
-	defer c.responseStateMu.Unlock()
-	c.responseStateSessionID = sessionID
-}
-
-// CloseWebSocket closes any pooled WebSocket connection held by the client.
-func (c *ResponsesClient) CloseWebSocket() { c.closeWebSocket() }

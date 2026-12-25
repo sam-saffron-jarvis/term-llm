@@ -77,7 +77,7 @@ func TestCommitCommandRegisteredAndComPrefixAmbiguous(t *testing.T) {
 	if !found {
 		t.Fatal("commit command missing")
 	}
-	matches := FilterCommands("com")
+	matches := filterCommandEntries(AllCommands(), "com")
 	var names []string
 	for _, match := range matches {
 		if strings.HasPrefix(match.Name, "com") {

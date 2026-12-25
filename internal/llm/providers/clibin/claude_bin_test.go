@@ -1930,20 +1930,6 @@ func parseSDKUserMessages(t *testing.T, input string) []sdkUserMessage {
 	return msgs
 }
 
-// testTool is a simple tool implementation for testing.
-type testTool struct {
-	name string
-	exec func(ctx context.Context, args json.RawMessage) (core.ToolOutput, error)
-}
-
-func (t *testTool) Name() string                        { return t.name }
-func (t *testTool) Description() string                 { return "test tool" }
-func (t *testTool) Spec() core.ToolSpec                 { return core.ToolSpec{Name: t.name} }
-func (t *testTool) Preview(args json.RawMessage) string { return "" }
-func (t *testTool) Execute(ctx context.Context, args json.RawMessage) (core.ToolOutput, error) {
-	return t.exec(ctx, args)
-}
-
 func TestBuildConversationPrompt_DropsSystemMessages(t *testing.T) {
 	p := NewClaudeBinProvider("sonnet", nil)
 	msgs := []core.Message{

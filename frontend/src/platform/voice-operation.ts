@@ -324,10 +324,6 @@ export class VoiceOperation {
     this.listener(this.snapshotValue);
   }
 
-  discard(): void {
-    this.cancel();
-  }
-
   settle(): void {
     if (this.snapshotValue.phase !== 'complete' && this.snapshotValue.phase !== 'cancelled') return;
     this.snapshotValue = idleVoiceSnapshot(this.snapshotValue.generation);
@@ -399,6 +395,3 @@ export class VoiceOperation {
     this.listener = () => {};
   }
 }
-
-// Compatibility alias for integrations that imported the low-level Preact-era name.
-export { VoiceOperation as VoiceRecorder };

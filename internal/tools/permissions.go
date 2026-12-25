@@ -99,19 +99,6 @@ func (p *ToolPermissions) AddScriptCommand(command string) {
 	p.ScriptCommands = append(p.ScriptCommands, cmd)
 }
 
-// CompileShellPatterns validates all shell patterns. The method name is kept
-// for compatibility with callers that populated ShellAllow directly.
-func (p *ToolPermissions) CompileShellPatterns() error {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	for _, pattern := range p.ShellAllow {
-		if err := validateShellApprovalPattern(pattern); err != nil {
-			return NewToolErrorf(ErrInvalidParams, "invalid shell pattern %q: %v", pattern, err)
-		}
-	}
-	return nil
-}
-
 // IsPathAllowedForRead checks if a path is allowed for read operations.
 func (p *ToolPermissions) IsPathAllowedForRead(path string) (bool, error) {
 	resolved, err := canonicalizePath(path)

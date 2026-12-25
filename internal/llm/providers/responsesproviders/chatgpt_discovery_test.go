@@ -1,6 +1,7 @@
 package responsesproviders
 
 import (
+	"bytes"
 	"encoding/json"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/providers/responses"
@@ -191,7 +192,7 @@ func TestChatGPTForcedToolSearchWithReplayedWebSearch(t *testing.T) {
 		t.Fatalf("tools=%#v tool_choice=%#v, want only tool_search with required", req.Tools, req.ToolChoice)
 	}
 	for _, item := range responses.BuildResponsesInputWithFilePolicy(req.Messages, nil) {
-		if len(item.Raw) > 0 && responses.IsWebSearchCall(item.Raw) {
+		if bytes.Contains(item.Raw, []byte("web_search_call")) {
 			t.Fatalf("input still replays web_search_call: %s", item.Raw)
 		}
 	}
@@ -199,26 +200,6 @@ func TestChatGPTForcedToolSearchWithReplayedWebSearch(t *testing.T) {
 		t.Fatal("caller history was mutated")
 	}
 }
-func TestDiscoveryContinuationSendsOutputWithoutReplayingCall(t *testing.T) {
-	callRaw, _ := buildResponsesDiscoveryCallItem(ToolDiscoveryCall{ID: "search-1", Arguments: json.RawMessage(`{"query":"eta"}`)})
-	outputRaw, _ := buildResponsesDiscoveryOutputItem(ToolDiscoveryOutput{CallID: "search-1", Tools: []core.DiscoveredTool{{Spec: ToolSpec{Name: "eta", Schema: map[string]any{"type": "object"}}, SchemaHash: "h"}}})
-	items := []ResponsesInputItem{
-		{Type: "message", Role: "user", Content: "find eta"},
-		{Raw: callRaw},
-		{Raw: outputRaw},
-	}
-	got := responses.TrimContinuationToDiscoveryOutput(items)
-	if len(got) != 1 {
-		t.Fatalf("continuation items = %#v", got)
-	}
-	var ref struct {
-		Type string `json:"type"`
-	}
-	if err := json.Unmarshal(got[0].Raw, &ref); err != nil || ref.Type != "tool_search_output" {
-		t.Fatalf("continuation item = %s, error=%v", got[0].Raw, err)
-	}
-}
-
 func TestChatGPTTranslatesRestoredToolDiscoveryReplay(t *testing.T) {
 	call := &core.ToolDiscoveryCall{ID: "search-1", Arguments: json.RawMessage(`{"query":"eta"}`)}
 	output := &core.ToolDiscoveryOutput{CallID: "search-1", Tools: []core.DiscoveredTool{{Spec: core.ToolSpec{Name: "federation__eta", Schema: map[string]any{"type": "object"}, Namespace: &core.ToolNamespaceIdentity{Name: "federation", ChildName: "eta", Description: "Federation tools."}}, SchemaHash: "h"}}}

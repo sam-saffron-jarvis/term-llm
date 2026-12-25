@@ -85,11 +85,6 @@ func (m *ApprovalModel) Result() ApprovalResult {
 	return m.result
 }
 
-// IsDone returns true if the user has made a selection.
-func (m *ApprovalModel) IsDone() bool {
-	return m.Done
-}
-
 // SetWidth updates the width for rendering.
 func (m *ApprovalModel) SetWidth(width int) {
 	m.width = width

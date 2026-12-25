@@ -30,9 +30,7 @@ import (
 // must use the chunked frame sequence.
 
 const (
-	hubReversePingInterval = appserver.ReversePingInterval
-	hubReverseWriteWait    = wire.JSONChunkWriteWait
-	hubReverseChunkSize    = appserver.ReverseChunkSize
+	hubReverseWriteWait = wire.JSONChunkWriteWait
 	// Bound each request by both frames and decoded body bytes. This absorbs an
 	// ~8 MiB burst at the connector's maximum chunk size without allowing one
 	// downstream client to wedge the multiplexed websocket reader.

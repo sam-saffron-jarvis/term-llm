@@ -473,7 +473,7 @@ func TestOpenAIProviderWebSocketUsesEndpointHeaders(t *testing.T) {
 		}
 	}
 	got := <-handshakes
-	if got != (handshake{"/v1/responses", "org-ws", "proj-ws", composeBetaHeader("custom=v1", responsesWebSocketBetaHeader)}) {
+	if got != (handshake{"/v1/responses", "org-ws", "proj-ws", "custom=v1," + responsesWebSocketBetaHeader}) {
 		t.Fatalf("handshake = %#v", got)
 	}
 }

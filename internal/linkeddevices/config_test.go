@@ -45,7 +45,7 @@ func TestLinkedDevicesServerOptionsPreserveHostOnlyPolicy(t *testing.T) {
 	t.Setenv("TERM_LLM_LINKED_DEVICES_BROKER_URL", "http://127.0.0.1:1")
 	cfg := &config.Config{LinkedDevices: config.LinkedDevicesConfig{ICEServers: []config.LinkedDevicesICEServerConfig{}}}
 	got := ServerOptionsFromConfig(cfg)
-	if got.ICEPolicy == nil || !got.ICEPolicy.Configured() || !got.ICEPolicy.Empty() {
+	if got.ICEPolicy == nil || !got.ICEPolicy.Configured() || len(got.ICEPolicy.Servers()) != 0 {
 		t.Fatalf("explicit empty ICE policy = %+v", got.ICEPolicy)
 	}
 }

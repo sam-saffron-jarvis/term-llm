@@ -1,6 +1,7 @@
 package video
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -55,10 +56,11 @@ func TestConfiguredProviderRequests(t *testing.T) {
 	must.NoErr(t, must.ErrOf(p.Quote(ctx, req)))
 	job, err := p.Queue(ctx, req)
 	must.NoErr(t, err)
-	if r, err := p.Retrieve(ctx, *job, false, false); err != nil || r.Done || r.Status != "PROCESSING" {
+	var data bytes.Buffer
+	if r, err := p.RetrieveTo(ctx, *job, &data, false); err != nil || r.Done || r.Status != "PROCESSING" {
 		t.Fatalf("pending retrieval = %v, error = %v", r, err)
 	}
-	if r, err := p.Retrieve(ctx, *job, false, false); err != nil || !r.Done || string(r.Data) != "video" {
+	if r, err := p.RetrieveTo(ctx, *job, &data, false); err != nil || !r.Done || data.String() != "video" {
 		t.Fatalf("completed retrieval = %v, error = %v", r, err)
 	}
 	must.NoErr(t, p.Complete(ctx, *job))

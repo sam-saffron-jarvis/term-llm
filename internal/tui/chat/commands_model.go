@@ -13,7 +13,6 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/providers/ollama"
 	"github.com/term-llm/term-llm/internal/restart"
-	"github.com/term-llm/term-llm/internal/tools"
 )
 
 func (m *Model) cmdReload() (tea.Model, tea.Cmd) {
@@ -573,7 +572,6 @@ func (m *Model) switchEffortStateOnly(resolved effortSwitchResolution, deferMark
 
 	m.recordCurrentModelUse()
 	m.setTextareaValue("")
-	guardianErr := m.refreshGuardianReviewer(resolved.provider, resolved.targetModel)
 
 	if m.sess != nil && len(m.messages) > 0 {
 		marker := core.ModelSwapMarker{
@@ -590,26 +588,7 @@ func (m *Model) switchEffortStateOnly(resolved effortSwitchResolution, deferMark
 		}
 	}
 
-	if guardianErr != nil {
-		return m.showFooterWarning(fmt.Sprintf("Switched effort to %s, but guardian auto-approval was disabled: %v", resolved.label, guardianErr))
-	}
 	return m.showFooterMuted(fmt.Sprintf("Switched effort to %s for %s:%s. Next response will use the selected reasoning effort.", resolved.label, resolved.provider, resolved.targetModel))
-}
-
-func (m *Model) refreshGuardianReviewer(providerKey, modelName string) error {
-	if m.guardianReviewerRefresh == nil {
-		return nil
-	}
-	if err := m.guardianReviewerRefresh(providerKey, modelName); err != nil {
-		if m.approvalMgr != nil {
-			m.approvalMgr.SetPolicyReviewFunc(nil, nil)
-			if m.approvalMgr.ApprovalMode() == tools.ModeAuto {
-				m.approvalMgr.SetApprovalMode(tools.ModePrompt)
-			}
-		}
-		return err
-	}
-	return nil
 }
 
 func cloneStrings(values []string) []string {

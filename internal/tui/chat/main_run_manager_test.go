@@ -595,7 +595,7 @@ func TestMainRunManagerCancelResolvesDetachedApproval(t *testing.T) {
 	}})))
 	done := make(chan tools.ApprovalResult, 1)
 	must.NoErr(t, manager.DeliverUI("approval-session", ApprovalRequestMsg{DoneCh: done}))
-	if !manager.Cancel("approval-session") {
+	if !manager.cancelRun("approval-session", "", false) {
 		t.Fatal("cancel did not find approval run")
 	}
 	select {
@@ -691,7 +691,7 @@ func TestMainRunManagerCancellationRequestsAttention(t *testing.T) {
 		return ctx.Err()
 	}})
 	must.NoErr(t, err)
-	if !manager.Cancel("session") {
+	if !manager.cancelRun("session", "", false) {
 		t.Fatal("cancel did not find active run")
 	}
 	<-snapshot.Done

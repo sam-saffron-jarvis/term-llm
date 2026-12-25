@@ -27,6 +27,11 @@ func putTestSession(mgr *serveSessionManager, id string, rt *serveRuntime) {
 	mgr.sessions[id] = rt
 }
 
+// GetOrCreate is GetOrCreateWith using the manager's own factory.
+func (m *serveSessionManager) GetOrCreate(ctx context.Context, id string) (*serveRuntime, error) {
+	return m.GetOrCreateWith(ctx, id, m.factory)
+}
+
 func TestAwaitApproval_NoTransport_FailsFast(t *testing.T) {
 	rt := newTestRuntime()
 	// No approvalEventFunc set — should fail fast instead of hanging.

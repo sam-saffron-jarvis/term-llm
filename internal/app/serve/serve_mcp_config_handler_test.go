@@ -58,7 +58,7 @@ func TestMCPConfigMutations(t *testing.T) {
 		if rr.Code != 201 {
 			t.Fatalf("POST %s: %d %s", tc.name, rr.Code, rr.Body.String())
 		}
-		var resp mcpAddResponse
+		var resp mcpweb.AddResponse
 		must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &resp))
 		if resp.Name != tc.name || resp.Transport != tc.transport || resp.ConfigPath == "" {
 			t.Fatalf("response: %+v", resp)
@@ -133,7 +133,7 @@ func TestMCPCatalogueRegistryAndFailure(t *testing.T) {
 	srv := &serveServer{serveMCPWeb: serveMCPWeb{mcpRegistry: fake}}
 	rr := mcpConfigRequest(t, srv, "GET", "/v1/mcp/catalogue?q=exa", "")
 	webtest.Status(t, rr, 200)
-	var resp mcpCatalogueResponse
+	var resp mcpweb.CatalogueResponse
 	must.NoErr(t, json.Unmarshal(rr.Body.Bytes(), &resp))
 	if len(fake.opts) != 1 || fake.opts[0].Limit != 30 || len(resp.Servers) != 2 || resp.Servers[0].ID != "bundled:exa" || !resp.Servers[0].Installed {
 		t.Fatalf("catalogue: %+v opts=%+v", resp, fake.opts)

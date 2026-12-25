@@ -1,9 +1,5 @@
 import { thinkingCompletions, type ThinkingDisplay } from './thinking';
-import type {
-  ServeMentionSearchResponse,
-  ServeMentionToken,
-  ServeMentionSearchItem,
-} from '../api/generated/types';
+import type { ServeMentionSearchResponse } from '../api/generated/types';
 
 export interface SkillCommand {
   name?: unknown;
@@ -31,8 +27,6 @@ export interface Completion {
   segments?: Array<{ text: string; matched?: boolean }>;
 }
 
-export type MentionSearchToken = ServeMentionToken;
-export type MentionSearchItem = ServeMentionSearchItem;
 export type MentionSearchResponse = ServeMentionSearchResponse;
 
 export const SLASH_COMMANDS = [

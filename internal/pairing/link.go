@@ -52,8 +52,6 @@ func (l Link) String() string {
 	return s
 }
 
-func (l Link) Redacted() string { return LinkScheme + "://" + LinkHost + "?" + l.query() }
-
 // ParseLink strictly parses termllm://pair. The only accepted query names are
 // v, broker, h, i, e, n; the only fragment names are s and c.
 func ParseLink(raw string) (Link, error) {

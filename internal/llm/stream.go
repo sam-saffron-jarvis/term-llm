@@ -20,9 +20,6 @@ func (s eventSender) inner() stream.Sender { return stream.NewSender(s.ctx, s.ch
 // Send sends an event, blocking until delivered, context cancelled, or closed.
 func (s eventSender) Send(event core.Event) error { return s.inner().Send(event) }
 
-// TrySend attempts a non-blocking send and reports whether it was delivered.
-func (s eventSender) TrySend(event core.Event) bool { return s.inner().TrySend(event) }
-
 func newEventStream(ctx context.Context, run func(context.Context, eventSender) error) core.Stream {
 	return stream.New(ctx, wrapRun(run))
 }

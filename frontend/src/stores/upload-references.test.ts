@@ -139,7 +139,7 @@ describe('upload reference attachments', () => {
       store.retryAttachment(attachment.id);
       await vi.waitFor(() => expect(store.attachments.value[0]?.status).toBe('ready'));
       expect(vi.mocked(store.endpoints.uploadAttachment).mock.calls[0][0]).toBe(original);
-      await expect(store.attachmentInput(store.attachments.value[0])).resolves.toEqual({
+      await expect(store.composer.attachmentInput(store.attachments.value[0])).resolves.toEqual({
         type: 'input_upload',
         upload_id: uploadID(0),
       });
@@ -168,7 +168,7 @@ describe('upload reference attachments', () => {
       );
       expect(store.endpoints.uploadAttachment).toHaveBeenCalledTimes(2);
       for (const attachment of store.attachments.value) {
-        await expect(store.attachmentInput(attachment)).resolves.toMatchObject({
+        await expect(store.composer.attachmentInput(attachment)).resolves.toMatchObject({
           type: 'input_image',
           image_url: 'data:image/png;base64,ZGF0YQ==',
         });
@@ -294,7 +294,7 @@ describe('upload reference attachments', () => {
         store.addAttachments([image(0)]);
         expect(store.attachments.value).toEqual([]);
         await expect(
-          store.attachmentInput({
+          store.composer.attachmentInput({
             name: 'restored',
             type: 'text/plain',
             dataURL: 'data:text/plain,abc',
@@ -410,9 +410,7 @@ describe('upload reference attachments', () => {
     }
   });
 
-  it('keeps successes and IDs across failure/reload, retries from saved Blob, and never sweeps other drafts or pending blobs', async () => {
-    const sweep = vi.spyOn(blobs.DraftBlobStore.prototype, 'deleteOrphans');
-    const removeBlob = vi.spyOn(blobs.DraftBlobStore.prototype, 'delete');
+  it('keeps successes and IDs across failure/reload, retries from saved Blob, and saves nothing once uploaded', async () => {
     // fake-indexeddb uses Node's structuredClone, which cannot clone jsdom's
     // Blob internals. Store native Blob bytes to model the browser IDB boundary.
     const put = blobs.DraftBlobStore.prototype.put;
@@ -456,8 +454,7 @@ describe('upload reference attachments', () => {
         expect(restored.attachments.value.map((entry) => entry.status)).toEqual(['ready', 'error']),
       );
       expect(restored.attachments.value[0].uploadId).toBe(uploadID(0));
-      expect(restored.attachments.value[0].file?.size).toBe(4);
-      expect(restored.attachments.value[0].file?.type).toBe('image/png');
+      expect(restored.attachments.value[0].file).toBeUndefined();
       expect(restored.endpoints.uploadAttachment).not.toHaveBeenCalled();
       expect(restored.attachments.value[1].file).toBeUndefined();
       restored.composer.applyAttachmentPolicy({ ...DEFAULT_ATTACHMENT_POLICY, uploadRefs: true });
@@ -491,9 +488,9 @@ describe('upload reference attachments', () => {
       expect(vi.mocked(restored.endpoints.createResponse).mock.calls[0][0]).toMatchObject({
         input: [{ content: [{ type: 'input_upload', upload_id: uploadID(0) }] }],
       });
-      restored.composer.releaseResources(restored.attachments.value);
-      expect(sweep).not.toHaveBeenCalled();
-      expect(removeBlob).not.toHaveBeenCalled();
+      const saved = new blobs.DraftBlobStore();
+      for (const id of ids) expect(await saved.get(id!)).toBeNull();
+      saved.close();
     } finally {
       restored.dispose();
     }
@@ -572,7 +569,7 @@ describe('upload reference attachments', () => {
     const store = storeWithRefs();
     try {
       await expect(
-        store.attachmentInput({
+        store.composer.attachmentInput({
           name: 'other.png',
           type: 'image/png',
           status: 'ready',
@@ -592,7 +589,7 @@ describe('upload reference attachments', () => {
       try {
         (store as any).applyCapabilities({ attachments: { upload_refs: { version } } });
         expect(
-          await store.attachmentInput({
+          await store.composer.attachmentInput({
             name: 'image.png',
             type: 'image/png',
             dataURL: 'data:image/png;base64,AA==',

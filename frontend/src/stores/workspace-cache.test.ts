@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppConfig } from '../app/config';
 import type { Message, Session } from '../domain/types';
-import { MemoryBackend, PersistentCache, type CacheBackend } from '../platform/persistent-cache';
+import { PersistentCache, type CacheBackend } from '../platform/persistent-cache';
+import { MemoryBackend } from '../test/memory-backend';
 import {
   CACHED_MESSAGE_LIMIT,
   DISCOVERY_MAX_AGE_MS,

@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 	"sync"
 	"time"
 )
@@ -46,13 +45,6 @@ func (s *ScreenCapture) Disable() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.enabled = false
-}
-
-// IsEnabled returns true if capture is enabled.
-func (s *ScreenCapture) IsEnabled() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.enabled
 }
 
 // Capture records a new frame.
@@ -96,33 +88,10 @@ func (s *ScreenCapture) LastFrame() Frame {
 	return s.frames[len(s.frames)-1]
 }
 
-// FinalScreen returns the raw content of the last frame.
-func (s *ScreenCapture) FinalScreen() string {
-	frame := s.LastFrame()
-	return frame.Raw
-}
-
 // FinalScreenPlain returns the plain text content of the last frame.
 func (s *ScreenCapture) FinalScreenPlain() string {
 	frame := s.LastFrame()
 	return frame.Plain
-}
-
-// Clear removes all captured frames.
-func (s *ScreenCapture) Clear() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.frames = nil
-}
-
-// RenderScreen prints the final screen to stdout with ANSI codes.
-func (s *ScreenCapture) RenderScreen() {
-	frame := s.LastFrame()
-	if frame.Raw != "" {
-		fmt.Println("=== Screen Capture (Final) ===")
-		fmt.Println(frame.Raw)
-		fmt.Println("=== End Screen Capture ===")
-	}
 }
 
 // RenderPlain prints the final screen to stdout without ANSI codes.
@@ -146,24 +115,6 @@ func (s *ScreenCapture) RenderAllFrames() {
 	}
 }
 
-// SaveScreen saves the final screen to a file.
-func (s *ScreenCapture) SaveScreen(path string) error {
-	frame := s.LastFrame()
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		return err
-	}
-	return os.WriteFile(path, []byte(frame.Raw), 0644)
-}
-
-// SaveScreenPlain saves the final screen without ANSI codes to a file.
-func (s *ScreenCapture) SaveScreenPlain(path string) error {
-	frame := s.LastFrame()
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		return err
-	}
-	return os.WriteFile(path, []byte(frame.Plain), 0644)
-}
-
 // SaveFrames saves each frame to a separate file in the given directory.
 func (s *ScreenCapture) SaveFrames(dir string) error {
 	if err := os.MkdirAll(dir, 0755); err != nil {
@@ -180,20 +131,6 @@ func (s *ScreenCapture) SaveFrames(dir string) error {
 		}
 	}
 	return nil
-}
-
-// Dump returns a debug string showing all frames.
-func (s *ScreenCapture) Dump() string {
-	var sb strings.Builder
-	frames := s.Frames()
-	sb.WriteString(fmt.Sprintf("Screen Capture: %d frames\n", len(frames)))
-	for i, f := range frames {
-		elapsed := f.Timestamp.Sub(s.startTime)
-		sb.WriteString(fmt.Sprintf("\n--- Frame %d (%.3fs) Phase: %s ---\n", i, elapsed.Seconds(), f.Phase))
-		sb.WriteString(f.Plain)
-		sb.WriteString("\n")
-	}
-	return sb.String()
 }
 
 // ansiRegex matches ANSI escape sequences.

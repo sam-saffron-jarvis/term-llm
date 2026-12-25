@@ -6,7 +6,6 @@ import (
 	"errors"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
-	"github.com/term-llm/term-llm/internal/testutil/must"
 	"testing"
 	"time"
 )
@@ -81,7 +80,7 @@ func TestRushWaitsUntilCancelledToolActuallyExits(t *testing.T) {
 					t.Fatal("synthetic cancellation did not return")
 				}
 			}
-			if err := e.WaitSteeringSettlement(ctx, owner); !errors.Is(err, context.Canceled) {
+			if err := WaitForSettlement(ctx, settled); !errors.Is(err, context.Canceled) {
 				t.Fatalf("abandoned execution counted as settled: %v", err)
 			}
 			if !e.SteeringTransitioning() {
@@ -99,7 +98,6 @@ func TestRushWaitsUntilCancelledToolActuallyExits(t *testing.T) {
 			case <-time.After(3 * time.Second):
 				t.Fatal("actual completion did not settle")
 			}
-			must.NoErr(t, e.WaitSteeringSettlement(context.Background(), owner))
 			e.ReleaseSteeringFreeze(owner, false)
 		})
 	}

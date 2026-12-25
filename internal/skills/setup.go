@@ -76,7 +76,6 @@ func NewSetupWithOptions(cfg *config.SkillsConfig, opts SetupOptions) (*Setup, e
 		MaxVisibleSkills:      cfg.MaxVisibleSkills,
 		IncludeProjectSkills:  cfg.IncludeProjectSkills,
 		IncludeEcosystemPaths: cfg.IncludeEcosystemPaths,
-		AlwaysEnabled:         cfg.AlwaysEnabled,
 		NeverAuto:             cfg.NeverAuto,
 		ProjectDir:            opts.ProjectDir,
 	})

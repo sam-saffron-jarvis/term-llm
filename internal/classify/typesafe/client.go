@@ -52,9 +52,6 @@ type wireRequest struct {
 	Images    []string                     `json:"images,omitempty"`
 }
 
-// APIError reports a non-successful TypeSafe API response.
-type APIError = transport.APIError
-
 // NewClient creates a TypeSafe client.
 func NewClient(opts Options) (*Client, error) {
 	switch opts.ImageFormat {

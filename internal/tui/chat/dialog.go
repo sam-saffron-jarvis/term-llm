@@ -21,7 +21,6 @@ type DialogType int
 const (
 	DialogNone DialogType = iota
 	DialogModelPicker
-	DialogSessionList
 	DialogBranchTree
 	DialogBranchContext
 	DialogDirApproval
@@ -188,12 +187,6 @@ func (d *DialogModel) ShowModelPicker(currentProviderModel string, providers []P
 			break
 		}
 	}
-}
-
-// ShowSessionList opens the session list dialog.
-// items should have ID=full session ID, Label=display name.
-func (d *DialogModel) ShowSessionList(items []DialogItem, currentSessionID string) {
-	d.showSessionItems(DialogSessionList, "Resume Session", items, currentSessionID)
 }
 
 // ShowBranchTree opens the connected paths and durable branch-point picker.
@@ -467,10 +460,6 @@ func (d *DialogModel) Content() string {
 	return strings.Join(d.contentLines, "\n")
 }
 
-func (d *DialogModel) GetDirApprovalPath() string {
-	return d.dirApprovalPath
-}
-
 // Selected returns the currently highlighted item
 func (d *DialogModel) Selected() *DialogItem {
 	if len(d.filtered) == 0 {
@@ -480,14 +469,6 @@ func (d *DialogModel) Selected() *DialogItem {
 		d.cursor = len(d.filtered) - 1
 	}
 	return &d.filtered[d.cursor]
-}
-
-// ItemAt returns the item at the given index (0-based)
-func (d *DialogModel) ItemAt(idx int) *DialogItem {
-	if idx < 0 || idx >= len(d.filtered) {
-		return nil
-	}
-	return &d.filtered[idx]
 }
 
 // SetQuery updates the filter query for searchable dialogs.

@@ -60,7 +60,7 @@ func TestCodeModeBindingCaptureConcurrentWithWiring(t *testing.T) {
 			live.SetDepth(j % 3)
 			live.SetRemainingDepth(2 - j%3)
 			live.SetRunner(runner)
-			if err := registry.SetBaseDir(dir); err != nil {
+			if err := registry.SetBaseDirWithContext(context.Background(), dir); err != nil {
 				t.Errorf("set base dir: %v", err)
 				return
 			}

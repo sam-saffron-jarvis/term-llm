@@ -35,7 +35,6 @@ type Grant struct {
 	RevokedAt               *time.Time `json:"revoked_at,omitempty"`
 }
 
-func (g Grant) DeviceFingerprint() string { return KeyFingerprint(g.DeviceKey) }
 func (g Grant) Check() error {
 	if g.Scope != ScopeWebV1 {
 		return fmt.Errorf("%w: grant scope %q", ErrInvalid, g.Scope)

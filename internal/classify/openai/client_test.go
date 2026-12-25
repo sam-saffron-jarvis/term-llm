@@ -183,7 +183,7 @@ func TestClassifyRetriesAndRedactsErrors(t *testing.T) {
 		State: json.RawMessage(`"secret-state"`), Model: "m",
 		Questions: map[string]classify.Question{"q": {Type: "noul", Instructions: json.RawMessage(`"?"`)}},
 	})
-	var apiErr *APIError
+	var apiErr *transport.APIError
 	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusInternalServerError {
 		t.Fatalf("err = %v, want APIError 500", err)
 	}

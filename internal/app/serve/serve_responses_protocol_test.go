@@ -1010,13 +1010,13 @@ func TestStreamResponses_EmitsSteeringEvent(t *testing.T) {
 	registry := engine.NewToolRegistry()
 	registry.Register(&testServeDelayTool{delay: 20 * time.Millisecond})
 
-	engine := engine.NewEngine(provider, registry)
-	engine.Steer("keep sleeping")
+	eng := engine.NewEngine(provider, registry)
+	eng.QueueSteering(engine.QueuedSteering{Message: core.UserText("keep sleeping")})
 
 	rt := &serveRuntime{
 		provider:     provider,
 		providerKey:  "mock",
-		engine:       engine,
+		engine:       eng,
 		defaultModel: "mock-model",
 	}
 	rt.Touch()

@@ -15,7 +15,7 @@ func TestExecRegistersLifecycleControls(t *testing.T) {
 	defer manager.ApprovalMgr.Close()
 	for _, name := range []string{CodeExecToolName, CodeWaitToolName, CodeCancelToolName} {
 		tool, ok := manager.Registry.Get(name)
-		if !ok || tool.Spec().Name != name || !manager.Registry.IsEnabled(name) {
+		if !ok || tool.Spec().Name != name || !manager.Registry.config.IsToolEnabled(name) {
 			t.Fatalf("exec must enable and register %s", name)
 		}
 		if _, err := tool.Execute(context.Background(), json.RawMessage(`{}`)); err == nil {

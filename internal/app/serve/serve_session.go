@@ -284,92 +284,9 @@ func (m *serveSessionManager) attachBorrowedRuntime(id string, rt *serveRuntime)
 	}, nil
 }
 
-func (m *serveSessionManager) GetOrCreate(ctx context.Context, id string) (*serveRuntime, error) {
-	m.mu.Lock()
-	if m.closed {
-		m.mu.Unlock()
-		return nil, errServeSessionManagerClosed
-	}
-	if rt, ok := m.sessions[id]; ok {
-		rt.Touch()
-		m.mu.Unlock()
-		return rt, nil
-	}
-	if _, reserved := m.reserved.Load(id); reserved {
-		m.mu.Unlock()
-		return nil, errServeSessionBusy
-	}
-	if inflight, ok := m.creating[id]; ok {
-		m.mu.Unlock()
-		select {
-		case <-inflight.done:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-		if inflight.err != nil {
-			return nil, inflight.err
-		}
-		if inflight.rt == nil {
-			return nil, fmt.Errorf("failed to initialize session runtime")
-		}
-		inflight.rt.Touch()
-		return inflight.rt, nil
-	}
-	inflight := &sessionCreateInFlight{done: make(chan struct{})}
-	m.creating[id] = inflight
-	m.mu.Unlock()
-
-	rt, err := m.factory(ctx)
-	m.mu.Lock()
-	delete(m.creating, id)
-
-	var duplicate *serveRuntime
-	var evicted *serveRuntime
-	switch {
-	case err != nil:
-		inflight.err = err
-	case m.closed:
-		inflight.err = errServeSessionManagerClosed
-	default:
-		if existing, ok := m.sessions[id]; ok {
-			existing.Touch()
-			inflight.rt = existing
-			duplicate = rt
-		} else {
-			rt.Touch()
-			if rt.sessionRunActive == nil {
-				rt.sessionRunActive = m.HasActiveRun
-			}
-			evicted, inflight.err = m.makeRoomForNewSessionLocked()
-			if inflight.err == nil {
-				m.sessions[id] = rt
-				inflight.rt = rt
-			}
-		}
-	}
-	close(inflight.done)
-	m.mu.Unlock()
-
-	if duplicate != nil {
-		m.closeRuntime(duplicate)
-	}
-	m.retireRuntime(evicted)
-	if inflight.err != nil {
-		if rt != nil && inflight.rt == nil {
-			m.closeRuntime(rt)
-		}
-		return nil, inflight.err
-	}
-	if inflight.rt == nil {
-		return nil, fmt.Errorf("failed to initialize session runtime")
-	}
-	inflight.rt.Touch()
-	return inflight.rt, nil
-}
-
-// GetOrCreateWith is like GetOrCreate but uses a custom factory function.
-// It shares the same in-flight deduplication so concurrent requests for the same
-// session ID don't create multiple runtimes.
+// GetOrCreateWith returns the session's runtime, calling create when it has none.
+// Concurrent requests for the same session ID share one in-flight creation, so
+// they don't create multiple runtimes.
 func (m *serveSessionManager) GetOrCreateWith(ctx context.Context, id string, create func(context.Context) (*serveRuntime, error)) (*serveRuntime, error) {
 	m.mu.Lock()
 	if m.closed {
@@ -761,17 +678,6 @@ func (m *serveSessionManager) UnresolvedInteractionSummaries() map[string]serveI
 		}
 		sort.Strings(summary.Kinds)
 		result[id] = summary
-	}
-	return result
-}
-
-// UnresolvedInteractionSessionIDs returns runtimes waiting for an ask-user or
-// approval decision without touching their TTL. These sessions belong to the
-// active control plane even if a bounded recent-session query omits them.
-func (m *serveSessionManager) UnresolvedInteractionSessionIDs() map[string]bool {
-	result := make(map[string]bool)
-	for id := range m.UnresolvedInteractionSummaries() {
-		result[id] = true
 	}
 	return result
 }

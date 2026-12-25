@@ -7,7 +7,6 @@ import (
 	"crypto/rand"
 	"crypto/sha1"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -38,7 +37,7 @@ func mustKey(t *testing.T) ed25519.PrivateKey {
 }
 func mustRegister(t *testing.T, client *Client, key ed25519.PrivateKey, admission string, devices []DeviceCapabilityHash) *Registration {
 	t.Helper()
-	registration, err := client.RegisterHost(context.Background(), key, admission, devices)
+	registration, err := client.RegisterHostWithPolicy(context.Background(), key, admission, devices, nil)
 	must.NoErr(t, err)
 	return registration
 }
@@ -47,7 +46,7 @@ func TestRegistrationAdmissionSignatureAndHashReplacement(t *testing.T) {
 	admission := strings.Repeat("a", MinCredentialLen)
 	h, client, _ := newBrokerClient(t, Config{AdmissionCredential: admission})
 	key := mustKey(t)
-	if _, err := client.RegisterHost(context.Background(), key, "wrong", nil); !errors.Is(err, ErrUnauthorized) {
+	if _, err := client.RegisterHostWithPolicy(context.Background(), key, "wrong", nil, nil); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("wrong admission error = %v", err)
 	}
 	firstCap, secondCap := "device-secret-one", "device-secret-two"
@@ -332,7 +331,7 @@ func TestInvitationICEIsSTUNOnlyWithoutTURNMintOrQuota(t *testing.T) {
 				})
 				registration, err = client.RegisterHostWithPolicy(context.Background(), key, "", nil, &policy)
 			} else {
-				registration, err = client.RegisterHost(context.Background(), key, "", nil)
+				registration, err = client.RegisterHostWithPolicy(context.Background(), key, "", nil, nil)
 			}
 			must.NoErr(t, err)
 			invitationCapability := strings.Repeat("i", MinCredentialLen)
@@ -418,8 +417,6 @@ func TestTURNProviderRevalidatesDeviceAuthorityAfterMint(t *testing.T) {
 		t.Fatalf("ICE completed after device authority was revoked: %v", err)
 	}
 }
-
-func rawJSON(value any) json.RawMessage { data, _ := json.Marshal(value); return data }
 
 func TestICEPolicyValidationRequiresValidRegistrationSignature(t *testing.T) {
 	_, client, _ := newBrokerClient(t, Config{})
@@ -615,7 +612,7 @@ func TestICEPolicyStaticDeliveryToHostAndDevice(t *testing.T) {
 	h.mu.Lock()
 	stored := h.hosts[registration.HostID]
 	h.mu.Unlock()
-	if stored == nil || stored.icePolicy.Empty() {
+	if stored == nil || len(stored.icePolicy.servers) == 0 {
 		t.Fatal("policy not stored in host lease")
 	}
 	policyStr := stored.icePolicy.String()
@@ -979,4 +976,15 @@ func TestHostICEConfigRedaction(t *testing.T) {
 	if strings.Contains(srvStr, secret) {
 		t.Fatalf("ConfiguredICEServer String() leaked credential: %s", srvStr)
 	}
+}
+
+// RegisterHostWithPolicy proves the host key and installs device hashes and ICE policy.
+func (c *Client) RegisterHostWithPolicy(ctx context.Context, privateKey ed25519.PrivateKey, admissionCredential string, devices []DeviceCapabilityHash, icePolicy *HostICEConfig) (*Registration, error) {
+	if len(privateKey) != ed25519.PrivateKeySize {
+		return nil, errors.New("peerbroker: invalid Ed25519 private key")
+	}
+	publicKey := privateKey.Public().(ed25519.PublicKey)
+	return c.RegisterHostWithSignerAndPolicy(ctx, publicKey, admissionCredential, devices, icePolicy, func(payload []byte) ([]byte, error) {
+		return ed25519.Sign(privateKey, payload), nil
+	})
 }

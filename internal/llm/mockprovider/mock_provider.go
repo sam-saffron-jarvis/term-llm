@@ -139,13 +139,6 @@ func (m *MockProvider) ResetTurns() {
 	m.inlineResults = nil
 }
 
-// TurnCount returns the number of scripted turns.
-func (m *MockProvider) TurnCount() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return len(m.turns)
-}
-
 // CurrentTurn returns the current turn index (0-based).
 func (m *MockProvider) CurrentTurn() int {
 	m.mu.Lock()

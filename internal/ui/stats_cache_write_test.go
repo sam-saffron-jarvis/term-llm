@@ -14,7 +14,7 @@ func TestSessionStatsPriceOneHourCacheWrites(t *testing.T) {
 	stats := NewSessionStats()
 	stats.SetModel("claude-opus-5")
 	stats.AddRequestUsage(usage)
-	stats.AddCompactionUsage(usage)
+	stats.AddCompactionUsageForModel("claude-opus-5", usage)
 	cost, err := EstimateSessionStatsCost(stats, "")
 	must.NoErr(t, err)
 	if math.Abs(cost-20) > 1e-9 { // two writes at 2x the $5 input price

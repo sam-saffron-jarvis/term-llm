@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/term-llm/term-llm/internal/app/proxy/providerplan"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/embedding"
 	"github.com/term-llm/term-llm/internal/proxyprofile"
@@ -36,7 +37,7 @@ func TestNamedEmbeddingProviderThroughProxy(t *testing.T) {
 		t.Helper()
 		in := providerCreateInput{
 			Revision: s.snap.revision, Name: name, Preset: "openai-embeddings", Model: model, Value: "upstream-key",
-			Routes: []providerRouteInput{{Name: name, Upstream: up.URL + "/v1", AllowHTTP: true}},
+			Routes: []providerplan.RouteInput{{Name: name, Upstream: up.URL + "/v1", AllowHTTP: true}},
 		}
 		proxyResponse[map[string]any](t, adminRequest(s, "POST", "providers", in, cookie, csrf), want)
 	}

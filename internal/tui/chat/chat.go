@@ -349,7 +349,6 @@ type Model struct {
 	systemPromptOverridden       bool
 	systemPromptOverride         string
 	explicitReloadRequested      bool
-	guardianReviewerRefresh      func(providerKey, modelName string) error
 	pendingHandover              *handoverDoneMsg       // Non-nil while awaiting confirmation
 	handoverPreview              *handoverPreviewModel  // Inline confirmation UI (alt screen)
 	currentAgent                 *agents.Agent          // Current agent config (for enable_handover)
@@ -720,17 +719,12 @@ type (
 	}
 	startupWorkspaceApprovalMsg struct{ err error }
 	sessionSavedMsg             struct{}
-	sessionLoadedMsg            struct {
-		sess     *session.Session
-		messages []session.Message
-	}
-	tickMsg               time.Time
-	streamRenderTickMsg   struct{}
-	footerMessageClearMsg struct {
+	tickMsg                     time.Time
+	streamRenderTickMsg         struct{}
+	footerMessageClearMsg       struct {
 		Seq uint64
 	}
-	compactStartedMsg struct{}
-	compactDoneMsg    struct {
+	compactDoneMsg struct {
 		result *engine.CompactionResult
 		native *core.NativeCompactResult // provider compacted its own context
 		err    error
@@ -1060,11 +1054,6 @@ func NewWithFastProviderAndApproval(cfg *config.Config, provider core.Provider, 
 	tracker := ui.NewToolTracker()
 	tracker.TextMode = textMode
 
-	stats := ui.NewSessionStats()
-	if sess != nil {
-		stats.SeedTotals(sess.InputTokens, sess.OutputTokens, sess.CachedInputTokens, sess.CacheWriteTokens, sess.ToolCalls, sess.LLMTurns+sess.CompactionCount)
-	}
-
 	var mcpStatusChan chan mcp.StatusUpdate
 	if mcpManager != nil {
 		mcpStatusChan = make(chan mcp.StatusUpdate, 32)
@@ -1152,7 +1141,7 @@ func NewWithFastProviderAndApproval(cfg *config.Config, provider core.Provider, 
 		toolsStr:                 toolsStr,
 		mcpStr:                   mcpStr,
 		showStats:                showStats,
-		stats:                    stats,
+		stats:                    sessionStats(sess),
 		streamPerf:               newStreamPerfTelemetryFromEnv(),
 		titleMode:                titleMode,
 		directShellEligible:      initialShellComposer,
@@ -1292,15 +1281,13 @@ func (m *Model) refreshMCPPickerIfOpen() {
 	m.dialog.SetCursor(cursor)
 }
 
-func (m *Model) seedStatsFromSession() {
-	if m.sess == nil {
-		m.stats = ui.NewSessionStats()
-		return
+// sessionStats starts the counters from what a resumed session already used.
+func sessionStats(sess *session.Session) *ui.SessionStats {
+	stats := ui.NewSessionStats()
+	if sess != nil {
+		stats.SeedTotals(sess.InputTokens, sess.OutputTokens, sess.CachedInputTokens, sess.CacheWriteTokens, sess.ToolCalls, sess.LLMTurns+sess.CompactionCount)
 	}
-	if m.stats == nil {
-		m.stats = ui.NewSessionStats()
-	}
-	m.stats.SeedTotals(m.sess.InputTokens, m.sess.OutputTokens, m.sess.CachedInputTokens, m.sess.CacheWriteTokens, m.sess.ToolCalls, m.sess.LLMTurns+m.sess.CompactionCount)
+	return stats
 }
 
 // WantsReload reports whether the user requested a binary reload via /reload.
@@ -1727,11 +1714,6 @@ func (m *Model) SetRuntimeSystemContextResolver(resolver func(agent *agents.Agen
 	m.SetSkillsSetup(current.Skills)
 }
 
-// SetGuardianReviewerRefresh configures reviewer replacement after model changes.
-func (m *Model) SetGuardianReviewerRefresh(refresh func(providerKey, modelName string) error) {
-	m.guardianReviewerRefresh = refresh
-}
-
 // SetAgentLister configures the function used to list available agent names
 // for /handover completions.
 func (m *Model) SetAgentLister(lister func(cfg *config.Config) ([]string, error)) {
@@ -1994,17 +1976,6 @@ func (m *Model) RequestedBranchAutoSend() string {
 	return strings.TrimSpace(m.pendingBranchAutoSend)
 }
 
-// YoloModeActive returns the current effective yolo state, including approval
-// managers that may have been toggled during the session.
-func (m *Model) YoloModeActive() bool {
-	return m.isYoloModeActive()
-}
-
-// ApprovalModeActive returns the current effective approval mode.
-func (m *Model) ApprovalModeActive() tools.ApprovalMode {
-	return m.currentApprovalMode()
-}
-
 // ApprovalModeRequested returns the policy selected by resolution or a runtime
 // user toggle, even if the actual manager temporarily fell back to prompt.
 func (m *Model) ApprovalModeRequested() tools.ApprovalMode {
@@ -2150,12 +2121,10 @@ func isParentChatMessage(msg tea.Msg) bool {
 		footerMessageClearMsg,
 		copyResultMsg,
 		copyStatusClearMsg,
-		compactStartedMsg,
 		compactDoneMsg,
 		handoverDoneMsg,
 		handoverRenameDoneMsg,
 		sessionSavedMsg,
-		sessionLoadedMsg,
 		shellExitedMsg,
 		titleGeneratedMsg,
 		mcpStatusUpdateMsg,

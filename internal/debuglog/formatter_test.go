@@ -40,7 +40,7 @@ func TestFormatSessionShowsClaudeCLIReproDetails(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	FormatSession(&buf, session, FormatOptions{NoColor: true, ShowTimestamp: true})
+	FormatSession(&buf, session, FormatOptions{ShowTimestamp: true})
 	out := buf.String()
 	for _, want := range []string{
 		"Claude CLI repro details:",

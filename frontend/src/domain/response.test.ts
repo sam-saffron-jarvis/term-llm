@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  initialProjection,
-  reduceResponse,
-  RESPONSE_EVENT_TYPES,
-  ResponseProtocolError,
-} from './response';
+import { initialProjection, reduceResponse, ResponseProtocolError } from './response';
 import { convertServerMessages, mergeDurableProjection } from './transcript';
 import type { ActiveRun } from './types';
 
@@ -26,33 +21,6 @@ const event = (type: string, sequence_number: number, rest: Record<string, unkno
 });
 
 describe('response projection', () => {
-  it('inventories every server event handled by the reducer', () => {
-    expect(RESPONSE_EVENT_TYPES).toEqual(
-      expect.arrayContaining([
-        'response.created',
-        'response.output_text.delta',
-        'response.output_item.added',
-        'response.function_call_arguments.delta',
-        'response.tool_exec.start',
-        'response.tool_exec.progress',
-        'response.tool_exec.end',
-        'response.guardian.review',
-        'response.compaction',
-        'response.model_swap.progress',
-        'response.model_switch',
-        'response.steering',
-        'response.ask_user.prompt',
-        'response.approval.prompt',
-        'response.file_change',
-        'response.completed',
-        'response.cancelled',
-        'response.failed',
-        'response.stream_error',
-      ]),
-    );
-    expect(new Set(RESPONSE_EVENT_TYPES).size).toBe(RESPONSE_EVENT_TYPES.length);
-  });
-
   it('captures the completed cursor without changing ownership or accepting stale cursors', () => {
     const completed = reduceResponse(
       initialProjection(run),

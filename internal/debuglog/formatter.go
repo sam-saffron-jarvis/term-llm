@@ -16,7 +16,6 @@ import (
 type FormatOptions struct {
 	ShowTools     bool // Highlight tool calls/results
 	RequestsOnly  bool // Only show requests, not streaming events
-	NoColor       bool // Disable colors
 	ShowTimestamp bool // Show timestamp for each entry
 }
 

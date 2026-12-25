@@ -1327,10 +1327,6 @@ func runWindowFilter(runIDs []string, snapshotSeq int64) (string, []any) {
 	return filter, args
 }
 
-func (s *Store) sessionSpans(ctx context.Context, sessionID string) ([]*pathSpan, error) {
-	return s.sessionRunSpans(ctx, sessionID, nil, 0)
-}
-
 func (s *Store) sessionRunSpans(ctx context.Context, sessionID string, runIDs []string, snapshotSeq int64) ([]*pathSpan, error) {
 	filter, args := runWindowFilter(runIDs, snapshotSeq)
 	return s.sessionFilteredSpans(ctx, sessionID, filter, args)
@@ -1446,20 +1442,6 @@ func blobsNeeded(kind string) (needBefore, needAfter bool) {
 	}
 }
 
-// ListSessionChanges returns the cumulative per-file changes for a session,
-// sorted by path. Net no-ops are omitted.
-func (s *Store) ListSessionChanges(ctx context.Context, sessionID string) ([]CumulativeChange, error) {
-	spans, err := s.sessionSpans(ctx, sessionID)
-	return s.listChangesFromSpans(ctx, spans, err)
-}
-
-// GetFileDiffContent returns the baseline and current contents for one path
-// in a session, or nil when the path has no net change recorded.
-func (s *Store) GetFileDiffContent(ctx context.Context, sessionID, path string) (*FileDiffContent, error) {
-	sp, err := s.sessionPathSpan(ctx, sessionID, path)
-	return s.fileDiffContentFromSpan(ctx, sp, err)
-}
-
 func (s *Store) fileDiffContentFromSpan(ctx context.Context, sp *pathSpan, err error) (*FileDiffContent, error) {
 	if err != nil || sp == nil {
 		return nil, err
@@ -1508,27 +1490,6 @@ func (s *Store) fileDiffContentFromSpan(ctx context.Context, sp *pathSpan, err e
 	}
 	content.ContentAvailable = !content.Truncated
 	return content, nil
-}
-
-// GetFileDiffSide returns one retained side of an image diff without loading
-// the other side. It returns nil for unknown paths, truncated content, and
-// non-image diffs.
-func (s *Store) GetFileDiffSide(ctx context.Context, sessionID, path, side string) (*FileDiffSide, error) {
-	if side != "before" && side != "after" {
-		return nil, ErrInvalidDiffSide
-	}
-	sp, err := s.sessionPathSpan(ctx, sessionID, path)
-	return s.fileDiffSideFromSpan(ctx, sp, side, err)
-}
-
-// GetFileDiffTextSide returns one retained UTF-8 text side without loading the
-// other side. It returns nil for unknown, truncated, binary, and image content.
-func (s *Store) GetFileDiffTextSide(ctx context.Context, sessionID, path, side string) (*FileDiffTextSide, error) {
-	if side != "before" && side != "after" {
-		return nil, ErrInvalidDiffSide
-	}
-	sp, err := s.sessionPathSpan(ctx, sessionID, path)
-	return s.fileDiffTextSideFromSpan(ctx, sp, side, err)
 }
 
 func (sp *pathSpan) diffSide(side string) (kind, hash string, binary bool, ok bool, err error) {

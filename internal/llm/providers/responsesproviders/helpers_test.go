@@ -29,16 +29,13 @@ const (
 	ReasoningKindSummary         = core.ReasoningKindSummary
 	RoleAssistant                = core.RoleAssistant
 	ToolChoiceAuto               = core.ToolChoiceAuto
-	responsesWebSocketBetaHeader = responses.WebSocketBetaHeader
+	responsesWebSocketBetaHeader = "responses_websockets=2026-02-06"
 )
 
 var (
 	UserText      = core.UserText
 	SystemText    = core.SystemText
 	AssistantText = core.AssistantText
-
-	BuildResponsesInputWithInstructions = responses.BuildResponsesInputWithInstructions
-	composeBetaHeader                   = responses.ComposeBetaHeader
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

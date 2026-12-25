@@ -90,15 +90,16 @@ func TestFragmentSourcesCRUD(t *testing.T) {
 
 	agent := "jarvis"
 	fragPath := "fragments/homelab/setup.md"
-	must.NoErr(t, store.CreateFragment(ctx, &Fragment{
+	frag := &Fragment{
 		Agent:   agent,
 		Path:    fragPath,
 		Content: "homelab setup notes",
 		Source:  DefaultSourceMine,
-	}), "CreateFragment() error")
+	}
+	must.NoErr(t, store.CreateFragment(ctx, frag), "CreateFragment() error")
 
-	must.NoErr(t, store.AddFragmentSource(ctx, agent, fragPath, "sess-1", 0, 14), "AddFragmentSource(sess-1) error")
-	must.NoErr(t, store.AddFragmentSource(ctx, agent, fragPath, "sess-2", 14, 28), "AddFragmentSource(sess-2) error")
+	must.NoErr(t, store.AddFragmentSourceForID(ctx, agent, fragPath, frag.ID, "sess-1", 0, 14), "AddFragmentSourceForID(sess-1) error")
+	must.NoErr(t, store.AddFragmentSourceForID(ctx, agent, fragPath, frag.ID, "sess-2", 14, 28), "AddFragmentSourceForID(sess-2) error")
 
 	sources, err := store.GetFragmentSources(ctx, agent, fragPath)
 	must.NoErr(t, err, "GetFragmentSources() error")
@@ -112,32 +113,11 @@ func TestFragmentSourcesCRUD(t *testing.T) {
 		t.Fatalf("second source = %+v, want sess-2 [14,28)", sources[1])
 	}
 
-	must.NoErr(t, store.AddFragmentSource(ctx, agent, fragPath, "sess-1", 0, 14), "AddFragmentSource(duplicate) error")
+	must.NoErr(t, store.AddFragmentSourceForID(ctx, agent, fragPath, frag.ID, "sess-1", 0, 14), "AddFragmentSourceForID(duplicate) error")
 	sources, err = store.GetFragmentSources(ctx, agent, fragPath)
 	must.NoErr(t, err, "GetFragmentSources(after duplicate) error")
 	if len(sources) != 2 {
 		t.Fatalf("GetFragmentSources(after duplicate) len = %d, want 2", len(sources))
-	}
-
-	for _, tc := range []struct {
-		sessionID string
-		wantPath  string
-		wantStart int
-		wantEnd   int
-	}{
-		{sessionID: "sess-1", wantPath: fragPath, wantStart: 0, wantEnd: 14},
-		{sessionID: "sess-2", wantPath: fragPath, wantStart: 14, wantEnd: 28},
-	} {
-		rows, err := store.GetSourcesForSession(ctx, tc.sessionID)
-		if err != nil {
-			t.Fatalf("GetSourcesForSession(%s) error = %v", tc.sessionID, err)
-		}
-		if len(rows) != 1 {
-			t.Fatalf("GetSourcesForSession(%s) len = %d, want 1", tc.sessionID, len(rows))
-		}
-		if rows[0].Path != tc.wantPath || rows[0].TurnStart != tc.wantStart || rows[0].TurnEnd != tc.wantEnd {
-			t.Fatalf("GetSourcesForSession(%s) row = %+v, want path=%s turns=[%d,%d)", tc.sessionID, rows[0], tc.wantPath, tc.wantStart, tc.wantEnd)
-		}
 	}
 
 	deleted, err := store.DeleteFragment(ctx, agent, fragPath)
@@ -153,13 +133,14 @@ func TestFragmentSourcesCRUD(t *testing.T) {
 	}
 
 	secondPath := "fragments/homelab/network.md"
-	must.NoErr(t, store.CreateFragment(ctx, &Fragment{
+	second := &Fragment{
 		Agent:   agent,
 		Path:    secondPath,
 		Content: "network notes",
 		Source:  DefaultSourceMine,
-	}), "CreateFragment(second) error")
-	must.NoErr(t, store.AddFragmentSource(ctx, agent, secondPath, "sess-3", 3, 9), "AddFragmentSource(second) error")
+	}
+	must.NoErr(t, store.CreateFragment(ctx, second), "CreateFragment(second) error")
+	must.NoErr(t, store.AddFragmentSourceForID(ctx, agent, secondPath, second.ID, "sess-3", 3, 9), "AddFragmentSourceForID(second) error")
 	frags, err := store.ListFragments(ctx, ListOptions{Agent: agent})
 	must.NoErr(t, err, "ListFragments(second) error")
 	var secondRowID int64
@@ -268,31 +249,6 @@ func TestStoreEmbeddingMethods(t *testing.T) {
 	must.NoErr(t, err, "GetEmbedding(after update) error")
 	if got != nil {
 		t.Fatalf("expected stale embedding to be cleared on update, got %v", got)
-	}
-}
-
-func TestStoreGetEmbeddingSupportsLegacyJSONVectors(t *testing.T) {
-	ctx := context.Background()
-	store := newTestStore(t)
-	defer store.Close()
-
-	frag := &Fragment{Agent: "jarvis", Path: "legacy/json-vector", Content: "legacy vector"}
-	must.NoErr(t, store.CreateFragment(ctx, frag), "CreateFragment() error")
-
-	must.NoErr(t, must.ErrOf(store.db.ExecContext(ctx, `
-		INSERT INTO memory_embeddings(fragment_id, provider, model, dimensions, vector, embedded_at)
-		VALUES (?, 'legacy', 'json', 2, ?, ?)`, frag.ID, []byte(`[0.25,0.75]`), time.Now())), "insert legacy JSON embedding")
-
-	got, err := store.GetEmbedding(ctx, frag.ID, "legacy", "json")
-	must.NoErr(t, err, "GetEmbedding() error")
-	want := []float64{0.25, 0.75}
-	if len(got) != len(want) {
-		t.Fatalf("embedding length = %d, want %d", len(got), len(want))
-	}
-	for i := range want {
-		if math.Abs(got[i]-want[i]) > 1e-9 {
-			t.Fatalf("embedding[%d] = %f, want %f", i, got[i], want[i])
-		}
 	}
 }
 
@@ -989,7 +945,7 @@ func TestSearchImages(t *testing.T) {
 	}
 }
 
-func TestStoreRecalcDecayScores(t *testing.T) {
+func TestStorePreviewDecayScores(t *testing.T) {
 	ctx := context.Background()
 	store := newTestStore(t)
 	defer store.Close()
@@ -1035,70 +991,25 @@ func TestStoreRecalcDecayScores(t *testing.T) {
 		}
 	}
 
-	updated, err := store.RecalcDecayScores(ctx, "jarvis", 0)
-	must.NoErr(t, err, "RecalcDecayScores(jarvis) error")
-	if updated != 2 {
-		t.Fatalf("RecalcDecayScores(jarvis) updated = %d, want 2", updated)
+	// A half-life of 0 means the default of 30 days.
+	previews, err := store.PreviewDecayScores(ctx, "jarvis", 0, 0)
+	must.NoErr(t, err, "PreviewDecayScores(jarvis) error")
+	if len(previews) != 2 || previews[0].Path != veryOld.Path || previews[1].Path != recent.Path {
+		t.Fatalf("PreviewDecayScores(jarvis) = %+v, want very-old then recent", previews)
+	}
+	if math.Abs(previews[0].PreviewScore-0.04) > 1e-9 {
+		t.Fatalf("very-old preview score = %f, want 0.04 floor", previews[0].PreviewScore)
+	}
+	// The last access counts, not the older update.
+	expectedRecent := math.Pow(0.5, time.Since(recentAccessedAt).Hours()/24.0/30.0)
+	if math.Abs(previews[1].PreviewScore-expectedRecent) > 1e-3 {
+		t.Fatalf("recent preview score = %f, want approximately %f", previews[1].PreviewScore, expectedRecent)
 	}
 
-	veryOldGot, err := store.GetFragment(ctx, "jarvis", "decay/very-old")
-	must.NoErr(t, err, "GetFragment(very-old) error")
-	if veryOldGot == nil {
-		t.Fatal("GetFragment(very-old) returned nil")
-	}
-	if math.Abs(veryOldGot.DecayScore-0.04) > 1e-9 {
-		t.Fatalf("very-old decay_score = %f, want 0.04 floor", veryOldGot.DecayScore)
-	}
-
-	recentGot, err := store.GetFragment(ctx, "jarvis", "decay/recent")
-	must.NoErr(t, err, "GetFragment(recent) error")
-	if recentGot == nil {
-		t.Fatal("GetFragment(recent) returned nil")
-	}
-	if recentGot.AccessedAt == nil {
-		t.Fatal("GetFragment(recent) missing accessed_at")
-	}
-	lastActive := recentGot.UpdatedAt
-	if recentGot.AccessedAt != nil && recentGot.AccessedAt.After(lastActive) {
-		lastActive = *recentGot.AccessedAt
-	}
-	expectedRecent := math.Pow(0.5, time.Since(lastActive).Hours()/24.0/30.0)
-	expectedRecent = math.Max(expectedRecent, 0.04)
-	if math.Abs(recentGot.DecayScore-expectedRecent) > 1e-3 {
-		t.Fatalf("recent decay_score = %f, want approximately %f", recentGot.DecayScore, expectedRecent)
-	}
-
-	pinnedGot, err := store.GetFragment(ctx, "jarvis", "decay/pinned")
-	must.NoErr(t, err, "GetFragment(pinned) error")
-	if pinnedGot == nil {
-		t.Fatal("GetFragment(pinned) returned nil")
-	}
-	if pinnedGot.DecayScore != 1.0 {
-		t.Fatalf("pinned decay_score = %f, want 1.0", pinnedGot.DecayScore)
-	}
-
-	otherGot, err := store.GetFragment(ctx, "reviewer", "decay/other")
-	must.NoErr(t, err, "GetFragment(other) error")
-	if otherGot == nil {
-		t.Fatal("GetFragment(other) returned nil")
-	}
-	if otherGot.DecayScore != 1.0 {
-		t.Fatalf("other-agent decay_score before global recalc = %f, want unchanged 1.0", otherGot.DecayScore)
-	}
-
-	updatedAll, err := store.RecalcDecayScores(ctx, "", 30.0)
-	must.NoErr(t, err, "RecalcDecayScores(all) error")
-	if updatedAll != 3 {
-		t.Fatalf("RecalcDecayScores(all) updated = %d, want 3 non-pinned fragments", updatedAll)
-	}
-
-	otherGot, err = store.GetFragment(ctx, "reviewer", "decay/other")
-	must.NoErr(t, err, "GetFragment(other after global recalc) error")
-	if otherGot == nil {
-		t.Fatal("GetFragment(other after global recalc) returned nil")
-	}
-	if otherGot.DecayScore < 0.04 || otherGot.DecayScore > 1.0 {
-		t.Fatalf("other-agent decay_score after global recalc = %f, want within [0.04,1.0]", otherGot.DecayScore)
+	all, err := store.PreviewDecayScores(ctx, "", 30.0, 0)
+	must.NoErr(t, err, "PreviewDecayScores(all) error")
+	if len(all) != 3 {
+		t.Fatalf("PreviewDecayScores(all) len = %d, want 3 non-pinned fragments", len(all))
 	}
 }
 
@@ -1166,19 +1077,21 @@ func TestStoreCountGCCandidatesAndGCFragments(t *testing.T) {
 
 	now := time.Now().UTC()
 	stale := &Fragment{
-		Agent:     "jarvis",
-		Path:      "gc/stale",
-		Content:   "gcstalealpha",
-		CreatedAt: now.Add(-400 * 24 * time.Hour),
-		UpdatedAt: now.Add(-400 * 24 * time.Hour),
+		Agent:      "jarvis",
+		Path:       "gc/stale",
+		Content:    "gcstalealpha",
+		CreatedAt:  now.Add(-400 * 24 * time.Hour),
+		UpdatedAt:  now.Add(-400 * 24 * time.Hour),
+		DecayScore: 0.04,
 	}
 	pinned := &Fragment{
-		Agent:     "jarvis",
-		Path:      "gc/pinned",
-		Content:   "gcpinned",
-		CreatedAt: now.Add(-400 * 24 * time.Hour),
-		UpdatedAt: now.Add(-400 * 24 * time.Hour),
-		Pinned:    true,
+		Agent:      "jarvis",
+		Path:       "gc/pinned",
+		Content:    "gcpinned",
+		CreatedAt:  now.Add(-400 * 24 * time.Hour),
+		UpdatedAt:  now.Add(-400 * 24 * time.Hour),
+		Pinned:     true,
+		DecayScore: 0.04,
 	}
 	keep := &Fragment{
 		Agent:     "jarvis",
@@ -1188,11 +1101,12 @@ func TestStoreCountGCCandidatesAndGCFragments(t *testing.T) {
 		UpdatedAt: now.Add(-5 * 24 * time.Hour),
 	}
 	other := &Fragment{
-		Agent:     "reviewer",
-		Path:      "gc/other",
-		Content:   "gcstalebeta",
-		CreatedAt: now.Add(-500 * 24 * time.Hour),
-		UpdatedAt: now.Add(-500 * 24 * time.Hour),
+		Agent:      "reviewer",
+		Path:       "gc/other",
+		Content:    "gcstalebeta",
+		CreatedAt:  now.Add(-500 * 24 * time.Hour),
+		UpdatedAt:  now.Add(-500 * 24 * time.Hour),
+		DecayScore: 0.04,
 	}
 
 	for _, frag := range []*Fragment{stale, pinned, keep, other} {
@@ -1202,8 +1116,6 @@ func TestStoreCountGCCandidatesAndGCFragments(t *testing.T) {
 	}
 
 	must.NoErr(t, store.UpsertEmbedding(ctx, stale.ID, "gemini", "gemini-embedding-001", 2, []float64{0.1, 0.2}), "UpsertEmbedding(stale) error")
-
-	must.NoErr(t, must.ErrOf(store.RecalcDecayScores(ctx, "", 30.0)), "RecalcDecayScores(all) error")
 
 	countJarvis, err := store.CountGCCandidates(ctx, "jarvis")
 	must.NoErr(t, err, "CountGCCandidates(jarvis) error")
@@ -1493,6 +1405,22 @@ func newTestStore(t testing.TB) *Store {
 	store, err := NewStore(Config{Path: ":memory:"})
 	must.NoErr(t, err, "NewStore() error")
 	return store
+}
+
+// UpsertEmbedding stores a vector for the fragment's current text.
+func (s *Store) UpsertEmbedding(ctx context.Context, fragmentID, provider, model string, dims int, vec []float64) error {
+	var content string
+	if err := s.db.QueryRowContext(ctx, `SELECT content FROM memory_fragments WHERE id = ?`, fragmentID).Scan(&content); err != nil {
+		return err
+	}
+	_, err := s.UpsertEmbeddingForContent(ctx, fragmentID, content, provider, model, dims, vec)
+	return err
+}
+
+// GetEmbedding reads back one stored vector, or nil if there is none.
+func (s *Store) GetEmbedding(ctx context.Context, fragmentID, provider, model string) ([]float64, error) {
+	vectors, err := s.GetEmbeddingsByIDs(ctx, []string{fragmentID}, provider, model)
+	return vectors[fragmentID], err
 }
 
 // ── Insight tests ─────────────────────────────────────────────────────────────

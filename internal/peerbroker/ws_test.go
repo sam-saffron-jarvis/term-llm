@@ -104,7 +104,7 @@ func TestRoutedDeviceSignallingAndReconnect(t *testing.T) {
 	}
 
 	_ = device.Close()
-	reconnected, err := client.ReconnectDevice(context.Background(), registration.HostID, "phone_1", deviceCap)
+	reconnected, err := client.DialDevice(context.Background(), registration.HostID, "phone_1", deviceCap)
 	must.NoErr(t, err)
 	_ = reconnected.Close()
 	must.NoErr(t, must.ErrOf(client.Renew(context.Background(), registration.HostID, registration.LeaseCapability, nil)))

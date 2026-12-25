@@ -1,19 +1,6 @@
 import type { ProxyClient, ProxyProviderCheck } from '../src/api/proxy-client';
 import { button, el } from './dom';
 
-/** One-line, human summary of a provider test result. */
-export function providerCheckSummary(result: ProxyProviderCheck): string {
-  const parts = [result.message];
-  if (result.ok && result.sample?.length) {
-    const more = (result.models ?? 0) > result.sample.length ? ', …' : '';
-    parts.push(`(${result.sample.join(', ')}${more})`);
-  }
-  if (result.latency_ms !== undefined && result.latency_ms > 0) {
-    parts.push(`· ${result.latency_ms} ms`);
-  }
-  return parts.join(' ');
-}
-
 export interface CheckResultRenderOptions {
   /** Optional secondary note below the primary status row. */
   detail?: string;

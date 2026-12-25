@@ -53,7 +53,7 @@ func TestResponsesWebSocketRedactsEventErrorsWithoutLosingProtocolCode(t *testin
 	}))
 	defer server.Close()
 	client := &ResponsesClient{BaseURL: server.URL + "/responses", UseWebSocket: true}
-	defer client.CloseWebSocket()
+	defer client.closeWebSocket()
 	must.NoErr(t, client.SetConfiguredHeaders(map[string]string{"X-Gateway": reflected}))
 	s, err := client.Stream(t.Context(), ResponsesRequest{Model: "test", Stream: true, ForceWebSocket: true}, false)
 	must.NoErr(t, err)
@@ -107,7 +107,7 @@ func TestResponsesWebSocketRedactsCloseReasonAndTerminationDiagnostic(t *testing
 	}))
 	defer server.Close()
 	client := &ResponsesClient{BaseURL: server.URL + "/responses", UseWebSocket: true}
-	defer client.CloseWebSocket()
+	defer client.closeWebSocket()
 	must.NoErr(t, client.SetConfiguredHeaders(map[string]string{"X-Gateway": secret}))
 	s, err := client.Stream(t.Context(), ResponsesRequest{Model: "test", Stream: true, ForceWebSocket: true}, false)
 	must.NoErr(t, err)
@@ -184,7 +184,7 @@ func TestResponsesConfiguredHeadersAcrossTransports(t *testing.T) {
 	for _, transport := range []string{"HTTP retry", "same endpoint WebSocket", "independent WebSocket endpoint"} {
 		t.Run(transport, func(t *testing.T) {
 			clone := cloneResponsesClientFreshConversation(client)
-			defer clone.CloseWebSocket()
+			defer clone.closeWebSocket()
 			req.ForceHTTP = transport == "HTTP retry"
 			req.ForceWebSocket = !req.ForceHTTP
 			if transport == "independent WebSocket endpoint" {

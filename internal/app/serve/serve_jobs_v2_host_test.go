@@ -12,6 +12,7 @@ import (
 
 	progressive "github.com/term-llm/term-llm/internal/app/runtime/progressive"
 	servejobs "github.com/term-llm/term-llm/internal/app/serve/jobs"
+	"github.com/term-llm/term-llm/internal/jobs"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/testutil/webtest"
@@ -58,7 +59,7 @@ func TestJobsV2OnceProgramRunLifecycle(t *testing.T) {
 		must.NoErr(t, json.Unmarshal(listRR.Body.Bytes(), &listResp), "decode runs list")
 		if len(listResp.Data) > 0 {
 			run := listResp.Data[0]
-			if run.Status == jobsV2RunSucceeded {
+			if run.Status == servejobs.RunSucceeded {
 				if !strings.Contains(run.Stdout, "hello-jobs-v2") {
 					t.Fatalf("stdout = %q, want contains hello-jobs-v2", run.Stdout)
 				}
@@ -81,14 +82,14 @@ func TestJobsV2RunsSummaryOmitsOutputPayload(t *testing.T) {
 	payload := strings.Repeat("payload", 1024)
 	completions := make(chan jobsV2Run, 1)
 	mgr := newJobsV2HostManager(t, 1, map[jobsV2RunnerType]jobsV2Runner{
-		jobsV2RunnerProgram: jobsV2HostRunnerFunc(func(context.Context, jobsV2Job, progressWriter) (jobsV2RunResult, error) {
+		jobsV2RunnerProgram: jobsV2HostRunnerFunc(func(context.Context, jobsV2Job, servejobs.ProgressWriter) (jobsV2RunResult, error) {
 			return jobsV2RunResult{
 				ExitCode:     7,
 				Stdout:       payload,
 				Stderr:       payload,
 				Thinking:     payload,
 				Response:     payload,
-				ExitReason:   exitReasonException,
+				ExitReason:   jobs.ExitReasonException,
 				Truncated:    true,
 				TurnCount:    3,
 				InputTokens:  100,
@@ -105,7 +106,7 @@ func TestJobsV2RunsSummaryOmitsOutputPayload(t *testing.T) {
 		Enabled:       true,
 		RunnerType:    jobsV2RunnerProgram,
 		RunnerConfig:  json.RawMessage(`{"command":"echo","args":["x"]}`),
-		TriggerType:   jobsV2TriggerManual,
+		TriggerType:   servejobs.TriggerManual,
 		TriggerConfig: json.RawMessage(`{}`),
 	})
 	must.NoErr(t, err, "create job")
@@ -131,7 +132,7 @@ func TestJobsV2RunsSummaryOmitsOutputPayload(t *testing.T) {
 	if summary.Stdout != "" || summary.Stderr != "" || summary.Thinking != "" || summary.Response != "" {
 		t.Fatalf("summary included output payloads: stdout=%d stderr=%d thinking=%d response=%d", len(summary.Stdout), len(summary.Stderr), len(summary.Thinking), len(summary.Response))
 	}
-	if summary.Error != "sample error" || summary.ExitReason != exitReasonException || !summary.Truncated || summary.TurnCount != 3 || summary.InputTokens != 100 || summary.OutputTokens != 20 {
+	if summary.Error != "sample error" || summary.ExitReason != jobs.ExitReasonException || !summary.Truncated || summary.TurnCount != 3 || summary.InputTokens != 100 || summary.OutputTokens != 20 {
 		t.Fatalf("summary lost metadata: %+v", summary)
 	}
 
@@ -142,7 +143,7 @@ func TestJobsV2RunsSummaryOmitsOutputPayload(t *testing.T) {
 	if summaryDetail.Stdout != "" || summaryDetail.Stderr != "" || summaryDetail.Thinking != "" || summaryDetail.Response != "" {
 		t.Fatalf("summary detail included output payloads: stdout=%d stderr=%d thinking=%d response=%d", len(summaryDetail.Stdout), len(summaryDetail.Stderr), len(summaryDetail.Thinking), len(summaryDetail.Response))
 	}
-	if summaryDetail.Status != jobsV2RunFailed || summaryDetail.Error != "sample error" || summaryDetail.ExitReason != exitReasonException {
+	if summaryDetail.Status != servejobs.RunFailed || summaryDetail.Error != "sample error" || summaryDetail.ExitReason != jobs.ExitReasonException {
 		t.Fatalf("summary detail lost status metadata: %+v", summaryDetail)
 	}
 
@@ -193,7 +194,7 @@ func TestJobsV2ManualTriggerAndCancel(t *testing.T) {
 	// drain → cmd.Output() return → ctx.Err() check → finishRun DB write → poll.
 	waitForServeCondition(t, 10*time.Second, func() bool {
 		current, err := mgr.GetRun(run.ID)
-		return err == nil && current.Status == jobsV2RunCancelled
+		return err == nil && current.Status == servejobs.RunCancelled
 	}, "run to cancel")
 }
 
@@ -255,7 +256,7 @@ func TestJobsV2PatchPreservesEnabledWhenOmitted(t *testing.T) {
 		Enabled:       true,
 		RunnerType:    jobsV2RunnerProgram,
 		RunnerConfig:  json.RawMessage(`{"command":"echo","args":["x"]}`),
-		TriggerType:   jobsV2TriggerManual,
+		TriggerType:   servejobs.TriggerManual,
 		TriggerConfig: json.RawMessage(`{}`),
 	})
 	must.NoErr(t, err, "CreateJob failed")
@@ -283,7 +284,7 @@ func TestJobsV2PatchRespectsExplicitDisabled(t *testing.T) {
 		Enabled:       true,
 		RunnerType:    jobsV2RunnerProgram,
 		RunnerConfig:  json.RawMessage(`{"command":"echo","args":["x"]}`),
-		TriggerType:   jobsV2TriggerManual,
+		TriggerType:   servejobs.TriggerManual,
 		TriggerConfig: json.RawMessage(`{}`),
 	})
 	must.NoErr(t, err, "CreateJob failed")
@@ -331,7 +332,7 @@ func TestJobsV2RunEventsEndpoint(t *testing.T) {
 			return false
 		}
 		for _, event := range events {
-			if event.EventType == string(jobsV2RunSucceeded) {
+			if event.EventType == string(servejobs.RunSucceeded) {
 				return true
 			}
 		}
@@ -341,7 +342,7 @@ func TestJobsV2RunEventsEndpoint(t *testing.T) {
 	eventsRR := webtest.Serve(srv.jobsHTTP().RunByID, httptest.NewRequest(http.MethodGet, "/v2/runs/"+run.ID+"/events", nil))
 	webtest.Status(t, eventsRR, http.StatusOK, "events")
 	var eventsResp struct {
-		Data []jobsV2RunEvent `json:"data"`
+		Data []servejobs.RunEvent `json:"data"`
 	}
 	must.NoErr(t, json.Unmarshal(eventsRR.Body.Bytes(), &eventsResp), "decode events")
 	if len(eventsResp.Data) == 0 {
@@ -383,7 +384,7 @@ func TestJobsV2LLMProgressiveRunStoresEnvelopeAndProgressEvents(t *testing.T) {
 		})
 		return servejobs.LLMExecResult{
 			Progressive: &progressive.RunResult{
-				ExitReason: exitReasonNatural,
+				ExitReason: jobs.ExitReasonNatural,
 				Finalized:  true,
 				Progress: map[string]any{
 					"step": "draft",
@@ -404,7 +405,7 @@ func TestJobsV2LLMProgressiveRunStoresEnvelopeAndProgressEvents(t *testing.T) {
 			"cwd":".",
 			"progressive":true
 		}`),
-		TriggerType:    jobsV2TriggerManual,
+		TriggerType:    servejobs.TriggerManual,
 		TriggerConfig:  json.RawMessage(`{}`),
 		TimeoutSeconds: 30,
 	})
@@ -415,7 +416,7 @@ func TestJobsV2LLMProgressiveRunStoresEnvelopeAndProgressEvents(t *testing.T) {
 
 	waitForServeCondition(t, 5*time.Second, func() bool {
 		current, err := mgr.GetRun(run.ID)
-		if err == nil && current.Status == jobsV2RunSucceeded {
+		if err == nil && current.Status == servejobs.RunSucceeded {
 			run = current
 			return true
 		}
@@ -429,8 +430,8 @@ func TestJobsV2LLMProgressiveRunStoresEnvelopeAndProgressEvents(t *testing.T) {
 	if got := progressState["step"]; got != "draft" {
 		t.Fatalf("progress step = %#v, want %q", got, "draft")
 	}
-	if run.ExitReason != exitReasonNatural {
-		t.Fatalf("exit_reason = %q, want %q", run.ExitReason, exitReasonNatural)
+	if run.ExitReason != jobs.ExitReasonNatural {
+		t.Fatalf("exit_reason = %q, want %q", run.ExitReason, jobs.ExitReasonNatural)
 	}
 	if strings.TrimSpace(run.SessionID) == "" {
 		t.Fatal("expected persisted run session_id to be populated")
@@ -477,7 +478,7 @@ func TestJobsV2_ProgressiveLLM_FinalResponseProse(t *testing.T) {
 			"cwd":".",
 			"progressive":true
 		}`),
-		TriggerType:    jobsV2TriggerManual,
+		TriggerType:    servejobs.TriggerManual,
 		TriggerConfig:  json.RawMessage(`{}`),
 		TimeoutSeconds: 30,
 	})
@@ -488,7 +489,7 @@ func TestJobsV2_ProgressiveLLM_FinalResponseProse(t *testing.T) {
 
 	waitForServeCondition(t, 5*time.Second, func() bool {
 		current, err := mgr.GetRun(run.ID)
-		if err == nil && current.Status == jobsV2RunTimedOut {
+		if err == nil && current.Status == servejobs.RunTimedOut {
 			run = current
 			return true
 		}
@@ -522,7 +523,7 @@ func TestJobsV2ManagerWrapperKeepsNilExecutorFailure(t *testing.T) {
 		Enabled:       true,
 		RunnerType:    jobsV2RunnerLLM,
 		RunnerConfig:  json.RawMessage(`{"agent_name":"developer","instructions":"work","cwd":"."}`),
-		TriggerType:   jobsV2TriggerManual,
+		TriggerType:   servejobs.TriggerManual,
 		TriggerConfig: json.RawMessage(`{}`),
 	})
 	must.NoErr(t, err, "CreateJob")
@@ -531,7 +532,7 @@ func TestJobsV2ManagerWrapperKeepsNilExecutorFailure(t *testing.T) {
 
 	select {
 	case got := <-notifications:
-		if got.status != jobsV2RunFailed || got.errText != "llm runner is not configured" {
+		if got.status != servejobs.RunFailed || got.errText != "llm runner is not configured" {
 			t.Fatalf("notification = status %q error %q, want failed nil-executor error", got.status, got.errText)
 		}
 	case <-time.After(2 * time.Second):
@@ -539,7 +540,7 @@ func TestJobsV2ManagerWrapperKeepsNilExecutorFailure(t *testing.T) {
 	}
 	stored, err := mgr.GetRun(run.ID)
 	must.NoErr(t, err, "GetRun")
-	if stored.Status != jobsV2RunFailed || stored.Error != "llm runner is not configured" {
+	if stored.Status != servejobs.RunFailed || stored.Error != "llm runner is not configured" {
 		t.Fatalf("stored run = status %q error %q, want failed nil-executor error", stored.Status, stored.Error)
 	}
 }

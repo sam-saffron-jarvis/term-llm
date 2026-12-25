@@ -172,19 +172,6 @@ export class InteractionStore {
     else this.approval.value = prompt as ApprovalPrompt;
   }
 
-  pendingForSession(sessionId: string): InteractionRecord[] {
-    if (!sessionId) return [];
-    return this.order
-      .peek()
-      .map((key) => this.interactions.peek()[key])
-      .filter(
-        (entry): entry is InteractionRecord =>
-          Boolean(entry) &&
-          entry.sessionId === sessionId &&
-          ['waiting', 'dismissed', 'submitting', 'failed'].includes(entry.state),
-      );
-  }
-
   reconcileSessionLevel(
     sessionId: string,
     responseId: string,

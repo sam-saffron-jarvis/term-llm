@@ -532,10 +532,6 @@ func newCopilotAPIError(resp *http.Response, body []byte) *copilotAPIError {
 	return &copilotAPIError{HTTPStatusError: newHTTPStatusError("Copilot", resp, body)}
 }
 
-func (e *copilotAPIError) Is404() bool {
-	return e != nil && e.HTTPStatusCode() == http.StatusNotFound
-}
-
 // ensureValidSession ensures we have a valid session token, refreshing if needed.
 // Session tokens typically expire after ~25 minutes.
 func (p *CopilotProvider) ensureValidSession(ctx context.Context) error {

@@ -463,11 +463,6 @@ func TestUpdatePlanIsOptInAndNonMutating(t *testing.T) {
 	if GetToolKind(UpdatePlanToolName) != KindSessionState {
 		t.Fatalf("kind = %q", GetToolKind(UpdatePlanToolName))
 	}
-	for _, kind := range MutatorKinds {
-		if kind == KindSessionState {
-			t.Fatal("session-state tool included in filesystem mutators")
-		}
-	}
 }
 
 func containsToolName(names []string, name string) bool {

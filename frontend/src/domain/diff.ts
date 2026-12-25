@@ -1,7 +1,6 @@
 import type { DiffFile, DiffLine } from './types';
 
-export { DIFF_SCOPES, normalizeDiffScope } from './diff-scope';
-export type { DiffScope } from './diff-scope';
+export { normalizeDiffScope } from './diff-scope';
 
 export function isMarkdownPath(path: string): boolean {
   return /\.(?:md|markdown)$/i.test(String(path || ''));

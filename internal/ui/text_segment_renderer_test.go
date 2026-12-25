@@ -25,7 +25,7 @@ func TestTextSegmentRenderer_BasicBold(t *testing.T) {
 	err = renderer.Flush()
 	must.NoErr(t, err, "Failed to flush")
 
-	output := renderer.Rendered()
+	output := renderer.RenderedAll()
 
 	// Check that ** markers are gone (bold was rendered)
 	if strings.Contains(output, "**") {
@@ -52,7 +52,7 @@ func TestTextSegmentRenderer_Streaming(t *testing.T) {
 	err = renderer.Flush()
 	must.NoErr(t, err, "Failed to flush")
 
-	output := renderer.Rendered()
+	output := renderer.RenderedAll()
 	plainOutput := stripANSI(output)
 
 	// Should contain the heading content
@@ -154,15 +154,6 @@ func TestTextSegmentRenderer_UnderscoreIdentifierStreamsAsPlainText(t *testing.T
 	want := "use snake_case_variable and snake__case here"
 	if got != want {
 		t.Fatalf("RenderedUnflushed() = %q, want %q", got, want)
-	}
-}
-
-func TestTextSegmentRenderer_Width(t *testing.T) {
-	renderer, err := NewTextSegmentRenderer(80)
-	must.NoErr(t, err, "Failed to create renderer")
-
-	if renderer.Width() != 80 {
-		t.Errorf("Expected width 80, got %d", renderer.Width())
 	}
 }
 

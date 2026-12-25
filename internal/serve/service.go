@@ -15,11 +15,8 @@ type Options struct {
 	Host string
 	Port int
 
-	AuthMode    string
-	Token       string
-	TokenSource string
-	BasePath    string
-	Title       string
+	BasePath string
+	Title    string
 
 	Platforms []string
 

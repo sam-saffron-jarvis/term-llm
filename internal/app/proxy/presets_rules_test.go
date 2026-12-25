@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/term-llm/term-llm/internal/app/proxy/providerplan"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
@@ -22,7 +23,7 @@ func openCodeGoPreset(t *testing.T) routePreset {
 
 func TestOpenCodeGoPresetRules(t *testing.T) {
 	p := openCodeGoPreset(t)
-	want := []routePresetRule{
+	want := []providerplan.PresetRule{
 		{PathPrefix: "/", Upstream: "https://opencode.ai/zen/go/v1", Auth: Auth{Header: "Authorization", Prefix: "Bearer "}},
 		{PathPrefix: "/messages/", Upstream: "https://opencode.ai/zen/go", Auth: Auth{Header: "x-api-key"}},
 		{PathPrefix: "/gemini/", Upstream: "https://opencode.ai/inference/go/v1", Auth: Auth{Header: "x-goog-api-key"}},

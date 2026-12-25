@@ -179,13 +179,12 @@ func TestShellToolControllerRequiredMissingBindingFailsClosed(t *testing.T) {
 	}
 }
 
-func TestRegistryReappliesCollaborativeControllerAfterLimits(t *testing.T) {
+func TestRegistryAppliesCollaborativeController(t *testing.T) {
 	cfg := &ToolConfig{Enabled: []string{ShellToolName}, ShellAllow: []string{"echo *"}}
 	registry, err := NewLocalToolRegistry(cfg, nil, nil)
 	must.NoErr(t, err)
 	controller := &shellCollaborationTestController{mode: CollaborativeShellMode{Enabled: true, State: CollaborativeShellReady, ShellID: "sh_one"}}
 	registry.SetCollaborativeShellController(controller, ShellRoutingControllerRequired)
-	registry.SetLimits(DefaultOutputLimits())
 	mode := registry.CollaborativeShellMode(context.Background(), "session")
 	if mode.ShellID != "sh_one" {
 		t.Fatalf("mode=%+v", mode)

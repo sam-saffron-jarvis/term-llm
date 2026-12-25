@@ -752,14 +752,6 @@ func envSliceMap(env []string) map[string]string {
 	return out
 }
 
-func writeFakeGrok(t *testing.T, dir, output string) {
-	t.Helper()
-	t.Setenv(grokLegacyTransportEnv, "1")
-	path := filepath.Join(dir, "grok")
-	script := "#!/bin/sh\ncat <<'EOF'\n" + output + "\nEOF\n"
-	must.NoErr(t, os.WriteFile(path, []byte(script), 0o755), "write fake grok")
-}
-
 func TestGrokBinProviderRebuildsMCPForDynamicToolSurface(t *testing.T) {
 	provider := NewGrokBinProvider("grok-4.6", nil)
 	defer provider.CleanupMCP()

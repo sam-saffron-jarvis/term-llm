@@ -11,7 +11,7 @@ import (
 func TestAuthorRequestBuilderByteIdentical(t *testing.T) {
 	messages := []core.Message{core.UserText("hello"), core.AssistantText("world"), core.UserText("next")}
 	encode := func() []byte {
-		system, wire := BuildResponsesInputWithInstructions(messages)
+		system, wire := buildResponsesInputWithInstructions(messages, responsesInputOptions{})
 		b, err := json.Marshal([]any{system, wire})
 		must.NoErr(t, err)
 		return b

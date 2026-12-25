@@ -45,12 +45,11 @@ func TestInlineSkillEngineRequestsRetainInstructionsAndExposeCapabilities(t *tes
 			}).AddTextResponse("First.").AddTextResponse("Second.").AddTextResponse("Third.")
 			eng := engine.NewEngine(provider, nil)
 			tool := tools.NewActivateSkillTool(registry, nil)
-			registrations, policyChanges := 0, 0
+			registrations := 0
 			tool.SetOnToolsActivated(func(defs []skills.SkillToolDef, dir string) {
 				registrations++
 				must.NoErr(t, tools.RegisterSkillScriptTools(eng, manager, defs, dir))
 			})
-			tool.SetOnActivated(func([]string, bool) { policyChanges++ })
 			must.NoErr(t, eng.Tools().Register(tool))
 			eng.SetAllowedToolsFilter([]string{tools.ActivateSkillToolName, "probe_script"})
 			texts := []string{"Start this task.", "Continue this task.", "Continue without another reference."}
@@ -89,8 +88,8 @@ func TestInlineSkillEngineRequestsRetainInstructionsAndExposeCapabilities(t *tes
 				}
 			}
 			requests := provider.RecordedRequests()
-			if len(requests) != 3 || registrations != 1 || policyChanges != 0 {
-				t.Fatalf("requests=%d registrations=%d policy=%d", len(requests), registrations, policyChanges)
+			if len(requests) != 3 || registrations != 1 {
+				t.Fatalf("requests=%d registrations=%d", len(requests), registrations)
 			}
 			for i, request := range requests {
 				if i > 0 {

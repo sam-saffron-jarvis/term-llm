@@ -26,7 +26,6 @@ func unfilteredProjectShellAllowedForTest(approvals *ProjectApprovals, command s
 func TestConfiguredShellPatternsUseShellAwareMatching(t *testing.T) {
 	perms := NewToolPermissions()
 	perms.ShellAllow = []string{"git *", "go test *"}
-	must.NoErr(t, perms.CompileShellPatterns(), "CompileShellPatterns() error")
 
 	tests := []struct {
 		name    string
@@ -54,7 +53,6 @@ func TestConfiguredShellPatternsCombineAcrossCompoundCommands(t *testing.T) {
 	patterns := []string{"gh *", "echo *", "python *"}
 	perms := NewToolPermissions()
 	perms.ShellAllow = append([]string(nil), patterns...)
-	must.NoErr(t, perms.CompileShellPatterns(), "CompileShellPatterns() error")
 
 	tests := []struct {
 		command string
@@ -359,4 +357,9 @@ func TestLoadedProjectApprovalsSkipInvalidPatterns(t *testing.T) {
 	if !unfilteredProjectShellAllowedForTest(project, "go test ./...") {
 		t.Fatal("valid sibling pattern stopped matching")
 	}
+}
+
+// ApproveShellPattern adds a pattern to the session cache.
+func (m *ApprovalManager) ApproveShellPattern(pattern string) error {
+	return m.shellCache.AddPattern(pattern)
 }

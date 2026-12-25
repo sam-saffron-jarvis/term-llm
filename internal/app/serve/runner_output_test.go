@@ -76,14 +76,14 @@ func TestResultCollectorsDiscardAbandonedAttempts(t *testing.T) {
 
 			completions := make(chan jobsV2Run, 1)
 			mgr := newJobsV2HostManager(t, 1, map[jobsV2RunnerType]jobsV2Runner{
-				jobsV2RunnerLLM: jobsV2HostRunnerFunc(func(context.Context, jobsV2Job, progressWriter) (jobsV2RunResult, error) {
+				jobsV2RunnerLLM: jobsV2HostRunnerFunc(func(context.Context, jobsV2Job, servejobs.ProgressWriter) (jobsV2RunResult, error) {
 					return res, nil
 				}),
 			}, func(_ context.Context, run jobsV2Run, _ jobsV2Job, _ jobsV2RunStatus, _ jobsV2RunResult, _ string, _ bool, _ string) error {
 				completions <- run
 				return nil
 			})
-			storedJob, err := mgr.CreateJob(jobsV2Job{Name: "retry-result", Enabled: true, RunnerType: jobsV2RunnerLLM, RunnerConfig: job.RunnerConfig, TriggerType: jobsV2TriggerManual, TriggerConfig: json.RawMessage(`{}`)})
+			storedJob, err := mgr.CreateJob(jobsV2Job{Name: "retry-result", Enabled: true, RunnerType: jobsV2RunnerLLM, RunnerConfig: job.RunnerConfig, TriggerType: servejobs.TriggerManual, TriggerConfig: json.RawMessage(`{}`)})
 			must.NoErr(t, err)
 			run, err := mgr.TriggerJob(storedJob.ID)
 			must.NoErr(t, err)

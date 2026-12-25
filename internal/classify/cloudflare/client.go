@@ -64,9 +64,6 @@ type Client struct {
 	http *transport.Client
 }
 
-// APIError reports a non-successful Workers AI response.
-type APIError = transport.APIError
-
 // NewClient creates a Workers AI client.
 func NewClient(opts Options) (*Client, error) {
 	base := strings.TrimSpace(opts.BaseURL)

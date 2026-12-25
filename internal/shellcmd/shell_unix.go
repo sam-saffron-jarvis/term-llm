@@ -20,12 +20,6 @@ func Args(_, command string) []string {
 	return []string{"-c", command}
 }
 
-// Invocation returns the shell and argv for a non-interactive command.
-func Invocation(command string) (string, []string) {
-	path := Path()
-	return path, Args(path, command)
-}
-
 // HookInvocation returns the shell used by established POSIX-only call sites
 // (config $(...) expansion and on_complete hooks). Those contracts were always
 // `sh -c`; they must not follow the user's interactive SHELL.

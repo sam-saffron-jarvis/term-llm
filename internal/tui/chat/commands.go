@@ -363,11 +363,6 @@ func (c CommandSource) Len() int {
 	return len(c)
 }
 
-// FilterCommands returns built-in commands matching the query using fuzzy search.
-func FilterCommands(query string) []Command {
-	return filterCommandEntries(AllCommands(), query)
-}
-
 // filterCommandEntries filters a supplied static/dynamic slash catalog. If query
 // contains a space (for example, "mcp "), it returns subcommands for the parent.
 func filterCommandEntries(commands []Command, query string) []Command {

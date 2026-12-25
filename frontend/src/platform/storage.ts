@@ -198,7 +198,7 @@ const isDiffCommentDeleted = (
   commentId: string,
 ): boolean => storage.getItem(diffCommentTombstoneKey(base, sessionId, commentId)) !== null;
 
-const storageKeysWithPrefix = (storage: Storage, prefix: string): string[] => {
+export const storageKeysWithPrefix = (storage: Storage, prefix: string): string[] => {
   const keys: string[] = [];
   for (let index = 0; index < storage.length; index += 1) {
     const key = storage.key(index);
@@ -408,21 +408,6 @@ export function removeSessionPendingIntents(
   keys.forEach((key) => storage.removeItem(key));
 }
 
-export function mergePendingIntents(
-  current: PendingIntentRegistry,
-  incoming: PendingIntentRegistry,
-): PendingIntentRegistry {
-  const merged: PendingIntentRegistry = { ...current };
-  for (const [sessionId, intents] of Object.entries(incoming || {})) {
-    const byID = new Map(
-      (merged[sessionId] || []).map((intent) => [intent.clientMessageId, intent]),
-    );
-    for (const intent of intents || []) byID.set(intent.clientMessageId, intent);
-    merged[sessionId] = [...byID.values()].sort((a, b) => a.created - b.created);
-  }
-  return merged;
-}
-
 export interface DraftMessage {
   sessionId: string;
   content: string;
@@ -550,15 +535,4 @@ export function saveDraft(storage: Storage, base: string, draft: DraftMessage): 
     } satisfies DraftTombstone);
   }
   return records.filter((record) => retained.has(record.sessionId));
-}
-
-export function clearDraft(storage: Storage, base: string, sessionId: string): void {
-  const key = draftKey(base, sessionId);
-  const existing = readJSON<DraftStorageRecord | null>(storage, key, null);
-  persistRecord(storage, key, {
-    sessionId,
-    deleted: true,
-    updated: Date.now(),
-    rev: (existing?.rev || 0) + 1,
-  } satisfies DraftTombstone);
 }

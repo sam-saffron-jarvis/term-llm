@@ -30,7 +30,6 @@ func TestLoopWorkspaceApprovalTransport(t *testing.T) {
 	t.Run("unattended auto fails closed", func(t *testing.T) {
 		mgr := tools.NewApprovalManager(permissions)
 		mgr.SetApprovalMode(tools.ModeAuto)
-		mgr.SetAutoHeadless(true)
 		must.NoErr(t, mgr.SetPrimaryWorkspace(workspace))
 		mgr.WorkspacePromptFunc = loopWorkspaceApprovalTransport(tools.ModeAuto)
 		guardianCalls := 0

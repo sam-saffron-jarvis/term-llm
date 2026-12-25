@@ -41,13 +41,12 @@ var ReadContextToolSpec = core.ToolSpec{
 
 // EditResult represents the result of applying an edit to a file.
 type EditResult struct {
-	Path        string
-	OldContent  string
-	NewContent  string
-	Format      Format
-	MatchLevel  MatchLevel // Only for search/replace
-	Error       error
-	DiffWarning string // For unified diff with partial failures
+	Path       string
+	OldContent string
+	NewContent string
+	Format     Format
+	MatchLevel MatchLevel // Only for search/replace
+	Error      error
 }
 
 // ExecutorConfig configures the stream edit executor.

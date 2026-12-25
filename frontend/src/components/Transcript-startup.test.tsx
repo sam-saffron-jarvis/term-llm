@@ -3,7 +3,8 @@ import { act, fireEvent, render } from '@testing-library/preact';
 import { expect, it, vi } from 'vitest';
 import type { AppConfig } from '../app/config';
 import { StoreContext } from '../app/context';
-import { MemoryBackend, PersistentCache } from '../platform/persistent-cache';
+import { PersistentCache } from '../platform/persistent-cache';
+import { MemoryBackend } from '../test/memory-backend';
 import { AppStore } from '../stores/app-store';
 import { Transcript } from './Transcript';
 

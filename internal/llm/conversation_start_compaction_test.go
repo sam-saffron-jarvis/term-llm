@@ -21,7 +21,7 @@ func TestCompactionResultPreservesConversationStart(t *testing.T) {
 		core.AssistantText("latest answer"),
 	}
 
-	result := CompactionResultFromBrief("new system", "continue the task", messages, engine.CompactionConfig{})
+	result := compactionResultFromBrief("new system", "continue the task", messages, engine.CompactionConfig{})
 	if result == nil {
 		t.Fatal("nil compaction result")
 	}
@@ -40,7 +40,7 @@ func TestCompactionResultPreservesConversationStart(t *testing.T) {
 		t.Fatalf("compacted ordering = %#v", result.NewMessages)
 	}
 
-	second := CompactionResultFromBrief("newer system", "continue again", result.NewMessages, engine.CompactionConfig{})
+	second := compactionResultFromBrief("newer system", "continue again", result.NewMessages, engine.CompactionConfig{})
 	startCount, platformCount := 0, 0
 	for _, message := range second.NewMessages {
 		if IsConversationStartMessage(message) {

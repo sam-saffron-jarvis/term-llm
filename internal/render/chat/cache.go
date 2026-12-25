@@ -100,17 +100,6 @@ func (c *BlockCache) evictOldest() {
 	}
 }
 
-// Remove removes a specific key from the cache.
-func (c *BlockCache) Remove(key blockCacheKey) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	if elem, ok := c.cache[key]; ok {
-		delete(c.cache, key)
-		c.lruList.Remove(elem)
-	}
-}
-
 // EnsureCapacity grows the cache capacity, capped by maxBlockCacheSize.
 // It never shrinks the cache: renders can move between small and large histories,
 // and shrinking would evict warm blocks only to re-grow on the next full-history view.
@@ -129,13 +118,6 @@ func (c *BlockCache) EnsureCapacity(size int) {
 	}
 }
 
-// MaxSize returns the configured maximum number of cached blocks.
-func (c *BlockCache) MaxSize() int {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	return c.maxSize
-}
-
 // InvalidateAll clears the entire cache.
 // Call this on terminal resize when all cached renders are invalid.
 func (c *BlockCache) InvalidateAll() {
@@ -151,10 +133,4 @@ func (c *BlockCache) Size() int {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return len(c.cache)
-}
-
-// Clear removes all entries from the cache.
-// Alias for InvalidateAll for semantic clarity.
-func (c *BlockCache) Clear() {
-	c.InvalidateAll()
 }

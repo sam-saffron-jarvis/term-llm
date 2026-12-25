@@ -1,33 +1,15 @@
-package llm
+package filemime
 
 import (
 	"mime"
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"testing"
 
-	"github.com/term-llm/term-llm/internal/llm/filemime"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 )
-
-var (
-	openAIResponsesAcceptedFileMIMETypeSet = filemime.AcceptedFileMIMETypeSet()
-	uploadMediaTypeAliases                 = filemime.UploadMediaTypeAliases()
-	extensionCanonicalMediaTypes           = filemime.ExtensionCanonicalMediaTypes()
-)
-
-// sortedKeys returns the keys of a MIME set in deterministic order.
-func sortedKeys(set map[string]bool) []string {
-	keys := make([]string, 0, len(set))
-	for key := range set {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
-}
 
 func TestCanonicalUploadMediaType(t *testing.T) {
 	for _, tc := range []struct {
@@ -111,7 +93,7 @@ func TestCanonicalUploadMediaType(t *testing.T) {
 		{"uppercase accepted", "data.csv", "APPLICATION/OCTET-STREAM", "text/csv"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := filemime.CanonicalUploadMediaType(tc.filename, tc.mediaType); got != tc.want {
+			if got := CanonicalUploadMediaType(tc.filename, tc.mediaType); got != tc.want {
 				t.Fatalf("CanonicalUploadMediaType(%q, %q) = %q, want %q", tc.filename, tc.mediaType, got, tc.want)
 			}
 		})
@@ -144,7 +126,7 @@ func TestCanonicalTextUploadMediaType(t *testing.T) {
 		{"empty everything", "", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := filemime.CanonicalTextUploadMediaType(tc.filename, tc.mediaType); got != tc.want {
+			if got := CanonicalTextUploadMediaType(tc.filename, tc.mediaType); got != tc.want {
 				t.Fatalf("CanonicalTextUploadMediaType(%q, %q) = %q, want %q", tc.filename, tc.mediaType, got, tc.want)
 			}
 		})
@@ -189,7 +171,7 @@ func TestIsTextLikeMediaType(t *testing.T) {
 		{"image/svg+xml", false},
 		{"video/mp4", false},
 	} {
-		if got := filemime.IsTextLikeMediaType(tc.mediaType); got != tc.want {
+		if got := IsTextLikeMediaType(tc.mediaType); got != tc.want {
 			t.Errorf("IsTextLikeMediaType(%q) = %v, want %v", tc.mediaType, got, tc.want)
 		}
 	}
@@ -216,8 +198,8 @@ func TestOpenAIResponsesAcceptedFileMIMETypesAreCanonical(t *testing.T) {
 			t.Errorf("accepted MIME type %q is a wildcard; the API only matches exact tokens", mediaType)
 		case !strings.Contains(mediaType, "/"):
 			t.Errorf("accepted MIME type %q is not a type/subtype pair", mediaType)
-		case filemime.NormalizeMediaType(mediaType) != mediaType:
-			t.Errorf("accepted MIME type %q is not normalized (%q)", mediaType, filemime.NormalizeMediaType(mediaType))
+		case NormalizeMediaType(mediaType) != mediaType:
+			t.Errorf("accepted MIME type %q is not normalized (%q)", mediaType, NormalizeMediaType(mediaType))
 		case seen[mediaType]:
 			t.Errorf("accepted MIME type %q is duplicated", mediaType)
 		}
@@ -230,7 +212,7 @@ func TestUploadMediaTypeAliasesResolveToAcceptedTokens(t *testing.T) {
 		t.Fatal("alias table is empty")
 	}
 	for alias, canonical := range uploadMediaTypeAliases {
-		if alias != filemime.NormalizeMediaType(alias) {
+		if alias != NormalizeMediaType(alias) {
 			t.Errorf("alias key %q is not a normalized MIME type", alias)
 		}
 		if alias == canonical {
@@ -239,7 +221,7 @@ func TestUploadMediaTypeAliasesResolveToAcceptedTokens(t *testing.T) {
 		if !acceptedFileMIMEType(canonical) {
 			t.Errorf("alias %q targets %q, which the Responses API does not accept", alias, canonical)
 		}
-		if got := filemime.CanonicalUploadMediaType("", canonical); got != canonical {
+		if got := CanonicalUploadMediaType("", canonical); got != canonical {
 			t.Errorf("alias target %q is not canonical (got %q)", canonical, got)
 		}
 	}
@@ -259,7 +241,7 @@ func TestExtensionCanonicalMediaTypesResolveToAcceptedTokens(t *testing.T) {
 		if !acceptedFileMIMEType(canonical) {
 			t.Errorf("extension %q targets %q, which the Responses API does not accept", extension, canonical)
 		}
-		if got := filemime.CanonicalUploadMediaType("upload"+extension, canonical); got != canonical {
+		if got := CanonicalUploadMediaType("upload"+extension, canonical); got != canonical {
 			t.Errorf("extension target %q is not canonical (got %q)", canonical, got)
 		}
 	}
@@ -298,63 +280,15 @@ func TestCanonicalUploadMediaTypeRepairsKnownSourceLabels(t *testing.T) {
 		{".rb", ""},
 	} {
 		filename := "upload" + tc.extension
-		canonical := filemime.CanonicalTextUploadMediaType(filename, tc.label)
+		canonical := CanonicalTextUploadMediaType(filename, tc.label)
 		if !acceptedFileMIMEType(canonical) {
 			t.Errorf("%s: CanonicalTextUploadMediaType(%q, %q) = %q, which the Responses API does not accept", tc.extension, filename, tc.label, canonical)
 		}
-		if !filemime.IsTextLikeMediaType(canonical) {
+		if !IsTextLikeMediaType(canonical) {
 			t.Errorf("%s: CanonicalTextUploadMediaType(%q, %q) = %q, which is not text-like", tc.extension, filename, tc.label, canonical)
 		}
 		// Diagnostic only: the host database is not part of the contract.
-		t.Logf("%s: host mime.TypeByExtension = %q", tc.extension, filemime.NormalizeMediaType(mime.TypeByExtension(tc.extension)))
-	}
-}
-
-func TestDefaultOpenAIResponsesFileUploadPolicyAcceptsOnlyExactTokens(t *testing.T) {
-	policy := DefaultOpenAIResponsesFileUploadPolicy()
-	if len(policy.NativeMimeTypes) == 0 {
-		t.Fatal("default native MIME types are empty")
-	}
-	for _, mediaType := range policy.NativeMimeTypes {
-		if strings.Contains(mediaType, "*") {
-			t.Errorf("default native MIME type %q is a wildcard; the API only matches exact tokens", mediaType)
-		}
-		if !acceptedFileMIMEType(mediaType) {
-			t.Errorf("default native MIME type %q is not in the accepted list", mediaType)
-		}
-	}
-	if got := filemime.CanonicalUploadMediaType("common_helper.rb", "text/x-ruby-script"); !policy.AllowsNative(got, 1024) {
-		t.Error("default native policy should allow the canonical .rb token")
-	}
-	if policy.AllowsNative("text/x-ruby-script", 1024) {
-		t.Error("default native policy must not allow an unrecognized text label")
-	}
-}
-
-// TestPortableTextEmbedTypesAreDerivedFromTheTextLikeSet pins the derivation: the
-// portable allowlist is exactly the text/* wildcard plus the sorted text-like
-// application types, so it can never be narrower than the canonicalizer's idea of
-// text (it used to be a hand copy kept in sync by a guard test).
-func TestPortableTextEmbedTypesAreDerivedFromTheTextLikeSet(t *testing.T) {
-	portable := DefaultPortableTextFileUploadPolicy()
-	if len(portable.TextEmbedMimeTypes) == 0 || portable.TextEmbedMimeTypes[0] != "text/*" {
-		t.Fatalf("portable text embed types = %v, want text/* first", portable.TextEmbedMimeTypes)
-	}
-	want := append([]string{"text/*"}, sortedKeys(textLikeApplicationMIMETypes)...)
-	if !slices.Equal(portable.TextEmbedMimeTypes, want) {
-		t.Fatalf("portable text embed types = %v, want %v", portable.TextEmbedMimeTypes, want)
-	}
-	for mediaType := range textLikeApplicationMIMETypes {
-		if !portable.AllowsTextEmbed(mediaType, 1024) {
-			t.Errorf("portable policy does not embed %q", mediaType)
-		}
-	}
-	// Alias keys resolve before the lookup, so the portable list must not carry
-	// them as unreachable entries.
-	for alias := range uploadMediaTypeAliases {
-		if slices.Contains(portable.TextEmbedMimeTypes, alias) {
-			t.Errorf("portable text embed types contain the alias key %q", alias)
-		}
+		t.Logf("%s: host mime.TypeByExtension = %q", tc.extension, NormalizeMediaType(mime.TypeByExtension(tc.extension)))
 	}
 }
 

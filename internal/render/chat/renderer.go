@@ -4,7 +4,6 @@ import (
 	"strings"
 	"sync"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
@@ -38,45 +37,17 @@ type ViewportState struct {
 	AtBottom     bool
 }
 
-// InputState tracks input area state for rendering
-type InputState struct {
-	Height  int  // Height of input area in lines
-	Focused bool // Whether input is focused
-}
-
-// StreamingState represents the state of active streaming
-type StreamingState struct {
-	Phase       string   // Current phase ("Thinking", "Responding", etc.)
-	WavePos     int      // Wave animation position (-1 = paused)
-	SpinnerView string   // Pre-rendered spinner string
-	RetryStatus string   // Retry status message if any
-	PausedForUI bool     // True when paused for external UI
-	ElapsedSecs float64  // Seconds since stream started
-	Tokens      int      // Current token count
-	ActiveTools []string // Names of currently executing tools
-}
-
 // RenderState holds all state needed for rendering
 type RenderState struct {
 	Messages                    []session.Message
-	HistorySignature            uint64          // Optional cached signature of Messages; zero computes it here.
-	Streaming                   *StreamingState // nil if not streaming
+	HistorySignature            uint64 // Optional cached signature of Messages; zero computes it here.
 	Viewport                    ViewportState
-	Input                       InputState
 	Mode                        RenderMode
 	Width                       int
 	Height                      int
-	ShowStats                   bool
-	Error                       error // Display error if set
 	ReasoningExpansionOverrides map[int]bool
 	ScriptExpansionOverrides    map[string]bool
 	PersistedSubagents          map[string]subagentview.CompletedRun
-}
-
-// FlushResult contains the result of flushing content to scrollback
-type FlushResult struct {
-	// Content to print to scrollback (empty if nothing to flush)
-	Content string
 }
 
 // MarkdownRenderer is a function that renders markdown content
@@ -113,11 +84,7 @@ type Renderer struct {
 	sigCache   map[int64]sigCacheEntry // message ID → cached parts signature
 	scripts    historyScriptLabels
 
-	// Streaming state
-	streaming *StreamingBlock
-
 	lastReasoningLineOrdinals map[int]int
-	lastReasoningHeaderCount  int
 	lastScriptLineHits        map[int]ui.ScriptHeaderHit
 	lastUserMessageAnchors    []UserMessageAnchor
 
@@ -157,9 +124,6 @@ func (r *Renderer) SetSize(width, height int) {
 	if widthChanged {
 		// Width affects all rendered content - invalidate everything
 		r.blockCache.InvalidateAll()
-		if r.streaming != nil {
-			r.streaming.Resize(width)
-		}
 	}
 }
 
@@ -168,22 +132,16 @@ func (r *Renderer) SetMarkdownRenderer(renderer MarkdownRenderer) {
 	r.markdownRenderer = renderer
 }
 
-// SetToolsExpanded toggles expanded tool rendering in the streaming block.
+// SetToolsExpanded toggles expanded tool rendering.
 func (r *Renderer) SetToolsExpanded(v bool) {
 	r.toolsExpanded = v
 	r.blockCache.InvalidateAll()
-	if r.streaming != nil {
-		r.streaming.SetToolsExpanded(v)
-	}
 }
 
 // SetImageRenderer configures how generated-image artifacts are rendered.
 func (r *Renderer) SetImageRenderer(renderer ui.ImageArtifactRenderer) {
 	r.imageRenderer = renderer
 	r.blockCache.InvalidateAll()
-	if r.streaming != nil {
-		r.streaming.SetImageRenderer(renderer)
-	}
 }
 
 // SetReasoningConfig configures historical reasoning summary/raw rendering.
@@ -202,154 +160,19 @@ func (r *Renderer) InvalidateCache() {
 	clear(r.sigCache)
 }
 
-// HandleEvent processes a render event and returns any commands.
-func (r *Renderer) HandleEvent(event RenderEvent) tea.Cmd {
-	switch event.Type {
-	case RenderEventStreamStart:
-		r.streaming = NewStreamingBlock(r.width, r.markdownRenderer)
-		r.streaming.SetToolsExpanded(r.toolsExpanded)
-		r.streaming.SetImageRenderer(r.imageRenderer)
-		return r.streaming.StartWaveAnimation()
-
-	case RenderEventStreamText:
-		if r.streaming != nil {
-			r.streaming.AddText(event.Text)
-		}
-		return nil
-
-	case RenderEventStreamAttemptDiscard:
-		if r.streaming != nil {
-			r.streaming.DiscardAttempt()
-		}
-		return nil
-
-	case RenderEventStreamToolStart:
-		if r.streaming != nil {
-			started := r.streaming.StartTool(event.ToolCallID, event.ToolName, event.ToolInfo, event.ToolArgs)
-			if started {
-				return r.streaming.StartWaveAnimation()
-			}
-		}
-		return nil
-
-	case RenderEventStreamToolEnd:
-		if r.streaming != nil {
-			r.streaming.EndToolWithResult(event.ToolCallID, event.ToolSuccess, event.ToolInfo, event.ToolOutput, event.ToolContentParts)
-		}
-		return nil
-
-	case RenderEventStreamImage:
-		if r.streaming != nil {
-			r.streaming.AddImage(event.ImagePath)
-		}
-		return nil
-
-	case RenderEventStreamDiff:
-		if r.streaming != nil {
-			r.streaming.AddDiffWithOperation(event.DiffPath, event.DiffOld, event.DiffNew, event.DiffLine, event.DiffOperation)
-		}
-		return nil
-
-	case RenderEventStreamAskUserResult:
-		if r.streaming != nil {
-			r.streaming.AddAskUserResult(event.AskUserSummary)
-		}
-		return nil
-
-	case RenderEventStreamEnd:
-		// Keep streaming content for display until cleared
-		// but mark it as complete
-		if r.streaming != nil {
-			r.streaming.Complete()
-		}
-		return nil
-
-	case RenderEventStreamError:
-		if r.streaming != nil {
-			r.streaming.SetError(event.Err)
-		}
-		return nil
-
-	case RenderEventResize:
-		r.SetSize(event.Width, event.Height)
-		return nil
-
-	case RenderEventMessageAdded:
-		// When a new message is added, it might be a tool result for a previous message.
-		// The previous message (with tool calls) may have been cached without the diff
-		// because the tool result didn't exist yet. Invalidate all caches to ensure
-		// diffs are rendered correctly. This is conservative but necessary for correctness.
-		r.blockCache.InvalidateAll()
-		return nil
-
-	case RenderEventMessagesLoaded:
-		// When messages are loaded from storage, invalidate caches to ensure
-		// fresh rendering with the complete message context.
-		r.blockCache.InvalidateAll()
-		return nil
-
-	case RenderEventMessagesClear:
-		// Clear all message caches when messages are cleared
-		r.blockCache.InvalidateAll()
-		return nil
-
-	case RenderEventScroll:
-		// Scroll is handled by the viewport, not the renderer
-		// This event exists for consistency but doesn't require action
-		return nil
-
-	case RenderEventInvalidateCache:
-		r.InvalidateCache()
-		return nil
-
-	default:
-		return nil
-	}
-}
-
 // Render returns the full view content for the current state.
 func (r *Renderer) Render(state RenderState) string {
-	if state.Mode == RenderModeAltScreen {
-		return r.renderAltScreen(state)
-	}
-	return r.renderInline(state)
-}
-
-// renderInline renders content for inline mode.
-// In inline mode, historical messages are flushed to scrollback,
-// and only the active streaming content is rendered in View().
-func (r *Renderer) renderInline(state RenderState) string {
-	// In inline mode with scroll offset, render history
-	if state.Viewport.ScrollOffset > 0 {
+	// Inline mode has already flushed history to scrollback, so it renders
+	// history only when scrolled up.
+	if state.Mode == RenderModeAltScreen || state.Viewport.ScrollOffset > 0 {
 		return r.renderHistory(state)
 	}
-
-	// Otherwise just render streaming content (if any)
-	if state.Streaming != nil && r.streaming != nil {
-		return r.streaming.Render(state.Streaming.WavePos, state.Streaming.PausedForUI, false)
-	}
-
 	return ""
-}
-
-// renderAltScreen renders content for alt-screen mode.
-// This includes all historical messages plus streaming content.
-func (r *Renderer) renderAltScreen(state RenderState) string {
-	history := r.renderHistory(state)
-
-	// Add streaming content if active
-	if state.Streaming != nil && r.streaming != nil {
-		streaming := r.streaming.Render(state.Streaming.WavePos, state.Streaming.PausedForUI, true)
-		return history + streaming
-	}
-
-	return history
 }
 
 // renderHistory renders the message history with virtualization.
 func (r *Renderer) renderHistory(state RenderState) string {
 	r.lastReasoningLineOrdinals = make(map[int]int)
-	r.lastReasoningHeaderCount = 0
 	r.lastScriptLineHits = make(map[int]ui.ScriptHeaderHit)
 	r.lastUserMessageAnchors = nil
 	sig := state.HistorySignature
@@ -436,31 +259,11 @@ func (r *Renderer) renderHistory(state RenderState) string {
 			}
 		}
 		reasoningOrdinal += block.ReasoningCount
-		r.lastReasoningHeaderCount = reasoningOrdinal
 	}
 
 	// Clone so the returned string doesn't share the builder's backing
 	// array, which will be overwritten when the pool reuses this builder.
 	return strings.Clone(b.String())
-}
-
-// ReasoningOrdinalAtLine returns the rendered reasoning block ordinal for a
-// history content line from the most recent Render call.
-func (r *Renderer) ReasoningOrdinalAtLine(line int) (int, bool) {
-	if r == nil || r.lastReasoningLineOrdinals == nil {
-		return 0, false
-	}
-	ordinal, ok := r.lastReasoningLineOrdinals[line]
-	return ordinal, ok
-}
-
-// ReasoningHeaderCount returns the number of history reasoning headers rendered
-// during the most recent Render call.
-func (r *Renderer) ReasoningHeaderCount() int {
-	if r == nil {
-		return 0
-	}
-	return r.lastReasoningHeaderCount
 }
 
 // ReasoningLineOrdinalsSnapshot returns a copy of the history line-to-reasoning
@@ -757,38 +560,4 @@ func (r *Renderer) renderMessageBlockWithOverrides(msg *session.Message, index i
 	rb.scripts = &r.scripts
 	rb.SetPersistedSubagents(persistedSubagents)
 	return rb.Render(msg)
-}
-
-// Flush returns content that should be printed to scrollback.
-func (r *Renderer) Flush() FlushResult {
-	if r.streaming == nil {
-		return FlushResult{}
-	}
-	return r.streaming.Flush()
-}
-
-// FlushAll flushes all remaining content to scrollback.
-func (r *Renderer) FlushAll() FlushResult {
-	if r.streaming == nil {
-		return FlushResult{}
-	}
-	result := r.streaming.FlushAll()
-	// Clear streaming state after final flush
-	r.streaming = nil
-	return result
-}
-
-// ClearStreaming clears the streaming state without flushing.
-// Call this when starting a new prompt.
-func (r *Renderer) ClearStreaming() {
-	r.streaming = nil
-}
-
-// GetStreamingContent returns the completed streaming content for caching.
-// Used in alt-screen mode to preserve diffs/images after streaming ends.
-func (r *Renderer) GetStreamingContent() string {
-	if r.streaming == nil {
-		return ""
-	}
-	return r.streaming.GetCompletedContent()
 }

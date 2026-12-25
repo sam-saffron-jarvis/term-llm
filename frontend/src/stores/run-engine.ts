@@ -484,24 +484,8 @@ export class RunEngine {
     );
   }
 
-  stoppedResponseCount(): number {
-    return this.locallyStoppedResponses.size;
-  }
-
-  isLocallyStopped(responseId: string): boolean {
-    return this.locallyStoppedResponses.has(responseId);
-  }
-
-  clearLocallyStopped(responseId: string): void {
-    this.locallyStoppedResponses.delete(responseId);
-  }
-
   get steeringStateRevision(): number {
     return this.steeringRevision;
-  }
-
-  currentSupervisor(sessionId: string): StreamSupervisor | undefined {
-    return this.supervisors.current(sessionId);
   }
 
   recoverActiveSupervisors(): void {
@@ -2655,6 +2639,7 @@ export class RunEngine {
     this.services.storage.removeItem(
       pendingIntentKey(this.services.keys.pendingIntents, sessionId, clientMessageId),
     );
+    if (retiring?.attachments) this.composer.forgetFiles(retiring.attachments);
   }
 
   dispose(): void {

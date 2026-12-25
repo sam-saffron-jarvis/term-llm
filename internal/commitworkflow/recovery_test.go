@@ -88,6 +88,8 @@ func TestResolveRecoveryRejectsInvalidResponses(t *testing.T) {
 	}
 }
 
+const maxRecoveryResult = 32 << 10 // gitcommit's limit for one replacement
+
 func TestResolveRecoveryBoundsCombinedReplacements(t *testing.T) {
 	t.Parallel()
 	prompt := gitcommit.RecoveryPrompt{}

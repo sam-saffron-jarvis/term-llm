@@ -542,27 +542,3 @@ func (s *Server) Alive() bool {
 	defer s.mu.Unlock()
 	return s.running && s.listener != nil && s.server != nil
 }
-
-// URL returns the server URL if running.
-func (s *Server) URL() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if !s.running || s.listener == nil {
-		return ""
-	}
-
-	addr := s.listener.Addr().(*net.TCPAddr)
-	return fmt.Sprintf("http://127.0.0.1:%d/mcp", addr.Port)
-}
-
-// Token returns the auth token if running.
-func (s *Server) Token() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if !s.running {
-		return ""
-	}
-	return s.authToken
-}

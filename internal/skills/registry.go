@@ -37,8 +37,7 @@ type Registry struct {
 	cacheGeneration      uint64
 
 	// Pre-built sets for O(1) lookup
-	neverAutoSet     map[string]bool
-	alwaysEnabledSet map[string]bool
+	neverAutoSet map[string]bool
 }
 
 type searchPath struct {
@@ -68,8 +67,7 @@ type RegistryConfig struct {
 	ProjectDir string
 
 	// Skill lists
-	AlwaysEnabled []string // Always include in metadata
-	NeverAuto     []string // Must be explicit
+	NeverAuto []string // Must be explicit
 }
 
 // DefaultRegistryConfig returns the default configuration.
@@ -89,17 +87,12 @@ func NewRegistry(cfg RegistryConfig) (*Registry, error) {
 	for _, n := range cfg.NeverAuto {
 		neverAutoSet[n] = true
 	}
-	alwaysEnabledSet := make(map[string]bool, len(cfg.AlwaysEnabled))
-	for _, a := range cfg.AlwaysEnabled {
-		alwaysEnabledSet[a] = true
-	}
 
 	r := &Registry{
-		config:           cfg,
-		cache:            make(map[string]*Skill),
-		shadowCounts:     make(map[string]int),
-		neverAutoSet:     neverAutoSet,
-		alwaysEnabledSet: alwaysEnabledSet,
+		config:       cfg,
+		cache:        make(map[string]*Skill),
+		shadowCounts: make(map[string]int),
+		neverAutoSet: neverAutoSet,
 	}
 
 	// Build search paths based on config
@@ -426,19 +419,6 @@ func (r *Registry) ShadowCount(name string) int {
 	return r.shadowCounts[name]
 }
 
-// Reload clears the cache and rediscovers skills.
-func (r *Registry) Reload() error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	r.cache = make(map[string]*Skill)
-	r.shadowCounts = make(map[string]int)
-	r.listCache = nil
-	r.listCacheFingerprint = ""
-	r.searchPaths = nil
-	return r.buildSearchPaths()
-}
-
 func cloneSkillSlice(in []*Skill) []*Skill {
 	out := make([]*Skill, len(in))
 	for i, skill := range in {
@@ -742,11 +722,6 @@ func (r *Registry) Search(query string, maxResults int) ([]*Skill, error) {
 // IsNeverAuto checks if a skill requires explicit activation.
 func (r *Registry) IsNeverAuto(name string) bool {
 	return r.neverAutoSet[name]
-}
-
-// IsAlwaysEnabled checks if a skill should always be included.
-func (r *Registry) IsAlwaysEnabled(name string) bool {
-	return r.alwaysEnabledSet[name]
 }
 
 // GetUserSkillsDir returns the path for user-global skills.

@@ -385,7 +385,7 @@ func probeHubAuth(t *testing.T, env *hubAuthProbeEnv, mode string, request hubAu
 			r := webtest.JSON(method, "http://localhost:8090"+path, request.body)
 			r.Header.Set("Origin", "http://localhost:8090")
 			if variant.cookie {
-				r.AddCookie(&http.Cookie{Name: hubAuthCookieName, Value: variant.token})
+				r.AddCookie(&http.Cookie{Name: apphub.AuthCookieName, Value: variant.token})
 			} else if variant.token != "" {
 				r.Header.Set("Authorization", "Bearer "+variant.token)
 			}

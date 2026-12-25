@@ -194,33 +194,6 @@ func TestServeShellManagerConcurrentCreateUsesOneGeneration(t *testing.T) {
 	}
 }
 
-type probeReplyServeShellProcess struct {
-	shell  *Shell
-	writes int
-	done   chan Exit
-}
-
-func (p *probeReplyServeShellProcess) Write(data []byte) (int, error) {
-	p.writes++
-	nonce := serveShellTestNoncePattern.FindString(string(data))
-	if nonce == "" {
-		return 0, errors.New("nonce missing")
-	}
-	echo := bytes.TrimSuffix(data, []byte{'\n'})
-	mid := len(echo) / 2
-	styledTail := append([]byte("\x1b[38;5;244m"), echo[mid:]...)
-	styledTail = append(styledTail, []byte("\x1b[0m")...)
-	p.shell.AppendOutput(append([]byte("prompt redraw\r\n"), echo[:mid]...))
-	p.shell.AppendOutput(append(append(styledTail, '\r', '\n'), []byte("\x1b]7770;P;"+nonce+"\x07sam@arch term-llm % ")...))
-	return len(data), nil
-}
-
-func (p *probeReplyServeShellProcess) Resize(int, int) error { return nil }
-
-func (p *probeReplyServeShellProcess) Close() {}
-
-func (p *probeReplyServeShellProcess) Done() <-chan Exit { return p.done }
-
 func TestServeShellAgentWrapperHiddenThroughBeginMarker(t *testing.T) {
 	shell := NewShell("sh_agent_display", "session", "/")
 	nonce := strings.Repeat("A", protocol.NonceSize)
@@ -592,7 +565,7 @@ func TestCollaborativeShellRejectsCommandWhenBrowserActivityChanged(t *testing.T
 	if tools.CollaborativeShellErrorKind(err) != "terminal_changed" || !strings.Contains(result.Stdout, "human command output") || process.writes != 0 {
 		t.Fatalf("result=%+v err=%v writes=%d", result, err, process.writes)
 	}
-	if got := fence.Offset(); got != shell.nextOffset {
+	if got, _ := fence.Snapshot(); got != shell.nextOffset {
 		t.Fatalf("fence offset=%d want %d", got, shell.nextOffset)
 	}
 }

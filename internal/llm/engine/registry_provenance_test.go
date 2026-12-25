@@ -49,7 +49,7 @@ func TestToolRegistryRejectsCrossOriginReplacement(t *testing.T) {
 	registry := NewToolRegistry()
 	builtin := provenanceTool{name: "spawn_agent", origin: core.ToolOrigin{Class: core.ToolOriginBuiltin, ID: "spawn_agent"}, binding: "builtin"}
 	must.NoErr(t, registry.Register(builtin), "register builtin")
-	before, ok := registry.Binding("spawn_agent")
+	before, ok := registry.registrations["spawn_agent"]
 	if !ok {
 		t.Fatal("builtin binding missing")
 	}
@@ -71,7 +71,7 @@ func TestToolRegistryRejectsCrossOriginReplacement(t *testing.T) {
 	if !ok || installed != builtin {
 		t.Fatalf("existing binding changed after rejection: %#v", installed)
 	}
-	after, _ := registry.Binding("spawn_agent")
+	after := registry.registrations["spawn_agent"]
 	if after != before {
 		t.Fatalf("binding generation changed on rejected registration: before=%#v after=%#v", before, after)
 	}
@@ -95,7 +95,7 @@ func TestToolRegistrySameOriginRefreshKeepsOrChangesGeneration(t *testing.T) {
 	}
 }
 
-func TestToolRegistryUnclassifiedFallbackRequiresCrossTypeOverride(t *testing.T) {
+func TestToolRegistryUnclassifiedFallbackRejectsOtherTypes(t *testing.T) {
 	registry := NewToolRegistry()
 	must.NoErr(t, registry.Register(plainProvenanceTool{name: "fixture", variant: "first"}), "first register")
 	first, _ := registry.BindingGeneration("fixture")
@@ -106,48 +106,43 @@ func TestToolRegistryUnclassifiedFallbackRequiresCrossTypeOverride(t *testing.T)
 	if err := registry.Register(otherPlainProvenanceTool{name: "fixture"}); err == nil {
 		t.Fatal("unrelated unclassified type silently replaced the binding")
 	}
-	must.NoErr(t, registry.RegisterOverride(otherPlainProvenanceTool{name: "fixture"}, "intentional fixture override"), "explicit unclassified override rejected")
-	if got, _ := registry.BindingGeneration("fixture"); got <= first {
-		t.Fatalf("unclassified replacement reused generation: got %d old %d", got, first)
-	}
 }
 
-func TestToolRegistryOverrideRestoresPreviousBinding(t *testing.T) {
+func TestToolRegistryDeferredSkillRestoresPreviousBinding(t *testing.T) {
 	registry := NewToolRegistry()
 	custom := provenanceTool{name: "check_build", origin: core.ToolOrigin{Class: core.ToolOriginCustomAgent, ID: "/agent"}, binding: "custom"}
 	must.NoErr(t, registry.Register(custom), "register custom")
 	customGeneration, _ := registry.BindingGeneration("check_build")
 
 	skill := provenanceTool{name: "check_build", origin: core.ToolOrigin{Class: core.ToolOriginSkill, ID: "/skill"}, binding: "skill"}
-	must.NoErr(t, registry.RegisterDeferredOverride(skill, "skill activation"), "override")
+	must.NoErr(t, registry.RegisterDeferred(skill), "skill did not scope over custom")
 	if got, ok := registry.Get("check_build"); !ok || got != skill {
-		t.Fatalf("override not installed: %#v", got)
+		t.Fatalf("skill not installed: %#v", got)
 	}
-	if registry.IsVisible("check_build") {
-		t.Fatal("deferred override leaked into provider-visible specs")
+	if len(registry.AllSpecs()) != 0 {
+		t.Fatal("deferred skill leaked into provider-visible specs")
 	}
-	overrideGeneration, _ := registry.BindingGeneration("check_build")
-	if overrideGeneration <= customGeneration {
-		t.Fatalf("override did not change generation: override=%d custom=%d", overrideGeneration, customGeneration)
+	skillGeneration, _ := registry.BindingGeneration("check_build")
+	if skillGeneration <= customGeneration {
+		t.Fatalf("skill did not change generation: skill=%d custom=%d", skillGeneration, customGeneration)
 	}
-	binding, _ := registry.Binding("check_build")
-	if binding.Origin.Class != core.ToolOriginSkill {
-		t.Fatalf("override origin = %#v", binding.Origin)
+	if origin := registry.registrations["check_build"].origin; origin.Class != core.ToolOriginSkill {
+		t.Fatalf("skill origin = %#v", origin)
 	}
 
 	registry.Unregister("check_build")
 	if got, ok := registry.Get("check_build"); !ok || got != custom {
 		t.Fatalf("restore failed: %#v", got)
 	}
-	if !registry.IsVisible("check_build") {
+	if len(registry.AllSpecs()) != 1 {
 		t.Fatal("restore did not recover provider visibility")
 	}
 	restoredGeneration, _ := registry.BindingGeneration("check_build")
-	if restoredGeneration <= overrideGeneration {
-		t.Fatalf("restore reused generation: restored=%d override=%d", restoredGeneration, overrideGeneration)
+	if restoredGeneration <= skillGeneration {
+		t.Fatalf("restore reused generation: restored=%d skill=%d", restoredGeneration, skillGeneration)
 	}
-	if binding, _ := registry.Binding("check_build"); binding.Origin.Class != core.ToolOriginCustomAgent {
-		t.Fatalf("restore origin = %#v", binding.Origin)
+	if origin := registry.registrations["check_build"].origin; origin.Class != core.ToolOriginCustomAgent {
+		t.Fatalf("restore origin = %#v", origin)
 	}
 
 	registry.Unregister("check_build")
@@ -182,7 +177,7 @@ func TestToolRegistryBindingGenerationNeverReused(t *testing.T) {
 	must.NoErr(t, registry.Register(first))
 	firstGeneration, _ := registry.BindingGeneration("fixture")
 	registry.Unregister("fixture")
-	if _, ok := registry.Binding("fixture"); ok {
+	if _, ok := registry.BindingGeneration("fixture"); ok {
 		t.Fatal("binding remained after unregister")
 	}
 	must.NoErr(t, registry.Register(first))
@@ -202,21 +197,21 @@ func TestToolRegistryRejectsNilAndNamelessTools(t *testing.T) {
 	}
 }
 
-func TestToolRegistryRepeatedOverrideRestoresOriginalOnce(t *testing.T) {
+func TestToolRegistryRepeatedSkillRestoresOriginalOnce(t *testing.T) {
 	registry := NewToolRegistry()
-	original := provenanceTool{name: "shared", origin: core.ToolOrigin{Class: core.ToolOriginBuiltin, ID: "original"}}
-	override := provenanceTool{name: "shared", origin: core.ToolOrigin{Class: core.ToolOriginHost, ID: "override"}}
+	original := provenanceTool{name: "shared", origin: core.ToolOrigin{Class: core.ToolOriginCustomAgent, ID: "original"}}
+	skill := provenanceTool{name: "shared", origin: core.ToolOrigin{Class: core.ToolOriginSkill, ID: "skill"}}
 	must.NoErr(t, registry.Register(original))
 	for range 2 {
-		must.NoErr(t, registry.RegisterOverride(override, "scoped replacement"))
+		must.NoErr(t, registry.Register(skill))
 	}
 	registry.Unregister("shared")
 	if current, _ := registry.Get("shared"); current != original {
-		t.Fatalf("repeated override restored itself: %#v", current)
+		t.Fatalf("repeated skill registration restored itself: %#v", current)
 	}
 	registry.Unregister("shared")
 	if _, ok := registry.Get("shared"); ok {
-		t.Fatal("repeated override left an extra shadow")
+		t.Fatal("repeated skill registration left an extra shadow")
 	}
 }
 
@@ -252,10 +247,10 @@ func TestToolRegistryReservesClientNamespace(t *testing.T) {
 
 func TestToolRegistryConditionalCleanupCannotRemoveReplacement(t *testing.T) {
 	registry := NewToolRegistry()
-	original := &provenanceTool{name: "shared", origin: core.ToolOrigin{Class: core.ToolOriginMCP, ID: "catalogue"}, binding: "original"}
-	replacement := &provenanceTool{name: "shared", origin: core.ToolOrigin{Class: core.ToolOriginHost, ID: "host"}, binding: "replacement"}
+	original := &provenanceTool{name: "shared", origin: core.ToolOrigin{Class: core.ToolOriginCustomAgent, ID: "agent"}, binding: "original"}
+	replacement := &provenanceTool{name: "shared", origin: core.ToolOrigin{Class: core.ToolOriginSkill, ID: "skill"}, binding: "replacement"}
 	must.NoErr(t, registry.Register(original))
-	must.NoErr(t, registry.RegisterOverride(replacement, "new scoped owner"))
+	must.NoErr(t, registry.Register(replacement))
 	if registry.UnregisterIf("shared", original) {
 		t.Fatal("stale owner deleted replacement")
 	}

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+	runapproval "github.com/term-llm/term-llm/internal/app/runtime/approval"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil/must"
@@ -124,13 +125,13 @@ func TestChatApprovalResolverValidationAndConfigPrecedence(t *testing.T) {
 	for _, tt := range []struct {
 		surface, global string
 		want            tools.ApprovalMode
-		source          approvalModeSource
+		source          runapproval.ModeSource
 		invalid         bool
 	}{
-		{"auto", "prompt", tools.ModeAuto, approvalModeSourceSurfaceConfig, false},
-		{"prompt", "auto", tools.ModePrompt, approvalModeSourceSurfaceConfig, false},
-		{"", "prompt", tools.ModePrompt, approvalModeSourceGlobalConfig, false},
-		{"", "", tools.ModeAuto, approvalModeSourceBuiltinDefault, false},
+		{"auto", "prompt", tools.ModeAuto, runapproval.ModeSourceSurfaceConfig, false},
+		{"prompt", "auto", tools.ModePrompt, runapproval.ModeSourceSurfaceConfig, false},
+		{"", "prompt", tools.ModePrompt, runapproval.ModeSourceGlobalConfig, false},
+		{"", "", tools.ModeAuto, runapproval.ModeSourceBuiltinDefault, false},
 		{"invalid", "prompt", tools.ModePrompt, "", true},
 	} {
 		cfg.Chat.ApprovalMode, cfg.Approval.DefaultMode = tt.surface, tt.global

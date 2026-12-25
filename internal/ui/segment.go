@@ -94,10 +94,6 @@ type Segment struct {
 	FlushedPos         int    // Byte position up to which content has been flushed to scrollback
 	FlushedRenderedPos int    // Number of rendered bytes already flushed to scrollback
 
-	// Stitched rendering state (for correct inter-chunk spacing)
-	LastFlushedRaw         string // Raw markdown of last flushed chunk (for stitched rendering)
-	LastFlushedRenderedLen int    // Byte length of rendered LastFlushedRaw
-
 	// Child lifecycle metadata is separate from the spawn tool call status.
 	SubagentID              string
 	SubagentStatus          string
@@ -906,42 +902,6 @@ func renderSegmentsWithLeadingState(leading *Segment, leadingPlan bool, segments
 			lastType = seg.Type
 			lastPlan = IsPlanChecklistSegment(seg)
 			hasPrev = true
-		}
-	}
-
-	return b.String()
-}
-
-// RenderImagesAndDiffsWithRenderer renders only image and diff segments using
-// renderer for images. When renderer is nil, images use the default renderer.
-func RenderImagesAndDiffsWithRenderer(segments []*Segment, width int, renderer ImageArtifactRenderer) string {
-	var b strings.Builder
-	first := true
-
-	for _, seg := range segments {
-		switch seg.Type {
-		case SegmentImage:
-			if !first {
-				b.WriteString("\n")
-			}
-			if rendered := RenderImageArtifactWithRenderer(seg.ImagePath, renderer); rendered != "" {
-				b.WriteString(rendered)
-				b.WriteString("\r\n")
-				first = false
-			}
-		case SegmentDiff:
-			if !first {
-				b.WriteString("\n")
-			}
-			if seg.DiffRendered != "" && seg.DiffWidth == width {
-				b.WriteString(seg.DiffRendered)
-				first = false
-			} else if rendered := RenderDiffSegmentWithOperation(seg.DiffPath, seg.DiffOld, seg.DiffNew, width, seg.DiffLine, seg.DiffOperation); rendered != "" {
-				seg.DiffRendered = rendered
-				seg.DiffWidth = width
-				b.WriteString(rendered)
-				first = false
-			}
 		}
 	}
 

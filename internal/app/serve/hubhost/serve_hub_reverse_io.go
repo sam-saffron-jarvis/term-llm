@@ -12,9 +12,8 @@ import (
 )
 
 const (
-	hubReverseMaxActive     = appserver.ReverseMaxActive
-	hubReverseMaxWaiting    = appserver.ReverseMaxWaiting
-	hubReverseAdmissionWait = appserver.ReverseAdmissionWait
+	hubReverseMaxActive  = appserver.ReverseMaxActive
+	hubReverseMaxWaiting = appserver.ReverseMaxWaiting
 )
 
 func (c *hubReverseConnection) initIO() {

@@ -22,12 +22,6 @@ var compactionEnv = engine.CompactionEnv{
 	InsertPlatformContext:   InsertPlatformContext,
 }
 
-// CompactionResultFromBrief builds a normal CompactionResult from a brief.
-// It binds the root compaction environment (model limits, provider isolation).
-func CompactionResultFromBrief(systemPrompt, brief string, messages []core.Message, config engine.CompactionConfig) *engine.CompactionResult {
-	return compactionEnv.CompactionResultFromBrief(systemPrompt, brief, messages, config)
-}
-
 // SoftCompact performs the one LLM call needed for manual soft compaction.
 // It binds the root compaction environment.
 func SoftCompact(ctx context.Context, provider core.Provider, model, systemPrompt string, messages []core.Message, config engine.CompactionConfig) (*engine.CompactionResult, error) {

@@ -35,7 +35,7 @@ func TestHistoryRendersOrderedReasoningBursts(t *testing.T) {
 		}
 		last = idx
 	}
-	if strings.Contains(got, "aggregate") || m.chatRenderer.ReasoningHeaderCount() != 2 {
+	if strings.Contains(got, "aggregate") || len(m.chatRenderer.ReasoningLineOrdinalsSnapshot()) != 2 {
 		t.Fatalf("aggregate displayed or wrong burst count:\n%s", got)
 	}
 	if m.messages[0].Parts[2].ReasoningDisplay != display || m.messages[0].Parts[0].ReasoningContent != "aggregate hidden" {

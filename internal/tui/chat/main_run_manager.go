@@ -146,7 +146,6 @@ type MainRunManager struct {
 	nextSub           atomic.Uint64
 	nextSink          atomic.Uint64
 	closed            bool
-	changed           chan struct{}
 	steering          sync.Map
 	chatStops         map[string]*agentbarrier.Stop
 	unsent            agentbarrier.Unsent
@@ -163,7 +162,7 @@ func NewMainRunManager(parent context.Context) *MainRunManager {
 	ctx, cancel := context.WithCancel(parent)
 	return &MainRunManager{
 		ctx: ctx, cancel: cancel, runs: make(map[string]*mainRunState),
-		uiSinks: make(map[string]mainRunUISink), changed: make(chan struct{}, 1),
+		uiSinks: make(map[string]mainRunUISink),
 	}
 }
 
@@ -253,7 +252,6 @@ func (m *MainRunManager) Start(sessionID string, execution MainRunExecution) (Ma
 	}
 	m.runs[sessionID] = run
 	m.mu.Unlock()
-	m.signalChanged()
 
 	go func() { defer closeTask(); defer release(); m.execute(run, execution) }()
 	return snapshotMainRun(run), nil
@@ -291,7 +289,6 @@ func (m *MainRunManager) execute(run *mainRunState, execution MainRunExecution) 
 			cleanup()
 		}
 	})
-	m.signalChanged()
 	m.signalAgentBarrier(run.sessionID)
 }
 
@@ -630,21 +627,6 @@ func (m *MainRunManager) ActiveCount() int {
 	return count
 }
 
-// Changes is notified whenever the active run count may have changed.
-func (m *MainRunManager) Changes() <-chan struct{} {
-	if m == nil {
-		return nil
-	}
-	return m.changed
-}
-
-func (m *MainRunManager) signalChanged() {
-	select {
-	case m.changed <- struct{}{}:
-	default:
-	}
-}
-
 // QueueSteering routes steering to the engine owned by sessionID's run.
 func (m *MainRunManager) QueueSteering(sessionID string, steering engine.QueuedSteering) engine.SteeringQueueStatus {
 	if m == nil {
@@ -749,11 +731,6 @@ func cancelMainRunPendingUI(run *mainRunState) {
 			}
 		}
 	}
-}
-
-// Cancel stops one session run without affecting other sessions.
-func (m *MainRunManager) Cancel(sessionID string) bool {
-	return m.cancelRun(sessionID, "", false)
 }
 
 // Close cancels all runs and waits up to timeout for persistence/cleanup.

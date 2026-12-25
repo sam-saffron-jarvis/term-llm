@@ -144,89 +144,6 @@ func (s *Store) CountDecayCandidates(ctx context.Context, agent string, halfLife
 	return count, nil
 }
 
-// RecalcDecayScores recalculates decay_score for non-pinned fragments.
-// halfLifeDays defaults to 30 when <= 0.
-// Deprecated: prefer PreviewDecayScores or ComputeDecayScore; routine memory
-// maintenance should not rewrite decay scores.
-func (s *Store) RecalcDecayScores(ctx context.Context, agent string, halfLifeDays float64) (int, error) {
-	agent = strings.TrimSpace(agent)
-	if halfLifeDays <= 0 {
-		halfLifeDays = DefaultDecayHalfLifeDays
-	}
-
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, fmt.Errorf("begin decay recalculation transaction: %w", err)
-	}
-	defer tx.Rollback()
-
-	type decayUpdate struct {
-		id    string
-		score float64
-	}
-	updates := []decayUpdate{}
-
-	rows, err := tx.QueryContext(ctx, `
-		SELECT id, updated_at, accessed_at
-		FROM memory_fragments
-		WHERE pinned = 0
-		  AND (? = '' OR agent = ?)`, agent, agent)
-	if err != nil {
-		return 0, fmt.Errorf("query fragments for decay recalculation: %w", err)
-	}
-	defer rows.Close()
-
-	now := time.Now()
-	for rows.Next() {
-		var id string
-		var updatedAt time.Time
-		var accessedAt sql.NullTime
-		if err := rows.Scan(&id, &updatedAt, &accessedAt); err != nil {
-			return 0, fmt.Errorf("scan fragment for decay recalculation: %w", err)
-		}
-
-		var accessedAtPtr *time.Time
-		if accessedAt.Valid {
-			at := accessedAt.Time
-			accessedAtPtr = &at
-		}
-		finalDecay := ComputeDecayScore(updatedAt, accessedAtPtr, halfLifeDays, now)
-		updates = append(updates, decayUpdate{id: id, score: finalDecay})
-	}
-	if err := rows.Err(); err != nil {
-		return 0, fmt.Errorf("iterate fragments for decay recalculation: %w", err)
-	}
-
-	if len(updates) == 0 {
-		if err := tx.Commit(); err != nil {
-			return 0, fmt.Errorf("commit decay recalculation: %w", err)
-		}
-		return 0, nil
-	}
-
-	stmt, err := tx.PrepareContext(ctx, `UPDATE memory_fragments SET decay_score = ? WHERE id = ?`)
-	if err != nil {
-		return 0, fmt.Errorf("prepare decay recalculation update: %w", err)
-	}
-	defer stmt.Close()
-
-	updatedCount := 0
-	for _, update := range updates {
-		res, err := stmt.ExecContext(ctx, update.score, update.id)
-		if err != nil {
-			return 0, fmt.Errorf("update decay score for fragment %s: %w", update.id, err)
-		}
-		if n, _ := res.RowsAffected(); n > 0 {
-			updatedCount += int(n)
-		}
-	}
-
-	if err := tx.Commit(); err != nil {
-		return 0, fmt.Errorf("commit decay recalculation: %w", err)
-	}
-	return updatedCount, nil
-}
-
 // CountGCCandidates counts fragments eligible for GC.
 func (s *Store) CountGCCandidates(ctx context.Context, agent string) (int, error) {
 	agent = strings.TrimSpace(agent)
@@ -648,24 +565,15 @@ type FragmentSource struct {
 	CreatedAt time.Time
 }
 
-// AddFragmentSource records that the fragment at (agent, path) was derived from
-// messages [turnStart, turnEnd) of sessionID.  Duplicate rows (same agent,
-// path, session, and turn range) are silently ignored. For asynchronous mining,
-// use AddFragmentSourceForID so a new fragment cannot inherit a stale source.
-func (s *Store) AddFragmentSource(ctx context.Context, agent, path, sessionID string, turnStart, turnEnd int) error {
-	return s.addFragmentSource(ctx, agent, path, "", sessionID, turnStart, turnEnd)
-}
-
-// AddFragmentSourceForID ignores old attribution after its fragment was removed
-// or another fragment was created at the same agent/path while mining.
+// AddFragmentSourceForID records that the fragment at (agent, path) was derived
+// from messages [turnStart, turnEnd) of sessionID. Duplicate rows (same agent,
+// path, session, and turn range) are silently ignored, and so is old attribution
+// after its fragment was removed or another fragment was created at the same
+// agent/path while mining.
 func (s *Store) AddFragmentSourceForID(ctx context.Context, agent, path, fragmentID, sessionID string, turnStart, turnEnd int) error {
 	if fragmentID == "" {
 		return fmt.Errorf("fragment ID is required")
 	}
-	return s.addFragmentSource(ctx, agent, path, fragmentID, sessionID, turnStart, turnEnd)
-}
-
-func (s *Store) addFragmentSource(ctx context.Context, agent, path, fragmentID, sessionID string, turnStart, turnEnd int) error {
 	agent = strings.TrimSpace(agent)
 	path = strings.TrimSpace(path)
 	sessionID = strings.TrimSpace(sessionID)
@@ -675,14 +583,14 @@ func (s *Store) addFragmentSource(ctx context.Context, agent, path, fragmentID, 
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO memory_fragment_sources (agent, path, session_id, turn_start, turn_end)
 		SELECT ?, ?, ?, ?, ?
-		WHERE (? = '' OR EXISTS (
+		WHERE EXISTS (
 			SELECT 1 FROM memory_fragments WHERE id = ? AND agent = ? AND path = ?
-		)) AND NOT EXISTS (
+		) AND NOT EXISTS (
 			SELECT 1 FROM memory_fragment_sources
 			WHERE agent = ? AND path = ? AND session_id = ? AND turn_start = ? AND turn_end = ?
 		)`,
 		agent, path, sessionID, turnStart, turnEnd,
-		fragmentID, fragmentID, agent, path,
+		fragmentID, agent, path,
 		agent, path, sessionID, turnStart, turnEnd,
 	)
 	if err != nil {
@@ -701,21 +609,6 @@ func (s *Store) GetFragmentSources(ctx context.Context, agent, path string) ([]F
 		ORDER BY created_at ASC, id ASC`, agent, path)
 	if err != nil {
 		return nil, fmt.Errorf("get fragment sources: %w", err)
-	}
-	defer rows.Close()
-	return scanFragmentSources(rows)
-}
-
-// GetSourcesForSession returns all fragment sources that were derived from a
-// given session, ordered by path.  Useful for auditing what a session produced.
-func (s *Store) GetSourcesForSession(ctx context.Context, sessionID string) ([]FragmentSource, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, agent, path, session_id, turn_start, turn_end, created_at
-		FROM memory_fragment_sources
-		WHERE session_id = ?
-		ORDER BY path ASC, turn_start ASC, created_at ASC, id ASC`, sessionID)
-	if err != nil {
-		return nil, fmt.Errorf("get sources for session: %w", err)
 	}
 	defer rows.Close()
 	return scanFragmentSources(rows)

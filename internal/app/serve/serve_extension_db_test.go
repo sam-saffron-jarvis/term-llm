@@ -113,7 +113,7 @@ func TestExtensionDatabaseLifecycle(t *testing.T) {
 	call(strings.Replace(list(), "list", "put", 1), 422)
 	broker := s.ensureEventBroker()
 	defer broker.Close()
-	sub, err := broker.Subscribe(nil)
+	sub, err := broker.subscribe(nil, nil)
 	must.NoErr(t, err)
 	put := fmt.Sprintf(`{"id":"dracula","generation":%q,"kind":"execute","name":"put","params":{"key":"book","value":"review"}}`, generation)
 	got := call(put, 200)

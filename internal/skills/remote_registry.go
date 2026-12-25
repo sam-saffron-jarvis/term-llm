@@ -153,23 +153,6 @@ func (r *RemoteRegistryClient) doSearch(ctx context.Context, endpoint, query str
 	return &result, nil
 }
 
-// GetSkill fetches details for a specific skill by name.
-func (r *RemoteRegistryClient) GetSkill(ctx context.Context, name string) (*RemoteSkill, error) {
-	result, err := r.Search(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-
-	// Find exact match
-	for _, s := range result.Skills {
-		if s.Name == name {
-			return &s, nil
-		}
-	}
-
-	return nil, fmt.Errorf("skill not found: %s", name)
-}
-
 // DownloadSkill downloads a skill's SKILL.md content from its raw URL.
 func (r *RemoteRegistryClient) DownloadSkill(ctx context.Context, skill *RemoteSkill) ([]byte, error) {
 	if skill.RawURL == "" {
@@ -249,11 +232,6 @@ func findSubstring(s, sub string) int {
 		}
 	}
 	return -1
-}
-
-// HasAPIKey returns whether an API key is configured.
-func (r *RemoteRegistryClient) HasAPIKey() bool {
-	return r.apiKey != ""
 }
 
 // FetchRawURL fetches content from a raw URL (for updates).

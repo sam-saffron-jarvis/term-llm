@@ -1319,16 +1319,6 @@ export class ProxyClient {
   ): Promise<{ ok: boolean; revoked_clients: number }> {
     return this.request('admin-keys', 'DELETE', { id, revoke_clients: revokeClients });
   }
-  createCaller(
-    name: string,
-    grants: string[],
-    revision: number,
-  ): Promise<{ token: string; caller: ProxyCaller }> {
-    return this.request('callers', 'POST', { name, grants, revision });
-  }
-  updateCaller(id: string, grants: string[], revision: number): Promise<void> {
-    return this.request('callers', 'PUT', { id, grants, revision });
-  }
   createProviderCaller(
     name: string,
     providers: string[],
@@ -1357,10 +1347,6 @@ export class ProxyClient {
   }
   purgeAllRevokedCallers(): Promise<void> {
     return this.request('callers', 'DELETE', { purge_revoked: true });
-  }
-  async accounts(): Promise<ProxyAccount[]> {
-    const result = await this.request<{ accounts: ProxyAccount[] | null }>('accounts');
-    return result.accounts ?? [];
   }
   saveAccount(input: ProxyAccountInput): Promise<{ account: ProxyAccount }> {
     return this.request('accounts', input.replace ? 'PUT' : 'POST', input);

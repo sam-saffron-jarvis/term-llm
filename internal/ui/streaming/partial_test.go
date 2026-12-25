@@ -24,9 +24,8 @@ func TestFirstPendingLineFromCurrentContent(t *testing.T) {
 	sr.pendingLines = []string{"  first line\n", "second line\n"}
 	sr.lineBuf.WriteString("partial")
 
-	content := sr.currentBlockContent()
-	if got, want := firstPendingLine(content), sr.firstPendingLine(); got != want || got != "first line" {
-		t.Fatalf("first pending line = %q, method = %q, want %q", got, want, "first line")
+	if got := firstPendingLine(sr.currentBlockContent()); got != "first line" {
+		t.Fatalf("first pending line = %q, want %q", got, "first line")
 	}
 }
 

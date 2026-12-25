@@ -39,9 +39,6 @@ type Client struct {
 	http *transport.Client
 }
 
-// APIError reports a non-successful Decisions API response.
-type APIError = transport.APIError
-
 // NewClient creates a Decisions API client.
 func NewClient(opts Options) (*Client, error) {
 	http, err := transport.New(transport.Config{

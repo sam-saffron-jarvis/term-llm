@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/term-llm/term-llm/internal/app/proxy/providerplan"
 	"github.com/term-llm/term-llm/internal/classify"
 	"github.com/term-llm/term-llm/internal/classify/backends"
 	"github.com/term-llm/term-llm/internal/config"
@@ -33,7 +34,7 @@ func TestClassificationProviderCreationAndState(t *testing.T) {
 		t.Helper()
 		in := providerCreateInput{Revision: s.snap.revision, Name: name, Preset: preset, Value: value, Secret: secret}
 		if upstream != "" {
-			in.Routes = []providerRouteInput{{Name: name, Upstream: upstream}}
+			in.Routes = []providerplan.RouteInput{{Name: name, Upstream: upstream}}
 		}
 		proxyResponse[map[string]any](t, adminRequest(s, "POST", "providers", in, cookie, csrf), want)
 	}
@@ -237,7 +238,7 @@ func TestClassificationBackendsThroughProxy(t *testing.T) {
 			}))
 			defer up.Close()
 			var cfg Config
-			must.NoErr(t, addProvider(&cfg, providerCreateInput{Name: tc.name, Preset: tc.id, Secret: "key", Routes: []providerRouteInput{{Name: tc.name, Upstream: up.URL + tc.base, AllowHTTP: true}}}))
+			must.NoErr(t, addProvider(&cfg, providerCreateInput{Name: tc.name, Preset: tc.id, Secret: "key", Routes: []providerplan.RouteInput{{Name: tc.name, Upstream: up.URL + tc.base, AllowHTTP: true}}}))
 			cfg.Defaults = map[string]string{"classify": tc.name}
 			configure(t, s, cfg, map[string]material{"key": {Value: "vendor-" + tc.id}})
 			server := httptest.NewServer(s)

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/preact';
 import * as persistence from '../../platform/persistent-cache';
+import { MemoryBackend } from '../../test/memory-backend';
 import { HubAPIError, HubClient } from '../../api/hub-client';
 import { HubApp } from '../components/HubApp';
 import type { HubConfig } from '../config';
@@ -113,7 +114,7 @@ function pendingClient() {
   return { client, nodeRead, attentionRead, delegationRead };
 }
 function cacheSetup(scope = config.cacheScope) {
-  const backend = new persistence.MemoryBackend();
+  const backend = new MemoryBackend();
   const persistent = new persistence.PersistentCache(backend);
   const cache = new HubCache({ ...config, cacheScope: scope }, persistent);
   return { backend, persistent, cache };

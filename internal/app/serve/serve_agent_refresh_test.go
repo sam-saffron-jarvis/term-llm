@@ -78,7 +78,7 @@ func TestWebAgentCreateAndEditPromptWindowLifecycle(t *testing.T) {
 	if got := getHTML(); !strings.Contains(got, `TERM_LLM_AGENT_NAMES=[]`) {
 		t.Fatal("initial HTML did not advertise empty choices")
 	}
-	sub, err := srv.ensureEventBroker().Subscribe(nil)
+	sub, err := srv.ensureEventBroker().subscribe(nil, nil)
 	must.NoErr(t, err)
 	defer srv.ensureEventBroker().Unsubscribe(sub.ID)
 	fixture := func(text string) map[string]any { return map[string]any{"data": []byte(text)} }

@@ -95,8 +95,6 @@ function setup(state = snapshot()) {
   const api = new ProxyClient(vi.fn());
   const createProviderCaller = vi.spyOn(api, 'createProviderCaller');
   const updateProviderApprovals = vi.spyOn(api, 'updateProviderApprovals').mockResolvedValue();
-  const createCaller = vi.spyOn(api, 'createCaller');
-  const updateCaller = vi.spyOn(api, 'updateCaller');
   const announce = vi.fn();
   const toast = vi.fn();
   const protectToken = vi.fn();
@@ -119,8 +117,6 @@ function setup(state = snapshot()) {
     api,
     createProviderCaller,
     updateProviderApprovals,
-    createCaller,
-    updateCaller,
     announce,
     toast,
     protectToken,
@@ -135,7 +131,7 @@ function openEditor(root: HTMLElement): HTMLFormElement {
 
 describe('provider-wide client approval', () => {
   it('offers providers, not routes, and shows the approved route URLs once', async () => {
-    const { root, createProviderCaller, createCaller, announce, protectToken } = setup();
+    const { root, createProviderCaller, announce, protectToken } = setup();
     createProviderCaller.mockResolvedValue({
       token: 'sk-tlp-provider',
       caller: caller({ id: 'c_new', name: 'Alpha', grants: ['chatgpt', 'chatgpt-backend'] }),
@@ -158,7 +154,6 @@ describe('provider-wide client approval', () => {
     expect(token.readOnly).toBe(true);
     expect(token).toHaveFocus();
     expect(protectToken.mock.calls).toEqual([[true, true], [true]]);
-    expect(createCaller).not.toHaveBeenCalled();
     // The approved provider's routes are setup details, not extra grants.
     expect(root).toHaveTextContent(`Base URL: ${location.origin}/chatgpt/`);
     expect(root).toHaveTextContent(`Base URL: ${location.origin}/chatgpt-backend/`);
@@ -225,7 +220,7 @@ describe('provider-wide client approval', () => {
   });
 
   it('keeps a legacy partial approval untouched until the operator changes it', async () => {
-    const { root, updateProviderApprovals, updateCaller, announce } = setup(
+    const { root, updateProviderApprovals, announce } = setup(
       snapshot({ callers: [caller({ id: 'c1', grants: ['chatgpt'] })] }),
     );
     const row = getByRole(root, 'button', { name: 'Workstation' }).closest('article')!;
@@ -252,7 +247,6 @@ describe('provider-wide client approval', () => {
         7,
       ),
     );
-    expect(updateCaller).not.toHaveBeenCalled();
     expect(announce).toHaveBeenLastCalledWith(
       'Saved provider approvals for Workstation. The token was not changed.',
     );

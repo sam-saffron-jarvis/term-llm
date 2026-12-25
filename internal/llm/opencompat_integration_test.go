@@ -913,10 +913,4 @@ func TestVeniceListModelsKeepsLiveContextLengthForUncuratedModels(t *testing.T) 
 	}
 }
 
-const veniceBaseURL = "https://api.venice.ai/api/v1"
-
-const (
-	veniceCacheKey = "venice"
-)
-
 func nearPriceEqual(got, want float64) bool { return math.Abs(got-want) < 1e-9 }

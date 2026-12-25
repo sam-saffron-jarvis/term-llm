@@ -137,7 +137,7 @@ func TestJobsV2NotifyWhenDoneAppendsWebNotificationToIdleSession(t *testing.T) {
 	result := jobsV2RunResult{Response: "STATUS: COMPLETE\nImplemented the feature and verified tests."}
 	completions := make(chan jobsV2Run, 1)
 	mgr := newJobsV2HostManager(t, 1, map[jobsV2RunnerType]jobsV2Runner{
-		jobsV2RunnerLLM: jobsV2HostRunnerFunc(func(context.Context, jobsV2Job, progressWriter) (jobsV2RunResult, error) {
+		jobsV2RunnerLLM: jobsV2HostRunnerFunc(func(context.Context, jobsV2Job, servejobs.ProgressWriter) (jobsV2RunResult, error) {
 			return result, nil
 		}),
 	}, func(ctx context.Context, run jobsV2Run, job jobsV2Job, status jobsV2RunStatus, result jobsV2RunResult, exitReason string, truncated bool, errText string) error {
@@ -160,7 +160,7 @@ func TestJobsV2NotifyWhenDoneAppendsWebNotificationToIdleSession(t *testing.T) {
 		Enabled:       true,
 		RunnerType:    jobsV2RunnerLLM,
 		RunnerConfig:  runnerConfig,
-		TriggerType:   jobsV2TriggerManual,
+		TriggerType:   servejobs.TriggerManual,
 		TriggerConfig: json.RawMessage(`{}`),
 	})
 	must.NoErr(t, err, "CreateJob")

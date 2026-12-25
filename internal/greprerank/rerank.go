@@ -107,9 +107,6 @@ func New(open func() (classify.Backend, error), model string, opts Options) *Rer
 // MaxCandidates returns the candidate cap.
 func (r *Reranker) MaxCandidates() int { return r.opts.MaxCandidates }
 
-// Budget returns the wall-clock budget for one Rank call.
-func (r *Reranker) Budget() time.Duration { return r.opts.Budget }
-
 // Threshold returns the relevance threshold.
 func (r *Reranker) Threshold() float64 { return r.opts.Threshold }
 
@@ -118,26 +115,6 @@ func (r *Reranker) SetClock(now func() time.Time) {
 	r.mu.Lock()
 	r.now = now
 	r.mu.Unlock()
-}
-
-// Rank scores items against intent in one operation: Begin, Start,
-// Attempt.Rank and Finish. Errors are ErrSkipped, ErrInput, ErrUnavailable,
-// ErrBreakerOpen, ErrClassifier, context.DeadlineExceeded (budget exhausted)
-// or the parent context's error (not counted by the breaker).
-func (r *Reranker) Rank(ctx context.Context, intent, pattern string, items []Item) (Result, error) {
-	if err := r.checkInput(intent, pattern, items); err != nil {
-		return Result{}, err
-	}
-	a, err := r.Begin(ctx)
-	if err != nil {
-		return Result{}, err
-	}
-	a.Start()
-	res, err := a.Rank(intent, pattern, items)
-	if err = a.Finish(err); err != nil {
-		return Result{}, err
-	}
-	return res, nil
 }
 
 func (r *Reranker) checkInput(intent, pattern string, items []Item) error {

@@ -125,3 +125,11 @@ func ChatGPTUseWebSocketForTest(p *ChatGPTProvider) bool { return p.useWebSocket
 func SetChatGPTUseWebSocketForTest(p *ChatGPTProvider, useWebSocket bool) {
 	p.useWebSocket = useWebSocket
 }
+
+// WebSocketState reports ChatGPT's WebSocket transport diagnostic snapshot.
+func (p *ChatGPTProvider) WebSocketState() (disabled, continued bool) {
+	if p.responsesClient == nil {
+		return false, false
+	}
+	return p.responsesClient.WebSocketState()
+}

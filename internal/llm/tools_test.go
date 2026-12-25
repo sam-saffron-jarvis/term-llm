@@ -13,8 +13,6 @@ import (
 
 type namedTestTool struct{ name string }
 
-type finishingNamedTestTool struct{ namedTestTool }
-
 func (t *namedTestTool) Spec() core.ToolSpec {
 	return core.ToolSpec{Name: t.name, Description: t.name, Schema: map[string]any{"type": "object"}}
 }
@@ -24,8 +22,6 @@ func (t *namedTestTool) Execute(ctx context.Context, args json.RawMessage) (core
 }
 
 func (t *namedTestTool) Preview(args json.RawMessage) string { return t.name }
-
-func (t *finishingNamedTestTool) IsFinishingTool() bool { return true }
 
 func TestToolRegistryDeferredVisibility(t *testing.T) {
 	registry := engine.NewToolRegistry()
@@ -40,17 +36,8 @@ func TestToolRegistryDeferredVisibility(t *testing.T) {
 	if specs := registry.AllSpecsIncludingDeferred(); len(specs) != 2 || specs[0].Name != "deferred" || specs[1].Name != "visible" {
 		t.Fatalf("AllSpecsIncludingDeferred() = %#v, want deferred,visible", specs)
 	}
-	if !registry.SetVisibility("deferred", true) {
-		t.Fatal("SetVisibility(deferred) = false")
-	}
-	if specs := registry.AllSpecs(); len(specs) != 2 {
-		t.Fatalf("visible AllSpecs() len = %d, want 2", len(specs))
-	}
-	if !registry.SetVisibility("deferred", false) {
-		t.Fatal("SetVisibility(deferred,false) = false")
-	}
 	if _, ok := registry.Get("deferred"); !ok {
-		t.Fatal("deferred tool stopped being executable")
+		t.Fatal("deferred tool is not executable")
 	}
 }
 
@@ -101,7 +88,7 @@ func TestToolRegistryConcurrentAccess(t *testing.T) {
 	t.Parallel()
 
 	registry := engine.NewToolRegistry()
-	registry.Register(&finishingNamedTestTool{namedTestTool{name: "base"}})
+	registry.Register(&namedTestTool{name: "base"})
 
 	const (
 		writers    = 2
@@ -119,7 +106,7 @@ func TestToolRegistryConcurrentAccess(t *testing.T) {
 			<-start
 			for i := 0; i < iterations; i++ {
 				name := fmt.Sprintf("writer-%d-tool-%d", writerID, i)
-				registry.Register(&finishingNamedTestTool{namedTestTool{name: name}})
+				registry.Register(&namedTestTool{name: name})
 				if i%2 == 0 {
 					registry.Unregister(name)
 				}
@@ -137,10 +124,6 @@ func TestToolRegistryConcurrentAccess(t *testing.T) {
 				// goroutine where Fatalf's runtime.Goexit is incorrect.
 				if _, ok := registry.Get("base"); !ok {
 					t.Errorf("Get(base) = missing")
-					return
-				}
-				if !registry.IsFinishingTool("base") {
-					t.Errorf("IsFinishingTool(base) = false, want true")
 					return
 				}
 				_ = registry.AllSpecs()

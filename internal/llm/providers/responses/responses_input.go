@@ -9,17 +9,6 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 )
 
-func BuildResponsesInputWithInstructions(messages []Message) (instructions string, input []ResponsesInputItem) {
-	return BuildResponsesInputWithInstructionsAndFilePolicy(messages, nil)
-}
-
-// BuildResponsesInputWithInstructionsAndFilePolicy is like
-// BuildResponsesInputWithInstructions but gates native input_file parts using
-// the supplied provider policy.
-func BuildResponsesInputWithInstructionsAndFilePolicy(messages []Message, policy FilePolicy) (instructions string, input []ResponsesInputItem) {
-	return buildResponsesInputWithInstructions(messages, responsesInputOptions{policy: policy})
-}
-
 type responsesInputOptions struct {
 	video      *clientVideo
 	policy     FilePolicy
@@ -132,18 +121,7 @@ func buildResponsesInput(messages []Message, options responsesInputOptions) []Re
 // whole-transcript tool-history sanitization so trailing tool results can be sent
 // back against server-side conversation state without rebuilding earlier turns.
 func BuildResponsesContinuationInput(messages []Message) []ResponsesInputItem {
-	return BuildResponsesContinuationInputWithFilePolicy(messages, nil)
-}
-
-// BuildResponsesContinuationInputWithFilePolicy converts only the newest turn
-// payload needed for a server-state continuation, using the supplied file policy
-// for any new file parts.
-func BuildResponsesContinuationInputWithFilePolicy(messages []Message, policy FilePolicy) []ResponsesInputItem {
-	return buildResponsesContinuationInputWithFilePolicy(messages, policy, false)
-}
-
-func buildResponsesContinuationInputWithFilePolicy(messages []Message, policy FilePolicy, includeDeveloper bool) []ResponsesInputItem {
-	return buildResponsesContinuationInput(messages, responsesInputOptions{policy: policy}, includeDeveloper)
+	return buildResponsesContinuationInput(messages, responsesInputOptions{}, false)
 }
 
 // beginReply forgets the server's copy of the conversation until the reply that

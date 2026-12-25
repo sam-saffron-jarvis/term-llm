@@ -84,12 +84,6 @@ func (r *TextSegmentRenderer) Write(text string) error {
 	return nil
 }
 
-// Rendered returns the currently rendered output.
-// This is the content to display in View().
-func (r *TextSegmentRenderer) Rendered() string {
-	return string(r.sr.RenderedSnapshot())
-}
-
 // RenderedAll returns the full rendered output including already-flushed content.
 func (r *TextSegmentRenderer) RenderedAll() string {
 	return string(r.sr.RenderedSnapshot())
@@ -127,22 +121,6 @@ func (r *TextSegmentRenderer) FlushedRenderedPos() int {
 // committed as complete blocks by the streaming renderer.
 func (r *TextSegmentRenderer) CommittedMarkdownLen() int {
 	return r.sr.CommittedMarkdownLen()
-}
-
-// PendingMarkdown returns the markdown that belongs to the current incomplete block.
-func (r *TextSegmentRenderer) PendingMarkdown() string {
-	return r.sr.PendingMarkdown()
-}
-
-// PendingIsTable reports whether the current incomplete block is a table.
-func (r *TextSegmentRenderer) PendingIsTable() bool {
-	return r.sr.PendingIsTable()
-}
-
-// PendingIsList reports whether the current incomplete block should be treated
-// as a list for preview purposes.
-func (r *TextSegmentRenderer) PendingIsList() bool {
-	return r.sr.PendingIsList()
 }
 
 // Flush renders any remaining incomplete blocks.
@@ -192,11 +170,6 @@ func (r *TextSegmentRenderer) Resize(newWidth int) error {
 	}
 
 	return nil
-}
-
-// Width returns the current terminal width.
-func (r *TextSegmentRenderer) Width() int {
-	return r.width
 }
 
 func longestCommonPrefixLenBytes(a, b []byte) int {

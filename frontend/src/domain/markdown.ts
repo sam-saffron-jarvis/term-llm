@@ -6,7 +6,6 @@ import {
 } from './published-media';
 import DOMPurify from 'dompurify';
 import { Marked, Renderer } from 'marked';
-import { findStableMarkdownBoundary, isInCodeBlockFast } from './markdown-streaming';
 
 import {
   createLinkRenderer,
@@ -282,13 +281,6 @@ export function renderMarkdown(
   }
   hydrateFileLinkSlots(root.content, fileLinkSlots);
   return root.innerHTML;
-}
-
-export function stableMarkdownBoundary(value: string): number {
-  return (
-    findStableMarkdownBoundary(value, 0) ||
-    (isInCodeBlockFast(value, value.length) ? 0 : value.length)
-  );
 }
 
 // Bound synchronous highlighting work; larger blocks retain their full plain text.

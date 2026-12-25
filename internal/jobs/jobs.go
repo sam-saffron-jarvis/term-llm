@@ -12,7 +12,6 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/procutil"
-	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/tools"
 )
 
@@ -146,20 +145,6 @@ type LLMConfig struct {
 	Search          bool     `json:"search,omitempty"`
 	SystemMessage   string   `json:"system_message,omitempty"`
 	Skills          string   `json:"skills,omitempty"`
-}
-
-func (c LLMConfig) SessionPersistenceEnabled() bool {
-	if c.PersistSession == nil {
-		return true
-	}
-	return *c.PersistSession
-}
-
-func (c LLMConfig) EffectiveSessionID() string {
-	if id := strings.TrimSpace(c.SessionID); id != "" {
-		return id
-	}
-	return session.NewID()
 }
 
 func ValidateRunnerConfig(runnerType RunnerType, raw json.RawMessage) error {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/costs"
+	"github.com/term-llm/term-llm/internal/app/proxy/routeconfig"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
@@ -45,7 +46,7 @@ func TestMoneySummaryComesFromForwardedTrafficAndSurvivesTechnicalRetention(t *t
 	configure(t, s, Config{Routes: []Route{api, plan, unknown}}, map[string]material{"vendor": boundMaterial(t, upstream.URL, "vendor-canary")})
 	token := caller(t, s, "api", "plan", "unknown")
 	cookie, csrf := loginAdmin(t, s)
-	settings := MoneySettings{Timezone: "UTC", Budget: &MoneyBudget{Currency: "USD", LimitMicros: 1000000}, Rates: []MoneyRate{{Provider: "api", Model: "fixture-large", Currency: "USD", Source: "SYNTHETIC PRICE LIST", AsOf: "2026-11-01", Input: moneyPtr(3000000), Output: moneyPtr(15000000), CacheRead: moneyPtr(300000), CacheWrite: moneyPtr(0)}}}
+	settings := MoneySettings{Timezone: "UTC", Budget: &routeconfig.MoneyBudget{Currency: "USD", LimitMicros: 1000000}, Rates: []MoneyRate{{Provider: "api", Model: "fixture-large", Currency: "USD", Source: "SYNTHETIC PRICE LIST", AsOf: "2026-11-01", Input: moneyPtr(3000000), Output: moneyPtr(15000000), CacheRead: moneyPtr(300000), CacheWrite: moneyPtr(0)}}}
 	webtest.Status(t, adminRequest(s, "PUT", "money", settings, cookie, csrf), 200, "save settings")
 	for _, prefix := range []string{"/api/", "/plan/", "/unknown/"} {
 		req := httptest.NewRequest("POST", prefix+"responses", strings.NewReader(`{"synthetic":true}`))

@@ -445,7 +445,7 @@ func TestArbitraryUploadsPreserveFallbackAndReplay(t *testing.T) {
 				t.Fatalf("raw contents embedded: %q", part.Text)
 			}
 			stored := session.NewMessage("upload-test", msg, 0)
-			encoded, err := stored.PartsJSON()
+			encoded, err := stored.PartsJSONForStorage(false)
 			must.NoErr(t, err)
 			var replay session.Message
 			must.NoErr(t, replay.SetPartsFromJSON(encoded))

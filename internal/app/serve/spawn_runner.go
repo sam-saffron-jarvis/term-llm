@@ -50,7 +50,6 @@ type SpawnAgentRunner struct {
 	mediaPublisher    tools.MediaPublisher
 	observerMu        sync.RWMutex
 	observer          childRunObserver
-	warnFunc          func(format string, args ...any)
 	enginesMu         sync.Mutex
 	engines           map[string]*engine.Engine
 	steerAcks         childlifecycle.SteerAcks
@@ -113,8 +112,8 @@ func (r *SpawnAgentRunner) SetMediaPublisher(publisher tools.MediaPublisher) {
 
 // SetChildRunObserver installs a host observer for delegated runs. Like
 // SetMediaPublisher it must be safe to set after the runner is installed on a
-// tool and to read concurrently from executing children, so it takes the same
-// mutex-guarded shape rather than the unsynchronised SetWarnFunc shape.
+// tool and to read concurrently from executing children, so it is guarded by a
+// mutex in the same way.
 func (r *SpawnAgentRunner) SetChildRunObserver(observer childRunObserver) {
 	if r == nil {
 		return
@@ -133,19 +132,9 @@ func (r *SpawnAgentRunner) currentChildRunObserver() childRunObserver {
 	return r.observer
 }
 
-// SetWarnFunc sets a function to be called when non-fatal warnings occur
-// (e.g., session persistence failures). If not set, warnings are logged via log.Printf.
-func (r *SpawnAgentRunner) SetWarnFunc(fn func(format string, args ...any)) {
-	r.warnFunc = fn
-}
-
-// warn logs a warning using warnFunc if set, otherwise uses log.Printf.
+// warn logs a non-fatal warning, such as a session persistence failure.
 func (r *SpawnAgentRunner) warn(format string, args ...any) {
-	if r.warnFunc != nil {
-		r.warnFunc(format, args...)
-	} else {
-		runtimeoutput.Logf("Warning: "+format, args...)
-	}
+	runtimeoutput.Logf("Warning: "+format, args...)
 }
 
 func (r *SpawnAgentRunner) AgentWorkingDir() string { return r.currentBaseDir() }
@@ -221,16 +210,8 @@ func (r *SpawnAgentRunner) CancelDescendants(ctx context.Context) error {
 	return r.waitContext(ctx)
 }
 
-// Wait permanently prevents new agent runs from starting, then blocks until
-// all admitted runs have completed. The runner cannot be reused after Wait.
-// Call this before closing the session store.
-func (r *SpawnAgentRunner) Wait() {
-	r.runMu.Lock()
-	r.draining = true
-	r.runMu.Unlock()
-	r.wg.Wait()
-}
-
+// waitContext permanently prevents new agent runs from starting, then blocks
+// until all admitted runs have completed or ctx ends.
 func (r *SpawnAgentRunner) waitContext(ctx context.Context) error {
 	r.runMu.Lock()
 	r.draining = true
@@ -251,9 +232,9 @@ func ShutdownSpawnAgentRunner(r *SpawnAgentRunner) {
 	_ = r.Shutdown(ctx)
 }
 
-// beginRun serializes run admission with Wait. A bare WaitGroup permits Add to
-// race with Wait while its count is zero, which is both invalid and capable of
-// letting a late tool execution outlive the session store.
+// beginRun serializes run admission with waitContext. A bare WaitGroup permits
+// Add to race with Wait while its count is zero, which is both invalid and
+// capable of letting a late tool execution outlive the session store.
 func (r *SpawnAgentRunner) beginRun() bool {
 	r.runMu.Lock()
 	defer r.runMu.Unlock()

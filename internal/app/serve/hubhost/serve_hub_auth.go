@@ -9,8 +9,6 @@ import (
 	apphub "github.com/term-llm/term-llm/internal/app/serve/hub"
 )
 
-const hubAuthCookieName = apphub.AuthCookieName
-
 func (s *hubServer) handler() http.Handler {
 	mux := http.NewServeMux()
 	if s.passkey != nil {

@@ -364,10 +364,9 @@ func TestActiveSegmentsWithholdsNonToolContentAfterPendingBarrier(t *testing.T) 
 	}
 }
 
-// TestAllCompletedSegments_IncludesFlushed verifies that AllCompletedSegments
-// returns both flushed and unflushed segments, unlike CompletedSegments.
-// This is critical for the final View() render to include all content.
-func TestAllCompletedSegments_IncludesFlushed(t *testing.T) {
+// TestCompletedSegments_ExcludesFlushed verifies that CompletedSegments returns
+// only segments that have not been flushed to scrollback yet.
+func TestCompletedSegments_ExcludesFlushed(t *testing.T) {
 	tracker := NewToolTracker()
 
 	// Add and mark first segment as flushed (simulates scrollback flush)
@@ -387,46 +386,11 @@ func TestAllCompletedSegments_IncludesFlushed(t *testing.T) {
 	if completed[0].GetText() != "Second text" {
 		t.Errorf("CompletedSegments should return unflushed segment, got %q", completed[0].GetText())
 	}
-
-	// AllCompletedSegments should return both
-	all := tracker.AllCompletedSegments()
-	if len(all) != 2 {
-		t.Errorf("AllCompletedSegments should return 2, got %d", len(all))
-	}
-	if all[0].GetText() != "First text" {
-		t.Errorf("AllCompletedSegments[0] should be 'First text', got %q", all[0].GetText())
-	}
-	if all[1].GetText() != "Second text" {
-		t.Errorf("AllCompletedSegments[1] should be 'Second text', got %q", all[1].GetText())
-	}
 }
 
-// TestAllCompletedSegments_ExcludesPending verifies that pending tool segments
-// are excluded from AllCompletedSegments.
-func TestAllCompletedSegments_ExcludesPending(t *testing.T) {
-	tracker := NewToolTracker()
-
-	// Add a completed text segment
-	tracker.AddTextSegment("Some text", 80)
-	tracker.Segments[0].Complete = true
-
-	// Add a pending tool segment
-	tracker.HandleToolStart("call-1", "shell", "(git status)", nil)
-	// Note: tool is pending, not ended
-
-	// AllCompletedSegments should only return the text segment
-	all := tracker.AllCompletedSegments()
-	if len(all) != 1 {
-		t.Errorf("AllCompletedSegments should return 1 (excluding pending tool), got %d", len(all))
-	}
-	if all[0].Type != SegmentText {
-		t.Errorf("AllCompletedSegments should return text segment, got type %v", all[0].Type)
-	}
-}
-
-// TestAllCompletedSegments_MixedScenario tests a realistic scenario with
+// TestCompletedSegments_MixedScenario tests a realistic scenario with
 // multiple segment types, some flushed, some not.
-func TestAllCompletedSegments_MixedScenario(t *testing.T) {
+func TestCompletedSegments_MixedScenario(t *testing.T) {
 	tracker := NewToolTracker()
 
 	// Simulate: text -> tool (flushed) -> text (flushed) -> tool -> text
@@ -451,12 +415,6 @@ func TestAllCompletedSegments_MixedScenario(t *testing.T) {
 	completed := tracker.CompletedSegments()
 	if len(completed) != 3 {
 		t.Errorf("CompletedSegments should return 3 unflushed, got %d", len(completed))
-	}
-
-	// AllCompletedSegments: all 5 segments
-	all := tracker.AllCompletedSegments()
-	if len(all) != 5 {
-		t.Errorf("AllCompletedSegments should return 5, got %d", len(all))
 	}
 }
 

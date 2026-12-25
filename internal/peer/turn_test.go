@@ -125,7 +125,7 @@ func selectedRelayPair(t *testing.T, ep *Endpoint) SelectedPairStats {
 		t.Fatalf("selected pair: ok=%v err=%v", ok, err)
 	}
 	relay := webrtc.ICECandidateTypeRelay.String()
-	if s.LocalCandidateType != relay || s.RemoteCandidateType != relay || !s.Relayed() {
+	if s.LocalCandidateType != relay || s.RemoteCandidateType != relay {
 		t.Fatalf("selected pair is not relay/relay: %+v", s)
 	}
 	return s
@@ -138,7 +138,7 @@ func TestSelectedPairReportsHostCandidatesWithoutTURN(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("selected pair: ok=%v err=%v", ok, err)
 	}
-	if s.Relayed() || s.LocalCandidateType != webrtc.ICECandidateTypeHost.String() || s.BytesSent == 0 {
+	if s.RemoteCandidateType == webrtc.ICECandidateTypeRelay.String() || s.LocalCandidateType != webrtc.ICECandidateTypeHost.String() || s.BytesSent == 0 {
 		t.Fatalf("unexpected direct pair %+v", s)
 	}
 	ep, err := NewEndpoint(EndpointConfig{})

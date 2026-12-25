@@ -47,12 +47,7 @@ func (p Policy) hasRule(agent string, allowed []string) bool {
 	return false
 }
 
-func (p Policy) Restricted() bool                   { return len(p.Rules) > 0 }
-func (p Policy) Allows(provider, model string) bool { return p.Check("", provider, model) == nil }
-
-func (p Policy) Check(agent, provider, model string) error {
-	return p.CheckWithConfig(nil, agent, provider, model)
-}
+func (p Policy) Restricted() bool { return len(p.Rules) > 0 }
 
 // CheckPersistent checks the model the adapter actually sends. An effort-only
 // rule cannot authorize a mode that discards that effort, even via inheritance.

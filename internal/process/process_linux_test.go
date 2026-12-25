@@ -134,11 +134,11 @@ func TestPublisherLifecycle(t *testing.T) {
 }
 
 func TestRestartRefusesSelfAndUnsupported(t *testing.T) {
-	_, err := Restart(context.Background(), Record{PID: os.Getpid(), Phase: "ready"}, true)
+	_, err := RestartWithProgress(context.Background(), Record{PID: os.Getpid(), Phase: "ready"}, true, nil)
 	if err == nil {
 		t.Fatal("accepted self restart")
 	}
-	_, err = Restart(context.Background(), Record{PID: 123, Phase: "deferred"}, true)
+	_, err = RestartWithProgress(context.Background(), Record{PID: 123, Phase: "deferred"}, true, nil)
 	if err == nil {
 		t.Fatal("accepted deferred restart")
 	}
@@ -202,7 +202,7 @@ func TestRestartRealSelfExec(t *testing.T) {
 		t.Fatalf("bad handoff: before=%+v after=%+v", before, after)
 	}
 	// The old instance record must not authorize a second signal.
-	if _, err := Restart(ctx, before, true); err == nil {
+	if _, err := RestartWithProgress(ctx, before, true, nil); err == nil {
 		t.Fatal("accepted stale instance")
 	}
 	// A pidfd/start match alone must not authorize an image that no longer
@@ -213,7 +213,7 @@ func TestRestartRealSelfExec(t *testing.T) {
 	mismatched := after
 	mismatched.BuildID = "different-loaded-image"
 	must.NoErr(t, write(root, mismatched))
-	if _, err := Restart(ctx, mismatched, false); err == nil {
+	if _, err := RestartWithProgress(ctx, mismatched, false, nil); err == nil {
 		t.Fatal("signalled a process whose loaded image did not match the record")
 	}
 	must.NoErr(t, write(root, after))

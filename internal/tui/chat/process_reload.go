@@ -67,8 +67,7 @@ type ReloadInspection struct {
 	Err   error
 }
 
-func (m *Model) EnableProcessReload()       { m.reloadEnabled = true }
-func (m *Model) ProcessReloadEnabled() bool { return m.reloadEnabled }
+func (m *Model) EnableProcessReload() { m.reloadEnabled = true }
 
 // ReloadBusy reuses mutation guards and real completion channels, rather than
 // equating a rendered stream-done message with settled background work.

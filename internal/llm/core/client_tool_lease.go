@@ -13,7 +13,6 @@ import (
 type ClientToolBinding struct {
 	ResponseID string
 	SessionID  string
-	UserID     string
 	ClientID   string
 	Generation string
 }

@@ -130,10 +130,6 @@ func TestTokenCountFormattingAcrossUI(t *testing.T) {
 		if got := FormatTokenCount(tt.n); got != tt.want {
 			t.Errorf("FormatTokenCount(%d) = %q, want %q", tt.n, got, tt.want)
 		}
-		p := SubagentProgress{AgentName: "worker", ToolCalls: 1, InputTokens: tt.n}
-		if got, want := p.RenderHeader(false), "@worker  1 calls · "+tt.want+" tokens"; got != want {
-			t.Errorf("RenderHeader() = %q, want %q", got, want)
-		}
 		if got, want := formatSpawnAgentStats(1, tt.n, time.Time{}, time.Time{}), "1 call · "+tt.want+" tokens"; got != want {
 			t.Errorf("formatSpawnAgentStats() = %q, want %q", got, want)
 		}

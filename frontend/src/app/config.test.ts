@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseSidebarCategories, readInjectedConfig, rebaseHubAssetURL } from './config';
-import { mergePendingIntents, migrateScopedStorage, storageKeys } from '../platform/storage';
+import { migrateScopedStorage, storageKeys } from '../platform/storage';
 
 describe('bootstrap configuration and storage', () => {
   it('installs complete isolated Web Storage globals on modern Node', () => {
@@ -149,15 +149,6 @@ describe('bootstrap configuration and storage', () => {
       migrateScopedStorage(storage, { nodeId: 'n1', nodeBasePath: '/nodes/n1' }),
     ).not.toThrow();
     expect(localStorage.getItem(legacy)).toBe('1');
-  });
-
-  it('merges cross-tab pending intents by client identity and creation order', () => {
-    expect(
-      mergePendingIntents(
-        { s1: [{ id: 'a', clientMessageId: 'a', content: 'A', created: 2 }] },
-        { s1: [{ id: 'b', clientMessageId: 'b', content: 'B', created: 1 }] },
-      ).s1.map((entry) => entry.id),
-    ).toEqual(['b', 'a']);
   });
 
   it('rebases node-local media from the backend base onto the public Hub mount', () => {

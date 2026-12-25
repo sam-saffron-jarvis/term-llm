@@ -21,7 +21,7 @@ func TestAgentMentionPartRoundTripKeepsProviderContextOffVisibleSurfaces(t *test
 		t.Fatalf("visible text leaked provider context: text=%q extracted=%q", stored.TextContent, stored.ExtractTextContent())
 	}
 
-	partsJSON, err := stored.PartsJSON()
+	partsJSON, err := stored.PartsJSONForStorage(false)
 	must.NoErr(t, err)
 	var roundTrip Message
 	must.NoErr(t, roundTrip.SetPartsFromJSON(partsJSON))

@@ -843,31 +843,6 @@ func TestIsListMarker(t *testing.T) {
 	}
 }
 
-func TestIsOrderedListMarkerPrefix(t *testing.T) {
-	tests := []struct {
-		input    string
-		expected bool
-	}{
-		{"1.", true},
-		{"1)", true},
-		{"1. ", false},
-		{"1) ", false},
-		{"1", false},
-		{"", false},
-		{"123456789.", true},
-		{"123456789)", true},
-		{"1234567890.", false}, // >9 digits
-		{"a.", false},
-	}
-
-	for _, tt := range tests {
-		got := isOrderedListMarkerPrefix(tt.input)
-		if got != tt.expected {
-			t.Errorf("isOrderedListMarkerPrefix(%q) = %v, want %v", tt.input, got, tt.expected)
-		}
-	}
-}
-
 func TestIsThematicBreak(t *testing.T) {
 	tests := []struct {
 		input    string

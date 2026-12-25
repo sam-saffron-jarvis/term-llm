@@ -76,6 +76,12 @@ func TestRejectedCatalogueRegistrationIsNotDiscovered(t *testing.T) {
 	}
 }
 
+// replaceTool hands a registered name to a tool from another origin.
+func replaceTool(eng *engine.Engine, tool core.Tool) error {
+	eng.Tools().Unregister(tool.Spec().Name)
+	return eng.Tools().Register(tool)
+}
+
 func TestDiscoveryCleanupRetainsReplacementOccupants(t *testing.T) {
 	t.Parallel()
 	manager := startDiscoveryTestManager(t)
@@ -91,7 +97,7 @@ func TestDiscoveryCleanupRetainsReplacementOccupants(t *testing.T) {
 			local := &collisionLocalTool{testLocalTool{name: target.Name}}
 			search := &collisionLocalTool{testLocalTool{name: ToolSearchName}}
 			for _, tool := range []core.Tool{local, search} {
-				must.NoErr(t, eng.Tools().RegisterOverride(tool, "explicit host replacement"))
+				must.NoErr(t, replaceTool(eng, tool))
 			}
 			if cleanup == "catalogue removal" {
 				snapshot := *manager.CatalogueSnapshot()
@@ -129,7 +135,7 @@ func TestNativeDiscoveryRechecksInstalledOriginAndSchema(t *testing.T) {
 			}
 			switch replacement {
 			case "local origin":
-				err = eng.Tools().RegisterOverride(&collisionLocalTool{testLocalTool{name: target.Name}}, "host replacement")
+				err = replaceTool(eng, &collisionLocalTool{testLocalTool{name: target.Name}})
 			case "different manager":
 				other := mcp.NewManagerWithConfig(manager.Config())
 				err = eng.Tools().RegisterDeferred(mcp.NewCatalogMCPTool(other, target))
@@ -189,7 +195,7 @@ func TestPortableSearchCollisionCannotAcquirePlannerAllowance(t *testing.T) {
 				if !planner.AllowsPlannerTool("portable-conflict-run", ToolSearchName) {
 					t.Fatal("valid planner tool lacks its run allowance")
 				}
-				must.NoErr(t, eng.Tools().RegisterOverride(local, "host replacement"))
+				must.NoErr(t, replaceTool(eng, local))
 				if planner.AllowsPlannerTool("portable-conflict-run", ToolSearchName) {
 					t.Fatal("colliding local tool inherited the planner exception")
 				}

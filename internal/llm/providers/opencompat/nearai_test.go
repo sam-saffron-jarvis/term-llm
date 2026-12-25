@@ -1,7 +1,6 @@
 package opencompat
 
 import (
-	"math"
 	"testing"
 )
 
@@ -41,8 +40,4 @@ func TestNearAIProviderCapabilities(t *testing.T) {
 	if !caps.SupportsToolChoice {
 		t.Fatal("expected SupportsToolChoice=true")
 	}
-}
-
-func nearPriceEqual(got, want float64) bool {
-	return math.Abs(got-want) < 1e-9
 }

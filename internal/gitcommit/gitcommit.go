@@ -243,9 +243,8 @@ func OpenWithCoordinator(ctx context.Context, dir string, coordinator MutationCo
 	return &Repository{root: root, gitDir: gitDir, checkoutID: hex.EncodeToString(h[:]), coordinator: coordinator}, nil
 }
 
-func (r *Repository) CheckoutRoot() string                 { return r.root }
-func (r *Repository) CheckoutID() string                   { return r.checkoutID }
-func (r *Repository) SetCoordinator(c MutationCoordinator) { r.coordinator = c }
+func (r *Repository) CheckoutRoot() string { return r.root }
+func (r *Repository) CheckoutID() string   { return r.checkoutID }
 
 var checkoutLocks sync.Map
 

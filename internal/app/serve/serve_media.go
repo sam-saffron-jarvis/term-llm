@@ -212,7 +212,6 @@ func serveMediaExtension(mediaType string) (extension string, limit int64, ok bo
 func serveMediaTypeForName(name string) (string, bool) { return servepath.PublishedMediaType(name) }
 
 const passiveFileCSP = appserver.PassiveFileCSP
-const interactiveHTMLCSP = appserver.InteractiveHTMLCSP
 
 func (s *serveServer) handleMedia(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {

@@ -186,8 +186,6 @@ async function loadEnabledExtensions(
     );
 }
 
-export type { ExtensionStatus };
-
 // Only explicit activation requests trigger a document reset. Polling the
 // authenticated endpoint also works through Hub HTTP without a second stream.
 // Never interrupt a response or discard an unsent draft to apply a theme.

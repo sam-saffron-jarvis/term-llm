@@ -67,7 +67,7 @@ func (r *SpawnAgentRunner) setupAgentToolsWithBudget(cfg *config.Config, engine 
 	}
 	toolMgr.Registry.SetPlanStore(r.store)
 	if r.yoloMode && r.parentApprovalMgr == nil {
-		toolMgr.ApprovalMgr.SetYoloMode(true)
+		toolMgr.ApprovalMgr.SetApprovalMode(tools.ModeYolo)
 	}
 	if r.parentApprovalMgr != nil {
 		if err := toolMgr.ApprovalMgr.SetParent(r.parentApprovalMgr); err != nil {
@@ -125,39 +125,39 @@ func (r *capturingSpawnRunner) RunAgentWithCallbackAndOptions(ctx context.Contex
 	return r.RunAgentWithOptions(ctx, agentName, prompt, depth, opts)
 }
 
-func TestSpawnRunnerWaitClosesRunAdmission(t *testing.T) {
+func TestSpawnRunnerDrainClosesRunAdmission(t *testing.T) {
 	runner := &SpawnAgentRunner{}
 	if !runner.beginRun() {
 		t.Fatal("beginRun() rejected before shutdown")
 	}
 
-	waitDone := make(chan struct{})
+	drainErr := make(chan error, 1)
 	go func() {
-		runner.Wait()
-		close(waitDone)
+		drainErr <- runner.Drain(context.Background())
 	}()
 
 	waitForServeCondition(t, time.Second, func() bool {
 		runner.runMu.Lock()
 		defer runner.runMu.Unlock()
 		return runner.draining
-	}, "Wait() to close run admission")
+	}, "Drain() to close run admission")
 	select {
-	case <-waitDone:
-		t.Fatal("Wait() returned while a run was active")
+	case err := <-drainErr:
+		t.Fatalf("Drain() returned while a run was active: %v", err)
 	default:
 	}
 
 	runner.endRun()
 	select {
-	case <-waitDone:
+	case err := <-drainErr:
+		must.NoErr(t, err, "Drain()")
 	case <-time.After(time.Second):
-		t.Fatal("Wait() did not return after the active run ended")
+		t.Fatal("Drain() did not return after the active run ended")
 	}
 
 	if runner.beginRun() {
 		runner.endRun()
-		t.Fatal("beginRun() accepted a run after Wait began")
+		t.Fatal("beginRun() accepted a run after Drain began")
 	}
 	_, err := runner.runChildInternal(context.Background(), runpkg.ChildRunRequest{}, nil)
 	if !errors.Is(err, errSpawnAgentRunnerDraining) {
@@ -165,7 +165,7 @@ func TestSpawnRunnerWaitClosesRunAdmission(t *testing.T) {
 	}
 }
 
-func TestSpawnRunnerWaitContendsWithRunAdmission(t *testing.T) {
+func TestSpawnRunnerDrainContendsWithRunAdmission(t *testing.T) {
 	const workers = 32
 
 	runner := &SpawnAgentRunner{}
@@ -186,11 +186,10 @@ func TestSpawnRunnerWaitContendsWithRunAdmission(t *testing.T) {
 		}()
 	}
 
-	waitDone := make(chan struct{})
+	drainErr := make(chan error, 1)
 	go func() {
 		<-start
-		runner.Wait()
-		close(waitDone)
+		drainErr <- runner.Drain(context.Background())
 	}()
 	close(start)
 
@@ -204,15 +203,16 @@ func TestSpawnRunnerWaitContendsWithRunAdmission(t *testing.T) {
 	}
 
 	select {
-	case <-waitDone:
-		t.Fatal("Wait() returned while the initial run was active")
+	case err := <-drainErr:
+		t.Fatalf("Drain() returned while the initial run was active: %v", err)
 	default:
 	}
 	runner.endRun()
 	select {
-	case <-waitDone:
+	case err := <-drainErr:
+		must.NoErr(t, err, "Drain()")
 	case <-time.After(time.Second):
-		t.Fatal("Wait() did not return after all admitted runs ended")
+		t.Fatal("Drain() did not return after all admitted runs ended")
 	}
 }
 

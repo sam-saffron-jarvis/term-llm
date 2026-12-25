@@ -89,11 +89,6 @@ func (e Endpoint) HeaderMap() map[string]string {
 	return headers
 }
 
-// Apply sets the extra request headers on h.
-func (e Endpoint) Apply(h http.Header) {
-	providerhttp.ApplyHeaders(h, e.Headers)
-}
-
 // Client applies extras only within this API endpoint's scope.
 func (e Endpoint) Client(client *http.Client) *http.Client {
 	return providerhttp.WithHeaders(client, e.BaseURL, false, e.Headers)

@@ -128,18 +128,6 @@ func LoadProjectApprovals(repoRoot string) (*ProjectApprovals, error) {
 	return pa, nil
 }
 
-// Save persists the approval data to disk.
-func (p *ProjectApprovals) Save() error {
-	if p == nil || p.filePath == "" {
-		return nil
-	}
-
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	return p.saveLocked()
-}
-
 func (p *ProjectApprovals) saveLocked() error {
 	if p == nil || p.filePath == "" {
 		return nil
@@ -159,26 +147,6 @@ func (p *ProjectApprovals) saveLocked() error {
 	}
 
 	return os.WriteFile(p.filePath, data, 0600)
-}
-
-// IsReadApproved checks if read access is approved for the entire repo.
-func (p *ProjectApprovals) IsReadApproved() bool {
-	if p == nil {
-		return false
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.ReadApproved
-}
-
-// IsWriteApproved checks if write access is approved for the entire repo.
-func (p *ProjectApprovals) IsWriteApproved() bool {
-	if p == nil {
-		return false
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.WriteApproved
 }
 
 // ApproveRead approves read access for the entire repo.
@@ -239,31 +207,6 @@ func (p *ProjectApprovals) IsPathApproved(path string, isWrite bool) bool {
 	}
 
 	return false
-}
-
-// ApprovePath adds a specific path to the approved list.
-// Path should be absolute; it will be stored relative to the repo root.
-func (p *ProjectApprovals) ApprovePath(path string) error {
-	if p == nil {
-		return nil
-	}
-
-	resolvedPath, err := canonicalApprovalPath(path, true)
-	if err != nil {
-		return err
-	}
-	relPath := GetRelativePath(resolvedPath, p.RepoRoot)
-
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	// Check if already approved
-	for _, existing := range p.ApprovedPaths {
-		if existing == relPath {
-			return nil
-		}
-	}
-	p.ApprovedPaths = append(p.ApprovedPaths, relPath)
-	return p.saveLocked()
 }
 
 // shellPatternsSnapshot returns a copy so ApprovalManager can apply runtime

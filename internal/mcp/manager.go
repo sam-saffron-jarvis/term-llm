@@ -290,13 +290,6 @@ func (m *Manager) SetSamplingYoloMode(enabled bool) {
 	}
 }
 
-// GetSamplingHandler returns the current sampling handler.
-func (m *Manager) GetSamplingHandler() *SamplingHandler {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return m.samplingHandler
-}
-
 // sendStatus sends a status update if a channel is configured.
 func (m *Manager) sendStatus(name string, status ServerStatus, err error) {
 	m.mu.RLock()

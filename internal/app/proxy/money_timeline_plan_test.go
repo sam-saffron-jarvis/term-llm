@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/proxy/moneytimeline"
 	"github.com/term-llm/term-llm/internal/app/proxy/pricing"
+	"github.com/term-llm/term-llm/internal/app/proxy/routeconfig"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
@@ -50,7 +51,7 @@ func TestTimelineStoredPlanOnlyOnDefaultAPI(t *testing.T) {
 func TestTimelineStoredPlanMixesCostsWithoutChangingSummaryOrBudget(t *testing.T) {
 	s := testService(t)
 	now := time.Date(2026, 11, 17, 12, 30, 0, 0, time.UTC)
-	settings, err := json.Marshal(MoneySettings{Timezone: "UTC", Budget: &MoneyBudget{Currency: "USD", LimitMicros: 1000}})
+	settings, err := json.Marshal(MoneySettings{Timezone: "UTC", Budget: &routeconfig.MoneyBudget{Currency: "USD", LimitMicros: 1000}})
 	must.NoErr(t, err)
 	must.NoErr(t, must.ErrOf(s.store.db.Exec("UPDATE money_settings SET data=? WHERE id=1", string(settings))))
 	for id, row := range map[string]Money{

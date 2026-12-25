@@ -159,11 +159,6 @@ func NewSessions(now func() time.Time, random io.Reader) *Sessions {
 	return s
 }
 
-// NewSessionsWithLifetimes is NewSessions with explicit session lifetimes.
-func NewSessionsWithLifetimes(now func() time.Time, random io.Reader, lifetimes SessionLifetimes) (*Sessions, error) {
-	return newSessions(SessionsOptions{Now: now, Random: random, Lifetimes: lifetimes})
-}
-
 func newSessions(opts SessionsOptions) (*Sessions, error) {
 	lifetimes, err := opts.Lifetimes.Resolve()
 	if err != nil {

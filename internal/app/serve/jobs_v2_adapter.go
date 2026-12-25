@@ -16,8 +16,6 @@ import (
 	runpkg "github.com/term-llm/term-llm/internal/run"
 )
 
-type JobsV2LLMConfig = servejobs.LLMConfig
-
 type jobsLLMHost struct{}
 
 func (jobsLLMHost) JobSessionName(job servejobs.Job) string {

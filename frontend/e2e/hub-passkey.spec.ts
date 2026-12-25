@@ -125,10 +125,22 @@ test('enrolls and authenticates with a virtual passkey', async ({ page, context 
   expect(await resumed.text()).toContain(`unknown node "${nodeID}"`);
 
   await page.goto(smokeURL);
+  // Stands in for files attached in a node's chat, which shares this origin.
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const request = indexedDB.open('term_llm_draft_blobs');
+        request.onsuccess = () => resolve(request.result.close());
+      }),
+  );
   await page.getByRole('button', { name: 'Security', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/hub\/auth\/login$/);
+  const databases = await page.evaluate(async () =>
+    (await indexedDB.databases()).map(({ name }) => name),
+  );
+  expect(databases).not.toContain('term_llm_draft_blobs');
 
   const { credentials } = await cdp.send('WebAuthn.getCredentials', {
     authenticatorId: primaryAuthenticatorId,

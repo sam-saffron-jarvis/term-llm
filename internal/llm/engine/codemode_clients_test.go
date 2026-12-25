@@ -32,7 +32,7 @@ func (r codeModeLeasedRunner) RunClientTool(ctx context.Context, call core.ToolC
 func codeModeClientsFixture(t *testing.T, name string) (context.Context, *core.ClientToolLease) {
 	t.Helper()
 	specs := []core.ToolSpec{{Name: name, Description: "original client schema", Schema: map[string]any{"type": "object", "properties": map[string]any{"message": map[string]any{"type": "string"}}}, OutputSchema: map[string]any{"type": "string"}}}
-	lease, err := core.NewClientToolLease(core.ClientToolBinding{ResponseID: "resp_original", SessionID: "session_original", UserID: "user_original", ClientID: "client_original", Generation: "page_original"}, specs)
+	lease, err := core.NewClientToolLease(core.ClientToolBinding{ResponseID: "resp_original", SessionID: "session_original", ClientID: "client_original", Generation: "page_original"}, specs)
 	must.NoErr(t, err)
 	runner := codeModeLeasedRunner{lease: lease, run: func(ctx context.Context, call core.ToolCall) (core.ToolOutput, error) {
 		if err := core.BeginClientToolDispatch(ctx); err != nil {

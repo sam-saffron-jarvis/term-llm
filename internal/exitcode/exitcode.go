@@ -2,7 +2,6 @@ package exitcode
 
 // Exit codes for term-llm commands
 const (
-	Success      = 0
 	Error        = 1
 	UserDeclined = 2
 	NoChanges    = 3

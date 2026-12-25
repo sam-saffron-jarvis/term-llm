@@ -17,30 +17,6 @@ import (
 	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
-func TestBuildResponsesInputWithInstructions_ExtractsSystem(t *testing.T) {
-	t.Parallel()
-
-	messages := []Message{
-		{Role: RoleSystem, Parts: []Part{{Type: PartText, Text: "You are helpful."}}},
-		{Role: RoleSystem, Parts: []Part{{Type: PartText, Text: "Be concise."}}},
-		{Role: RoleUser, Parts: []Part{{Type: PartText, Text: "Hello"}}},
-	}
-
-	instructions, input := BuildResponsesInputWithInstructions(messages)
-
-	if instructions != "You are helpful.\n\nBe concise." {
-		t.Fatalf("expected joined system instructions, got %q", instructions)
-	}
-
-	// Should only have the user message, no developer-role items
-	if len(input) != 1 {
-		t.Fatalf("expected 1 input item (user message only), got %d", len(input))
-	}
-	if input[0].Role != "user" {
-		t.Fatalf("expected user role, got %q", input[0].Role)
-	}
-}
-
 func TestChatGPTHTTPClient_DoesNotUseClientTimeout(t *testing.T) {
 	t.Parallel()
 
@@ -452,12 +428,11 @@ func TestChatGPTProviderResetConversationClearsResponsesState(t *testing.T) {
 	}, "gpt-5.6-luna")
 	provider.responsesClient = NewChatGPTResponsesClient(provider.creds)
 	provider.responsesClient.LastResponseID = "resp_previous"
-	provider.responsesClient.SetResponseStateSessionID("benchmark-old")
 
 	provider.ResetConversation()
 
-	if provider.responsesClient.LastResponseID != "" || provider.responsesClient.ResponseStateSessionID() != "" {
-		t.Fatalf("responses state was not reset: id=%q session=%q", provider.responsesClient.LastResponseID, provider.responsesClient.ResponseStateSessionID())
+	if provider.responsesClient.LastResponseID != "" {
+		t.Fatalf("responses state was not reset: id=%q", provider.responsesClient.LastResponseID)
 	}
 }
 

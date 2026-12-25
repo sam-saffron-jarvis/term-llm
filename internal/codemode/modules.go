@@ -2,7 +2,6 @@
 package codemode
 
 import (
-	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -28,7 +27,7 @@ type SourceManifest struct {
 	Files []string
 
 	// Types is an optional TypeScript declaration file (.d.ts), relative to root.
-	// May be empty.
+	// May be empty. It is checked but not kept.
 	Types string
 }
 
@@ -38,13 +37,11 @@ type ModuleSnapshot struct {
 	name    string            // skill name, used in skill:<name> specifiers
 	entry   string            // normalized specifier for the entry point
 	sources map[string]string // normalized specifier → source text
-	types   string            // content of the .d.ts file (may be "")
-	hash    [32]byte          // SHA-256 of all snapshotted bytes
 }
 
-// Snapshot reads all files declared in m from root and returns an immutable,
-// content-addressed module resolver. It rejects path traversal, symlink
-// escapes, duplicate/case-alias entries, unsupported schemes, and enforces
+// Snapshot reads all files declared in m from root and returns an immutable
+// module resolver. It rejects path traversal, symlink escapes,
+// duplicate/case-alias entries, unsupported schemes, and enforces
 // byte/file/types size limits. The root directory is opened with os.OpenRoot
 // to prevent symlink escapes after the initial open.
 func Snapshot(skillName, root string, m SourceManifest) (*ModuleSnapshot, error) {
@@ -59,7 +56,6 @@ func Snapshot(skillName, root string, m SourceManifest) (*ModuleSnapshot, error)
 	defer r.Close()
 
 	sources := make(map[string]string, len(m.Files))
-	h := sha256.New()
 	var totalBytes int
 
 	for _, f := range m.Files {
@@ -73,30 +69,18 @@ func Snapshot(skillName, root string, m SourceManifest) (*ModuleSnapshot, error)
 		}
 		key := normalizedKey(skillName, f)
 		sources[key] = content
-		fmt.Fprintf(h, "%s\x00%d\x00", f, len(content))
-		h.Write([]byte(content))
 	}
 
-	var typesContent string
 	if m.Types != "" {
-		b, err := readDeclFile(r, m.Types)
-		if err != nil {
+		if _, err := readSnapshotFile(r, m.Types, MaxSnapshotTypesSize); err != nil {
 			return nil, fmt.Errorf("snapshot %q: read types %q: %w", skillName, m.Types, err)
 		}
-		typesContent = string(b)
-		fmt.Fprintf(h, "types\x00%d\x00", len(typesContent))
-		h.Write(b)
 	}
-
-	var digest [32]byte
-	copy(digest[:], h.Sum(nil))
 
 	return &ModuleSnapshot{
 		name:    skillName,
 		entry:   normalizedKey(skillName, m.Module),
 		sources: sources,
-		types:   typesContent,
-		hash:    digest,
 	}, nil
 }
 
@@ -154,19 +138,6 @@ func (s *ModuleSnapshot) Source(name string) (string, error) {
 	}
 	return src, nil
 }
-
-// SkillName returns the skill name this snapshot was created for.
-func (s *ModuleSnapshot) SkillName() string { return s.name }
-
-// EntrySpecifier returns the normalized specifier for the entry-point module.
-func (s *ModuleSnapshot) EntrySpecifier() string { return s.entry }
-
-// TypesContent returns the content of the TypeScript declaration file,
-// or an empty string if no types file was included.
-func (s *ModuleSnapshot) TypesContent() string { return s.types }
-
-// Hash returns the SHA-256 digest of the snapshotted bytes.
-func (s *ModuleSnapshot) Hash() [32]byte { return s.hash }
 
 // normalizedKey constructs the canonical specifier for a file within a snapshot.
 // Format: "<skillName>/<file>" where file uses forward slashes.
@@ -330,7 +301,4 @@ func validateSnapshotDeclPath(p string) error {
 func readSourceFile(r *os.Root, p string) (string, error) {
 	b, err := readSnapshotFile(r, p, MaxSnapshotBytes)
 	return string(b), err
-}
-func readDeclFile(r *os.Root, p string) ([]byte, error) {
-	return readSnapshotFile(r, p, MaxSnapshotTypesSize)
 }

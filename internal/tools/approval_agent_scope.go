@@ -39,9 +39,6 @@ func (m *ApprovalManager) CloneForAgentRun(sessionID string) *ApprovalManager {
 	root.workspaceMu.Unlock()
 	clone.workspaceSessionID = sessionID
 	if sameOwner {
-		root.cache.mu.RLock()
-		clone.cache.cache = maps.Clone(root.cache.cache)
-		root.cache.mu.RUnlock()
 		root.dirCache.mu.RLock()
 		clone.dirCache.readDirs = maps.Clone(root.dirCache.readDirs)
 		clone.dirCache.writeDirs = maps.Clone(root.dirCache.writeDirs)

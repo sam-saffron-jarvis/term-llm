@@ -25,11 +25,6 @@ type HandlerOptions struct {
 	AttentionStore    *hub.AttentionProjectionStore
 }
 
-// NewHandler returns the Hub HTTP surface over the supplied node registry.
-func NewHandler(registry *hub.Registry, store *hub.Store, opts HandlerOptions) http.Handler {
-	return NewServer(registry, store, opts).Handler()
-}
-
 // Server is the Hub host's independently owned HTTP and reverse-connection state.
 type Server = hubServer
 

@@ -12,12 +12,11 @@ func TestNamedSafeAgyPickerAndMentionsUseCurrentConfig(t *testing.T) {
 	oldHook := providerHasLocalCredentials
 	providerHasLocalCredentials = nil // Exercise production default, preserving the override hook.
 	cache := &llm.DefaultProviderCredentials
-	oldDetect, oldNow, oldCfg := cache.Detect, cache.Now, cache.Config
+	oldDetect, oldNow := cache.Detect, cache.Now
 	t.Cleanup(func() {
 		providerHasLocalCredentials = oldHook
-		cache.Detect, cache.Now, cache.Config = oldDetect, oldNow, oldCfg
+		cache.Detect, cache.Now = oldDetect, oldNow
 	})
-	cache.Config = nil
 	now := time.Now().Add(100 * 365 * 24 * time.Hour)
 	cache.Now = func() time.Time { now = now.Add(time.Minute); return now }
 	cache.Detect = func(name string) bool {

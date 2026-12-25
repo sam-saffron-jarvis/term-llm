@@ -31,20 +31,10 @@ type toolRegistration struct {
 	bindingID  string
 	generation uint64
 	visible    bool
-	reason     string
-}
-
-// ToolBinding describes the current execution binding for an occupied name.
-// Generation changes whenever the name resolves to a different binding; it is
-// stable across visibility changes and idempotent same-binding refreshes.
-type ToolBinding struct {
-	Origin     core.ToolOrigin
-	Generation uint64
 }
 
 // ToolNameConflictError reports an attempt to replace an occupied execution name
 // with a tool from a different trusted origin. The existing tool remains active.
-// Use RegisterOverride when a scoped replacement is intentional.
 type ToolNameConflictError struct {
 	Name           string
 	ExistingOrigin core.ToolOrigin
@@ -86,27 +76,15 @@ func NewToolRegistry() *ToolRegistry {
 // [ToolNameConflictError] when name is owned by a different trusted origin; the
 // occupied binding is unchanged. Same-origin refreshes remain valid.
 func (r *ToolRegistry) Register(tool core.Tool) error {
-	return reportToolRegistrationError(r.register(tool, true, false, ""))
+	return reportToolRegistrationError(r.register(tool, true))
 }
 
 // RegisterDeferred makes a tool executable without exposing its schema through AllSpecs.
 func (r *ToolRegistry) RegisterDeferred(tool core.Tool) error {
-	return reportToolRegistrationError(r.register(tool, false, false, ""))
+	return reportToolRegistrationError(r.register(tool, false))
 }
 
-// RegisterOverride intentionally shadows an occupied name and restores the
-// previous binding when Unregister removes the override. reason is diagnostic
-// only. Prefer this for scoped transitions such as skill-over-custom tools.
-func (r *ToolRegistry) RegisterOverride(tool core.Tool, reason string) error {
-	return reportToolRegistrationError(r.register(tool, true, true, reason))
-}
-
-// RegisterDeferredOverride is RegisterOverride with provider visibility disabled.
-func (r *ToolRegistry) RegisterDeferredOverride(tool core.Tool, reason string) error {
-	return reportToolRegistrationError(r.register(tool, false, true, reason))
-}
-
-func (r *ToolRegistry) register(tool core.Tool, visible, override bool, reason string) error {
+func (r *ToolRegistry) register(tool core.Tool, visible bool) error {
 	if tool == nil {
 		return errors.New("tool registry: cannot register a nil tool")
 	}
@@ -153,8 +131,6 @@ func (r *ToolRegistry) register(tool core.Tool, visible, override bool, reason s
 			existing.visible = visible
 			r.storeLocked(spec.Name, existing)
 			return nil
-		case override:
-			r.shadows[spec.Name] = append(r.shadows[spec.Name], existing)
 		case existing.origin.Class == core.ToolOriginCustomAgent && origin.Class == core.ToolOriginSkill:
 			// Skill activation intentionally scopes over an agent custom tool.
 			// The custom binding is restored when the skill override is removed.
@@ -179,7 +155,6 @@ func (r *ToolRegistry) register(tool core.Tool, visible, override bool, reason s
 		bindingID:  bindingID,
 		generation: r.nextGeneration,
 		visible:    visible,
-		reason:     reason,
 	}
 	r.nextGeneration++
 	r.storeLocked(spec.Name, registration)
@@ -214,20 +189,6 @@ func toolTypeName(tool core.Tool) string {
 	return reflect.TypeOf(tool).String()
 }
 
-// SetVisibility changes provider visibility without affecting execution lookup.
-func (r *ToolRegistry) SetVisibility(name string, visible bool) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if _, ok := r.tools[name]; !ok {
-		return false
-	}
-	if r.visible[name] != visible {
-		r.visible[name] = visible
-		r.specsDirty = true
-	}
-	return true
-}
-
 func (r *ToolRegistry) Get(name string) (core.Tool, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -235,40 +196,17 @@ func (r *ToolRegistry) Get(name string) (core.Tool, bool) {
 	return tool, ok
 }
 
-// Binding returns the current provenance and binding generation for name.
-func (r *ToolRegistry) Binding(name string) (ToolBinding, bool) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	registration, ok := r.registrations[name]
-	if !ok {
-		return ToolBinding{}, false
-	}
-	return ToolBinding{Origin: registration.origin, Generation: registration.generation}, true
-}
-
 // BindingGeneration returns the current execution binding generation for name.
 // It never reuses a generation for a previously removed name in this registry.
 func (r *ToolRegistry) BindingGeneration(name string) (uint64, bool) {
-	binding, ok := r.Binding(name)
-	return binding.Generation, ok
-}
-
-// IsFinishingTool returns true if the named tool is a finishing tool.
-func (r *ToolRegistry) IsFinishingTool(name string) bool {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	tool, ok := r.tools[name]
-	if !ok {
-		return false
-	}
-	if ft, ok := tool.(core.FinishingTool); ok {
-		return ft.IsFinishingTool()
-	}
-	return false
+	registration, ok := r.registrations[name]
+	return registration.generation, ok
 }
 
-// Unregister removes name. If the name was registered with RegisterOverride, the
-// most recent shadowed binding is restored with a fresh binding generation.
+// Unregister removes name. If a skill tool was scoped over a custom agent tool,
+// the shadowed binding is restored with a fresh binding generation.
 func (r *ToolRegistry) Unregister(name string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -342,13 +280,6 @@ func (r *ToolRegistry) AllSpecsIncludingDeferred() []core.ToolSpec {
 		specs = append(specs, r.tools[name].Spec())
 	}
 	return specs
-}
-
-// IsVisible reports whether a registered tool is included by AllSpecs.
-func (r *ToolRegistry) IsVisible(name string) bool {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	return r.visible[name]
 }
 
 // copyToolSpecs protects callers from mutating the cached slice or top-level

@@ -28,7 +28,7 @@ func (r leasedTestClientRunner) RunClientTool(ctx context.Context, call ToolCall
 func newTestClientLease(t *testing.T) (*ClientToolLease, []ToolSpec) {
 	t.Helper()
 	specs := []ToolSpec{{Name: "phone", Description: "original phone", Schema: map[string]any{"type": "object"}, OutputSchema: map[string]any{"type": "string"}}}
-	lease, err := NewClientToolLease(ClientToolBinding{ResponseID: "resp_1", SessionID: "session_1", UserID: "user_1", ClientID: "device_1", Generation: "page_1"}, specs)
+	lease, err := NewClientToolLease(ClientToolBinding{ResponseID: "resp_1", SessionID: "session_1", ClientID: "device_1", Generation: "page_1"}, specs)
 	must.NoErr(t, err)
 	return lease, specs
 }

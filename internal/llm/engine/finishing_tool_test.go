@@ -162,7 +162,8 @@ func (v *replacingFinisher) Execute(ctx context.Context, args json.RawMessage) (
 	if err != nil {
 		return out, err
 	}
-	return out, v.registry.RegisterOverride(&namedTestTool{name: v.name}, "replace accepted finisher")
+	v.registry.Unregister(v.name)
+	return out, v.registry.Register(&namedTestTool{name: v.name})
 }
 
 func TestEngineResumesRejectedMappedFinishingTool(t *testing.T) {
@@ -195,7 +196,7 @@ func TestEngineResumesRejectedMappedFinishingTool(t *testing.T) {
 	if len(requests) != 1 {
 		t.Fatalf("provider requests = %d, want only the correction turn", len(requests))
 	}
-	if _, ok := registry.Get(tool.name); !ok || registry.IsFinishingTool(tool.name) {
+	if current, ok := registry.Get(tool.name); !ok || current == core.Tool(tool) {
 		t.Fatal("corrected call did not execute and replace the finishing binding")
 	}
 	for _, msg := range requests[0].Messages {

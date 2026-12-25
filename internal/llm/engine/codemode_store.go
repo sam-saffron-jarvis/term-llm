@@ -23,11 +23,6 @@ func newCodeModeStore() *codeModeStore {
 	return &codeModeStore{sessions: map[string]map[string]json.RawMessage{}, versions: map[string]map[string]uint64{}, clocks: map[string]uint64{}}
 }
 
-func (s *codeModeStore) State(sessionID string) json.RawMessage {
-	raw, _ := s.Snapshot(sessionID)
-	return raw
-}
-
 func (s *codeModeStore) Clear(sessionID string) {
 	s.mu.Lock()
 	delete(s.sessions, sessionID)

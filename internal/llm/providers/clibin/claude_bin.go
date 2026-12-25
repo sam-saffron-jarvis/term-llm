@@ -132,30 +132,11 @@ func NewClaudeBinProvider(model string, env map[string]string) *ClaudeBinProvide
 	return provider
 }
 
-// SetPreferOAuth controls whether to prefer OAuth auth over API key.
-// When true (default), clears ANTHROPIC_API_KEY for the subprocess
-// so Claude CLI uses OAuth subscription auth instead.
-func (p *ClaudeBinProvider) SetPreferOAuth(prefer bool) {
-	p.preferOAuth = prefer
-}
-
 // SetEnableHooks controls whether Claude Code hooks are allowed to run.
 // Hooks are disabled by default so term-llm sessions don't inherit user-defined
 // Claude Code automation unexpectedly.
 func (p *ClaudeBinProvider) SetEnableHooks(enable bool) {
 	p.enableHooks = enable
-}
-
-// SetEnv configures extra environment variables for the Claude CLI subprocess.
-func (p *ClaudeBinProvider) SetEnv(env map[string]string) {
-	if len(env) == 0 {
-		p.extraEnv = nil
-		return
-	}
-	p.extraEnv = make(map[string]string, len(env))
-	for k, v := range env {
-		p.extraEnv[k] = v
-	}
 }
 
 // SetToolExecutor sets the function used to execute tools.

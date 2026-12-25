@@ -94,15 +94,15 @@ func TestProviderCredentialCache_ReusesProbesUntilTTL(t *testing.T) {
 		},
 	}
 
-	if cache.Has("chatgpt") {
+	if cache.HasForConfig(nil, "chatgpt") {
 		t.Fatal("chatgpt reported signed in before login")
 	}
 	signedIn = true
-	if cache.Has("chatgpt") || calls != 1 {
+	if cache.HasForConfig(nil, "chatgpt") || calls != 1 {
 		t.Fatalf("cache refreshed early: calls = %d", calls)
 	}
 	now = now.Add(ProviderCredentialCacheTTL)
-	if !cache.Has("chatgpt") || calls != 2 {
+	if !cache.HasForConfig(nil, "chatgpt") || calls != 2 {
 		t.Fatalf("cache did not refresh after TTL: calls = %d", calls)
 	}
 }
@@ -110,7 +110,7 @@ func TestProviderCredentialCache_ReusesProbesUntilTTL(t *testing.T) {
 func TestCredentialCacheDoesNotProbeAgyIncidentally(t *testing.T) {
 	calls := map[string]int{}
 	cache := ProviderCredentialCache{Detect: func(name string) bool { calls[name]++; return true }}
-	if !cache.Has("chatgpt") {
+	if !cache.HasForConfig(nil, "chatgpt") {
 		t.Fatal("missing probe")
 	}
 	if calls["agy-bin"] != 0 {

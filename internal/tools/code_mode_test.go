@@ -150,7 +150,6 @@ func TestCodeModeGuardianDenialDoesNotCreateTrustedUserTurn(t *testing.T) {
 	must.NoErr(t, err)
 	defer manager.ApprovalMgr.Close()
 	manager.ApprovalMgr.SetApprovalMode(ModeAuto)
-	manager.ApprovalMgr.SetAutoHeadless(true)
 	var reviewRequest PolicyReviewRequest
 	manager.ApprovalMgr.SetPolicyReviewFunc(func(_ context.Context, r PolicyReviewRequest) (PolicyDecision, error) {
 		reviewRequest = r

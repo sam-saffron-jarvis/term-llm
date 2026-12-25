@@ -2,7 +2,8 @@ import { effect } from '@preact/signals';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppConfig } from '../app/config';
 import { APIError } from '../api/client';
-import { MemoryBackend, PersistentCache } from '../platform/persistent-cache';
+import { PersistentCache } from '../platform/persistent-cache';
+import { MemoryBackend } from '../test/memory-backend';
 import { saveDraft } from '../platform/storage';
 import { AppStore } from './app-store';
 

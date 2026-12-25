@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/term-llm/term-llm/internal/app/proxy/providerplan"
 	"github.com/term-llm/term-llm/internal/testutil/webtest"
 )
 
@@ -48,7 +49,7 @@ func TestBedrockProviderSetupAndDiscovery(t *testing.T) {
 	const arn = "arn:aws:bedrock:us-west-2:123456789012:application-inference-profile/abc123"
 	in := map[string]any{
 		"revision": s.snap.revision, "name": "dev", "preset": "bedrock",
-		"routes": []providerRouteInput{{Name: "dev", Account: "work", Upstream: "https://bedrock-runtime.us-west-2.amazonaws.com"}},
+		"routes": []providerplan.RouteInput{{Name: "dev", Account: "work", Upstream: "https://bedrock-runtime.us-west-2.amazonaws.com"}},
 	}
 	// Only validated discovery settings belong on the provider. A failed
 	// setup must not leave a route with the same name behind.

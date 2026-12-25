@@ -157,11 +157,6 @@
   unicode-bidi: plaintext;
 }
 
-.message-body.rtl,
-.markdown-body.rtl {
-  text-align: right;
-}
-
 /* Your messages are a tinted bubble; replies sit on the page without a card. */
 .message.user .message-body {
   background: var(--surface-2);

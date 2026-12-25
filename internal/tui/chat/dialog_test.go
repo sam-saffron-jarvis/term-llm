@@ -163,14 +163,14 @@ func TestBranchContextDialogIdentifiesOriginAndUsesNeutralContextWording(t *test
 	}
 }
 
-func TestShowSessionListInitializesFilteredAndSelection(t *testing.T) {
+func TestShowSessionItemsInitializesFilteredAndSelection(t *testing.T) {
 	d := NewDialogModel(nil)
 	items := []DialogItem{
 		{ID: "sess-a", Label: "#1"},
 		{ID: "sess-b", Label: "#2"},
 	}
 
-	d.ShowSessionList(items, "sess-b")
+	d.showSessionItems(DialogBranchTree, "Pick one", items, "sess-b")
 
 	if len(d.filtered) != len(items) {
 		t.Fatalf("expected filtered list to have %d items, got %d", len(items), len(d.filtered))
@@ -186,7 +186,7 @@ func TestShowSessionListInitializesFilteredAndSelection(t *testing.T) {
 
 func TestDialogCloseResetsTransientState(t *testing.T) {
 	d := NewDialogModel(nil)
-	d.ShowSessionList([]DialogItem{{ID: "sess-a", Label: "#1"}}, "")
+	d.showSessionItems(DialogBranchTree, "Pick one", []DialogItem{{ID: "sess-a", Label: "#1"}}, "")
 	d.query = "stale"
 
 	d.Close()

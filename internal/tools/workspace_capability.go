@@ -289,7 +289,6 @@ func (m *ApprovalManager) ConfigureWorkspacePersistence(ctx context.Context, sto
 	scopeChanged := root.workspaceSessionID != "" && sessionID != "" && root.workspaceSessionID != sessionID
 	if scopeChanged {
 		// Session-local approvals must not be snapshotted into another parent's child.
-		root.cache.Clear()
 		root.dirCache.mu.Lock()
 		root.dirCache.readDirs = make(map[string]ConfirmOutcome)
 		root.dirCache.writeDirs = make(map[string]ConfirmOutcome)

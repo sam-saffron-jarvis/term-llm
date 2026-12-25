@@ -119,15 +119,6 @@ func (s Selection) dates(today string) (string, string, int, error) {
 	return date.AddDate(0, 0, 1-days).Format(dateLayout), today, days, nil
 }
 
-// BucketIndex assigns a timestamp to a half-open bucket, including the chart's
-// end in its final bucket only for a chart ending at now.
-func (r Response) BucketIndex(t time.Time) int {
-	if t.After(r.End) || r.exclusiveEnd && t.Equal(r.End) {
-		return -1
-	}
-	return sort.Search(len(r.Buckets), func(i int) bool { return r.Buckets[i].Start.After(t) }) - 1
-}
-
 // PreviousWindow returns the preceding calendar span for custom ranges. The
 // presets keep their existing elapsed comparison, capped at the current start.
 func (r Response) PreviousWindow() (start, end time.Time) {

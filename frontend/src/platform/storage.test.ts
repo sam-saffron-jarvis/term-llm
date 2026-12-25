@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  clearDraft,
   draftKey,
   persistDiffComment,
   readDiffCommentQueue,
@@ -189,7 +188,7 @@ describe('record-oriented drafts', () => {
     );
     expect(readDrafts(localStorage, 'drafts')).toHaveLength(1);
 
-    clearDraft(localStorage, 'drafts', 'legacy');
+    saveDraft(localStorage, 'drafts', { sessionId: 'legacy', content: '', updated: Date.now() });
     expect(readDrafts(localStorage, 'drafts')).toEqual([]);
     expect(JSON.parse(localStorage.getItem(draftKey('drafts', 'legacy')) || '{}')).toMatchObject({
       sessionId: 'legacy',

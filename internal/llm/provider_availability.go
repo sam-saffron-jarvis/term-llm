@@ -77,8 +77,6 @@ type ProviderCredentialCache struct {
 	Detect func(string) bool
 	// Now overrides the clock (tests); nil uses time.Now.
 	Now func() time.Time
-	// Config scopes availability to the selected account or proxy binding.
-	Config *config.Config
 
 	mu     sync.Mutex
 	at     time.Time
@@ -90,14 +88,6 @@ func (c *ProviderCredentialCache) now() time.Time {
 		return c.Now()
 	}
 	return time.Now()
-}
-
-// Has lazily probes only the requested provider, so discovering another provider
-// never inspects Antigravity credentials as a side effect.
-func (c *ProviderCredentialCache) Has(name string) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.hasLocked(c.Config, name)
 }
 
 func (c *ProviderCredentialCache) hasLocked(cfg *config.Config, name string) bool {
@@ -124,9 +114,6 @@ func (c *ProviderCredentialCache) hasLocked(cfg *config.Config, name string) boo
 // for the probes, without delaying startup. It does nothing unless cfg uses
 // provider_discovery: auto, the only mode that consults local logins.
 func (c *ProviderCredentialCache) Warm(cfg *config.Config) {
-	c.mu.Lock()
-	c.Config = cfg
-	c.mu.Unlock()
 	if cfg.ProviderDiscoveryMode() != config.ProviderDiscoveryAuto {
 		return
 	}

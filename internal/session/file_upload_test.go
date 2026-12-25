@@ -49,8 +49,8 @@ func TestMessagePreservesFileDataForStorageReplay(t *testing.T) {
 		t.Fatalf("TextContent = %q, want file text fallback", msg.TextContent)
 	}
 
-	partsJSON, err := msg.PartsJSON()
-	must.NoErr(t, err, "PartsJSON")
+	partsJSON, err := msg.PartsJSONForStorage(false)
+	must.NoErr(t, err, "PartsJSONForStorage")
 	if !strings.Contains(partsJSON, b64) {
 		t.Fatalf("parts json did not preserve base64 data: %s", partsJSON)
 	}
@@ -71,7 +71,7 @@ func TestMessagePreservesImageBase64ByDefault(t *testing.T) {
 		ImageData: &core.ToolImageData{MediaType: "image/png", Base64: b64, Detail: "high", Width: 1200, Height: 800},
 	}}}, 0)
 
-	partsJSON, err := msg.PartsJSON()
+	partsJSON, err := msg.PartsJSONForStorage(false)
 	must.NoErr(t, err, "PartsJSON")
 	if !strings.Contains(partsJSON, b64) {
 		t.Fatalf("parts json did not preserve image base64 by default: %s", partsJSON)

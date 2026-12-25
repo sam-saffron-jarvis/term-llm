@@ -242,7 +242,6 @@ func getSkillsRegistry() (*skills.Registry, error) {
 		MaxVisibleSkills:      cfg.Skills.MaxVisibleSkills,
 		IncludeProjectSkills:  true, // Always include for CLI listing
 		IncludeEcosystemPaths: cfg.Skills.IncludeEcosystemPaths,
-		AlwaysEnabled:         cfg.Skills.AlwaysEnabled,
 		NeverAuto:             cfg.Skills.NeverAuto,
 	})
 }

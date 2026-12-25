@@ -43,7 +43,7 @@ func TestServerAsyncServeFailure(t *testing.T) {
 		case <-time.After(3 * time.Second):
 			t.Fatal("server failed to exit")
 		}
-		if s.Alive() || s.URL() != "" || s.Token() != "" {
+		if s.Alive() {
 			t.Fatal("failed listener is still advertised")
 		}
 		log, err := os.ReadFile(filepath.Join(dir, "tui.log"))

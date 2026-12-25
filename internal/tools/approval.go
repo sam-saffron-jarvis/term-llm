@@ -2,8 +2,6 @@ package tools
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -19,67 +17,6 @@ import (
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/shellcmd"
 )
-
-// ApprovalCache provides session-scoped caching for tool+path decisions.
-type ApprovalCache struct {
-	mu    sync.RWMutex
-	cache map[string]ConfirmOutcome
-}
-
-// NewApprovalCache creates a new ApprovalCache.
-func NewApprovalCache() *ApprovalCache {
-	return &ApprovalCache{
-		cache: make(map[string]ConfirmOutcome),
-	}
-}
-
-// cacheKey generates a unique key for a tool+path combination.
-func cacheKey(toolName, path string) string {
-	h := sha256.New()
-	h.Write([]byte(toolName))
-	h.Write([]byte{0}) // separator
-	h.Write([]byte(path))
-	return hex.EncodeToString(h.Sum(nil)[:16])
-}
-
-// Get retrieves a cached approval decision.
-func (c *ApprovalCache) Get(toolName, path string) (ConfirmOutcome, bool) {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	outcome, ok := c.cache[cacheKey(toolName, path)]
-	return outcome, ok
-}
-
-// Set stores an approval decision.
-func (c *ApprovalCache) Set(toolName, path string, outcome ConfirmOutcome) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.cache[cacheKey(toolName, path)] = outcome
-}
-
-// SetForDirectory stores an approval for all paths under a directory.
-// This is used when user approves "always" for a directory.
-func (c *ApprovalCache) SetForDirectory(toolName, dir string, outcome ConfirmOutcome) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	// Store with a special directory marker
-	c.cache[cacheKey(toolName, "dir:"+dir)] = outcome
-}
-
-// GetForDirectory checks if there's an approval for a directory.
-func (c *ApprovalCache) GetForDirectory(toolName, dir string) (ConfirmOutcome, bool) {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	outcome, ok := c.cache[cacheKey(toolName, "dir:"+dir)]
-	return outcome, ok
-}
-
-// Clear removes all cached approvals.
-func (c *ApprovalCache) Clear() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.cache = make(map[string]ConfirmOutcome)
-}
 
 // DirCache provides tool-agnostic directory approval caching.
 // When a directory is approved, all tools can access files within it.
@@ -319,15 +256,10 @@ type PolicyDecision struct {
 // ApprovalRequest represents a pending approval request.
 type ApprovalRequest struct {
 	ToolName    string
-	Path        string   // For file tools
-	Command     string   // For shell tool
-	Description string   // Human-readable description
-	Options     []string // Directory options for file tools
-	ToolInfo    string   // Preview info for display (filename, URL, etc.)
-
-	// Callbacks
-	OnApprove func(choice string, saveToConfig bool) // choice is dir path or pattern
-	OnDeny    func()
+	Path        string // For file tools
+	Command     string // For shell tool
+	Description string // Human-readable description
+	ToolInfo    string // Preview info for display (filename, URL, etc.)
 }
 
 type guardianShellKey struct {
@@ -375,8 +307,7 @@ type WorkspaceApprovalResult struct {
 // ApprovalManager coordinates approval requests and caching.
 type ApprovalManager struct {
 	liveRoot         *ApprovalManager // immutable cell admission root, used only to narrow
-	cache            *ApprovalCache
-	dirCache         *DirCache // Tool-agnostic directory approvals
+	dirCache         *DirCache        // Tool-agnostic directory approvals
 	shellCache       *ShellApprovalCache
 	sharedShellCache *ShellApprovalCache
 	guardianMu       sync.RWMutex
@@ -416,10 +347,9 @@ type ApprovalManager struct {
 	// auto mode asks a policy reviewer for unmatched shell commands and file
 	// requests after deterministic checks fail. Guardian denials and failures are
 	// terminal for the reviewed action.
-	modeMu       sync.RWMutex
-	mode         ApprovalMode
-	YoloMode     bool // Deprecated compatibility mirror for ModeYolo.
-	autoHeadless bool
+	modeMu   sync.RWMutex
+	mode     ApprovalMode
+	YoloMode bool // Deprecated compatibility mirror for ModeYolo.
 
 	guardianConsecutiveDenials int
 	guardianTotalDenials       int
@@ -473,7 +403,6 @@ type ApprovalManager struct {
 // NewApprovalManager creates a new ApprovalManager.
 func NewApprovalManager(perms *ToolPermissions) *ApprovalManager {
 	return &ApprovalManager{
-		cache:                    NewApprovalCache(),
 		dirCache:                 NewDirCache(),
 		shellCache:               NewShellApprovalCache(),
 		sharedShellCache:         NewShellApprovalCache(),
@@ -847,52 +776,6 @@ func (m *ApprovalManager) SetGuardianClassifyAllShell(enabled bool) {
 	root.guardianMu.Unlock()
 }
 
-// SetYoloMode enables or disables yolo mode.
-// Yolo mode auto-approves all tool executions without prompting.
-func (m *ApprovalManager) SetYoloMode(enabled bool) {
-	if enabled {
-		m.SetApprovalMode(ModeYolo)
-		return
-	}
-	m.SetApprovalMode(ModePrompt)
-}
-
-// SetAutoMode enables or disables guardian auto mode.
-func (m *ApprovalManager) SetAutoMode(enabled bool) {
-	if enabled {
-		m.SetApprovalMode(ModeAuto)
-		return
-	}
-	m.SetApprovalMode(ModePrompt)
-}
-
-// SetAutoHeadless preserves the legacy headless marker for API/setup
-// compatibility. Guardian review outcomes fail closed in every runtime.
-func (m *ApprovalManager) SetAutoHeadless(headless bool) {
-	if m == nil {
-		return
-	}
-	m.modeMu.Lock()
-	m.autoHeadless = headless
-	m.modeMu.Unlock()
-}
-
-func (m *ApprovalManager) AutoHeadless() bool {
-	if m == nil {
-		return false
-	}
-	m.modeMu.RLock()
-	headless := m.autoHeadless
-	m.modeMu.RUnlock()
-	if headless {
-		return true
-	}
-	if m.parent != nil {
-		return m.parent.AutoHeadless()
-	}
-	return false
-}
-
 // YoloEnabled reports whether this manager or any parent manager is in yolo mode.
 func (m *ApprovalManager) YoloEnabled() bool {
 	return m.ApprovalMode() == ModeYolo
@@ -959,16 +842,6 @@ func (m *ApprovalManager) checkPathApprovalNoPrompt(toolName, path, absPath stri
 			runtimeoutput.Logf("[approval]   parent dirCache approved %q (isWrite=%v)", path, isWrite)
 		}
 		return ProceedAlways, true, nil
-	}
-
-	// 2b. Check parent's tool+path specific cache (inherited approvals)
-	if m.parent != nil {
-		if outcome, ok := m.parent.cache.Get(toolName, path); ok {
-			if m.DebugApproval {
-				runtimeoutput.Logf("[approval]   parent cache approved %q: %v", path, outcome)
-			}
-			return outcome, true, nil
-		}
 	}
 
 	// 3. Check explicit session repo grants and, unless ignored, persisted grants.
@@ -1930,27 +1803,6 @@ func (m *ApprovalManager) handleShellApprovalResult(result ApprovalResult, comma
 	default:
 		return Cancel, nil
 	}
-}
-
-// ApproveShellPattern adds a pattern to the session cache.
-func (m *ApprovalManager) ApproveShellPattern(pattern string) error {
-	return m.shellCache.AddPattern(pattern)
-}
-
-// ApprovePath adds a path/directory approval to the session cache.
-func (m *ApprovalManager) ApprovePath(toolName, path string, outcome ConfirmOutcome) {
-	if resolved, err := canonicalApprovalPath(path, false); err == nil {
-		path = resolved
-	}
-	m.cache.Set(toolName, path, outcome)
-}
-
-// ApproveDirectory adds a directory approval to the session cache.
-func (m *ApprovalManager) ApproveDirectory(toolName, dir string, outcome ConfirmOutcome) {
-	if resolved, err := canonicalApprovalPath(dir, false); err == nil {
-		dir = resolved
-	}
-	m.cache.SetForDirectory(toolName, dir, outcome)
 }
 
 var arbitraryExecutionShellPattern = regexp.MustCompile(`^(python|node|ruby|perl|php|lua|deno|bun|pwsh)[0-9._-]*$`)

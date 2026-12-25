@@ -42,12 +42,6 @@ func (r *Recorder) RecordFilesystemObservation(ctx context.Context, obs Filesyst
 		SamplesTruncated: persisted.SamplesTruncated, CoverageStatus: persisted.CoverageStatus, EventSeq: persisted.EventSeq}, nil
 }
 
-func (r *Recorder) RecordRunStart(ctx context.Context, run RunRecord) error {
-	return r.store.RecordRunStart(ctx, run)
-}
-func (r *Recorder) RecordRunComplete(ctx context.Context, run RunRecord) error {
-	return r.store.RecordRunComplete(ctx, run)
-}
 func (r *Recorder) RecordFileTrackingRunStart(ctx context.Context, sessionID, runID string) error {
 	return r.store.RecordRunStart(ctx, RunRecord{SessionID: sessionID, RunID: runID})
 }

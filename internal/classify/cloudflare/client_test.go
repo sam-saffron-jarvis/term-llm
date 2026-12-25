@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/classify"
+	"github.com/term-llm/term-llm/internal/classify/transport"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
@@ -128,7 +129,7 @@ func TestClassifyErrorsAreReadableAndRedacted(t *testing.T) {
 			if strings.Contains(err.Error(), "secret-state") || strings.Contains(err.Error(), "cf-token") {
 				t.Fatalf("error leaks sensitive values: %v", err)
 			}
-			var apiErr *APIError
+			var apiErr *transport.APIError
 			if tc.status != 200 && (!errors.As(err, &apiErr) || apiErr.StatusCode != tc.status) {
 				t.Fatalf("err = %#v, want APIError %d", err, tc.status)
 			}

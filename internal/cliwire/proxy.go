@@ -194,30 +194,6 @@ func (s *Server) Environment() map[string]string {
 	}
 }
 
-// ProxyURL returns the authenticated loopback proxy URL.
-func (s *Server) ProxyURL() string {
-	if s == nil {
-		return ""
-	}
-	return s.proxyURL
-}
-
-// CAPath returns the combined system and audit CA bundle.
-func (s *Server) CAPath() string {
-	if s == nil {
-		return ""
-	}
-	return s.caPath
-}
-
-// TraceDir returns the private run directory containing events and captures.
-func (s *Server) TraceDir() string {
-	if s == nil {
-		return ""
-	}
-	return s.traceDir
-}
-
 func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if !s.authorized(r.Header.Get("Proxy-Authorization")) {
 		w.Header().Set("Proxy-Authenticate", `Basic realm="term-llm-cli-wire"`)

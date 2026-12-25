@@ -123,7 +123,7 @@ func TestEnabledPermissionsOnlyFromEnabledHealthyExtensions(t *testing.T) {
 		t.Fatalf("EnabledPermissions = %+v, want %+v", got, want)
 	}
 	must.NoErr(t, m.Reload(dir, []string{"one"}, "config", true, "r", "config.yaml"))
-	if got := m.EnabledPermissions(); !got.Empty() {
+	if got := m.EnabledPermissions(); !reflect.DeepEqual(got, Permissions{}) {
 		t.Fatalf("disabled process widened policy: %+v", got)
 	}
 }

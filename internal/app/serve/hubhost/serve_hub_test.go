@@ -17,6 +17,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	apphub "github.com/term-llm/term-llm/internal/app/serve/hub"
+	"github.com/term-llm/term-llm/internal/app/serve/hubnode"
 	"github.com/term-llm/term-llm/internal/app/serve/wire"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/testutil/webtest"
@@ -119,7 +121,7 @@ func TestHubAuthQueryTokenSetsCookie(t *testing.T) {
 		t.Fatalf("redirect location = %q, want /", loc)
 	}
 	cookies := rec.Result().Cookies()
-	if len(cookies) != 1 || cookies[0].Name != hubAuthCookieName || cookies[0].Value != "hub-secret" || !cookies[0].HttpOnly {
+	if len(cookies) != 1 || cookies[0].Name != apphub.AuthCookieName || cookies[0].Value != "hub-secret" || !cookies[0].HttpOnly {
 		t.Fatalf("auth cookie = %#v", cookies)
 	}
 
@@ -654,7 +656,7 @@ func TestUnregisterServeHubNodeClient(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	must.NoErr(t, unregisterServeHubNode(t.Context(), ts.Client(), ts.URL, "reg-secret", "docker-a"), "unregisterServeHubNode")
+	must.NoErr(t, hubnode.Unregister(t.Context(), ts.Client(), ts.URL, "reg-secret", "docker-a"), "unregisterServeHubNode")
 	if gotAuth != "Bearer reg-secret" {
 		t.Fatalf("request auth=%q", gotAuth)
 	}
@@ -673,7 +675,7 @@ func TestHubRegisterServeNodeClient(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	must.NoErr(t, registerServeHubNode(t.Context(), ts.Client(), ts.URL, "reg-secret", hubRegisterNodeRequest{
+	must.NoErr(t, hubnode.Register(t.Context(), ts.Client(), ts.URL, "reg-secret", hubRegisterNodeRequest{
 		ID:         "docker-a",
 		Name:       "Docker A",
 		Connection: "reverse",

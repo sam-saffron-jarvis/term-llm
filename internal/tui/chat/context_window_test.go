@@ -100,7 +100,8 @@ func TestTUIContextWindowRestore(t *testing.T) {
 	t.Run("switch sessions on same model", func(t *testing.T) {
 		m, p := reportedWindowChat(nil, reportedWindowSession())
 		streamWindowReading(t, m, p, core.ContextUsage{UsedTokens: 4000, Window: 1000000})
-		m.Update(sessionLoadedMsg{sess: saved})
+		m.sess = saved
+		m.configureContextManagementForSession()
 		if got := m.engine.ContextUsage(); got != want {
 			t.Fatalf("selected session = %+v, want %+v", got, want)
 		}

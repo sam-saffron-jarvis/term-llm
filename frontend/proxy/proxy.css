@@ -433,15 +433,6 @@ details {
   border-color: color-mix(in srgb, var(--down) 50%, var(--border));
 }
 
-.disabled-route {
-  color: var(--muted);
-  background: var(--surface-2);
-}
-
-.disabled-route {
-  border-style: dashed;
-}
-
 .badge {
   display: inline-block;
   padding: 0.2rem 0.55rem;

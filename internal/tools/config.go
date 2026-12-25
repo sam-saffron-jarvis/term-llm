@@ -156,86 +156,6 @@ func (c *ToolConfig) PrimaryWorkspaceValue() string {
 	return c.PrimaryWorkspace
 }
 
-// Merge combines this config with another, with other taking precedence for non-empty values.
-func (c ToolConfig) Merge(other ToolConfig) ToolConfig {
-	result := c
-
-	if len(other.Enabled) > 0 {
-		result.Enabled = other.Enabled
-	}
-	if len(other.ReadDirs) > 0 {
-		result.ReadDirs = append(result.ReadDirs, other.ReadDirs...)
-	}
-	if len(other.WriteDirs) > 0 {
-		result.WriteDirs = append(result.WriteDirs, other.WriteDirs...)
-	}
-	if len(other.ShellAllow) > 0 {
-		result.ShellAllow = append(result.ShellAllow, other.ShellAllow...)
-	}
-	if len(other.ScriptCommands) > 0 {
-		result.ScriptCommands = append(result.ScriptCommands, other.ScriptCommands...)
-	}
-	if other.ShellAutoRun {
-		result.ShellAutoRun = true
-	}
-	if other.ShellAutoRunEnv != "" {
-		result.ShellAutoRunEnv = other.ShellAutoRunEnv
-	}
-	if other.ShellNonTTYEnv != "" {
-		result.ShellNonTTYEnv = other.ShellNonTTYEnv
-	}
-	if other.ImageProvider != "" {
-		result.ImageProvider = other.ImageProvider
-	}
-
-	if other.AgentDir != "" {
-		result.AgentDir = other.AgentDir
-	}
-	if other.PlanGuidance {
-		result.PlanGuidance = true
-	}
-	if other.Workspace != "" {
-		result.Workspace = other.Workspace
-	}
-	if other.BaseDir != "" {
-		result.BaseDir = other.BaseDir
-	}
-	if other.PrimaryWorkspace != "" {
-		result.PrimaryWorkspace = other.PrimaryWorkspace
-	}
-	if other.RequireExplicitWorkingDir {
-		result.RequireExplicitWorkingDir = true
-	}
-	if other.ShellWorkingDir != "" {
-		result.ShellWorkingDir = other.ShellWorkingDir
-	}
-
-	result.Spawn = result.Spawn.merge(other.Spawn)
-
-	return result
-}
-
-func (c SpawnConfig) merge(other SpawnConfig) SpawnConfig {
-	result := c
-	if other.MaxParallel > 0 {
-		result.MaxParallel = other.MaxParallel
-	}
-	if other.MaxDepth > 0 {
-		result.MaxDepth = other.MaxDepth
-	}
-	if other.DefaultTimeout > 0 {
-		result.DefaultTimeout = other.DefaultTimeout
-	}
-	if len(other.AllowedAgents) > 0 {
-		result.AllowedAgents = other.AllowedAgents
-	}
-	if len(other.AgentModels) > 0 {
-		result.AgentModels = other.AgentModels
-	}
-
-	return result
-}
-
 // Validate checks the configuration for errors.
 func (c *ToolConfig) Validate() []error {
 	var errs []error
@@ -316,52 +236,6 @@ func (c *ToolConfig) IsToolEnabled(specName string) bool {
 	return false
 }
 
-// EnabledSpecNames returns the spec names for all enabled tools.
-func (c *ToolConfig) EnabledSpecNames() []string {
-	if c == nil {
-		return nil
-	}
-	mu := c.mutex()
-	mu.RLock()
-	defer mu.RUnlock()
-	// Enabled list now contains spec names directly
-	return append([]string(nil), c.Enabled...)
-}
-
-// CanAutoRunShell checks if shell commands can be auto-run.
-func (c *ToolConfig) CanAutoRunShell() bool {
-	if c == nil {
-		return false
-	}
-	mu := c.mutex()
-	mu.RLock()
-	autoRun := c.ShellAutoRun
-	autoRunEnv := c.ShellAutoRunEnv
-	mu.RUnlock()
-	if !autoRun {
-		return false
-	}
-	if autoRunEnv != "" {
-		return os.Getenv(autoRunEnv) == "1"
-	}
-	return true
-}
-
-// CanRunShellNonTTY checks if shell can run in non-TTY mode.
-func (c *ToolConfig) CanRunShellNonTTY() bool {
-	if c == nil {
-		return false
-	}
-	mu := c.mutex()
-	mu.RLock()
-	nonTTYEnv := c.ShellNonTTYEnv
-	mu.RUnlock()
-	if nonTTYEnv != "" {
-		return os.Getenv(nonTTYEnv) == "1"
-	}
-	return false
-}
-
 // WorkingDir returns the effective per-run working directory. BaseDir is the
 // preferred source. ShellWorkingDir is a legacy shell-only override retained for
 // compatibility. If neither is set, legacy callers use process CWD; runtimes
@@ -423,13 +297,6 @@ func (c *ToolConfig) ResolveDir(dir string) string {
 		return c.WorkingDir()
 	}
 	return resolvePathAgainstBase(dir, c.WorkingDir())
-}
-
-// ResolvePath resolves a user-supplied file or directory path against
-// WorkingDir when it is relative. It does not evaluate symlinks; callers that
-// need permission-safe canonical paths should pass the result to resolveToolPathWithConfig.
-func (c *ToolConfig) ResolvePath(path string) string {
-	return resolvePathAgainstBase(path, c.WorkingDir())
 }
 
 func mustGetwd() string {

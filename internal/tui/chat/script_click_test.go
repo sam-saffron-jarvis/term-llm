@@ -478,7 +478,7 @@ func TestMouseBlankScriptIDLeavesHeaderSelectable(t *testing.T) {
 	}
 }
 
-func TestScriptOverrideDoesNotLeakOnSessionLoad(t *testing.T) {
+func TestScriptOverrideDoesNotLeakIntoNewSession(t *testing.T) {
 	m := scriptClickModel(t)
 	m.messages = append(m.messages, scriptHistoryCall("reused-id"))
 	_ = m.View()
@@ -486,10 +486,10 @@ func TestScriptOverrideDoesNotLeakOnSessionLoad(t *testing.T) {
 	if !m.streamView.Overrides()["reused-id"] {
 		t.Fatal("first session receipt did not expand")
 	}
-	m = updateScriptClickModel(t, m, sessionLoadedMsg{
-		sess:     &session.Session{ID: "another-session"},
-		messages: []session.Message{scriptHistoryCall("reused-id")},
-	})
+	next, _ := m.cmdNew()
+	m = next.(*Model)
+	m.messages = append(m.messages, scriptHistoryCall("reused-id"))
+	m.invalidateHistoryCache()
 	_ = m.View()
 	if hit := snapshotScriptHit(t, m, "reused-id"); hit.Expanded {
 		t.Fatal("new session receipt inherited old expansion")

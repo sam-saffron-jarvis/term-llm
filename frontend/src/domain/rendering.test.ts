@@ -1,12 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import DOMPurify from 'dompurify';
 import { highlight, highlightDiffLine, highlightLines } from './rich-highlight';
-import {
-  decorateRichContent,
-  renderMarkdown,
-  stableMarkdownBoundary,
-  decorateRenderedAssets,
-} from './markdown';
+import { decorateRichContent, renderMarkdown, decorateRenderedAssets } from './markdown';
 import { audioMediaHTML } from './audio-media';
 import { publishMarkdown } from './markdown-publication';
 import { applyDocumentURLPolicy, markdownDocumentBlocks } from './markdown-document';
@@ -350,8 +345,7 @@ describe('markdown security and streaming', () => {
 
   it('does not expose an unterminated fenced tail as stable markdown', () => {
     const input = 'paragraph\n\n```ts\nconst x = 1';
-    expect(stableMarkdownBoundary(input)).toBe('paragraph\n\n'.length);
-    expect(stableMarkdownBoundary('**done**')).toBe('**done**'.length);
+    expect(analyzeStreamingMarkdown(input, 0).boundary).toBe('paragraph\n\n'.length);
   });
 
   it('reports active fenced-code metadata without accepting partial closing markers', () => {

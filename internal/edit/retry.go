@@ -13,7 +13,6 @@ type RetryContext struct {
 	FileContent   string   // Current content of the file
 	Reason        string   // Why the edit failed
 	PartialOutput string   // What the LLM output before failure
-	AttemptNumber int      // Which retry attempt this is (0 = first try)
 }
 
 // RetryDiagnostic contains full context for diagnostic logging when a retry occurs.

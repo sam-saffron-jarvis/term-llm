@@ -584,11 +584,6 @@ type goldenEventStreamHeader struct {
 	Value string `json:"value"`
 }
 
-type goldenEventStreamFrame struct {
-	Headers []goldenEventStreamHeader `json:"headers"`
-	Payload string                    `json:"payload"`
-}
-
 func encodeGoldenEventStreamFrame(headers []goldenEventStreamHeader, payload []byte) []byte {
 	var hb bytes.Buffer
 	for _, h := range headers {

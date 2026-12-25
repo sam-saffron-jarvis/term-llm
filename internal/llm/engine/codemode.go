@@ -78,18 +78,6 @@ type nestedCell struct {
 	recallCalls    int // Guarded by mu.
 }
 
-// SetCodeModeDirectOnly sets an additional narrowing-only exclusion list.
-// Deprecated: declare CodeModeExposure on the registered tool instead. Removing
-// an exclusion never grants exposure to an undeclared or direct-only instance.
-func (e *Engine) SetCodeModeDirectOnly(names []string) {
-	e.codeModeMu.Lock()
-	defer e.codeModeMu.Unlock()
-	e.codeModeDirectOnly = make(map[string]bool, len(names))
-	for _, n := range names {
-		e.codeModeDirectOnly[n] = true
-	}
-}
-
 func (e *Engine) admitCodeCell(ctx context.Context, parent string, send corestream.Sender) (*nestedCell, error) {
 	// The explicit synchronous compatibility lane remains mutually exclusive
 	// with async cells, so it cannot add hidden session tool/memory capacity.
@@ -193,9 +181,6 @@ func (e *Engine) codeModeExposureLocked(name string, tool core.Tool) core.CodeMo
 	// Check instance semantics, not names: MCP names are arbitrary.
 	if control, ok := tool.(core.CodeModeLifecycleTool); ok && control.IsCodeModeLifecycleTool() {
 		return core.CodeModeExposure{Reason: "script_lifecycle"}
-	}
-	if e.codeModeDirectOnly[name] {
-		return core.CodeModeExposure{Reason: "host_direct_only"}
 	}
 	if !e.IsToolAllowed(name) {
 		return core.CodeModeExposure{Reason: "permission_denied"}
@@ -621,12 +606,6 @@ func (e *Engine) AdmitCodeModule(name string, source core.CodeModeModules, requi
 	return nil
 }
 
-// ClearCodeModules requires reactivation; transcript text is never an executable grant.
-func (e *Engine) ClearCodeModules() {
-	e.codeModeMu.Lock()
-	defer e.codeModeMu.Unlock()
-	e.codeModules = nil
-}
 func (c *nestedCell) module(name string) (codeModule, error) {
 	n := strings.TrimPrefix(name, "skill:")
 	n = strings.SplitN(n, "/", 2)[0]

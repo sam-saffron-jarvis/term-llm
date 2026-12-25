@@ -178,7 +178,7 @@ func TestServeInspectWarmAndBusyRuntime(t *testing.T) {
 		rt.mu.Unlock()
 	}
 	approval := tools.NewApprovalManager(nil)
-	approval.SetYoloMode(true)
+	approval.SetApprovalMode(tools.ModeYolo)
 	rt.toolMgr = &tools.ToolManager{ApprovalMgr: approval}
 	for _, name := range []string{"z_tool", "a_tool", tools.ManageWorkspaceToolName} {
 		rt.engine.Tools().Register(inspectRuntimeTestTool{spec: core.ToolSpec{Name: name, Description: "description", Schema: map[string]any{"type": "object"}}, onSpec: checkUnlocked})

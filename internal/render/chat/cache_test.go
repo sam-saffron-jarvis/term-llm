@@ -98,36 +98,21 @@ func TestBlockCache_Update(t *testing.T) {
 	}
 }
 
-func TestBlockCache_Remove(t *testing.T) {
-	cache := NewBlockCache(3)
-
-	key := testBlockCacheKey(1)
-	cache.Put(key, &MessageBlock{MessageID: 1})
-	cache.Remove(key)
-
-	if cache.Get(key) != nil {
-		t.Error("Get(key) after Remove should return nil")
-	}
-	if cache.Size() != 0 {
-		t.Errorf("Size() after Remove = %d, want 0", cache.Size())
-	}
-}
-
 func TestBlockCache_EnsureCapacityGrowsOnly(t *testing.T) {
 	cache := NewBlockCache(3)
 	cache.EnsureCapacity(5)
-	if cache.MaxSize() != 5 {
-		t.Fatalf("MaxSize() after grow = %d, want 5", cache.MaxSize())
+	if cache.maxSize != 5 {
+		t.Fatalf("maxSize after grow = %d, want 5", cache.maxSize)
 	}
 
 	cache.EnsureCapacity(2)
-	if cache.MaxSize() != 5 {
-		t.Fatalf("MaxSize() after smaller ensure = %d, want 5", cache.MaxSize())
+	if cache.maxSize != 5 {
+		t.Fatalf("maxSize after smaller ensure = %d, want 5", cache.maxSize)
 	}
 
 	cache.EnsureCapacity(maxBlockCacheSize + 100)
-	if cache.MaxSize() != maxBlockCacheSize {
-		t.Fatalf("MaxSize() after capped grow = %d, want %d", cache.MaxSize(), maxBlockCacheSize)
+	if cache.maxSize != maxBlockCacheSize {
+		t.Fatalf("maxSize after capped grow = %d, want %d", cache.maxSize, maxBlockCacheSize)
 	}
 }
 

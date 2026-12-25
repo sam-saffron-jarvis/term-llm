@@ -24,7 +24,7 @@ func BenchmarkSmoothBufferDrainBacklog(b *testing.B) {
 				buf.Write(content)
 
 				emitted := 0
-				for !buf.IsEmpty() {
+				for buf.Len() > 0 {
 					chunk := buf.NextWords()
 					if chunk == "" {
 						b.Fatal("NextWords returned empty chunk before buffer drained")

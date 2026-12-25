@@ -12,11 +12,12 @@ import (
 	"testing"
 	"time"
 
+	corejobs "github.com/term-llm/term-llm/internal/jobs"
 	"github.com/term-llm/term-llm/internal/testutil"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
-func testJobsV2ProgramJob(t *testing.T, cfg ProgramConfig) Job {
+func testJobsV2ProgramJob(t *testing.T, cfg corejobs.ProgramConfig) Job {
 	t.Helper()
 
 	raw, err := json.Marshal(cfg)
@@ -27,7 +28,7 @@ func testJobsV2ProgramJob(t *testing.T, cfg ProgramConfig) Job {
 
 func TestJobsV2ProgramRunner_ShellArgsBecomePositionalParameters(t *testing.T) {
 	runner := &ProgramRunner{}
-	job := testJobsV2ProgramJob(t, ProgramConfig{
+	job := testJobsV2ProgramJob(t, corejobs.ProgramConfig{
 		Command: `printf '%s %s' "$1" "$2"`,
 		Args:    []string{"alpha", "beta"},
 		Shell:   true,
@@ -43,7 +44,7 @@ func TestJobsV2ProgramRunner_ShellArgsBecomePositionalParameters(t *testing.T) {
 
 func TestJobsV2ProgramRunner_TimeoutKillsBackgroundChildrenPromptly(t *testing.T) {
 	runner := &ProgramRunner{}
-	job := testJobsV2ProgramJob(t, ProgramConfig{
+	job := testJobsV2ProgramJob(t, corejobs.ProgramConfig{
 		Command: `sleep 1 & wait`,
 		Shell:   true,
 	})
@@ -67,7 +68,7 @@ func TestJobsV2ProgramRunner_CleansUpBackgroundChildOnSuccess(t *testing.T) {
 
 	pidPath := filepath.Join(t.TempDir(), "child.pid")
 	runner := &ProgramRunner{}
-	job := testJobsV2ProgramJob(t, ProgramConfig{
+	job := testJobsV2ProgramJob(t, corejobs.ProgramConfig{
 		Command: fmt.Sprintf(`sleep 30 >/dev/null 2>&1 & echo $! > %s`, jobsV2ProgramTestShellQuote(pidPath)),
 		Shell:   true,
 	})
@@ -95,7 +96,7 @@ func TestJobsV2ProgramRunner_TruncatesCapturedOutput(t *testing.T) {
 	}()
 
 	runner := &ProgramRunner{}
-	job := testJobsV2ProgramJob(t, ProgramConfig{
+	job := testJobsV2ProgramJob(t, corejobs.ProgramConfig{
 		Command: `i=0; while [ $i -lt 200 ]; do printf x; i=$((i+1)); done`,
 		Shell:   true,
 	})
@@ -111,8 +112,8 @@ func TestJobsV2ProgramRunner_TruncatesCapturedOutput(t *testing.T) {
 	}
 
 	exitReason, truncated := classifyRunError(nil, result)
-	if exitReason != exitReasonNatural {
-		t.Fatalf("exitReason = %q, want %q", exitReason, exitReasonNatural)
+	if exitReason != corejobs.ExitReasonNatural {
+		t.Fatalf("exitReason = %q, want %q", exitReason, corejobs.ExitReasonNatural)
 	}
 	if !truncated {
 		t.Fatalf("expected classifyRunError to preserve truncation")

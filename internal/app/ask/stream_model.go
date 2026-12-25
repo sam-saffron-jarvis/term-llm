@@ -10,8 +10,6 @@ import (
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/huh/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/term-llm/term-llm/internal/app/runtime"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/inspect"
@@ -74,12 +72,6 @@ type askStreamModel struct {
 
 	// External UI state
 	pausedForExternalUI bool // True when paused for ask_user or approval prompts
-
-	// Approval prompt state (using huh form)
-	approvalForm       *huh.Form
-	approvalDesc       string
-	approvalToolInfo   string      // Info for the tool that triggered approval (to avoid duplicates)
-	approvalResponseCh chan<- bool // channel to send y/n response back to tool
 
 	// Session for inspector (to fetch messages)
 	store session.Store
@@ -166,12 +158,6 @@ type askFlushBeforeApprovalMsg struct {
 	Done chan<- struct{} // Signal when flush is complete
 }
 type askResumeFromExternalUIMsg struct{}
-type askApprovalRequestMsg struct {
-	Description string
-	ToolName    string
-	ToolInfo    string
-	ResponseCh  chan<- bool
-}
 
 type askGuardianReviewMsg struct {
 	Event tools.GuardianEvent
@@ -425,59 +411,6 @@ func (m askStreamModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Handle inspector mode
 	if m.inspectorMode {
 		return m.updateInspectorMode(msg)
-	}
-
-	// Handle tool start messages even while approval form is active
-	if toolMsg, ok := msg.(askToolStartMsg); ok && m.approvalForm != nil {
-		m.flushSmoothBufferToTracker()
-		// Mark current text segment as complete before starting tool
-		m.tracker.MarkCurrentTextComplete(func(text string) string {
-			return m.renderMd(text)
-		})
-		if m.tracker.HandleToolStart(toolMsg.CallID, toolMsg.Name, toolMsg.Info, toolMsg.ToolArgs) {
-			// New segment added, but don't start wave yet (approval form is active)
-		}
-	}
-
-	// If approval form is active, delegate to it
-	if m.approvalForm != nil {
-		form, cmd := m.approvalForm.Update(msg)
-		if f, ok := form.(*huh.Form); ok {
-			m.approvalForm = f
-		}
-
-		// Check if form completed
-		if m.approvalForm.State == huh.StateCompleted {
-			approved := m.approvalForm.GetBool("confirm")
-			// Send response - the tool segment will be updated by askToolEndMsg
-			// when the tool actually completes (not when approval is granted)
-			if m.approvalResponseCh != nil {
-				m.approvalResponseCh <- approved
-			}
-			m.approvalForm = nil
-			m.approvalResponseCh = nil
-			m.approvalDesc = ""
-			m.approvalToolInfo = ""
-			// If there are pending tools, restart wave animation
-			if m.tracker.HasPending() {
-				return m, m.tracker.StartWave()
-			}
-			return m, m.spinner.Tick
-		}
-
-		// Check if form was aborted (esc/ctrl+c)
-		if m.approvalForm.State == huh.StateAborted {
-			if m.approvalResponseCh != nil {
-				m.approvalResponseCh <- false
-			}
-			m.approvalForm = nil
-			m.approvalResponseCh = nil
-			m.approvalDesc = ""
-			m.userInterrupted = true
-			return m, tea.Quit
-		}
-
-		return m, cmd
 	}
 
 	switch msg := msg.(type) {
@@ -763,26 +696,6 @@ func (m askStreamModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 
-	case askApprovalRequestMsg:
-		m.approvalDesc = msg.Description
-		m.approvalResponseCh = msg.ResponseCh
-		m.approvalToolInfo = msg.ToolInfo
-
-		// Don't add a new segment - the tool already has a pending segment from askToolStartMsg.
-		// The approval is part of that tool's execution, not a separate operation.
-
-		m.approvalForm = huh.NewForm(
-			huh.NewGroup(
-				huh.NewConfirm().
-					Key("confirm").
-					Title(msg.Description).
-					Affirmative("Yes").
-					Negative("No").
-					WithButtonAlignment(lipgloss.Left),
-			),
-		).WithShowHelp(false).WithShowErrors(false)
-		return m, m.approvalForm.Init()
-
 	case spinner.TickMsg:
 		// Always maintain the tick chain to keep spinner animating
 		// The idle check in View() controls visibility, not animation
@@ -892,17 +805,6 @@ func (m askStreamModel) View() tea.View {
 	}
 	if content != "" {
 		b.WriteString(content)
-	}
-
-	// If approval form is active, show it after content (no spinner during approval)
-	if m.approvalForm != nil {
-		if b.Len() > 0 {
-			b.WriteString("\n")
-		} else {
-			b.WriteString(m.tracker.FlushLeadingSeparator(ui.SegmentTool))
-		}
-		b.WriteString(m.approvalForm.View())
-		return tea.NewView(b.String())
 	}
 
 	// Show spinner when idle (no activity for >1s) or when tools are active

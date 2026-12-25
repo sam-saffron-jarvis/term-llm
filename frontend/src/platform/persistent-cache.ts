@@ -11,6 +11,8 @@
 import { clearHubAgents } from './hub-agent-cache';
 
 const DATABASE = 'term_llm_ui_cache';
+/** Attached files the server doesn't have yet. `draft-blobs.ts` owns it and loads on demand. */
+export const DRAFT_BLOB_DATABASE = 'term_llm_draft_blobs';
 const STORE = 'records';
 const VERSION = 1;
 /** A stalled IndexedDB (seen in some WebKit builds) must not hold startup hostage. */
@@ -266,20 +268,6 @@ export class PersistentCache {
     }
   }
 
-  async entries(namespace: string): Promise<{ id: string; updated: number; bytes: number }[]> {
-    try {
-      const prefix = `${namespace}\u0000`;
-      return (await this.backend.list(namespace)).map((row) => ({
-        id: row.key.slice(prefix.length),
-        updated: row.updated,
-        bytes: row.bytes,
-      }));
-    } catch (error) {
-      this.onFailure(error);
-      return [];
-    }
-  }
-
   /** Removes every namespace that starts with prefix (e.g. one account scope). */
   async purge(prefix: string): Promise<void> {
     try {
@@ -312,44 +300,8 @@ export class PersistentCache {
   }
 }
 
-/** In-memory backend for tests and for browsers without IndexedDB. */
-export class MemoryBackend implements CacheBackend {
-  readonly rows = new Map<string, StoredRecord>();
-  async get(key: string) {
-    const row = this.rows.get(key);
-    return row ? { ...row } : undefined;
-  }
-  async put(record: StoredRecord) {
-    this.rows.set(record.key, { ...record });
-  }
-  async touch(key: string, accessed: number) {
-    const row = this.rows.get(key);
-    if (row) row.accessed = accessed;
-  }
-  async delete(keys: string[]) {
-    keys.forEach((key) => this.rows.delete(key));
-  }
-  async list(namespace: string) {
-    return [...this.rows.values()]
-      .filter((row) => row.namespace === namespace)
-      .map(({ json: _json, ...meta }) => meta);
-  }
-  async deleteNamespacePrefix(prefix: string) {
-    for (const key of [...this.rows.keys()]) if (key.startsWith(prefix)) this.rows.delete(key);
-  }
-  async clear() {
-    this.rows.clear();
-  }
-}
-
-/** Deletes every persisted UI cache for this origin (Hub logout, "clear local cache"). */
-export async function deletePersistentUICaches(): Promise<void> {
-  clearHubAgents();
-  if (!globalThis.indexedDB) return;
-  // Release this page's connections first (backends reopen lazily afterwards)
-  // so our own tab never blocks the delete.
-  [...openConnections.values()].forEach((release) => release());
-  await new Promise<void>((resolve) => {
+const deleteDatabase = (name: string): Promise<void> =>
+  new Promise((resolve) => {
     // Other tabs close on versionchange. One that never answers must not hang
     // logout; the blocked delete still completes once it closes.
     const timer = setTimeout(resolve, 3_000);
@@ -358,11 +310,23 @@ export async function deletePersistentUICaches(): Promise<void> {
       resolve();
     };
     try {
-      const request = indexedDB.deleteDatabase(DATABASE);
+      const request = indexedDB.deleteDatabase(name);
       request.onsuccess = done;
       request.onerror = done;
     } catch {
       done();
     }
   });
+
+/**
+ * Deletes every persisted UI cache and attached file for this origin (Hub logout, "clear local
+ * cache"). A file the server never got has to be picked again.
+ */
+export async function deletePersistentUICaches(): Promise<void> {
+  clearHubAgents();
+  if (!globalThis.indexedDB) return;
+  // Release this page's connections first (backends reopen lazily afterwards)
+  // so our own tab never blocks the delete.
+  [...openConnections.values()].forEach((release) => release());
+  await Promise.all([DATABASE, DRAFT_BLOB_DATABASE].map(deleteDatabase));
 }

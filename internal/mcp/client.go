@@ -468,13 +468,6 @@ func isExpectedStdioStopError(err error) bool {
 	return errors.As(err, &exitErr)
 }
 
-// IsRunning returns whether the client is connected.
-func (c *Client) IsRunning() bool {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	return c.running
-}
-
 // Tools returns a copy-safe legacy projection of the current complete snapshot.
 func (c *Client) Tools() []ToolSpec {
 	snapshot := c.snapshot.Load()

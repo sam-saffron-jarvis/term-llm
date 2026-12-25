@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/term-llm/term-llm/internal/app/proxy/providerplan"
 	"github.com/term-llm/term-llm/internal/proxyprofile"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/testutil/webtest"
@@ -88,7 +89,7 @@ func TestRoutePresetsProjectProfiles(t *testing.T) {
 	for _, p := range proxyprofile.All() {
 		known[p.ID] = true
 	}
-	for id := range presetNotes {
+	for id := range providerplan.Notes {
 		if !known[id] {
 			t.Errorf("note for unknown profile %s", id)
 		}
@@ -96,7 +97,7 @@ func TestRoutePresetsProjectProfiles(t *testing.T) {
 	// Regression: these were wrongly documented as unsupported.
 	for _, id := range []string{"opencode-go-gemini", "ollama", "openai"} {
 		for _, stale := range []string{"cannot", "Not the dynamic", "not WebSocket"} {
-			if note := presetNotes[id]; strings.Contains(note, stale) {
+			if note := providerplan.Notes[id]; strings.Contains(note, stale) {
 				t.Errorf("%s keeps a stale limitation: %q", id, note)
 			}
 		}

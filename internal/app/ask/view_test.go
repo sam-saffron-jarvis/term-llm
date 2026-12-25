@@ -5,82 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"charm.land/huh/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/term-llm/term-llm/internal/testutil"
 	"github.com/term-llm/term-llm/internal/ui"
 )
-
-// TestApprovalScreen_ActualRender tests what ACTUALLY gets rendered during approval
-func TestApprovalScreen_ActualRender(t *testing.T) {
-	// Create the model in approval state
-	model := newAskStreamModel()
-
-	// Simulate receiving an approval request
-	toolName := "view_image"
-	toolInfo := "wow.png"
-	description := "Allow read access to directory: /tmp/play/cats"
-
-	// Add a pending tool segment (as askApprovalRequestMsg handler does)
-	model.tracker.Segments = append(model.tracker.Segments, ui.Segment{
-		Type:       ui.SegmentTool,
-		ToolName:   toolName,
-		ToolInfo:   toolInfo,
-		ToolStatus: ui.ToolPending,
-	})
-
-	model.approvalDesc = description
-	model.approvalToolInfo = toolInfo
-	model.approvalForm = huh.NewForm(
-		huh.NewGroup(
-			huh.NewConfirm().
-				Key("confirm").
-				Title(description).
-				Affirmative("Yes").
-				Negative("No").
-				WithButtonAlignment(lipgloss.Left),
-		),
-	).WithShowHelp(false).WithShowErrors(false)
-
-	// Initialize the form (required for View to work)
-	model.approvalForm.Init()
-
-	// NOW RENDER - this is exactly what the user sees
-	rendered := model.View().Content
-	plain := testutil.StripANSI(rendered)
-
-	t.Logf("\n=== ACTUAL APPROVAL SCREEN ===\n%s\n=== END ===", plain)
-
-	// Verify NO spinner characters appear (approval screen should not show spinner)
-	spinnerChars := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏", "⢿", "⣻", "⣽", "⣾", "⣷", "⣯", "⣟", "⡿"}
-	for _, s := range spinnerChars {
-		if strings.Contains(rendered, s) {
-			t.Errorf("approval screen should NOT contain spinner %q", s)
-		}
-	}
-
-	// Verify NO "Thinking" text (spinner is hidden during approval)
-	if strings.Contains(plain, "Thinking") {
-		t.Errorf("approval screen should NOT contain 'Thinking', got:\n%s", plain)
-	}
-
-	// Verify the approval question IS present
-	if !strings.Contains(plain, "Allow read access to directory") {
-		t.Errorf("approval screen SHOULD contain approval question, got:\n%s", plain)
-	}
-
-	if !strings.Contains(plain, "/tmp/play/cats") {
-		t.Errorf("approval screen SHOULD contain directory path, got:\n%s", plain)
-	}
-
-	// Verify Yes/No buttons present
-	if !strings.Contains(plain, "Yes") {
-		t.Errorf("approval screen SHOULD contain 'Yes' button, got:\n%s", plain)
-	}
-	if !strings.Contains(plain, "No") {
-		t.Errorf("approval screen SHOULD contain 'No' button, got:\n%s", plain)
-	}
-}
 
 // TestAfterApproval_ToolSuccess tests what is rendered after a tool completes successfully
 func TestAfterApproval_ToolSuccess(t *testing.T) {

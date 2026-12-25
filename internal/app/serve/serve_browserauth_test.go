@@ -59,5 +59,5 @@ type testPasskeyHub struct {
 }
 
 func (s *testPasskeyHub) handler() http.Handler {
-	return hubhost.NewHandler(hub.NewRegistry(), nil, hubhost.HandlerOptions{RequireAuth: true, AuthMode: "passkey", Token: s.token, BasePath: s.basePath, Passkey: s.passkey})
+	return hubhost.NewServer(hub.NewRegistry(), nil, hubhost.HandlerOptions{RequireAuth: true, AuthMode: "passkey", Token: s.token, BasePath: s.basePath, Passkey: s.passkey}).Handler()
 }

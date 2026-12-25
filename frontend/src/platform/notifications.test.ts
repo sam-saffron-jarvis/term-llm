@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppConfig } from '../app/config';
 import { APIError } from '../api/client';
 import type { NativePushSubscription, TermLLMNativePush } from './push-platform';
-import { NotificationController, base64URLToBytes } from './notifications';
+import { NotificationController } from './notifications';
+import { base64URLToBytes } from './push-platform';
 
 const config: AppConfig = {
   prefix: '/ui',

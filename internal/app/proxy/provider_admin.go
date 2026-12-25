@@ -13,7 +13,6 @@ import (
 )
 
 type providerCreateInput = providerplan.Create
-type providerRouteInput = providerplan.RouteInput
 
 var routeSecretReferences = providerplan.SecretReferences
 

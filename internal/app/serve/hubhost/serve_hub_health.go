@@ -12,7 +12,6 @@ import (
 
 const (
 	hubHealthInterval    = apphub.HealthInterval
-	hubHealthFreshness   = apphub.HealthFreshness
 	hubHealthProbeBudget = apphub.HealthProbeBudget
 	hubHealthConcurrency = apphub.HealthConcurrency
 )

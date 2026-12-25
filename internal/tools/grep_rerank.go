@@ -22,7 +22,7 @@ func NewGrepReranker(cfg *config.Config) *greprerank.Reranker {
 	return configured.New(cfg, newGrepRerankBackend)
 }
 
-// WithReranker binds the registry-owned capability, including after SetLimits.
+// WithReranker binds the registry-owned capability.
 func (t *GrepTool) WithReranker(r *greprerank.Reranker) *GrepTool {
 	t.reranker = r
 	return t

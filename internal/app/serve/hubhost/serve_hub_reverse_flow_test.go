@@ -13,6 +13,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	appserver "github.com/term-llm/term-llm/internal/app/serve/server"
 	"github.com/term-llm/term-llm/internal/hub"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 )
@@ -43,7 +44,7 @@ func TestHubReverseDownloadFlow(t *testing.T) {
 		t.Run(ending, func(t *testing.T) {
 			// More than twice the old 8 MiB cutoff, including a short last frame.
 			body := bytes.Repeat([]byte("0123456789abcdef!"), 1<<20)
-			body = body[:len(body)-hubReverseChunkSize-17] // not a whole ACK batch
+			body = body[:len(body)-appserver.ReverseChunkSize-17] // not a whole ACK batch
 			file := &reverseDownload{data: bytes.NewReader(body), paused: make(chan struct{}), closed: make(chan struct{})}
 			backend := &http.Client{Transport: hubJSONDeadlineTransport(func(req *http.Request) (*http.Response, error) {
 				var reader io.ReadCloser = io.NopCloser(strings.NewReader("ready"))
@@ -103,7 +104,7 @@ func TestHubReverseDownloadFlow(t *testing.T) {
 				// a full window: the copier must still deliver buffered bytes,
 				// then return the coalesced credits when the writer is released.
 				c.writeGate <- struct{}{}
-				prefix := make([]byte, reverseWindow*hubReverseChunkSize)
+				prefix := make([]byte, reverseWindow*appserver.ReverseChunkSize)
 				_, err := io.ReadFull(resp.Body, prefix)
 				<-c.writeGate
 				if err != nil || !bytes.Equal(prefix, body[:len(prefix)]) {

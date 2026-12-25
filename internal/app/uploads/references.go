@@ -8,10 +8,9 @@ import (
 )
 
 var (
-	ErrUploadNotFound         = uploadstore.ErrUploadNotFound
-	ErrInvalidUpload          = uploadstore.ErrInvalidUpload
-	ErrUploadTooLarge         = uploadstore.ErrUploadTooLarge
-	errUploadStoreUnavailable = uploadstore.ErrUploadStoreUnavailable
+	ErrUploadNotFound = uploadstore.ErrUploadNotFound
+	ErrInvalidUpload  = uploadstore.ErrInvalidUpload
+	ErrUploadTooLarge = uploadstore.ErrUploadTooLarge
 )
 
 // Reference is immutable metadata for a completed upload.

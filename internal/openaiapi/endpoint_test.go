@@ -1,7 +1,6 @@
 package openaiapi
 
 import (
-	"net/http"
 	"reflect"
 	"testing"
 )
@@ -66,11 +65,6 @@ func TestEndpointURLAndHeaders(t *testing.T) {
 	e := Endpoint{BaseURL: "https://proxy.example/v1/", Headers: map[string]string{HeaderOrganization: "org-1", HeaderProject: "proj-1"}}
 	if got := e.URL("/models"); got != "https://proxy.example/v1/models" {
 		t.Fatalf("URL = %q", got)
-	}
-	h := http.Header{}
-	e.Apply(h)
-	if h.Get(HeaderOrganization) != "org-1" || h.Get(HeaderProject) != "proj-1" {
-		t.Fatalf("headers = %#v", h)
 	}
 	copied := e.HeaderMap()
 	copied[HeaderProject] = "changed"

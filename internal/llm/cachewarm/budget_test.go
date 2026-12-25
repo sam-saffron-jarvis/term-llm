@@ -115,7 +115,7 @@ func TestLocalPricesIgnoreSimilarModels(t *testing.T) {
 	localPricing = sync.OnceValue(usage.NewPricingFetcher)
 	defer func() { localPricing = original }()
 
-	must.NoErr(t, must.ErrOf(localPricing().GetPricingLocal("gpt-5.3-codex-spark")), "the general lookup no longer guesses")
+	must.NoErr(t, must.ErrOf(localPricing().GetPricing("gpt-5.3-codex-spark")), "the general lookup no longer guesses")
 	if p := localPrices(16, "gpt-5.3-codex-spark"); p != nil {
 		t.Errorf("Spark is priced as %+v", p)
 	}

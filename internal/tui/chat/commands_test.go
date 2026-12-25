@@ -275,7 +275,7 @@ func TestFilterCommandsMatchesCompact(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.query, func(t *testing.T) {
-			results := FilterCommands(tt.query)
+			results := filterCommandEntries(AllCommands(), tt.query)
 			found := false
 			for _, cmd := range results {
 				if cmd.Name == "compact" {
@@ -284,7 +284,7 @@ func TestFilterCommandsMatchesCompact(t *testing.T) {
 				}
 			}
 			if found != tt.want {
-				t.Errorf("FilterCommands(%q) found compact = %v, want %v", tt.query, found, tt.want)
+				t.Errorf("filterCommandEntries(%q) found compact = %v, want %v", tt.query, found, tt.want)
 			}
 		})
 	}
@@ -321,7 +321,7 @@ func TestAllCommandsIncludesStats(t *testing.T) {
 }
 
 func TestFilterCommandsShortAliasAlsoShowsPrefixMatches(t *testing.T) {
-	results := FilterCommands("/sh")
+	results := filterCommandEntries(AllCommands(), "/sh")
 	for _, want := range []string{"share", "shell"} {
 		if !slices.ContainsFunc(results, func(cmd Command) bool { return cmd.Name == want }) {
 			t.Fatalf("FilterCommands(/sh) missing %q: %+v", want, results)
@@ -332,7 +332,7 @@ func TestFilterCommandsShortAliasAlsoShowsPrefixMatches(t *testing.T) {
 func TestFilterCommandsMatchesStats(t *testing.T) {
 	for _, query := range []string{"stats", "stat", "st"} {
 		t.Run(query, func(t *testing.T) {
-			results := FilterCommands(query)
+			results := filterCommandEntries(AllCommands(), query)
 			for _, cmd := range results {
 				if cmd.Name == "stats" {
 					return
@@ -380,7 +380,7 @@ func TestAllCommandsIncludesEffort(t *testing.T) {
 func TestFilterCommandsMatchesEffort(t *testing.T) {
 	for _, query := range []string{"effort", "eff"} {
 		t.Run(query, func(t *testing.T) {
-			results := FilterCommands(query)
+			results := filterCommandEntries(AllCommands(), query)
 			for _, cmd := range results {
 				if cmd.Name == "effort" {
 					return
@@ -741,7 +741,7 @@ func TestCmdStatsOpensModalWithTotalsAndCompactions(t *testing.T) {
 	m.sess = &session.Session{ID: "s1", UserTurns: 2, LLMTurns: 3, CompactionCount: 3, CompactionSeq: 25}
 	m.stats = ui.NewSessionStats()
 	m.stats.SeedTotals(1000, 500, 100, 50, 4, 3)
-	m.stats.AddCompactionUsage(core.Usage{InputTokens: 484, OutputTokens: 1200, CachedInputTokens: 200000, CacheWriteTokens: 0})
+	m.stats.AddCompactionUsageForModel("", core.Usage{InputTokens: 484, OutputTokens: 1200, CachedInputTokens: 200000, CacheWriteTokens: 0})
 	m.messages = []session.Message{
 		{Role: core.RoleUser, TextContent: "hello"},
 		{Role: core.RoleAssistant, TextContent: "hi"},
@@ -802,7 +802,7 @@ func TestStatsSeedsCacheWriteTokensFromSession(t *testing.T) {
 
 	m := newCmdTestModel(&mockStore{})
 	m.sess = &session.Session{ID: "s1", InputTokens: 100, CachedInputTokens: 20, CacheWriteTokens: 30, OutputTokens: 40}
-	m.seedStatsFromSession()
+	m.stats = sessionStats(m.sess)
 	result, _ := m.cmdStats()
 	content := result.(*Model).dialog.Content()
 	if !strings.Contains(content, "Cache write tokens:") || !strings.Contains(content, "30") {
@@ -3437,7 +3437,7 @@ func TestCmdHandover_TargetScriptIsDeferredUntilConfirmation(t *testing.T) {
 		return targetAgent, nil
 	}
 	mgr := tools.NewApprovalManager(tools.NewToolPermissions())
-	mgr.SetYoloMode(true)
+	mgr.SetApprovalMode(tools.ModeYolo)
 	m.SetHandoverApprovalManager(mgr)
 
 	result, cmd := m.cmdHandover([]string{"@target"})
@@ -3481,7 +3481,7 @@ func TestHandoverScriptCmd_UsesAgentSourcePathAndPersistsResult(t *testing.T) {
 		return targetAgent, nil
 	}
 	mgr := tools.NewApprovalManager(tools.NewToolPermissions())
-	mgr.SetYoloMode(true)
+	mgr.SetApprovalMode(tools.ModeYolo)
 	m.yolo = true
 	m.SetHandoverApprovalManager(mgr)
 	m.pendingHandover = &handoverDoneMsg{
@@ -3525,7 +3525,7 @@ func TestHandoverScriptCmd_UsesAgentSourcePathAndPersistsResult(t *testing.T) {
 	if got := rm.RequestedHandoverAutoSend(); got != "review changes" {
 		t.Fatalf("RequestedHandoverAutoSend() = %q, want %q", got, "review changes")
 	}
-	if !rm.YoloModeActive() {
+	if !rm.isYoloModeActive() {
 		t.Fatal("expected yolo mode to remain active after confirmed handover")
 	}
 	if len(store.created) != 1 {
@@ -3607,7 +3607,7 @@ func TestRunHandoverScript_CancelKillsProcessGroup(t *testing.T) {
 		SourcePath: agentDir,
 	}
 	mgr := tools.NewApprovalManager(tools.NewToolPermissions())
-	mgr.SetYoloMode(true)
+	mgr.SetApprovalMode(tools.ModeYolo)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -5169,36 +5169,6 @@ func TestApplyRuntimeDirectoryMessageFailureRollsBackBindingAndPrompt(t *testing
 	}
 	if m.sess.CWD != "/old" || m.sess.WorktreeDir != "" || m.messages[0].TextContent != "old" {
 		t.Fatalf("rollback state = session %#v messages %#v", m.sess, m.messages)
-	}
-}
-
-func TestSwitchEffortRefreshesGuardianAndFailsClosed(t *testing.T) {
-	m := newCmdTestModel(&mockStore{})
-	m.config = &config.Config{}
-	m.providerKey = "openai"
-	m.modelName = "old"
-	m.approvalMgr = tools.NewApprovalManager(tools.NewToolPermissions())
-	m.approvalMgr.SetApprovalMode(tools.ModeAuto)
-	m.PersistApprovalMode(tools.ModeAuto)
-	m.approvalMgr.SetPolicyReviewFunc(func(context.Context, tools.PolicyReviewRequest) (tools.PolicyDecision, error) {
-		return tools.PolicyDecision{Allowed: true}, nil
-	}, nil)
-	var gotProvider, gotModel string
-	m.guardianReviewerRefresh = func(provider, model string) error {
-		gotProvider, gotModel = provider, model
-		return errors.New("unavailable")
-	}
-
-	result, _ := m.switchEffortStateOnly(effortSwitchResolution{provider: "openai", targetModel: "new", label: "high", ok: true}, false)
-	got := result.(*Model)
-	if gotProvider != "openai" || gotModel != "new" {
-		t.Fatalf("guardian refresh = %q/%q, want openai/new", gotProvider, gotModel)
-	}
-	if got.approvalMgr.GuardianReviewerAvailable() || got.approvalMgr.ApprovalMode() != tools.ModePrompt {
-		t.Fatal("guardian refresh failure retained stale reviewer or auto mode")
-	}
-	if got.ApprovalModeRequested() != tools.ModeAuto {
-		t.Fatalf("requested approval mode = %v, want auto after temporary refresh fallback", got.ApprovalModeRequested())
 	}
 }
 

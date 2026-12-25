@@ -152,11 +152,6 @@ function fixture(
   const api = new ProxyClient(vi.fn());
   const createProviderCaller = vi.spyOn(api, 'createProviderCaller');
   const updateProviderApprovals = vi.spyOn(api, 'updateProviderApprovals').mockResolvedValue();
-  const updateCaller = vi.spyOn(api, 'updateCaller').mockResolvedValue();
-  const createCaller = vi.spyOn(api, 'createCaller').mockResolvedValue({
-    token: 'unused',
-    caller: caller(),
-  });
   const announce = vi.fn();
   const protectToken = vi.fn();
   const refresh = vi.fn(async () => state as ProxyState | undefined);
@@ -189,8 +184,6 @@ function fixture(
     protectToken,
     createProviderCaller,
     updateProviderApprovals,
-    updateCaller,
-    createCaller,
   };
 }
 
@@ -207,7 +200,7 @@ it('renders client approval controls directly without an extra expand toggle', (
 it('lists approved clients once and removes the whole provider approval without touching their token', async () => {
   const active = caller({ id: 'lap', name: 'Laptop', grants: [openaiRoute.name, 'docs'] });
   const revoked = caller({ id: 'old', name: 'Old laptop', revoked: true });
-  const { root, updateProviderApprovals, updateCaller, refresh, announce } = fixture(openaiGroup, {
+  const { root, updateProviderApprovals, refresh, announce } = fixture(openaiGroup, {
     callers: [active, revoked],
   });
   expect(root.querySelectorAll('.route-access-client')).toHaveLength(1);
@@ -230,7 +223,6 @@ it('lists approved clients once and removes the whole provider approval without 
   );
   await waitFor(() => expect(refresh).toHaveBeenCalledWith('route:openai'));
   expect(announce).toHaveBeenLastCalledWith('Removed Laptop’s access to openai.');
-  expect(updateCaller).not.toHaveBeenCalled();
   // The revoked client is neither counted nor offered another approval.
   expect(root).not.toHaveTextContent('Old laptop');
 });
@@ -512,7 +504,7 @@ it('explains file-managed providers without offering generic connection details'
 });
 
 it('warns that removing shared Claude access leaves the subscription and other clients intact', async () => {
-  const { root, updateProviderApprovals, updateCaller, refresh } = fixture(claudeGroup, {
+  const { root, updateProviderApprovals, refresh } = fixture(claudeGroup, {
     accounts: [claudeAccount],
     callers: [caller({ id: 'mac', name: 'Mac', grants: ['claude'] })],
   });
@@ -529,7 +521,6 @@ it('warns that removing shared Claude access leaves the subscription and other c
     expect.stringContaining('The shared Claude sign-in and other clients’ access are unchanged.'),
   );
   await waitFor(() => expect(refresh).toHaveBeenCalledWith('route:claude'));
-  expect(updateCaller).not.toHaveBeenCalled();
 });
 
 it('refuses creation, provider approval, and removal while another token is on screen', async () => {
@@ -568,7 +559,7 @@ it('refuses creation, provider approval, and removal while another token is on s
 });
 
 it('writes provider approvals in passkey mode without a second passkey prompt', async () => {
-  const { api, root, updateProviderApprovals, updateCaller } = fixture(openaiGroup, {
+  const { api, root, updateProviderApprovals } = fixture(openaiGroup, {
     auth: 'passkey',
     callers: [caller({ grants: ['openai', 'docs'] })],
   });
@@ -583,7 +574,6 @@ it('writes provider approvals in passkey mode without a second passkey prompt', 
     ),
   );
   expect(begin).not.toHaveBeenCalled();
-  expect(updateCaller).not.toHaveBeenCalled();
 });
 
 it('refreshes provider state without replaying a stale approval write', async () => {

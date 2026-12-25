@@ -96,18 +96,6 @@ func (g *Goal) Exists() bool {
 	return g != nil && g.Objective != ""
 }
 
-// RemainingTokens returns the remaining token budget. A zero budget is unlimited.
-func (g *Goal) RemainingTokens() int {
-	if g == nil || g.TokenBudget <= 0 {
-		return 0
-	}
-	remaining := g.TokenBudget - g.TokensUsed
-	if remaining < 0 {
-		return 0
-	}
-	return remaining
-}
-
 // BudgetExhausted reports whether a finite token budget has been consumed.
 func (g *Goal) BudgetExhausted() bool {
 	return g != nil && g.TokenBudget > 0 && g.TokensUsed >= g.TokenBudget

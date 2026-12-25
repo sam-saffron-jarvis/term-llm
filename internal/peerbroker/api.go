@@ -189,11 +189,6 @@ func (h HostICEConfig) Servers() []ConfiguredICEServer {
 // configured policy may contain zero servers to request host-only candidates.
 func (h HostICEConfig) Configured() bool { return h.configured }
 
-// Empty returns true if there are no configured ICE servers.
-func (h HostICEConfig) Empty() bool {
-	return len(h.servers) == 0
-}
-
 func (h HostICEConfig) String() string {
 	if len(h.servers) == 0 {
 		return "peerbroker.HostICEConfig{servers:[]}"

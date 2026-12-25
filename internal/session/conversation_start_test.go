@@ -8,6 +8,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
+	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
@@ -23,7 +24,9 @@ func TestConversationStartSurvivesPersistenceAndCompactionBoundary(t *testing.T)
 		must.NoErr(t, store.AddMessage(ctx, sess.ID, NewMessage(sess.ID, message, -1)))
 	}
 
-	result := llm.CompactionResultFromBrief("rebuilt system", "continue", []core.Message{core.SystemText("system"), platform, start, core.UserText("question"), core.AssistantText("answer")}, engine.CompactionConfig{})
+	provider := mockprovider.NewMockProvider("mock").AddTextResponse("continue")
+	result, err := llm.SoftCompact(ctx, provider, "mock", "rebuilt system", []core.Message{core.SystemText("system"), platform, start, core.UserText("question"), core.AssistantText("answer")}, engine.CompactionConfig{})
+	must.NoErr(t, err)
 	if _, _, refreshed, err := ApplyCompaction(ctx, store, sess, nil, result); err != nil {
 		t.Fatal(err)
 	} else if refreshed != nil {

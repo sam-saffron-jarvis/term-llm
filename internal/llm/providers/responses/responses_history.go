@@ -189,8 +189,6 @@ func responsesToolIdentity(tool any) (toolType, name string) {
 		return t.Type, ""
 	case ResponsesToolSearchTool:
 		return t.Type, ""
-	case ResponsesImageGenerationTool:
-		return t.Type, ""
 	case map[string]any:
 		toolType, _ = t["type"].(string)
 		name, _ = t["name"].(string)

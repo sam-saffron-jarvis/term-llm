@@ -142,14 +142,6 @@ func InitTheme(cfg ThemeConfig) {
 	SetTheme(ThemeFromConfig(cfg))
 }
 
-// Status indicators
-const (
-	EnabledIcon  = "●"
-	DisabledIcon = "○"
-	SuccessIcon  = "✓"
-	FailIcon     = "✗"
-)
-
 // Styles returns styled text helpers
 type Styles struct {
 	theme *Theme
@@ -277,20 +269,4 @@ func DefaultStyles() *Styles {
 // Theme returns the theme used by these styles
 func (s *Styles) Theme() *Theme {
 	return s.theme
-}
-
-// FormatEnabled returns a styled enabled/disabled indicator
-func (s *Styles) FormatEnabled(enabled bool) string {
-	if enabled {
-		return s.Success.Render(EnabledIcon + " enabled")
-	}
-	return s.Muted.Render(DisabledIcon + " disabled")
-}
-
-// FormatResult returns a styled success/fail result
-func (s *Styles) FormatResult(success bool, msg string) string {
-	if success {
-		return s.Success.Render(SuccessIcon+" ") + msg
-	}
-	return s.Error.Render(FailIcon+" ") + msg
 }

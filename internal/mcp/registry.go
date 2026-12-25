@@ -180,23 +180,6 @@ func (r *RegistryClient) Search(ctx context.Context, opts SearchOptions) (*Searc
 	return &result, nil
 }
 
-// GetServer fetches a specific server by name.
-func (r *RegistryClient) GetServer(ctx context.Context, name string) (*RegistryServer, error) {
-	result, err := r.Search(ctx, SearchOptions{Query: name, Limit: 100})
-	if err != nil {
-		return nil, err
-	}
-
-	// Find exact match
-	for _, s := range result.Servers {
-		if s.Server.Name == name {
-			return &s.Server, nil
-		}
-	}
-
-	return nil, fmt.Errorf("server not found: %s", name)
-}
-
 // ToServerConfig converts a registry server to a local configuration.
 // Returns the config and a flag indicating if user input is needed.
 func (s *RegistryServer) ToServerConfig() (ServerConfig, bool) {

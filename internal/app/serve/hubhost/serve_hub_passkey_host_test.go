@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/serve/browserauth"
+	apphub "github.com/term-llm/term-llm/internal/app/serve/hub"
 	appserver "github.com/term-llm/term-llm/internal/app/serve/server"
 	"github.com/term-llm/term-llm/internal/hub"
 	"github.com/term-llm/term-llm/internal/passkeyauth"
@@ -243,8 +244,12 @@ func TestHubPasskeySessionCookieAttributes(t *testing.T) {
 func TestHubPasskeySessionCookieFollowsConfiguredLifetime(t *testing.T) {
 	s := newTestPasskeyHub(t, "/hub")
 	lifetimes := passkeyauth.SessionLifetimes{Idle: 30 * 24 * time.Hour, Absolute: 90 * 24 * time.Hour}
-	sessions, err := passkeyauth.NewSessionsWithLifetimes(nil, nil, lifetimes)
+	sessions, err := passkeyauth.OpenSessions(passkeyauth.SessionsOptions{
+		Path: filepath.Join(t.TempDir(), "auth", "sessions.json"), RPID: "localhost", UserID: "user",
+		ValidCredential: func(string) bool { return true }, Lifetimes: lifetimes,
+	})
 	must.NoErr(t, err)
+	defer sessions.Close()
 	s.passkey.Sessions = sessions
 	issued, err := sessions.Create("cred")
 	must.NoErr(t, err)
@@ -341,12 +346,12 @@ func TestHubPasskeySessionAndExplicitBearerCompatibility(t *testing.T) {
 	w = webtest.Serve(h.ServeHTTP, management)
 	webtest.Status(t, w, http.StatusUnauthorized, "bearer accessed browser credential management")
 	req = httptest.NewRequest(http.MethodGet, "http://backend/api/nodes?token=explicit", nil)
-	req.AddCookie(&http.Cookie{Name: hubAuthCookieName, Value: "explicit"})
+	req.AddCookie(&http.Cookie{Name: apphub.AuthCookieName, Value: "explicit"})
 	w = webtest.Serve(h.ServeHTTP, req)
 	webtest.Status(t, w, 401, "legacy/query unexpectedly accepted")
 	foundClear := false
 	for _, c := range w.Result().Cookies() {
-		if c.Name == hubAuthCookieName && c.MaxAge < 0 {
+		if c.Name == apphub.AuthCookieName && c.MaxAge < 0 {
 			foundClear = true
 		}
 	}

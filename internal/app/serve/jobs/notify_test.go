@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	corejobs "github.com/term-llm/term-llm/internal/jobs"
 	"github.com/term-llm/term-llm/internal/providerhttp"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 )
@@ -46,7 +47,7 @@ func TestJobsV2NotifyRetriesTransientFailures(t *testing.T) {
 	run, err := mgr.TriggerJob(job.ID)
 	must.NoErr(t, err, "TriggerJob")
 
-	mgr.notifyRunDone(run, RunSucceeded, RunResult{Stdout: "ok"}, exitReasonNatural, false, "")
+	mgr.notifyRunDone(run, RunSucceeded, RunResult{Stdout: "ok"}, corejobs.ExitReasonNatural, false, "")
 	if attempts != jobsV2NotifyMaxAttempts {
 		t.Fatalf("notification attempts = %d, want %d", attempts, jobsV2NotifyMaxAttempts)
 	}
@@ -80,7 +81,7 @@ func TestJobsV2NotifyPermanentHTTPFailureDoesNotRetry(t *testing.T) {
 	run, err := mgr.TriggerJob(job.ID)
 	must.NoErr(t, err, "TriggerJob")
 
-	mgr.notifyRunDone(run, RunSucceeded, RunResult{Stdout: "ok"}, exitReasonNatural, false, "")
+	mgr.notifyRunDone(run, RunSucceeded, RunResult{Stdout: "ok"}, corejobs.ExitReasonNatural, false, "")
 	if attempts != 1 {
 		t.Fatalf("notification attempts = %d, want 1 for permanent HTTP failure", attempts)
 	}

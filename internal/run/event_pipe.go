@@ -32,15 +32,6 @@ func NewEventPipe(ctx context.Context, buffer int) *EventPipe {
 	}
 }
 
-// Events exposes the raw event channel for consumers that already multiplex on
-// channels. Prefer Recv when an llm.Stream is accepted.
-func (p *EventPipe) Events() <-chan core.Event {
-	if p == nil {
-		return nil
-	}
-	return p.events
-}
-
 // Event implements EventSink. It drops the event only when the pipe context has
 // been cancelled.
 func (p *EventPipe) Event(ev core.Event) {

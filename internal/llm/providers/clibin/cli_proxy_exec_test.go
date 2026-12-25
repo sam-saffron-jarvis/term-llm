@@ -408,7 +408,6 @@ func TestRealGrokExecutableStaysOnScopedProxyRoute(t *testing.T) {
 	registerCLIProxyBindings(t, "grok", root)
 
 	provider := NewGrokBinProvider("grok-fixture", map[string]string{grokProxyRootEnv: root})
-	provider.SetPreferOAuth(true)
 	defer provider.CleanupMCP()
 
 	models, err := provider.ListModels(context.Background())

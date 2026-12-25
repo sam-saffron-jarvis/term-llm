@@ -1,4 +1,4 @@
-package llm
+package responses
 
 import (
 	"encoding/json"

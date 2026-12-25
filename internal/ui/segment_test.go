@@ -544,16 +544,6 @@ func TestFlushToScrollbackImageFallbackIsVisible(t *testing.T) {
 	}
 }
 
-func TestRenderImagesAndDiffsImageFallback(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "generated-cat.png")
-	seg := &Segment{Type: SegmentImage, ImagePath: path, Complete: true}
-
-	rendered := StripANSI(RenderImagesAndDiffsWithRenderer([]*Segment{seg}, 80, nil))
-	if !strings.Contains(rendered, "[Generated image: "+path+"]") {
-		t.Fatalf("expected image fallback placeholder, got %q", rendered)
-	}
-}
-
 func TestRenderSegmentsReasoningSpacingDoesNotCompound(t *testing.T) {
 	tracker := NewToolTracker()
 	tracker.AddTextSegment("intro", 80)

@@ -652,16 +652,23 @@ func TestRecentDatesMinedFragmentsBySource(t *testing.T) {
 		return source
 	}
 
+	link := func(path, sessionID string) {
+		t.Helper()
+		frag, err := f.store.GetFragment(ctx, f.agent, path)
+		f.must(err)
+		f.must(f.store.AddFragmentSourceForID(ctx, f.agent, path, frag.ID, sessionID, 0, 2))
+	}
+
 	f.fragment("mined.md", "fact", memorydb.DefaultSourceMine, time.Now())
 	if !resolve("mined.md").Unresolved {
 		t.Error("a mined fact without links claimed a time")
 	}
-	f.must(f.store.AddFragmentSource(ctx, f.agent, "mined.md", "s", 0, 2))
+	link("mined.md", "s")
 	if got := resolve("mined.md"); got.Unresolved || !got.At.Equal(told) {
 		t.Errorf("mined fact dated %+v, want %v", got, told)
 	}
-	f.must(f.store.AddFragmentSource(ctx, f.agent, "gone.md", "deleted-session", 0, 2))
 	f.fragment("gone.md", "fact", memorydb.DefaultSourceMine, time.Now())
+	link("gone.md", "deleted-session")
 	if !resolve("gone.md").Unresolved {
 		t.Error("an unreadable session gave a time")
 	}

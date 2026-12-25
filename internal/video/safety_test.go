@@ -100,9 +100,6 @@ func TestVideoStreamLimitAndNoDelete(t *testing.T) {
 	if _, err := p.retrieveTo(context.Background(), QueuedJob{"m", "q"}, &dst, false, 4); err == nil {
 		t.Fatal("accepted oversized video")
 	}
-	if _, err := p.Retrieve(context.Background(), QueuedJob{"m", "q"}, true, false); err == nil {
-		t.Fatal("accepted unsafe delete-on-read")
-	}
 }
 func TestVideoRefusesRedirectWithoutBodyReplay(t *testing.T) {
 	hits := 0

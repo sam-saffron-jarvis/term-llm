@@ -70,7 +70,7 @@ func (s *skillScope) Close() {
 	}
 }
 
-// paths snapshots the search paths, which Reload replaces.
+// paths returns a copy of the search paths.
 func (r *Registry) paths() []searchPath {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

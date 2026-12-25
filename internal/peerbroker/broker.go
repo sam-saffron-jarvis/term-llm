@@ -126,12 +126,6 @@ func (h *Handler) Close() {
 		clear(h.clients.clients)
 	}
 }
-func (h *Handler) HostCount() int {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.sweepLocked()
-	return len(h.hosts)
-}
 
 func (h *Handler) handleChallenge(w http.ResponseWriter, r *http.Request) {
 	if !h.admitted(r) {

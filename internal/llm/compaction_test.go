@@ -597,9 +597,16 @@ func TestContinuationBriefPrefersTextOverReasoningSummary(t *testing.T) {
 	}
 }
 
+// compactionResultFromBrief builds the result of a compaction whose brief is
+// already written, in the two steps the engine takes.
+func compactionResultFromBrief(systemPrompt, brief string, messages []core.Message, config engine.CompactionConfig) *engine.CompactionResult {
+	prepared := compactionEnv.PrepareCompactionContext(messages, config, brief)
+	return compactionEnv.CompactionResultFromBriefPrepared(systemPrompt, brief, prepared, len(messages), config)
+}
+
 func TestCompactionResultFromBriefDoesNotDuplicateInternalBriefTurn(t *testing.T) {
 	brief := "Continue by editing internal/llm/engine.go."
-	result := CompactionResultFromBrief("", brief, []core.Message{
+	result := compactionResultFromBrief("", brief, []core.Message{
 		core.UserText("latest user request"),
 		core.UserText(engine.ContextContinuationPrompt),
 		core.UserText(engine.ContextContinuationBriefPrompt),

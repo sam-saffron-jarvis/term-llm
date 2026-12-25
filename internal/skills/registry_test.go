@@ -516,7 +516,7 @@ description: "A user skill"
 	}
 }
 
-func TestRegistryReload(t *testing.T) {
+func TestRegistryListSeesNewSkillWithoutDroppingCache(t *testing.T) {
 	tmpDir := t.TempDir()
 	skillsDir := filepath.Join(tmpDir, "skills")
 
@@ -577,20 +577,6 @@ description: "New skill"
 		t.Errorf("expected cached skill name 'initial-skill', got %q", skill.Name)
 	}
 
-	// Save the test search paths before reload
-	testSearchPaths := registry.searchPaths
-
-	// Reload clears the cache (and rebuilds search paths from config)
-	must.NoErr(t, registry.Reload(), "failed to reload")
-
-	// Restore the test search paths after reload
-	registry.searchPaths = testSearchPaths
-
-	// After reload, cache is empty but List still works
-	skills, _ = registry.List()
-	if len(skills) != 2 {
-		t.Errorf("expected 2 skills after reload, got %d", len(skills))
-	}
 }
 
 func TestCreateSkillDir(t *testing.T) {

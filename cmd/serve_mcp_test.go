@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	runapproval "github.com/term-llm/term-llm/internal/app/runtime/approval"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 
@@ -34,7 +35,7 @@ func TestResolveServeMCPApprovalModeAcceptsNormalizedParentFlagAndDetectsCrossLe
 	parentApproval.Changed = true
 	got, err := resolveServeMCPApprovalMode(serveMCPCmd, &config.Config{Serve: config.ServeConfig{MCP: config.ServeMCPConfig{ApprovalMode: "prompt"}}}, &serveMCPFlags)
 	must.NoErr(t, err, "resolve parent-normalized approval")
-	if got.Mode != tools.ModeAuto || got.Source != approvalModeSourceCLI {
+	if got.Mode != tools.ModeAuto || got.Source != runapproval.ModeSourceCLI {
 		t.Fatalf("resolved = {%v %s}, want CLI auto", got.Mode, got.Source)
 	}
 
@@ -73,23 +74,23 @@ func TestServeMCPApprovalArbitrationContract(t *testing.T) {
 		parent, child                  []string
 		mcpMode, serveMode, globalMode string
 		want                           tools.ApprovalMode
-		source                         approvalModeSource
+		source                         runapproval.ModeSource
 		wantErr                        string
 	}{
-		{name: "neither uses MCP builtin prompt", want: tools.ModePrompt, source: approvalModeSourceBuiltinDefault},
-		{name: "neither ignores ordinary serve config", serveMode: "auto", want: tools.ModePrompt, source: approvalModeSourceBuiltinDefault},
-		{name: "neither uses global config", globalMode: "auto", want: tools.ModeAuto, source: approvalModeSourceGlobalConfig},
-		{name: "neither uses MCP config", mcpMode: "auto", want: tools.ModeAuto, source: approvalModeSourceSurfaceConfig},
-		{name: "MCP config overrides global", mcpMode: "prompt", globalMode: "auto", want: tools.ModePrompt, source: approvalModeSourceSurfaceConfig},
-		{name: "parent only approval", parent: []string{"--approval=auto"}, mcpMode: "prompt", want: tools.ModeAuto, source: approvalModeSourceCLI},
-		{name: "parent explicit prompt overrides config", parent: []string{"--approval=prompt"}, mcpMode: "auto", want: tools.ModePrompt, source: approvalModeSourceCLI},
-		{name: "parent only auto", parent: []string{"--auto"}, want: tools.ModeAuto, source: approvalModeSourceCLI},
-		{name: "parent only yolo", parent: []string{"--yolo"}, want: tools.ModeYolo, source: approvalModeSourceCLI},
-		{name: "child only approval", child: []string{"--approval=auto"}, mcpMode: "prompt", want: tools.ModeAuto, source: approvalModeSourceCLI},
-		{name: "child explicit prompt overrides config", child: []string{"--approval=prompt"}, mcpMode: "auto", want: tools.ModePrompt, source: approvalModeSourceCLI},
-		{name: "child only auto", child: []string{"--auto"}, want: tools.ModeAuto, source: approvalModeSourceCLI},
-		{name: "child only yolo", child: []string{"--yolo"}, want: tools.ModeYolo, source: approvalModeSourceCLI},
-		{name: "child approval is normalized", child: []string{"--approval= AUTO "}, want: tools.ModeAuto, source: approvalModeSourceCLI},
+		{name: "neither uses MCP builtin prompt", want: tools.ModePrompt, source: runapproval.ModeSourceBuiltinDefault},
+		{name: "neither ignores ordinary serve config", serveMode: "auto", want: tools.ModePrompt, source: runapproval.ModeSourceBuiltinDefault},
+		{name: "neither uses global config", globalMode: "auto", want: tools.ModeAuto, source: runapproval.ModeSourceGlobalConfig},
+		{name: "neither uses MCP config", mcpMode: "auto", want: tools.ModeAuto, source: runapproval.ModeSourceSurfaceConfig},
+		{name: "MCP config overrides global", mcpMode: "prompt", globalMode: "auto", want: tools.ModePrompt, source: runapproval.ModeSourceSurfaceConfig},
+		{name: "parent only approval", parent: []string{"--approval=auto"}, mcpMode: "prompt", want: tools.ModeAuto, source: runapproval.ModeSourceCLI},
+		{name: "parent explicit prompt overrides config", parent: []string{"--approval=prompt"}, mcpMode: "auto", want: tools.ModePrompt, source: runapproval.ModeSourceCLI},
+		{name: "parent only auto", parent: []string{"--auto"}, want: tools.ModeAuto, source: runapproval.ModeSourceCLI},
+		{name: "parent only yolo", parent: []string{"--yolo"}, want: tools.ModeYolo, source: runapproval.ModeSourceCLI},
+		{name: "child only approval", child: []string{"--approval=auto"}, mcpMode: "prompt", want: tools.ModeAuto, source: runapproval.ModeSourceCLI},
+		{name: "child explicit prompt overrides config", child: []string{"--approval=prompt"}, mcpMode: "auto", want: tools.ModePrompt, source: runapproval.ModeSourceCLI},
+		{name: "child only auto", child: []string{"--auto"}, want: tools.ModeAuto, source: runapproval.ModeSourceCLI},
+		{name: "child only yolo", child: []string{"--yolo"}, want: tools.ModeYolo, source: runapproval.ModeSourceCLI},
+		{name: "child approval is normalized", child: []string{"--approval= AUTO "}, want: tools.ModeAuto, source: runapproval.ModeSourceCLI},
 		{name: "both same mode still conflict", parent: []string{"--approval=auto"}, child: []string{"--approval=auto"}, wantErr: crossLevel},
 		{name: "parent approval child alias conflict", parent: []string{"--approval=prompt"}, child: []string{"--yolo"}, wantErr: crossLevel},
 		{name: "parent alias child approval conflict", parent: []string{"--auto"}, child: []string{"--approval=prompt"}, wantErr: crossLevel},

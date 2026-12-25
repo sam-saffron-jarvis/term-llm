@@ -32,13 +32,6 @@ import { approvalPrompt, askUserPrompt, listFrom, recordValue } from './store-ut
 /** Result of one authoritative hydration of the selected session. */
 export type SessionLoadOutcome = 'loaded' | 'missing' | 'failed' | 'superseded';
 
-/** Viewport anchor captured before prepend, trim, or handoff to keep pixel offset stable. */
-export interface TranscriptViewportAnchor {
-  readonly id: string;
-  readonly durableId?: number;
-  readonly top: number;
-}
-
 /** Props passed from Transcript to the lazy jump-window edge/scroll bridge. */
 export interface TranscriptJumpEdgeProps {
   readonly scrollRef: RefObject<HTMLElement | null>;

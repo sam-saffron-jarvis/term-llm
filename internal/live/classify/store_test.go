@@ -86,7 +86,7 @@ func TestDecisionStoreEnqueueDoesNotWaitForSlowWriter(t *testing.T) {
 	if store.Enqueue(DecisionRecord{LiveID: "dropped"}) {
 		t.Fatal("enqueue unexpectedly exceeded fixed queue capacity")
 	}
-	if got := store.Dropped(); got != 1 {
+	if got := store.dropped.Load(); got != 1 {
 		t.Fatalf("dropped = %d, want 1", got)
 	}
 	if elapsed := time.Since(started); elapsed > 50*time.Millisecond {

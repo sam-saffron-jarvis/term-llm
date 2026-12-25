@@ -138,7 +138,7 @@ func TestSessionsPinnedOrderReordersAtomically(t *testing.T) {
 	for _, id := range []string{"a", "b", "c"} {
 		patchSessionPinned(t, srv, id, true)
 	}
-	subscription, err := srv.ensureEventBroker().Subscribe(nil)
+	subscription, err := srv.ensureEventBroker().subscribe(nil, nil)
 	must.NoErr(t, err)
 
 	rr := patchPinnedOrder(srv, `{"session_ids":["c","a","b"]}`)

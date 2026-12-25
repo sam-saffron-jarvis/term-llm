@@ -102,7 +102,7 @@ describe.each([
     vi.spyOn(api, 'deviceSetupStatus')
       .mockResolvedValueOnce({ status: 'pending' })
       .mockResolvedValueOnce({ status: 'connected', route: route.name });
-    const createCaller = vi.spyOn(api, 'createCaller');
+    const createProviderCaller = vi.spyOn(api, 'createProviderCaller');
     (view.querySelector('details') as HTMLDetailsElement).open = true;
     fireEvent.input(getByLabelText(view, 'Provider name'), { target: { value: route.name } });
     vi.useFakeTimers();
@@ -120,7 +120,7 @@ describe.each([
     expect(api.deviceSetupStatus).toHaveBeenCalledTimes(2);
     expect(context.refresh).toHaveBeenCalledExactlyOnceWith(`route:${route.name}`);
     expect(context.announce).toHaveBeenCalledWith(expect.stringContaining('Approve clients'));
-    expect(createCaller).not.toHaveBeenCalled();
+    expect(createProviderCaller).not.toHaveBeenCalled();
   });
 
   it('copies the code with a toast without changing the prompt', async () => {

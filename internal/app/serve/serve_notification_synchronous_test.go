@@ -13,6 +13,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/session"
+	"github.com/term-llm/term-llm/internal/session/notificationdb"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
 	"github.com/term-llm/term-llm/internal/testutil/webtest"
@@ -70,7 +71,7 @@ func TestSynchronousHumanAdmissionSupersedesHeldCompletion(t *testing.T) {
 			w := webtest.Serve(s.handleResponses, r)
 			webtest.Status(t, w, tc.wantStatus)
 			eligible, err := store.RecheckCompletionNotification(ctx, candidate.ID, candidate.ClaimOwner, candidate.ClaimToken, time.Now())
-			if err != nil && !(errors.Is(err, session.ErrNotificationClaimLost) && !tc.wantEligible) {
+			if err != nil && !(errors.Is(err, notificationdb.ErrNotificationClaimLost) && !tc.wantEligible) {
 				t.Fatalf("recheck old candidate: %v", err)
 			}
 			if eligible != tc.wantEligible {

@@ -108,7 +108,7 @@ describe('native session activity presentation', () => {
 
 describe('authoritative execution counting', () => {
   it('counts only live agents and jobs, deduplicates local sessions, and ignores scripts and durable state handoffs', async () => {
-    const { activeExecutionCount } = await import('./session-activity');
+    const { activeExecutionCount } = await import('./session-activity-summary');
     const snapshot = activitySnapshot({
       agents: [
         activityChild({ state: 'complete', live: true }),

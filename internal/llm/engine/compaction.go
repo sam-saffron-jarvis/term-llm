@@ -483,18 +483,6 @@ func BuildCompactionStaticInfo(messages []core.Message, inputLimit int) string {
 	return buildCompactionStaticInfo(messages, inputLimit, "")
 }
 
-// CompactionResultFromBrief builds a normal CompactionResult from a
-// continuation brief that has already been produced by an LLM. It intentionally
-// avoids a second summary-helper LLM call: a deterministic <PREVIOUS_TURNS>
-// block from the summarized prefix followed by the LLM's Summary / Next Actions
-// becomes the compacted summary, then a bounded recent raw suffix is replayed as
-// true structured messages.
-func (e CompactionEnv) CompactionResultFromBrief(systemPrompt, brief string, messages []core.Message, config CompactionConfig) *CompactionResult {
-	brief = strings.TrimSpace(brief)
-	prepared := e.PrepareCompactionContext(messages, config, brief)
-	return e.CompactionResultFromBriefPrepared(systemPrompt, brief, prepared, len(messages), config)
-}
-
 // CompactionResultFromBriefPrepared builds a result from a prepared split.
 func (e CompactionEnv) CompactionResultFromBriefPrepared(systemPrompt, brief string, prepared PreparedCompactionContext, originalCount int, config CompactionConfig) *CompactionResult {
 	brief = strings.TrimSpace(brief)

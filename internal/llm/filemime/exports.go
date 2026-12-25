@@ -8,17 +8,8 @@ import (
 // AcceptedFileMIMETypes is the set of exact MIME tokens supported by Responses.
 func AcceptedFileMIMETypes() []string { return openAIResponsesAcceptedFileMIMETypes }
 
-// AcceptedFileMIMETypeSet is the lookup form of AcceptedFileMIMETypes.
-func AcceptedFileMIMETypeSet() map[string]bool { return openAIResponsesAcceptedFileMIMETypeSet }
-
 // TextLikeApplicationMIMETypes lists application/* types that can be embedded as text.
 func TextLikeApplicationMIMETypes() map[string]bool { return textLikeApplicationMIMETypes }
-
-// UploadMediaTypeAliases is the mapping of common, noncanonical MIME labels.
-func UploadMediaTypeAliases() map[string]string { return uploadMediaTypeAliases }
-
-// ExtensionCanonicalMediaTypes maps known file extensions to accepted MIME labels.
-func ExtensionCanonicalMediaTypes() map[string]string { return extensionCanonicalMediaTypes }
 
 // NormalizeMediaType lowercases a MIME type and strips optional parameters.
 func NormalizeMediaType(mediaType string) string {

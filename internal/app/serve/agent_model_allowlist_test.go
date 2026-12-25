@@ -79,7 +79,7 @@ func TestSpawnAgentRejectsOverridesOutsideProviderWildcard(t *testing.T) {
 			cfg, _ := modelAllowlistFixture(t, "debug:*")
 			runner, err := NewSpawnAgentRunner(cfg, false, tools.NewApprovalManager(nil))
 			must.NoErr(t, err)
-			defer runner.Wait()
+			defer ShutdownSpawnAgentRunner(runner)
 			spawnCfg := tools.DefaultSpawnConfig()
 			args := tools.SpawnAgentArgs{AgentName: "reviewer", Prompt: "hello"}
 			if source == "tool argument" {
@@ -256,7 +256,7 @@ func TestSpawnedChildPersistsInheritedPolicy(t *testing.T) {
 	must.NoErr(t, store.Create(context.Background(), parentSess))
 	runner, err := NewSpawnAgentRunnerWithStore(cfg, false, tools.NewApprovalManager(nil), store, parentSess.ID)
 	must.NoErr(t, err)
-	defer runner.Wait()
+	defer ShutdownSpawnAgentRunner(runner)
 	boss := modelpolicy.Policy{}.With("boss", []string{"debug:*"})
 	runner.SetModelPolicySource(func() ParentModelState {
 		return ParentModelState{Policy: boss, Provider: "debug", Model: "allowed"}
@@ -287,7 +287,7 @@ func TestSpawnAgentAppliesAllowedModelsPreference(t *testing.T) {
 	}}
 	runner, err := NewSpawnAgentRunner(cfg, false, tools.NewApprovalManager(nil))
 	must.NoErr(t, err)
-	defer runner.Wait()
+	defer ShutdownSpawnAgentRunner(runner)
 	tool := tools.NewSpawnAgentTool(tools.DefaultSpawnConfig(), 0)
 	tool.SetRunner(runner)
 	payload, err := json.Marshal(tools.SpawnAgentArgs{AgentName: "reviewer", Prompt: "hello", Model: "other:denied"})

@@ -18,9 +18,3 @@ type SelectedPairStats struct {
 	PacketsSent     uint32
 	PacketsReceived uint32
 }
-
-// Relayed reports whether either side of the pair is a TURN relay candidate.
-func (s SelectedPairStats) Relayed() bool {
-	const relay = "relay"
-	return s.LocalCandidateType == relay || s.RemoteCandidateType == relay
-}

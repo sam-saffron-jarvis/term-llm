@@ -1332,7 +1332,7 @@ describe('AppStore compatibility behavior', () => {
     store.endpoints.cancelSideQuestion = vi.fn(async () => new Response());
     const pending = deferred<Record<string, unknown>>();
     store.endpoints.sideQuestionState = vi.fn(() => pending.promise);
-    const recovery = store.recoverSideQuestion();
+    const recovery = store.sideQuestions.recover();
 
     store.newChat();
     pending.resolve({ history: [{ question: 'Stale', response: 'Must not appear' }] });
@@ -3291,10 +3291,10 @@ describe('AppStore compatibility behavior', () => {
       .mockRejectedValueOnce(new Error('branch service unavailable'))
       .mockResolvedValueOnce({ session: { id: 's2', title: 'Retry child' } });
 
-    expect(await store.branchFrom('42', 'clean')).toBe(false);
+    expect(await store.branchStore.branchFrom('42', 'clean')).toBe(false);
     expect(store.branchError.value).toBe('branch service unavailable');
     expect(store.toasts.value.at(-1)?.message).toBe('branch service unavailable');
-    expect(await store.branchFrom('42', 'clean')).toBe(true);
+    expect(await store.branchStore.branchFrom('42', 'clean')).toBe(true);
 
     const firstBody = vi.mocked(store.endpoints.branch).mock.calls[0][1] as Record<string, unknown>;
     const secondBody = vi.mocked(store.endpoints.branch).mock.calls[1][1] as Record<
@@ -3316,8 +3316,8 @@ describe('AppStore compatibility behavior', () => {
     store.refreshSidebar = vi.fn(async () => undefined);
     store.selectSession = vi.fn(async () => undefined);
 
-    const first = store.branchFrom('42', 'clean');
-    const second = store.branchFrom('42', 'clean');
+    const first = store.branchStore.branchFrom('42', 'clean');
+    const second = store.branchStore.branchFrom('42', 'clean');
     expect(store.branchBusy.value).toBe(true);
     expect(await second).toBe(false);
     expect(store.endpoints.branch).toHaveBeenCalledOnce();
@@ -3337,7 +3337,7 @@ describe('AppStore compatibility behavior', () => {
     store.refreshSidebar = vi.fn(async () => undefined);
     store.selectSession = vi.fn(async () => undefined);
 
-    const first = store.branchFrom('42', 'clean');
+    const first = store.branchStore.branchFrom('42', 'clean');
     await store.branchCommand('fork', 'first follow up');
     await store.branchCommand('thread', 'second follow up');
 
@@ -3407,13 +3407,13 @@ describe('AppStore compatibility behavior', () => {
       throw new Error('send transport failed');
     });
 
-    expect(await store.branchFrom('42', 'clean', '', 'follow up')).toBe(true);
+    expect(await store.branchStore.branchFrom('42', 'clean', '', 'follow up')).toBe(true);
     expect(store.branchError.value).toBe('');
     expect(store.toasts.value.at(-1)).toMatchObject({
       message: 'New path created, but its first message could not be sent: send transport failed',
       kind: 'error',
     });
-    expect(await store.branchFrom('42', 'clean')).toBe(true);
+    expect(await store.branchStore.branchFrom('42', 'clean')).toBe(true);
 
     const firstBody = vi.mocked(store.endpoints.branch).mock.calls[0][1] as Record<string, unknown>;
     const secondBody = vi.mocked(store.endpoints.branch).mock.calls[1][1] as Record<
@@ -3435,7 +3435,7 @@ describe('AppStore compatibility behavior', () => {
     store.refreshSidebar = vi.fn(async () => undefined);
     store.selectSession = vi.fn(async () => undefined);
 
-    const branch = store.branchFrom('42', 'clean');
+    const branch = store.branchStore.branchFrom('42', 'clean');
     store.modal.value = 'settings';
     request.resolve({ session: { id: 's2', title: 'Child' } });
 
@@ -3455,7 +3455,7 @@ describe('AppStore compatibility behavior', () => {
     store.refreshSidebar = vi.fn(async () => undefined);
     store.selectSession = vi.fn(async () => undefined);
 
-    expect(await store.branchFrom('42', 'notes')).toBe(true);
+    expect(await store.branchStore.branchFrom('42', 'notes')).toBe(true);
 
     expect(store.sessions.value.some((entry) => entry.id === 's2')).toBe(true);
     expect(store.selectSession).toHaveBeenCalledWith(expect.objectContaining({ id: 's2' }));
@@ -3480,7 +3480,7 @@ describe('AppStore compatibility behavior', () => {
     store.refreshSidebar = vi.fn(async () => undefined);
     store.selectSession = vi.fn(async () => undefined);
 
-    expect(await store.branchFrom('42', 'focused', 'keep durable findings')).toBe(true);
+    expect(await store.branchStore.branchFrom('42', 'focused', 'keep durable findings')).toBe(true);
 
     expect(store.toasts.value.at(-1)).toMatchObject({
       message: 'In-progress output was omitted.',
@@ -3524,7 +3524,7 @@ describe('AppStore compatibility behavior', () => {
           cancelled: !saveWon,
           note_saved: saveWon,
         }));
-        const opening = store.branchFrom('42', 'notes');
+        const opening = store.branchStore.branchFrom('42', 'notes');
         await started.promise;
         expect(store.endpoints.pathNotesStatus).not.toHaveBeenCalled();
         store.branchStore.openNow(true);
@@ -3556,7 +3556,7 @@ describe('AppStore compatibility behavior', () => {
         posted.resolve();
         return notes.promise;
       });
-      const opening = store.branchFrom('42', 'notes');
+      const opening = store.branchStore.branchFrom('42', 'notes');
       await posted.promise;
       const job = store.branchStore.notesJobs.peek().get('s2')!;
       store.branchStore.openNow();
@@ -3636,7 +3636,7 @@ describe('AppStore compatibility behavior', () => {
       });
       store.openBranchContext('42');
       try {
-        const opening = store.branchFrom('42', 'notes');
+        const opening = store.branchStore.branchFrom('42', 'notes');
         await posting.promise;
         const job = store.branchStore.notesJobs.peek().get('s2')!;
         store.branchStore.openNow();
@@ -3671,7 +3671,7 @@ describe('AppStore compatibility behavior', () => {
           note_saved: false,
         }));
         try {
-          const opening = store.branchFrom('42', 'notes');
+          const opening = store.branchStore.branchFrom('42', 'notes');
           if (skip) store.branchStore.openNow(true);
           store.openBranchContext('7'); // Replace both the modal owner and its step.
           branch.resolve({ session: { id: 's2' } });
@@ -3698,7 +3698,7 @@ describe('AppStore compatibility behavior', () => {
           return notes.promise;
         })
         .mockResolvedValueOnce({ ready: true, note_saved: true });
-      const opening = store.branchFrom('42', 'focused', 'preserve this');
+      const opening = store.branchStore.branchFrom('42', 'focused', 'preserve this');
       await posted.promise;
       const job = store.branchStore.notesJobs.peek().get('s2')!;
       notes.reject(new Error('mock provider failed'));
@@ -3730,7 +3730,7 @@ describe('AppStore compatibility behavior', () => {
           .fn()
           .mockResolvedValueOnce({ state: 'writing', preview: 'Draft from the server' })
           .mockResolvedValue({ state: 'idle' });
-        const opening = store.branchFrom('42', 'notes');
+        const opening = store.branchStore.branchFrom('42', 'notes');
         await vi.waitFor(() => expect(store.endpoints.pathNotes).toHaveBeenCalled());
         await vi.advanceTimersByTimeAsync(700);
         const job = store.branchStore.notesJobs.peek().get('s2')!;
@@ -3743,7 +3743,7 @@ describe('AppStore compatibility behavior', () => {
           nodes: [{ session_id: 's2', parent_session_id: 's1', fork_after_message_id: 42 }],
           path_notes: { state: 'writing', mode: 'focused' },
         }));
-        await store.refreshBranchTree('s2');
+        await store.branchStore.refresh('s2');
         expect(store.branchStore.pending('s2')).toBe(true);
         await vi.advanceTimersByTimeAsync(700);
         expect(store.branchStore.pending('s2')).toBe(false);
@@ -4967,7 +4967,7 @@ describe('AppStore compatibility behavior', () => {
       },
     ];
     const prepared = deferred<Record<string, unknown>>();
-    store.attachmentInput = vi.fn(() => prepared.promise);
+    store.composer.attachmentInput = vi.fn(() => prepared.promise);
     store.endpoints.createResponse = vi.fn(
       async () => new Response('invalid request', { status: 400 }),
     );
@@ -6082,7 +6082,7 @@ describe('AppStore compatibility behavior', () => {
         4,
         expect.any(AbortSignal),
       );
-      expect(store.runEngine.currentSupervisor('s1')).toBeUndefined();
+      expect(store.runEngine['supervisors'].current('s1')).toBeUndefined();
     } finally {
       store.dispose();
       vi.useRealTimers();
@@ -6124,7 +6124,7 @@ describe('AppStore compatibility behavior', () => {
 
       await vi.waitFor(() => expect(store.endpoints.response).toHaveBeenCalledOnce());
       await vi.waitFor(() => expect(internals.streamResponse).toHaveBeenCalledWith('r1', 's1', 4));
-      expect(store.runEngine.currentSupervisor('s1')?.responseId).toBe('r1');
+      expect(store.runEngine['supervisors'].current('s1')?.responseId).toBe('r1');
       expect(store.runs.value.s1.run).toMatchObject({ status: 'streaming', lastSequence: 4 });
     } finally {
       store.dispose();
@@ -6212,7 +6212,7 @@ describe('AppStore compatibility behavior', () => {
         messageBodiesRev: 2,
         lastResponseId: 'expired-response',
       });
-      expect(store.runEngine.currentSupervisor('s1')).toBeUndefined();
+      expect(store.runEngine['supervisors'].current('s1')).toBeUndefined();
       expect(store.runActive.value).toBe(false);
       expect(store.streaming.value).toBe(false);
     } finally {
@@ -7948,7 +7948,7 @@ describe('AppStore compatibility behavior', () => {
       path_count: 1,
       nodes: [{ session_id: 's1' }],
     }));
-    await store.refreshBranchTree();
+    await store.branchStore.refresh();
     expect(store.branchPathCount.value).toBe(1);
     expect(store.modal.value).toBe('');
     store.endpoints.tree = vi.fn(async () => ({
@@ -7997,7 +7997,7 @@ describe('AppStore compatibility behavior', () => {
     store.endpoints.tree = vi.fn(async () => {
       throw new Error('Tree unavailable');
     });
-    await store.refreshBranchTree();
+    await store.branchStore.refresh();
     expect(store.toasts.value).toHaveLength(0);
     await store.loadBranchTree();
     expect(store.toasts.value).toEqual([

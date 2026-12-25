@@ -11,7 +11,6 @@ import type {
   ChildRunProjection,
   SessionActivityResponse,
   CoreCodeModeCellSummary,
-  ActivityJobRun,
   ActivityJobDetail,
   SessioncostReport,
   SharingCapabilitiesResponse as GeneratedSharingCapabilitiesResponse,
@@ -119,7 +118,7 @@ export interface SessionStats {
   unavailable?: string[];
 }
 export type StatsChild = ChildRunProjection;
-export type { ActivityJobRun, ActivityJobDetail };
+export type { ActivityJobDetail };
 export type ActivitySnapshot = SessionActivityResponse & {
   __etag?: string;
   __notModified?: boolean;

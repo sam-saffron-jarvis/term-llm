@@ -153,16 +153,7 @@ type partSummary struct {
 	Type          core.PartType
 	Text          string
 	PromptExcerpt *string
-	ImagePath     string
-	ImageData     *struct {
-		MediaType string
-	}
-	FilePath string
-	FileData *struct {
-		Filename  string
-		MediaType string
-	}
-	DiffComment *diffCommentSummary
+	DiffComment   *diffCommentSummary
 }
 
 type diffCommentSummary struct {

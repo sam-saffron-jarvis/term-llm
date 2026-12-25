@@ -49,18 +49,6 @@ type Constructor func(name string, providerType config.ProviderType, cfg *config
 
 var constructors = buildConstructors()
 
-// Has reports whether providerType has a registered constructor.
-func Has(providerType config.ProviderType) bool { return constructors[providerType] != nil }
-
-// Types returns every provider type with a registered constructor.
-func Types() []config.ProviderType {
-	out := make([]config.ProviderType, 0, len(constructors))
-	for t := range constructors {
-		out = append(out, t)
-	}
-	return out
-}
-
 // Create resolves lazy config values and creates the provider cfg describes.
 func Create(name string, cfg *config.ProviderConfig, opts Options) (Provider, error) {
 	if err := config.ValidateProviderCompatibility(name, cfg); err != nil {

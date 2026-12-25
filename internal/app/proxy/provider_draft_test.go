@@ -35,7 +35,7 @@ func TestProviderDraftBeforeCreateAndEdit(t *testing.T) {
 	defer up.Close()
 	cookie, csrf := loginAdmin(t, s)
 	base := s.snap
-	in := providerCreateInput{Name: "demo", Preset: "openai", Value: "bad-key", Routes: []providerRouteInput{{Name: "demo", Upstream: up.URL + "/v1", AllowHTTP: true}}}
+	in := providerCreateInput{Name: "demo", Preset: "openai", Value: "bad-key", Routes: []providerplan.RouteInput{{Name: "demo", Upstream: up.URL + "/v1", AllowHTTP: true}}}
 	check := func(revision int64, draft providerplan.Draft, token string, want int) providercheck.Result {
 		t.Helper()
 		w := adminRequest(s, "POST", "provider-test", map[string]any{"revision": revision, "draft": draft}, cookie, token)

@@ -153,20 +153,9 @@ func cosineSimilarityBinaryPayload(queryVec []float64, payload []byte) (float64,
 	return dotProduct / denom, nil
 }
 
-// UpsertEmbedding inserts or updates an embedding without checking the source.
-// Use UpsertEmbeddingForContent for asynchronous work, including mining.
-func (s *Store) UpsertEmbedding(ctx context.Context, fragmentID, provider, model string, dims int, vec []float64) error {
-	_, err := s.upsertEmbedding(ctx, fragmentID, nil, provider, model, dims, vec)
-	return err
-}
-
 // UpsertEmbeddingForContent stores an asynchronous embedding only if the
 // fragment still exists with the text from which the vector was generated.
 func (s *Store) UpsertEmbeddingForContent(ctx context.Context, fragmentID, content, provider, model string, dims int, vec []float64) (bool, error) {
-	return s.upsertEmbedding(ctx, fragmentID, &content, provider, model, dims, vec)
-}
-
-func (s *Store) upsertEmbedding(ctx context.Context, fragmentID string, content *string, provider, model string, dims int, vec []float64) (bool, error) {
 	fragmentID = strings.TrimSpace(fragmentID)
 	provider = strings.TrimSpace(provider)
 	model = strings.TrimSpace(model)
@@ -212,7 +201,7 @@ func (s *Store) upsertEmbedding(ctx context.Context, fragmentID string, content 
 			embedded_at
 		)
 		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-		WHERE ? IS NULL OR EXISTS (SELECT 1 FROM memory_fragments WHERE id = ? AND content = ?)
+		WHERE EXISTS (SELECT 1 FROM memory_fragments WHERE id = ? AND content = ?)
 		ON CONFLICT(fragment_id, provider, model) DO UPDATE SET
 			dimensions = excluded.dimensions,
 			vector = excluded.vector,
@@ -242,7 +231,7 @@ func (s *Store) upsertEmbedding(ctx context.Context, fragmentID string, content 
 		summary.prefix[7],
 		summary.tailNorm,
 		summary.vectorNorm,
-		time.Now(), content, fragmentID, content)
+		time.Now(), fragmentID, content)
 	if err != nil {
 		return false, fmt.Errorf("upsert embedding: %w", err)
 	}
@@ -251,35 +240,6 @@ func (s *Store) upsertEmbedding(ctx context.Context, fragmentID string, content 
 		return false, fmt.Errorf("get embedding rows written: %w", err)
 	}
 	return written > 0, nil
-}
-
-// GetEmbedding fetches a stored embedding vector for a fragment+provider+model.
-func (s *Store) GetEmbedding(ctx context.Context, fragmentID, provider, model string) ([]float64, error) {
-	fragmentID = strings.TrimSpace(fragmentID)
-	provider = strings.TrimSpace(provider)
-	model = strings.TrimSpace(model)
-	if fragmentID == "" || provider == "" || model == "" {
-		return nil, fmt.Errorf("fragment_id, provider, and model are required")
-	}
-
-	var payload []byte
-	err := s.db.QueryRowContext(ctx, `
-		SELECT vector
-		FROM memory_embeddings
-		WHERE fragment_id = ? AND provider = ? AND model = ?`,
-		fragmentID, provider, model).Scan(&payload)
-	if err == sql.ErrNoRows {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("get embedding: %w", err)
-	}
-
-	vec, err := decodeEmbeddingVector(payload)
-	if err != nil {
-		return nil, fmt.Errorf("decode embedding vector: %w", err)
-	}
-	return vec, nil
 }
 
 func (s *Store) GetEmbeddingsByIDs(ctx context.Context, fragmentIDs []string, provider, model string) (map[string][]float64, error) {

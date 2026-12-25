@@ -114,7 +114,7 @@ func TestInstructionsCarryNoControlWireFormat(t *testing.T) {
 //
 // What the host then does with it is not the voice model's business, and the prompt
 // deliberately does not promise it: with the control plane off those requests are
-// ordinary work in the bound session, so the promise lives in ControlPlaneContext,
+// ordinary work in the bound session, so the promise lives in AgentControlPlaneContext,
 // which only a host with the flag on appends.
 func TestInstructionsDelegateSessionRequestsWithoutClassification(t *testing.T) {
 	work := instructionBullet(t, "- For requests involving code")
@@ -156,18 +156,18 @@ func TestInstructionsDelegateSessionRequestsWithoutClassification(t *testing.T) 
 // requests when that is true, and the sentence is what carries the claim the static
 // prompt no longer makes.
 func TestControlPlaneContextIsTheConditionalHostPromise(t *testing.T) {
-	if !strings.Contains(ControlPlaneContext, "routing model") || !strings.Contains(ControlPlaneContext, "the host decides") {
-		t.Fatalf("the conditional context does not state who handles the request: %s", ControlPlaneContext)
+	if !strings.Contains(AgentControlPlaneContext, "routing model") || !strings.Contains(AgentControlPlaneContext, "the host decides") {
+		t.Fatalf("the conditional context does not state who handles the request: %s", AgentControlPlaneContext)
 	}
 	for _, forbidden := range []string{"control:", "session_directory", "live_switch_session", "live_settings"} {
-		if strings.Contains(ControlPlaneContext, forbidden) {
-			t.Fatalf("the conditional context leaks the control wire format (%q): %s", forbidden, ControlPlaneContext)
+		if strings.Contains(AgentControlPlaneContext, forbidden) {
+			t.Fatalf("the conditional context leaks the control wire format (%q): %s", forbidden, AgentControlPlaneContext)
 		}
 	}
 	// Appending it is the whole mechanism, and with it absent the resolved prompt must
 	// not claim anything about a routing model.
-	withPlane := resolvedInstructions("", SessionOptions{Context: ControlPlaneContext})
-	if !strings.Contains(withPlane, ControlPlaneContext) {
+	withPlane := resolvedInstructions("", SessionOptions{Context: AgentControlPlaneContext})
+	if !strings.Contains(withPlane, AgentControlPlaneContext) {
 		t.Fatalf("context was dropped from the resolved instructions:\n%s", withPlane)
 	}
 	withoutPlane := resolvedInstructions("", SessionOptions{})

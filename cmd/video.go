@@ -280,8 +280,6 @@ func countStdinReferences(paths []string) int {
 	return count
 }
 
-type videoJSONQuote = videoapp.Quote
-type videoJSONJob = videoapp.Job
 type videoJSONResult = videoapp.Result
 
 func emitVideoJSON(cmd *cobra.Command, result videoJSONResult) error {

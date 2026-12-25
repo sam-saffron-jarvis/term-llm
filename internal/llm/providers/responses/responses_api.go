@@ -146,13 +146,6 @@ type ResponsesToolSearchTool struct {
 	Parameters  map[string]interface{} `json:"parameters"`
 }
 
-// ResponsesImageGenerationTool represents the built-in image_generation tool.
-// See https://platform.openai.com/docs/guides/tools-image-generation
-type ResponsesImageGenerationTool struct {
-	Type         string `json:"type"`                    // "image_generation"
-	OutputFormat string `json:"output_format,omitempty"` // "png", "jpeg", "webp"
-}
-
 // ResponsesInputItem represents an input item in the Open Responses format
 type ResponsesInputItem struct {
 	Raw           json.RawMessage `json:"-"` // Exact provider output item for stateless replay.

@@ -176,10 +176,6 @@ export class NotificationController {
       .catch(() => undefined);
   }
 
-  get state(): NotificationState {
-    return this.current;
-  }
-
   setListener(listener: (state: NotificationState) => void): void {
     this.listener = listener;
     listener(this.current);

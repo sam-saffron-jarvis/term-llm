@@ -409,41 +409,8 @@ func (c *GitHubClient) downloadFile(ctx context.Context, url, destPath string) e
 	return err
 }
 
-// FetchSkillMD downloads and returns the SKILL.md content for a discovered skill.
-func (c *GitHubClient) FetchSkillMD(ctx context.Context, skill DiscoveredSkill) ([]byte, error) {
-	base, err := providerhttp.EnvBaseURL("TERM_LLM_GITHUB_RAW_BASE_URL", githubRawBase)
-	if err != nil {
-		return nil, err
-	}
-	url := fmt.Sprintf("%s/%s/%s/%s/%s/SKILL.md",
-		base, skill.RepoRef.Owner, skill.RepoRef.Repo, skill.RepoRef.Branch, skill.Path)
-
-	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", "term-llm/1.0")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("fetch SKILL.md returned %d", resp.StatusCode)
-	}
-
-	return io.ReadAll(resp.Body)
-}
-
 // RawURL returns the raw GitHub URL for a skill's SKILL.md file.
 func (skill *DiscoveredSkill) RawURL() string {
 	return fmt.Sprintf("%s/%s/%s/%s/%s/SKILL.md",
 		githubRawBase, skill.RepoRef.Owner, skill.RepoRef.Repo, skill.RepoRef.Branch, skill.Path)
-}
-
-// RepoURL returns the GitHub repository URL.
-func (skill *DiscoveredSkill) RepoURL() string {
-	return fmt.Sprintf("https://github.com/%s/%s", skill.RepoRef.Owner, skill.RepoRef.Repo)
 }

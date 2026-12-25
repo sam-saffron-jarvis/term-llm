@@ -30,11 +30,6 @@ type UsageEntry struct {
 	PreAggregated bool
 }
 
-// TotalTokens returns the sum of all token types
-func (e UsageEntry) TotalTokens() int {
-	return e.InputTokens + e.OutputTokens + e.CacheWriteTokens + e.CacheReadTokens + e.ReasoningTokens
-}
-
 // DailyUsage represents aggregated usage for a single day
 type DailyUsage struct {
 	Date             string // YYYY-MM-DD format

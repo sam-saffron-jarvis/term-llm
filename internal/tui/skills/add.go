@@ -33,11 +33,6 @@ type (
 		skills []skills.DiscoveredSkill
 		err    error
 	}
-	installProgressMsg struct {
-		skill   string
-		current int
-		total   int
-	}
 	installCompleteMsg struct {
 		results []installResult
 	}
@@ -59,7 +54,6 @@ type AddModel struct {
 	phase   AddPhase
 	repoRef skills.GitHubRepoRef
 	err     error
-	message string
 
 	// Discovery state
 	discoveredSkills []skills.DiscoveredSkill
@@ -71,7 +65,6 @@ type AddModel struct {
 	installCursor int
 
 	// Install state
-	installing      bool
 	installProgress string
 	installResults  []installResult
 

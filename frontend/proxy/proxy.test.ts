@@ -1129,14 +1129,18 @@ describe('acceptance refinements', () => {
     const api = new ProxyClient(fetcher);
     await api.secret('key', 'first');
     await api.secret('key', 'second', true);
-    await api.createCaller('Client', ['Example'], 7);
-    await api.updateCaller('c1', [], 7);
+    await api.createProviderCaller('Client', ['openai'], 7);
+    await api.updateProviderApprovals('c1', [{ id: 'openai', approved: false }], 7);
     const bodies = fetcher.mock.calls.map(([, options]) => JSON.parse(String(options?.body)));
     expect(bodies).toEqual([
       { name: 'key', value: 'first' },
       { name: 'key', value: 'second', replace: true },
-      { name: 'Client', grants: ['Example'], revision: 7 },
-      { id: 'c1', grants: [], revision: 7 },
+      { name: 'Client', providers: ['openai'], revision: 7 },
+      {
+        id: 'c1',
+        provider_changes: [{ id: 'openai', approved: false }],
+        revision: 7,
+      },
     ]);
     expect(fetcher.mock.calls[3][1]?.method).toBe('PUT');
   });

@@ -158,7 +158,7 @@ func TestApplyCompactionRotatesStoredCacheRoutingID(t *testing.T) {
 	routingIDPattern := regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[a-f0-9]{16}$`)
 	previous := sess.ID
 	for n := 1; n <= 2; n++ {
-		result := (engine.CompactionEnv{}).CompactionResultFromBrief("", "summary", nil, engine.DefaultCompactionConfig())
+		result := (engine.CompactionEnv{}).CompactionResultFromBriefPrepared("", "summary", engine.PreparedCompactionContext{}, 0, engine.DefaultCompactionConfig())
 		routingID := result.CacheRoutingID
 		if !routingIDPattern.MatchString(routingID) || routingID == previous {
 			t.Fatalf("compaction %d generated routing ID %q, previous routing ID %q", n, routingID, previous)
@@ -222,7 +222,7 @@ func TestCreateBranchUsesCacheRoutingIDForActiveGeneration(t *testing.T) {
 	ctx := t.Context()
 	store, parent := newBranchTestStore(t)
 	before := addBranchTestMessage(t, store, parent.ID, core.UserText("before compaction"))
-	result := (engine.CompactionEnv{}).CompactionResultFromBrief("", "summary", nil, engine.DefaultCompactionConfig())
+	result := (engine.CompactionEnv{}).CompactionResultFromBriefPrepared("", "summary", engine.PreparedCompactionContext{}, 0, engine.DefaultCompactionConfig())
 	if _, _, _, err := ApplyCompaction(ctx, store, parent, nil, result); err != nil {
 		t.Fatal(err)
 	}

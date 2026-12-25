@@ -35,7 +35,7 @@ func TestServeShellManagerShutdownPermanentlyDisablesLazyCreation(t *testing.T) 
 	close(results)
 
 	for manager := range results {
-		if !manager.Closed() {
+		if !manager.closed {
 			t.Fatal("manager returned during shutdown remained open")
 		}
 	}

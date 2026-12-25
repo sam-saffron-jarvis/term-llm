@@ -92,16 +92,7 @@ import type {
 } from './store-types';
 import { listFrom, recordValue } from './store-utils';
 
-export type {
-  DiffState,
-  HubAgent,
-  Modal,
-  PendingSteering,
-  RuntimeOption,
-  SideQuestionState,
-  Toast,
-} from './store-types';
-export type { StatusRequestMetadata } from './status-reconciler';
+export type { Toast } from './store-types';
 
 export interface LightboxItem {
   key: string;
@@ -798,11 +789,14 @@ export class AppStore {
     );
   }
 
-  /** Explicit "clear local cache": forgets every persisted workspace/discovery record. */
+  /** Explicit "clear local cache": forgets every persisted workspace/discovery record and file. */
   async clearLocalCache(): Promise<void> {
     await this.services.workspaceCache.purge();
     await deletePersistentUICaches();
-    this.services.toast('Cleared cached conversations and model lists on this device.', 'success');
+    this.services.toast(
+      'Cleared cached conversations, model lists and attached files on this device.',
+      'success',
+    );
   }
 
   async connect(token: string): Promise<void> {
@@ -895,6 +889,7 @@ export class AppStore {
       this.tabSyncCoordinator.flushPending();
       if (!this.widgets.value.length) void this.loadWidgetStatus();
       if (eventCatchUp) void eventCatchUp.ready.then(() => this.catchUpServerEvents());
+      void this.composer.sweepSavedFiles();
     } catch (error) {
       this.startup.value = error instanceof Error ? error.message : 'Could not load the chat UI.';
       this.connected.value = false;
@@ -1955,10 +1950,6 @@ export class AppStore {
     this.runEngine.retireIntent(sessionId, clientMessageId);
   }
 
-  async attachmentInput(attachment: Attachment): Promise<Record<string, unknown>> {
-    return this.composer.attachmentInput(attachment);
-  }
-
   addAttachments(files: FileList | File[]): void {
     this.composer.addAttachments(files);
   }
@@ -1975,9 +1966,6 @@ export class AppStore {
     await this.sessionStore.search(query);
   }
 
-  async mutateSession(session: Session, patch: Record<string, unknown>): Promise<void> {
-    await this.sessionStore.mutateSession(session, patch);
-  }
   async archiveSession(session: Session): Promise<void> {
     await this.sessionStore.archiveSession(session);
   }
@@ -2080,10 +2068,6 @@ export class AppStore {
     this.sideQuestions.setDraft(value);
   }
 
-  async recoverSideQuestion(sessionId = this.activeSession.peek()?.id || ''): Promise<void> {
-    await this.sideQuestions.recover(sessionId);
-  }
-
   async askSideQuestion(
     question: string,
     action?: SideAction,
@@ -2173,12 +2157,6 @@ export class AppStore {
     }
   }
 
-  async refreshBranchTree(
-    sessionId = this.activeSessionId.peek(),
-    includeBranchPoints = false,
-  ): Promise<Record<string, unknown> | null> {
-    return this.branchStore.refresh(sessionId, includeBranchPoints);
-  }
   async loadBranchTree(): Promise<void> {
     await this.branchStore.load();
   }
@@ -2205,15 +2183,6 @@ export class AppStore {
   }
   openBranchContext(messageId: string, prefill = ''): void {
     this.branchStore.openContext(messageId, prefill);
-  }
-  async branchFrom(
-    messageId: string,
-    context: string,
-    focus = '',
-    autoSend = '',
-    prefill = '',
-  ): Promise<boolean> {
-    return this.branchStore.branchFrom(messageId, context, focus, autoSend, prefill);
   }
 
   async refreshDiffComments(sessionId = this.activeSessionId.peek()): Promise<void> {

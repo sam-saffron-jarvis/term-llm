@@ -144,6 +144,7 @@ func TestBuildResponsesInput_KeepsSpreadsheetsOnNativeFilePath(t *testing.T) {
 // spliced into the prompt on every replay of the turn and blow the context window
 // - the same permanently failing session the native-file repair removed.
 func TestBuildResponsesInput_CapsPreferredTextEmbedBySize(t *testing.T) {
+	const maxPreferredTextEmbedBytes = 1 << 20
 	for _, tc := range []struct {
 		name       string
 		body       string
@@ -407,7 +408,7 @@ func TestBuildResponsesInput_KeepsNativeFileWhenStoredTextIsOnlyANotice(t *testi
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			base64Data := base64.StdEncoding.EncodeToString([]byte{0xff, 0xfe, 0x00, 0x41, 0x00, 0x42})
-			notice := formatUploadedFileNotice(tc.filename, tc.mediaType, "/tmp/term-llm/"+tc.filename, 6)
+			notice := FormatUploadedFileNotice(tc.filename, tc.mediaType, "/tmp/term-llm/"+tc.filename, 6)
 			part := core.Part{
 				Type:     core.PartFile,
 				Text:     notice,
@@ -452,7 +453,7 @@ func TestBuildResponsesInput_NeverRelabelsBinaryUploadsAsText(t *testing.T) {
 		t.Run(filename, func(t *testing.T) {
 			part := core.Part{
 				Type:     core.PartFile,
-				Text:     formatUploadedFileNotice(filename, "image/png", "/tmp/term-llm/"+filename, int64(len(png))),
+				Text:     FormatUploadedFileNotice(filename, "image/png", "/tmp/term-llm/"+filename, int64(len(png))),
 				FilePath: "/tmp/term-llm/" + filename,
 				FileData: &core.ToolFileData{
 					MediaType: "image/png",
@@ -503,58 +504,12 @@ func TestBuildResponsesToolsStrictOptIn(t *testing.T) {
 	}
 }
 
-// Test-only shims for unexported names that remaining root tests still use.
-
-type responsesOutputItem = responses.OutputItem
-
-const (
-	responsesWebSocketBetaHeader = responses.WebSocketBetaHeader
-	maxPreferredTextEmbedBytes   = responses.MaxPreferredTextEmbedBytes
-)
-
-func composeBetaHeader(existing, addition string) string {
-	return responses.ComposeBetaHeader(existing, addition)
-}
-
-func buildResponsesAssistantItems(parts []core.Part) []responses.ResponsesInputItem {
-	return responses.BuildAssistantItems(parts)
-}
-
-func trimResponsesContinuationToDiscoveryOutput(input []responses.ResponsesInputItem) []responses.ResponsesInputItem {
-	return responses.TrimContinuationToDiscoveryOutput(input)
-}
-
-func isResponsesWebSearchCall(raw json.RawMessage) bool { return responses.IsWebSearchCall(raw) }
-
-func formatUploadedFileNotice(filename, mediaType, localPath string, sizeBytes int64) string {
-	return FormatUploadedFileNotice(filename, mediaType, localPath, sizeBytes)
-}
-
 // Shared test helpers (also kept inside providers/responses for its own tests).
-
-const testWebSearchCallRaw = `{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"example"}}`
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
-}
-
-func drainStreamToDone(t *testing.T, stream core.Stream) {
-	t.Helper()
-	for {
-		event, recvErr := stream.Recv()
-		if recvErr == io.EOF {
-			return
-		}
-		must.NoErr(t, recvErr, "stream recv failed")
-		if event.Type == core.EventError {
-			t.Fatalf("stream returned error event: %v", event.Err)
-		}
-		if event.Type == core.EventDone {
-			return
-		}
-	}
 }
 
 func cumulativeReasoningEvents(t *testing.T) []core.Event {
@@ -567,10 +522,6 @@ func cumulativeReasoningEvents(t *testing.T) []core.Event {
 			ReasoningSummaryDelivery: "sequential_cutoff",
 		},
 	})
-}
-
-func replayPart(raw string) core.Part {
-	return core.Part{Type: core.PartProviderReplay, ProviderReplay: &core.ProviderReplayItem{Raw: json.RawMessage(raw)}}
 }
 
 func cumulativeReasoningSSEFixture() string {

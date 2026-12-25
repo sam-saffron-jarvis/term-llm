@@ -36,7 +36,7 @@ func TestSkillChildRunnerRecoversPersistedParentWhenRuntimeUnavailable(t *testin
 	if !ok {
 		t.Fatalf("child runner = %T", child)
 	}
-	defer runner.Wait()
+	defer ShutdownSpawnAgentRunner(runner)
 	state := runner.modelPolicyState()
 	if state.Provider != "debug" || state.Model != "allowed" || len(state.Policy.Rules) != 2 {
 		t.Fatalf("parent state = %+v", state)

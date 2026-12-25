@@ -24,9 +24,6 @@ const (
 	KindSessionState ToolKind = "session_state" // For session-scoped state such as update_plan
 )
 
-// MutatorKinds are tool kinds that can modify the filesystem.
-var MutatorKinds = []ToolKind{KindEdit, KindExecute}
-
 // ConfirmOutcome represents the result of a user confirmation prompt.
 type ConfirmOutcome string
 

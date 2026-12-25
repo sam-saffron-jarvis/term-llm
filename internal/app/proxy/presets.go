@@ -6,9 +6,7 @@ import (
 )
 
 type routePreset = providerplan.Preset
-type routePresetRule = providerplan.PresetRule
 
-var presetNotes = providerplan.Notes
 var routePresets = providerplan.NewPresets(proxyprofile.All(), accountKind, func(kind string) bool { return nativeProviderForKind(kind) != nil })
 
 func routePresetByID(id string) (routePreset, bool) { return routePresets.Find(id) }

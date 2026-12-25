@@ -7,6 +7,7 @@ import {
   isNativeImageType,
   type AttachmentPolicy,
 } from '../domain/attachments';
+import { DRAFT_BLOB_DATABASE } from '../platform/persistent-cache';
 import { readDrafts, saveDraft, type DraftMessage } from '../platform/storage';
 import { errorMessage } from '../domain/text';
 import type { AppStoreServices } from './app-store-services';
@@ -50,7 +51,7 @@ export class ComposerStore {
    */
   readonly unsentNewChats = signal<DraftMessage[]>([]);
 
-  // A text-only conversation never loads attachment code or opens the blob DB.
+  // A browser that never attached a file never loads attachment code or creates the blob DB.
   private attachmentFiles?: ComposerAttachmentFiles;
   private readonly attachmentGenerations = new Map<string, number>();
   private readonly uploadAborts = new Map<string, AbortController>();
@@ -65,8 +66,6 @@ export class ComposerStore {
   ) {
     const storedDraftID = services.storage.getItem(services.keys.draftSessionActive) || '';
     this.newDraftID = storedDraftID.startsWith('draft:') ? storedDraftID : `draft:${uuid()}`;
-    // The blob DB is shared by all node namespaces and unresolved intents.
-    // A draft-only mark/sweep cannot prove ownership; retain blobs conservatively.
   }
 
   ownerKey(): string {
@@ -114,7 +113,7 @@ export class ComposerStore {
 
   /**
    * Discards an unsent new-chat draft and returns it so the caller can offer
-   * undo. Attachment blobs are kept, matching the conservative blob retention.
+   * undo. Undo still needs its saved files, so the next startup sweeps them.
    */
   discardNewChatDraft(id: string): DraftMessage | null {
     if (this.host.draftActive.peek() && id === this.storageId()) return null;
@@ -364,8 +363,7 @@ export class ComposerStore {
     this.attachmentPolicy.value = policy;
     if (policy.uploadRefs)
       this.attachments.value = this.attachments.peek().map((attachment) =>
-        attachment.status === 'ready' &&
-        (!attachment.uploadId || attachment.uploadScope !== this.uploadScope())
+        attachment.status === 'ready' && !this.uploadedHere(attachment)
           ? {
               ...attachment,
               status: 'error',
@@ -386,10 +384,37 @@ export class ComposerStore {
       blobs,
       this,
       this.host.linkedDevicesMode,
+      this.services.storage,
       this.services.endpoints,
       () => this.uploadScope(),
       (id, patch) => this.updateAttachment(id, patch),
     ));
+  }
+
+  /**
+   * Deletes the saved copies of files that were sent or removed. One that a
+   * draft or pending send still needs is kept, such as after a rejected send.
+   */
+  forgetFiles(attachments: Attachment[]): void {
+    const ids = attachments.flatMap(({ blobRef }) => blobRef || []);
+    if (ids.length)
+      void this.loadAttachmentFiles()
+        .then((files) => files.forget(ids))
+        .catch(() => undefined);
+  }
+
+  /**
+   * Deletes copies that a closed tab, an old draft or an earlier version left
+   * behind. Without an attachment database there is nothing to load or do.
+   */
+  async sweepSavedFiles(): Promise<void> {
+    try {
+      const databases = await indexedDB.databases();
+      if (databases.some(({ name }) => name === DRAFT_BLOB_DATABASE))
+        await (await this.loadAttachmentFiles()).deleteUnneeded();
+    } catch {
+      // Storage or the network is unavailable; the next visit tries again.
+    }
   }
 
   async attachmentInput(attachment: Attachment): Promise<Record<string, unknown>> {
@@ -398,14 +423,14 @@ export class ComposerStore {
     if (attachment.status && attachment.status !== 'ready')
       throw new Error(attachment.error || `${attachment.name} is not ready to send.`);
     if (this.attachmentPolicy.peek().uploadRefs) {
-      if (!attachment.uploadId || attachment.uploadScope !== this.uploadScope())
+      if (!this.uploadedHere(attachment))
         throw new Error(`${attachment.name} must finish uploading to this node before sending.`);
       return { type: 'input_upload', upload_id: attachment.uploadId };
     }
     // Already-materialized inputs do not need the file module or blob storage.
     let data = attachment.dataURL;
     if (!data && attachment.blobRef)
-      data = await (await this.loadAttachmentFiles()).readDataURL(attachment.blobRef);
+      data = await (await this.loadAttachmentFiles()).readDataURL(attachment);
     data ||= attachment.url;
     if (!data) throw new Error(`Could not materialize ${attachment.name}`);
     if (isNativeImageType(attachment.type))
@@ -461,6 +486,10 @@ export class ComposerStore {
 
   private uploadScope(): string {
     return `${location.origin}|${this.services.config.prefix}|${this.services.config.hub?.nodeId || ''}`;
+  }
+
+  private uploadedHere(attachment: Attachment): boolean {
+    return Boolean(attachment.uploadId) && attachment.uploadScope === this.uploadScope();
   }
 
   private attachmentOwner(id: string, draftId: string) {
@@ -552,6 +581,11 @@ export class ComposerStore {
       this.services.toast(validation.message, 'error');
       return;
     }
+    // The server has it and the browser may not, so there is nothing to redo.
+    if (this.attachmentPolicy.peek().uploadRefs && this.uploadedHere(attachment)) {
+      this.updateAttachment(attachment.id, { status: 'ready', error: '', progress: 1 });
+      return;
+    }
     this.updateAttachment(attachment.id, { status: 'preparing', error: '', progress: 0 });
     void this.prepareAttachment(attachment);
   }
@@ -580,6 +614,7 @@ export class ComposerStore {
     this.releaseAttachment(id, attachment?.previewURL);
     this.attachments.value = this.attachments.value.filter((entry) => entry.id !== id);
     this.persist();
+    if (attachment) this.forgetFiles([attachment]);
   }
 
   dispose(): void {

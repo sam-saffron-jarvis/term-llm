@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/testutil/mediafixture"
 	"github.com/term-llm/term-llm/internal/testutil/must"
+	"github.com/term-llm/term-llm/internal/uploadstore"
 )
 
 func TestReferenceRoundTripAndRestart(t *testing.T) {
@@ -193,7 +194,7 @@ func TestReferenceRejectsPrivateDirectorySymlinks(t *testing.T) {
 			if err := os.Symlink(t.TempDir(), filepath.Join(data, dir)); err != nil {
 				t.Skip(err)
 			}
-			if _, err := StoreReference(context.Background(), "a.txt", "text/plain", strings.NewReader("a")); !errors.Is(err, errUploadStoreUnavailable) {
+			if _, err := StoreReference(context.Background(), "a.txt", "text/plain", strings.NewReader("a")); !errors.Is(err, uploadstore.ErrUploadStoreUnavailable) {
 				t.Fatalf("error = %v", err)
 			}
 		})

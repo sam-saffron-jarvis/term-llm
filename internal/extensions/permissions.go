@@ -49,9 +49,6 @@ func (p *Permissions) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
-// Empty reports whether no origins are declared.
-func (p Permissions) Empty() bool { return len(p.Connect)+len(p.Img)+len(p.Font)+len(p.Style) == 0 }
-
 // normalize validates every origin and lower-cases and de-duplicates the lists.
 func (p *Permissions) normalize() error {
 	for _, list := range []struct {

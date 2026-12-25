@@ -67,11 +67,6 @@ func (b *SmoothBuffer) Len() int {
 	return b.unreadLen()
 }
 
-// IsEmpty returns true if the buffer is empty
-func (b *SmoothBuffer) IsEmpty() bool {
-	return b.Len() == 0
-}
-
 func (b *SmoothBuffer) unreadLen() int {
 	return len(b.buffer) - b.readOffset
 }

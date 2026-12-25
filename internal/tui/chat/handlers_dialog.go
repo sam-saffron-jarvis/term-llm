@@ -228,9 +228,6 @@ func (m *Model) handleStandardDialogKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 		selected := m.dialog.Selected()
 		if selected != nil {
 			switch m.dialog.Type() {
-			case DialogSessionList:
-				m.dialog.Close()
-				return m.cmdResume([]string{selected.ID})
 			case DialogBranchTree:
 				m.dialog.Close()
 				return m.handleBranchTreeSelection(selected.ID)

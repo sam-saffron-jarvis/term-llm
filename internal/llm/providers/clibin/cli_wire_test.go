@@ -41,7 +41,11 @@ func TestStartCLIWireAuditForcesChildProxyEnvironment(t *testing.T) {
 	if _, ok := got[cliwire.TraceRootEnv]; ok {
 		t.Fatal("wire trace root leaked into child environment")
 	}
-	if info, err := os.Stat(server.TraceDir()); err != nil || info.Mode().Perm() != 0o700 {
+	runs, err := filepath.Glob(filepath.Join(traceRoot, "*"))
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("trace directories = %v, err = %v", runs, err)
+	}
+	if info, err := os.Stat(runs[0]); err != nil || info.Mode().Perm() != 0o700 {
 		t.Fatalf("trace directory is not private: info=%v err=%v", info, err)
 	}
 }

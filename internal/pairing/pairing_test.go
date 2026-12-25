@@ -70,7 +70,7 @@ func TestPairingV2AndTransport(t *testing.T) {
 	if !bytes.Equal(grant.ReconnectCapabilityHash, hash[:]) {
 		t.Fatal("raw reconnect capability was not hashed in grant")
 	}
-	state, err := os.ReadFile(host.Grants().Path())
+	state, err := os.ReadFile(host.grants.Path())
 	must.NoErr(t, err)
 	if bytes.Contains(state, []byte(B64(paired.ReconnectCapability).String())) {
 		t.Fatal("grant state contains raw reconnect capability")
@@ -89,13 +89,13 @@ func TestPairingV2AndTransport(t *testing.T) {
 	transportAnswer, err := host.AnswerTransport(verified, testSDP(fingerprintB))
 	must.NoErr(t, err)
 	must.NoErr(t, must.ErrOf(transport.VerifyAnswer(jsonRoundTrip(t, transportAnswer).(*TransportAnswer))))
-	stored, err := host.Grants().Get(grant.DeviceID)
+	stored, err := host.grants.Get(grant.DeviceID)
 	must.NoErr(t, err)
 	if stored.LastSeenAt == nil {
 		t.Fatal("transport did not update last seen")
 	}
-	must.NoErr(t, host.Grants().Revoke(grant.DeviceID, clock.nowTime))
-	if _, err := host.Grants().Authorize(grant.DeviceID, device.PublicKey()); !errors.Is(err, ErrRevoked) {
+	must.NoErr(t, host.grants.Revoke(grant.DeviceID, clock.nowTime))
+	if _, err := host.grants.Authorize(grant.DeviceID, device.PublicKey()); !errors.Is(err, ErrRevoked) {
 		t.Fatalf("authorize after revoke: %v", err)
 	}
 	if _, err := host.NewTransportChallenge(hello); !errors.Is(err, ErrRevoked) {
@@ -149,9 +149,6 @@ func TestStrictPairLink(t *testing.T) {
 	raw := link.String()
 	if !strings.HasPrefix(raw, "termllm://pair?v=2&b=") || !strings.Contains(raw, "&h=") || !strings.Contains(raw, "&i=") || !strings.Contains(raw, "&e=") || !strings.Contains(raw, "&n=") || !strings.Contains(raw, "#s=") || !strings.Contains(raw, "&c=") {
 		t.Fatalf("wrong link contract: %s", raw)
-	}
-	if strings.Contains(link.Redacted(), "#") || strings.Contains(link.Redacted(), "invite_cap") {
-		t.Fatalf("redaction leak: %s", link.Redacted())
 	}
 	for name, bad := range map[string]string{
 		"old key":         strings.Replace(raw, "&h=", "&hk=", 1),

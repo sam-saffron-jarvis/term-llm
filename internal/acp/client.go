@@ -43,12 +43,6 @@ func (c *Client) CloseSession(ctx context.Context, request CloseSessionRequest) 
 	return c.conn.Call(ctx, "session/close", request, &struct{}{})
 }
 
-func (c *Client) Prompt(ctx context.Context, request PromptRequest) (PromptResponse, error) {
-	var response PromptResponse
-	err := c.conn.Call(ctx, "session/prompt", request, &response)
-	return response, err
-}
-
 func (c *Client) CancelSession(ctx context.Context, sessionID string) error {
 	return c.conn.Notify(ctx, "session/cancel", CancelSessionRequest{SessionID: sessionID})
 }

@@ -52,6 +52,16 @@ func waitCellDone(t *testing.T, cell *Cell) Result {
 	return result
 }
 
+func requireStillRunning(t *testing.T, cell *Cell, after time.Duration) {
+	t.Helper()
+	select {
+	case <-cell.Done():
+		result, _ := cell.Result()
+		t.Fatalf("cell stopped early: %+v", result)
+	case <-time.After(after):
+	}
+}
+
 func TestSessionLimitsAreInternallyConsistent(t *testing.T) {
 	if SessionLimits.Heap != 256<<20 {
 		t.Fatalf("heap %d", SessionLimits.Heap)
@@ -72,10 +82,7 @@ func TestSessionCellYieldResumeAndFreshHeap(t *testing.T) {
 		Sink:  sink.emit,
 	})
 	must.NoErr(t, err)
-	status, _ := cell.Wait(context.Background(), 10*time.Millisecond)
-	if status != "running" {
-		t.Fatalf("early status %q", status)
-	}
+	requireStillRunning(t, cell, 10*time.Millisecond)
 	result := waitCellDone(t, cell)
 	if result.Status != "completed" || !result.StateCommitted || string(result.State) != `{"set":{"x":1},"delete":[]}` {
 		t.Fatalf("result: %+v", result)
@@ -117,10 +124,7 @@ func TestSessionCellExplicitCancel(t *testing.T) {
 	t.Parallel()
 	cell, err := StartCell(context.Background(), CellSpec{Input: Input{Code: `while(true){}`}})
 	must.NoErr(t, err)
-	status, _ := cell.Wait(context.Background(), 20*time.Millisecond)
-	if status != "running" {
-		t.Fatalf("status before cancel %q", status)
-	}
+	requireStillRunning(t, cell, 20*time.Millisecond)
 	cell.Cancel()
 	result := waitCellDone(t, cell)
 	if result.Status != "cancelled" || result.StateCommitted {

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	apphub "github.com/term-llm/term-llm/internal/app/serve/hub"
 	"github.com/term-llm/term-llm/internal/hub"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 )
@@ -27,10 +28,10 @@ func TestHubHealthCacheFreshness(t *testing.T) {
 	cache.retain([]hub.Node{n})
 	assertUnknown(cache.status(n, now))
 	cache.publish(context.Background(), n, now, hub.Status{State: "ok", Reachable: true})
-	if status := cache.status(n, now.Add(hubHealthFreshness-time.Nanosecond)); !status.Reachable {
+	if status := cache.status(n, now.Add(apphub.HealthFreshness-time.Nanosecond)); !status.Reachable {
 		t.Fatalf("fresh observation = %+v", status)
 	}
-	assertUnknown(cache.status(n, now.Add(hubHealthFreshness)))
+	assertUnknown(cache.status(n, now.Add(apphub.HealthFreshness)))
 }
 
 func TestHubHealthCacheIdentityAndPruning(t *testing.T) {

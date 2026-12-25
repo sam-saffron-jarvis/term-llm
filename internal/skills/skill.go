@@ -361,11 +361,6 @@ func (s *Skill) HasResources() bool {
 	return len(s.References) > 0 || len(s.Scripts) > 0 || len(s.Assets) > 0
 }
 
-// HasTools returns true if the skill declares any script-backed tools.
-func (s *Skill) HasTools() bool {
-	return len(s.Tools) > 0
-}
-
 // ResourceTree returns a formatted string of bundled resources.
 func (s *Skill) ResourceTree() string {
 	if !s.HasResources() {

@@ -24,11 +24,6 @@ func TestAncillaryConfiguredRoots(t *testing.T) {
 				t.Error("missing GitHub credential")
 			}
 			fmt.Fprint(w, `[]`)
-		case "/proxy/raw/owner/repo/main/skills/example/SKILL.md":
-			if r.Header.Get("Authorization") != "" {
-				t.Error("GitHub token sent to raw content origin")
-			}
-			fmt.Fprint(w, "# Example")
 		case "/proxy/registry/skills/search":
 			if r.URL.Query().Get("q") != query {
 				t.Errorf("q=%q", r.URL.RawQuery)
@@ -44,15 +39,13 @@ func TestAncillaryConfiguredRoots(t *testing.T) {
 	}))
 	defer server.Close()
 	t.Setenv("GITHUB_API_URL", server.URL+"/proxy/api/")
-	t.Setenv("TERM_LLM_GITHUB_RAW_BASE_URL", server.URL+"/proxy/raw/")
 	t.Setenv("SKILLSMP_BASE_URL", server.URL+"/proxy/registry/")
 	t.Setenv("GITHUB_TOKEN", "fake-token")
 	client := NewGitHubClient()
 	must.NoErr(t, must.ErrOf(client.fetchContents(context.Background(), server.URL+"/proxy/api/repos/owner/repo/contents/skills?ref=branch%26special")))
 	must.NoErr(t, must.ErrOf(client.countFiles(context.Background(), GitHubRepoRef{Owner: "owner", Repo: "repo"}, "skills", "branch&special")))
-	must.NoErr(t, must.ErrOf(client.FetchSkillMD(context.Background(), DiscoveredSkill{Path: "skills/example", RepoRef: GitHubRepoRef{Owner: "owner", Repo: "repo", Branch: "main"}})))
 	must.NoErr(t, must.ErrOf(NewRemoteRegistryClientWithKey("registry-key").Search(context.Background(), query)))
-	if len(calls) != 3 {
+	if len(calls) != 2 {
 		t.Fatalf("calls=%v", calls)
 	}
 }

@@ -9,11 +9,11 @@ import (
 // Every declared provider type needs a constructor and vice versa.
 func TestConstructorsMatchProviderSpec(t *testing.T) {
 	for _, spec := range providerspec.Types() {
-		if !Has(spec.Type) {
+		if constructors[spec.Type] == nil {
 			t.Errorf("%s has no constructor", spec.Type)
 		}
 	}
-	for _, kind := range Types() {
+	for kind := range constructors {
 		if _, ok := providerspec.ByType(kind); !ok {
 			t.Errorf("constructor %s is not registered in providerspec", kind)
 		}

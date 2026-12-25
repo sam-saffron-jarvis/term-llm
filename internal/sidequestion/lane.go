@@ -142,12 +142,6 @@ type Turn struct {
 	cancelled bool
 }
 
-// Mode reports how this turn reaches the model.
-func (t *Turn) Mode() TurnMode { return t.mode }
-
-// Request exposes the prepared provider request for assertions and debugging.
-func (t *Turn) Request() core.Request { return t.request }
-
 // Abandon releases a prepared turn that will never run. A branch created for it
 // is dropped; an already established lane session is kept, because nothing was
 // sent to it.
@@ -213,18 +207,6 @@ func (l *Lane) ProviderState() []byte {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return append([]byte(nil), l.providerState...)
-}
-
-// RequestPrefix returns everything the lane's provider has already been given,
-// plus its replies. The next turn appends to it so the provider's recorded
-// resume offset and transcript digest still line up.
-func (l *Lane) RequestPrefix() []core.Message {
-	if l == nil {
-		return nil
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return CloneMessages(l.requestPrefix)
 }
 
 // Usage returns per-turn usage for the lane's own exchanges.

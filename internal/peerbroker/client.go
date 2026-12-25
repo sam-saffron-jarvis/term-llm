@@ -51,32 +51,6 @@ func NewClient(baseURL string, httpClient *http.Client) (*Client, error) {
 	return &Client{base: u, http: &hc}, nil
 }
 
-// RegisterHost proves the host key and installs the complete initial set of
-// device reconnect capability hashes. The broker returns only its own lease
-// capability; device capabilities remain host-generated.
-// This is a compatibility method that omits ICE policy.
-func (c *Client) RegisterHost(ctx context.Context, privateKey ed25519.PrivateKey, admissionCredential string, devices []DeviceCapabilityHash) (*Registration, error) {
-	return c.RegisterHostWithPolicy(ctx, privateKey, admissionCredential, devices, nil)
-}
-
-// RegisterHostWithPolicy proves the host key and installs device hashes and ICE policy.
-func (c *Client) RegisterHostWithPolicy(ctx context.Context, privateKey ed25519.PrivateKey, admissionCredential string, devices []DeviceCapabilityHash, icePolicy *HostICEConfig) (*Registration, error) {
-	if len(privateKey) != ed25519.PrivateKeySize {
-		return nil, errors.New("peerbroker: invalid Ed25519 private key")
-	}
-	publicKey := privateKey.Public().(ed25519.PublicKey)
-	return c.RegisterHostWithSignerAndPolicy(ctx, publicKey, admissionCredential, devices, icePolicy, func(payload []byte) ([]byte, error) {
-		return ed25519.Sign(privateKey, payload), nil
-	})
-}
-
-// RegisterHostWithSigner proves a host identity without requiring callers to
-// export its private key. sign must produce an Ed25519 signature over payload.
-// This is a compatibility method that omits ICE policy.
-func (c *Client) RegisterHostWithSigner(ctx context.Context, publicKey ed25519.PublicKey, admissionCredential string, devices []DeviceCapabilityHash, sign func([]byte) ([]byte, error)) (*Registration, error) {
-	return c.RegisterHostWithSignerAndPolicy(ctx, publicKey, admissionCredential, devices, nil, sign)
-}
-
 // RegisterHostWithSignerAndPolicy proves a host identity with ICE policy.
 // sign must produce an Ed25519 signature over payload including the policy.
 func (c *Client) RegisterHostWithSignerAndPolicy(ctx context.Context, publicKey ed25519.PublicKey, admissionCredential string, devices []DeviceCapabilityHash, icePolicy *HostICEConfig, sign func([]byte) ([]byte, error)) (*Registration, error) {
@@ -283,9 +257,6 @@ func (c *Client) DialInvitation(ctx context.Context, hostID, invitationID, capab
 }
 func (c *Client) DialDevice(ctx context.Context, hostID, deviceID, reconnectCapability string) (*Conn, error) {
 	return c.dial(ctx, hostID, PeerDevice, deviceID, reconnectCapability)
-}
-func (c *Client) ReconnectDevice(ctx context.Context, hostID, deviceID, reconnectCapability string) (*Conn, error) {
-	return c.DialDevice(ctx, hostID, deviceID, reconnectCapability)
 }
 func (c *Client) dial(ctx context.Context, hostID, kind, id, credential string) (*Conn, error) {
 	if !validHostID(hostID) {

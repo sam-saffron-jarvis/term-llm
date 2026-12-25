@@ -247,7 +247,10 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		// 547.58/164.34 kB. Keep the raw cap; the modal and exchange stay lazy.
 		// The ask-user prompt's Cmd/Ctrl+Enter shortcut and its hint stay
 		// eager with the prompt: 549.02/164.69 kB. Keep the raw cap.
-		"dist/app.js":                      {raw: 549_850, gzip: 164_700},
+		// Deleting attached files once the server has them, and finding ones left
+		// behind, adds +0.69/+0.26 kB to a 543.66/164.61 kB build, measuring
+		// 544.36/164.88 kB. Keep the raw cap; raise gzip by that growth only.
+		"dist/app.js":                      {raw: 549_850, gzip: 164_950},
 		"dist/chunks/FilePreviewModal.js":  {raw: 9_600, gzip: 3_800},
 		"dist/assets/FilePreviewModal.css": {raw: 4_800, gzip: 1_500},
 		"dist/chunks/branch-progress.js":   {raw: 7_700, gzip: 2_800},
@@ -319,9 +322,11 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		"dist/chunks/MCPModal.js":     {raw: 10_950, gzip: 4_120},
 		"dist/chunks/MCPAddServer.js": {raw: 6_800, gzip: 2_900},
 		"dist/assets/MCPModal.css":    {raw: 12_500, gzip: 3_100},
-		// Attachment storage and transfer load only when a draft needs them.
-		"dist/chunks/composer-attachment-files.js": {raw: 4_500, gzip: 2_000},
-		"dist/chunks/draft-blobs.js":               {raw: 2_700, gzip: 1_050},
+		// Attachment storage and transfer load only when a draft needs them, or
+		// when startup finds saved files to sweep. Deleting copies the server has
+		// brings them to 4.67/1.82 and 2.24/1.09 kB.
+		"dist/chunks/composer-attachment-files.js": {raw: 4_750, gzip: 2_000},
+		"dist/chunks/draft-blobs.js":               {raw: 2_700, gzip: 1_150},
 		"dist/chunks/upload-attachment.js":         {raw: 1_700, gzip: 900},
 		// The live panel's binding line, the transcript cross-fade that runs when a
 		// voice switch swaps the session in place, and the subagent breadcrumb /
@@ -560,7 +565,7 @@ func TestComposerActionAssetsRemainLazy(t *testing.T) {
 		{"dist/app.js", "dist/chunks/MCPModal.js", "No MCP servers yet"},
 		{"dist/chunks/MCPModal.js", "dist/chunks/MCPAddServer.js", "Local command"},
 		{"dist/app.js", "dist/chunks/MCPAddServer.js", "Local command"},
-		{"dist/app.js", "dist/chunks/draft-blobs.js", "term_llm_draft_blobs"},
+		{"dist/app.js", "dist/chunks/draft-blobs.js", "Attachment draft storage is unavailable in this browser."},
 		{"dist/app.js", "dist/chunks/upload-attachment.js", "Missing linked upload token."},
 		{"dist/app.css", "dist/assets/MCPModal.css", ".mcp-row-menu"},
 	} {

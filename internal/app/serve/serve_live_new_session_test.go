@@ -63,7 +63,7 @@ func newVoiceNewSessionHarness(t *testing.T, sourceID string, agentNames ...stri
 	record.capabilities = live.ConfigCapabilities(config.LiveConfig{})
 	record.providerSession = audio
 	must.NoErr(t, srv.registerLiveSession(record))
-	subscription, err := srv.ensureEventBroker().Subscribe(nil)
+	subscription, err := srv.ensureEventBroker().subscribe(nil, nil)
 	must.NoErr(t, err)
 	return &voiceNewSessionHarness{server: srv, store: store, record: record, audio: audio, events: subscription}
 }
@@ -620,7 +620,7 @@ func TestHandleCreateWebSessionStillAnswersAsItAlwaysDid(t *testing.T) {
 		root := t.TempDir()
 		project := session.Project{Name: "Usable", CanonicalDir: root}
 		must.NoErr(t, store.CreateProject(context.Background(), &project))
-		subscription, err := srv.ensureEventBroker().Subscribe(nil)
+		subscription, err := srv.ensureEventBroker().subscribe(nil, nil)
 		must.NoErr(t, err)
 		body, err := json.Marshal(createWebSessionRequest{ProjectID: project.ID, Model: "chosen-model"})
 		must.NoErr(t, err)

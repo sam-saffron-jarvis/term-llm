@@ -12,8 +12,7 @@ import (
 )
 
 const (
-	hubNodeOrderPath      = apphub.NodeOrderPath
-	hubNodeOrderBodyLimit = apphub.NodeOrderBodyLimit
+	hubNodeOrderPath = apphub.NodeOrderPath
 )
 
 type hubNodeOrderRequest = apphub.NodeOrderRequest

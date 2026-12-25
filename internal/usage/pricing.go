@@ -493,21 +493,11 @@ func parsePricing(data []byte) (map[string]ModelPricing, error) {
 	return newCache, nil
 }
 
-// GetPricingLocal returns bundled pricing or pricing from the existing on-disk
-// cache. It never performs a network request and accepts stale cache data: exit
-// summaries must remain immediate even when the network is unavailable.
-func (p *PricingFetcher) GetPricingLocal(modelName string) (ModelPricing, error) {
-	if pricing, ok := p.directoryOrBundledPricing(modelName); ok {
-		return pricing, nil
-	}
-	if err := p.loadLocal(); err != nil {
-		return ModelPricing{}, err
-	}
-	return p.lookupLoadedPricing(modelName)
-}
-
-// GetExactPricingLocal is GetPricingLocal without its last resort, a model with
-// a similar name. A decision to spend money needs the model's own price.
+// GetExactPricingLocal returns bundled pricing or pricing from the existing
+// on-disk cache. It never performs a network request and accepts stale cache
+// data: exit summaries must remain immediate even when the network is
+// unavailable. Unlike GetPricing, it never falls back to a model with a similar
+// name: a decision to spend money needs the model's own price.
 func (p *PricingFetcher) GetExactPricingLocal(modelName string) (ModelPricing, bool) {
 	// A resolved Bedrock inference profile names a tariff. Never substitute
 	// the bare name, a reseller's rate, or another profile of the same model.

@@ -290,14 +290,9 @@ func List() ([]Record, error) {
 	return result, nil
 }
 
-// Restart opens a pidfd before revalidating the snapshot. No numeric kill
-// fallback: kernels/sandboxes without pidfd fail closed rather than risk PID reuse.
-func Restart(ctx context.Context, r Record, wait bool) (Record, error) {
-	return RestartWithProgress(ctx, r, wait, nil)
-}
-
-// RestartWithProgress reports advisory lifecycle phases while retaining the same
-// identity/build/readiness checks as Restart. The callback runs synchronously and
+// RestartWithProgress opens a pidfd before revalidating the snapshot. No numeric
+// kill fallback: kernels/sandboxes without pidfd fail closed rather than risk PID
+// reuse. progress reports advisory lifecycle phases; it runs synchronously and
 // must return promptly. Only the return value confirms replacement success.
 func RestartWithProgress(ctx context.Context, r Record, wait bool, progress func(string)) (Record, error) {
 	lastPhase := ""

@@ -144,7 +144,7 @@ func executeGitMetadataSecurityTool(t *testing.T, manager *ApprovalManager, tool
 	if toolName != WriteFileToolName {
 		fixturePath := path
 		if len(configs) > 0 {
-			fixturePath = configs[0].ResolvePath(path)
+			fixturePath = resolvePathAgainstBase(path, configs[0].WorkingDir())
 		}
 		before, err := os.ReadFile(fixturePath)
 		must.NoErr(t, err)

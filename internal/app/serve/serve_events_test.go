@@ -54,7 +54,7 @@ func TestServeEventBrokerReplayAndCursorBounds(t *testing.T) {
 	second, err := broker.Publish(serveEventInput{Type: serveEventRunStarted, SessionID: "s1"})
 	must.NoErr(t, err)
 	after := first.Sequence
-	subscription, err := broker.Subscribe(&after)
+	subscription, err := broker.subscribe(&after, nil)
 	must.NoErr(t, err)
 	defer broker.Unsubscribe(subscription.ID)
 	if len(subscription.Replay) != 1 || subscription.Replay[0].Sequence != second.Sequence {
@@ -62,7 +62,7 @@ func TestServeEventBrokerReplayAndCursorBounds(t *testing.T) {
 	}
 
 	future := second.Sequence + 1
-	_, err = broker.Subscribe(&future)
+	_, err = broker.subscribe(&future, nil)
 	var cursorErr *serveEventCursorError
 	if !errors.As(err, &cursorErr) || cursorErr.Latest != second.Sequence {
 		t.Fatalf("future cursor error = %#v, want latest %d", err, second.Sequence)
@@ -71,7 +71,7 @@ func TestServeEventBrokerReplayAndCursorBounds(t *testing.T) {
 
 func TestServeEventBrokerDropsSlowSubscriberWithoutBlocking(t *testing.T) {
 	broker := newServeEventBroker()
-	subscription, err := broker.Subscribe(nil)
+	subscription, err := broker.subscribe(nil, nil)
 	must.NoErr(t, err)
 	for i := 0; i < serveEventSubscriberBuffer+1; i++ {
 		must.NoErr(t, must.ErrOf(broker.Publish(serveEventInput{Type: serveEventRunStarted, SessionID: "s1"})))

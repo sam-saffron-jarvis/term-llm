@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/app/serve/wire"
+	corejobs "github.com/term-llm/term-llm/internal/jobs"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
@@ -257,7 +258,7 @@ func TestJobsV2InjectedRunnerAndNotifierDriveExecution(t *testing.T) {
 		TurnCount:    2,
 		InputTokens:  30,
 		OutputTokens: 12,
-		ExitReason:   exitReasonNatural,
+		ExitReason:   corejobs.ExitReasonNatural,
 	}
 	runner := jobsV2RunnerFunc(func(_ context.Context, job Job, pw ProgressWriter) (RunResult, error) {
 		runnerJobs <- job

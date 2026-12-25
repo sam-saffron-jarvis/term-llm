@@ -18,8 +18,6 @@ import {
   type ValidationIssue,
 } from './client-config-form-types';
 
-export type { ClientConfigFormHandle, ClientConfigFormOptions };
-
 const VLLM_THINKING_SUGGESTIONS = ['enable_thinking', 'thinking'] as const;
 
 function openAncestorDisclosures(root: HTMLElement, target: HTMLElement | undefined): void {

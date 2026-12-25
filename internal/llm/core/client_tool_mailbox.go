@@ -101,23 +101,15 @@ func (r *ClientToolMailbox) RunClientTool(ctx context.Context, call ToolCall) (T
 	}
 }
 
-func (r *ClientToolMailbox) Pending() []map[string]string { return r.pendingSnapshot(false) }
-
 // RecoveryPending excludes foreground calls even while their lease is active:
 // generic snapshots are not proof of originating transport ownership.
-func (r *ClientToolMailbox) RecoveryPending() []map[string]string { return r.pendingSnapshot(true) }
-
-func (r *ClientToolMailbox) pendingSnapshot(recovery bool) []map[string]string {
+func (r *ClientToolMailbox) RecoveryPending() []map[string]string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	calls := make([]map[string]string, 0, len(r.pending))
 	for callID, answer := range r.pending {
-		if !answer.answered && (!recovery || answer.lease == nil) {
-			answer.lease.AcceptResult(func() {
-				if answer.dispatch == nil || answer.dispatch.started {
-					calls = append(calls, map[string]string{"call_id": callID, "name": answer.name, "arguments": answer.arguments})
-				}
-			})
+		if !answer.answered && answer.lease == nil && (answer.dispatch == nil || answer.dispatch.started) {
+			calls = append(calls, map[string]string{"call_id": callID, "name": answer.name, "arguments": answer.arguments})
 		}
 	}
 	return calls

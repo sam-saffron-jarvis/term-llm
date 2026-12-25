@@ -68,7 +68,6 @@ type htmlExportMessage struct {
 type htmlExportBlock struct {
 	Kind  string
 	HTML  string // trusted: safe Goldmark output
-	Text  string
 	Title string
 	Raw   bool
 	Tool  *htmlExportTool

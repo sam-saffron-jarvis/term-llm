@@ -141,10 +141,10 @@ func TestLaneForksWhenEligibleAndDeliversTheWholeAnchor(t *testing.T) {
 
 	turn, err := lane.PrepareTurn(laneTurnRequest(live, replay, "what changed?"))
 	must.NoErr(t, err)
-	if turn.Mode() != TurnFork {
-		t.Fatalf("mode = %v, want fork", turn.Mode())
+	if turn.mode != TurnFork {
+		t.Fatalf("mode = %v, want fork", turn.mode)
 	}
-	request := turn.Request()
+	request := turn.request
 	if len(request.Messages) != len(mainTranscript())+2 {
 		t.Fatalf("request carried %d messages, want the whole anchor plus policy and question", len(request.Messages))
 	}
@@ -201,8 +201,8 @@ func TestLaneForkTurnIsNotEphemeralAndReplayTurnIs(t *testing.T) {
 	request.Anchor.Provider.State = nil
 	replayTurn, err := replayLane.PrepareTurn(request)
 	must.NoErr(t, err)
-	if replayTurn.Mode() != TurnReplay {
-		t.Fatalf("mode = %v, want replay", replayTurn.Mode())
+	if replayTurn.mode != TurnReplay {
+		t.Fatalf("mode = %v, want replay", replayTurn.mode)
 	}
 	must.NoErr(t, must.ErrOf(replayTurn.Run(context.Background(), nil)))
 	replayRequests := replay.RecordedRequests()
@@ -253,8 +253,8 @@ func TestLaneReplaysWhenIneligible(t *testing.T) {
 			lane := &Lane{}
 			turn, err := lane.PrepareTurn(request)
 			must.NoErr(t, err)
-			if turn.Mode() != TurnReplay {
-				t.Fatalf("mode = %v, want replay", turn.Mode())
+			if turn.mode != TurnReplay {
+				t.Fatalf("mode = %v, want replay", turn.mode)
 			}
 			must.NoErr(t, must.ErrOf(turn.Run(context.Background(), nil)))
 			if len(replay.RecordedRequests()) != 1 {
@@ -288,14 +288,14 @@ func TestLaneDowngradesAPreparedForkWhenARunStarts(t *testing.T) {
 	request.ForkStillAllowed = func() bool { return !runActive }
 	turn, err := lane.PrepareTurn(request)
 	must.NoErr(t, err)
-	if turn.Mode() != TurnFork {
-		t.Fatalf("mode = %v, want fork", turn.Mode())
+	if turn.mode != TurnFork {
+		t.Fatalf("mode = %v, want fork", turn.mode)
 	}
 
 	runActive = true
 	must.NoErr(t, must.ErrOf(turn.Run(context.Background(), nil)))
-	if turn.Mode() != TurnReplay {
-		t.Fatalf("mode = %v, want the stale branch downgraded to replay", turn.Mode())
+	if turn.mode != TurnReplay {
+		t.Fatalf("mode = %v, want the stale branch downgraded to replay", turn.mode)
 	}
 	if len(live.branch.RecordedRequests()) != 0 {
 		t.Fatal("the stale branch still streamed")
@@ -334,8 +334,8 @@ func TestLaneDowngradeFailsClosedWhenReplayCannotBeBuilt(t *testing.T) {
 	must.NoErr(t, must.ErrOf(request.NewProvider("", "")))
 	turn, err := lane.PrepareTurn(request)
 	must.NoErr(t, err)
-	if turn.Mode() != TurnFork {
-		t.Fatalf("mode = %v, want fork", turn.Mode())
+	if turn.mode != TurnFork {
+		t.Fatalf("mode = %v, want fork", turn.mode)
 	}
 
 	runActive = true
@@ -405,7 +405,7 @@ func TestLaneDoesNotResumeAcrossAnIdentityChange(t *testing.T) {
 			tc.mutate(&swapped)
 			second, err := lane.PrepareTurn(swapped)
 			must.NoErr(t, err)
-			if second.Mode() == TurnResume {
+			if second.mode == TurnResume {
 				t.Fatalf("lane resumed its session under a different %s", tc.name)
 			}
 			second.Abandon()
@@ -468,10 +468,10 @@ func TestLaneDoesNotResumeAcrossAWorkingDirectoryChange(t *testing.T) {
 	moved.Anchor.Provider.WorkingDir = "/another/worktree"
 	third, err := lane.PrepareTurn(moved)
 	must.NoErr(t, err)
-	if third.Mode() == TurnResume {
+	if third.mode == TurnResume {
 		t.Fatal("lane resumed its session from a different project directory")
 	}
-	if got := third.Request().WorkingDir; got != "/another/worktree" {
+	if got := third.request.WorkingDir; got != "/another/worktree" {
 		t.Fatalf("working dir = %q, want the new project directory", got)
 	}
 
@@ -499,8 +499,8 @@ func TestLaneSecondTurnResumesItsOwnSessionInsteadOfReForking(t *testing.T) {
 
 	second, err := lane.PrepareTurn(laneTurnRequest(live, replay, "and the nil case?"))
 	must.NoErr(t, err)
-	if second.Mode() != TurnResume {
-		t.Fatalf("mode = %v, want resume", second.Mode())
+	if second.mode != TurnResume {
+		t.Fatalf("mode = %v, want resume", second.mode)
 	}
 	if live.forks != 1 {
 		t.Fatalf("forks = %d, want the lane to be created exactly once", live.forks)
@@ -528,8 +528,8 @@ func TestLaneSecondTurnResumesItsOwnSessionInsteadOfReForking(t *testing.T) {
 	if got := core.MessageText(requests[1].Messages[len(requests[1].Messages)-1]); got != "and the nil case?" {
 		t.Fatalf("last message = %q", got)
 	}
-	if len(lane.RequestPrefix()) != len(requests[1].Messages)+1 {
-		t.Fatalf("lane request prefix = %d messages, want the second request plus its reply", len(lane.RequestPrefix()))
+	if len(lane.requestPrefix) != len(requests[1].Messages)+1 {
+		t.Fatalf("lane request prefix = %d messages, want the second request plus its reply", len(lane.requestPrefix))
 	}
 }
 
@@ -552,8 +552,8 @@ func TestLaneWithItsOwnSessionPinsItsAnchor(t *testing.T) {
 	advanced.Anchor.Messages = append(mainTranscript(), core.UserText("Now handle the nil case."))
 	second, err := lane.PrepareTurn(advanced)
 	must.NoErr(t, err)
-	if second.Mode() != TurnResume {
-		t.Fatalf("mode = %v, want the anchored lane to continue its own session", second.Mode())
+	if second.mode != TurnResume {
+		t.Fatalf("mode = %v, want the anchored lane to continue its own session", second.mode)
 	}
 	must.NoErr(t, must.ErrOf(second.Run(context.Background(), nil)))
 	if live.forks != 1 {
@@ -577,8 +577,8 @@ func TestLaneReplaysRatherThanBranchingAwayFromPriorSideHistory(t *testing.T) {
 	request.History = []Entry{{Question: "earlier side question", Response: "earlier side answer"}}
 	turn, err := lane.PrepareTurn(request)
 	must.NoErr(t, err)
-	if turn.Mode() != TurnReplay {
-		t.Fatalf("mode = %v, want replay so the earlier exchange survives", turn.Mode())
+	if turn.mode != TurnReplay {
+		t.Fatalf("mode = %v, want replay so the earlier exchange survives", turn.mode)
 	}
 	if live.forks != 0 {
 		t.Fatalf("forks = %d, want no branch while side history has to be carried", live.forks)
@@ -615,10 +615,10 @@ func TestLanePrepareReplayAnchorSkipsForkAndRespectsProviderByteBudget(t *testin
 	// Fork path must NOT invoke PrepareReplayAnchor so boundary offsets stay aligned.
 	forkTurn, err := lane.PrepareTurn(req)
 	must.NoErr(t, err)
-	if forkTurn.Mode() != TurnFork {
-		t.Fatalf("mode = %v, want fork", forkTurn.Mode())
+	if forkTurn.mode != TurnFork {
+		t.Fatalf("mode = %v, want fork", forkTurn.mode)
 	}
-	if strings.Contains(messageText(forkTurn.Request().Messages), "REPLAY_ONLY_CWD") {
+	if strings.Contains(messageText(forkTurn.request.Messages), "REPLAY_ONLY_CWD") {
 		t.Fatal("PrepareReplayAnchor mutated TurnFork messages")
 	}
 	forkTurn.Abandon()
@@ -631,13 +631,13 @@ func TestLanePrepareReplayAnchorSkipsForkAndRespectsProviderByteBudget(t *testin
 	)
 	replayTurn, err := lane.PrepareTurn(req)
 	must.NoErr(t, err)
-	if replayTurn.Mode() != TurnReplay {
-		t.Fatalf("mode = %v, want replay", replayTurn.Mode())
+	if replayTurn.mode != TurnReplay {
+		t.Fatalf("mode = %v, want replay", replayTurn.mode)
 	}
-	if !strings.Contains(messageText(replayTurn.Request().Messages), "REPLAY_ONLY_CWD") {
+	if !strings.Contains(messageText(replayTurn.request.Messages), "REPLAY_ONLY_CWD") {
 		t.Fatal("replay path did not apply PrepareReplayAnchor")
 	}
-	if bytes := estimateFlattenedPromptBytes(replayTurn.Request().Messages); bytes > replay.budget {
+	if bytes := estimateFlattenedPromptBytes(replayTurn.request.Messages); bytes > replay.budget {
 		t.Fatalf("replay flattened bytes = %d, exceeds provider byte budget %d", bytes, replay.budget)
 	}
 	replayTurn.Abandon()
@@ -655,16 +655,16 @@ func TestLaneFallsBackToReplayOnHelperForkUnavailable(t *testing.T) {
 	}
 	turn, err := lane.PrepareTurn(req)
 	must.NoErr(t, err)
-	if turn.Mode() != TurnFork {
-		t.Fatalf("initial mode = %v, want fork", turn.Mode())
+	if turn.mode != TurnFork {
+		t.Fatalf("initial mode = %v, want fork", turn.mode)
 	}
 	res, err := turn.Run(context.Background(), nil)
 	must.NoErr(t, err, "expected replay fallback to succeed")
 	if res.Response != "fallback replay answer" {
 		t.Fatalf("response = %q, want fallback replay answer", res.Response)
 	}
-	if turn.Mode() != TurnReplay {
-		t.Fatalf("final mode = %v, want replay", turn.Mode())
+	if turn.mode != TurnReplay {
+		t.Fatalf("final mode = %v, want replay", turn.mode)
 	}
 	if live.branch.cleanupCalls != 1 {
 		t.Fatalf("failed fork branch cleanup calls = %d, want 1", live.branch.cleanupCalls)
@@ -788,11 +788,11 @@ func TestLaneReplayTurnIsBoundedByTheHelperBudget(t *testing.T) {
 	})
 	must.NoErr(t, err)
 	budget := int(float64(llm.HelperInputLimitForProviderModel("claude-bin", "opus-max")) * sideInputBudgetRatio)
-	tokens := estimateSideMessageTokens(turn.Request().Messages)
+	tokens := estimateSideMessageTokens(turn.request.Messages)
 	if tokens > budget {
 		t.Fatalf("replay request = %d tokens, want within the %d-token helper budget", tokens, budget)
 	}
-	if len(turn.Request().Messages) >= len(anchor.Messages) {
+	if len(turn.request.Messages) >= len(anchor.Messages) {
 		t.Fatal("an oversized replay request was not trimmed")
 	}
 	// If the helper budget regressed to the unknown-model fallback, the request

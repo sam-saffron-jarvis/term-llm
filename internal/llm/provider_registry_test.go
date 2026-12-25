@@ -5,13 +5,12 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/config"
-	"github.com/term-llm/term-llm/internal/llm/factory"
 	"github.com/term-llm/term-llm/internal/providerspec"
 )
 
-// A new provider type must be declared in the leaf registry and wired into
-// construction. This checks both directions, including custom endpoints.
-func TestProviderConstructorRegistryComplete(t *testing.T) {
+// A provider type declared in the leaf registry needs a config schema and models.
+// The factory package checks its constructor.
+func TestProviderSpecsComplete(t *testing.T) {
 	fields := make(map[string]bool)
 	for _, field := range config.ProviderKeySpecs() {
 		fields[field.Path] = true
@@ -22,9 +21,6 @@ func TestProviderConstructorRegistryComplete(t *testing.T) {
 	for _, spec := range providerspec.Types() {
 		if spec.Type == "" || spec.Name == "" {
 			t.Fatalf("incomplete provider spec: %+v", spec)
-		}
-		if !factory.Has(spec.Type) {
-			t.Errorf("%s has no constructor", spec.Type)
 		}
 		if spec.Type != providerspec.TypeOpenAICompat {
 			if _, ok := config.BuiltinProviderOfType(spec.Type); !ok {
@@ -38,11 +34,6 @@ func TestProviderConstructorRegistryComplete(t *testing.T) {
 		}
 		if !spec.ListModels && (spec.ModelListing != providerspec.ModelListingCurated || len(ProviderModels[spec.Name]) == 0) {
 			t.Errorf("%s has no model-listing behavior or curated models", spec.Type)
-		}
-	}
-	for _, kind := range factory.Types() {
-		if _, ok := providerspec.ByType(kind); !ok {
-			t.Errorf("constructor %s is not registered", kind)
 		}
 	}
 }

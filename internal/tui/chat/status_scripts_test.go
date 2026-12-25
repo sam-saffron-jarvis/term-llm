@@ -109,7 +109,7 @@ func TestScriptStatusViewOnlyReadsSnapshotAndPollStops(t *testing.T) {
 	})
 }
 
-func TestScriptStatusRapidSessionLoadsInvalidateTicks(t *testing.T) {
+func TestScriptStatusRapidSessionChangesInvalidateTicks(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m := newTestChatModel(false)
 		m.width = 120
@@ -118,18 +118,24 @@ func TestScriptStatusRapidSessionLoadsInvalidateTicks(t *testing.T) {
 		a, b := m.sess, &session.Session{ID: "other-status-session"}
 		spawnStatusCell(t, h, a.ID, "Only in A")
 		spawnStatusCell(t, h, b.ID, "Only in B")
+		// What Update does after a message that changed the session in place.
+		change := func(sess *session.Session) tea.Cmd {
+			previous := m.SessionID()
+			m.sess = sess
+			return m.syncScriptStatus(m, nil, previous, m.engine)
+		}
 		_, firstA := m.Update(scriptCellsStartMsg{})
 		assertScriptStatusLabel(t, m, "Only in A")
-		_, tickB := m.Update(sessionLoadedMsg{sess: b})
+		tickB := change(b)
 		assertScriptStatusLabel(t, m, "Only in B")
-		_, currentA := m.Update(sessionLoadedMsg{sess: a})
+		currentA := change(a)
 		assertScriptStatusLabel(t, m, "Only in A")
 		for _, stale := range []tea.Cmd{firstA, tickB} {
 			if _, cmd := m.Update(scriptStatusTick(t, stale)); cmd != nil {
 				t.Fatal("a stale tick scheduled another tick")
 			}
 		}
-		if _, duplicate := m.Update(sessionLoadedMsg{sess: a}); duplicate != nil {
+		if _, duplicate := m.Update(scriptCellsStartMsg{}); duplicate != nil {
 			t.Fatal("stale ticks released the current guard")
 		}
 		if _, poll := m.Update(scriptStatusTick(t, currentA)); poll == nil {

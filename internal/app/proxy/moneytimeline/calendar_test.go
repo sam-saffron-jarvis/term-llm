@@ -1,6 +1,7 @@
 package moneytimeline
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -65,8 +66,8 @@ func TestTodayDSTBucketLabelsAndPriorEnd(t *testing.T) {
 				t.Fatalf("unexpected hourly buckets: %+v", chart.Buckets)
 			}
 			for i, b := range chart.Buckets {
-				if got := chart.BucketIndex(b.Start); got != i {
-					t.Fatalf("bucket start %v assigned to %d, want %d", b.Start, got, i)
+				if i > 0 && !b.Start.Equal(chart.Buckets[i-1].End) {
+					t.Fatalf("bucket %d starts at %v, want %v", i, b.Start, chart.Buckets[i-1].End)
 				}
 			}
 			_, end := chart.PreviousWindow()
@@ -77,7 +78,7 @@ func TestTodayDSTBucketLabelsAndPriorEnd(t *testing.T) {
 	}
 }
 
-func TestBucketIndexIncludesCurrentEnd(t *testing.T) {
+func TestReadIncludesCurrentEnd(t *testing.T) {
 	start := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
 	now := start.Add(2 * time.Hour)
 	chart, err := New(now, time.UTC, "today")
@@ -85,17 +86,19 @@ func TestBucketIndexIncludesCurrentEnd(t *testing.T) {
 	if len(chart.Buckets) != 2 {
 		t.Fatalf("unexpected buckets at an exact hour: %+v", chart.Buckets)
 	}
-	for _, tc := range []struct {
-		stamp time.Time
-		want  int
-	}{
-		{start.Add(-time.Nanosecond), -1}, {start, 0},
-		{start.Add(time.Hour - time.Nanosecond), 0}, {start.Add(time.Hour), 1},
-		{now, 1}, {now.Add(time.Nanosecond), -1},
+	db := rollupFixture(t)
+	for i, at := range []time.Time{
+		start.Add(-time.Millisecond),                   // before the chart
+		start, start.Add(time.Hour - time.Millisecond), // first hour
+		start.Add(time.Hour), now.Add(-time.Millisecond), now, // second hour, with its end
+		now.Add(time.Millisecond), // after the chart
 	} {
-		if got := chart.BucketIndex(tc.stamp); got != tc.want {
-			t.Errorf("bucket for %v = %d, want %d", tc.stamp, got, tc.want)
-		}
+		insertRollup(t, db, fmt.Sprint(i), at.UnixMilli(), 2) // a request without known tokens
+	}
+	got, err := Read(t.Context(), db, chart, "total", nil)
+	must.NoErr(t, err)
+	if first, second := got.Buckets[0].Series[0].UnknownTokens, got.Buckets[1].Series[0].UnknownTokens; first != 2 || second != 3 {
+		t.Fatalf("requests per bucket = %d, %d; want 2, 3", first, second)
 	}
 }
 

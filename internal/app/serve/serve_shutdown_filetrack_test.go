@@ -56,7 +56,7 @@ func startBlockingFileRecordServer(t *testing.T, store *filetrack.Store) (*serve
 		close(started)
 		<-release
 		_, err := store.RecordAttributedChange(context.WithoutCancel(r.Context()), filetrack.ChangeRecord{
-			SessionID: "shutdown-session", ToolName: "write_file", Path: "/work/changed.go",
+			SessionID: "shutdown-session", RunID: "run", ToolName: "write_file", Path: "/work/changed.go",
 			BeforeMissing: true, After: []byte("changed\n"), Provenance: filetrack.ProvenanceDirect,
 			ClaimCoverage: filetrack.CoverageComplete, BaselineState: filetrack.BaselineNormal,
 		})
@@ -111,7 +111,7 @@ func TestServeServerStopKeepsFileTrackingOpenForActiveHandler(t *testing.T) {
 		close(release)
 		t.Fatal("Stop did not close listener and enter handler drain")
 	}
-	_, usableErr := store.ListSessionChanges(context.Background(), "shutdown-session")
+	_, usableErr := store.ListRecentRunChanges(context.Background(), "shutdown-session", -1)
 	close(release)
 
 	must.NoErr(t, <-recordErr, "active handler failed to record during shutdown")
@@ -122,7 +122,7 @@ func TestServeServerStopKeepsFileTrackingOpenForActiveHandler(t *testing.T) {
 	reopened, err := filetrack.Open(path, filetrack.Options{})
 	must.NoErr(t, err, "reopen file history")
 	defer reopened.Close()
-	changes, err := reopened.ListSessionChanges(context.Background(), "shutdown-session")
+	changes, err := reopened.ListRecentRunChanges(context.Background(), "shutdown-session", -1)
 	must.NoErr(t, err, "list persisted changes")
 	if len(changes) != 1 {
 		t.Fatalf("persisted changes = %d, want 1", len(changes))

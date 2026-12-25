@@ -127,8 +127,7 @@ func (r *LocalToolRegistry) SetFileChangeRecorder(recorder FileChangeRecorder) {
 }
 
 // applyFileRecorderLocked pushes r.fileRecorder into registered tool
-// instances. Callers must hold r.mu. SetLimits re-creates some tools, so it
-// re-applies the recorder through this helper.
+// instances. Callers must hold r.mu.
 func (r *LocalToolRegistry) applyFileRecorderLocked() {
 	if t, ok := r.tools[WriteFileToolName]; ok {
 		if wt, ok := t.(*WriteFileTool); ok {
@@ -376,62 +375,6 @@ func (r *LocalToolRegistry) Get(specName string) (core.Tool, bool) {
 	return tool, ok
 }
 
-// IsEnabled checks if a tool is enabled.
-func (r *LocalToolRegistry) IsEnabled(specName string) bool {
-	return r.config.IsToolEnabled(specName)
-}
-
-// Permissions returns the underlying permissions manager.
-func (r *LocalToolRegistry) Permissions() *ToolPermissions {
-	return r.permissions
-}
-
-// SetLimits updates the output limits.
-func (r *LocalToolRegistry) SetLimits(limits OutputLimits) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	r.limits = limits
-	// Re-register tools that use limits
-	for _, specName := range r.config.Enabled {
-		switch specName {
-		case ReadFileToolName:
-			r.tools[specName] = NewReadFileTool(r.approval, r.limits, r.config)
-		case ShellToolName:
-			r.tools[specName] = NewShellTool(r.approval, r.config, r.limits)
-		case GrepToolName:
-			r.tools[specName] = NewGrepTool(r.approval, r.limits, r.config).WithReranker(r.grepReranker)
-		case RunAgentScriptToolName:
-			r.tools[specName] = NewRunAgentScriptTool(r.config, r.limits)
-		}
-	}
-	// Re-created tools start without runtime wiring; push it back in.
-	r.applyFileRecorderLocked()
-	r.applyCollaborativeShellLocked()
-}
-
-// AddReadDir adds a directory to the read allowlist at runtime.
-func (r *LocalToolRegistry) AddReadDir(dir string) error {
-	return r.permissions.AddReadDir(dir)
-}
-
-// AddWriteDir adds a directory to the write allowlist at runtime.
-func (r *LocalToolRegistry) AddWriteDir(dir string) error {
-	return r.permissions.AddWriteDir(dir)
-}
-
-// AddShellPattern adds a shell pattern to the allowlist at runtime.
-func (r *LocalToolRegistry) AddShellPattern(pattern string) error {
-	return r.permissions.AddShellPattern(pattern)
-}
-
-// SetBaseDir updates the registry's per-session working directory and records a
-// pending primary workspace proposal. Dynamic grants are preserved and shell
-// approval remains independent.
-func (r *LocalToolRegistry) SetBaseDir(dir string) error {
-	return r.SetBaseDirWithContext(context.Background(), dir)
-}
-
 // SetBaseDirWithContext is the context-aware session/worktree rebinding path.
 func (r *LocalToolRegistry) SetBaseDirWithContext(ctx context.Context, dir string) error {
 	if r == nil || r.config == nil {
@@ -674,21 +617,6 @@ func (r *LocalToolRegistry) RegisterOutputTool(tool *SetOutputTool) {
 	r.tools[tool.Name()] = tool
 }
 
-// GetOutputTool returns the output tool by name if it exists and is a SetOutputTool.
-func (r *LocalToolRegistry) GetOutputTool(name string) *SetOutputTool {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	tool, ok := r.tools[name]
-	if !ok {
-		return nil
-	}
-	if outputTool, ok := tool.(*SetOutputTool); ok {
-		return outputTool
-	}
-	return nil
-}
-
 // RegisterSkillTool registers the activate_skill tool with the given registry.
 // This must be called after the skills registry is created.
 func (r *LocalToolRegistry) RegisterSkillTool(skillRegistry *skills.Registry) *ActivateSkillTool {
@@ -749,21 +677,6 @@ func (r *LocalToolRegistry) RestoreSkillTools(names []string, previous map[strin
 			delete(r.tools, name)
 		}
 	}
-}
-
-// GetSkillTool returns the activate_skill tool if registered.
-func (r *LocalToolRegistry) GetSkillTool() *ActivateSkillTool {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	tool, ok := r.tools[ActivateSkillToolName]
-	if !ok {
-		return nil
-	}
-	if skillTool, ok := tool.(*ActivateSkillTool); ok {
-		return skillTool
-	}
-	return nil
 }
 
 // SetAgentModelAdmission wires both background and remote agent tools to the

@@ -65,7 +65,7 @@ func TestProjectsOrderReordersAtomicallyAndPublishes(t *testing.T) {
 	alpha := createProjectOrderTestProject(t, store, "Alpha")
 	beta := createProjectOrderTestProject(t, store, "Beta")
 	gamma := createProjectOrderTestProject(t, store, "Gamma")
-	subscription, err := srv.ensureEventBroker().Subscribe(nil)
+	subscription, err := srv.ensureEventBroker().subscribe(nil, nil)
 	must.NoErr(t, err)
 
 	rr := patchProjectOrder(srv, `{"project_ids":["`+gamma.ID+`","`+alpha.ID+`"]}`)

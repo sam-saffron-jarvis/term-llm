@@ -269,24 +269,26 @@ func TestRelativeAndAbsolutePathsMerge(t *testing.T) {
 	abs := filepath.Join(dir, "dup.txt")
 	must.NoErr(t, must.ErrOf(recordTestChange(ctx, store, ChangeRecord{
 		SessionID:     "s1",
+		RunID:         "run",
 		Path:          "dup.txt",
 		BeforeMissing: true,
 		After:         []byte("one\n"),
 	})))
 	must.NoErr(t, must.ErrOf(recordTestChange(ctx, store, ChangeRecord{
 		SessionID: "s1",
+		RunID:     "run",
 		Path:      abs,
 		Before:    []byte("one\n"),
 		After:     []byte("two\n"),
 	})))
 
-	changes, err := store.ListSessionChanges(ctx, "s1")
+	changes, err := store.ListRecentRunChanges(ctx, "s1", -1)
 	must.NoErr(t, err)
 	if len(changes) != 1 || changes[0].Path != abs || changes[0].Kind != KindCreate {
 		t.Fatalf("changes = %+v, want one canonical create for %s", changes, abs)
 	}
 
-	content, err := store.GetFileDiffContent(ctx, "s1", "dup.txt")
+	content, err := store.GetRecentRunFileDiffContent(ctx, "s1", "dup.txt", -1, 0)
 	must.NoErr(t, err)
 	if content == nil || content.Path != abs || string(content.After) != "two\n" {
 		t.Fatalf("content = %+v", content)
@@ -376,7 +378,7 @@ func TestImageContentIsRetained(t *testing.T) {
 			after := []byte(tt.prefix + "new image payload")
 
 			change, err := recordTestChange(ctx, store, ChangeRecord{
-				SessionID: "s1", Path: tt.path, Before: before, After: after,
+				SessionID: "s1", RunID: "run", Path: tt.path, Before: before, After: after,
 			})
 			must.NoErr(t, err)
 			if change.Truncated || !change.IsBinary {
@@ -386,7 +388,7 @@ func TestImageContentIsRetained(t *testing.T) {
 				t.Fatalf("image line counts = +%d -%d, want zero", change.Adds, change.Dels)
 			}
 
-			content, err := store.GetFileDiffContent(ctx, "s1", tt.path)
+			content, err := store.GetRecentRunFileDiffContent(ctx, "s1", tt.path, -1, 0)
 			must.NoErr(t, err)
 			if content == nil || !content.IsImage {
 				t.Fatalf("image diff content = %+v", content)
@@ -394,9 +396,9 @@ func TestImageContentIsRetained(t *testing.T) {
 			if len(content.Before) != 0 || len(content.After) != 0 {
 				t.Fatal("image diff metadata should not load blob bodies")
 			}
-			beforeSide, err := store.GetFileDiffSide(ctx, "s1", tt.path, "before")
+			beforeSide, err := store.GetRecentRunFileDiffSide(ctx, "s1", tt.path, "before", -1, 0)
 			must.NoErr(t, err)
-			afterSide, err := store.GetFileDiffSide(ctx, "s1", tt.path, "after")
+			afterSide, err := store.GetRecentRunFileDiffSide(ctx, "s1", tt.path, "after", -1, 0)
 			must.NoErr(t, err)
 			if beforeSide == nil || afterSide == nil || beforeSide.MediaType != tt.mediaType || afterSide.MediaType != tt.mediaType {
 				t.Fatalf("image sides = before %+v, after %+v", beforeSide, afterSide)
@@ -413,7 +415,7 @@ func TestImageContentIsRetained(t *testing.T) {
 	}
 }
 
-func TestGetFileDiffSideLoadsOnlyRequestedImage(t *testing.T) {
+func TestGetRecentRunFileDiffSideLoadsOnlyRequestedImage(t *testing.T) {
 	store := openTestStore(t, Options{})
 	ctx := context.Background()
 	before := []byte("\x89PNG\r\n\x1a\nbefore")
@@ -429,13 +431,13 @@ func TestGetFileDiffSideLoadsOnlyRequestedImage(t *testing.T) {
 	if len(changes) != 1 || changes[0].Truncated {
 		t.Fatalf("image list metadata = %+v, want retained image without loading bodies", changes)
 	}
-	side, err := store.GetFileDiffSide(ctx, "s1", "/tmp/image.png", "before")
+	side, err := store.GetRecentRunFileDiffSide(ctx, "s1", "/tmp/image.png", "before", -1, 0)
 	must.NoErr(t, err)
 	if side == nil || side.MediaType != "image/png" || !bytes.Equal(side.Data, before) {
 		t.Fatalf("before side = %+v", side)
 	}
 
-	if _, err := store.GetFileDiffSide(ctx, "s1", "/tmp/image.png", "after"); err == nil {
+	if _, err := store.GetRecentRunFileDiffSide(ctx, "s1", "/tmp/image.png", "after", -1, 0); err == nil {
 		t.Fatal("expected broken requested side to fail")
 	}
 
@@ -445,7 +447,7 @@ func TestGetFileDiffSideLoadsOnlyRequestedImage(t *testing.T) {
 	if created.Truncated {
 		t.Fatal("created GIF should be retained")
 	}
-	if _, err := store.GetFileDiffSide(ctx, "s1", "/tmp/created.gif", "before"); !errors.Is(err, ErrInvalidDiffSide) {
+	if _, err := store.GetRecentRunFileDiffSide(ctx, "s1", "/tmp/created.gif", "before", -1, 0); !errors.Is(err, ErrInvalidDiffSide) {
 		t.Fatalf("created image before side error = %v, want ErrInvalidDiffSide", err)
 	}
 }
@@ -486,7 +488,7 @@ func TestCumulativeResolution(t *testing.T) {
 			t.Fatalf("changes = %+v, want single create", changes)
 		}
 
-		content, err := store.GetFileDiffContent(ctx, "s", "/f")
+		content, err := store.GetRecentRunFileDiffContent(ctx, "s", "/f", -1, 0)
 		must.NoErr(t, err)
 		if len(content.Before) != 0 || string(content.After) != "v2\n" {
 			t.Fatalf("diff content = %q → %q, want empty → v2", content.Before, content.After)
@@ -513,7 +515,7 @@ func TestCumulativeResolution(t *testing.T) {
 			t.Fatalf("changes = %+v, want single modify", changes)
 		}
 
-		content, err := store.GetFileDiffContent(ctx, "s", "/f")
+		content, err := store.GetRecentRunFileDiffContent(ctx, "s", "/f", -1, 0)
 		must.NoErr(t, err)
 		if string(content.Before) != "orig\n" || string(content.After) != "new\n" {
 			t.Fatalf("diff content = %q → %q, want orig → new", content.Before, content.After)
@@ -555,9 +557,9 @@ func TestCumulativeResolution(t *testing.T) {
 			if len(changes) != 1 || changes[0].Kind != KindModify || changes[0].Truncated {
 				t.Fatalf("changes = %+v", changes)
 			}
-			before, err := store.GetFileDiffSide(ctx, "s", "/image.png", "before")
+			before, err := store.GetRecentRunFileDiffSide(ctx, "s", "/image.png", "before", -1, 0)
 			must.NoErr(t, err)
-			after, err := store.GetFileDiffSide(ctx, "s", "/image.png", "after")
+			after, err := store.GetRecentRunFileDiffSide(ctx, "s", "/image.png", "after", -1, 0)
 			must.NoErr(t, err)
 			if string(before.Data) != string(png("a")) || string(after.Data) != string(png("c")) {
 				t.Fatalf("image sides = %q → %q", before.Data, after.Data)
@@ -573,10 +575,10 @@ func TestCumulativeResolution(t *testing.T) {
 			if len(changes) != 1 || changes[0].Kind != KindCreate || changes[0].Truncated {
 				t.Fatalf("changes = %+v", changes)
 			}
-			if _, err := store.GetFileDiffSide(ctx, "s", "/image.png", "before"); !errors.Is(err, ErrInvalidDiffSide) {
+			if _, err := store.GetRecentRunFileDiffSide(ctx, "s", "/image.png", "before", -1, 0); !errors.Is(err, ErrInvalidDiffSide) {
 				t.Fatalf("before error = %v, want ErrInvalidDiffSide", err)
 			}
-			after, err := store.GetFileDiffSide(ctx, "s", "/image.png", "after")
+			after, err := store.GetRecentRunFileDiffSide(ctx, "s", "/image.png", "after", -1, 0)
 			if err != nil || after == nil || string(after.Data) != string(png("b")) {
 				t.Fatalf("after = %+v, err = %v", after, err)
 			}
@@ -602,7 +604,7 @@ func TestCumulativeResolution(t *testing.T) {
 			if len(changes) != 1 || !changes[0].Truncated {
 				t.Fatalf("changes = %+v, want truncated mixed span", changes)
 			}
-			content, err := store.GetFileDiffContent(ctx, "s", "/mixed")
+			content, err := store.GetRecentRunFileDiffContent(ctx, "s", "/mixed", -1, 0)
 			must.NoErr(t, err)
 			if content == nil || !content.Truncated || content.IsImage || len(content.Before) != 0 || len(content.After) != 0 {
 				t.Fatalf("mixed content = %+v", content)
@@ -860,6 +862,9 @@ func TestRecorderSwallowsAndConverts(t *testing.T) {
 
 func mustRecord(t *testing.T, store *Store, rec ChangeRecord) *Change {
 	t.Helper()
+	if rec.RunID == "" {
+		rec.RunID = "run"
+	}
 	change, err := recordTestChange(context.Background(), store, rec)
 	if err != nil {
 		t.Fatalf("RecordChange(%s): %v", rec.Path, err)
@@ -869,8 +874,8 @@ func mustRecord(t *testing.T, store *Store, rec ChangeRecord) *Change {
 
 func mustList(t *testing.T, store *Store, sessionID string) []CumulativeChange {
 	t.Helper()
-	changes, err := store.ListSessionChanges(context.Background(), sessionID)
-	must.NoErr(t, err, "ListSessionChanges")
+	changes, err := store.ListRecentRunChanges(context.Background(), sessionID, -1)
+	must.NoErr(t, err, "ListRecentRunChanges")
 	return changes
 }
 
@@ -912,6 +917,7 @@ func TestRecordChangeConcurrentAcrossSessions(t *testing.T) {
 				<-start
 				_, err := recordTestChange(context.Background(), store, ChangeRecord{
 					SessionID:     fmt.Sprintf("session-%d", sessionIndex),
+					RunID:         "run",
 					Path:          fmt.Sprintf("/tmp/session-%d-%d.txt", sessionIndex, changeIndex),
 					BeforeMissing: true,
 					After:         []byte("content"),

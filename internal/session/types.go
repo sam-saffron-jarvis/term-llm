@@ -495,15 +495,6 @@ func (m *Message) isInternalCompactionSummary() bool {
 	return false
 }
 
-// PartsJSON returns the Parts field serialized to JSON for database storage.
-func (m *Message) PartsJSON() (string, error) {
-	data, err := json.Marshal(m.Parts)
-	if err != nil {
-		return "", err
-	}
-	return string(data), nil
-}
-
 func (m *Message) PartsJSONForStorage(stripImageBase64 bool) (string, error) {
 	return uploadstore.PartsJSONForStorage(m.Parts, stripImageBase64)
 }

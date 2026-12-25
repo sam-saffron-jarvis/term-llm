@@ -79,22 +79,6 @@ func TestHistoryScriptWithoutReceiptIsNotWorking(t *testing.T) {
 	}
 }
 
-func TestRenderEventScriptReceiptReachesStreamingBlock(t *testing.T) {
-	const envelope = `{"cell_id":"cell-1","status":"completed","state_committed":true,"max_wait":0}`
-	parts := []core.ToolContentPart{{Type: core.ToolContentPartText, Text: "render event output"}, {Type: core.ToolContentPartText, Text: "\n" + envelope}}
-	renderer := NewRenderer(100, 30)
-	renderer.SetToolsExpanded(true)
-	renderer.HandleEvent(RenderEvent{Type: RenderEventStreamStart})
-	renderer.HandleEvent(RenderEvent{Type: RenderEventStreamToolStart, ToolCallID: "call-1", ToolName: "spawn_script", ToolArgs: json.RawMessage(`{"code":"text(42);"}`)})
-	renderer.HandleEvent(RenderEvent{Type: RenderEventStreamToolEnd, ToolCallID: "call-1", ToolName: "spawn_script", ToolSuccess: true, ToolOutput: envelope, ToolContentParts: parts})
-	got := ui.StripANSI(renderer.streaming.Render(-1, false, false))
-	for _, want := range []string{"text(42);", "render event output", "completed", "cell-1"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("missing %q in %q", want, got)
-		}
-	}
-}
-
 func TestHistoryScriptLabelsFollowLoadedWindow(t *testing.T) {
 	const label = "Check transfer"
 	spawn := historyScriptCall("spawn", "spawn_script", `{"label":"Check transfer","code":"return 1"}`)

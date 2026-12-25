@@ -32,7 +32,6 @@ type Provider = providerplan.Provider
 type SecretRef = secretbox.Ref
 type Config = routeconfig.Config
 type MoneySettings = routeconfig.MoneySettings
-type MoneyBudget = routeconfig.MoneyBudget
 type AccountRef = routeconfig.AccountRef
 type material = secretbox.Entry
 type activeRoute struct {

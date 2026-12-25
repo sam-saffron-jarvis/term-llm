@@ -31,7 +31,7 @@ func TestClientToolMailboxCancellationTombstone(t *testing.T) {
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancel=%v", err)
 	}
-	if len(box.Pending()) != 0 {
+	if len(box.RecoveryPending()) != 0 {
 		t.Fatal("pending waiter leaked")
 	}
 	if box.Answer(call.ID, "late") != ClientToolAnswerUnknown {
@@ -84,7 +84,7 @@ func TestClientLeaseRegistryBoundedRevocation(t *testing.T) {
 	}
 }
 
-func TestClientMailboxPendingSnapshotFencesExpiredLease(t *testing.T) {
+func TestClientMailboxRecoverySnapshotExcludesForegroundCalls(t *testing.T) {
 	lease, _ := newTestClientLease(t)
 	published := make(chan struct{})
 	box := NewClientToolMailbox(map[string]bool{"phone": true}, 2, time.Hour, func(ctx context.Context, _ ToolCall) error {
@@ -100,14 +100,11 @@ func TestClientMailboxPendingSnapshotFencesExpiredLease(t *testing.T) {
 		done <- err
 	}()
 	<-published
-	if len(box.Pending()) != 1 {
-		t.Fatal("active foreground missing from pending snapshot")
-	}
 	if len(box.RecoveryPending()) != 0 {
 		t.Fatal("generic recovery exposed an active foreground call")
 	}
 	lease.Revoke("foreground ended")
-	if len(box.Pending()) != 0 {
+	if len(box.RecoveryPending()) != 0 {
 		t.Fatal("snapshot could redispatch expired foreground request")
 	}
 	<-done
@@ -169,7 +166,7 @@ func TestClientMailboxBeforePublicationAndPublishFailure(t *testing.T) {
 		done <- err
 	}()
 	<-entered
-	if len(box.Pending()) != 0 {
+	if len(box.RecoveryPending()) != 0 {
 		t.Fatal("recovery advertised a request before Begin/publication")
 	}
 	if box.Answer("unpublished", "premature") != ClientToolAnswerConflict {
@@ -177,7 +174,7 @@ func TestClientMailboxBeforePublicationAndPublishFailure(t *testing.T) {
 	}
 	close(release)
 	assertClientFailure(t, <-done, "client_tool_error", "not_dispatched")
-	if len(box.Pending()) != 0 {
+	if len(box.pending) != 0 {
 		t.Fatal("failed publication leaked pending state")
 	}
 }

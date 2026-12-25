@@ -514,8 +514,8 @@ func TestResultRacingDeadlineIsNotSuccess(t *testing.T) {
 	})
 }
 
-func TestBudgetAccessor(t *testing.T) {
-	if New(nil, "m", Options{Budget: time.Second}).Budget() != time.Second || New(nil, "m", Options{}).Budget() != DefaultBudget {
+func TestBudgetDefault(t *testing.T) {
+	if New(nil, "m", Options{Budget: time.Second}).opts.Budget != time.Second || New(nil, "m", Options{}).opts.Budget != DefaultBudget {
 		t.Fatal()
 	}
 }
@@ -653,4 +653,24 @@ func TestConcurrentRanksRace(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+// Rank scores items against intent in one operation: Begin, Start,
+// Attempt.Rank and Finish. Errors are ErrSkipped, ErrInput, ErrUnavailable,
+// ErrBreakerOpen, ErrClassifier, context.DeadlineExceeded (budget exhausted)
+// or the parent context's error (not counted by the breaker).
+func (r *Reranker) Rank(ctx context.Context, intent, pattern string, items []Item) (Result, error) {
+	if err := r.checkInput(intent, pattern, items); err != nil {
+		return Result{}, err
+	}
+	a, err := r.Begin(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	a.Start()
+	res, err := a.Rank(intent, pattern, items)
+	if err = a.Finish(err); err != nil {
+		return Result{}, err
+	}
+	return res, nil
 }

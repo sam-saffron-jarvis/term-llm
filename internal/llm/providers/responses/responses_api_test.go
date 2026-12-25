@@ -384,11 +384,11 @@ func TestResponsesReasoningSummaryPartsAreSeparated(t *testing.T) {
 
 	state := newResponsesReasoningState()
 	state.SummaryPartAdded(0)
-	if part := state.AppendSummary(0, "First summary block."); part == nil || part.ReasoningContent != "First summary block." {
+	if part := state.AppendSummaryAt(0, -1, "First summary block."); part == nil || part.ReasoningContent != "First summary block." {
 		t.Fatalf("first summary delta = %#v", part)
 	}
 	state.SummaryPartAdded(0)
-	if part := state.AppendSummary(0, "Second summary block."); part == nil || part.ReasoningContent != "\n\nSecond summary block." {
+	if part := state.AppendSummaryAt(0, -1, "Second summary block."); part == nil || part.ReasoningContent != "\n\nSecond summary block." {
 		t.Fatalf("second summary delta = %#v, want separator-prefixed delta", part)
 	}
 	part := state.Part(0)
@@ -443,7 +443,7 @@ func TestResponsesReasoningStateEncryptedOnlyKind(t *testing.T) {
 func TestResponsesReasoningStateFinishDoesNotOverwriteStreamedSummary(t *testing.T) {
 	state := newResponsesReasoningState()
 	state.SummaryPartAdded(0)
-	state.AppendSummary(0, "Streamed summary.")
+	state.AppendSummaryAt(0, -1, "Streamed summary.")
 	state.Finish(0, "rs_final", "", []responsesReasoningSummaryPart{{Type: "summary_text", Text: "Different final summary."}})
 
 	part := state.Part(0)
@@ -498,7 +498,7 @@ func TestStripReasoningSummaryHTMLComments(t *testing.T) {
 func TestResponsesReasoningStateSummaryDoneEmitsOnlyMissingSuffix(t *testing.T) {
 	state := newResponsesReasoningState()
 	state.SummaryPartAdded(0)
-	part := state.AppendSummary(0, "Already")
+	part := state.AppendSummaryAt(0, -1, "Already")
 	if part == nil {
 		t.Fatal("expected initial summary delta")
 	}
@@ -524,8 +524,8 @@ func TestResponsesReasoningStateSummaryDoneEmitsOnlyMissingSuffix(t *testing.T) 
 func TestResponsesReasoningStateSummaryDoneAfterSuppressedDeltasEmitsCleanSection(t *testing.T) {
 	state := newResponsesReasoningState()
 	state.SummaryPartAdded(0)
-	state.AppendSummary(0, "**Analyzing**\n\n<!--")
-	state.AppendSummary(0, " -->")
+	state.AppendSummaryAt(0, -1, "**Analyzing**\n\n<!--")
+	state.AppendSummaryAt(0, -1, " -->")
 
 	part := state.SummaryDone(0, 0, "**Analyzing**\n\n<!-- -->")
 	if part == nil {
@@ -1589,7 +1589,7 @@ func TestBuildResponsesInput_DropsDanglingOpaqueFunctionCallReplay(t *testing.T)
 			return BuildResponsesInputWithFilePolicy(messages, nil)
 		}},
 		{name: "input with instructions", fn: func(messages []Message) []ResponsesInputItem {
-			_, input := BuildResponsesInputWithInstructions(messages)
+			_, input := buildResponsesInputWithInstructions(messages, responsesInputOptions{})
 			return input
 		}},
 	} {
@@ -1748,7 +1748,7 @@ func TestBuildResponsesContinuationInput_DeveloperMessages(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var got []string
-			for _, item := range buildResponsesContinuationInputWithFilePolicy(tc.messages, nil, tc.include) {
+			for _, item := range buildResponsesContinuationInput(tc.messages, responsesInputOptions{}, tc.include) {
 				got = append(got, fmt.Sprint(item.Content))
 			}
 			if !slices.Equal(got, tc.want) {
@@ -1798,6 +1798,24 @@ func TestBuildResponsesContinuationInput_PreservesTrailingToolResults(t *testing
 	got = BuildResponsesContinuationInput(append(messages, Message{Role: RoleDeveloper, Parts: []Part{{Type: PartText, Text: "answer now"}}}))
 	if len(got) != 3 || got[0].Type != "function_call_output" || got[2].Role != "developer" {
 		t.Fatalf("continuation with trailing developer message = %+v", got)
+	}
+}
+
+func TestDiscoveryContinuationSendsOutputWithoutReplayingCall(t *testing.T) {
+	items := []ResponsesInputItem{
+		{Type: "message", Role: "user", Content: "find eta"},
+		{Raw: json.RawMessage(`{"type":"tool_search_call","execution":"client","call_id":"search-1","status":"completed","arguments":{"query":"eta"}}`)},
+		{Raw: json.RawMessage(`{"type":"tool_search_output","execution":"client","call_id":"search-1","status":"completed","tools":[]}`)},
+	}
+	got := trimResponsesContinuationToDiscoveryOutput(items)
+	if len(got) != 1 {
+		t.Fatalf("continuation items = %#v", got)
+	}
+	var ref struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(got[0].Raw, &ref); err != nil || ref.Type != "tool_search_output" {
+		t.Fatalf("continuation item = %s, error=%v", got[0].Raw, err)
 	}
 }
 
@@ -2281,12 +2299,13 @@ func TestResponsesClientResetConversationIgnoresLateStreamCompletion(t *testing.
 		t.Fatalf("expected initial text delta, got %+v", event)
 	}
 
+	client.responseStateSessionID = "session-old"
 	client.ResetConversation()
 	close(allowCompletion)
 	drainStreamToDone(t, stream)
 
-	if client.LastResponseID != "" {
-		t.Fatalf("expected ResetConversation to keep LastResponseID cleared, got %q", client.LastResponseID)
+	if client.LastResponseID != "" || client.responseStateSessionID != "" {
+		t.Fatalf("expected ResetConversation to keep the response state cleared, got id=%q session=%q", client.LastResponseID, client.responseStateSessionID)
 	}
 
 	nextStream, err := client.Stream(context.Background(), ResponsesRequest{
@@ -2471,6 +2490,30 @@ func TestBuildResponsesInput_DeveloperRole(t *testing.T) {
 	}
 }
 
+func TestBuildResponsesInputWithInstructions_ExtractsSystem(t *testing.T) {
+	t.Parallel()
+
+	messages := []Message{
+		{Role: RoleSystem, Parts: []Part{{Type: PartText, Text: "You are helpful."}}},
+		{Role: RoleSystem, Parts: []Part{{Type: PartText, Text: "Be concise."}}},
+		{Role: RoleUser, Parts: []Part{{Type: PartText, Text: "Hello"}}},
+	}
+
+	instructions, input := buildResponsesInputWithInstructions(messages, responsesInputOptions{})
+
+	if instructions != "You are helpful.\n\nBe concise." {
+		t.Fatalf("expected joined system instructions, got %q", instructions)
+	}
+
+	// Should only have the user message, no developer-role items
+	if len(input) != 1 {
+		t.Fatalf("expected 1 input item (user message only), got %d", len(input))
+	}
+	if input[0].Role != "user" {
+		t.Fatalf("expected user role, got %q", input[0].Role)
+	}
+}
+
 func TestBuildResponsesInputWithInstructions_DeveloperStaysInline(t *testing.T) {
 	messages := []Message{
 		{Role: RoleSystem, Parts: []Part{{Type: PartText, Text: "You are helpful."}}},
@@ -2478,7 +2521,7 @@ func TestBuildResponsesInputWithInstructions_DeveloperStaysInline(t *testing.T) 
 		UserText("Hello"),
 	}
 
-	instructions, input := BuildResponsesInputWithInstructions(messages)
+	instructions, input := buildResponsesInputWithInstructions(messages, responsesInputOptions{})
 
 	// System messages should be extracted to instructions
 	if instructions != "You are helpful." {

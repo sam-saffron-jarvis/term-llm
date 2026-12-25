@@ -1,15 +1,7 @@
-import type {
-  HubStatus,
-  HubNodeDiagnostic as GeneratedHubNodeDiagnostic,
-  HubNodeSessionView,
-  HubNodeSessionsView,
-  HubNodeView,
-} from '../../api/generated/types';
+import type { HubStatus, HubNodeSessionView, HubNodeView } from '../../api/generated/types';
 
 export type HubNodeStatus = HubStatus;
-export type HubNodeDiagnostic = GeneratedHubNodeDiagnostic;
 export type HubNodeSession = HubNodeSessionView;
-export type HubNodeSessions = HubNodeSessionsView;
 export type HubNode = HubNodeView;
 
 export interface NodesResponse {

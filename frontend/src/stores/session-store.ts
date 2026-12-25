@@ -849,13 +849,6 @@ export class SessionStore {
     }
   }
 
-  async mutateSession(session: Session, patch: Record<string, unknown>): Promise<void> {
-    await this.services.endpoints.patchSession(session.id, patch);
-    this.updateCatalogSession(session.id, (entry) => ({ ...entry, ...patch }) as Session);
-    // The metadata PATCH succeeded; a failed catalog refresh must not report it as failed.
-    await this.host.refreshSidebar().catch(() => undefined);
-    this.host.publishSessionChange();
-  }
   async archiveSession(session: Session): Promise<void> {
     const archived = !session.archived;
     const wasListed = this.projectsEnabled.peek()

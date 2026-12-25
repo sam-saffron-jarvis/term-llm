@@ -31,15 +31,15 @@ func TestSessionLifetimesResolve(t *testing.T) {
 			t.Errorf("%s: err = %v, want %q", tc.name, err, tc.want)
 		}
 	}
-	if _, err := NewSessionsWithLifetimes(nil, nil, SessionLifetimes{Idle: 48 * time.Hour, Absolute: 24 * time.Hour}); err == nil {
-		t.Fatal("NewSessionsWithLifetimes accepted invalid lifetimes")
+	if _, err := newSessions(SessionsOptions{Lifetimes: SessionLifetimes{Idle: 48 * time.Hour, Absolute: 24 * time.Hour}}); err == nil {
+		t.Fatal("newSessions accepted invalid lifetimes")
 	}
 }
 
 func TestSessionsHonorConfiguredLifetimes(t *testing.T) {
 	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	lifetimes := SessionLifetimes{Idle: 30 * 24 * time.Hour, Absolute: 90 * 24 * time.Hour}
-	sessions, err := NewSessionsWithLifetimes(func() time.Time { return now }, nil, lifetimes)
+	sessions, err := newSessions(SessionsOptions{Now: func() time.Time { return now }, Lifetimes: lifetimes})
 	must.NoErr(t, err)
 	if sessions.Lifetimes() != lifetimes {
 		t.Fatalf("Lifetimes() = %+v", sessions.Lifetimes())

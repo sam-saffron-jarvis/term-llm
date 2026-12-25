@@ -89,15 +89,3 @@ export function createProviderConfigSection(
   section.append(editor.element);
   return { element: section, activate: editor.activate };
 }
-
-export function providerConfigSection(
-  group: ProviderGroup,
-  state: ProxyState,
-  api: ProxyClient,
-  context: UIContext,
-  readonly: boolean,
-): HTMLElement {
-  const section = createProviderConfigSection(group, state, api, context, readonly);
-  section.activate();
-  return section.element;
-}

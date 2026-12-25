@@ -65,7 +65,6 @@ type warmRequest struct {
 
 type warmRun struct {
 	baseURL, model string
-	key            string
 	thinking       int64
 	extended       bool
 	search         bool

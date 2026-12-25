@@ -292,7 +292,7 @@ export interface ActivityRow {
   state: ReturnType<typeof statePresentation>;
 }
 
-export { activeExecutionCount, activityUncertain } from './session-activity-summary';
+export { activityUncertain } from './session-activity-summary';
 
 /** An absent anchor leaves all rows together, including untimed history. */
 export function groupActivityRows(rows: ActivityRow[], anchor: number | undefined) {

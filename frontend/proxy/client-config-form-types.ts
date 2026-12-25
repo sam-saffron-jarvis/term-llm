@@ -1,6 +1,5 @@
 import type {
   ProxyClientConfigField,
-  ProxyClientConfigFieldKind,
   ProxyClientConfigSchema,
   ProxyClientStallGuard,
   ProxyProviderClientConfig,
@@ -11,13 +10,7 @@ import type {
 import type { UIContext } from './dom';
 import type { ProviderGroup } from './provider-groups';
 
-export type {
-  ProxyClientConfigField,
-  ProxyClientConfigFieldKind,
-  ProxyClientConfigSchema,
-  ProxyClientStallGuard,
-  ProxyProviderClientModelObject,
-};
+export type { ProxyClientConfigField, ProxyClientConfigSchema, ProxyClientStallGuard };
 
 export interface ClientConfigFormOptions {
   config: ProxyProviderClientConfig;

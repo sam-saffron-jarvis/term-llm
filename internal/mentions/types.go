@@ -20,13 +20,6 @@ type Candidate struct {
 	Kind       Kind
 }
 
-func (c Candidate) BaseName() string {
-	if int(c.BaseOffset) >= len(c.Path) {
-		return c.Path
-	}
-	return c.Path[c.BaseOffset:]
-}
-
 // Match is a ranked candidate and byte positions in its relative path.
 type Match struct {
 	Candidate int

@@ -125,7 +125,7 @@ func TestHubReverseAdmissionWaitingBounds(t *testing.T) {
 				case "close":
 					c.closeWithError(errors.New("test tunnel shutdown"))
 				case "timeout":
-					time.Sleep(hubReverseAdmissionWait) // synctest's virtual clock
+					time.Sleep(appserver.ReverseAdmissionWait) // synctest's virtual clock
 				}
 				synctest.Wait()
 				for range hubReverseMaxWaiting {
@@ -146,7 +146,7 @@ func TestHubReverseAdmissionWaitingBounds(t *testing.T) {
 						}
 					}
 				}
-				if ending == "timeout" && time.Since(start) != hubReverseAdmissionWait {
+				if ending == "timeout" && time.Since(start) != appserver.ReverseAdmissionWait {
 					t.Fatalf("queue expiry after %v", time.Since(start))
 				}
 				if len(c.waiting) != 0 || len(c.active) != hubReverseMaxActive {
@@ -175,13 +175,13 @@ func TestHubReverseAdmissionCallerDeadline(t *testing.T) {
 		for range hubReverseMaxActive {
 			c.active <- struct{}{}
 		}
-		ctx, cancel := context.WithTimeout(t.Context(), hubReverseAdmissionWait/4)
+		ctx, cancel := context.WithTimeout(t.Context(), appserver.ReverseAdmissionWait/4)
 		defer cancel()
 		start := time.Now()
 		if err := c.admit(ctx); !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errHubReverseBusy) {
 			t.Fatalf("caller deadline=%v", err)
 		}
-		if time.Since(start) != hubReverseAdmissionWait/4 || len(c.waiting) != 0 {
+		if time.Since(start) != appserver.ReverseAdmissionWait/4 || len(c.waiting) != 0 {
 			t.Fatalf("deadline after %v, waiting=%d", time.Since(start), len(c.waiting))
 		}
 		for range hubReverseMaxActive {

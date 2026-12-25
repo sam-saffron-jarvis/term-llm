@@ -262,7 +262,7 @@ func TestAttentionPendingReplaced(t *testing.T) {
 }
 
 func TestAttentionPendingDroppedOnSessionSwitch(t *testing.T) {
-	for _, mode := range []string{"new", "replacement", "loaded", "changed ID"} {
+	for _, mode := range []string{"new", "replacement", "changed ID"} {
 		t.Run(mode, func(t *testing.T) {
 			m := newTestChatModel(false)
 			m.sess = &session.Session{ID: "displayed"}
@@ -281,8 +281,6 @@ func TestAttentionPendingDroppedOnSessionSwitch(t *testing.T) {
 					t.Fatal("replacement lost terminal presence/focus state")
 				}
 				m = updated.(*Model)
-			case "loaded":
-				m.Update(sessionLoadedMsg{sess: &session.Session{ID: "other"}})
 			case "changed ID":
 				m.sess = &session.Session{ID: "other"}
 			}

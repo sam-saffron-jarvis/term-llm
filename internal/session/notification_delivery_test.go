@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/session/notificationdb"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
@@ -27,13 +28,13 @@ func TestNotificationPresenceOrderingDocumentsAndLeaseBounds(t *testing.T) {
 	o := notificationTestOrigin(t, s, ctx, "owner")
 	p := NotificationPresence{Version: 2, Source: o.Source, WindowID: o.WindowID, DocumentID: o.DocumentID, SubscriptionID: o.SubscriptionID, Sequence: 2, Active: true, ExpiresAt: time.Now().Add(time.Minute)}
 	must.NoErr(t, s.UpdateNotificationPresence(ctx, p))
-	if err := s.UpdateNotificationPresence(ctx, p); !errors.Is(err, ErrNotificationPresenceConflict) {
+	if err := s.UpdateNotificationPresence(ctx, p); !errors.Is(err, notificationdb.ErrNotificationPresenceConflict) {
 		t.Fatalf("reordered sequence=%v", err)
 	}
 	sibling := p
 	sibling.DocumentID = "clone"
 	sibling.Sequence = 1
-	if err := s.UpdateNotificationPresence(ctx, sibling); !errors.Is(err, ErrNotificationPresenceConflict) {
+	if err := s.UpdateNotificationPresence(ctx, sibling); !errors.Is(err, notificationdb.ErrNotificationPresenceConflict) {
 		t.Fatalf("live clone stole window: %v", err)
 	}
 	p.Sequence++
@@ -41,7 +42,7 @@ func TestNotificationPresenceOrderingDocumentsAndLeaseBounds(t *testing.T) {
 	must.NoErr(t, s.UpdateNotificationPresence(ctx, p))
 	must.NoErr(t, s.UpdateNotificationPresence(ctx, sibling), "new document after inactive failed")
 	p.Sequence++
-	if err := s.UpdateNotificationPresence(ctx, p); !errors.Is(err, ErrNotificationPresenceConflict) {
+	if err := s.UpdateNotificationPresence(ctx, p); !errors.Is(err, notificationdb.ErrNotificationPresenceConflict) {
 		t.Fatalf("retired document reclaimed binding: %v", err)
 	}
 	for _, bad := range []NotificationPresence{
@@ -82,7 +83,7 @@ func TestNotificationPresenceDefersWithoutReadingAndRechecksAfterClaim(t *testin
 	if err != nil || len(items) != 1 {
 		t.Fatalf("unattended claim=%+v %v", items, err)
 	}
-	if err = s.CompleteCompletionNotification(ctx, n.ID, n.ClaimOwner, n.ClaimToken, "delivered", time.Time{}, ""); !errors.Is(err, ErrNotificationClaimLost) {
+	if err = s.CompleteCompletionNotification(ctx, n.ID, n.ClaimOwner, n.ClaimToken, "delivered", time.Time{}, ""); !errors.Is(err, notificationdb.ErrNotificationClaimLost) {
 		t.Fatalf("released worker completed successor: %v", err)
 	}
 }
@@ -122,7 +123,7 @@ func TestNotificationClaimAtomicAcrossStoreConnectionsAndResultsFenced(t *testin
 		t.Fatalf("concurrent claims=%+v", claimed)
 	}
 	n := claimed[0]
-	if err = s.CompleteCompletionNotification(ctx, n.ID, "wrong", n.ClaimToken, "delivered", time.Time{}, ""); !errors.Is(err, ErrNotificationClaimLost) {
+	if err = s.CompleteCompletionNotification(ctx, n.ID, "wrong", n.ClaimToken, "delivered", time.Time{}, ""); !errors.Is(err, notificationdb.ErrNotificationClaimLost) {
 		t.Fatalf("wrong owner result=%v", err)
 	}
 	must.NoErr(t, s.CompleteCompletionNotification(ctx, n.ID, n.ClaimOwner, n.ClaimToken, "retry", time.Now(), "retryable"))
@@ -134,7 +135,7 @@ func TestNotificationClaimAtomicAcrossStoreConnectionsAndResultsFenced(t *testin
 	if next.EventID != n.EventID || next.ClaimToken == n.ClaimToken || next.AttemptCount != 1 {
 		t.Fatalf("retry identity/fence=%+v", next)
 	}
-	if err = s.CompleteCompletionNotification(ctx, n.ID, n.ClaimOwner, n.ClaimToken, "dead", time.Time{}, ""); !errors.Is(err, ErrNotificationClaimLost) {
+	if err = s.CompleteCompletionNotification(ctx, n.ID, n.ClaimOwner, n.ClaimToken, "dead", time.Time{}, ""); !errors.Is(err, notificationdb.ErrNotificationClaimLost) {
 		t.Fatalf("stale result=%v", err)
 	}
 	must.NoErr(t, s.CompleteCompletionNotification(ctx, next.ID, next.ClaimOwner, next.ClaimToken, "defer", time.Now(), ""))
@@ -184,13 +185,13 @@ func TestNotificationRechecksReadSupersessionOptoutAndExpiry(t *testing.T) {
 				must.NoErr(t, must.ErrOf(s.db.Exec(`UPDATE completion_push_outbox SET expires_at=1 WHERE id=?`, n.ID)))
 			}
 			ready, err := s.RecheckCompletionNotification(ctx, n.ID, n.ClaimOwner, n.ClaimToken, time.Now().Add(3*time.Second))
-			if ready || err != nil && !errors.Is(err, ErrNotificationClaimLost) {
+			if ready || err != nil && !errors.Is(err, notificationdb.ErrNotificationClaimLost) {
 				t.Fatalf("invalid candidate ready=%v error=%v", ready, err)
 			}
 			if notificationCount(t, s, "pending") != 0 {
 				t.Fatal("invalid candidate retained")
 			}
-			if err = s.CompleteCompletionNotification(ctx, n.ID, n.ClaimOwner, n.ClaimToken, "delivered", time.Time{}, ""); !errors.Is(err, ErrNotificationClaimLost) {
+			if err = s.CompleteCompletionNotification(ctx, n.ID, n.ClaimOwner, n.ClaimToken, "delivered", time.Time{}, ""); !errors.Is(err, notificationdb.ErrNotificationClaimLost) {
 				t.Fatalf("retired result accepted: %v", err)
 			}
 		})
@@ -205,7 +206,7 @@ func TestNotificationExpiredClaimCannotSettleReplacement(t *testing.T) {
 	if err != nil || len(items) != 1 {
 		t.Fatalf("reclaim=%+v %v", items, err)
 	}
-	if err = s.CompleteCompletionNotification(ctx, n.ID, n.ClaimOwner, n.ClaimToken, "delivered", time.Time{}, ""); !errors.Is(err, ErrNotificationClaimLost) {
+	if err = s.CompleteCompletionNotification(ctx, n.ID, n.ClaimOwner, n.ClaimToken, "delivered", time.Time{}, ""); !errors.Is(err, notificationdb.ErrNotificationClaimLost) {
 		t.Fatalf("expired owner result=%v", err)
 	}
 }
@@ -240,17 +241,17 @@ func TestNotificationPresenceActiveReloadUsesExactIncarnationCAS(t *testing.T) {
 	next.DocumentID = "fresh-doc"
 	next.Sequence = 1
 	next.PreviousDocumentID = "wrong-predecessor"
-	if err := s.UpdateNotificationPresence(ctx, next); !errors.Is(err, ErrNotificationPresenceConflict) {
+	if err := s.UpdateNotificationPresence(ctx, next); !errors.Is(err, notificationdb.ErrNotificationPresenceConflict) {
 		t.Fatalf("wrong CAS replaced live owner: %v", err)
 	}
 	next.PreviousDocumentID = old.DocumentID
 	must.NoErr(t, s.UpdateNotificationPresence(ctx, next), "exact reload CAS rejected")
 	old.Sequence++
-	if err := s.UpdateNotificationPresence(ctx, old); !errors.Is(err, ErrNotificationPresenceConflict) {
+	if err := s.UpdateNotificationPresence(ctx, old); !errors.Is(err, notificationdb.ErrNotificationPresenceConflict) {
 		t.Fatalf("retired heartbeat reclaimed window: %v", err)
 	}
 	old.PreviousDocumentID = next.DocumentID
-	if err := s.UpdateNotificationPresence(ctx, old); !errors.Is(err, ErrNotificationPresenceConflict) {
+	if err := s.UpdateNotificationPresence(ctx, old); !errors.Is(err, notificationdb.ErrNotificationPresenceConflict) {
 		t.Fatalf("retired document used CAS to reclaim: %v", err)
 	}
 	next.Sequence = 0

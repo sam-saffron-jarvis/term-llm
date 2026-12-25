@@ -20,7 +20,6 @@ const (
 	maxRecoveryInput       = 192 << 10
 	maxRecoveryPrompt      = 256 << 10
 	maxRecoveryOutput      = 256 << 10
-	maxRecoveryResult      = 32 << 10
 	maxRecoveryResults     = 144 << 10
 	maxRecoverySummary     = 2000
 	maxRecoveryLoss        = 1000

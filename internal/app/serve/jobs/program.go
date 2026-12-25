@@ -15,9 +15,6 @@ var (
 	jobsV2ProgramWaitDelay   time.Duration = jobs.ProgramWaitDelay
 )
 
-// ProgramConfig is the configuration accepted by ProgramRunner.
-type ProgramConfig = jobs.ProgramConfig
-
 func (r *ProgramRunner) Run(ctx context.Context, job Job, pw ProgressWriter) (RunResult, error) {
 	result, err := (&jobs.ProgramRunner{
 		OutputLimit: jobsV2ProgramOutputLimit,

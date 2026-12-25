@@ -226,3 +226,8 @@ func TestCodeModeNinthCompletionKeepsUnreadOutput(t *testing.T) {
 		t.Fatalf("unread output lost: %+v", rest)
 	}
 }
+
+func (s *codeModeStore) State(sessionID string) json.RawMessage {
+	raw, _ := s.Snapshot(sessionID)
+	return raw
+}

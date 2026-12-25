@@ -51,7 +51,7 @@ func ApplyResolvedMode(cfg *config.Config, approvalMgr *tools.ApprovalManager, r
 	needsGuardian := resolved.Mode == tools.ModeAuto || opts.PrepareCallbacks
 	guardianAvailable := true
 	if needsGuardian {
-		if err := installGuardianReviewerCallbacks(cfg, approvalMgr, opts.Headless); err != nil {
+		if err := installGuardianReviewerCallbacks(cfg, approvalMgr); err != nil {
 			guardianAvailable = false
 			if resolved.Mode == tools.ModeAuto {
 				if opts.Headless {
@@ -81,7 +81,7 @@ func AddUsage(stats *ui.SessionStats, event tools.GuardianEvent) bool {
 	return true
 }
 
-func installGuardianReviewerCallbacks(cfg *config.Config, approvalMgr *tools.ApprovalManager, headless bool) error {
+func installGuardianReviewerCallbacks(cfg *config.Config, approvalMgr *tools.ApprovalManager) error {
 	if approvalMgr == nil {
 		return nil
 	}
@@ -95,7 +95,6 @@ func installGuardianReviewerCallbacks(cfg *config.Config, approvalMgr *tools.App
 	if cfg == nil {
 		return fail(fmt.Errorf("auto approval requires configuration and an LLM provider"))
 	}
-	approvalMgr.SetAutoHeadless(headless)
 	policy, err := guardianimpl.LoadPolicy(cfg.Guardian.PolicyPath)
 	if err != nil {
 		return fail(fmt.Errorf("load guardian policy: %w", err))

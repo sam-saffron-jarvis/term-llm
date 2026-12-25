@@ -59,7 +59,8 @@ describe('InteractionStore', () => {
       expect(store.askUser.value).toBeNull();
       expect(store.approval.value).toBeNull();
       expect(store.interactionOrder.value).toHaveLength(2);
-      expect(store.interactionStore.pendingForSession('s1')).toHaveLength(2);
+      expect(store.interactionStore.find('ask-user', 's1', 'shared-id')?.state).toBe('waiting');
+      expect(store.interactionStore.find('approval', 's1', 'shared-id')?.state).toBe('waiting');
     } finally {
       store.dispose();
     }
@@ -103,10 +104,9 @@ describe('InteractionStore', () => {
       store.interactionStore.upsert('ask-user', 's1', 'r1', 'ask-1', prompt, 5);
 
       store.interactionStore.reconcileSessionLevel('s1', 'r1', 4, false, true, Date.now());
-      expect(store.interactionStore.pendingForSession('s1')).toHaveLength(1);
+      expect(store.interactionStore.find('ask-user', 's1', 'ask-1')?.state).toBe('waiting');
 
       store.interactionStore.reconcileSessionLevel('s1', 'r1', 5, false, true, Date.now());
-      expect(store.interactionStore.pendingForSession('s1')).toHaveLength(0);
       expect(Object.values(store.interactions.value)[0]).toMatchObject({
         state: 'resolved-elsewhere',
       });
@@ -133,7 +133,7 @@ describe('InteractionStore', () => {
       );
 
       store.interactionStore.reconcileSessionLevel('s1', '', 0, false, false, requestedAt);
-      expect(store.interactionStore.pendingForSession('s1')).toHaveLength(1);
+      expect(store.interactionStore.find('ask-user', 's1', 'ask-1')?.state).toBe('waiting');
     } finally {
       store.dispose();
     }

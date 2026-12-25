@@ -17,7 +17,7 @@
 - `internal/serve/`, `internal/serveui/` – server primitives and embedded web UI
 - `internal/tui/`, `internal/ui/`, `internal/render/` – terminal presentation
 - `internal/agents/`, `internal/jobs/`, `internal/memory/`, `internal/mcp/` – core subsystems
-- `internal/testutil/` – engine/TUI harnesses, mock tools, and assertions
+- `internal/testutil/` – engine harness, mock tools, and assertions
 - `internal/terminal/`, `internal/reflow/` – application-owned nested modules
 
 ## Build and Test

@@ -3,7 +3,6 @@
 package codemode
 
 import (
-	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -41,19 +40,16 @@ func TestSnapshotBasic(t *testing.T) {
 	}
 	snap, err := Snapshot("my-skill", dir, m)
 	must.NoErr(t, err)
-	if snap.SkillName() != "my-skill" {
-		t.Errorf("SkillName = %q, want %q", snap.SkillName(), "my-skill")
+	if snap.name != "my-skill" {
+		t.Errorf("name = %q, want %q", snap.name, "my-skill")
 	}
 	wantEntry := "my-skill/js/index.mjs"
-	if snap.EntrySpecifier() != wantEntry {
-		t.Errorf("EntrySpecifier = %q, want %q", snap.EntrySpecifier(), wantEntry)
-	}
-	if snap.TypesContent() != "" {
-		t.Errorf("TypesContent should be empty without types file")
+	if snap.entry != wantEntry {
+		t.Errorf("EntrySpecifier = %q, want %q", snap.entry, wantEntry)
 	}
 }
 
-// TestSnapshotWithTypes verifies that a types file is included and accessible.
+// TestSnapshotWithTypes verifies that a readable types file is accepted.
 func TestSnapshotWithTypes(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
@@ -61,18 +57,12 @@ func TestSnapshotWithTypes(t *testing.T) {
 		"js/index.d.ts": `export declare function hello(): void;`,
 	})
 
-	snap, err := Snapshot("typed-skill", dir, SourceManifest{
+	_, err := Snapshot("typed-skill", dir, SourceManifest{
 		Module: "js/index.mjs",
 		Files:  []string{"js/index.mjs"},
 		Types:  "js/index.d.ts",
 	})
 	must.NoErr(t, err)
-	if snap.TypesContent() == "" {
-		t.Error("TypesContent should be non-empty")
-	}
-	if !strings.Contains(snap.TypesContent(), "declare function") {
-		t.Errorf("unexpected TypesContent: %q", snap.TypesContent())
-	}
 }
 
 // TestSnapshotImmutable verifies that modifying files after snapshot creation
@@ -95,58 +85,6 @@ func TestSnapshotImmutable(t *testing.T) {
 	newSrc, _ := snap.Source("imm-skill/index.mjs")
 	if newSrc != origSrc {
 		t.Errorf("snapshot was not immutable: got %q after file change", newSrc)
-	}
-}
-
-// TestSnapshotHashDeterministic verifies that two snapshots of the same files
-// produce the same hash.
-func TestSnapshotHashDeterministic(t *testing.T) {
-	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{
-		"a.mjs": `const a = 1;`,
-		"b.mjs": `const b = 2;`,
-	})
-	m := SourceManifest{Module: "a.mjs", Files: []string{"a.mjs", "b.mjs"}}
-	s1, err := Snapshot("det-skill", dir, m)
-	must.NoErr(t, err, "first snapshot")
-	s2, err := Snapshot("det-skill", dir, m)
-	must.NoErr(t, err, "second snapshot")
-	if s1.Hash() != s2.Hash() {
-		t.Error("hashes differ for identical files")
-	}
-}
-
-// TestSnapshotHashChangesOnContent verifies that different content produces a
-// different hash.
-func TestSnapshotHashChangesOnContent(t *testing.T) {
-	dir1, dir2 := t.TempDir(), t.TempDir()
-	writeFiles(t, dir1, map[string]string{"a.mjs": `const x = 1;`})
-	writeFiles(t, dir2, map[string]string{"a.mjs": `const x = 2;`})
-	m := SourceManifest{Module: "a.mjs", Files: []string{"a.mjs"}}
-	s1, _ := Snapshot("h-skill", dir1, m)
-	s2, _ := Snapshot("h-skill", dir2, m)
-	if s1.Hash() == s2.Hash() {
-		t.Error("hashes should differ for different content")
-	}
-}
-
-// TestSnapshotHashMatchesManual verifies the hash against a manually computed digest.
-func TestSnapshotHashMatchesManual(t *testing.T) {
-	dir := t.TempDir()
-	content := `export const x = 42;`
-	writeFiles(t, dir, map[string]string{"index.mjs": content})
-	snap, err := Snapshot("manual-skill", dir, SourceManifest{
-		Module: "index.mjs",
-		Files:  []string{"index.mjs"},
-	})
-	must.NoErr(t, err)
-	h := sha256.New()
-	fmt.Fprintf(h, "%s\x00%d\x00", "index.mjs", len(content))
-	h.Write([]byte(content))
-	var want [32]byte
-	copy(want[:], h.Sum(nil))
-	if snap.Hash() != want {
-		t.Errorf("hash mismatch: got %x, want %x", snap.Hash(), want)
 	}
 }
 

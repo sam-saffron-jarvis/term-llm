@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	servejobs "github.com/term-llm/term-llm/internal/app/serve/jobs"
 	"github.com/term-llm/term-llm/internal/app/serve/livecontrol"
 	"github.com/term-llm/term-llm/internal/classify"
 	"github.com/term-llm/term-llm/internal/classify/backends"
@@ -276,7 +277,7 @@ func TestLiveClassifyStatusIncludesRunningSessionAndJobs(t *testing.T) {
 	defer close(releaseActive)
 	completions := make(chan jobsV2Run, 2)
 	jobs := newJobsV2HostManager(t, 1, map[jobsV2RunnerType]jobsV2Runner{
-		jobsV2RunnerProgram: jobsV2HostRunnerFunc(func(ctx context.Context, job jobsV2Job, _ progressWriter) (jobsV2RunResult, error) {
+		jobsV2RunnerProgram: jobsV2HostRunnerFunc(func(ctx context.Context, job jobsV2Job, _ servejobs.ProgressWriter) (jobsV2RunResult, error) {
 			if job.Name != "active backup" {
 				return jobsV2RunResult{}, nil
 			}
@@ -295,7 +296,7 @@ func TestLiveClassifyStatusIncludesRunningSessionAndJobs(t *testing.T) {
 	srv.jobsV2 = jobs
 	recentJob, err := jobs.CreateJob(jobsV2Job{
 		Name: "recent report", Enabled: true, RunnerType: jobsV2RunnerProgram,
-		RunnerConfig: json.RawMessage(`{"command":"true"}`), TriggerType: jobsV2TriggerManual, TriggerConfig: json.RawMessage(`{}`),
+		RunnerConfig: json.RawMessage(`{"command":"true"}`), TriggerType: servejobs.TriggerManual, TriggerConfig: json.RawMessage(`{}`),
 	})
 	must.NoErr(t, err)
 	recentRun, err := jobs.TriggerJob(recentJob.ID)
@@ -306,7 +307,7 @@ func TestLiveClassifyStatusIncludesRunningSessionAndJobs(t *testing.T) {
 	}
 	activeJob, err := jobs.CreateJob(jobsV2Job{
 		Name: "active backup", Enabled: true, RunnerType: jobsV2RunnerProgram,
-		RunnerConfig: json.RawMessage(`{"command":"true"}`), TriggerType: jobsV2TriggerManual, TriggerConfig: json.RawMessage(`{}`),
+		RunnerConfig: json.RawMessage(`{"command":"true"}`), TriggerType: servejobs.TriggerManual, TriggerConfig: json.RawMessage(`{}`),
 	})
 	must.NoErr(t, err)
 	must.NoErr(t, must.ErrOf(jobs.TriggerJob(activeJob.ID)))

@@ -248,15 +248,11 @@ func (s *responsesReasoningState) SummaryPartAdded(outputIndex int, summaryIndex
 	state.currentSummaryPart = len(state.summaryParts)
 }
 
-// AppendSummary appends a streaming summary_text delta to the accumulated state
+// AppendSummaryAt appends a streaming summary_text delta to the accumulated state
 // and returns an event-shaped Part for that delta only. The returned Part's
 // ReasoningContent is intentionally just the delta text (with a separator prefix
 // when a new summary part starts), and ReasoningSummaryParts is nil; callers can
 // use Part() when they need a snapshot of the accumulated content/parts.
-func (s *responsesReasoningState) AppendSummary(outputIndex int, delta string) *Part {
-	return s.AppendSummaryAt(outputIndex, -1, delta)
-}
-
 func (s *responsesReasoningState) AppendSummaryAt(outputIndex int, summaryIndex int, delta string) *Part {
 	if delta == "" {
 		return nil
@@ -364,7 +360,7 @@ func (s *responsesReasoningState) MatchesItem(outputIndex int, itemID string) bo
 }
 
 // Part returns a snapshot of the accumulated reasoning item. The returned Part
-// will not be updated by later Start/AppendSummary calls; callers that need the
+// will not be updated by later Start/AppendSummaryAt calls; callers that need the
 // latest state should ask again after mutating the state machine.
 func (s *responsesReasoningState) Part(outputIndex int) *Part {
 	state, ok := s.items[outputIndex]

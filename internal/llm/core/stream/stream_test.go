@@ -114,3 +114,60 @@ func TestStreamShutdownUnblocksSendAndDrainsBuffer(t *testing.T) {
 		}
 	})
 }
+
+func TestTrySend_ClosedChannel(t *testing.T) {
+	ch := make(chan core.Event)
+	close(ch)
+
+	s := NewSender(context.Background(), ch)
+
+	// Must not panic; should return false
+	if s.TrySend(core.Event{Type: core.EventHeartbeat}) {
+		t.Fatal("TrySend should return false for closed channel")
+	}
+}
+
+func TestTrySend_CancelledContext(t *testing.T) {
+	ch := make(chan core.Event) // unbuffered, will block
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	s := NewSender(ctx, ch)
+
+	if s.TrySend(core.Event{Type: core.EventHeartbeat}) {
+		t.Fatal("TrySend should return false for cancelled context")
+	}
+}
+
+func TestTrySend_Success(t *testing.T) {
+	ch := make(chan core.Event, 1)
+	s := NewSender(context.Background(), ch)
+
+	if !s.TrySend(core.Event{Type: core.EventHeartbeat, Text: "ping"}) {
+		t.Fatal("TrySend should return true when buffer has space")
+	}
+	got := <-ch
+	if got.Text != "ping" {
+		t.Fatalf("expected text 'ping', got %q", got.Text)
+	}
+}
+
+func TestTrySend_BufferFull(t *testing.T) {
+	ch := make(chan core.Event, 1)
+	ch <- core.Event{Type: core.EventHeartbeat} // fill the buffer
+
+	s := NewSender(context.Background(), ch)
+
+	if s.TrySend(core.Event{Type: core.EventHeartbeat}) {
+		t.Fatal("TrySend should return false when buffer is full")
+	}
+}
+
+func TestTrySend_NilChannel(t *testing.T) {
+	s := Sender{}
+
+	if s.TrySend(core.Event{Type: core.EventHeartbeat}) {
+		t.Fatal("TrySend should return false for nil channel")
+	}
+}

@@ -89,7 +89,7 @@ func TestLateSubagentGuardianUsageRetainedWithoutResurrection(t *testing.T) {
 	if m.stats.InputTokens != 5 || m.stats.LLMCallCount != 1 {
 		t.Fatalf("stats = %+v", m.stats)
 	}
-	if m.subagentTracker.GetOrCreate("child", "") != nil || m.subagentTracker.HasActive() {
+	if m.subagentTracker.GetOrCreate("child", "") != nil || m.subagentTracker.Get("child") != nil {
 		t.Fatal("completed run resurrected")
 	}
 	if got := m.subagentTracker.ResolvedModel("child"); got != "child-model" {

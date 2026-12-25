@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	appserver "github.com/term-llm/term-llm/internal/app/serve/server"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/mediatype"
@@ -83,7 +84,7 @@ func TestHTMLMediaDelivery(t *testing.T) {
 		h := rec.Header()
 		if rec.Code != 200 || h.Get("Content-Length") != strconv.Itoa(len(preview)) || h.Get("Last-Modified") != "" ||
 			h.Get("Content-Type") != "text/html; charset=utf-8" || h.Get("Cache-Control") != "private, no-store" ||
-			h.Get("Content-Security-Policy") != interactiveHTMLCSP {
+			h.Get("Content-Security-Policy") != appserver.InteractiveHTMLCSP {
 			t.Fatalf("%s preview: %d %v", method, rec.Code, h)
 		}
 		if method == "GET" && rec.Body.String() != preview || method == "HEAD" && rec.Body.Len() != 0 {
@@ -111,11 +112,11 @@ func TestHTMLMediaDelivery(t *testing.T) {
 	}
 	hub := hubWithBackend(t, "/chat", mux.ServeHTTP)
 	rec := webtest.Serve(hub.handler().ServeHTTP, httptest.NewRequest("GET", "/node/alpha"+strings.TrimPrefix(url, "/chat"), nil))
-	if rec.Code != 200 || rec.Body.String() != body || rec.Header().Get("Content-Security-Policy") != interactiveHTMLCSP {
+	if rec.Code != 200 || rec.Body.String() != body || rec.Header().Get("Content-Security-Policy") != appserver.InteractiveHTMLCSP {
 		t.Fatalf("Hub rewrote artifact: %d %v %s", rec.Code, rec.Header(), rec.Body.String())
 	}
 	rec = webtest.Serve(hub.handler().ServeHTTP, httptest.NewRequest("GET", "/node/alpha"+strings.TrimPrefix(url, "/chat")+"?preview=1", nil))
-	if rec.Code != 200 || rec.Body.String() != preview || rec.Header().Get("Content-Security-Policy") != interactiveHTMLCSP || rec.Header().Get("Cache-Control") != "private, no-store" {
+	if rec.Code != 200 || rec.Body.String() != preview || rec.Header().Get("Content-Security-Policy") != appserver.InteractiveHTMLCSP || rec.Header().Get("Cache-Control") != "private, no-store" {
 		t.Fatalf("Hub altered preview: %d %v", rec.Code, rec.Header())
 	}
 	for _, prefix := range []string{"files", "images"} {

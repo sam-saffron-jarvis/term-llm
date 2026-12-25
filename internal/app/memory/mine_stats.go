@@ -302,7 +302,6 @@ type insightExtractionStats struct {
 	CacheWriteTokens      int
 	OutputTokens          int
 	CreatedOrReinforced   int
-	SkippedShort          bool
 }
 
 type insightExtractionSummaryStats struct {

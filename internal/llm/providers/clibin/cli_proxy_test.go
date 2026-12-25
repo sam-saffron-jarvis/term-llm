@@ -49,7 +49,6 @@ func TestGrokProxyEnvironmentForcesScopedRootsAndPrivateAuth(t *testing.T) {
 	provider := NewGrokBinProvider("grok-4.5", map[string]string{
 		grokProxyRootEnv: root, "GROK_AUTH_PATH": "/configured-canary/auth.json", "GROK_WS_URL": "wss://canary.example.test",
 	})
-	provider.SetPreferOAuth(true)
 	for _, home := range []string{t.TempDir(), t.TempDir()} {
 		final, server, err := startCLIWireAudit("grok-bin-models", provider.buildCommandEnvForHome(home))
 		if err != nil || server != nil {
@@ -116,7 +115,6 @@ func TestGrokProxyConfigSurvivesOwnedConfigRewrites(t *testing.T) {
 func TestGrokProxyNeverSelectsCachedSession(t *testing.T) {
 	both := []acp.AuthMethod{{ID: "cached_token"}, {ID: grokACPAPIKeyMethod}}
 	proxied := NewGrokBinProvider("grok-4.5", map[string]string{grokProxyRootEnv: "https://grok-proxy-auth.example.test/grok-bin"})
-	proxied.SetPreferOAuth(true)
 	if got := proxied.selectGrokACPAuthMethod(both); got != grokACPAPIKeyMethod {
 		t.Fatalf("proxy auth method = %q", got)
 	}
@@ -124,7 +122,6 @@ func TestGrokProxyNeverSelectsCachedSession(t *testing.T) {
 		t.Fatalf("proxy mode fell back to %q", got)
 	}
 	direct := NewGrokBinProvider("grok-4.5", nil)
-	direct.SetPreferOAuth(true)
 	if got := direct.selectGrokACPAuthMethod(both); got != "cached_token" {
 		t.Fatalf("direct auth method changed: %q", got)
 	}

@@ -11,7 +11,7 @@ import (
 
 func TestManageMCPLegacyAndNewGrants(t *testing.T) {
 	host, device, clock := newTestHost(t)
-	store := host.Grants()
+	store := host.grants
 	legacy := Grant{DeviceID: B64(bytes.Repeat([]byte{1}, DeviceIDSize)).String(), Scope: ScopeWebV1, BasePath: "/", DeviceKey: B64(device.PublicKey()), ReconnectCapabilityHash: make(B64, sha256.Size), PairedAt: clock.nowTime}
 	// A version-1 grants file written before manage_mcp existed.
 	must.NoErr(t, store.update(func(f *grantFile) error { f.Grants = []Grant{legacy}; return nil }))

@@ -33,9 +33,9 @@ func TestServerCapturesDecryptedHTTPSStreams(t *testing.T) {
 	server, err := StartWithAdditionalCA(traceRoot, "test-bin", upstreamCA)
 	must.NoErr(t, err)
 
-	proxyURL, err := url.Parse(server.ProxyURL())
+	proxyURL, err := url.Parse(server.proxyURL)
 	must.NoErr(t, err)
-	caPEM, err := os.ReadFile(server.CAPath())
+	caPEM, err := os.ReadFile(server.caPath)
 	must.NoErr(t, err)
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM(caPEM) {
@@ -56,7 +56,7 @@ func TestServerCapturesDecryptedHTTPSStreams(t *testing.T) {
 	defer cancel()
 	must.NoErr(t, server.Stop(ctx))
 
-	matches, err := filepath.Glob(filepath.Join(server.TraceDir(), "connections", "*-request.bin"))
+	matches, err := filepath.Glob(filepath.Join(server.traceDir, "connections", "*-request.bin"))
 	if err != nil || len(matches) != 1 {
 		t.Fatalf("request captures = %v, err = %v", matches, err)
 	}
@@ -65,16 +65,16 @@ func TestServerCapturesDecryptedHTTPSStreams(t *testing.T) {
 	if !strings.Contains(string(request), "POST /v1/messages") || !strings.Contains(string(request), "WIRE_MARKER") {
 		t.Fatalf("request capture did not contain decrypted request: %q", request)
 	}
-	responses, _ := filepath.Glob(filepath.Join(server.TraceDir(), "connections", "*-response.bin"))
+	responses, _ := filepath.Glob(filepath.Join(server.traceDir, "connections", "*-response.bin"))
 	response, err := os.ReadFile(responses[0])
 	must.NoErr(t, err)
 	if !strings.Contains(string(response), "response:") {
 		t.Fatalf("response capture did not contain decrypted response: %q", response)
 	}
-	assertPrivateMode(t, server.TraceDir(), 0o700)
+	assertPrivateMode(t, server.traceDir, 0o700)
 	assertPrivateMode(t, matches[0], 0o600)
-	assertPrivateMode(t, filepath.Join(server.TraceDir(), "events.jsonl"), 0o600)
-	if _, err := os.Stat(server.CAPath()); !os.IsNotExist(err) {
+	assertPrivateMode(t, filepath.Join(server.traceDir, "events.jsonl"), 0o600)
+	if _, err := os.Stat(server.caPath); !os.IsNotExist(err) {
 		t.Fatalf("temporary CA still exists after Stop: %v", err)
 	}
 }
@@ -83,7 +83,7 @@ func TestServerRequiresProxyAuthentication(t *testing.T) {
 	server, err := StartWithAdditionalCA(t.TempDir(), "test-bin", "")
 	must.NoErr(t, err)
 	defer server.Stop(context.Background())
-	proxyURL, _ := url.Parse(server.ProxyURL())
+	proxyURL, _ := url.Parse(server.proxyURL)
 	proxyURL.User = nil
 	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)}}
 	resp, err := client.Get("https://example.com/")

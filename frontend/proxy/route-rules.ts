@@ -6,9 +6,6 @@ import type { ProxyAuth, ProxyRoute, ProxyRouteRule } from '../src/api/proxy-cli
 export function routeRules(route: ProxyRoute): ProxyRouteRule[] {
   return route.rules ?? [];
 }
-export function hasRules(route: ProxyRoute): boolean {
-  return routeRules(route).length > 0;
-}
 /** The header that carries this subpath's upstream credential, if any. */
 export function ruleCredentialHeader(rule: ProxyRouteRule): string {
   const secret = Object.keys(rule.set_headers).find(

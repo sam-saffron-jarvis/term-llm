@@ -319,7 +319,6 @@ func (m *Model) switchModelWithOptions(providerModel string, opts switchModelOpt
 	// Record model usage for MRU ordering in the picker
 	m.recordCurrentModelUse()
 	m.setTextareaValue("")
-	guardianErr := m.refreshGuardianReviewer(providerName, modelName)
 
 	if m.sess != nil && len(m.messages) > 0 {
 		marker := core.ModelSwapMarker{
@@ -337,14 +336,6 @@ func (m *Model) switchModelWithOptions(providerModel string, opts switchModelOpt
 	}
 
 	msg := fmt.Sprintf("Switched model to %s:%s. Next response will try the existing context; if incompatible, use /handover to prepare a compact handoff.", providerName, modelName)
-	if guardianErr != nil {
-		msg += fmt.Sprintf(" Guardian auto-approval was disabled: %v", guardianErr)
-		if fastMetadataCmd != nil {
-			_, footerCmd := m.showFooterWarning(msg)
-			return m, tea.Batch(footerCmd, fastMetadataCmd)
-		}
-		return m.showFooterWarning(msg)
-	}
 	if fastMetadataCmd != nil {
 		_, footerCmd := m.showFooterMuted(msg)
 		return m, tea.Batch(footerCmd, fastMetadataCmd)

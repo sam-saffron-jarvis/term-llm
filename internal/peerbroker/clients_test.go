@@ -96,7 +96,7 @@ func TestClientPolicyBoundsChallengesAndHostLeasesPerNetwork(t *testing.T) {
 	a := newForwardedClient(t, srv, "203.0.113.1")
 	first, second := mustKey(t), mustKey(t)
 	mustRegister(t, a, first, "", nil)
-	if _, err := a.RegisterHost(context.Background(), second, "", nil); !errors.Is(err, ErrRateLimited) {
+	if _, err := a.RegisterHostWithPolicy(context.Background(), second, "", nil, nil); !errors.Is(err, ErrRateLimited) {
 		t.Fatalf("second host lease from one network error = %v, want quota", err)
 	}
 	// Re-registering an identity this network already holds is not growth,

@@ -93,7 +93,6 @@ func TestCodeModeRecallAdmissionUsesOfferedScope(t *testing.T) {
 		{name: "not preflighted"},
 		{name: "registry replaced after preflight", want: []string{testRecallSearch}},
 		{name: "disallowed after preflight", want: []string{testRecallSearch}},
-		{name: "host direct-only", want: []string{testRecallSearch}},
 		{name: "expired"},
 		{name: "legacy"},
 	} {
@@ -133,8 +132,6 @@ func TestCodeModeRecallAdmissionUsesOfferedScope(t *testing.T) {
 				must.NoErr(t, e.RegisterTool(codeRecallTestTool{recallTestTool: recallTestTool{name: testRecallRead}}))
 			case "disallowed after preflight":
 				e.SetAllowedToolsFilter([]string{codemode.ExecToolName, testRecallSearch})
-			case "host direct-only":
-				e.SetCodeModeDirectOnly([]string{testRecallRead})
 			case "expired":
 				e.endRecallRun(recallRunFrom(ctx))
 			}

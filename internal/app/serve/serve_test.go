@@ -3291,7 +3291,7 @@ func TestInterruptMessagePersistsPendingUntilDurableCommit(t *testing.T) {
 		SessionID: sessionID, ID: restored.ClientMessageID, Message: restored, DisplayText: core.MessageText(restored),
 	}))
 	rt.engine.QueueSteering(engine.QueuedSteering{ID: restored.ClientMessageID, Message: restored})
-	if claim := rt.engine.ClaimSteeringEntry(restored.ClientMessageID); claim != engine.SteeringClaimed {
+	if claim := rt.engine.ClaimSteering([]string{restored.ClientMessageID})[0]; claim != engine.SteeringClaimed {
 		t.Fatalf("claim status=%q", claim)
 	}
 	rt.releaseClaimedPendingSteering(context.Background(), sessionID, []string{restored.ClientMessageID})

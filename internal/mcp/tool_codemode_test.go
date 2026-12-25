@@ -39,17 +39,6 @@ func makeCatalogTool(server, originalName, schemaHash string) CatalogTool {
 	}
 }
 
-// makePerServerSnapshot builds a minimal ToolSnapshot for a single tool.
-func makePerServerSnapshot(ct CatalogTool) *ToolSnapshot {
-	return &ToolSnapshot{
-		Generation: 1,
-		FetchedAt:  time.Now(),
-		Tools:      []CatalogTool{ct},
-		ByOriginal: map[string]int{ct.OriginalName: 0},
-		Hash:       "testhash",
-	}
-}
-
 // managerWithCatalogueTools returns a manager whose per-server catalogue and
 // aggregate are populated directly (no live MCP process required). The aggregate
 // contains the namespaced (server__original) name that real usage would produce.

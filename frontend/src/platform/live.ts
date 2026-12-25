@@ -8,7 +8,6 @@ import {
 } from './live-pcm-output-worklet';
 import { liveCapability, type LiveTransport, type VoiceCapability } from './voice';
 
-export { liveCapability };
 export type { LiveTransport };
 
 export type LivePhase =

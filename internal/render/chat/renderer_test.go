@@ -420,7 +420,7 @@ func TestRenderer_AltScreenLargeHistoryCacheDoesNotThrash(t *testing.T) {
 	if firstCalls == 0 {
 		t.Fatal("first render made no markdown calls; test setup is invalid")
 	}
-	if got := renderer.blockCache.MaxSize(); got < len(messages) {
+	if got := renderer.blockCache.maxSize; got < len(messages) {
 		t.Fatalf("block cache max size = %d, want at least %d", got, len(messages))
 	}
 

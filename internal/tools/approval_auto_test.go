@@ -161,7 +161,7 @@ func TestApprovalManagerAutoPathFastPathSkipsReviewer(t *testing.T) {
 	}
 }
 
-func TestApprovalManagerAutoPathHeadlessFailuresDeny(t *testing.T) {
+func TestApprovalManagerAutoPathFailuresDeny(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "blocked.txt")
 	must.NoErr(t, os.WriteFile(path, []byte("blocked"), 0o600))
 	path, err := filepath.EvalSymlinks(path)
@@ -183,11 +183,10 @@ func TestApprovalManagerAutoPathHeadlessFailuresDeny(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			mgr := newApprovalAutoTestManager(NewToolPermissions())
 			mgr.SetApprovalMode(ModeAuto)
-			mgr.SetAutoHeadless(true)
 			mgr.SetPolicyReviewFunc(tt.review, nil)
 			outcome, err := mgr.CheckPathApprovalWithContext(context.Background(), ReadFileToolName, path, path, false)
 			if outcome != Cancel || err == nil {
-				t.Fatalf("headless path result = %v, %v; want denial", outcome, err)
+				t.Fatalf("path result = %v, %v; want denial", outcome, err)
 			}
 		})
 	}
@@ -213,7 +212,6 @@ func TestApprovalManagerApprovalModeParentInheritance(t *testing.T) {
 func TestApprovalManagerAutoReviewerOnlyAfterDeterministicMiss(t *testing.T) {
 	perms := NewToolPermissions()
 	perms.ShellAllow = []string{"git status *"}
-	must.NoErr(t, perms.CompileShellPatterns())
 	mgr := newApprovalAutoTestManager(perms)
 	mgr.SetApprovalMode(ModeAuto)
 	calls := 0
@@ -271,7 +269,6 @@ func TestApprovalManagerLazyTranscriptSupplierSkipsFastPaths(t *testing.T) {
 	t.Run("deterministic allow", func(t *testing.T) {
 		perms := NewToolPermissions()
 		perms.ShellAllow = []string{"git status *"}
-		must.NoErr(t, perms.CompileShellPatterns())
 		mgr := newApprovalAutoTestManager(perms)
 		mgr.SetApprovalMode(ModeAuto)
 		mgr.SetPolicyReviewFunc(func(ctx context.Context, req PolicyReviewRequest) (PolicyDecision, error) {
@@ -371,34 +368,29 @@ func TestApprovalManagerGuardianCircuitBreakerTripsRootAndLocallyAutoChild(t *te
 
 func TestApprovalManagerAutoReviewerFailureIsTerminal(t *testing.T) {
 	reviewErr := errors.New("bad json")
-	for _, headless := range []bool{false, true} {
-		t.Run(map[bool]string{false: "interactive", true: "headless"}[headless], func(t *testing.T) {
-			mgr := newApprovalAutoTestManager(NewToolPermissions())
-			mgr.SetApprovalMode(ModeAuto)
-			mgr.SetAutoHeadless(headless)
-			mgr.SetPolicyReviewFunc(func(context.Context, PolicyReviewRequest) (PolicyDecision, error) {
-				return PolicyDecision{}, reviewErr
-			}, nil)
-			mgr.PromptUIFunc = func(string, bool, bool, string) (ApprovalResult, error) {
-				t.Fatal("prompt called after Guardian review failure")
-				return ApprovalResult{}, nil
-			}
-			outcome, err := mgr.CheckShellApproval("echo hi", "")
-			if err == nil || outcome != Cancel {
-				t.Fatalf("outcome=%v err=%v, want terminal denial", outcome, err)
-			}
-			want := "guardian could not review this action: bad json. " + guardianSafeNextStep
-			var toolErr *ToolError
-			if !errors.As(err, &toolErr) || toolErr.Message != want {
-				t.Fatalf("review failure = %#v, want %q", err, want)
-			}
-			mgr.guardianMu.RLock()
-			consecutive, total := mgr.guardianConsecutiveDenials, mgr.guardianTotalDenials
-			mgr.guardianMu.RUnlock()
-			if consecutive != 0 || total != 0 {
-				t.Fatalf("review failure counted as denial: consecutive=%d total=%d", consecutive, total)
-			}
-		})
+	mgr := newApprovalAutoTestManager(NewToolPermissions())
+	mgr.SetApprovalMode(ModeAuto)
+	mgr.SetPolicyReviewFunc(func(context.Context, PolicyReviewRequest) (PolicyDecision, error) {
+		return PolicyDecision{}, reviewErr
+	}, nil)
+	mgr.PromptUIFunc = func(string, bool, bool, string) (ApprovalResult, error) {
+		t.Fatal("prompt called after Guardian review failure")
+		return ApprovalResult{}, nil
+	}
+	outcome, err := mgr.CheckShellApproval("echo hi", "")
+	if err == nil || outcome != Cancel {
+		t.Fatalf("outcome=%v err=%v, want terminal denial", outcome, err)
+	}
+	want := "guardian could not review this action: bad json. " + guardianSafeNextStep
+	var toolErr *ToolError
+	if !errors.As(err, &toolErr) || toolErr.Message != want {
+		t.Fatalf("review failure = %#v, want %q", err, want)
+	}
+	mgr.guardianMu.RLock()
+	consecutive, total := mgr.guardianConsecutiveDenials, mgr.guardianTotalDenials
+	mgr.guardianMu.RUnlock()
+	if consecutive != 0 || total != 0 {
+		t.Fatalf("review failure counted as denial: consecutive=%d total=%d", consecutive, total)
 	}
 }
 
@@ -534,29 +526,24 @@ func TestShellApprovalTranscriptIncludesToolCallsResultsAndApprovalRole(t *testi
 }
 
 func TestApprovalManagerGuardianContradictoryAllowIsTerminalAndCounts(t *testing.T) {
-	for _, headless := range []bool{false, true} {
-		t.Run(map[bool]string{false: "interactive", true: "headless"}[headless], func(t *testing.T) {
-			mgr := newApprovalAutoTestManager(NewToolPermissions())
-			mgr.SetApprovalMode(ModeAuto)
-			mgr.SetAutoHeadless(headless)
-			mgr.SetPolicyReviewFunc(func(context.Context, PolicyReviewRequest) (PolicyDecision, error) {
-				return PolicyDecision{Allowed: true, RiskLevel: "critical", UserAuthorization: "unknown", Rationale: "too risky"}, nil
-			}, nil)
-			mgr.PromptUIFunc = func(string, bool, bool, string) (ApprovalResult, error) {
-				t.Fatal("prompt called for contradictory Guardian allow")
-				return ApprovalResult{}, nil
-			}
-			outcome, err := mgr.CheckShellApproval("rm -rf /", t.TempDir())
-			if err == nil || outcome != Cancel {
-				t.Fatalf("outcome=%v err=%v, want denial", outcome, err)
-			}
-			mgr.guardianMu.RLock()
-			consecutive, total := mgr.guardianConsecutiveDenials, mgr.guardianTotalDenials
-			mgr.guardianMu.RUnlock()
-			if consecutive != 1 || total != 1 {
-				t.Fatalf("contradictory allow counts = %d/%d, want 1/1", consecutive, total)
-			}
-		})
+	mgr := newApprovalAutoTestManager(NewToolPermissions())
+	mgr.SetApprovalMode(ModeAuto)
+	mgr.SetPolicyReviewFunc(func(context.Context, PolicyReviewRequest) (PolicyDecision, error) {
+		return PolicyDecision{Allowed: true, RiskLevel: "critical", UserAuthorization: "unknown", Rationale: "too risky"}, nil
+	}, nil)
+	mgr.PromptUIFunc = func(string, bool, bool, string) (ApprovalResult, error) {
+		t.Fatal("prompt called for contradictory Guardian allow")
+		return ApprovalResult{}, nil
+	}
+	outcome, err := mgr.CheckShellApproval("rm -rf /", t.TempDir())
+	if err == nil || outcome != Cancel {
+		t.Fatalf("outcome=%v err=%v, want denial", outcome, err)
+	}
+	mgr.guardianMu.RLock()
+	consecutive, total := mgr.guardianConsecutiveDenials, mgr.guardianTotalDenials
+	mgr.guardianMu.RUnlock()
+	if consecutive != 1 || total != 1 {
+		t.Fatalf("contradictory allow counts = %d/%d, want 1/1", consecutive, total)
 	}
 }
 

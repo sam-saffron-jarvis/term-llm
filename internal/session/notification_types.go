@@ -53,8 +53,6 @@ func NotificationOriginFromContext(ctx context.Context) (NotificationOrigin, boo
 }
 
 var ErrNotificationLineage = notificationdb.ErrNotificationLineage
-var ErrNotificationPresenceConflict = notificationdb.ErrNotificationPresenceConflict
-var ErrNotificationClaimLost = notificationdb.ErrNotificationClaimLost
 
 type NotificationPresence = notificationdb.NotificationPresence
 

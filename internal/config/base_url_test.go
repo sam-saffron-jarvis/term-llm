@@ -100,8 +100,8 @@ func TestProviderResolutionRejectsExplicitEmptyBaseURL(t *testing.T) {
 				}
 			}
 			c := &Config{Providers: map[string]ProviderConfig{"openai": {BaseURL: raw}}}
-			if _, err := c.OpenAIEndpoint(); err == nil || !strings.Contains(err.Error(), "empty endpoint") {
-				t.Fatalf("OpenAIEndpoint error=%v", err)
+			if _, err := c.OpenAIEndpointForFeature("providers.openai.base_url", "", nil); err == nil || !strings.Contains(err.Error(), "empty endpoint") {
+				t.Fatalf("OpenAIEndpointForFeature error=%v", err)
 			}
 		})
 	}

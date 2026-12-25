@@ -704,7 +704,7 @@ func StartCell(parent context.Context, spec CellSpec) (*Cell, error) {
 		base = spec.Context
 	}
 	ctx, cancel := context.WithCancel(base)
-	c := newCell(ctx, cancel)
+	c := newCell(cancel)
 	go func() {
 		var result Result
 		func() {

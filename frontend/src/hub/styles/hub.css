@@ -429,33 +429,6 @@ body {
   background: var(--down);
 }
 
-.source-badge {
-  display: none;
-}
-
-.node-meta {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 0.18rem 0.8rem;
-  margin: 0;
-  font-size: 0.86rem;
-}
-
-.node-meta dt {
-  color: var(--muted);
-  font-weight: 600;
-}
-
-.node-meta dd {
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-  font-variant-ligatures: none;
-  font-size: 0.82rem;
-}
-
 .node-caps {
   display: flex;
   flex-wrap: wrap;
@@ -583,11 +556,6 @@ body {
   color: var(--down);
   font-size: 0.82rem;
   word-break: break-word;
-}
-
-.node-warn {
-  color: var(--warn);
-  font-size: 0.82rem;
 }
 
 .node-diagnostics {
@@ -846,15 +814,6 @@ body {
   color: var(--text);
   padding: 0.42rem 0.55rem;
   font-size: 0.82rem;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-
-.copy-row code.copy-flash,
-.command-box.copy-flash {
-  border-color: color-mix(in srgb, var(--ok) 60%, var(--border));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 18%, transparent);
 }
 
 .help-warning {
@@ -881,9 +840,6 @@ body {
   padding: 0.75rem;
   font-size: 0.8rem;
   line-height: 1.45;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
 }
 
 .token-glossary {

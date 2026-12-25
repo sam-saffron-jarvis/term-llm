@@ -1764,7 +1764,7 @@ func TestEngineAllowedToolsEnforcement(t *testing.T) {
 	}
 
 	// Test 2: Set filter - only tool_a allowed
-	engine.SetAllowedTools([]string{"tool_a"})
+	engine.SetAllowedToolsFilter([]string{"tool_a"})
 
 	if !engine.IsToolAllowed("tool_a") {
 		t.Error("tool_a should be allowed when in filter")
@@ -1774,7 +1774,7 @@ func TestEngineAllowedToolsEnforcement(t *testing.T) {
 	}
 
 	// Test 3: Try to set a tool that doesn't exist - should be ignored
-	engine.SetAllowedTools([]string{"nonexistent_tool", "tool_a"})
+	engine.SetAllowedToolsFilter([]string{"nonexistent_tool", "tool_a"})
 	if !engine.IsToolAllowed("tool_a") {
 		t.Error("tool_a should still be allowed")
 	}
@@ -1790,15 +1790,11 @@ func TestEngineAllowedToolsEnforcement(t *testing.T) {
 		t.Error("tool_b should be allowed after clearing filter")
 	}
 
-	// Test 5: Empty slice clears filter
-	engine.SetAllowedTools([]string{"tool_a"})
-	engine.SetAllowedTools([]string{})
+	// Test 5: An empty filter blocks every tool
+	engine.SetAllowedToolsFilter([]string{})
 
-	if !engine.IsToolAllowed("tool_a") {
-		t.Error("tool_a should be allowed after setting empty filter")
-	}
-	if !engine.IsToolAllowed("tool_b") {
-		t.Error("tool_b should be allowed after setting empty filter")
+	if engine.IsToolAllowed("tool_a") || engine.IsToolAllowed("tool_b") {
+		t.Error("an empty filter should block every tool")
 	}
 }
 
@@ -3989,7 +3985,7 @@ func TestEngineSteering_WithIDEmitsMatchingEvent(t *testing.T) {
 	must.NoErr(t, err, "stream error")
 	defer stream.Close()
 
-	engine.SteerWithID("custom-steer", "stop doing that")
+	engine.QueueSteering(QueuedSteering{ID: "custom-steer", Message: core.UserText("stop doing that")})
 
 	for {
 		event, err := stream.Recv()
@@ -4059,14 +4055,14 @@ func TestQueueSteeringDeduplicatesStableID(t *testing.T) {
 	if pending[0].Message.ClientMessageID != entry.ID {
 		t.Fatalf("message client id = %q, want %q", pending[0].Message.ClientMessageID, entry.ID)
 	}
-	if claimed := engine.ClaimSteeringEntry(entry.ID); claimed != SteeringClaimed {
+	if claimed := engine.ClaimSteering([]string{entry.ID})[0]; claimed != SteeringClaimed {
 		t.Fatalf("queued claim = %q, want %q", claimed, SteeringClaimed)
 	}
 	engine.QueueSteering(entry)
 	if pending := engine.ListPendingSteering(); len(pending) != 0 {
 		t.Fatalf("claimed id was requeued: %#v", pending)
 	}
-	if claimed := engine.ClaimSteeringEntry(entry.ID); claimed != SteeringClaimFollowUpOwned {
+	if claimed := engine.ClaimSteering([]string{entry.ID})[0]; claimed != SteeringClaimFollowUpOwned {
 		t.Fatalf("claimed tombstone = %q, want %q", claimed, SteeringClaimFollowUpOwned)
 	}
 	if _, status := engine.QueueSteeringWithStatus(entry); status != SteeringQueueFollowUpOwned {
@@ -4084,7 +4080,7 @@ func TestQueueSteeringDeduplicatesStableID(t *testing.T) {
 	if drained := engine.DrainSteering(); len(drained) != 1 {
 		t.Fatalf("drained steering = %#v, want one", drained)
 	}
-	if claimed := engine.ClaimSteeringEntry(committedEntry.ID); claimed != SteeringClaimCommitted {
+	if claimed := engine.ClaimSteering([]string{committedEntry.ID})[0]; claimed != SteeringClaimCommitted {
 		t.Fatalf("committed claim = %q, want %q", claimed, SteeringClaimCommitted)
 	}
 	engine.ResetConversation()
@@ -4764,40 +4760,6 @@ func TestEngineSteering_DrainOnNoPending(t *testing.T) {
 	_ = engine.DrainSteeringText()
 	if text := engine.DrainSteeringText(); text != "" {
 		t.Fatalf("expected empty string after drain, got %q", text)
-	}
-}
-
-// TestEnginePeekSteering verifies that PeekSteering returns the pending
-// text non-destructively: the channel retains the value so DrainSteeringText
-// can still consume it afterwards.
-func TestEnginePeekSteering(t *testing.T) {
-	t.Parallel()
-
-	engine := NewEngine(mockprovider.NewMockProvider("test"), nil)
-
-	// Before any Steer: channel is nil, should return ""
-	if text := engine.PeekSteering(); text != "" {
-		t.Fatalf("expected empty peek before Steer, got %q", text)
-	}
-
-	engine.Steer("hello world")
-
-	// Peek twice — both should return the same value, neither should consume.
-	if text := engine.PeekSteering(); text != "hello world" {
-		t.Fatalf("first peek = %q, want %q", text, "hello world")
-	}
-	if text := engine.PeekSteering(); text != "hello world" {
-		t.Fatalf("second peek = %q, want %q", text, "hello world")
-	}
-
-	// Drain should still return it.
-	if text := engine.DrainSteeringText(); text != "hello world" {
-		t.Fatalf("drain after peek = %q, want %q", text, "hello world")
-	}
-
-	// Peek after drain: empty.
-	if text := engine.PeekSteering(); text != "" {
-		t.Fatalf("peek after drain = %q, want empty", text)
 	}
 }
 

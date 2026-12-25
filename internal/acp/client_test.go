@@ -63,11 +63,11 @@ func TestClientLifecyclePreservesPromptMetadata(t *testing.T) {
 	must.NoErr(t, client.Authenticate(context.Background(), AuthenticateRequest{MethodID: "cached_token"}))
 	session, err := client.NewSession(context.Background(), NewSessionRequest{CWD: "/tmp", MCPServers: []MCPServer{}})
 	must.NoErr(t, err)
-	prompt, err := client.Prompt(context.Background(), PromptRequest{
+	var prompt PromptResponse
+	must.NoErr(t, client.Connection().Call(context.Background(), "session/prompt", PromptRequest{
 		SessionID: session.SessionID,
 		Prompt:    []ContentBlock{{Type: "text", Text: "hello"}},
-	})
-	must.NoErr(t, err)
+	}, &prompt))
 	if prompt.StopReason != "end_turn" || !json.Valid(prompt.Meta) || string(prompt.Meta) == "null" {
 		t.Fatalf("prompt response = %+v", prompt)
 	}

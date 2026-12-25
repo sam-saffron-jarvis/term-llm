@@ -17,7 +17,6 @@ const (
 )
 
 var errWebBranchSnapshotUnstable = branchnotes.ErrSnapshotUnstable
-var activeWebBranchAnchorSafety = branchnotes.ActiveAnchorSafety
 var activeWebBranchAnchorRowID = branchnotes.ActiveAnchorRowID
 
 func webBranchTreePoints(messages []session.Message) []webBranchTreePoint {
@@ -26,8 +25,6 @@ func webBranchTreePoints(messages []session.Message) []webBranchTreePoint {
 func webBranchTreePointsForActiveRun(messages []session.Message, anchor int64) []webBranchTreePoint {
 	return branchnotes.BranchTreePoints(messages, anchor)
 }
-
-var pruneActiveWebBranchOutput = branchnotes.PruneActiveBranchOutput
 
 type createSessionBranchResponse struct {
 	Session               webSessionEntry `json:"session"`

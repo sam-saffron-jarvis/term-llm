@@ -178,12 +178,6 @@ func (s *SessionStats) addUsageAt(u core.Usage, now time.Time, recordPerformance
 	s.resetPendingCall()
 }
 
-// AddCompactionUsage records a helper compaction call against the current model.
-// Unlike AddUsage, it deliberately leaves pending main-call timing untouched.
-func (s *SessionStats) AddCompactionUsage(u core.Usage) {
-	s.AddCompactionUsageForModel(s.currentModel, u)
-}
-
 // AddCompactionUsageForModel records compaction usage against the model that
 // performed it without changing the model or timing of a pending main call.
 func (s *SessionStats) AddCompactionUsageForModel(model string, u core.Usage) {

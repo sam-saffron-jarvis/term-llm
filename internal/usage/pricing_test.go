@@ -29,23 +29,31 @@ func TestCalculateCostLocalUsesStaleCacheWithoutNetwork(t *testing.T) {
 	}
 }
 
-func TestGetPricingLocalLoadsDiskCacheAtMostOnce(t *testing.T) {
+// localPrice looks a model up the way local cost totals do.
+func localPrice(p *PricingFetcher, model string) (ModelPricing, error) {
+	pricing, ok := p.GetExactPricingLocal(model)
+	if !ok {
+		return pricing, fmt.Errorf("no local price for %s", model)
+	}
+	return pricing, nil
+}
+
+func TestGetExactPricingLocalLoadsDiskCacheAtMostOnce(t *testing.T) {
 	cacheDir := t.TempDir()
 	cacheFile := filepath.Join(cacheDir, "pricing.json")
 	must.NoErr(t, os.WriteFile(cacheFile, []byte(`{"model-a":{"input_cost_per_token":0.000001},"model-b":{"input_cost_per_token":0.000002}}`), 0o644))
 	fetcher := NewPricingFetcher()
 	fetcher.cacheDir = cacheDir
-	must.NoErr(t, must.ErrOf(fetcher.GetPricingLocal("model-a")), "first GetPricingLocal() error")
+	must.NoErr(t, must.ErrOf(localPrice(fetcher, "model-a")), "first localPrice() error")
 	must.NoErr(t, os.Remove(cacheFile))
-	pricing, err := fetcher.GetPricingLocal("model-b")
-	must.NoErr(t, err, "second GetPricingLocal() reread disk cache")
+	pricing, err := localPrice(fetcher, "model-b")
+	must.NoErr(t, err, "second localPrice() reread disk cache")
 	if pricing.InputCostPerToken != 0.000002 {
 		t.Fatalf("model-b input price = %g", pricing.InputCostPerToken)
 	}
 }
 
-func TestGetPricingLocalMatchesGetPricingDeterministicPrecedence(t *testing.T) {
-	cacheDir := t.TempDir()
+func TestGetPricingDeterministicPrecedence(t *testing.T) {
 	data := []byte(`{
 		"anthropic/model-x":{"input_cost_per_token":0.000002},
 		"aaa-model-x-extended":{"input_cost_per_token":0.000003},
@@ -53,12 +61,8 @@ func TestGetPricingLocalMatchesGetPricingDeterministicPrecedence(t *testing.T) {
 		"aaa-fuzzy-name":{"input_cost_per_token":0.000005},
 		"zzz-fuzzy-name":{"input_cost_per_token":0.000006}
 	}`)
-	must.NoErr(t, os.WriteFile(filepath.Join(cacheDir, "pricing.json"), data, 0o644))
-
-	local := NewPricingFetcher()
-	local.cacheDir = cacheDir
-	network := NewPricingFetcher()
-	must.NoErr(t, network.parseData(data))
+	fetcher := NewPricingFetcher()
+	must.NoErr(t, fetcher.parseData(data))
 
 	for _, tc := range []struct {
 		model string
@@ -67,16 +71,9 @@ func TestGetPricingLocalMatchesGetPricingDeterministicPrecedence(t *testing.T) {
 		{model: "model-x", want: 0.000002}, // provider-prefix match beats partial matches
 		{model: "fuzzy", want: 0.000005},   // ambiguous partial match is lexical, not map-order dependent
 	} {
-		localPricing, err := local.GetPricingLocal(tc.model)
-		if err != nil {
-			t.Fatalf("GetPricingLocal(%q): %v", tc.model, err)
-		}
-		regularPricing, err := network.GetPricing(tc.model)
-		if err != nil {
-			t.Fatalf("GetPricing(%q): %v", tc.model, err)
-		}
-		if localPricing.InputCostPerToken != tc.want || regularPricing.InputCostPerToken != tc.want {
-			t.Fatalf("pricing(%q) local=%g regular=%g, want %g", tc.model, localPricing.InputCostPerToken, regularPricing.InputCostPerToken, tc.want)
+		pricing, err := fetcher.GetPricing(tc.model)
+		if err != nil || pricing.InputCostPerToken != tc.want {
+			t.Fatalf("GetPricing(%q) = %g, %v, want %g", tc.model, pricing.InputCostPerToken, err, tc.want)
 		}
 	}
 }
@@ -229,8 +226,8 @@ func TestBundledAnthropicPricingResolvesWithoutCache(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.model, func(t *testing.T) {
-			got, err := fetcher.GetPricingLocal(tt.model)
-			must.NoErr(t, err, "GetPricingLocal() error")
+			got, err := localPrice(fetcher, tt.model)
+			must.NoErr(t, err, "localPrice() error")
 			if got.InputCostPerToken != perMillion(tt.wantInput) ||
 				got.CacheCreationInputTokenCost != perMillion(tt.wantCacheWrite) ||
 				got.CacheReadInputTokenCost != perMillion(tt.wantCacheRead) ||
@@ -311,8 +308,8 @@ func TestPricingCacheDirHonoursXDGCacheHome(t *testing.T) {
 	// The resolved directory is what the cache file is read from.
 	cacheFile := filepath.Join(want, "pricing.json")
 	must.NoErr(t, os.WriteFile(cacheFile, []byte(`{"xdg-model":{"input_cost_per_token":0.000004}}`), 0o644))
-	pricing, err := fetcher.GetPricingLocal("xdg-model")
-	must.NoErr(t, err, "GetPricingLocal() error")
+	pricing, err := localPrice(fetcher, "xdg-model")
+	must.NoErr(t, err, "localPrice() error")
 	if pricing.InputCostPerToken != 0.000004 {
 		t.Fatalf("input price = %g", pricing.InputCostPerToken)
 	}

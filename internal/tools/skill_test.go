@@ -16,7 +16,7 @@ import (
 	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
-func TestActivateSkillToolEnforcesModelInvocationAndAllowlistPresence(t *testing.T) {
+func TestActivateSkillToolEnforcesModelInvocation(t *testing.T) {
 	registry := toolTestSkillRegistry(t, map[string]string{
 		"manual": `---
 name: manual
@@ -24,13 +24,6 @@ description: Manual only
 disable-model-invocation: true
 ---
 Manual body
-`,
-		"empty": `---
-name: empty
-description: Explicit empty allowlist
-allowed-tools: []
----
-Empty body
 `,
 		"unrestricted": `---
 name: unrestricted
@@ -41,35 +34,14 @@ Use $ARGUMENTS[0]
 	})
 	tool := NewActivateSkillTool(registry, nil)
 
-	var callbackCount int
-	var callbackPresent bool
-	var callbackTools []string
-	tool.SetOnActivated(func(allowed []string, present bool) {
-		callbackCount++
-		callbackPresent = present
-		callbackTools = append([]string(nil), allowed...)
-	})
-
 	output, err := tool.Execute(context.Background(), json.RawMessage(`{"name":"manual"}`))
 	must.NoErr(t, err, "Execute(manual) error")
 	if !strings.Contains(output.Content, "PERMISSION_DENIED") || !strings.Contains(output.Content, "disable-model-invocation") {
 		t.Fatalf("Execute(manual) output = %q, want permission denial", output.Content)
 	}
-	if callbackCount != 0 {
-		t.Fatalf("manual-only activation invoked callback %d times", callbackCount)
-	}
-
-	output, err = tool.Execute(context.Background(), json.RawMessage(`{"name":"empty"}`))
-	must.NoErr(t, err, "Execute(empty) error")
-	if callbackCount != 1 || !callbackPresent || len(callbackTools) != 0 {
-		t.Fatalf("empty callback = count %d, present %v, tools %#v", callbackCount, callbackPresent, callbackTools)
-	}
 
 	output, err = tool.Execute(context.Background(), json.RawMessage(`{"name":"unrestricted","prompt":"quoted"}`))
 	must.NoErr(t, err, "Execute(unrestricted) error")
-	if callbackCount != 2 || callbackPresent || len(callbackTools) != 0 {
-		t.Fatalf("unrestricted callback = count %d, present %v, tools %#v", callbackCount, callbackPresent, callbackTools)
-	}
 	if !strings.Contains(output.Content, "Use $ARGUMENTS[0]") || !strings.Contains(output.Content, "**Task context:** quoted") {
 		t.Fatalf("Execute(unrestricted) output = %q, want original body and task context", output.Content)
 	}

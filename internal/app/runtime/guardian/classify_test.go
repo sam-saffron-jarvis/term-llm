@@ -103,7 +103,7 @@ func TestGuardianClassifySetupFailuresAndYolo(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			mgr := tools.NewApprovalManager(nil)
 			defer mgr.Close()
-			if err := installGuardianReviewerCallbacks(&tc.cfg, mgr, true); err == nil || mgr.GuardianReviewerAvailable() {
+			if err := installGuardianReviewerCallbacks(&tc.cfg, mgr); err == nil || mgr.GuardianReviewerAvailable() {
 				t.Fatalf("installation: %v", err)
 			}
 			if err := ApplyResolvedMode(&tc.cfg, mgr, runapproval.ResolvedMode{Mode: tools.ModeAuto}, runapproval.RuntimeOptions{Headless: true}); err == nil {
@@ -202,7 +202,7 @@ func TestGuardianClassifyWiringPreservesActions(t *testing.T) {
 	cfg := &config.Config{Guardian: config.GuardianConfig{Backend: "classify", TimeoutSeconds: 2, Classify: config.GuardianClassifyConfig{MinConfidence: 0.5}}, Classify: config.ClassifyConfig{Providers: map[string]config.ClassifyProviderConfig{"typesafe": {APIKey: "test-key"}}}}
 	mgr := tools.NewApprovalManager(nil)
 	defer mgr.Close()
-	must.NoErr(t, installGuardianReviewerCallbacks(cfg, mgr, true))
+	must.NoErr(t, installGuardianReviewerCallbacks(cfg, mgr))
 	for _, req := range []tools.PolicyReviewRequest{
 		{Command: "echo exact", WorkDir: "/workspace", ApprovalScope: "shared_shell"},
 		{ToolName: "read_file", Path: "/workspace/file"},

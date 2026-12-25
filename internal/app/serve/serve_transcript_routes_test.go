@@ -1187,10 +1187,10 @@ func TestHandleSessionState_ReturnsModelAndEffortFromRuntime(t *testing.T) {
 }
 
 func TestHandleSessionState_ExposesPendingSteering(t *testing.T) {
-	engine := engine.NewEngine(mockprovider.NewMockProvider("mock"), nil)
-	engine.Steer("hi there")
+	eng := engine.NewEngine(mockprovider.NewMockProvider("mock"), nil)
+	eng.QueueSteering(engine.QueuedSteering{Message: core.UserText("hi there")})
 
-	rt := &serveRuntime{engine: engine}
+	rt := &serveRuntime{engine: eng}
 	mgr := newServeSessionManager(time.Minute, 10, func(ctx context.Context) (*serveRuntime, error) {
 		return rt, nil
 	})
@@ -1217,9 +1217,9 @@ func TestHandleSessionState_ExposesPendingSteering(t *testing.T) {
 		t.Fatalf("expected pending_steering to survive repeated peeks, got %s", rr2.Body.String())
 	}
 
-	// DrainSteeringText should still return the value.
-	if got := engine.DrainSteeringText(); got != "hi there" {
-		t.Fatalf("drain after peeks = %q, want %q", got, "hi there")
+	// Draining should still return the value.
+	if got := eng.DrainSteering(); len(got) != 1 || got[0].DisplayText != "hi there" {
+		t.Fatalf("drain after peeks = %+v, want %q", got, "hi there")
 	}
 }
 

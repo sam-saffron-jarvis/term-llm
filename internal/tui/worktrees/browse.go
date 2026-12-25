@@ -33,9 +33,6 @@ type RemoveMsg struct {
 	Force    bool
 }
 
-// RefreshMsg requests a fresh managed-worktree list.
-type RefreshMsg struct{}
-
 type listResultMsg struct {
 	items []worktree.Worktree
 	err   error
@@ -200,19 +197,14 @@ func (m *Model) EscalateRemove(risks []string) {
 // Error displays an action error without closing the browser.
 func (m *Model) Error(err error) { m.busy, m.err = false, err }
 
-// Items returns a copy of the current rows.
-func (m *Model) Items() []worktree.Worktree { return append([]worktree.Worktree(nil), m.items...) }
-func (m *Model) Cursor() int                { return m.cursor }
-func (m *Model) Width() int                 { return m.width }
-func (m *Model) Height() int                { return m.height }
+func (m *Model) Width() int  { return m.width }
+func (m *Model) Height() int { return m.height }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		return m, nil
-	case RefreshMsg:
-		return m, m.Refresh()
 	case listResultMsg:
 		m.refreshing = false
 		if msg.err != nil {

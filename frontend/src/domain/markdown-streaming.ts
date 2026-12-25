@@ -476,10 +476,6 @@ export function analyzeStableMarkdownBoundary(
   result.mutableTailLength = value.length - boundary;
   return result;
 }
-export function findStableMarkdownBoundary(text: unknown, minTailLength: number): number {
-  return analyzeStableMarkdownBoundary(text, minTailLength).boundary;
-}
-
 export function analyzeStreamingMarkdown(
   text: unknown,
   minTailLength: number,

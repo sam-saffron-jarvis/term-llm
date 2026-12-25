@@ -453,7 +453,7 @@ func TestCopyCommandRegistryPrefixAndStreamingGate(t *testing.T) {
 			t.Fatal("copy command not registered")
 		}
 
-		matches := FilterCommands("co")
+		matches := filterCommandEntries(AllCommands(), "co")
 		var copyMatch, compactMatch bool
 		for _, match := range matches {
 			copyMatch = copyMatch || match.Name == "copy"

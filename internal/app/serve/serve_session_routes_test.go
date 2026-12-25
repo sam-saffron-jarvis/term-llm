@@ -354,7 +354,7 @@ func TestServeRuntimeRun_RejectsSteeringDuringSimpleStream(t *testing.T) {
 		t.Fatal("timed out waiting for first streamed chunk")
 	}
 
-	action, err := rt.Interrupt(context.Background(), "also remember this", nil)
+	action, _, err := rt.InterruptMessage(context.Background(), core.UserText("also remember this"), "also remember this", "", nil, interruptDeliveryAuto)
 	if action != engine.InterruptSteer {
 		t.Fatalf("Interrupt action = %v, want %v", action, engine.InterruptSteer)
 	}
@@ -854,7 +854,7 @@ func TestHandleResponses_UIFollowUpRunFailureReleasesClaim(t *testing.T) {
 		t.Fatal("failed response run missing")
 	}
 	waitActiveRunSettled(t, run)
-	if status := eng.ClaimSteeringEntry(messageID); status != engine.SteeringClaimNotFound {
+	if status := eng.ClaimSteering([]string{messageID})[0]; status != engine.SteeringClaimNotFound {
 		t.Fatalf("claim was not released after run failure: %q", status)
 	}
 	if _, status := eng.QueueSteeringWithStatus(entry); status != engine.SteeringQueueRunFinished {
@@ -1004,7 +1004,7 @@ func TestHandleResponses_UIFollowUpRejectsMixedOwnedAndPendingBatch(t *testing.T
 	for _, message := range []core.Message{first, second} {
 		eng.QueueSteering(engine.QueuedSteering{ID: message.ClientMessageID, Message: message})
 	}
-	eng.ClaimSteeringEntry(first.ClientMessageID)
+	eng.ClaimSteering([]string{first.ClientMessageID})
 	runtime := &serveRuntime{
 		provider: provider, providerKey: provider.Name(), engine: eng, defaultModel: "mock-model",
 		history: []core.Message{core.UserText("earlier"), core.AssistantText("done"), first, second},

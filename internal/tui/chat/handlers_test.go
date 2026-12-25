@@ -870,32 +870,6 @@ func TestUpdate_ApprovalRequestAutoApprovesWhenYoloAlreadyEnabled(t *testing.T) 
 	}
 }
 
-func TestHandleKeyMsg_SessionListEnterResumesSession(t *testing.T) {
-	sessionID := "sess-handler-resume-1"
-	sess := &session.Session{ID: sessionID, Number: 11, Name: "picked session"}
-	store := &mockStore{
-		sessions: map[string]*session.Session{sessionID: sess},
-	}
-
-	m := newCmdTestModel(store)
-	m.dialog.ShowSessionList([]DialogItem{
-		{ID: sessionID, Label: "picked session"},
-	}, "")
-
-	result, _ := m.handleKeyMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
-	rm := result.(*Model)
-
-	if rm.dialog.IsOpen() {
-		t.Fatal("expected dialog to close after selecting a session")
-	}
-	if !rm.quitting {
-		t.Fatal("expected selecting a session to quit for relaunch")
-	}
-	if rm.RequestedResumeSessionID() != sessionID {
-		t.Fatalf("expected pending resume session ID %q, got %q", sessionID, rm.RequestedResumeSessionID())
-	}
-}
-
 func TestResumeBrowserEnterRequestsRelaunch(t *testing.T) {
 	sessionID := "sess-handler-resume-browser-1"
 	store := &mockStore{
@@ -1059,7 +1033,7 @@ func TestHandleKeyMsg_CancelsSelectedPendingSteering(t *testing.T) {
 				t.Fatal("removal notification did not clear")
 			}
 
-			if got := m.engine.DrainSteeringText(); got != "second note" {
+			if got := drainSteeringText(m); got != "second note" {
 				t.Fatalf("queued steering after cancel = %q, want second note", got)
 			}
 			if len(m.pendingSteering) != 1 || m.pendingSteering[0].ID != secondID {
@@ -1113,7 +1087,7 @@ func TestHandleKeyMsg_StreamingEnterSteersImmediatelyWithoutFastProvider(t *test
 	if got := fastProvider.CurrentTurn(); got != 0 {
 		t.Fatalf("fast provider calls = %d, want zero", got)
 	}
-	if got := m.engine.DrainSteeringText(); got != "stop changing the schema; inspect it first" {
+	if got := drainSteeringText(m); got != "stop changing the schema; inspect it first" {
 		t.Fatalf("expected engine steering to be queued, got %q", got)
 	}
 }
@@ -1166,7 +1140,7 @@ func TestStreamEventSteering_DoesNotDiscardNewerPendingSteer(t *testing.T) {
 	if len(m.pendingSteering) != 1 || m.pendingSteering[0].ID != secondID {
 		t.Fatalf("pending stack after first event = %#v, want only second", m.pendingSteering)
 	}
-	if got := m.engine.DrainSteeringText(); got != "first note\nsecond note" {
+	if got := drainSteeringText(m); got != "first note\nsecond note" {
 		t.Fatalf("expected both FIFO steering to remain queued, got %q", got)
 	}
 }
@@ -1191,7 +1165,7 @@ func TestStreamEventSteering_MatchesByIDNotText(t *testing.T) {
 	if len(m.pendingSteering) != 1 || m.pendingSteering[0].ID != secondID {
 		t.Fatalf("pending stack after stale event = %#v, want only second", m.pendingSteering)
 	}
-	if got := m.engine.DrainSteeringText(); got != "same text\nsame text" {
+	if got := drainSteeringText(m); got != "same text\nsame text" {
 		t.Fatalf("expected both same-text steering to remain queued FIFO, got %q", got)
 	}
 }
@@ -1525,7 +1499,7 @@ func TestPasteCollapse_StreamingSteeringExpandsPlaceholderOnSend(t *testing.T) {
 	if prompt, human := engine.StallGuardPrompt(queued[0].Message); !human || prompt != pastePlaceholder(1, pasteText) {
 		t.Fatalf("stall review saw expanded steering paste: %q", prompt)
 	}
-	if got := m.engine.DrainSteeringText(); got != pasteText {
+	if got := drainSteeringText(m); got != pasteText {
 		t.Fatalf("streaming steering = %q, want expanded paste %q", got, pasteText)
 	}
 }
@@ -1549,7 +1523,7 @@ func TestPasteCollapse_StreamingSteerBypassesClassifierWithExpandedContent(t *te
 	if got := fastProvider.CurrentTurn(); got != 0 {
 		t.Fatalf("fast provider calls = %d, want zero", got)
 	}
-	if got := m.engine.DrainSteeringText(); got != pasteText {
+	if got := drainSteeringText(m); got != pasteText {
 		t.Fatalf("queued content = %q, want expanded paste %q", got, pasteText)
 	}
 }

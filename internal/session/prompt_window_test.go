@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/session/promptwindowdb"
 	"github.com/term-llm/term-llm/internal/sqliteutil"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 )
@@ -206,7 +207,7 @@ func TestPromptWindowBranchInheritanceAndCompactionTransaction(t *testing.T) {
 	binding := NormalizePromptWindowBinding("ada", "/workspace/repo")
 	for _, tc := range []struct {
 		name  string
-		state PromptWindowState
+		state promptwindowdb.State
 		text  string
 	}{
 		{"pinned text", PromptWindowPinned, "exact prompt\nline 2"},

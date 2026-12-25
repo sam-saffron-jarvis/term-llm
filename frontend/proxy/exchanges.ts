@@ -6,7 +6,7 @@ import {
 } from '../src/api/proxy-client';
 import { clipboardButton } from './clipboard';
 import { actions, button, card, el, input, type UIContext } from './dom';
-import { exchangeCreator, exchangeForm, exchangeTemplatePicker } from './exchange-form';
+import { exchangeForm, exchangeTemplatePicker } from './exchange-form';
 import { exchangeGlyph, exchangeIcon } from './exchange-icons';
 import {
   exchangeEntries,
@@ -29,8 +29,6 @@ import { renderExchangeTestResult, renderLiveExchangeError } from './exchange-tr
 import { FILTER_THRESHOLD } from './provider-list';
 import { activateProviderTab, providerTabs, type ProviderTab } from './provider-tabs';
 import './exchanges.css';
-
-export { exchangeCreator };
 
 interface ExchangePrefs {
   selected?: string;

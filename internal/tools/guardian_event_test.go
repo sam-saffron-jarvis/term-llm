@@ -10,7 +10,6 @@ import (
 
 func TestGuardianEventRetainsShellCorrelation(t *testing.T) {
 	mgr := NewApprovalManager(nil)
-	mgr.SetAutoHeadless(true)
 	wantUsage := core.Usage{InputTokens: 31, OutputTokens: 7, CachedInputTokens: 20, CacheWriteTokens: 4}
 	mgr.SetPolicyReviewFunc(func(context.Context, PolicyReviewRequest) (PolicyDecision, error) {
 		return PolicyDecision{Allowed: true, RiskLevel: "low", UserAuthorization: "high", Model: "guardian-model", Usage: wantUsage, StateBytes: 456}, nil

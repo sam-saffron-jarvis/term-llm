@@ -5,13 +5,11 @@ import "time"
 // RateLimitError carries a provider's structured rate-limit details across
 // provider and retry package boundaries.
 type RateLimitError struct {
-	Message        string
-	RetryAfter     time.Duration
-	PlanType       string
-	PrimaryUsed    int
-	PrimaryLimit   int
-	SecondaryUsed  int
-	SecondaryLimit int
+	Message       string
+	RetryAfter    time.Duration
+	PlanType      string
+	PrimaryUsed   int
+	SecondaryUsed int
 }
 
 func (e *RateLimitError) Error() string {

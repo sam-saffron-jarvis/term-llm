@@ -8,7 +8,7 @@ import {
 } from '../src/api/proxy-client';
 import type { UIContext } from './dom';
 import { providerAccess } from './provider-access';
-import { providerConfigSection, providerConfigSummary } from './provider-config';
+import { createProviderConfigSection, providerConfigSummary } from './provider-config';
 import type { ProviderGroup } from './provider-groups';
 import { routeForm } from './route-form';
 
@@ -149,7 +149,14 @@ it('cleans pasted YAML in YAML mode and saves provider client config without dro
     routes: [deepseekRoute],
   };
 
-  const section = providerConfigSection(group, baseState(), api, context, false);
+  const { element: section, activate } = createProviderConfigSection(
+    group,
+    baseState(),
+    api,
+    context,
+    false,
+  );
+  activate();
   document.body.append(section);
 
   await waitFor(() => expect(section.querySelector('.cc-form')).not.toBeNull());
@@ -214,7 +221,14 @@ it('renders static read-only view without interactive controls or extra API requ
     config_yaml: 'type: vllm\nmodel: CDCK/MoM',
   };
 
-  const section = providerConfigSection(group, baseState({ mode: 'file' }), api, context, true);
+  const { element: section, activate } = createProviderConfigSection(
+    group,
+    baseState({ mode: 'file' }),
+    api,
+    context,
+    true,
+  );
+  activate();
   document.body.append(section);
 
   expect(schemaSpy).not.toHaveBeenCalled();

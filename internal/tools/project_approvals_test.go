@@ -41,10 +41,10 @@ func TestLoadProjectApprovals_NewProject(t *testing.T) {
 	}
 
 	// Check defaults
-	if pa.IsReadApproved() {
+	if pa.ReadApproved {
 		t.Error("new project should not have read approved")
 	}
-	if pa.IsWriteApproved() {
+	if pa.WriteApproved {
 		t.Error("new project should not have write approved")
 	}
 	if pa.RepoRoot != tempDir {
@@ -70,13 +70,13 @@ func TestProjectApprovals_PersistApproval(t *testing.T) {
 			if err != nil {
 				t.Fatalf("approve %s: %v", kind, err)
 			}
-			if approvals.IsReadApproved() != (kind == "read") || approvals.IsWriteApproved() != (kind == "write") {
-				t.Fatalf("approval state after %s: read=%v write=%v", kind, approvals.IsReadApproved(), approvals.IsWriteApproved())
+			if approvals.ReadApproved != (kind == "read") || approvals.WriteApproved != (kind == "write") {
+				t.Fatalf("approval state after %s: read=%v write=%v", kind, approvals.ReadApproved, approvals.WriteApproved)
 			}
 			reloaded, err := LoadProjectApprovals(repo)
 			must.NoErr(t, err, "reload")
-			if reloaded.IsReadApproved() != (kind == "read") || reloaded.IsWriteApproved() != (kind == "write") {
-				t.Fatalf("persisted %s state: read=%v write=%v", kind, reloaded.IsReadApproved(), reloaded.IsWriteApproved())
+			if reloaded.ReadApproved != (kind == "read") || reloaded.WriteApproved != (kind == "write") {
+				t.Fatalf("persisted %s state: read=%v write=%v", kind, reloaded.ReadApproved, reloaded.WriteApproved)
 			}
 		})
 	}
@@ -148,7 +148,8 @@ func TestProjectApprovals_IsPathApproved_IndividualPaths(t *testing.T) {
 	must.NoErr(t, os.MkdirAll(srcDir, 0755), "mkdir src dir")
 	mainFile := filepath.Join(srcDir, "main.go")
 	must.NoErr(t, os.WriteFile(mainFile, []byte("package main"), 0644), "write main.go")
-	must.NoErr(t, pa.ApprovePath(srcDir), "ApprovePath failed")
+	pa.ApprovedPaths = []string{"src"}
+	must.NoErr(t, pa.saveLocked(), "save failed")
 
 	// File in approved directory should be approved
 	if !pa.IsPathApproved(mainFile, false) {
@@ -190,7 +191,7 @@ func TestProjectApprovals_IsPathApproved_RejectsSymlinkEscape(t *testing.T) {
 
 	pa, err := LoadProjectApprovals(repoRoot)
 	must.NoErr(t, err)
-	must.NoErr(t, pa.ApprovePath(approvedDir), "ApprovePath failed")
+	pa.ApprovedPaths = []string{"approved"}
 	if pa.IsPathApproved(link, false) {
 		t.Fatal("symlink escape should not inherit project path approval")
 	}
@@ -270,12 +271,6 @@ func TestProjectApprovals_NilSafe(t *testing.T) {
 	var pa *ProjectApprovals
 
 	// All methods should be safe to call on nil
-	if pa.IsReadApproved() {
-		t.Error("nil.IsReadApproved should return false")
-	}
-	if pa.IsWriteApproved() {
-		t.Error("nil.IsWriteApproved should return false")
-	}
 	if pa.IsPathApproved("/some/path", false) {
 		t.Error("nil.IsPathApproved should return false")
 	}
@@ -286,9 +281,7 @@ func TestProjectApprovals_NilSafe(t *testing.T) {
 	// These should not panic
 	_ = pa.ApproveRead()
 	_ = pa.ApproveWrite()
-	_ = pa.ApprovePath("/some/path")
 	_ = pa.ApproveShellPattern("some pattern")
-	_ = pa.Save()
 }
 
 func TestProjectApprovals_DuplicateApprovals(t *testing.T) {
@@ -306,16 +299,6 @@ func TestProjectApprovals_DuplicateApprovals(t *testing.T) {
 
 	pa, err := LoadProjectApprovals(tempDir)
 	must.NoErr(t, err)
-
-	// Approve same path multiple times
-	path := filepath.Join(tempDir, "src")
-	must.NoErr(t, pa.ApprovePath(path), "ApprovePath failed")
-	must.NoErr(t, pa.ApprovePath(path), "ApprovePath (duplicate) failed")
-
-	// Should only have one entry
-	if len(pa.ApprovedPaths) != 1 {
-		t.Errorf("expected 1 approved path, got %d", len(pa.ApprovedPaths))
-	}
 
 	// Same for shell patterns
 	must.NoErr(t, pa.ApproveShellPattern("go test *"), "ApproveShellPattern failed")

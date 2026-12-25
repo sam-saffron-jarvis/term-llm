@@ -91,7 +91,7 @@ func TestPersistRequestedApprovalModeSurvivesActualPromptFallback(t *testing.T) 
 	if m.ApprovalModeChanged() {
 		t.Fatal("initial requested policy should not count as a user change")
 	}
-	if got := m.ApprovalModeActive(); got != tools.ModePrompt {
+	if got := m.currentApprovalMode(); got != tools.ModePrompt {
 		t.Fatalf("active mode = %v, want prompt fallback", got)
 	}
 	if got := m.ApprovalModeRequested(); got != tools.ModeAuto {

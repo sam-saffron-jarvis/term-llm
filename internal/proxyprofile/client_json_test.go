@@ -45,7 +45,7 @@ func TestCDCKMoMFixtureRoundTripAndProjections(t *testing.T) {
 	}
 
 	// Baseline advertised projection drops headers.
-	baseAdvertised := cfg.Advertised()
+	baseAdvertised := cfg.AdvertisedFor(nil)
 	if baseAdvertised == nil || len(baseAdvertised.Headers) != 0 {
 		t.Fatalf("expected non-nil advertised config without headers, got %+v", baseAdvertised)
 	}
@@ -109,9 +109,6 @@ func TestAdvertisedForNilAndEdgeProjections(t *testing.T) {
 	}
 	if got := nilCfg.AdvertisedFor(map[string]bool{StallGuardDiscoveryCapability: true}); got != nil {
 		t.Fatalf("nil.AdvertisedFor(caps) = %+v, want nil", got)
-	}
-	if got := nilCfg.Advertised(); got != nil {
-		t.Fatalf("nil.Advertised() = %+v, want nil", got)
 	}
 
 	// Config with only stall_guard becomes nil without capability, preserved with capability.

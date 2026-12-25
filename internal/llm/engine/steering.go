@@ -122,19 +122,6 @@ func (e *Engine) awaitSteeringDispatch(ctx context.Context) error {
 	}
 }
 
-// WaitSteeringSettlement is independent of synthetic tool results. The freeze
-// remains installed until actual execution has drained; timeout never opens it.
-func (e *Engine) WaitSteeringSettlement(ctx context.Context, owner SteeringTransition) error {
-	e.callbackMu.RLock()
-	if e.steeringTransition == nil || *e.steeringTransition != owner {
-		e.callbackMu.RUnlock()
-		return ErrSteeringTransition
-	}
-	done := e.toolWork.done
-	e.callbackMu.RUnlock()
-	return WaitForSettlement(ctx, done)
-}
-
 func (e *Engine) SteeringTransitioning() bool {
 	e.callbackMu.RLock()
 	defer e.callbackMu.RUnlock()

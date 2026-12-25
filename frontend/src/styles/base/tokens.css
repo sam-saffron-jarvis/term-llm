@@ -35,7 +35,6 @@
   --spinner-ring: rgb(33 33 33 / 35%);
   --shadow-soft: 0 1px 2px rgb(0 0 0 / 10%);
   --shadow-strong: 0 2px 8px rgb(0 0 0 / 15%);
-  --gradient-accent: var(--surface-2);
   --gradient-accent-strong: var(--accent-strong);
   --link: var(--accent-blue);
   --link-underline: color-mix(in oklab, var(--link) 40%, transparent);

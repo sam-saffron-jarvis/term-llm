@@ -127,11 +127,9 @@ it('uses real account endpoint verbs and existing CSRF transport', async () => {
   const fetcher = vi
     .fn<typeof fetch>()
     .mockResolvedValueOnce(new Response(JSON.stringify({ csrf: 'csrf' })))
-    .mockResolvedValueOnce(new Response(JSON.stringify({ accounts: null })))
     .mockImplementation(async () => new Response(JSON.stringify({ account })));
   const api = new ProxyClient(fetcher);
   await api.login('admin');
-  expect(await api.accounts()).toEqual([]);
   const payload = {
     name: 'test',
     kind: 'copilot' as const,
@@ -142,12 +140,11 @@ it('uses real account endpoint verbs and existing CSRF transport', async () => {
   await api.signOutAccount('test');
   expect(fetcher.mock.calls.map((call) => call[1]?.method)).toEqual([
     'POST',
-    'GET',
     'POST',
     'PUT',
     'DELETE',
   ]);
-  expect(fetcher.mock.calls[4]?.[1]?.headers).toEqual(
+  expect(fetcher.mock.calls[3]?.[1]?.headers).toEqual(
     expect.objectContaining({ 'X-CSRF-Token': 'csrf' }),
   );
 });

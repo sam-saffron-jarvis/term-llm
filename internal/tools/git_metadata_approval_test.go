@@ -20,7 +20,7 @@ func requireGitAdministrativeWriteDenied(t *testing.T, outcome ConfirmOutcome, e
 }
 
 func TestGitMetadataSecurity_OrdinaryAuthoritiesCannotBypass(t *testing.T) {
-	for _, authority := range []string{"allowlist", "directory_cache", "parent_directory_cache", "exact_cache", "project_cache", "parent_workspace", "additional_workspace", "guardian", "human_prompt", "extension"} {
+	for _, authority := range []string{"allowlist", "directory_cache", "parent_directory_cache", "exact_path_cache", "project_cache", "parent_workspace", "additional_workspace", "guardian", "human_prompt", "extension"} {
 		t.Run(authority, func(t *testing.T) {
 			root := gitMetadataSecurityFixture(t)
 			manager := NewApprovalManager(NewToolPermissions())
@@ -36,8 +36,8 @@ func TestGitMetadataSecurity_OrdinaryAuthoritiesCannotBypass(t *testing.T) {
 				parent := NewApprovalManager(NewToolPermissions())
 				parent.dirCache.Set(root, ProceedAlways, true)
 				must.NoErr(t, manager.SetParent(parent))
-			case "exact_cache":
-				manager.ApprovePath(WriteFileToolName, metadata, ProceedAlways)
+			case "exact_path_cache":
+				manager.dirCache.Set(metadata, ProceedAlways, true)
 			case "project_cache":
 				manager.IgnoreProjectApprovals = false
 				manager.projectCache[root] = &ProjectApprovals{RepoRoot: root, WriteApproved: true}

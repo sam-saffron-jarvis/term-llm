@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -99,7 +100,8 @@ func baselineTimeline(t *testing.T, s *Service, chart moneytimeline.Response, gr
 		must.NoErr(t, streamBaselineTimeline(ctx, s, from, through, func(ms int64, caller, route string, rec MoneyRecord) {
 			i := 0
 			if len(bins) > 0 {
-				i = chart.BucketIndex(time.UnixMilli(ms))
+				at := time.UnixMilli(ms)
+				i = sort.Search(len(bins), func(i int) bool { return bins[i].Start.After(at) }) - 1
 				if i < 0 {
 					return
 				}

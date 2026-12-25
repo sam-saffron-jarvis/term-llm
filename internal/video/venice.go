@@ -81,7 +81,6 @@ type Retrieval struct {
 	Status               string
 	AverageExecutionTime int64
 	ExecutionDuration    int64
-	Data                 []byte
 	MimeType             string
 }
 
@@ -169,20 +168,6 @@ func (p *VeniceProvider) Queue(ctx context.Context, req Request) (*QueuedJob, er
 		return nil, fmt.Errorf("invalid Venice queue receipt; outcome unknown: a job may exist, do not requeue")
 	}
 	return &QueuedJob{Model: respBody.Model, QueueID: respBody.QueueID}, nil
-}
-
-// Retrieve preserves the old buffered API for callers, bounded to image-sized data.
-// CLI uses RetrieveTo, which streams up to MaxVideoBytes without buffering.
-func (p *VeniceProvider) Retrieve(ctx context.Context, job QueuedJob, deleteMediaOnCompletion bool, debug bool) (*Retrieval, error) {
-	if deleteMediaOnCompletion {
-		return nil, fmt.Errorf("delete-on-retrieve is unsafe; use Complete only after a durable local save")
-	}
-	var dst bytes.Buffer
-	result, err := p.retrieveTo(ctx, job, &dst, debug, 64<<20)
-	if err == nil && result.Done {
-		result.Data = dst.Bytes()
-	}
-	return result, err
 }
 
 const MaxVideoBytes int64 = 1 << 30

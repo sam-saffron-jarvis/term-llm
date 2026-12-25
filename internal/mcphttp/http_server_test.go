@@ -71,23 +71,12 @@ func TestServerStartStop(t *testing.T) {
 		t.Error("Token should not be empty")
 	}
 
-	// Verify URL() and Token() methods
-	if server.URL() != url {
-		t.Errorf("URL() mismatch: got %s, want %s", server.URL(), url)
-	}
-	if server.Token() != token {
-		t.Errorf("Token() mismatch: got %s, want %s", server.Token(), token)
-	}
-
 	// Stop the server
 	must.NoErr(t, server.Stop(ctx), "Failed to stop server")
 
 	// Verify server is stopped
-	if server.URL() != "" {
-		t.Error("URL() should be empty after stop")
-	}
-	if server.Token() != "" {
-		t.Error("Token() should be empty after stop")
+	if server.Alive() {
+		t.Error("server should not be alive after stop")
 	}
 }
 

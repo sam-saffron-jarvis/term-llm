@@ -1,5 +1,4 @@
 import {
-  type ProxyAPIEquivalent,
   type ProxyClient,
   type ProxyMoney,
   type ProxyState,
@@ -52,12 +51,6 @@ export function moneyLabel(money?: ProxyMoney): string {
     no_charge_expected: 'No charge expected',
   };
   return labels[money.kind] ?? 'Not measured';
-}
-export const notAvailable = 'Not available';
-export const apiEquivalentNote = 'API estimate, not spend or savings.';
-export function apiEquivalentLabel(estimate?: ProxyAPIEquivalent): string {
-  if (!estimate || !['estimated', 'estimated_floor'].includes(estimate.kind)) return notAvailable;
-  return moneyLabel({ ...estimate, billing: 'pay_as_you_go' });
 }
 function planPeriod(label: string, period: MoneyPeriod): HTMLElement {
   const totals = period.api_equivalent_totals ?? [];

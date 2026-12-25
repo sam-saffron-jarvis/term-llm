@@ -47,12 +47,10 @@ func TestCmdQuitDoesNotSummarizeCancellingStream(t *testing.T) {
 	_, _ = m.cmdQuit()
 }
 
-func TestSeedStatsFromSessionIncludesPersistedCompactions(t *testing.T) {
-	m := newTestChatModel(false)
-	m.sess = &session.Session{LLMTurns: 3, CompactionCount: 2}
-	m.seedStatsFromSession()
-	if m.stats.LLMCallCount != 5 {
-		t.Fatalf("resumed LLM calls = %d, want 5", m.stats.LLMCallCount)
+func TestSessionStatsIncludePersistedCompactions(t *testing.T) {
+	stats := sessionStats(&session.Session{LLMTurns: 3, CompactionCount: 2})
+	if stats.LLMCallCount != 5 {
+		t.Fatalf("resumed LLM calls = %d, want 5", stats.LLMCallCount)
 	}
 }
 

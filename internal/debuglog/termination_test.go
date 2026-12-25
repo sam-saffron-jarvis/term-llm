@@ -11,7 +11,7 @@ func TestFormatTerminationReason(t *testing.T) {
 		t.Run(eventType, func(t *testing.T) {
 			session := &Session{Entries: []any{EventEntry{EventType: eventType, Data: map[string]any{"termination_reason": "max_output_tokens", "error": "incomplete"}}}}
 			var out bytes.Buffer
-			FormatSession(&out, session, FormatOptions{NoColor: true})
+			FormatSession(&out, session, FormatOptions{})
 			if !strings.Contains(out.String(), `termination_reason="max_output_tokens"`) {
 				t.Fatalf("missing reason: %s", out.String())
 			}

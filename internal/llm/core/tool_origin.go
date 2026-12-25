@@ -51,8 +51,8 @@ func (o ToolOrigin) String() string {
 }
 
 // SameOrigin reports whether two origins identify the same trusted owner.
-// Unclassified origins retain their concrete-type identity; deliberate
-// cross-type replacement requires an explicit registry override.
+// Unclassified origins retain their concrete-type identity, so a tool of another
+// type can take over a name only once the old tool is unregistered.
 func (o ToolOrigin) SameOrigin(other ToolOrigin) bool { return o == other }
 
 // ToolOriginProvider is an optional declaration on the registered tool instance.

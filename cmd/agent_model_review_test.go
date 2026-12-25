@@ -9,6 +9,7 @@ import (
 	appmemory "github.com/term-llm/term-llm/internal/app/memory"
 	appruntime "github.com/term-llm/term-llm/internal/app/runtime"
 	appserve "github.com/term-llm/term-llm/internal/app/serve"
+	servejobs "github.com/term-llm/term-llm/internal/app/serve/jobs"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/modelpolicy"
 	runpkg "github.com/term-llm/term-llm/internal/run"
@@ -28,7 +29,7 @@ func TestJobsExecutorParentSelectionAndPolicyPersistence(t *testing.T) {
 	executor := appserve.NewServeJobsExecutor(cfg, resolvedApprovalMode{Mode: tools.ModePrompt}, appruntime.SessionStoreOverrides{}, appmemory.Paths{}, serveRuntimeFixtureOptions(), false)
 	id := session.NewID()
 	// Keep the real debug provider/model selection, but not its full demo response.
-	request := appserve.JobsV2LLMConfig{Instructions: "markdown*30,markdown*10", Cwd: t.TempDir(), ParentModel: &parent, ModelPolicy: &policy, SessionID: id}
+	request := servejobs.LLMConfig{Instructions: "markdown*30,markdown*10", Cwd: t.TempDir(), ParentModel: &parent, ModelPolicy: &policy, SessionID: id}
 	must.NoErr(t, must.ErrOf(executor(context.Background(), request, nil)), "parent selection was overridden by serve flag")
 	store := sessiontest.Open(t, cfg.Sessions.Path)
 	saved, err := store.Get(context.Background(), id)

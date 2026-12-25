@@ -2,7 +2,6 @@ package ui
 
 import (
 	"encoding/json"
-	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -85,7 +84,6 @@ type SubagentTracker struct {
 	completed    map[string]*SubagentProgress // retained accounting after inline removal
 	removed      map[string]struct{}          // tombstones for removed agents (prevents resurrection)
 	previewLines int                          // preview mode line count (default 4)
-	expanded     bool                         // true = show ALL content
 
 	// Main agent's provider/model for comparison (only show subagent's if different)
 	mainProvider string
@@ -99,7 +97,6 @@ func NewSubagentTracker() *SubagentTracker {
 		completed:    make(map[string]*SubagentProgress),
 		removed:      make(map[string]struct{}),
 		previewLines: defaultSubagentTextPreviewLines,
-		expanded:     false,
 	}
 }
 
@@ -110,20 +107,6 @@ func (t *SubagentTracker) SetMainProviderModel(provider, model string) {
 	defer t.mu.Unlock()
 	t.mainProvider = provider
 	t.mainModel = model
-}
-
-// ToggleExpanded switches between preview (4 lines) and full content.
-func (t *SubagentTracker) ToggleExpanded() {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.expanded = !t.expanded
-}
-
-// IsExpanded returns whether expanded mode is active.
-func (t *SubagentTracker) IsExpanded() bool {
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	return t.expanded
 }
 
 // GetOrCreate returns the progress tracker for a subagent, creating if needed.
@@ -154,9 +137,6 @@ func (t *SubagentTracker) Get(callID string) *SubagentProgress {
 	defer t.mu.RUnlock()
 	return t.agents[callID]
 }
-
-// MarkDone marks a subagent as completed using the local clock.
-func (t *SubagentTracker) MarkDone(callID string) { t.MarkDoneAt(callID, time.Now()) }
 
 // MarkDoneAt marks a subagent complete, freezes elapsed time, and closes any
 // outstanding nested-tool interval.
@@ -233,31 +213,6 @@ func (t *SubagentTracker) Snapshots() []SubagentProgress {
 	return result
 }
 
-// ActiveAgents returns all non-done subagents in order of start time.
-func (t *SubagentTracker) ActiveAgents() []*SubagentProgress {
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	var active []*SubagentProgress
-	for _, p := range t.agents {
-		if !p.Done {
-			active = append(active, p)
-		}
-	}
-	return active
-}
-
-// HasActive returns true if there are any active (non-done) subagents.
-func (t *SubagentTracker) HasActive() bool {
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	for _, p := range t.agents {
-		if !p.Done {
-			return true
-		}
-	}
-	return false
-}
-
 // HandleTextDelta appends text to a subagent's buffer.
 // The full buffer is capped at maxTextBufferBytes to prevent unbounded memory growth.
 // Preview lines are always updated regardless of buffer cap.
@@ -283,11 +238,6 @@ func (t *SubagentTracker) HandleTextDelta(callID, text string) {
 	}
 	// Always update preview lines (these are bounded by maxLines)
 	p.updatePreviewLines(text, defaultSubagentTextPreviewLines)
-}
-
-// HandleToolStart records a tool starting in a subagent.
-func (t *SubagentTracker) HandleToolStart(callID, nestedCallID, toolName, toolInfo string, args json.RawMessage) {
-	t.HandleToolStartAt(callID, nestedCallID, toolName, toolInfo, args, time.Now())
 }
 
 // HandleToolStartAt records a nested tool start and begins union tool timing.
@@ -316,11 +266,6 @@ func (t *SubagentTracker) HandleToolStartAt(callID, nestedCallID, toolName, tool
 	}
 	p.ActiveTools = append(p.ActiveTools, tool)
 	p.ToolCalls++
-}
-
-// HandleToolEnd marks a tool as completed in a subagent.
-func (t *SubagentTracker) HandleToolEnd(callID, nestedCallID, toolName string, success bool) {
-	t.HandleToolEndAt(callID, nestedCallID, toolName, success, time.Now())
 }
 
 // HandleToolEndAt records a nested tool completion and closes union timing when idle.
@@ -392,17 +337,6 @@ func (t *SubagentTracker) HandlePhase(callID, phase string) {
 	p.Phase = phase
 }
 
-// HandleUsage accumulates token usage for a subagent.
-func (t *SubagentTracker) HandleUsage(callID string, inputTokens, outputTokens int) {
-	t.HandleUsageEvent(callID, tools.SubagentEvent{InputTokens: inputTokens, OutputTokens: outputTokens})
-}
-
-// HandleInit sets the provider and model for a subagent.
-// Only stores values if they differ from the main agent's provider/model.
-func (t *SubagentTracker) HandleInit(callID, provider, model string) {
-	t.HandleInitAt(callID, provider, model, time.Time{})
-}
-
 // HandleInitAt captures the child start timestamp when provided.
 func (t *SubagentTracker) HandleInitAt(callID, provider, model string, at time.Time) {
 	t.mu.Lock()
@@ -451,88 +385,6 @@ func boundSubagentPreviewLine(line string) string {
 		start++
 	}
 	return prefix + line[start:]
-}
-
-// RenderHeader returns "@name  N calls · X.Xk tokens [expanded]".
-func (p *SubagentProgress) RenderHeader(expanded bool) string {
-	var b strings.Builder
-	b.WriteString("@")
-	b.WriteString(p.AgentName)
-	b.WriteString("  ")
-	b.WriteString(fmt.Sprintf("%d calls", p.ToolCalls))
-	b.WriteString(" · ")
-	b.WriteString(FormatTokenCount(p.InputTokens + p.OutputTokens + p.CachedInputTokens + p.CacheWriteTokens))
-	b.WriteString(" tokens")
-	if expanded {
-		b.WriteString("  [expanded]")
-	}
-	return b.String()
-}
-
-// Render returns preview (last N lines) or full content based on expanded flag.
-func (p *SubagentProgress) Render(expanded bool, maxPreviewLines int) string {
-	var b strings.Builder
-
-	// Active tools (always shown)
-	for _, tool := range p.ActiveTools {
-		b.WriteString("  │ ")
-		b.WriteString(WorkingCircle())
-		b.WriteString(" ")
-		b.WriteString(tool.Name)
-		if tool.Info != "" {
-			b.WriteString(" ")
-			b.WriteString(tool.Info)
-		}
-		b.WriteString("\n")
-	}
-
-	if expanded {
-		// Completed tools (only in expanded)
-		for _, tool := range p.CompletedTools {
-			b.WriteString("  │ ")
-			if tool.Success {
-				b.WriteString(SuccessCircle())
-			} else {
-				b.WriteString(ErrorCircle())
-			}
-			b.WriteString(" ")
-			b.WriteString(tool.Name)
-			if tool.Info != "" {
-				b.WriteString(" ")
-				b.WriteString(tool.Info)
-			}
-			b.WriteString("\n")
-		}
-		// Full text content
-		if p.TextBuffer.Len() > 0 {
-			b.WriteString("  │\n")
-			for line := range strings.SplitSeq(p.TextBuffer.String(), "\n") {
-				b.WriteString("  │ ")
-				b.WriteString(line)
-				b.WriteString("\n")
-			}
-			if p.bufferTruncated {
-				b.WriteString("  │ ... (output truncated)\n")
-			}
-		}
-	} else {
-		// Preview: last N lines only
-		if len(p.previewLines) > 0 {
-			lines := p.previewLines
-			if len(lines) > maxPreviewLines {
-				lines = lines[len(lines)-maxPreviewLines:]
-			}
-			for _, line := range lines {
-				if line != "" {
-					b.WriteString("  │ ")
-					b.WriteString(line)
-					b.WriteString("\n")
-				}
-			}
-		}
-	}
-
-	return b.String()
 }
 
 // HandleUsageEvent retains full per-request usage, including cache counters.

@@ -270,10 +270,3 @@ func (m *Manager) Adopt(sessionID string, shell *Shell) {
 	m.shells[sessionID] = shell
 	m.mu.Unlock()
 }
-
-// Closed reports whether the manager has been shut down.
-func (m *Manager) Closed() bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.closed
-}

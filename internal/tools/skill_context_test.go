@@ -53,14 +53,13 @@ func inlineBodyCount(messages []core.Message) int {
 
 func TestInlineSkillPreloadRestoresContextWithoutRepeatedAdmission(t *testing.T) {
 	tool := inlineSkillTool(t)
-	admissions, policyChanges := 0, 0
+	admissions := 0
 	tool.SetOnCodeModuleActivated(func(*skills.Activation) error { admissions++; return nil })
-	tool.SetOnActivated(func([]string, bool) { policyChanges++ })
 	original := []core.Message{core.UserText("Take a screenshot using /computer-use, then /computer-use again.")}
 	before := append([]core.Message(nil), original...)
 	first := inlineContext(t, tool, "one", original)
-	if admissions != 1 || policyChanges != 0 || inlineBodyCount(first) != 1 {
-		t.Fatalf("first preload: admissions=%d policy=%d messages=%+v", admissions, policyChanges, first)
+	if admissions != 1 || inlineBodyCount(first) != 1 {
+		t.Fatalf("first preload: admissions=%d messages=%+v", admissions, first)
 	}
 	if !reflect.DeepEqual(original, before) || !reflect.DeepEqual(first[1:], original) {
 		t.Fatal("preload changed the original user message")
@@ -99,9 +98,8 @@ func TestInlineSkillPreloadRestoresContextWithoutRepeatedAdmission(t *testing.T)
 
 func TestInlineSkillExplicitReloadAlwaysRunsAndMarksCache(t *testing.T) {
 	tool := inlineSkillTool(t)
-	admissions, policyChanges := 0, 0
+	admissions := 0
 	tool.SetOnCodeModuleActivated(func(*skills.Activation) error { admissions++; return nil })
-	tool.SetOnActivated(func([]string, bool) { policyChanges++ })
 	ctx := core.ContextWithSessionID(context.Background(), "one")
 	args := json.RawMessage(`{"name":"computer-use","prompt":"reload context"}`)
 	for i := 0; i < 2; i++ {
@@ -118,8 +116,8 @@ func TestInlineSkillExplicitReloadAlwaysRunsAndMarksCache(t *testing.T) {
 			t.Fatal("explicit tool response was duplicated by automatic loading")
 		}
 	}
-	if admissions != 2 || policyChanges != 2 {
-		t.Fatalf("explicit reload was suppressed: admissions=%d policy=%d", admissions, policyChanges)
+	if admissions != 2 {
+		t.Fatalf("explicit reload was suppressed: admissions=%d", admissions)
 	}
 	inlineContext(t, tool, "one", []core.Message{core.UserText("Please use /computer-use.")})
 	out, err := tool.Execute(ctx, args)

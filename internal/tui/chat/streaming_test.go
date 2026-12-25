@@ -722,7 +722,7 @@ func TestSteeringDuringToolTurnDoesNotDoublePersist(t *testing.T) {
 	m.engine.SetTurnCompletedCallback(turnCompleted)
 	t.Cleanup(m.clearStreamCallbacks)
 
-	eng.Steer("reconsider this")
+	eng.QueueSteering(engine.QueuedSteering{Message: core.UserText("reconsider this")})
 
 	stream, err := eng.Stream(context.Background(), core.Request{
 		Messages:   []core.Message{core.UserText("run tool")},

@@ -201,14 +201,6 @@ func (s *DecisionStore) Enqueue(record DecisionRecord) bool {
 	}
 }
 
-// Dropped reports how many records could not enter the bounded writer queue.
-func (s *DecisionStore) Dropped() uint64 {
-	if s == nil {
-		return 0
-	}
-	return s.dropped.Load()
-}
-
 func (s *DecisionStore) noteDrop() {
 	count := s.dropped.Add(1)
 	now := time.Now().UnixNano()

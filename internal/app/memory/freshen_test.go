@@ -725,18 +725,6 @@ func (s *updateRecentCountingStore) GetMessagesFrom(_ context.Context, sessionID
 
 // -- helpers --
 
-func contains(s, sub string) bool {
-	return len(s) >= len(sub) && (s == sub || len(sub) == 0 ||
-		func() bool {
-			for i := 0; i <= len(s)-len(sub); i++ {
-				if s[i:i+len(sub)] == sub {
-					return true
-				}
-			}
-			return false
-		}())
-}
-
 func TestMemoryUpdateRecentRejectsEmptyOutputWithoutConsumingActivity(t *testing.T) {
 	for _, managed := range []bool{false, true} {
 		for _, output := range []string{"reasoning-only", "whitespace-only", "prose-only"} {

@@ -9,9 +9,9 @@ import (
 	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
-type jobsV2HostRunnerFunc func(context.Context, jobsV2Job, progressWriter) (jobsV2RunResult, error)
+type jobsV2HostRunnerFunc func(context.Context, jobsV2Job, servejobs.ProgressWriter) (jobsV2RunResult, error)
 
-func (fn jobsV2HostRunnerFunc) Run(ctx context.Context, job jobsV2Job, pw progressWriter) (jobsV2RunResult, error) {
+func (fn jobsV2HostRunnerFunc) Run(ctx context.Context, job jobsV2Job, pw servejobs.ProgressWriter) (jobsV2RunResult, error) {
 	return fn(ctx, job, pw)
 }
 

@@ -19,7 +19,6 @@ const RENDERED_MIME_CANDIDATES = [
   'audio/mp4',
 ];
 
-export const LIVE_PCM_CAPTURE_STORAGE_KEY = 'term-llm-live-pcm-capture';
 export const LIVE_PCM_CAPTURE_MAX_MS = MAX_CAPTURE_MS;
 export const LIVE_PCM_CAPTURE_MAX_BYTES = MAX_PCM_BYTES;
 export const LIVE_PCM_RENDERED_MAX_BYTES = MAX_RENDERED_BYTES;

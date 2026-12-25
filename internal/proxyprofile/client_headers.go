@@ -112,13 +112,6 @@ func (c *ClientProviderConfig) AdvertisedFor(caps map[string]bool) *ClientProvid
 	return &out
 }
 
-// Advertised returns the legacy client projection without optional capabilities.
-// Headers and capability-gated fields such as stall_guard are omitted; an empty
-// projection becomes nil.
-func (c *ClientProviderConfig) Advertised() *ClientProviderConfig {
-	return c.AdvertisedFor(nil)
-}
-
 // MergeUpstreamHeaders returns route headers plus this provider's static
 // headers for names the route does not already set. The input is not mutated.
 func (c *ClientProviderConfig) MergeUpstreamHeaders(route http.Header) http.Header {

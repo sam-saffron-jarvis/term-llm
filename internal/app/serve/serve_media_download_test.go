@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	appserver "github.com/term-llm/term-llm/internal/app/serve/server"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/testutil/mediafixture"
 	"github.com/term-llm/term-llm/internal/testutil/must"
@@ -70,7 +71,7 @@ func TestHTMLMediaZipDownload(t *testing.T) {
 
 	preview := mediaDownloadRequest(mux, "GET", mediaURL+"?download=demo.html", true, "")
 	if preview.Code != http.StatusOK || preview.Body.String() != html || preview.Header().Get("Content-Disposition") != `inline; filename="media.html"` ||
-		preview.Header().Get("Content-Security-Policy") != interactiveHTMLCSP {
+		preview.Header().Get("Content-Security-Policy") != appserver.InteractiveHTMLCSP {
 		t.Fatalf("HTML filename request changed preview: %d %v", preview.Code, preview.Header())
 	}
 }

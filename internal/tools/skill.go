@@ -23,11 +23,6 @@ type ActivateSkillArgs struct {
 	Prompt string `json:"prompt,omitempty"`
 }
 
-// SkillActivatedCallback is called after a skill is activated. The presence bit
-// distinguishes an omitted allowlist (inherit all runtime tools) from an
-// explicitly empty allowlist (allow no callable tools).
-type SkillActivatedCallback func(allowedTools []string, present bool)
-
 // SkillToolsRegisteredCallback is called when a skill with declared tools is activated.
 // It receives the skill's tool definitions and the skill's source directory,
 // allowing the caller to register the tools with the engine dynamically.
@@ -38,7 +33,6 @@ type ActivateSkillTool struct {
 	registry         *skills.Registry
 	approval         *ApprovalManager
 	loadMCP          mcp.SkillLoader
-	onActivated      SkillActivatedCallback
 	onToolsActivated SkillToolsRegisteredCallback
 	context          skills.SessionContext
 	codemodetool.ActivationAdmission
@@ -50,11 +44,6 @@ func NewActivateSkillTool(registry *skills.Registry, approval *ApprovalManager) 
 		registry: registry,
 		approval: approval,
 	}
-}
-
-// SetOnActivated sets a callback that's called when a skill is activated.
-func (t *ActivateSkillTool) SetOnActivated(cb SkillActivatedCallback) {
-	t.onActivated = cb
 }
 
 // SetOnToolsActivated sets a callback that's called when a skill with declared tools is activated.
@@ -125,10 +114,10 @@ func (t *ActivateSkillTool) Execute(ctx context.Context, args json.RawMessage) (
 		return core.TextOutput(t.formatError(ErrExecutionFailed, err.Error())), nil
 	}
 
-	return t.finishActivation(ctx, activation, a.Prompt, true)
+	return t.finishActivation(ctx, activation, a.Prompt)
 }
 
-func (t *ActivateSkillTool) finishActivation(ctx context.Context, activation *skills.Activation, prompt string, model bool) (core.ToolOutput, error) {
+func (t *ActivateSkillTool) finishActivation(ctx context.Context, activation *skills.Activation, prompt string) (core.ToolOutput, error) {
 	// Register skill-declared tools first so a present allowed-tools filter can
 	// include the validated tools it declares.
 	if t.onToolsActivated != nil && len(activation.ToolDefs) > 0 {
@@ -137,12 +126,6 @@ func (t *ActivateSkillTool) finishActivation(ctx context.Context, activation *sk
 	admitted, err := codemodetool.Admitted(t.AdmitCodeModule(activation)) // no code mode: activate without it
 	if err != nil {
 		return core.ToolOutput{}, err
-	}
-
-	// Notify on every activation so an omitted allowlist clears a restriction
-	// left by the prior model-activated skill. Explicit empty remains restrictive.
-	if model && t.onActivated != nil {
-		t.onActivated(activation.AllowedTools, activation.AllowedToolsPresent)
 	}
 
 	response := codemodetool.ActivationInstructions(activation, prompt, admitted)
@@ -173,7 +156,7 @@ func (t *ActivateSkillTool) PrepareRequestContext(ctx context.Context, req *core
 		if err != nil {
 			return "", err
 		}
-		output, err := t.finishActivation(core.ContextWithSessionID(ctx, req.SessionID), activation, "", false)
+		output, err := t.finishActivation(core.ContextWithSessionID(ctx, req.SessionID), activation, "")
 		return output.Content, err
 	})
 	return nil

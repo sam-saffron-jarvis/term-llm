@@ -142,7 +142,7 @@ func TestApprovalManager_YoloModeInheritedFromParent(t *testing.T) {
 	child := NewApprovalManager(NewToolPermissions())
 	must.NoErr(t, child.SetParent(parent), "SetParent() error")
 
-	parent.SetYoloMode(true)
+	parent.SetApprovalMode(ModeYolo)
 	outcome, err := child.CheckShellApproval("definitely-not-allowlisted", "")
 	must.NoErr(t, err, "CheckShellApproval() error")
 	if outcome != ProceedOnce {
@@ -433,7 +433,6 @@ func TestApprovalManager_CheckPathApproval_IgnoreProjectApprovals(t *testing.T) 
 func TestApprovalManager_CheckShellApproval_PreApproved(t *testing.T) {
 	perms := NewToolPermissions()
 	perms.ShellAllow = []string{"git *", "go test *"}
-	must.NoErr(t, perms.CompileShellPatterns(), "failed to compile patterns")
 
 	mgr := NewApprovalManager(perms)
 

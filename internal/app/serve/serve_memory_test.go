@@ -230,11 +230,17 @@ func TestWebMemoryBrowsePolicyAndProvenance(t *testing.T) {
 	} {
 		must.NoErr(t, store.CreateFragment(t.Context(), &f))
 	}
+	addSource := func(path, sessionID string, start, end int) {
+		t.Helper()
+		f, err := store.GetFragment(t.Context(), agent, path)
+		must.NoErr(t, err)
+		must.NoErr(t, store.AddFragmentSourceForID(t.Context(), agent, path, f.ID, sessionID, start, end))
+	}
 	for _, id := range []string{"123", "fixture-private-884"} {
-		must.NoErr(t, store.AddFragmentSource(t.Context(), agent, protected, id, 0, 2))
+		addSource(protected, id, 0, 2)
 	}
 	for i := range 23 {
-		must.NoErr(t, store.AddFragmentSource(t.Context(), agent, safe, fmt.Sprintf("chat-%d", i), i, i+2))
+		addSource(safe, fmt.Sprintf("chat-%d", i), i, i+2)
 	}
 	before, err := store.GetFragment(t.Context(), agent, safe)
 	if err != nil || before == nil {

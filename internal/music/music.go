@@ -29,7 +29,6 @@ const (
 	veniceRetrieveEndpoint  = "/audio/retrieve"
 	veniceQuoteEndpoint     = "/audio/quote"
 	veniceDefaultModel      = config.DefaultMusicVeniceModel
-	veniceDefaultFormat     = config.DefaultMusicVeniceFormat
 	elevenLabsBaseURL       = "https://api.elevenlabs.io"
 	elevenLabsDefaultModel  = config.DefaultMusicElevenLabsModel
 	elevenLabsDefaultFormat = config.DefaultMusicElevenLabsFormat

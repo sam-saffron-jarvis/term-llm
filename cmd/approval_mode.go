@@ -26,15 +26,6 @@ const (
 	approvalSurfaceServeMCP = runapproval.SurfaceServeMCP
 )
 
-type approvalModeSource = runapproval.ModeSource
-
-const (
-	approvalModeSourceCLI            = runapproval.ModeSourceCLI
-	approvalModeSourceSurfaceConfig  = runapproval.ModeSourceSurfaceConfig
-	approvalModeSourceGlobalConfig   = runapproval.ModeSourceGlobalConfig
-	approvalModeSourceBuiltinDefault = runapproval.ModeSourceBuiltinDefault
-)
-
 type resolvedApprovalMode = runapproval.ResolvedMode
 type approvalRuntimeOptions = runapproval.RuntimeOptions
 type approvalModeResolutionInput = runapproval.ResolutionInput

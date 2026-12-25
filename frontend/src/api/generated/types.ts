@@ -54,8 +54,6 @@ export type ServeMentionModelItem = { "label": string; "description": string; "b
 
 export type ServeMentionSearchItem = { "path": string; "kind": string; "insert_text": string; "segments": (ServeMentionSegment)[] | null; };
 
-export type ServeMentionSearchRequest = { "text": string; "cursor_utf16": number; "limit"?: number; "project_id"?: string; "no_project"?: boolean; "worktree_dir"?: string; };
-
 export type ServeMentionSearchResponse = { "active": boolean; "token"?: ServeMentionToken; "items": (ServeMentionSearchItem)[] | null; "index_truncated"?: boolean; "model_token"?: ServeMentionToken; "model_items"?: (ServeMentionModelItem)[]; "model_only"?: boolean; "models_pending"?: boolean; };
 
 export type ServeMentionSegment = { "text": string; "matched": boolean; };
@@ -63,12 +61,6 @@ export type ServeMentionSegment = { "text": string; "matched": boolean; };
 export type ServeMentionToken = { "start_utf16": number; "end_utf16": number; "query": string; "quoted": boolean; };
 
 export type ServeSessionActivity = { "id": string; "revision": number; "kind": string; "status": string; "started_at": number; "error"?: string; "message"?: string; "transcript_rev"?: number; "automatic"?: boolean; };
-
-export type ServeShellCreateRequest = { "cols": number; "rows": number; };
-
-export type ServeShellInputRequest = { "shell_id": string; "data": string; };
-
-export type ServeSkillRunEvent = { "sequence": number; "type": string; "data"?: unknown; "at": string; };
 
 export type SessionActivityActiveTime = { "total_ms": number; "turns": number; "turn_started_at"?: number; "turn_base_ms": number; "live"?: SessionActivityLiveActiveTime; };
 
@@ -78,23 +70,15 @@ export type SessionActivityMetrics = { "input_tokens": number; "output_tokens": 
 
 export type SessionActivityResponse = { "active"?: SessionActivityActiveTime; "cells"?: (CoreCodeModeCellSummary)[]; "session_id": string; "metrics"?: SessionActivityMetrics; "agents": (ChildRunProjection)[] | null; "jobs": (ActivityJobRun)[] | null; "agents_availability": string; "jobs_availability": string; "agents_partial": boolean; "jobs_partial": boolean; };
 
-export type SessionInterruptRequest = { "message": string; "content": unknown; "steering_id": string; "client_message_id"?: string; "delivery"?: string; "expected_response_id"?: string; "expected_run_epoch"?: number; };
-
 export type SessionMessageEntry = { "author"?: SessionAuthor; "id": number; "sequence": number; "role": string; "parts": (SessionMessagePartEntry)[] | null; "created_at": number; "compaction_tail"?: boolean; "client_message_id"?: string; "response_id"?: string; "assistant_segment_ordinal"?: number; "segment_start_sequence"?: number; "segment_end_sequence"?: number; };
 
 export type SessionMessagePartEntry = { "child_calls"?: (CoreCodeModeCallOutcome)[]; "reasoning_kind"?: string; "reasoning_title"?: string; "created_at"?: number; "type": string; "text"?: string; "skill_activation"?: CoreSkillActivationProvenance; "path_note"?: CorePathNoteProvenance; "job_notification"?: CoreJobNotificationProvenance; "diff_comment"?: CoreDiffComment; "model_swap"?: CoreModelSwapMarker; "compaction"?: CoreCompactionInfo; "tool_name"?: string; "tool_info"?: string; "tool_arguments"?: string; "tool_call_id"?: string; "tool_status"?: string; "duration_ms"?: number; "ask_user_summary"?: string; "image_url"?: string; "images"?: (string)[]; "media"?: (WebMediaEntry)[]; "tool_error"?: boolean; "guardian_reviews"?: (CoreGuardianReview)[]; "spawn_agent"?: ToolsSpawnAgentResult; "spawn_agent_tool_calls"?: number; "agent_session_ids"?: (string)[]; "agent_targets"?: (SessionactivityAgentTarget)[]; "mime_type"?: string; "file_url"?: string; "size_bytes"?: number; "kind"?: string; "width"?: number; "height"?: number; "content_parts"?: (Record<string, unknown> | null)[]; "parent_tool_call_id"?: string; };
 
 export type SessionMessagesResponse = { "lastResponseId"?: string; "messages": (SessionMessageEntry)[] | null; "has_more": boolean; "next_offset"?: number; "next_before_seq"?: number; "compaction_seq"?: number; "compaction_count"?: number; };
 
-export type SessionRuntimeGoalRequest = { "action": string; "objective": string; "token_budget": number | null; };
-
-export type SessionShareRequest = { "anchor_message_id": number; "scope": SessionShareScope; "visibility"?: ShareVisibility; "public"?: boolean; "include_images"?: boolean; "include_audio"?: boolean; "include_tools"?: boolean; };
-
 export type SessionShareResponse = { "provider": ShareProviderID; "id": string; "url": string; "source_url"?: string; "visibility": ShareVisibility; "ready": boolean; "scope": SessionShareScope; "gist_id"?: string; "gist_url"?: string; "preview_url"?: string; "public"?: boolean; };
 
 export type SharingCapabilitiesResponse = { "enabled": boolean; "provider": ShareProvider; "operations": (ShareOperation)[] | null; "visibilities": (ShareVisibility)[] | null; "default_visibility": ShareVisibility; "help"?: string; "notes"?: (string)[]; "limits"?: Record<string, unknown>; "asset_media_types"?: (string)[]; };
-
-export type WebAuthor = { "id": string; "name": string; "email"?: string; };
 
 export type WebFileChangeSummary = { "file_count": number; "adds": number; "dels": number; "git": boolean; };
 

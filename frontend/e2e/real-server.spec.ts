@@ -167,6 +167,65 @@ test('sending an image with an edited caption leaves no phantom draft', async ({
   await expect(page.getByRole('button', { name: 'Remove draft-regression.png' })).toHaveCount(0);
 });
 
+// A current server gets the file when it is picked, an older one inside the message.
+for (const uploadRefs of [true, false]) {
+  test(`a file ${uploadRefs ? 'uploaded when picked' : 'sent inside the message'} leaves the browser once the server has it`, async ({
+    page,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop', 'browser storage ignores the viewport');
+    if (!uploadRefs)
+      await page.context().route('**/v1/capabilities', async (route) => {
+        const response = await route.fetch();
+        const json = await response.json();
+        delete json.attachments.upload_refs;
+        await route.fulfill({ response, json });
+      });
+    /** Counts the saved files, first adding an old one if asked. */
+    const savedFiles = (leaveOneBehind = false) =>
+      page.evaluate(async (leave) => {
+        const result = <T>(request: IDBRequest<T>) =>
+          new Promise<T>((resolve, reject) => {
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+        const name = 'term_llm_draft_blobs';
+        if (!(await indexedDB.databases()).some((database) => database.name === name)) return -1;
+        const db = await result(indexedDB.open(name));
+        const store = db.transaction('attachments', 'readwrite').objectStore('attachments');
+        if (leave)
+          store.put({ id: 'left-behind', draftId: '', blob: new Blob(['old']), updated: 1 });
+        const count = await result(store.count());
+        db.close();
+        return count;
+      }, leaveOneBehind);
+    const unsent = uploadRefs ? 0 : 1;
+
+    await page.goto('./?new=1');
+    await page.locator('#fileInput').setInputFiles({
+      name: 'not-kept.png',
+      mimeType: 'image/png',
+      buffer: onePixelPNG,
+    });
+    const send = page.getByRole('button', { name: 'Send message' });
+    await expect(send).toBeEnabled({ timeout: 15_000 });
+    await expect.poll(() => savedFiles()).toBe(unsent);
+
+    // A reload sweeps what an earlier visit left, and the draft can still be sent.
+    expect(await savedFiles(true)).toBe(unsent + 1);
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Remove not-kept.png' })).toBeVisible();
+    await expect.poll(() => savedFiles()).toBe(unsent);
+    await page.getByRole('textbox', { name: 'Message' }).fill('Describe this picture');
+    await expect(send).toBeEnabled({ timeout: 15_000 });
+    await send.click();
+    await expect(page.getByRole('heading', { name: 'Debug Provider Output' }).last()).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.locator('.message.user .message-attachments img')).toHaveCount(1);
+    await expect.poll(() => savedFiles()).toBe(0);
+  });
+}
+
 // Only the image GET is delayed; uploads, admission, and transcript hydration
 // still cross the real browser-to-Go boundary.
 test('keeps the local screenshot mounted until the saved image is fully loaded', async ({

@@ -758,7 +758,7 @@ func TestOpenAIProviderUsePreviousResponseID(t *testing.T) {
 				})
 				must.NoErr(t, err)
 				provider := created.(*rp.OpenAIProvider)
-				defer func() { rp.OpenAIResponsesClientForTest(provider).CloseWebSocket() }()
+				defer provider.ResetConversation()
 				messages := []core.Message{core.UserText("old question"), {Role: core.RoleAssistant, Parts: []core.Part{{
 					Type: core.PartText, Text: "old answer", ReasoningItemID: "rs_saved", ReasoningEncryptedContent: "enc_saved",
 				}}}, core.UserText("hello")}

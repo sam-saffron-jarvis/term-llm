@@ -57,8 +57,8 @@ func TestModelsDevDirectoryOverridesBundledPricing(t *testing.T) {
 	fetcher := newDirectoryFetcher(t, modelsDevFixture)
 	must.NoErr(t, fetcher.RefreshModelsDevPricing(context.Background()), "RefreshModelsDevPricing() error")
 
-	pricing, err := fetcher.GetPricingLocal("gpt-5.6-sol-max")
-	must.NoErr(t, err, "GetPricingLocal() error")
+	pricing, err := localPrice(fetcher, "gpt-5.6-sol-max")
+	must.NoErr(t, err, "localPrice() error")
 	// Effort suffixes resolve, and a context tier reprices the whole request.
 	if pricing.InputCostPerToken != 4.0/1_000_000 || pricing.OutputCostPerToken != 20.0/1_000_000 {
 		t.Fatalf("directory rates = %+v", pricing)
@@ -76,10 +76,10 @@ func TestModelsDevDirectoryOverridesBundledPricing(t *testing.T) {
 	}
 
 	// Models with no rates stay unpriced rather than free.
-	if _, err := fetcher.GetPricingLocal("unpriced-model"); err == nil {
+	if _, err := localPrice(fetcher, "unpriced-model"); err == nil {
 		t.Fatal("a model with no cost block must not resolve")
 	}
-	if _, err := fetcher.GetPricingLocal("free-model"); err == nil {
+	if _, err := localPrice(fetcher, "free-model"); err == nil {
 		t.Fatal("a model with zero rates must not resolve")
 	}
 }
@@ -99,7 +99,7 @@ func TestModelsDevRefreshHonoursCacheAndStaysOffline(t *testing.T) {
 	must.NoErr(t, os.WriteFile(cacheFile, cached, 0o644))
 	must.NoErr(t, fetcher.RefreshModelsDevPricing(context.Background()), "RefreshModelsDevPricing() error")
 	// The fresh cache was kept, not replaced by the server fixture.
-	pricing, err := fetcher.GetPricingLocal("cached-model")
+	pricing, err := localPrice(fetcher, "cached-model")
 	if err != nil || pricing.InputCostPerToken != 1e-06 {
 		t.Fatalf("cached directory not used: %+v err=%v", pricing, err)
 	}
@@ -120,7 +120,7 @@ func TestModelsDevRefreshHonoursCacheAndStaysOffline(t *testing.T) {
 	// An incompatible snapshot is discarded rather than trusted.
 	must.NoErr(t, os.WriteFile(cacheFile, []byte(`{"version":999,"entries":{"stale-model":{"input_cost_per_token":9e-06}}}`), 0o644))
 	modelsDevStore = &modelsDevPricing{}
-	if _, err := fetcher.GetPricingLocal("stale-model"); err == nil {
+	if _, err := localPrice(fetcher, "stale-model"); err == nil {
 		t.Fatal("a projection from an older build must not be used")
 	}
 }
@@ -131,15 +131,15 @@ func TestModelsDevRefreshHonoursCacheAndStaysOffline(t *testing.T) {
 func TestModelsDevPrefersFirstPartyRates(t *testing.T) {
 	fetcher := newDirectoryFetcher(t, modelsDevFixture)
 	must.NoErr(t, fetcher.RefreshModelsDevPricing(context.Background()), "RefreshModelsDevPricing() error")
-	pricing, err := fetcher.GetPricingLocal("claude-opus-5")
-	must.NoErr(t, err, "GetPricingLocal() error")
+	pricing, err := localPrice(fetcher, "claude-opus-5")
+	must.NoErr(t, err, "localPrice() error")
 	if pricing.CacheReadInputTokenCost != 0.5/1_000_000 || pricing.CacheCreationInputTokenCost != 6.25/1_000_000 {
 		t.Fatalf("bare name resolved to a reseller: %+v", pricing)
 	}
 	// The reseller is still addressable by its qualified name, and the cache
 	// rates it does not publish fall back to the known card rather than reading
 	// as free.
-	qualified, err := fetcher.GetPricingLocal("some-reseller/claude-opus-5")
+	qualified, err := localPrice(fetcher, "some-reseller/claude-opus-5")
 	must.NoErr(t, err, "qualified reseller lookup")
 	if qualified.InputCostPerToken != 50.0/1_000_000 || qualified.CacheReadInputTokenCost == 0 {
 		t.Fatalf("qualified reseller lookup = %+v", qualified)
@@ -153,8 +153,8 @@ func TestModelsDevKeepsBundledCacheRatesWhenTheCatalogOmitsThem(t *testing.T) {
 		"opus": {"cost": {"input": 5, "output": 25}}
 	}}}`)
 	must.NoErr(t, fetcher.RefreshModelsDevPricing(context.Background()), "RefreshModelsDevPricing() error")
-	pricing, err := fetcher.GetPricingLocal("opus")
-	must.NoErr(t, err, "GetPricingLocal() error")
+	pricing, err := localPrice(fetcher, "opus")
+	must.NoErr(t, err, "localPrice() error")
 	if pricing.InputCostPerToken != 5.0/1_000_000 {
 		t.Fatalf("directory rate ignored: %+v", pricing)
 	}
@@ -168,7 +168,7 @@ func TestModelsDevKeepsBundledCacheRatesWhenTheCatalogOmitsThem(t *testing.T) {
 func TestModelsDevUsageDiskReloadPreservesContextTier(t *testing.T) {
 	fetcher := newDirectoryFetcher(t, modelsDevFixture)
 	must.NoErr(t, fetcher.RefreshModelsDevPricing(context.Background()))
-	before, err := fetcher.GetPricingLocal("gpt-5.6-sol-max")
+	before, err := localPrice(fetcher, "gpt-5.6-sol-max")
 	must.NoErr(t, err)
 	// Simulate a new process: discard the derived in-memory projection, then
 	// load only the shared disk catalog. ModelPricing's json:"-" fields must be
@@ -177,7 +177,7 @@ func TestModelsDevUsageDiskReloadPreservesContextTier(t *testing.T) {
 	reloaded := NewPricingFetcher()
 	reloaded.cacheDir = fetcher.cacheDir
 	reloaded.httpClient = &http.Client{Transport: rejectModelsDevNetwork{t: t}}
-	after, err := reloaded.GetPricingLocal("gpt-5.6-sol-max")
+	after, err := localPrice(reloaded, "gpt-5.6-sol-max")
 	must.NoErr(t, err)
 	if before != after || after.TieredThreshold != 272_000 || !after.WholeRequestTier ||
 		after.InputCostPerTokenAbove200k != 8.0/1_000_000 ||

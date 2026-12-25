@@ -230,10 +230,3 @@ func RegistrationEnviron() []string {
 	}
 	return []string{hubRegistrationTokenEnv + "=" + hubRegistrationCfg.token}
 }
-
-// Node-side registration clients live in hubnode; these names keep the Hub
-// server and its tests on one request shape.
-var (
-	registerServeHubNode   = hubnode.Register
-	unregisterServeHubNode = hubnode.Unregister
-)

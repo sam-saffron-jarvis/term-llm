@@ -46,8 +46,7 @@ type SearchReplaceEdit struct {
 type FileEdit struct {
 	Path             string
 	Format           Format
-	SearchReplaces   []SearchReplaceEdit // For search/replace format
-	UnifiedDiffLines []string            // For unified diff format
+	UnifiedDiffLines []string // For unified diff format
 }
 
 // ParserCallbacks contains callbacks invoked during parsing.

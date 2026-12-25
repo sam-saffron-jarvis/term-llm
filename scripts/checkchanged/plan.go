@@ -37,7 +37,6 @@ type Input struct {
 	// root packages importing it can be treated as changed.
 	NestedModPaths map[string]string
 	ExistsFile     func(string) bool
-	ModulePath     string
 }
 
 // Plan is the resulting set of steps plus the package sets used.

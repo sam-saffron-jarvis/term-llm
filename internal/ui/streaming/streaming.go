@@ -224,57 +224,6 @@ func (sr *StreamRenderer) RenderedSnapshot() []byte {
 	return sr.lastRendered
 }
 
-// PendingMarkdown returns the current incomplete block markdown.
-// This includes pending complete lines plus any partial line in the buffer.
-func (sr *StreamRenderer) PendingMarkdown() string {
-	return sr.currentBlockContent()
-}
-
-// PendingIsTable reports whether the current incomplete block should be treated
-// as a table for preview purposes.
-func (sr *StreamRenderer) PendingIsTable() bool {
-	if sr.state == stateInTable {
-		return true
-	}
-
-	trimmed := sr.firstPendingLine()
-	if trimmed == "" {
-		return false
-	}
-
-	// Prefer deterministic table starts (pipe-first rows), which avoids
-	// suppressing preview for normal prose that merely contains a pipe character.
-	return strings.HasPrefix(trimmed, "|")
-}
-
-// PendingIsList reports whether the current incomplete block should be treated
-// as a list for preview purposes.
-func (sr *StreamRenderer) PendingIsList() bool {
-	if sr.state == stateInList {
-		return true
-	}
-
-	trimmed := sr.firstPendingLine()
-	if trimmed == "" {
-		return false
-	}
-
-	if isListMarker(trimmed) {
-		return true
-	}
-
-	// Handle marker-only partials while tokens are still arriving.
-	// Keep this conservative to avoid suppressing normal prose previews
-	// (for example a lone "*" while emphasis syntax is still streaming).
-	return isOrderedListMarkerPrefix(trimmed) || trimmed == "-" || trimmed == "+"
-}
-
-// firstPendingLine returns the first incomplete line from current block content,
-// left-trimmed of indentation and without trailing carriage return.
-func (sr *StreamRenderer) firstPendingLine() string {
-	return firstPendingLine(sr.currentBlockContent())
-}
-
 func firstPendingLine(content string) string {
 	if content == "" {
 		return ""
@@ -1107,26 +1056,6 @@ func isListMarker(trimmed string) bool {
 	}
 
 	return false
-}
-
-// isOrderedListMarkerPrefix reports whether trimmed is a marker-only ordered
-// list prefix like "1." or "2)" (without trailing content yet).
-func isOrderedListMarkerPrefix(trimmed string) bool {
-	if trimmed == "" {
-		return false
-	}
-
-	i := 0
-	for i < len(trimmed) && i < 9 && trimmed[i] >= '0' && trimmed[i] <= '9' {
-		i++
-	}
-	if i == 0 || i >= len(trimmed) {
-		return false
-	}
-	if trimmed[i] != '.' && trimmed[i] != ')' {
-		return false
-	}
-	return i+1 == len(trimmed)
 }
 
 // isListMarkerOnly reports whether trimmed contains just a list marker and

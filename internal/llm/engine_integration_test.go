@@ -117,7 +117,11 @@ func TestRunLoopPersistsDeduplicatedCumulativeReasoningSummary(t *testing.T) {
 		if part.Type != core.PartProviderReplay || part.ProviderReplay == nil {
 			continue
 		}
-		var item responsesOutputItem
+		var item struct {
+			ID               string            `json:"id"`
+			EncryptedContent string            `json:"encrypted_content"`
+			Summary          []json.RawMessage `json:"summary"`
+		}
 		must.NoErr(t, json.Unmarshal(part.ProviderReplay.Raw, &item), "decode replay item")
 		replayItems = append(replayItems, fmt.Sprintf("%s:%s:%d", item.ID, item.EncryptedContent, len(item.Summary)))
 	}

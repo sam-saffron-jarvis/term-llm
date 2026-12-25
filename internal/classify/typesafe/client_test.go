@@ -201,7 +201,7 @@ func TestRetryExhaustionReturnsLastError(t *testing.T) {
 	client, err := NewClient(Options{APIKey: "secret-key", BaseURL: server.URL})
 	must.NoErr(t, err, "NewClient")
 	_, err = client.Classify(context.Background(), classify.Request{State: json.RawMessage(`"hello"`), Model: "jev-latest", Questions: validQuestions()})
-	var apiErr *APIError
+	var apiErr *transport.APIError
 	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("Classify error = %v, want 429 APIError", err)
 	}

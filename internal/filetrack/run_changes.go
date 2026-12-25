@@ -36,10 +36,6 @@ func (s *Store) recentRunPathSpan(ctx context.Context, sessionID, path string, r
 	return s.sessionRunPathSpan(ctx, sessionID, window.runIDs, window.snapshotSeq, path)
 }
 
-func (s *Store) sessionPathSpan(ctx context.Context, sessionID, path string) (*pathSpan, error) {
-	return s.sessionRunPathSpan(ctx, sessionID, nil, 0, path)
-}
-
 func (s *Store) sessionRunPathSpan(ctx context.Context, sessionID string, runIDs []string, snapshotSeq int64, path string) (*pathSpan, error) {
 	filter, args := runWindowFilter(runIDs, snapshotSeq)
 	return s.sessionFilteredPathSpan(ctx, sessionID, path, filter, args)

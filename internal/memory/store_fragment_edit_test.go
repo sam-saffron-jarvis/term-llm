@@ -150,7 +150,7 @@ func TestManualFragmentUpdateDeleteAndRecreate(t *testing.T) {
 	}
 	for _, f := range []*Fragment{original, peer} {
 		putEmbedding(f.ID)
-		must.NoErr(t, store.AddFragmentSource(ctx, f.Agent, path, "chat-1", 2, 8))
+		must.NoErr(t, store.AddFragmentSourceForID(ctx, f.Agent, path, f.ID, "chat-1", 2, 8))
 	}
 	assertHits(agent, oldText, 1)
 	if got, err := EditFragment(ctx, cfg, agent, path, rev, new(oldText), allowInspectedFragment); err != nil || got != rev {
@@ -185,7 +185,7 @@ func TestManualFragmentUpdateDeleteAndRecreate(t *testing.T) {
 
 	// A legacy path-only attribution can exist without a fragment. It must not
 	// be inherited by a new manual fragment at the same path.
-	must.NoErr(t, store.AddFragmentSource(ctx, agent, path, "orphaned", 1, 2))
+	must.NoErr(t, must.ErrOf(store.db.Exec(`INSERT INTO memory_fragment_sources (agent, path, session_id, turn_start, turn_end) VALUES (?, ?, 'orphaned', 1, 2)`, agent, path)))
 	recreated, err := CreateManualFragment(ctx, cfg, agent, path, oldText)
 	if err != nil || recreated == rev || recreated == updated || read(agent).ID == original.ID {
 		t.Fatalf("recreated identity: %q, %v", recreated, err)

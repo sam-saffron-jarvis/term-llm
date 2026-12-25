@@ -1062,38 +1062,3 @@ export function reduceResponse(
       return next;
   }
 }
-
-export const RESPONSE_EVENT_TYPES = [
-  'response.reasoning.delta',
-  'response.created',
-  'response.output_text.new_segment',
-  'response.output_text.delta',
-  'response.output_item.added',
-  'response.function_call_arguments.delta',
-  'response.output_item.done',
-  'response.client_tool.requested',
-  'response.tool_exec.start',
-  'response.tool_exec.progress',
-  'response.tool_exec.end',
-  'response.guardian.review',
-  'response.steering',
-  'response.steering.queued',
-  'response.compaction',
-  'response.activity',
-  'response.context_usage',
-  'response.phase',
-  'response.model_swap.progress',
-  'response.model_switch',
-  'response.retry',
-  'response.attempt.discard',
-  'response.ask_user.prompt',
-  'response.approval.prompt',
-  'response.file_change',
-  'response.filesystem_observation',
-  'response.output_claim_diagnostic',
-  'response.heartbeat',
-  'response.completed',
-  'response.cancelled',
-  'response.failed',
-  'response.stream_error',
-] as const;

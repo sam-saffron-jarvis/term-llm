@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	corejobs "github.com/term-llm/term-llm/internal/jobs"
 )
 
 func BenchmarkJobsV2ListRuns(b *testing.B) {
@@ -27,7 +29,7 @@ func BenchmarkJobsV2ListRuns(b *testing.B) {
 	for i := 0; i < rows; i++ {
 		created := now.Add(-time.Duration(i) * time.Second)
 		_, err = mgr.db.Exec(`INSERT INTO job_runs_v2 (id, job_id, attempt, trigger, scheduled_for, status, started_at, finished_at, exit_code, stdout, stderr, thinking, response, exit_reason, turn_count, input_tokens, output_tokens, created_at, updated_at) VALUES (?, ?, 1, 'manual', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 2, 100, 20, ?, ?)`,
-			fmt.Sprintf("run_bench_%03d", i), "job_bench_runs", created, RunSucceeded, created, created, payload, payload, payload, payload, exitReasonNatural, created, created)
+			fmt.Sprintf("run_bench_%03d", i), "job_bench_runs", created, RunSucceeded, created, created, payload, payload, payload, payload, corejobs.ExitReasonNatural, created, created)
 		if err != nil {
 			b.Fatalf("insert run %d: %v", i, err)
 		}
@@ -97,7 +99,7 @@ func BenchmarkJobsV2ListRunSummariesGlobal(b *testing.B) {
 	for i := 0; i < rows; i++ {
 		created := now.Add(-time.Duration(i) * time.Second)
 		jobID := fmt.Sprintf("job_bench_global_%03d", i%jobs)
-		_, err = stmt.Exec(fmt.Sprintf("run_bench_global_%06d", i), jobID, created, RunSucceeded, created, created, payload, payload, payload, payload, exitReasonNatural, created, created)
+		_, err = stmt.Exec(fmt.Sprintf("run_bench_global_%06d", i), jobID, created, RunSucceeded, created, created, payload, payload, payload, payload, corejobs.ExitReasonNatural, created, created)
 		if err != nil {
 			_ = stmt.Close()
 			_ = tx.Rollback()

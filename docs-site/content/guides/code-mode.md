@@ -338,7 +338,7 @@ Node/npm/wasi-sdk are not interpreter runtime dependencies.
 
 ## Skill-shipped ES modules
 
-Activation admits an immutable, content-hashed snapshot; it does not execute module
+Activation admits an immutable snapshot; it does not execute module
 top-level code. Sources use rooted no-escape reads. Only declared files are loaded:
 no npm, Node modules, network fetch, std/os, native extensions or bytecode ingestion.
 

@@ -6,8 +6,7 @@ import type {
 } from './notification-controller';
 import type { PresenceSource } from './presence';
 
-export type { NotificationState, NotificationStatus } from './notification-controller';
-export { base64URLToBytes } from './push-platform';
+export type { NotificationState } from './notification-controller';
 
 /** Notification enrollment/runtime is optional; keep it outside the eager chat bundle. */
 export class NotificationController {

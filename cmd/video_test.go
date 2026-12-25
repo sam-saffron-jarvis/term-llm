@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	videoapp "github.com/term-llm/term-llm/internal/app/video"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
@@ -159,8 +160,8 @@ func TestEmitVideoJSON(t *testing.T) {
 		Duration:   "5s",
 		Resolution: "720p",
 		Status:     "queued",
-		Quote:      &videoJSONQuote{Amount: 1.06},
-		Job:        &videoJSONJob{QueueID: "queue-123"},
+		Quote:      &videoapp.Quote{Amount: 1.06},
+		Job:        &videoapp.Job{QueueID: "queue-123"},
 		References: []string{"a.png", "b.png"},
 	}), "emitVideoJSON")
 

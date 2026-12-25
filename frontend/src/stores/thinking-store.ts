@@ -8,7 +8,6 @@ import {
   historyExpanded,
   historyVisible,
   parseThinkingDisplay,
-  thinkingStatus,
   type ThinkingDisplay,
   type ThinkingPolicy,
 } from '../domain/thinking';
@@ -79,8 +78,5 @@ export class ThinkingStore {
       this.overrides.value[message.id] ??
       historyExpanded(message.reasoningKind || '', this.policy.value)
     );
-  }
-  statusText(message: Message): string {
-    return thinkingStatus(message, this.policy.value);
   }
 }

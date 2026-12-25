@@ -24,7 +24,7 @@ import (
 func waitForServeCompaction(t *testing.T, s *serveServer, id string) *serveSessionActivity {
 	t.Helper()
 	broker := s.ensureEventBroker()
-	sub, err := broker.Subscribe(nil)
+	sub, err := broker.subscribe(nil, nil)
 	must.NoErr(t, err)
 	defer broker.Unsubscribe(sub.ID)
 	timeout := time.NewTimer(5 * time.Second)
@@ -298,7 +298,7 @@ func TestServeCompactionAutomaticStatusProjection(t *testing.T) {
 	rt := &serveRuntime{}
 	s := &serveServer{}
 	s.bindRuntimeActivity(rt, "automatic")
-	sub, err := s.ensureEventBroker().Subscribe(nil)
+	sub, err := s.ensureEventBroker().subscribe(nil, nil)
 	must.NoErr(t, err)
 	defer s.ensureEventBroker().Unsubscribe(sub.ID)
 	// Phases remain display text and never create activity attempts.
@@ -355,7 +355,7 @@ func TestServeCompactionConsumerCleanupAfterCancellation(t *testing.T) {
 			rt := &serveRuntime{provider: provider, engine: engine.NewEngine(provider, nil)}
 			s := &serveServer{}
 			s.bindRuntimeActivity(rt, "automatic")
-			sub, err := s.ensureEventBroker().Subscribe(nil)
+			sub, err := s.ensureEventBroker().subscribe(nil, nil)
 			must.NoErr(t, err)
 			defer s.ensureEventBroker().Unsubscribe(sub.ID)
 			ctx, cancel := context.WithCancel(context.Background())

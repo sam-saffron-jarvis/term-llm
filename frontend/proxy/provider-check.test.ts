@@ -1,26 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { fireEvent, getByRole } from '@testing-library/preact';
 import { ProxyAPIError, ProxyClient } from '../src/api/proxy-client';
-import { confirmConnection, providerCheckSummary, renderCheckResult } from './provider-check';
+import { confirmConnection, renderCheckResult } from './provider-check';
 
 afterEach(() => {
   document.body.replaceChildren();
   vi.restoreAllMocks();
-});
-
-it('summarizes models, a sample and latency', () => {
-  expect(
-    providerCheckSummary({
-      ok: true,
-      models: 7,
-      sample: ['gpt-4.1', 'o4-mini'],
-      latency_ms: 210,
-      message: 'Connected — 7 models available',
-    }),
-  ).toBe('Connected — 7 models available (gpt-4.1, o4-mini, …) · 210 ms');
-  expect(providerCheckSummary({ ok: false, status: 401, message: 'Rejected (HTTP 401)' })).toBe(
-    'Rejected (HTTP 401)',
-  );
 });
 
 it('renders compact success and failure outcomes with optional details and actions', () => {

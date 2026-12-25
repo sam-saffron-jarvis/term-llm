@@ -43,7 +43,7 @@ func TestConfigOpenAIEndpoint(t *testing.T) {
 			t.Setenv(openaiapi.EnvBaseURL, "https://env.example/v1")
 			t.Setenv(openaiapi.EnvOrganization, "org-env")
 			t.Setenv(openaiapi.EnvProject, "")
-			got, err := (&Config{Providers: tt.providers}).OpenAIEndpoint()
+			got, err := (&Config{Providers: tt.providers}).OpenAIEndpointForFeature("providers.openai.base_url", "", nil)
 			must.NoErr(t, err, "OpenAIEndpoint")
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("OpenAIEndpoint() = %#v, want %#v", got, tt.want)

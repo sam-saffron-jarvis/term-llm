@@ -25,11 +25,11 @@ func TestFileTrackingStoreReusesSwitchesAndClosesCache(t *testing.T) {
 	if second == nil || second == first {
 		t.Fatal("path change did not replace cache")
 	}
-	if _, err := first.ListSessionChanges(context.Background(), "session"); err == nil {
+	if _, err := first.ListRecentRunChanges(context.Background(), "session", -1); err == nil {
 		t.Fatal("replaced store remained open")
 	}
 	CloseFileTrackingStore()
-	if _, err := second.ListSessionChanges(context.Background(), "session"); err == nil {
+	if _, err := second.ListRecentRunChanges(context.Background(), "session", -1); err == nil {
 		t.Fatal("explicit cache close left the store open")
 	}
 	third := FileTrackingStore(cfg)
@@ -40,7 +40,7 @@ func TestFileTrackingStoreReusesSwitchesAndClosesCache(t *testing.T) {
 	if FileTrackingStore(cfg) != nil {
 		t.Fatal("disabled configuration retained a store")
 	}
-	if _, err := third.ListSessionChanges(context.Background(), "session"); err == nil {
+	if _, err := third.ListRecentRunChanges(context.Background(), "session", -1); err == nil {
 		t.Fatal("disabled store remained open")
 	}
 	if FileTrackingStore(nil) != nil {

@@ -44,7 +44,7 @@ func (m *Model) syncScriptStatus(next tea.Model, msg tea.Msg, id string, eng *en
 		return visible.refreshScriptStatus()
 	}
 	switch msg.(type) {
-	case scriptCellsStartMsg, sessionLoadedMsg, ReloadResumeMsg:
+	case scriptCellsStartMsg, ReloadResumeMsg:
 		return m.refreshScriptStatus()
 	}
 	return nil

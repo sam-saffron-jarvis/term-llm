@@ -905,9 +905,10 @@ func TestViewAltScreen_RefreshesWhenMessagesReplacedWithSameCount(t *testing.T) 
 		},
 	}
 
-	_, _ = m.Update(sessionLoadedMsg{
-		sess:     &session.Session{ID: sessionID},
-		messages: replacement,
+	_, _ = m.Update(transcriptMutationDoneMsg{
+		sessionID: sessionID,
+		sess:      &session.Session{ID: sessionID},
+		messages:  replacement,
 	})
 
 	second := ui.StripANSI(m.View().Content)
@@ -1497,6 +1498,8 @@ func TestNew_ResumeSession_ConfiguresContextEstimateFromLoadedSession(t *testing
 		CompactionSeq:    -1,
 		LastTotalTokens:  336_000,
 		LastMessageCount: 1,
+
+		CachedInputTokens: 250_000,
 	}
 	userText := strings.Repeat("architecture tradeoffs and implementation details ", 80)
 	assistantText := strings.Repeat("implementation plan and tradeoffs ", 80)
@@ -1560,69 +1563,8 @@ func TestNew_ResumeSession_ConfiguresContextEstimateFromLoadedSession(t *testing
 	if !strings.Contains(line, wantUsage) {
 		t.Fatalf("expected resumed status line to include %q, got %q", wantUsage, line)
 	}
-}
-
-func TestUpdate_SessionLoadedMsg_ReseedsStatsAndContextTracking(t *testing.T) {
-	m := newTestChatModel(false)
-	m.providerKey = "openai"
-	m.modelName = "gpt-5.2"
-	m.config = &config.Config{DefaultProvider: "openai"}
-	m.stats = ui.NewSessionStats()
-	m.stats.SeedTotals(0, 0, 999_000, 0, 0, 0)
-
-	loadedSess := &session.Session{
-		ID:                session.NewID(),
-		Provider:          "OpenAI",
-		ProviderKey:       "openai",
-		Model:             "gpt-5.2",
-		Mode:              session.ModeChat,
-		CreatedAt:         time.Now(),
-		UpdatedAt:         time.Now(),
-		CachedInputTokens: 250_000,
-		LastTotalTokens:   127_637,
-		LastMessageCount:  1,
-	}
-	userText := strings.Repeat("architecture tradeoffs and implementation details ", 80)
-	assistantText := strings.Repeat("implementation plan and tradeoffs ", 80)
-	messages := []session.Message{
-		{
-			SessionID:   loadedSess.ID,
-			Role:        core.RoleUser,
-			TextContent: userText,
-			Parts:       []core.Part{{Type: core.PartText, Text: userText}},
-			CreatedAt:   time.Now(),
-			Sequence:    0,
-		},
-		{
-			SessionID:   loadedSess.ID,
-			Role:        core.RoleAssistant,
-			TextContent: assistantText,
-			Parts:       []core.Part{{Type: core.PartText, Text: assistantText}},
-			CreatedAt:   time.Now(),
-			Sequence:    1,
-		},
-	}
-
-	_, _ = m.Update(sessionLoadedMsg{sess: loadedSess, messages: messages})
-
-	if got := m.stats.CachedInputTokens; got != 250_000 {
-		t.Fatalf("cached input tokens after session load = %d, want 250000", got)
-	}
-	wantLimit := llm.InputLimitForProviderModel("openai", "gpt-5.2")
-	if got := m.engine.InputLimit(); got != wantLimit {
-		t.Fatalf("engine input limit after session load = %d, want %d", got, wantLimit)
-	}
-
-	line := ui.StripANSI(m.renderStatusLine())
-	if strings.Contains(line, "999K") {
-		t.Fatalf("expected stale cached usage to be cleared, got %q", line)
-	}
 	if !strings.Contains(line, "250K cached") && !strings.Contains(line, "cache:250K") {
-		t.Fatalf("expected reseeded cached usage in status line, got %q", line)
-	}
-	wantUsage := "~128K/" + llm.FormatTokenCount(wantLimit)
-	if !strings.Contains(line, wantUsage) {
-		t.Fatalf("expected loaded status line to include %q, got %q", wantUsage, line)
+		t.Fatalf("expected the session's cached usage in status line, got %q", line)
 	}
 }
 
