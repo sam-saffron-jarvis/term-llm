@@ -15,9 +15,18 @@ import (
 const LiveMaxMatches = 5
 
 type LiveRef struct {
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
-	Label    string `json:"label"`
+	Provider string   `json:"provider"`
+	Model    string   `json:"model"`
+	Label    string   `json:"label"`
+	Effort   string   `json:"effort,omitempty"`
+	Efforts  []string `json:"efforts,omitempty"`
+}
+
+func (ref LiveRef) PolicyModel() string {
+	if ref.Effort != "" {
+		return ref.Model + "-" + ref.Effort
+	}
+	return ref.Model
 }
 
 type LiveCandidate struct {
@@ -57,6 +66,20 @@ func BuildRecentRanks(sessions [][2]string) map[string]int {
 	return ranks
 }
 
+// LiveEfforts applies session restrictions to provider-filtered picker choices.
+func LiveEfforts(cfg *config.Config, provider string, opt core.ModelMentionOption, policy modelpolicy.Policy, agentName string) []string {
+	if len(policy.Rules) == 0 {
+		return opt.Efforts
+	}
+	var efforts []string
+	for _, effort := range opt.Efforts {
+		if policy.CheckWithConfig(cfg, agentName, provider, opt.ID+"-"+effort) == nil {
+			efforts = append(efforts, effort)
+		}
+	}
+	return efforts
+}
+
 // AppendLiveCandidates filters provider mention options through session/provider policy.
 func AppendLiveCandidates(out []LiveCandidate, cfg *config.Config, provider string, opts []core.ModelMentionOption, policy modelpolicy.Policy, agentName, currentProvider string, recent map[string]int) []LiveCandidate {
 	isCurrent := strings.EqualFold(provider, strings.TrimSpace(currentProvider))
@@ -70,8 +93,9 @@ func AppendLiveCandidates(out []LiveCandidate, cfg *config.Config, provider stri
 		if r, ok := recent[strings.ToLower(provider)+"\x00"+strings.ToLower(id)]; ok {
 			recentRank = r
 		}
+		efforts := LiveEfforts(cfg, provider, opt, policy, agentName)
 		out = append(out, LiveCandidate{
-			Ref:         LiveRef{Provider: provider, Model: id, Label: cmp.Or(strings.TrimSpace(opt.Name), id)},
+			Ref:         LiveRef{Provider: provider, Model: id, Label: cmp.Or(strings.TrimSpace(opt.Name), id), Efforts: efforts},
 			Upstream:    config.UpstreamModelForProviderModel(cfg, provider, id),
 			CatalogRank: rank, RecentRank: recentRank, CurrentProvider: isCurrent, DefaultProvider: isDefault,
 		})

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/term-llm/term-llm/internal/app/serve/livecontrol"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/live"
 	"github.com/term-llm/term-llm/internal/llm/engine"
@@ -41,7 +42,12 @@ func liveModelHarness(t *testing.T) *voiceNewSessionHarness {
 
 func controlModel(t *testing.T, h *voiceNewSessionHarness, target string) liveModelResult {
 	t.Helper()
-	raw, err := h.server.liveModelControl(t.Context(), h.record, "model-test", target, "", "", false)
+	return controlModelEffort(t, h, target, "")
+}
+
+func controlModelEffort(t *testing.T, h *voiceNewSessionHarness, target, effort string) liveModelResult {
+	t.Helper()
+	raw, err := h.server.liveModelControl(t.Context(), h.record, "model-test", livecontrol.ModelRequest{Target: target, Effort: effort})
 	must.NoErr(t, err)
 	var result liveModelResult
 	must.NoErr(t, json.Unmarshal([]byte(raw), &result))
@@ -106,12 +112,12 @@ func TestLiveModelSwitchGuards(t *testing.T) {
 		t.Fatalf("failed = %+v", got)
 	}
 	for _, bad := range []string{"other", ""} {
-		if _, err := h.server.liveModelControl(ctx, h.record, bad, "astra", "", "", false); err == nil {
+		if _, err := h.server.liveModelControl(ctx, h.record, bad, livecontrol.ModelRequest{Target: "astra"}); err == nil {
 			t.Fatal("stale binding accepted")
 		}
 	}
 	h.server.cfgRef.Live.ControlPlane = config.LiveControlPlaneOff
-	if _, err := h.server.liveModelControl(ctx, h.record, "model-test", "astra", "", "", false); err == nil {
+	if _, err := h.server.liveModelControl(ctx, h.record, "model-test", livecontrol.ModelRequest{Target: "astra"}); err == nil {
 		t.Fatal("disabled controls accepted")
 	}
 	sess, err := h.store.Get(ctx, "model-test")
@@ -157,5 +163,59 @@ func TestLiveModelPersistenceFailure(t *testing.T) {
 	}
 	if rt, _ := h.server.sessionMgr.Get("model-test"); rt != old || len(h.record.events) != 0 {
 		t.Fatal("published an uncommitted model")
+	}
+}
+
+func TestLiveModelAndEffort(t *testing.T) {
+	for _, tc := range []struct{ name, change, want string }{
+		{"combined", "", "high"}, {"effort only", "low", "low"}, {"reset effort", "default", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := liveModelHarness(t)
+			pc := h.server.cfgRef.Providers["openai"]
+			pc.ModelConfigs = []config.ProviderModelConfig{{ID: "astra", ReasoningEfforts: []string{"low", "high"}}}
+			h.server.cfgRef.Providers["openai"] = pc
+			if got := controlModelEffort(t, h, "openai:astra", "high"); got.Status != "switched" || got.Current.Effort != "high" {
+				t.Fatalf("combined = %+v", got)
+			}
+			rt, _ := h.server.sessionMgr.Get("model-test")
+			if tc.change != "" {
+				if got := controlModelEffort(t, h, "current", tc.change); got.Status != "switched" || got.Previous.Effort != "high" || got.Current.Effort != tc.want {
+					t.Fatalf("effort = %+v", got)
+				}
+				if after, _ := h.server.sessionMgr.Get("model-test"); after != rt {
+					t.Fatal("effort-only change replaced runtime")
+				}
+			}
+			if got := controlModel(t, h, ""); got.Current.Model != "astra" || got.Current.Effort != tc.want {
+				t.Fatalf("selection = %+v", got)
+			}
+			if event := h.record.events[len(h.record.events)-1]; event.Data["effort"] != tc.want || event.Data["model"] != "astra" {
+				t.Fatalf("picker event = %+v", event)
+			}
+			p := rt.provider.(*mockprovider.MockProvider)
+			d := serveLiveDelegator{server: h.server, live: h.record}
+			must.NoErr(t, d.Run(t.Context(), live.DelegationRequest{Input: "hello"}, func(live.DelegationChunk) {}))
+			reqs := p.RecordedRequests()
+			if len(reqs) != 1 || reqs[0].Model != "astra" || reqs[0].ReasoningEffort != tc.want {
+				t.Fatalf("expected astra at %q, got %v", tc.want, reqs)
+			}
+		})
+	}
+}
+
+func TestLiveModelRejectsUnsupportedEffortAtomically(t *testing.T) {
+	h := liveModelHarness(t)
+	pc := h.server.cfgRef.Providers["openai"]
+	pc.ModelConfigs = []config.ProviderModelConfig{{ID: "astra", ReasoningEfforts: []string{"low", "high"}}}
+	h.server.cfgRef.Providers["openai"] = pc
+	got := controlModelEffort(t, h, "astra", "max")
+	if got.Status != "unavailable" || !strings.Contains(got.Reason, "low, high") {
+		t.Fatalf("unsupported = %+v", got)
+	}
+	sess, err := h.store.Get(t.Context(), "model-test")
+	must.NoErr(t, err)
+	if sess.Model != "sol" || sess.ReasoningEffort != "" || len(h.record.events) != 0 {
+		t.Fatal("invalid effort partially changed session")
 	}
 }

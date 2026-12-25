@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/term-llm/term-llm/internal/app/serve/livecontrol"
@@ -16,7 +17,7 @@ func (r liveModelResult) encode() (string, error) {
 	return string(data), err
 }
 
-func (s *serveServer) liveModelControl(ctx context.Context, record *liveSession, sessionID, target, query, provider string, currentOnly bool) (string, error) {
+func (s *serveServer) liveModelControl(ctx context.Context, record *liveSession, sessionID string, request livecontrol.ModelRequest) (string, error) {
 	if record == nil || sessionID == "" || s.store == nil || s.sessionMgr == nil || !s.liveConfig().ControlAuthorityAllowed() || record.delegationMode == liveDelegationModeClient {
 		return "", errors.New("live model selection is unavailable")
 	}
@@ -29,12 +30,17 @@ func (s *serveServer) liveModelControl(ctx context.Context, record *liveSession,
 	if settings.provider == "" {
 		return "", errors.New("chat model unavailable")
 	}
-	current := liveModelRef{Provider: settings.provider, Model: settings.model, Label: settings.model}
+	current := liveModelRef{Provider: settings.provider, Model: settings.model, Label: settings.model, Effort: settings.effort}
 	result := liveModelResult{Status: "listed", Current: current}
-	if currentOnly && target == "" {
+	target, effort := request.Target, request.Effort
+	if request.CurrentOnly && target == "" {
 		return result.encode()
 	}
-	target = strings.TrimSpace(target)
+	effortOnly := strings.EqualFold(target, "current")
+	if effortOnly {
+		target = current.Provider + ":" + current.Model
+	}
+	query, provider := request.Query, request.Provider
 	var next liveModelRef
 	if !strings.EqualFold(target, "auto") {
 		if target != "" {
@@ -51,6 +57,7 @@ func (s *serveServer) liveModelControl(ctx context.Context, record *liveSession,
 			}
 			if target != "" {
 				result.Status = "ambiguous"
+				result.RequestedEffort = effort
 				if len(matches) == 0 {
 					result.Status = "not_found"
 				}
@@ -58,6 +65,27 @@ func (s *serveServer) liveModelControl(ctx context.Context, record *liveSession,
 			return result.encode()
 		}
 		next = matches[0]
+		if effortOnly && (next.Provider != current.Provider || next.Model != current.Model) {
+			result.Status = "not_found"
+			return result.encode()
+		}
+		if effort == "" && next.Provider == current.Provider && next.Model == current.Model {
+			next.Effort = current.Effort
+		}
+	}
+	if effort != "" && effort != "default" {
+		if next.Provider != "" && len(next.Efforts) == 0 {
+			next.Efforts = s.liveModelEfforts(ctx, sessionID, next)
+		}
+		if !slices.Contains(next.Efforts, effort) {
+			result.Status = "unavailable"
+			result.Reason = "That selection doesn't offer that effort. No change."
+			if len(next.Efforts) > 0 {
+				result.Reason += " Available efforts: " + strings.Join(next.Efforts, ", ") + "."
+			}
+			return result.encode()
+		}
+		next.Effort = effort
 	}
 	selected, err := s.switchLiveModel(ctx, record, sessionID, current, next)
 	if err != nil {
@@ -93,15 +121,25 @@ func (s *serveServer) switchLiveModel(ctx context.Context, record *liveSession, 
 		return current, errServeSessionBusy
 	}
 	settings := s.persistedRuntimeSettings(ctx, id, "")
-	if settings.provider != current.Provider || settings.model != current.Model {
+	if settings.provider != current.Provider || settings.model != current.Model || settings.effort != current.Effort {
 		return current, errServeSessionBusy
 	}
-	if next.Provider == current.Provider && next.Model == current.Model && old.defaultModel == next.Model {
+	sameModel := next.Provider == current.Provider && next.Model == current.Model
+	if sameModel && old.defaultModel == next.Model {
 		if !s.lockLiveModelBinding(record, id) {
 			return current, errLiveCallEnded
 		}
 		defer record.mu.Unlock()
-		record.modelChangedLocked(id, current, settings.effort)
+		if next.Effort != current.Effort {
+			if err := old.modelPolicy.CheckWithConfig(s.cfgRef, old.agentName, next.Provider, next.PolicyModel()); err != nil {
+				return current, err
+			}
+			if err := old.persistResponseEffortChange(ctx, id, next.Effort); err != nil {
+				return current, err
+			}
+			current.Effort = next.Effort
+		}
+		record.modelChangedLocked(id, current, settings.reasoningMode)
 		return current, nil
 	}
 	mode := old.requestedApprovalMode()
@@ -121,14 +159,15 @@ func (s *serveServer) switchLiveModel(ctx context.Context, record *liveSession, 
 			candidate.Close()
 		}
 	}()
-	selected := liveModelRef{Provider: runtimeProviderKey(candidate), Model: candidate.defaultModel, Label: candidate.defaultModel}
+	selected := liveModelRef{Provider: runtimeProviderKey(candidate), Model: candidate.defaultModel, Label: candidate.defaultModel, Effort: next.Effort}
 	if selected.Model == "" || !s.offersProvider(selected.Provider) || (next.Provider != "" && (selected.Provider != next.Provider || selected.Model != next.Model)) {
 		return current, errors.New("model not available")
 	}
-	if err := old.modelPolicy.CheckWithConfig(s.cfgRef, old.agentName, selected.Provider, selected.Model); err != nil {
+	policyModel := selected.PolicyModel()
+	if err := old.modelPolicy.CheckWithConfig(s.cfgRef, old.agentName, selected.Provider, policyModel); err != nil {
 		return current, err
 	}
-	if err := candidate.modelPolicy.CheckWithConfig(s.cfgRef, candidate.agentName, selected.Provider, selected.Model); err != nil {
+	if err := candidate.modelPolicy.CheckWithConfig(s.cfgRef, candidate.agentName, selected.Provider, policyModel); err != nil {
 		return current, err
 	}
 	if err := s.ensureRuntimeBaseDirForSession(ctx, id, candidate); err != nil {
@@ -143,7 +182,7 @@ func (s *serveServer) switchLiveModel(ctx context.Context, record *liveSession, 
 	seedRuntimeHistory(candidate, old.history, old.historyPersisted)
 	candidate.search, candidate.maxTurns, candidate.forceExternalSearch = old.search, old.maxTurns, old.forceExternalSearch
 	candidate.autoCompact, candidate.approvalDefault = old.autoCompact, old.approvalDefault
-	if err := s.publishLiveModel(ctx, record, id, old, candidate, selected); err != nil {
+	if err := s.publishLiveModel(ctx, record, id, old, candidate, &selected, sameModel); err != nil {
 		return current, err
 	}
 	published = true
@@ -155,12 +194,12 @@ func (s *serveServer) switchLiveModel(ctx context.Context, record *liveSession, 
 
 // Serialize the final commit and event with live.session_changed, but never
 // hold the call lock while constructing providers or loading the transcript.
-func (s *serveServer) publishLiveModel(ctx context.Context, record *liveSession, id string, old, candidate *serveRuntime, selected liveModelRef) error {
+func (s *serveServer) publishLiveModel(ctx context.Context, record *liveSession, id string, old, candidate *serveRuntime, selected *liveModelRef, sameModel bool) error {
 	if !s.lockLiveModelBinding(record, id) {
 		return errLiveCallEnded
 	}
 	defer record.mu.Unlock()
-	if err := s.syncPersistedSessionRuntime(ctx, id, candidate, selected.Model, "", "", true, "", false); err != nil {
+	if err := s.syncPersistedSessionRuntime(ctx, id, candidate, selected.Model, selected.Effort, "", !sameModel, "", false); err != nil {
 		return err
 	}
 	m := s.sessionMgr
@@ -174,13 +213,14 @@ func (s *serveServer) publishLiveModel(ctx context.Context, record *liveSession,
 	old.retiredInputs.Store(true)
 	m.sessions[id] = candidate
 	m.mu.Unlock()
-	selected.Model = candidate.sessionMeta.Model
-	record.modelChangedLocked(id, selected, candidate.sessionMeta.ReasoningEffort)
+	selected.Model, selected.Effort = candidate.sessionMeta.Model, candidate.sessionMeta.ReasoningEffort
+	selected.Label = selected.Model
+	record.modelChangedLocked(id, *selected, candidate.sessionMeta.ReasoningMode)
 	return nil
 }
 
-func (record *liveSession) modelChangedLocked(id string, selected liveModelRef, effort string) {
-	record.appendEventLocked("live.model_changed", map[string]any{"session_id": id, "provider": selected.Provider, "model": selected.Model, "effort": effort})
+func (record *liveSession) modelChangedLocked(id string, selected liveModelRef, mode string) {
+	record.appendEventLocked("live.model_changed", map[string]any{"session_id": id, "provider": selected.Provider, "model": selected.Model, "effort": selected.Effort, "reasoning_mode": mode})
 }
 
 // On success the caller owns record.mu. Match rebindLiveSession's lock order,

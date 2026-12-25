@@ -159,7 +159,7 @@ func Questions() map[string]classify.Question {
 		IntentStatus:        "A request to report what term-llm sessions or scheduled jobs are currently running or recently completed, not whether a feature generally works.",
 		IntentNewSession:    "A request to start a fresh empty conversation and move this voice call to it.",
 		IntentSwitchSession: "A request to move this voice call to a different existing chat session.",
-		IntentModelControl:  "A request to check which chat model this session is using, list or search available models, switch or reset this session's model (including 'auto'), or choose from models just listed in the recent transcript (such as 'the second one' or 'use that one'). Not discussions or implementation work about models.",
+		IntentModelControl:  "A request to check which chat model or reasoning effort this session is using, list or search available models, switch or reset this session's reasoning effort (e.g. 'set effort to high') or model (including 'auto'), or choose from models just listed in the recent transcript (such as 'the second one' or 'use that one'). Not discussions or implementation work about models.",
 		IntentSteerNow:      "A request to interrupt the current running task and immediately replace or stop its work.",
 		IntentSide:          "A private side question about the current conversation that should not interfere with or appear in the main transcript.",
 	}

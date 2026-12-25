@@ -1504,7 +1504,7 @@ func TestLiveControlPlaneAgentModelControlsAndNoFalseSuccess(t *testing.T) {
 	agent.AddToolCall("ls", livecontrol.ListModelsToolName, map[string]any{"current_only": true}).AddTextResponse("This session is using astra.")
 	res, err := router.Route(t.Context(), live.RouteRequest{Input: "which model are we using?"})
 	must.NoErr(t, err)
-	if !res.Handled || res.Answer != "Current model: sol (openai)." {
+	if !res.Handled || res.Answer != "Current model: sol (openai) at default effort." {
 		t.Fatalf("list route = %+v", res)
 	}
 

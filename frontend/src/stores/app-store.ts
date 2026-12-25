@@ -397,21 +397,21 @@ export class AppStore {
         definitions: (sessionId) => this.webMCP.definitions(sessionId),
         run: (call, signal) => this.webMCP.run(call, signal),
       },
-      (id, provider, model, effort) => {
+      (id, provider, model, effort, mode) => {
         batch(() => {
           this.sessionStore.patch(id, {
             activeProvider: provider,
             activeModel: model,
             activeEffort: effort,
             confirmedEffort: effort,
-            activeReasoningMode: '',
+            activeReasoningMode: mode,
           });
           // Never apply a delayed event to another chat or change saved defaults.
           if (this.activeSession.peek()?.id !== id || this.draftActive.peek()) return;
           this.selectedProvider.value = provider;
           this.selectedModel.value = model;
           this.selectedEffort.value = effort;
-          this.selectedReasoningMode.value = '';
+          this.selectedReasoningMode.value = mode;
           this.runtime.models.value = this.runtime.modelCatalogs.peek()[provider] || [];
           void this.runtime
             .loadModels(provider)

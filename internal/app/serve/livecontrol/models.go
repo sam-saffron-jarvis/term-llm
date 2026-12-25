@@ -22,13 +22,21 @@ const (
 	SwitchModelToolName = "switch_model"
 )
 
-const liveModelResolverSystemPrompt = `Resolve one spoken request about this chat session's model using only list_models and switch_model.
-- Use list_models to check the current model or list/search models; never call switch_model unless the user explicitly asks to change or reset the model (or picks from models just listed in the recent conversation, like "the second one").
-- If asked only which model is active, set current_only=true.
-- For an explicit switch, call switch_model once directly with the exact target the user spoke (e.g. "Astra" or "auto")—never invent a provider:model prefix, never list first, and never retry after ambiguous, not_found, or unavailable. Only use "provider:model" when the user named that provider or picked an already-listed choice.
-- Never claim a switch unless switch_model returned status "switched". For non-model requests, call no tools.`
+const modelEffortHint = ` Put an explicit effort in the separate effort field ("Sol high" means target "Sol", effort "high"). Use target "current" for effort-only changes. When resolving a choice, copy its effort too: after "Astra (chatgpt) at high effort, Astra (openai) at high effort", "the first one" means {"target":"chatgpt:Astra","effort":"high"}. If a provider is named, use provider:model ("ChatGPT Sol 6.2 high" means {"target":"chatgpt:Sol 6.2","effort":"high"}). `
 
-type LiveModelControlFunc func(ctx context.Context, target, query, provider string, currentOnly bool) (string, error)
+const liveModelResolverSystemPrompt = `Resolve one spoken request about this chat session's model or reasoning effort using only list_models and switch_model.
+- Use list_models to check the current model or list/search models; never call switch_model unless the user explicitly asks to change or reset the model or effort (or picks from models just listed in the recent conversation, like "the second one").
+- If asked only about the current model or effort, set current_only=true.
+- For an explicit switch, call switch_model once directly with the exact target the user spoke (e.g. "Astra" or "auto")—never invent a provider:model prefix, never list first, and never retry after ambiguous, not_found, or unavailable. Only use "provider:model" when the user named that provider or picked an already-listed choice.
+- Never claim a switch unless switch_model returned status "switched". For non-model requests, call no tools.` + modelEffortHint
+
+type ModelRequest struct {
+	Target, Effort  string
+	Query, Provider string
+	CurrentOnly     bool
+}
+
+type LiveModelControlFunc func(ctx context.Context, request ModelRequest) (string, error)
 
 type liveModelKey struct{}
 type liveModelBinding struct {
@@ -100,7 +108,7 @@ func (*ListModelsTool) Execute(ctx context.Context, args json.RawMessage) (core.
 		CurrentOnly     bool `json:"current_only"`
 	}
 	return runLiveModelTool(ctx, args, &p, true, ListModelsToolName, func(fn LiveModelControlFunc) (string, error) {
-		return fn(ctx, "", strings.TrimSpace(p.Query), strings.TrimSpace(p.Provider), p.CurrentOnly)
+		return fn(ctx, ModelRequest{Query: strings.TrimSpace(p.Query), Provider: strings.TrimSpace(p.Provider), CurrentOnly: p.CurrentOnly})
 	})
 }
 
@@ -111,29 +119,37 @@ type SwitchModelTool struct{}
 func (*SwitchModelTool) Spec() core.ToolSpec {
 	return core.ToolSpec{
 		Name: SwitchModelToolName,
-		Description: "Switch this chat session's model on explicit user request (at most once per turn). " +
+		Description: "Switch this chat session's model or effort on explicit user request (at most once per turn). " + modelEffortHint +
 			"Send the exact target the user spoke (e.g. 'Astra' or 'auto'); do not invent provider:model, do not list first, and do not retry on ambiguous/not_found/unavailable.",
 		Schema: map[string]any{
 			"type": "object", "required": []any{"target"}, "additionalProperties": false,
-			"properties": map[string]any{"target": map[string]any{"type": "string", "description": "Required spoken model name, 'provider:model', or 'auto'."}},
+			"properties": map[string]any{"target": map[string]any{"type": "string", "description": "Spoken model name, 'provider:model', 'auto' to reset the model, or 'current' to change effort only."},
+				"effort": map[string]any{"type": "string", "description": "Requested reasoning effort, e.g. low, medium, high, xhigh, max, or default to clear. Omit unless requested."}},
 		},
 	}
 }
 
 func (*SwitchModelTool) Execute(ctx context.Context, args json.RawMessage) (core.ToolOutput, error) {
-	var p struct{ Target string }
+	var p struct{ Target, Effort string }
 	return runLiveModelTool(ctx, args, &p, false, SwitchModelToolName, func(fn LiveModelControlFunc) (string, error) {
 		target := strings.TrimSpace(p.Target)
 		if target == "" {
 			return "", tools.NewToolError(tools.ErrInvalidParams, "a target model or 'auto' is required")
 		}
-		return fn(ctx, target, "", "", false)
+		effort := strings.ToLower(strings.TrimSpace(p.Effort))
+		if strings.EqualFold(target, "current") && effort == "" {
+			return "", tools.NewToolError(tools.ErrInvalidParams, "current requires an effort")
+		}
+		return fn(ctx, ModelRequest{Target: target, Effort: effort})
 	})
 }
 
 func (*SwitchModelTool) Preview(args json.RawMessage) string {
-	var p struct{ Target string }
+	var p struct{ Target, Effort string }
 	if json.Unmarshal(args, &p) == nil && strings.TrimSpace(p.Target) != "" {
+		if p.Effort != "" {
+			p.Target += " at " + p.Effort + " effort"
+		}
 		return "Switch chat model to " + liveControlPreviewText(strings.TrimSpace(p.Target))
 	}
 	return "Switch the current chat model"
@@ -174,12 +190,13 @@ func (e *Executor) ResolveModel(ctx context.Context, sessionID string, request l
 type modelRef = modelcatalog.LiveRef
 
 type ModelResult struct {
-	Status   string     `json:"status"`
-	Current  modelRef   `json:"current"`
-	Previous *modelRef  `json:"previous,omitempty"`
-	Matches  []modelRef `json:"matches"`
-	HasMore  bool       `json:"has_more"`
-	Reason   string     `json:"reason,omitempty"`
+	Status          string     `json:"status"`
+	Current         modelRef   `json:"current"`
+	Previous        *modelRef  `json:"previous,omitempty"`
+	Matches         []modelRef `json:"matches"`
+	HasMore         bool       `json:"has_more"`
+	Reason          string     `json:"reason,omitempty"`
+	RequestedEffort string     `json:"requested_effort,omitempty"`
 }
 
 type liveModelResolverActivity struct {
@@ -253,7 +270,11 @@ func (a *liveModelResolverActivity) outcome() ModelOutcome {
 	}
 	if a.lastList != nil && a.lastList.Status == "listed" {
 		r := a.lastList
-		text := "Current model: " + modelLabel(r.Current) + "."
+		text := "Current model: " + modelLabel(r.Current)
+		if r.Current.Effort == "" {
+			text += " at default effort"
+		}
+		text += "."
 		if r.Matches != nil {
 			labels := modelLabels(r.Matches)
 			if len(labels) == 0 {
@@ -287,14 +308,23 @@ func modelSwitchOutcome(res ModelResult) ModelOutcome {
 	switch res.Status {
 	case "switched":
 		target := modelLabel(res.Current)
+		if res.Previous != nil && res.Previous.Effort != "" && res.Current.Effort == "" {
+			target += " at default effort"
+		}
 		if target == "" {
 			return ModelOutcome{Kind: ModelSwitched, Answer: "Switched the chat model."}
 		}
 		if res.Previous != nil && res.Previous.Provider == res.Current.Provider && res.Previous.Model == res.Current.Model {
+			if res.Previous.Effort != res.Current.Effort {
+				return ModelOutcome{Kind: ModelSwitched, Answer: liveControlClipAnswer("Now using " + target + ".")}
+			}
 			return ModelOutcome{Kind: ModelSwitched, Answer: liveControlClipAnswer("This session is already using " + target + ".")}
 		}
 		return ModelOutcome{Kind: ModelSwitched, Answer: liveControlClipAnswer("Switched the chat model to " + target + ".")}
 	case "ambiguous":
+		for i := range res.Matches {
+			res.Matches[i].Effort = res.RequestedEffort
+		}
 		labels := modelLabels(res.Matches)
 		if len(labels) == 0 {
 			return ModelOutcome{Kind: ModelAmbiguous, Answer: "Multiple models matched, so the model did not change. Which model did you mean?"}
@@ -330,8 +360,11 @@ func modelLabel(ref modelRef) string {
 	if label == "" {
 		return provider
 	}
-	if provider == "" || strings.Contains(strings.ToLower(label), strings.ToLower(provider)) {
-		return label
+	if provider != "" && !strings.Contains(strings.ToLower(label), strings.ToLower(provider)) {
+		label = fmt.Sprintf("%s (%s)", label, provider)
 	}
-	return fmt.Sprintf("%s (%s)", label, provider)
+	if ref.Effort != "" {
+		label += " at " + ref.Effort + " effort"
+	}
+	return label
 }

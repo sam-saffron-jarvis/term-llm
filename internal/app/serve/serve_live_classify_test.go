@@ -722,7 +722,7 @@ func TestLiveClassifyRouterModelResolverEndToEndAndIsolation(t *testing.T) {
 	agent.AddToolCall("ls", livecontrol.ListModelsToolName, map[string]any{"current_only": true}).AddTextResponse("You are using astra on openai.")
 	res, err = router.Route(t.Context(), live.RouteRequest{Input: "which model are we using?"})
 	must.NoErr(t, err)
-	if !res.Handled || res.Answer != "Current model: astra (openai)." {
+	if !res.Handled || res.Answer != "Current model: astra (openai) at default effort." {
 		t.Fatalf("current model route = %+v", res)
 	}
 }

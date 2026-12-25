@@ -28,7 +28,7 @@ func TestModelToolsSchemaAndValidation(t *testing.T) {
 		t.Fatalf("switch spec name = %q", switchSpec.Name)
 	}
 	switchProps := switchSpec.Schema["properties"].(map[string]any)
-	if _, hasSession := switchProps["session_id"]; hasSession || len(switchProps) != 1 {
+	if _, hasSession := switchProps["session_id"]; hasSession || len(switchProps) != 2 || switchProps["effort"] == nil {
 		t.Fatalf("switch_model properties = %#v", switchProps)
 	}
 	if req, _ := switchSpec.Schema["required"].([]any); len(req) != 1 || req[0] != "target" {
@@ -36,7 +36,7 @@ func TestModelToolsSchemaAndValidation(t *testing.T) {
 	}
 
 	calls := 0
-	fn := func(_ context.Context, target, query, provider string, _ bool) (string, error) {
+	fn := func(_ context.Context, req ModelRequest) (string, error) {
 		calls++
 		return `{"status":"listed","current":{"provider":"openai","model":"sol","label":"sol"}}`, nil
 	}
@@ -90,8 +90,8 @@ func TestResolveModelOutcomeMatrixAndGuards(t *testing.T) {
 			AddTextResponse("Done")
 		host := &controlHost{
 			provider: provider,
-			modelControl: func(_ context.Context, target, query, prov string, _ bool) (string, error) {
-				seen = append(seen, target)
+			modelControl: func(_ context.Context, req ModelRequest) (string, error) {
+				seen = append(seen, req.Target)
 				return `{"status":"switched","current":{"provider":"openai","model":"astra","label":"Astra"},"previous":{"provider":"openai","model":"sol","label":"Sol"}}`, nil
 			},
 		}
@@ -115,7 +115,7 @@ func TestResolveModelOutcomeMatrixAndGuards(t *testing.T) {
 			AddTextResponse("Switched to ChatGPT Astra!")
 		host := &controlHost{
 			provider: provider,
-			modelControl: func(_ context.Context, target, _, _ string, _ bool) (string, error) {
+			modelControl: func(_ context.Context, req ModelRequest) (string, error) {
 				calls++
 				return `{"status":"ambiguous","current":{"provider":"openai","model":"sol","label":"Sol"},"matches":[{"provider":"chatgpt","model":"astra","label":"Astra"},{"provider":"openai","model":"astra","label":"Astra"}]}`, nil
 			},
@@ -131,14 +131,14 @@ func TestResolveModelOutcomeMatrixAndGuards(t *testing.T) {
 
 	t.Run("current model question does not fetch alternatives", func(t *testing.T) {
 		provider := mockprovider.NewMockProvider("model").AddToolCall("ls", ListModelsToolName, map[string]any{"current_only": true}).AddTextResponse("You are now on Astra")
-		host := &controlHost{provider: provider, modelControl: func(_ context.Context, _, _, _ string, only bool) (string, error) {
-			if !only {
+		host := &controlHost{provider: provider, modelControl: func(_ context.Context, req ModelRequest) (string, error) {
+			if !req.CurrentOnly {
 				t.Error("searched instead of inspecting")
 			}
 			return `{"status":"listed","current":{"provider":"openai","model":"sol","label":"Sol"}}`, nil
 		}}
 		out, err := NewExecutor(host).ResolveModel(t.Context(), "chat", live.RouteRequest{Input: "which model are we using?"})
-		if err != nil || out.Kind != ModelListed || out.Answer != "Current model: Sol (openai)." {
+		if err != nil || out.Kind != ModelListed || out.Answer != "Current model: Sol (openai) at default effort." {
 			t.Fatalf("outcome = %+v, %v", out, err)
 		}
 	})
@@ -149,7 +149,7 @@ func TestResolveModelOutcomeMatrixAndGuards(t *testing.T) {
 			AddTextResponse("I switched to Astra.")
 		host := &controlHost{
 			provider: provider,
-			modelControl: func(context.Context, string, string, string, bool) (string, error) {
+			modelControl: func(context.Context, ModelRequest) (string, error) {
 				return `{"status":"listed","current":{"provider":"openai","model":"sol","label":"Sol"}}`, nil
 			},
 		}
@@ -173,7 +173,7 @@ func TestResolveModelOutcomeMatrixAndGuards(t *testing.T) {
 					AddTextResponse("Switched to ghost!")
 				host := &controlHost{
 					provider: provider,
-					modelControl: func(context.Context, string, string, string, bool) (string, error) {
+					modelControl: func(context.Context, ModelRequest) (string, error) {
 						return tc.body, nil
 					},
 				}
@@ -218,8 +218,8 @@ func TestResolveModelOutcomeMatrixAndGuards(t *testing.T) {
 			AddToolCall("sw", SwitchModelToolName, map[string]any{"target": "openai:astra"})
 		host := &controlHost{
 			provider: provider,
-			modelControl: func(_ context.Context, target, _, _ string, _ bool) (string, error) {
-				seenTarget = target
+			modelControl: func(_ context.Context, req ModelRequest) (string, error) {
+				seenTarget = req.Target
 				return `{"status":"switched","current":{"provider":"openai","model":"astra","label":"Astra"},"previous":{"provider":"openai","model":"sol","label":"Sol"}}`, nil
 			},
 		}
@@ -245,7 +245,7 @@ func TestAgentControlPlaneEnforcesOneSwitchAndNoFalseSuccess(t *testing.T) {
 		AddTextResponse("Switched to ChatGPT Astra!")
 	host := &controlHost{
 		provider: provider,
-		modelControl: func(_ context.Context, target, _, _ string, _ bool) (string, error) {
+		modelControl: func(_ context.Context, req ModelRequest) (string, error) {
 			calls++
 			return `{"status":"ambiguous","current":{"provider":"openai","model":"sol","label":"Sol"},"matches":[{"provider":"chatgpt","model":"astra","label":"Astra"},{"provider":"openai","model":"astra","label":"Astra"}]}`, nil
 		},
@@ -280,7 +280,7 @@ func TestAgentModelAnswersFollowEvidence(t *testing.T) {
 				p.AddToolCall("bad", SwitchModelToolName, map[string]any{"id": "astra"}).AddToolCall("sw", SwitchModelToolName, map[string]any{"target": "astra"})
 			}
 			p.AddTextResponse("You're now on a completely different model!")
-			host := &controlHost{provider: p, modelControl: func(context.Context, string, string, string, bool) (string, error) {
+			host := &controlHost{provider: p, modelControl: func(context.Context, ModelRequest) (string, error) {
 				if tc.status == "switched" {
 					return `{"status":"switched","current":{"provider":"chatgpt","model":"Astra"}}`, nil
 				}
@@ -291,5 +291,36 @@ func TestAgentModelAnswersFollowEvidence(t *testing.T) {
 				t.Fatalf("result = %+v, err=%v", got, err)
 			}
 		})
+	}
+}
+
+func TestLiveModelEffortArgument(t *testing.T) {
+	for _, agent := range []bool{false, true} {
+		p := mockprovider.NewMockProvider("control").AddToolCall("sw", SwitchModelToolName, map[string]any{"target": "Sol", "effort": " High "}).AddTextResponse("Switched to low!")
+		host := &controlHost{provider: p, modelControl: func(_ context.Context, req ModelRequest) (string, error) {
+			if req.Target != "Sol" || req.Effort != "high" {
+				t.Fatalf("request = %+v", req)
+			}
+			return `{"status":"switched","current":{"provider":"chatgpt","model":"Sol","effort":"high"},"previous":{"provider":"chatgpt","model":"Sol","effort":"low"}}`, nil
+		}}
+		e := NewExecutor(host)
+		request := live.RouteRequest{Input: "Switch to Sol high"}
+		var answer string
+		if agent {
+			res, err := e.Run(t.Context(), "chat", request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			answer = res.Answer
+		} else {
+			res, err := e.ResolveModel(t.Context(), "chat", request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			answer = res.Answer
+		}
+		if answer != "Now using Sol (chatgpt) at high effort." {
+			t.Fatalf("answer = %q", answer)
+		}
 	}
 }

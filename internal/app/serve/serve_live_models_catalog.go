@@ -112,3 +112,28 @@ func (s *serveServer) liveModelRecent(ctx context.Context, cfg *config.Config) m
 	}
 	return modelcatalog.BuildRecentRanks(sessions)
 }
+
+// An allowlisted ID may be known locally before its effort metadata is cached.
+// Fetch only the chosen provider, and never substitute another model.
+func (s *serveServer) liveModelEfforts(ctx context.Context, id string, ref liveModelRef) []string {
+	cfg := s.currentConfig()
+	if cfg == nil || len(cfg.Providers[ref.Provider].Models) > 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	rows, _, err := s.listModels(ctx, ref.Provider, false)
+	if err != nil {
+		return nil
+	}
+	policy, name, err := s.liveModelSessionPolicy(ctx, cfg, id)
+	if err != nil {
+		return nil
+	}
+	for _, opt := range llm.MentionModelOptions(cfg, ref.Provider, rows) {
+		if opt.ID == ref.Model {
+			return modelcatalog.LiveEfforts(cfg, ref.Provider, opt, policy, name)
+		}
+	}
+	return nil
+}

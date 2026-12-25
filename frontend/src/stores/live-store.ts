@@ -46,6 +46,7 @@ export interface LiveEventData {
   provider?: string;
   model?: string;
   effort?: string;
+  reasoning_mode?: string;
   title?: string;
   request_id?: string;
   deadline_ms?: number;
@@ -219,6 +220,7 @@ export class LiveStore {
       provider: string,
       model: string,
       effort: string,
+      mode: string,
     ) => void,
   ) {
     if (call) this.attachCall(call);
@@ -483,7 +485,7 @@ export class LiveStore {
     if (event === 'live.model_changed') {
       const { session_id: id, provider, model, effort } = data;
       if (id && id === this.sessionId.peek() && provider && model)
-        this.onModelChanged?.(id, provider, model, effort || '');
+        this.onModelChanged?.(id, provider, model, effort || '', data.reasoning_mode || '');
       return;
     }
     if (event === 'live.transcript') {

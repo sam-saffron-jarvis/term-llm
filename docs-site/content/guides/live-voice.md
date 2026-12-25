@@ -63,9 +63,9 @@ The selector does not gate actions the browser can take on a live call. The `liv
 
 ##### Choosing the chat model
 
-With either router, ask “Which model is doing the work?”, “List models matching Claude” or “Switch to Astra.” Only the bound chat changes. The voice connection stays up. Ask separately for the work once the switch succeeds. A busy chat refuses changes; retry after the turn finishes.
+Ask either router “Which model and effort?”, “List Claude models”, “Switch to Astra high”, “Set effort to low” or “Reset effort to default”. Only the bound chat changes; the call stays connected. Busy chats and unsupported efforts leave both settings unchanged. Request work separately after switching.
 
-Bare names search local and cached catalogs, so uniqueness depends on what is known. Name the provider to check its catalog directly. An ambiguous name returns up to five choices. Specify the provider and model to disambiguate. “Switch to auto” restores the agent’s default selection. The Web picker follows `live.model_changed`.
+Bare names search local and cached catalogs. Name the provider for direct discovery. Ambiguity yields up to five choices; specify one. “Switch to auto” restores agent defaults. The Web picker follows `live.model_changed`.
 
 ##### Classify backend
 
@@ -108,8 +108,8 @@ Router tools:
 | `session_directory` | Lists recent sessions or searches titles and visible messages. Returns up to 10 numbers, titles, statuses, and excerpts. Filters: `query`, `project`, `include_archived`, and `running_only` (without a query, covers running sessions of any age). |
 | `live_switch_session` | Bind the call to an existing session by durable number or full session ID. Both `{"session":42}` and `{"session":"20260917-130000-3f5c1a9b2d4e6f70"}` are accepted. Titles, descriptions, and partial IDs are not; use `session_directory` first. |
 | `live_new_session` | Start a new empty conversation and bind the call to it. Both arguments are optional. `project` and `agent` default to the current conversation's values, and a name the host cannot resolve exactly is refused with the available choices rather than guessed. |
-| `list_models` | Current chat model and up to five matches, filtered by optional `query` and `provider`. `current_only` skips discovery. |
-| `switch_model` | Select an unambiguous `target`, exact `provider:model`, or `auto`. |
+| `list_models` | Current model, effort and up to five matches, filtered by optional `query` and `provider`. `current_only` skips discovery. |
+| `switch_model` | `target`: unique name, `provider:model`, `auto`, or `current` for effort only. Optional `effort` accepts supported levels or `default`. |
 | `pass_to_workspace` | Hand the request to the workspace agent, for example `{"request":"run the session store tests"}`. This host-local tool is not in the registry, needs no authority context, and writes only to the routing turn that created it. |
 
 Control authority belongs to the call and its bound session, not a model-supplied ID. Ended calls cannot affect replacements. Only `live_settings` can also be configured in delegated chat turns.
@@ -248,7 +248,7 @@ PCM playback preserves queued speech when the provider generates faster than rea
 | `POST /v1/live/sessions/{live_id}/tool_calls/{request_id}/result` | Return the outputs of one round of page tool calls a delegated turn stopped on. Server delegation mode only. |
 | `GET /v1/live/sessions/{live_id}/events` | Stream `live.started`, `live.transcript`, `live.delegation`, `live.delegation_requested`, `live.tool_calls_requested`, `live.tool_calls_cancelled`, `live.interrupted`, `live.error`, `live.session_changed`, `live.model_changed`, and `live.ended` over SSE, with `?after=` replay. |
 
-`live.model_changed` carries `session_id`, `provider`, `model`, and `effort` for the picker.
+`live.model_changed` carries `session_id`, `provider`, `model`, `effort`, and `reasoning_mode` for the picker.
 
 `live.session_changed` carries `{"session_id","session_number","title"}` and is emitted once per real rebind from the same lock that performs the change, so racing switches cannot arrive out of order. A no-op switch emits nothing. `live.started` and every `live.delegation` event also carry `session_id`, read under that lock when publishing the event. A concurrent rebind therefore cannot leave a later event naming the session the call just left. If a reconnect occurs after the 512-event ring buffer has evicted the change, a later event can still recover the current binding.
 

@@ -8581,6 +8581,8 @@ describe('live voice session control', () => {
         session_id: 's1',
         provider: 'chatgpt',
         model: 'astra',
+        effort: 'high',
+        reasoning_mode: 'pro',
       });
       receiveLiveEvent(store, 'live.model_changed', {
         session_id: 's2',
@@ -8590,6 +8592,9 @@ describe('live voice session control', () => {
       expect(store.activeSession.value?.activeModel).toBe('astra');
       expect(store.selectedProvider.value).toBe('chatgpt');
       expect(store.selectedModel.value).toBe('astra');
+      expect(store.selectedEffort.value).toBe('high');
+      expect(store.activeSession.value?.confirmedEffort).toBe('high');
+      expect(store.selectedReasoningMode.value).toBe('pro');
       expect(load).toHaveBeenCalledExactlyOnceWith('chatgpt');
       expect(stop).not.toHaveBeenCalled();
       expect(localStorage.getItem(store.keys.selectedModel)).toBe(saved);
