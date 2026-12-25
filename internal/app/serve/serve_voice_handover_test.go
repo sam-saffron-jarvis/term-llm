@@ -186,6 +186,9 @@ func TestCapabilitiesAdvertisesVoiceHandoverDefaults(t *testing.T) {
 	if body.VoiceHandover.DefaultProvider != "openai" || body.VoiceHandover.DefaultModel != rp.Astra63 {
 		t.Fatalf("unexpected defaults: %+v", body.VoiceHandover)
 	}
+	if !slices.Contains(body.VoiceHandover.EligibleProviders["agy-bin"].Models, "gemini-4-neon") {
+		t.Fatal("expected built-in agy-bin to advertise Neon handover")
+	}
 	openaiEntry, ok := body.VoiceHandover.EligibleProviders["openai"]
 	if !ok || openaiEntry.DefaultModel != rp.Astra63 || !slices.Contains(openaiEntry.Models, rp.Astra63) {
 		t.Fatalf("unexpected eligible_providers.openai: %+v", openaiEntry)
@@ -679,10 +682,10 @@ func TestLiveVoiceHandoverNegotiationTypedSuppressionAndMidCompletionSteering(t 
 		}
 	})
 
-	t.Run("negotiated live delegation attaches audio on idle session and falls back cleanly on unavailable", func(t *testing.T) {
-		srv, provider, store := newVoiceHandoverTestServer(t, "openai", rp.Astra63, true)
+	idleHandover := func(t *testing.T, providerName, model string) {
+		srv, provider, store := newVoiceHandoverTestServer(t, providerName, model, true)
 		must.NoErr(t, store.Create(context.Background(), &session.Session{
-			ID: "sess-live-idle", Provider: "openai", ProviderKey: "openai", Model: rp.Astra63, Mode: session.ModeChat, Origin: session.OriginWeb,
+			ID: "sess-live-idle", Provider: providerName, ProviderKey: providerName, Model: model, Mode: session.ModeChat, Origin: session.OriginWeb,
 		}))
 		provider.AddTextResponse("audio delegated reply").AddTextResponse("fallback text reply")
 		liveSess := &stubLiveSession{events: make(chan live.Event, 16), closed: make(chan struct{})}
@@ -698,7 +701,7 @@ func TestLiveVoiceHandoverNegotiationTypedSuppressionAndMidCompletionSteering(t 
 		record, _ := srv.lookupLiveSession(liveID)
 		record.audioHandover.SetTimeout(3 * time.Second)
 
-		// 1. Speech clip uploaded -> Astra gets ephemeral audio, stripped from history/DB.
+		// 1. Speech clip uploaded -> the driver gets ephemeral audio, stripped from history/DB.
 		liveSess.events <- live.Event{Kind: live.EventDelegationCreated, DelegationID: "del-idle-1", Text: "check router"}
 		var reqEv liveSessionEvent
 		waitForLiveCondition(t, "idle delegation handover request", func() bool {
@@ -766,6 +769,12 @@ func TestLiveVoiceHandoverNegotiationTypedSuppressionAndMidCompletionSteering(t 
 		saved, err = store.GetMessages(t.Context(), "sess-live-idle", 50, 0)
 		must.NoErr(t, err)
 		assertVoiceInput(t, srv, saved, core.VoiceInput{Source: "live", Reason: "unavailable"})
+	}
+	t.Run("idle Astra handover and unavailable fallback", func(t *testing.T) {
+		idleHandover(t, "openai", rp.Astra63)
+	})
+	t.Run("idle Neon handover and unavailable fallback", func(t *testing.T) {
+		idleHandover(t, "agy-bin", "gemini-4-neon-high")
 	})
 
 	t.Run("session switch abandons pending handover cleanly", func(t *testing.T) {

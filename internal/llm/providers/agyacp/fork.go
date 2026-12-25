@@ -54,7 +54,7 @@ func (p *Provider) ForkHelperConversation() (core.Provider, bool) {
 	p.mu.Lock()
 	state := p.state
 	p.mu.Unlock()
-	if !validID(state.SessionID) || state.InFlight || state.MessagesSent <= 0 {
+	if state.VoiceTurn || !validID(state.SessionID) || state.InFlight || state.MessagesSent <= 0 {
 		return nil, false
 	}
 	if state.SessionDir != "" && !p.parentMatchesManifest(state.SessionDir, state) {
@@ -85,7 +85,7 @@ func (p *Provider) ForkConversationAtBoundary(raw []byte, requestMessages []core
 	if err := json.Unmarshal(raw, &state); err != nil {
 		return nil, false
 	}
-	if state.Format != "acp" || !validID(state.SessionID) || state.InFlight {
+	if state.VoiceTurn || state.Format != "acp" || !validID(state.SessionID) || state.InFlight {
 		return nil, false
 	}
 	if state.MessagesSent <= 0 || state.MessagesSent > len(requestMessages) || state.TranscriptID == "" {
@@ -129,7 +129,7 @@ func (p *Provider) parentMatchesManifest(dir string, expected providerState) boo
 	if json.Unmarshal(data, &local) != nil {
 		return false
 	}
-	return local.Format == "acp" &&
+	return !local.VoiceTurn && local.Format == "acp" &&
 		local.SessionID == expected.SessionID &&
 		!local.InFlight &&
 		local.MessagesSent == expected.MessagesSent &&

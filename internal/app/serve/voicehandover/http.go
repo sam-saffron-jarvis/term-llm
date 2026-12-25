@@ -65,7 +65,7 @@ func CapabilityPayload(cfg *config.Config) map[string]any {
 	for name := range cfg.Providers {
 		addProvider(name)
 	}
-	for _, builtin := range []string{"chatgpt", "openai"} {
+	for _, builtin := range []string{"chatgpt", "openai", "agy-bin"} {
 		addProvider(builtin)
 	}
 	if len(eligible) > 0 {

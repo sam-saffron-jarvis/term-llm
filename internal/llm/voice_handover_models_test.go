@@ -48,6 +48,9 @@ func TestSupportsNativeAudioInputAllowlist(t *testing.T) {
 		{"openai", "gpt-5.4", false},
 		{"anthropic", "claude-5.6-sonnet", false},
 		{"gemini", "gemini-2.5-pro", false},
+		{"agy-bin", "gemini-4-neon-high", true},
+		{"agy-bin", "gemini-4-argon", false},
+		{"gemini", "gemini-4-neon", false},
 		{"", rp.Astra63, false},
 		{"openai", "", false},
 	}
@@ -76,5 +79,31 @@ func TestProviderSupportsNativeAudioInputHonorsProviderCapability(t *testing.T) 
 
 	if ProviderSupportsNativeAudioInput(context.Background(), nil, "openai", "gpt-5.4", allowed) {
 		t.Fatal("allowlist must reject non-allowlisted model even if provider reports true")
+	}
+}
+
+func TestAGYAudioCatalogAndAliases(t *testing.T) {
+	cfg := &config.Config{Providers: map[string]config.ProviderConfig{
+		"work-agy": {Type: config.ProviderTypeAgyBin, ModelConfigs: []config.ProviderModelConfig{
+			{ID: "gemini-4-carbon-high", Alias: "speech"},
+			{ID: "claude-opus-5-6", Alias: "text"},
+		}},
+	}}
+	want := []string{"gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon", "gemini-helium", "gemini-pro-orchestrator", "gemini-pro-orchestrator-neon", "speech"}
+	if got := NativeAudioInputModelsForConfig(cfg, "work-agy"); !slices.Equal(got, want) {
+		t.Fatalf("wrong ACP handover catalog: %v, want %v", got, want)
+	}
+	for _, model := range append(want, "gemini-4-carbon-medium", "gemini-4-hydrogen-xhigh", "gemini-helium-low") {
+		if !SupportsNativeAudioInputForConfig(cfg, "work-agy", model) {
+			t.Errorf("missing audio eligibility for %q", model)
+		}
+	}
+	for _, model := range []string{"text", "claude-sonnet-5-6", "gemini-4-carbon-copy", "gemini-unknown"} {
+		if SupportsNativeAudioInputForConfig(cfg, "work-agy", model) {
+			t.Errorf("unexpected audio eligibility for %q", model)
+		}
+	}
+	if ProviderSupportsNativeAudioInput(t.Context(), cfg, "work-agy", "speech", nil) {
+		t.Fatal("configured aliases still require ACP audio negotiation")
 	}
 }

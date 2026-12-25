@@ -28,7 +28,7 @@ The default `chatgpt` provider uses the [shared OAuth store](/reference/configur
 
 ChatGPT and OpenAI stream call audio directly over WebRTC. Gemini routes PCM through the server. Both transports load on demand.
 
-**Who receives your recording?** For audio-enabled `gpt-6.3-astra` on ChatGPT or OpenAI, Web sends a microphone clip alongside delegated requests, steering and dictation. Editing dictated words or combining dictations drops the clip. Silence inserts nothing.
+**Who receives your recording?** Web includes a microphone clip with delegated requests, steering and dictation for audio-enabled `gpt-6.3-astra` (ChatGPT/OpenAI) or `agy-bin` Gemini (Neon, Carbon, Hydrogen, Helium and both Orchestrators). ACP must advertise audio; otherwise only text goes to the model. Each ACP recording uses a disposable native conversation. Editing dictated words or combining dictations drops the clip. Silence inserts nothing.
 
 Tap **▶ Audio + text** to hear the attached clip, even after reloading. Tap again to stop. **Text only** explains why no clip was attached. Playback never calls a model. Tools and later turns don't resend the recording.
 

@@ -7,19 +7,20 @@ import (
 
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/llm/providers/agyacp"
 	rp "github.com/term-llm/term-llm/internal/llm/providers/responsesproviders"
 )
 
 // nativeAudioInputModels is the central extensible allowlist of provider types
 // and base executing models eligible for automatic native audio handover.
-var nativeAudioInputModels = map[string]map[string]struct{}{
-	"chatgpt": {rp.Astra63: {}},
-	"openai":  {rp.Astra63: {}},
+var nativeAudioInputModels = map[string][]string{
+	"chatgpt": {rp.Astra63},
+	"openai":  {rp.Astra63},
+	"agy-bin": agyacp.NativeAudioModels(),
 }
 
 // SupportsNativeAudioInput reports whether provider+model is on the central
-// allowlist of audio-capable executing models (currently gpt-6.3-astra on
-// ChatGPT or OpenAI).
+// allowlist of audio-capable executing models.
 func SupportsNativeAudioInput(provider, model string) bool {
 	return SupportsNativeAudioInputForConfig(nil, provider, model)
 }
@@ -42,12 +43,14 @@ func SupportsNativeAudioInputForConfig(cfg *config.Config, provider, model strin
 			model = upstream
 		}
 	}
+	if providerType == "agy-bin" {
+		return agyacp.IsNativeAudioModel(model)
+	}
 	if providerType == "chatgpt" {
 		model = strings.TrimSuffix(model, "-fast")
 	}
 	base, _ := BaseModelAndEffortForProvider(providerType, model)
-	_, ok := allowed[base]
-	return ok
+	return slices.Contains(allowed, base)
 }
 
 // NativeAudioInputModelsForConfig returns the sorted list of model IDs (and
@@ -62,20 +65,12 @@ func NativeAudioInputModelsForConfig(cfg *config.Config, provider string) []stri
 	if len(allowed) == 0 {
 		return nil
 	}
-	seen := make(map[string]struct{}, len(allowed))
-	out := make([]string, 0, len(allowed))
-	for id := range allowed {
-		seen[id] = struct{}{}
-		out = append(out, id)
-	}
+	out := slices.Clone(allowed)
 	if cfg != nil {
 		if pc, ok := cfg.Providers[provider]; ok {
 			for _, mc := range pc.ModelConfigs {
 				alias := strings.TrimSpace(mc.Alias)
-				if alias == "" {
-					continue
-				}
-				if _, exists := seen[alias]; exists {
+				if alias == "" || slices.Contains(out, alias) {
 					continue
 				}
 				upstream := strings.TrimSpace(mc.ID)
@@ -83,7 +78,6 @@ func NativeAudioInputModelsForConfig(cfg *config.Config, provider string) []stri
 					upstream = alias
 				}
 				if SupportsNativeAudioInputForConfig(cfg, provider, upstream) {
-					seen[alias] = struct{}{}
 					out = append(out, alias)
 				}
 			}
@@ -102,9 +96,14 @@ func ProviderSupportsNativeAudioInput(ctx context.Context, cfg *config.Config, p
 	}
 	inner := unwrapAudioCapabilityProvider(provider)
 	if checker, ok := inner.(core.NativeAudioInputSupport); ok {
+		if cfg != nil {
+			if upstream := config.UpstreamModelForProviderModel(cfg, providerName, model); upstream != "" {
+				model = upstream
+			}
+		}
 		return checker.SupportsNativeAudioInput(ctx, model)
 	}
-	return true
+	return resolveNativeAudioProviderType(cfg, providerName) != "agy-bin"
 }
 
 func resolveNativeAudioProviderType(cfg *config.Config, provider string) string {
