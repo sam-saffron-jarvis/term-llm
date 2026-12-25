@@ -5,6 +5,7 @@ AgentCatalogResponse
 ChildRunProjection
 CreateWebSessionRequest
 ExtensionJob
+ExtensionJobDefinition
 ExtensionJobRun
 ExtensionJobRunSummary
 ExtensionJobRunsPage
@@ -55,6 +56,9 @@ AuthorshipSessionFields
 CompactionsDetails
 CompactionsKept
 CompactionsTurn
+JobsInspectorLLM
+JobsInspectorProgram
+JobsRetryPolicy
 JobsRunStatus
 JobsRunnerType
 JobsTriggerType
