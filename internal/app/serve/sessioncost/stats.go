@@ -32,6 +32,6 @@ func ForStats(ctx context.Context, store session.Store, meta *session.Session) (
 		entries[i].Billing = RowBilling(meta.Provider, meta.Model, entry)
 	}
 	r := rollupTree(meta.ID, []session.UsageTreeSession{{ID: meta.ID, Usage: entries}}, false)
-	r.Total.APIValue.Partial, r.Total.Spend.Partial = true, true
+	r.Total.APIValue.Partial, r.Total.Spend.Partial, r.Total.Effective.Partial = true, true, true
 	return r, entries, nil
 }

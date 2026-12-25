@@ -204,3 +204,46 @@ func TestHandle(t *testing.T) {
 		t.Errorf("POST: %d", rr.Code)
 	}
 }
+
+func TestEffectiveCost(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	plan := row(pricedModel, 1, core.BillingSubscription)
+	old := row(pricedModel, 1, core.BillingUnknown)
+	metered := row(pricedModel, 1, core.BillingMetered)
+	missing := row("no-rate", 1, core.BillingSubscription)
+	receipt := reported(1, 1.25)
+	receiptNoRate := receipt
+	receiptNoRate.Model = "no-rate"
+	check := func(got APIValue, want float64, partial bool) {
+		t.Helper()
+		if got.Partial != partial || got.USD == nil || math.Abs(*got.USD-want) > 1e-8 {
+			t.Fatalf("got %+v (%v), want %g partial=%v", got, got.Known(), want, partial)
+		}
+	}
+	// Identical retail cost and metered spend can mask different effective costs.
+	// Use each row's own receipt, not a ratio of the two headline totals.
+	tree := []session.UsageTreeSession{node("root", "", plan, receipt, metered), node("child", "root", old), node("leaf", "child", receiptNoRate)}
+	for _, details := range []bool{false, true} {
+		report := rollupTree("root", tree, details)
+		check(report.Own.Effective, 11.25, false)
+		check(report.Descendants.Effective, 6.25, false)
+		check(report.Total.Effective, 17.50, false)
+		if dollars(report.Total) != "7.5+/20+" {
+			t.Fatalf("changed spend or list value: %s", dollars(report.Total))
+		}
+		if details {
+			check(report.Agents[1].Total.Effective, 6.25, false)
+		}
+	}
+	total := func(rows ...session.ModelUsage) APIValue {
+		return Rollup("root", []session.UsageTreeSession{node("root", "", rows...)}).Total.Effective
+	}
+	check(total(), 0, false)
+	check(total(reported(1, 0)), 0, false)
+	check(total(receiptNoRate), 1.25, false)
+	check(total(missing, receiptNoRate), 1.25, true)
+	check(total(plan, missing), 5, true)
+	if unknown := total(missing); unknown.USD != nil || !unknown.Partial {
+		t.Fatalf("unpriced plan: %+v", unknown)
+	}
+}
