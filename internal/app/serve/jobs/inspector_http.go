@@ -58,8 +58,6 @@ func (s *HTTP) Inspect(w http.ResponseWriter, r *http.Request, sessionID func(co
 	switch {
 	case errors.Is(err, errUnsupportedEndpoint):
 		wire.WriteOpenAIError(w, http.StatusNotImplemented, "unsupported", "jobs server does not support definitions")
-	case errors.Is(err, errDefinitionsDisabled):
-		wire.WriteOpenAIError(w, http.StatusForbidden, "permission_error", errDefinitionsDisabled.Error())
 	case errors.Is(err, ErrReadNotFound):
 		wire.WriteOpenAIError(w, http.StatusNotFound, "not_found", "jobs record not found")
 	case err != nil:
