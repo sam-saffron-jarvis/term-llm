@@ -394,6 +394,14 @@ func jobsV2ConcurrencyLimit(job Job) int {
 	return 1
 }
 
+// Manual jobs used to deliver a single assignment are not reusable. Share
+// this predicate between the inspector and the transactional Run now check.
+// Invalid labels fail closed; never include the actual labels in summaries.
+const assignmentSQL = `CASE WHEN trigger_type != 'manual' OR labels IS NULL THEN 0
+ WHEN NOT json_valid(labels) THEN 1
+ ELSE EXISTS (SELECT 1 FROM json_each(labels) WHERE key = 'hub_delegation'
+   OR (key = '` + tools.QueueAgentEphemeralJobLabelKey + `' AND value = '` + tools.QueueAgentEphemeralJobLabelValue + `')) END`
+
 func (m *Manager) enqueueRunWithConcurrencyLimit(job Job, trigger string, scheduledFor time.Time, onLimit func(*sql.Tx) error, afterInsert func(*sql.Tx, string) error) (string, int, bool, error) {
 	m.enqueueMu.Lock()
 	defer m.enqueueMu.Unlock()
@@ -404,10 +412,28 @@ func (m *Manager) enqueueRunWithConcurrencyLimit(job Job, trigger string, schedu
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// A due snapshot or manual trigger can race a pause. Check inside the
+	// enqueue transaction, before either the insert or the on-limit advance.
 	var active int
-	err = tx.QueryRow(`SELECT COUNT(1) FROM job_runs_v2 WHERE job_id = ? AND status IN (?, ?, ?)`, job.ID, RunQueued, RunClaimed, RunRunning).Scan(&active)
+	var next sql.NullTime
+	query := `SELECT next_run_at,
+    (SELECT COUNT(*) FROM job_runs_v2 WHERE job_id = jobs_v2.id AND status IN (?, ?, ?))
+  FROM jobs_v2 WHERE id=? AND enabled=1 AND name=? AND trigger_type=? AND trigger_config=?`
+	if trigger == "run_now" {
+		// Only the extension control excludes assignments. The native manual
+		// trigger still needs to start the original queue_agent or Hub job.
+		query += ` AND NOT (` + assignmentSQL + `)`
+		trigger = "manual"
+	}
+	err = tx.QueryRow(query, RunQueued, RunClaimed, RunRunning, job.ID, job.Name, job.TriggerType, string(job.TriggerConfig)).Scan(&next, &active)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", 0, false, errControlConflict
+	}
 	if err != nil {
 		return "", 0, false, err
+	}
+	if trigger == "schedule" && (!next.Valid || job.NextRunAt == nil || !next.Time.Equal(*job.NextRunAt)) {
+		return "", 0, false, errControlConflict
 	}
 	limit := jobsV2ConcurrencyLimit(job)
 	if active >= limit {

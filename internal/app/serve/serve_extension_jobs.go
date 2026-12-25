@@ -10,6 +10,10 @@ import (
 	"github.com/term-llm/term-llm/internal/linkeddevices"
 )
 
+func (s *serveServer) handleOwnerJobControl(w http.ResponseWriter, r *http.Request) {
+	s.jobsHTTP().Control(w, r, "")
+}
+
 // Keep the owner-wide inspector separate from conversation-scoped Activity.
 func (s *serveServer) handleOwnerJobs(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")

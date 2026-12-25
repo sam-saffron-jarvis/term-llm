@@ -186,6 +186,7 @@ func TestExtensionJobsLocalAndMountedRemoteParity(t *testing.T) {
 		h.ServeHTTP(w, r)
 	}))
 	t.Cleanup(remoteServer.Close)
+	t.Setenv("TERM_LLM_JOBS_CONTROL", "1")
 	t.Setenv("TERM_LLM_JOBS_SERVER", remoteServer.URL+"/mounted/")
 	t.Setenv("TERM_LLM_JOBS_TOKEN", " backend-token ")
 	remote := ownerJobsWeb(nil, store).httpHandler()
@@ -386,5 +387,168 @@ func TestExtensionJobsProgramRunKeepsExecutionTruncationSeparate(t *testing.T) {
 	run := decodeExtensionJobs[servejobs.InspectorRun](t, w)
 	if run.Status != jobsV2RunSucceeded || !run.Truncated || run.OutputTruncated || run.OutputUnavailable || run.Stdout != "captured output" || run.Stderr != "warning" {
 		t.Fatalf("unexpected program detail: %+v", run)
+	}
+}
+
+func TestExtensionJobsControls(t *testing.T) {
+	mgr := newJobsV2HostManager(t, 0, nil, nil)
+	j, err := mgr.CreateJob(jobsV2Job{
+		Name: "fixture", Enabled: true, RunnerType: jobsV2RunnerProgram, TriggerType: jobsV2TriggerCron,
+		RunnerConfig:  json.RawMessage(`{"command":"private-command"}`),
+		TriggerConfig: json.RawMessage(`{"expression":"0 0 * * *","timezone":"UTC"}`),
+	})
+	must.NoErr(t, err)
+	local := ownerJobsWeb(mgr, nil).httpHandler()
+	remote := ownerJobsWeb(nil, nil).httpHandler()
+	backend := httptest.NewServer(local)
+	defer backend.Close()
+	t.Setenv("TERM_LLM_JOBS_SERVER", backend.URL+"/chat")
+	t.Setenv("TERM_LLM_JOBS_TOKEN", ownerJobsToken)
+	t.Setenv("TERM_LLM_JOBS_CONTROL", "")
+	send := func(h http.Handler, op string, linked bool, status int) string {
+		t.Helper()
+		path := ownerJobsPath + "/control"
+		body := `{"op":"` + op + `","id":"` + j.ID + `"}`
+		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		if linked {
+			r = linkedPolicyRequest(http.MethodPost, path, body, policyTestPrincipal("fixture"))
+		}
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Authorization", "Bearer "+ownerJobsToken)
+		w := webtest.Serve(h.ServeHTTP, r)
+		webtest.Status(t, w, status)
+		if w.Header().Get("Cache-Control") != "private, no-store" || strings.Contains(w.Body.String(), "private-command") {
+			t.Fatal("bad owner response")
+		}
+		return w.Body.String()
+	}
+	send(local, "pause", true, 403)
+	send(remote, "pause", false, 403)
+	send(local, "delete", false, 400)
+	if strings.Contains(requestExtensionJobs(t, remote, "op=read&id="+j.ID, 200).Body.String(), "can_control") {
+		t.Fatal("read-only remote advertised controls")
+	}
+	t.Setenv("TERM_LLM_JOBS_CONTROL", "1")
+	send(remote, "pause", false, 200)
+	send(local, "pause", false, 409)
+	send(local, "resume", false, 200)
+	send(remote, "resume", false, 409)
+	if result := send(remote, "run_now", false, 200); !strings.Contains(result, `"run_id":"run_`) {
+		t.Fatalf("bad receipt: %s", result)
+	}
+	var calls atomic.Int32
+	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != "POST" || r.URL.Path != "/mounted/v2/jobs/"+j.ID+"/control" {
+			t.Errorf("unexpected control request %s %s", r.Method, r.URL.Path)
+		}
+		http.Redirect(w, r, "/elsewhere", 307)
+	}))
+	defer broken.Close()
+	t.Setenv("TERM_LLM_JOBS_SERVER", broken.URL+"/mounted")
+	send(remote, "run_now", false, 503)
+	if calls.Load() != 1 {
+		t.Fatal("control replayed")
+	}
+}
+
+func TestExtensionJobsDefinition(t *testing.T) {
+	m := newJobsV2HostManager(t, 0, nil, nil)
+	program, err := m.CreateJob(jobsV2Job{
+		Name: "report", RunnerType: jobsV2RunnerProgram, TriggerType: jobsV2TriggerManual,
+		RunnerConfig: json.RawMessage(`{
+   "command":"daily-report", "args":["--date","today","--token","private-value","--password=private-inline"],
+   "env":["PRIVATE=private-env"], "cwd":"/reports", "new_field":"private-future"
+ }`),
+		TimeoutSeconds: 111, Labels: json.RawMessage(`{"label":"private-label"}`),
+		RetryPolicy: json.RawMessage(`{"max_attempts":3}`),
+	})
+	must.NoErr(t, err)
+	agent, err := m.CreateJob(jobsV2Job{
+		Name: "triage", RunnerType: jobsV2RunnerLLM, TriggerType: jobsV2TriggerManual,
+		RunnerConfig: json.RawMessage(`{
+   "agent_name":"helper", "instructions":"Summarize token usage. password=private-value",
+   "cwd":"/work", "model":"fast", "session_id":"private-session",
+   "system_message":"private-system", "notify_origin":{"session_id":"private-origin"}
+ }`),
+	})
+	must.NoErr(t, err)
+	local := ownerJobsWeb(m, nil).httpHandler()
+	srv := httptest.NewServer(local)
+	defer srv.Close()
+	t.Setenv("TERM_LLM_JOBS_SERVER", srv.URL+"/chat")
+	t.Setenv("TERM_LLM_JOBS_TOKEN", ownerJobsToken)
+	t.Setenv("TERM_LLM_JOBS_DEFINITIONS", "")
+	t.Setenv("TERM_LLM_JOBS_CONTROL", "1")
+	remote := ownerJobsWeb(nil, nil).httpHandler()
+	requestExtensionJobs(t, remote, "op=definition&id="+agent.ID, 403)
+	t.Setenv("TERM_LLM_JOBS_DEFINITIONS", "1")
+	t.Setenv("TERM_LLM_JOBS_CONTROL", "")
+	for _, h := range []http.Handler{local, remote} {
+		for _, q := range []string{"op=list", "op=read&id=" + agent.ID, "op=read&id=" + program.ID} {
+			body := requestExtensionJobs(t, h, q, 200).Body.String()
+			for _, field := range []string{"instructions", "daily-report", "private-", "runner_config", "/reports"} {
+				if strings.Contains(body, field) {
+					t.Fatalf("%s exposed %q", q, field)
+				}
+			}
+		}
+		requestExtensionJobs(t, h, "op=definition&id=unknown", 404)
+		for _, q := range []string{"op=definition", "op=definition&id=a&id=b", "op=definition&id=a&limit=1", "op=definition&id=.."} {
+			requestExtensionJobs(t, h, q, 400)
+		}
+		read := func(id string) servejobs.InspectorDefinition {
+			t.Helper()
+			w := requestExtensionJobs(t, h, "op=definition&id="+id, 200)
+			if strings.Contains(w.Body.String(), "private-") || strings.Contains(w.Body.String(), `"env"`) {
+				t.Fatal("definition included unapproved fields")
+			}
+			return decodeExtensionJobs[servejobs.InspectorDefinition](t, w)
+		}
+		p := read(program.ID)
+		if p.Program == nil || p.LLM != nil || p.Program.Command != "daily-report" || p.Program.Cwd != "/reports" ||
+			len(p.Program.Args) != 5 || p.Program.Args[1] != "today" || !p.Redacted || p.Truncated ||
+			p.RetryPolicy.MaxAttempts != 3 || p.TimeoutSeconds != 111 {
+			t.Fatalf("unexpected program: %+v", p)
+		}
+		a := read(agent.ID)
+		if a.LLM == nil || a.Program != nil || !strings.HasPrefix(a.LLM.Instructions, "Summarize token usage.") || a.LLM.Model != "fast" || !a.Redacted {
+			t.Fatalf("unexpected agent definition: %+v", a.LLM)
+		}
+	}
+}
+
+func TestExtensionJobsRemoteEndpointErrors(t *testing.T) {
+	t.Setenv("TERM_LLM_JOBS_DEFINITIONS", "1")
+	t.Setenv("TERM_LLM_JOBS_CONTROL", "1")
+	for _, tc := range []struct {
+		name, body   string
+		status, want int
+	}{
+		{"missing", `{"error":{"type":"not_found","message":"private"}}`, 404, 404},
+		{"old server", "404 page not found\n", 404, 501},
+		{"unsupported", "private", 501, 501},
+		{"oversized", strings.Repeat("private", 1024), 404, 503},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer backend.Close()
+			t.Setenv("TERM_LLM_JOBS_SERVER", backend.URL)
+			h := ownerJobsWeb(nil, nil).httpHandler()
+			definition := requestExtensionJobs(t, h, "op=definition&id=job_x", tc.want)
+			req := httptest.NewRequest(http.MethodPost, ownerJobsPath+"/control", strings.NewReader(`{"id":"job_x","op":"run_now"}`))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+ownerJobsToken)
+			control := webtest.Serve(h.ServeHTTP, req)
+			webtest.Status(t, control, tc.want)
+			if calls.Load() != 2 || strings.Contains(definition.Body.String()+control.Body.String(), "private") {
+				t.Fatal("unexpected replay or backend error disclosure")
+			}
+		})
 	}
 }

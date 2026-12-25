@@ -20,6 +20,35 @@ const legacyReadBudget = 1 << 20 // preserve the session Activity transport budg
 var ErrReadNotFound = errors.New("jobs record not found")
 var errReadTooLarge = errors.New("jobs response is too large")
 
+var errUnsupportedEndpoint = errors.New("jobs server does not support this endpoint")
+
+// Legacy servers return a plain 404 for an unknown subroute. Only a structured
+// not_found from a supporting server identifies a missing job. Do not echo
+// backend messages or probe another endpoint after a mutation.
+func endpointError(response *http.Response) error {
+	switch response.StatusCode {
+	case http.StatusNotImplemented, http.StatusMethodNotAllowed:
+		return errUnsupportedEndpoint
+	case http.StatusNotFound:
+		// Distinguish a missing record from an absent route below.
+	default:
+		return readStatusError(response.StatusCode)
+	}
+	var envelope struct {
+		Error struct {
+			Type string `json:"type"`
+		} `json:"error"`
+	}
+	data, err := io.ReadAll(io.LimitReader(response.Body, 4097))
+	if err != nil || len(data) > 4096 {
+		return errors.New("invalid jobs server error response")
+	}
+	if json.Unmarshal(data, &envelope) == nil && envelope.Error.Type == "not_found" {
+		return ErrReadNotFound
+	}
+	return errUnsupportedEndpoint
+}
+
 type readStatusError int
 
 func (e readStatusError) Error() string { return fmt.Sprintf("jobs server returned status %d", e) }
@@ -67,6 +96,10 @@ func (s *Reader) getJSON(ctx context.Context, path string, budget int64, out any
 	if err != nil {
 		return err
 	}
+	return s.doJSON(req, budget, out)
+}
+
+func (s *Reader) doJSON(req *http.Request, budget int64, out any) error {
 	if s.token != "" {
 		req.Header.Set("Authorization", "Bearer "+s.token)
 	}
@@ -76,6 +109,10 @@ func (s *Reader) getJSON(ctx context.Context, path string, budget int64, out any
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
+		switch out.(type) {
+		case *InspectorDefinition, *controlReceipt:
+			return endpointError(response)
+		}
 		return readStatusError(response.StatusCode)
 	}
 	if response.ContentLength > budget {

@@ -39,11 +39,20 @@ describe('extension jobs', () => {
 
     const ui = extensionHost(store, 'inspector');
     expect(ui.db).toBeUndefined();
-    expect(Object.keys(ui.jobs)).toEqual(['list', 'read', 'runs', 'run']);
+    expect(Object.keys(ui.jobs)).toEqual([
+      'list',
+      'read',
+      'definition',
+      'runs',
+      'pause',
+      'resume',
+      'runNow',
+      'run',
+    ]);
     expect(Object.isFrozen(ui.jobs)).toBe(true);
     expect(request).not.toHaveBeenCalled();
     const run = { id: 'run_b', jobId: 'job_a', status: 'failed', exitCode: 9 };
-    const job = { id: 'job_a', runnerType: 'program', lastRun: run };
+    const job = { id: 'job_a', runnerType: 'program', canControl: false, lastRun: run };
     expect(await ui.jobs.list({ limit: 1, offset: 0 })).toEqual({ items: [job], total: 2 });
     expect(await ui.jobs.read('job_a')).toEqual(job);
     expect(await ui.jobs.runs({ jobId: 'job_a', limit: 10 })).toEqual({ items: [run], total: 1 });
@@ -100,6 +109,71 @@ describe('extension jobs', () => {
       '/mounted/admin/jobs?op=runs',
       '/mounted/admin/jobs?op=run&id=a%26op%3Dread',
       '/mounted/admin/jobs?op=list',
+    ]);
+  });
+  it('uses mounted non-replaying control POSTs and keeps run distinct from runNow', async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({ id: 'job_a', enabled: false }))
+      .mockResolvedValueOnce(Response.json({ id: 'job_a', enabled: true }))
+      .mockResolvedValueOnce(Response.json({ id: 'job_a', enabled: true, run_id: 'run_x' }))
+      .mockRejectedValueOnce(new TypeError('lost receipt'));
+    vi.stubGlobal('fetch', fetch);
+    const api = extensionJobs(store);
+    expect((await api.pause('job_a', 'backup')).enabled).toBe(false);
+    expect((await api.resume('job_a')).enabled).toBe(true);
+    expect((await api.runNow('job_a')).runId).toBe('run_x');
+    await expect(api.runNow('job_a')).rejects.toThrow();
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(
+      fetch.mock.calls.map(([path, init]) => {
+        expect(path).toBe('/mounted/admin/jobs/control');
+        expect(init).toMatchObject({ method: 'POST', redirect: 'error' });
+        return JSON.parse(String(init?.body));
+      }),
+    ).toEqual([
+      { op: 'pause', id: 'job_a', if_name: 'backup' },
+      { op: 'resume', id: 'job_a' },
+      { op: 'run_now', id: 'job_a' },
+      { op: 'run_now', id: 'job_a' },
+    ]);
+  });
+  it('loads only the requested definition, with typed runner options and preview flags', async () => {
+    const request = vi
+      .spyOn(store.api, 'json')
+      .mockResolvedValueOnce({
+        id: 'job_a',
+        runner_type: 'llm',
+        llm: { agent_name: 'planner', instructions: 'Read reports', max_turns: 3, cwd: '/work' },
+        timeout_seconds: 600,
+        retry_policy: { max_attempts: 3 },
+        truncated: true,
+        redacted: false,
+      })
+      .mockResolvedValueOnce({
+        id: 'job_b',
+        runner_type: 'program',
+        program: { command: 'report', shell: false, args: ['--date', 'today'] },
+        retry_policy: {},
+        redacted: true,
+        truncated: false,
+      });
+    const api = extensionJobs(store);
+    expect(await api.definition('job_a')).toMatchObject({
+      runnerType: 'llm',
+      llm: { agentName: 'planner', instructions: 'Read reports', maxTurns: 3, cwd: '/work' },
+      timeoutSeconds: 600,
+      retryPolicy: { maxAttempts: 3 },
+      truncated: true,
+      redacted: false,
+    });
+    expect(await api.definition('job_b')).toMatchObject({
+      program: { command: 'report', args: ['--date', 'today'], shell: false },
+      redacted: true,
+    });
+    expect(request.mock.calls.map(([path]) => path)).toEqual([
+      '/admin/jobs?op=definition&id=job_a',
+      '/admin/jobs?op=definition&id=job_b',
     ]);
   });
 });

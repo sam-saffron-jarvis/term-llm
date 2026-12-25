@@ -376,19 +376,20 @@ Ordinary, pinned, project and search rows expose `data-session-id` and, when kno
 
 ### Jobs inspector
 
-`ui.jobs.list({limit?, offset?})` and `runs({jobId?, limit?, offset?})` return `{items, total}`. Pages default to 50, maximum 200. Use `read(jobId)` for a schedule and `run(runId)` for one attempt:
+`ui.jobs.list({limit?, offset?})` and `runs({jobId?, limit?, offset?})` return `{items, total}` (default 50, maximum 200). `read(id)` returns a schedule with optional `lastRun` and `nextRunAt`, not runner configuration.
+
+`definition(id)` fetches a sensitive, read-only preview: `program.command` and `args`, or `llm.instructions`, plus working directory, timeout, concurrency, retry and misfire policies. Omits environment, session and notification settings, `system_message`, `read_dir`, `write_dir`, `search`, `max_output_tokens` and `model_policy`. Check `redacted` and `truncated`; detection is heuristic. Never save previews as definitions.
+
+`run(runId)` reads one attempt. Render `response`, `stdout`, `stderr`, `error` as sensitive text (64 KiB each). `outputTruncated`/`outputUnavailable` describe previews; `truncated` describes execution. Refresh only open active attempts. Local `sessionId` supports `ui.sessions.open(sessionId)`.
 
 ```js
-const { items } = await ui.jobs.runs({ jobId, limit: 10 });
-const failed = items.find(run => run.status === 'failed');
-if (failed) showFailure(await ui.jobs.run(failed.id));
+const { program, llm } = await ui.jobs.definition(job.id);
+preview.textContent = program?.command ?? llm?.instructions;
 ```
 
-A schedule includes `runnerType`, `triggerType`, the configured `agent` (if any), `timezone` and `lastRun` when available. A paused schedule omits `nextRunAt`. `runs()` without `jobId` spans all jobs. Use `ui.sessions.open(run.sessionId)` only when `sessionId` is present.
+When `canControl` is true, `pause(id)` and `resume(id)` affect future cron starts only. `runNow(id)` queues enabled cron/manual jobs without rescheduling. Pass the expected name second. One-offs, queued agent assignments and Hub delegations are excluded. Conflicts return 409. After ambiguous failures check history; never replay.
 
-Only `run()` includes `response`, `stdout`, `stderr`, and `error`, each capped at 64 KiB. Render this sensitive output as text. `outputTruncated` and `outputUnavailable` describe the preview, not execution (`truncated`). Refresh open running attempts only. Missing records return 404; unavailable sources return 503. Only local runs can link to chats.
-
-Co-hosted jobs already expose authenticated scheduler controls; this API is read-only, not a sandbox. On split hosts, configuring `TERM_LLM_JOBS_SERVER` and server-side `TERM_LLM_JOBS_TOKEN` grants owners read access to **all** jobs there. Use the exact API base, including any mount prefix. On older jobs servers, large records may exceed the read budget; upgrade the scheduler for bounded previews.
+Split hosts: `TERM_LLM_JOBS_SERVER` (including mount) and optional `TERM_LLM_JOBS_TOKEN` grant owner-wide reads. Upgrade both services; Web opts into definitions and controls independently via `TERM_LLM_JOBS_DEFINITIONS=1` and `TERM_LLM_JOBS_CONTROL=1`.
 
 ## Server-side SQLite
 
