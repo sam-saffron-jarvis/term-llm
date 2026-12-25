@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
@@ -71,6 +72,13 @@ func TestPrepareCompressedRecordings(t *testing.T) {
 			t.Setenv("FFREPORT", "file="+report+":level=32")
 			if _, _, err := PrepareAudio(context.Background(), tc.mediaType, raw, 500); !errors.Is(err, ErrAudioByteLimit) {
 				t.Fatalf("decoded PCM limit before caching = %v", err)
+			}
+			key := preparedAudioKey{digest: sha256.Sum256(raw), demuxer: audioDemuxer(AudioMediaType(tc.mediaType))}
+			_, _, before, _ := preparedAudio.get(key, MaxInputAudioBytes)
+			transient, _, err := PrepareTransientAudio(t.Context(), tc.mediaType, raw, MaxInputAudioBytes)
+			must.NoErr(t, err)
+			if _, _, cached, _ := preparedAudio.get(key, MaxInputAudioBytes); cached != before || !HasWAVHeader(transient) {
+				t.Fatal("transient input must decode without filling the attachment cache")
 			}
 			wave, duration, err := PrepareAudio(context.Background(), tc.mediaType, raw, MaxInputAudioBytes)
 			if err != nil || duration < 200 || duration > 400 || !HasWAVHeader(wave) {

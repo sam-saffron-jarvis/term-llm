@@ -143,7 +143,7 @@ func IsSilentAudioFile(ctx context.Context, path, contentType, filename string) 
 	if err != nil || len(raw) == 0 {
 		return false
 	}
-	wav, _, err := core.PrepareAudio(ctx, mediaType, raw, core.MaxInputAudioBytes)
+	wav, _, err := core.PrepareTransientAudio(ctx, mediaType, raw, core.MaxInputAudioBytes)
 	if err != nil {
 		return false
 	}

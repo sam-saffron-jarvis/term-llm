@@ -7,6 +7,7 @@ import (
 	"errors"
 	"math"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/term-llm/term-llm/internal/testutil/must"
@@ -88,4 +89,17 @@ func TestStorePutTakeScopeBindingAndExpiry(t *testing.T) {
 	if _, ok := store.Take(id3, "s1", "m3", PurposeResponse); ok {
 		t.Fatal("expired clip was returned")
 	}
+}
+
+func TestAbandonedClipReleasedWithoutAnotherRequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := NewStore()
+		_, _, err := store.Put(t.Context(), PutInput{Scope: "s1", ClientMessageID: "m", Purpose: PurposeResponse, MediaType: "audio/wav", Raw: testWAV(.25, 300)})
+		must.NoErr(t, err)
+		time.Sleep(EntryTTL + time.Second)
+		synctest.Wait()
+		if len(store.entries) != 0 || store.totalBytes != 0 {
+			t.Fatal("abandoned speech retained in idle store")
+		}
+	})
 }

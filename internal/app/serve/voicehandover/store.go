@@ -45,7 +45,7 @@ type Clip struct {
 	DurationMS int64
 }
 
-// PrepareClip normalizes compressed or WAV input via core.PrepareAudio, enforces
+// PrepareClip normalizes compressed or WAV input via core.PrepareTransientAudio, enforces
 // handover size/duration limits, and rejects silent recordings.
 func PrepareClip(ctx context.Context, mediaType string, raw []byte) (Clip, error) {
 	if len(raw) == 0 {
@@ -58,7 +58,7 @@ func PrepareClip(ctx context.Context, mediaType string, raw []byte) (Clip, error
 	if canonical == "" {
 		return Clip{}, ErrUnsupportedMedia
 	}
-	wav, durationMS, err := core.PrepareAudio(ctx, canonical, raw, MaxDecodedBytes)
+	wav, durationMS, err := core.PrepareTransientAudio(ctx, canonical, raw, MaxDecodedBytes)
 	if err != nil {
 		return Clip{}, err
 	}
@@ -90,6 +90,7 @@ type storedEntry struct {
 	purpose         string
 	clip            Clip
 	expiresAt       time.Time
+	cleanup         *time.Timer
 }
 
 // Store holds bounded, short-lived, single-use dictation handover clips purely
@@ -165,6 +166,8 @@ func (s *Store) Put(ctx context.Context, input PutInput) (string, Clip, error) {
 		purpose:         purpose,
 		clip:            clip,
 		expiresAt:       now.Add(s.entryTTL()),
+		// Release unclaimed audio even if this is the last request on the server.
+		cleanup: time.AfterFunc(s.entryTTL(), func() { s.Discard(id) }),
 	}
 	s.order = append(s.order, id)
 	s.totalBytes += int64(len(clip.WAV))
@@ -236,8 +239,7 @@ func (s *Store) sweepExpiredLocked(now time.Time) {
 			continue
 		}
 		if now.After(entry.expiresAt) {
-			delete(s.entries, id)
-			s.totalBytes -= int64(len(entry.clip.WAV))
+			s.deleteLocked(id)
 			continue
 		}
 		kept = append(kept, id)
@@ -249,9 +251,8 @@ func (s *Store) evictOldestLocked() bool {
 	for len(s.order) > 0 {
 		id := s.order[0]
 		s.order = s.order[1:]
-		if entry, ok := s.entries[id]; ok {
-			delete(s.entries, id)
-			s.totalBytes -= int64(len(entry.clip.WAV))
+		if _, ok := s.entries[id]; ok {
+			s.deleteLocked(id)
 			return true
 		}
 	}
@@ -263,6 +264,7 @@ func (s *Store) deleteLocked(id string) {
 	if !ok {
 		return
 	}
+	entry.cleanup.Stop()
 	delete(s.entries, id)
 	s.totalBytes -= int64(len(entry.clip.WAV))
 }
