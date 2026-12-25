@@ -404,10 +404,22 @@ func (m *Manager) enqueueRunWithConcurrencyLimit(job Job, trigger string, schedu
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// A due snapshot or manual trigger can race a pause. Check inside the
+	// enqueue transaction, before either the insert or the on-limit advance.
 	var active int
-	err = tx.QueryRow(`SELECT COUNT(1) FROM job_runs_v2 WHERE job_id = ? AND status IN (?, ?, ?)`, job.ID, RunQueued, RunClaimed, RunRunning).Scan(&active)
+	var next sql.NullTime
+	err = tx.QueryRow(`SELECT next_run_at,
+    (SELECT COUNT(*) FROM job_runs_v2 WHERE job_id = jobs_v2.id AND status IN (?, ?, ?))
+  FROM jobs_v2 WHERE id=? AND enabled=1 AND name=? AND trigger_type=? AND trigger_config=?`,
+		RunQueued, RunClaimed, RunRunning, job.ID, job.Name, job.TriggerType, string(job.TriggerConfig)).Scan(&next, &active)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", 0, false, errControlConflict
+	}
 	if err != nil {
 		return "", 0, false, err
+	}
+	if trigger == "schedule" && (!next.Valid || job.NextRunAt == nil || !next.Time.Equal(*job.NextRunAt)) {
+		return "", 0, false, errControlConflict
 	}
 	limit := jobsV2ConcurrencyLimit(job)
 	if active >= limit {

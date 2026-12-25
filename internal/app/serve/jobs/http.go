@@ -60,6 +60,14 @@ func (s *HTTP) JobByID(w http.ResponseWriter, r *http.Request) {
 	}
 	jobID := parts[0]
 
+	if len(parts) == 2 && parts[1] == "definition" {
+		s.serveDefinition(w, r, jobID)
+		return
+	}
+	if len(parts) == 2 && parts[1] == "control" {
+		s.Control(w, r, jobID)
+		return
+	}
 	if len(parts) == 2 && parts[1] == "trigger" {
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")

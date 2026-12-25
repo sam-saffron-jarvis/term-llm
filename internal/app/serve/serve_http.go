@@ -155,6 +155,7 @@ func (s *serveServer) httpHandler() http.Handler {
 	}
 	if s.cfg.ui {
 		skillFiles, aiGenerate, agentPrefs := skillfiles.Handler(s.cfgRef), aigenerate.Handler(s.cfgRef), s.agentPreferencesHandler()
+		inner.HandleFunc("POST /admin/jobs/control", s.auth(s.cors(s.handleOwnerJobControl)))
 		inner.HandleFunc("GET /admin/jobs", s.auth(s.cors(s.handleOwnerJobs)))
 		inner.HandleFunc("/admin/agents/files", s.auth(s.cors(s.handleAgentFiles)))
 		inner.HandleFunc("/admin/agents/preferences", s.auth(s.cors(agentPrefs)))

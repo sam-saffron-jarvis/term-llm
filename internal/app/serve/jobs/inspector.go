@@ -11,6 +11,7 @@ const inspectorOutputBytes = 64 << 10
 
 // InspectorJob exposes schedule metadata, never raw trigger or runner config.
 type InspectorJob struct {
+	CanControl     bool                 `json:"can_control,omitempty"`
 	ID             string               `json:"id"`
 	Name           string               `json:"name"`
 	Enabled        bool                 `json:"enabled"`
@@ -58,7 +59,8 @@ type InspectorRun struct {
 
 func inspectJob(job Job) InspectorJob {
 	item := InspectorJob{
-		ID: job.ID, Name: inspectorMetadata(job.Name), Enabled: job.Enabled,
+		CanControl: job.TriggerType == TriggerCron || (job.TriggerType == TriggerManual && job.Enabled),
+		ID:         job.ID, Name: inspectorMetadata(job.Name), Enabled: job.Enabled,
 		RunnerType: job.RunnerType, TriggerType: job.TriggerType,
 	}
 	if item.Enabled {

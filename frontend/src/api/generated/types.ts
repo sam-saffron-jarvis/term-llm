@@ -12,7 +12,9 @@ export type ChildRunProjection = SessionActivityMetrics & { "active"?: SessionAc
 
 export type CreateWebSessionRequest = { "provider"?: string; "model"?: string; "reasoning_effort"?: string; "reasoning_mode"?: string; "agent"?: string; "project_id"?: string; "worktree_dir"?: string; "no_project"?: boolean; "use_default_workspace"?: boolean; };
 
-export type ExtensionJob = { "id": string; "name": string; "enabled": boolean; "runner_type": JobsRunnerType; "agent"?: string; "trigger_type": JobsTriggerType; "cron_expression"?: string; "run_at"?: string; "timezone"?: string; "next_run_at"?: string; "last_run"?: ExtensionJobRunSummary; };
+export type ExtensionJob = { "can_control"?: boolean; "id": string; "name": string; "enabled": boolean; "runner_type": JobsRunnerType; "agent"?: string; "trigger_type": JobsTriggerType; "cron_expression"?: string; "run_at"?: string; "timezone"?: string; "next_run_at"?: string; "last_run"?: ExtensionJobRunSummary; };
+
+export type ExtensionJobDefinition = { "id": string; "runner_type": JobsRunnerType; "program"?: JobsInspectorProgram; "llm"?: JobsInspectorLLM; "timeout_seconds": number; "concurrency_policy": string; "max_concurrent_runs": number; "misfire_policy": string; "retry_policy": JobsRetryPolicy; "redacted": boolean; "truncated": boolean; };
 
 export type ExtensionJobRun = ExtensionJobRunSummary & { "response"?: string; "stdout"?: string; "stderr"?: string; "error"?: string; "output_truncated": boolean; "output_unavailable": boolean; "session_id"?: string; };
 
@@ -113,6 +115,12 @@ export type CompactionsDetails = { "raw": string; "turns"?: (CompactionsTurn)[];
 export type CompactionsKept = { "steps": number; "messages": number; "message_id"?: number; "prompt_id"?: number; };
 
 export type CompactionsTurn = { "message_id": number; "text": string; "bytes": number; "kept_bytes": number; "whole": number; "shortened": number; "left_out": number; };
+
+export type JobsInspectorLLM = { "agent_name": string; "instructions": string; "cwd": string; "provider"?: string; "model"?: string; "max_turns"?: number; "tools"?: string; "skills"?: string; "progressive"?: boolean; "stop_when"?: string; "continue_with"?: string; };
+
+export type JobsInspectorProgram = { "command": string; "args"?: (string)[]; "cwd"?: string; "shell": boolean; };
+
+export type JobsRetryPolicy = { "max_attempts"?: number; "backoff"?: string; "initial_delay"?: string; "max_delay"?: string; "jitter_pct"?: number; };
 
 export type JobsRunStatus = string;
 

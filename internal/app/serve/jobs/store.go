@@ -316,6 +316,10 @@ func (m *Manager) TriggerJob(id string) (Run, error) {
 	if err != nil {
 		return Run{}, err
 	}
+	return m.triggerJob(job)
+}
+
+func (m *Manager) triggerJob(job Job) (Run, error) {
 	if !job.Enabled {
 		return Run{}, fmt.Errorf("job is disabled")
 	}
@@ -327,9 +331,9 @@ func (m *Manager) TriggerJob(id string) (Run, error) {
 	if !queued {
 		limit := jobsV2ConcurrencyLimit(job)
 		if limit == 1 {
-			return Run{}, fmt.Errorf("job already has an active run")
+			return Run{}, errActiveRun("job already has an active run")
 		}
-		return Run{}, fmt.Errorf("job already has %d active runs (max %d)", active, limit)
+		return Run{}, errActiveRun(fmt.Sprintf("job already has %d active runs (max %d)", active, limit))
 	}
 
 	_ = m.addRunEvent(runID, "queued", "manual run queued", map[string]any{"trigger": "manual", "attempt": 1})

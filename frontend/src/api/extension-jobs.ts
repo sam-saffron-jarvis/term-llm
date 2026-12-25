@@ -1,6 +1,8 @@
+import { extensionPost } from './extension-post';
 import type { AppStore } from '../stores/app-store';
 import type {
   ExtensionJob,
+  ExtensionJobDefinition,
   ExtensionJobRun,
   ExtensionJobRunsPage,
   ExtensionJobRunSummary,
@@ -44,6 +46,7 @@ function schedule(job: ExtensionJob) {
     id: job.id,
     name: job.name,
     enabled: job.enabled,
+    canControl: job.can_control === true,
     runnerType: job.runner_type,
     agent: job.agent,
     triggerType: job.trigger_type,
@@ -52,6 +55,46 @@ function schedule(job: ExtensionJob) {
     timezone: job.timezone,
     nextRunAt: job.next_run_at,
     lastRun: job.last_run && summary(job.last_run),
+  };
+}
+
+function definition(d: ExtensionJobDefinition) {
+  const { program, llm, retry_policy: retry } = d;
+  return {
+    id: d.id,
+    runnerType: d.runner_type,
+    program: program && {
+      command: program.command,
+      args: program.args ?? [],
+      cwd: program.cwd,
+      shell: program.shell,
+    },
+    llm: llm && {
+      agentName: llm.agent_name,
+      instructions: llm.instructions,
+      cwd: llm.cwd,
+      provider: llm.provider,
+      model: llm.model,
+      maxTurns: llm.max_turns,
+      tools: llm.tools,
+      skills: llm.skills,
+      progressive: llm.progressive,
+      stopWhen: llm.stop_when,
+      continueWith: llm.continue_with,
+    },
+    timeoutSeconds: d.timeout_seconds,
+    concurrencyPolicy: d.concurrency_policy,
+    maxConcurrentRuns: d.max_concurrent_runs,
+    misfirePolicy: d.misfire_policy,
+    retryPolicy: {
+      maxAttempts: retry.max_attempts,
+      backoff: retry.backoff,
+      initialDelay: retry.initial_delay,
+      maxDelay: retry.max_delay,
+      jitterPct: retry.jitter_pct,
+    },
+    redacted: d.redacted,
+    truncated: d.truncated,
   };
 }
 
@@ -68,7 +111,7 @@ function detail(run: ExtensionJobRun) {
   };
 }
 
-/** Owner-wide, read-only job inspection. Fetch output explicitly with run(). */
+/** Owner-wide job inspection and explicit controls. Fetch output explicitly with run(). */
 export type ExtensionJobs = ReturnType<typeof extensionJobs>;
 
 function pageQuery({ limit, offset }: PageOptions) {
@@ -93,6 +136,15 @@ export function extensionJobs(store: AppStore) {
     );
   }
 
+  async function control(op: 'pause' | 'resume' | 'run_now', id: string, ifName?: string) {
+    const receipt = await extensionPost<{ id: string; enabled: boolean; run_id?: string }>(
+      store,
+      '/admin/jobs/control',
+      { op, id, if_name: ifName },
+    );
+    return { id: receipt.id, enabled: receipt.enabled, runId: receipt.run_id };
+  }
+
   return Object.freeze({
     async list(options: PageOptions = {}) {
       const { items, total } = await request<ExtensionJobsPage>('list', pageQuery(options));
@@ -101,6 +153,9 @@ export function extensionJobs(store: AppStore) {
     async read(id: string) {
       return schedule(await request<ExtensionJob>('read', { id }));
     },
+    async definition(id: string) {
+      return definition(await request<ExtensionJobDefinition>('definition', { id }));
+    },
     async runs({ jobId, ...options }: RunOptions = {}) {
       const { items, total } = await request<ExtensionJobRunsPage>('runs', {
         ...pageQuery(options),
@@ -108,6 +163,9 @@ export function extensionJobs(store: AppStore) {
       });
       return { items: (items ?? []).map(summary), total };
     },
+    pause: (id: string, ifName?: string) => control('pause', id, ifName),
+    resume: (id: string, ifName?: string) => control('resume', id, ifName),
+    runNow: (id: string, ifName?: string) => control('run_now', id, ifName),
     async run(id: string) {
       return detail(await request<ExtensionJobRun>('run', { id }));
     },

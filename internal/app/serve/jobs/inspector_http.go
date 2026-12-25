@@ -56,6 +56,8 @@ func (s *HTTP) Inspect(w http.ResponseWriter, r *http.Request, sessionID func(co
 	}
 	result, err := source.inspect(r.Context(), query, sessionID)
 	switch {
+	case errors.Is(err, errDefinitionsDisabled):
+		wire.WriteOpenAIError(w, http.StatusForbidden, "permission_error", errDefinitionsDisabled.Error())
 	case errors.Is(err, ErrReadNotFound):
 		wire.WriteOpenAIError(w, http.StatusNotFound, "not_found", "jobs record not found")
 	case err != nil:
@@ -80,6 +82,8 @@ func (source *Reader) inspect(ctx context.Context, q inspectorQuery, sessionID f
 	case "list":
 		items, total, err := source.inspectJobs(ctx, q.Limit, q.Offset)
 		return InspectorJobsPage{Items: items, Total: total}, err
+	case "definition":
+		return source.inspectDefinition(ctx, q.ID)
 	case "read":
 		return source.inspectJob(ctx, q.ID)
 	case "runs":
@@ -108,7 +112,7 @@ func parseInspectorQuery(raw string) (inspectorQuery, error) {
 	}
 	q := inspectorQuery{Op: values.Get("op"), ID: values.Get("id"), JobID: values.Get("job_id"), Limit: 50}
 	switch q.Op {
-	case "read", "run":
+	case "read", "run", "definition":
 		if !ValidReadID(q.ID) || !onlyJobsParams(values, "op", "id") {
 			return q, errors.New("expected a valid id")
 		}

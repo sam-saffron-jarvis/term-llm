@@ -67,6 +67,10 @@ func (s *Reader) getJSON(ctx context.Context, path string, budget int64, out any
 	if err != nil {
 		return err
 	}
+	return s.doJSON(req, budget, out)
+}
+
+func (s *Reader) doJSON(req *http.Request, budget int64, out any) error {
 	if s.token != "" {
 		req.Header.Set("Authorization", "Bearer "+s.token)
 	}
