@@ -10,17 +10,21 @@ next:
 ---
 
 ```sh
-term-llm image "a robot cat on a rainbow"
+term-llm image "waving robot, seamless loop" -p chatgpt --gif --frame-count 4 --frame-duration-ms 200
 term-llm image "add a hat" -i photo.png
 term-llm image "add sparkles" -i clipboard
 term-llm image "robot cat" -o - | term-llm video "animate it" -i -
 ```
 
-Images save under `~/Pictures/term-llm/`; interactive runs display through `icat` and copy to clipboard. Use `-o PATH` or `-o -` for bytes on stdout; `--no-display`, `--no-clipboard`, `--no-save` and `--no-spinner` control presentation. Paid image requests default to **one hour**, starting after CLI setup. `--timeout` explicitly shortens/extends it; caller deadlines are respected without hidden client caps. Flux polling shares this budget. Tools use the same provider fallback; synchronous legacy `code_mode` refuses images before dispatch—use direct `image_generate` or asynchronous `spawn_script`. Connection-establishment limits are separate; external proxy/harness caps remain uncertified. Local cancellation cannot undo remote charges.
+Images save under `~/Pictures/term-llm/` or `-o PATH`; `-o -` writes stdout. Interactive runs display and copy unless disabled (`--no-display`, `--no-clipboard`, `--no-save`, `--no-spinner`). Requests default to **one hour** after setup, including Flux polling. `--timeout` and caller deadlines apply; connection and proxy limits differ. Cancellation cannot undo charges. Use `image_generate` directly or via `spawn_script`, not synchronous `code_mode`.
+
+### Animated GIFs
+
+`--gif` or `"gif": {}` in `image_generate` requests 9 frames at 200 ms each. Only ChatGPT (2–16 frames) and OpenAI `gpt-image-2.6-flare` or `gpt-image-2.6-sunburst` (2–64) expose GIF controls on native routes. Use `"gif": {"frame_count": 4, "frame_duration_ms": 200}` (20–2000 ms). Describe the loop. Omit size, aspect ratio and input images. Save as `.gif`; terminal previews may be static. A rejected animation never falls back to a still image.
 
 ### Providers and portable options
 
-Select `--provider NAME[:MODEL]` or `image.provider`. Gemini is the default. API credentials use each `image.<provider>.api_key`, with its usual environment fallback:
+Choose `--provider NAME[:MODEL]` or `image.provider` (default Gemini). Environment variables back up `image.<provider>.api_key`:
 
 | Provider | Environment | Editing |
 |---|---|---|
@@ -32,7 +36,7 @@ Select `--provider NAME[:MODEL]` or `image.provider`. Gemini is the default. API
 | Flux | `BFL_API_KEY` | Supported |
 | OpenRouter | `OPENROUTER_API_KEY` | Multiple inputs |
 
-`--size 1K|2K|4K`, `--aspect-ratio 16:9`, `--quality` and `--background` remain requests, not guarantees. OpenAI/ChatGPT support quality and background controls; Venice forwards `low|medium|high` quality, treats `auto` as unspecified and rejects `xhigh|max`. Other providers retain their existing translation/default behavior. ChatGPT defaults to GPT Image 2.5 Flare; `--provider chatgpt:gpt-image-2.5-sunburst` selects slower precision. Legacy language-model image settings migrate to Flare.
+`--size 1K|2K|4K`, `--aspect-ratio 16:9`, `--quality` and `--background` depend on provider. OpenAI/ChatGPT support quality and background. Venice forwards `low|medium|high`, omits `auto`, rejects `xhigh|max`. ChatGPT defaults legacy settings to GPT Image 2.5 Flare; request Sunburst with `-p chatgpt:gpt-image-2.5-sunburst`.
 
 ### Venice CLI capabilities
 
@@ -54,7 +58,9 @@ Processing requires exactly one **local file**, no prompt and no stdin/clipboard
 
 HTTP(S) references pass through to Venice without local fetching. URLs reject credentials, fragments, whitespace and missing hosts. Single URL edits use JSON; mixed edits preserve raw base64 for local images, unlike video's data URLs. The `image_generate` tool remains local-only with its existing approvals; these new controls are CLI-only.
 
-Typed listings use media credentials/root: `image.venice.api_key`, then `VENICE_API_KEY`; `image.venice.base_url`, then `providers.venice.base_url`, then public default. Untyped listing retains inference authority. Explicit listing alone refreshes the normalized-root cache, preserving other types' freshness. Image calls/completion never discover implicitly. Sizing now always preserves explicit/configured/default resolution, independent of cache freshness; cached native-size hints no longer silently discard it. For native-size models use `--size native`, including editing: it deterministically omits resolution. This CLI-only selector errors on other providers; default/requested tier sizes remain explicit. Missing/stale constraints do not reject requests. Catalog/error bodies are bounded to 8 MiB; image JSON allows base64-expanded 64 MiB plus 1 MiB metadata, with decoded/raw images bounded to 64 MiB; all Venice media/catalog redirects are refused. Verification is offline fixtures, not live-model certification.
+Typed listings use `image.venice.api_key` then `VENICE_API_KEY`, and `image.venice.base_url` then `providers.venice.base_url` then public default. Untyped listings use inference credentials. Only explicit listings refresh that root/type’s cache. Calls and completion never discover implicitly. Stale/missing constraints cannot block requests or override configured/default sizes. Venice’s CLI-only `--size native` omits resolution for generation and editing.
+
+Venice rejects media/catalog redirects. Limits: 8 MiB catalog/errors, 64 MiB raw/decoded images, base64 equivalent plus 1 MiB metadata for JSON. Tested with offline fixtures.
 
 ### OpenAI-compatible servers
 

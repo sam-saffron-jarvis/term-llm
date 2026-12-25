@@ -463,16 +463,20 @@ func copyImageMacOS(imagePath string) error {
 }
 
 func copyImageLinux(imageData []byte) error {
+	mime := "image/png"
+	if http.DetectContentType(imageData) == "image/gif" {
+		mime = "image/gif"
+	}
 	// Try wl-copy first (Wayland)
 	if _, err := exec.LookPath("wl-copy"); err == nil {
-		cmd := exec.Command("wl-copy", "--type", "image/png")
+		cmd := exec.Command("wl-copy", "--type", mime)
 		cmd.Stdin = bytes.NewReader(imageData)
 		return cmd.Run()
 	}
 
 	// Fall back to xclip (X11)
 	if _, err := exec.LookPath("xclip"); err == nil {
-		cmd := exec.Command("xclip", "-selection", "clipboard", "-t", "image/png")
+		cmd := exec.Command("xclip", "-selection", "clipboard", "-t", mime)
 		cmd.Stdin = bytes.NewReader(imageData)
 		return cmd.Run()
 	}
