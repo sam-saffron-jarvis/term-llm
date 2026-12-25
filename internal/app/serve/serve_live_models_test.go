@@ -40,16 +40,16 @@ func liveModelHarness(t *testing.T) *voiceNewSessionHarness {
 	return h
 }
 
-func controlModel(t *testing.T, h *voiceNewSessionHarness, target string) liveModelResult {
+func controlModel(t *testing.T, h *voiceNewSessionHarness, target string) livecontrol.ModelResult {
 	t.Helper()
 	return controlModelEffort(t, h, target, "")
 }
 
-func controlModelEffort(t *testing.T, h *voiceNewSessionHarness, target, effort string) liveModelResult {
+func controlModelEffort(t *testing.T, h *voiceNewSessionHarness, target, effort string) livecontrol.ModelResult {
 	t.Helper()
 	raw, err := h.server.liveModelControl(t.Context(), h.record, "model-test", livecontrol.ModelRequest{Target: target, Effort: effort})
 	must.NoErr(t, err)
-	var result liveModelResult
+	var result livecontrol.ModelResult
 	must.NoErr(t, json.Unmarshal([]byte(raw), &result))
 	return result
 }
@@ -93,6 +93,9 @@ func TestLiveModelSwitchGuards(t *testing.T) {
 	}
 	if got := controlModel(t, h, "astra"); got.Status != "switched" {
 		t.Fatalf("exact = %+v", got)
+	}
+	if got := controlModelEffort(t, h, "auto", "high"); got.Status != "unavailable" || !strings.Contains(got.Reason, "auto first") {
+		t.Fatalf("auto with effort = %+v", got)
 	}
 	if got := controlModel(t, h, "auto"); got.Status != "switched" || got.Current.Model != "sol" {
 		t.Fatalf("auto = %+v", got)
@@ -217,5 +220,23 @@ func TestLiveModelRejectsUnsupportedEffortAtomically(t *testing.T) {
 	must.NoErr(t, err)
 	if sess.Model != "sol" || sess.ReasoningEffort != "" || len(h.record.events) != 0 {
 		t.Fatal("invalid effort partially changed session")
+	}
+}
+
+func TestLiveModelDefaultEffortOverridesOldRuntimeSuffix(t *testing.T) {
+	h := liveModelHarness(t)
+	ctx := t.Context()
+	rt, _, err := h.server.runtimeForRequest(ctx, "model-test")
+	must.NoErr(t, err)
+	rt.defaultModel = "gpt-5.4-medium"
+	sess, err := h.store.Get(ctx, "model-test")
+	must.NoErr(t, err)
+	sess.Model, sess.ReasoningEffort = "gpt-5.4", ""
+	must.NoErr(t, h.store.Update(ctx, sess))
+	d := serveLiveDelegator{server: h.server, live: h.record}
+	must.NoErr(t, d.Run(ctx, live.DelegationRequest{Input: "hello"}, func(live.DelegationChunk) {}))
+	got := rt.provider.(*mockprovider.MockProvider).RecordedRequests()
+	if len(got) != 1 || got[0].Model != "gpt-5.4" || got[0].ReasoningEffort != "" {
+		t.Fatalf("default effort lost: %+v", got)
 	}
 }

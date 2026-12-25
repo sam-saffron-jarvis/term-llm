@@ -165,6 +165,17 @@ func MatchLive(cfg *config.Config, candidates []LiveCandidate, eligible []string
 		return nil, false, false
 	}
 	exact := isExact(query, eligible, compact, hasLetters, counts, tier2Provider, tier3Providers)
+	// A spoken provider prefix ("ChatGPT Astra") can identify a single
+	// candidate without a colon. Require a whole-name match on the remainder;
+	// never narrow away a competing label such as "Gemini Neon" on agy-bin.
+	if len(scored) == 1 && scored[0].tier == 4 {
+		c := scored[0].c
+		if prefix, rest, ok := strings.Cut(query, " "); ok && strings.EqualFold(prefix, c.Ref.Provider) {
+			groups, flat, compact, letters := parseQuery(rest)
+			tier := scoreCandidate(c, rest, groups, flat, compact)
+			exact = tier == 1 || tier == 2 || tier == 3 && letters && len(compact) >= 2
+		}
+	}
 	slices.SortFunc(scored, func(a, b scoredItem) int {
 		at, bt := a.tier, b.tier
 		if !exact {

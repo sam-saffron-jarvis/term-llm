@@ -2,20 +2,10 @@ package serve
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"slices"
-	"strings"
 
 	"github.com/term-llm/term-llm/internal/app/serve/livecontrol"
 )
-
-type liveModelResult livecontrol.ModelResult
-
-func (r liveModelResult) encode() (string, error) {
-	data, err := json.Marshal(r)
-	return string(data), err
-}
 
 func (s *serveServer) liveModelControl(ctx context.Context, record *liveSession, sessionID string, request livecontrol.ModelRequest) (string, error) {
 	if record == nil || sessionID == "" || s.store == nil || s.sessionMgr == nil || !s.liveConfig().ControlAuthorityAllowed() || record.delegationMode == liveDelegationModeClient {
@@ -31,73 +21,13 @@ func (s *serveServer) liveModelControl(ctx context.Context, record *liveSession,
 		return "", errors.New("chat model unavailable")
 	}
 	current := liveModelRef{Provider: settings.provider, Model: settings.model, Label: settings.model, Effort: settings.effort}
-	result := liveModelResult{Status: "listed", Current: current}
-	target, effort := request.Target, request.Effort
-	if request.CurrentOnly && target == "" {
-		return result.encode()
-	}
-	effortOnly := strings.EqualFold(target, "current")
-	if effortOnly {
-		target = current.Provider + ":" + current.Model
-	}
-	query, provider := request.Query, request.Provider
-	var next liveModelRef
-	if !strings.EqualFold(target, "auto") {
-		if target != "" {
-			query, provider = target, ""
-		}
-		matches, more, exact, err := s.liveModelMatches(ctx, sessionID, query, provider, current)
-		if err != nil {
-			return "", errors.New("model catalog unavailable")
-		}
-		if target == "" || !exact || len(matches) == 0 {
-			result.Matches, result.HasMore = matches, more
-			if matches == nil {
-				result.Matches = []liveModelRef{}
-			}
-			if target != "" {
-				result.Status = "ambiguous"
-				result.RequestedEffort = effort
-				if len(matches) == 0 {
-					result.Status = "not_found"
-				}
-			}
-			return result.encode()
-		}
-		next = matches[0]
-		if effortOnly && (next.Provider != current.Provider || next.Model != current.Model) {
-			result.Status = "not_found"
-			return result.encode()
-		}
-		if effort == "" && next.Provider == current.Provider && next.Model == current.Model {
-			next.Effort = current.Effort
-		}
-	}
-	if effort != "" && effort != "default" {
-		if next.Provider != "" && len(next.Efforts) == 0 {
-			next.Efforts = s.liveModelEfforts(ctx, sessionID, next)
-		}
-		if !slices.Contains(next.Efforts, effort) {
-			result.Status = "unavailable"
-			result.Reason = "That selection doesn't offer that effort. No change."
-			if len(next.Efforts) > 0 {
-				result.Reason += " Available efforts: " + strings.Join(next.Efforts, ", ") + "."
-			}
-			return result.encode()
-		}
-		next.Effort = effort
-	}
-	selected, err := s.switchLiveModel(ctx, record, sessionID, current, next)
-	if err != nil {
-		result.Status = "unavailable"
-		result.Reason = "Could not select that model. No change."
+	return livecontrol.ApplyModelRequest(ctx, request, current, s.liveCatalog(sessionID), func(next liveModelRef) (liveModelRef, error) {
+		selected, err := s.switchLiveModel(ctx, record, sessionID, current, next)
 		if errors.Is(err, errServeSessionBusy) {
-			result.Reason = "This conversation is busy. Try again when the turn finishes."
+			return current, livecontrol.ErrModelBusy
 		}
-		return result.encode()
-	}
-	result.Status, result.Previous, result.Current = "switched", &current, selected
-	return result.encode()
+		return selected, err
+	})
 }
 
 // Switch only an idle, still-bound chat. Unlike a typed model swap, a control

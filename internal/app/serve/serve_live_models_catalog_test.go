@@ -100,7 +100,7 @@ func TestLiveModelMatchesResolutionAndDisambiguation(t *testing.T) {
 	cur := liveModelRef{Provider: "chatgpt", Model: "gpt-6.2-sol", Label: "gpt-6.2-sol"}
 
 	t.Run("unique family nickname Astra resolves exact", func(t *testing.T) {
-		matches, more, exact, err := s.liveModelMatches(t.Context(), "", "Astra", "", cur)
+		matches, more, exact, err := s.liveCatalog("").Matches(t.Context(), "Astra", "", cur)
 		must.NoErr(t, err)
 		if !exact || more || len(matches) != 1 || matches[0].Provider != "chatgpt" || matches[0].Model != "gpt-6.3-astra" {
 			t.Fatalf("Astra = %+v more=%v exact=%v", matches, more, exact)
@@ -108,7 +108,7 @@ func TestLiveModelMatchesResolutionAndDisambiguation(t *testing.T) {
 	})
 
 	t.Run("Sol is ambiguous without effort duplicate rows", func(t *testing.T) {
-		matches, more, exact, err := s.liveModelMatches(t.Context(), "", "Sol", "", cur)
+		matches, more, exact, err := s.liveCatalog("").Matches(t.Context(), "Sol", "", cur)
 		must.NoErr(t, err)
 		got := refKeys(matches)
 		want := []string{"chatgpt:gpt-6.2-sol", "chatgpt:gpt-6.1-sol"}
@@ -118,7 +118,7 @@ func TestLiveModelMatchesResolutionAndDisambiguation(t *testing.T) {
 	})
 
 	t.Run("Neon includes agy-bin and gemini and stays ambiguous", func(t *testing.T) {
-		matches, _, exact, err := s.liveModelMatches(t.Context(), "", "Neon", "", cur)
+		matches, _, exact, err := s.liveCatalog("").Matches(t.Context(), "Neon", "", cur)
 		must.NoErr(t, err)
 		got := refKeys(matches)
 		if exact {
@@ -132,7 +132,7 @@ func TestLiveModelMatchesResolutionAndDisambiguation(t *testing.T) {
 	})
 
 	t.Run("Claude lists capped 5 with more across claude-bin agy-bin anthropic", func(t *testing.T) {
-		matches, more, exact, err := s.liveModelMatches(t.Context(), "", "Claude", "", cur)
+		matches, more, exact, err := s.liveCatalog("").Matches(t.Context(), "Claude", "", cur)
 		must.NoErr(t, err)
 		if exact || !more || len(matches) != 5 {
 			t.Fatalf("Claude = %v more=%v exact=%v", refKeys(matches), more, exact)
@@ -153,13 +153,14 @@ func TestLiveModelMatchesResolutionAndDisambiguation(t *testing.T) {
 		}{
 			{"agy-bin:gemini-4-neon", "agy-bin:gemini-4-neon"},
 			{"chatgpt:gpt-6.2-sol", "chatgpt:gpt-6.2-sol"},
+			{"ChatGPT Astra", "chatgpt:gpt-6.3-astra"},
 			{"gpt-6.3-astra", "chatgpt:gpt-6.3-astra"},
 			{"6.2 sol", "chatgpt:gpt-6.2-sol"},
 			{"Helium", "agy-bin:gemini-helium"},
 			{"opus", "claude-bin:opus"},
 			{"Mistral 5 Nano Ultra", "mistral:nemochonk-ultra"},
 		} {
-			matches, _, exact, err := s.liveModelMatches(t.Context(), "", tc.query, "", cur)
+			matches, _, exact, err := s.liveCatalog("").Matches(t.Context(), tc.query, "", cur)
 			must.NoErr(t, err)
 			if !exact || len(matches) == 0 || matches[0].Provider+":"+matches[0].Model != tc.want {
 				t.Errorf("query %q = %v exact=%v, want first=%s exact=true", tc.query, refKeys(matches), exact, tc.want)
@@ -168,8 +169,8 @@ func TestLiveModelMatchesResolutionAndDisambiguation(t *testing.T) {
 	})
 
 	t.Run("fuzzy prefix numeric provider-only and multi-provider Astra never exact", func(t *testing.T) {
-		for _, q := range []string{"ast", "gpt 6", "6.3", "claude-bin", "gemini-4-neon", "Gemini Neon"} {
-			matches, _, exact, err := s.liveModelMatches(t.Context(), "", q, "", cur)
+		for _, q := range []string{"ast", "ChatGPT ast", "gpt 6", "6.3", "claude-bin", "gemini-4-neon", "Gemini Neon"} {
+			matches, _, exact, err := s.liveCatalog("").Matches(t.Context(), q, "", cur)
 			must.NoErr(t, err)
 			if exact || len(matches) == 0 {
 				t.Errorf("query %q = %v exact=%v, want non-empty exact=false", q, refKeys(matches), exact)
@@ -177,7 +178,7 @@ func TestLiveModelMatchesResolutionAndDisambiguation(t *testing.T) {
 		}
 		// Add OpenAI Astra alongside ChatGPT Astra: "Astra" must now ask.
 		s.cfgRef.Providers["openai"] = config.ProviderConfig{APIKey: "test-key", Model: "gpt-6.3-astra", Models: []string{"gpt-6.3-astra"}}
-		matches, _, exact, err := s.liveModelMatches(t.Context(), "", "Astra", "", cur)
+		matches, _, exact, err := s.liveCatalog("").Matches(t.Context(), "Astra", "", cur)
 		must.NoErr(t, err)
 		got := refKeys(matches)
 		if exact || len(got) != 2 || !slices.Contains(got, "chatgpt:gpt-6.3-astra") || !slices.Contains(got, "openai:gpt-6.3-astra") {
@@ -207,7 +208,7 @@ func TestLiveModelMatchesAgyLocalDiscoveryAndNoLiveFanout(t *testing.T) {
 	}
 
 	cur := liveModelRef{Provider: "chatgpt", Model: "gpt-6.2-sol", Label: "gpt-6.2-sol"}
-	matches, _, exact, err := s.liveModelMatches(t.Context(), "", "Neon", "", cur)
+	matches, _, exact, err := s.liveCatalog("").Matches(t.Context(), "Neon", "", cur)
 	must.NoErr(t, err)
 	if exact {
 		t.Fatalf("Neon should be ambiguous across agy-bin and gemini, got %v", refKeys(matches))
@@ -222,7 +223,7 @@ func TestLiveModelMatchesAgyLocalDiscoveryAndNoLiveFanout(t *testing.T) {
 		t.Fatalf("non-agy provider ListModels called %d times, want 0 (no live fanout)", anthropicLister.calls.Load())
 	}
 	// Second lookup must reuse cached rows without re-running agy discovery.
-	_, _, _, err = s.liveModelMatches(t.Context(), "", "Neon", "", cur)
+	_, _, _, err = s.liveCatalog("").Matches(t.Context(), "Neon", "", cur)
 	must.NoErr(t, err)
 	if agyLister.calls.Load() != 1 {
 		t.Fatalf("cached agy-bin re-triggered discovery: calls=%d", agyLister.calls.Load())
@@ -256,7 +257,7 @@ func TestLiveModelMatchesLargeCatalogPrioritizationAndPolicy(t *testing.T) {
 	config.RecordModelUseAsync("alpha:alpha-12")
 	config.FlushModelHistoryAsync()
 	cur := liveModelRef{Provider: "alpha", Model: "alpha-01", Label: "alpha-01"}
-	matches, more, exact, err := s.liveModelMatches(t.Context(), "", "", "", cur)
+	matches, more, exact, err := s.liveCatalog("").Matches(t.Context(), "", "", cur)
 	must.NoErr(t, err)
 	if exact || !more || len(matches) != 5 {
 		t.Fatalf("large browse = %v more=%v exact=%v", refKeys(matches), more, exact)
@@ -269,7 +270,7 @@ func TestLiveModelMatchesLargeCatalogPrioritizationAndPolicy(t *testing.T) {
 	}
 
 	// Provider filter scopes browse cleanly.
-	betaOnly, more, exact, err := s.liveModelMatches(t.Context(), "", "", "beta", cur)
+	betaOnly, more, exact, err := s.liveCatalog("").Matches(t.Context(), "", "beta", cur)
 	must.NoErr(t, err)
 	if exact || !more || len(betaOnly) != 5 || !strings.HasPrefix(betaOnly[0].Model, "beta-") {
 		t.Fatalf("provider filter beta = %v more=%v exact=%v", refKeys(betaOnly), more, exact)
@@ -285,14 +286,14 @@ func TestLiveModelMatchesLargeCatalogPrioritizationAndPolicy(t *testing.T) {
 		Origin:      session.OriginWeb,
 		ModelPolicy: modelpolicy.Policy{}.With("locked", []string{"alpha:alpha-03", "beta:beta-02"}),
 	}))
-	restricted, more, exact, err := s.liveModelMatches(t.Context(), "restricted", "", "", cur)
+	restricted, more, exact, err := s.liveCatalog("restricted").Matches(t.Context(), "", "", cur)
 	must.NoErr(t, err)
 	got := refKeys(restricted)
 	want := []string{"alpha:alpha-03", "beta:beta-02"}
 	if exact || more || !slices.Equal(got, want) {
 		t.Fatalf("restricted = %v more=%v exact=%v, want %v", got, more, exact, want)
 	}
-	blocked, _, exact, err := s.liveModelMatches(t.Context(), "restricted", "alpha:alpha-01", "", cur)
+	blocked, _, exact, err := s.liveCatalog("restricted").Matches(t.Context(), "alpha:alpha-01", "", cur)
 	must.NoErr(t, err)
 	if exact || len(blocked) != 0 {
 		t.Fatalf("blocked model leaked: %v exact=%v", refKeys(blocked), exact)
@@ -301,7 +302,7 @@ func TestLiveModelMatchesLargeCatalogPrioritizationAndPolicy(t *testing.T) {
 	// Canceled context fails closed.
 	canceledCtx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, _, _, err := s.liveModelMatches(canceledCtx, "restricted", "", "", cur); !errors.Is(err, context.Canceled) {
+	if _, _, _, err := s.liveCatalog("restricted").Matches(canceledCtx, "", "", cur); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled err = %v, want context.Canceled", err)
 	}
 }
@@ -311,7 +312,7 @@ func TestLiveModelExplicitColdProvider(t *testing.T) {
 	s.cfgRef.Providers["local"] = config.ProviderConfig{Type: config.ProviderTypeOpenAICompat, Model: "local-default"}
 	lister := &stubModelLister{MockProvider: mockprovider.NewMockProvider("local"), models: []core.ModelInfo{{ID: "fresh-model"}}}
 	s.modelsProviders = map[string]core.Provider{"local": lister}
-	got, _, exact, err := s.liveModelMatches(t.Context(), "", "local:fresh-model", "", liveModelRef{})
+	got, _, exact, err := s.liveCatalog("").Matches(t.Context(), "local:fresh-model", "", liveModelRef{})
 	if err != nil || !exact || len(got) != 1 || got[0].Model != "fresh-model" || lister.calls.Load() != 1 {
 		t.Fatalf("cold provider = %v exact=%t calls=%d err=%v", got, exact, lister.calls.Load(), err)
 	}
