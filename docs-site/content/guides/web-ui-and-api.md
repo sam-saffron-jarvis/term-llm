@@ -125,10 +125,9 @@ continues to return only direct children. Activity discovery is bounded to eight
 levels, 100 descendants, the latest 500 stored messages per session, and 50 job
 runs; partial snapshots are identified rather than presented as exhaustive history.
 
-Jobs come from the local jobs manager when running `serve web jobs`, or from an
-explicit `TERM_LLM_JOBS_SERVER` (and optional `TERM_LLM_JOBS_TOKEN`) for a separate
-jobs service, never an implicit address. Membership comes only
-from persisted, paired successful `queue_agent` / `wait_for_jobs` results and
+Activity uses the local scheduler (`serve web jobs`), then `--jobs-server`, then
+`TERM_LLM_JOBS_SERVER`. No address is assumed. Membership requires persisted,
+paired successful `queue_agent` / `wait_for_jobs` results and
 structured job notifications in the conversation or its descendants. Wait results
 identify the observed run; legacy wait results without a run id add no scope.
 An exact run link never includes other runs of the same job; text mentions, shell

@@ -32,8 +32,8 @@ func TestActivityRunDetailRevalidatesMembershipAndDeniesDevice(t *testing.T) {
 		writeTestJSON(w, map[string]string{"id": "run_exact", "job_id": "job_exact", "status": "succeeded", "session_id": "child", "response": "Report complete", "stdout": strings.Repeat("x", maxActivityOutputBytes) + "secret tail", "stderr": "warning"})
 	}))
 	defer backend.Close()
-	t.Setenv("TERM_LLM_JOBS_SERVER", backend.URL+"/mounted")
-	handler := Handler{Store: store, Children: testChildren}
+	t.Setenv("TERM_LLM_JOBS_SERVER", "http://127.0.0.1:1")
+	handler := Handler{Store: store, Children: testChildren, JobsServer: backend.URL + "/mounted/"}
 	request := httptest.NewRequest(http.MethodGet, "/v1/sessions/parent/activity/runs/run_exact", nil)
 	recorder := httptest.NewRecorder()
 	handler.ServeRun(recorder, request, "parent", "run_exact")

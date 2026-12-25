@@ -45,6 +45,18 @@ func TestServeStartupOptionsValidation(t *testing.T) {
 	}
 }
 
+func TestServeJobsServerOverride(t *testing.T) {
+	t.Setenv("TERM_LLM_JOBS_SERVER", "http://127.0.0.1:1")
+	for _, raw := range []string{"", " ", "not-a-url", "https://user:private@example.test", "http://example.test/?private", "https://example.test/#private"} {
+		opts := serveRuntimeFixtureOptions()
+		opts.JobsServer = raw
+		_, err := resolveServeStartup(FlagState{JobsServer: true}, &opts)
+		if err == nil || !strings.Contains(err.Error(), "invalid --jobs-server") || strings.Contains(err.Error(), "private") {
+			t.Fatal("invalid explicit Jobs URL must fail without echoing it or falling back")
+		}
+	}
+}
+
 type serveContractWriter func([]byte) (int, error)
 
 func (w serveContractWriter) Write(p []byte) (int, error) { return w(p) }

@@ -94,6 +94,7 @@ func bindServeFlags(cmd *cobra.Command, opts *ServeOptions) {
 
 	cmd.Flags().BoolVar(&opts.Setup, "setup", false, "Re-run setup wizard for selected platforms")
 	cmd.Flags().IntVar(&opts.TelegramCarryoverChars, "telegram-carryover-chars", 4000, "Characters of previous Telegram session context to carry into replacement sessions (0 disables)")
+	cmd.Flags().StringVar(&opts.JobsServer, "jobs-server", "", "External Jobs API base URL (overrides $TERM_LLM_JOBS_SERVER)")
 	cmd.Flags().IntVar(&opts.JobsWorkers, "jobs-workers", 4, "Number of concurrent job workers for --platform jobs")
 	cmd.Flags().StringVar(&opts.SidebarSessions, "sidebar-sessions", "all", "Default web sidebar session categories: all or a comma-separated list like chat,web,ask,plan,exec")
 	cmd.Flags().BoolVar(&opts.Verbose, "verbose", false, "Log API request/response summaries to stderr")

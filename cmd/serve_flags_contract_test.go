@@ -12,11 +12,11 @@ import (
 	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
-// These are the 19 distinct Changed bits read by serve startup/runtime and
+// These are the 20 distinct Changed bits read by serve startup/runtime and
 // serve mcp approval arbitration. Keep the aliases separate: they share a value,
 // not a Changed bit. Fresh bindings avoid leaking global Cobra state between rows.
 var serveContractFlags = []string{
-	"default-agent", "default_agent", "projects", "no-projects", "response-timeout", "auth", "no-auth", "allow-no-auth",
+	"jobs-server", "default-agent", "default_agent", "projects", "no-projects", "response-timeout", "auth", "no-auth", "allow-no-auth",
 	"base-path", "title", "disable-location-sharing", "max-turns", "tools", "system",
 	"extensions", "enable-widgets", "approval", "auto", "yolo",
 }
@@ -78,6 +78,15 @@ func TestServeFlagsContract(t *testing.T) {
 				t.Fatalf("bound values = %#v, want %#v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestServeJobsServerFlag(t *testing.T) {
+	for _, raw := range []string{"", "https://example.test/mounted"} {
+		cmd, opts := bindServeContractArgs(t, "--jobs-server="+raw)
+		if !captureServeInvocation(cmd, opts).Flags.JobsServer || opts.JobsServer != raw {
+			t.Fatal("lost explicit --jobs-server")
+		}
 	}
 }
 

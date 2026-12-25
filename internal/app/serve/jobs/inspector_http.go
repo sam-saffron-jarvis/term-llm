@@ -49,7 +49,7 @@ func (s *HTTP) Inspect(w http.ResponseWriter, r *http.Request, sessionID func(co
 		wire.WriteOpenAIError(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	source := NewReader(s.jobsV2)
+	source := NewReader(s.jobsV2, s.server)
 	if source == nil {
 		writeInspectorUnavailable(w)
 		return

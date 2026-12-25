@@ -814,8 +814,16 @@ func TestServeJobsToolURL(t *testing.T) {
 			}
 		})
 	}
-	if baseURL, token := serveJobsToolClientConfig(false, true, false, "127.0.0.1", 8080, "/ui", "secret"); baseURL != "" || token != "" {
+	if baseURL, token := serveJobsToolClientConfig(false, true, &Options{}, "secret"); baseURL != "" || token != "" {
 		t.Fatalf("web-only client config = (%q, %q), want empty", baseURL, token)
+	}
+	t.Setenv("TERM_LLM_JOBS_TOKEN", "remote-token")
+	opts := &Options{JobsServer: "https://jobs.example.test/mount", Host: "127.0.0.1", Port: 8080, BasePath: "/ui"}
+	if base, token := serveJobsToolClientConfig(false, true, opts, "web-token"); base != opts.JobsServer || token != "remote-token" {
+		t.Fatal("queued tools must use the explicit Jobs URL and Jobs token")
+	}
+	if base, token := serveJobsToolClientConfig(true, true, opts, "web-token"); base != "http://127.0.0.1:8080/ui" || token != "web-token" {
+		t.Fatal("combined server must keep its own Jobs endpoint and token")
 	}
 }
 

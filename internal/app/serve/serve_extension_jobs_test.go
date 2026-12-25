@@ -401,10 +401,12 @@ func TestExtensionJobsControls(t *testing.T) {
 	})
 	must.NoErr(t, err)
 	local := ownerJobsWeb(mgr, nil).httpHandler()
-	remote := ownerJobsWeb(nil, nil).httpHandler()
 	backend := httptest.NewServer(local)
 	defer backend.Close()
-	t.Setenv("TERM_LLM_JOBS_SERVER", backend.URL+"/chat")
+	t.Setenv("TERM_LLM_JOBS_SERVER", "http://127.0.0.1:1")
+	split := ownerJobsWeb(nil, nil)
+	split.cfg.jobsServer = backend.URL + "/chat/"
+	remote := split.httpHandler()
 	t.Setenv("TERM_LLM_JOBS_TOKEN", ownerJobsToken)
 	t.Setenv("TERM_LLM_JOBS_CONTROL", "")
 	send := func(h http.Handler, op string, linked bool, status int) string {
@@ -427,6 +429,7 @@ func TestExtensionJobsControls(t *testing.T) {
 	send(local, "pause", true, 403)
 	send(remote, "pause", true, 403)
 	send(local, "delete", false, 400)
+	requestExtensionJobs(t, remote, "op=definition&id="+j.ID, 200)
 	if !decodeExtensionJobs[servejobs.InspectorJob](t, requestExtensionJobs(t, remote, "op=read&id="+j.ID, 200)).CanControl {
 		t.Fatal("split host dropped scheduler control eligibility")
 	}
@@ -438,6 +441,7 @@ func TestExtensionJobsControls(t *testing.T) {
 		t.Fatalf("bad receipt: %s", result)
 	}
 	t.Setenv("TERM_LLM_JOBS_SERVER", "")
+	remote = ownerJobsWeb(nil, nil).httpHandler()
 	send(remote, "pause", false, 503)
 	var calls atomic.Int32
 	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

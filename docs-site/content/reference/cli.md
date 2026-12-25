@@ -1376,6 +1376,7 @@ Run the agent as a server (web, api, jobs, Telegram, or any combination)
 | `--identity-email-header` | string | Trusted proxy header containing the email address |
 | `--identity-header` | string | Trusted proxy header containing a stable user ID (display attribution only) |
 | `--identity-name-header` | string | Trusted proxy header containing the display name |
+| `--jobs-server` | string | External Jobs API base URL (overrides $TERM_LLM_JOBS_SERVER) |
 | `--jobs-workers` | int | Number of concurrent job workers for --platform jobs |
 | `--max-turns` | int | Max agentic turns for tool execution |
 | `--mcp` | string | Enable MCP server(s), comma-separated (e.g., playwright,filesystem) |

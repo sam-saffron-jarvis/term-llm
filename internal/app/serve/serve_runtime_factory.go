@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"os"
 	"strconv"
 	"strings"
 
@@ -169,11 +170,14 @@ func serveJobsToolURL(host string, port int, basePath string, mountedUnderBasePa
 	return baseURL
 }
 
-func serveJobsToolClientConfig(hasJobs, hasWeb, hasAPI bool, host string, port int, basePath, token string) (string, string) {
-	if !hasJobs {
-		return "", ""
+func serveJobsToolClientConfig(hasJobs, mounted bool, opts *Options, token string) (string, string) {
+	if hasJobs {
+		return serveJobsToolURL(opts.Host, opts.Port, opts.BasePath, mounted), token
 	}
-	return serveJobsToolURL(host, port, basePath, hasWeb || hasAPI), token
+	if opts.JobsServer != "" {
+		return opts.JobsServer, strings.TrimSpace(os.Getenv("TERM_LLM_JOBS_TOKEN"))
+	}
+	return "", "" // retain the tools' existing environment defaults
 }
 
 func validateServeRuntimeToolMap(runtime *serveRuntime, toolMap map[string]string) error {

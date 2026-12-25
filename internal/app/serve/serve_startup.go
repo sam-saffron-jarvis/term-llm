@@ -12,6 +12,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/app/serve/hubhost"
 	"github.com/term-llm/term-llm/internal/app/serve/hubnode"
+	servejobs "github.com/term-llm/term-llm/internal/app/serve/jobs"
 	appserver "github.com/term-llm/term-llm/internal/app/serve/server"
 	"github.com/term-llm/term-llm/internal/passkeyauth"
 	"github.com/term-llm/term-llm/internal/tools"
@@ -62,6 +63,12 @@ func resolveServeStartup(flags FlagState, opts *Options) (serveStartupResolution
 	}
 	if err := opts.Validate(flags.ResponseTimeout); err != nil {
 		return out, err
+	}
+	if flags.JobsServer || opts.JobsServer != "" {
+		opts.JobsServer = servejobs.ServerURL(opts.JobsServer)
+		if opts.JobsServer == "" {
+			return out, fmt.Errorf("invalid --jobs-server: expected an HTTP(S) base URL without credentials, query or fragment")
+		}
 	}
 	out.sidebarSessions, err = parseSidebarSessionCategories(opts.SidebarSessions, true)
 	if err != nil {

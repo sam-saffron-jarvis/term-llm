@@ -21,10 +21,13 @@ type Host interface {
 // HTTP serves the jobs-v2 API using the scheduler's existing state owner.
 type HTTP struct {
 	jobsV2 *Manager
+	server string
 	host   Host
 }
 
-func NewHTTP(manager *Manager, host Host) HTTP { return HTTP{jobsV2: manager, host: host} }
+func NewHTTP(manager *Manager, host Host, server string) HTTP {
+	return HTTP{jobsV2: manager, host: host, server: server}
+}
 
 func (s *HTTP) Jobs(w http.ResponseWriter, r *http.Request) {
 	if s.jobsV2 == nil {

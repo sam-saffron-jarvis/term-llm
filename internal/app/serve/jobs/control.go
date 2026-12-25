@@ -48,7 +48,7 @@ func (s *HTTP) Control(w http.ResponseWriter, r *http.Request, id string) {
 	var err error
 	if s.jobsV2 != nil {
 		result, err = s.jobsV2.control(r.Context(), req)
-	} else if source := NewReader(nil); source != nil && id == "" {
+	} else if source := NewReader(nil, s.server); source != nil && id == "" {
 		result, err = source.forwardControl(r.Context(), req)
 	} else {
 		writeInspectorUnavailable(w)

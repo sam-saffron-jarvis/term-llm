@@ -20,7 +20,7 @@ func (h jobsHTTPHostAdapter) NotifyQueuedAgentTelegram(ctx context.Context, chat
 	return h.server.notifyQueuedAgentTelegram(ctx, chatID, message)
 }
 func (s *serveServer) jobsHTTP() *servejobs.HTTP {
-	h := servejobs.NewHTTP(s.jobsV2, jobsHTTPHostAdapter{server: s})
+	h := servejobs.NewHTTP(s.jobsV2, jobsHTTPHostAdapter{server: s}, s.cfg.jobsServer)
 	return &h
 }
 func (s *serveServer) validateJobAgent(name string) error {
