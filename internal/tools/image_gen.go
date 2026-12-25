@@ -1,9 +1,11 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"image/gif"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,6 +51,7 @@ func NewImageGenerateTool(approval *ApprovalManager, cfg *config.Config, provide
 
 // ImageGenerateArgs are the arguments for image_generate.
 type ImageGenerateArgs struct {
+	GIF         *gifArgs `json:"gif,omitempty"`
 	Prompt      string   `json:"prompt"`
 	InputImage  string   `json:"input_image,omitempty"`  // Single path for editing/variation (backward compat)
 	InputImages []string `json:"input_images,omitempty"` // Multiple paths for multi-image editing
@@ -58,6 +61,15 @@ type ImageGenerateArgs struct {
 	Background  string   `json:"background,omitempty"`   // auto, opaque, transparent
 	OutputPath  string   `json:"output_path,omitempty"`  // Save location
 	ShowImage   *bool    `json:"show_image,omitempty"`   // Display via icat (default: true)
+}
+
+type gifArgs image.GIFOptions
+
+// Reject misspelled controls rather than spending on the provider defaults.
+func (o *gifArgs) UnmarshalJSON(raw []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	return dec.Decode((*image.GIFOptions)(o))
 }
 
 func (t *ImageGenerateTool) Spec() core.ToolSpec {
@@ -98,6 +110,16 @@ func (t *ImageGenerateTool) Spec() core.ToolSpec {
 			"type":        "string",
 			"description": "Optional: path to save the image. Omit this — images are automatically saved and displayed. Only specify if the user explicitly requests a specific file path.",
 		},
+	}
+	if limit := image.GIFFrameLimit(t.config, t.providerName); limit > 0 {
+		props["gif"] = map[string]any{
+			"type": "object", "additionalProperties": false,
+			"description": "Generate an animated GIF. Describe the motion and loop in the prompt. Use {} for defaults (9 frames, 200 ms each, automatic size). Omit size, aspect_ratio and input images; omit output_path or use .gif.",
+			"properties": map[string]any{
+				"frame_count":       map[string]any{"type": "integer", "minimum": image.MinGIFFrames, "maximum": limit},
+				"frame_duration_ms": map[string]any{"type": "integer", "minimum": image.MinGIFDurationMS, "maximum": image.MaxGIFDurationMS},
+			},
+		}
 	}
 	// Terminal-only params: not useful in serve/web/telegram mode
 	if !t.serveMode {
@@ -142,6 +164,10 @@ func (t *ImageGenerateTool) Execute(ctx context.Context, args json.RawMessage) (
 
 	if toolErr := validateImageGenerateArgs(a); toolErr != nil {
 		return core.TextOutput(formatToolError(toolErr)), nil
+	}
+
+	if err := a.generateRequest().ValidateGIF(t.config, t.providerName, a.InputImage != "" || len(a.InputImages) > 0, a.OutputPath); err != nil {
+		return core.TextOutput(formatToolError(NewToolError(ErrInvalidParams, err.Error()))), nil
 	}
 
 	// Refuse the short legacy wall cap before spending; direct/async calls are safe.
@@ -425,15 +451,20 @@ func (t *ImageGenerateTool) editImage(ctx context.Context, provider image.ImageP
 	return result, nil
 }
 
-// generateImage asks the provider for a new image.
-func (t *ImageGenerateTool) generateImage(ctx context.Context, provider image.ImageProvider, a ImageGenerateArgs) (*image.ImageResult, *core.ToolOutput) {
-	result, err := provider.Generate(ctx, image.GenerateRequest{
+func (a ImageGenerateArgs) generateRequest() image.GenerateRequest {
+	return image.GenerateRequest{
+		GIF:         (*image.GIFOptions)(a.GIF),
 		Prompt:      a.Prompt,
 		Size:        a.Size,
 		AspectRatio: a.AspectRatio,
 		Quality:     a.Quality,
 		Background:  a.Background,
-	})
+	}
+}
+
+// generateImage asks the provider for a new image.
+func (t *ImageGenerateTool) generateImage(ctx context.Context, provider image.ImageProvider, a ImageGenerateArgs) (*image.ImageResult, *core.ToolOutput) {
+	result, err := provider.Generate(ctx, a.generateRequest())
 	if err != nil {
 		out := core.TextOutput(formatToolError(NewToolErrorf(ErrImageGenFailed, "image generation failed: %v", image.RequestError(err))))
 		return nil, &out
@@ -495,7 +526,7 @@ func (t *ImageGenerateTool) describeImageResult(a ImageGenerateArgs, result *ima
 	} else {
 		sb.WriteString(fmt.Sprintf("Generated image saved to: %s\n", outputPath))
 	}
-	if servedPath != "" {
+	if servedPath != "" && result.MimeType != "image/gif" {
 		sb.WriteString(fmt.Sprintf("For follow-up edits, use this path as input_image: %s\n", servedPath))
 	}
 	if a.OutputPath != "" && outputPath != servedPath {
@@ -515,6 +546,9 @@ func (t *ImageGenerateTool) describeImageResult(a ImageGenerateArgs, result *ima
 // estimateImageDimensions provides rough estimates based on file size.
 // Returns 0,0 if cannot estimate.
 func estimateImageDimensions(data []byte) (int, int) {
+	if cfg, err := gif.DecodeConfig(bytes.NewReader(data)); err == nil {
+		return cfg.Width, cfg.Height
+	}
 	// PNG header check for dimensions
 	if len(data) > 24 && string(data[1:4]) == "PNG" {
 		// PNG dimensions are at bytes 16-23

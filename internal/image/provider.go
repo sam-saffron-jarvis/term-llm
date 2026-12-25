@@ -11,12 +11,13 @@ import (
 
 // ImageResult contains the generated image and metadata
 type ImageResult struct {
-	Data     []byte // Image data (PNG/JPEG)
+	Data     []byte // Encoded image bytes
 	MimeType string // "image/png", "image/jpeg", etc.
 }
 
 // GenerateRequest contains parameters for image generation
 type GenerateRequest struct {
+	GIF         *GIFOptions
 	Venice      *VeniceControls
 	Prompt      string
 	Size        string // Normalized resolution: "1K", "2K", "4K"; providers translate or ignore
@@ -65,8 +66,7 @@ type ImageProvider interface {
 	SupportsMultiImage() bool
 }
 
-// NewImageProvider creates an image provider based on config
-func NewImageProvider(cfg *config.Config, providerOverride string) (ImageProvider, error) {
+func imageProviderModel(cfg *config.Config, providerOverride string) (string, string) {
 	providerStr := providerOverride
 	if providerStr == "" {
 		providerStr = cfg.Image.Provider
@@ -78,6 +78,20 @@ func NewImageProvider(cfg *config.Config, providerOverride string) (ImageProvide
 	// Parse provider:model syntax
 	provider, model := parseImageProviderModel(providerStr)
 
+	if model == "" {
+		switch provider {
+		case "openai":
+			model = cfg.Image.OpenAI.Model
+		case "chatgpt":
+			model = cfg.Image.ChatGPT.Model
+		}
+	}
+	return provider, model
+}
+
+// NewImageProvider creates an image provider based on config
+func NewImageProvider(cfg *config.Config, providerOverride string) (ImageProvider, error) {
+	provider, model := imageProviderModel(cfg, providerOverride)
 	switch provider {
 	case "gemini":
 		apiKey, err := cfg.Image.GeminiKey().Resolve()
@@ -109,9 +123,6 @@ func NewImageProvider(cfg *config.Config, providerOverride string) (ImageProvide
 		if apiKey == "" {
 			return nil, fmt.Errorf("OPENAI_API_KEY not configured. Set environment variable or add to image.openai.api_key in config")
 		}
-		if model == "" {
-			model = cfg.Image.OpenAI.Model
-		}
 		endpoint, err := cfg.OpenAIEndpointForFeature("image.openai.base_url", cfg.Image.OpenAI.BaseURL, cfg.Image.OpenAI.Headers)
 		if err != nil {
 			return nil, fmt.Errorf("OpenAI image endpoint: %w", err)
@@ -120,10 +131,7 @@ func NewImageProvider(cfg *config.Config, providerOverride string) (ImageProvide
 		return NewOpenAIProviderWithEndpoint(apiKey, model, endpoint), nil
 
 	case "chatgpt":
-		if model == "" {
-			model = cfg.Image.ChatGPT.Model
-		}
-		endpoint, err := cfg.ResolveFeatureEndpoint("chatgpt", "image.chatgpt.base_url", cfg.Image.ChatGPT.BaseURL, strings.TrimSuffix(chatGPTImageGenerateEndpoint, "/images/generations"), cfg.Image.ChatGPT.Headers)
+		endpoint, err := cfg.ResolveFeatureEndpoint("chatgpt", "image.chatgpt.base_url", cfg.Image.ChatGPT.BaseURL, chatGPTImageRoot, cfg.Image.ChatGPT.Headers)
 		if err != nil {
 			return nil, err
 		}

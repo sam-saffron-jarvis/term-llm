@@ -85,6 +85,13 @@ func (p *OpenAIProvider) Generate(ctx context.Context, req GenerateRequest) (*Im
 		N:            1,
 	}
 
+	if req.GIF != nil {
+		if err := req.validateGIF(gifFrameLimit("openai", p.model, strings.TrimSuffix(p.endpoint.URL(""), "/"))); err != nil {
+			return nil, err
+		}
+		genReq.OutputFormat, genReq.GIFOptions = "gif", req.GIF
+		genReq.Size = "auto"
+	}
 	jsonBody, err := json.Marshal(genReq)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal request: %w", err)
@@ -98,7 +105,8 @@ func (p *OpenAIProvider) Generate(ctx context.Context, req GenerateRequest) (*Im
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Authorization", "Bearer "+p.apiKey)
 
-	return p.doRequest(httpReq)
+	result, err := p.doRequest(httpReq)
+	return generationResult(req.GIF, result, err)
 }
 
 func (p *OpenAIProvider) Edit(ctx context.Context, req EditRequest) (*ImageResult, error) {
@@ -232,6 +240,7 @@ func doOpenAIImageRequest(client *http.Client, httpReq *http.Request) (*ImageRes
 
 // OpenAI API types
 type openaiGenerateRequest struct {
+	*GIFOptions
 	Model        string `json:"model"`
 	Prompt       string `json:"prompt"`
 	Size         string `json:"size"`

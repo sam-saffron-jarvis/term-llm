@@ -653,6 +653,9 @@ Generate, edit or process images using AI
 | `--enhance-creativity` | float64 | Upscale enhancement creativity (finite) |
 | `--enhance-prompt` | string | Upscale enhancement prompt |
 | `--enhance` | bool | Enable upscale enhancement |
+| `--frame-count` | int | GIF frames (requires --gif) |
+| `--frame-duration-ms` | int | Milliseconds per frame (requires --gif) |
+| `--gif` | bool | Generate an animated GIF (supported routes only) |
 | `--height` | int | Venice generation height; requires --width |
 | `--input, -i` | stringArray | Input path/clipboard, or Venice HTTP(S) URL (repeatable) |
 | `--negative-prompt` | string | Venice generation negative prompt |

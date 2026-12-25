@@ -25,6 +25,8 @@ var (
 	imageOperation, imageEditModel, imageNegative, imageEnhancePrompt string
 	imageWidth, imageHeight, imageSteps, imageScale                   int
 	imageCFG, imageCreativity, imageReplication                       float64
+	imageGIF                                                          bool
+	imageFrameCount, imageFrameDurationMS                             int
 	imageSafeMode, imageEnhance                                       bool
 	imageTimeout                                                      time.Duration
 	imageInputs                                                       []string
@@ -90,6 +92,9 @@ func init() {
 	imageCmd.Flags().StringVar(&imageAspectRatio, "aspect-ratio", "", "Image aspect ratio (for example 1:1, 16:9, or 9:16)")
 	imageCmd.Flags().StringVarP(&imageQuality, "quality", "q", "", "Image quality (auto, low, medium, high, xhigh, or max)")
 	imageCmd.Flags().StringVar(&imageBackground, "background", "", "Image background (auto, opaque, or transparent)")
+	imageCmd.Flags().BoolVar(&imageGIF, "gif", false, "Generate an animated GIF (supported routes only)")
+	imageCmd.Flags().IntVar(&imageFrameCount, "frame-count", 0, "GIF frames (requires --gif)")
+	imageCmd.Flags().IntVar(&imageFrameDurationMS, "frame-duration-ms", 0, "Milliseconds per frame (requires --gif)")
 	imageCmd.Flags().BoolVar(&imageNoDisplay, "no-display", false, "Skip terminal display")
 	imageCmd.Flags().BoolVar(&imageNoClipboard, "no-clipboard", false, "Skip clipboard copy")
 	imageCmd.Flags().BoolVar(&imageNoSave, "no-save", false, "Don't save to default location (use with -o)")
@@ -164,6 +169,10 @@ func runImage(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	if err := image.ValidateBackground(imageBackground); err != nil {
+		return err
+	}
+
+	if err := options.ValidateGIF(cfg, imageProvider, imageOutput); err != nil {
 		return err
 	}
 

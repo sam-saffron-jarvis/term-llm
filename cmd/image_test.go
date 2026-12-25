@@ -234,3 +234,28 @@ func TestImageSpinnerEnvironmentDisablesBubbleTeaModeQueries(t *testing.T) {
 		t.Fatalf("unrelated env should be preserved: %#v", env)
 	}
 }
+
+func TestImageCLIAnimatedGIF(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--frame-count", "3"}, "require --gif"},
+		{[]string{"--gif", "--frame-count", "0"}, "frame_count"},
+		{[]string{"--gif", "--frame-duration-ms", "0"}, "frame_duration_ms"},
+		{[]string{"--gif", "--size", "1K"}, "automatic sizing"},
+		{[]string{"--gif", "--aspect-ratio", "16:9"}, "automatic sizing"},
+		{[]string{"--gif", "-i", "unread.png"}, "only supported for generation"},
+		{[]string{"--gif", "-o", "still.png"}, "must end in .gif"},
+		{[]string{"--gif", "-p", "debug"}, "does not support"},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			resetMediaFlags(t, imageCmd)
+			mediaConfig(t, "https://fixture.invalid")
+			_, _, err := runMediaCommand(t, imageCmd, append([]string{"wave", "-p", "chatgpt"}, tc.args...)...)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want %s, got %v", tc.want, err)
+			}
+		})
+	}
+}

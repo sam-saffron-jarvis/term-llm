@@ -3,6 +3,7 @@ package image
 import (
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -23,7 +24,11 @@ func SaveImage(data []byte, outputDir, prompt string) (string, error) {
 		return "", fmt.Errorf("failed to create output directory: %w", err)
 	}
 
-	return saveImageFile(data, dir, generateFilename(prompt))
+	ext := ".png"
+	if http.DetectContentType(data) == "image/gif" {
+		ext = ".gif"
+	}
+	return saveImageFile(data, dir, generateFilename(prompt, ext))
 }
 
 // saveImageFile exclusively creates filename or the next available suffixed name.
@@ -94,7 +99,7 @@ func ExpandPath(path string) string {
 }
 
 // generateFilename creates a filename from timestamp and sanitized prompt
-func generateFilename(prompt string) string {
+func generateFilename(prompt, ext string) string {
 	timestamp := time.Now().Format("20060102-150405")
 	safe := sanitizeForFilename(prompt)
 	if len(safe) > 30 {
@@ -103,7 +108,7 @@ func generateFilename(prompt string) string {
 	if safe == "" {
 		safe = "image"
 	}
-	return fmt.Sprintf("%s-%s.png", timestamp, safe)
+	return fmt.Sprintf("%s-%s%s", timestamp, safe, ext)
 }
 
 // sanitizeForFilename removes/replaces characters unsafe for filenames
