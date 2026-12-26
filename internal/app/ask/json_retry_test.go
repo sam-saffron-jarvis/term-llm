@@ -131,3 +131,19 @@ func TestJSONDiscardPreservesTextBeforeHiddenProgressTool(t *testing.T) {
 		t.Fatalf("reconstructed text: %q", got)
 	}
 }
+
+func TestFinalizationDiscardDoesNotRetractTimedOutPass(t *testing.T) {
+	bridge := NewProgressiveBridge(4)
+	text := core.Event{Type: core.EventTextDelta, Text: "partial", ProviderTurnIndexSet: true}
+	must.NoErr(t, bridge.HandleEvent(text))
+	// Timeout: the first stream never emitted Done.
+	must.NoErr(t, bridge.nextPass(nil)(t.Context(), core.UserText("finalize")))
+	must.NoErr(t, bridge.HandleEvent(text))
+	must.NoErr(t, bridge.HandleEvent(core.Event{Type: core.EventAttemptDiscard}))
+	bridge.CloseSuccess()
+	<-bridge.Events()
+	<-bridge.Events()
+	if got := (<-bridge.Events()).DiscardTextDeltas; got != 1 {
+		t.Fatalf("discarded %d text chunks, want 1", got)
+	}
+}

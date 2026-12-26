@@ -45,6 +45,7 @@ type StreamEvent struct {
 
 	// DiscardTextDeltas counts the most recent text events withdrawn by a retry.
 	DiscardTextDeltas int
+	DiscardTextBytes  int // same suffix in bytes for buffered text consumers
 
 	// Model of a StreamEventCacheKeepalive
 	Model string
@@ -129,27 +130,29 @@ func TextEvent(text string) StreamEvent {
 // AttemptText counts provisional, nonempty text events before adapters hide
 // internal tool calls. JSON consumers cannot infer these boundaries themselves.
 type AttemptText struct {
-	turn, deltas int
+	turn, deltas, bytes int
 }
 
 func (a *AttemptText) Observe(ev core.Event) {
 	if ev.ProviderTurnIndexSet && ev.ProviderTurnIndex != a.turn {
-		a.turn, a.deltas = ev.ProviderTurnIndex, 0
+		*a = AttemptText{turn: ev.ProviderTurnIndex}
 	}
 	switch ev.Type {
 	case core.EventTextDelta:
 		if ev.Text != "" {
 			a.deltas++
+			a.bytes += len(ev.Text)
 		}
 	case core.EventToolCall, core.EventDiscoveryCall, core.EventToolExecStart, core.EventDone:
-		a.deltas = 0
+		a.deltas, a.bytes = 0, 0
 	}
 }
 
 func (a *AttemptText) Discard() StreamEvent {
 	ev := AttemptDiscardEvent()
 	ev.DiscardTextDeltas = a.deltas
-	a.deltas = 0
+	ev.DiscardTextBytes = a.bytes
+	a.deltas, a.bytes = 0, 0
 	return ev
 }
 

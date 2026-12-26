@@ -1,6 +1,7 @@
 package ask
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"sync"
@@ -115,6 +116,20 @@ func (b *ProgressiveBridge) HandleGuardianEvent(event tools.GuardianEvent) error
 	defer b.eventMu.Unlock()
 	addGuardianUsage(b.stats, event)
 	return b.send(ui.GuardianReviewEvent(event))
+}
+
+func (b *ProgressiveBridge) nextPass(persist func(context.Context, core.Message) error) func(context.Context, core.Message) error {
+	return func(ctx context.Context, msg core.Message) error {
+		if persist != nil {
+			if err := persist(ctx, msg); err != nil {
+				return err
+			}
+		}
+		b.eventMu.Lock()
+		b.attemptText = ui.AttemptText{}
+		b.eventMu.Unlock()
+		return nil
+	}
 }
 
 func (b *ProgressiveBridge) HandleEvent(event core.Event) error {
