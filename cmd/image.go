@@ -131,6 +131,12 @@ func runImage(cmd *cobra.Command, args []string) error {
 	if err := options.Validate(len(args) > 0); err != nil {
 		return err
 	}
+	// An existing directory cannot receive the result; reject it before any paid work.
+	if imageOutput != "" && imageOutput != "-" {
+		if info, err := os.Stat(imageOutput); err == nil && info.IsDir() {
+			return fmt.Errorf("output path is a directory: %q", imageOutput)
+		}
+	}
 	var prompt string
 	if len(args) > 0 {
 		prompt = strings.Join(args, " ")

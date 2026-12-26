@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -290,12 +291,15 @@ func prepare(o Options, recoveryID string) (*os.File, string, error) {
 		if len(name) > 30 {
 			name = name[:30]
 		}
+		now := time.Now()
+		stem := now.Format("20060102-150405") + "-" + name
 		if recoveryID != "" {
-			// Distinguish recovered jobs without exposing provider IDs in filenames.
+			// Keep the old 25-byte basename budget on long output paths. Base 36
+			// seconds preserve the timestamp without exposing the raw job ID.
 			key := sha256.Sum256([]byte(fmt.Sprintf("%q:%q", o.Request.Model, recoveryID)))
-			name += fmt.Sprintf("-%x", key[:10])
+			stem = fmt.Sprintf("%s-%x", strconv.FormatInt(now.Unix(), 36), key[:6])
 		}
-		path = filepath.Join(mediautil.ExpandPath(dir), time.Now().Format("20060102-150405")+"-"+name+".mp4")
+		path = filepath.Join(mediautil.ExpandPath(dir), stem+".mp4")
 	}
 	if stat, err := os.Stat(path); err == nil && stat.IsDir() {
 		return nil, "", fmt.Errorf("output path is a directory")

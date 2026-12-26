@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/term-llm/term-llm/internal/atomicfile"
 	"github.com/term-llm/term-llm/internal/audio"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/signal"
@@ -388,10 +389,48 @@ func saveAudioOutput(outputDir, text, outputPath, format string, data []byte) (s
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", fmt.Errorf("create output directory: %w", err)
 	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
+	info, err := os.Stat(path)
+	if err == nil && info.Mode().IsRegular() {
+		err = replaceAudioFile(path, data, info.Mode().Perm())
+	} else if err == nil || os.IsNotExist(err) {
+		err = os.WriteFile(path, data, 0o644)
+	}
+	if err != nil {
 		return "", fmt.Errorf("write audio: %w", err)
 	}
 	return path, nil
+}
+
+func replaceAudioFile(path string, data []byte, mode os.FileMode) error {
+	// Keep a symlink in place and check that the target is writable before replacing it.
+	path, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
+	if existing, err := os.OpenFile(path, os.O_WRONLY, 0); err != nil {
+		return err
+	} else if err := existing.Close(); err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(filepath.Dir(path), ".term-llm-audio-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+	if _, err := file.Write(data); err != nil {
+		return err
+	}
+	if err := file.Chmod(mode); err != nil {
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return atomicfile.Replace(file.Name(), path)
 }
 
 func expandOutputPath(path string) string {

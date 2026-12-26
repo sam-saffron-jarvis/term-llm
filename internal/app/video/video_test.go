@@ -181,6 +181,9 @@ func TestRetrieveExistingDistinctAutomaticOutputs(t *testing.T) {
 			t.Errorf("both completed jobs reported %q", paths[0])
 		}
 		for i, path := range paths {
+			if len(filepath.Base(path)) > len("20060102-150405-video.mp4") {
+				t.Errorf("recovery basename grew beyond original path budget: %q", path)
+			}
 			if strings.Contains(filepath.Base(path), ids[i]) {
 				t.Errorf("automatic output filename contains raw queue ID: %q", path)
 			}

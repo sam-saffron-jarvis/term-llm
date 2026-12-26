@@ -8,9 +8,24 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/image"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 )
+
+func TestImageCLIRejectsDirectoryOutputBeforeSetup(t *testing.T) {
+	resetMediaFlags(t, imageCmd)
+	oldLoad := imageLoadConfig
+	t.Cleanup(func() { imageLoadConfig = oldLoad })
+	imageLoadConfig = func() (*config.Config, error) {
+		return nil, errors.New("configuration reached with an unusable output path")
+	}
+
+	_, _, err := runMediaCommand(t, imageCmd, "sunset", "--output", t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "output path is a directory") {
+		t.Fatalf("want directory output error, got %v", err)
+	}
+}
 
 func TestShouldUseImageSpinner(t *testing.T) {
 	oldIsTerminal := imageIsTerminal
