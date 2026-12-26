@@ -399,7 +399,7 @@ func (m *Model) viewAltScreen() string {
 		contentStr, contentLines = m.viewAltScreenSetContent(contentStr, contentLines, usedIncrementalAppend)
 	}
 
-	// Scroll to bottom after response completes (regardless of previous scroll position)
+	// Honor explicit follow requests even on frames without a content change.
 	if m.scrollToBottom {
 		m.viewport.GotoBottom()
 		m.scrollToBottom = false
@@ -1166,7 +1166,9 @@ func (m *Model) reflowTextarea() {
 		effectiveWidth = 20
 	}
 
-	wrapped := wordwrap.String(content, effectiveWidth)
+	// Track word width incrementally. Rescanning the entire word for every
+	// rune stalls the event loop on minified JSON and other long tokens.
+	wrapped := ansi.Wordwrap(content, effectiveWidth, "")
 	if wrapped != content {
 		m.textarea.SetValue(wrapped)
 	}

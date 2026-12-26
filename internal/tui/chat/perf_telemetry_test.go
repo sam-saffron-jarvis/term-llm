@@ -276,3 +276,20 @@ func newTestChatModel(altScreen bool) *Model {
 		false, // yolo
 	)
 }
+
+func BenchmarkPasteAndSendMinifiedJSON(b *testing.B) {
+	payload := `[` + strings.Repeat(`{"x":0},`, 4095) + `123456]`
+	b.SetBytes(int64(len(payload)))
+	for b.Loop() {
+		m := newTestChatModel(true)
+		m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+		m.View()
+		m.Update(tea.PasteMsg{Content: payload})
+		m.View()
+		m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		m.View()
+		if len(m.messages) != 1 || m.messages[0].TextContent != payload {
+			b.Fatal("minified payload changed")
+		}
+	}
+}

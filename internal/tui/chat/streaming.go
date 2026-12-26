@@ -11,7 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/muesli/reflow/wordwrap"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/term-llm/term-llm/internal/agents"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
@@ -612,7 +612,7 @@ func (m *Model) sendUserTurn(content string, persistent *core.PersistentTurn) (t
 	if wrapWidth < 20 {
 		wrapWidth = 20
 	}
-	wrappedContent := wordwrap.String(content, wrapWidth)
+	wrappedContent := ansi.Wordwrap(content, wrapWidth, "")
 
 	// Add prompt to first line, indent continuation lines
 	lines := strings.Split(wrappedContent, "\n")
