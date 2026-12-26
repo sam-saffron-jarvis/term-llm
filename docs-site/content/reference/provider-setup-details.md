@@ -142,13 +142,14 @@ GPT-6.1 Sol has a 922K effective input budget and a 128K output cap through the 
 If you have a ChatGPT Plus or Pro subscription, you can use the `chatgpt` provider with native OAuth authentication for both text and image workflows:
 
 ```bash
+term-llm auth login chatgpt
 term-llm ask --provider chatgpt "explain this code"
 term-llm ask --provider chatgpt:gpt-6.1-sol-max "hard code question"
 term-llm ask --provider chatgpt:gpt-6-luna-medium "quick code question"
 term-llm image --provider chatgpt:gpt-image-2.5-sunburst "storybook fox in the snow"
 ```
 
-On first use, you'll be prompted to authenticate via browser. Credentials are stored locally and refreshed automatically.
+Image generation reuses your existing ChatGPT login and does not prompt you to sign in. Credentials are stored locally and refreshed automatically.
 
 ```yaml
 # In ~/.config/term-llm/config.yaml
