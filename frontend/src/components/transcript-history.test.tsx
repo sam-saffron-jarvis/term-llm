@@ -198,7 +198,7 @@ describe('infinite transcript scroll', () => {
   });
 });
 
-it('does not claim completion for a saved call without a confirmed result', () => {
+it.each(['shell', 'spawn_agent'])('marks a saved %s without a receipt as unconfirmed', (name) => {
   const store = setup([]);
   const messages = convertServerMessages([
     {
@@ -209,7 +209,7 @@ it('does not claim completion for a saved call without a confirmed result', () =
         { type: 'tool_call', tool_name: 'shell', tool_call_id: 'first' },
         {
           type: 'tool_call',
-          tool_name: 'shell',
+          tool_name: name,
           tool_call_id: 'pending',
           tool_status: 'unconfirmed',
         },

@@ -787,8 +787,8 @@ export function convertServerMessages(
         let tool = findTool(current, callID, text(part.tool_name || part.name));
         if (!tool) {
           const name = text(part.tool_name || part.name) || 'tool';
-          // Most successful tool results are omitted from history, but spawn_agent results are
-          // retained, so a persisted spawn can remain running until its matching result arrives.
+          // Without explicit status, keep spawns running until their retained result arrives.
+          // A missing receipt on reload isn't evidence that a child is still running.
           const awaitsResult =
             part.type === 'function_call' || (part.type === 'tool_call' && name === 'spawn_agent');
           const progress = responseSubagentProgress(
@@ -802,10 +802,10 @@ export function convertServerMessages(
             arguments: text(part.tool_arguments || part.arguments),
             status: failed
               ? 'error'
-              : awaitsResult
-                ? 'running'
-                : unconfirmed
-                  ? 'unconfirmed'
+              : unconfirmed
+                ? 'unconfirmed'
+                : awaitsResult
+                  ? 'running'
                   : 'done',
             ...(progress ? { subagentProgress: progress } : {}),
             ...(newToolContentParts ? { contentParts: newToolContentParts } : {}),
