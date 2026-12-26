@@ -1,3 +1,4 @@
+import { convertServerMessages } from '../domain/transcript';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { StoreContext } from '../app/context';
@@ -150,4 +151,34 @@ describe('infinite transcript scroll', () => {
     expect(store.endpoints.transcriptBodies).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Load earlier messages' })).not.toBeInTheDocument();
   });
+});
+
+it('does not claim completion for a saved call without a confirmed result', () => {
+  const store = setup([]);
+  const messages = convertServerMessages([
+    {
+      id: 1,
+      role: 'assistant',
+      response_id: 'r1',
+      parts: [
+        { type: 'tool_call', tool_name: 'shell', tool_call_id: 'first' },
+        {
+          type: 'tool_call',
+          tool_name: 'shell',
+          tool_call_id: 'pending',
+          tool_status: 'unconfirmed',
+        },
+      ],
+    },
+  ]);
+  store.sessions.value = [testSession({ messages })];
+  const { container } = mount(store);
+  const group = screen.getByRole('button', { name: /2 tool calls.*Unconfirmed/i });
+  fireEvent.click(group);
+  expect(container.querySelector('[data-tool-id="first"] .tool-status')?.textContent).toContain(
+    'Complete',
+  );
+  expect(container.querySelector('[data-tool-id="pending"] .tool-status')?.textContent).toContain(
+    'Unconfirmed',
+  );
 });

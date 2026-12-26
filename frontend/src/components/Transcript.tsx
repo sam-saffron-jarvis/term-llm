@@ -493,6 +493,7 @@ const Tool = memo(function Tool({
     ? scriptTitle(tool, (rosterLabel && rosterLabel.value) || scriptLabel, receipt?.envelope)
     : null;
   const stopped = tool.status === 'cancelled';
+  const unconfirmed = tool.status === 'unconfirmed';
   const [localExpanded, setLocalExpanded] = useState(store.thinking.detailsExpanded.value);
   const detailsEpoch = store.thinking.detailsEpoch.value;
   useEffect(() => setLocalExpanded(store.thinking.detailsExpanded.peek()), [store, detailsEpoch]);
@@ -526,6 +527,8 @@ const Tool = memo(function Tool({
         <Icon class="glyph-icon" name="close" />
         <span class="visually-hidden">Failed</span>
       </>
+    ) : unconfirmed ? (
+      'Unconfirmed'
     ) : stopped ? (
       'stopped'
     ) : (
@@ -538,11 +541,13 @@ const Tool = memo(function Tool({
     ? undefined // The summary already describes the historical observation.
     : failed
       ? 'Failed'
-      : stopped
-        ? 'Stopped'
-        : tool.status === 'done'
-          ? 'Complete'
-          : 'Running';
+      : unconfirmed
+        ? 'Unconfirmed'
+        : stopped
+          ? 'Stopped'
+          : tool.status === 'done'
+            ? 'Complete'
+            : 'Running';
   const statusTone = failed ? 'error' : tool.status === 'done' && !observedLive ? 'done' : '';
   if (suppressedTool(tool)) return null;
   const toggle = (
@@ -558,7 +563,15 @@ const Tool = memo(function Tool({
           {script ? <bdi>{summary}</bdi> : summary}
         </span>
       )}
-      <span class={`tool-status ${statusTone}`} aria-label={statusLabel}>
+      <span
+        class={`tool-status ${statusTone}`}
+        aria-label={statusLabel}
+        title={
+          unconfirmed
+            ? 'No result recorded. Check whether the action took effect before retrying.'
+            : undefined
+        }
+      >
         {duration && (
           <>
             <span class="tool-elapsed" aria-hidden="true">
@@ -691,7 +704,14 @@ function ToolGroup({
   const running = runningTools.length > 0;
   const stopped = !running && visible.some((tool) => tool.status === 'cancelled');
   const duration = running ? '' : completedToolDuration(visible);
-  const status = running ? 'Running' : stopped ? 'Stopped' : 'Complete';
+  const unconfirmed = visible.some((tool) => tool.status === 'unconfirmed');
+  const status = running
+    ? 'Running'
+    : unconfirmed
+      ? 'Unconfirmed'
+      : stopped
+        ? 'Stopped'
+        : 'Complete';
   return (
     <article class="tool-group-card">
       <button class="tool-group-toggle" type="button" aria-expanded={expanded} onClick={toggle}>
@@ -703,7 +723,7 @@ function ToolGroup({
           {names.length > 3 ? '…' : ''}
         </span>
         <span
-          class={`tool-status ${running || stopped ? '' : 'done'}`}
+          class={`tool-status ${running || stopped || unconfirmed ? '' : 'done'}`}
           aria-label={duration ? `${status}, longest timed call ${duration}` : status}
         >
           {duration && (
@@ -715,6 +735,8 @@ function ToolGroup({
           )}
           {running ? (
             runningToolStatus(runningTools)
+          ) : unconfirmed ? (
+            'Unconfirmed'
           ) : stopped ? (
             'stopped'
           ) : (
