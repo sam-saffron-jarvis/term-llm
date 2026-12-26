@@ -116,6 +116,8 @@ func validateLyriaRequest(req Request, model, format string) error {
 		return fmt.Errorf("Lyria supports single-turn prompt-based generation, not ElevenLabs-specific options")
 	case req.Voice != "" || req.LanguageCode != "" || req.Speed != 0 || req.LyricsOptimizerSet:
 		return fmt.Errorf("Lyria does not support Venice-specific options; describe the vocals, language, or tempo in the prompt")
+	case len(req.Sections) != 0 || strings.TrimSpace(req.ExtendPath) != "":
+		return fmt.Errorf("Lyria does not support ChatGPT Sound --sections-file or --extend")
 	case strings.TrimSpace(req.Prompt) == "":
 		return fmt.Errorf("prompt is required")
 	case format != "mp3" && (format != "wav" || model != lyria35):

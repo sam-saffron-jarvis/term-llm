@@ -1175,11 +1175,12 @@ Generate music or sound effects
 |---|---|---|
 | `--composition-plan-file` | string | ElevenLabs: JSON composition plan file; cannot be combined with prompt-only seed |
 | `--debug, -d` | bool | Show debug information |
-| `--delete-media-on-completion` | bool | Venice: delete queued media from provider storage after retrieval |
+| `--delete-media-on-completion` | bool | Venice: delete queued provider-side media after retrieval |
 | `--detailed` | bool | ElevenLabs: use detailed endpoint and keep metadata when returned |
-| `--duration` | int | Requested duration in seconds (Venice model-specific; ElevenLabs prompt mode: 3 to 600; Lyria Clip: fixed at 30, full songs: approximate) |
+| `--duration` | float64 | Duration in seconds (ChatGPT: 0.1-180 in 0.1s steps; Venice model-specific; ElevenLabs: 3-600; Lyria Clip: 30) |
+| `--extend` | string | ChatGPT (direct): paired .dat continuation file to extend |
 | `--force-instrumental` | bool | Force instrumental generation where supported |
-| `--format` | string | Output format (Venice: mp3, wav, flac by model; ElevenLabs: mp3_44100_128, pcm_24000, wav_44100, etc.; Lyria: mp3, or wav with lyria-3.5) |
+| `--format` | string | Output format (Venice: mp3, wav, flac; ElevenLabs: mp3_44100_128, wav_44100, etc.; Lyria: mp3, wav on lyria-3.5; ChatGPT: wav) |
 | `--json` | bool | Emit machine-readable JSON to stdout |
 | `--language` | string | Language code for Venice models that support language_code |
 | `--lyrics-file` | string | Read lyrics prompt/text from a file |
@@ -1187,12 +1188,13 @@ Generate music or sound effects
 | `--lyrics` | string | Lyrics prompt/text for Lyria or lyric-capable Venice models |
 | `--model` | string | Music model to use |
 | `--output, -o` | string | Custom output path, or - for stdout |
-| `--poll-interval` | duration | Venice poll interval |
-| `--poll-timeout` | duration | Venice poll timeout |
-| `--provider, -p` | string | Music provider or provider:model (venice, elevenlabs, gemini, or a configured Gemini alias) |
+| `--poll-interval` | duration | Async poll interval (Venice, ChatGPT) |
+| `--poll-timeout` | duration | Async poll timeout (Venice, ChatGPT) |
+| `--provider, -p` | string | Music provider or provider:model (venice, elevenlabs, gemini, chatgpt, or a Gemini/ChatGPT alias) |
 | `--quote` | bool | Venice: return price quote instead of queueing generation |
 | `--respect-sections-durations` | bool | ElevenLabs composition-plan mode: strictly respect section durations |
-| `--seed` | string | ElevenLabs: deterministic seed (0 to 2147483647); cannot be used with prompt per API docs |
+| `--sections-file` | string | ChatGPT: JSON file of timed section events |
+| `--seed` | string | Seed for variations (ElevenLabs: 0..2147483647; ChatGPT: 0..9007199254740991; not guaranteed identical) |
 | `--sign-with-c2pa` | bool | ElevenLabs: sign generated mp3 with C2PA |
 | `--speed` | float64 | Speed multiplier for Venice models that support speed |
 | `--store-for-inpainting` | bool | ElevenLabs enterprise: store generated song for inpainting |

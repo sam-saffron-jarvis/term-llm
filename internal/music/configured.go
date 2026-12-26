@@ -5,10 +5,88 @@ import (
 	"strings"
 
 	"github.com/term-llm/term-llm/internal/config"
+	"github.com/term-llm/term-llm/internal/credentials"
 	"github.com/term-llm/term-llm/internal/providerhttp"
 	"github.com/term-llm/term-llm/internal/providerspec"
 	"github.com/term-llm/term-llm/internal/proxyclient"
 )
+
+// IsChatGPTProvider reports whether name selects the built-in ChatGPT provider
+// or a configured ChatGPT account alias.
+func IsChatGPTProvider(cfg *config.Config, name string) bool {
+	if cfg != nil {
+		if pc := cfg.GetProviderConfig(name); pc != nil {
+			return config.InferProviderType(name, pc.Type) == config.ProviderTypeChatGPT
+		}
+	}
+	return name == "chatgpt"
+}
+
+// NewConfiguredChatGPTProvider resolves ChatGPT Sound using either an explicitly
+// granted chatgpt-backend credential-proxy companion route (fail closed, never
+// falling back to direct OAuth) or the user's local ChatGPT login.
+func NewConfiguredChatGPTProvider(cfg *config.Config, name string) (*ChatGPTProvider, error) {
+	if cfg == nil || !IsChatGPTProvider(cfg, name) {
+		return nil, fmt.Errorf("provider %q is not configured with type chatgpt", name)
+	}
+	if cfg.ProviderDisabled(name) {
+		return nil, fmt.Errorf("provider %q is disabled in config", name)
+	}
+	if err := cfg.ProviderNotEnabledError(name); err != nil {
+		return nil, err
+	}
+	if cfg.ProviderProxyUnavailable(name) {
+		return nil, fmt.Errorf("ChatGPT provider %q has no available credential proxy route", name)
+	}
+	pc := cfg.Providers[name]
+	_, bound := proxyclient.Lookup(pc.BaseURL)
+	if pc.ProxyBinding != "" || bound {
+		if pc.ProxyBinding != "" && pc.ProxyBinding != pc.BaseURL {
+			return nil, fmt.Errorf("ChatGPT provider %q has an invalid credential proxy binding", name)
+		}
+		b, ok := proxyclient.Lookup(pc.BaseURL)
+		if !ok || b.Kind != "chatgpt" {
+			return nil, fmt.Errorf("ChatGPT provider %q is missing a valid credential proxy binding; no direct fallback", name)
+		}
+		sibling, ok := proxyclient.Related(pc.BaseURL, "chatgpt-backend")
+		if !ok {
+			return nil, fmt.Errorf("ChatGPT Sound needs an explicit chatgpt-backend proxy grant; no direct fallback")
+		}
+		creds, err := credentials.GetChatGPTCredentialsForEndpoint(sibling.Root)
+		if err != nil || !creds.Delegated() {
+			return nil, fmt.Errorf("ChatGPT Sound could not resolve delegated chatgpt-backend credentials; no direct fallback")
+		}
+		return newChatGPTProvider(sibling.Root, creds, true, nil), nil
+	}
+
+	root := chatGPTBackendBaseURL
+	if strings.TrimSpace(pc.BaseURL) != "" {
+		resolved, err := config.ResolveBaseURL("providers."+name+".base_url", pc.BaseURL, chatGPTBackendBaseURL)
+		if err != nil {
+			return nil, err
+		}
+		root = strings.TrimSuffix(resolved, "/codex")
+	}
+	creds, err := loadChatGPTMusicCreds()
+	if err != nil {
+		return nil, fmt.Errorf("ChatGPT Sound requires ChatGPT login — run 'term-llm auth login chatgpt' first: %w", err)
+	}
+	if creds.IsExpired() {
+		if err := refreshChatGPTMusicCreds(creds); err != nil {
+			return nil, chatGPTMusicRefreshError(creds, err)
+		}
+	}
+	p := newChatGPTProvider(root, creds, false, nil)
+	if len(pc.Headers) > 0 {
+		managed := append(providerspec.ManagedHeaders(config.ProviderTypeChatGPT), "ChatGPT-Account-ID", "originator", "User-Agent")
+		headers, err := config.ResolveHeaderValues(pc.Headers, managed...)
+		if err != nil {
+			return nil, fmt.Errorf("providers.%s: %w", name, err)
+		}
+		p.client = providerhttp.WithHeaders(p.client, root, false, headers)
+	}
+	return p, nil
+}
 
 // IsGeminiProvider reports whether name selects the built-in Gemini provider
 // or a configured Gemini account alias.
