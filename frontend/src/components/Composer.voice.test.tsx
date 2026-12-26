@@ -214,6 +214,30 @@ describe('deferred dictation', () => {
     store.dispose();
   });
 
+  it('leaves a file added during a rejected Live send for explicit submission', async () => {
+    const { store, view } = setup();
+    const pending = deferred<{ ok: true }>();
+    store.endpoints.liveText = () => pending.promise;
+    const send = vi.spyOn(store, 'send').mockResolvedValue(undefined);
+    await act(() => {
+      store.liveStore.liveId.value = 'live-one';
+      store.liveStore.phase.value = 'listening';
+      store.prompt.value = 'hello live';
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send text to live voice' }));
+    await act(() => {
+      store.attachments.value = [
+        { id: 'later', name: 'later.txt', type: 'text/plain', size: 4, status: 'ready' },
+      ];
+    });
+    await act(() => pending.reject(new Error('Live rejected the text')));
+    expect(send).not.toHaveBeenCalled();
+    expect(store.prompt.value).toBe('hello live');
+    expect(store.attachments.value[0]?.name).toBe('later.txt');
+    await act(() => view.unmount());
+    store.dispose();
+  });
+
   it('does not block or clear another conversation while Live text is pending', async () => {
     const { store, view } = setup();
     const pending = deferred<{ ok: true }>();

@@ -537,7 +537,12 @@ export class SelectionStore {
       const sideload = recordValue(selected.selected_transcript) || {};
       const bodies = recordValue(sideload.bodies);
       // A metadata-only response cannot verify or replace a restored transcript.
-      if (!bodies && this.unverifiedSessions.peek().has(id)) return 'failed';
+      if (
+        !bodies &&
+        (this.unverifiedSessions.peek().has(id) ||
+          this.sessionsStore.activeSession.peek()?.messages.length)
+      )
+        return 'failed';
       this.historyError.value = '';
       const serverMessages = listFrom(bodies || {}, 'messages', 'items');
       const lastResponseId = String(state.lastResponseId || state.last_response_id || '').trim();

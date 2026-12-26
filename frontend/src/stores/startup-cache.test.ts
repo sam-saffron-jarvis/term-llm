@@ -600,6 +600,19 @@ describe('review regressions', () => {
     expect(store.workspaceNotice.value).toBe('');
   });
 
+  it('does not replace verified messages with a metadata-only refresh', async () => {
+    const { cache } = await seed();
+    const store = createStore(cache);
+    const pending = pendingNetwork(store);
+    const startup = store.bootstrap();
+    await vi.waitFor(() => expect(store.workspaceNotice.value).toBe('cached'));
+    resolveNetwork(pending, 'verified', 8);
+    await startup;
+    store.endpoints.selectedSession = vi.fn(async () => ({ selected_session: row('s1', 9) }));
+    await store.loadSession('s1');
+    expect(store.visibleMessages.value.at(-1)?.content).toBe('verified');
+  });
+
   it('keeps restored bodies unverified across navigation until a load succeeds', async () => {
     const { cache } = await seed();
     const store = createStore(cache);

@@ -802,9 +802,10 @@ func (m *Model) handlePasteMsg(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 	if m.selection.Active && newValue != old {
 		m.selection = Selection{}
 	}
-	if newVal := m.textarea.Value(); newVal != old {
+	if newValue != old {
+		m.resetPromptHistoryIfEdited()
 		m.reflowTextarea()
-		newVal = m.textarea.Value()
+		newVal := m.textarea.Value()
 		if !m.directShellComposerActive() && strings.HasPrefix(newVal, "/") {
 			if !m.completions.IsVisible() {
 				m.completions.Show()

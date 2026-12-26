@@ -1491,6 +1491,7 @@ func TestCycleEffortWhileStreamingQueuesNextEffortAndPreservesDraft(t *testing.T
 	prepareEffortShortcutTestModel(m)
 	m.streaming = true
 	m.setTextareaValue("draft steering")
+	m.textarea.SetCursorColumn(3)
 	activeEngine := m.engine
 
 	result, _ := m.handleKeyMsg(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
@@ -1503,6 +1504,9 @@ func TestCycleEffortWhileStreamingQueuesNextEffortAndPreservesDraft(t *testing.T
 	}
 	if rm.pendingStreamModelSwitch == nil || rm.pendingStreamModelSwitch.model != "gpt-5.4-medium" {
 		t.Fatalf("unexpected queued switch: %#v", rm.pendingStreamModelSwitch)
+	}
+	if got := rm.textarea.Column(); got != 3 {
+		t.Fatalf("queued effort moved cursor to %d", got)
 	}
 	if got := rm.textarea.Value(); got != "draft steering" {
 		t.Fatalf("draft = %q, want preserved", got)

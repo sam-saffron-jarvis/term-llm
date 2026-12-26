@@ -952,7 +952,7 @@ function ConversationComposer() {
         if (store.composerOwnerKey() !== composerOwner) return;
         if (store.prompt.peek().trim() !== value) return;
         if (sent) store.prompt.value = '';
-        else void store.send({ fromComposer: true });
+        else if (!store.attachments.peek().length) void store.send({ fromComposer: true });
       });
       return;
     }

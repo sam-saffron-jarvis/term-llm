@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/testutil/sessiontest"
@@ -55,5 +56,34 @@ func TestRejectedUndoRedoPreservesComposerDraft(t *testing.T) {
 				t.Fatalf("composer column after rejection = %d, want 2", got)
 			}
 		})
+	}
+}
+
+func TestTranscriptMutationPreservesNewerDraft(t *testing.T) {
+	for _, redo := range []bool{false, true} {
+		m := newTestChatModel(false)
+		m.sess = &session.Session{ID: session.NewID()}
+		m.setTextareaValue("/undo")
+		if redo {
+			m.setTextareaValue("/redo")
+		}
+		msg := transcriptMutationDoneMsg{sessionID: m.sess.ID, sess: m.sess, redo: redo, draft: m.captureComposerSnapshot()}
+		msg.result.UserText = "undone prompt"
+		m.setTextareaValue("new draft")
+		_, _ = m.Update(msg)
+		if got := m.textarea.Value(); got != "new draft" {
+			t.Fatalf("redo=%t: newer draft replaced with %q", redo, got)
+		}
+	}
+}
+
+func TestPromptHistoryPasteCountsAsEdit(t *testing.T) {
+	m := newTestChatModel(false)
+	m.messages = []session.Message{{Role: core.RoleUser, TextContent: "recalled"}}
+	for _, msg := range []tea.Msg{tea.KeyPressMsg{Code: tea.KeyUp}, tea.PasteMsg{Content: "x"}, tea.KeyPressMsg{Code: tea.KeyBackspace}, tea.KeyPressMsg{Code: tea.KeyDown}} {
+		_, _ = m.Update(msg)
+	}
+	if got := m.textarea.Value(); got != "recalled" {
+		t.Fatalf("Down after editing recalled prompt: %q", got)
 	}
 }
