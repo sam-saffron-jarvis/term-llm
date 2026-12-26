@@ -1099,6 +1099,28 @@ func (m *Model) renderError() string {
 	return ui.ErrorCircle() + " " + m.styles.Error.Render("Error: "+errMsg)
 }
 
+// Bubbles v2.2.2 also uses MaxHeight as the line-wrap LRU capacity.
+// Scanning more distinct lines than fit evicts the next row on every pass.
+// Grow in buckets to avoid flushing the cache on every newline, but don't
+// retain thousands of versions of a single long edited line.
+const composerHeightLimit = 99 // textarea.New's visible height limit
+
+func composerWrapCapacity(lines []string) int {
+	capacity := composerHeightLimit
+	for capacity <= len(lines) {
+		capacity *= 2
+	}
+	if capacity > composerHeightLimit {
+		const maxCachedBytes = 2 << 20 // source bytes; wrapped runes cost more
+		for _, line := range lines {
+			if len(line) > maxCachedBytes/capacity {
+				return composerHeightLimit
+			}
+		}
+	}
+	return capacity
+}
+
 // updateTextareaHeight adjusts textarea height based on content lines including wrapping
 func (m *Model) updateTextareaHeight() {
 	content := m.textarea.Value()
@@ -1116,6 +1138,7 @@ func (m *Model) updateTextareaHeight() {
 	// Count visual lines (accounting for word wrap)
 	visualLines := 0
 	lines := strings.Split(content, "\n")
+	m.textarea.MaxHeight = composerWrapCapacity(lines)
 	for _, line := range lines {
 		lineLen := lipgloss.Width(line)
 		if lineLen == 0 {
@@ -1130,7 +1153,7 @@ func (m *Model) updateTextareaHeight() {
 	}
 
 	// Limit height to about 1/3 of the screen or at least 5 lines
-	maxHeight := m.height / 3
+	maxHeight := min(m.height/3, composerHeightLimit)
 	if maxHeight < 5 {
 		maxHeight = 5
 	}
