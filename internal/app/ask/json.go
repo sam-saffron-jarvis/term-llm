@@ -202,7 +202,7 @@ func emitStreamEvent(e *JSONEmitter, ev ui.StreamEvent) error {
 		return e.emit("phase", map[string]any{"phase": ev.Phase})
 
 	case ui.StreamEventAttemptDiscard:
-		return e.emit("attempt.discard", nil)
+		return e.emit("attempt.discard", map[string]any{"text_deltas": ev.DiscardTextDeltas})
 
 	case ui.StreamEventRetry:
 		return e.emit("retry", map[string]any{

@@ -50,6 +50,7 @@ type ProgressiveBridge struct {
 	stopOnce       sync.Once
 	closeOnce      sync.Once
 
+	attemptText           ui.AttemptText
 	attemptInput          int
 	attemptOutput         int
 	attemptCached         int
@@ -122,6 +123,7 @@ func (b *ProgressiveBridge) HandleEvent(event core.Event) error {
 	}
 	b.eventMu.Lock()
 	defer b.eventMu.Unlock()
+	b.attemptText.Observe(event)
 	switch event.Type {
 	case core.EventError:
 		if event.Err != nil {
@@ -251,7 +253,7 @@ func (b *ProgressiveBridge) HandleEvent(event core.Event) error {
 	case core.EventAttemptDiscard:
 		b.stats.DiscardUsage(b.attemptInput, b.attemptOutput, b.attemptCached, b.attemptCacheWrite, b.attemptUsageCalls)
 		b.resetAttemptUsage()
-		return b.send(ui.AttemptDiscardEvent())
+		return b.send(b.attemptText.Discard())
 	case core.EventModelSwitch:
 		model := event.Model
 		if model == "" {

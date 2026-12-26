@@ -57,6 +57,9 @@ skills: {enabled: false}
 					text.WriteString(delta)
 					timeline = append(timeline, delta)
 				case "attempt.discard":
+					if event["text_deltas"] != float64(1) {
+						t.Errorf("expected one retracted text delta, got %v", event)
+					}
 					text.Reset()
 					fallthrough
 				case "retry", "done":
@@ -92,4 +95,39 @@ func (p *disconnectingJSONProvider) Stream(ctx context.Context, req core.Request
 		}
 		return &corestream.StreamIncompleteError{Transport: "test stream", Terminal: "done"}
 	}), nil
+}
+
+func TestJSONDiscardPreservesTextBeforeHiddenProgressTool(t *testing.T) {
+	bridge := NewProgressiveBridge(16)
+	for _, event := range []core.Event{
+		{Type: core.EventTextDelta, Text: "kept"},
+		{Type: core.EventToolCall, Tool: &core.ToolCall{ID: "u1", Name: "update_progress"}},
+		{Type: core.EventTextDelta, Text: "bad"},
+		{Type: core.EventTextDelta, Text: " partial"},
+		{Type: core.EventAttemptDiscard},
+		{Type: core.EventRetry},
+		{Type: core.EventTextDelta, Text: "good"},
+	} {
+		must.NoErr(t, bridge.HandleEvent(event))
+	}
+	bridge.CloseSuccess()
+	var buf bytes.Buffer
+	_, streamErr, err := StreamJSONEvents(t.Context(), bridge.Events(), NewJSONEmitter(&buf))
+	must.NoErr(t, err)
+	must.NoErr(t, streamErr)
+	var chunks []string
+	for _, ev := range parseJSONL(t, buf.String()) {
+		switch ev["type"] {
+		case "text.delta":
+			chunks = append(chunks, ev["text"].(string))
+		case "attempt.discard":
+			if ev["text_deltas"] != float64(2) {
+				t.Fatalf("expected only two provisional chunks retracted, got %v", ev)
+			}
+			chunks = chunks[:len(chunks)-int(ev["text_deltas"].(float64))]
+		}
+	}
+	if got := strings.Join(chunks, ""); got != "keptgood" {
+		t.Fatalf("reconstructed text: %q", got)
+	}
 }

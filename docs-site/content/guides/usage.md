@@ -377,7 +377,7 @@ Event types, in typical order:
 | `tool.completed` | `call_id`, `name`, `info`, `success` |
 | `usage`, `cache_keepalive` | `input_tokens`, `output_tokens`, `cached_input_tokens`, `cache_write_tokens` |
 | `phase` | `phase` |
-| `attempt.discard` | Retract provisional output from the current attempt only. `retry` alone does not retract text. |
+| `attempt.discard` | Remove the last `text_deltas` text chunks. `retry` alone retracts nothing. |
 | `retry` | `attempt`, `max`, `wait_seconds` |
 | `image` | `path` |
 | `diff` | `path`, `old`, `new`, `line` |
