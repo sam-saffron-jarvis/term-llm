@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"hash/fnv"
 	stdimage "image"
-	imagedraw "image/draw"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -54,28 +53,8 @@ func renderKitty(img stdimage.Image, req Request, cellW, cellH int, cacheKey str
 	cols, rows := fitCells(img, req, cellW, cellH)
 	img = scaledForCells(img, cols, rows, cellW, cellH)
 
-	displayRows := rows
-	if req.SliceRows > 0 {
-		sliceStart := req.SliceStartRow
-		if sliceStart < 0 {
-			sliceStart = 0
-		}
-		if sliceStart >= rows {
-			return Result{Protocol: ProtocolKitty, WidthCells: cols, HeightCells: 0, CacheKey: cacheKey}, nil
-		}
-		displayRows = min(req.SliceRows, rows-sliceStart)
-		if displayRows < 1 {
-			displayRows = 1
-		}
-		y0 := sliceStart * cellH
-		y1 := min((sliceStart+displayRows)*cellH, img.Bounds().Max.Y)
-		if y1 <= y0 {
-			y1 = min(y0+cellH, img.Bounds().Max.Y)
-		}
-		img = cropImage(img, stdimage.Rect(img.Bounds().Min.X, y0, img.Bounds().Min.X+cols*cellW, y1))
-	}
 	if normalizeMode(req.Mode) != ModeViewport {
-		return renderKittyDirect(img, cols, displayRows, cacheKey)
+		return renderKittyDirect(img, cols, rows, cacheKey)
 	}
 
 	imageID := nextImageID()
@@ -97,8 +76,8 @@ func renderKitty(img stdimage.Image, req Request, cellW, cellH int, cacheKey str
 	upload.WriteString(KittyDeleteImageSequence(imageID))
 
 	writeKittyPNG(&upload, fmt.Sprintf("a=t,t=d,f=100,i=%d,q=2,", imageID), "", b64Data)
-	place := KittyPlaceSequence(imageID, cols, displayRows)
-	display := kittyPlaceholderGrid(imageID, cols, displayRows)
+	place := KittyPlaceSequence(imageID, cols, rows)
+	display := kittyPlaceholderGrid(imageID, cols, rows)
 	uploadStr := upload.String()
 	return Result{
 		Protocol:    ProtocolKitty,
@@ -107,7 +86,7 @@ func renderKitty(img stdimage.Image, req Request, cellW, cellH int, cacheKey str
 		Display:     display,
 		Full:        uploadStr + place + display,
 		WidthCells:  cols,
-		HeightCells: displayRows,
+		HeightCells: rows,
 		ImageID:     imageID,
 		PlacementID: 0,
 		CacheKey:    fmt.Sprintf("%s|kitty-id=%d", cacheKey, imageID),
@@ -131,16 +110,6 @@ func writeKittyPNG(upload *bytes.Buffer, header, continuation, b64Data string) {
 	}
 }
 
-func cropImage(img stdimage.Image, rect stdimage.Rectangle) stdimage.Image {
-	rect = rect.Intersect(img.Bounds())
-	if rect.Empty() {
-		return img
-	}
-	dst := stdimage.NewRGBA(stdimage.Rect(0, 0, rect.Dx(), rect.Dy()))
-	imagedraw.Draw(dst, dst.Bounds(), img, rect.Min, imagedraw.Src)
-	return dst
-}
-
 // KittyPlaceSequence creates or updates a virtual Unicode-placeholder placement
 // for an already-transmitted Kitty image id.
 func KittyPlaceSequence(imageID uint32, cols, rows int) string {
@@ -151,9 +120,19 @@ func KittyPlaceSequence(imageID uint32, cols, rows int) string {
 // cursor position. If placementID is non-zero, repeating the same image and
 // placement id moves/replaces that placement instead of creating another one.
 func KittyDirectPlaceSequence(imageID, placementID uint32, cols, rows int) string {
+	return KittyDirectCropSequence(imageID, placementID, cols, rows, 0, 0)
+}
+
+// KittyDirectCropSequence places rows of a previously uploaded image. Kitty
+// takes y and h in source pixels, but c and r in destination terminal cells.
+// A zero height selects the full image.
+func KittyDirectCropSequence(imageID, placementID uint32, cols, rows, startPx, heightPx int) string {
 	placement := ""
 	if placementID != 0 {
 		placement = fmt.Sprintf(",p=%d", placementID)
+	}
+	if heightPx > 0 {
+		placement += fmt.Sprintf(",y=%d,h=%d", startPx, heightPx)
 	}
 	return fmt.Sprintf("\x1b_Ga=p,i=%d%s,c=%d,r=%d,C=1,q=2\x1b\\", imageID, placement, cols, rows)
 }
@@ -168,17 +147,21 @@ func KittyDeletePlacementSequence(imageID, placementID uint32) string {
 }
 
 func renderKittyDirect(img stdimage.Image, cols, rows int, cacheKey string) (Result, error) {
-	imageID := nextImageID()
 	path, err := writeKittyTempPNG(img, cacheKey)
 	if err != nil {
 		return Result{}, fmt.Errorf("write Kitty temp PNG: %w", err)
 	}
+	return renderKittyDirectFile(path, cols, rows, cacheKey), nil
+}
+
+func renderKittyDirectFile(path string, cols, rows int, cacheKey string) Result {
+	imageID := nextImageID()
 	pathData := base64.StdEncoding.EncodeToString([]byte(path))
 
 	var upload bytes.Buffer
 	// One-shot Kitty rendering is used for normal scrollback/CLI output and for
 	// the chat post-frame compositor. Send a file reference instead of inline PNG
-	// bytes so redraws/scrolled slices do not flood the terminal with base64 image
+	// bytes so redraws do not flood the terminal with base64 image
 	// payloads. The terminal process runs on the same host and can read the temp
 	// file directly.
 	//
@@ -204,30 +187,47 @@ func renderKittyDirect(img stdimage.Image, cols, rows int, cacheKey string) (Res
 		ImageID:     imageID,
 		PlacementID: 0,
 		CacheKey:    fmt.Sprintf("%s|kitty-id=%d", cacheKey, imageID),
-	}, nil
+	}
+}
+
+func kittyTempPNGDir() (string, error) {
+	dir := filepath.Join(os.TempDir(), "term-llm-kitty-images")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+func writeKittyPNGAtomically(dir, dstPath string, img stdimage.Image, level png.CompressionLevel) error {
+	tmp, err := os.CreateTemp(dir, ".kitty-*.png.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	enc := png.Encoder{CompressionLevel: level}
+	if err := enc.Encode(tmp, img); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), dstPath)
 }
 
 func writeKittyTempPNG(img stdimage.Image, cacheKey string) (string, error) {
-	dir := filepath.Join(os.TempDir(), "term-llm-kitty-images")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	dir, err := kittyTempPNGDir()
+	if err != nil {
 		return "", err
 	}
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(cacheKey))
 	path := filepath.Join(dir, fmt.Sprintf("%x.png", h.Sum64()))
-	if _, err := os.Stat(path); err == nil {
+	b := img.Bounds()
+	if isCompleteKittyPNG(path, b.Dx(), b.Dy()) {
 		return path, nil
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		if os.IsExist(err) {
-			return path, nil
-		}
-		return "", err
-	}
-	defer f.Close()
-	if err := png.Encode(f, img); err != nil {
-		_ = os.Remove(path)
+	if err := writeKittyPNGAtomically(dir, path, img, png.DefaultCompression); err != nil {
 		return "", err
 	}
 	return path, nil

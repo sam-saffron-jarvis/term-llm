@@ -72,30 +72,11 @@ func RenderWithEnvironment(req Request, env Environment) (Result, error) {
 		}
 	}
 
-	img, err := loadImage(req.Path)
-	if err != nil {
-		return Result{Protocol: strategy.Protocol, TextFallback: req.Path, Warnings: strategy.Warnings}, fmt.Errorf("load image: %w", err)
-	}
-
 	var result Result
-	switch strategy.Protocol {
-	case ProtocolKitty:
-		if req.Mode == ModeViewport && req.DirectPlacement {
-			// Reserve rows only. The compositor renders visible slices later;
-			// encoding a placeholder upload now would waste a PNG and an ID.
-			result.Protocol = ProtocolKitty
-			result.WidthCells, result.HeightCells = fitCells(img, req, cellW, cellH)
-		} else {
-			result, err = renderKitty(img, req, cellW, cellH, baseKey)
-		}
-	case ProtocolITerm:
-		result, err = renderITerm(img, req, cellW, cellH, baseKey)
-	case ProtocolSixel:
-		result, err = renderSixel(img, req, cellW, cellH, baseKey)
-	case ProtocolANSI:
-		result, err = renderANSI(img, req, cellW, cellH, baseKey)
-	default:
-		result = Result{Protocol: ProtocolNone, TextFallback: req.Path, CacheKey: baseKey}
+	if strategy.Protocol == ProtocolKitty && req.DirectPlacement && (req.Mode == ModeViewport || req.Mode == ModeOneShot) {
+		result, err = renderDirectKitty(req, info, cellW, cellH, baseKey)
+	} else {
+		result, err = renderPixels(req, strategy.Protocol, cellW, cellH, baseKey)
 	}
 	if err != nil {
 		return Result{Protocol: strategy.Protocol, TextFallback: req.Path, Warnings: strategy.Warnings, CacheKey: baseKey}, err
@@ -110,6 +91,25 @@ func RenderWithEnvironment(req Request, env Environment) (Result, error) {
 		putCached(baseKey, result)
 	}
 	return result, nil
+}
+
+func renderPixels(req Request, protocol Protocol, cellW, cellH int, key string) (Result, error) {
+	img, err := loadImage(req.Path)
+	if err != nil {
+		return Result{}, fmt.Errorf("load image: %w", err)
+	}
+	switch protocol {
+	case ProtocolKitty:
+		return renderKitty(img, req, cellW, cellH, key)
+	case ProtocolITerm:
+		return renderITerm(img, req, cellW, cellH, key)
+	case ProtocolSixel:
+		return renderSixel(img, req, cellW, cellH, key)
+	case ProtocolANSI:
+		return renderANSI(img, req, cellW, cellH, key)
+	default:
+		return Result{Protocol: ProtocolNone}, nil
+	}
 }
 
 func normalizeRequest(req Request) Request {
@@ -164,7 +164,7 @@ func putCached(key string, result Result) {
 
 func buildCacheKey(req Request, protocol Protocol, modTime int64, size int64, cellW, cellH int) string {
 	bg := normalizeBackground(req.Background)
-	return fmt.Sprintf("%s|%d|%d|%s|%s|%dx%d|cell=%dx%d|slice=%d,%d|bg=%d,%d,%d,%d", req.Path, modTime, size, req.Mode, protocol, req.MaxCols, req.MaxRows, cellW, cellH, req.SliceStartRow, req.SliceRows, bg.R, bg.G, bg.B, bg.A)
+	return fmt.Sprintf("%s|%d|%d|%s|%s|%dx%d|cell=%dx%d|bg=%d,%d,%d,%d", req.Path, modTime, size, req.Mode, protocol, req.MaxCols, req.MaxRows, cellW, cellH, bg.R, bg.G, bg.B, bg.A)
 }
 
 func resolveCellSize(req Request) (int, int) {

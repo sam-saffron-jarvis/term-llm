@@ -37,12 +37,15 @@ type viewportImageBlock struct {
 }
 
 type postFrameImageState struct {
-	ImageID     uint32
-	PlacementID uint32
-	WidthCells  int
-	HeightCells int
-	ScreenRow   int
-	Upload      string
+	ImageID      uint32
+	PlacementID  uint32
+	WidthCells   int
+	HeightCells  int
+	CellHeightPx int
+	CropStartPx  int
+	CropHeightPx int
+	ScreenRow    int
+	Upload       string
 }
 
 type postFrameImageReceipt struct {
@@ -236,42 +239,28 @@ func (m *Model) queuePostFrameViewportImage(art viewportImageArtifact, blockStar
 	if m == nil || art.Path == "" || rows <= 0 || screenRow < 0 || screenRow >= m.height {
 		return
 	}
-	placementKey := fmt.Sprintf("%s:direct:%d:%d:%d", art.Key, blockStartLine, startRow, rows)
-	renderKey := fmt.Sprintf("%s:direct-render:%d:%d", art.Key, startRow, rows)
-	placementID := postFramePlacementID(placementKey)
-
-	m.postFrameImageMu.Lock()
-	state, cached := m.postFrameRenderCache[renderKey]
-	m.postFrameImageMu.Unlock()
-	if !cached {
-		result, err := termimage.Render(termimage.Request{
-			Path:               art.Path,
-			MaxCols:            m.imageMaxCols(),
-			MaxRows:            m.imageMaxRows(),
-			Mode:               termimage.ModeOneShot,
-			Protocol:           termimage.ProtocolKitty,
-			Background:         m.imageBackground(),
-			AllowEscapeUploads: true,
-			SliceStartRow:      startRow,
-			SliceRows:          rows,
-		})
-		if err != nil || result.ImageID == 0 {
-			if err != nil {
-				termimage.Debugf(termimage.DefaultEnvironment(), "chat post-frame image render failed path=%s start=%d rows=%d err=%v", art.Path, startRow, rows, err)
-			}
-			return
-		}
-		state = postFrameImageState{ImageID: result.ImageID, WidthCells: result.WidthCells, HeightCells: result.HeightCells, Upload: result.Upload}
-		m.postFrameImageMu.Lock()
-		if m.postFrameRenderCache == nil {
-			m.postFrameRenderCache = make(map[string]postFrameImageState)
-		}
-		m.postFrameRenderCache[renderKey] = state
-		m.postFrameImageMu.Unlock()
+	base, ok := m.postFrameDirectRender(art)
+	if !ok {
+		return
+	}
+	startRow = max(0, startRow)
+	rows = min(rows, base.HeightCells-startRow, m.height-screenRow)
+	if rows <= 0 {
+		return
 	}
 
-	state.PlacementID = placementID
+	// Repeated references share the raster but not the placement. Keep each
+	// occurrence's ID stable as the visible source rectangle changes.
+	placementKey := fmt.Sprintf("%s:direct:%d", art.Key, blockStartLine)
+	state := base
+	state.PlacementID = postFramePlacementID(placementKey)
+	state.HeightCells = rows
 	state.ScreenRow = screenRow
+	if rows != base.HeightCells {
+		state.CropStartPx = startRow * base.CellHeightPx
+		state.CropHeightPx = rows * base.CellHeightPx
+	}
+
 	m.postFrameImageMu.Lock()
 	defer m.postFrameImageMu.Unlock()
 	if m.postFrameCurrentImages == nil {
@@ -279,6 +268,47 @@ func (m *Model) queuePostFrameViewportImage(art viewportImageArtifact, blockStar
 	}
 	m.postFrameCurrentImages[placementKey] = state
 	m.addOwnedKittyImageID(state.ImageID)
+}
+
+func (m *Model) postFrameDirectRender(art viewportImageArtifact) (postFrameImageState, bool) {
+	m.postFrameImageMu.Lock()
+	state, cached := m.postFrameRenderCache[art.Key]
+	m.postFrameImageMu.Unlock()
+	if cached {
+		return state, true
+	}
+
+	result, err := termimage.Render(termimage.Request{
+		Path:               art.Path,
+		MaxCols:            m.imageMaxCols(),
+		MaxRows:            m.imageMaxRows(),
+		Mode:               termimage.ModeOneShot,
+		DirectPlacement:    true,
+		Protocol:           termimage.ProtocolKitty,
+		Background:         m.imageBackground(),
+		AllowEscapeUploads: true,
+	})
+	if err != nil || result.ImageID == 0 || result.WidthCells <= 0 || result.HeightCells <= 0 {
+		if err != nil {
+			termimage.Debugf(termimage.DefaultEnvironment(), "chat post-frame image render failed path=%s err=%v", art.Path, err)
+		}
+		return postFrameImageState{}, false
+	}
+
+	state = postFrameImageState{
+		ImageID:      result.ImageID,
+		WidthCells:   result.WidthCells,
+		HeightCells:  result.HeightCells,
+		CellHeightPx: result.CellHeightPx,
+		Upload:       result.Upload,
+	}
+	m.postFrameImageMu.Lock()
+	if m.postFrameRenderCache == nil {
+		m.postFrameRenderCache = make(map[string]postFrameImageState)
+	}
+	m.postFrameRenderCache[art.Key] = state
+	m.postFrameImageMu.Unlock()
+	return state, true
 }
 
 func postFramePlacementID(key string) uint32 {
@@ -329,7 +359,7 @@ func (m *Model) finishPostFrameImageComposition() {
 			}
 		}
 		if previous, acknowledged := knownImages[key]; !acknowledged || !samePostFramePlacement(previous, current) {
-			place := termimage.KittyDirectPlaceSequence(current.ImageID, current.PlacementID, current.WidthCells, current.HeightCells)
+			place := termimage.KittyDirectCropSequence(current.ImageID, current.PlacementID, current.WidthCells, current.HeightCells, current.CropStartPx, current.CropHeightPx)
 			m.postFrameImagePlaceSeq += fmt.Sprintf("\x1b[%d;1H%s", current.ScreenRow+1, place)
 		}
 	}
@@ -368,7 +398,9 @@ func samePostFramePlacement(a, b postFrameImageState) bool {
 		a.PlacementID == b.PlacementID &&
 		a.WidthCells == b.WidthCells &&
 		a.HeightCells == b.HeightCells &&
-		a.ScreenRow == b.ScreenRow
+		a.ScreenRow == b.ScreenRow &&
+		a.CropStartPx == b.CropStartPx &&
+		a.CropHeightPx == b.CropHeightPx
 }
 
 func clonePostFrameImageStates(src map[string]postFrameImageState) map[string]postFrameImageState {

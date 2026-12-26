@@ -613,7 +613,7 @@ func TestAltScreenNewImageDoesNotCleanupExistingImages(t *testing.T) {
 func TestQueuePostFrameViewportImageRejectsRowsBelowScreen(t *testing.T) {
 	m := newTestChatModel(true)
 	m.postFrameRenderCache = map[string]postFrameImageState{
-		"image:direct-render:0:1": {ImageID: 42, WidthCells: 2, HeightCells: 1, Upload: "upload"},
+		"image": {ImageID: 42, WidthCells: 2, HeightCells: 1, Upload: "upload"},
 	}
 	m.beginPostFrameImageComposition()
 
