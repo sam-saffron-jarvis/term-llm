@@ -124,6 +124,13 @@ providers:
 }
 
 func TestMusicChatGPTFlagsCompletionsAndPrivateContinuation(t *testing.T) {
+	// Exercise flag validation without triggering first-run provider discovery.
+	configHome := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configHome)
+	cfgPath := filepath.Join(configHome, "term-llm", "config.yaml")
+	must.NoErr(t, os.MkdirAll(filepath.Dir(cfgPath), 0700))
+	must.NoErr(t, os.WriteFile(cfgPath, []byte("providers:\n  chatgpt-work:\n    type: chatgpt\n"), 0600))
+
 	t.Run("non-chatgpt rejects fractional duration, sections-file, and extend", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			t.Error("invalid CLI request should not reach upstream")
@@ -152,12 +159,6 @@ func TestMusicChatGPTFlagsCompletionsAndPrivateContinuation(t *testing.T) {
 	})
 
 	t.Run("completions include chatgpt, aliases, wav format, and no fake sound model", func(t *testing.T) {
-		configHome := t.TempDir()
-		t.Setenv("XDG_CONFIG_HOME", configHome)
-		cfgPath := filepath.Join(configHome, "term-llm", "config.yaml")
-		must.NoErr(t, os.MkdirAll(filepath.Dir(cfgPath), 0700))
-		must.NoErr(t, os.WriteFile(cfgPath, []byte("providers:\n  chatgpt-work:\n    type: chatgpt\n"), 0600))
-
 		resetMediaFlags(t, musicCmd)
 		providers, _ := musicProviderCompletion(musicCmd, nil, "")
 		if !slices.Contains(providers, "chatgpt") || !slices.Contains(providers, "chatgpt-work") {
@@ -186,8 +187,6 @@ func TestMusicChatGPTFlagsCompletionsAndPrivateContinuation(t *testing.T) {
 			t.Fatalf("expected input continuation collision rejection, got %v", err)
 		}
 
-		configHome := t.TempDir()
-		t.Setenv("XDG_CONFIG_HOME", configHome)
 		resetMediaFlags(t, musicCmd)
 		if _, _, err := runMediaCommand(t, musicCmd, "-p", "chatgpt:sound", "piano"); err == nil || !strings.Contains(err.Error(), "fixed Sound connector") {
 			t.Fatalf("expected fixed connector --model rejection, got %v", err)
