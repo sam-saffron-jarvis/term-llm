@@ -294,7 +294,19 @@ function highlightLanguage(block: HTMLElement): string {
   const language = [...block.classList]
     .map((name) => /^language-(.+)$/.exec(name)?.[1] || '')
     .find(Boolean);
-  return language && (block.textContent?.length || 0) <= MAX_HIGHLIGHT_CHARACTERS ? language : '';
+  if (!language) return '';
+  const source = block.textContent || '';
+  if (source.length > MAX_HIGHLIGHT_CHARACTERS) return '';
+  // Dense single-line JSON can produce tens of thousands of inline spans
+  // below the overall limit. Keep the original, copyable code instead.
+  const maxJSONLine = 16 * 1024;
+  if (
+    language.toLowerCase() === 'json' &&
+    source.length > maxJSONLine &&
+    source.split('\n').some((line) => line.length > maxJSONLine)
+  )
+    return '';
+  return language;
 }
 
 export function needsHighlight(root: HTMLElement): boolean {

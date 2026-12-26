@@ -80,6 +80,17 @@ describe('fenced code highlighting', () => {
     if (!highlighted) expect(block.children).toHaveLength(0);
   });
 
+  it('leaves long minified JSON copyable without disabling ordinary multiline JSON', async () => {
+    const line = '[0,' + '1,'.repeat(8300) + '2]';
+    const root = renderFence(line, 'json');
+    expect(needsHighlight(root)).toBe(false);
+    await decorateRichContent(root, '');
+    const code = root.querySelector('code')!;
+    expect(code.children).toHaveLength(0);
+    expect(code.textContent).toBe(`${line}\n`);
+    expect(needsHighlight(renderFence(line.replaceAll(',', ',\n'), 'json'))).toBe(true);
+  });
+
   it('highlights eligible code alongside skipped blocks without changing their text', async () => {
     const source = '<script>alert(1)</script>' + 'x'.repeat(50_000);
     const root = renderFence(source, 'javascript');
