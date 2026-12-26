@@ -1,13 +1,52 @@
 package termimage
 
 import (
-	"bytes"
 	"fmt"
 	stdimage "image"
 	"image/color"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"golang.org/x/image/draw"
 )
+
+// RenderViewportANSI renders an ANSI half-block preview for previously reserved
+// exact cell dimensions without refitting. Results reuse the bounded render
+// cache keyed on source path, size, modification time, effective dimensions,
+// and normalized background color.
+func RenderViewportANSI(path string, cols, rows int, background color.Color) (Result, error) {
+	path = strings.TrimSpace(path)
+	if cols < 1 || rows < 1 {
+		return Result{Protocol: ProtocolANSI, TextFallback: path}, fmt.Errorf("invalid ANSI viewport dimensions: %dx%d", cols, rows)
+	}
+
+	info, err := os.Stat(path)
+	if err != nil {
+		return Result{Protocol: ProtocolANSI, TextFallback: path}, fmt.Errorf("stat image: %w", err)
+	}
+
+	source, err := filepath.Abs(path)
+	if err != nil {
+		return Result{}, err
+	}
+	bg := normalizeBackground(background)
+	key := fmt.Sprintf("viewport-ansi\x00%s\x00%d\x00%d\x00%dx%d\x00%d,%d,%d,%d", source, info.Size(), info.ModTime().UnixNano(), cols, rows, bg.R, bg.G, bg.B, bg.A)
+	if cached, ok := getCached(key); ok {
+		cached.TextFallback = path
+		return cached, nil
+	}
+
+	img, err := loadImage(path)
+	if err != nil {
+		return Result{Protocol: ProtocolANSI, TextFallback: path, CacheKey: key}, fmt.Errorf("load image: %w", err)
+	}
+
+	result := renderANSICells(img, cols, rows, bg, key)
+	result.TextFallback = path
+	putCached(key, result)
+	return result, nil
+}
 
 func renderANSI(img stdimage.Image, req Request, cellW, cellH int, cacheKey string) (Result, error) {
 	cols, rows := fitCells(img, req, cellW, cellH)
@@ -17,14 +56,17 @@ func renderANSI(img stdimage.Image, req Request, cellW, cellH int, cacheKey stri
 	if rows < 1 {
 		rows = 1
 	}
+	return renderANSICells(img, cols, rows, normalizeBackground(req.Background), cacheKey), nil
+}
 
+func renderANSICells(img stdimage.Image, cols, rows int, bg color.NRGBA, cacheKey string) Result {
 	// One terminal row is represented by an upper-half block with separate
 	// foreground/background colors, so render two sampled image rows per cell row.
 	target := stdimage.NewNRGBA(stdimage.Rect(0, 0, cols, rows*2))
 	draw.CatmullRom.Scale(target, target.Bounds(), img, img.Bounds(), draw.Over, nil)
 
-	bg := normalizeBackground(req.Background)
-	var b bytes.Buffer
+	var b strings.Builder
+	b.Grow(rows * (cols*41 + 5))
 	for y := 0; y < rows; y++ {
 		for x := 0; x < cols; x++ {
 			top := compositeNRGBA(target.NRGBAAt(x, y*2), bg)
@@ -44,7 +86,7 @@ func renderANSI(img stdimage.Image, req Request, cellW, cellH int, cacheKey stri
 		WidthCells:  cols,
 		HeightCells: rows,
 		CacheKey:    cacheKey,
-	}, nil
+	}
 }
 
 func compositeNRGBA(src color.NRGBA, bg color.NRGBA) color.NRGBA {

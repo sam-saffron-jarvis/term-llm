@@ -7,23 +7,22 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"sync"
 )
 
-// Reserve rows from the header alone. A transcript can contain many images
-// but only the ones intersecting the viewport need pixel data.
-func renderDirectKitty(req Request, info os.FileInfo, cellW, cellH int, key string) (Result, error) {
+func renderDirectKitty(req Request, cellW, cellH int, key string) (Result, error) {
 	f, err := os.Open(req.Path)
 	if err != nil {
 		return Result{}, fmt.Errorf("load image: %w", err)
 	}
 	defer f.Close()
-	cfg, _, err := image.DecodeConfig(f)
+	info, err := f.Stat()
 	if err != nil {
-		return Result{}, fmt.Errorf("load image: %w", err)
+		return Result{}, err
 	}
-	cols, rows := fitBounds(image.Rect(0, 0, cfg.Width, cfg.Height), req, cellW, cellH)
-	if req.Mode == ModeViewport {
-		return Result{Protocol: ProtocolKitty, WidthCells: cols, HeightCells: rows}, nil
+	cols, rows, err := fitImageHeader(f, req, cellW, cellH)
+	if err != nil {
+		return Result{}, err
 	}
 
 	// Two window sizes may produce identical pixels. Share just the lossless
@@ -40,12 +39,16 @@ func renderDirectKitty(req Request, info os.FileInfo, cellW, cellH int, key stri
 	identity := fmt.Sprintf("%s\x00%d\x00%d\x00%dx%d", source, info.Size(), info.ModTime().UnixNano(), width, height)
 	path := filepath.Join(dir, fmt.Sprintf("vp-%x.png", sha256.Sum256([]byte(identity))))
 	if !isCompleteKittyPNG(path, width, height) {
-		if _, err = f.Seek(0, 0); err != nil {
-			return Result{}, err
-		}
-		img, _, err := image.Decode(f)
-		if err != nil {
-			return Result{}, fmt.Errorf("load image: %w", err)
+		img, gen := req.SourceCache.get(source, info)
+		if img == nil {
+			if _, err = f.Seek(0, 0); err != nil {
+				return Result{}, err
+			}
+			img, _, err = image.Decode(f)
+			if err != nil {
+				return Result{}, fmt.Errorf("load image: %w", err)
+			}
+			req.SourceCache.put(gen, source, info, img)
 		}
 		scaled := scaledForCells(img, cols, rows, cellW, cellH)
 		if err := writeKittyPNGAtomically(dir, path, scaled, png.BestSpeed); err != nil {
@@ -79,4 +82,89 @@ func isCompleteKittyPNG(path string, wantW, wantH int) bool {
 		return false
 	}
 	return string(tail[:]) == end
+}
+
+const maxSourceCacheBytes = 8 << 20
+
+// SourceCache retains at most one decoded source image (<=8 MiB pixel buffer)
+// so changing fitted pixel sizes avoids re-decoding the same file.
+type SourceCache struct {
+	mu   sync.Mutex
+	gen  uint64
+	path string
+	info os.FileInfo
+	img  image.Image
+}
+
+// Clear drops any retained decoded image.
+func (c *SourceCache) Clear() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.gen++
+	c.path, c.info, c.img = "", nil, nil
+	c.mu.Unlock()
+}
+
+func (c *SourceCache) get(path string, info os.FileInfo) (image.Image, uint64) {
+	if c == nil || info == nil {
+		return nil, 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.img != nil && c.path == path && c.info.Size() == info.Size() && c.info.ModTime().Equal(info.ModTime()) && os.SameFile(c.info, info) {
+		return c.img, c.gen
+	}
+	return nil, c.gen
+}
+
+func (c *SourceCache) put(gen uint64, path string, info os.FileInfo, img image.Image) {
+	if c == nil || info == nil {
+		return
+	}
+	n, ok := sourcePixelBytes(img)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.gen != gen {
+		return
+	}
+	if !ok || n <= 0 || n > maxSourceCacheBytes {
+		if c.path == path {
+			c.path, c.info, c.img = "", nil, nil
+		}
+		return
+	}
+	c.path, c.info, c.img = path, info, img
+}
+
+func sourcePixelBytes(img image.Image) (int64, bool) {
+	switch im := img.(type) {
+	case *image.RGBA:
+		return int64(cap(im.Pix)), true
+	case *image.NRGBA:
+		return int64(cap(im.Pix)), true
+	case *image.RGBA64:
+		return int64(cap(im.Pix)), true
+	case *image.NRGBA64:
+		return int64(cap(im.Pix)), true
+	case *image.Gray:
+		return int64(cap(im.Pix)), true
+	case *image.Gray16:
+		return int64(cap(im.Pix)), true
+	case *image.Alpha:
+		return int64(cap(im.Pix)), true
+	case *image.Alpha16:
+		return int64(cap(im.Pix)), true
+	case *image.Paletted:
+		return int64(cap(im.Pix)), true
+	case *image.CMYK:
+		return int64(cap(im.Pix)), true
+	case *image.YCbCr:
+		return int64(cap(im.Y)) + int64(cap(im.Cb)) + int64(cap(im.Cr)), true
+	case *image.NYCbCrA:
+		return int64(cap(im.Y)) + int64(cap(im.Cb)) + int64(cap(im.Cr)) + int64(cap(im.A)), true
+	default:
+		return 0, false
+	}
 }

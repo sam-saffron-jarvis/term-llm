@@ -639,6 +639,7 @@ type Model struct {
 	imageCleanupSeqValid       bool
 	imageGeneration            uint64
 	imageCleanupQueued         bool
+	imageSourceCache           termimage.SourceCache
 	viewportImageArtifacts     map[string]viewportImageArtifact
 	viewportImageBlocks        []viewportImageBlock
 	postFrameImageSeq          string
@@ -1332,7 +1333,7 @@ func (m *Model) applyWindowSize(msg tea.WindowSizeMsg) {
 	oldViewportHeight := 0
 	if m.altScreen {
 		oldViewportHeight = m.viewport.Height()
-		hadImages := len(m.viewportImageBlocks) > 0 || len(m.viewportImageArtifacts) > 0 || strings.Contains(m.viewCache.lastViewportView, "\U0010eeee")
+		hadImages := m.hasPostFrameImageActivity() || strings.Contains(m.viewCache.lastViewportView, "\U0010eeee")
 		if !m.resizeReflowPending {
 			m.captureResizeReflowAnchor()
 			m.resizeReflowHadImages = hadImages
@@ -1394,9 +1395,8 @@ func (m *Model) applyWindowSize(msg tea.WindowSizeMsg) {
 			m.postFrameRetryDisabled = false
 			m.postFrameFailureGeneration = 0
 			m.postFrameImageMu.Unlock()
-			termimage.ClearCache()
 			termimage.Debugf(termimage.DefaultEnvironment(), "chat resize width %d->%d viewport_h %d->%d model_h=%d generation=%d: invalidate image viewport render", oldWidth, m.width, oldViewportHeight, m.viewport.Height(), m.height, m.imageGeneration)
-			if !widthChanged && viewportHeightChanged && m.resizeReflowHadImages {
+			if !widthChanged && viewportHeightChanged && (m.resizeReflowHadImages || len(m.viewportImageArtifacts) > 0) {
 				m.invalidateHistoryCache()
 			}
 			m.viewCache.lastSetContentAt = time.Time{}

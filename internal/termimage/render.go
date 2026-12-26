@@ -73,9 +73,13 @@ func RenderWithEnvironment(req Request, env Environment) (Result, error) {
 	}
 
 	var result Result
-	if strategy.Protocol == ProtocolKitty && req.DirectPlacement && (req.Mode == ModeViewport || req.Mode == ModeOneShot) {
-		result, err = renderDirectKitty(req, info, cellW, cellH, baseKey)
-	} else {
+	directKitty := strategy.Protocol == ProtocolKitty && req.DirectPlacement
+	switch {
+	case req.Mode == ModeViewport && (directKitty || isDeferredANSI(req, strategy.Protocol)):
+		result, err = reserveViewport(req, strategy.Protocol, cellW, cellH)
+	case directKitty && req.Mode == ModeOneShot:
+		result, err = renderDirectKitty(req, cellW, cellH, baseKey)
+	default:
 		result, err = renderPixels(req, strategy.Protocol, cellW, cellH, baseKey)
 	}
 	if err != nil {
@@ -91,6 +95,27 @@ func RenderWithEnvironment(req Request, env Environment) (Result, error) {
 		putCached(baseKey, result)
 	}
 	return result, nil
+}
+
+// Reserve rows from the header alone. Only images intersecting the viewport
+// need pixel data, regardless of whether the terminal supports graphics.
+func reserveViewport(req Request, protocol Protocol, cellW, cellH int) (Result, error) {
+	f, err := os.Open(req.Path)
+	if err != nil {
+		return Result{}, fmt.Errorf("load image: %w", err)
+	}
+	defer f.Close()
+	cols, rows, err := fitImageHeader(f, req, cellW, cellH)
+	return Result{Protocol: protocol, WidthCells: cols, HeightCells: rows}, err
+}
+
+func fitImageHeader(f *os.File, req Request, cellW, cellH int) (int, int, error) {
+	cfg, _, err := stdimage.DecodeConfig(f)
+	if err != nil {
+		return 0, 0, fmt.Errorf("load image: %w", err)
+	}
+	cols, rows := fitBounds(stdimage.Rect(0, 0, cfg.Width, cfg.Height), req, cellW, cellH)
+	return cols, rows, nil
 }
 
 func renderPixels(req Request, protocol Protocol, cellW, cellH int, key string) (Result, error) {
@@ -131,12 +156,17 @@ func normalizeRequest(req Request) Request {
 	return req
 }
 
+func isDeferredANSI(req Request, protocol Protocol) bool {
+	return req.Mode == ModeViewport && req.DeferANSI && protocol == ProtocolANSI
+}
+
 func isCacheableResult(req Request, protocol Protocol) bool {
 	// Kitty results contain terminal-session state: image ids, placement commands,
 	// and sometimes Unicode placeholder grids. Reusing them across redraws or CLI
 	// invocations can bind new output to stale terminal compositor state. Cache
-	// pixel/text renderers, but regenerate Kitty terminal state every time.
-	return protocol != ProtocolKitty
+	// pixel/text renderers, but regenerate Kitty terminal state every time, and
+	// never cache deferred ANSI reservations that omit Display.
+	return protocol != ProtocolKitty && !isDeferredANSI(req, protocol)
 }
 
 func getCached(key string) (Result, bool) {

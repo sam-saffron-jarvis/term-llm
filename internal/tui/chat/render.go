@@ -248,12 +248,8 @@ func (m *Model) composerCursor() *tea.Cursor {
 	return cur
 }
 
-func (m *Model) needsImageSafeCursor() bool {
-	return m != nil && m.altScreen && (len(m.viewportImageArtifacts) > 0 || len(m.pendingImageUploads) > 0 || len(m.ownedKittyImageIDs) > 0)
-}
-
 func (m *Model) imageSafeCursor() *tea.Cursor {
-	if !m.needsImageSafeCursor() {
+	if m == nil || !m.altScreen || !m.hasPostFrameImageActivity() {
 		return nil
 	}
 	cur := tea.NewCursor(0, max(0, m.height-1))
@@ -2106,7 +2102,7 @@ func (m *Model) renderAltScreenViewportLines(lines []string) string {
 	}
 
 	visible := slices.Clone(lines[yOffset:bottom])
-	m.overlayVisibleViewportImages(visible, yOffset)
+	imageWidths := m.overlayVisibleViewportImages(visible, yOffset)
 	if xOffset := m.viewport.XOffset(); xOffset > 0 && contentWidth > 0 {
 		for i := range visible {
 			visible[i] = ansi.Cut(visible[i], xOffset, xOffset+contentWidth)
@@ -2119,6 +2115,10 @@ func (m *Model) renderAltScreenViewportLines(lines []string) string {
 	// viewport.View() truncates, so this path must match.
 	if contentWidth > 0 {
 		for i := range visible {
+			// Avoid rescanning the two color escapes per half-block to measure an exact grid.
+			if imageWidths != nil && imageWidths[i] > 0 && imageWidths[i] <= contentWidth {
+				continue
+			}
 			if lipgloss.Width(visible[i]) > contentWidth {
 				visible[i] = ansi.Cut(visible[i], 0, contentWidth)
 			}
@@ -2134,7 +2134,7 @@ func (m *Model) renderAltScreenViewportLines(lines []string) string {
 		Render(rendered)
 }
 
-func (m *Model) overlayVisibleViewportImages(visible []string, yOffset int) {
+func (m *Model) overlayVisibleViewportImages(visible []string, yOffset int) (widths []int) {
 	if m == nil || len(visible) == 0 || len(m.viewportImageBlocks) == 0 {
 		return
 	}
@@ -2152,7 +2152,7 @@ func (m *Model) overlayVisibleViewportImages(visible []string, yOffset int) {
 			continue
 		}
 		blockBottom := block.StartLine + block.HeightCells
-		if blockBottom <= yOffset || block.StartLine >= viewportBottom {
+		if block.HeightCells <= 0 || blockBottom <= yOffset || block.StartLine >= viewportBottom {
 			continue
 		}
 
@@ -2160,42 +2160,40 @@ func (m *Model) overlayVisibleViewportImages(visible []string, yOffset int) {
 		visibleBottom := min(blockBottom, viewportBottom)
 		sliceStart := visibleTop - block.StartLine
 		sliceRows := visibleBottom - visibleTop
-		if sliceRows <= 0 {
-			continue
-		}
 
-		displayArt := art
-		if art.Path != "" {
+		rows := art.Rows
+		switch {
+		case art.ANSI:
+			// The backing grid holds plain half-blocks for selection. Never show
+			// them as a solid rectangle on a failed decode. Lip Gloss pads the rows.
+			dst := visible[visibleTop-yOffset : visibleBottom-yOffset]
+			rows = m.visibleANSIRows(art)
+			if sliceStart+sliceRows <= len(rows) {
+				copy(dst, rows[sliceStart:])
+				if widths == nil {
+					widths = make([]int, len(visible))
+				}
+				for j := range dst {
+					widths[visibleTop-yOffset+j] = art.WidthCells
+				}
+			} else {
+				clear(dst)
+			}
+			continue
+		case art.Path != "":
 			m.queuePostFrameViewportImage(art, block.StartLine, sliceStart, sliceRows, visibleTop-yOffset)
 			continue
+		default:
+			uploadKey := m.viewportImageUploadKey(art.Key)
+			m.queueImageUpload(uploadKey, art.Upload)
+			m.queueImagePlacement(uploadKey+":place", art.Place)
 		}
-		if len(displayArt.Rows) == 0 {
+		if sliceStart >= len(rows) {
 			continue
 		}
-
-		uploadKey := m.viewportImageUploadKey(displayArt.Key)
-		if displayArt.Upload != "" {
-			m.queueImageUpload(uploadKey, displayArt.Upload)
-		}
-		if displayArt.Place != "" {
-			m.queueImagePlacement(uploadKey+":place", displayArt.Place)
-		}
-
-		// Upload/placement bytes share this exact renderer frame's PostFrame,
-		// so placeholder cells can be present immediately without a Raw-message
-		// acknowledgement round trip.
-		rows := displayArt.Rows
-		if art.Path == "" && sliceStart > 0 {
-			if sliceStart >= len(rows) {
-				continue
-			}
-			rows = rows[sliceStart:]
-		}
+		rows = rows[sliceStart:]
 		for i := 0; i < sliceRows && i < len(rows); i++ {
 			screenRow := visibleTop + i - yOffset
-			if screenRow < 0 || screenRow >= len(visible) {
-				continue
-			}
 			row := rows[i]
 			if width := lipgloss.Width(row); width < m.viewport.Width() {
 				row += strings.Repeat(" ", m.viewport.Width()-width)
@@ -2203,6 +2201,7 @@ func (m *Model) overlayVisibleViewportImages(visible []string, yOffset int) {
 			visible[screenRow] = row
 		}
 	}
+	return widths
 }
 
 // tryAppendAltScreenStreamingContent reuses the previously rendered viewport

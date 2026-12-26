@@ -22,6 +22,7 @@ const viewportImageMarkerPrefix = "@@TERM_LLM_IMAGE:"
 type viewportImageArtifact struct {
 	Key         string
 	Path        string
+	ANSI        bool
 	Upload      string
 	Place       string
 	Rows        []string
@@ -96,6 +97,7 @@ func (m *Model) renderViewportImageArtifact(path string) ui.ImageArtifact {
 		MaxRows:            m.imageMaxRows(),
 		Mode:               termimage.ModeViewport,
 		DirectPlacement:    m.altScreen,
+		DeferANSI:          true,
 		Protocol:           termimage.ProtocolAuto,
 		Background:         m.imageBackground(),
 		AllowEscapeUploads: true,
@@ -113,7 +115,7 @@ func (m *Model) renderViewportImageArtifact(path string) ui.ImageArtifact {
 	artifact.Height = result.HeightCells
 	artifact.Warnings = append(artifact.Warnings, result.Warnings...)
 
-	if result.Protocol == termimage.ProtocolKitty && result.HeightCells > 0 {
+	if (result.Protocol == termimage.ProtocolKitty || result.Protocol == termimage.ProtocolANSI) && result.HeightCells > 0 {
 		key := stableKey
 		token := viewportImageToken(key)
 		if m.viewportImageArtifacts == nil {
@@ -122,6 +124,7 @@ func (m *Model) renderViewportImageArtifact(path string) ui.ImageArtifact {
 		m.viewportImageArtifacts[token] = viewportImageArtifact{
 			Key:         token,
 			Path:        path,
+			ANSI:        result.Protocol == termimage.ProtocolANSI,
 			WidthCells:  result.WidthCells,
 			HeightCells: result.HeightCells,
 		}
@@ -235,8 +238,23 @@ func (m *Model) resetPostFrameCurrentImages() {
 	m.postFrameImageMu.Unlock()
 }
 
+func (m *Model) visibleANSIRows(art viewportImageArtifact) []string {
+	if m == nil || art.Path == "" || art.WidthCells <= 0 || art.HeightCells <= 0 {
+		return nil
+	}
+	result, err := termimage.RenderViewportANSI(art.Path, art.WidthCells, art.HeightCells, m.imageBackground())
+	if err != nil {
+		termimage.Debugf(termimage.DefaultEnvironment(), "chat viewport ANSI image render failed path=%s err=%v", art.Path, err)
+		return nil
+	}
+	if result.Display == "" {
+		return nil
+	}
+	return strings.Split(result.Display, "\n")
+}
+
 func (m *Model) queuePostFrameViewportImage(art viewportImageArtifact, blockStartLine, startRow, rows, screenRow int) {
-	if m == nil || art.Path == "" || rows <= 0 || screenRow < 0 || screenRow >= m.height {
+	if m == nil || art.ANSI || art.Path == "" || rows <= 0 || screenRow < 0 || screenRow >= m.height {
 		return
 	}
 	base, ok := m.postFrameDirectRender(art)
@@ -287,6 +305,7 @@ func (m *Model) postFrameDirectRender(art viewportImageArtifact) (postFrameImage
 		Protocol:           termimage.ProtocolKitty,
 		Background:         m.imageBackground(),
 		AllowEscapeUploads: true,
+		SourceCache:        &m.imageSourceCache,
 	})
 	if err != nil || result.ImageID == 0 || result.WidthCells <= 0 || result.HeightCells <= 0 {
 		if err != nil {
@@ -581,7 +600,11 @@ func (m *Model) stripViewportImageMarkers(lines []string) []viewportImageBlock {
 		} else if bi, ok := active[token]; ok {
 			blocks[bi].HeightCells = max(blocks[bi].HeightCells, row+1)
 		}
-		lines[i] = strings.Repeat(" ", max(1, art.WidthCells))
+		fill := " "
+		if art.ANSI {
+			fill = "▀"
+		}
+		lines[i] = strings.Repeat(fill, max(1, art.WidthCells))
 	}
 	return blocks
 }
@@ -746,6 +769,7 @@ func (m *Model) resetImageUploadState() {
 	m.postFrameKnownImages = make(map[string]postFrameImageState)
 	m.postFrameUploadedImages = make(map[uint32]struct{})
 	m.postFrameRenderCache = make(map[string]postFrameImageState)
+	m.imageSourceCache.Clear()
 	m.postFrameReceipt = nil
 	m.viewportImageArtifacts = make(map[string]viewportImageArtifact)
 	m.viewportImageBlocks = nil

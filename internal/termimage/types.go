@@ -57,6 +57,14 @@ type Request struct {
 	// later placements select visible rows using source coordinates.
 	DirectPlacement bool
 
+	// DeferANSI reserves preview rows without decoding pixels. Only for
+	// viewports that fill visible rows using RenderViewportANSI.
+	DeferANSI bool
+
+	// SourceCache optionally keeps the last decoded native source across
+	// resizes. It belongs to the chat, not the terminal or the global cache.
+	SourceCache *SourceCache
+
 	// CellWidthPx/CellHeightPx optionally override terminal cell pixel size.
 	// When zero, the renderer tries to detect the size and falls back to 10x20.
 	CellWidthPx  int
