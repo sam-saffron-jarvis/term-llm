@@ -65,9 +65,14 @@ var (
 type Request struct {
 	Prompt                      string
 	CompositionPlan             json.RawMessage
+	Sections                    json.RawMessage
+	ExtendPath                  string
+	IncludeContinuation         bool
 	Model                       string
 	Format                      string
 	DurationSeconds             int
+	Duration                    float64
+	DurationSet                 bool
 	Seed                        string
 	ForceInstrumental           bool
 	ForceInstrumentalSet        bool
@@ -93,11 +98,13 @@ type Request struct {
 }
 
 type Result struct {
-	Data     []byte
-	MimeType string
-	Format   string
-	Quote    *float64
-	Metadata json.RawMessage
+	Data                []byte
+	ContinuationData    []byte
+	ContinuationWarning string
+	MimeType            string
+	Format              string
+	Quote               *float64
+	Metadata            json.RawMessage
 }
 
 type VeniceProvider struct {

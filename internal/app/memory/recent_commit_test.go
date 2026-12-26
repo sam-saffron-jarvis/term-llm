@@ -183,18 +183,21 @@ func TestRecentWritersEditItemsAndKeepTheRest(t *testing.T) {
 	for _, writer := range []string{"update-recent", "promote", "consolidate"} {
 		t.Run(writer, func(t *testing.T) {
 			f := newRecentFixture(t)
-			f.write(managedRecent("- Old plan [" + day(48*time.Hour) + "]"))
+			// A date-only item can be as recent as the end of its UTC day.
+			evidence := time.Now().UTC().Add(-26 * time.Hour)
+			oldDay := evidence.AddDate(0, 0, -1).Format(recentDay)
+			f.write(managedRecent("- Old plan [" + oldDay + "]"))
 			f.reply(replaceRecent(2, "New plan", 1))
 			var err error
 			switch writer {
 			case "update-recent":
-				f.session("s", said("The plan changed", 26*time.Hour))
+				f.session("s", session.Message{TextContent: "The plan changed", CreatedAt: evidence})
 				err = f.update()
 			case "promote":
-				f.fragment("fragments/plan.md", "The plan changed", "manual", time.Now().Add(-26*time.Hour))
+				f.fragment("fragments/plan.md", "The plan changed", "manual", evidence)
 				err = f.promote()
 			case "consolidate":
-				f.fragment("fragments/plan.md", "The plan changed", "manual", time.Now().Add(-26*time.Hour))
+				f.fragment("fragments/plan.md", "The plan changed", "manual", evidence)
 				opts := ConsolidateOptions{Env: f.env, RecentMaxBytes: DefaultRecentMaxBytes, HalfLife: 30}
 				before := f.read()
 				f.must(Consolidate(opts))
@@ -207,7 +210,7 @@ func TestRecentWritersEditItemsAndKeepTheRest(t *testing.T) {
 			}
 			f.must(err)
 			// Dated by the evidence, not by this run.
-			f.has(keptRule, "- New plan ["+day(26*time.Hour)+"]\n")
+			f.has(keptRule, "- New plan ["+evidence.Format(recentDay)+"]\n")
 			f.lacks("Old plan")
 			if !strings.Contains(f.prompt(), "The plan changed") {
 				t.Fatal("evidence missing from the prompt")

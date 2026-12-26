@@ -451,6 +451,12 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if status, message, next := s.guardChatGPTSoundMCP(w, r, ar, "/"+path, started.Add(s.opts.RequestTimeout)); status != 0 {
+		s.finishRefusal(w, ar, &rec, started, status, "denied", message)
+		return
+	} else if next != nil {
+		r = next
+	}
 	s.dispatch(w, r, ar, path, values, &rec, snap, started)
 }
 

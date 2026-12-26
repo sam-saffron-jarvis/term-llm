@@ -71,6 +71,14 @@ func (t *accountTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 			delete(req.Trailer, key)
 		}
 	}
+	if a.Kind == "chatgpt" && req.URL.EscapedPath() == chatGPTSoundMCPPath {
+		if !chatGPTSoundRequestVerified(req) {
+			return nil, errAccountUnavailable
+		}
+		stripChatGPTSoundHeaders(req.Header)
+		stripChatGPTSoundHeaders(req.Trailer)
+		req.Header.Set("Content-Type", "application/json")
+	}
 	c := a.credentials
 	if a.Kind == "aws-sigv4" {
 		// A project decides where AWS reports the cost, so only the provider's
@@ -172,6 +180,9 @@ func accountRequestAllowed(a accountRecord, req *http.Request, r activeRoute) bo
 		return bound && scope.nativeProvider() == provider && a.claudeShared() && provider.allowsNativeAPI(req)
 	}
 	if len(a.operator.Origins) > 0 {
+		if a.Kind == "chatgpt" && (p == chatGPTSoundMCPPath || strings.HasPrefix(p, chatGPTSoundMCPPath+"/")) {
+			return p == chatGPTSoundMCPPath && req.Method == http.MethodPost && req.URL.RawQuery == "" && soundMCPExplicitlyAllowed(r.Route, "/"+strings.TrimPrefix(p, base))
+		}
 		return len(r.Allow) > 0
 	}
 	var rules []string
@@ -182,6 +193,9 @@ func accountRequestAllowed(a accountRecord, req *http.Request, r activeRoute) bo
 		// segment and keep the route's allowlist and upgrade checks in force.
 		if callID, ok := strings.CutPrefix(p, "/v1/live/"); ok {
 			return r.origin == "https://api.openai.com:443" && r.WebSocket && validWebsocketRequest(req) && callID != "" && !strings.Contains(callID, "/")
+		}
+		if p == chatGPTSoundMCPPath {
+			return req.Method == http.MethodPost && r.origin == "https://chatgpt.com:443" && req.URL.RawQuery == "" && soundMCPExplicitlyAllowed(r.Route, "/"+strings.TrimPrefix(p, base))
 		}
 		rules = []string{"POST /backend-api/codex/responses", "GET /backend-api/codex/responses", "GET /backend-api/codex/models", "POST /backend-api/codex/images/generations", "POST /backend-api/codex/images/edits", "POST /backend-api/codex/realtime/calls", "POST /backend-api/transcribe", "GET /backend-api/wham/usage", "POST /v1/embeddings", "POST /v1/realtime/calls", "GET /v1/realtime"}
 	case "grok":

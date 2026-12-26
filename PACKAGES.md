@@ -224,7 +224,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/mitmca` — provides the ephemeral certificate authority shared by term-llm's loopback TLS proxies.
 - `internal/modelpolicy` — enforces the ordered intersection of agent model rules.
 - `internal/modelsdev` — fetches and caches the shared models.dev catalog, preserving provider namespaces, metadata, and the distinction between missing and free rates.
-- `internal/music` — generates music through the ElevenLabs, Gemini, and Venice providers and saves it.
+- `internal/music` — generates music through the ChatGPT, ElevenLabs, Gemini, and Venice providers and saves it.
 - `internal/notification` — defines the shared Web Push wire envelope, completion display text and event identity helpers.
 - `internal/oauth` — implements ChatGPT, Copilot and Grok OAuth login and refresh flows.
 - `internal/openaiapi` — resolves the public OpenAI API endpoint settings shared by every API-key OpenAI client (Responses, model listing, embeddings, images and transcription).
@@ -289,6 +289,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/sidequestion` — builds and runs private side questions over a conversation snapshot.
 - `internal/signal` — derives contexts cancelled by SIGINT and SIGTERM.
 - `internal/skills` — provides Agent Skills integration for term-llm.
+- `internal/soundproto` — defines shared validation limits and types for ChatGPT Sound requests.
 - `internal/sqlitedriver` — registers the platform's database/sql "sqlite" driver.
 - `internal/sqlitefts` — turns user search text into safe FTS5 MATCH expressions.
 - `internal/sqliteutil` — provides SQLite migration, introspection and schema-signature helpers.

@@ -1,7 +1,7 @@
 ---
 title: "Music generation"
 weight: 6
-description: "Generate music and sound effects with Venice AI, ElevenLabs, and Gemini Lyria."
+description: "Generate music and sound effects with Venice AI, ElevenLabs, Gemini Lyria, and ChatGPT Sound."
 kicker: "Media"
 ---
 
@@ -30,69 +30,38 @@ echo "cinematic whoosh" | term-llm music -o - > whoosh.mp3
 - `venice`: Venice async audio queue for music, songs, sound effects, and Venice-hosted TTS audio models
 - `elevenlabs`: ElevenLabs `/v1/music`, `/v1/music/stream`, and `/v1/music/detailed`
 - `gemini` or a configured alias of type `gemini`: Gemini Developer API music generation with Lyria
+- `chatgpt` or a configured alias of type `chatgpt`: ChatGPT Sound fixed-connector WAV generation
 
 ### Music flags
 
-| Flag | Short | Description |
-|------|-------|-------------|
-| `--provider` | `-p` | Music provider or `provider:model`: `venice`, `elevenlabs`, `gemini`, or a configured Gemini alias |
-| `--output` | `-o` | Custom output path, or `-` for stdout |
-| `--model` | | Music model override; takes precedence over the model in `provider:model` |
-| `--format` | | Output format. Venice: model-default `mp3`, `wav`, or `flac`; ElevenLabs: `mp3_44100_128`, `pcm_24000`, `wav_44100`, etc.; Lyria: `mp3`, or `wav` with `lyria-3.5` |
-| `--duration` | | Requested duration in seconds. Venice is model-specific; ElevenLabs prompt mode supports 3 to 600 seconds; Lyria Clip is always 30 seconds, and full-song Lyria models treat duration as a prompt instruction |
-| `--lyrics` / `--lyrics-file` | | Custom lyrics for Lyria or lyric-capable Venice models |
-| `--lyrics-optimizer` | | Venice: auto-generate lyrics from the prompt where supported |
-| `--voice` | | Venice voice for voice-enabled models |
-| `--language` | | Venice language code for models that support `language_code` |
-| `--speed` | | Venice speed multiplier for models that support speed |
-| `--streaming` | | ElevenLabs: use the streaming music endpoint |
-| `--detailed` | | ElevenLabs: use the detailed endpoint and keep returned metadata when available |
-| `--composition-plan-file` | | ElevenLabs: JSON composition plan file |
-| `--seed` | | ElevenLabs deterministic seed |
-| `--force-instrumental` | | Force instrumental generation where supported |
-| `--respect-sections-durations` | | ElevenLabs composition-plan mode: strictly respect section durations |
-| `--store-for-inpainting` | | ElevenLabs enterprise option to store generated song for inpainting |
-| `--sign-with-c2pa` | | ElevenLabs: sign generated MP3 with C2PA |
-| `--with-timestamps` | | ElevenLabs detailed endpoint: include word timestamps |
-| `--delete-media-on-completion` | | Venice: delete queued provider-side media after retrieval; enabled by default |
-| `--quote` | | Venice: return price quote instead of queueing generation |
-| `--poll-interval` / `--poll-timeout` | | Venice async queue polling controls |
-| `--json` | | Emit machine-readable JSON to stdout |
-| `--debug` | `-d` | Show debug information |
+See the [CLI reference](/reference/cli/#term-llm-music) for the full flag list. Key provider options:
+
+| Flag | Description |
+|------|-------------|
+| `--provider` / `-p` | `venice`, `elevenlabs`, `gemini`, `chatgpt`, or an alias (`provider:model` for model-selecting providers) |
+| `--output` / `-o` | Output path, or `-` for stdout |
+| `--model` / `--format` | Model override (not used by ChatGPT Sound) and output format |
+| `--duration` | Seconds: ChatGPT `0.1`–`180` (0.1s steps, default 10); integers for others |
+| `--lyrics` / `--lyrics-file` / `--lyrics-optimizer` | Lyrics input (Venice, Lyria) and Venice auto-lyrics |
+| `--voice` / `--language` / `--speed` | Venice voice, `language_code`, and speed multiplier |
+| `--streaming` / `--detailed` / `--composition-plan-file` | ElevenLabs streaming, detailed metadata, and plan JSON |
+| `--sections-file` | ChatGPT: JSON array of timed section events (`description`, optional `label`, `start`/`end` or `throughout: true`) |
+| `--extend` | ChatGPT (direct login only): paired private `.dat` continuation file |
+| `--seed` | Seed for variations (ElevenLabs `0`–`2147483647`; ChatGPT `0`–`9007199254740991`; not guaranteed identical) |
+| `--force-instrumental` / `--quote` | Instrumental mode; Venice price quote without queueing |
+| `--poll-interval` / `--poll-timeout` | Async polling controls (Venice, ChatGPT) |
+| `--json` / `--debug` (`-d`) | Machine-readable JSON output and debug diagnostics |
 
 `--provider`, `--model`, `--format`, and `--voice` include shell completion candidates.
 
 ### Examples
 
 ```bash
-term-llm music "single bright xylophone ping" \
-  --provider venice \
-  --model elevenlabs-sound-effects-v2 \
-  --duration 1
-
-term-llm music "upbeat chiptune victory sting" \
-  --provider venice \
-  --model mmaudio-v2-text-to-audio \
-  --duration 1 \
-  --format wav
-
-term-llm music "polished instrumental funk loop" \
-  --provider elevenlabs \
-  --duration 3 \
-  --force-instrumental \
-  --format mp3_44100_128
-
-term-llm music "80s synth pop song" \
-  --provider venice \
-  --model minimax-music-v25 \
-  --lyrics "Verse 1: Neon lights over the avenue" \
-  --duration 60
-
-term-llm music "quote a one second sound effect" \
-  --provider venice \
-  --model elevenlabs-sound-effects-v2 \
-  --duration 1 \
-  --quote
+term-llm music "single bright xylophone ping" -p venice --model elevenlabs-sound-effects-v2 --duration 1
+term-llm music "upbeat chiptune victory sting" -p venice --model mmaudio-v2-text-to-audio --duration 1 --format wav
+term-llm music "polished instrumental funk loop" -p elevenlabs --duration 3 --force-instrumental --format mp3_44100_128
+term-llm music "80s synth pop song" -p venice --model minimax-music-v25 --lyrics "Verse 1: Neon lights" --duration 60
+term-llm music "quote a one second sound effect" -p venice --model elevenlabs-sound-effects-v2 --duration 1 --quote
 ```
 
 ### Venice music models
@@ -141,7 +110,30 @@ term-llm music "A bright acoustic riff" -p gemini:lyria-3-clip-preview --force-i
 term-llm music "A dreamy pop song with piano and strings" -p gemini-paid:lyria-3.5 --duration 90
 ```
 
-Lyria makes one song per request. It does not support direct chat, multi-turn editing, or the `music --streaming` flag. Lyria RealTime uses a separate WebSocket API, and `lyria-002` is a Vertex AI model; neither is supported by this command. To see returned lyrics and song structure, use `--json` when saving to a file; text parts appear in `metadata.text`. If Google returns MP3 after a WAV request, the command reports the mismatch rather than writing a mislabeled file.
+Lyria makes one song per request without `--streaming`, Lyria RealTime WebSocket, or Vertex `lyria-002`. Returned text appears in `metadata.text` with `--json`; format mismatches fail without writing a file.
+
+### ChatGPT Sound
+
+```bash
+term-llm music "warm lo-fi rhodes loop" -p chatgpt --duration 8.5 --seed 42
+term-llm music "rain building to thunder" -p chatgpt --duration 12 --sections-file sections.json -o storm.wav
+term-llm music "continue and resolve softly" -p chatgpt --duration 8 --extend storm.dat -o storm-part2.wav
+```
+
+Sound uses your ChatGPT subscription, not an API key. It returns WAV and doesn't take `--model`. The default poll interval is 4 seconds.
+
+For the storm example, save this as `sections.json`. Times are seconds from the start of the new clip. Order timed sections without overlaps.
+
+```json
+[
+  {"throughout": true, "description": "Rain on a tin roof"},
+  {"start": 4.25, "end": 9, "description": "A clap of thunder rolls away"}
+]
+```
+
+File output saves any matching continuation as `<base>.dat` (`0600`, no overwrite). `-o -` streams only WAV bytes. `--extend` requires direct ChatGPT login and the original account's `.dat`, not a WAV. The input and new clip together must fit 180 seconds.
+
+Proxy admins: explicitly allow `POST /ps/mcp` on `chatgpt-backend`, retaining `GET /wham/usage` and `POST /transcribe` if needed. Only generation and result polling are supported. Clients download signed assets directly over HTTPS without OAuth.
 
 ### JSON output
 
@@ -163,11 +155,10 @@ Lyria makes one song per request. It does not support direct chat, multi-turn ed
 
 ### Credentials and config
 
-`term-llm music` reads Venice credentials from `VENICE_API_KEY`, `music.venice.api_key`, `audio.venice.api_key`, or the existing `image.venice.api_key` fallback.
-
-ElevenLabs credentials are read from `ELEVENLABS_API_KEY`, `XI_API_KEY`, `music.elevenlabs.api_key`, `audio.elevenlabs.api_key`, or the configured `providers.elevenlabs` API key.
-
-The default Gemini endpoint accepts `providers.gemini.api_key` or `GEMINI_API_KEY`. A custom `base_url` requires an explicit key for that endpoint (or a bound credential-proxy token). To use a separate Gemini billing project, select an alias with `-p` and give that alias its own key. The alias does not fall back to `GEMINI_API_KEY`. You can also set `music.provider: gemini-paid` as the music default. Gemini Lyria generation requires a paid Gemini API project.
+- **Venice**: `VENICE_API_KEY`, `music.venice.api_key`, `audio.venice.api_key`, or `image.venice.api_key`.
+- **ElevenLabs**: `ELEVENLABS_API_KEY`, `XI_API_KEY`, `music.elevenlabs.api_key`, `audio.elevenlabs.api_key`, or `providers.elevenlabs`.
+- **Gemini**: `providers.gemini.api_key` or `GEMINI_API_KEY` (paid project required). Custom `base_url` and aliases require an explicit key (or bound proxy token) and never fall back to `GEMINI_API_KEY`.
+- **ChatGPT**: existing `term-llm auth login chatgpt` session, or a delegated `chatgpt-backend` proxy grant opted in with `POST /ps/mcp`.
 
 ```yaml
 providers:
