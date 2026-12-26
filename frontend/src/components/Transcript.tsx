@@ -1337,6 +1337,14 @@ export function Transcript() {
   const content = useRef<HTMLDivElement>(null);
   const stickToTail = useRef(true);
   const programmaticScrollTops = useRef<number[]>([]);
+  function pinTail(element: HTMLElement) {
+    element.scrollTop = element.scrollHeight;
+    const pinnedTop = element.scrollTop;
+    const recentTops = programmaticScrollTops.current;
+    if (recentTops.at(-1) !== pinnedTop) {
+      programmaticScrollTops.current = [...recentTops.slice(-7), pinnedTop];
+    }
+  }
   const touchY = useRef<number | null>(null);
   const [nearTail, setNearTail] = useState(true);
   const [turnLimit, setTurnLimit] = useState(80);
@@ -1349,6 +1357,7 @@ export function Transcript() {
   }, [clock]);
   const historySentinel = useRef<HTMLButtonElement>(null);
   const localExpanding = useRef(false);
+  const settlePrepend = useRef<(() => void) | null>(null);
   const prependAnchor = useRef<{ id: string; durableId?: number; top: number } | null>(null);
   const anchorAdjustedScrollTop = useRef<number | null>(null);
   const suppressAutoEarlier = useRef(false);
@@ -1518,12 +1527,12 @@ export function Transcript() {
   }, [hasEarlier, historyLoading, historyError, loadEarlier]);
   useEffect(() => {
     setTurnLimit(80);
-  }, [store.activeSession.value?.id]);
+  }, [sessionId]);
   const liveActive = store.liveStore.active.value;
   const fadedSession = useRef('');
   useLayoutEffect(() => {
     const element = scroll.current;
-    const session = store.activeSession.value?.id || '';
+    const session = sessionId || '';
     const previous = fadedSession.current;
     fadedSession.current = session;
     // A live call can swap the session under this transcript without a reload.
@@ -1534,7 +1543,7 @@ export function Transcript() {
     // Reflow between the classes so a repeated switch restarts the fade.
     void element.offsetWidth;
     element.classList.add('transcript-live-swap');
-  }, [store.activeSession.value?.id, liveActive]);
+  }, [sessionId, liveActive]);
   useLayoutEffect(() => {
     const element = scroll.current;
     const contents = content.current;
@@ -1546,49 +1555,40 @@ export function Transcript() {
     lastCanonicalScrollTop.current = null;
     stickToTail.current = true;
     setNearTail(true);
-    const scrollToTail = () => {
-      if (!stickToTail.current) return;
-      element.scrollTop = element.scrollHeight;
-      const pinnedTop = element.scrollTop;
-      const recentTops = programmaticScrollTops.current;
-      if (recentTops.at(-1) !== pinnedTop) {
-        programmaticScrollTops.current = [...recentTops.slice(-7), pinnedTop];
-      }
+    const settleScroll = () => {
+      if (stickToTail.current) pinTail(element);
+      else settlePrepend.current?.();
     };
     const forceScrollToTail = () => {
+      settlePrepend.current = null;
       stickToTail.current = true;
       setNearTail(true);
-      scrollToTail();
+      settleScroll();
     };
     const scrollToDurable = (event: Event) => {
       const durableId = Number((event as CustomEvent<unknown>).detail);
       if (!Number.isSafeInteger(durableId) || durableId <= 0) return;
       const row = findDurableRow(element, durableId);
       if (!row) return;
+      settlePrepend.current = null;
       stickToTail.current = false;
       programmaticScrollTops.current = [];
       element.scrollTop +=
         row.getBoundingClientRect().top - element.getBoundingClientRect().top - 16;
       setNearTail(false);
     };
-    scrollToTail();
+    settleScroll();
     element.addEventListener(TRANSCRIPT_SCROLL_TO_TAIL_EVENT, forceScrollToTail);
     element.addEventListener(TRANSCRIPT_SCROLL_TO_DURABLE_EVENT, scrollToDurable);
 
-    if (typeof ResizeObserver !== 'function') {
-      return () => {
-        element.removeEventListener(TRANSCRIPT_SCROLL_TO_TAIL_EVENT, forceScrollToTail);
-        element.removeEventListener(TRANSCRIPT_SCROLL_TO_DURABLE_EVENT, scrollToDurable);
-      };
-    }
-    const observer = new ResizeObserver(scrollToTail);
-    observer.observe(contents);
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(settleScroll) : null;
+    observer?.observe(contents);
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
       element.removeEventListener(TRANSCRIPT_SCROLL_TO_TAIL_EVENT, forceScrollToTail);
       element.removeEventListener(TRANSCRIPT_SCROLL_TO_DURABLE_EVENT, scrollToDurable);
     };
-  }, [store.activeSession.value?.id]);
+  }, [sessionId]);
   useLayoutEffect(() => {
     // The empty startup placeholder can pin at zero. Once bodies arrive,
     // that old pin must not disguise a user scroll to the history sentinel.
@@ -1596,12 +1596,7 @@ export function Transcript() {
     wasHydratingTranscript.current = hydratingTranscript;
     const element = scroll.current;
     if (element && stickToTail.current && !jumpWindow) {
-      element.scrollTop = element.scrollHeight;
-      const pinnedTop = element.scrollTop;
-      const recentTops = programmaticScrollTops.current;
-      if (recentTops.at(-1) !== pinnedTop) {
-        programmaticScrollTops.current = [...recentTops.slice(-7), pinnedTop];
-      }
+      pinTail(element);
     }
   }, [messages, hydratingTranscript, jumpWindow]);
   const scrollRequest = store.selectionStore.transcriptScrollRequest.value;
@@ -1611,12 +1606,7 @@ export function Transcript() {
     if (scrollRequest.kind === 'tail') {
       stickToTail.current = true;
       setNearTail(true);
-      element.scrollTop = element.scrollHeight;
-      const pinnedTop = element.scrollTop;
-      const recentTops = programmaticScrollTops.current;
-      if (recentTops.at(-1) !== pinnedTop) {
-        programmaticScrollTops.current = [...recentTops.slice(-7), pinnedTop];
-      }
+      pinTail(element);
     } else {
       const durableId = scrollRequest.id;
       const row = findDurableRow(element, durableId);
@@ -1635,20 +1625,32 @@ export function Transcript() {
   useLayoutEffect(() => {
     const element = scroll.current;
     const anchor = prependAnchor.current;
+    settlePrepend.current = null;
     if (element && anchor) {
       const candidates = [...element.querySelectorAll<HTMLElement>('[data-message-id]')];
       const row =
         candidates.find((candidate) => candidate.dataset.messageId === anchor.id) ||
         (anchor.durableId ? findDurableRow(element, anchor.durableId) : null);
       if (row) {
-        element.scrollTop += row.getBoundingClientRect().top - anchor.top;
-        anchorAdjustedScrollTop.current = element.scrollTop;
-        if (!jumpWindow) lastCanonicalScrollTop.current = element.scrollTop;
+        // Keep the reading position until pending Markdown replaces its
+        // placeholders. Content coordinates preserve subsequent wheel motion.
+        let offset = anchor.top + element.scrollTop;
+        const adjust = () => {
+          const next = row.getBoundingClientRect().top + element.scrollTop;
+          element.scrollTop += next - offset;
+          offset = next;
+          anchorAdjustedScrollTop.current = element.scrollTop;
+          if (!jumpWindow) lastCanonicalScrollTop.current = element.scrollTop;
+          settlePrepend.current = element.querySelector('.markdown-body[aria-busy="true"]')
+            ? adjust
+            : null;
+        };
+        adjust();
       }
     }
     prependAnchor.current = null;
     localExpanding.current = false;
-  }, [turnLimit, messages, jumpWindow]);
+  }, [turnLimit, messages, jumpWindow, sessionId, scrollRequest]);
   const activeRun = store.activeProjection.value;
   const activity = activeRun
     ? responseActivity(
@@ -1777,7 +1779,7 @@ export function Transcript() {
         class="messages"
         id="messages"
         ref={content}
-        data-session-id={store.activeSession.value?.id || ''}
+        data-session-id={sessionId || ''}
         role={hydratingTranscript ? 'status' : undefined}
         aria-busy={hydratingTranscript || undefined}
         aria-label={hydratingTranscript ? 'Loading conversation' : undefined}

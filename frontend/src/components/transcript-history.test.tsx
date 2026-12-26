@@ -54,6 +54,51 @@ function mount(store: AppStore) {
 }
 
 describe('infinite transcript scroll', () => {
+  it('preserves intervening scroll while prepended Markdown settles in batches', async () => {
+    let resize!: () => void;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private callback: ResizeObserverCallback) {}
+        observe(target: Element) {
+          if (target.id === 'messages')
+            resize = () => this.callback([], this as unknown as ResizeObserver);
+        }
+        disconnect() {}
+        unobserve() {}
+      },
+    );
+    const store = setup();
+    const { container } = mount(store);
+    const viewport = container.querySelector<HTMLElement>('#chatScroll')!;
+    const row = container.querySelector<HTMLElement>('[data-message-id="current"]')!;
+    const pending = document.createElement('div');
+    pending.className = 'markdown-body';
+    pending.setAttribute('aria-busy', 'true');
+    viewport.prepend(pending);
+    viewport.scrollTop = 100;
+    let growth = 0;
+    vi.spyOn(row, 'getBoundingClientRect').mockImplementation(() => {
+      const top =
+        (store.activeSession.value!.messages.length > 1 ? 450 : 150) + growth - viewport.scrollTop;
+      return { top, bottom: top + 100 } as DOMRect;
+    });
+    fireEvent.wheel(viewport, { deltaY: -100 });
+    await screen.findByText('First question');
+    expect(viewport.scrollTop).toBe(400);
+    viewport.scrollTop -= 120;
+    growth += 800;
+    resize();
+    expect(viewport.scrollTop).toBe(1080);
+    growth += 400;
+    pending.removeAttribute('aria-busy');
+    resize();
+    expect(viewport.scrollTop).toBe(1480);
+    growth += 10;
+    resize();
+    expect(viewport.scrollTop).toBe(1480);
+  });
+
   it('loads older server bodies on intersection without requiring a click', async () => {
     let callback!: IntersectionObserverCallback;
     const disconnect = vi.fn();
