@@ -19,11 +19,14 @@ type chatGPTSoundVerified struct {
 	contentLength int64
 }
 
-// soundMCPExplicitlyAllowed requires an explicit exact POST /ps/mcp opt-in on
-// the route allowlist; empty allowlists and wildcards must not implicitly grant Sound MCP.
-func soundMCPExplicitlyAllowed(r Route, relPath string) bool {
+// New and existing backend presets inherit the account policy when Allow is
+// empty. Custom lists replace that default and must name Sound exactly.
+func soundMCPAllowed(r activeRoute, relPath string) bool {
 	if relPath != "/ps/mcp" {
 		return false
+	}
+	if len(r.Allow) == 0 {
+		return r.Profile == "chatgpt-backend" && r.origin == "https://chatgpt.com:443"
 	}
 	for _, entry := range r.Allow {
 		if entry == "POST /ps/mcp" || entry == "POST =/ps/mcp" {
@@ -49,7 +52,7 @@ func (s *Service) guardChatGPTSoundMCP(w http.ResponseWriter, r *http.Request, a
 	if r.Method != http.MethodPost || fullPath != chatGPTSoundMCPPath || r.URL.RawQuery != "" {
 		return http.StatusForbidden, "ChatGPT Sound MCP only allows POST /backend-api/ps/mcp without query parameters", nil
 	}
-	if !soundMCPExplicitlyAllowed(ar.Route, relPath) {
+	if !soundMCPAllowed(ar, relPath) {
 		return http.StatusForbidden, "ChatGPT Sound MCP requires an explicit POST /ps/mcp allow rule on the chatgpt-backend route", nil
 	}
 	if len(a.operator.Origins) == 0 && ar.origin != "https://chatgpt.com:443" {

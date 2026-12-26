@@ -529,7 +529,7 @@ func (p *ChatGPTProvider) handleUnauthorized(resp *http.Response) (bool, error) 
 
 func (p *ChatGPTProvider) classifySoundHTTPError(resp *http.Response) error {
 	if p.delegated && (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusBadGateway) {
-		msg := fmt.Errorf("ChatGPT Sound proxy request failed (HTTP %d); update term-llm proxy and ensure the chatgpt-backend route allowlist includes POST /ps/mcp (alongside GET /wham/usage and POST /transcribe)", resp.StatusCode)
+		msg := fmt.Errorf("ChatGPT Sound proxy request failed (HTTP %d); check proxy logs for POST /ps/mcp and ChatGPT Sound access; custom chatgpt-backend allowlists must include POST /ps/mcp", resp.StatusCode)
 		if resp.StatusCode == http.StatusBadGateway {
 			return &soundRetryableError{err: msg, retryAfter: parseRetryAfter(resp.Header.Get("Retry-After"))}
 		}

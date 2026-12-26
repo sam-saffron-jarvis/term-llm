@@ -834,7 +834,7 @@ func TestChatGPTStatusPrecedenceSSEEarlyFinishContinuationWarningAndProxyHints(t
 		t.Fatalf("unexpected continuation-warning result: wav=%d cont=%d warn=%q", len(res.Data), len(res.ContinuationData), res.ContinuationWarning)
 	}
 
-	// 3. Delegated 403/502 includes actionable proxy upgrade + POST /ps/mcp hint.
+	// 3. Delegated failures identify the endpoint without assuming an outdated proxy.
 	for _, code := range []int{http.StatusBadRequest, http.StatusForbidden, http.StatusBadGateway} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(code)
@@ -842,7 +842,7 @@ func TestChatGPTStatusPrecedenceSSEEarlyFinishContinuationWarningAndProxyHints(t
 		dp := newTestChatGPTProvider(srv.URL, &credentials.ChatGPTCredentials{AccessToken: "proxy-tok", ExpiresAt: 4102444800}, true)
 		_, err := dp.Generate(context.Background(), Request{Prompt: "ping", Duration: 1, DurationSet: true})
 		srv.Close()
-		if err == nil || !strings.Contains(err.Error(), "POST /ps/mcp") || !strings.Contains(err.Error(), "update term-llm proxy") {
+		if err == nil || !strings.Contains(err.Error(), "POST /ps/mcp") || strings.Contains(err.Error(), "update term-llm proxy") {
 			t.Fatalf("status %d err = %v", code, err)
 		}
 	}

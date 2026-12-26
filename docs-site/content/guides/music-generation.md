@@ -133,7 +133,7 @@ For the storm example, save this as `sections.json`. Times are seconds from the 
 
 File output saves any matching continuation as `<base>.dat` (`0600`, no overwrite). `-o -` streams only WAV bytes. `--extend` requires direct ChatGPT login and the original account's `.dat`, not a WAV. The input and new clip together must fit 180 seconds.
 
-Proxy admins: explicitly allow `POST /ps/mcp` on `chatgpt-backend`, retaining `GET /wham/usage` and `POST /transcribe` if needed. Only generation and result polling are supported. Clients download signed assets directly over HTTPS without OAuth.
+The standard `chatgpt-backend` route includes Sound by default, including after a proxy upgrade with existing grants. If you use a custom allowlist, add `POST /ps/mcp` explicitly. To disable Sound while keeping usage and dictation, allow only `GET /wham/usage` and `POST /transcribe`. Only generation and result polling are supported. Clients download signed assets directly over HTTPS without OAuth.
 
 ### JSON output
 
@@ -158,7 +158,7 @@ Proxy admins: explicitly allow `POST /ps/mcp` on `chatgpt-backend`, retaining `G
 - **Venice**: `VENICE_API_KEY`, `music.venice.api_key`, `audio.venice.api_key`, or `image.venice.api_key`.
 - **ElevenLabs**: `ELEVENLABS_API_KEY`, `XI_API_KEY`, `music.elevenlabs.api_key`, `audio.elevenlabs.api_key`, or `providers.elevenlabs`.
 - **Gemini**: `providers.gemini.api_key` or `GEMINI_API_KEY` (paid project required). Custom `base_url` and aliases require an explicit key (or bound proxy token) and never fall back to `GEMINI_API_KEY`.
-- **ChatGPT**: existing `term-llm auth login chatgpt` session, or a delegated `chatgpt-backend` proxy grant opted in with `POST /ps/mcp`.
+- **ChatGPT**: existing `term-llm auth login chatgpt` session, or a delegated `chatgpt-backend` proxy grant with Sound enabled.
 
 ```yaml
 providers:

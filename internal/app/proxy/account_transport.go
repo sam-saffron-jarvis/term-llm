@@ -181,7 +181,7 @@ func accountRequestAllowed(a accountRecord, req *http.Request, r activeRoute) bo
 	}
 	if len(a.operator.Origins) > 0 {
 		if a.Kind == "chatgpt" && (p == chatGPTSoundMCPPath || strings.HasPrefix(p, chatGPTSoundMCPPath+"/")) {
-			return p == chatGPTSoundMCPPath && req.Method == http.MethodPost && req.URL.RawQuery == "" && soundMCPExplicitlyAllowed(r.Route, "/"+strings.TrimPrefix(p, base))
+			return p == chatGPTSoundMCPPath && req.Method == http.MethodPost && req.URL.RawQuery == "" && soundMCPAllowed(r, "/"+strings.TrimPrefix(p, base))
 		}
 		return len(r.Allow) > 0
 	}
@@ -195,7 +195,7 @@ func accountRequestAllowed(a accountRecord, req *http.Request, r activeRoute) bo
 			return r.origin == "https://api.openai.com:443" && r.WebSocket && validWebsocketRequest(req) && callID != "" && !strings.Contains(callID, "/")
 		}
 		if p == chatGPTSoundMCPPath {
-			return req.Method == http.MethodPost && r.origin == "https://chatgpt.com:443" && req.URL.RawQuery == "" && soundMCPExplicitlyAllowed(r.Route, "/"+strings.TrimPrefix(p, base))
+			return req.Method == http.MethodPost && r.origin == "https://chatgpt.com:443" && req.URL.RawQuery == "" && soundMCPAllowed(r, "/"+strings.TrimPrefix(p, base))
 		}
 		rules = []string{"POST /backend-api/codex/responses", "GET /backend-api/codex/responses", "GET /backend-api/codex/models", "POST /backend-api/codex/images/generations", "POST /backend-api/codex/images/edits", "POST /backend-api/codex/realtime/calls", "POST /backend-api/transcribe", "GET /backend-api/wham/usage", "POST /v1/embeddings", "POST /v1/realtime/calls", "GET /v1/realtime"}
 	case "grok":

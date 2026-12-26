@@ -56,7 +56,7 @@ var Notes = map[string]string{
 	"gemini-live":       "Use a header-based API key, not ?key=.",
 	"xai":               "API key access, not a Grok plan login.",
 	"chatgpt":           "Only the Codex responses, models, image and realtime-call endpoints are forwarded.",
-	"chatgpt-backend":   "Only plan usage and transcription endpoints are forwarded by default. Opt in to Sound audio generation by adding POST /ps/mcp alongside GET /wham/usage and POST /transcribe to the route allowlist.",
+	"chatgpt-backend":   "Plan usage, transcription and Sound generation and polling (POST /ps/mcp) are enabled by default. To disable Sound, allow only GET /wham/usage and POST /transcribe.",
 	"chatgpt-openai":    "Only embeddings and realtime endpoints are forwarded. How OpenAI bills these for a ChatGPT login is not established, so billing stays unspecified.",
 	"grok":              "Only the responses, chat completions, models and billing endpoints are forwarded.",
 	"copilot":           "Only the responses, chat completions and models endpoints are forwarded.",

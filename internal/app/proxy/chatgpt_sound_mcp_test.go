@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/term-llm/term-llm/internal/app/proxy/providerplan"
 	"github.com/term-llm/term-llm/internal/testutil/must"
@@ -186,6 +187,44 @@ func TestChatGPTSoundMCPProxyRejectsDisallowedRequestsWithoutDispatch(t *testing
 	}
 }
 
+func TestChatGPTSoundBackendDefaults(t *testing.T) {
+	s := testService(t)
+	up := httptest.NewTLSServer(http.NotFoundHandler())
+	defer up.Close()
+	testAccount(t, s, "chatgpt", up, false)
+	preset, ok := routePresetByID("chatgpt-backend")
+	if !ok {
+		t.Fatal("missing backend preset")
+	}
+	for _, tc := range []struct {
+		name  string
+		route Route
+		want  bool
+	}{
+		{"new preset", preset.NewRoute("chatgpt", "chatgpt-backend", ""), true},
+		{"existing preset", Route{Profile: "chatgpt-backend"}, true},
+		{"restricted backend", Route{Profile: "chatgpt-backend", Allow: []string{"GET /wham/usage", "POST /transcribe"}}, false},
+		{"unprofiled route", Route{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target, err := url.Parse(preset.Upstream)
+			must.NoErr(t, err)
+			tc.route.Account = "account"
+			ar := activeRoute{Route: tc.route, target: target, origin: "https://chatgpt.com:443"}
+			req := httptest.NewRequest(http.MethodPost, preset.Upstream+"/ps/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"sound.get_audio_result","arguments":{"task_id":"ag_0123456789abcdef"}}}`))
+			req.Header.Set("Content-Type", "application/json")
+			status, msg, next := s.guardChatGPTSoundMCP(httptest.NewRecorder(), req, ar, "/ps/mcp", time.Now().Add(time.Minute))
+			if (status == 0) != tc.want || tc.want && (next == nil || !chatGPTSoundRequestVerified(next)) {
+				t.Fatalf("Sound guard status %d: %s", status, msg)
+			}
+			account := accountRecord{AccountInfo: AccountInfo{Kind: "chatgpt"}}
+			if accountRequestAllowed(account, req, ar) != tc.want {
+				t.Fatalf("expected transport allowed=%t", tc.want)
+			}
+		})
+	}
+}
+
 func TestChatGPTSoundAccountPolicyAndOriginScope(t *testing.T) {
 	account := accountRecord{AccountInfo: AccountInfo{Name: "account", Kind: "chatgpt"}}
 	for _, tc := range []struct {
@@ -224,11 +263,11 @@ func TestChatGPTSoundAccountPolicyAndOriginScope(t *testing.T) {
 	}
 
 	if note := providerplan.Notes["chatgpt-backend"]; !strings.Contains(note, "POST /ps/mcp") {
-		t.Fatalf("chatgpt-backend preset note should document POST /ps/mcp opt-in: %q", note)
+		t.Fatalf("chatgpt-backend preset note should document POST /ps/mcp: %q", note)
 	}
 }
 
-func TestChatGPTSoundMCPProxyRequiresExplicitAllowOptIn(t *testing.T) {
+func TestChatGPTSoundMCPProxyCustomAllowRequiresExactRule(t *testing.T) {
 	var upstreamPaths []string
 	up := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		upstreamPaths = append(upstreamPaths, r.URL.Path)
