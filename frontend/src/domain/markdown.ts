@@ -297,15 +297,17 @@ function highlightLanguage(block: HTMLElement): string {
   if (!language) return '';
   const source = block.textContent || '';
   if (source.length > MAX_HIGHLIGHT_CHARACTERS) return '';
-  // Dense single-line JSON can produce tens of thousands of inline spans
-  // below the overall limit. Keep the original, copyable code instead.
-  const maxJSONLine = 16 * 1024;
-  if (
-    language.toLowerCase() === 'json' &&
-    source.length > maxJSONLine &&
-    source.split('\n').some((line) => line.length > maxJSONLine)
-  )
-    return '';
+  // A compact array can produce thousands of spans even under the line
+  // length limit. Cap per-line separators as a cheap proxy for token count.
+  if (language.toLowerCase() === 'json' && source.length > 1024) {
+    for (const line of source.split('\n')) {
+      if (
+        line.length > 16 * 1024 ||
+        (line.length > 1024 && (line.match(/[,:]/g)?.length ?? 0) > 1024)
+      )
+        return '';
+    }
+  }
   return language;
 }
 
