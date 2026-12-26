@@ -429,6 +429,7 @@ function ConversationComposer() {
     },
     [store],
   );
+  // Resize once before paint for both keyboard input and programmatic drafts.
   useLayoutEffect(() => resizePrompt(textarea.current), [store.prompt.value]);
   useEffect(() => {
     const focusOnType = (event: KeyboardEvent) => {
@@ -1404,7 +1405,6 @@ function ConversationComposer() {
               syncSelection(event.currentTarget);
               store.prompt.value = event.currentTarget.value;
               setDismissed('');
-              resizePrompt(event.currentTarget);
               setHighlight(null);
             }}
             onKeyUp={(event) => syncSelection(event.currentTarget)}
