@@ -214,6 +214,27 @@ describe('deferred dictation', () => {
     store.dispose();
   });
 
+  it('does not block or clear another conversation while Live text is pending', async () => {
+    const { store, view } = setup();
+    const pending = deferred<{ ok: true }>();
+    store.endpoints.liveText = () => pending.promise;
+    await act(() => {
+      store.liveStore.liveId.value = 'live-one';
+      store.liveStore.phase.value = 'listening';
+      store.prompt.value = 'same draft';
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send text to live voice' }));
+    await act(() => {
+      store.activeSessionId.value = 's2';
+      store.prompt.value = 'same draft';
+    });
+    expect(screen.getByRole('button', { name: 'Send text to live voice' })).toBeEnabled();
+    await act(() => pending.resolve({ ok: true }));
+    expect(store.prompt.value).toBe('same draft');
+    await act(() => view.unmount());
+    store.dispose();
+  });
+
   it('keeps the live-call stop control available when dictation is busy', async () => {
     pauseVoiceLoading();
     const { store, view, mic } = setup();

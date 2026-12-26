@@ -377,7 +377,7 @@ function ConversationComposer() {
   const camera = useRef<HTMLInputElement>(null);
   const attach = useRef<HTMLButtonElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
-  const liveTextPending = useSignal(false);
+  const pendingLiveOwners = useSignal(new Set<string>());
   const [selectedSteering, setSelectedSteering] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const voice = useMemo(
@@ -488,6 +488,7 @@ function ConversationComposer() {
     if (draftActive) void store.loadSkills().catch(() => undefined);
   }, [store, draftActive, projectId, worktreeDir]);
   const composerOwner = store.composerOwnerKey();
+  const liveTextPending = pendingLiveOwners.value.has(composerOwner);
   const emoji = useEmojiCompletion(store.prompt.value, composerOwner);
   const interceptedEnter = useRef(false);
   const syncSelection = (input: HTMLTextAreaElement) => {
@@ -940,12 +941,15 @@ function ConversationComposer() {
       void store.invokeSkill(skill.name, skill.args);
       return;
     }
-    if (liveTextPending.peek()) return;
+    if (pendingLiveOwners.peek().has(composerOwner)) return;
     requestTranscriptScrollToTail();
     if (liveTextMode && !store.canSteer.peek()) {
-      liveTextPending.value = true;
+      pendingLiveOwners.value = new Set(pendingLiveOwners.peek()).add(composerOwner);
       void store.liveStore.sendText(value).then((sent) => {
-        liveTextPending.value = false;
+        const remaining = new Set(pendingLiveOwners.peek());
+        remaining.delete(composerOwner);
+        pendingLiveOwners.value = remaining;
+        if (store.composerOwnerKey() !== composerOwner) return;
         if (store.prompt.peek().trim() !== value) return;
         if (sent) store.prompt.value = '';
         else void store.send({ fromComposer: true });
@@ -1030,8 +1034,8 @@ function ConversationComposer() {
     !canSteer &&
     Boolean(store.prompt.value.trim()) &&
     store.attachments.value.length === 0;
-  const sendPending = store.sendPending.value || liveTextPending.value;
-  const sendBlocked = store.sendBlocked.value || liveTextPending.value;
+  const sendPending = store.sendPending.value || liveTextPending;
+  const sendBlocked = store.sendBlocked.value || liveTextPending;
   const thinkingCommandReady = /^\/(thinking|reasoning)(?:\s|$)/i.test(store.prompt.value.trim());
   // Subscribe to the status predicate, not every streamed projection update.
   const unconfirmedSend = useMemo(
@@ -1571,7 +1575,7 @@ function ConversationComposer() {
                       (liveButton
                         ? !liveActive && (voiceBusy || bindingBlocked)
                         : liveTextMode
-                          ? liveTextPending.value
+                          ? liveTextPending
                           : (sendBlocked && !loading) ||
                             voiceBusy ||
                             bindingBlocked ||

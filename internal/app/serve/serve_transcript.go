@@ -169,6 +169,7 @@ func readCoherentTranscriptProjection(
 			return session.TranscriptSnapshot{}, nil, fmt.Errorf("get transcript bodies: %w", err)
 		}
 		if rev == snapshot.Rev {
+			wire.TrimCompactionCopies(messages)
 			return snapshot, messages, nil
 		}
 	}

@@ -76,3 +76,15 @@ func ExpandTranscriptTurnRanges(items []session.TranscriptIndexItem, requested [
 	}
 	return ranges
 }
+
+// TrimCompactionCopies keeps only the marker for a hidden duplicate in a
+// freshly loaded projection. Preserve provider-only rows for visibility filtering.
+func TrimCompactionCopies(messages []session.Message) {
+	for i := range messages {
+		m := &messages[i]
+		if m.CompactionTail && m.Role != "developer" && !m.IsHiddenHarnessPrompt() {
+			m.Parts = nil
+			m.TextContent = ""
+		}
+	}
+}

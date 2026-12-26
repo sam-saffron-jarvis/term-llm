@@ -578,6 +578,28 @@ describe('late event-feed preparation', () => {
 });
 
 describe('review regressions', () => {
+  it('keeps a restored transcript when selected-session metadata arrives without bodies', async () => {
+    const { cache } = await seed();
+    const store = createStore(cache);
+    const pending = pendingNetwork(store);
+    const bootstrap = store.bootstrap();
+    await vi.waitFor(() => expect(store.workspaceNotice.value).toBe('cached'));
+    pending.selected.resolve({ selected_session: row('s1', 8) });
+    resolveNetwork(pending);
+    await bootstrap;
+
+    expect(store.activeSession.value?.messages.at(-1)?.content).toBe('cached transcript');
+    expect(store.workspaceNotice.value).toBe('unverified');
+
+    store.endpoints.selectedSession = vi.fn(async () => ({
+      selected_session: row('s1', 8),
+      selected_transcript: { bodies: { rev: 8, messages: [] } },
+    }));
+    await store.loadSession('s1');
+    expect(store.activeSession.value?.messages).toEqual([]);
+    expect(store.workspaceNotice.value).toBe('');
+  });
+
   it('keeps restored bodies unverified across navigation until a load succeeds', async () => {
     const { cache } = await seed();
     const store = createStore(cache);

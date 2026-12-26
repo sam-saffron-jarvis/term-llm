@@ -150,6 +150,9 @@ func TestServeRedoUsesRefreshedHeadAfterCompaction(t *testing.T) {
 	if hidden != 1 {
 		t.Fatalf("refreshed transcript carries %d hidden copies, want 1", hidden)
 	}
+	if len(undone.Messages[len(undone.Messages)-1].Parts) != 0 {
+		t.Fatal("hidden head leaked its duplicate body")
+	}
 	mutate("redo", undone)
 
 	bodies := refresh().Messages
