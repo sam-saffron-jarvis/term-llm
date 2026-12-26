@@ -3312,6 +3312,8 @@ func TestShowSystemMessage_NewFooterMessageReplacesOlderTimer(t *testing.T) {
 }
 
 func TestModelPickerPreservesShortcutDraft(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Cleanup(config.FlushModelHistoryAsync)
 	for _, tc := range []struct {
 		name, input, want string
 		open              tea.KeyPressMsg

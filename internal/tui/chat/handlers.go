@@ -475,6 +475,11 @@ func (m *Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.showHelpShortcut()
 	}
 
+	// Dialog input must not edit attachments or other pending composer state.
+	if m.dialog.IsOpen() {
+		return m.handleDialogKey(msg)
+	}
+
 	// Bracketed paste and Ctrl+V image attach support for the composer.
 	if m.maybeAttachImageFromPaste(msg) {
 		return m, nil
@@ -488,7 +493,7 @@ func (m *Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// Pending steering form a cancellable stack. With an empty composer,
 	// up/down selects and delete/backspace cancels the selected not-yet-consumed
 	// entry, including one preserved after its run reached the final boundary.
-	if !m.dialog.IsOpen() && len(m.pendingSteering) > 0 && strings.TrimSpace(m.textarea.Value()) == "" && len(m.images) == 0 && len(m.files) == 0 {
+	if len(m.pendingSteering) > 0 && strings.TrimSpace(m.textarea.Value()) == "" && len(m.images) == 0 && len(m.files) == 0 {
 		switch msg.String() {
 		case "up":
 			if m.selectedSteering < 0 {
@@ -513,11 +518,6 @@ func (m *Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			return m.showFooterMuted("That message can no longer be removed.")
 		}
-	}
-
-	// Handle dialog first if open
-	if m.dialog.IsOpen() {
-		return m.handleDialogKey(msg)
 	}
 
 	if updated, cmd, handled := m.handleComposerPopupKey(msg); handled {

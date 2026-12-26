@@ -421,22 +421,19 @@ func (m *Model) cmdUndoRedo(redo bool, args []string) (tea.Model, tea.Cmd) {
 		command = "redo"
 	}
 	if len(args) != 0 {
-		m.setTextareaValue("")
 		return m.showFooterError("Usage: /" + command)
 	}
 	if m.transcriptMutationBusy() {
 		return m.showFooterWarning("Cannot " + command + " while work is active.")
 	}
 	if m.store == nil || m.sess == nil || strings.TrimSpace(m.sess.ID) == "" {
-		m.setTextareaValue("")
 		return m.showFooterError("No stored session to " + command + ".")
 	}
 	mutationStore, ok := m.store.(session.TranscriptUndoRedoStore)
 	if !ok {
-		m.setTextareaValue("")
 		return m.showFooterError("Session storage does not support /" + command + ".")
 	}
-	m.setTextareaValue("")
+	// Leave the draft editable until the transcript mutation succeeds.
 	m.transcriptMutationInFlight = true
 	return m, transcriptMutationCmd(m.rootContext(), m.store, mutationStore, m.sess.ID, redo)
 }
