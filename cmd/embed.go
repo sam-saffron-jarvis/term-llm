@@ -181,8 +181,8 @@ func writeEmbedOutput(result *embedding.EmbeddingResult, texts []string, similar
 		return nil
 	}
 
-	fmt.Print(output)
-	return nil
+	_, err = fmt.Print(output)
+	return err
 }
 
 func formatEmbedOutput(result *embedding.EmbeddingResult, format string) (string, error) {

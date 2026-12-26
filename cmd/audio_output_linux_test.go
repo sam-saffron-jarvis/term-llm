@@ -89,3 +89,18 @@ func TestSaveAudioOutputReplacesSymlinkTarget(t *testing.T) {
 		t.Fatalf("target permissions = %o, want 600", info.Mode().Perm())
 	}
 }
+
+func TestSaveAudioOutputWithoutDirectoryRead(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "clip.pcm")
+	must.NoErr(t, os.WriteFile(path, []byte("old"), 0600))
+	must.NoErr(t, os.Chmod(dir, 0300))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0700) })
+	_, err := saveAudioOutput(dir, "text", path, "pcm", []byte("new"))
+	must.NoErr(t, err)
+	data, err := os.ReadFile(path)
+	must.NoErr(t, err)
+	if string(data) != "new" {
+		t.Fatalf("saved %q", data)
+	}
+}

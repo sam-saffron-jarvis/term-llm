@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -24,6 +25,12 @@ func TestImageCLIRejectsDirectoryOutputBeforeSetup(t *testing.T) {
 	_, _, err := runMediaCommand(t, imageCmd, "sunset", "--output", t.TempDir())
 	if err == nil || !strings.Contains(err.Error(), "output path is a directory") {
 		t.Fatalf("want directory output error, got %v", err)
+	}
+	parent := filepath.Join(t.TempDir(), "file")
+	must.NoErr(t, os.WriteFile(parent, nil, 0600))
+	_, _, err = runMediaCommand(t, imageCmd, "sunset", "--output", filepath.Join(parent, "out.png"))
+	if err == nil || !strings.Contains(err.Error(), "check image output") {
+		t.Fatalf("want invalid parent error, got %v", err)
 	}
 }
 

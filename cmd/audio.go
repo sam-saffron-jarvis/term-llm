@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	"github.com/term-llm/term-llm/internal/atomicfile"
 	"github.com/term-llm/term-llm/internal/audio"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/signal"
@@ -430,7 +429,9 @@ func replaceAudioFile(path string, data []byte, mode os.FileMode) error {
 	if err := file.Close(); err != nil {
 		return err
 	}
-	return atomicfile.Replace(file.Name(), path)
+	// Rename is the commit point. A post-rename directory sync can fail
+	// even when the caller has permission to replace the destination.
+	return os.Rename(file.Name(), path)
 }
 
 func expandOutputPath(path string) string {

@@ -1,11 +1,12 @@
 package cmd
 
 import (
-	"github.com/term-llm/term-llm/internal/embedding"
-	"github.com/term-llm/term-llm/internal/testutil/must"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/term-llm/term-llm/internal/embedding"
+	"github.com/term-llm/term-llm/internal/testutil/must"
 )
 
 func TestEmbedOutputDestination(t *testing.T) {
@@ -39,5 +40,17 @@ func TestEmbedOutputDestination(t *testing.T) {
 				t.Errorf("saved %q, want %q", data, tc.want)
 			}
 		})
+	}
+}
+
+func TestEmbedReportsFailedStdout(t *testing.T) {
+	file, err := os.CreateTemp(t.TempDir(), "closed")
+	must.NoErr(t, err)
+	must.NoErr(t, file.Close())
+	old := os.Stdout
+	os.Stdout = file
+	defer func() { os.Stdout = old }()
+	if err := writeEmbedOutput(&embedding.EmbeddingResult{}, nil, false, "json", ""); err == nil {
+		t.Fatal("reported success on closed stdout")
 	}
 }
