@@ -1135,11 +1135,16 @@ func (m *Model) updateTextareaHeight() {
 		effectiveWidth = 1
 	}
 
-	// Count visual lines (accounting for word wrap)
+	maxHeight := max(5, min(m.height/3, composerHeightLimit))
+	// Count visual lines only until the composer is full.
 	visualLines := 0
 	lines := strings.Split(content, "\n")
 	m.textarea.MaxHeight = composerWrapCapacity(lines)
 	for _, line := range lines {
+		if len(lines) >= maxHeight || visualLines >= maxHeight {
+			visualLines = maxHeight
+			break
+		}
 		lineLen := lipgloss.Width(line)
 		if lineLen == 0 {
 			visualLines++
@@ -1148,26 +1153,22 @@ func (m *Model) updateTextareaHeight() {
 		}
 	}
 
-	if visualLines < 1 {
-		visualLines = 1
-	}
-
-	// Limit height to about 1/3 of the screen or at least 5 lines
-	maxHeight := min(m.height/3, composerHeightLimit)
-	if maxHeight < 5 {
-		maxHeight = 5
-	}
-	if visualLines > maxHeight {
-		visualLines = maxHeight
-	}
-
-	m.textarea.SetHeight(visualLines)
+	m.textarea.SetHeight(max(1, min(visualLines, maxHeight)))
 }
 
 // setTextareaValue sets the textarea value and updates its height for proper wrapping
 func (m *Model) setTextareaValue(s string) {
 	m.emojiPopup.Hide()
-	m.textarea.SetValue(s)
+	if m.textarea.Focused() && strings.Contains(s, "\n") {
+		// Bubbles applies MaxHeight to the wrap cache and refreshes the
+		// viewport's content only during Update. SetValue alone positions
+		// the caret against the old (often one-line) viewport.
+		m.textarea.Reset()
+		m.textarea.MaxHeight = composerWrapCapacity(strings.Split(s, "\n"))
+		m.textarea, _ = m.textarea.Update(tea.PasteMsg{Content: s})
+	} else {
+		m.textarea.SetValue(s)
+	}
 	m.directShellEligible = false
 	m.updateTextareaHeight()
 }
