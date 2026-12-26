@@ -339,11 +339,16 @@ func writeAudioResult(cmd *cobra.Command, outputDir, providerName, text, model, 
 	if !audioJSON {
 		fmt.Fprintf(cmd.ErrOrStderr(), "Saved to: %s\n", outputPath)
 	}
+	if len(result.Speakers) != 0 {
+		// Preserve the string field, but do not report a single voice for multi-speaker audio.
+		voice = ""
+	}
 	return emitAudioJSON(cmd, audioJSONResult{
 		Provider: providerName,
 		Text:     text,
 		Model:    model,
 		Voice:    voice,
+		Speakers: result.Speakers,
 		Format:   format,
 		Output: &audioJSONOutput{
 			Path:     outputPath,
@@ -409,12 +414,13 @@ func firstNonEmpty(values ...string) string {
 }
 
 type audioJSONResult struct {
-	Provider string           `json:"provider"`
-	Text     string           `json:"text"`
-	Model    string           `json:"model"`
-	Voice    string           `json:"voice"`
-	Format   string           `json:"format"`
-	Output   *audioJSONOutput `json:"output,omitempty"`
+	Provider string               `json:"provider"`
+	Text     string               `json:"text"`
+	Model    string               `json:"model"`
+	Voice    string               `json:"voice"`
+	Speakers []audio.SpeakerVoice `json:"speakers,omitempty"`
+	Format   string               `json:"format"`
+	Output   *audioJSONOutput     `json:"output,omitempty"`
 }
 
 type audioJSONOutput struct {

@@ -3,6 +3,7 @@ package video
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -107,7 +108,7 @@ func Generate(ctx context.Context, p Provider, o Options) (Result, error) {
 	var path string
 	var err error
 	if !o.QuoteOnly {
-		file, path, err = prepare(o)
+		file, path, err = prepare(o, "")
 		if err != nil {
 			return fail(r, "save_failed", err)
 		}
@@ -168,7 +169,7 @@ func RetrieveExisting(ctx context.Context, p Retriever, o Options) (Result, erro
 			return fail(r, "invalid", fmt.Errorf("provider does not support separate safe cleanup"))
 		}
 	}
-	file, path, err := prepare(o)
+	file, path, err := prepare(o, job.QueueID)
 	if err != nil {
 		return fail(r, "save_failed", err)
 	}
@@ -275,7 +276,7 @@ func finish(ctx context.Context, p Retriever, o Options, r Result, job media.Que
 	return r, nil
 }
 
-func prepare(o Options) (*os.File, string, error) {
+func prepare(o Options, recoveryID string) (*os.File, string, error) {
 	path := mediautil.ExpandPath(o.Output)
 	if path == "" {
 		dir := o.OutputDir
@@ -288,6 +289,11 @@ func prepare(o Options) (*os.File, string, error) {
 		}
 		if len(name) > 30 {
 			name = name[:30]
+		}
+		if recoveryID != "" {
+			// Distinguish recovered jobs without exposing provider IDs in filenames.
+			key := sha256.Sum256([]byte(fmt.Sprintf("%q:%q", o.Request.Model, recoveryID)))
+			name += fmt.Sprintf("-%x", key[:10])
 		}
 		path = filepath.Join(mediautil.ExpandPath(dir), time.Now().Format("20060102-150405")+"-"+name+".mp4")
 	}
