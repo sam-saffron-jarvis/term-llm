@@ -27,7 +27,6 @@ type viewportImageArtifact struct {
 	Rows        []string
 	WidthCells  int
 	HeightCells int
-	ImageID     uint32
 }
 
 type viewportImageBlock struct {
@@ -93,6 +92,7 @@ func (m *Model) renderViewportImageArtifact(path string) ui.ImageArtifact {
 		MaxCols:            m.imageMaxCols(),
 		MaxRows:            m.imageMaxRows(),
 		Mode:               termimage.ModeViewport,
+		DirectPlacement:    m.altScreen,
 		Protocol:           termimage.ProtocolAuto,
 		Background:         m.imageBackground(),
 		AllowEscapeUploads: true,
@@ -110,7 +110,7 @@ func (m *Model) renderViewportImageArtifact(path string) ui.ImageArtifact {
 	artifact.Height = result.HeightCells
 	artifact.Warnings = append(artifact.Warnings, result.Warnings...)
 
-	if result.Protocol == termimage.ProtocolKitty && result.Display != "" {
+	if result.Protocol == termimage.ProtocolKitty && result.HeightCells > 0 {
 		key := stableKey
 		token := viewportImageToken(key)
 		if m.viewportImageArtifacts == nil {
@@ -119,14 +119,9 @@ func (m *Model) renderViewportImageArtifact(path string) ui.ImageArtifact {
 		m.viewportImageArtifacts[token] = viewportImageArtifact{
 			Key:         token,
 			Path:        path,
-			Upload:      result.Upload,
-			Place:       result.Place,
-			Rows:        strings.Split(result.Display, "\n"),
 			WidthCells:  result.WidthCells,
 			HeightCells: result.HeightCells,
-			ImageID:     result.ImageID,
 		}
-		m.addOwnedKittyImageID(result.ImageID)
 		artifact.Display = viewportImageMarkerGrid(token, result.WidthCells, result.HeightCells)
 		artifact.Upload = ""
 		return artifact
@@ -198,12 +193,34 @@ func (m *Model) beginPostFrameImageComposition() {
 	if m.postFrameUploadedImages == nil {
 		m.postFrameUploadedImages = make(map[uint32]struct{})
 	}
-	m.postFrameCurrentImages = clonePostFrameImageStates(m.postFrameLastImages)
-	if m.postFrameCurrentImages == nil {
-		m.postFrameCurrentImages = make(map[string]postFrameImageState)
-	}
+	m.postFrameCurrentImages = make(map[string]postFrameImageState)
 	m.postFrameImageUploadSeq = ""
 	m.postFrameImagePlaceSeq = ""
+}
+
+// Cache the viewport's placements alongside its text, before applying panels.
+// A cached viewport can outlive a dialog or a full-screen browser; the last
+// frame sent to the terminal is not necessarily the underlying viewport.
+func (m *Model) syncViewportImageCache(refreshed bool) {
+	m.postFrameImageMu.Lock()
+	defer m.postFrameImageMu.Unlock()
+	if refreshed {
+		m.postFrameLastImages = clonePostFrameImageStates(m.postFrameCurrentImages)
+	} else {
+		m.postFrameCurrentImages = clonePostFrameImageStates(m.postFrameLastImages)
+	}
+}
+
+// Direct placements start in column zero and sit above the text grid. Hide
+// only images that would obscure a panel; keep the uploaded data for reuse.
+func (m *Model) hideImagesBehindPanel(x, y, height int) {
+	m.postFrameImageMu.Lock()
+	defer m.postFrameImageMu.Unlock()
+	for key, img := range m.postFrameCurrentImages {
+		if x < img.WidthCells && y < img.ScreenRow+img.HeightCells && y+height > img.ScreenRow {
+			delete(m.postFrameCurrentImages, key)
+		}
+	}
 }
 
 func (m *Model) resetPostFrameCurrentImages() {
@@ -211,7 +228,7 @@ func (m *Model) resetPostFrameCurrentImages() {
 		return
 	}
 	m.postFrameImageMu.Lock()
-	m.postFrameCurrentImages = make(map[string]postFrameImageState)
+	clear(m.postFrameCurrentImages)
 	m.postFrameImageMu.Unlock()
 }
 
@@ -316,8 +333,6 @@ func (m *Model) finishPostFrameImageComposition() {
 			m.postFrameImagePlaceSeq += fmt.Sprintf("\x1b[%d;1H%s", current.ScreenRow+1, place)
 		}
 	}
-	m.postFrameLastImages = clonePostFrameImageStates(m.postFrameCurrentImages)
-	m.postFrameCurrentImages = nil
 
 	legacyUploads := append([]string(nil), m.pendingImageUploads...)
 	legacySeq := strings.Join(legacyUploads, "")
@@ -338,11 +353,12 @@ func (m *Model) finishPostFrameImageComposition() {
 			Prefix:        prefix,
 			LegacyUploads: legacyUploads,
 			UploadedIDs:   uploadedIDs,
-			Images:        clonePostFrameImageStates(m.postFrameLastImages),
+			Images:        m.postFrameCurrentImages,
 		}
 	} else {
 		m.postFrameReceipt = nil
 	}
+	m.postFrameCurrentImages = nil
 	m.postFrameImageUploadSeq = ""
 	m.postFrameImagePlaceSeq = ""
 }
@@ -487,7 +503,25 @@ func (m *Model) extractViewportImageBlocks(content string) (string, []viewportIm
 		return content, nil
 	}
 	lines := strings.Split(content, "\n")
-	blocks := make([]viewportImageBlock, 0)
+	m.viewportImageBlocks = m.stripViewportImageMarkers(lines)
+	return strings.Join(lines, "\n"), m.viewportImageBlocks
+}
+
+// A continuation on the final reserved row must be parsed with its marker.
+func (m *Model) extendsImageRow(lineCount int, delta string) bool {
+	if len(m.viewportImageBlocks) == 0 || delta == "" || delta[0] == '\n' {
+		return false
+	}
+	last := m.viewportImageBlocks[len(m.viewportImageBlocks)-1]
+	return last.StartLine+last.HeightCells >= lineCount
+}
+
+// Strip in place on newly built lines, including animation-only frames.
+func (m *Model) stripViewportImageMarkers(lines []string) []viewportImageBlock {
+	if len(m.viewportImageArtifacts) == 0 {
+		return nil
+	}
+	var blocks []viewportImageBlock
 	active := make(map[string]int)
 	for i, line := range lines {
 		idx := strings.Index(line, viewportImageMarkerPrefix)
@@ -517,9 +551,7 @@ func (m *Model) extractViewportImageBlocks(content string) (string, []viewportIm
 		}
 		lines[i] = strings.Repeat(" ", max(1, art.WidthCells))
 	}
-	m.viewportImageBlocks = blocks
-	termimage.Debugf(termimage.DefaultEnvironment(), "chat extracted viewport image blocks=%d", len(blocks))
-	return strings.Join(lines, "\n"), blocks
+	return blocks
 }
 
 func (m *Model) imageMaxCols() int {
@@ -540,11 +572,7 @@ func (m *Model) imageMaxRows() int {
 		if viewportRows <= 0 {
 			viewportRows = m.viewportRows
 		}
-		// Keep generated images within the visible chat viewport. Kitty resolves
-		// Unicode placeholders by their row/column coordinates, so if Bubble Tea
-		// scrolls away row 0 of a tall image the terminal can anchor the real image
-		// above the visible area. Reserve a few rows for the caption, surrounding
-		// spacing, and streaming status line.
+		// Reserve room for the caption, spacing and streaming status line.
 		if limit := viewportRows - 4; limit > 0 && limit < rows {
 			rows = limit
 		}

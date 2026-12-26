@@ -407,7 +407,7 @@ func TestImageCleanupSequenceCachesUntilOwnedIDsChange(t *testing.T) {
 	m := newTestChatModel(true)
 	m.addOwnedKittyImageID(42)
 	first := m.imageCleanupSequence()
-	if !m.imageCleanupSeqValid || !strings.Contains(first, "a=d,i=42") {
+	if !m.imageCleanupSeqValid || !strings.Contains(first, "a=d,d=I,i=42") {
 		t.Fatalf("initial cached cleanup = %q valid=%t", first, m.imageCleanupSeqValid)
 	}
 	if allocs := testing.AllocsPerRun(100, func() { _ = m.imageCleanupSequence() }); allocs != 0 {
@@ -446,7 +446,7 @@ func TestAltScreenQuitViewCarriesKittyCleanup(t *testing.T) {
 
 	view := m.View()
 	cleanup := view.TerminalCleanup
-	if !strings.Contains(cleanup, "a=d,i=42") {
+	if !strings.Contains(cleanup, "a=d,d=I,i=42") {
 		t.Fatalf("quitting View should delete owned Kitty image, got %q", cleanup)
 	}
 	if strings.Contains(cleanup, "a=t") || strings.Contains(cleanup, "a=p") {
@@ -476,7 +476,7 @@ func TestSuspendInvalidatesKittyAcknowledgements(t *testing.T) {
 	if len(m.postFrameKnownImages) != 0 || len(m.postFrameUploadedImages) != 0 {
 		t.Fatalf("SuspendMsg retained acknowledged Kitty state: known=%v uploaded=%v", m.postFrameKnownImages, m.postFrameUploadedImages)
 	}
-	if !strings.Contains(m.postFrameImagePrefixSeq, "a=d,i=42") {
+	if !strings.Contains(m.postFrameImagePrefixSeq, "a=d,d=I,i=42") {
 		t.Fatalf("SuspendMsg did not retain cleanup transition for resumed frame: %q", m.postFrameImagePrefixSeq)
 	}
 }
@@ -490,7 +490,7 @@ func TestAltScreenResetCarriesCleanupAcrossReplacementViews(t *testing.T) {
 	first := string(m.View().PostFrame)
 	second := string(m.View().PostFrame)
 	for i, payload := range []string{first, second} {
-		if !strings.Contains(payload, "a=d,i=42") {
+		if !strings.Contains(payload, "a=d,d=I,i=42") {
 			t.Fatalf("replacement View %d lost reset cleanup: %q", i+1, payload)
 		}
 		if strings.Contains(payload, "a=t") || strings.Contains(payload, "a=p") {
@@ -723,9 +723,14 @@ func TestAltScreenImageMaxRowsFitsViewport(t *testing.T) {
 
 func writeChatTestPNG(t *testing.T) string {
 	t.Helper()
-	img := image.NewNRGBA(image.Rect(0, 0, 20, 20))
-	for y := 0; y < 20; y++ {
-		for x := 0; x < 20; x++ {
+	return writeChatTestPNGSize(t, 20, 20)
+}
+
+func writeChatTestPNGSize(t *testing.T, width, height int) string {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, width, height))
+	for y := range height {
+		for x := range width {
 			img.Set(x, y, color.NRGBA{R: uint8(50 + x), G: uint8(80 + y), B: 180, A: 255})
 		}
 	}

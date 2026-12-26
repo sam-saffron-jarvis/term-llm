@@ -2114,7 +2114,7 @@ func isParentChatMessage(msg tea.Msg) bool {
 	switch msg.(type) {
 	case streamEventMsg,
 		tickMsg, scriptCellsTickMsg, scriptCellsStartMsg,
-		streamRenderTickMsg,
+		streamRenderTickMsg, postFrameImageResultMsg, tea.SuspendMsg,
 		ui.SmoothTickMsg,
 		ui.WaveTickMsg,
 		ui.WavePauseMsg,

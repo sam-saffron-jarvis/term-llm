@@ -71,19 +71,16 @@ func (m *Model) View() (view tea.View) {
 
 	// Inspector mode uses alternate screen
 	if m.inspectorMode && m.inspectorModel != nil {
-		m.resetPostFrameCurrentImages()
 		return m.inspectorModel.View()
 	}
 
 	// Worktree browser mode uses its dedicated full-screen view.
 	if m.worktreeBrowserMode && m.worktreeBrowserModel != nil {
-		m.resetPostFrameCurrentImages()
 		return m.worktreeBrowserModel.View()
 	}
 
 	// Resume browser mode uses the dedicated sessions browser view
 	if m.resumeBrowserMode && m.resumeBrowserModel != nil {
-		m.resetPostFrameCurrentImages()
 		return m.resumeBrowserModel.View()
 	}
 
@@ -301,7 +298,6 @@ func (m *Model) renderSessionTransitionActivity() string {
 func (m *Model) viewAltScreenSessionTransition() string {
 	footer := m.buildFooterLayout()
 	m.syncAltScreenViewportHeight(footer.height)
-	m.resetPostFrameCurrentImages()
 
 	width := max(1, m.width)
 	height := m.viewport.Height()
@@ -418,8 +414,8 @@ func (m *Model) viewAltScreen() string {
 		contentLines, streamingContent = m.viewAltScreenRefreshViewport(waveOnlyChanged, contentDirty, contentStr, contentLines, streamingContent)
 	}
 
-	// Invalidate content lines when content changes — they'll be rebuilt
-	// lazily on demand in extractSelectedText (only needed for selection).
+	m.syncViewportImageCache(needViewRender)
+
 	if contentChanged {
 		m.viewAltScreenCacheContent(usedIncrementalAppend, contentStr, contentLines, streamingContent)
 	}
@@ -549,16 +545,10 @@ func (m *Model) viewAltScreenBuildStreamingContent() (contentStr string, content
 }
 
 func (m *Model) viewAltScreenSetContent(contentStr string, contentLines []string, usedIncrementalAppend bool) (string, []string) {
-	if usedIncrementalAppend {
-		joined := strings.Join(contentLines, "\n")
-		var blocks []viewportImageBlock
-		joined, blocks = m.extractViewportImageBlocks(joined)
-		m.viewportImageBlocks = blocks
-		contentLines = splitViewportContentLines(joined)
-	} else {
-		var blocks []viewportImageBlock
-		contentStr, blocks = m.extractViewportImageBlocks(contentStr)
-		m.viewportImageBlocks = blocks
+	// Incremental append reuses already-stripped lines and only admits marker-free
+	// deltas, so m.viewportImageBlocks remains valid without re-extracting.
+	if !usedIncrementalAppend {
+		contentStr, _ = m.extractViewportImageBlocks(contentStr)
 	}
 
 	// Check if user is at bottom BEFORE setting content (which changes maxYOffset)
@@ -635,6 +625,7 @@ func (m *Model) viewAltScreenViewportView(contentStr string, contentLines []stri
 		}
 		return m.renderAltScreenViewportLines(lines)
 	}
+	m.resetPostFrameCurrentImages()
 	return m.viewport.View()
 }
 
@@ -702,6 +693,7 @@ func (m *Model) overlayAltScreenPanels(base string, footer footerLayout) string 
 		if y < 0 {
 			y = 0
 		}
+		m.hideImagesBehindPanel(x, y, len(panelLines))
 		for i, panelLine := range panelLines {
 			row := y + i
 			if row < 0 || row >= len(lines) {
@@ -760,6 +752,7 @@ func (m *Model) overlayAltScreenPanels(base string, footer footerLayout) string 
 		// re-cut composed glyphs using a different width calculation.
 		panelLines := strings.Split(emojiPanel, "\n")
 		y := max(0, bottomY-len(panelLines))
+		m.hideImagesBehindPanel(0, y, len(panelLines))
 		copy(lines[y:bottomY], panelLines)
 		bottomY = y
 	}
@@ -2071,13 +2064,15 @@ func (m *Model) shouldThrottleSetContent(now time.Time) bool {
 }
 
 func (m *Model) renderAltScreenStreamingContentLines(streamingContent string) []string {
-	return appendViewportContentLines(slices.Clone(m.viewCache.historyLines), streamingContent)
+	lines := appendViewportContentLines(slices.Clone(m.viewCache.historyLines), streamingContent)
+	m.viewportImageBlocks = m.stripViewportImageMarkers(lines)
+	return lines
 }
 
 // renderAltScreenViewportLines renders the chat viewport directly from pre-wrapped
-// content lines. It's only used for wave-only tool animation frames, where the
-// visible text changes but the underlying viewport content/line count does not.
+// content lines for image placement and wave-only tool animation frames.
 func (m *Model) renderAltScreenViewportLines(lines []string) string {
+	m.resetPostFrameCurrentImages()
 	w, h := m.viewport.Width(), m.viewport.Height()
 	if sw := m.viewport.Style.GetWidth(); sw != 0 && sw < w {
 		w = sw
@@ -2111,7 +2106,6 @@ func (m *Model) renderAltScreenViewportLines(lines []string) string {
 	}
 
 	visible := slices.Clone(lines[yOffset:bottom])
-	m.resetPostFrameCurrentImages()
 	m.overlayVisibleViewportImages(visible, yOffset)
 	if xOffset := m.viewport.XOffset(); xOffset > 0 && contentWidth > 0 {
 		for i := range visible {
@@ -2233,6 +2227,9 @@ func (m *Model) tryAppendAltScreenStreamingContent(streamingContent string) ([]s
 	}
 
 	delta := streamingContent[len(m.viewCache.lastStreamingContent):]
+	if strings.Contains(delta, viewportImageMarkerPrefix) || m.extendsImageRow(len(contentLines), delta) {
+		return nil, false // Rebuild from the raw prefix, not the stripped rows.
+	}
 	return appendViewportContentLines(contentLines, delta), true
 }
 

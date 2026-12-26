@@ -80,7 +80,14 @@ func RenderWithEnvironment(req Request, env Environment) (Result, error) {
 	var result Result
 	switch strategy.Protocol {
 	case ProtocolKitty:
-		result, err = renderKitty(img, req, cellW, cellH, baseKey)
+		if req.Mode == ModeViewport && req.DirectPlacement {
+			// Reserve rows only. The compositor renders visible slices later;
+			// encoding a placeholder upload now would waste a PNG and an ID.
+			result.Protocol = ProtocolKitty
+			result.WidthCells, result.HeightCells = fitCells(img, req, cellW, cellH)
+		} else {
+			result, err = renderKitty(img, req, cellW, cellH, baseKey)
+		}
 	case ProtocolITerm:
 		result, err = renderITerm(img, req, cellW, cellH, baseKey)
 	case ProtocolSixel:

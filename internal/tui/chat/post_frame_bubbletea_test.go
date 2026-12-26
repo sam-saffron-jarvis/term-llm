@@ -294,7 +294,7 @@ func TestRealBubbleTeaPostFramePipelineLifecycleOrdering(t *testing.T) {
 	}
 
 	resizeFrameWrite := testWriteContaining(writes, probeResizeFrame, bottomFrameWrite+1)
-	resizeCleanupWrite := testWriteContaining(writes, "a=d,i=", resizeFrameWrite+1)
+	resizeCleanupWrite := testWriteContaining(writes, "a=d,d=I,i=", resizeFrameWrite+1)
 	resizeUploadWrite := testWriteContaining(writes, "a=t", resizeFrameWrite+1)
 	resizePlacementWrite := testWriteContaining(writes, "a=p", resizeFrameWrite+1)
 	resizeSettledWrite := testWriteContaining(writes, probeResizeSettled, resizeFrameWrite+1)
@@ -306,13 +306,13 @@ func TestRealBubbleTeaPostFramePipelineLifecycleOrdering(t *testing.T) {
 	}
 
 	quitFrameWrite := testWriteContaining(writes, probeQuitFrame, resizeSettledWrite+1)
-	quitCleanupWrite := testWriteContaining(writes, "a=d,i=", quitFrameWrite+1)
+	quitCleanupWrite := testWriteContaining(writes, "a=d,d=I,i=", quitFrameWrite+1)
 	altExitWrite := testWriteContaining(writes, ansi.ResetModeAltScreenSaveCursor, quitCleanupWrite)
 	if quitFrameWrite < 0 || quitCleanupWrite < 0 || altExitWrite < 0 || quitFrameWrite >= quitCleanupWrite || quitCleanupWrite > altExitWrite {
 		t.Fatalf("quit ordering frame=%d cleanup=%d alt-exit=%d", quitFrameWrite, quitCleanupWrite, altExitWrite)
 	}
 	if quitCleanupWrite == altExitWrite {
-		cleanupAt := bytes.Index(writes[quitCleanupWrite], []byte("a=d,i="))
+		cleanupAt := bytes.Index(writes[quitCleanupWrite], []byte("a=d,d=I,i="))
 		altExitAt := bytes.Index(writes[altExitWrite], []byte(ansi.ResetModeAltScreenSaveCursor))
 		if cleanupAt < 0 || altExitAt < 0 || cleanupAt >= altExitAt {
 			t.Fatalf("same-write quit cleanup order cleanup=%d alt-exit=%d bytes=%q", cleanupAt, altExitAt, writes[quitCleanupWrite])
@@ -343,7 +343,7 @@ func TestRealBubbleTeaPostFramePipelineExecProcessHandoff(t *testing.T) {
 	writes := capture.Writes()
 	initialPlacement := testWriteContaining(writes, "a=p", 0)
 	childWrite := testWriteContaining(writes, probeShellChild, initialPlacement+1)
-	cleanupBeforeChild := testWriteContaining(writes, "a=d,i=", initialPlacement+1)
+	cleanupBeforeChild := testWriteContaining(writes, "a=d,d=I,i=", initialPlacement+1)
 	restoredFrame := testWriteContaining(writes, probeShellRestored, childWrite+1)
 	restoredPlacement := testWriteContaining(writes, "a=p", restoredFrame+1)
 	if initialPlacement < 0 || cleanupBeforeChild < 0 || childWrite < 0 || restoredFrame < 0 || restoredPlacement < 0 {
@@ -422,13 +422,13 @@ func TestRealBubbleTeaKittyCleanupOnAbnormalTermination(t *testing.T) {
 
 			writes := capture.Writes()
 			placement := testWriteContaining(writes, "a=p", 0)
-			cleanup := testWriteContaining(writes, "a=d,i=", placement+1)
+			cleanup := testWriteContaining(writes, "a=d,d=I,i=", placement+1)
 			altExit := testWriteContaining(writes, ansi.ResetModeAltScreenSaveCursor, cleanup)
 			if placement < 0 || cleanup < 0 || altExit < 0 || cleanup > altExit {
 				t.Fatalf("abnormal Kitty cleanup order placement=%d cleanup=%d alt-exit=%d writes=%q", placement, cleanup, altExit, writes)
 			}
 			if cleanup == altExit {
-				cleanupAt := bytes.Index(writes[cleanup], []byte("a=d,i="))
+				cleanupAt := bytes.Index(writes[cleanup], []byte("a=d,d=I,i="))
 				altExitAt := bytes.Index(writes[altExit], []byte(ansi.ResetModeAltScreenSaveCursor))
 				if cleanupAt < 0 || altExitAt < 0 || cleanupAt >= altExitAt {
 					t.Fatalf("same-write abnormal cleanup order cleanup=%d alt-exit=%d bytes=%q", cleanupAt, altExitAt, writes[cleanup])

@@ -52,6 +52,11 @@ type Request struct {
 	// Protocol=ansi/none for text-only operation.
 	AllowEscapeUploads bool
 
+	// DirectPlacement is for viewports with an out-of-band compositor. When
+	// Kitty is selected, reserve cells only; the compositor uploads visible
+	// slices separately using ModeOneShot. Other viewports remain text-safe.
+	DirectPlacement bool
+
 	// CellWidthPx/CellHeightPx optionally override terminal cell pixel size.
 	// When zero, the renderer tries to detect the size and falls back to 10x20.
 	CellWidthPx  int
@@ -77,7 +82,7 @@ type Result struct {
 	// placement commands have been flushed.
 	Place string
 	// Display is safe for the requested output surface. For Kitty viewport mode it
-	// is only the Unicode placeholder grid. For ANSI it is ordinary ANSI text.
+	// is a placeholder grid, or empty for DirectPlacement. For ANSI it is ordinary ANSI text.
 	Display string
 	// Full is a one-shot convenience string equal to Upload + Place + Display.
 	Full string
@@ -103,6 +108,8 @@ type Environment struct {
 	ColorTerm     string
 	Tmux          string
 	Screen        string
+	Zellij        bool
+	SSH           bool
 
 	ForcedProtocol string
 	Debug          bool

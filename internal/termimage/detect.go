@@ -22,6 +22,8 @@ func DefaultEnvironment() Environment {
 		ColorTerm:      os.Getenv("COLORTERM"),
 		Tmux:           os.Getenv("TMUX"),
 		Screen:         os.Getenv("STY"),
+		Zellij:         os.Getenv("ZELLIJ") != "" || os.Getenv("ZELLIJ_SESSION_NAME") != "",
+		SSH:            os.Getenv("SSH_CONNECTION") != "" || os.Getenv("SSH_CLIENT") != "" || os.Getenv("SSH_TTY") != "",
 		ForcedProtocol: os.Getenv(envImageProtocol),
 		Debug:          truthyEnv(os.Getenv(envImageDebug)),
 		DebugFile:      os.Getenv(envImageDebugFile),
@@ -81,20 +83,18 @@ func Select(req Request, env Environment) Strategy {
 		return selectRequestedProtocol(mode, requested, false)
 	}
 
+	if mode == ModeViewport {
+		if req.DirectPlacement && supportsDirectViewportKitty(env) {
+			return Strategy{Protocol: ProtocolKitty, Name: "kitty-viewport-direct"}
+		}
+		// Generic viewport text diffs can desynchronise Kitty placeholders.
+		return Strategy{Protocol: ProtocolANSI, Name: "ansi-viewport-stable"}
+	}
+
 	caps := detectCapabilities(env)
 	if caps.tmux && caps.kitty {
 		caps.kitty = false
 	}
-	if mode == ModeViewport {
-		// Yazi-style adapter selection: choose the most reliable adapter for the
-		// rendering surface, not just the richest protocol advertised by the terminal.
-		// Bubble Tea owns and diffs viewport text, while Kitty Unicode placeholders are
-		// composited by the terminal from that text. Resizes/scrolling can desync those
-		// two renderers, so keep Kitty placeholders as an explicit opt-in for chat TUI
-		// viewports and use ANSI text by default.
-		return Strategy{Protocol: ProtocolANSI, Name: "ansi-viewport-stable"}
-	}
-
 	if caps.kitty {
 		return Strategy{Protocol: ProtocolKitty, Name: "kitty-placeholder"}
 	}
@@ -105,6 +105,26 @@ func Select(req Request, env Environment) Strategy {
 		return Strategy{Protocol: ProtocolSixel, Name: "sixel"}
 	}
 	return Strategy{Protocol: ProtocolANSI, Name: "ansi-fallback"}
+}
+
+// The chat compositor sends local file references (t=f). TERM alone can be
+// inherited across a remote connection, multiplexer or nested terminal.
+func supportsDirectViewportKitty(env Environment) bool {
+	if env.SSH || env.Tmux != "" || env.Screen != "" || env.Zellij {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(env.Term)) {
+	case "", "kitty", "ghostty", "xterm-kitty", "xterm-ghostty", "xterm", "xterm-color", "xterm-256color", "xterm-direct":
+	default:
+		return false
+	}
+	program := strings.ToLower(strings.TrimSpace(env.TermProgram))
+	for _, name := range []string{program, strings.ToLower(strings.TrimSpace(env.LCTerminal))} {
+		if name != "" && name != "kitty" && name != "ghostty" {
+			return false
+		}
+	}
+	return program != "" || strings.TrimSpace(env.KittyWindowID) != ""
 }
 
 func selectRequestedProtocol(mode Mode, protocol Protocol, forced bool) Strategy {

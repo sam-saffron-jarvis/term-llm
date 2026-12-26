@@ -94,7 +94,7 @@ func renderKitty(img stdimage.Image, req Request, cellW, cellH int, cacheKey str
 	// virtual placement per image id. Avoiding underline color keeps the placeholder
 	// text closer to the official minimal examples and avoids host/terminal quirks
 	// around preserving SGR 58 through redrawable viewports.
-	fmt.Fprintf(&upload, "\x1b_Ga=d,i=%d,q=2\x1b\\", imageID)
+	upload.WriteString(KittyDeleteImageSequence(imageID))
 
 	writeKittyPNG(&upload, fmt.Sprintf("a=t,t=d,f=100,i=%d,q=2,", imageID), "", b64Data)
 	place := KittyPlaceSequence(imageID, cols, displayRows)
@@ -187,7 +187,7 @@ func renderKittyDirect(img stdimage.Image, cols, rows int, cacheKey string) (Res
 	// the final image appears at the final cursor position. Transmit first, then
 	// issue an explicit put placement; Kitty preserves the order and places every
 	// image at the cursor position active for its a=p command.
-	fmt.Fprintf(&upload, "\x1b_Ga=d,i=%d,q=2\x1b\\", imageID)
+	upload.WriteString(KittyDeleteImageSequence(imageID))
 	fmt.Fprintf(&upload, "\x1b_Ga=t,t=f,f=100,i=%d,q=2;%s\x1b\\", imageID, pathData)
 	place := KittyDirectPlaceSequence(imageID, 0, cols, rows)
 

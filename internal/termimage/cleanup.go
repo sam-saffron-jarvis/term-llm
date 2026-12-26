@@ -14,15 +14,16 @@ func KittyDeleteVisibleSequence() string {
 	return "\x1b_Ga=d,d=A,q=2\x1b\\"
 }
 
-// KittyDeleteImageSequence returns Kitty graphics commands that delete the
-// specific image ids owned by this process. Prefer this to global cleanup when
+// KittyDeleteImageSequence returns Kitty graphics commands that delete and free
+// the specific image ids owned by this process using explicit d=I (avoiding
+// Kitty's default d=a visible-screen wipe). Prefer this to global cleanup when
 // the ids are known, so unrelated Kitty graphics are not disturbed.
 func KittyDeleteImageSequence(imageIDs ...uint32) string {
 	if len(imageIDs) == 0 {
 		return ""
 	}
 	var out strings.Builder
-	out.Grow(len(imageIDs) * 24)
+	out.Grow(len(imageIDs) * 28)
 	seen := make(map[uint32]struct{}, len(imageIDs))
 	for _, id := range imageIDs {
 		if id == 0 {
@@ -32,7 +33,7 @@ func KittyDeleteImageSequence(imageIDs ...uint32) string {
 			continue
 		}
 		seen[id] = struct{}{}
-		out.WriteString("\x1b_Ga=d,i=")
+		out.WriteString("\x1b_Ga=d,d=I,i=")
 		out.WriteString(strconv.FormatUint(uint64(id), 10))
 		out.WriteString(",q=2\x1b\\")
 	}

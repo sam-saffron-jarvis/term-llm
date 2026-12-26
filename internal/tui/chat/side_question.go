@@ -711,6 +711,7 @@ func (m *Model) renderSideQuestionOverlay(background string) string {
 	}
 	x := max(0, (m.width-lipgloss.Width(panel))/2)
 	y := max(0, (m.height-len(panelLines))/2)
+	m.hideImagesBehindPanel(x, y, len(panelLines))
 	m.sideQuestion.panelY = y
 	m.sideQuestion.panelContentX = x + contentOffset
 	m.sideQuestion.panelHeight = len(panelLines)
