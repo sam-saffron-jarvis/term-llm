@@ -3311,6 +3311,52 @@ func TestShowSystemMessage_NewFooterMessageReplacesOlderTimer(t *testing.T) {
 	}
 }
 
+func TestModelPickerPreservesShortcutDraft(t *testing.T) {
+	for _, tc := range []struct {
+		name, input, want string
+		open              tea.KeyPressMsg
+		wantColumn        int
+	}{
+		{"shortcut", "half-written prompt", "half-written prompt", tea.KeyPressMsg{Code: 'l', Mod: tea.ModCtrl}, 4},
+		{"slash command", "/model", "", tea.KeyPressMsg{Code: tea.KeyEnter}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newCmdTestModel(&mockStore{})
+			m.keyMap = DefaultKeyMap()
+			m.completions = NewCompletionsModel(m.styles)
+			m.config = &config.Config{ProviderDiscovery: config.ProviderDiscoveryConfig, Providers: map[string]config.ProviderConfig{
+				"debug": {Models: []string{"old", "fast"}},
+			}}
+			m.providerKey, m.modelName = "debug", "old"
+			m.engine = engine.NewEngine(mockprovider.NewMockProvider("old"), nil)
+			m.setTextareaValue(tc.input)
+			m.textarea.SetCursorColumn(4)
+
+			result, _ := m.handleKeyMsg(tc.open)
+			m = result.(*Model)
+			if m.dialog.Type() != DialogModelPicker {
+				t.Fatal("expected model picker to open")
+			}
+			result, _ = m.handleKeyMsg(tea.KeyPressMsg{Code: 'f', Text: "f"})
+			m = result.(*Model)
+			if selected := m.dialog.Selected(); selected == nil || selected.ID != "debug:fast" {
+				t.Fatalf("selection = %v, want debug:fast", selected)
+			}
+			result, _ = m.handleKeyMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+			m = result.(*Model)
+			if m.modelName != "fast" {
+				t.Fatalf("model = %q, want fast; footer=%q", m.modelName, m.footerMessage)
+			}
+			if got := m.textarea.Value(); got != tc.want {
+				t.Fatalf("composer = %q, want %q", got, tc.want)
+			}
+			if got := m.textarea.Column(); got != tc.wantColumn {
+				t.Fatalf("composer cursor = %d, want %d", got, tc.wantColumn)
+			}
+		})
+	}
+}
+
 func TestSwitchModel_UpdatesSessionMetadata(t *testing.T) {
 	store := &mockStore{}
 	m := newCmdTestModel(store)
