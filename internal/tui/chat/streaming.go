@@ -1207,6 +1207,18 @@ func (m *Model) attachMainRun(sessionID string) tea.Cmd {
 		detach()
 		m.mainRunManager.Visit(sessionID, snapshot.RunID)
 		if m.streaming {
+			// A fast producer can finish between dropping a slow subscriber
+			// and its reconnect. Drain the retained tail through the ordinary
+			// renderer before Done; a durable reload cannot print inline text.
+			if snapshot.RunID == m.mainRunID && !snapshotRequired && len(replay) > 0 {
+				last := replay[len(replay)-1].Event.Type
+				if last == ui.StreamEventDone || last == ui.StreamEventError {
+					m.mainRunSubscription++
+					m.mainRunReplay = replay
+					m.mainRunLive, m.mainRunCoalescer = nil, nil
+					return m.listenForMainRunEvents()
+				}
+			}
 			m.loadAttachedScrollback(false)
 			generation := m.streamGeneration
 			runID := snapshot.RunID
