@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { useStore } from '../app/context';
 import {
   compactModelLabel,
@@ -10,13 +10,10 @@ import {
   supportedEfforts,
 } from '../domain/runtime';
 import { planSummary } from '../domain/plan';
-import { observePopoverPosition, positionPopover } from '../platform/browser';
-import { containPopoverScroll } from '../platform/popover-scroll';
 import { Icon } from './Icon';
-import { SelectControl } from './SelectControl';
-import { RuntimeSpeedControl } from './RuntimeSpeedControl';
 import { ContextMeter } from './ContextMeter';
 import { lazyComponent } from './lazyComponent';
+import { lazyPopover } from './lazyPopover';
 import { HeaderExtensions } from './HeaderExtensions';
 import { HeaderBreadcrumb } from './HeaderBreadcrumb';
 import { resolveProjectContext } from '../domain/project-context';
@@ -24,6 +21,11 @@ import { resolveProjectContext } from '../domain/project-context';
 // Activity is optional presentation; keep it out of the initial chat bundle.
 const ActivityMeter = lazyComponent(() =>
   import('./ActivityMeter').then((module) => module.ActivityMeter).catch(() => () => null),
+);
+
+// The chip shows the runtime; the panel that changes it loads when first needed.
+export const RuntimeSettings = lazyPopover('runtime settings', () =>
+  import('./RuntimeSettings').then((module) => module.RuntimeSettings),
 );
 
 function EffortMeter() {
@@ -40,25 +42,11 @@ function EffortMeter() {
 function RuntimePicker() {
   const store = useStore();
   const [open, setOpen] = useState(false);
-  // Safari draws a focus ring for the scripted initial focus even after a
-  // click. Hide it for pointer opens until the user reaches for the keyboard.
   const [pointerOpened, setPointerOpened] = useState(false);
   const popoverID = useId();
   const trigger = useRef<HTMLButtonElement>(null);
-  const popover = useRef<HTMLDialogElement>(null);
-  const initialFocus = useRef<HTMLButtonElement>(null);
   const locked = store.runActive.value;
   const session = store.activeSession.value;
-  const mcpOwnerId = session?.id || store.composer.runtimeDraftId();
-  const pageTools = store.webMCP.available.value && store.webMCPEnabled.value ? 1 : 0;
-  const mcpCount =
-    pageTools +
-    (store.mcp.value.ownerId === mcpOwnerId
-      ? store.mcp.value.enabled.length
-      : session?.mcpEnabled?.length || 0);
-  const mcpNames =
-    store.mcp.value.ownerId === mcpOwnerId ? store.mcp.value.enabled : session?.mcpEnabled || [];
-  const mcpHint = [...mcpNames, ...(pageTools ? ['Page tools'] : [])].join(', ') || 'None enabled';
   // The selected runtime is the target of an in-progress model swap. Keep it
   // visible while the durable session still reports the previous runtime; if
   // cancelled, the selected target remains ready for the next reply.
@@ -82,43 +70,14 @@ function RuntimePicker() {
     !store.runtime.modelCatalogs.value[providerID];
   const efforts = supportedEfforts(model);
   const effort = efforts.includes(selection.effort) ? selection.effort : '';
-  const preferredTier = store.runtime.preferredSpeedTier.value;
   const { tiers, speedTier, fixedTier } = resolveRuntimeSpeed(
     selection,
     provider,
     chatGPTModel,
-    preferredTier,
+    store.runtime.preferredSpeedTier.value,
   );
-  const [speedNotice, setSpeedNotice] = useState('');
-  const speedModelID = model?.id;
-  const speedModelKey = speedModelID ? `${providerID}:${speedModelID}` : '';
-  const prevSpeedModel = useRef(speedModelKey);
-  useEffect(() => {
-    if (!speedModelKey || !speedModelID || speedModelKey === prevSpeedModel.current) return;
-    const changedModel = Boolean(prevSpeedModel.current);
-    prevSpeedModel.current = speedModelKey;
-    setSpeedNotice(
-      open && changedModel && !fixedTier && preferredTier && preferredTier !== speedTier
-        ? `${speedTierName(preferredTier)} isn't available for ${speedModelID}, so speed fell back to ${speedTierName(speedTier)}.`
-        : '',
-    );
-  }, [open, preferredTier, fixedTier, speedModelID, speedModelKey, speedTier]);
-  useLayoutEffect(() => {
-    if (!open || !trigger.current || !popover.current) return;
-    positionPopover(trigger.current, popover.current);
-    initialFocus.current?.focus({ preventScroll: true });
-    const stopPositioning = observePopoverPosition(trigger.current, popover.current);
-    const stopScrollContainment = containPopoverScroll(popover.current);
-    return () => {
-      stopPositioning();
-      stopScrollContainment();
-    };
-  }, [open]);
   const close = () => {
-    const panel = popover.current;
-    if (panel && typeof panel.close === 'function') panel.close();
     setOpen(false);
-    setSpeedNotice('');
     trigger.current?.focus({ preventScroll: true });
   };
   const baseDisplayModel = compactModelLabel(model?.name || selection.model) || 'Auto';
@@ -148,6 +107,8 @@ function RuntimePicker() {
               ? `${displayModel} · view runtime and queue reasoning effort for the next model turn`
               : `${displayModel} · choose provider, model, and reasoning effort`
           }
+          onPointerEnter={() => void RuntimeSettings.preload()}
+          onFocus={() => void RuntimeSettings.preload()}
           onClick={(event) => {
             if (open) return close();
             setPointerOpened(event.detail > 0);
@@ -167,127 +128,20 @@ function RuntimePicker() {
       </div>
     </div>
   );
-  const overlay = open ? (
-    <dialog
-      ref={popover}
+  const overlay = open && (
+    <RuntimeSettings
       id={popoverID}
-      class="chip-popover chip-popover-runtime"
-      aria-label="Runtime settings"
-      data-pointer-opened={pointerOpened || undefined}
-      onKeyDown={() => pointerOpened && setPointerOpened(false)}
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) close();
-      }}
-    >
-      <div class="runtime-popover-header">
-        <div class="runtime-popover-heading">
-          <div class="runtime-popover-title">Runtime</div>
-          <div class="runtime-popover-hint">
-            Provider, model, effort, speed, and MCP servers for the next reply
-          </div>
-        </div>
-        <button
-          ref={initialFocus}
-          type="button"
-          class="runtime-popover-close close-button"
-          aria-label="Close runtime settings"
-          autoFocus
-          onClick={close}
-        >
-          <Icon name="close" />
-        </button>
-      </div>
-      <div class="runtime-popover-fields">
-        <label class="runtime-popover-field">
-          <span class="runtime-popover-label">Provider</span>
-          <SelectControl
-            class="runtime-popover-select"
-            aria-label="Provider"
-            disabled={locked}
-            value={store.selectedProvider.value}
-            onChange={(event) => store.setPreference('provider', event.currentTarget.value)}
-          >
-            <option value="">Auto (server default)</option>
-            {store.providers.value.map((entry) => (
-              <option key={entry.id} value={entry.id}>
-                {entry.name}
-                {entry.is_default ? ' (default)' : ''}
-              </option>
-            ))}
-          </SelectControl>
-        </label>
-        <label class="runtime-popover-field">
-          <span class="runtime-popover-label">Model</span>
-          <SelectControl
-            class="runtime-popover-select"
-            aria-label="Runtime model"
-            disabled={locked}
-            value={store.selectedModel.value}
-            onChange={(event) => store.setPreference('model', event.currentTarget.value)}
-          >
-            <option value="">Auto (server default)</option>
-            {store.models.value.map((entry) => (
-              <option key={entry.id} value={entry.id}>
-                {compactModelLabel(entry.name)}
-              </option>
-            ))}
-          </SelectControl>
-        </label>
-        <label class="runtime-popover-field">
-          <span class="runtime-popover-label">Effort</span>
-          <SelectControl
-            class="runtime-popover-select"
-            aria-label="Reasoning effort"
-            value={efforts.includes(store.selectedEffort.value) ? store.selectedEffort.value : ''}
-            onChange={(event) => store.setPreference('effort', event.currentTarget.value)}
-          >
-            {efforts.map((entry) => (
-              <option key={entry || 'auto'} value={entry}>
-                {entry || 'Auto (server default)'}
-              </option>
-            ))}
-          </SelectControl>
-        </label>
-        <RuntimeSpeedControl
-          id={popoverID}
-          tiers={tiers}
-          selected={speedTier}
-          onSelect={(tier) => {
-            setSpeedNotice('');
-            store.runtime.setSpeedTier(tier);
-          }}
-        />
-        {speedNotice && (
-          <div class="speed-notice" role="status">
-            {speedNotice}
-          </div>
-        )}
-        <div class="runtime-mcp-row runtime-popover-fast-row">
-          <div>
-            <div class="runtime-popover-label">MCP servers</div>
-            <div class="runtime-popover-fast-hint">{mcpHint}</div>
-          </div>
-          <button
-            type="button"
-            class="runtime-mcp-manage"
-            aria-label="Manage MCP servers"
-            onClick={() => {
-              close();
-              store.modal.value = 'mcp';
-              void store.loadMCP();
-            }}
-          >
-            {mcpCount ? `${mcpCount} enabled` : 'Manage'}
-            <Icon name="chevron-right" />
-          </button>
-        </div>
-      </div>
-    </dialog>
-  ) : null;
+      trigger={trigger}
+      pointerOpened={pointerOpened}
+      providerID={providerID}
+      modelID={model?.id || ''}
+      efforts={efforts}
+      tiers={tiers}
+      speedTier={speedTier}
+      fixedTier={fixedTier}
+      onClose={close}
+    />
+  );
   return (
     <>
       {picker}

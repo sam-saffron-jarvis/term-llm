@@ -113,6 +113,7 @@ export interface SessionStoreHost {
   publishSessionChange: () => void;
   refreshSidebar: () => Promise<void>;
   newChat: (replace?: boolean, projectId?: string) => void;
+  onActiveSessionRuntimeChanged?: (session: Session, committed: boolean) => void;
 }
 
 /** Owns session/project catalog state, sidebar loading, search, and catalog mutations. */
@@ -468,6 +469,11 @@ export class SessionStore {
       prefixEnd >= 0 &&
       incoming.olderTranscriptAnchors !== undefined &&
       existing.olderTranscriptAnchors !== undefined;
+    const runtimeModelChanged =
+      !preserveRuntime &&
+      Boolean(incoming.activeProvider || incoming.activeModel) &&
+      ((Boolean(incoming.activeProvider) && incoming.activeProvider !== existing.activeProvider) ||
+        (Boolean(incoming.activeModel) && incoming.activeModel !== existing.activeModel));
     return {
       ...existing,
       ...incoming,
@@ -477,7 +483,9 @@ export class SessionStore {
             activeModel: existing.activeModel || incoming.activeModel,
             activeEffort: existing.activeEffort ?? incoming.activeEffort,
           }
-        : {}),
+        : runtimeModelChanged && incoming.confirmedEffort === undefined && !incoming.activeEffort
+          ? { activeEffort: '', confirmedEffort: undefined }
+          : {}),
       ...(preserveHistory ? { olderTranscriptAnchors: existing.olderTranscriptAnchors } : {}),
       ...(hasAttention
         ? {
@@ -699,6 +707,10 @@ export class SessionStore {
     }
     const nextSessions = [...merged.values()].sort(compareSessionsByActivity);
     if (!sameIdentityList(this.sessions.peek(), nextSessions)) this.sessions.value = nextSessions;
+    this.notifyActiveSessionRuntime(
+      existing.get(this.activeSessionId.peek()),
+      merged.get(this.activeSessionId.peek()),
+    );
 
     const listedRecent = recent.map((session) => merged.get(session.id) || session);
     if (recentCursor) {
@@ -1066,10 +1078,12 @@ export class SessionStore {
     if (authorScope !== this.authors.createdBy || archived !== this.showArchived.peek()) return;
     const incoming = listFrom(data, 'sessions', 'items').map((entry) => this.sessionFrom(entry));
     const existing = new Map(this.sessions.peek().map((entry) => [entry.id, entry]));
+    const previousActive = existing.get(this.activeSessionId.peek());
     incoming.forEach((entry) =>
       existing.set(entry.id, this.mergeSession(existing.get(entry.id), entry, false, true)),
     );
     this.sessions.value = [...existing.values()].sort(compareSessionsByActivity);
+    this.notifyActiveSessionRuntime(previousActive, existing.get(this.activeSessionId.peek()));
     const recent = new Map(this.recentSessions.peek().map((entry) => [entry.id, entry]));
     incoming.forEach((entry) => recent.set(entry.id, existing.get(entry.id) || entry));
     this.recentSessions.value = [...recent.values()].sort(compareSessionsByActivity);
@@ -1093,10 +1107,12 @@ export class SessionStore {
       this.sessionFrom({ ...entry, project_id: project.id, project_name: project.name }),
     );
     const existing = new Map(this.sessions.value.map((entry) => [entry.id, entry]));
+    const previousActive = existing.get(this.activeSessionId.peek());
     incoming.forEach((entry) =>
       existing.set(entry.id, this.mergeSession(existing.get(entry.id), entry, false, true)),
     );
     this.sessions.value = [...existing.values()];
+    this.notifyActiveSessionRuntime(previousActive, existing.get(this.activeSessionId.peek()));
     this.projects.value = this.projects.value.map((entry) =>
       entry.id === projectId
         ? {
@@ -1129,12 +1145,23 @@ export class SessionStore {
     if (authorScope !== this.authors.createdBy || archived !== this.showArchived.peek()) return;
     const incoming = listFrom(data, 'sessions', 'items').map((entry) => this.sessionFrom(entry));
     const existing = new Map(this.sessions.peek().map((entry) => [entry.id, entry]));
+    const previousActive = existing.get(this.activeSessionId.peek());
     incoming.forEach((entry) =>
       existing.set(entry.id, this.mergeSession(existing.get(entry.id), entry, false, true)),
     );
     this.sessions.value = [...existing.values()].sort(compareSessionsByActivity);
+    this.notifyActiveSessionRuntime(previousActive, existing.get(this.activeSessionId.peek()));
     this.noProjectCursor.value = String(data.next_cursor || '');
     this.noProjectTailLoaded = true;
+  }
+
+  private notifyActiveSessionRuntime(
+    previous: Session | undefined,
+    next: Session | undefined,
+  ): void {
+    if (!next || previous === next) return;
+    const committed = !next.activeRun && !this.host.hasRun(next.id);
+    this.host.onActiveSessionRuntimeChanged?.(next, committed);
   }
   async mutateProject(project: Project, patch: Record<string, unknown>): Promise<void> {
     await this.services.endpoints.patchProject(project.id, patch);

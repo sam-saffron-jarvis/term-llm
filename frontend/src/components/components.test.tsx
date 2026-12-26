@@ -17,7 +17,7 @@ import { Markdown } from './Markdown';
 import { Modals, preloadDeferredModals } from './Modals';
 import { Sidebar } from './Sidebar';
 import { LONG_PRESS_MS } from './useReorderableList';
-import { Header } from './Header';
+import { Header, RuntimeSettings } from './Header';
 import { DiffSidebar, PlanSurface } from './Panels';
 import { preloadCompanionPanels } from './CompanionPanels';
 import { ChipPicker } from './ChipPicker';
@@ -137,6 +137,7 @@ beforeAll(async () => {
     import('../domain/rich-katex'),
     ToolDetails.preload(),
     DraftAttachments.preload(),
+    RuntimeSettings.preload(),
     preloadDeferredModals(),
     preloadCompanionPanels(),
   ]);

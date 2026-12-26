@@ -2,31 +2,11 @@ import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { useStore } from '../app/context';
 import { describeContext, formatPercent, formatTokens, readContext } from '../domain/context-meter';
 import { compactModelLabel } from '../domain/runtime';
-import type { ContextCardProps } from './ContextCard';
 import { ContextRing } from './ContextRing';
-import { lazyComponent } from './lazyComponent';
+import { lazyPopover } from './lazyPopover';
 
-// A failed import closes the card and says so rather than leaving the meter
-// expanded over nothing.
-function ContextCardLoadError({ onClose }: ContextCardProps) {
-  const store = useStore();
-  const reported = useRef(false);
-  useEffect(() => {
-    if (reported.current) return;
-    reported.current = true;
-    store.toast('Could not load the context details. Reload the page to retry.', 'error');
-    onClose();
-  }, [store, onClose]);
-  return null;
-}
-
-const LazyContextCard = lazyComponent<ContextCardProps>(() =>
-  import('./ContextCard')
-    .then(({ ContextCard }) => ContextCard)
-    .catch((error: unknown) => {
-      console.error('Failed to load the context details', error);
-      return ContextCardLoadError;
-    }),
+const LazyContextCard = lazyPopover('context details', () =>
+  import('./ContextCard').then(({ ContextCard }) => ContextCard),
 );
 
 /**

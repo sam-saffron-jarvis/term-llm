@@ -96,7 +96,7 @@ describe('runtime header', () => {
     expect(trigger).toHaveTextContent('gpt-5.6-sol');
     expect(trigger).not.toHaveTextContent('gpt-6-astra');
     await userEvent.click(trigger);
-    expect(screen.getByRole('combobox', { name: 'Runtime model' })).toBeDisabled();
+    expect(await screen.findByRole('combobox', { name: 'Runtime model' })).toBeDisabled();
     expect(screen.getByRole('combobox', { name: 'Runtime model' })).toHaveValue('gpt-5.6-sol');
   });
 });

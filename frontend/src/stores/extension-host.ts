@@ -6,6 +6,7 @@ import {
   type ExtensionProjectsHost,
 } from './extension-projects';
 import type { SessionCostListener } from '../api/extension-session-cost';
+import { subscribeExtensionActivity, type ActivityListener } from './extension-activity';
 import type { ContextUsage } from '../domain/types';
 import { iconElement } from '../components/Icon';
 import { activationTimeout } from '../api/extensions';
@@ -46,6 +47,7 @@ export interface ExtensionHost extends ExtensionProjectsHost {
   mount: HTMLElement;
   getContext(): { sessionId: string; version: string; prefix: string };
   onSessionChanged(callback: (sessionId: string) => void): () => void;
+  onActivityChanged(callback: ActivityListener): () => void;
   getContextUsage(): Readonly<ContextUsage> | null;
   onContextUsageChanged(callback: (usage: Readonly<ContextUsage> | null) => void): () => void;
   /** Null while loading, for an unsent chat, and when no cost is available. */
@@ -87,6 +89,8 @@ export function extensionHost(
     }),
     onSessionChanged: (callback: (id: string) => void) =>
       effect(() => callback(store.activeSessionId.value)),
+    onActivityChanged: (callback: ActivityListener) =>
+      subscribeExtensionActivity(store, id, callback, activation),
     getContextUsage: publicContextUsage,
     onContextUsageChanged: (callback: (usage: Readonly<ContextUsage> | null) => void) =>
       effect(() => callback(publicContextUsage(contextUsage.value))),

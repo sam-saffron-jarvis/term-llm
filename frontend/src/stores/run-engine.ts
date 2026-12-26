@@ -1718,11 +1718,22 @@ export class RunEngine {
     if (runtimePatch.activeEffort !== undefined)
       runtimePatch.confirmedEffort = runtimePatch.activeEffort;
     this.runs.value = { ...this.runs.value, [sessionId]: next };
-    if (Object.keys(runtimePatch).length)
+    if (Object.keys(runtimePatch).length) {
       this.sessionStore.patch(
         sessionId,
         Object.fromEntries(Object.entries(runtimePatch).filter(([, value]) => value !== undefined)),
       );
+      if (sessionId === this.sessionStore.activeSessionId.peek()) {
+        const committed =
+          event.type === 'response.model_switch' ||
+          event.type === 'response.completed' ||
+          (event.type === 'response.model_swap.progress' &&
+            (event.stage === 'complete' || event.stage === 'failed'));
+        this.composer.followCommittedRuntime(this.sessionStore.activeSession.peek() || undefined, {
+          committed,
+        });
+      }
+    }
     if (next.plan !== current.plan && sessionId === this.sessionStore.activeSessionId.peek()) {
       this.plans.update(next.plan);
     }
@@ -1899,11 +1910,12 @@ export class RunEngine {
       if (expectedResponseId && this.runs.peek()[sessionId]?.run.responseId !== expectedResponseId)
         return;
       const projection = this.runs.peek()[sessionId];
+      const livePreserved = preserveLiveRun || stoppableRun(projection?.run);
       const incoming = mergeTranscript(
         selected,
         sessionId,
         targetRev,
-        preserveLiveRun || stoppableRun(projection?.run),
+        livePreserved,
         this.sessionStore,
         this.runs,
         this.retiredResponses,
@@ -1917,16 +1929,31 @@ export class RunEngine {
       const state = await stateRequest;
       if (expectedResponseId && this.runs.peek()[sessionId]?.run.responseId !== expectedResponseId)
         return;
+      const stateActive = Boolean(
+        state?.active_run || String(state?.active_response_id || '').trim(),
+      );
       if (state) {
         this.reconcilePendingSteering(sessionId, state, steeringRevision);
+        const statePatch: Partial<Session> = {};
         // Omitted legacy fields are not an instruction to erase a known cursor;
         // an explicit empty/null cursor still clears it authoritatively.
         if (state.lastResponseId !== undefined || state.last_response_id !== undefined) {
           const lastResponseId = String(
             state.lastResponseId || state.last_response_id || '',
           ).trim();
-          this.sessionStore.patch(sessionId, { lastResponseId: lastResponseId || null });
+          statePatch.lastResponseId = lastResponseId || null;
         }
+        if (!livePreserved && !stateActive && String(state.model || '').trim()) {
+          const effort = String(state.reasoning_effort || '').trim();
+          statePatch.activeEffort = effort;
+          statePatch.confirmedEffort = effort;
+        }
+        if (Object.keys(statePatch).length) this.sessionStore.patch(sessionId, statePatch);
+      }
+      if (sessionId === this.sessionStore.activeSessionId.peek()) {
+        this.composer.followCommittedRuntime(this.sessionStore.activeSession.peek() || undefined, {
+          committed: !livePreserved && !stateActive,
+        });
       }
     } catch (error) {
       if (propagateError) throw error;

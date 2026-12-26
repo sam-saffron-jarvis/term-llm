@@ -581,9 +581,12 @@ export class SelectionStore {
       };
       // Session state always reports the resolved model, and omits the effort
       // when the session runs at the server default. A live response that
-      // confirmed an effort while these requests were in flight is newer.
-      const confirmedEffort =
-        current?.confirmedEffort !== sampledConfirmedEffort
+      // confirmed an effort while these requests were in flight is newer, and
+      // an active local run owns its runtime header until it settles.
+      const preserveRuntime = Boolean(current?.activeRun && this.runEngine.runs.peek()[current.id]);
+      const confirmedEffort = preserveRuntime
+        ? undefined
+        : current?.confirmedEffort !== sampledConfirmedEffort
           ? current?.confirmedEffort
           : String(state.model || '').trim()
             ? String(state.reasoning_effort || '').trim()
@@ -627,6 +630,9 @@ export class SelectionStore {
       else if (updated.delegated || updated.parentSessionId)
         this.sessionsStore.transientSession.value = updated;
       else this.sessionsStore.prepend(updated);
+      this.composer.followCommittedRuntime(updated, {
+        committed: !stateReportsActive && !preserveRuntime,
+      });
       // A completed activity can rewrite the transcript. Do not let a state
       // response racing an older bodies snapshot release the submission lock.
       if (

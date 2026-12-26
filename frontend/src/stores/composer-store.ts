@@ -15,12 +15,21 @@ import {
 } from '../domain/voice-handover';
 import { DRAFT_BLOB_DATABASE } from '../platform/persistent-cache';
 import { readDrafts, saveDraft, type DraftMessage } from '../platform/storage';
+import { splitModelEffort } from '../domain/runtime';
 import { errorMessage } from '../domain/text';
 import type { AppStoreServices } from './app-store-services';
 import type { ComposerAttachmentFiles } from './composer-attachment-files';
 import { uuid } from './store-utils';
 
 type ComposerOwner = 'draft' | 'session';
+
+interface AppliedSessionRuntime {
+  sessionId: string;
+  provider: string;
+  model: string;
+  effort: string | undefined;
+  reasoningMode: string;
+}
 
 export interface ComposerStoreHost {
   linkedDevicesMode: ReadonlySignal<boolean>;
@@ -49,6 +58,7 @@ export class ComposerStore {
   readonly attachmentsAllowed = computed(
     () => !this.host.linkedDevicesMode.value || this.attachmentPolicy.value.linkedUploads === true,
   );
+  private appliedRuntime: AppliedSessionRuntime | null = null;
   readonly attachmentAccept = computed(() => attachmentAccept(this.attachmentPolicy.value));
   readonly selectedDraftWorktree = signal('');
   /**
@@ -288,6 +298,7 @@ export class ComposerStore {
       (entry) => entry.sessionId === id,
     );
     this.currentDraftRev = draft?.rev || 0;
+    if (owner === 'draft') this.appliedRuntime = null;
     batch(() => {
       this.prompt.value = draft?.content || '';
       this.attachments.value = (draft?.attachments || []).map((attachment, index) => {
@@ -328,10 +339,17 @@ export class ComposerStore {
     // A confirmed effort applies at once, including the server default, so a
     // revisited conversation never shows the previous one's effort.
     const effort = session.confirmedEffort ?? (session.activeEffort || undefined);
-    if (effort !== undefined && !this.draftPinsEffort(session.id))
-      this.host.setPreference('effort', effort, false);
+    const effortPinned = this.draftPinsEffort(session.id);
+    if (effort !== undefined && !effortPinned) this.host.setPreference('effort', effort, false);
     if (session.activeReasoningMode)
       this.host.setPreference('reasoning', session.activeReasoningMode, false);
+    this.appliedRuntime = {
+      sessionId: session.id,
+      provider: session.activeProvider || '',
+      model: session.activeModel || '',
+      effort: effort !== undefined && !effortPinned ? effort : undefined,
+      reasoningMode: session.activeReasoningMode || '',
+    };
   }
 
   /**
@@ -346,6 +364,120 @@ export class ComposerStore {
     if (this.host.selectedEffort.peek() !== sampledEffort) return;
     if (this.draftPinsEffort(session.id)) return;
     this.host.setPreference('effort', session.confirmedEffort, false);
+    if (this.appliedRuntime?.sessionId === session.id) {
+      this.appliedRuntime = { ...this.appliedRuntime, effort: session.confirmedEffort };
+    }
+  }
+
+  /**
+   * Advances the window's runtime picker when the active session's committed
+   * runtime changes remotely (for example after another window completes a
+   * model handover or effort change). Compares against the runtime this window
+   * last applied from the session so provisional in-flight frames never break
+   * rollback in followers or erase an initiator's retry target.
+   */
+  followCommittedRuntime(
+    session: Session | undefined,
+    options: { committed?: boolean } = {},
+  ): void {
+    if (!session || options.committed === false) return;
+    if (this.host.activeSessionId.peek() !== session.id) return;
+    if (this.host.draftActive.peek()) return;
+
+    const selectedProvider = this.host.selectedProvider.peek();
+    const selectedModel = this.host.selectedModel.peek();
+    const selectedEffort = this.host.selectedEffort.peek();
+    const selectedReasoning = this.host.selectedReasoningMode.peek();
+    // Leave an Auto picker unpinned: Header and request builders already fall
+    // back to the session runtime without locking future new chats.
+    if (!selectedProvider && !selectedModel) return;
+
+    const nextProvider = session.activeProvider || '';
+    const nextModel = session.activeModel || '';
+    const nextEffort = session.confirmedEffort ?? (session.activeEffort || undefined);
+    const nextReasoning = session.activeReasoningMode || '';
+    const normSelected = splitModelEffort(selectedModel, selectedEffort);
+    const normNext = splitModelEffort(nextModel, nextEffort || '');
+
+    const applied =
+      this.appliedRuntime && this.appliedRuntime.sessionId === session.id
+        ? this.appliedRuntime
+        : null;
+    if (!applied) {
+      // Once a newly created session commits a runtime matching the picker,
+      // record it as applied so subsequent remote handovers are followed.
+      if (selectedProvider === nextProvider && normSelected.model === normNext.model) {
+        this.appliedRuntime = {
+          sessionId: session.id,
+          provider: nextProvider,
+          model: nextModel,
+          effort: nextEffort,
+          reasoningMode: nextReasoning,
+        };
+      }
+      return;
+    }
+
+    const normApplied = splitModelEffort(applied.model, applied.effort || '');
+    const pickerMatchesAppliedModel =
+      selectedProvider === applied.provider && normSelected.model === normApplied.model;
+    const pickerMatchesNextModel =
+      selectedProvider === nextProvider && normSelected.model === normNext.model;
+
+    if (!pickerMatchesAppliedModel) {
+      // The user changed the picker locally. Only advance `appliedRuntime` once
+      // a committed runtime actually matches that choice (e.g. initiator's own
+      // swap committed); otherwise keep the local override / retry target.
+      if (pickerMatchesNextModel) {
+        this.appliedRuntime = {
+          sessionId: session.id,
+          provider: nextProvider,
+          model: nextModel,
+          effort: nextEffort,
+          reasoningMode: nextReasoning,
+        };
+      }
+      return;
+    }
+
+    const modelChanged =
+      Boolean(nextProvider || nextModel) &&
+      (applied.provider !== nextProvider || normApplied.model !== normNext.model);
+    const appliedEffectiveEffort = applied.effort ?? (normApplied.effort || undefined);
+    const pickerMatchesAppliedEffort =
+      appliedEffectiveEffort === undefined
+        ? !selectedEffort
+        : normSelected.effort === normApplied.effort;
+    const effortChanged = nextEffort !== undefined && nextEffort !== applied.effort;
+    const shouldFollowEffort =
+      pickerMatchesAppliedEffort &&
+      (modelChanged || (effortChanged && !this.draftPinsEffort(session.id)));
+    const reasoningChanged =
+      Boolean(nextReasoning) &&
+      nextReasoning !== applied.reasoningMode &&
+      (!selectedReasoning || selectedReasoning === applied.reasoningMode);
+
+    if (!modelChanged && !shouldFollowEffort && !reasoningChanged) return;
+
+    batch(() => {
+      if (modelChanged) {
+        if (nextProvider) this.host.setPreference('provider', nextProvider, false);
+        if (nextModel) this.host.setPreference('model', nextModel, false);
+      }
+      if (shouldFollowEffort) {
+        this.host.setPreference('effort', nextEffort ?? '', false);
+      }
+      if (reasoningChanged) {
+        this.host.setPreference('reasoning', nextReasoning, false);
+      }
+    });
+    this.appliedRuntime = {
+      sessionId: session.id,
+      provider: modelChanged ? nextProvider : applied.provider,
+      model: modelChanged ? nextModel : applied.model,
+      effort: shouldFollowEffort ? nextEffort : applied.effort,
+      reasoningMode: reasoningChanged ? nextReasoning : applied.reasoningMode,
+    };
   }
 
   // Leaving any project conversation persists a draft stamped with the shared

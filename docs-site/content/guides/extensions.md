@@ -202,6 +202,7 @@ Export `activate(ui)` from your JavaScript module. Prefer CSS and `ui.mount` ove
 - `getContext()`: `sessionId`, frontend `version`, app `prefix`.
 - `getContextUsage()`: snapshot or `null`. Mark estimates `~`. `usedTokens` measures occupancy; `cachedInputTokens` is cumulative. Percentages require `inputLimit`. Only term-llm-managed compaction exposes `autoCompactAt`.
 - `onSessionChanged(callback)` and `onContextUsageChanged(callback)` fire immediately and on changes; usage includes loads and completed responses. Both return unsubscribe.
+- `onActivityChanged(callback)` reports `{sessionId, phase}` for the open chat immediately and on changes, and returns unsubscribe. Phases are `idle`, `working`, `waiting` (needs a decision), `compacting`, `offline`, `completed` and `failed`. The last two require watching the response finish: old results, stopped responses and hidden tabs report `idle`.
 - `insertComposerText(text)` appends without sending; `icon(name)` returns fresh SVG including replacements.
 
 Agent, skill, AI, memory, job, cost and title-refresh helpers are owner-only (no linked devices).

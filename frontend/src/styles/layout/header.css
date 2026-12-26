@@ -520,7 +520,7 @@ dialog.chip-popover::backdrop {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--border-strong) 48%, transparent);
 }
 
-/* Opened with the pointer: no keyboard ring until a key is pressed (Header.tsx). */
+/* Opened with the pointer: no keyboard ring until a key is pressed (RuntimeSettings.tsx). */
 .chip-popover-runtime[data-pointer-opened] .runtime-popover-close:focus-visible:not(:hover) {
   background: transparent;
   box-shadow: none;

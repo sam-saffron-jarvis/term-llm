@@ -31,6 +31,7 @@ JavaScript may export `activate(ui)`, called once in enabled order. Feature-dete
 - root: Preact root; do not move Preact-owned nodes. Use your own mount element.
 - getContext(): sessionId, version, prefix. onSessionChanged(callback) subscribes immediately; returns unsubscribe.
 - getContextUsage(): active snapshot or null. Mark approximate usedTokens with ~; no percentages without inputLimit. cachedInputTokens is cumulative. autoCompactAt is optional. onContextUsageChanged(callback) subscribes immediately and returns unsubscribe.
+- onActivityChanged(callback): {sessionId, phase} for the open chat, immediate and on changes; returns unsubscribe. phase: idle, working, waiting (needs a decision), compacting, offline, completed or failed (only for a response this page watched finish). Prefer it to observing composer buttons.
 - insertComposerText(text): append without sending. icon(name): fresh app SVG, including replacements.
 - header.mount(({element}) => cleanup): persistent slot beside controls (phone: title row). Returns unregister.
 - onSessionCostChanged(callback): immediate and on recorded usage; returns unsubscribe. Receives null or {total, own, descendants} including nested agents. Optional second argument {agents:true} adds breakdown. Choose one: effective (receipts, otherwise list including subscriptions), spend (metered reportedUsd + estimatedUsd), apiValue (all list). Each has usd (null unknown), partial (lower bound).

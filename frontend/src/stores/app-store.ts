@@ -351,6 +351,8 @@ export class AppStore {
       publishSessionChange: () => this.publishSessionChange(),
       refreshSidebar: () => this.refreshSidebar(),
       newChat: (replace, projectId) => this.newChat(replace, projectId),
+      onActiveSessionRuntimeChanged: (session, committed) =>
+        this.composer?.followCommittedRuntime(session, { committed }),
     });
     this.sessions = this.sessionStore.sessions;
     this.sidebarSessions = this.sessionStore.sidebarSessions;

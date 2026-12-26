@@ -262,8 +262,11 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		"dist/chunks/BranchModals.js":      {raw: 9_500, gzip: 3_650},
 		"dist/assets/path-notes.css":       {raw: 4_800, gzip: 1_550},
 		// Only JavaScript extensions load the host; stock and CSS-only pages skip it.
-		// Keep optional APIs in separate chunks; host: 1.70/0.91 kB raw/gzip.
+		// Keep optional APIs in separate chunks; host: 1.73/0.92 kB raw/gzip.
 		"dist/chunks/extension-host.js": {raw: 1_750, gzip: 940},
+		// Open-chat activity phases load only with the JS host: measured
+		// 1.82/0.99 kB raw/gzip.
+		"dist/chunks/extension-activity.js": {raw: 1_900, gzip: 1_020},
 		// One cost watch handles shared reads, opt-in agent detail and lifetime
 		// cleanup across listeners: 1.95 kB raw, under 0.96 kB gzipped.
 		"dist/chunks/extension-session-cost.js": {raw: 1_975, gzip: 960},
@@ -321,6 +324,9 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		// 2.53/0.95 kB CSS; it loads on the meter's first hover, focus or open.
 		"dist/chunks/ContextCard.js":  {raw: 3_500, gzip: 1_500},
 		"dist/assets/ContextCard.css": {raw: 2_800, gzip: 1_100},
+		// The panel behind the header's runtime chip measured 5.35/2.03 kB; it
+		// loads the same way, keeping about 1.2 kB gzip out of app.js.
+		"dist/chunks/RuntimeSettings.js": {raw: 5_700, gzip: 2_200},
 		// Opening MCP loads the server list; only Add loads the install form.
 		// Allow small gzip variations from hashed imports (10,747 raw, 4,100–4,102 gzip).
 		"dist/chunks/MCPModal.js":     {raw: 10_950, gzip: 4_120},

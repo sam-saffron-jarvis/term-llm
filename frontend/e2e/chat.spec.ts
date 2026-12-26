@@ -1173,6 +1173,8 @@ test('runtime speed supports keyboard selection and remembers Ultrafast across m
   await trigger.click();
   const picker = page.getByRole('dialog', { name: 'Runtime settings' });
   const speed = picker.getByRole('radiogroup', { name: 'Speed' });
+  // The panel loads on first use, and evaluateAll does not wait for it.
+  await expect(speed).toBeVisible();
   const rowPositions = await speed
     .locator('label')
     .evaluateAll((labels) => labels.map((label) => label.getBoundingClientRect().top));

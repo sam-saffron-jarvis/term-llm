@@ -322,7 +322,10 @@ export function installSnapshot(
       ...(snapshot.provider ? { activeProvider: String(snapshot.provider) } : {}),
       ...(snapshot.model ? { activeModel: String(snapshot.model) } : {}),
       ...(Object.hasOwn(snapshot, 'reasoning_effort')
-        ? { activeEffort: String(snapshot.reasoning_effort || '') }
+        ? {
+            activeEffort: String(snapshot.reasoning_effort || ''),
+            confirmedEffort: String(snapshot.reasoning_effort || ''),
+          }
         : {}),
     });
     if (terminal)
@@ -332,6 +335,11 @@ export function installSnapshot(
         lastResponseId: continuationId,
       });
   });
+  if (sessionId === sessions.activeSessionId.peek()) {
+    engine.composer.followCommittedRuntime(sessions.activeSession.peek() || undefined, {
+      committed: terminal,
+    });
+  }
   if (sessionId === sessions.activeSessionId.peek()) {
     plans.current.value = recoveredPlan;
     if (!recoveredPlan) {
