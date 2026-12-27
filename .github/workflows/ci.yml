@@ -114,8 +114,8 @@ jobs:
           done
 
   macos-codemode-signing:
-    # Standard macos-15 is Apple Silicon; the smoke also rejects non-arm64 hosts.
-    runs-on: macos-15
+    # Standard macos-26 is Apple Silicon; the smoke also rejects non-arm64 hosts.
+    runs-on: macos-26
     permissions:
       contents: read
     steps:
