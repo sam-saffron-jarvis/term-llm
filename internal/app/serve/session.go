@@ -4,7 +4,8 @@ import (
 	"cmp"
 	"fmt"
 	"io"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/term-llm/term-llm/internal/agents"
@@ -98,12 +99,7 @@ func ResolveSettingsInDir(cfg *config.Config, agent *agents.Agent, cli CLIFlags,
 	if agent != nil {
 		s.ShellAutoRun = agent.Shell.AutoRun
 		// Extract script commands from map (sorted for determinism)
-		keys := make([]string, 0, len(agent.Shell.Scripts))
-		for k := range agent.Shell.Scripts {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
+		for _, k := range slices.Sorted(maps.Keys(agent.Shell.Scripts)) {
 			s.Scripts = append(s.Scripts, agent.Shell.Scripts[k])
 		}
 		s.Spawn = tools.SpawnConfig{

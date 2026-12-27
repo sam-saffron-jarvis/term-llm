@@ -4,8 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1275,12 +1276,7 @@ func (m *Model) setMCPServerSelected(name string, selected bool) {
 	} else {
 		delete(servers, name)
 	}
-	names := make([]string, 0, len(servers))
-	for current := range servers {
-		names = append(names, current)
-	}
-	sort.Strings(names)
-	m.mcpStr = strings.Join(names, ",")
+	m.mcpStr = strings.Join(slices.Sorted(maps.Keys(servers)), ",")
 	m.persistMCPSelection()
 }
 
