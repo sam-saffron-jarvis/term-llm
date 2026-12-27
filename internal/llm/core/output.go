@@ -202,6 +202,7 @@ type ToolOutput struct {
 	Programmatic           json.RawMessage                `json:"-"` // Bounded raw MCP programmatic envelope: {"content":[...],"structuredContent":...,"isError":bool}. Non-image bytes capped at 4 MiB; image blocks included (engine replaces them with handles before code_mode projection). Nil when unavailable or oversized.
 	ProgrammaticOversized  bool                           `json:"-"` // Set when the non-image portion of the MCP programmatic envelope exceeded the 4 MiB budget. Programmatic is nil; IsError reflects the server's dispatched outcome.
 	PreserveJSON           bool                           `json:"-"` // Set by code_mode to bypass model-text truncation during LLM projection.
+	SpillNotice            string                         `json:"-"` // Carried separately through preview cuts; appended intact afterward.
 }
 
 // TextOutput creates a ToolOutput with only text content.

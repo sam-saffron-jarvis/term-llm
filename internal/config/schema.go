@@ -532,6 +532,7 @@ var keySpecs = []KeySpec{
 	def("tools.grep_rerank.threshold", DefaultGrepRerankThreshold),
 	def("tools.grep_rerank.timeout_ms", DefaultGrepRerankTimeoutMS),
 	def("tools.grep_rerank.max_candidates", DefaultGrepRerankMaxCandidates),
+	def("tools.spill.enabled", DefaultToolsSpillEnabled),
 
 	optional("stall_guard.provider"),
 	def("stall_guard.shadow", false),

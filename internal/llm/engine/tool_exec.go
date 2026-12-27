@@ -359,6 +359,9 @@ func (e *Engine) executeBoundToolCall(ctx context.Context, call core.ToolCall, i
 		}
 	}
 	toolCtx, guardianReviews := core.ContextWithGuardianReviewCapture(toolCtx)
+	if policy, ok := e.autoSpillPolicyForCall(toolCtx, call.Name); ok {
+		toolCtx = core.ContextWithAutoSpillPolicy(toolCtx, policy)
+	}
 
 	stopHeartbeat := startToolHeartbeat(ctx, call.ID, call.Name, invocation.send)
 	defer stopHeartbeat()
@@ -376,9 +379,11 @@ func (e *Engine) executeBoundToolCall(ctx context.Context, call core.ToolCall, i
 	if (call.Name == codemode.LegacyToolName || call.Name == codemode.ExecToolName || call.Name == codemode.WaitToolName || call.Name == codemode.CancelToolName) && err == nil {
 		output = materializeCellImages(output)
 	}
-	// Truncate large tool outputs (global limit, then compaction limit).
+	// Truncate large tool outputs (global limit, then compaction limit), then
+	// append any separately carried spill receipt so the reference is never clipped.
 	if err == nil && !nestedExecution(ctx) {
 		output = e.applyToolOutputTruncation(output)
+		output = core.AppendSpillNotice(output)
 	}
 
 	if err != nil {

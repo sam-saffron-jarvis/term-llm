@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/modelpolicy"
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
+	"github.com/term-llm/term-llm/internal/scratch"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/skills"
 )
@@ -38,6 +39,7 @@ type LocalToolRegistry struct {
 
 	collaborativeShellController CollaborativeShellController
 	shellRoutingMode             ShellRoutingMode
+	scratchScope                 *scratch.Scope
 
 	// Registered tools
 	tools map[string]core.Tool

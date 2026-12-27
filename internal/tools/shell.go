@@ -541,6 +541,8 @@ func (t *ShellTool) executeLocal(ctx context.Context, args json.RawMessage) (cor
 
 	cmd := shellcmd.CommandContextFor(execCtx, shellPath, a.Command)
 	cmd.Dir = workDir
+	env, scratchScope, capture, spillPolicy := prepareLocalShellScratch(ctx, t.approval, env, t.limits.MaxBytes)
+	defer capture.Discard()
 	cmd.Env = procutil.WithSession(env, core.SessionIDFromContext(ctx)) // identity, set after approval
 
 	owned, prepErr := prepareToolCommand(cmd)
@@ -549,10 +551,16 @@ func (t *ShellTool) executeLocal(ctx context.Context, args json.RawMessage) (cor
 	}
 	defer owned.Close()
 
-	stdout := newLimitedBuffer(t.limits.MaxBytes)
-	stderr := newLimitedBuffer(t.limits.MaxBytes)
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
+	var stdoutBuf, stderrBuf *limitedBuffer
+	if capture != nil {
+		cmd.Stdout = capture.Stdout()
+		cmd.Stderr = capture.Stderr()
+	} else {
+		stdoutBuf = newLimitedBuffer(t.limits.MaxBytes)
+		stderrBuf = newLimitedBuffer(t.limits.MaxBytes)
+		cmd.Stdout = stdoutBuf
+		cmd.Stderr = stderrBuf
+	}
 
 	// Snapshot relevant files so changes made by the command can be recorded.
 	var snap *shellSnapshot
@@ -568,15 +576,24 @@ func (t *ShellTool) executeLocal(ctx context.Context, args json.RawMessage) (cor
 
 	// Diff against the snapshot even on timeout or failure — partial writes
 	// are real changes.
-	tracking := postShellTracking(ctx, recorder, snap)
+	tracking := filterScratchShellTracking(postShellTracking(ctx, recorder, snap), scratchScope)
 	trackingText := formatShellTrackingResult(tracking)
 
-	result := ShellResult{
-		Stdout:          stdout.String(),
-		Stderr:          stderr.String(),
-		ExitCode:        0,
-		StdoutTruncated: stdout.Truncated(),
-		StderrTruncated: stderr.Truncated(),
+	var result ShellResult
+	if capture != nil {
+		result = ShellResult{
+			Stdout:          capture.StdoutPreview(),
+			Stderr:          capture.StderrPreview(),
+			StdoutTruncated: capture.StdoutTruncated(),
+			StderrTruncated: capture.StderrTruncated(),
+		}
+	} else {
+		result = ShellResult{
+			Stdout:          stdoutBuf.String(),
+			Stderr:          stderrBuf.String(),
+			StdoutTruncated: stdoutBuf.Truncated(),
+			StderrTruncated: stderrBuf.Truncated(),
+		}
 	}
 
 	// Distinguish an elapsed deadline from explicit caller cancellation.
@@ -584,7 +601,8 @@ func (t *ShellTool) executeLocal(ctx context.Context, args json.RawMessage) (cor
 		timedOut := errors.Is(execCtx.Err(), context.DeadlineExceeded)
 		result.TimedOut = timedOut
 		result.Canceled = !timedOut
-		return core.ToolOutput{Content: warning + formatShellResult(result, t.limits) + trackingText, TimedOut: timedOut, IsError: true, FileChanges: tracking.FileChanges, FilesystemObservations: tracking.Observations, OutputClaimDiagnostics: tracking.Diagnostics}, nil
+		formatted := warning + formatShellResult(result, t.limits) + trackingText
+		return core.ToolOutput{Content: formatted, TimedOut: timedOut, IsError: true, FileChanges: tracking.FileChanges, FilesystemObservations: tracking.Observations, OutputClaimDiagnostics: tracking.Diagnostics, SpillNotice: shellCancelSpillNotice(capture, spillPolicy, formatted, timedOut)}, nil
 	}
 
 	// Get exit code
@@ -601,11 +619,13 @@ func (t *ShellTool) executeLocal(ctx context.Context, args json.RawMessage) (cor
 		}
 	}
 
-	output := textOutput(formatShellResult(result, t.limits) + trackingText)
+	formatted := warning + formatShellResult(result, t.limits) + trackingText
+	output := core.TextOutput(formatted)
 	output.IsError = result.ExitCode != 0
 	output.FileChanges = tracking.FileChanges
 	output.FilesystemObservations = tracking.Observations
 	output.OutputClaimDiagnostics = tracking.Diagnostics
+	output.SpillNotice = shellPublishSpillNotice(ctx, capture, spillPolicy, formatted)
 	return output, nil
 }
 

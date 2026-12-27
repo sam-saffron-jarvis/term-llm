@@ -156,7 +156,9 @@ type Engine struct {
 	unscopedBridgeTools    int
 
 	// Global tool output truncation
-	maxToolOutputChars int // 0 = disabled; truncate tool output to this many runes
+	maxToolOutputChars    int            // 0 = disabled; truncate tool output to this many runes
+	sessionScratchEnabled bool           // protected by callbackMu
+	spillTextSaver        SpillTextSaver // protected by callbackMu
 
 	// Context compaction
 	compactionConfig      *CompactionConfig // nil = compaction disabled

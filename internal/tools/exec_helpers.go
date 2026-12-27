@@ -9,6 +9,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/pathutil"
 	"github.com/term-llm/term-llm/internal/procutil"
+	"github.com/term-llm/term-llm/internal/scratch"
 	"github.com/term-llm/term-llm/internal/shellcmd"
 )
 
@@ -66,6 +67,9 @@ func validateShellApprovalPattern(pattern string) error {
 func matchShellPattern(pattern, value string) bool { return shellcmd.MatchPattern(pattern, value) }
 
 func resolveToolPathWithConfig(path string, isWrite bool, config *ToolConfig) (string, error) {
+	if scratch.IsRef(path) {
+		return "", NewToolErrorf(ErrInvalidParams, "spill:// reference %q is not supported by this tool", path)
+	}
 	baseDir := ""
 	if config != nil {
 		baseDir = config.WorkingDir()

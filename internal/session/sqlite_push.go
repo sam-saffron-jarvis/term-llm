@@ -209,6 +209,7 @@ func (s *SQLiteStore) setCurrentColumns() {
 	s.hasSessionBranches = true
 	s.hasAgentHandles = true
 	s.hasCodeCellIDs = true
+	s.hasSpillCounters = true
 	s.hasPromptWindow = true
 	s.hasProjectID = true
 	s.hasProjectsTable = true
@@ -247,6 +248,7 @@ func (s *SQLiteStore) probeBranchTable() {
 	}
 	s.hasAgentHandles, _ = sqliteutil.TableExists(s.db, "session_agent_handles")
 	s.hasPromptWindow, _ = sqliteutil.TableExists(s.db, "session_prompt_window")
+	s.hasSpillCounters, _ = sqliteutil.TableExists(s.db, "session_spill_counters")
 }
 
 // probeSessionColumns checks optional session columns in a single PRAGMA scan.

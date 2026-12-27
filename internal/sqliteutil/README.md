@@ -181,3 +181,9 @@ Unknown unversioned schemas fail closed with a structural description and recove
   usage, logs usage changes and indexes `sessions.parent_id`. Existing rows keep
   an unknown biller. The v85 binary rejects v86 for writes; stop older writers
   before upgrading and restore a backup to downgrade.
+
+- Session v87 adds `session_spill_counters` to persist each session's highest
+  reserved automatic spill number across restarts and forks, without a
+  historical backfill. The v86 binary rejects v87 for writes; stop older writers
+  before upgrading and restore a backup to downgrade. Read-only opens of v86
+  treat spill counters as unavailable.

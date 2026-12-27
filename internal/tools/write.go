@@ -75,7 +75,7 @@ func (t *WriteFileTool) Execute(ctx context.Context, args json.RawMessage) (core
 		return toolErrorOutput(warning, NewToolError(ErrInvalidParams, "path is required")), nil
 	}
 
-	absPath, err := resolveToolPathWithConfig(a.Path, true, t.config)
+	absPath, scratchFile, isScratch, err := resolveScratchPath(t.approval, t.config, a.Path, true)
 	if err != nil {
 		if toolErr, ok := err.(*ToolError); ok {
 			return toolErrorOutput(warning, toolErr), nil
@@ -97,6 +97,13 @@ func (t *WriteFileTool) Execute(ctx context.Context, args json.RawMessage) (core
 	// Serialize concurrent writes/edits to the same file path so the
 	// existing-content read below pairs atomically with the final rename.
 	defer lockFilePath(absPath)()
+
+	if isScratch {
+		if err := t.approval.ScratchScope().WriteManual(scratchFile, []byte(a.Content)); err != nil {
+			return toolErrorOutput(warning, scratchErrorToToolError(a.Path, err)), nil
+		}
+		return core.TextOutput(warning + fmt.Sprintf("Wrote %d bytes to %s", len(a.Content), a.Path)), nil
+	}
 
 	// Check if file exists for diff info and preserve permissions
 	existingContent := ""

@@ -384,17 +384,17 @@ func (c *Config) ValidateToolDiscovery() error {
 
 // ToolsConfig configures the local tool system
 type ToolsConfig struct {
-	Enabled            []string `mapstructure:"enabled"`               // Enabled tool names (CLI names)
-	ReadDirs           []string `mapstructure:"read_dirs"`             // Directories for read operations
-	WriteDirs          []string `mapstructure:"write_dirs"`            // Directories for write operations
-	ShellAllow         []string `mapstructure:"shell_allow"`           // Shell command patterns
-	ShellAutoRun       bool     `mapstructure:"shell_auto_run"`        // Auto-approve matching shell
-	ShellAutoRunEnv    string   `mapstructure:"shell_auto_run_env"`    // Env var required for auto-run
-	ShellNonTTYEnv     string   `mapstructure:"shell_non_tty_env"`     // Env var for non-TTY execution
-	ImageProvider      string   `mapstructure:"image_provider"`        // Override for image provider
-	MaxToolOutputChars int      `mapstructure:"max_tool_output_chars"` // Global max chars per tool output (default 20000)
-
-	GrepRerank GrepRerankConfig `mapstructure:"grep_rerank" yaml:"grep_rerank"` // Classifier-backed grep intent reranking
+	Enabled            []string         `mapstructure:"enabled"`               // Enabled tool names (CLI names)
+	ReadDirs           []string         `mapstructure:"read_dirs"`             // Directories for read operations
+	WriteDirs          []string         `mapstructure:"write_dirs"`            // Directories for write operations
+	ShellAllow         []string         `mapstructure:"shell_allow"`           // Shell command patterns
+	ShellAutoRun       bool             `mapstructure:"shell_auto_run"`        // Auto-approve matching shell
+	ShellAutoRunEnv    string           `mapstructure:"shell_auto_run_env"`    // Env var required for auto-run
+	ShellNonTTYEnv     string           `mapstructure:"shell_non_tty_env"`     // Env var for non-TTY execution
+	ImageProvider      string           `mapstructure:"image_provider"`        // Override for image provider
+	MaxToolOutputChars int              `mapstructure:"max_tool_output_chars"` // Global max chars per tool output (default 20000)
+	GrepRerank         GrepRerankConfig `mapstructure:"grep_rerank" yaml:"grep_rerank"`
+	Spill              SpillConfig      `mapstructure:"spill" yaml:"spill,omitempty"`
 }
 
 // DiagnosticsConfig configures diagnostic data collection

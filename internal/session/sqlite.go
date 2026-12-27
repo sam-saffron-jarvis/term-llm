@@ -55,6 +55,7 @@ type SQLiteStore struct {
 	hasSessionBranches       bool // true if session_branches table exists
 	hasAgentHandles          bool // true if session_agent_handles exists
 	hasCodeCellIDs           bool // true on current writable schemas
+	hasSpillCounters         bool // true if session_spill_counters table exists
 	hasPromptWindow          bool // true if session_prompt_window table exists
 	hasProjectID             bool // true if sessions table has project_id
 	hasProjectsTable         bool // true if projects table exists

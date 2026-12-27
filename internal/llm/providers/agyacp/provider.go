@@ -133,6 +133,7 @@ func (p *Provider) Capabilities() core.Capabilities {
 func (p *Provider) SetToolExecutor(func(context.Context, string, json.RawMessage) (core.ToolOutput, error)) {
 }
 func (p *Provider) SupportsInlineFlush() bool           { return true }
+func (p *Provider) DisablesSessionScratch() bool        { return true }
 func (p *Provider) SupportsImmediateInterruption() bool { return true }
 func (p *Provider) RequestInlineFlush() {
 	p.flush.Store(true)

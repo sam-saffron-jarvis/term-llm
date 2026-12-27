@@ -17,6 +17,7 @@ import (
 	"github.com/term-llm/term-llm/internal/session/codecelldb"
 	"github.com/term-llm/term-llm/internal/session/promptcachedb"
 	"github.com/term-llm/term-llm/internal/session/promptwindowdb"
+	"github.com/term-llm/term-llm/internal/session/spilldb"
 )
 
 // GetBranchByIdempotencyKey returns an already-materialized child without
@@ -281,7 +282,13 @@ func (s *SQLiteStore) copyBranchInheritance(ctx context.Context, q sqliteExecer,
 	if !s.hasPromptWindow {
 		return nil
 	}
-	return promptwindowdb.InheritTx(ctx, q, childID, sourceSessionID)
+	if err := promptwindowdb.InheritTx(ctx, q, childID, sourceSessionID); err != nil {
+		return err
+	}
+	if !s.hasSpillCounters {
+		return nil
+	}
+	return spilldb.Inherit(ctx, q, childID, sourceSessionID)
 }
 
 func (s *SQLiteStore) insertBranchSession(ctx context.Context, q sqliteExecer, sourceSessionID, childID string, now time.Time, childCompactionSeq, childCompactionCount int) error {

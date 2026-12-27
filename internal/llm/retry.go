@@ -108,6 +108,10 @@ func (r *RetryProvider) Capabilities() core.Capabilities {
 	return r.inner.Capabilities()
 }
 
+func (r *RetryProvider) DisablesSessionScratch() bool {
+	return core.ProviderDisablesSessionScratch(r.inner)
+}
+
 func (r *RetryProvider) NativeToolDiscoverySupport(model string) core.NativeToolDiscoverySupport {
 	if provider, ok := r.inner.(core.NativeToolDiscoveryProvider); ok {
 		return provider.NativeToolDiscoverySupport(model)

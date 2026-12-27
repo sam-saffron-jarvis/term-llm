@@ -57,7 +57,7 @@ func TestCodeModeAuthorityKeepsOriginalDirectoryAndMode(t *testing.T) {
 }
 func TestCodeModeRegistryFieldsClassified(t *testing.T) {
 	// A future adapter must be consciously copied, rebuilt, or excluded.
-	want := []string{"mu", "config", "permissions", "approval", "limits", "appConfig", "grepReranker", "memoryStore", "agent", "sessionID", "fileRecorder", "mediaPublisher", "collaborativeShellController", "shellRoutingMode", "tools"}
+	want := []string{"mu", "config", "permissions", "approval", "limits", "appConfig", "grepReranker", "memoryStore", "agent", "sessionID", "fileRecorder", "mediaPublisher", "collaborativeShellController", "shellRoutingMode", "scratchScope", "tools"}
 	var got []string
 	typ := reflect.TypeOf(LocalToolRegistry{})
 	for i := range typ.NumField() {

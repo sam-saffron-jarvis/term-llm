@@ -360,6 +360,7 @@ The index below follows the canonical config schema. A dash means no default or 
 | `tools.grep_rerank.threshold` | number | `0.5` | — |
 | `tools.grep_rerank.timeout_ms` | integer | `2000` | — |
 | `tools.grep_rerank.max_candidates` | integer | `150` | — |
+| `tools.spill.enabled` | boolean | `true` | — |
 | `stall_guard.provider` | string | — | — |
 | `stall_guard.shadow` | boolean | `false` | — |
 | `stall_guard.timeout_ms` | integer | `2000` | — |
@@ -657,6 +658,8 @@ search:
 
 tools:
   max_tool_output_chars: 20000
+  spill:
+    enabled: true # false disables session scratch and overflow spills
 ```
 
 ## Approval modes

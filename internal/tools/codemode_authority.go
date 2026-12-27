@@ -60,6 +60,9 @@ func (r *LocalToolRegistry) captureCodeModeAuthority(_ context.Context, ref core
 		approval.toolReadDirs[k] = append([]string(nil), v...)
 	}
 	root.toolAllowMu.RUnlock()
+	if r.scratchScope != nil && r.scratchScope.SessionID() == ref.SessionID {
+		approval.SetScratchScope(r.scratchScope)
+	}
 	if binder != nil {
 		prompts := binder(ref)
 		if !prompts.Serial {
@@ -69,7 +72,7 @@ func (r *LocalToolRegistry) captureCodeModeAuthority(_ context.Context, ref core
 		approval.WorkspacePromptFunc = prompts.Workspace
 		approval.SharedShellPromptUIFunc = prompts.SharedShell
 	}
-	shadow := &LocalToolRegistry{config: r.config.snapshot(), permissions: permissions, approval: approval, limits: r.limits, appConfig: r.appConfig, grepReranker: r.grepReranker, memoryStore: r.memoryStore, agent: r.agent, sessionID: ref.SessionID, fileRecorder: r.fileRecorder, mediaPublisher: r.mediaPublisher, collaborativeShellController: r.collaborativeShellController, shellRoutingMode: r.shellRoutingMode, tools: map[string]core.Tool{}}
+	shadow := &LocalToolRegistry{config: r.config.snapshot(), permissions: permissions, approval: approval, limits: r.limits, appConfig: r.appConfig, grepReranker: r.grepReranker, memoryStore: r.memoryStore, agent: r.agent, sessionID: ref.SessionID, fileRecorder: r.fileRecorder, mediaPublisher: r.mediaPublisher, collaborativeShellController: r.collaborativeShellController, shellRoutingMode: r.shellRoutingMode, scratchScope: approval.ScratchScope(), tools: map[string]core.Tool{}}
 	// Configured services (shared child registry, jobs client, plan controller,
 	// skill catalogue, script source) are frozen before any name is considered.
 	// A missing service denies only its affected tool; scoped effects never fall

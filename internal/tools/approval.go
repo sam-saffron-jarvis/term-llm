@@ -14,6 +14,7 @@ import (
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/runtimeoutput"
+	"github.com/term-llm/term-llm/internal/scratch"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/shellcmd"
 )
@@ -321,11 +322,11 @@ type ApprovalManager struct {
 	sessionProjectGrants map[string]sessionProjectGrant // explicit session repo file grants; protected by projectMu
 	projectMu            sync.Mutex
 
-	toolAllowMu        sync.RWMutex
-	extensionDirectory string              // host-scoped file access for the built-in web extension-builder only
-	toolReadDirs       map[string][]string // per-tool read allowlist, e.g. routed view_image uploads
-	readFiles          map[string]struct{} // explicit session-local file reads; never directory or shell grants
-
+	toolAllowMu            sync.RWMutex
+	extensionDirectory     string              // host-scoped file access for the built-in web extension-builder only
+	scratchScope           *scratch.Scope      // session-local scratch exception; never inherited or a workspace grant
+	toolReadDirs           map[string][]string // per-tool read allowlist, e.g. routed view_image uploads
+	readFiles              map[string]struct{} // explicit session-local file reads; never directory or shell grants
 	workspaceMu            sync.RWMutex
 	primaryWorkspace       string // canonical proposal; grants no authority by itself
 	primaryWorkspaceGrant  session.WorkspaceGrant
@@ -1036,10 +1037,9 @@ func (m *ApprovalManager) CheckPathApprovalWithContext(ctx context.Context, tool
 		return ProceedOnce, nil
 	}
 
-	// The verified web extension-builder has a separate narrow application
-	// directory, not authority over its proposed project workspace. This host
-	// capability permits only file tools and does not confirm that workspace.
-	if m.extensionFileAllowed(toolName, absPath) {
+	// Extension-builder and session-local scratch grants are narrow, non-inherited
+	// capabilities that never confirm a primary workspace.
+	if m.extensionFileAllowed(toolName, absPath) || m.scratchFileAllowed(toolName, absPath, isWrite) {
 		return ProceedOnce, nil
 	}
 

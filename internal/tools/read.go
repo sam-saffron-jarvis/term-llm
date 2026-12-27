@@ -94,7 +94,7 @@ func (t *ReadFileTool) Execute(ctx context.Context, args json.RawMessage) (core.
 		return toolErrorOutput(warning, NewToolError(ErrInvalidParams, "path is required")), nil
 	}
 
-	resolvedPath, err := resolveToolPathWithConfig(a.Path, false, t.config)
+	resolvedPath, scratchFile, isScratch, err := resolveScratchPath(t.approval, t.config, a.Path, false)
 	if err != nil {
 		if toolErr, ok := err.(*ToolError); ok {
 			return toolErrorOutput(warning, toolErr), nil
@@ -113,7 +113,17 @@ func (t *ReadFileTool) Execute(ctx context.Context, args json.RawMessage) (core.
 		}
 	}
 
-	output, err := readLineNumberedFile(ctx, resolvedPath, a.Path, a.StartLine, a.EndLine, t.limits)
+	var output string
+	if isScratch {
+		file, openErr := t.approval.ScratchScope().OpenRead(scratchFile)
+		if openErr != nil {
+			return toolErrorOutput(warning, scratchErrorToToolError(a.Path, openErr)), nil
+		}
+		defer file.Close()
+		output, err = readLineNumberedFromFile(ctx, file, a.Path, a.StartLine, a.EndLine, t.limits)
+	} else {
+		output, err = readLineNumberedFile(ctx, resolvedPath, a.Path, a.StartLine, a.EndLine, t.limits)
+	}
 	if err != nil {
 		if toolErr, ok := err.(*ToolError); ok {
 			return toolErrorOutput(warning, toolErr), nil
@@ -134,6 +144,10 @@ func readLineNumberedFile(ctx context.Context, resolvedPath, displayPath string,
 	}
 	defer file.Close()
 
+	return readLineNumberedFromFile(ctx, file, displayPath, startLine, endLine, limits)
+}
+
+func readLineNumberedFromFile(ctx context.Context, file *os.File, displayPath string, startLine, endLine int, limits OutputLimits) (string, error) {
 	reader := bufio.NewReader(file)
 
 	// Check for binary file using only the sniffing prefix.  Peek leaves the

@@ -915,30 +915,14 @@ func (t *GrepTool) Execute(ctx context.Context, args json.RawMessage) (core.Tool
 		contextLines = 2
 	}
 
-	resolvedSearchPath, err := resolveToolPathWithConfig(searchPath, false, t.config)
-	if err != nil {
-		if toolErr, ok := err.(*ToolError); ok {
-			return toolErrorOutput(warning, toolErr), nil
-		}
-		return toolErrorOutput(warning, NewToolErrorf(ErrExecutionFailed, "cannot resolve path: %v", err)), nil
+	resolvedSearchPath, effectiveIntent, displayBase, errOut := t.prepareGrepTarget(ctx, searchPath, a.Pattern, intent, warning)
+	if errOut != nil {
+		return *errOut, nil
 	}
 
-	// Check permissions via approval manager
-	if t.approval != nil {
-		outcome, err := t.approval.CheckPathApprovalWithContext(ctx, GrepToolName, resolvedSearchPath, a.Pattern, false)
-		if err != nil {
-			return pathApprovalErrorOutput(warning, err), nil
-		}
-		if outcome == Cancel {
-			return pathApprovalErrorOutput(warning, NewToolErrorf(ErrPermissionDenied, "access denied: %s", searchPath)), nil
-		}
-	}
+	ctx = withGrepDisplayBase(ctx, displayBase)
 
-	// Resolve the display base once so every output path in this call uses
-	// the same base, even if the session working directory changes mid-call.
-	ctx = withGrepDisplayBase(ctx, t.grepDisplayBase())
-
-	output := t.executeGrep(ctx, a, resolvedSearchPath, intent, contextLines, maxResults)
+	output := t.executeGrep(ctx, a, resolvedSearchPath, effectiveIntent, contextLines, maxResults)
 	output.Content = warning + output.Content
 	return output, nil
 }

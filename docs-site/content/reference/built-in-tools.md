@@ -17,10 +17,7 @@ term-llm exec --tools read_file,write_file,edit_file,shell,grep,glob,view_image 
 
 ### Available Tools
 
-In the table below, “Default enabled” means the tool is part of the standard
-set selected by `--tools all`, subject to runtime requirements. It does not
-mean the tool is enabled in a plain `ask` or `chat` with no agent or tool
-configuration.
+“Default enabled” means included in `--tools all` when runtime requirements are met, not enabled by default in plain `ask` or `chat`.
 
 <!-- BEGIN GENERATED: tools -->
 | Tool | Description | Permission policy | Default enabled | Script exposure | Aliases |
@@ -73,13 +70,9 @@ configuration.
 | `finalize_progress` | Persist the final best-so-far state as a JSON object and finish the run. | `session_state` | false | Direct only: `finishing_tool` | — |
 <!-- END GENERATED: tools -->
 
-Script exposure is separate from permission policy and default enablement. An
-allowed tool appears in a script only when it is enabled, permitted and its host
-binding is available. Direct-only tools remain usable through ordinary calls.
-Incoming MCP and foreground client tools are separate surfaces; see the
-[code-mode guide](/guides/code-mode/) for their admission and lifetime rules.
+Script exposure is separate from permissions and defaults: an allowed tool appears in scripts only when enabled, permitted, and bound; direct-only tools stay usable directly. For MCP and client tool rules, see the [code-mode guide](/guides/code-mode/).
 
-Commands run by the `shell` tool in a session see that session's ID as `TERM_LLM_SESSION_ID`. It replaces an inherited value and an `env` override of the same name.
+Commands run by the `shell` tool in a session see `TERM_LLM_SESSION_ID` (and `TERM_LLM_SCRATCH` for eligible local shells), replacing inherited or `env`-supplied values.
 
 The `shell` tool's `affected_paths` only bounds file-change inspection; pre-execution `output_claims` declares intended transforms, generated deliverables, or materializations. `view_image` returns image content to a vision-capable model, or text from the routed model configured by `vision_via`. `manage_workspace` is automatically added whenever a local path-capable file, search, or image tool is enabled. See the detailed sections below for permission and routing behavior.
 
@@ -102,17 +95,21 @@ Normal turn end leaves detached children running. Stop interrupts children and s
 
 For `term-llm ask`, staged stdin or `-f` text/binary data transiently enables `read_file`; PNG/JPEG/GIF/WebP sources transiently enable both `read_file` and `view_image`. These additions are merged with explicit session tools and do not rewrite the saved tool list. The staged attachment receives an exact-file grant—nearby files, paths mentioned only in text, and symlink escapes receive no automatic access and remain subject to normal approval policy.
 
+### Session scratch and overflow spills
+
+Retained local sessions lazily receive a private per-user Unix scratch directory (`$TERM_LLM_SCRATCH`; non-Unix platforms fail closed). Direct local `shell` and `read_url` calls auto-save full output when exceeding the 20,000-character preview limit (or tighter override) or 50 KiB shell stream buffer, up to 128 MiB combined per result, if a permitted recovery route exists: `spill://N.stdout|stderr|txt` (stored under `auto/`, read-only) for `read_file`/`grep`, or `$TERM_LLM_SCRATCH/auto/N.<ext>` when only `shell` is available. Admitted `read_file`, `grep`, and `write_file` access session scratch and manual `spill://<name>` files without extra prompts (non-inherited; `spill://auto` rejected; excluded from diffs and grep reranking). A durable per-session counter advances atomically (forks inherit the count, not files or grants; `/clear` and child sessions start at 1; deletion removes scratch). Sweeps target 512 MiB per user (5-minute publication grace, 30-day expiry for `auto/` files and idle dirs; manual files excluded from pressure eviction). Disabled via `tools.spill.enabled: false`, `--no-session`, shared/remote shells, or `agy-bin`; nested Code Mode calls never auto-save.
+
 ### Intent-based grep reranking
 
-When a [classification provider](/guides/classify/) is usable, `grep` accepts an optional `intent` string describing what the agent is looking for (for example, "where session DB writes happen"). Matches are then scored for relevance, incidental matches are dropped, and the rest are returned best first.
+With a usable [classification provider](/guides/classify/), `grep` accepts an optional `intent` (e.g. `"where session DB writes happen"`), scoring matches for relevance, dropping incidental hits, and sorting best first.
 
-- **When it appears:** the `intent` parameter and a short sentence in the tool description are present only if `tools.grep_rerank.enabled` is true (the default), the selected classify provider (`tools.grep_rerank.provider`, else `classify.default_provider`) exists, and its credentials are configured. Otherwise `grep` is unchanged and `intent` is not offered. Credentials are only resolved on the first `intent` call.
-- **When it applies:** `intent` is non-blank, `files_with_matches` is not used, and `max_results` is at most `max_candidates`. Without `intent`, behavior and output are identical to before.
-- **What is sent:** the intent, the pattern, each candidate match with its surrounding context (bounded to 12 lines / 1200 characters), and its path relative to the search root go to the classify provider. See the [privacy guidance](/guides/classify/#privacy).
-- **How it works:** up to `max_candidates` (default 150) matches are searched in one pass and scored in parallel batches of at most 50, with at most four classify calls in flight process-wide. Results scoring at or above `threshold` (default 0.5) are shown in rank order, trimmed to `max_results`. If nothing clears the threshold, the top 3 are shown and the output says so. Fewer than two candidates are returned normally without a classify call.
+- **When it appears:** `intent` and its description appear only when `tools.grep_rerank.enabled` is true (default) and the selected classify provider (`tools.grep_rerank.provider` or `classify.default_provider`) exists with configured credentials (resolved lazily on first use); otherwise `grep` is unchanged.
+- **When it applies:** non-blank `intent`, `files_with_matches` unset, and `max_results <= max_candidates` (and never on scratch files).
+- **What is sent:** `intent`, pattern, relative path, and each match with context (max 12 lines / 1200 chars) to the classify provider; see [privacy guidance](/guides/classify/#privacy).
+- **How it works:** searches up to `max_candidates` (default 150) in one pass, scores in batches of ≤50 (≤4 concurrent classify calls process-wide), keeps scores ≥ `threshold` (default 0.5) ranked to `max_results` (or top 3 with a note if none clear it). Fewer than two candidates skip classification.
 - **Notes:** the output starts with a one-line `[intent rerank: …]` note with counts, and tells you when the candidate search was capped.
-- **Fallback:** all added work shares a hard budget of `timeout_ms` (default 2000 ms). The clock starts when the ordinary `max_results` prefix is found, or when the search completes, whichever comes first. Extra searching, request construction, classification (including transport retries), and ranked rendering share the remaining budget. On any error, timeout, malformed response, or repeated failures (three in a row pause reranking for 60 seconds), `grep` returns the first ordinary prefix in normal order with a one-line `[intent rerank skipped (…); showing unranked results]` note. Intent fallback does not rerun multiline context enrichment. The note never includes provider error text.
-- **Worker limits:** at most four intent search pipelines may run process-wide, independently of the four-call classification limit. Admission never waits: saturation returns ordinary grep output with `[intent rerank skipped (busy); showing unranked results]`. A timed-out worker keeps its slot until it actually exits. Intent-only Go scans skip non-regular files; ordinary grep is unchanged.
+- **Fallback:** added work (extra search, classification/retries, rendering) shares a `timeout_ms` budget (default 2000 ms) starting once the ordinary `max_results` prefix or search finishes. On error, timeout, malformed output, or three consecutive failures (60s pause), `grep` returns the unranked prefix without rerunning multiline enrichment plus `[intent rerank skipped (…); showing unranked results]` (no provider error text).
+- **Worker limits:** ≤4 intent search pipelines process-wide (separate from classify calls); saturation returns unranked output with `(busy)`. Timed-out workers hold slots until exit. Intent-only Go scans skip non-regular files.
 - **Disable:** set `tools.grep_rerank.enabled: false`.
 
 ### Inspecting local media

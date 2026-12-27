@@ -8,6 +8,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/term-llm/term-llm/internal/app/runtime/scratchwire"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
@@ -96,6 +97,7 @@ func (m *Model) finishFreshFallbackSession(clearAttention bool) (tea.Model, tea.
 
 	// Persist new session and infer its registered project from the CWD.
 	persistNewTUISession(context.Background(), m.store, m.sess)
+	scratchwire.Bind(m.config, m.store, m.SessionID(), m.provider, m.engine, m.toolMgr)
 	m.noteTranscriptRev(context.Background())
 	m.notifySessionInputs()
 

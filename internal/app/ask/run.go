@@ -15,6 +15,7 @@ import (
 	runtimeguardian "github.com/term-llm/term-llm/internal/app/runtime/guardian"
 	"github.com/term-llm/term-llm/internal/app/runtime/mcpstart"
 	"github.com/term-llm/term-llm/internal/app/runtime/progressive"
+	"github.com/term-llm/term-llm/internal/app/runtime/scratchwire"
 	appserve "github.com/term-llm/term-llm/internal/app/serve"
 	"github.com/term-llm/term-llm/internal/authoridentity"
 	"github.com/term-llm/term-llm/internal/config"
@@ -309,6 +310,8 @@ func Run(ctx context.Context, args []string, opts Options, deps Dependencies) er
 		return err
 	}
 	sess, sessionID, settings = preparedConversation.session, preparedConversation.sessionID, preparedConversation.settings
+	scratchwire.Bind(cfg, store, sessionID, provider, engine, toolMgr)
+	scratchwire.StartupSweep(cfg, store)
 	ctx = sessionrecall.Bind(ctx, store, sessionID, agents.SessionHistoryIdentity(agent))
 	messages, instructions := preparedConversation.messages, preparedConversation.instructions
 	persistPrompt, conversationStartedAt := preparedConversation.persistPrompt, preparedConversation.startedAt

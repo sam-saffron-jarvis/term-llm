@@ -18,6 +18,7 @@ import (
 	"github.com/term-llm/term-llm/internal/app/reload"
 	"github.com/term-llm/term-llm/internal/app/runtime"
 	bootstrap "github.com/term-llm/term-llm/internal/app/runtime/bootstrap"
+	"github.com/term-llm/term-llm/internal/app/runtime/scratchwire"
 	"github.com/term-llm/term-llm/internal/app/serve/authorship"
 	"github.com/term-llm/term-llm/internal/app/serve/browserauth"
 	"github.com/term-llm/term-llm/internal/app/serve/csp"
@@ -212,6 +213,7 @@ func runServeWith(parentCtx context.Context, deps serveDeps, opts *Options, args
 	store, storeCleanup := runtime.InitSessionStoreWith(cfg, deps.Stderr, deps.SessionStore)
 	defer storeCleanup()
 	store = withServeSessionLogging(store)
+	scratchwire.StartupSweep(cfg, store)
 
 	projectsEnabled, bootstrapProjectID, err := initializeServeProjectRuntime(ctx, deps.Flags, opts, cfg, store, startupDir, hasWeb, deps.Stderr)
 	if err != nil {

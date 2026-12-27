@@ -5,11 +5,13 @@ import (
 
 	"github.com/term-llm/term-llm/internal/agents"
 	runapproval "github.com/term-llm/term-llm/internal/app/runtime/approval"
+	"github.com/term-llm/term-llm/internal/app/runtime/scratchwire"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	runpkg "github.com/term-llm/term-llm/internal/run"
+	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/skills"
 	"github.com/term-llm/term-llm/internal/tools"
 )
@@ -65,6 +67,12 @@ func prepareChildAwareEngine(req runpkg.Request, cfg *config.Config, settings Se
 	// Start with an empty registry, not the usual default search/web tools,
 	// implicit vision tools, or any agent-configured tool manager.
 	return engine.NewEngine(provider, engine.NewToolRegistry()), nil, nil
+}
+
+func wireRunnerSessionHooks(cfg *config.Config, store session.Store, req runpkg.Request, provider core.Provider, eng *engine.Engine, toolMgr *tools.ToolManager) {
+	eng.SetCodeModeCellIDReserver(session.CodeCellIDReserver(store))
+	eng.SetSessionRecords(session.EngineRecords(store))
+	scratchwire.BindRuntime(cfg, store, req.SessionID, req.Persist && !req.DeferSession, provider, eng, toolMgr)
 }
 
 func applyRecoveryRequestPolicy(dst *core.Request, req runpkg.Request) {

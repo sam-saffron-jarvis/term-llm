@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/term-llm/term-llm/internal/app/runtime/scratchwire"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/mentions"
 	"github.com/term-llm/term-llm/internal/session"
@@ -43,6 +44,7 @@ func (m *Model) replaceEngine(engine *engine.Engine) {
 	engine.SetCacheKeepalive(m.engine.CacheKeepalive())
 	engine.SetCodeModeCellIDReserver(session.CodeCellIDReserver(m.store))
 	engine.SetSessionRecords(session.EngineRecords(m.store))
+	scratchwire.Bind(m.config, m.store, m.SessionID(), m.provider, engine, m.toolMgr)
 	m.engine = engine
 	m.contextSessionID = ""
 	m.agentMentionEngine.Store(engine)

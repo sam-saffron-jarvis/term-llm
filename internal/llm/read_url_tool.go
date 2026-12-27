@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/proxyclient"
@@ -117,7 +118,7 @@ func (t *ReadURLTool) Execute(ctx context.Context, args json.RawMessage) (core.T
 		if err != nil {
 			return core.TextOutput(fmt.Sprintf("Error fetching URL: %v", err)), nil
 		}
-		return core.TextOutput(content), nil
+		return finalizeReadURLOutput(ctx, content), nil
 	}
 
 	// Fetch via Jina AI Reader
@@ -159,7 +160,20 @@ func (t *ReadURLTool) Execute(ctx context.Context, args json.RawMessage) (core.T
 		content += readURLTruncationSuffix
 	}
 
-	return core.TextOutput(content), nil
+	return finalizeReadURLOutput(ctx, content), nil
+}
+
+func finalizeReadURLOutput(ctx context.Context, content string) core.ToolOutput {
+	out := core.TextOutput(content)
+	policy, ok := core.AutoSpillPolicyFromContext(ctx)
+	if !ok || policy.Recovery == core.SpillRecoveryNone || policy.SaveText == nil {
+		return out
+	}
+	if policy.PreviewLimit <= 0 || utf8.RuneCountInString(content) <= policy.PreviewLimit {
+		return out
+	}
+	out.SpillNotice = policy.SaveText(ctx, "txt", content, policy.Recovery)
+	return out
 }
 
 func readURLContent(r io.Reader) (string, bool, error) {

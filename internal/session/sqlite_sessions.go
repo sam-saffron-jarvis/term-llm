@@ -637,6 +637,7 @@ func (s *SQLiteStore) Delete(ctx context.Context, id string) error {
 	if rows == 0 {
 		return fmt.Errorf("session not found: %s", id)
 	}
+	s.removeSessionScratch(id)
 	return nil
 }
 
