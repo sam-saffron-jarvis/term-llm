@@ -11,6 +11,7 @@ type SpillRecoveryMode uint8
 const (
 	SpillRecoveryNone SpillRecoveryMode = iota
 	SpillRecoveryURI
+	SpillRecoveryURIAndShell
 	SpillRecoveryShellPath
 )
 

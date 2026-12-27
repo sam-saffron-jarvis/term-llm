@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/term-llm/term-llm/internal/app/runtime/scratchwire"
 	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/mentions"
+	scratchwire "github.com/term-llm/term-llm/internal/scratch/wire"
 	"github.com/term-llm/term-llm/internal/session"
 )
 

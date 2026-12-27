@@ -134,6 +134,9 @@ func resolveScratchPath(approval *ApprovalManager, cfg *ToolConfig, requested st
 			if _, err := scratch.ParseRef(requested); err != nil {
 				return "", scratch.ResolvedFile{}, true, scratchErrorToToolError(requested, err)
 			}
+			if !scratch.Supported() {
+				return "", scratch.ResolvedFile{}, true, scratchErrorToToolError(requested, scratch.ErrUnsupportedPlatform)
+			}
 			return "", scratch.ResolvedFile{}, true, scratchErrorToToolError(requested, scratch.ErrUnavailable)
 		}
 		rf, err := scope.ResolveRef(requested, isWrite)
@@ -200,6 +203,8 @@ func toScratchRecovery(mode core.SpillRecoveryMode) scratch.RecoveryMode {
 	switch mode {
 	case core.SpillRecoveryURI:
 		return scratch.RecoveryURI
+	case core.SpillRecoveryURIAndShell:
+		return scratch.RecoveryURIAndShell
 	case core.SpillRecoveryShellPath:
 		return scratch.RecoveryShellPath
 	default:
@@ -207,19 +212,88 @@ func toScratchRecovery(mode core.SpillRecoveryMode) scratch.RecoveryMode {
 	}
 }
 
-func filterScratchShellTracking(tracking shellTrackingResult, scope *scratch.Scope) shellTrackingResult {
-	if scope == nil || len(tracking.FileChanges) == 0 {
-		return tracking
+func pathWithinDirPath(path, dir string) bool {
+	if path == "" || dir == "" {
+		return false
 	}
-	kept := tracking.FileChanges[:0]
-	for _, fc := range tracking.FileChanges {
-		canon, err := canonicalizePath(fc.Path)
-		if !scope.ContainsPath(fc.Path) && (err != nil || !scope.ContainsPath(canon)) {
-			kept = append(kept, fc)
+	cleanPath, cleanDir := filepath.Clean(path), filepath.Clean(dir)
+	if cleanPath == cleanDir {
+		return true
+	}
+	sep := string(filepath.Separator)
+	if !strings.HasSuffix(cleanDir, sep) {
+		cleanDir += sep
+	}
+	return strings.HasPrefix(cleanPath, cleanDir)
+}
+
+func isOwnScratchPath(scope *scratch.Scope, path string) bool {
+	if scope == nil || path == "" {
+		return false
+	}
+	if scope.ContainsPath(path) {
+		return true
+	}
+	canon, canonErr := canonicalizePath(path)
+	if canonErr == nil && scope.ContainsPath(canon) {
+		return true
+	}
+	if canonScope, err := canonicalizePath(scope.Dir()); err == nil && canonScope != "" {
+		if pathWithinDirPath(path, canonScope) || (canonErr == nil && pathWithinDirPath(canon, canonScope)) {
+			return true
 		}
 	}
-	tracking.FileChanges = kept
-	return tracking
+	return false
+}
+
+func filterScratchOutputClaims(scope *scratch.Scope, claims []normalizedOutputClaim) []normalizedOutputClaim {
+	if scope == nil || len(claims) == 0 {
+		return append([]normalizedOutputClaim(nil), claims...)
+	}
+	kept := make([]normalizedOutputClaim, 0, len(claims))
+	for _, claim := range claims {
+		if claim.literal && isOwnScratchPath(scope, claim.pattern) {
+			continue
+		}
+		kept = append(kept, claim)
+	}
+	return kept
+}
+
+func firstScratchScope(scopes []*scratch.Scope) *scratch.Scope {
+	for _, s := range scopes {
+		if s != nil {
+			return s
+		}
+	}
+	return nil
+}
+
+func filterOwnScratchSources(scope *scratch.Scope, sources map[string]shellCandidateSource) []string {
+	paths := make([]string, 0, len(sources))
+	for path := range sources {
+		if isOwnScratchPath(scope, path) {
+			delete(sources, path)
+			continue
+		}
+		paths = append(paths, path)
+	}
+	return paths
+}
+
+func excludeOwnScratchCandidates(scope *scratch.Scope, candidates map[string]*shellPostCandidate, paths []string) []string {
+	if scope == nil || len(paths) == 0 {
+		return paths
+	}
+	kept := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if isOwnScratchPath(scope, path) {
+			delete(candidates, path)
+			continue
+		}
+		kept = append(kept, path)
+	}
+	return kept
 }
 
 func prepareLocalShellScratch(ctx context.Context, approval *ApprovalManager, env []string, previewLimit int64) (nextEnv []string, scope *scratch.Scope, capture *scratch.ShellCapture, policy core.AutoSpillPolicy) {

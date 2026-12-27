@@ -565,7 +565,7 @@ func (t *ShellTool) executeLocal(ctx context.Context, args json.RawMessage) (cor
 	// Snapshot relevant files so changes made by the command can be recorded.
 	var snap *shellSnapshot
 	if trackingEnabled {
-		snap = preShellSnapshotWithClaims(ctx, recorder, workDir, a.AffectedPaths, claims)
+		snap = preShellSnapshotWithClaims(ctx, recorder, workDir, a.AffectedPaths, claims, scratchScope)
 	}
 
 	// Run command
@@ -576,7 +576,7 @@ func (t *ShellTool) executeLocal(ctx context.Context, args json.RawMessage) (cor
 
 	// Diff against the snapshot even on timeout or failure — partial writes
 	// are real changes.
-	tracking := filterScratchShellTracking(postShellTracking(ctx, recorder, snap), scratchScope)
+	tracking := postShellTracking(ctx, recorder, snap)
 	trackingText := formatShellTrackingResult(tracking)
 
 	var result ShellResult

@@ -570,3 +570,26 @@ func TestGraceWindowMeasuredFromPublicationTimeAfterLongShell(t *testing.T) {
 		t.Fatalf("newly published receipt evicted before 5m grace from publication: %v", err)
 	}
 }
+
+func TestFormatSavedNoticeRecoveryModes(t *testing.T) {
+	single := []SavedItem{{Name: "1.stdout", Size: 2048}}
+	paired := []SavedItem{{Name: "1.stdout", Size: 2048}, {Name: "1.stderr", Size: 512}}
+
+	cases := []struct {
+		name  string
+		mode  RecoveryMode
+		items []SavedItem
+		want  string
+	}{
+		{"uri single", RecoveryURI, single, "[Saved: spill://1.stdout · 2 KiB]"},
+		{"uri+shell single", RecoveryURIAndShell, single, "[Saved: spill://1.stdout · 2 KiB; shell: $TERM_LLM_SCRATCH/auto/1.stdout]"},
+		{"uri+shell paired", RecoveryURIAndShell, paired, "[Saved: spill://1.stdout · 2 KiB, spill://1.stderr · 512 B; shell: $TERM_LLM_SCRATCH/auto/]"},
+		{"shell only", RecoveryShellPath, single, "[Saved: $TERM_LLM_SCRATCH/auto/1.stdout · 2 KiB]"},
+		{"none", RecoveryNone, single, ""},
+	}
+	for _, tc := range cases {
+		if got := FormatSavedNotice(tc.mode, tc.items); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

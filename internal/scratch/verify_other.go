@@ -3,15 +3,13 @@
 package scratch
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 )
 
-// ErrUnsupportedPlatform is returned when the host OS lacks the ownership and
-// locking primitives required to verify private session scratch directories.
-var ErrUnsupportedPlatform = errors.New("session scratch is unsupported on this platform")
+// Supported reports whether the host OS supports verified private session scratch directories.
+func Supported() bool { return false }
 
 func userRootName() string {
 	return "term-llm-scratch"

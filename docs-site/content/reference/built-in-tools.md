@@ -93,11 +93,20 @@ Lifecycle notices are host-authored synthetic user turns, not human speech or ch
 
 Normal turn end leaves detached children running. Stop interrupts children and suppresses automatic reactivation; `cancel_agent` does not disable the all-done failsafe. Reload interrupts; inactivity or lease loss is not a child deadline. On exit, `ask` waits (Ctrl-C interrupts); chat and serve interrupt. Restarting interrupted, cancelled, or failed work from a lifecycle notice requires subsequent human confirmation. Restricted child lifecycle turns can collect and report after their ordinary allowance, but cannot spawn, continue, or register watches. Detached approvals require host UI; headless hosts deny instead of waiting.
 
-For `term-llm ask`, staged stdin or `-f` text/binary data transiently enables `read_file`; PNG/JPEG/GIF/WebP sources transiently enable both `read_file` and `view_image`. These additions are merged with explicit session tools and do not rewrite the saved tool list. The staged attachment receives an exact-file grant—nearby files, paths mentioned only in text, and symlink escapes receive no automatic access and remain subject to normal approval policy.
+In `term-llm ask`, staged stdin/`-f` attachments transiently add `read_file` (plus `view_image` for PNG/JPEG/GIF/WebP) without rewriting saved session tools, granting exact-file access only—nearby files, paths in text, and symlink escapes still follow normal approvals.
 
 ### Session scratch and overflow spills
 
-Retained local sessions lazily receive a private per-user Unix scratch directory (`$TERM_LLM_SCRATCH`; non-Unix platforms fail closed). Direct local `shell` and `read_url` calls auto-save full output when exceeding the 20,000-character preview limit (or tighter override) or 50 KiB shell stream buffer, up to 128 MiB combined per result, if a permitted recovery route exists: `spill://N.stdout|stderr|txt` (stored under `auto/`, read-only) for `read_file`/`grep`, or `$TERM_LLM_SCRATCH/auto/N.<ext>` when only `shell` is available. Admitted `read_file`, `grep`, and `write_file` access session scratch and manual `spill://<name>` files without extra prompts (non-inherited; `spill://auto` rejected; excluded from diffs and grep reranking). A durable per-session counter advances atomically (forks inherit the count, not files or grants; `/clear` and child sessions start at 1; deletion removes scratch). Sweeps target 512 MiB per user (5-minute publication grace, 30-day expiry for `auto/` files and idle dirs; manual files excluded from pressure eviction). Disabled via `tools.spill.enabled: false`, `--no-session`, shared/remote shells, or `agy-bin`; nested Code Mode calls never auto-save.
+Retained local sessions lazily get a private per-user Unix scratch directory (`$TERM_LLM_SCRATCH`; unsupported platforms leave scratch unbound and fail `spill://` closed). Direct local `shell` and `read_url` calls auto-save full output above the 20,000-character preview limit (or tighter override) or 50 KiB stream buffer, up to 128 MiB combined, whenever a permitted recovery tool exists:
+
+```bash
+# File tools read spill://1.stdout (read-only under auto/); shell reads the same file:
+jq '.results | length' "${TERM_LLM_SCRATCH:?}/auto/1.stdout"
+```
+
+Admitted `read_file`, `grep`, and `write_file` access session scratch and manual `spill://<name>` files without extra prompts (non-inherited; `spill://auto` and writes to `spill://N.stdout|stderr|txt` are rejected; excluded from diffs and grep reranking). Receipts show `spill://N.<ext>` (plus `$TERM_LLM_SCRATCH/auto/...` when local `shell` is also admitted), or only the shell path when only `shell` is available.
+
+A durable per-session counter advances atomically (forks inherit the count, not files or grants; `/clear` and child sessions start at 1; deletion removes scratch). Sweeps target 512 MiB per user (5-minute publication grace, 30-day expiry for `auto/` files and idle dirs; manual files excluded from pressure eviction). Disabled via `tools.spill.enabled: false`, `--no-session`, shared/remote shells, or `agy-bin`; nested Code Mode calls never auto-save.
 
 ### Intent-based grep reranking
 

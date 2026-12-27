@@ -69,16 +69,29 @@ func (e *Engine) autoSpillPolicyForCall(ctx context.Context, toolName string) (c
 }
 
 func (e *Engine) spillRecoveryMode(ctx context.Context) core.SpillRecoveryMode {
-	if e.hasPermittedTool(ctx, "read_file") || e.hasPermittedTool(ctx, "grep") {
+	hasURI := e.hasPermittedTool(ctx, "read_file") || e.hasPermittedTool(ctx, "grep")
+	hasLocalShell := e.hasPermittedLocalShell(ctx)
+	switch {
+	case hasURI && hasLocalShell:
+		return core.SpillRecoveryURIAndShell
+	case hasURI:
 		return core.SpillRecoveryURI
-	}
-	if shellTool, ok := e.permittedTool(ctx, "shell"); ok {
-		if checker, ok := shellTool.(interface{ LocalShellAvailable(context.Context) bool }); ok && !checker.LocalShellAvailable(ctx) {
-			return core.SpillRecoveryNone
-		}
+	case hasLocalShell:
 		return core.SpillRecoveryShellPath
+	default:
+		return core.SpillRecoveryNone
 	}
-	return core.SpillRecoveryNone
+}
+
+func (e *Engine) hasPermittedLocalShell(ctx context.Context) bool {
+	shellTool, ok := e.permittedTool(ctx, "shell")
+	if !ok {
+		return false
+	}
+	if checker, ok := shellTool.(interface{ LocalShellAvailable(context.Context) bool }); ok && !checker.LocalShellAvailable(ctx) {
+		return false
+	}
+	return true
 }
 
 func (e *Engine) hasPermittedTool(ctx context.Context, name string) bool {

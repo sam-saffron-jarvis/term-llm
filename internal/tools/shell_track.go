@@ -15,6 +15,7 @@ import (
 	"github.com/term-llm/term-llm/internal/filetrack"
 	"github.com/term-llm/term-llm/internal/filetrack/shellscope"
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/scratch"
 )
 
 // Bounds for shell file-change snapshots. They cap the cost of a single shell
@@ -71,6 +72,7 @@ type shellTrackingResult struct {
 type shellSnapshot struct {
 	sessionID      string
 	workDir        string
+	scratchScope   *scratch.Scope
 	patterns       []string
 	claims         []normalizedOutputClaim
 	files          map[string]*shellSnapshotEntry
@@ -111,7 +113,7 @@ func (snap *shellSnapshot) notePostContentRead(content []byte) {
 	snap.postContentBytes += int64(len(content))
 }
 
-func preShellSnapshotWithClaims(ctx context.Context, recorder FileChangeRecorder, workDir string, patterns []string, claims []normalizedOutputClaim) *shellSnapshot {
+func preShellSnapshotWithClaims(ctx context.Context, recorder FileChangeRecorder, workDir string, patterns []string, claims []normalizedOutputClaim, scratchScopes ...*scratch.Scope) *shellSnapshot {
 	if recorder == nil {
 		return nil
 	}
@@ -120,6 +122,8 @@ func preShellSnapshotWithClaims(ctx context.Context, recorder FileChangeRecorder
 		return nil
 	}
 
+	scratchScope := firstScratchScope(scratchScopes)
+	claims = filterScratchOutputClaims(scratchScope, claims)
 	patterns = normalizeShellPatterns(patterns)
 	// Claimed literals are reserved first so unrelated glob expansion cannot
 	// consume their inspection budget. All claims implicitly join scope.
@@ -139,8 +143,9 @@ func preShellSnapshotWithClaims(ctx context.Context, recorder FileChangeRecorder
 	snap := &shellSnapshot{
 		sessionID:      sessionID,
 		workDir:        workDir,
+		scratchScope:   scratchScope,
 		patterns:       inspectionPatterns,
-		claims:         append([]normalizedOutputClaim(nil), claims...),
+		claims:         claims,
 		files:          make(map[string]*shellSnapshotEntry),
 		sources:        make(map[string]shellCandidateSource),
 		maxFileBytes:   recorder.MaxFileBytes(),
@@ -195,10 +200,7 @@ func preShellSnapshotWithClaims(ctx context.Context, recorder FileChangeRecorder
 		}
 	}
 
-	paths := make([]string, 0, len(snap.sources))
-	for path := range snap.sources {
-		paths = append(paths, path)
-	}
+	paths := filterOwnScratchSources(snap.scratchScope, snap.sources)
 	sort.Strings(paths)
 	for _, path := range paths {
 		snap.files[path] = snap.statAndMaybeRead(path)
@@ -500,7 +502,7 @@ func postShellTracking(ctx context.Context, recorder FileChangeRecorder, snap *s
 	defer cancel()
 
 	candidates, repoStatuses := collectShellPostCandidates(ctx, snap)
-	paths := sortedMapKeys(candidates)
+	paths := excludeOwnScratchCandidates(snap.scratchScope, candidates, sortedMapKeys(candidates))
 	ignoredLiterals := resolveShellCandidateRepos(ctx, snap, candidates, paths, repoStatuses)
 	paths = filterShellCandidates(snap, candidates, paths, repoStatuses, ignoredLiterals)
 	recoverShellIndexContent(ctx, snap, candidates, paths)

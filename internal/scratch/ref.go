@@ -111,6 +111,9 @@ type Scope struct {
 
 // NewScope constructs a scratch scope for one retained session.
 func NewScope(opts ScopeOptions) (*Scope, error) {
+	if !Supported() {
+		return nil, ErrUnsupportedPlatform
+	}
 	if strings.TrimSpace(opts.StoreIdentity) == "" || strings.TrimSpace(opts.SessionID) == "" {
 		return nil, ErrUnavailable
 	}

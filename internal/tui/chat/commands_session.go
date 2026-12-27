@@ -8,12 +8,12 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/term-llm/term-llm/internal/app/runtime/scratchwire"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/llm"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/promptcache"
 	internalreasoning "github.com/term-llm/term-llm/internal/reasoning"
+	scratchwire "github.com/term-llm/term-llm/internal/scratch/wire"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/session/export"
 	"github.com/term-llm/term-llm/internal/ui"

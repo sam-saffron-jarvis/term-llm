@@ -72,7 +72,6 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/app/runtime/mcpstart` — initializes configured MCP servers with user feedback.
 - `internal/app/runtime/oncomplete` — runs configured completion hooks.
 - `internal/app/runtime/progressive` — runs the progress-tool loop with work and finalization budgets for ask and serve.
-- `internal/app/runtime/scratchwire` — binds per-session scratch scopes and startup sweeps across CLI, chat, and serve runtimes.
 - `internal/app/serve` — hosts `term-llm serve`: node HTTP routes, the shared runner, children and live runtime.
 - `internal/app/serve/agentcatalog` — exposes native agent summaries and source file operations to the Web UI.
 - `internal/app/serve/aigenerate` — runs bounded, tool-free text generation with the configured fast model for owner Web extensions.
@@ -256,6 +255,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/runboundary` — tracks the provider-complete and durably branchable prefixes of one active model run.
 - `internal/runtimeoutput` — routes application diagnostics away from a terminal owned by an interactive UI.
 - `internal/scratch` — manages per-session temporary scratch directories, spill:// reference resolution, bounded streaming capture, and automatic overflow cleanup.
+- `internal/scratch/wire` — binds per-session scratch scopes and startup sweeps across CLI, chat, and serve runtimes.
 - `internal/search` — implements the pluggable web search providers behind the web_search tool.
 - `internal/secrettext` — redacts recognizable credentials in outbound text.
 - `internal/serve` — owns serve platform adapters, the Telegram host and service wiring.

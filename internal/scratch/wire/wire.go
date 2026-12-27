@@ -1,5 +1,5 @@
-// Package scratchwire binds per-session scratch scopes and startup sweeps across CLI, chat, and serve runtimes.
-package scratchwire
+// Package wire binds per-session scratch scopes and startup sweeps across CLI, chat, and serve runtimes.
+package wire
 
 import (
 	"context"
@@ -19,7 +19,7 @@ import (
 // clears scratch integration.
 func Bind(cfg *config.Config, store session.Store, sessionID string, provider core.Provider, eng *engine.Engine, toolMgr *tools.ToolManager) *scratch.Scope {
 	sessionID = strings.TrimSpace(sessionID)
-	if !cfg.SpillEnabled() || sessionID == "" || core.ProviderDisablesSessionScratch(provider) {
+	if !scratch.Supported() || !cfg.SpillEnabled() || sessionID == "" || core.ProviderDisablesSessionScratch(provider) {
 		Clear(eng, toolMgr)
 		return nil
 	}
@@ -78,7 +78,7 @@ func Clear(eng *engine.Engine, toolMgr *tools.ToolManager) {
 // scratch root on startup when scratch is enabled for a retained local store.
 // It never creates directories.
 func StartupSweep(cfg *config.Config, store session.Store) {
-	if !cfg.SpillEnabled() {
+	if !scratch.Supported() || !cfg.SpillEnabled() {
 		return
 	}
 	if _, ok := session.ScratchStoreIdentity(store); !ok {
@@ -96,6 +96,8 @@ func toScratchRecovery(mode core.SpillRecoveryMode) scratch.RecoveryMode {
 	switch mode {
 	case core.SpillRecoveryURI:
 		return scratch.RecoveryURI
+	case core.SpillRecoveryURIAndShell:
+		return scratch.RecoveryURIAndShell
 	case core.SpillRecoveryShellPath:
 		return scratch.RecoveryShellPath
 	default:

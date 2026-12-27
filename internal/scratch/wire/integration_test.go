@@ -1,4 +1,4 @@
-package scratchwire_test
+package wire_test
 
 import (
 	"bytes"
@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/term-llm/term-llm/internal/app/runtime/scratchwire"
 	"github.com/term-llm/term-llm/internal/config"
 	"github.com/term-llm/term-llm/internal/filetrack"
 	"github.com/term-llm/term-llm/internal/llm/core"
@@ -21,6 +20,7 @@ import (
 	"github.com/term-llm/term-llm/internal/llm/mockprovider"
 	"github.com/term-llm/term-llm/internal/llm/providers/agyacp"
 	"github.com/term-llm/term-llm/internal/scratch"
+	scratchwire "github.com/term-llm/term-llm/internal/scratch/wire"
 	"github.com/term-llm/term-llm/internal/session"
 	"github.com/term-llm/term-llm/internal/testutil/must"
 	"github.com/term-llm/term-llm/internal/tools"
@@ -210,8 +210,8 @@ func TestAcceptanceThresholdsMultibyteTinyOverridesAnd2MiBJSON(t *testing.T) {
 	res30 := runToolTurn(t, h, ctx, "c-30k", tools.ShellToolName, map[string]any{
 		"command": "head -c 30720 /dev/zero | tr '\\0' 'A'",
 	})
-	if !strings.HasSuffix(res30.Content, "\n[Saved: spill://1.stdout · 30 KiB]") {
-		t.Fatalf("30 KiB result suffix mismatch:\n%s", res30.Content[max(0, len(res30.Content)-120):])
+	if !strings.HasSuffix(res30.Content, "\n[Saved: spill://1.stdout · 30 KiB; shell: $TERM_LLM_SCRATCH/auto/1.stdout]") {
+		t.Fatalf("30 KiB result suffix mismatch:\n%s", res30.Content[max(0, len(res30.Content)-140):])
 	}
 	saved1, err := os.ReadFile(filepath.Join(h.scope.AutoDir(), "1.stdout"))
 	must.NoErr(t, err)
@@ -223,8 +223,8 @@ func TestAcceptanceThresholdsMultibyteTinyOverridesAnd2MiBJSON(t *testing.T) {
 	res80 := runToolTurn(t, h, ctx, "c-80k", tools.ShellToolName, map[string]any{
 		"command": "head -c 81920 /dev/zero | tr '\\0' 'B'",
 	})
-	if !strings.HasSuffix(res80.Content, "\n[Saved: spill://2.stdout · 80 KiB]") {
-		t.Fatalf("80 KiB result suffix mismatch:\n%s", res80.Content[max(0, len(res80.Content)-120):])
+	if !strings.HasSuffix(res80.Content, "\n[Saved: spill://2.stdout · 80 KiB; shell: $TERM_LLM_SCRATCH/auto/2.stdout]") {
+		t.Fatalf("80 KiB result suffix mismatch:\n%s", res80.Content[max(0, len(res80.Content)-140):])
 	}
 	saved2, err := os.ReadFile(filepath.Join(h.scope.AutoDir(), "2.stdout"))
 	must.NoErr(t, err)
@@ -240,7 +240,7 @@ func TestAcceptanceThresholdsMultibyteTinyOverridesAnd2MiBJSON(t *testing.T) {
 		"command": fmt.Sprintf("cat %q", multiFile),
 	})
 	if !strings.Contains(resMulti.Content, "[Saved: spill://3.stdout · ") {
-		t.Fatalf("multibyte result missing receipt: %q", resMulti.Content[max(0, len(resMulti.Content)-120):])
+		t.Fatalf("multibyte result missing receipt: %q", resMulti.Content[max(0, len(resMulti.Content)-140):])
 	}
 	saved3, err := os.ReadFile(filepath.Join(h.scope.AutoDir(), "3.stdout"))
 	must.NoErr(t, err)
@@ -253,7 +253,7 @@ func TestAcceptanceThresholdsMultibyteTinyOverridesAnd2MiBJSON(t *testing.T) {
 	resTiny := runToolTurn(t, h, ctx, "c-tiny", tools.ShellToolName, map[string]any{
 		"command": "printf '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'",
 	})
-	if !strings.HasSuffix(resTiny.Content, "\n[Saved: spill://4.stdout · 62 B]") {
+	if !strings.HasSuffix(resTiny.Content, "\n[Saved: spill://4.stdout · 62 B; shell: $TERM_LLM_SCRATCH/auto/4.stdout]") {
 		t.Fatalf("tiny override clipped or dropped receipt: %q", resTiny.Content)
 	}
 	h.engine.SetMaxToolOutputChars(config.DefaultToolsMaxToolOutputChars)
@@ -280,8 +280,8 @@ func TestAcceptanceThresholdsMultibyteTinyOverridesAnd2MiBJSON(t *testing.T) {
 	if !resJSON.IsError {
 		t.Fatal("nonzero exit should preserve IsError=true")
 	}
-	if !strings.Contains(resJSON.Content, "[Saved: spill://5.stdout · ") || !strings.Contains(resJSON.Content, "spill://5.stderr · ") {
-		t.Fatalf("2 MiB JSON result missing paired stdout+stderr receipt:\n%s", resJSON.Content[max(0, len(resJSON.Content)-160):])
+	if !strings.Contains(resJSON.Content, "[Saved: spill://5.stdout · ") || !strings.Contains(resJSON.Content, "spill://5.stderr · ") || !strings.HasSuffix(resJSON.Content, "; shell: $TERM_LLM_SCRATCH/auto/]") {
+		t.Fatalf("2 MiB JSON result missing paired stdout+stderr receipt:\n%s", resJSON.Content[max(0, len(resJSON.Content)-180):])
 	}
 	savedJSON, err := os.ReadFile(filepath.Join(h.scope.AutoDir(), "5.stdout"))
 	must.NoErr(t, err)
@@ -320,9 +320,10 @@ func TestAcceptanceDirectVsNestedURLRecoveryRoutesAgyAndNoSession(t *testing.T) 
 		sctx := core.ContextWithSessionID(ctx, h.sessionID)
 
 		// Direct read_url -> auto-saves spill://1.txt with exact extracted text (including upstream truncation notice).
+		// Local shell is not enabled here, so the receipt must not advertise a shell path hint.
 		direct := runToolTurn(t, h, sctx, "c-url-direct", core.ReadURLToolName, map[string]any{"url": "https://93.184.216.34/"})
-		if !strings.HasSuffix(direct.Content, "\n[Saved: spill://1.txt · ") && !strings.Contains(direct.Content, "[Saved: spill://1.txt · ") {
-			t.Fatalf("direct read_url missing receipt: %q", direct.Content[max(0, len(direct.Content)-120):])
+		if !strings.Contains(direct.Content, "[Saved: spill://1.txt · ") || strings.Contains(direct.Content, "TERM_LLM_SCRATCH") {
+			t.Fatalf("direct read_url receipt mismatch: %q", direct.Content[max(0, len(direct.Content)-140):])
 		}
 		got, err := os.ReadFile(filepath.Join(h.scope.AutoDir(), "1.txt"))
 		must.NoErr(t, err)
@@ -555,8 +556,8 @@ func TestAcceptanceDisabledVerificationFailedAndRejectAutoBeforeFirstSpill(t *te
 		first := runToolTurn(t, h, sctx, "c-first", tools.ShellToolName, map[string]any{
 			"command": "head -c 25600 /dev/zero | tr '\\0' 'Z'",
 		})
-		if !strings.HasSuffix(first.Content, "\n[Saved: spill://1.stdout · 25 KiB]") {
-			t.Fatalf("first spill after rejected spill://auto = %q", first.Content[max(0, len(first.Content)-120):])
+		if !strings.HasSuffix(first.Content, "\n[Saved: spill://1.stdout · 25 KiB; shell: $TERM_LLM_SCRATCH/auto/1.stdout]") {
+			t.Fatalf("first spill after rejected spill://auto = %q", first.Content[max(0, len(first.Content)-140):])
 		}
 	})
 }
@@ -572,8 +573,8 @@ func TestAcceptanceForkInheritanceAndNoManualFallbackAfterScratchLoss(t *testing
 	p1 := runToolTurn(t, parent, pctx, "p-1", tools.ShellToolName, map[string]any{
 		"command": "head -c 25600 /dev/zero | tr '\\0' 'P'",
 	})
-	if !strings.Contains(p1.Content, "[Saved: spill://1.stdout · 25 KiB]") {
-		t.Fatalf("parent first spill = %q", p1.Content[max(0, len(p1.Content)-120):])
+	if !strings.Contains(p1.Content, "[Saved: spill://1.stdout · 25 KiB; shell: $TERM_LLM_SCRATCH/auto/1.stdout]") {
+		t.Fatalf("parent first spill = %q", p1.Content[max(0, len(p1.Content)-140):])
 	}
 
 	// Fork parent session in the same store.
@@ -614,8 +615,8 @@ func TestAcceptanceForkInheritanceAndNoManualFallbackAfterScratchLoss(t *testing
 	f1 := runToolTurn(t, forkH, fctx, "f-s1", tools.ShellToolName, map[string]any{
 		"command": "head -c 25600 /dev/zero | tr '\\0' 'F'",
 	})
-	if !strings.Contains(f1.Content, "[Saved: spill://2.stdout · 25 KiB]") {
-		t.Fatalf("fork first spill = %q, want spill://2.stdout", f1.Content[max(0, len(f1.Content)-120):])
+	if !strings.Contains(f1.Content, "[Saved: spill://2.stdout · 25 KiB; shell: $TERM_LLM_SCRATCH/auto/2.stdout]") {
+		t.Fatalf("fork first spill = %q, want spill://2.stdout", f1.Content[max(0, len(f1.Content)-140):])
 	}
 
 	// Parent's spill://1.stdout is still intact and unchanged.
@@ -641,8 +642,8 @@ func TestAcceptanceForkInheritanceAndNoManualFallbackAfterScratchLoss(t *testing
 	pNext := runToolTurn(t, parent, pctx, "p-next", tools.ShellToolName, map[string]any{
 		"command": "head -c 25600 /dev/zero | tr '\\0' 'N'",
 	})
-	if !strings.Contains(pNext.Content, "[Saved: spill://2.stdout · 25 KiB]") {
-		t.Fatalf("resumed parent after scratch loss recycled number: %q", pNext.Content[max(0, len(pNext.Content)-120):])
+	if !strings.Contains(pNext.Content, "[Saved: spill://2.stdout · 25 KiB; shell: $TERM_LLM_SCRATCH/auto/2.stdout]") {
+		t.Fatalf("resumed parent after scratch loss recycled number: %q", pNext.Content[max(0, len(pNext.Content)-140):])
 	}
 }
 
@@ -735,8 +736,8 @@ func TestAcceptanceParallelSpillsTimeoutAndClearResumeVsDelete(t *testing.T) {
 	bRes := runToolTurn(t, h, core.ContextWithSessionID(ctx, sessB.ID), "b-1", tools.ShellToolName, map[string]any{
 		"command": "head -c 25600 /dev/zero | tr '\\0' 'B'",
 	})
-	if !strings.Contains(bRes.Content, "[Saved: spill://1.stdout · 25 KiB]") {
-		t.Fatalf("cleared session B did not start at 1: %q", bRes.Content[max(0, len(bRes.Content)-120):])
+	if !strings.Contains(bRes.Content, "[Saved: spill://1.stdout · 25 KiB; shell: $TERM_LLM_SCRATCH/auto/1.stdout]") {
+		t.Fatalf("cleared session B did not start at 1: %q", bRes.Content[max(0, len(bRes.Content)-140):])
 	}
 	if _, err := os.Stat(filepath.Join(dirA, "auto", "1.stdout")); err != nil {
 		t.Fatalf("switching away via /clear deleted session A scratch: %v", err)
@@ -748,8 +749,8 @@ func TestAcceptanceParallelSpillsTimeoutAndClearResumeVsDelete(t *testing.T) {
 	aRes := runToolTurn(t, h, core.ContextWithSessionID(ctx, sessA), "a-resume", tools.ShellToolName, map[string]any{
 		"command": "head -c 25600 /dev/zero | tr '\\0' 'A'",
 	})
-	if !strings.Contains(aRes.Content, "[Saved: spill://4.stdout · 25 KiB]") {
-		t.Fatalf("resumed session A did not continue durable counter at 4: %q", aRes.Content[max(0, len(aRes.Content)-120):])
+	if !strings.Contains(aRes.Content, "[Saved: spill://4.stdout · 25 KiB; shell: $TERM_LLM_SCRATCH/auto/4.stdout]") {
+		t.Fatalf("resumed session A did not continue durable counter at 4: %q", aRes.Content[max(0, len(aRes.Content)-140):])
 	}
 
 	// Delete session A -> removes A's scratch dir while leaving B's intact.

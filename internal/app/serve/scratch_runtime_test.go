@@ -77,8 +77,8 @@ func TestServeRuntimeBindsScratchOnlyForRetainedNonAgySessions(t *testing.T) {
 		return nil
 	})
 	must.NoErr(t, err)
-	if !strings.Contains(toolOut, "[Saved: spill://1.stdout · 25 KiB]") {
-		t.Fatalf("retained serve run missing spill receipt: %q", toolOut[max(0, len(toolOut)-120):])
+	if !strings.Contains(toolOut, "[Saved: spill://1.stdout · 25 KiB; shell: $TERM_LLM_SCRATCH/auto/1.stdout]") {
+		t.Fatalf("retained serve run missing spill receipt: %q", toolOut[max(0, len(toolOut)-140):])
 	}
 
 	// 2. Non-retained stateless run (stateful=false) gets NO scratch env and NO spill.

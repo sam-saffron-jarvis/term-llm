@@ -33,6 +33,10 @@ const (
 	sessionDirHexLen = 32
 )
 
+// ErrUnsupportedPlatform is returned when the host OS lacks the ownership and
+// locking primitives required to verify private session scratch directories.
+var ErrUnsupportedPlatform = errors.New("session scratch is unsupported on this platform")
+
 // DefaultUserRoot returns the private per-user temporary root under os.TempDir.
 func DefaultUserRoot() string {
 	return filepath.Join(resolveTempBase(), userRootName())

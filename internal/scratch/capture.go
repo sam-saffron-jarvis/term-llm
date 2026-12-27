@@ -18,6 +18,7 @@ type RecoveryMode uint8
 const (
 	RecoveryNone RecoveryMode = iota
 	RecoveryURI
+	RecoveryURIAndShell
 	RecoveryShellPath
 )
 
@@ -62,7 +63,15 @@ func FormatSavedNotice(mode RecoveryMode, items []SavedItem) string {
 		}
 		parts = append(parts, fmt.Sprintf("%s · %s", ref, FormatBytes(item.Size)))
 	}
-	return "[Saved: " + strings.Join(parts, ", ") + "]"
+	notice := "[Saved: " + strings.Join(parts, ", ")
+	if mode == RecoveryURIAndShell {
+		if len(items) == 1 {
+			notice += "; shell: $" + EnvVar + "/" + AutoDirName + "/" + items[0].Name
+		} else {
+			notice += "; shell: $" + EnvVar + "/" + AutoDirName + "/"
+		}
+	}
+	return notice + "]"
 }
 
 // FormatNotSavedNotice formats the short unavailable notice appended when overflow saving fails.

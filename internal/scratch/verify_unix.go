@@ -9,6 +9,9 @@ import (
 	"syscall"
 )
 
+// Supported reports whether the host OS supports verified private session scratch directories.
+func Supported() bool { return true }
+
 func userRootName() string {
 	return fmt.Sprintf("term-llm-%d", os.Getuid())
 }
