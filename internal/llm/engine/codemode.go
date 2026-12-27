@@ -76,6 +76,9 @@ type nestedCell struct {
 	recall         *recallRun
 	recallTainted  atomic.Bool
 	recallCalls    int // Guarded by mu.
+	swarmMu        sync.Mutex
+	swarmCommits   []func() error
+	swarmClosed    bool
 }
 
 func (e *Engine) admitCodeCell(ctx context.Context, parent string, send corestream.Sender) (*nestedCell, error) {
@@ -289,6 +292,10 @@ func (c *nestedCell) Describe(ctx context.Context, names []string) (json.RawMess
 	return b, err
 }
 func (c *nestedCell) Call(ctx context.Context, name string, args json.RawMessage) (json.RawMessage, error) {
+	return c.call(ctx, name, args, false)
+}
+
+func (c *nestedCell) call(ctx context.Context, name string, args json.RawMessage, swarm bool) (json.RawMessage, error) {
 	if c.inflight != nil {
 		select {
 		case c.inflight <- struct{}{}:
@@ -322,7 +329,7 @@ func (c *nestedCell) Call(ctx context.Context, name string, args json.RawMessage
 	if _, err = c.identity(ctx, name); err != nil {
 		return nil, c.failure(call, errorCode(err), "not_dispatched", err.Error())
 	}
-	toolCtx, client, err := c.childToolContext(ctx, lease, name, recall)
+	toolCtx, client, err := c.childToolContext(ctx, lease, name, recall, swarm)
 	if err != nil {
 		return nil, c.failure(call, errorCode(err), "not_dispatched", err.Error())
 	}
@@ -349,6 +356,10 @@ func (c *nestedCell) Call(ctx context.Context, name string, args json.RawMessage
 	audit.DurationMs = outcome.durationMs
 	c.record(audit)
 	if outcome.err != nil {
+		var swarmErr *codemode.Error
+		if swarm && errors.As(outcome.err, &swarmErr) && swarmErr.Outcome == "not_dispatched" {
+			return nil, c.failure(call, swarmErr.Code, swarmErr.Outcome, swarmErr.Message)
+		}
 		var clientErr *core.ClientToolError
 		if errors.As(outcome.err, &clientErr) {
 			return nil, c.failure(call, clientErr.Code, clientErr.Outcome, clientErr.Error())
@@ -359,7 +370,11 @@ func (c *nestedCell) Call(ctx context.Context, name string, args json.RawMessage
 		}
 		return nil, c.failure(call, code, "outcome_unknown", outcome.err.Error())
 	}
-	raw, err := c.project(outcome.output)
+	project := c.project
+	if swarm {
+		project = projectSwarmResult
+	}
+	raw, err := project(outcome.output)
 	if err != nil {
 		return nil, c.failure(call, "result_limit", "completed", err.Error())
 	}
@@ -373,7 +388,7 @@ func (c *nestedCell) Call(ctx context.Context, name string, args json.RawMessage
 	return raw, nil
 }
 
-func (c *nestedCell) childToolContext(ctx context.Context, lease *nestedLease, name string, recall bool) (context.Context, bool, error) {
+func (c *nestedCell) childToolContext(ctx context.Context, lease *nestedLease, name string, recall, swarm bool) (context.Context, bool, error) {
 	toolCtx := core.ContextWithNestedCodeModeCall(context.WithValue(ctx, nestedContextKey{}, lease))
 	if c.background {
 		toolCtx = core.ContextWithCodeModeToolPause(toolCtx, lease.pause)
@@ -398,6 +413,13 @@ func (c *nestedCell) childToolContext(ctx context.Context, lease *nestedLease, n
 	clientTool, client := c.clients.tool(name)
 	if client {
 		toolCtx = context.WithValue(toolCtx, nestedToolOverrideKey{}, clientTool)
+	}
+	if name == swarmSpawnName && swarm {
+		tool, err := c.swarmOverride(ctx)
+		if err != nil {
+			return nil, false, err
+		}
+		return context.WithValue(toolCtx, nestedToolOverrideKey{}, tool), false, nil
 	}
 	return toolCtx, client, nil
 }

@@ -19,6 +19,14 @@ type Host interface {
 	Describe(context.Context, []string) (json.RawMessage, error)
 }
 
+// SwarmHost is an optional Host capability available only in async cells.
+// SwarmEnabled controls exposure at startup; CallSwarm must enforce authority
+// at dispatch and return the JSON receipt without a tool result envelope.
+type SwarmHost interface {
+	SwarmEnabled(context.Context) bool
+	CallSwarm(context.Context, json.RawMessage) (json.RawMessage, error)
+}
+
 // Modules resolves only immutable, admitted source snapshots.
 type Modules interface {
 	Normalize(base, specifier string) (string, error)

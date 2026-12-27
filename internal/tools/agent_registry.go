@@ -110,6 +110,10 @@ func (m *agentManager) save(record session.AgentRun) bool {
 
 // start launches a generation; a non-nil label replaces existing's assignment.
 func (m *agentManager) start(ctx context.Context, name, prompt, requestedModel, callID string, cb SubagentEventCallback, external SubagentEventCallback, runner SpawnAgentRunner, depth int, resume bool, instructions string, existing session.AgentRun, label *string) (*agentEntry, error) {
+	return m.startWithMember(ctx, name, prompt, requestedModel, callID, cb, external, runner, depth, resume, instructions, existing, label, nil)
+}
+
+func (m *agentManager) startWithMember(ctx context.Context, name, prompt, requestedModel, callID string, cb SubagentEventCallback, external SubagentEventCallback, runner SpawnAgentRunner, depth int, resume bool, instructions string, existing session.AgentRun, label *string, swarm *SwarmMemberOptions) (*agentEntry, error) {
 	id := existing.ID
 	if id == "" {
 		id = session.NewID()
@@ -127,7 +131,7 @@ func (m *agentManager) start(ctx context.Context, name, prompt, requestedModel, 
 		ctx = core.ContextWithSessionID(ctx, parent)
 	}
 	now := time.Now()
-	grant := resolveAgentTurnGrant(runner, name)
+	grant := swarm.capTurns(resolveAgentTurnGrant(runner, name))
 	record := session.AgentRun{ID: id, ParentSessionID: parent, AgentName: name, Label: existing.Label, Handle: existing.Handle, Prompt: prompt, Model: cmp.Or(requestedModel, existing.Model), BaseDir: existing.BaseDir, RunGeneration: existing.RunGeneration + 1, NotifyWhenDone: existing.NotifyWhenDone, NotifyOrigin: existing.NotifyOrigin, Status: "queued", TurnsGranted: grant, OwnerInstanceID: m.owner, UpdatedAt: now}
 	if label != nil {
 		record.Label = *label
@@ -144,7 +148,7 @@ func (m *agentManager) start(ctx context.Context, name, prompt, requestedModel, 
 		}
 		record.TurnsGranted = base + grant
 	}
-	detached, cancelCause := context.WithCancelCause(context.WithoutCancel(ctx))
+	detached, cancelCause := swarm.childContext(ctx)
 	cancel := func() { cancelCause(errAgentCancelled) }
 	interrupt := func() { cancelCause(context.Canceled) }
 	e := &agentEntry{record: record, done: make(chan struct{}), cancel: cancel, interrupt: interrupt, attachment: &agentAttachment{callback: cb, callID: callID}, external: external, originCallID: callID, queued: true, startedAt: now, manager: m, wake: agentCompletionWake(ctx)}
@@ -211,14 +215,15 @@ func (m *agentManager) start(ctx context.Context, name, prompt, requestedModel, 
 			return abort("agent is already running in this process")
 		}
 	}
-	e.childRemainingDepth = max(m.remainingDepth-1, 0) // Snapshot before a queued run can detach.
+	e.childRemainingDepth = swarm.remainingDepth(m.remainingDepth) // Snapshot before a queued run can detach.
 	m.agents[id] = e
 	processAgentEntries.Store(id, e)
 	m.mu.Unlock()
 	m.saveLaunch(e, record, existing.ID == "")
 	go func() {
 		defer releaseReload()
-		m.run(detached, e, runner, depth, requestedModel, resume, instructions)
+		defer cancelCause(nil)
+		m.run(detached, e, runner, depth, requestedModel, resume, instructions, swarm)
 	}()
 	if ctx.Err() != nil {
 		// Stopped between the check above and registration: the stop hook's
@@ -231,7 +236,7 @@ func (m *agentManager) start(ctx context.Context, name, prompt, requestedModel, 
 	return e, nil
 }
 
-func (m *agentManager) run(ctx context.Context, e *agentEntry, runner SpawnAgentRunner, depth int, requestedModel string, resume bool, instructions string) {
+func (m *agentManager) run(ctx context.Context, e *agentEntry, runner SpawnAgentRunner, depth int, requestedModel string, resume bool, instructions string, swarm *SwarmMemberOptions) {
 	defer func() {
 		close(e.done)
 		// Publish completion only after waiters can observe done. The host must
@@ -299,7 +304,7 @@ func (m *agentManager) run(ctx context.Context, e *agentEntry, runner SpawnAgent
 	}
 	var result SpawnAgentRunResult
 	var err error
-	opts := SpawnAgentRunOptions{ModelOverride: record.Model, ChildSessionID: e.record.ID, BaseDir: e.record.BaseDir, RemainingDepth: &e.childRemainingDepth}
+	opts := SpawnAgentRunOptions{ModelOverride: record.Model, ChildSessionID: e.record.ID, BaseDir: e.record.BaseDir, RemainingDepth: &e.childRemainingDepth, Swarm: swarm}
 	if resume {
 		if continuation, ok := runner.(AgentContinuation); ok {
 			result, err = continuation.ContinueAgent(ctx, e.record.ID, e.record.AgentName, instructions, depth, e.originCallID, opts, cb)
@@ -309,6 +314,8 @@ func (m *agentManager) run(ctx context.Context, e *agentEntry, runner SpawnAgent
 	} else if extended, ok := runner.(SpawnAgentRunnerWithOptions); ok {
 		result, err = extended.RunAgentWithCallbackAndOptions(ctx, e.record.AgentName, e.record.Prompt, depth, e.originCallID, cb, opts)
 		err = spawnmodel.WithRejectionHint(err, requestedModel)
+	} else if swarm != nil {
+		err = errors.New("runner does not support swarm member options")
 	} else {
 		result, err = runner.RunAgentWithCallback(ctx, e.record.AgentName, e.record.Prompt, depth, e.originCallID, cb)
 	}

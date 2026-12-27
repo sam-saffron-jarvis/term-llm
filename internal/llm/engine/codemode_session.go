@@ -71,6 +71,7 @@ type codeModeAsyncCell struct {
 	stateBytes      int
 	cancelRequested bool
 	abandoned       bool
+	swarmSettling   bool // Success selected; collection is running without mu.
 	done            bool
 	reported        map[string]string
 }
@@ -220,7 +221,12 @@ func (a *codeModeAsyncCell) finish(result codemode.Result) {
 	errCode := ""
 	committed := false
 	size := 0
+	var overwritten []string
 	a.mu.Lock()
+	if a.done || a.swarmSettling {
+		a.mu.Unlock()
+		return
+	}
 	if a.recallExpired() {
 		status, errMsg = "failed", ""
 	} else if a.abandoned {
@@ -235,8 +241,8 @@ func (a *codeModeAsyncCell) finish(result codemode.Result) {
 			status, errMsg, errCode = "failed", "recall_state_blocked: scripts that use session recall cannot write session state", "state_commit_failed"
 		}
 	} else if status == "completed" {
-		n, overwritten, err := a.sessions.store.Apply(a.sessionID, result.State, a.versions)
-		a.stateOverwritten = overwritten
+		n, keys, err := a.sessions.store.Apply(a.sessionID, result.State, a.versions)
+		overwritten = keys
 		if err != nil {
 			status = "failed"
 			errMsg = err.Error()
@@ -253,11 +259,27 @@ func (a *codeModeAsyncCell) finish(result codemode.Result) {
 	} else if status == "cancelled" {
 		errCode = "cancelled"
 	}
+	if pending := a.capability.takeSwarmCommits(status == "completed" && !a.recallExpired()); len(pending) != 0 {
+		// Commit starts here: cancellation after this point cannot undo a
+		// collection or a state write. Publish terminal status only after all
+		// collection outcomes are known, without holding the cell mutex.
+		a.swarmSettling = true
+		a.machine = nil
+		a.mu.Unlock()
+		err := runSwarmCommits(pending)
+		a.mu.Lock()
+		a.swarmSettling = false
+		if err != nil {
+			status, errCode = "failed", "swarm_commit_failed"
+			errMsg = "swarm result collection failed; some results may already be collected: " + err.Error()
+		}
+	}
 	a.status = status
 	a.err = errMsg
 	a.errCode = errCode
 	a.stateCommitted = committed
 	a.stateBytes = size
+	a.stateOverwritten = overwritten
 	a.machine = nil
 	a.done = true
 	a.ended = time.Now()
@@ -548,7 +570,7 @@ func (a *codeModeAsyncCell) awaitDone(ctx context.Context, wait time.Duration) {
 
 func (a *codeModeAsyncCell) attachMachine(machine *codemode.Cell) {
 	a.mu.Lock()
-	if !a.done {
+	if !a.done && !a.swarmSettling {
 		a.machine = machine
 	}
 	cancel := a.cancelRequested || a.abandoned || a.recallExpired()
@@ -568,6 +590,9 @@ func (a *codeModeAsyncCell) requestCancel() {
 }
 
 func (a *codeModeAsyncCell) requestCancelLocked() *codemode.Cell {
+	if a.swarmSettling {
+		return nil
+	}
 	a.cancelRequested = true
 	if a.cancel != nil {
 		a.cancel()
@@ -579,6 +604,7 @@ func (a *codeModeAsyncCell) abandon() {
 	a.mu.Lock()
 	a.abandoned = true
 	a.cancelRequested = true
+	a.capability.takeSwarmCommits(false)
 	machine := a.machine
 	if a.cancel != nil {
 		a.cancel()

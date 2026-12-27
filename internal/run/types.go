@@ -154,8 +154,10 @@ type Request struct {
 	ChildSkill *SkillRunMetadata
 
 	// SystemSuffix is a host-owned policy appended after resolved agent context.
-	SystemSuffix   string
-	HostOutputTool *HostOutputTool
+	SystemSuffix      string
+	HostOutputTool    *HostOutputTool
+	DisableDelegation bool        // Omit agent lifecycle tools for fixed-size worker groups.
+	HostTools         []core.Tool `json:"-"` // Live bindings owned by the caller; fresh engine only.
 }
 
 // EventSink receives the raw llm.Event stream for a run. Implementations should

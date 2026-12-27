@@ -236,8 +236,8 @@ func (r *cmdRunner) prepare(ctx context.Context, req runpkg.Request, sink runpkg
 	if req.Platform == "" {
 		req.Platform = runpkg.PlatformConsole
 	}
-	if req.ChildKind == runpkg.ChildRunCommitRecovery && (req.ProviderInstance != nil || req.Engine != nil) {
-		return nil, fmt.Errorf("push recovery requires its own isolated provider and engine")
+	if err := appruntime.ValidateRunnerEngine(req); err != nil {
+		return nil, err
 	}
 	cfg, agent, selected, policies, err := r.resolveRunModel(ctx, req)
 	if err != nil {
@@ -516,14 +516,9 @@ func (r *cmdRunner) prepare(ctx context.Context, req runpkg.Request, sink runpkg
 		}
 	}
 
-	var toolSpecs []core.ToolSpec
-	if caps.ToolCalls {
-		if includeConfiguredRunnerTools(req) {
-			toolSpecs = runtime.selectTools(nil)
-		}
-		toolSpecs = append(toolSpecs, req.ExtraTools...)
-		toolSpecs = appendHostOutputToolSpec(toolSpecs, req.HostOutputTool)
-		toolSpecs = filterEngineAllowedToolSpecs(toolSpecs, engine)
+	toolSpecs, err := runnerToolSpecs(runtime, req, agent, caps.ToolCalls)
+	if err != nil {
+		return nil, err
 	}
 	toolChoice := core.ToolChoice{}
 	if len(toolSpecs) > 0 {

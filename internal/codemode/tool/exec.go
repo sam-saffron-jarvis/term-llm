@@ -34,10 +34,10 @@ func NewExec() *ExecTool { return &ExecTool{} }
 func (t *ExecTool) Spec() core.ToolSpec {
 	return core.ToolSpec{
 		Name: ExecName,
-		Description: `Run async JavaScript in fresh QuickJS (function body, no fences). Prefer direct tools for single calls. No Node/filesystem/network except tools. Skills: await import('skill:name').
-` + callableContract + `Output: text(value), image(handleOrBlock), or return. max_output_tokens caps one observation (default 10000); withheld output queues for wait_script. Overflow keeps a final text tail; omissions reported.
+		Description: `Async QuickJS (function body, no fences). Prefer direct tools for single calls. No Node/filesystem/network except tools. Skills: await import('skill:name').
+` + callableContract + `Output: text(value), image(handleOrBlock), or return. max_output_tokens per observation (default 10000); wait_script drains the rest. Overflow retains text tail; omissions reported.
 State: load(key)/store(key,value) use a process-local session snapshot. Success merges written/deleted keys only (last committer wins). Failure/cancel discards writes.
-Lifecycle: eight live cells/session. Only recall cells expire at turn end. Disconnect/wait expiry never stops cells. Stop cancels all; cancel_script stops one. Observe running/yielded with wait_script; max_wait:0 polls. Eight terminal receipts; drained expire first, otherwise oldest.
+Lifecycle: 8 live cells/session. Only recall cells expire at turn end. Disconnect/wait expiry never cancels. Stop cancels all; cancel_script stops one. wait_script observes running/yielded; max_wait:0 polls. 8 terminal receipts; drained expire first, otherwise oldest.
 Limits: 64 bridge requests/cell; 2s active JS excluding waits; await sleep(ms), ms<=1000. No external-effect rollback/replay; reconcile outcome_unknown.
 ` + checkedExample,
 		Schema: map[string]interface{}{

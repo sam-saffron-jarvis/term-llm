@@ -20,6 +20,7 @@ type ModelSelectionInput struct {
 	Agent                                              *agents.Agent
 	CmdProvider, CmdModel, ProviderFlag, ModelOverride string
 	Fast                                               bool
+	CachedCatalogOnly                                  bool // Preflight must not refresh provider catalogs or initiate authentication.
 	Inherited                                          modelpolicy.Policy
 	Parent                                             runpkg.ParentModel
 	ResumeModel                                        runpkg.ParentModel
@@ -61,7 +62,7 @@ func SelectRunModel(ctx context.Context, cfg *config.Config, in ModelSelectionIn
 	if in.Agent != nil {
 		policy = policy.With(agentName, in.Agent.AllowedModels)
 	}
-	if len(cfg.Providers[selected.Provider].AllowedModels) != 0 {
+	if !in.CachedCatalogOnly && len(cfg.Providers[selected.Provider].AllowedModels) != 0 {
 		llm.RefreshChatGPTSpeedModelCatalog(ctx, cfg, selected.Provider, selected.Model)
 		if err := ctx.Err(); err != nil {
 			return selected, policy, err

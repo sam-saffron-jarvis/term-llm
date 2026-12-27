@@ -22,6 +22,9 @@ var wasm []byte
 //go:embed prelude.js
 var prelude string
 
+//go:embed swarm_help.js
+var swarmHelp string
+
 var compilationCache = wazero.NewCompilationCache()
 
 // Available reports whether this platform supports the sandbox.
@@ -61,10 +64,10 @@ type machine struct {
 
 // Run owns every WASM operation on the calling goroutine. Workers exchange copied JSON only.
 func Run(ctx context.Context, in Input, names []string, host Host, modules Modules) Result {
-	return run(ctx, in, names, host, modules, legacyMachinePolicy(), nil, nil)
+	return run(ctx, in, names, host, modules, legacyMachinePolicy(), nil, nil, nil)
 }
 
-func run(ctx context.Context, in Input, names []string, host Host, modules Modules, policy machinePolicy, sink func(kind string, value json.RawMessage) error, budget *Budget) (result Result) {
+func run(ctx context.Context, in Input, names []string, host Host, modules Modules, policy machinePolicy, sink func(kind string, value json.RawMessage) error, budget *Budget, swarm SwarmHost) (result Result) {
 	result.Status = "failed"
 	if len(in.Code) > policy.code {
 		result.Error = "code_limit"
@@ -138,7 +141,7 @@ func run(ctx context.Context, in Input, names []string, host Host, modules Modul
 			_, _ = m.mod.ExportedFunction("qjs_destroy").Call(ctx)
 		}
 	}()
-	if err = m.setup(in, names); err != nil {
+	if err = m.setup(in, names, swarm != nil); err != nil {
 		m.err = err
 	}
 	done := make(chan completion, Limits.Calls)
@@ -178,7 +181,7 @@ func run(ctx context.Context, in Input, names []string, host Host, modules Modul
 					break
 				}
 				pending++
-				go executeRequest(ctx, host, q, done)
+				go executeRequest(ctx, host, swarm, q, done)
 			}
 		}
 		if m.err != nil {
@@ -211,7 +214,7 @@ func run(ctx context.Context, in Input, names []string, host Host, modules Modul
 	return m.result
 }
 
-func executeRequest(ctx context.Context, host Host, q request, done chan<- completion) {
+func executeRequest(ctx context.Context, host Host, swarm SwarmHost, q request, done chan<- completion) {
 	c := completion{id: q.ID}
 	defer func() {
 		if v := recover(); v != nil {
@@ -226,6 +229,12 @@ func executeRequest(ctx context.Context, host Host, q request, done chan<- compl
 			return
 		}
 		c.value, c.err = host.Call(ctx, q.Name, append(json.RawMessage(nil), q.Args...))
+	case "swarm":
+		if swarm == nil {
+			c.err = errors.New("unavailable: no swarm dispatcher")
+			return
+		}
+		c.value, c.err = swarm.CallSwarm(ctx, append(json.RawMessage(nil), q.Args...))
 	case "describe":
 		if host == nil {
 			c.err = errors.New("unavailable: no engine dispatcher")
@@ -512,7 +521,7 @@ func (m *machine) hostCall(_ context.Context, _ api.Module, _ uint32, _ uint32, 
 	return uint32(v)
 }
 
-func (m *machine) setup(in Input, names []string) error {
+func (m *machine) setup(in Input, names []string, enableSwarm bool) error {
 	n, err := m.alloc("__bridge")
 	if err != nil {
 		return err
@@ -537,7 +546,11 @@ func (m *machine) setup(in Input, names []string) error {
 	namesJSON, _ := json.Marshal(names)
 	stateJSON, _ := json.Marshal(string(in.State))
 	// Construct and capture closure handles before executing any guest source.
-	apiValue, err := m.eval("("+prelude+")(__bridge,"+string(namesJSON)+","+string(stateJSON)+","+fmt.Sprint(m.policy.rejectImageState)+")", "prelude.js")
+	help := "null"
+	if enableSwarm {
+		help = "(" + swarmHelp + "\n)"
+	}
+	apiValue, err := m.eval("("+prelude+")(__bridge,"+string(namesJSON)+","+string(stateJSON)+","+fmt.Sprint(m.policy.rejectImageState)+","+help+")", "prelude.js")
 	if err != nil {
 		return err
 	}
@@ -713,7 +726,11 @@ func StartCell(parent context.Context, spec CellSpec) (*Cell, error) {
 					result = Result{Status: "failed", Error: fmt.Sprintf("panic: %v", v)}
 				}
 			}()
-			result = run(ctx, spec.Input, spec.Names, spec.Host, spec.Modules, sessionMachinePolicy(), spec.Sink, spec.Memory)
+			var swarm SwarmHost
+			if host, ok := spec.Host.(SwarmHost); ok && host.SwarmEnabled(ctx) {
+				swarm = host
+			}
+			result = run(ctx, spec.Input, spec.Names, spec.Host, spec.Modules, sessionMachinePolicy(), spec.Sink, spec.Memory, swarm)
 		}()
 		if spec.OnFinish != nil {
 			func() {

@@ -1,5 +1,5 @@
 // This closure keeps the host callback and settlement function out of guest globals.
-(function (bridge, names, initial, deltaMode) {
+(function (bridge, names, initial, deltaMode, swarmHelp) {
   "use strict";
   delete globalThis.__bridge;
   const stringify = JSON.stringify.bind(JSON),
@@ -153,6 +153,14 @@
     describeTools: (names) => request("describe", "", names),
     sleep: (ms) => request("sleep", "", ms),
   });
+  if (swarmHelp) {
+    define(globalThis, "swarm", {
+      value: Object.freeze({
+        help: swarmHelp,
+        run: (options) => request("swarm", "", options),
+      }),
+    });
+  }
   const settle = function (id, ok, data) {
     const p = pendingGet(id);
     if (!p) return;

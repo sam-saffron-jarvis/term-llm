@@ -1,0 +1,122 @@
+package swarm
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/term-llm/term-llm/internal/agents"
+)
+
+const maxSwarmMembers = 128
+
+// BuildPlan validates the swarm inputs and expands them into an ordered roster.
+// Model selection beyond explicit overrides belongs to the agent runner.
+func BuildPlan(ctx context.Context, opts Options) (Plan, error) {
+	if err := ctx.Err(); err != nil {
+		return Plan{}, err
+	}
+	if opts.Concurrency < 0 || opts.Concurrency > maxSwarmMembers {
+		return Plan{}, fmt.Errorf("swarm concurrency must be between 0 and %d", maxSwarmMembers)
+	}
+	if opts.MaxTurns < 0 {
+		return Plan{}, fmt.Errorf("swarm max-turns must not be negative")
+	}
+
+	var spec manifest
+	var source string
+	if opts.File != "" {
+		if opts.Agent != "" || opts.Prompt != "" || opts.Count != 0 {
+			return Plan{}, fmt.Errorf("a swarm manifest cannot be combined with an agent, prompt, or count")
+		}
+		var err error
+		spec, source, err = loadManifest(ctx, opts.File)
+		if err != nil {
+			return Plan{}, err
+		}
+	} else {
+		agent := opts.Agent
+		if agent == "" {
+			agent = "developer"
+		}
+		spec.Agents = []Assignment{{Agent: agent, Prompt: opts.Prompt, Count: opts.Count}}
+	}
+
+	members, err := expandSwarmMembers(spec.Agents, strings.TrimSpace(opts.Model))
+	if err != nil {
+		return Plan{}, err
+	}
+	tools, err := selectSwarmTools(spec.Tools, opts.Tools)
+	if err != nil {
+		return Plan{}, err
+	}
+	return Plan{Members: members, Tools: tools, Source: source}, nil
+}
+
+func expandSwarmMembers(assignments []Assignment, fallback string) ([]Member, error) {
+	if len(assignments) == 0 {
+		return nil, fmt.Errorf("swarm must contain at least one assignment")
+	}
+	var members []Member
+	for i, assignment := range assignments {
+		name := assignment.Agent
+		if name != strings.TrimSpace(name) || strings.HasPrefix(name, "@") || !agents.IsSafeLookupName(name) {
+			return nil, fmt.Errorf("swarm assignment %d: invalid agent name %q", i+1, name)
+		}
+		if strings.TrimSpace(assignment.Prompt) == "" {
+			return nil, fmt.Errorf("swarm assignment %d: prompt must not be blank", i+1)
+		}
+		count := assignment.Count
+		if count < 0 {
+			return nil, fmt.Errorf("swarm assignment %d: count must be positive", i+1)
+		}
+		if count == 0 {
+			count = 1
+		}
+		if count > maxSwarmMembers-len(members) {
+			return nil, fmt.Errorf("swarm cannot exceed %d members", maxSwarmMembers)
+		}
+		model := strings.TrimSpace(assignment.Model)
+		if model == "" {
+			model = fallback
+		}
+		for j := 0; j < count; j++ {
+			members = append(members, Member{
+				ID:     fmt.Sprintf("w%02d", len(members)+1),
+				Agent:  name,
+				Model:  model,
+				Prompt: assignment.Prompt,
+			})
+		}
+	}
+	return members, nil
+}
+
+func selectSwarmTools(declared []Definition, override []string) ([]Definition, error) {
+	if err := validateTools(declared); err != nil {
+		return nil, fmt.Errorf("swarm manifest tools: %w", err)
+	}
+	if override == nil {
+		if declared != nil {
+			return declared, nil
+		}
+		return []Definition{{Name: "board_read"}, {Name: "board_post"}}, nil
+	}
+
+	byName := make(map[string]Definition, len(declared))
+	for _, def := range declared {
+		byName[def.Name] = def
+	}
+	selected := make([]Definition, 0, len(override))
+	for _, name := range override {
+		def, ok := byName[name]
+		if !ok {
+			def = Definition{Name: name}
+		}
+		selected = append(selected, def)
+	}
+	if err := validateTools(selected); err != nil {
+		return nil, fmt.Errorf("swarm tool override: %w", err)
+	}
+	return selected, nil
+}

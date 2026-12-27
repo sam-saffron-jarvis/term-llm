@@ -132,6 +132,7 @@ type SpawnAgentRunOptions struct {
 	// RemainingDepth is the parent budget after spending one level. Nil means
 	// no parent cap (for standalone runs). Zero is an exhausted child budget.
 	RemainingDepth *int
+	Swarm          *SwarmMemberOptions // Set only on the initial swarm member run.
 }
 
 // SpawnAgentRunnerWithOptions can run sub-agents with call-specific overrides.

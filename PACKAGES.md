@@ -11,6 +11,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `cmd/genpkgmap` — regenerates PACKAGES.md, the one-line-per-package map of the root module built from package doc comments.
 - `cmd/gentsapi` — writes the registered Go serve JSON contracts for the frontend.
 - `cmd/imagetest` — Standalone test binary to debug image rendering with streaming markdown
+- `cmd/internal/swarmcli` — binds swarm arguments and flags to application options.
 - `cmd/peer-broker` — peer-broker runs the standalone version 2 linked-device rendezvous broker.
 - `cmd/peer-testdevice` — peer-testdevice is a synthetic linked-device protocol test device.
 - `cmd/precompressui` — gzips the generated web UI bundle in place so the binary embeds compressed bytes and the server can send them unchanged.
@@ -122,6 +123,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/app/sessions` — implements the `term-llm sessions` command family.
 - `internal/app/setup` — implements the versioned local provider onboarding interface.
 - `internal/app/stallguardeval` — extracts, scores and reports manually labeled stall-guard examples.
+- `internal/app/swarm` — adapts the shared swarm runtime to the CLI.
 - `internal/app/transcribe` — implements the transcribe command's application logic.
 - `internal/app/upgrade` — implements `term-llm upgrade`, installing a release through internal/update.
 - `internal/app/uploads` — validates and reads first-party web attachments and resizes images for models.
@@ -296,6 +298,7 @@ One line per root-module package, generated from package doc comments by `make d
 - `internal/stallguard` — classifies ambiguous model stops for the engine's stall guard.
 - `internal/stallguard/configured` — lazily constructs a stall-guard gate from application configuration.
 - `internal/subagentview` — reconstructs immutable completed subagent presentation from the durable parent spawn_agent result and child session transcript.
+- `internal/swarm` — runs a collection of existing agents with per-member prompts and optional coordination tools scoped to a single invocation.
 - `internal/termhost` — publishes the visible chat lifecycle to terminal hosts.
 - `internal/termimage` — renders images for kitty, iTerm, sixel and ANSI terminals.
 - `internal/terminalpolicy` — centralizes decisions about whether term-llm may start an interactive terminal UI.

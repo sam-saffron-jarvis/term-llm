@@ -58,6 +58,11 @@ type childRunFixture struct {
 // what makes the containment claim checkable rather than assumed.
 func newChildRunFixture(t *testing.T, withObserver bool) *childRunFixture {
 	t.Helper()
+	return newChildRunFixtureWithTools(t, withObserver, "spawn_agent")
+}
+
+func newChildRunFixtureWithTools(t *testing.T, withObserver bool, enabled string) *childRunFixture {
+	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -87,7 +92,7 @@ func newChildRunFixture(t *testing.T, withObserver bool) *childRunFixture {
 	}
 	defaults := serveRuntimeRunnerDefaults(opts, serveRuntimeRequest{SessionID: parent.ID}, tools.ModePrompt)
 	cfg.Sessions = config.SessionsConfig{Enabled: true, Path: dbPath}
-	defaults.Tools = "spawn_agent"
+	defaults.Tools = enabled
 	defaults.ToolsSet = true
 
 	runner := newCmdRunner(cfg, defaults).(*cmdRunner)

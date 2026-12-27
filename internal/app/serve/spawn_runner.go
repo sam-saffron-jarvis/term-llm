@@ -318,6 +318,10 @@ func (r *SpawnAgentRunner) buildChildExecutionRequest(ctx context.Context, reque
 		ChildSkill:               request.Skill,
 		SystemSuffix:             request.SystemSuffix,
 		HostOutputTool:           request.OutputTool,
+		HostTools:                request.HostTools,
+		DisableDelegation:        request.DisableDelegation,
+		ReadDirs:                 request.ReadDirs,
+		WriteDirs:                request.WriteDirs,
 	}
 	if request.OutputTool != nil {
 		execution.LastTurnForceToolName = request.OutputTool.Name
@@ -397,32 +401,24 @@ func (r *SpawnAgentRunner) RunChild(ctx context.Context, request runpkg.ChildRun
 	return r.runChildInternal(ctx, request, callback)
 }
 
+// CheckSwarmAgent validates a member under the same parent policy as RunChild.
+func (r *SpawnAgentRunner) CheckSwarmAgent(ctx context.Context, name, model string, names []string) error {
+	state := r.modelPolicyState()
+	return runtime.CheckSwarmMember(ctx, r.liveCfg.Sync(r.cfg, r.registry), name, names, runtime.ModelSelectionInput{
+		ModelOverride: model, Inherited: state.Policy, Parent: runpkg.ParentModel{Provider: state.Provider, Model: state.Model},
+	})
+}
+
 // runAgentInternal adapts the model-facing spawn_agent contract to ChildRunner.
 func (r *SpawnAgentRunner) runAgentInternal(ctx context.Context, agentName string, prompt string, depth int,
 	callID string, cb tools.SubagentEventCallback, opts tools.SpawnAgentRunOptions) (tools.SpawnAgentRunResult, error) {
-	request := runpkg.ChildRunRequest{
-		Kind:           runpkg.ChildRunSpawnAgent,
-		RunID:          callID,
-		AgentName:      agentName,
-		Prompt:         prompt,
-		ModelOverride:  opts.ModelOverride,
-		BaseDir:        opts.BaseDir,
-		ChildSessionID: opts.ChildSessionID,
-		Depth:          depth,
-		RemainingDepth: opts.RemainingDepth,
-	}
+	request := runtime.SpawnRequest(agentName, prompt, depth, callID, opts)
 	var callback runpkg.ChildRunEventCallback
 	if cb != nil {
 		callback = func(runID string, event tools.SubagentEvent) { cb(runID, event) }
 	}
 	result, err := r.runChildInternal(ctx, request, callback)
-	return tools.SpawnAgentRunResult{
-		Output:                  result.Output,
-		SessionID:               result.ChildSessionID,
-		Interventions:           result.Interventions,
-		InterventionDisposition: result.InterventionDisposition,
-		CancelledByUser:         result.CancelledByUser,
-	}, err
+	return runtime.SpawnResult(result), err
 }
 
 // childRunAgent applies a child request's completion overrides. A host output

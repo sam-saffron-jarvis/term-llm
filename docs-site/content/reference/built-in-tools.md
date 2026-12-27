@@ -26,7 +26,7 @@ configuration.
 | Tool | Description | Permission policy | Default enabled | Script exposure | Aliases |
 |---|---|---|---|---|---|
 | `code_mode` | Run JavaScript to compose tools or activated skill modules. | `execute` | false | Direct only: `script_lifecycle` | — |
-| `spawn_script` | Run async JavaScript in fresh QuickJS (function body, no fences). | `execute` | false | Direct only: `script_lifecycle` | — |
+| `spawn_script` | Async QuickJS (function body, no fences). | `execute` | false | Direct only: `script_lifecycle` | — |
 | `wait_script` | Wait for a code cell created by spawn_script and return output not yet observed by a previous spawn_script/wait_script/cancel_script response. | `execute` | false | Direct only: `script_lifecycle` | — |
 | `cancel_script` | Explicitly cancel_script a code cell created by spawn_script. | `execute` | false | Direct only: `script_lifecycle` | — |
 | `read_file` | Read file contents. | `read` | true | Allowed when bound | — |

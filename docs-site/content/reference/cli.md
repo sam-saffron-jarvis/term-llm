@@ -1791,6 +1791,21 @@ Validate a skill
 |---|---|---|
 | `--all` | bool | Validate all discovered skills |
 
+### `term-llm swarm`
+
+Run multiple agents with optional shared coordination tools
+
+| Flag | Type | Description |
+|---|---|---|
+| `--concurrency` | int | Maximum concurrent workers (0 = all) |
+| `--count` | int | Number of workers for a shared prompt (default 1) |
+| `--json` | bool | Write one JSON result per line |
+| `--max-turns` | int | Maximum turns per worker (0 = agent default) |
+| `--provider, -p` | string | Default provider:model, including optional effort suffix |
+| `--read-dir` | stringArray | Allow file reads in a directory for all workers (repeatable) |
+| `--swarm-tools` | string | Override swarm tools with comma-separated names or 'none' |
+| `--write-dir` | stringArray | Allow file edits in a directory for all workers (repeatable) |
+
 ### `term-llm transcribe`
 
 Transcribe an audio file to text

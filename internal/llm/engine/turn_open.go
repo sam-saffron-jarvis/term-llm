@@ -119,6 +119,7 @@ func (e *Engine) openProviderTurnStream(ctx context.Context, req *core.Request, 
 
 	e.applyPendingServiceTier(req)
 	providerReq := e.prepareRunProviderRequest(ctx, *req, compaction.recall, compaction.softActive)
+	e.addSwarmHint(ctx, &providerReq)
 	providerReq.ProviderConversation.CanCondense = compaction.canCondense()
 
 	// Log per-turn request state
