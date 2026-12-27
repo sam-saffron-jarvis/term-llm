@@ -1,0 +1,63 @@
+name: Retry macOS runner allocation
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+# A runner that never starts cannot retry itself. Inspect GitHub metadata only:
+# this workflow has write access even when CI ran on a fork. Never check out PR code.
+permissions:
+  actions: write
+  checks: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt <= 3 &&
+      (github.event.workflow_run.event == 'pull_request' ||
+       (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Retry only an unassigned Code Mode signing job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          run="$repo/actions/runs/$(jq -r '.workflow_run.id' "$GITHUB_EVENT_PATH")"
+          attempt=$(jq -r '.workflow_run.run_attempt' "$GITHUB_EVENT_PATH")
+          job=$(gh api "$run/attempts/$attempt/jobs?per_page=100" | jq -r '
+            .jobs[] | select(.name == "macos-codemode-signing" and .conclusion == "cancelled"
+              and .runner_id == 0 and .steps == []) | .id')
+          [[ -n "$job" ]] || exit 0
+          # The generic capacity notice also appears on superseded runs.
+          annotations=$(gh api "$repo/check-runs/$job/annotations")
+          jq -e 'any(.[]; .annotation_level == "failure" and
+            .message == "The job was not acquired by Runner of type hosted even after multiple attempts")' \
+            <<< "$annotations" >/dev/null || exit 0
+
+          echo "Runner unavailable; waiting 60 seconds before retry $attempt of 3."
+          sleep 60
+          # A stale rerun could cancel the newer CI run in the same concurrency group.
+          sha=$(jq -r '.workflow_run.head_sha' "$GITHUB_EVENT_PATH")
+          if [[ $(jq -r '.workflow_run.event' "$GITHUB_EVENT_PATH") == pull_request ]]; then
+            # workflow_run.pull_requests can be empty for forks.
+            head=$(jq -r '.workflow_run | .head_repository.owner.login + ":" + .head_branch' "$GITHUB_EVENT_PATH")
+            prs=$(gh api -X GET "$repo/pulls" -f state=open -f head="$head")
+            jq -e --arg sha "$sha" 'any(.[]; .head.sha == $sha)' <<< "$prs" >/dev/null || exit 0
+          else
+            latest=$(gh api "$repo/git/ref/heads/main" --jq '.object.sha')
+            [[ "$latest" == "$sha" ]] || exit 0
+          fi
+          # A manual rerun during the delay consumes the same attempt budget.
+          current=$(gh api "$run")
+          jq -e --argjson n "$attempt" '.run_attempt == $n and .status == "completed" and .conclusion == "failure"' \
+            <<< "$current" >/dev/null || exit 0
+          gh api -X POST "$repo/actions/jobs/$job/rerun"
