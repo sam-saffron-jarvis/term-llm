@@ -104,14 +104,20 @@ func (r *responseRun) applyRecoveryResponseSteering(event string, payload map[st
 		id = r.nextRecoveryMessageIDLocked("user")
 	}
 	voice, _ := payload["voice_input"].(*core.VoiceInput)
+	role, interruptState := "user", "steer"
+	swarmMessage, _ := payload["swarm_message"].(*core.SwarmMessageProvenance)
+	if swarmMessage != nil {
+		role, interruptState = "swarm-message", ""
+	}
 	r.recoveryMessages = append(r.recoveryMessages, responseRunRecoveryMessage{
 		ID:              id,
-		Role:            "user",
+		Role:            role,
 		Content:         []byte(text),
 		Created:         time.Now().UnixMilli(),
 		Attachments:     attachments,
-		InterruptState:  "steer",
+		InterruptState:  interruptState,
 		VoiceInput:      voice,
+		SwarmMessage:    swarmMessage,
 		ClientMessageID: id,
 	})
 	return

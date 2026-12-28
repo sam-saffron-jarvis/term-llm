@@ -75,7 +75,7 @@ func decodeCodeAssignments(rawAgents []json.RawMessage) ([]Assignment, error) {
 		a := &assignments[i]
 		a.Count = 1
 		if err := decodeCodeObject(raw, map[string]any{
-			"agent": &a.Agent, "model": &a.Model, "prompt": &a.Prompt, "count": &a.Count,
+			"name": &a.Name, "agent": &a.Agent, "model": &a.Model, "prompt": &a.Prompt, "count": &a.Count,
 		}); err != nil {
 			return nil, fmt.Errorf("swarm agents[%d]: %w", i, err)
 		}

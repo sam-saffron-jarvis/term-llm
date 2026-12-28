@@ -591,6 +591,9 @@ func (r *SpawnAgentRunner) prepareLifecycleChildRequest(ctx context.Context, req
 			}
 			r.engines[childSessionID] = eng
 			r.enginesMu.Unlock()
+			if request.OnEngineReady != nil {
+				request.OnEngineReady(eng)
+			}
 		}
 		executionRequest.OnEngineDone = func(eng *engine.Engine) {
 			r.enginesMu.Lock()

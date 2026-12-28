@@ -701,6 +701,13 @@ func calculateRetryBackoff(config RetryConfig, attempt int, err error) time.Dura
 	return delay
 }
 
+// RequestBoundaryFlush forwards a tool-boundary flush to the inner provider.
+func (r *RetryProvider) RequestBoundaryFlush(wanted func() bool) {
+	if flusher, ok := r.inner.(engine.BoundaryFlusher); ok {
+		flusher.RequestBoundaryFlush(wanted)
+	}
+}
+
 func (r *RetryProvider) RequestReloadFlush() {
 	if flusher, ok := r.inner.(interface{ RequestReloadFlush() }); ok {
 		flusher.RequestReloadFlush()

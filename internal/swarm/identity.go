@@ -11,13 +11,13 @@ func memberSuffix(m Member, plan Plan) string {
 	}
 
 	var suffix strings.Builder
-	fmt.Fprintf(&suffix, "Swarm member ID: %s (agent %q); %d members total.", m.ID, m.Agent, len(plan.Members))
+	fmt.Fprintf(&suffix, "Your swarm name is %s (agent %q); %d members total.", m.ID, m.Agent, len(plan.Members))
 	for _, tool := range plan.Tools {
 		switch tool.Name {
 		case "board_read":
-			suffix.WriteString("\nUse board_read for the roster and updates. Do not wait for everyone: peers may be queued.")
+			suffix.WriteString("\nUse board_read for the roster and general updates. Do not wait for everyone: peers may be queued.")
 		case "board_post":
-			suffix.WriteString("\nUse board_post for brief coordination (work claims, blockers, useful findings), not secrets or final answers. The session owner has read-only access to worker posts in web Activity while the runtime retains them. Send your final answer to the caller.")
+			suffix.WriteString("\nUse board_post for brief coordination (work claims, blockers, useful findings), not secrets or final answers. To reach a member directly, write their name in the post. Posts that name you arrive in your conversation by themselves, so do not poll for replies. The session owner has read-only access to worker posts in web Activity while the runtime retains them. Send your final answer to the caller.")
 		}
 	}
 	return suffix.String()

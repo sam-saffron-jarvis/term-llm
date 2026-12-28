@@ -26,6 +26,7 @@ func SpawnRequest(agentName, prompt string, depth int, callID string, opts tools
 		request.HostTools = member.HostTools
 		request.SystemSuffix = member.SystemSuffix
 		request.MaxTurnsOverride = member.MaxTurns
+		request.OnEngineReady = member.Inbox.Attach
 	}
 	return request
 }

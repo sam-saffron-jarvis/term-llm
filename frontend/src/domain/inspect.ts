@@ -4,6 +4,7 @@ export type InspectKind =
   | 'user'
   | 'goal_steering'
   | 'job_notification'
+  | 'swarm_message'
   | 'stall_guard_nudge'
   | 'assistant_text'
   | 'reasoning'
@@ -151,6 +152,7 @@ export function inspectCategory(block: InspectBlock): InspectCategory | undefine
       'path_note',
       'goal_steering',
       'job_notification',
+      'swarm_message',
       'stall_guard_nudge',
       'handover_document',
     ].includes(block.kind)

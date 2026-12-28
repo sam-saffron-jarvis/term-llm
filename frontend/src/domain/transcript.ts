@@ -1,4 +1,4 @@
-import type { CoreCompactionInfo } from '../api/generated/types';
+import type { CoreCompactionInfo, CoreSwarmMessageProvenance } from '../api/generated/types';
 import { codeModeDisplayTool, isCodeModeTool, readCodeModeReceipt } from './code-mode';
 import { publishedMediaKind } from './published-media';
 import { authorFrom } from './authors';
@@ -663,6 +663,25 @@ export function convertServerMessages(
       );
       continue;
     }
+    if (role === 'swarm-message') {
+      flush();
+      const part = parts.find((candidate) => candidate.type === 'swarm_message');
+      output.push(
+        withSource(
+          {
+            id: messageID,
+            role: 'swarm-message',
+            content: text(part?.text),
+            swarmMessage: part?.swarm_message as CoreSwarmMessageProvenance | undefined,
+            clientMessageId: text(message.client_message_id),
+            responseId: text(message.response_id),
+            created: at,
+          },
+          message,
+        ),
+      );
+      continue;
+    }
     if (role === 'compaction' || role === 'compaction-boundary') {
       flush();
       const content = parts
@@ -1263,7 +1282,10 @@ function matchAssistantSegments(
         if (tool?.id) keys.push(JSON.stringify([message.responseId, side, 'tool', tool.id]));
       } else if (neighbor.role === 'model-swap' && neighbor.boundaryId) {
         keys.push(JSON.stringify([message.responseId, side, 'model', neighbor.boundaryId]));
-      } else if (neighbor.role === 'user' && neighbor.clientMessageId) {
+      } else if (
+        (neighbor.role === 'user' || neighbor.role === 'swarm-message') &&
+        neighbor.clientMessageId
+      ) {
         keys.push(JSON.stringify([message.responseId, side, 'user', neighbor.clientMessageId]));
       } else if (neighbor.role === 'compaction' || neighbor.role === 'compaction-boundary') {
         const sequence =
@@ -1638,7 +1660,7 @@ export function mergeDurableProjection(durable: Message[], projected: Message[])
   }
   const pending = projected.filter((message) => {
     if (
-      message.role === 'user' &&
+      (message.role === 'user' || message.role === 'swarm-message') &&
       message.clientMessageId &&
       clientIDs.has(message.clientMessageId)
     )

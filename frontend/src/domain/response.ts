@@ -1,4 +1,4 @@
-import type { CoreCompactionInfo } from '../api/generated/types';
+import type { CoreCompactionInfo, CoreSwarmMessageProvenance } from '../api/generated/types';
 import { publishedMediaKind } from './published-media';
 import { authorFrom } from './authors';
 import { voiceInputFrom } from './voice-input';
@@ -844,10 +844,28 @@ export function reduceResponse(
         throw new ResponseProtocolError('Steering is missing client_message_id', 'gap');
       if (
         messages.some(
-          (message) => message.role === 'user' && message.clientMessageId === clientMessageId,
+          (message) =>
+            (message.role === 'user' || message.role === 'swarm-message') &&
+            message.clientMessageId === clientMessageId,
         )
       )
         return next;
+      if (event.swarm_message)
+        return {
+          ...next,
+          messages: [
+            ...closeToolGroups(messages),
+            {
+              id: `${responseId}:intent:${clientMessageId}`,
+              role: 'swarm-message',
+              content: text(event.text),
+              swarmMessage: event.swarm_message as CoreSwarmMessageProvenance,
+              clientMessageId,
+              created: Date.now(),
+              responseId,
+            },
+          ],
+        };
       return {
         ...next,
         messages: [

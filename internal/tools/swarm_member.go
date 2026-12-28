@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/swarm"
 )
 
 // SwarmMemberOptions configures one fresh, non-spawning swarm member run.
@@ -12,6 +13,7 @@ type SwarmMemberOptions struct {
 	SystemSuffix string
 	HostTools    []core.Tool
 	MaxTurns     int
+	Inbox        *swarm.Inbox // Receives board posts that name this member.
 }
 
 // childContext detaches ordinary delegated runs, but a swarm member stays

@@ -139,6 +139,7 @@ export function projectSnapshot(
         ...(role === 'user' && raw.voice_input
           ? { voiceInput: voiceInputFrom(raw.voice_input) }
           : {}),
+        ...(role === 'swarm-message' ? { swarmMessage: raw.swarm_message } : {}),
         ...(Number.isFinite(segmentOrdinal) ? { assistantSegmentOrdinal: segmentOrdinal } : {}),
         ...(Number.isFinite(segmentStartSequence) ? { segmentStartSequence } : {}),
         ...(Number.isFinite(segmentEndSequence) ? { segmentEndSequence } : {}),

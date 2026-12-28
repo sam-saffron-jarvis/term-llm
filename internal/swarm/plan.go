@@ -1,8 +1,10 @@
 package swarm
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/term-llm/term-llm/internal/agents"
@@ -10,6 +12,8 @@ import (
 
 // MaxMembers is the largest roster a single swarm may launch.
 const MaxMembers = 128
+
+var memberName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,31}$`)
 
 // BuildPlan validates the swarm inputs and expands them into an ordered roster.
 // Model selection beyond explicit overrides belongs to the agent runner.
@@ -59,6 +63,7 @@ func expandSwarmMembers(assignments []Assignment, fallback string) ([]Member, er
 		return nil, fmt.Errorf("swarm must contain at least one assignment")
 	}
 	var members []Member
+	taken := make(map[string]bool)
 	for i, assignment := range assignments {
 		name := assignment.Agent
 		if name != strings.TrimSpace(name) || strings.HasPrefix(name, "@") || !agents.IsSafeLookupName(name) {
@@ -77,13 +82,26 @@ func expandSwarmMembers(assignments []Assignment, fallback string) ([]Member, er
 		if count > MaxMembers-len(members) {
 			return nil, fmt.Errorf("swarm cannot exceed %d members", MaxMembers)
 		}
+		if assignment.Name != "" {
+			if !memberName.MatchString(assignment.Name) || strings.EqualFold(assignment.Name, "system") {
+				return nil, fmt.Errorf("swarm assignment %d: name %q must start with a letter and use at most 32 letters, digits, - or _", i+1, assignment.Name)
+			}
+			if count != 1 {
+				return nil, fmt.Errorf("swarm assignment %d: a named member cannot have a count", i+1)
+			}
+		}
 		model := strings.TrimSpace(assignment.Model)
 		if model == "" {
 			model = fallback
 		}
 		for j := 0; j < count; j++ {
+			id := cmp.Or(assignment.Name, fmt.Sprintf("w%02d", len(members)+1))
+			if taken[strings.ToLower(id)] {
+				return nil, fmt.Errorf("swarm assignment %d: member name %q is already in use", i+1, id)
+			}
+			taken[strings.ToLower(id)] = true
 			members = append(members, Member{
-				ID:     fmt.Sprintf("w%02d", len(members)+1),
+				ID:     id,
 				Agent:  name,
 				Model:  model,
 				Prompt: assignment.Prompt,

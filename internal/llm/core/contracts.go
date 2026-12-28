@@ -375,6 +375,7 @@ const (
 	PartGoalSteering      PartType = "goal_steering"      // Persisted marker for synthetic active-goal user prompts; adjacent text is sent to providers but hidden from human transcripts.
 	PartStallGuardNudge   PartType = "stall_guard_nudge"  // Persisted marker for synthetic stall-guard prompts; the marker and text are hidden from human transcripts.
 	PartJobNotification   PartType = "job_notification"   // Persisted marker for queued-job completion notices; adjacent text is sent to providers, the marker is not.
+	PartSwarmMessage      PartType = "swarm_message"      // Persisted marker for board posts delivered to a named swarm member; adjacent text is sent to providers, the marker is not.
 	PartConversationStart PartType = "conversation_start" // Persisted immutable time anchor for the conversation; marker is never sent to providers.
 	PartVoiceInput        PartType = "voice_input"        // UI-only receipt, never provider content.
 	PartDisplayText       PartType = "display_text"       // Persistence-only visible text; never sent to providers.
@@ -511,6 +512,7 @@ type Part struct {
 	VoiceInput                *VoiceInput                `json:",omitempty"`
 	DiffComment               *DiffComment               // Inline-diff comment anchor; persisted but not sent to providers.
 	JobNotification           *JobNotificationProvenance // Queued-job completion metadata; persisted but not sent to providers.
+	SwarmMessage              *SwarmMessageProvenance    `json:",omitempty"` // Swarm board posts; persisted but not sent to providers.
 	Compaction                *CompactionInfo            `json:",omitempty"` // On a compaction summary's text; persisted but not sent to providers.
 	Ephemeral                 bool                       `json:"-"`          // Request-only handover part; stripped before durable storage, history, queues, and unrelated later turns.
 }

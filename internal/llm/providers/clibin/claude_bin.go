@@ -97,6 +97,8 @@ type ClaudeBinProvider struct {
 	activeInput   *claudeStreamInput
 	interruptSeq  atomic.Uint64
 	interruptSent atomic.Bool
+	// boundaryFlush waits for claudeToolBoundary instead of interrupting now.
+	boundaryFlush atomic.Pointer[func() bool]
 }
 
 // ClaudeCommandError is retained as a compatibility alias for callers and tests.
@@ -838,10 +840,14 @@ func (p *ClaudeBinProvider) dispatchClaudeEvents(
 		toolsExecuted         bool
 		handledTerminalResult bool
 		thinking              claudeThinkingStream
+		boundary              claudeToolBoundary
 	)
 	handleLine := func(line string) error {
 		if err := p.handleClaudeLine(ctx, line, debug, send, &lastUsage, &sawTextDelta, &assistantFallbackText, &handledTerminalResult, &thinking, ephemeral); err != nil {
 			return err
+		}
+		if boundary.observe(line) {
+			p.flushAtBoundary()
 		}
 		if call := usage.observe(line); call != nil {
 			return send.Send(core.Event{Type: core.EventUsageCheckpoint, Use: call})

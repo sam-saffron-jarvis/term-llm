@@ -23,6 +23,9 @@ func execute(ctx context.Context, plan Plan, concurrency int, board *Board, work
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	env := Env{Board: board, JS: newJSTools(plan.Source)}
+	if plan.postingEnabled() {
+		board.openInboxes(plan.Members)
+	}
 	announceStart(env.Board, plan)
 
 	jobs := make(chan Member, len(plan.Members))
@@ -68,6 +71,9 @@ func execute(ctx context.Context, plan Plan, concurrency int, board *Board, work
 
 func executeMember(ctx context.Context, env Env, plan Plan, member Member, worker Worker) Result {
 	var result Result
+	if member.Inbox = env.Board.inboxes[member.ID]; member.Inbox != nil {
+		defer member.Inbox.close()
+	}
 	if err := ctx.Err(); err != nil {
 		result.Error = err.Error()
 	} else {

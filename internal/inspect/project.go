@@ -123,6 +123,9 @@ func textKind(msg session.Message) string {
 			if part.Type == core.PartJobNotification {
 				return "job_notification"
 			}
+			if part.Type == core.PartSwarmMessage {
+				return "swarm_message"
+			}
 		}
 		return "user"
 	case core.RoleAssistant:

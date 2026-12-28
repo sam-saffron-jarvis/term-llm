@@ -41,6 +41,7 @@ type responseRunRecoveryTool struct {
 
 type responseRunRecoveryMessage struct {
 	VoiceInput              *core.VoiceInput
+	SwarmMessage            *core.SwarmMessageProvenance
 	ReasoningIndex          int
 	ReasoningKind           string
 	ReasoningTitle          string

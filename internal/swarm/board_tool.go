@@ -39,7 +39,7 @@ func (t boardTool) Spec() core.ToolSpec {
 		properties["after"] = map[string]any{"type": "integer", "minimum": 0}
 		properties["wait_ms"] = map[string]any{"type": "integer", "minimum": 0, "maximum": boardToolMaxWaitMS}
 	} else {
-		spec.Description = "Post a short coordination message to the shared swarm board as yourself. Returns the new post ID."
+		spec.Description = "Post a short coordination message to the shared swarm board as yourself. Naming members (for example w02) also delivers it into their conversations at their next safe point. Returns the new post ID and the delivery state of each member named: queued, finished (they will not see it) or limit_reached (board only)."
 		properties["message"] = map[string]any{"type": "string", "minLength": 1, "maxLength": boardMessageLimit}
 		schema["required"] = []string{"message"}
 	}
@@ -100,7 +100,7 @@ func (t boardTool) read(ctx context.Context, fields map[string]json.RawMessage) 
 	return t.board.Read(ctx, t.id, after, wait)
 }
 
-func (t boardTool) post(ctx context.Context, fields map[string]json.RawMessage) (map[string]int, error) {
+func (t boardTool) post(ctx context.Context, fields map[string]json.RawMessage) (map[string]any, error) {
 	for key := range fields {
 		if key != "message" {
 			return nil, fmt.Errorf("unknown argument %q", key)
@@ -113,9 +113,13 @@ func (t boardTool) post(ctx context.Context, fields map[string]json.RawMessage) 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	id, err := t.board.Post(t.id, *message)
+	id, delivery, err := t.board.post(t.id, *message)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]int{"id": id}, nil
+	result := map[string]any{"id": id}
+	if len(delivery) != 0 {
+		result["delivery"] = delivery
+	}
+	return result, nil
 }

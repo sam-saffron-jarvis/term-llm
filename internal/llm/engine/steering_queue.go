@@ -22,7 +22,11 @@ func (e *Engine) QueueSteeringWithStatus(entry QueuedSteering) (string, Steering
 	id, status := e.queueSteeringWithStatusLocked(entry)
 	e.callbackMu.Unlock()
 	if status == SteeringQueueQueued {
-		e.requestInlineFlush()
+		if entry.Origin == SteeringOriginSwarm {
+			e.requestBoundaryFlush()
+		} else {
+			e.requestInlineFlush()
+		}
 	}
 	return id, status
 }
@@ -150,6 +154,26 @@ func (e *Engine) CancelSteering(id string) bool {
 		e.pendingSteering[len(e.pendingSteering)-1] = QueuedSteering{}
 		e.pendingSteering = e.pendingSteering[:len(e.pendingSteering)-1]
 		return true
+	}
+	return false
+}
+
+// UpdateSteering replaces the content of a queued message in place, so the queue
+// is never briefly empty. It returns false once the message has been taken.
+func (e *Engine) UpdateSteering(id string, message core.Message, displayText string) bool {
+	e.callbackMu.Lock()
+	defer e.callbackMu.Unlock()
+	if e.steeringTransition != nil {
+		return false
+	}
+	for i := range e.pendingSteering {
+		queued := &e.pendingSteering[i]
+		if queued.ID == id {
+			message.Role = queued.Message.Role
+			message.ClientMessageID = queued.Message.ClientMessageID
+			queued.Message, queued.DisplayText = message, displayText
+			return true
+		}
 	}
 	return false
 }

@@ -18,6 +18,7 @@ type sessionMessagePartEntry struct {
 	SkillActivation     *core.SkillActivationProvenance `json:"skill_activation,omitempty"`
 	PathNote            *core.PathNoteProvenance        `json:"path_note,omitempty"`
 	JobNotification     *core.JobNotificationProvenance `json:"job_notification,omitempty"`
+	SwarmMessage        *core.SwarmMessageProvenance    `json:"swarm_message,omitempty"`
 	DiffComment         *core.DiffComment               `json:"diff_comment,omitempty"`
 	ModelSwap           *core.ModelSwapMarker           `json:"model_swap,omitempty"`
 	Compaction          *core.CompactionInfo            `json:"compaction,omitempty"`

@@ -1,6 +1,7 @@
 import { Fragment } from 'preact';
 import { forkEdge, forkPlacement } from '../domain/fork';
 import { ForkDivider, PathNoteCard, PathNotesPending } from './PathNotesLoader';
+import { SwarmMessageCard } from './SwarmMessageCard';
 import { AuthorByline } from './AuthorByline';
 import { thinkingTranscript } from '../domain/thinking-transcript';
 import { ThoughtRow } from './ThoughtRow';
@@ -1183,6 +1184,7 @@ const MessageRow = memo(function MessageRow({
       </article>
     );
   }
+  if (message.role === 'swarm-message') return <SwarmMessageCard message={message} />;
   if (message.role === 'model-swap') return <ModelSwapBoundary swap={message} />;
   if (message.role === 'phase')
     return (

@@ -60,7 +60,7 @@ func (m row) project() (string, bool) {
 	var lines []string
 	for i, p := range parts {
 		switch p.Type {
-		case core.PartPathNote, core.PartGoalSteering, core.PartJobNotification, core.PartStallGuardNudge, core.PartPlatformContext, core.PartConversationStart:
+		case core.PartPathNote, core.PartGoalSteering, core.PartJobNotification, core.PartSwarmMessage, core.PartStallGuardNudge, core.PartPlatformContext, core.PartConversationStart:
 			return "", false
 		case core.PartDisplayText:
 			display = &parts[i].Text

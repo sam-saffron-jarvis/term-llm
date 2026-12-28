@@ -1479,6 +1479,10 @@ func (s *serveServer) sessionMessageEntryForMessage(msg *session.Message, index 
 	if isJobNotice {
 		entryRole = "job-notice"
 	}
+	swarmMessage, isSwarmMessage := core.SwarmMessageOf(msg.Parts)
+	if isSwarmMessage {
+		entryRole = "swarm-message"
+	}
 	entry := sessionMessageEntry{
 		ID:                   msg.ID,
 		Sequence:             msg.Sequence,
@@ -1503,6 +1507,10 @@ func (s *serveServer) sessionMessageEntryForMessage(msg *session.Message, index 
 	}
 	if isJobNotice {
 		appendJobNoticePart(&entry, msg, jobNotice)
+		return entry, true
+	}
+	if isSwarmMessage {
+		entry.Parts = append(entry.Parts, sessionMessagePartEntry{Type: "swarm_message", Text: core.SwarmMessageSummary(msg.Parts), SwarmMessage: swarmMessage})
 		return entry, true
 	}
 	if msg.Role == core.RoleEvent {

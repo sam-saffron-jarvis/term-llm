@@ -465,14 +465,14 @@ func (m *Message) DisplayText() string {
 // must still identify nudges, and the engine strips the marker at encoding.
 func providerMessageParts(parts []core.Part) []core.Part {
 	for i, part := range parts {
-		if part.Type != core.PartVoiceInput && part.Type != core.PartDisplayText && part.Type != core.PartSkillActivation && part.Type != core.PartAgentMention && part.Type != core.PartPathNote && part.Type != core.PartDiffComment && part.Type != core.PartGoalSteering && part.Type != core.PartJobNotification {
+		if part.Type != core.PartVoiceInput && part.Type != core.PartDisplayText && part.Type != core.PartSkillActivation && part.Type != core.PartAgentMention && part.Type != core.PartPathNote && part.Type != core.PartDiffComment && part.Type != core.PartGoalSteering && part.Type != core.PartJobNotification && part.Type != core.PartSwarmMessage {
 			continue
 		}
 		converted := make([]core.Part, 0, len(parts))
 		converted = append(converted, parts[:i]...)
 		for _, candidate := range parts[i:] {
 			switch candidate.Type {
-			case core.PartVoiceInput, core.PartDisplayText, core.PartSkillActivation, core.PartPathNote, core.PartDiffComment, core.PartGoalSteering, core.PartJobNotification:
+			case core.PartVoiceInput, core.PartDisplayText, core.PartSkillActivation, core.PartPathNote, core.PartDiffComment, core.PartGoalSteering, core.PartJobNotification, core.PartSwarmMessage:
 				continue
 			case core.PartAgentMention:
 				candidate.Type, candidate.PromptExcerpt = core.PartText, new("")

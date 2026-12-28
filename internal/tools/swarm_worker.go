@@ -52,7 +52,7 @@ func (t *SpawnAgentTool) swarmWorker(opts swarm.CodeOptions, stage func(func() e
 			BaseDir: baseDir,
 		}
 		memberCtx := core.ContextWithCallID(ctx, callID)
-		bindings := &SwarmMemberOptions{SystemSuffix: suffix, HostTools: tools, MaxTurns: opts.MaxTurns}
+		bindings := &SwarmMemberOptions{SystemSuffix: suffix, HostTools: tools, MaxTurns: opts.MaxTurns, Inbox: member.Inbox}
 		entry, err := t.manager.startWithMember(memberCtx, member.Agent, member.Prompt, member.Model, callID, cb, t.GetEventCallback(), runner, depth+1, false, "", initial, nil, bindings)
 		if err != nil {
 			return failure(err)

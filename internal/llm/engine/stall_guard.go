@@ -91,7 +91,7 @@ func StallGuardPrompt(msg core.Message) (string, bool) {
 	if msg.Role != core.RoleUser || core.IsGoalSteeringMessage(msg) || core.IsStallGuardNudgeMessage(msg) {
 		return "", false
 	}
-	if _, ok := core.JobNotificationOf(msg.Parts); ok {
+	if _, ok := core.JobNotificationOf(msg.Parts); ok || core.HasPartType(msg.Parts, core.PartSwarmMessage) {
 		return "", false
 	}
 	var prompt strings.Builder
@@ -130,7 +130,7 @@ func (s *stallGuardRunState) observeSteering(entries []queuedSteering) {
 		return
 	}
 	for _, entry := range entries {
-		if entry.Origin == SteeringOriginJobNotification {
+		if entry.Origin == SteeringOriginJobNotification || entry.Origin == SteeringOriginSwarm {
 			continue
 		}
 		if text, human := StallGuardPrompt(entry.Message); human {

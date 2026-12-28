@@ -58,7 +58,7 @@ func invocation(messages []core.Message) (trailing int, id string) {
 		if !core.IsPrompt(msg) {
 			continue
 		}
-		if !core.IsGoalSteeringMessage(msg) && !core.HasPartType(msg.Parts, core.PartJobNotification) {
+		if !core.IsGoalSteeringMessage(msg) && !core.HasPartType(msg.Parts, core.PartJobNotification) && !core.HasPartType(msg.Parts, core.PartSwarmMessage) {
 			return trailing, core.PromptID(msg)
 		}
 		trailing++

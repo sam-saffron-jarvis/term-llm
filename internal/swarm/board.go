@@ -37,6 +37,8 @@ type Board struct {
 	workerPosts []workerPostRef
 	cursors     map[string]int
 	changed     chan struct{}
+	members     []string // Fixed before any member starts.
+	inboxes     map[string]*Inbox
 }
 
 func NewBoard() *Board {
@@ -46,25 +48,55 @@ func NewBoard() *Board {
 	}
 }
 
+// openInboxes enables delivery to members named in a post.
+func (b *Board) openInboxes(members []Member) {
+	b.inboxes = make(map[string]*Inbox, len(members))
+	for _, member := range members {
+		b.members = append(b.members, member.ID)
+		b.inboxes[member.ID] = &Inbox{member: member.ID}
+	}
+}
+
+// deliverLocked hands a worker's post to every other member it names and
+// reports the outcome for each. Holding the board lock keeps delivery ahead of
+// any read of the same post, so markRead cannot miss it.
+func (b *Board) deliverLocked(post Post) map[string]string {
+	outcome := make(map[string]string)
+	for _, name := range mentions(post.Message, b.members) {
+		if name != post.From {
+			outcome[name] = b.inboxes[name].deliver(post)
+		}
+	}
+	return outcome
+}
+
 // Post appends a message attributed to the host-supplied author.
 func (b *Board) Post(from, message string) (int, error) {
+	id, _, err := b.post(from, message)
+	return id, err
+}
+
+func (b *Board) post(from, message string) (int, map[string]string, error) {
 	if strings.TrimSpace(message) == "" {
-		return 0, fmt.Errorf("board message must not be blank")
+		return 0, nil, fmt.Errorf("board message must not be blank")
 	}
 	if utf8.RuneCountInString(message) > boardMessageLimit {
-		return 0, fmt.Errorf("board message must be at most %d characters", boardMessageLimit)
+		return 0, nil, fmt.Errorf("board message must be at most %d characters", boardMessageLimit)
 	}
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	id := len(b.posts) + 1
-	b.posts = append(b.posts, Post{ID: id, From: from, Message: message})
+	post := Post{ID: id, From: from, Message: message}
+	b.posts = append(b.posts, post)
+	var delivery map[string]string
 	if from != "system" {
+		delivery = b.deliverLocked(post)
 		b.workerPosts = append(b.workerPosts, workerPostRef{id: id, createdAt: time.Now().UnixMilli()})
 	}
 	close(b.changed)
 	b.changed = make(chan struct{})
-	return id, nil
+	return id, delivery, nil
 }
 
 // memberPostCount excludes the host's roster and lifecycle announcements.
@@ -109,6 +141,9 @@ func (b *Board) Read(ctx context.Context, member string, after *int, wait time.D
 			return Page{}, err
 		}
 		page, changed := b.readPage(member, after)
+		if inbox := b.inboxes[member]; inbox != nil && len(page.Posts) != 0 {
+			inbox.markRead(page.Posts)
+		}
 		if len(page.Posts) != 0 || wait == 0 {
 			return page, nil
 		}

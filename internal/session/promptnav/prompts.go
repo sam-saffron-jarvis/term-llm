@@ -213,7 +213,7 @@ func projectFromParts(parts []partSummary, textContent, clientMessageID string) 
 	var c partsCollector
 	for _, p := range parts {
 		switch p.Type {
-		case core.PartGoalSteering, core.PartStallGuardNudge, core.PartJobNotification:
+		case core.PartGoalSteering, core.PartStallGuardNudge, core.PartJobNotification, core.PartSwarmMessage:
 			return "", false
 		case core.PartDisplayText:
 			c.displayText = p.Text

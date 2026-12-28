@@ -38,6 +38,7 @@ func runnerWorker(r *appserve.SpawnAgentRunner, opts swarm.Options) swarm.Worker
 			MaxTurnsOverride:  opts.MaxTurns,
 			SystemSuffix:      suffix,
 			HostTools:         hostTools,
+			OnEngineReady:     m.Inbox.Attach,
 			DisableDelegation: true,
 			ReadDirs:          opts.ReadDirs,
 			WriteDirs:         opts.WriteDirs,

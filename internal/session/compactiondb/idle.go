@@ -88,7 +88,7 @@ func IdleExcerpt(columns string) string {
 	prompts AS (SELECT p.id, p.session_id, p.sequence FROM messages p
 		WHERE p.session_id = (SELECT id FROM eligible) AND p.sequence >= (SELECT start FROM eligible) AND p.role = 'user' AND ` + searchindex.VisibleSQL("p", true, true) + `
 		AND NOT EXISTS (SELECT 1 FROM json_each(p.parts) part WHERE part.value ->> 'Type' IN
-			('goal_steering','stall_guard_nudge','job_notification','path_note'))
+			('goal_steering','stall_guard_nudge','job_notification','swarm_message','path_note'))
 		ORDER BY p.sequence DESC LIMIT ?),
 	bounds AS (SELECT *, lag(sequence, 1, 9223372036854775807) OVER (ORDER BY sequence DESC) AS stop FROM prompts)
 	SELECT ` + columns + ` FROM messages WHERE id IN (

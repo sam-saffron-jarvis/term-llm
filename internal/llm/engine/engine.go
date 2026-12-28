@@ -233,6 +233,14 @@ type InlineFlusher interface {
 	SupportsInlineFlush() bool
 }
 
+// BoundaryFlusher is implemented by inline-loop providers that can end the
+// current CLI prompt between tool steps, without cancelling a tool or cutting
+// off text. The provider must check wanted at that boundary: a turn ended with
+// nothing queued would finish the run.
+type BoundaryFlusher interface {
+	RequestBoundaryFlush(wanted func() bool)
+}
+
 // ImmediateInterrupter reports that a provider can end an in-flight model turn
 // without waiting for a tool boundary. Engines use the normal agentic loop for
 // these providers even when no tools are exposed so queued steering have a
@@ -301,11 +309,14 @@ const (
 	SteeringOriginUser            SteeringOrigin = "user"
 	SteeringOriginReview          SteeringOrigin = "review"
 	SteeringOriginJobNotification SteeringOrigin = "job_notification"
+	SteeringOriginSwarm           SteeringOrigin = "swarm_message"
 	SteeringOriginLegacy          SteeringOrigin = "legacy_unknown"
 )
 
 // EligibleForRush excludes notification-only queues, without changing message roles.
-func (o SteeringOrigin) EligibleForRush() bool { return o != SteeringOriginJobNotification }
+func (o SteeringOrigin) EligibleForRush() bool {
+	return o != SteeringOriginJobNotification && o != SteeringOriginSwarm
+}
 
 type QueuedSteering struct {
 	ID          string
@@ -602,6 +613,21 @@ func (e *Engine) requestInlineFlush() {
 	if flusher, ok := e.provider.(InlineFlusher); ok {
 		flusher.RequestInlineFlush()
 	}
+}
+
+// requestBoundaryFlush asks a CLI provider that runs its own tool loop to yield
+// at its next tool boundary. Without provider support the message waits for the
+// end of that loop. API providers already yield at every tool boundary.
+func (e *Engine) requestBoundaryFlush() {
+	if flusher, ok := e.provider.(BoundaryFlusher); ok {
+		flusher.RequestBoundaryFlush(e.hasPendingSteering)
+	}
+}
+
+func (e *Engine) hasPendingSteering() bool {
+	e.callbackMu.Lock()
+	defer e.callbackMu.Unlock()
+	return len(e.pendingSteering) > 0
 }
 
 func (e *Engine) providerSupportsInlineFlush() bool {

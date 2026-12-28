@@ -445,6 +445,9 @@ func (r *responseRun) recoveryMessagePayloadLocked(msg responseRunRecoveryMessag
 	if msg.VoiceInput != nil {
 		entry["voice_input"] = msg.VoiceInput
 	}
+	if msg.SwarmMessage != nil {
+		entry["swarm_message"] = msg.SwarmMessage
+	}
 	if msg.InterruptState != "" {
 		entry["interruptState"] = msg.InterruptState
 		entry["interrupt_state"] = msg.InterruptState

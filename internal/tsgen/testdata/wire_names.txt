@@ -77,6 +77,8 @@ CoreJobNotificationProvenance
 CoreModelSwapMarker
 CorePathNoteProvenance
 CoreSkillActivationProvenance
+CoreSwarmMessagePost
+CoreSwarmMessageProvenance
 CoreVoiceInput
 SessionAuthor
 SessionResponseRunState

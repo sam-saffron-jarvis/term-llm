@@ -272,6 +272,9 @@ func (s *serveServer) appendResponseSteering(runtime *serveRuntime, run *respons
 	if ev.Message.VoiceInput != nil {
 		payload["voice_input"] = ev.Message.VoiceInput
 	}
+	if info, ok := core.SwarmMessageOf(ev.Message.Parts); ok {
+		payload["swarm_message"] = info
+	}
 	authorship.AddSteeringAuthor(s.store, payload, &ev.Message)
 	return run.appendEvent("response.steering", payload)
 }

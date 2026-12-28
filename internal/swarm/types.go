@@ -19,6 +19,7 @@ type Options struct {
 }
 
 type Assignment struct {
+	Name   string `json:"name,omitempty"`
 	Agent  string `json:"agent"`
 	Model  string `json:"model,omitempty"`
 	Prompt string `json:"prompt"`
@@ -30,6 +31,7 @@ type Member struct {
 	Agent  string `json:"agent"`
 	Model  string `json:"model,omitempty"`
 	Prompt string `json:"prompt"`
+	Inbox  *Inbox `json:"-"` // Set per run; nil when posting is disabled.
 }
 
 type Definition struct {

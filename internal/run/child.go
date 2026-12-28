@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/llm/engine"
 	"github.com/term-llm/term-llm/internal/skills"
 	"github.com/term-llm/term-llm/internal/tools"
 )
@@ -66,9 +67,10 @@ type ChildRunRequest struct {
 	SystemSuffix        string
 	DisableTools        bool
 	OutputTool          *HostOutputTool
-	ReadDirs, WriteDirs []string    // Additional caller-approved file permissions.
-	DisableDelegation   bool        // Omit agent lifecycle tools for fixed-size worker groups.
-	HostTools           []core.Tool `json:"-"` // Live bindings for this child's engine only.
+	ReadDirs, WriteDirs []string             // Additional caller-approved file permissions.
+	DisableDelegation   bool                 // Omit agent lifecycle tools for fixed-size worker groups.
+	HostTools           []core.Tool          `json:"-"` // Live bindings for this child's engine only.
+	OnEngineReady       func(*engine.Engine) `json:"-"` // Called before the child's first turn.
 }
 
 // ChildRunResult identifies the durable child session and collected output.

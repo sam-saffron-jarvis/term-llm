@@ -79,7 +79,7 @@ const rawAgents = has(spec, 'agents') ? spec.agents : undefined;
 if (!Array.isArray(rawAgents)) throw new Error('manifest.agents must be an array');
 const agents = Array.from(rawAgents, (entry, index) => {
   const at = 'agents[' + index + ']';
-  fields(entry, at, ['agent', 'model', 'prompt', 'count']);
+  fields(entry, at, ['name', 'agent', 'model', 'prompt', 'count']);
   const agent = stringField(entry, 'agent', at);
   const prompt = stringField(entry, 'prompt', at);
   const count = has(entry, 'count') ? entry.count : 1;
@@ -87,6 +87,7 @@ const agents = Array.from(rawAgents, (entry, index) => {
     throw new Error(at + '.count must be a positive integer');
   }
   const assignment = {agent, prompt, count};
+  if (has(entry, 'name')) assignment.name = stringField(entry, 'name', at);
   if (has(entry, 'model')) assignment.model = stringField(entry, 'model', at);
   return assignment;
 });

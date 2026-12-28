@@ -1,6 +1,7 @@
 import type {
   CoreCompactionInfo,
   CorePathNoteProvenance,
+  CoreSwarmMessageProvenance,
   CoreVoiceInput,
 } from '../api/generated/types';
 
@@ -23,7 +24,8 @@ export type MessageRole =
   | 'phase'
   | 'skill-run'
   | 'path-note'
-  | 'job-notice';
+  | 'job-notice'
+  | 'swarm-message';
 
 export interface Attachment {
   id?: string;
@@ -208,6 +210,8 @@ export interface Message {
   status?: string;
   title?: string;
   provenance?: CorePathNoteProvenance | null;
+  /** Board posts from other swarm members, on a swarm-message row. */
+  swarmMessage?: CoreSwarmMessageProvenance;
   rawContent?: string;
   lineCount?: number;
   expanded?: boolean;
