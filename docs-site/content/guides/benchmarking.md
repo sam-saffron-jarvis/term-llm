@@ -8,6 +8,8 @@ source_readme_heading: "Benchmarking providers"
 
 `term-llm benchmark` measures provider inference directly at the `llm.Provider` and `llm.Stream` boundary. It bypasses the agent engine, tools, sessions, and search.
 
+`cdck_deepseek` is a custom provider profile, not a built-in provider. Before running this example, configure it as shown in [vLLM reasoning providers](/reference/providers-and-models/#vllm-reasoning-providers), or replace `cdck_deepseek` with the name of a supported provider you already have configured.
+
 ```bash
 term-llm benchmark --provider cdck_deepseek
 ```
@@ -83,7 +85,7 @@ Generic OpenAI-compatible endpoints use streamed chat completions with `max_toke
 
 ## Machine-readable output
 
-Use `--json` for one complete report or `--jsonl PATH` to append each raw request record as it completes:
+Use `--json` for one complete report or `--jsonl PATH` to append each raw request record as it completes. If you haven't configured `cdck_deepseek`, replace it with the name of a supported provider you already have configured:
 
 ```bash
 term-llm benchmark -p cdck_deepseek --json > benchmark.json
