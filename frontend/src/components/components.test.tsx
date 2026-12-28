@@ -18,6 +18,7 @@ import { Modals, preloadDeferredModals } from './Modals';
 import { Sidebar } from './Sidebar';
 import { LONG_PRESS_MS } from './useReorderableList';
 import { Header, RuntimeSettings } from './Header';
+import { LazyProjectMenu } from './HeaderBreadcrumb';
 import { DiffSidebar, PlanSurface } from './Panels';
 import { preloadCompanionPanels } from './CompanionPanels';
 import { ChipPicker } from './ChipPicker';
@@ -139,6 +140,7 @@ beforeAll(async () => {
     ToolDetails.preload(),
     DraftAttachments.preload(),
     RuntimeSettings.preload(),
+    LazyProjectMenu.preload(),
     preloadDeferredModals(),
     preloadCompanionPanels(),
   ]);

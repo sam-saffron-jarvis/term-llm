@@ -592,8 +592,8 @@ func TestComposerActionAssetsRemainLazy(t *testing.T) {
 	}
 }
 
-// Modals opened by explicit user actions load on demand; a static import would
-// fold one back into the entry. Agent approval/ask-user prompts stay eager.
+// Modals and menus opened by explicit user actions load on demand; a static
+// import would fold one back into the entry. Agent approval/ask-user prompts stay eager.
 func TestUserOpenedModalsRemainLazy(t *testing.T) {
 	eager, err := testBuildAsset("dist/app.js")
 	must.NoErr(t, err)
@@ -607,6 +607,7 @@ func TestUserOpenedModalsRemainLazy(t *testing.T) {
 		{"dist/chunks/ProjectPicker.js", "Defaults to the folder name"},
 		{"dist/chunks/ProjectAssignment.js", "Choose a sidebar group."},
 		{"dist/chunks/Worktrees.js", "worktree-intro"},
+		{"dist/chunks/ProjectMenu.js", "Close project menu"},
 	} {
 		lazy, err := testBuildAsset(modal.chunk)
 		if err != nil {
