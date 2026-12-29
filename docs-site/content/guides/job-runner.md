@@ -9,6 +9,8 @@ next:
   label: MCP servers
   url: /guides/mcp-servers/
 ---
+On a fresh installation, `serve jobs` runs the normal first-run setup before starting the scheduler, even if you only run `program` jobs. On a headless host without a config file, startup requires usable provider credentials; see [Providers and setup](/getting-started/providers-and-setup/). The `program` jobs themselves do not make model calls.
+
 Start the scheduler for recurring, delayed, or manual jobs:
 
 ```bash
