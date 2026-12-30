@@ -300,16 +300,12 @@ func runThemeSelector(currentTheme string) (string, error) {
 	}
 	defer closeLog()
 
-	// Try to use /dev/tty for proper terminal handling
-	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
-	if err != nil {
-		tty = nil
-	}
-
 	model := newThemeSelectorModel(currentTheme)
 
 	var opts []tea.ProgramOption
-	if tty != nil {
+	// Try to use /dev/tty for proper terminal handling
+	if tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0); err == nil {
+		defer tty.Close()
 		opts = append(opts, tea.WithInput(tty), tea.WithOutput(tty))
 	}
 
@@ -317,10 +313,6 @@ func runThemeSelector(currentTheme string) (string, error) {
 	finalModel, err := p.Run()
 	if err != nil {
 		return "", err
-	}
-
-	if tty != nil {
-		tty.Close()
 	}
 
 	m := finalModel.(themeSelectorModel)

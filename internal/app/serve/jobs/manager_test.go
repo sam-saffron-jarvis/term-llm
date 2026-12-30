@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -155,6 +156,35 @@ func TestJobsV2RecoverRunsMarksInterruptedRunsFailed(t *testing.T) {
 	if stillQueued.Status != RunQueued {
 		t.Fatalf("queued status = %s, want %s", stillQueued.Status, RunQueued)
 	}
+}
+
+func TestJobsV2RecoverRunsReleasesConnectionOnScanError(t *testing.T) {
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "jobs_v2.db"))
+	must.NoErr(t, err, "sql.Open")
+	defer func() { _ = db.Close() }()
+	db.SetMaxOpenConns(1)
+	must.NoErr(t, InitSchema(context.Background(), db), "InitSchema")
+
+	must.NoErr(t, must.ErrOf(db.Exec(
+		`INSERT INTO jobs_v2 (id, name, enabled, runner_type, runner_config, trigger_type, trigger_config, concurrency_policy, max_concurrent_runs, timeout_seconds, misfire_policy, created_at, updated_at) VALUES ('job1', 'job1', 1, 'program', '{}', 'manual', '{}', 'forbid', 1, 60, 'skip', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+	)), "insert job")
+	must.NoErr(t, must.ErrOf(db.Exec(
+		`INSERT INTO job_runs_v2 (id, job_id, attempt, trigger, scheduled_for, status, created_at, updated_at) VALUES ('run1', 'job1', 1, 'manual', 'not-a-timestamp', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+		RunRunning,
+	)), "insert malformed run")
+
+	err = (&Manager{db: db}).recoverRuns()
+	if err == nil || !strings.Contains(err.Error(), "scan interrupted run:") {
+		t.Fatalf("recoverRuns() error = %v, want scan interrupted run error", err)
+	}
+	if inUse := db.Stats().InUse; inUse != 0 {
+		t.Fatalf("db.Stats().InUse = %d after recoverRuns, want 0", inUse)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	var count int
+	must.NoErr(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM job_runs_v2`).Scan(&count), "follow-up query after recoverRuns")
 }
 
 func TestJobsV2RecoverRunsSchedulesRetryForInterruptedRun(t *testing.T) {

@@ -153,6 +153,7 @@ func (m *Manager) recoverRuns() error {
 	if err != nil {
 		return fmt.Errorf("load interrupted runs: %w", err)
 	}
+	defer rows.Close()
 
 	var interrupted []Run
 	for rows.Next() {
@@ -163,7 +164,6 @@ func (m *Manager) recoverRuns() error {
 		interrupted = append(interrupted, run)
 	}
 	if err := rows.Err(); err != nil {
-		_ = rows.Close()
 		return fmt.Errorf("scan interrupted runs: %w", err)
 	}
 	if err := rows.Close(); err != nil {
