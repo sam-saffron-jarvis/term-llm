@@ -1,4 +1,4 @@
-.PHONY: build test frontend frontend-deps complexity complexity-baseline complexity-report plans-lint check-changed docs pkgmap api-types
+.PHONY: build test frontend frontend-deps complexity complexity-baseline complexity-report plans-lint proof-release check-changed docs pkgmap api-types
 
 FRONTEND_STAMP := frontend/node_modules/.term-llm-install-stamp
 VERSION ?= $(shell git describe --tags --abbrev=0 2>/dev/null || echo dev)
@@ -66,6 +66,9 @@ complexity-report:
 
 plans-lint:
 	scripts/lint-plans.sh
+
+proof-release:
+	scripts/proof-release.sh
 
 docs: frontend pkgmap
 	go run ./cmd/gendocs

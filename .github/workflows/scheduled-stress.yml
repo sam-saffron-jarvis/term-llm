@@ -38,6 +38,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Build frontend assets
+        id: frontend
         run: make frontend
 
       - name: Race-test root module
@@ -49,6 +50,11 @@ jobs:
           for module in internal/reflow internal/terminal/renderer internal/terminal/runtime; do
             (cd "$module" && go test -race ./...)
           done
+
+      - name: Check resource release with Proof
+        # Kept on daily/manual runs instead of per-PR CI because a cold scan takes ~60s (>10s budget).
+        if: ${{ !cancelled() && steps.frontend.outcome == 'success' }}
+        run: make proof-release
 
   fuzz:
     runs-on: ubuntu-latest

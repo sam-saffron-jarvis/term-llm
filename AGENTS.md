@@ -33,6 +33,8 @@ make check-changed ARGS=--all # full suite before finishing
 
 Size and function ratchets live in `ledger/`. Run `make complexity` after Go edits. New non-test Go files must stay at or under 1,000 lines; recorded oversize files may not grow (put new code in a new file) and packages over 15,000 lines may grow by at most 2%. Shrinks, moves and renames only print notes; run `make complexity-baseline` to lock them in and review the ledger diff. Never regenerate baselines to hide growth. The output ends with the packages that have under 1% of their limit left; put new code for those in a smaller package. Plan statuses are checked by `make plans-lint`.
 
+Run `make proof-release` locally to run the release-only Proof resource-leak check (`miren.dev/proof` `-release`) via a temporary modfile and Go overlay without editing `go.mod`, `go.sum`, or Go sources. In CI this runs only in the daily/manual `.github/workflows/scheduled-stress.yml` workflow (not per-PR CI). It requires built frontend assets (`make frontend` or `make build`) and `python3`.
+
 ### Frontend formatting and linting
 
 Follow `frontend/AGENTS.md` and `frontend/README.md` for ownership, formatting, lint, typecheck, tests and build contracts.
