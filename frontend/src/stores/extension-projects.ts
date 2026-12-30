@@ -5,6 +5,7 @@ import { SessionCostWatch } from '../api/extension-session-cost';
 import type { AppStore } from './app-store';
 import { extensionRuntime } from './extension-runtime';
 import { ExtensionContextPolicies, type ContextPolicy } from './extension-context-policies';
+import { ExtensionRuntimeController, type ExtensionRuntimeAPI } from './extension-runtime-api';
 
 type Renderer<Slot> = (slot: Slot) => void | (() => void);
 export type ProjectRenderer = Renderer<{ element: HTMLElement; projectId: string }>;
@@ -29,6 +30,7 @@ type OpenResult = 'opened' | 'missing' | 'superseded';
 export interface ExtensionProjectsHost {
   header: { mount(render: HeaderRenderer): () => void };
   projects: { mount(render: ProjectRenderer): () => void };
+  runtime: ExtensionRuntimeAPI;
   agents: ReturnType<typeof extensionAgents>;
   sessions: ReturnType<typeof extensionTitles> & {
     create(options: SessionOptions): Promise<string>;
@@ -41,6 +43,7 @@ export interface ExtensionProjectsHost {
 export class ExtensionProjects {
   readonly mounts = signal<ProjectMount[]>([]);
   readonly headerMounts = signal<HeaderMount[]>([]);
+  readonly runtime: ExtensionRuntimeController;
   readonly contextPolicies: ExtensionContextPolicies;
   readonly cost: SessionCostWatch;
   private nextKey = 0;
@@ -48,6 +51,7 @@ export class ExtensionProjects {
 
   constructor(private readonly store: AppStore) {
     this.cost = new SessionCostWatch(store);
+    this.runtime = new ExtensionRuntimeController(store);
     this.contextPolicies = new ExtensionContextPolicies(store.serverEventCoordinator.signal);
   }
 
@@ -59,6 +63,7 @@ export class ExtensionProjects {
       projects: Object.freeze({
         mount: (render: ProjectRenderer) => this.register(this.mounts, extension, render),
       }),
+      runtime: this.runtime.forExtension(extension, activation),
       agents: extensionAgents(this.store),
       sessions: Object.freeze({
         ...extensionTitles(this.store),

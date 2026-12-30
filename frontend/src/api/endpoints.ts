@@ -741,10 +741,16 @@ export const endpoints = (api: APIClient) => ({
   },
   createProject: (body: unknown, dryRun = false) =>
     api.post<Record<string, unknown>>(`/v1/projects${dryRun ? '?dry_run=1' : ''}`, body),
-  runtime: (id: string, operation: string, body: unknown) =>
-    api.post(`/v1/sessions/${encoded(id)}/runtime/${operation}`, body, 'idempotent-mutation', {
-      'Idempotency-Key': `runtime_${id}_${operation}_${JSON.stringify(body)}`,
-    }),
+  runtime: (id: string, operation: string, body: unknown, controls?: RequestControls) =>
+    controls
+      ? api.json(
+          `/v1/sessions/${encoded(id)}/runtime/${operation}`,
+          { method: 'POST', body: JSON.stringify(body) },
+          controls,
+        )
+      : api.post(`/v1/sessions/${encoded(id)}/runtime/${operation}`, body, 'idempotent-mutation', {
+          'Idempotency-Key': `runtime_${id}_${operation}_${JSON.stringify(body)}`,
+        }),
   compact: (id: string) =>
     api.json<{ activity: ServeSessionActivity }>(
       `/v1/sessions/${encoded(id)}/runtime/compact`,

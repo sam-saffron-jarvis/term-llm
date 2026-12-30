@@ -230,6 +230,28 @@ Choose one; never add these:
 
 `null` means unknown; `partial` marks a lower bound. Older records often lack billing details. Estimates exclude credits, discounts, free tiers, plan overages and long-context rates. Deleted agents may disappear.
 
+### Runtime state and picker
+
+```js
+export function activate(ui) {
+  ui.runtime.registerPicker(({ element, showDefault }) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Full picker';
+    button.onclick = showDefault;
+    element.append(button);
+    return ui.runtime.onChange(snap => {
+      button.disabled = snap.pending;
+    });
+  });
+}
+```
+
+- `ui.runtime.current()` returns a frozen snapshot of the effective runtime (matching the header): `provider`, `model`, `effort` (`''` = Auto), `speed` (`''` = Standard), `modelName`, `listed`, `pending`, `locked`, `efforts`, `speeds` (`{id, name}` entries starting with Standard when selectable) and `fixedSpeed`.
+- `ui.runtime.onChange(callback)` fires immediately and on snapshot changes (deduped, untracked, error-isolated and activation-scoped), returning a disposer.
+- `await ui.runtime.set(partial)` validates `{provider?, model?, effort?, speed?}` strictly before mutating, rejects unknown keys (`TypeError`), requires an explicit `model` when changing `provider`, preserves omitted preferences like the native picker, refreshes missing or stale catalogs without publishing intermediate state, and commits atomically to browser preferences (model handover still happens on send). Rejections carry `error.code`: `'locked'` (active run, pending send, session creation, or active-run mismatch), `'unavailable'` (missing provider/model, unsupported effort/speed, fixed speed, offline, or server rejection such as 409) or `'superseded'` (a newer `set`, session/draft navigation, raw selection change or run end won). During an active run, only explicit `effort` updates are allowed when the running selection matches; the effort endpoint is awaited once without replay and local state is unchanged on failure.
+- `ui.runtime.registerPicker(({element, showDefault}) => dispose)` replaces only the provider-through-speed controls inside the Runtime popover while the host retains the header, focus/close behavior, positioning and MCP row. Returns a disposer. Safe mode and failed activations skip custom pickers. The last ready registration wins at open; disposal, a synchronous throw, or an empty synchronous render falls back to the native controls (synchronous placeholders are allowed). `showDefault()` switches to the native controls for the current opening only, and closing the popover does not cancel an initiated `ui.runtime.set()`.
+
 ### Prompt navigation
 
 `const page = await ui.transcript.prompts()` lists prompts including unmounted turns (latest 200; `limit` ≤ 250). Follow `nextBefore`/`nextAfter` with `before`/`after`, even across empty pages. Oversized rows are skipped. Inexact totals and ordinals are `null` (`totalExact: false`).

@@ -19,6 +19,23 @@ export interface RuntimeStoreOptions {
   activeProjectId: ReadonlySignal<string>;
 }
 
+export interface DiscoveredModels {
+  provider: string;
+  models: RuntimeOption[];
+  fingerprint: string;
+  fetchedAt: number;
+}
+
+export interface RuntimeSelectionCommit {
+  provider?: string;
+  model?: string;
+  effort?: string;
+  speed?: string;
+  catalog?: DiscoveredModels;
+  /** Provider whose loaded catalog should become the active `models` list. */
+  activeCatalogProvider?: string;
+}
+
 /** Owns provider/model discovery and persisted runtime preferences. */
 export class RuntimeStore {
   readonly providers = signal<RuntimeOption[]>([]);
@@ -286,12 +303,90 @@ export class RuntimeStore {
   }
 
   modelFor(provider: string, id: string): RuntimeOption | undefined {
-    return (
-      this.modelCatalogs.value[provider]?.find((entry) => entry.id === id) ||
-      this.models.value.find(
-        (entry) => entry.id === id && (!entry.provider || entry.provider === provider),
-      )
+    const catalog = this.modelCatalogs.value[provider];
+    if (catalog) return catalog.find((entry) => entry.id === id);
+    return this.models.value.find(
+      (entry) => entry.id === id && (!entry.provider || entry.provider === provider),
     );
+  }
+
+  /** Non-publishing model discovery with abort and provider fingerprint guards. */
+  async discoverModels(provider: string, signal?: AbortSignal): Promise<DiscoveredModels> {
+    const fingerprint = this.catalogFingerprint(provider);
+    const started = performance.now();
+    this.services.recordDiscovery({ discoveryFetches: 1 });
+    const data = await this.services.endpoints.models(provider, signal);
+    this.services.recordDiscovery({}, performance.now() - started);
+    if (signal?.aborted) throw signal.reason || new DOMException('Aborted', 'AbortError');
+    if (this.services.isDisposed) throw new DOMException('Disposed', 'AbortError');
+    if (this.catalogFingerprint(provider) !== fingerprint) {
+      throw new Error('Provider catalog fingerprint changed during discovery');
+    }
+    return {
+      provider,
+      models: parseModelList(data, provider),
+      fingerprint,
+      fetchedAt: Date.now(),
+    };
+  }
+
+  /** Commits runtime preferences and optional fresh catalog atomically via batch. */
+  commitSelection(update: RuntimeSelectionCommit): void {
+    const { keys, storage } = this.services;
+    const touchesCatalog =
+      update.provider !== undefined ||
+      update.model !== undefined ||
+      update.catalog !== undefined ||
+      Boolean(update.activeCatalogProvider);
+    batch(() => {
+      if (touchesCatalog) {
+        // Cancel any in-flight background load so it cannot overwrite the commit.
+        this.modelAbort?.abort();
+        this.modelAbort = null;
+        this.modelEpoch += 1;
+        this.modelRequestPending = false;
+        this.modelsLoadingProvider.value = null;
+      }
+      if (
+        update.catalog &&
+        this.catalogFingerprint(update.catalog.provider) === update.catalog.fingerprint
+      ) {
+        this.catalogFetchedAt.set(update.catalog.provider, update.catalog.fetchedAt);
+        this.modelCatalogs.value = {
+          ...this.modelCatalogs.peek(),
+          [update.catalog.provider]: update.catalog.models,
+        };
+        if (this.providersVerified) {
+          this.services.workspaceCache.saveModels(
+            update.catalog.provider,
+            update.catalog.fingerprint,
+            update.catalog.models,
+          );
+        }
+      }
+      if (update.provider !== undefined) {
+        this.selectedProvider.value = update.provider;
+        if (update.provider) storage.setItem(keys.selectedProvider, update.provider);
+        else storage.removeItem(keys.selectedProvider);
+      }
+      if (update.model !== undefined) {
+        this.selectedModel.value = update.model;
+        if (update.model) storage.setItem(keys.selectedModel, update.model);
+        else storage.removeItem(keys.selectedModel);
+      }
+      if (update.activeCatalogProvider) {
+        const nextModels = this.modelCatalogs.peek()[update.activeCatalogProvider];
+        if (nextModels) this.models.value = nextModels;
+      }
+      if (update.effort !== undefined) {
+        this.selectedEffort.value = update.effort;
+        if (update.effort) storage.setItem(keys.selectedEffort, update.effort);
+        else storage.removeItem(keys.selectedEffort);
+      }
+      if (update.speed !== undefined) {
+        this.setSpeedTier(update.speed);
+      }
+    });
   }
 
   applyVoiceHandoverCapability(value: unknown): void {
@@ -350,7 +445,7 @@ export class RuntimeStore {
     }
   }
 
-  private catalogFingerprint(provider: string): string {
+  catalogFingerprint(provider: string): string {
     return providerFingerprint(this.providers.peek().find((entry) => entry.id === provider));
   }
 
@@ -362,9 +457,8 @@ export class RuntimeStore {
   }
 
   providerFor(id: string): RuntimeOption | undefined {
-    return (
-      this.providers.value.find((entry) => entry.id === id) || defaultProvider(this.providers.value)
-    );
+    if (!id) return defaultProvider(this.providers.value);
+    return this.providers.value.find((entry) => entry.id === id);
   }
 
   setPreference(

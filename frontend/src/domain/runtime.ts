@@ -233,3 +233,171 @@ export function applyRuntimeToRequest(
   const { requestTier } = resolveRuntimeSpeed(target, providerInfo, chatGPT, selected.speedTier);
   if (requestTier !== undefined) body.service_tier = requestTier;
 }
+
+export interface RuntimeSpeedOption {
+  readonly id: string;
+  readonly name: string;
+}
+
+export interface RuntimeSnapshot {
+  readonly provider: string;
+  readonly model: string;
+  readonly effort: string;
+  readonly speed: string;
+  readonly modelName: string;
+  readonly listed: boolean;
+  readonly pending: boolean;
+  readonly locked: boolean;
+  readonly efforts: readonly string[];
+  readonly speeds: readonly RuntimeSpeedOption[];
+  readonly fixedSpeed: boolean;
+}
+
+export interface EffectiveRuntimeInput {
+  selectedProvider: string;
+  selectedModel: string;
+  selectedEffort: string;
+  preferredSpeedTier?: string;
+  session?: {
+    activeProvider?: string;
+    activeModel?: string;
+    activeEffort?: string;
+  } | null;
+  providerFor: (id: string) => ModelOption | undefined;
+  modelFor: (provider: string, id: string) => ModelOption | undefined;
+  modelsLoadingProvider: string | null;
+  hasCatalog: (provider: string) => boolean;
+  locked: boolean;
+}
+
+export interface EffectiveRuntime {
+  provider: ModelOption | undefined;
+  providerID: string;
+  selectedModel: string;
+  fallbackModel: string;
+  selection: ReturnType<typeof resolveRuntimeModel>;
+  model: ModelOption | undefined;
+  modelName: string;
+  efforts: string[];
+  effort: string;
+  tiers: SpeedTier[];
+  speedTier: string;
+  fixedTier: boolean;
+  pending: boolean;
+  listed: boolean;
+  locked: boolean;
+}
+
+const STANDARD_SPEED: RuntimeSpeedOption = Object.freeze({ id: '', name: 'Standard' });
+const EMPTY_SPEEDS: readonly RuntimeSpeedOption[] = Object.freeze([]);
+
+export function resolveEffectiveRuntime(input: EffectiveRuntimeInput): EffectiveRuntime {
+  const { session } = input;
+  const selectedProvider = input.selectedProvider || session?.activeProvider || '';
+  const provider = input.providerFor(selectedProvider);
+  const selectedModel =
+    input.selectedModel ||
+    (session?.activeProvider === selectedProvider ? session?.activeModel || '' : '');
+  const fallbackModel = defaultModel(provider);
+  const providerID = provider?.id || selectedProvider;
+  const chatGPTModel = isChatGPTProvider(provider, providerID);
+  const lookup: ModelLookup = (id) => input.modelFor(providerID, id);
+  const rawModel = selectedModel || fallbackModel;
+  const sessionMatchesProvider =
+    Boolean(session?.activeProvider) && session?.activeProvider === providerID;
+  const sessionModel = sessionMatchesProvider
+    ? resolveRuntimeModel(
+        session?.activeModel || '',
+        session?.activeEffort || '',
+        lookup,
+        chatGPTModel,
+      )
+    : undefined;
+  const rawSelection = resolveRuntimeModel(rawModel, input.selectedEffort, lookup, chatGPTModel);
+  const sameRuntimeAsSession =
+    Boolean(sessionMatchesProvider) &&
+    (!input.selectedModel || rawSelection.model === sessionModel?.model);
+  const selection =
+    !input.selectedEffort && sameRuntimeAsSession && session?.activeEffort
+      ? resolveRuntimeModel(rawModel, session.activeEffort, lookup, chatGPTModel)
+      : rawSelection;
+  const model = selection.info;
+  const pending =
+    Boolean(providerID) &&
+    input.modelsLoadingProvider === providerID &&
+    !input.hasCatalog(providerID);
+  const efforts = supportedEfforts(model);
+  const effort = efforts.includes(selection.effort) ? selection.effort : '';
+  const { tiers, speedTier, fixedTier } = resolveRuntimeSpeed(
+    selection,
+    provider,
+    chatGPTModel,
+    input.preferredSpeedTier,
+  );
+  const listed = Boolean(provider && model && !pending);
+  const modelName = compactModelLabel(model?.name || selection.model);
+  return {
+    provider,
+    providerID,
+    selectedModel,
+    fallbackModel,
+    selection,
+    model,
+    modelName,
+    efforts,
+    effort,
+    tiers,
+    speedTier,
+    fixedTier,
+    pending,
+    listed,
+    locked: input.locked,
+  };
+}
+
+export function toRuntimeSnapshot(effective: EffectiveRuntime): RuntimeSnapshot {
+  const speeds = effective.tiers.length
+    ? Object.freeze([
+        STANDARD_SPEED,
+        ...effective.tiers.map((tier) => Object.freeze({ id: tier.id, name: tier.name })),
+      ])
+    : EMPTY_SPEEDS;
+  return Object.freeze({
+    provider: effective.providerID,
+    model: effective.selection.model,
+    effort: effective.effort,
+    speed: effective.speedTier,
+    modelName: effective.modelName,
+    listed: effective.listed,
+    pending: effective.pending,
+    locked: effective.locked,
+    efforts: Object.freeze([...effective.efforts]),
+    speeds,
+    fixedSpeed: effective.fixedTier,
+  });
+}
+
+export function sameRuntimeSnapshot(a: RuntimeSnapshot | undefined, b: RuntimeSnapshot): boolean {
+  if (!a) return false;
+  if (
+    a.provider !== b.provider ||
+    a.model !== b.model ||
+    a.effort !== b.effort ||
+    a.speed !== b.speed ||
+    a.modelName !== b.modelName ||
+    a.listed !== b.listed ||
+    a.pending !== b.pending ||
+    a.locked !== b.locked ||
+    a.fixedSpeed !== b.fixedSpeed ||
+    a.efforts.length !== b.efforts.length ||
+    a.speeds.length !== b.speeds.length
+  )
+    return false;
+  for (let i = 0; i < a.efforts.length; i += 1) {
+    if (a.efforts[i] !== b.efforts[i]) return false;
+  }
+  for (let i = 0; i < a.speeds.length; i += 1) {
+    if (a.speeds[i].id !== b.speeds[i].id || a.speeds[i].name !== b.speeds[i].name) return false;
+  }
+  return true;
+}

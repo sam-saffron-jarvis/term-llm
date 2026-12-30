@@ -1,14 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { useStore } from '../app/context';
-import {
-  compactModelLabel,
-  defaultModel,
-  isChatGPTProvider,
-  resolveRuntimeSpeed,
-  speedTierName,
-  resolveRuntimeModel,
-  supportedEfforts,
-} from '../domain/runtime';
+import { speedTierName } from '../domain/runtime';
 import { planSummary } from '../domain/plan';
 import { Icon } from './Icon';
 import { ContextMeter } from './ContextMeter';
@@ -52,42 +44,28 @@ function RuntimePicker() {
   const [pointerOpened, setPointerOpened] = useState(false);
   const popoverID = useId();
   const trigger = useRef<HTMLButtonElement>(null);
-  const locked = store.runActive.value;
-  const session = store.activeSession.value;
   // The selected runtime is the target of an in-progress model swap. Keep it
   // visible while the durable session still reports the previous runtime; if
   // cancelled, the selected target remains ready for the next reply.
-  const selectedProvider = store.selectedProvider.value || session?.activeProvider || '';
-  const provider = store.runtime.providerFor(selectedProvider);
-  const selectedModel =
-    store.selectedModel.value ||
-    (session?.activeProvider === selectedProvider ? session?.activeModel || '' : '');
-  const fallbackModel = defaultModel(provider);
-  const providerID = provider?.id || selectedProvider;
-  const chatGPTModel = isChatGPTProvider(provider, providerID);
-  const selection = resolveRuntimeModel(
-    selectedModel || fallbackModel,
-    store.selectedEffort.value || session?.activeEffort || '',
-    (id) => store.runtime.modelFor(providerID, id),
-    chatGPTModel,
-  );
-  const model = selection.info;
-  const runtimePending =
-    store.runtime.modelsLoadingProvider.value === providerID &&
-    !store.runtime.modelCatalogs.value[providerID];
-  const efforts = supportedEfforts(model);
-  const effort = efforts.includes(selection.effort) ? selection.effort : '';
-  const { tiers, speedTier, fixedTier } = resolveRuntimeSpeed(
-    selection,
-    provider,
-    chatGPTModel,
-    store.runtime.preferredSpeedTier.value,
-  );
+  const {
+    providerID,
+    selectedModel,
+    fallbackModel,
+    model,
+    modelName,
+    efforts,
+    effort,
+    tiers,
+    speedTier,
+    fixedTier,
+    pending: runtimePending,
+    locked,
+  } = store.effectiveRuntime();
   const close = () => {
     setOpen(false);
     trigger.current?.focus({ preventScroll: true });
   };
-  const baseDisplayModel = compactModelLabel(model?.name || selection.model) || 'Auto';
+  const baseDisplayModel = modelName || 'Auto';
   const displayModel = runtimePending ? 'Loading runtime…' : baseDisplayModel;
   const speedBadge =
     runtimePending ||

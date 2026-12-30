@@ -1,5 +1,6 @@
 import { authorFrom } from '../domain/authors';
 import type { AgentChoice } from '../domain/agent-choice';
+import { resolveEffectiveRuntime, type EffectiveRuntime } from '../domain/runtime';
 import { ThinkingStore } from './thinking-store';
 import {
   batch,
@@ -190,6 +191,7 @@ export class AppStore {
   // Acquired synchronously before send() performs attachment materialization.
   // Once a stream supervisor owns the operation, its run status takes over.
   readonly sendPending: Signal<boolean>;
+  readonly sessionCreating = signal(false);
   readonly attachmentPolicy: Signal<AttachmentPolicy>;
   readonly attachmentAccept: ReadonlySignal<string>;
   readonly runs: Signal<Record<string, ResponseProjection>>;
@@ -2420,10 +2422,27 @@ export class AppStore {
     }
   }
 
+  effectiveRuntime(): EffectiveRuntime {
+    const catalogs = this.runtime.modelCatalogs.value;
+    return resolveEffectiveRuntime({
+      selectedProvider: this.selectedProvider.value,
+      selectedModel: this.selectedModel.value,
+      selectedEffort: this.selectedEffort.value,
+      preferredSpeedTier: this.runtime.preferredSpeedTier.value,
+      session: this.activeSession.value,
+      providerFor: (id) => this.runtime.providerFor(id),
+      modelFor: (provider, id) => this.runtime.modelFor(provider, id),
+      modelsLoadingProvider: this.runtime.modelsLoadingProvider.value,
+      hasCatalog: (provider) => Boolean(catalogs[provider]),
+      locked: this.runActive.value || this.sendPending.value || this.sessionCreating.value,
+    });
+  }
+
   private async materializeSession(): Promise<string> {
     const active = this.activeSession.peek();
     if (active && !this.draftActive.peek()) return active.id;
     if (this.sessionCreationPromise) return this.sessionCreationPromise;
+    this.sessionCreating.value = true;
     this.sessionCreationPromise = (async () => {
       const draftID = this.composer.runtimeDraftId();
       const projectID = this.activeProjectId.peek();
@@ -2460,6 +2479,7 @@ export class AppStore {
         return durable.id;
       } finally {
         this.sessionCreationPromise = null;
+        this.sessionCreating.value = false;
       }
     })();
     return this.sessionCreationPromise;
