@@ -294,7 +294,16 @@ func TestParseBenchmarkContextLimit(t *testing.T) {
 		want  int
 	}{
 		{value: "64K", want: 64_000},
+		{value: "32.3k", want: 32_300},
+		{value: "128.1k", want: 128_100},
+		{value: "128.2k", want: 128_200},
+		{value: "+128.2k", want: 128_200},
+		{value: "1e5", want: 100_000},
+		{value: "1.282e2k", want: 128_200},
+		{value: "128.9", want: 128},
+		{value: "128.1234k", want: 128_123},
 		{value: "0.5M", want: 500_000},
+		{value: "2.05M", want: 2_050_000},
 		{value: "1_000_000", want: 1_000_000},
 	} {
 		got, err := parseBenchmarkContextLimit(tc.value)
@@ -305,7 +314,11 @@ func TestParseBenchmarkContextLimit(t *testing.T) {
 			t.Fatalf("parse %q = %d, want %d", tc.value, got, tc.want)
 		}
 	}
-	for _, value := range []string{"", "0", "64G", "64K,128K"} {
+	for _, value := range []string{
+		"", "0", "0K", "31", "-64K", "64G", "64K,128K",
+		"Inf", "+Inf", "NaN", "1/2", "100/2", "0x100", "1.2.3k",
+		"1e30", "9223372036854775808", "9223372036854775.808k", "10000000000000M",
+	} {
 		if _, err := parseBenchmarkContextLimit(value); err == nil {
 			t.Fatalf("parse %q unexpectedly succeeded", value)
 		}

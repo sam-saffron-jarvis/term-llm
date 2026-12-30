@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
+	"math/big"
 	"os"
 	"sort"
 	"strconv"
@@ -734,22 +736,9 @@ func parseBenchmarkTokenList(value string) ([]int, error) {
 		if raw == "" {
 			return nil, fmt.Errorf("empty token target")
 		}
-		multiplier := float64(1)
-		suffix := raw[len(raw)-1]
-		if suffix == 'k' || suffix == 'K' {
-			multiplier = 1_000
-			raw = raw[:len(raw)-1]
-		} else if suffix == 'm' || suffix == 'M' {
-			multiplier = 1_000_000
-			raw = raw[:len(raw)-1]
-		}
-		number, err := strconv.ParseFloat(raw, 64)
-		if err != nil || number <= 0 {
-			return nil, fmt.Errorf("invalid token target %q", raw)
-		}
-		tokens := int(number * multiplier)
-		if tokens < 32 {
-			return nil, fmt.Errorf("token target %d is too small (minimum 32)", tokens)
+		tokens, err := parseBenchmarkTokenTarget(raw)
+		if err != nil {
+			return nil, err
 		}
 		if !seen[tokens] {
 			seen[tokens] = true
@@ -758,6 +747,39 @@ func parseBenchmarkTokenList(value string) ([]int, error) {
 	}
 	sort.Ints(result)
 	return result, nil
+}
+
+func parseBenchmarkTokenTarget(raw string) (int, error) {
+	orig := raw
+	var multiplier int64 = 1
+	switch raw[len(raw)-1] {
+	case 'k', 'K':
+		multiplier, raw = 1_000, raw[:len(raw)-1]
+	case 'm', 'M':
+		multiplier, raw = 1_000_000, raw[:len(raw)-1]
+	}
+	number, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(number) || math.IsInf(number, 0) || number <= 0 {
+		return 0, fmt.Errorf("invalid token target %q", orig)
+	}
+	scaled := number * float64(multiplier)
+	if math.IsInf(scaled, 0) || scaled > float64(math.MaxInt) {
+		return 0, fmt.Errorf("token target %q is out of range", orig)
+	}
+	r, ok := new(big.Rat).SetString(raw)
+	if !ok {
+		return 0, fmt.Errorf("invalid token target %q", orig)
+	}
+	r.Mul(r, big.NewRat(multiplier, 1))
+	q := new(big.Int).Quo(r.Num(), r.Denom())
+	if !q.IsInt64() || q.Int64() > int64(math.MaxInt) {
+		return 0, fmt.Errorf("token target %q is out of range", orig)
+	}
+	tokens := int(q.Int64())
+	if tokens < 32 {
+		return 0, fmt.Errorf("token target %d is too small (minimum 32)", tokens)
+	}
+	return tokens, nil
 }
 
 func defaultBenchmarkOutput(mode string) int {
