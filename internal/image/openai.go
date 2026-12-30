@@ -299,37 +299,82 @@ func openaiLegacySizeFromAspectRatio(ar string) string {
 // most 3:1, and total pixels between 655,360 and 8,294,400.
 func openaiFlexibleSize(size, aspectRatio string) string {
 	wRatio, hRatio := openaiAspectRatioComponents(aspectRatio)
-	step := lcm(openaiSizeStep/gcd(wRatio, openaiSizeStep), openaiSizeStep/gcd(hRatio, openaiSizeStep))
-	if step <= 0 {
-		step = openaiSizeStep
-	}
-
 	targetPixels := openaiTargetPixels(size)
-	scale := int(math.Sqrt(float64(targetPixels) / float64(wRatio*hRatio)))
-	scale = (scale / step) * step
-	if scale < step {
-		scale = step
+	if width, height, ok := openaiExactFlexibleSize(targetPixels, wRatio, hRatio); ok {
+		return fmt.Sprintf("%dx%d", width, height)
 	}
+	if width, height := openaiApproxFlexibleSize(targetPixels, wRatio, hRatio); openaiValidSize(width, height) {
+		return fmt.Sprintf("%dx%d", width, height)
+	}
+	return openaiSquare1K
+}
 
-	width, height := wRatio*scale, hRatio*scale
-	for scale > step && (width > openaiMaxEdge || height > openaiMaxEdge || width*height > openaiMaxPixels) {
-		scale -= step
-		width, height = wRatio*scale, hRatio*scale
-	}
-	for width*height < openaiMinPixels {
-		nextScale := scale + step
-		nextWidth, nextHeight := wRatio*nextScale, hRatio*nextScale
-		if nextWidth > openaiMaxEdge || nextHeight > openaiMaxEdge || nextWidth*nextHeight > openaiMaxPixels {
+func openaiExactFlexibleSize(targetPixels, wRatio, hRatio int) (int, int, bool) {
+	// wRatio and hRatio are coprime, so at least one is odd and both edges are
+	// multiples of openaiSizeStep iff scale is a multiple of openaiSizeStep.
+	maxScale := openaiMaxEdge / max(wRatio, hRatio)
+	bestW, bestH := 0, 0
+	for scale := openaiSizeStep; scale <= maxScale; scale += openaiSizeStep {
+		w, h := wRatio*scale, hRatio*scale
+		pixels := w * h
+		if pixels > openaiMaxPixels {
 			break
 		}
-		scale = nextScale
-		width, height = nextWidth, nextHeight
+		if pixels < openaiMinPixels {
+			continue
+		}
+		if pixels <= targetPixels || bestW == 0 {
+			bestW, bestH = w, h
+		}
+		if pixels >= targetPixels {
+			break
+		}
+	}
+	return bestW, bestH, bestW > 0
+}
+
+func openaiApproxFlexibleSize(targetPixels, wRatio, hRatio int) (int, int) {
+	aspect := float64(wRatio) / float64(hRatio)
+	idealW := math.Sqrt(float64(targetPixels) * aspect)
+	idealH := math.Sqrt(float64(targetPixels) / aspect)
+	if idealW > openaiMaxEdge {
+		idealW, idealH = openaiMaxEdge, openaiMaxEdge/aspect
+	} else if idealH > openaiMaxEdge {
+		idealW, idealH = openaiMaxEdge*aspect, openaiMaxEdge
 	}
 
-	if width <= 0 || height <= 0 {
-		return openaiSquare1K
+	clampStep := func(v float64) int {
+		return max(openaiSizeStep, min(openaiMaxEdge, int(v)*openaiSizeStep))
 	}
-	return fmt.Sprintf("%dx%d", width, height)
+	ws := [2]int{clampStep(math.Floor(idealW / openaiSizeStep)), clampStep(math.Ceil(idealW / openaiSizeStep))}
+	hs := [2]int{clampStep(math.Floor(idealH / openaiSizeStep)), clampStep(math.Ceil(idealH / openaiSizeStep))}
+	bestW, bestH := 0, 0
+	bestAspectErr := math.Inf(1)
+	bestPixelDiff := math.MaxInt
+	for _, w := range ws {
+		for _, h := range hs {
+			if !openaiValidSize(w, h) {
+				continue
+			}
+			aspectErr := math.Abs(math.Log((float64(w) / float64(h)) / aspect))
+			pixelDiff := w*h - targetPixels
+			if pixelDiff < 0 {
+				pixelDiff = -pixelDiff
+			}
+			if bestW == 0 || aspectErr < bestAspectErr-1e-12 || (math.Abs(aspectErr-bestAspectErr) <= 1e-12 && pixelDiff < bestPixelDiff) {
+				bestW, bestH, bestAspectErr, bestPixelDiff = w, h, aspectErr, pixelDiff
+			}
+		}
+	}
+	return bestW, bestH
+}
+
+func openaiValidSize(w, h int) bool {
+	if w <= 0 || h <= 0 || w > openaiMaxEdge || h > openaiMaxEdge || w%openaiSizeStep != 0 || h%openaiSizeStep != 0 {
+		return false
+	}
+	pixels := w * h
+	return pixels >= openaiMinPixels && pixels <= openaiMaxPixels && max(w, h) <= 3*min(w, h)
 }
 
 func openaiTargetPixels(size string) int {
@@ -356,7 +401,8 @@ func openaiAspectRatioComponents(ar string) (int, int) {
 	if err != nil || h <= 0 {
 		return 1, 1
 	}
-	if max(w, h) > 3*min(w, h) {
+	hi, lo := max(w, h), min(w, h)
+	if hi/3 > lo || (hi/3 == lo && hi%3 != 0) {
 		return 1, 1
 	}
 	divisor := gcd(w, h)
@@ -374,11 +420,4 @@ func gcd(a, b int) int {
 		return 1
 	}
 	return a
-}
-
-func lcm(a, b int) int {
-	if a == 0 || b == 0 {
-		return 0
-	}
-	return a / gcd(a, b) * b
 }

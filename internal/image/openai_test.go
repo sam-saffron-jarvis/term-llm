@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
+	"math"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -64,12 +66,55 @@ func TestOpenAISizeFromRequestGPTImage2(t *testing.T) {
 		{"4K landscape exact", "4K", "16:9", "3840x2160"},
 		{"4K portrait exact", "4K", "9:16", "2160x3840"},
 		{"4K four by three", "4K", "4:3", "3264x2448"},
+		{"1K reduced exact card", "1K", "1200:630", "1280x672"},
+		{"1K reduced exact screen", "1K", "1920:1080", "1280x720"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := openaiSizeFromRequest("gpt-image-2", tt.size, tt.aspectRatio)
 			if got != tt.want {
 				t.Errorf("openaiSizeFromRequest(%q, %q, %q) = %q, want %q", "gpt-image-2", tt.size, tt.aspectRatio, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestOpenAIFlexibleSizeApproximatesUnrepresentableRatios(t *testing.T) {
+	tests := []struct {
+		name        string
+		size        string
+		aspectRatio string
+		wantAspect  float64
+	}{
+		{"1K 1200:628", "1K", "1200:628", 1200.0 / 628.0},
+		{"2K 1200:628", "2K", "1200:628", 1200.0 / 628.0},
+		{"4K 1200:628", "4K", "1200:628", 1200.0 / 628.0},
+		{"1K 1366:768", "1K", "1366:768", 1366.0 / 768.0},
+		{"1K 1170:2532", "1K", "1170:2532", 1170.0 / 2532.0},
+		{"1K 201:199", "1K", "201:199", 201.0 / 199.0},
+		{"4K 201:199", "4K", "201:199", 201.0 / 199.0},
+		{"1K near 3:1", "1K", "2999:1000", 2.999},
+		{"4K near 3:1", "4K", "2999:1000", 2.999},
+		{"1K huge 1:1 coprime", "1K", fmt.Sprintf("%d:%d", math.MaxInt, math.MaxInt-1), 1.0},
+		{"1K huge 2:1 coprime", "1K", fmt.Sprintf("%d:%d", math.MaxInt, math.MaxInt/2+1), 2.0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := openaiSizeFromRequest("gpt-image-2", tt.size, tt.aspectRatio)
+			var w, h int
+			if _, err := fmt.Sscanf(got, "%dx%d", &w, &h); err != nil {
+				t.Fatalf("size %q: %v", got, err)
+			}
+			if !openaiValidSize(w, h) {
+				t.Fatalf("openaiSizeFromRequest(%q, %q) = %q violates GPT Image 2 limits", tt.size, tt.aspectRatio, got)
+			}
+			gotAspect := float64(w) / float64(h)
+			relErr := math.Abs(gotAspect-tt.wantAspect) / tt.wantAspect
+			if relErr > 0.02 {
+				t.Errorf("size %s aspect %.4f differs from %.4f by %.2f%%", got, gotAspect, tt.wantAspect, relErr*100)
+			}
+			if tt.size == "1K" && w*h > openai1KPixels*12/10 {
+				t.Errorf("1K request produced oversized %s (%d pixels)", got, w*h)
 			}
 		})
 	}
