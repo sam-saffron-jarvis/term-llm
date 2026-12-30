@@ -121,7 +121,7 @@ func (o *Options) Run(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("invalid --until date (expected YYYYMMDD): %w", err)
 		}
 		// Set to end of day
-		until = time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 0, t.Location())
+		until = usagedata.EndOfDay(t)
 	}
 
 	// Map provider flag to constant

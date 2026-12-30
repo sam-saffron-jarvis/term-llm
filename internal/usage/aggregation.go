@@ -11,10 +11,10 @@ func AggregateDaily(entries []UsageEntry) []DailyUsage {
 		return nil
 	}
 
-	// Group by date
+	// Group by date in local time so daily buckets match local date filters.
 	byDate := make(map[string]*DailyUsage)
 	for _, e := range entries {
-		date := e.Timestamp.Format("2006-01-02")
+		date := e.Timestamp.In(time.Local).Format("2006-01-02")
 		daily, ok := byDate[date]
 		if !ok {
 			daily = &DailyUsage{
@@ -212,16 +212,41 @@ func CalculateCosts(entries []UsageEntry, fetcher *PricingFetcher) []UsageEntry 
 	return result
 }
 
-// DefaultDateRange returns the default date range (last 7 days)
+// DefaultDateRange returns the default date range (last 7 local days).
 func DefaultDateRange() (since, until time.Time) {
 	now := time.Now()
-	until = time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 59, 0, now.Location())
-	since = until.AddDate(0, 0, -6) // 7 days including today
-	since = time.Date(since.Year(), since.Month(), since.Day(), 0, 0, 0, 0, since.Location())
-	return since, until
+	loc := now.Location()
+	y, m, d := now.Date()
+	sy, sm, sd := time.Date(y, m, d-6, 0, 0, 0, 0, time.UTC).Date()
+	ny, nm, nd := time.Date(y, m, d+1, 0, 0, 0, 0, time.UTC).Date()
+	return startOfDay(sy, sm, sd, loc), startOfDay(ny, nm, nd, loc).Add(-time.Nanosecond)
 }
 
-// ParseDateYYYYMMDD parses a date in YYYYMMDD format
+// ParseDateYYYYMMDD parses a date in YYYYMMDD format as the start of that local day.
 func ParseDateYYYYMMDD(s string) (time.Time, error) {
-	return time.Parse("20060102", s)
+	t, err := time.Parse("20060102", s)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return startOfDay(t.Year(), t.Month(), t.Day(), time.Local), nil
+}
+
+// EndOfDay returns the last instant of t's calendar day in t's location.
+func EndOfDay(t time.Time) time.Time {
+	y, m, d := t.Date()
+	ny, nm, nd := time.Date(y, m, d+1, 0, 0, 0, 0, time.UTC).Date()
+	return startOfDay(ny, nm, nd, t.Location()).Add(-time.Nanosecond)
+}
+
+// startOfDay returns the first instant of the given civil date in loc.
+// If midnight falls inside a spring-forward gap and resolves to the prior date,
+// advancing to the end of that zone lands on the first instant of the day.
+func startOfDay(year int, month time.Month, day int, loc *time.Location) time.Time {
+	t := time.Date(year, month, day, 0, 0, 0, 0, loc)
+	if y, m, d := t.Date(); y != year || m != month || d != day {
+		if _, end := t.ZoneBounds(); !end.IsZero() && end.After(t) {
+			t = end.In(loc)
+		}
+	}
+	return t
 }
