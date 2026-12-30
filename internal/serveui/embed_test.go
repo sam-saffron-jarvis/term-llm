@@ -288,7 +288,7 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		// imported by that lazy host. Keep them out of the stock shell.
 		// The runtime controller registration brings this to 3.46/1.56 kB.
 		"dist/chunks/extension-projects.js": {raw: 3_500, gzip: 1_700},
-		// Runtime snapshots, selection and picker registration: 11.37/3.61 kB.
+		// Runtime snapshots, selection and picker registration: 11.44/3.63 kB.
 		"dist/chunks/extension-runtime-api.js": {raw: 11_500, gzip: 3_700},
 		// Only database-enabled scripts load this chunk. The named operations,
 		// shared watches and revision recovery measure 4.08/1.89 kB raw/gzip.

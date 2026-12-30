@@ -441,7 +441,6 @@ export class ExtensionRuntimeController {
     const { session, runningProvider, runningProviderInfo, runningSelection } = matched;
     const initialFingerprint = runtime.catalogFingerprint(runningProvider);
     const fresh = runtime.hasFreshCatalog(runningProvider);
-    const stale = runtime.hasStaleCatalog(runningProvider);
 
     let modelInfo: RuntimeOption | undefined = runningSelection.info;
     let discovered: DiscoveredModels | undefined;
@@ -449,10 +448,7 @@ export class ExtensionRuntimeController {
       discovered = await this.discoverForSet(runningProvider, seq, initial, activation);
       modelInfo = discovered.models.find((entry) => entry.id === runningSelection.model);
     };
-    if (
-      runningProviderInfo &&
-      (stale || (!runtime.modelCatalogs.peek()[runningProvider] && !modelInfo))
-    ) {
+    if (runningProviderInfo && !runtime.modelCatalogs.peek()[runningProvider] && !modelInfo) {
       await refresh();
     }
     if (!supportedEfforts(modelInfo).includes(patch.effort)) {
@@ -571,7 +567,10 @@ export class ExtensionRuntimeController {
     const targetModel = patch.model ?? current.selection.model;
     const selectsModel = patch.provider !== undefined || patch.model !== undefined;
     const fresh = runtime.hasFreshCatalog(targetProvider);
-    const stale = runtime.hasStaleCatalog(targetProvider);
+    // Revalidate an expired target before switching. A supported effort/speed
+    // change on the current model must not wait for provider discovery.
+    const switching =
+      targetProvider !== current.providerID || targetModel !== current.selection.model;
 
     let catalog = runtime.modelCatalogs.peek()[targetProvider];
     let discovered: DiscoveredModels | undefined;
@@ -583,7 +582,7 @@ export class ExtensionRuntimeController {
     };
 
     if (selectsModel) {
-      if (stale || !catalog) {
+      if (!catalog || (switching && runtime.hasStaleCatalog(targetProvider))) {
         await refresh();
       } else if (targetModel) {
         modelInfo = catalog.find((entry) => entry.id === targetModel);
@@ -595,8 +594,6 @@ export class ExtensionRuntimeController {
           `Model "${targetModel}" is unavailable for provider "${targetProvider}"`,
         );
       }
-    } else if (stale) {
-      await refresh();
     } else {
       modelInfo = targetModel ? runtime.modelFor(targetProvider, targetModel) : undefined;
       if (!catalog && targetModel && !modelInfo) await refresh();
@@ -665,12 +662,17 @@ export class ExtensionRuntimeController {
     const explicitAutoEffort =
       patch.effort === '' && activeSessionId
         ? { sessionId: activeSessionId, provider: targetProvider, model: targetModel }
-        : null;
+        : patch.effort === undefined &&
+            !switching &&
+            initial.explicitAutoEffort?.sessionId === activeSessionId
+          ? initial.explicitAutoEffort
+          : null;
 
     runtime.commitSelection({
       ...(patch.provider !== undefined ? { provider: targetProvider } : {}),
       ...(patch.model !== undefined ? { model: targetModel } : {}),
-      ...(patch.effort !== undefined ? { effort: patch.effort, explicitAutoEffort } : {}),
+      ...(patch.effort !== undefined ? { effort: patch.effort } : {}),
+      explicitAutoEffort,
       ...(patch.speed !== undefined ? { speed: patch.speed } : {}),
       ...(discovered ? { catalog: discovered } : {}),
       ...(selectsModel || discovered ? { activeCatalogProvider: targetProvider } : {}),

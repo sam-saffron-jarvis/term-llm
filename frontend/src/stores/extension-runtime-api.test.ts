@@ -695,6 +695,32 @@ describe('ui.runtime.set() during active runs', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
+  it('does not delay an active effort POST behind expired discovery', async () => {
+    const session = testSession({
+      id: 's1',
+      activeProvider: 'openai',
+      activeModel: 'gpt-5',
+      activeEffort: 'high',
+    });
+    store = setupStore({ session });
+    store.selectedProvider.value = 'openai';
+    store.selectedModel.value = 'gpt-5';
+    const models = vi.fn(async () => ({ data: OPENAI_MODELS }));
+    store.endpoints.models = models;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 11 * 60 * 1000);
+    try {
+      await store.runtime.loadModels('openai');
+    } finally {
+      clock.mockRestore();
+    }
+    expect(store.runtime.hasStaleCatalog('openai')).toBe(true);
+    attachActiveRun(store, 's1', 'r1');
+    store.endpoints.runtime = vi.fn(async () => ({ status: 'queued' }));
+    await extensionHost(store, 'simple-models').runtime.set({ effort: 'low' });
+    expect(store.endpoints.runtime).toHaveBeenCalledTimes(1);
+    expect(models).toHaveBeenCalledTimes(1);
+  });
+
   it('queues active-run effort once without replay, leaves confirmed state server-owned, guards overlapping POSTs, and sends model_swap if run ends before applying', async () => {
     const session = testSession({
       id: 's1',
@@ -891,6 +917,8 @@ describe('ui.runtime.set() explicit Auto effort and catalog freshness regression
     expect(store.effectiveRuntime().effort).toBe('');
     expect(seen).toEqual(['high', '']);
 
+    const reselected = await ui.runtime.set({ provider: 'openai', model: 'gpt-5' });
+    expect(reselected.effort).toBe('');
     const autoBody = await captureSendBody(store);
     expect(autoBody).toMatchObject({
       provider: 'openai',
@@ -973,9 +1001,15 @@ describe('ui.runtime.set() explicit Auto effort and catalog freshness regression
       ).rejects.toMatchObject({ code: 'unavailable' });
       expect(fetchModels).toHaveBeenCalledTimes(1);
 
-      // Advance past 10-minute freshness window -> stale timestamped catalog MUST refresh even on hit!
+      // After ten minutes, revalidate a switch to a different model even on a hit.
       vi.advanceTimersByTime(11 * 60 * 1_000);
       expect(store.runtime.hasStaleCatalog('openai')).toBe(true);
+
+      // Adjusting the current model doesn't block on discovery, even if the catalog expired.
+      await ui.runtime.set({ effort: 'low' });
+      await ui.runtime.set({ speed: '' });
+      await ui.runtime.set({ provider: 'openai', model: 'gpt-5', effort: '' });
+      expect(fetchModels).toHaveBeenCalledTimes(1);
 
       // Case A: removed model in stale cache is rejected after refresh.
       fetchModels.mockResolvedValueOnce({

@@ -256,7 +256,7 @@ Use `set()` in response to a user action. It returns the new snapshot. For examp
 await ui.runtime.set({ provider: 'example', model: 'large', effort: '', speed: '' });
 ```
 
-Omitted fields keep their preferences. An explicit empty effort selects Auto, even in a chat with a previous effort; an empty speed selects Standard. Selection uses the native browser preferences. The explicit Auto override is scoped to the current chat and selection. Missing or expired catalogs are fetched before publishing the new selection. Model handover still happens on send.
+Omitted fields keep their preferences. An explicit empty effort selects Auto, even in a chat with a previous effort; an empty speed selects Standard. Selection uses the native browser preferences. The explicit Auto override is scoped to the current chat and selection. Switching models checks missing or expired catalogs before publishing the selection. Supported effort and speed changes on the current model use cached capabilities without waiting for discovery. Model handover still happens on send.
 
 During an active run only an effort-only patch matching the running selection is allowed. Success means **queued**, not that the server has applied the change. Don't replay a failed request automatically. Invalid patch shapes throw `TypeError`. Other rejections carry `error.code`:
 
