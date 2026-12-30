@@ -101,14 +101,6 @@
   outline-offset: -3px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .sidebar-view-switch::after {
-    animation-duration: 0s;
-    animation-delay: 5s;
-    transition: none;
-  }
-}
-
 .session-project-context {
   color: var(--text-muted);
 }
@@ -174,10 +166,6 @@
   min-width: 180px;
   max-width: calc(100vw - 2rem);
   z-index: var(--z-session-menu-open);
-}
-
-.session-menu.search-sort-menu .session-menu-icon {
-  flex-shrink: 0;
 }
 
 .session-date-group h4 {
@@ -296,6 +284,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .sidebar-view-switch::after {
+    animation-duration: 0s;
+    animation-delay: 5s;
+    transition: none;
+  }
+
   .session-row {
     transition-duration: 0.01ms;
   }
@@ -378,13 +372,6 @@
   }
 }
 
-@media (hover: none), (pointer: coarse) {
-  .session-row-compact .session-btn {
-    min-height: 44px;
-    padding-right: calc(44px + 0.5rem);
-  }
-}
-
 @keyframes title-spin {
   to {
     transform: rotate(360deg);
@@ -455,6 +442,11 @@
 }
 
 @media (hover: none), (pointer: coarse) {
+  .session-row-compact .session-btn {
+    min-height: 44px;
+    padding-right: calc(44px + 0.5rem);
+  }
+
   .session-menu-trigger,
   .session-group-chevron {
     opacity: 1;
