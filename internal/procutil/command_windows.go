@@ -20,12 +20,13 @@ const (
 )
 
 type windowsPlatformCommand struct {
-	mu       sync.Mutex
-	job      windows.Handle
-	cmd      *exec.Cmd
-	started  bool
-	closed   bool
-	closeOne sync.Once
+	mu           sync.Mutex
+	job          windows.Handle
+	cmd          *exec.Cmd
+	surviveClose bool
+	started      bool
+	closed       bool
+	closeOne     sync.Once
 }
 
 // Injectable seams keep forced job-assignment/resume failure tests local and
@@ -40,24 +41,26 @@ func configurePlatformCommand(cmd *exec.Cmd, mode commandMode, owner *Command) (
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
-	if mode == detachedMode {
-		cmd.SysProcAttr.CreationFlags |= createNewProcessGroup | createNoWindow
-	} else {
+	if mode == processGroupMode {
 		cmd.SysProcAttr.CreationFlags |= createNewProcessGroup
+	} else {
+		cmd.SysProcAttr.CreationFlags |= createNewProcessGroup | createNoWindow
 	}
-	p := &windowsPlatformCommand{cmd: cmd}
+	p := &windowsPlatformCommand{cmd: cmd, surviveClose: mode == detachedSurvivingMode}
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create job object: %w", err)
 	}
-	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{
-		BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{
-			LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-		},
-	}
-	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
-		_ = windows.CloseHandle(job)
-		return nil, fmt.Errorf("configure job object: %w", err)
+	if !p.surviveClose {
+		info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{
+			BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{
+				LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+			},
+		}
+		if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+			_ = windows.CloseHandle(job)
+			return nil, fmt.Errorf("configure job object: %w", err)
+		}
 	}
 	p.job = job
 	if cmd.Cancel != nil {
@@ -119,16 +122,20 @@ func (p *windowsPlatformCommand) assignAndResume() error {
 	return nil
 }
 
-func (p *windowsPlatformCommand) cancel(*Command) error { return p.close(nil) }
+func (p *windowsPlatformCommand) cancel(*Command) error { return p.closeJob(true) }
 
-func (p *windowsPlatformCommand) signal(syscall.Signal) error { return p.close(nil) }
+func (p *windowsPlatformCommand) signal(syscall.Signal) error { return p.closeJob(true) }
 
-func (p *windowsPlatformCommand) close(*Command) error {
+func (p *windowsPlatformCommand) close(*Command) error { return p.closeJob(!p.surviveClose) }
+
+func (p *windowsPlatformCommand) closeJob(terminate bool) error {
 	p.closeOne.Do(func() {
 		p.mu.Lock()
 		p.closed = true
 		if p.job != 0 {
-			_ = windows.TerminateJobObject(p.job, 1)
+			if terminate {
+				_ = windows.TerminateJobObject(p.job, 1)
+			}
 			_ = windows.CloseHandle(p.job)
 			p.job = 0
 		}

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -206,4 +207,55 @@ func exitErrStderr(err *exec.ExitError) string {
 		return ""
 	}
 	return string(err.Stderr)
+}
+
+func TestPrepareSurvivingCommandClosePreservesDescendantsAndSignalKillsGroup(t *testing.T) {
+	dir := t.TempDir()
+	gateFIFO := dir + "/gate.fifo"
+	doneFile := dir + "/survived"
+	must.NoErr(t, syscall.Mkfifo(gateFIFO, 0o600))
+
+	cmd := exec.Command("sh", "-c", `(cat < "$1" >/dev/null; printf ok > "$2") >/dev/null 2>&1 &`, "sh", gateFIFO, doneFile)
+	owned, err := PrepareSurvivingCommand(cmd)
+	must.NoErr(t, err)
+	must.NoErr(t, owned.Run())
+	must.NoErr(t, owned.Close())
+
+	released := make(chan error, 1)
+	go func() {
+		f, openErr := os.OpenFile(gateFIFO, os.O_WRONLY, 0)
+		if openErr != nil {
+			released <- openErr
+			return
+		}
+		released <- f.Close()
+	}()
+	select {
+	case err := <-released:
+		must.NoErr(t, err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("surviving descendant did not stay open after Close")
+	}
+	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if data, readErr := os.ReadFile(doneFile); readErr == nil && string(data) == "ok" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("surviving descendant did not complete after Close")
+		}
+	}
+
+	cmd2 := exec.Command("sh", "-c", "sleep 5 & wait")
+	owned2, err := PrepareSurvivingCommand(cmd2)
+	must.NoErr(t, err)
+	defer owned2.Close()
+	must.NoErr(t, owned2.Start())
+	waitDone := make(chan error, 1)
+	go func() { waitDone <- owned2.Wait() }()
+	must.NoErr(t, owned2.Signal(syscall.SIGKILL))
+	select {
+	case <-waitDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Wait hung after Signal(SIGKILL)")
+	}
 }

@@ -17,6 +17,11 @@ const (
 	// processGroupMode starts a new process group while retaining the caller's
 	// controlling terminal (for interactive helpers).
 	processGroupMode
+	// detachedSurvivingMode starts a detached session/process group (or Windows
+	// Job Object without KILL_ON_JOB_CLOSE) where Close releases ownership
+	// without terminating surviving descendants, while Cancel and Signal still
+	// terminate the owned process tree.
+	detachedSurvivingMode
 )
 
 type platformCommand interface {
@@ -57,6 +62,13 @@ func PrepareCommand(cmd *exec.Cmd) (*Command, error) {
 // retain the caller's controlling terminal.
 func PrepareCommandProcessGroup(cmd *exec.Cmd) (*Command, error) {
 	return prepareCommand(cmd, processGroupMode)
+}
+
+// PrepareSurvivingCommand configures a detached command whose process tree is
+// terminated on cancellation or Signal, while Close releases ownership without
+// killing descendants that survive normal completion.
+func PrepareSurvivingCommand(cmd *exec.Cmd) (*Command, error) {
+	return prepareCommand(cmd, detachedSurvivingMode)
 }
 
 func prepareCommand(cmd *exec.Cmd, mode commandMode) (*Command, error) {

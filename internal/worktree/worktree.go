@@ -2124,20 +2124,6 @@ func copyFile(src, dst string, mode os.FileMode) error {
 	return err
 }
 
-func runScript(ctx context.Context, dir, script string) (string, error) {
-	shell := os.Getenv("SHELL")
-	if shell == "" {
-		shell = "/bin/sh"
-	}
-	cmd := exec.CommandContext(ctx, shell, "-c", script)
-	cmd.Dir = dir
-	var buf bytes.Buffer
-	cmd.Stdout = &buf
-	cmd.Stderr = &buf
-	err := cmd.Run()
-	return buf.String(), err
-}
-
 func runGit(dir string, args ...string) (string, error) {
 	return runGitCtx(context.Background(), dir, args...)
 }

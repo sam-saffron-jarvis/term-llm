@@ -11,24 +11,25 @@ import (
 )
 
 type unixPlatformCommand struct {
-	mu      sync.Mutex
-	cmd     *exec.Cmd
-	started bool
-	closed  bool
+	mu           sync.Mutex
+	cmd          *exec.Cmd
+	surviveClose bool
+	started      bool
+	closed       bool
 }
 
 func configurePlatformCommand(cmd *exec.Cmd, mode commandMode, owner *Command) (platformCommand, error) {
 	attr := &syscall.SysProcAttr{}
-	if mode == detachedMode {
-		attr.Setsid = true
-	} else {
+	if mode == processGroupMode {
 		attr.Setpgid = true
+	} else {
+		attr.Setsid = true
 	}
 	cmd.SysProcAttr = attr
 	if cmd.Cancel != nil {
 		cmd.Cancel = func() error { return owner.cancel() }
 	}
-	return &unixPlatformCommand{cmd: cmd}, nil
+	return &unixPlatformCommand{cmd: cmd, surviveClose: mode == detachedSurvivingMode}, nil
 }
 
 func (p *unixPlatformCommand) start(*Command) error {
@@ -83,7 +84,7 @@ func (p *unixPlatformCommand) close(*Command) error {
 		return nil
 	}
 	p.closed = true
-	if p.cmd == nil || p.cmd.Process == nil {
+	if p.surviveClose || p.cmd == nil || p.cmd.Process == nil {
 		return nil
 	}
 	pid := p.cmd.Process.Pid

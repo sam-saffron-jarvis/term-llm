@@ -5,13 +5,17 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/term-llm/term-llm/internal/cache"
 	"github.com/term-llm/term-llm/internal/llm/core"
 	"github.com/term-llm/term-llm/internal/procutil"
 )
 
-const cursorBinModelCacheKey = "cursor-bin"
+const (
+	cursorBinModelCacheKey       = "cursor-bin"
+	cursorModelsCommandWaitDelay = time.Second
+)
 
 // GetCachedCursorBinModels returns the last live model list fetched from
 // Cursor Agent. It never spawns cursor-agent, so it is safe for shell
@@ -84,6 +88,7 @@ func defaultCursorModelsCommandOutput(ctx context.Context, p *CursorBinProvider,
 	if err != nil {
 		return nil, err
 	}
+	cmd.WaitDelay = cursorModelsCommandWaitDelay
 	cmd.Env = p.buildCommandEnv(home)
 	auditedEnv, wireAudit, err := startCLIWireAudit("cursor-bin-models", cmd.Env)
 	if err != nil {

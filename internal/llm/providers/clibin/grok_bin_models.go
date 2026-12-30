@@ -3,12 +3,13 @@ package clibin
 import (
 	"context"
 	"fmt"
-	"github.com/term-llm/term-llm/internal/llm/core"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/term-llm/term-llm/internal/cache"
+	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/procutil"
 )
 
 const grokBinModelCacheKey = "grok-bin"
@@ -94,6 +95,7 @@ func defaultGrokModelsCommandOutput(ctx context.Context, p *GrokBinProvider, hom
 	if err != nil {
 		return nil, err
 	}
+	cmd.WaitDelay = grokCommandWaitDelay
 	cmd.Env = p.buildCommandEnvForHome(home)
 	auditedEnv, wireAudit, err := startCLIWireAudit("grok-bin-models", cmd.Env)
 	if err != nil {
@@ -101,7 +103,12 @@ func defaultGrokModelsCommandOutput(ctx context.Context, p *GrokBinProvider, hom
 	}
 	cmd.Env = auditedEnv
 	defer stopCLIWireAudit(wireAudit)
-	return cmd.Output()
+	owned, err := procutil.PrepareCommand(cmd)
+	if err != nil {
+		return nil, fmt.Errorf("prepare grok models command: %w", err)
+	}
+	defer owned.Close()
+	return owned.Output()
 }
 
 var grokModelsCommandOutput = defaultGrokModelsCommandOutput
