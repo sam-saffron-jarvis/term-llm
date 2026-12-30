@@ -61,6 +61,8 @@ type sideband struct {
 	closeOnce sync.Once
 	done      chan struct{}
 	finished  chan struct{}
+	runCtx    context.Context
+	cancelRun context.CancelFunc
 
 	voiceSerial  chan struct{}
 	voiceMu      sync.Mutex
@@ -80,20 +82,24 @@ func dialSideband(ctx context.Context, cfg sidebandConfig) (*sideband, error) {
 	if err != nil {
 		return nil, err
 	}
+	runCtx, cancelRun := context.WithCancel(context.Background())
 	s := &sideband{
 		cfg:         cfg,
 		events:      make(chan Event, sidebandEventBuffer),
 		ready:       make(chan struct{}),
 		done:        make(chan struct{}),
 		finished:    make(chan struct{}),
+		runCtx:      runCtx,
+		cancelRun:   cancelRun,
 		voiceSerial: make(chan struct{}, 1),
 	}
 	s.voiceSerial <- struct{}{}
 	conn, err := s.dial(ctx, endpoint, false)
 	if err != nil {
+		cancelRun()
 		return nil, err
 	}
-	s.setConn(conn)
+	_ = s.setConn(conn)
 	go s.run(endpoint, conn)
 	return s, nil
 }
@@ -104,6 +110,9 @@ func (s *sideband) Events() <-chan Event { return s.events }
 func (s *sideband) run(endpoint string, conn *websocket.Conn) {
 	defer close(s.finished)
 	defer close(s.events)
+	if s.cancelRun != nil {
+		defer s.cancelRun()
+	}
 	backoff := s.cfg.initialBackoff()
 	failures := 0
 	for {
@@ -119,8 +128,11 @@ func (s *sideband) run(endpoint string, conn *websocket.Conn) {
 			}
 			return
 		}
+		if !s.setConn(next) {
+			_ = next.Close()
+			return
+		}
 		conn = next
-		s.setConn(conn)
 	}
 }
 
@@ -136,7 +148,11 @@ func (s *sideband) redial(endpoint string, backoff *time.Duration, failures *int
 			return nil, errSidebandEnded
 		case <-time.After(*backoff):
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), sidebandWriteWait)
+		baseCtx := s.runCtx
+		if baseCtx == nil {
+			baseCtx = context.Background()
+		}
+		ctx, cancel := context.WithTimeout(baseCtx, sidebandWriteWait)
 		conn, err := s.dial(ctx, endpoint, true)
 		cancel()
 		if err == nil {
@@ -144,7 +160,7 @@ func (s *sideband) redial(endpoint string, backoff *time.Duration, failures *int
 			*failures = 0
 			return conn, nil
 		}
-		if errors.Is(err, errSidebandEnded) {
+		if s.isStopped() || errors.Is(err, errSidebandEnded) {
 			return nil, errSidebandEnded
 		}
 		if errors.Is(err, ErrForbidden) {
@@ -387,15 +403,19 @@ func (s *sideband) waitConn(ctx context.Context) (*websocket.Conn, error) {
 	}
 }
 
-func (s *sideband) setConn(conn *websocket.Conn) {
+func (s *sideband) setConn(conn *websocket.Conn) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.stopped {
+		return false
+	}
 	s.conn = conn
 	select {
 	case <-s.ready:
 	default:
 		close(s.ready)
 	}
+	return true
 }
 
 func (s *sideband) clearConn(conn *websocket.Conn) {
@@ -418,6 +438,9 @@ func (s *sideband) markStopped() {
 	s.mu.Lock()
 	s.stopped = true
 	s.mu.Unlock()
+	if s.cancelRun != nil {
+		s.cancelRun()
+	}
 	s.failVoiceUpdate(errSidebandEnded)
 }
 
@@ -427,6 +450,7 @@ func (s *sideband) Close() {
 	s.closeOnce.Do(func() { close(s.done) })
 	s.mu.Lock()
 	conn := s.conn
+	s.conn = nil
 	s.mu.Unlock()
 	if conn != nil {
 		_ = conn.Close()

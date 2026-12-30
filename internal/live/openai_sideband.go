@@ -66,6 +66,8 @@ type openAISideband struct {
 	closeOnce sync.Once
 	done      chan struct{}
 	finished  chan struct{}
+	runCtx    context.Context
+	cancelRun context.CancelFunc
 }
 
 func dialOpenAISideband(ctx context.Context, cfg openAISidebandConfig) (*openAISideband, error) {
@@ -77,18 +79,22 @@ func dialOpenAISideband(ctx context.Context, cfg openAISidebandConfig) (*openAIS
 	if err != nil {
 		return nil, err
 	}
+	runCtx, cancelRun := context.WithCancel(context.Background())
 	s := &openAISideband{
-		cfg:      cfg,
-		events:   make(chan Event, openAISidebandEventBuffer),
-		ready:    make(chan struct{}),
-		done:     make(chan struct{}),
-		finished: make(chan struct{}),
+		cfg:       cfg,
+		events:    make(chan Event, openAISidebandEventBuffer),
+		ready:     make(chan struct{}),
+		done:      make(chan struct{}),
+		finished:  make(chan struct{}),
+		runCtx:    runCtx,
+		cancelRun: cancelRun,
 	}
 	conn, err := s.dial(ctx, endpoint)
 	if err != nil {
+		cancelRun()
 		return nil, err
 	}
-	s.setConn(conn)
+	_ = s.setConn(conn)
 	if cfg.EmitStarted {
 		s.events <- Event{Kind: EventSessionStarted, RawType: "session.created"}
 	}
@@ -189,8 +195,11 @@ func (s *openAISideband) run(endpoint string, conn *websocket.Conn) {
 			}
 			return
 		}
+		if !s.setConn(next) {
+			_ = next.Close()
+			return
+		}
 		conn = next
-		s.setConn(conn)
 	}
 }
 
@@ -206,13 +215,20 @@ func (s *openAISideband) redial(endpoint string, backoff *time.Duration, failure
 			timer.Stop()
 			return nil, errOpenAISidebandEnded
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), openAISidebandWriteWait)
+		baseCtx := s.runCtx
+		if baseCtx == nil {
+			baseCtx = context.Background()
+		}
+		ctx, cancel := context.WithTimeout(baseCtx, openAISidebandWriteWait)
 		conn, err := s.dial(ctx, endpoint)
 		cancel()
 		if err == nil {
 			*backoff = s.cfg.initialBackoff()
 			*failures = 0
 			return conn, nil
+		}
+		if s.isStopped() {
+			return nil, errOpenAISidebandEnded
 		}
 		if errors.Is(err, errOpenAISidebandEnded) || errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrForbidden) {
 			return nil, err
@@ -368,15 +384,19 @@ func (s *openAISideband) waitConn(ctx context.Context) (*websocket.Conn, error) 
 	}
 }
 
-func (s *openAISideband) setConn(conn *websocket.Conn) {
+func (s *openAISideband) setConn(conn *websocket.Conn) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.stopped {
+		return false
+	}
 	s.conn = conn
 	select {
 	case <-s.ready:
 	default:
 		close(s.ready)
 	}
+	return true
 }
 
 func (s *openAISideband) clearConn(conn *websocket.Conn) {
@@ -407,6 +427,9 @@ func (s *openAISideband) markStopped() {
 			close(s.ready)
 		}
 		s.mu.Unlock()
+		if s.cancelRun != nil {
+			s.cancelRun()
+		}
 		close(s.done)
 		if conn != nil {
 			_ = conn.Close()

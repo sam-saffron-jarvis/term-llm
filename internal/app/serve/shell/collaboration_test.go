@@ -1305,6 +1305,87 @@ func TestCollaborativeShellCommandCancellation(t *testing.T) {
 	}
 }
 
+func TestInterruptCommandReturnsWhenQueuedCommandStarts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		manager := NewManager(time.Hour, func(string) bool { return true })
+		defer manager.Close()
+		shell := NewShell("sh_interrupt_queued", "session", "/")
+		process := &bufferedServeShellProcess{done: make(chan Exit)}
+		shell.process = process
+		shell.collaborationEnabled = true
+		shell.collaborationState = CollaborationReady
+		manager.Adopt("session", shell)
+		controller := &Controller{Manager: func() (*Manager, error) { return manager, nil }}
+
+		execCmd := func(cmd string, done chan<- struct{}) {
+			defer close(done)
+			_, _ = controller.Execute(context.Background(), "session", tools.SharedShellArgs{
+				Command: cmd, TimeoutSeconds: 60, ExpectedShellID: shell.id, OutputLimit: 1024,
+			})
+		}
+		nonceAt := func(i int) string {
+			t.Helper()
+			writes := process.snapshotWrites()
+			if len(writes) <= i {
+				t.Fatalf("writes = %q, want index %d", writes, i)
+			}
+			return serveShellTestNoncePattern.FindString(string(writes[i]))
+		}
+		startCmd := func(nonce string) {
+			shell.AppendOutput([]byte("\x1b]7770;P;" + nonce + "\x07\x1b]7770;B;" + nonce + "\x07running"))
+			synctest.Wait()
+		}
+
+		doneA := make(chan struct{})
+		doneB := make(chan struct{})
+		go execCmd("command-a", doneA)
+		synctest.Wait()
+		startCmd(nonceAt(0))
+		shell.mu.Lock()
+		commandA := shell.commandID
+		cancelA := shell.commandCancel
+		resume := make(chan struct{})
+		shell.commandCancel = func() { cancelA(); <-resume }
+		shell.mu.Unlock()
+
+		go execCmd("command-b", doneB)
+		synctest.Wait()
+
+		interrupted := make(chan error, 1)
+		go func() { interrupted <- shell.InterruptCommand(context.Background(), commandA) }()
+		synctest.Wait()
+		time.Sleep(75 * time.Millisecond)
+		synctest.Wait()
+		shell.AppendOutput([]byte("\x1b]7770;P;" + nonceAt(2) + "\x07"))
+		synctest.Wait()
+
+		select {
+		case <-doneA:
+		default:
+			t.Fatal("command A did not finish")
+		}
+		startCmd(nonceAt(3))
+		shell.mu.Lock()
+		commandB := shell.commandID
+		shell.mu.Unlock()
+		if commandB == "" || commandB == commandA {
+			t.Fatalf("command B not active: %q", commandB)
+		}
+
+		close(resume)
+		synctest.Wait()
+		select {
+		case err := <-interrupted:
+			must.NoErr(t, err, "InterruptCommand")
+		default:
+			t.Fatal("InterruptCommand(A) waited for queued command B")
+		}
+
+		shell.close()
+		<-doneB
+	})
+}
+
 func TestCollaborativeShellRealPTYStatePersistence(t *testing.T) {
 	if !Supported() {
 		t.Skip("PTY unsupported")

@@ -760,7 +760,7 @@ func (s *Shell) InterruptCommand(ctx context.Context, commandID string) error {
 			return ioErrShellClosed()
 		case <-changed:
 			s.mu.Lock()
-			if s.commandID == "" {
+			if s.commandID != commandID {
 				s.mu.Unlock()
 				return nil
 			}
