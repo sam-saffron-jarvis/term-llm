@@ -11,6 +11,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/term-llm/term-llm/internal/mcp"
 	"github.com/term-llm/term-llm/internal/ui"
 	"golang.org/x/term"
@@ -426,10 +427,7 @@ func (m *Model) View() tea.View {
 			if desc == "" {
 				desc = "(no description)"
 			}
-			maxLen := m.width - 6
-			if len(desc) > maxLen {
-				desc = desc[:maxLen-3] + "..."
-			}
+			desc = ansi.Truncate(desc, max(0, m.width-6), "...")
 			b.WriteString("    ")
 			b.WriteString(mutedStyle.Render(desc))
 			b.WriteString("\n")

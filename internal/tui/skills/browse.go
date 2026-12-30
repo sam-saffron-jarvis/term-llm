@@ -15,6 +15,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/term-llm/term-llm/internal/skills"
 	"github.com/term-llm/term-llm/internal/ui"
 	"golang.org/x/term"
@@ -872,9 +873,7 @@ func (m *Model) writeBrowseSkill(b *strings.Builder, skill skills.RemoteSkill, s
 	if desc == "" {
 		desc = "(no description)"
 	}
-	if maxLen := m.width - 6; len(desc) > maxLen {
-		desc = desc[:maxLen-3] + "..."
-	}
+	desc = ansi.Truncate(desc, max(0, m.width-6), "...")
 	b.WriteString(mutedStyle.Render(desc))
 	b.WriteByte('\n')
 }

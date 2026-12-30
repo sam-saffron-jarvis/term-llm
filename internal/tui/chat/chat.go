@@ -621,13 +621,12 @@ type Model struct {
 	streamView streamview.State
 
 	// Mouse layout tracking for textarea click-to-cursor support
-	textareaBoundsValid    bool
-	textareaTopY           int
-	textareaBottomY        int
-	textareaLeftX          int
-	textareaRightX         int
-	textareaPromptWidth    int
-	textareaEffectiveWidth int
+	textareaBoundsValid bool
+	textareaTopY        int
+	textareaBottomY     int
+	textareaLeftX       int
+	textareaRightX      int
+	textareaPromptWidth int
 
 	// Alt-screen terminal image rendering. Upload/control bytes are attached to
 	// the same tea.View.PostFrame as the viewport which composed them; viewport

@@ -3,6 +3,7 @@ package chat
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
@@ -65,8 +66,8 @@ func (m *handoverPreviewModel) UpdateEmbedded(msg tea.Msg) (done bool, handled b
 				m.editing = false
 				return false, true
 			case key.Matches(msg, key.NewBinding(key.WithKeys("backspace"))):
-				if len(m.instructions) > 0 {
-					m.instructions = m.instructions[:len(m.instructions)-1]
+				if _, size := utf8.DecodeLastRuneInString(m.instructions); size > 0 {
+					m.instructions = m.instructions[:len(m.instructions)-size]
 				}
 				return false, true
 			default:

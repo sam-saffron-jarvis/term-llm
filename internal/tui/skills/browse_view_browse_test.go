@@ -4,9 +4,11 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/spinner"
 	"charm.land/bubbles/v2/textinput"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/term-llm/term-llm/internal/skills"
 	"github.com/term-llm/term-llm/internal/ui"
 )
@@ -90,5 +92,39 @@ func TestViewBrowse_VisibleRows(t *testing.T) {
 	m.input.Focus()
 	if got, want := ui.StripANSI(m.viewBrowse()), strings.Replace(rows, "> third", "  third", 1)+focusedHelp; !strings.HasSuffix(got, want) {
 		t.Errorf("focused browse view = %q, want suffix %q", got, want)
+	}
+}
+
+func TestWriteBrowseSkill_DescriptionTruncationWidthAndUTF8Safe(t *testing.T) {
+	ascii := strings.Repeat("a", 200)
+	tests := []struct {
+		name  string
+		desc  string
+		width int
+	}{
+		{"width zero", ascii, 0},
+		{"width 8", ascii, 8},
+		{"width 9", ascii, 9},
+		{"multibyte at 80", strings.Repeat("a", 70) + strings.Repeat("é", 40), 80},
+		{"wide CJK at 24", strings.Repeat("日", 30), 24},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var b strings.Builder
+			m := Model{width: tt.width}
+			m.writeBrowseSkill(&b, skills.RemoteSkill{Name: "demo", Description: tt.desc}, false)
+			got := b.String()
+			if !utf8.ValidString(got) || strings.ContainsRune(got, utf8.RuneError) {
+				t.Fatalf("writeBrowseSkill produced invalid UTF-8: %q", got)
+			}
+			lines := strings.Split(strings.TrimSuffix(ansi.Strip(got), "\n"), "\n")
+			descLine := lines[len(lines)-1]
+			if tt.width >= 6 {
+				if w := ansi.StringWidth(descLine); w > tt.width {
+					t.Fatalf("description line width = %d, want <= %d (%q)", w, tt.width, descLine)
+				}
+			}
+		})
 	}
 }

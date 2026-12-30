@@ -129,6 +129,101 @@ func TestMouseClickMovesCursorWrappedLine(t *testing.T) {
 	}
 }
 
+func TestMouseClickAlignsWithWordWrappedRows(t *testing.T) {
+	tests := []struct {
+		name     string
+		value    string
+		clickRow int
+		clickCol int
+		wantLine int
+		wantRow  int
+		wantCol  int
+	}{
+		{
+			name:     "word wrapped second row start",
+			value:    "hello wonderfully extraordinary people",
+			clickRow: 1,
+			clickCol: 0,
+			wantLine: 0,
+			wantRow:  1,
+			wantCol:  18,
+		},
+		{
+			name:     "word wrapped second row offset",
+			value:    "hello wonderfully extraordinary people",
+			clickRow: 1,
+			clickCol: 5,
+			wantLine: 0,
+			wantRow:  1,
+			wantCol:  23,
+		},
+		{
+			name:     "blank right edge of wrapped first row stays on first row",
+			value:    "hello wonderfully extraordinary people",
+			clickRow: 0,
+			clickCol: 19,
+			wantLine: 0,
+			wantRow:  0,
+			wantCol:  17,
+		},
+		{
+			name:     "blank right edge of last row reaches end of line",
+			value:    "hello world",
+			clickRow: 0,
+			clickCol: 19,
+			wantLine: 0,
+			wantRow:  0,
+			wantCol:  11,
+		},
+		{
+			name:     "exact-width trailing cursor row stays at end of line",
+			value:    strings.Repeat("a", 22),
+			clickRow: 1,
+			clickCol: 0,
+			wantLine: 0,
+			wantRow:  1,
+			wantCol:  22,
+		},
+		{
+			name:     "logical line after word-wrapped line",
+			value:    "hello wonderfully extraordinary people\nsecond",
+			clickRow: 2,
+			clickCol: 3,
+			wantLine: 1,
+			wantRow:  0,
+			wantCol:  3,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newTestChatModel(false)
+			_, _ = m.Update(tea.WindowSizeMsg{Width: 24, Height: 24})
+			m.setTextareaValue(tt.value)
+			_ = m.View()
+
+			_, _ = m.Update(tea.MouseClickMsg{
+				X:      m.textareaLeftX + m.textareaPromptWidth + tt.clickCol,
+				Y:      m.textareaTopY + tt.clickRow,
+				Button: tea.MouseLeft,
+			})
+
+			if got := m.textarea.Line(); got != tt.wantLine {
+				t.Fatalf("line = %d, want %d", got, tt.wantLine)
+			}
+			if got := m.textarea.LineInfo().RowOffset; got != tt.wantRow {
+				t.Fatalf("row offset = %d, want %d", got, tt.wantRow)
+			}
+			if got := m.textarea.Column(); got != tt.wantCol {
+				t.Fatalf("column = %d, want %d", got, tt.wantCol)
+			}
+			if m.textarea.HasSelection() {
+				t.Fatal("plain click left an active selection")
+			}
+		})
+	}
+}
+
 func TestMouseShiftClickDoesNotMoveCursor(t *testing.T) {
 	m := newTestChatModel(false)
 	m.setTextareaValue("hello world")
