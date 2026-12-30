@@ -248,6 +248,9 @@ func runEdit(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return err
 		}
+		if spec.HasRegion && spec.EndLine > 0 && spec.StartLine > spec.EndLine {
+			return fmt.Errorf("invalid line range in %q: %d-%d", f, spec.StartLine, spec.EndLine)
+		}
 
 		if strings.ContainsAny(spec.Path, "*?[") {
 			// Glob pattern

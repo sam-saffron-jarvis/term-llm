@@ -100,6 +100,9 @@ func FindMatchWithGuard(content, search string, startLine, endLine int) (MatchRe
 	}
 
 	guardStart, guardEnd := lineRangeToByteRange(content, startLine, endLine)
+	if guardStart >= guardEnd {
+		return MatchResult{}, fmt.Errorf("not found within lines %d-%d: line range is empty", startLine, endLine)
+	}
 	guardedContent := content[guardStart:guardEnd]
 
 	result, err := FindMatch(guardedContent, search)
@@ -271,24 +274,29 @@ func findNonContiguousMatch(content, search string) (MatchResult, bool) {
 	searchFrom := 0
 
 	for i, anchor := range anchors {
+		var relStart, relEnd int
 		// Try exact match first
-		idx := strings.Index(content[searchFrom:], anchor)
-		if idx < 0 {
+		if idx := strings.Index(content[searchFrom:], anchor); idx >= 0 {
+			relStart = idx
+			relEnd = idx + len(anchor)
+		} else {
 			// Try stripped match
-			idx = findStrippedAnchor(content[searchFrom:], anchor)
-			if idx < 0 {
+			var ok bool
+			relStart, relEnd, ok = findStrippedAnchor(content[searchFrom:], anchor)
+			if !ok {
 				return MatchResult{}, false
 			}
 		}
 
-		absIdx := searchFrom + idx
+		absStart := searchFrom + relStart
+		absEnd := searchFrom + relEnd
 		if i == 0 {
-			start = absIdx
+			start = absStart
 		}
 
-		// Move past this anchor
-		searchFrom = absIdx + len(anchor)
-		end = searchFrom
+		// Move past the matched span in content
+		searchFrom = absEnd
+		end = absEnd
 	}
 
 	return MatchResult{
@@ -299,29 +307,32 @@ func findNonContiguousMatch(content, search string) (MatchResult, bool) {
 	}, true
 }
 
-// findStrippedAnchor finds an anchor with whitespace tolerance.
-func findStrippedAnchor(content, anchor string) int {
+// findStrippedAnchor finds an anchor with whitespace tolerance and returns its
+// actual [start, end) byte span in content.
+func findStrippedAnchor(content, anchor string) (int, int, bool) {
 	anchorLines := strings.Split(anchor, "\n")
 	contentLines := strings.Split(content, "\n")
 
 	if len(anchorLines) == 0 {
-		return -1
+		return 0, 0, false
 	}
 
-	// Single line: just find trimmed
+	// Single line: find trimmed substring and preserve prefix/suffix text
 	if len(anchorLines) == 1 {
 		trimmedAnchor := strings.TrimSpace(anchor)
-		for i, line := range contentLines {
-			if strings.Contains(strings.TrimSpace(line), trimmedAnchor) {
-				// Calculate byte offset
-				offset := 0
-				for j := 0; j < i; j++ {
-					offset += len(contentLines[j]) + 1
+		hasLeadingSpace := len(anchor) > 0 && (anchor[0] == ' ' || anchor[0] == '\t')
+		offset := 0
+		for _, line := range contentLines {
+			if pos := strings.Index(line, trimmedAnchor); pos >= 0 {
+				start := offset + pos
+				if hasLeadingSpace && strings.TrimSpace(line[:pos]) == "" {
+					start = offset
 				}
-				return offset
+				return start, offset + pos + len(trimmedAnchor), true
 			}
+			offset += len(line) + 1
 		}
-		return -1
+		return 0, 0, false
 	}
 
 	// Multi-line: match sequence
@@ -330,6 +341,7 @@ func findStrippedAnchor(content, anchor string) int {
 		trimmedAnchor[i] = strings.TrimSpace(line)
 	}
 
+	offset := 0
 	for i := 0; i <= len(contentLines)-len(anchorLines); i++ {
 		match := true
 		for j := 0; j < len(anchorLines); j++ {
@@ -339,15 +351,22 @@ func findStrippedAnchor(content, anchor string) int {
 			}
 		}
 		if match {
-			offset := 0
-			for k := 0; k < i; k++ {
-				offset += len(contentLines[k]) + 1
+			end := offset
+			for k := 0; k < len(anchorLines); k++ {
+				end += len(contentLines[i+k])
+				if k < len(anchorLines)-1 {
+					end++ // newline between matched lines
+				}
 			}
-			return offset
+			if end > offset && content[end-1] == '\r' && !strings.HasSuffix(anchor, "\r") {
+				end--
+			}
+			return offset, end, true
 		}
+		offset += len(contentLines[i]) + 1
 	}
 
-	return -1
+	return 0, 0, false
 }
 
 // findFuzzyMatch uses Levenshtein distance for approximate matching.
@@ -411,16 +430,16 @@ func lineSimilarity(a, b string) float64 {
 
 // lineRangeToByteRange converts 1-indexed line numbers to byte offsets.
 func lineRangeToByteRange(content string, startLine, endLine int) (int, int) {
-	lines := strings.Split(content, "\n")
+	if startLine < 0 || endLine < 0 || (startLine > 0 && endLine > 0 && startLine > endLine) {
+		return len(content), len(content)
+	}
 
 	startOffset := 0
-	endOffset := len(content)
-
-	// Calculate start offset
 	if startLine > 1 {
+		startOffset = len(content)
 		lineCount := 0
-		for i, ch := range content {
-			if ch == '\n' {
+		for i := 0; i < len(content); i++ {
+			if content[i] == '\n' {
 				lineCount++
 				if lineCount == startLine-1 {
 					startOffset = i + 1
@@ -430,11 +449,11 @@ func lineRangeToByteRange(content string, startLine, endLine int) (int, int) {
 		}
 	}
 
-	// Calculate end offset
-	if endLine > 0 && endLine < len(lines) {
+	endOffset := len(content)
+	if endLine > 0 {
 		lineCount := 0
-		for i, ch := range content {
-			if ch == '\n' {
+		for i := 0; i < len(content); i++ {
+			if content[i] == '\n' {
 				lineCount++
 				if lineCount == endLine {
 					endOffset = i + 1
