@@ -1124,9 +1124,12 @@ export class RunEngine {
     if (!session.lastResponseId) requestBody.agent = effectiveAgent;
     const targetProvider = this.runtime.selectedProvider.value || session.activeProvider || '';
     const selectedProvider = this.runtime.providerFor(targetProvider);
+    const providerID = selectedProvider?.id || targetProvider;
+    const modelLookup = (id: string) => this.runtime.modelFor(providerID, id);
     applyRuntimeToRequest(
       requestBody,
       {
+        id: session.id,
         provider: session.activeProvider,
         model: session.activeModel,
         effort: session.activeEffort,
@@ -1136,10 +1139,11 @@ export class RunEngine {
         provider: this.runtime.selectedProvider.value,
         model: this.runtime.selectedModel.value,
         effort: this.runtime.selectedEffort.value,
+        explicitAutoEffort: this.runtime.explicitAutoEffort.value,
         reasoningMode: this.runtime.selectedReasoningMode.value,
         speedTier: this.runtime.preferredSpeedTier.value,
       },
-      (id) => this.runtime.modelFor(selectedProvider?.id || targetProvider, id),
+      modelLookup,
       selectedProvider,
     );
     const clientTools = this.host.clientTools.definitions(session.id);
@@ -1733,6 +1737,13 @@ export class RunEngine {
           event.type === 'response.completed' ||
           (event.type === 'response.model_swap.progress' &&
             (event.stage === 'complete' || event.stage === 'failed'));
+        if (
+          committed &&
+          runtimePatch.activeEffort === '' &&
+          this.runtime.explicitAutoEffort.peek()?.sessionId === sessionId
+        ) {
+          this.runtime.clearExplicitAutoEffort();
+        }
         this.composer.followCommittedRuntime(this.sessionStore.activeSession.peek() || undefined, {
           committed,
         });

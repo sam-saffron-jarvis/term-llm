@@ -254,7 +254,10 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		// Live launch control, and lazy handover upload/runner hooks; mic capture,
 		// eligibility, and upload transport stay in lazy chunks) brings the build
 		// to 548.21/165.98 kB. Keep the raw cap; raise gzip for that delta only.
-		"dist/app.js":                      {raw: 549_850, gzip: 166_200},
+		// Shared runtime resolution, guarded catalog commits and explicit Auto
+		// take 545.95/166.17 to 549.41/167.13 kB. Keep the raw cap. The
+		// extension-only API is separately bounded and stays off this graph.
+		"dist/app.js":                      {raw: 549_850, gzip: 167_200},
 		"dist/chunks/FilePreviewModal.js":  {raw: 9_600, gzip: 3_800},
 		"dist/assets/FilePreviewModal.css": {raw: 4_800, gzip: 1_500},
 		"dist/chunks/branch-progress.js":   {raw: 7_700, gzip: 2_800},
@@ -283,7 +286,10 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		"dist/chunks/extension-tools.js": {raw: 4_250, gzip: 1_850},
 		// Agent files, native session navigation and project slots are only
 		// imported by that lazy host. Keep them out of the stock shell.
-		"dist/chunks/extension-projects.js": {raw: 3_450, gzip: 1_700},
+		// The runtime controller registration brings this to 3.46/1.56 kB.
+		"dist/chunks/extension-projects.js": {raw: 3_500, gzip: 1_700},
+		// Runtime snapshots, selection and picker registration: 11.37/3.61 kB.
+		"dist/chunks/extension-runtime-api.js": {raw: 11_500, gzip: 3_700},
 		// Only database-enabled scripts load this chunk. The named operations,
 		// shared watches and revision recovery measure 4.08/1.89 kB raw/gzip.
 		"dist/chunks/extension-db.js": {raw: 4_200, gzip: 1_950},
@@ -329,9 +335,9 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		// 2.53/0.95 kB CSS; it loads on the meter's first hover, focus or open.
 		"dist/chunks/ContextCard.js":  {raw: 3_500, gzip: 1_500},
 		"dist/assets/ContextCard.css": {raw: 2_800, gzip: 1_100},
-		// The panel behind the header's runtime chip measured 5.35/2.03 kB; it
-		// loads the same way, keeping about 1.2 kB gzip out of app.js.
-		"dist/chunks/RuntimeSettings.js": {raw: 5_700, gzip: 2_200},
+		// The lazy picker slot, native fallback and drag-safe backdrop handling
+		// take the runtime chip's panel from 5.28/2.02 to 7.16/2.76 kB.
+		"dist/chunks/RuntimeSettings.js": {raw: 7_250, gzip: 2_800},
 		// Opening MCP loads the server list; only Add loads the install form.
 		// Allow small gzip variations from hashed imports (10,747 raw, 4,100–4,102 gzip).
 		"dist/chunks/MCPModal.js":     {raw: 10_950, gzip: 4_120},
@@ -461,7 +467,9 @@ func TestExtensionChunksRemainLazy(t *testing.T) {
 	// skills chunks.
 	var eager []string
 	for key, chunk := range graph {
-		if chunk.IsEntry {
+		// Hovering the stock runtime chip preloads its panel. It must not
+		// transitively pull in the JavaScript extension host either.
+		if chunk.IsEntry || strings.HasPrefix(chunk.File, "chunks/RuntimeSettings-") {
 			eager = append(eager, key)
 		}
 	}
@@ -474,8 +482,9 @@ func TestExtensionChunksRemainLazy(t *testing.T) {
 		}
 		seen[key] = true
 		chunk := graph[key]
-		if strings.HasPrefix(chunk.File, "chunks/extension-context-policies-") || strings.HasPrefix(chunk.File, "chunks/extension-skills-") {
-			t.Fatalf("%s must not load through the eager chat graph", chunk.File)
+		if strings.HasPrefix(chunk.File, "chunks/extension-context-policies-") || strings.HasPrefix(chunk.File, "chunks/extension-skills-") ||
+			strings.HasPrefix(chunk.File, "chunks/extension-runtime-api-") || strings.HasPrefix(chunk.File, "chunks/extension-host-") {
+			t.Fatalf("%s must not load through the chat entry or stock runtime picker", chunk.File)
 		}
 		eager = append(eager, chunk.Imports...)
 	}

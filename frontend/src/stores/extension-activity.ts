@@ -1,7 +1,7 @@
 import { effect, untracked } from '@preact/signals';
 import { rushActive } from '../domain/steering';
 import type { AppStore } from './app-store';
-import { reportExtensionError } from './extension-projects';
+import { reportExtensionError } from './extension-runtime';
 
 export type ExtensionActivityPhase =
   'idle' | 'working' | 'waiting' | 'compacting' | 'offline' | 'completed' | 'failed';

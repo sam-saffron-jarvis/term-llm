@@ -413,6 +413,7 @@ export class AppStore {
           });
           // Never apply a delayed event to another chat or change saved defaults.
           if (this.activeSession.peek()?.id !== id || this.draftActive.peek()) return;
+          this.runtime.clearExplicitAutoEffort();
           this.selectedProvider.value = provider;
           this.selectedModel.value = model;
           this.selectedEffort.value = effort;
@@ -2428,6 +2429,7 @@ export class AppStore {
       selectedProvider: this.selectedProvider.value,
       selectedModel: this.selectedModel.value,
       selectedEffort: this.selectedEffort.value,
+      explicitAutoEffort: this.runtime.explicitAutoEffort.value,
       preferredSpeedTier: this.runtime.preferredSpeedTier.value,
       session: this.activeSession.value,
       providerFor: (id) => this.runtime.providerFor(id),

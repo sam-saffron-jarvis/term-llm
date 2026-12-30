@@ -74,6 +74,13 @@ export default defineConfig({
               includeDependenciesRecursively: false,
             },
             {
+              // Only the JS extension host needs the runtime API; the stock picker
+              // consumes the registration via a type-only dependency.
+              name: 'extension-runtime-api',
+              test: /\/src\/stores\/extension-runtime-api\.ts$/,
+              includeDependenciesRecursively: false,
+            },
+            {
               name: 'extension-projects',
               test: /\/src\/(?:stores\/extension-projects|api\/extension-agents)\.ts$/,
               // Neither the registry host nor its file transport belongs in

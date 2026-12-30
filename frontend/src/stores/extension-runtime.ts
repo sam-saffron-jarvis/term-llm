@@ -145,3 +145,9 @@ export function exitExtensionRecovery(): void {
   url.searchParams.delete('safe-mode');
   location.assign(url.href);
 }
+
+export function reportExtensionError(id: string, error: unknown): void {
+  const message = `${id}: ${String(error)}`;
+  const errors = extensionRuntime.errors.peek();
+  if (!errors.includes(message)) extensionRuntime.errors.value = [...errors, message];
+}

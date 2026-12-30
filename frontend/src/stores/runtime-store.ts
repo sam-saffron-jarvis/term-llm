@@ -8,6 +8,7 @@ import {
   matchModelEffortSuffix,
   normalizeServiceTier,
   FAST_TIER,
+  type ExplicitAutoEffortScope,
 } from '../domain/runtime';
 import type { AppStoreServices } from './app-store-services';
 import { MODEL_CATALOG_FRESH_MS, providerFingerprint } from './workspace-cache';
@@ -30,6 +31,7 @@ export interface RuntimeSelectionCommit {
   provider?: string;
   model?: string;
   effort?: string;
+  explicitAutoEffort?: ExplicitAutoEffortScope | null;
   speed?: string;
   catalog?: DiscoveredModels;
   /** Provider whose loaded catalog should become the active `models` list. */
@@ -53,6 +55,8 @@ export class RuntimeStore {
   readonly selectedProvider: Signal<string>;
   readonly selectedModel: Signal<string>;
   readonly selectedEffort: Signal<string>;
+  /** Scoped explicit Auto ('') intent for the active session/selection only. */
+  readonly explicitAutoEffort = signal<ExplicitAutoEffortScope | null>(null);
   readonly preferredSpeedTier: Signal<string | undefined>;
   readonly selectedReasoningMode: Signal<string>;
   readonly agentNames: Signal<readonly string[]>;
@@ -262,18 +266,36 @@ export class RuntimeStore {
     });
   }
 
+  /** True when the provider has a timestamped catalog within the freshness window. */
+  hasFreshCatalog(provider: string, now = Date.now()): boolean {
+    const fetchedAt = this.catalogFetchedAt.get(provider);
+    return Boolean(
+      this.modelCatalogs.peek()[provider] &&
+      fetchedAt !== undefined &&
+      now - fetchedAt < MODEL_CATALOG_FRESH_MS,
+    );
+  }
+
+  /** True when the provider has a timestamped catalog past the freshness window. */
+  hasStaleCatalog(provider: string, now = Date.now()): boolean {
+    const fetchedAt = this.catalogFetchedAt.get(provider);
+    return Boolean(
+      this.modelCatalogs.peek()[provider] &&
+      fetchedAt !== undefined &&
+      now - fetchedAt >= MODEL_CATALOG_FRESH_MS,
+    );
+  }
+
+  clearExplicitAutoEffort(): void {
+    if (this.explicitAutoEffort.peek() !== null) this.explicitAutoEffort.value = null;
+  }
+
   /**
    * Background startup discovery: skipped while the displayed catalog is
    * younger than the freshness window, otherwise one deduplicated request.
    */
   refreshModelsInBackground(provider = this.selectedProvider.peek()): Promise<void> {
-    const fetchedAt = this.catalogFetchedAt.get(provider);
-    if (
-      this.modelCatalogs.peek()[provider] &&
-      fetchedAt !== undefined &&
-      Date.now() - fetchedAt < MODEL_CATALOG_FRESH_MS
-    )
-      return Promise.resolve();
+    if (this.hasFreshCatalog(provider)) return Promise.resolve();
     return this.loadModels(provider);
   }
 
@@ -310,79 +332,51 @@ export class RuntimeStore {
     );
   }
 
-  /** Non-publishing model discovery with abort and provider fingerprint guards. */
-  async discoverModels(provider: string, signal?: AbortSignal): Promise<DiscoveredModels> {
+  /** Load without touching the active selection or publishing intermediate state. */
+  async discoverModels(provider: string, signal: AbortSignal): Promise<DiscoveredModels> {
     const fingerprint = this.catalogFingerprint(provider);
     const started = performance.now();
     this.services.recordDiscovery({ discoveryFetches: 1 });
     const data = await this.services.endpoints.models(provider, signal);
     this.services.recordDiscovery({}, performance.now() - started);
-    if (signal?.aborted) throw signal.reason || new DOMException('Aborted', 'AbortError');
-    if (this.services.isDisposed) throw new DOMException('Disposed', 'AbortError');
-    if (this.catalogFingerprint(provider) !== fingerprint) {
-      throw new Error('Provider catalog fingerprint changed during discovery');
-    }
-    return {
-      provider,
-      models: parseModelList(data, provider),
-      fingerprint,
-      fetchedAt: Date.now(),
-    };
+    signal.throwIfAborted();
+    return { provider, models: parseModelList(data, provider), fingerprint, fetchedAt: Date.now() };
+  }
+
+  private rememberCatalog({ provider, models, fingerprint, fetchedAt }: DiscoveredModels): void {
+    this.catalogFetchedAt.set(provider, fetchedAt);
+    this.modelCatalogs.value = { ...this.modelCatalogs.peek(), [provider]: models };
+    if (this.providersVerified)
+      this.services.workspaceCache.saveModels(provider, fingerprint, models);
   }
 
   /** Commits runtime preferences and optional fresh catalog atomically via batch. */
   commitSelection(update: RuntimeSelectionCommit): void {
-    const { keys, storage } = this.services;
-    const touchesCatalog =
-      update.provider !== undefined ||
-      update.model !== undefined ||
+    // Cancel an in-flight native load only when installing a newly discovered catalog
+    // or switching to a different provider; preserve a same-provider background refresh.
+    const cancelBackgroundLoad =
       update.catalog !== undefined ||
-      Boolean(update.activeCatalogProvider);
+      (Boolean(update.activeCatalogProvider) &&
+        this.modelRequestPending &&
+        this.modelRequestProvider !== update.activeCatalogProvider);
     batch(() => {
-      if (touchesCatalog) {
-        // Cancel any in-flight background load so it cannot overwrite the commit.
+      if (cancelBackgroundLoad) {
         this.modelAbort?.abort();
         this.modelAbort = null;
         this.modelEpoch += 1;
         this.modelRequestPending = false;
         this.modelsLoadingProvider.value = null;
       }
-      if (
-        update.catalog &&
-        this.catalogFingerprint(update.catalog.provider) === update.catalog.fingerprint
-      ) {
-        this.catalogFetchedAt.set(update.catalog.provider, update.catalog.fetchedAt);
-        this.modelCatalogs.value = {
-          ...this.modelCatalogs.peek(),
-          [update.catalog.provider]: update.catalog.models,
-        };
-        if (this.providersVerified) {
-          this.services.workspaceCache.saveModels(
-            update.catalog.provider,
-            update.catalog.fingerprint,
-            update.catalog.models,
-          );
-        }
-      }
-      if (update.provider !== undefined) {
-        this.selectedProvider.value = update.provider;
-        if (update.provider) storage.setItem(keys.selectedProvider, update.provider);
-        else storage.removeItem(keys.selectedProvider);
-      }
-      if (update.model !== undefined) {
-        this.selectedModel.value = update.model;
-        if (update.model) storage.setItem(keys.selectedModel, update.model);
-        else storage.removeItem(keys.selectedModel);
+      if (update.catalog) this.rememberCatalog(update.catalog);
+      for (const name of ['provider', 'model', 'effort'] as const) {
+        const value = update[name];
+        if (value !== undefined) this.writePreference(name, value);
       }
       if (update.activeCatalogProvider) {
         const nextModels = this.modelCatalogs.peek()[update.activeCatalogProvider];
         if (nextModels) this.models.value = nextModels;
       }
-      if (update.effort !== undefined) {
-        this.selectedEffort.value = update.effort;
-        if (update.effort) storage.setItem(keys.selectedEffort, update.effort);
-        else storage.removeItem(keys.selectedEffort);
-      }
+      if (update.explicitAutoEffort) this.explicitAutoEffort.value = update.explicitAutoEffort;
       if (update.speed !== undefined) {
         this.setSpeedTier(update.speed);
       }
@@ -399,28 +393,21 @@ export class RuntimeStore {
     const controller = new AbortController();
     this.modelAbort = controller;
     this.modelsLoadingProvider.value = this.modelCatalogs.peek()[provider] ? null : provider;
-    let data: Record<string, unknown>;
-    const started = performance.now();
-    this.services.recordDiscovery({ discoveryFetches: 1 });
+    let catalog: DiscoveredModels;
     try {
-      data = await this.services.endpoints.models(provider, controller.signal);
+      catalog = await this.discoverModels(provider, controller.signal);
     } catch (error) {
       if (controller.signal.aborted || epoch !== this.modelEpoch) return;
       this.modelsLoadingProvider.value = null;
       throw error;
     }
-    this.services.recordDiscovery({}, performance.now() - started);
     if (controller.signal.aborted || epoch !== this.modelEpoch) return;
     batch(() => {
       this.modelsLoadingProvider.value = null;
       if (this.catalogFingerprint(provider) !== fingerprint) return;
-      const models = parseModelList(data, provider);
-      this.catalogFetchedAt.set(provider, Date.now());
-      this.modelCatalogs.value = { ...this.modelCatalogs.peek(), [provider]: models };
-      if (this.providersVerified)
-        this.services.workspaceCache.saveModels(provider, fingerprint, models);
+      this.rememberCatalog(catalog);
       // Settings previews can display a non-selected provider's catalog.
-      this.models.value = models;
+      this.models.value = catalog.models;
     });
     const models = this.modelCatalogs.peek()[provider];
     if (!models || this.catalogFingerprint(provider) !== fingerprint) return;
@@ -461,10 +448,9 @@ export class RuntimeStore {
     return this.providers.value.find((entry) => entry.id === id);
   }
 
-  setPreference(
-    name: 'provider' | 'model' | 'effort' | 'reasoning' | 'agent',
+  private writePreference(
+    name: 'provider' | 'model' | 'effort' | 'reasoning',
     value: string,
-    commit = true,
   ): void {
     const { keys, storage } = this.services;
     const map = {
@@ -472,18 +458,26 @@ export class RuntimeStore {
       model: [this.selectedModel, keys.selectedModel],
       effort: [this.selectedEffort, keys.selectedEffort],
       reasoning: [this.selectedReasoningMode, keys.selectedReasoningMode],
-      agent: [this.selectedAgent, keys.selectedAgent],
     } as const;
+    if (name !== 'reasoning') this.clearExplicitAutoEffort();
     const [target, key] = map[name];
-    const changed = target.peek() !== value;
+    target.value = value;
+    if (value) storage.setItem(key, value);
+    else storage.removeItem(key);
+  }
+
+  setPreference(
+    name: 'provider' | 'model' | 'effort' | 'reasoning' | 'agent',
+    value: string,
+    commit = true,
+  ): void {
+    const { keys, storage } = this.services;
     if (name === 'agent') {
-      // Prefer the explicit choice API; an empty preference means automatic.
       this.setAgentChoice(value ? { kind: 'agent', name: value } : { kind: 'auto' });
-    } else {
-      target.value = value;
-      if (value) storage.setItem(key, value);
-      else storage.removeItem(key);
+      return;
     }
+    const changed = this.selectedProvider.peek() !== value;
+    this.writePreference(name, value);
     if (name === 'provider' && changed) {
       this.selectedModel.value = '';
       storage.removeItem(keys.selectedModel);

@@ -1,18 +1,69 @@
-import { batch, effect, signal, untracked } from '@preact/signals';
+import { effect, signal, untracked } from '@preact/signals';
 import {
   isChatGPTProvider,
   resolveRuntimeModel,
   resolveRuntimeSpeed,
-  sameRuntimeSnapshot,
+  type RuntimeSpeedOption,
   supportedEfforts,
-  toRuntimeSnapshot,
+  type EffectiveRuntime,
+  type ExplicitAutoEffortScope,
   type RuntimeSnapshot,
 } from '../domain/runtime';
 import { errorMessage } from '../domain/text';
 import type { AppStore } from './app-store';
-import { reportExtensionError } from './extension-projects';
+import { reportExtensionError } from './extension-runtime';
 import type { DiscoveredModels } from './runtime-store';
 import type { RuntimeOption } from './store-types';
+
+const STANDARD_SPEED: RuntimeSpeedOption = Object.freeze({ id: '', name: 'Standard' });
+const EMPTY_SPEEDS: readonly RuntimeSpeedOption[] = Object.freeze([]);
+
+function toRuntimeSnapshot(effective: EffectiveRuntime): RuntimeSnapshot {
+  const speeds = effective.tiers.length
+    ? Object.freeze([
+        STANDARD_SPEED,
+        ...effective.tiers.map((tier) => Object.freeze({ id: tier.id, name: tier.name })),
+      ])
+    : EMPTY_SPEEDS;
+  return Object.freeze({
+    provider: effective.providerID,
+    model: effective.selection.model,
+    effort: effective.effort,
+    speed: effective.speedTier,
+    modelName: effective.modelName,
+    listed: effective.listed,
+    pending: effective.pending,
+    locked: effective.locked,
+    efforts: Object.freeze([...effective.efforts]),
+    speeds,
+    fixedSpeed: effective.fixedTier,
+  });
+}
+
+function sameRuntimeSnapshot(a: RuntimeSnapshot | undefined, b: RuntimeSnapshot): boolean {
+  if (!a) return false;
+  if (
+    a.provider !== b.provider ||
+    a.model !== b.model ||
+    a.effort !== b.effort ||
+    a.speed !== b.speed ||
+    a.modelName !== b.modelName ||
+    a.listed !== b.listed ||
+    a.pending !== b.pending ||
+    a.locked !== b.locked ||
+    a.fixedSpeed !== b.fixedSpeed ||
+    a.efforts.length !== b.efforts.length ||
+    a.speeds.length !== b.speeds.length
+  )
+    return false;
+  for (let i = 0; i < a.efforts.length; i += 1) {
+    if (a.efforts[i] !== b.efforts[i]) return false;
+  }
+  for (let i = 0; i < a.speeds.length; i += 1) {
+    if (a.speeds[i].id !== b.speeds[i].id || a.speeds[i].name !== b.speeds[i].name) return false;
+  }
+  return true;
+}
 
 export type ExtensionRuntimeErrorCode = 'locked' | 'unavailable' | 'superseded';
 
@@ -57,17 +108,6 @@ export interface ExtensionRuntimeAPI {
 
 const ALLOWED_SET_KEYS = new Set(['provider', 'model', 'effort', 'speed']);
 
-interface ParsedPatch {
-  hasProvider: boolean;
-  hasModel: boolean;
-  hasEffort: boolean;
-  hasSpeed: boolean;
-  provider?: string;
-  model?: string;
-  effort?: string;
-  speed?: string;
-}
-
 interface GuardSnapshot {
   generation: number;
   activeSessionId: string;
@@ -76,12 +116,12 @@ interface GuardSnapshot {
   selectedProvider: string;
   selectedModel: string;
   selectedEffort: string;
+  explicitAutoEffort: ExplicitAutoEffortScope | null;
   preferredSpeedTier: string | undefined;
-  runActive: boolean;
   activeResponseId: string;
 }
 
-function parsePatch(partial: unknown): ParsedPatch {
+function parsePatch(partial: unknown): RuntimeSelectionPatch {
   if (!partial || typeof partial !== 'object' || Array.isArray(partial)) {
     throw new TypeError('Expected a runtime selection object');
   }
@@ -89,34 +129,36 @@ function parsePatch(partial: unknown): ParsedPatch {
   for (const key of Object.keys(record)) {
     if (!ALLOWED_SET_KEYS.has(key)) throw new TypeError(`Unknown runtime field: ${key}`);
   }
-  const hasProvider = record.provider !== undefined;
-  const hasModel = record.model !== undefined;
-  const hasEffort = record.effort !== undefined;
-  const hasSpeed = record.speed !== undefined;
-  if (!hasProvider && !hasModel && !hasEffort && !hasSpeed) {
-    throw new TypeError('Expected at least one runtime field');
-  }
   const readString = (name: string, value: unknown): string => {
     if (typeof value !== 'string') throw new TypeError(`Expected ${name} to be a string`);
     return value;
   };
-  let provider: string | undefined;
-  if (hasProvider) {
-    provider = readString('provider', record.provider);
+  const patch: RuntimeSelectionPatch = {};
+  if (record.provider !== undefined) {
+    const provider = readString('provider', record.provider);
     if (!provider || provider !== provider.trim()) {
       throw new TypeError('Expected provider to be a non-empty string');
     }
+    patch.provider = provider;
   }
-  let model: string | undefined;
-  if (hasModel) {
-    model = readString('model', record.model);
+  if (record.model !== undefined) {
+    const model = readString('model', record.model);
     if (!model || model !== model.trim()) {
       throw new TypeError('Expected model to be a non-empty string');
     }
+    patch.model = model;
   }
-  const effort = hasEffort ? readString('effort', record.effort) : undefined;
-  const speed = hasSpeed ? readString('speed', record.speed) : undefined;
-  return { hasProvider, hasModel, hasEffort, hasSpeed, provider, model, effort, speed };
+  if (record.effort !== undefined) patch.effort = readString('effort', record.effort);
+  if (record.speed !== undefined) patch.speed = readString('speed', record.speed);
+  if (
+    patch.provider === undefined &&
+    patch.model === undefined &&
+    patch.effort === undefined &&
+    patch.speed === undefined
+  ) {
+    throw new TypeError('Expected at least one runtime field');
+  }
+  return patch;
 }
 
 /** Per workspace: exposes public runtime state, atomic updates, and picker slot overrides. */
@@ -125,6 +167,7 @@ export class ExtensionRuntimeController {
   private nextPickerKey = 0;
   private setSeq = 0;
   private activeDiscoveryAbort: AbortController | null = null;
+  private activeEffortPostInFlight = false;
 
   constructor(private readonly store: AppStore) {
     store.serverEventCoordinator.signal.addEventListener(
@@ -132,6 +175,7 @@ export class ExtensionRuntimeController {
       () => {
         this.activeDiscoveryAbort?.abort();
         this.activeDiscoveryAbort = null;
+        this.activeEffortPostInFlight = false;
         this.setSeq += 1;
         this.pickerMounts.value = [];
       },
@@ -228,8 +272,8 @@ export class ExtensionRuntimeController {
       selectedProvider: store.selectedProvider.peek(),
       selectedModel: store.selectedModel.peek(),
       selectedEffort: store.selectedEffort.peek(),
+      explicitAutoEffort: store.runtime.explicitAutoEffort.peek(),
       preferredSpeedTier: store.runtime.preferredSpeedTier.peek(),
-      runActive: store.runActive.peek(),
       activeResponseId:
         store.activeProjection.peek()?.run.responseId ||
         store.activeSession.peek()?.activeResponseId ||
@@ -239,22 +283,20 @@ export class ExtensionRuntimeController {
 
   private isSuperseded(seq: number, initial: GuardSnapshot, activation?: AbortSignal): boolean {
     const { store } = this;
-    if (seq !== this.setSeq || store.services.isDisposed || activation?.aborted) return true;
-    if (
+    return (
+      seq !== this.setSeq ||
+      store.services.isDisposed ||
+      Boolean(activation?.aborted) ||
       store.selectionStore.generation !== initial.generation ||
       store.activeSessionId.peek() !== initial.activeSessionId ||
       store.draftActive.peek() !== initial.draftActive ||
-      store.composer.runtimeDraftId() !== initial.draftId
-    )
-      return true;
-    if (
+      store.composer.runtimeDraftId() !== initial.draftId ||
       store.selectedProvider.peek() !== initial.selectedProvider ||
       store.selectedModel.peek() !== initial.selectedModel ||
       store.selectedEffort.peek() !== initial.selectedEffort ||
+      store.runtime.explicitAutoEffort.peek() !== initial.explicitAutoEffort ||
       store.runtime.preferredSpeedTier.peek() !== initial.preferredSpeedTier
-    )
-      return true;
-    return false;
+    );
   }
 
   private beginRequest(): number {
@@ -280,6 +322,9 @@ export class ExtensionRuntimeController {
       const discovered = await this.store.runtime.discoverModels(provider, controller.signal);
       if (this.isSuperseded(seq, initial, activation)) {
         throw new ExtensionRuntimeError('superseded', 'Runtime update was superseded');
+      }
+      if (this.store.runtime.catalogFingerprint(provider) !== discovered.fingerprint) {
+        throw new ExtensionRuntimeError('unavailable', 'Provider configuration changed');
       }
       return discovered;
     } catch (error) {
@@ -326,9 +371,13 @@ export class ExtensionRuntimeController {
     partial: RuntimeSelectionPatch,
     activation?: AbortSignal,
   ): Promise<RuntimeSnapshot> {
-    const parsed = parsePatch(partial);
+    const patch = parsePatch(partial);
     const current = untracked(() => this.store.effectiveRuntime());
-    if (parsed.hasProvider && !parsed.hasModel && parsed.provider !== current.providerID) {
+    if (
+      patch.provider !== undefined &&
+      patch.model === undefined &&
+      patch.provider !== current.providerID
+    ) {
       throw new TypeError('Changing provider requires an explicit model');
     }
     if (this.store.services.isDisposed || activation?.aborted) {
@@ -339,25 +388,36 @@ export class ExtensionRuntimeController {
     }
     if (this.store.runActive.peek()) {
       return this.setDuringActiveRun(
-        parsed,
+        patch,
         current.providerID,
         current.selection.model,
         activation,
       );
     }
-    return this.setWhenIdle(parsed, current, activation);
+    return this.setWhenIdle(patch, current, activation);
   }
 
   private async setDuringActiveRun(
-    parsed: ParsedPatch,
+    patch: RuntimeSelectionPatch,
     effectiveProvider: string,
     effectiveModel: string,
     activation?: AbortSignal,
   ): Promise<RuntimeSnapshot> {
-    if (parsed.hasProvider || parsed.hasModel || parsed.hasSpeed || !parsed.hasEffort) {
+    if (
+      patch.provider !== undefined ||
+      patch.model !== undefined ||
+      patch.speed !== undefined ||
+      patch.effort === undefined
+    ) {
       throw new ExtensionRuntimeError(
         'locked',
         'Only reasoning effort can be changed while a response is running',
+      );
+    }
+    if (this.activeEffortPostInFlight) {
+      throw new ExtensionRuntimeError(
+        'locked',
+        'An active-run effort update is already in progress',
       );
     }
     const matched = this.runningSelectionMatches(effectiveProvider, effectiveModel);
@@ -380,23 +440,38 @@ export class ExtensionRuntimeController {
     const initial = this.captureGuard();
     const { session, runningProvider, runningProviderInfo, runningSelection } = matched;
     const initialFingerprint = runtime.catalogFingerprint(runningProvider);
+    const fresh = runtime.hasFreshCatalog(runningProvider);
+    const stale = runtime.hasStaleCatalog(runningProvider);
 
     let modelInfo: RuntimeOption | undefined = runningSelection.info;
     let discovered: DiscoveredModels | undefined;
-    if (!runtime.modelCatalogs.peek()[runningProvider] && !modelInfo && runningProviderInfo) {
+    const refresh = async () => {
       discovered = await this.discoverForSet(runningProvider, seq, initial, activation);
       modelInfo = discovered.models.find((entry) => entry.id === runningSelection.model);
+    };
+    if (
+      runningProviderInfo &&
+      (stale || (!runtime.modelCatalogs.peek()[runningProvider] && !modelInfo))
+    ) {
+      await refresh();
     }
-
-    const efforts = supportedEfforts(modelInfo);
-    if (!efforts.includes(parsed.effort!)) {
-      throw new ExtensionRuntimeError(
-        'unavailable',
-        `Reasoning effort "${parsed.effort}" is not supported for ${runningSelection.model}`,
-      );
+    if (!supportedEfforts(modelInfo).includes(patch.effort)) {
+      if (!discovered && !fresh && runningProviderInfo) await refresh();
+      if (!supportedEfforts(modelInfo).includes(patch.effort)) {
+        throw new ExtensionRuntimeError(
+          'unavailable',
+          `Reasoning effort "${patch.effort}" is not supported for ${runningSelection.model}`,
+        );
+      }
     }
 
     this.assertActiveRunStillCurrent(seq, initial, effectiveProvider, effectiveModel, activation);
+    if (this.activeEffortPostInFlight) {
+      throw new ExtensionRuntimeError(
+        'locked',
+        'An active-run effort update is already in progress',
+      );
+    }
     if (store.networkState.peek() === 'offline') {
       throw new ExtensionRuntimeError(
         'unavailable',
@@ -404,6 +479,7 @@ export class ExtensionRuntimeController {
       );
     }
 
+    this.activeEffortPostInFlight = true;
     try {
       await store.endpoints.runtime(
         session.id,
@@ -411,7 +487,7 @@ export class ExtensionRuntimeController {
         {
           model: runningSelection.model,
           provider: runningProvider,
-          reasoning_effort: parsed.effort!,
+          reasoning_effort: patch.effort,
         },
         { policy: 'mutation', retries: 0 },
       );
@@ -420,6 +496,8 @@ export class ExtensionRuntimeController {
         throw new ExtensionRuntimeError('superseded', 'Runtime update was superseded');
       }
       throw new ExtensionRuntimeError('unavailable', errorMessage(error), { cause: error });
+    } finally {
+      this.activeEffortPostInFlight = false;
     }
 
     this.assertActiveRunStillCurrent(seq, initial, effectiveProvider, effectiveModel, activation);
@@ -427,17 +505,16 @@ export class ExtensionRuntimeController {
       discovered && runtime.catalogFingerprint(runningProvider) === initialFingerprint
         ? discovered
         : undefined;
-    batch(() => {
-      runtime.commitSelection({
-        effort: parsed.effort!,
-        ...(catalogToCommit
-          ? { catalog: catalogToCommit, activeCatalogProvider: runningProvider }
-          : {}),
-      });
-      store.sessionStore.patch(session.id, {
-        activeEffort: parsed.effort!,
-        confirmedEffort: parsed.effort!,
-      });
+    // POST queues effort for the next turn only; session.activeEffort/confirmedEffort stay server-owned.
+    runtime.commitSelection({
+      effort: patch.effort,
+      explicitAutoEffort:
+        patch.effort === ''
+          ? { sessionId: session.id, provider: runningProvider, model: runningSelection.model }
+          : null,
+      ...(catalogToCommit
+        ? { catalog: catalogToCommit, activeCatalogProvider: runningProvider }
+        : {}),
     });
     return this.current();
   }
@@ -471,7 +548,7 @@ export class ExtensionRuntimeController {
   }
 
   private async setWhenIdle(
-    parsed: ParsedPatch,
+    patch: RuntimeSelectionPatch,
     current: ReturnType<AppStore['effectiveRuntime']>,
     activation?: AbortSignal,
   ): Promise<RuntimeSnapshot> {
@@ -479,7 +556,7 @@ export class ExtensionRuntimeController {
     const { runtime } = store;
     const seq = this.beginRequest();
     const initial = this.captureGuard();
-    const targetProvider = parsed.hasProvider ? parsed.provider! : current.providerID;
+    const targetProvider = patch.provider ?? current.providerID;
     const providerInfo = targetProvider
       ? store.providers.peek().find((entry) => entry.id === targetProvider)
       : undefined;
@@ -491,71 +568,86 @@ export class ExtensionRuntimeController {
     }
 
     const initialFingerprint = runtime.catalogFingerprint(targetProvider);
-    const targetModel = parsed.hasModel ? parsed.model! : current.selection.model;
+    const targetModel = patch.model ?? current.selection.model;
+    const selectsModel = patch.provider !== undefined || patch.model !== undefined;
+    const fresh = runtime.hasFreshCatalog(targetProvider);
+    const stale = runtime.hasStaleCatalog(targetProvider);
 
     let catalog = runtime.modelCatalogs.peek()[targetProvider];
     let discovered: DiscoveredModels | undefined;
     let modelInfo: RuntimeOption | undefined;
+    const refresh = async () => {
+      discovered = await this.discoverForSet(targetProvider, seq, initial, activation);
+      catalog = discovered.models;
+      modelInfo = targetModel ? catalog.find((entry) => entry.id === targetModel) : undefined;
+    };
 
-    if (parsed.hasProvider || parsed.hasModel) {
-      if (targetModel) {
-        modelInfo = catalog?.find((entry) => entry.id === targetModel);
-        if (!catalog || !modelInfo) {
-          discovered = await this.discoverForSet(targetProvider, seq, initial, activation);
-          catalog = discovered.models;
-          modelInfo = catalog.find((entry) => entry.id === targetModel);
-        }
-        if (!modelInfo) {
-          throw new ExtensionRuntimeError(
-            'unavailable',
-            `Model "${targetModel}" is unavailable for provider "${targetProvider}"`,
-          );
-        }
-      } else if (!catalog) {
-        discovered = await this.discoverForSet(targetProvider, seq, initial, activation);
+    if (selectsModel) {
+      if (stale || !catalog) {
+        await refresh();
+      } else if (targetModel) {
+        modelInfo = catalog.find((entry) => entry.id === targetModel);
+        if (!modelInfo) await refresh();
       }
+      if (targetModel && !modelInfo) {
+        throw new ExtensionRuntimeError(
+          'unavailable',
+          `Model "${targetModel}" is unavailable for provider "${targetProvider}"`,
+        );
+      }
+    } else if (stale) {
+      await refresh();
     } else {
       modelInfo = targetModel ? runtime.modelFor(targetProvider, targetModel) : undefined;
-      if (!catalog && targetModel && !modelInfo) {
-        discovered = await this.discoverForSet(targetProvider, seq, initial, activation);
-        catalog = discovered.models;
-        modelInfo = catalog.find((entry) => entry.id === targetModel);
-      }
+      if (!catalog && targetModel && !modelInfo) await refresh();
     }
 
-    if (parsed.hasEffort) {
-      const efforts = supportedEfforts(modelInfo);
-      if (!efforts.includes(parsed.effort!)) {
-        throw new ExtensionRuntimeError(
-          'unavailable',
-          `Reasoning effort "${parsed.effort}" is not supported`,
-        );
+    const chatGPT = isChatGPTProvider(providerInfo, targetProvider);
+    const suffixTier = selectsModel ? undefined : current.selection.suffixTier;
+    const checkCapabilities = (
+      info: RuntimeOption | undefined,
+    ): { ok: true } | { ok: false; message: string; refreshable: boolean } => {
+      if (patch.effort !== undefined && !supportedEfforts(info).includes(patch.effort)) {
+        return {
+          ok: false,
+          message: `Reasoning effort "${patch.effort}" is not supported`,
+          refreshable: true,
+        };
       }
-    }
+      if (patch.speed !== undefined) {
+        const speedState = resolveRuntimeSpeed(
+          { model: targetModel, effort: '', info, suffixTier },
+          providerInfo,
+          chatGPT,
+          undefined,
+        );
+        if (speedState.fixedTier) {
+          return { ok: false, message: 'Speed is fixed by the provider', refreshable: false };
+        }
+        if (patch.speed !== '' && !speedState.tiers.some((tier) => tier.id === patch.speed)) {
+          return {
+            ok: false,
+            message: `Speed tier "${patch.speed}" is not available`,
+            refreshable: true,
+          };
+        }
+      }
+      return { ok: true };
+    };
 
-    if (parsed.hasSpeed) {
-      const chatGPT = isChatGPTProvider(providerInfo, targetProvider);
-      const speedState = resolveRuntimeSpeed(
-        {
-          model: targetModel,
-          effort: '',
-          info: modelInfo,
-          suffixTier:
-            !parsed.hasProvider && !parsed.hasModel ? current.selection.suffixTier : undefined,
-        },
-        providerInfo,
-        chatGPT,
-        undefined,
-      );
-      if (speedState.fixedTier) {
-        throw new ExtensionRuntimeError('unavailable', 'Speed is fixed by the provider');
-      }
-      if (parsed.speed !== '' && !speedState.tiers.some((tier) => tier.id === parsed.speed)) {
+    let capability = checkCapabilities(modelInfo);
+    if (!capability.ok && capability.refreshable && !discovered && !fresh) {
+      await refresh();
+      if (selectsModel && targetModel && !modelInfo) {
         throw new ExtensionRuntimeError(
           'unavailable',
-          `Speed tier "${parsed.speed}" is not available`,
+          `Model "${targetModel}" is unavailable for provider "${targetProvider}"`,
         );
       }
+      capability = checkCapabilities(modelInfo);
+    }
+    if (!capability.ok) {
+      throw new ExtensionRuntimeError('unavailable', capability.message);
     }
 
     if (this.isSuperseded(seq, initial, activation)) {
@@ -569,15 +661,19 @@ export class ExtensionRuntimeController {
       throw new ExtensionRuntimeError('unavailable', 'Provider configuration changed');
     }
 
+    const activeSessionId = !store.draftActive.peek() ? store.activeSession.peek()?.id || '' : '';
+    const explicitAutoEffort =
+      patch.effort === '' && activeSessionId
+        ? { sessionId: activeSessionId, provider: targetProvider, model: targetModel }
+        : null;
+
     runtime.commitSelection({
-      ...(parsed.hasProvider ? { provider: targetProvider } : {}),
-      ...(parsed.hasModel ? { model: targetModel } : {}),
-      ...(parsed.hasEffort ? { effort: parsed.effort } : {}),
-      ...(parsed.hasSpeed ? { speed: parsed.speed } : {}),
+      ...(patch.provider !== undefined ? { provider: targetProvider } : {}),
+      ...(patch.model !== undefined ? { model: targetModel } : {}),
+      ...(patch.effort !== undefined ? { effort: patch.effort, explicitAutoEffort } : {}),
+      ...(patch.speed !== undefined ? { speed: patch.speed } : {}),
       ...(discovered ? { catalog: discovered } : {}),
-      ...(parsed.hasProvider || parsed.hasModel || discovered
-        ? { activeCatalogProvider: targetProvider }
-        : {}),
+      ...(selectsModel || discovered ? { activeCatalogProvider: targetProvider } : {}),
     });
     return this.current();
   }

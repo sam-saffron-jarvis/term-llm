@@ -274,6 +274,7 @@ export class SelectionStore {
     this.services.storage.setItem(this.services.keys.activeSession, session.id);
     this.services.storage.removeItem(this.services.keys.draftSessionActive);
     updateSessionRoute(this.services.config.prefix, session, replace);
+    this.runtime.clearExplicitAutoEffort();
     this.composer.restore(session.id, 'session');
     this.composer.syncRuntimeFromSession(session);
     const sampledEffort = this.runtime.selectedEffort.peek();
@@ -319,7 +320,7 @@ export class SelectionStore {
       ) || session;
     // activeSession also resolves delegated sessions kept outside the catalog.
     const hydrated = this.sessionsStore.activeSession.peek();
-    if (outcome === 'loaded' && hydrated)
+    if (outcome === 'loaded' && hydrated && !this.runtime.explicitAutoEffort.peek())
       this.composer.syncPersistedEffort(hydrated, sampledEffort);
     // Skills are composer metadata, not transcript display: never hold the
     // selection (and therefore startup readiness) behind them.
@@ -337,6 +338,7 @@ export class SelectionStore {
     if (persistCurrent) this.composer.persist();
     this.composer.releaseResources(this.composer.attachments.peek());
     this.sideQuestions.reset();
+    this.runtime.clearExplicitAutoEffort();
     ++this.epoch;
     this.cancelHistoryRequest();
     this.clearTranscriptJump();

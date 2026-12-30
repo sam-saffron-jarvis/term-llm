@@ -5,8 +5,7 @@ import { compactModelLabel, speedTierName, type SpeedTier } from '../domain/runt
 import { observePopoverPosition, positionPopover } from '../platform/browser';
 import { containPopoverScroll } from '../platform/popover-scroll';
 import type { AppStore } from '../stores/app-store';
-import { reportExtensionError } from '../stores/extension-projects';
-import { extensionRuntime } from '../stores/extension-runtime';
+import { extensionRuntime, reportExtensionError } from '../stores/extension-runtime';
 import type { RuntimePickerMount } from '../stores/extension-runtime-api';
 import { Icon } from './Icon';
 import { RuntimeSpeedControl } from './RuntimeSpeedControl';

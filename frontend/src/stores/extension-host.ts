@@ -1,10 +1,7 @@
 import { computed, effect } from '@preact/signals';
 import type { AppStore } from './app-store';
-import {
-  ExtensionProjects,
-  reportExtensionError,
-  type ExtensionProjectsHost,
-} from './extension-projects';
+import { ExtensionProjects, type ExtensionProjectsHost } from './extension-projects';
+import { reportExtensionError, type WebExtension } from './extension-runtime';
 import type { SessionCostListener } from '../api/extension-session-cost';
 import { subscribeExtensionActivity, type ActivityListener } from './extension-activity';
 import type { ContextUsage } from '../domain/types';
@@ -12,7 +9,6 @@ import { iconElement } from '../components/Icon';
 import { activationTimeout } from '../api/extensions';
 import type { ExtensionDatabase } from '../api/extension-db';
 import { extensionMemory, type ExtensionMemory } from '../api/extension-memory';
-import type { WebExtension } from './extension-runtime';
 import { extensionJobs, type ExtensionJobs } from '../api/extension-jobs';
 import { extensionSkills, type ExtensionSkills } from '../api/extension-skills';
 import { extensionAI, type ExtensionAI } from '../api/extension-ai';

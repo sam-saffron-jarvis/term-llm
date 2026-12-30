@@ -97,6 +97,14 @@ function setupStore(options: { session?: Session | null; preloadCatalogs?: boole
       anthropic: FIXED_MODELS,
     };
     store.models.value = OPENAI_MODELS;
+    store.endpoints.models = vi.fn(async (provider) => ({
+      data:
+        provider === 'chatgpt'
+          ? CHATGPT_MODELS
+          : provider === 'anthropic'
+            ? FIXED_MODELS
+            : OPENAI_MODELS,
+    }));
   }
   if (options.session) {
     store.sessions.value = [options.session];
@@ -687,12 +695,14 @@ describe('ui.runtime.set() during active runs', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
-  it('queues active-run effort once without replay, handles offline and 409 without mutating, and commits on success', async () => {
+  it('queues active-run effort once without replay, leaves confirmed state server-owned, guards overlapping POSTs, and sends model_swap if run ends before applying', async () => {
     const session = testSession({
       id: 's1',
       activeProvider: 'chatgpt',
       activeModel: 'gpt-5.6-sol',
       activeEffort: 'medium',
+      confirmedEffort: 'medium',
+      lastResponseId: 'resp_prev',
     });
     store = setupStore({ session });
     store.selectedProvider.value = 'chatgpt';
@@ -730,20 +740,62 @@ describe('ui.runtime.set() during active runs', () => {
     expect(store.selectedEffort.value).toBe('medium');
     expect(localStorage.getItem(STORAGE_BASE_KEYS.selectedEffort)).toBeNull();
 
-    // Success commits effort and Auto ('').
-    const queued = await ui.runtime.set({ effort: 'xhigh' });
+    // Overlapping active-run effort POST is rejected with locked while awaiting ACK; first still commits.
+    const inFlightPost = deferred<{ status: string }>();
+    runtimePost.mockImplementationOnce(() => inFlightPost.promise);
+    const first = ui.runtime.set({ effort: 'xhigh' });
+    await expect(ui.runtime.set({ effort: 'low' })).rejects.toMatchObject({ code: 'locked' });
+    expect(runtimePost).toHaveBeenCalledTimes(2);
+    inFlightPost.resolve({ status: 'queued' });
+
+    const queued = await first;
     expect(queued).toMatchObject({ effort: 'xhigh', locked: true });
     expect(store.selectedEffort.value).toBe('xhigh');
     expect(localStorage.getItem(STORAGE_BASE_KEYS.selectedEffort)).toBe('xhigh');
-    expect(store.activeSession.value?.activeEffort).toBe('xhigh');
+    // POST only queues for next turn; server-confirmed effort stays unchanged until server event.
+    expect(store.activeSession.value?.activeEffort).toBe('medium');
+    expect(store.activeSession.value?.confirmedEffort).toBe('medium');
 
+    // If the run ends before server applies queued effort, next send still includes model_swap.
+    store.sessionStore.patch('s1', { activeRun: false, activeResponseId: null });
+    store.runs.value = {};
+    const bodies: Array<Record<string, unknown>> = [];
+    store.endpoints.createResponse = vi.fn(async (body) => {
+      bodies.push(body);
+      throw new APIError('stop', 400);
+    });
+    store.prompt.value = 'Retry with xhigh';
+    await store.send();
+    expect(bodies[0]).toMatchObject({
+      provider: 'chatgpt',
+      model: 'gpt-5.6-sol',
+      reasoning_effort: 'xhigh',
+      model_swap: { mode: 'auto', fallback: 'handover' },
+    });
+
+    // Re-enter active run and queue Auto (''); confirmed effort remains server-owned.
+    attachActiveRun(store, 's1', 'r2');
     const auto = await ui.runtime.set({ effort: '' });
     expect(auto).toMatchObject({ effort: '', locked: true });
     expect(store.selectedEffort.value).toBe('');
     expect(localStorage.getItem(STORAGE_BASE_KEYS.selectedEffort)).toBeNull();
-    expect(store.activeSession.value?.activeEffort).toBe('');
+    expect(store.activeSession.value?.activeEffort).toBe('medium');
+    expect(store.activeSession.value?.confirmedEffort).toBe('medium');
+
+    // If run ends before Auto applies, next send sends model_swap and omits reasoning_effort.
+    store.sessionStore.patch('s1', { activeRun: false, activeResponseId: null });
+    store.runs.value = {};
+    store.prompt.value = 'Retry with auto';
+    await store.send();
+    expect(bodies[1]).toMatchObject({
+      provider: 'chatgpt',
+      model: 'gpt-5.6-sol',
+      model_swap: { mode: 'auto', fallback: 'handover' },
+    });
+    expect(bodies[1]).not.toHaveProperty('reasoning_effort');
 
     // If the run ends while awaiting /runtime/effort, reject superseded without mutating.
+    attachActiveRun(store, 's1', 'r3');
     const slowEffort = deferred<{ status: string }>();
     runtimePost.mockImplementationOnce(() => slowEffort.promise);
     const pending = ui.runtime.set({ effort: 'low' });
@@ -791,6 +843,191 @@ describe('ui.runtime.set() during active runs', () => {
       expect(store.selectedEffort.value).toBe('medium');
     } finally {
       fetchMock.mockRestore();
+    }
+  });
+});
+
+describe('ui.runtime.set() explicit Auto effort and catalog freshness regressions', () => {
+  async function captureSendBody(s: AppStore): Promise<Record<string, unknown>> {
+    const bodies: Array<Record<string, unknown>> = [];
+    s.endpoints.createResponse = vi.fn(async (body) => {
+      bodies.push(body);
+      throw new APIError('stop', 400);
+    });
+    s.prompt.value = 'Hi';
+    await s.send();
+    return bodies[0] || {};
+  }
+
+  it('distinguishes explicit Auto effort on the same model from native/inherited empty and scopes it to the current session/selection', async () => {
+    const s1 = testSession({
+      id: 's1',
+      activeProvider: 'openai',
+      activeModel: 'gpt-5',
+      activeEffort: 'high',
+      confirmedEffort: 'high',
+      lastResponseId: 'r0',
+    });
+    const s2 = testSession({
+      id: 's2',
+      activeProvider: 'openai',
+      activeModel: 'gpt-5',
+      activeEffort: 'high',
+      confirmedEffort: 'high',
+      lastResponseId: 'r2',
+    });
+    store = setupStore({ session: s1 });
+    store.sessions.value = [s1, s2];
+    store.selectedProvider.value = 'openai';
+    store.selectedModel.value = 'gpt-5';
+    store.selectedEffort.value = 'high';
+    const ui = extensionHost(store, 'simple-models');
+
+    // 1. Explicit { effort: '' } updates snapshot to '' and sends model_swap without reasoning_effort.
+    const seen: string[] = [];
+    const dispose = ui.runtime.onChange((snap) => seen.push(snap.effort));
+    const snap = await ui.runtime.set({ effort: '' });
+    expect(snap.effort).toBe('');
+    expect(store.effectiveRuntime().effort).toBe('');
+    expect(seen).toEqual(['high', '']);
+
+    const autoBody = await captureSendBody(store);
+    expect(autoBody).toMatchObject({
+      provider: 'openai',
+      model: 'gpt-5',
+      model_swap: { mode: 'auto', fallback: 'handover' },
+    });
+    expect(autoBody).not.toHaveProperty('reasoning_effort');
+
+    // 2. Full same-model patch with explicit effort: '' behaves identically.
+    await ui.runtime.set({ provider: 'openai', model: 'gpt-5', effort: '' });
+    const fullPatchBody = await captureSendBody(store);
+    expect(fullPatchBody).toMatchObject({
+      provider: 'openai',
+      model: 'gpt-5',
+      model_swap: { mode: 'auto', fallback: 'handover' },
+    });
+    expect(fullPatchBody).not.toHaveProperty('reasoning_effort');
+
+    // 3. Explicit Auto does not leak to another chat and clears on navigation.
+    store.activeSessionId.value = 's2';
+    expect(ui.runtime.current().effort).toBe('high');
+    store.activeSessionId.value = 's1';
+    expect(ui.runtime.current().effort).toBe('');
+    store.selectionStore.newChat();
+    expect(store.runtime.explicitAutoEffort.value).toBeNull();
+
+    // 4. Native setPreference('effort', '') keeps native inheritance behavior and clears explicit Auto.
+    store.activeSessionId.value = 's1';
+    store.draftActive.value = false;
+    store.selectedProvider.value = 'openai';
+    store.selectedModel.value = 'gpt-5';
+    await ui.runtime.set({ effort: '' });
+    expect(ui.runtime.current().effort).toBe('');
+    store.setPreference('effort', '');
+    expect(store.effectiveRuntime().effort).toBe('high');
+    const nativeBody = await captureSendBody(store);
+    expect(nativeBody.reasoning_effort).toBe('high');
+    expect(nativeBody).not.toHaveProperty('model_swap');
+
+    // 5. Once server confirms effort '' via response.completed, next send has no redundant model_swap.
+    await ui.runtime.set({ effort: '' });
+    attachActiveRun(store, 's1', 'r_auto');
+    store.applyResponseEvent('s1', {
+      type: 'response.completed',
+      response_id: 'r_auto',
+      run_epoch: 1,
+      sequence_number: 1,
+      response: { id: 'r_auto', provider: 'openai', model: 'gpt-5', reasoning_effort: '' },
+    });
+    store.sessionStore.patch('s1', { activeRun: false, activeResponseId: null });
+    store.runs.value = {};
+    expect(store.runtime.explicitAutoEffort.value).toBeNull();
+    const afterConfirm = await captureSendBody(store);
+    expect(afterConfirm).not.toHaveProperty('reasoning_effort');
+    expect(afterConfirm).not.toHaveProperty('model_swap');
+
+    dispose();
+  });
+
+  it('respects 10-minute freshness on cached hits/capabilities, skips network for fresh unsupported values, and preserves same-provider native refresh', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-30T12:00:00Z'));
+      store = setupStore({ preloadCatalogs: false });
+      const fetchModels = vi.fn(async () => ({ data: OPENAI_MODELS }));
+      store.endpoints.models = fetchModels;
+      const ui = extensionHost(store, 'simple-models');
+
+      // Load fresh catalog (timestamped at t=0).
+      await store.runtime.loadModels('openai');
+      expect(fetchModels).toHaveBeenCalledTimes(1);
+      expect(store.runtime.hasFreshCatalog('openai')).toBe(true);
+
+      // Fresh catalog: known unsupported effort/speed rejects immediately with ZERO network calls.
+      await expect(
+        ui.runtime.set({ provider: 'openai', model: 'gpt-5', effort: 'max' }),
+      ).rejects.toMatchObject({ code: 'unavailable' });
+      await expect(
+        ui.runtime.set({ provider: 'openai', model: 'gpt-5', speed: 'priority' }),
+      ).rejects.toMatchObject({ code: 'unavailable' });
+      expect(fetchModels).toHaveBeenCalledTimes(1);
+
+      // Advance past 10-minute freshness window -> stale timestamped catalog MUST refresh even on hit!
+      vi.advanceTimersByTime(11 * 60 * 1_000);
+      expect(store.runtime.hasStaleCatalog('openai')).toBe(true);
+
+      // Case A: removed model in stale cache is rejected after refresh.
+      fetchModels.mockResolvedValueOnce({
+        data: [{ ...OPENAI_MODELS[0], efforts: ['low', 'medium', 'high', 'max'] }],
+      });
+      await expect(
+        ui.runtime.set({ provider: 'openai', model: 'gpt-5-mini' }),
+      ).rejects.toMatchObject({ code: 'unavailable' });
+      expect(fetchModels).toHaveBeenCalledTimes(2);
+
+      // Case B: stale catalog with newly added effort succeeds after refresh.
+      fetchModels.mockResolvedValueOnce({
+        data: [{ ...OPENAI_MODELS[0], efforts: ['low', 'medium', 'high', 'max'] }],
+      });
+      const updated = await ui.runtime.set({ provider: 'openai', model: 'gpt-5', effort: 'max' });
+      expect(updated).toMatchObject({ provider: 'openai', model: 'gpt-5', effort: 'max' });
+      expect(fetchModels).toHaveBeenCalledTimes(3);
+
+      // Untimestamped catalog refreshes before rejecting a potentially stale capability.
+      store.dispose();
+      store = setupStore({ preloadCatalogs: true });
+      const refreshModels = vi.fn(async () => ({
+        data: [{ ...OPENAI_MODELS[0], efforts: ['low', 'high', 'max'] }],
+      }));
+      store.endpoints.models = refreshModels;
+      const ui2 = extensionHost(store, 'simple-models');
+      const upgraded = await ui2.runtime.set({ provider: 'openai', model: 'gpt-5', effort: 'max' });
+      expect(upgraded.effort).toBe('max');
+      expect(refreshModels).toHaveBeenCalledTimes(1);
+
+      // Cached same-provider selection with no newly discovered catalog does NOT cancel same-provider refresh.
+      store.dispose();
+      store = setupStore({ preloadCatalogs: true });
+      store.selectedProvider.value = 'openai';
+      store.selectedModel.value = 'gpt-5';
+      const bgGate = deferred<Record<string, unknown>>();
+      let bgSignal: AbortSignal | undefined;
+      store.endpoints.models = vi.fn((_provider, signal) => {
+        bgSignal = signal;
+        return bgGate.promise;
+      });
+      const ui3 = extensionHost(store, 'simple-models');
+      const bg = store.runtime.refreshModelsInBackground('openai');
+      await ui3.runtime.set({ model: 'gpt-5-mini' });
+      expect(bgSignal?.aborted).toBe(false);
+      bgGate.resolve({
+        data: [...OPENAI_MODELS, { id: 'gpt-5-nano', name: 'Nano', provider: 'openai' }],
+      });
+      await bg;
+      expect(store.runtime.modelCatalogs.value.openai.map((m) => m.id)).toContain('gpt-5-nano');
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

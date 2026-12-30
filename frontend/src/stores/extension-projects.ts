@@ -3,7 +3,7 @@ import { extensionTitles } from '../api/extension-titles';
 import { extensionAgents } from '../api/extension-agents';
 import { SessionCostWatch } from '../api/extension-session-cost';
 import type { AppStore } from './app-store';
-import { extensionRuntime } from './extension-runtime';
+import { reportExtensionError } from './extension-runtime';
 import { ExtensionContextPolicies, type ContextPolicy } from './extension-context-policies';
 import { ExtensionRuntimeController, type ExtensionRuntimeAPI } from './extension-runtime-api';
 
@@ -156,10 +156,4 @@ function guardRenderer<Slot extends { element: HTMLElement }>(
       report(error);
     }
   };
-}
-
-export function reportExtensionError(id: string, error: unknown): void {
-  const message = `${id}: ${String(error)}`;
-  const errors = extensionRuntime.errors.peek();
-  if (!errors.includes(message)) extensionRuntime.errors.value = [...errors, message];
 }

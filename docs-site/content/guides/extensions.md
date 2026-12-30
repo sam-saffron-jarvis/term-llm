@@ -249,8 +249,22 @@ export function activate(ui) {
 
 - `ui.runtime.current()` returns a frozen snapshot of the effective runtime (matching the header): `provider`, `model`, `effort` (`''` = Auto), `speed` (`''` = Standard), `modelName`, `listed`, `pending`, `locked`, `efforts`, `speeds` (`{id, name}` entries starting with Standard when selectable) and `fixedSpeed`.
 - `ui.runtime.onChange(callback)` fires immediately and on snapshot changes (deduped, untracked, error-isolated and activation-scoped), returning a disposer.
-- `await ui.runtime.set(partial)` validates `{provider?, model?, effort?, speed?}` strictly before mutating, rejects unknown keys (`TypeError`), requires an explicit `model` when changing `provider`, preserves omitted preferences like the native picker, refreshes missing or stale catalogs without publishing intermediate state, and commits atomically to browser preferences (model handover still happens on send). Rejections carry `error.code`: `'locked'` (active run, pending send, session creation, or active-run mismatch), `'unavailable'` (missing provider/model, unsupported effort/speed, fixed speed, offline, or server rejection such as 409) or `'superseded'` (a newer `set`, session/draft navigation, raw selection change or run end won). During an active run, only explicit `effort` updates are allowed when the running selection matches; the effort endpoint is awaited once without replay and local state is unchanged on failure.
-- `ui.runtime.registerPicker(({element, showDefault}) => dispose)` replaces only the provider-through-speed controls inside the Runtime popover while the host retains the header, focus/close behavior, positioning and MCP row. Returns a disposer. Safe mode and failed activations skip custom pickers. The last ready registration wins at open; disposal, a synchronous throw, or an empty synchronous render falls back to the native controls (synchronous placeholders are allowed). `showDefault()` switches to the native controls for the current opening only, and closing the popover does not cancel an initiated `ui.runtime.set()`.
+
+Use `set()` in response to a user action. It returns the new snapshot. For example, `await ui.runtime.set({effort: 'high'})` changes only effort. To switch providers, include an explicit model:
+
+```js
+await ui.runtime.set({ provider: 'example', model: 'large', effort: '', speed: '' });
+```
+
+Omitted fields keep their preferences. An explicit empty effort selects Auto, even in a chat with a previous effort; an empty speed selects Standard. Selection uses the native browser preferences. The explicit Auto override is scoped to the current chat and selection. Missing or expired catalogs are fetched before publishing the new selection. Model handover still happens on send.
+
+During an active run only an effort-only patch matching the running selection is allowed. Success means **queued**, not that the server has applied the change. Don't replay a failed request automatically. Invalid patch shapes throw `TypeError`. Other rejections carry `error.code`:
+
+- `locked`: a send, session creation or incompatible run update is in progress.
+- `unavailable`: the target or capability isn't available, discovery failed, or the server rejected the change.
+- `superseded`: the selection, session, draft or run changed during the operation.
+
+`registerPicker` returns an unregister function. The host keeps the dialog, close button, positioning and MCP row. The last ready registration wins when the dialog opens. Render synchronously (a placeholder is fine) and return a cleanup function. Safe mode, failed activation, removal, a thrown render or an empty mount leaves native controls available. `showDefault()` restores them for this opening only. Closing the popover doesn't cancel a pending `set()`.
 
 ### Prompt navigation
 
