@@ -11,8 +11,10 @@ next:
 ---
 Use `term-llm embed` when you need vectors for retrieval, ranking, clustering, semantic similarity, or local pipeline glue.
 
+For this Gemini example, set `GEMINI_API_KEY` or configure `embed.gemini.api_key` first. An OpenRouter chat setup alone isn't enough to run `embed`.
+
 ```bash
-term-llm embed "What is the meaning of life?"
+term-llm embed -p gemini "What is the meaning of life?"
 ```
 
 Embeddings are numerical representations of text (arrays of floats) that capture semantic meaning. The `embed` command takes text input, calls an embedding API, and outputs vectors.
@@ -111,7 +113,7 @@ For Qwen3 embedding models served by Ollama, Venice or a [named server](#self-ho
 
 | Provider | Shipped default / example | Dimensions | Credentials | Access |
 |----------|--------------|------------|---------------------|-----------|
-| Gemini (default) | `gemini-embedding-001` | 3072 (128–3072) | `GEMINI_API_KEY` | Provider plan/limits |
+| Gemini (checked first for auto-detection) | `gemini-embedding-001` | 3072 (128–3072) | `GEMINI_API_KEY` | Provider plan/limits |
 | OpenAI | `text-embedding-3-small` | 1536 (customizable) | `OPENAI_API_KEY` | Provider plan/limits |
 | ChatGPT OAuth | `text-embedding-3-small` | 1536 (customizable) | `term-llm auth login chatgpt` | Subscription access |
 | Venice | `text-embedding-qwen3-8b` | 4096 (customizable) | `providers.venice.api_key` | Provider plan/limits |
@@ -120,7 +122,7 @@ For Qwen3 embedding models served by Ollama, Venice or a [named server](#self-ho
 | Ollama | `nomic-embed-text` | 768 | — | Local |
 | [Named server](#self-hosted-and-other-openai-compatible-servers) | your `model` | Model-dependent | `embed.providers.<name>.api_key` (optional) | Your server |
 
-Embedding providers normally use their own credentials, separate from text and image providers. ChatGPT and Venice are exceptions: `chatgpt:<model>` reuses the existing ChatGPT/Codex OAuth login, while `venice:<model>` reuses `providers.venice`. Select either explicitly with `-p` or `embed.provider`; automatic detection remains limited to configured Gemini and OpenAI API keys.
+Embedding providers normally use their own credentials, separate from text and image providers. ChatGPT and Venice are exceptions: `chatgpt:<model>` reuses the existing ChatGPT/Codex OAuth login, while `venice:<model>` reuses `providers.venice`. Select a provider with `-p` or `embed.provider`. If neither is set, `embed` checks for Gemini credentials first, then OpenAI credentials, and returns an error if neither is configured. It does not use `default_provider`.
 
 Memory mining embeds documents in batches of 32 by default. Reduce `embed.batch_size` for CPU-only local models that cannot finish a large batch within the provider timeout:
 
