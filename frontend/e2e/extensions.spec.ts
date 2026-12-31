@@ -248,3 +248,147 @@ test('an extension creates, selects and edits a native agent without reloading',
     await reload(previous);
   }
 });
+
+// Real registry, loader and viewer; deterministic session history instead of a provider.
+test.describe('Tool decorations', () => {
+  test.use({ serviceWorkers: 'block' });
+  test('viewed images decorate collapsed cards without splitting tool groups', async ({ page }) => {
+    test.skip(!process.env.TERM_LLM_EXTENSION_DIR, 'Run scripts/extensions_smoke.sh');
+    const root = process.env.TERM_LLM_EXTENSION_DIR!;
+    const dir = path.join(root, 'test-decoration');
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      path.join(dir, 'extension.yaml'),
+      'title: Test decoration\nformat_version: 1\njs: main.js\n',
+    );
+    await writeFile(
+      path.join(dir, 'main.js'),
+      `export function activate(ui) {
+      ui.transcript.registerToolGroupDecoration(({element,tools,expanded}) => {
+        if (!expanded) for (const tool of tools) {
+          for (const image of tool.images) element.append(image.createButton());
+        }
+      });
+    }`,
+    );
+    const config = process.env.TERM_LLM_EXTENSION_CONFIG!;
+    const previous = await readFile(config, 'utf8');
+    const reload = async (yaml: string) => {
+      await writeFile(config, yaml);
+      await expect(await page.request.post('admin/extensions/reload', { data: {} })).toBeOK();
+    };
+    const id = 'decoration-fixture';
+    const session = {
+      id,
+      number: 1,
+      title: 'Image inspection',
+      mode: 'chat',
+      origin: 'web',
+      created_at: 1700000000,
+      last_message_at: 1700000001,
+    };
+    const media = (n: number) => `/studio/media/${String(n).padStart(32, '0')}.png`;
+    const calls = ['shell', 'view_image', 'view_image', 'read_file'].map((tool_name, i) => ({
+      tool_name,
+      tool_call_id: `call-${i}`,
+    }));
+    let single = false;
+
+    await page.route('**/v1/**', (route) => {
+      const url = new URL(route.request().url());
+      const selected = single ? calls.slice(1, 2) : calls;
+      const messages = [
+        {
+          id: 1,
+          sequence: 0,
+          role: 'user',
+          parts: [{ type: 'text', text: 'Inspect the images.' }],
+        },
+        {
+          id: 2,
+          sequence: 1,
+          role: 'assistant',
+          parts: selected.map((call) => ({ type: 'tool_call', ...call })),
+        },
+        {
+          id: 3,
+          sequence: 2,
+          role: 'tool',
+          parts: selected.map((call) => ({
+            type: 'tool_result',
+            ...call,
+            result: 'Done',
+            ...(call.tool_call_id === 'call-1'
+              ? { content_parts: [{ type: 'image', url: media(1) }], images: [media(3)] }
+              : call.tool_call_id === 'call-2'
+                ? { images: [media(2)] }
+                : {}),
+          })),
+        },
+        {
+          id: 4,
+          sequence: 3,
+          role: 'assistant',
+          parts: [{ type: 'text', text: 'Both images checked.' }],
+        },
+      ];
+      const json = (value: unknown) => route.fulfill({ json: value });
+      if (url.pathname.endsWith('/sidebar'))
+        return json({ sessions: [session], recent_sessions: [session] });
+      if (url.pathname.endsWith('/sessions/status')) return json({ sessions: [] });
+      if (url.pathname.endsWith('/sessions'))
+        return json({ selected_session: session, selected_transcript: { bodies: { messages } } });
+      if (url.pathname.endsWith('/state')) return json({ session });
+      if (url.pathname.endsWith('/transcript')) return json({ messages });
+      return route.continue();
+    });
+    await page.route('**/studio/media/*.png', (route) =>
+      route.fulfill({ path: '../internal/serveui/static/icon-512.png', contentType: 'image/png' }),
+    );
+    try {
+      await reload('enabled: [test-decoration]\n');
+      await page.goto(`./chat/${id}`);
+      const group = page.locator('.tool-group-card');
+      const previews = group.locator('[data-extension-slot="test-decoration"] img');
+      await expect(group).toHaveCount(1);
+      await expect(previews).toHaveCount(2);
+      await expect(previews.first()).toHaveAttribute('src', media(1));
+      await expect
+        .poll(() => previews.first().evaluate((img: HTMLImageElement) => img.naturalWidth))
+        .toBeGreaterThan(0);
+
+      await previews.first().click();
+      const viewer = page.getByRole('dialog', { name: 'Media preview' });
+      await viewer.getByLabel('Next media').click();
+      await expect(viewer.locator('.lightbox-position')).toHaveText('2 / 2');
+      await expect(viewer.getByLabel('Comment', { exact: true })).toBeVisible();
+      await expect(viewer.getByLabel('Mark up image')).toBeVisible();
+      await viewer.getByRole('button', { name: 'Close', exact: true }).click();
+      const toggle = group.locator('.tool-group-toggle');
+      await toggle.click();
+      await expect(previews).toHaveCount(0);
+      await expect(group.locator('.tool-toggle')).toHaveCount(4);
+      await group.locator('.tool-toggle').nth(1).click();
+      await expect(group.locator('.tool-details img')).toBeVisible();
+      await toggle.click();
+      await expect(previews).toHaveCount(2);
+      await previews.last().click();
+      await expect(viewer.locator('.lightbox-position')).toHaveText('2 / 2');
+      await page.reload();
+      await expect(previews).toHaveCount(2);
+      single = true;
+      await page.reload();
+      await expect(
+        page.locator('.tool-card [data-extension-slot="test-decoration"] img'),
+      ).toHaveCount(1);
+      await page.locator('.tool-toggle').click();
+      await expect(page.locator('[data-extension-slot="test-decoration"] img')).toHaveCount(0);
+      await expect(page.locator('.tool-details img')).toBeVisible();
+      await page.goto(`./chat/${id}?safe-mode=1`);
+      await expect(page.locator('.tool-toggle')).toBeVisible();
+      await expect(page.locator('[data-extension-slot="test-decoration"] img')).toHaveCount(0);
+    } finally {
+      await reload(previous);
+    }
+  });
+});

@@ -1,3 +1,4 @@
+import type { ToolDecorationRenderer } from './extension-projects';
 import { computed, effect } from '@preact/signals';
 import type { AppStore } from './app-store';
 import { ExtensionProjects, type ExtensionProjectsHost } from './extension-projects';
@@ -54,7 +55,9 @@ export interface ExtensionHost extends ExtensionProjectsHost {
   jobs: ExtensionJobs;
   skills: ExtensionSkills;
   ai: ExtensionAI;
-  transcript: ExtensionTranscript;
+  transcript: ExtensionTranscript & {
+    registerToolGroupDecoration(render: ToolDecorationRenderer): () => void;
+  };
 }
 
 export function extensionHost(
@@ -104,6 +107,10 @@ export function extensionHost(
     jobs: extensionJobs(store),
     skills: extensionSkills(store),
     ai: extensionAI(store),
-    transcript: extensionTranscript(store),
+    transcript: Object.freeze({
+      ...extensionTranscript(store),
+      registerToolGroupDecoration: (render: ToolDecorationRenderer) =>
+        projects.registerToolGroupDecoration(id, render, activation),
+    }),
   });
 }
