@@ -250,14 +250,34 @@ const sessionPost = <T = Record<string, unknown>>(
 // Review data may come from the session's node rather than the shell host. The
 // node's embedded UI hash is not authoritative for the browser's shell assets.
 const sessionReviewRead = { auth: 'session', versionCheck: false } as const;
-// Preserve each route's argument/result types across the lazy module boundary.
-const liveRoute =
-  <Args extends unknown[], Result>(
-    api: APIClient,
-    select: (routes: LiveEndpoints) => (...args: Args) => Promise<Result>,
-  ) =>
-  async (...args: Args): Promise<Result> =>
-    select((await import('./live-endpoints')).liveEndpoints(api))(...args);
+// List each lazy route once, preserving its individual signature for callers.
+const liveRouteNames = [
+  'liveFrames',
+  'liveStart',
+  'liveStop',
+  'liveAudioOutput',
+  'liveAudioInput',
+  'liveText',
+  'liveSwitchSession',
+  'liveClientTools',
+  'liveToolResult',
+  'liveDelegationAudio',
+  'liveEvents',
+  'voiceHandover',
+] as const satisfies readonly (keyof LiveEndpoints)[];
+
+function lazyLiveRoutes(api: APIClient): LiveEndpoints {
+  return Object.fromEntries(
+    liveRouteNames.map((name) => [
+      name,
+      async (...args: never[]) => {
+        const routes = (await import('./live-endpoints')).liveEndpoints(api);
+        const route: (...args: never[]) => unknown = routes[name];
+        return route(...args);
+      },
+    ]),
+  ) as Pick<LiveEndpoints, (typeof liveRouteNames)[number]>;
+}
 
 const authorQuery = (createdBy: string) => (createdBy === 'me' ? '&created_by=me' : '');
 
@@ -594,17 +614,7 @@ export const endpoints = (api: APIClient) => ({
         : { policy: 'mutation', retries: 0, timeoutMs: 0, auth: 'session', notificationOrigin },
     );
   },
-  liveFrames: liveRoute(api, (routes) => routes.liveFrames),
-  liveStart: liveRoute(api, (routes) => routes.liveStart),
-  liveStop: liveRoute(api, (routes) => routes.liveStop),
-  liveAudioOutput: liveRoute(api, (routes) => routes.liveAudioOutput),
-  liveAudioInput: liveRoute(api, (routes) => routes.liveAudioInput),
-  liveText: liveRoute(api, (routes) => routes.liveText),
-  liveSwitchSession: liveRoute(api, (routes) => routes.liveSwitchSession),
-  liveClientTools: liveRoute(api, (routes) => routes.liveClientTools),
-  liveToolResult: liveRoute(api, (routes) => routes.liveToolResult),
-  liveDelegationAudio: liveRoute(api, (routes) => routes.liveDelegationAudio),
-  liveEvents: liveRoute(api, (routes) => routes.liveEvents),
+  ...lazyLiveRoutes(api),
   shellCreate: (id: string, size: ShellSize) =>
     sessionPost<ShellCreateResponse>(api, id, 'shell', size),
   shellStream: (id: string, shellId: string, offset: number, signal: AbortSignal) =>
@@ -975,7 +985,6 @@ export const endpoints = (api: APIClient) => ({
     body: FormData,
     controls?: { signal?: AbortSignal; onProgress?: (loaded: number, total?: number) => void },
   ) => api.upload<Record<string, unknown>>('/v1/transcribe', body, controls),
-  voiceHandover: liveRoute(api, (routes) => routes.voiceHandover),
   pushSubscribe: (body: unknown) =>
     api.post<{ id: string; state: 'active' | 'stale'; vapid_key_id: string }>(
       '/v1/push/subscribe',
