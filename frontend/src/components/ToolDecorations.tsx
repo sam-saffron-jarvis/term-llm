@@ -8,12 +8,19 @@ import { extensionRuntime } from '../stores/extension-runtime';
 import { gallerySource, openMediaGallery } from './transcript-media';
 
 // Only host-sourced image parts can be registered with the native viewer.
-function snapshot(store: AppStore, tool: ToolCall): DecorationTool {
+function summary(tool: ToolCall) {
   const { id, name, status, resultStatus } = tool;
   const ordered = tool.contentParts?.flatMap((part) =>
     part.type === 'image' && part.url ? [part.url] : [],
   );
   const urls = ordered?.length ? ordered : tool.images || [];
+  return { id, name, status, resultStatus, urls };
+}
+
+function snapshot(
+  store: AppStore,
+  { id, name, status, resultStatus, urls }: ReturnType<typeof summary>,
+): DecorationTool {
   const images = urls.map((url, index) =>
     Object.freeze({
       createButton() {
@@ -61,17 +68,37 @@ export function ToolDecorations({ tools, expanded }: Props) {
 function Slot({ mount, tools, expanded }: Props & { mount: ToolDecorationMount }) {
   const store = useStore();
   const ref = useRef<HTMLDivElement>(null);
+  // The reducer can recreate every group for an unrelated argument delta.
+  // Keep focus and scroll until something visible to the renderer changes.
+  const previous = useRef<ReturnType<typeof summary>[]>([]);
+  const next = tools.map(summary);
+  if (
+    next.length !== previous.current.length ||
+    next.some((tool, i) => {
+      const old = previous.current[i];
+      return (
+        tool.id !== old.id ||
+        tool.name !== old.name ||
+        tool.status !== old.status ||
+        tool.resultStatus !== old.resultStatus ||
+        tool.urls.length !== old.urls.length ||
+        tool.urls.some((url, j) => url !== old.urls[j])
+      );
+    })
+  )
+    previous.current = next;
+  const summaries = previous.current;
   useLayoutEffect(() => {
     const element = ref.current!;
     const cleanup = mount.render({
       element,
       expanded,
-      tools: Object.freeze(tools.map((tool) => snapshot(store, tool))),
+      tools: Object.freeze(summaries.map((tool) => snapshot(store, tool))),
     });
     return () => {
       cleanup?.();
       element.replaceChildren();
     };
-  }, [mount, store, tools, expanded]);
+  }, [mount, store, summaries, expanded]);
   return <div ref={ref} data-extension-slot={mount.extension} />;
 }

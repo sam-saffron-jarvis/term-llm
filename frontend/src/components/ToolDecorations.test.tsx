@@ -1,3 +1,5 @@
+import { initialProjection, reduceResponse } from '../domain/response';
+import type { ToolCall } from '../domain/types';
 import { act, render } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { StoreContext } from '../app/context';
@@ -75,4 +77,56 @@ it('isolates a broken renderer and ignores failed activations and safe mode', ()
     extensionRuntime.safeMode.value = true;
   });
   expect(view.container.textContent).toBe('');
+});
+
+it('keeps the focused preview when arguments stream into a later group', () => {
+  extensionHost(store, 'meter').transcript.registerToolGroupDecoration(({ element, tools }) => {
+    element.append(tools[0].images[0].createButton());
+  });
+  const before = initialProjection({
+    responseId: 'r1',
+    sessionId: 's1',
+    epoch: 1,
+    status: 'connecting',
+    lastSequence: 0,
+    startedRev: 0,
+    reconnects: 0,
+  });
+  before.messages = [
+    {
+      id: 'first',
+      role: 'tool-group',
+      created: 1,
+      content: '',
+      tools: [{ id: 'v', name: 'view_image', status: 'done', images: ['/one.png'] }],
+    },
+    {
+      id: 'later',
+      role: 'tool-group',
+      created: 2,
+      content: '',
+      tools: [{ id: 's', name: 'shell', status: 'running' }],
+    },
+  ];
+  const card = (tools: ToolCall[]) => (
+    <StoreContext.Provider value={store}>
+      <ToolDecorations tools={tools} expanded={false} />
+    </StoreContext.Provider>
+  );
+  const view = render(card(before.messages[0].tools!));
+  const button = view.getByRole('button');
+  button.focus();
+  const after = reduceResponse(before, {
+    type: 'response.function_call_arguments.delta',
+    response_id: 'r1',
+    run_epoch: 1,
+    sequence_number: 1,
+    call_id: 's',
+    delta: '{"command":',
+  });
+  expect(after.messages[1].tools![0].arguments).toBe('{"command":');
+  view.rerender(card(after.messages[0].tools!));
+  expect(document.activeElement).toBe(button);
+  view.rerender(card([{ ...after.messages[0].tools![0], images: ['/two.png'] }]));
+  expect(view.getByRole('img')).toHaveAttribute('src', '/two.png');
 });
