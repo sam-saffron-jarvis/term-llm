@@ -32,7 +32,6 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/term"
-	"github.com/muesli/cancelreader"
 )
 
 // ErrProgramPanic is returned by [Program.Run] when the program recovers from a panic.
@@ -524,9 +523,8 @@ type Program struct {
 	// ttyInput is null if input is not a TTY.
 	ttyInput              term.File
 	previousTtyInputState *term.State
-	cancelReader          cancelreader.CancelReader
-	inputScanner          *uv.TerminalReader
-	readLoopDone          chan struct{}
+	inputMu               sync.Mutex
+	inputReader           *inputReader
 
 	// modes keeps track of terminal modes that have been enabled or disabled.
 	ignoreSignals uint32
@@ -628,14 +626,6 @@ func NewProgram(model Model, opts ...ProgramOption) *Program {
 		p.fps = defaultFPS
 	} else if p.fps > maxFPS {
 		p.fps = maxFPS
-	}
-
-	tracePath, traceOk := os.LookupEnv("TEA_TRACE")
-	if traceOk && len(tracePath) > 0 {
-		// We have a trace filepath.
-		if f, err := os.OpenFile(tracePath, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o600); err == nil {
-			p.logger = log.New(f, "bubbletea: ", log.LstdFlags|log.Lshortfile)
-		}
 	}
 
 	return p
@@ -975,15 +965,27 @@ func (p *Program) Run() (returnModel Model, returnErr error) {
 
 	defer p.cancel()
 
+	if tracePath := os.Getenv("TEA_TRACE"); tracePath != "" {
+		if f, err := os.OpenFile(tracePath, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o600); err == nil {
+			p.logger = log.New(f, "bubbletea: ", log.LstdFlags|log.Lshortfile)
+			defer f.Close() //nolint:errcheck
+		}
+	}
+
 	if p.disableInput {
 		p.input = nil
 	} else if p.input == nil {
 		p.input = os.Stdin
 		if !term.IsTerminal(os.Stdin.Fd()) {
-			ttyIn, _, err := OpenTTY()
+			ttyIn, ttyOut, err := OpenTTY()
 			if err != nil {
 				return p.initialModel, fmt.Errorf("bubbletea: error opening TTY: %w", err)
 			}
+			// Unix returns the same file twice; Windows opens a separate output.
+			if ttyOut != ttyIn {
+				_ = ttyOut.Close()
+			}
+			defer ttyIn.Close() //nolint:errcheck
 			p.input = ttyIn
 		}
 	}
@@ -1047,7 +1049,7 @@ func (p *Program) Run() (returnModel Model, returnErr error) {
 	// Init the input reader and initial model.
 	model := p.initialModel
 	if p.input != nil {
-		if err := p.initInputReader(false); err != nil {
+		if err := p.initInputReader(); err != nil {
 			return model, err
 		}
 	}
@@ -1213,16 +1215,8 @@ func (p *Program) shutdown(kill bool) {
 		// Wait for all handlers to finish.
 		p.handlers.shutdown()
 
-		// Check if the cancel reader has been setup before waiting and closing.
-		if p.cancelReader != nil {
-			// Cancel reports whether this reader can be interrupted. Join before
-			// Close when it can; non-cancelable readers retain the bounded wait in
-			// releaseTerminal without claiming synchronous cancellation here.
-			if p.cancelReader.Cancel() {
-				p.waitForReadLoop()
-			}
-			_ = p.cancelReader.Close()
-		}
+		// Cancel, join, and close the active input reader if one was set up.
+		p.stopInputReader(false)
 
 		if p.renderer != nil {
 			p.stopRenderer(kill)
@@ -1290,11 +1284,7 @@ func (p *Program) ReleaseTerminal() error {
 
 func (p *Program) releaseTerminal(reset bool) error {
 	atomic.StoreUint32(&p.ignoreSignals, 1)
-	if p.cancelReader != nil {
-		p.cancelReader.Cancel()
-	}
-
-	p.waitForReadLoop()
+	p.stopInputReader(true)
 
 	if p.renderer != nil {
 		p.stopRenderer(false)
@@ -1316,7 +1306,7 @@ func (p *Program) RestoreTerminal() error {
 		return err
 	}
 	if !p.disableInput {
-		if err := p.initInputReader(false); err != nil {
+		if err := p.initInputReader(); err != nil {
 			return err
 		}
 	}

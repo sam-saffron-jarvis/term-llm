@@ -8,6 +8,7 @@ import (
 
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/term"
+	"github.com/muesli/cancelreader"
 )
 
 func (p *Program) suspend() {
@@ -54,56 +55,70 @@ func (p *Program) restoreInput() error {
 	return nil
 }
 
-// initInputReader (re)commences reading inputs.
-func (p *Program) initInputReader(cancel bool) error {
-	if cancel && p.cancelReader != nil {
-		p.cancelReader.Cancel()
-		p.waitForReadLoop()
+// Each terminal handoff ends one reader's lifetime, not the program's.
+type inputReader struct {
+	reader cancelreader.CancelReader
+	done   chan struct{}
+}
+
+func (p *Program) initInputReader() error {
+	p.inputMu.Lock()
+	defer p.inputMu.Unlock()
+	if p.inputReader != nil || p.ctx.Err() != nil {
+		return nil
 	}
 
-	term := p.environ.Getenv("TERM")
-
-	// Initialize the input reader.
-	// This need to be done after the terminal has been initialized and set to
-	// raw mode.
-
-	var err error
-	p.cancelReader, err = uv.NewCancelReader(p.input)
+	cr, err := uv.NewCancelReader(p.input)
 	if err != nil {
 		return fmt.Errorf("bubbletea: could not create cancelable reader: %w", err)
 	}
-
-	drv := uv.NewTerminalReader(p.cancelReader, term)
+	drv := uv.NewTerminalReader(cr, p.environ.Getenv("TERM"))
 	drv.SetLogger(p.logger)
-	p.inputScanner = drv
-	p.readLoopDone = make(chan struct{})
-
-	go p.readLoop()
-
+	r := &inputReader{reader: cr, done: make(chan struct{})}
+	p.inputReader = r
+	go p.readLoop(r, drv)
 	return nil
 }
 
-func (p *Program) readLoop() {
-	defer close(p.readLoopDone)
+// On handoff interrupt the read, but let already decoded keys reach the
+// event loop when it resumes. Only program shutdown cancels event delivery.
+func (p *Program) stopInputReader(handoff bool) {
+	p.inputMu.Lock()
+	r := p.inputReader
+	if r == nil {
+		p.inputMu.Unlock()
+		return
+	}
+	p.inputReader = nil
+	interrupted := r.reader.Cancel()
+	p.inputMu.Unlock()
 
-	if err := p.inputScanner.StreamEvents(p.ctx, p.msgs); err != nil {
+	if interrupted || handoff {
 		select {
-		case <-p.ctx.Done():
-			return
-		case p.errs <- err:
+		case <-r.done:
+		case <-time.After(500 * time.Millisecond): //nolint:mnd
+			// A broken reader must not block shutdown or terminal handoff.
 		}
 	}
 }
 
-// waitForReadLoop waits for the cancelReader to finish its read loop.
-func (p *Program) waitForReadLoop() {
-	select {
-	case <-p.readLoopDone:
-	case <-time.After(500 * time.Millisecond): //nolint:mnd
-		// The read loop hangs, which means the input
-		// cancelReader's cancel function has returned true even
-		// though it was not able to cancel the read.
+func (p *Program) readLoop(r *inputReader, drv *uv.TerminalReader) {
+	if err := drv.StreamEvents(p.ctx, p.msgs); err != nil {
+		select {
+		case <-p.ctx.Done():
+		case p.errs <- err:
+		}
 	}
+
+	// Close only after the last read, even if the caller stopped waiting.
+	// Serialize with Cancel and never detach a replacement reader.
+	p.inputMu.Lock()
+	if p.inputReader == r {
+		p.inputReader = nil
+	}
+	_ = r.reader.Close()
+	close(r.done)
+	p.inputMu.Unlock()
 }
 
 const (

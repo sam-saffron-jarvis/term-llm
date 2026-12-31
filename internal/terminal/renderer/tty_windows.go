@@ -19,6 +19,7 @@ func openTTY() (inTty, outTty *os.File, err error) {
 	}
 	outTty, err = os.OpenFile("CONOUT$", os.O_RDWR, 0o644) //nolint:gosec
 	if err != nil {
+		_ = inTty.Close()
 		return nil, nil, err //nolint:wrapcheck
 	}
 	return inTty, outTty, nil
