@@ -1,3 +1,4 @@
+import { ToolDecorations } from './ToolDecorations';
 import { Fragment } from 'preact';
 import { forkEdge, forkPlacement } from '../domain/fork';
 import { ForkDivider, PathNoteCard, PathNotesPending } from './PathNotesLoader';
@@ -474,6 +475,7 @@ function SubagentProgressLine({
 
 const Tool = memo(function Tool({
   tool,
+  decorationTools,
   expanded: controlledExpanded,
   onToggle,
   tickElapsed = true,
@@ -488,6 +490,7 @@ const Tool = memo(function Tool({
   scriptLabel?: string;
   pendingCellId?: string;
   nestedTools?: ToolCall[];
+  decorationTools?: ToolCall[];
   expanded?: boolean;
   onToggle?: () => void;
   tickElapsed?: boolean;
@@ -635,6 +638,7 @@ const Tool = memo(function Tool({
         ) : (
           toggle
         )}
+        {decorationTools && <ToolDecorations tools={decorationTools} expanded={expanded} />}
         {!outputInDetails && !agentTool && <OrderedToolOutput tool={tool} />}
         {expanded && (
           <div class="tool-details">
@@ -701,7 +705,10 @@ function ToolGroup({
   resolveMedia: MarkdownMediaResolver;
   scripts?: ScriptRow;
 }) {
-  const visible = tools.filter((tool) => !tool.parentToolCallId && !suppressedTool(tool));
+  const visible = useMemo(
+    () => tools.filter((tool) => !tool.parentToolCallId && !suppressedTool(tool)),
+    [tools],
+  );
   const store = useStore();
   const [expanded, setExpanded] = useState(store.thinking.detailsExpanded.value);
   const detailsEpoch = store.thinking.detailsEpoch.value;
@@ -721,6 +728,7 @@ function ToolGroup({
       <Tool
         tool={tool}
         resolveMedia={resolveMedia}
+        decorationTools={single ? visible : undefined}
         expanded={single ? expanded : undefined}
         onToggle={single ? toggle : undefined}
         tickElapsed={single || expanded}
@@ -780,6 +788,7 @@ function ToolGroup({
           )}
         </span>
       </button>
+      <ToolDecorations tools={visible} expanded={expanded} />
       <div class="tool-group-details" hidden={!expanded}>
         {(expanded || visited) &&
           visible.map((tool) => (

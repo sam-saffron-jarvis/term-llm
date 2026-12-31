@@ -233,14 +233,27 @@ export function openMediaGallery(
   type: LightboxItem['type'],
   markableName?: string,
   commentAt?: number,
+  source?: HTMLElement,
 ): void {
-  const items = [...document.querySelectorAll<HTMLElement>('.message-image-button')].flatMap(
-    (node) => {
-      const item = gallerySources.get(node);
-      return item?.src ? [item] : [];
-    },
-  );
-  let index = items.findIndex((item) => item.src === src && item.type === type);
+  // Decoration slots precede details in DOM order. Visited groups keep
+  // hidden children mounted; skip only their matching preview copies.
+  const previews = new Map<Element, Set<string>>();
+  const items: LightboxItem[] = [];
+  for (const node of document.querySelectorAll<HTMLElement>('.message-image-button')) {
+    const item = gallerySources.get(node);
+    if (!item?.src) continue;
+    const owner = node.closest('[data-extension-slot]')?.parentElement;
+    if (owner) {
+      const urls = previews.get(owner) ?? new Set<string>();
+      urls.add(item.src);
+      previews.set(owner, urls);
+    }
+    const card = node.closest('.tool-group-details[hidden]')?.parentElement;
+    if (!card || !previews.get(card)?.has(item.src)) items.push(item);
+  }
+  const selected = source && gallerySources.get(source);
+  let index = selected ? items.indexOf(selected) : -1;
+  if (index < 0) index = items.findIndex((item) => item.src === src && item.type === type);
   if (index < 0) {
     const item = { key: `${src}-${items.length}`, src, type, name: markableName || '' };
     if (markableName !== undefined && isMarkableMediaURL(src)) markableGalleryItems.add(item);

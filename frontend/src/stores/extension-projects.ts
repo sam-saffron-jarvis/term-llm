@@ -1,3 +1,4 @@
+import type { ToolCall } from '../domain/types';
 import { signal, type Signal } from '@preact/signals';
 import { extensionTitles } from '../api/extension-titles';
 import { extensionAgents } from '../api/extension-agents';
@@ -9,6 +10,18 @@ import { ExtensionRuntimeController, type ExtensionRuntimeAPI } from './extensio
 
 type Renderer<Slot> = (slot: Slot) => void | (() => void);
 export type ProjectRenderer = Renderer<{ element: HTMLElement; projectId: string }>;
+
+export type DecorationTool = Readonly<
+  Pick<ToolCall, 'id' | 'name' | 'status' | 'resultStatus'> & {
+    images: readonly Readonly<{ createButton(): HTMLButtonElement }>[];
+  }
+>;
+export type ToolDecorationRenderer = Renderer<{
+  element: HTMLElement;
+  tools: readonly DecorationTool[];
+  expanded: boolean;
+}>;
+export type ToolDecorationMount = ExtensionMount<ToolDecorationRenderer>;
 
 export type HeaderRenderer = Renderer<{ element: HTMLElement }>;
 
@@ -42,6 +55,22 @@ export interface ExtensionProjectsHost {
 /** Per workspace: extensions own their DOM and bookmarks, not the session or composer. */
 export class ExtensionProjects {
   readonly mounts = signal<ProjectMount[]>([]);
+  readonly toolDecorations = signal<ToolDecorationMount[]>([]);
+
+  registerToolGroupDecoration(
+    extension: string,
+    render: ToolDecorationRenderer,
+    activation?: AbortSignal,
+  ) {
+    if (activation?.aborted) return () => {};
+    const remove = this.register(this.toolDecorations, extension, render);
+    activation?.addEventListener('abort', remove, { once: true });
+    return () => {
+      activation?.removeEventListener('abort', remove);
+      remove();
+    };
+  }
+
   readonly headerMounts = signal<HeaderMount[]>([]);
   readonly runtime: ExtensionRuntimeController;
   readonly contextPolicies: ExtensionContextPolicies;

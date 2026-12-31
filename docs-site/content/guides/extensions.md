@@ -282,6 +282,26 @@ During an active run only an effort-only patch matching the running selection is
 
 For `{id, snippet}` in `page.prompts`, check `(await ui.transcript.jumpTo(id, page)).ok` on selection. `ui.transcript.returnToLatest()` exits history. Debounce refreshes from `ui.transcript.onChanged(callback)`.
 
+### Tool group decorations
+
+`ui.transcript.registerToolGroupDecoration(render)` adds a slot inside each mounted tool card, including single calls. It returns an unregister function. The host owns grouping, ordering, expansion and the original results; decorations never become messages or change stored history.
+
+```js
+export function activate(ui) {
+  ui.transcript.registerToolGroupDecoration(({ element, tools, expanded }) => {
+    if (expanded) return;
+    for (const tool of tools) {
+      if (tool.name !== 'view_image' || tool.status !== 'done' || tool.resultStatus === 'error') continue;
+      for (const image of tool.images) element.append(image.createButton());
+    }
+  });
+}
+```
+
+`tools` is a frozen snapshot of visible top-level calls in display order, excluding script children. Each has `id`, `name`, `status`, optional `resultStatus` and `images` (ordered image parts take precedence over legacy images). Each image can create a native gallery button. No raw arguments or result text are supplied.
+
+Render synchronously. Return an optional cleanup function; the host calls it and clears the slot before re-rendering or removing it. Expect repeated renders as tools stream, expand or remount. Safe mode and failed activations leave native cards alone.
+
 ### Project sidebar and sessions
 
 `ui.projects.mount(render)` adds a slot (`data-extension-slot` = extension ID) above chats in each expanded, available, unarchived project. Return cleanup synchronously for collapse/removal. `mount` returns unregister.
