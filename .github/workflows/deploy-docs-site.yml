@@ -8,10 +8,35 @@ on:
       - 'ops/nginx/term-llm*.conf'
       - '.github/workflows/deploy-docs-site.yml'
   workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * *'
+
+env:
+  CATALOG: https://raw.githubusercontent.com/term-llm/term-llm-contrib/main/extensions/catalog.json
+  PUBLISHED_CATALOG: https://term-llm.com/extensions/catalog.json
 
 jobs:
+  # A contrib merge doesn't trigger a push here. Avoid a full deploy on unchanged days.
+  catalog-check:
+    if: github.repository == 'term-llm/term-llm' && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+    steps:
+      - id: compare
+        run: |
+          curl -fsS --retry 2 --max-time 30 --max-filesize 262144 "$CATALOG" -o current.json
+          if ! curl -fsS --retry 2 --max-time 30 --max-filesize 262144 "$PUBLISHED_CATALOG" -o published.json || ! cmp -s current.json published.json; then
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+
   deploy:
-    if: github.repository == 'term-llm/term-llm'
+    concurrency: deploy-docs-site
+    needs: catalog-check
+    if: >-
+      !cancelled() && github.repository == 'term-llm/term-llm' &&
+      (github.event_name != 'schedule' || needs.catalog-check.outputs.changed == 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -34,6 +59,23 @@ jobs:
           npm --prefix docs-site ci
           cd docs-site
           npx playwright install --with-deps chromium
+
+      - name: Refresh extension listings
+        run: |
+          catalog=docs-site/static/extensions/catalog.json
+          refresh() {
+            curl -fsS --retry 2 --max-time 30 --max-filesize 262144 "$1" -o "$catalog" &&
+              hugo --source docs-site --renderToMemory
+          }
+          if ! refresh "$CATALOG"; then
+            # Never replace the live catalog with a stale snapshot during a scheduled refresh.
+            if [ "$GITHUB_EVENT_NAME" = schedule ]; then exit 1; fi
+            echo '::warning::Could not refresh extensions. Keeping the published catalog.'
+            if ! refresh "$PUBLISHED_CATALOG"; then
+              echo '::warning::Published catalog unavailable. Using the checked-in snapshot.'
+              git restore -- "$catalog"
+            fi
+          fi
 
       - name: Build and validate docs site
         run: |

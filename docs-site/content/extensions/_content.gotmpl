@@ -1,0 +1,30 @@
+{{/* Only catalog records create pages. Local artwork and tips belong to a specific source, not a reusable ID. */}}
+{{ $catalog := transform.Unmarshal (os.ReadFile "static/extensions/catalog.json") }}
+{{ if or (ne $catalog.version 1) (not $catalog.extensions) (gt (len $catalog.extensions) 500) }}
+  {{ errorf "Invalid or unsupported extension catalog" }}
+{{ end }}
+{{ $seen := newScratch }}
+{{ range $catalog.extensions }}
+  {{/* Match the short install ID rules in internal/extensions/source.go. */}}
+  {{ $parts := split .source "/" }}
+  {{ $name := lower (index (last 1 $parts) 0) | strings.TrimPrefix "term-llm-extension-" | strings.TrimPrefix "term-llm-" | strings.TrimSuffix "-extension" }}
+  {{ $id := trim (replaceRE `[_.]` "-" $name) "-" }}
+  {{ $validID := and (eq .id $id) (findRE `^[a-z0-9][a-z0-9-]{0,63}$` .id) (not ($seen.Get .id)) }}
+  {{ $validSource := findRE `^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}(/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)+$` .source }}
+  {{ $validSource = and $validSource (le (len .source) 256) (le (len (index $parts 1)) 100) (not (findRE `(?i)\.git(/|$)` .source)) }}
+  {{ $validText := and .title .description (le (len .title) 100) (le (len .description) 300) }}
+  {{ range slice .title .description }}
+    {{ if or (ne . (strings.TrimSpace .)) (findRE `[^\pL\pM\pN\pP\pS ]` .) }}{{ $validText = false }}{{ end }}
+  {{ end }}
+  {{ if not (and $validID $validSource $validText) }}
+    {{ errorf "Invalid or duplicate extension: %q" .id }}
+    {{ continue }}
+  {{ end }}
+  {{ $seen.Set .id true }}
+  {{ $url := printf "https://github.com/%s/%s" (index $parts 0) (index $parts 1) }}
+  {{ if gt (len $parts) 2 }}{{ $url = printf "%s/tree/HEAD/%s" $url (delimit (after 2 $parts) "/") }}{{ end }}
+  {{ $art := index hugo.Data.gallery .source | default dict }}
+  {{ $params := dict "id" .id "source" .source "repository" $url "database" .database
+      "author" ($art.author | default (index $parts 0)) "category" ($art.category | default "Other") "art" $art }}
+  {{ $.AddPage (dict "path" .id "title" .title "description" .description "params" $params "weight" ($art.order | default 100)) }}
+{{ end }}

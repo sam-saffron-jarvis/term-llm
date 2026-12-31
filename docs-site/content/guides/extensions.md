@@ -17,7 +17,7 @@ The builder inspects source, edits extensions and requests activation across bro
 
 ## Install from GitHub
 
-Open **Settings → Extensions → Browse extensions** to search the [community catalog](https://github.com/term-llm/term-llm-contrib/blob/main/extensions/catalog.json). Opening Browse fetches the list from GitHub. Filtering runs locally. Select **Preview** to review the displayed repository and commit before installing.
+[Browse the community gallery](/extensions/) for previews and setup tips, or search the catalog in **Settings → Extensions → Browse extensions**. Opening Browse fetches the list from GitHub. Filtering runs locally. Select **Preview** to review the displayed repository and commit before installing.
 
 You can also enter a catalog ID in **Install from GitHub** or use the CLI:
 

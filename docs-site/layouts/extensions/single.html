@@ -1,0 +1,32 @@
+{{ define "main" }}
+  {{ $p := .Params }}
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/extensions/">← All extensions</a></nav>
+  <header class="extension-heading">
+    <h1>{{ .Title }}</h1>
+    <p class="extension-meta">By <a href="{{ $p.repository }}">{{ $p.author }}</a> · {{ $p.category }}</p>
+    <p>{{ .Description }}</p>
+  </header>
+  <div class="extension-details">
+    {{ with $p.art.images }}
+      <div class="extension-images">
+        {{ range $i, $shot := . }}
+          {{ with resources.Get (printf "extensions/%s.webp" (index $shot 0)) }}
+            <a href="{{ .RelPermalink }}" title="View full size"><img src="{{ .RelPermalink }}" width="{{ .Width }}" height="{{ .Height }}" alt="{{ index $shot 1 }}" {{ if $i }}loading="lazy"{{ end }} /></a>
+          {{ else }}{{ errorf "Missing screenshot for %s" $p.source }}{{ end }}
+        {{ end }}
+      </div>
+    {{ end }}
+    <div class="extension-setup">
+      <h2>Install</h2>
+      <p>In <strong>Settings → Extensions → Browse extensions</strong>, search for {{ .Title }} and select <strong>Preview</strong>. Or run this on the Web server:</p>
+      {{ partial "command.html" (dict "command" (printf "term-llm extensions install %s" $p.id) "label" (printf "Install %s" .Title)) }}
+      <p>Check the source and scan results before enabling the extension. In <strong>Settings → Extensions</strong>, rescan if needed, enable it and save to reload the UI.</p>
+      {{ if $p.database }}<p><strong>Database approval required.</strong> Review the SQL and follow the approval steps in the README.</p>{{ end }}
+      {{ with $p.art.tip }}<h2>Getting started</h2><p>{{ . }}</p>{{ end }}
+      <div class="actions">
+        <a class="button primary" href="{{ $p.repository }}">View on GitHub <span aria-hidden="true">↗</span></a>
+        <a class="button secondary" href="/guides/extensions/">Extensions guide</a>
+      </div>
+    </div>
+  </div>
+{{ end }}

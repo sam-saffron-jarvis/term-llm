@@ -33,14 +33,16 @@
       } catch (_) {}
     </script>
     <link rel="stylesheet" href="/styles.css" />
+    {{ if eq .Section "extensions" }}<link rel="stylesheet" href="/extensions.css" />{{ end }}
     <script src="/site.js" defer></script>
   </head>
   <body class="{{ if .IsHome }}home-page{{ else }}docs-page{{ end }}">
     <a class="skip-link" href="#main-content">Skip to content</a>
     {{ partial "header.html" . }}
-    {{ if not .IsHome }}<div class="docs-layout">{{ partial "docs-nav.html" . }}{{ end }}
-    <main id="main-content" class="{{ if .IsHome }}home-main{{ else }}docs-main{{ end }}" tabindex="-1" data-pagefind-body>{{ block "main" . }}{{ end }}</main>
-    {{ if not .IsHome }}</div>{{ end }}
+    {{ $docs := and (not .IsHome) (ne .Section "extensions") }}
+    {{ if $docs }}<div class="docs-layout">{{ partial "docs-nav.html" . }}{{ end }}
+    <main id="main-content" class="{{ if $docs }}docs-main{{ else if .IsHome }}home-main{{ else }}container extensions-main{{ end }}" tabindex="-1" data-pagefind-body>{{ block "main" . }}{{ end }}</main>
+    {{ if $docs }}</div>{{ end }}
     {{ partial "footer.html" . }}
     <p id="copy-status" class="sr-only" role="status" aria-live="polite"></p>
     <dialog id="search-modal" aria-labelledby="search-modal-title" data-pagefind-ignore>

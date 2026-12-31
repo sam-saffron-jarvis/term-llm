@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "extensions": [
+    {
+      "id": "term-agent-studio",
+      "source": "term-llm/term-llm-contrib/extensions/term-agent-studio",
+      "title": "Agents",
+      "description": "Browse native agents, edit your own and override built-in defaults without copying their files."
+    },
+    {
+      "id": "term-bookends",
+      "source": "term-llm/term-llm-contrib/extensions/term-bookends",
+      "title": "Bookends",
+      "description": "Jump between your prompts in long conversations on desktop or mobile."
+    },
+    {
+      "id": "term-context",
+      "source": "term-llm/term-llm-contrib/extensions/term-context",
+      "title": "Context window",
+      "description": "Move the context meter to the chat header. Click to open the native Context window."
+    },
+    {
+      "id": "term-cost",
+      "source": "term-llm/term-llm-contrib/extensions/term-cost",
+      "title": "Conversation cost",
+      "description": "See chat costs by agent."
+    },
+    {
+      "id": "term-jobs",
+      "source": "term-llm/term-llm-contrib/extensions/term-jobs",
+      "title": "Jobs",
+      "description": "Inspect scheduled runs, compare output and control recurring jobs."
+    },
+    {
+      "id": "md-viewer",
+      "source": "keegangeorge/term-llm-md-viewer",
+      "title": "Markdown viewer",
+      "description": "Open Markdown files alongside the chat that linked them."
+    },
+    {
+      "id": "romeo",
+      "source": "term-llm/term-llm-contrib/extensions/romeo",
+      "title": "Romeo",
+      "description": "A little Jack Russell who fetches, dreams and keeps you company above the composer."
+    },
+    {
+      "id": "sidebar-inbox",
+      "source": "keegangeorge/term-llm-sidebar-inbox",
+      "title": "Sidebar inbox",
+      "description": "Group threads by activity. The optional Python 3 widget adds parking and PR tracking. With it, eligible threads (including existing ones) are automatically archived after 14 idle days."
+    },
+    {
+      "id": "term-simple-models",
+      "source": "term-llm/term-llm-contrib/extensions/term-simple-models",
+      "title": "Simple Models",
+      "description": "Switch between up to five named model presets shared across devices. Experimental. Requires database approval.",
+      "database": true
+    },
+    {
+      "id": "term-skills",
+      "source": "term-llm/term-llm-contrib/extensions/term-skills",
+      "title": "Skills",
+      "description": "Edit SKILL.md and its files from the sidebar, preview arguments, and review AI drafts before saving."
+    },
+    {
+      "id": "subscription-usage",
+      "source": "keegangeorge/term-llm-subscription-usage",
+      "title": "Subscription usage",
+      "description": "See Codex, Claude and Gemini plan limits and reset times in the sidebar. Requires a separate Python 3 widget on the server."
+    },
+    {
+      "id": "varnish",
+      "source": "keegangeorge/term-llm-varnish",
+      "title": "Varnish",
+      "description": "A light and dark theme for term-llm Web with frosted panels, seven accent colors and a command palette."
+    }
+  ]
+}

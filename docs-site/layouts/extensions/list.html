@@ -1,0 +1,53 @@
+{{ define "main" }}
+  <header class="gallery-heading">
+    <div>
+      <h1>{{ .Title }}</h1>
+      <p>Community extensions for term-llm Web. <a href="/guides/extensions/#install-from-github">How to install</a></p>
+    </div>
+    <a href="https://github.com/term-llm/term-llm-contrib#contribute">Submit an extension <span aria-hidden="true">↗</span></a>
+  </header>
+  <div class="gallery-tools" data-pagefind-ignore hidden>
+    <div role="group" aria-label="Filter by category">
+      <button type="button" data-category="" aria-pressed="true">All <span>{{ len .RegularPages }}</span></button>
+      {{ range .RegularPages.GroupByParam "category" }}
+        <button type="button" data-category="{{ .Key }}" aria-pressed="false">{{ .Key }}</button>
+      {{ end }}
+    </div>
+    <label class="gallery-search">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+      <input type="search" aria-label="Search extensions" placeholder="Search extensions" />
+    </label>
+    <select aria-label="Filter by category">
+      <option value="">All ({{ len .RegularPages }})</option>
+      {{ range .RegularPages.GroupByParam "category" }}<option>{{ .Key }}</option>{{ end }}
+    </select>
+    <span class="sr-only" role="status"></span>
+  </div>
+  <div class="gallery-grid" data-pagefind-ignore>
+    {{ range .RegularPages.ByWeight }}
+      {{ $p := .Params }}
+      <article class="extension" data-category="{{ $p.category }}" data-keywords="{{ $p.id }} {{ $p.source }} {{ $p.art.tags }} {{ $p.category }} {{ $p.author }}">
+        <h2><a href="{{ .RelPermalink }}">
+          <span class="extension-cover" data-tone="{{ $p.art.tone }}" data-frame="{{ $p.art.frame }}" aria-hidden="true">
+            {{ with $p.art.images }}
+              {{ $image := resources.Get (printf "extensions/%s.webp" (index . 0 0)) }}
+              {{ if not $image }}{{ errorf "Missing gallery preview for %s" $p.source }}{{ end }}
+              {{ with $image }}
+                {{ with $p.art.crop }}{{ $image = $image.Crop . }}{{ end }}
+                {{ if gt $image.Width 800 }}{{ $image = $image.Resize "800x q88" }}{{ end }}
+                <img src="{{ $image.RelPermalink }}" width="{{ $image.Width }}" height="{{ $image.Height }}" alt="" loading="lazy" />
+              {{ end }}
+            {{ else }}<code>&gt;_ {{ $p.id }}</code>{{ end }}
+          </span>
+          {{ .Title }}
+        </a></h2>
+        <div class="extension-meta"><a href="{{ $p.repository }}" aria-label="{{ .Title }} by {{ $p.author }} on GitHub">{{ $p.author }} <span aria-hidden="true">↗</span></a> · {{ $p.category }}</div>
+        <p>{{ .Description }}</p>
+        {{ $command := printf "term-llm extensions install %s" $p.id }}
+        <button type="button" class="copy-install" data-copy-text="{{ $command }}" aria-label="Copy install command for {{ .Title }}" title="{{ $command }}" hidden>Copy install command</button>
+      </article>
+    {{ end }}
+  </div>
+  <div class="gallery-empty" hidden><h2>No matching extensions</h2><button type="button" class="button secondary">Clear filters</button></div>
+  <script src="/extensions.js" defer></script>
+{{ end }}

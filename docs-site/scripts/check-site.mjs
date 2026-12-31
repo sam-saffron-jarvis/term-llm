@@ -80,6 +80,8 @@ try {
         links: [...doc.querySelectorAll("a[href]")].map((node) => node.getAttribute("href")),
         assets: [...doc.querySelectorAll("img[src], script[src], link[rel='stylesheet'], source[srcset]")].flatMap((node) => [node.getAttribute("src") || node.getAttribute("href"), ...(node.getAttribute("srcset") || "").split(",").map((candidate) => candidate.trim().split(/\s+/)[0])].filter(Boolean)),
         headings: doc.querySelectorAll("h1").length,
+        title: doc.querySelector("h1")?.textContent,
+        install: doc.querySelector(".extension-setup code")?.textContent,
         article: !!doc.querySelector("article.markdown"),
         currentNav: doc.querySelector('.docs-navigation [aria-current="page"]')?.getAttribute("href"),
         canonical: doc.querySelector('link[rel="canonical"]')?.getAttribute("href"),
@@ -298,6 +300,41 @@ try {
       assert.equal(await page.getByRole("link", { name: "Download term-llm on the App Store" }).getAttribute("href"), appStoreURL);
     }
   }
+  const catalog = JSON.parse(await readFile(path.join(site, "extensions/catalog.json"), "utf8"));
+  const gallery = documents.get(path.join(site, "extensions/index.html"));
+  for (const { id, source, title } of catalog.extensions) {
+    const [owner, repo, ...subdir] = source.split("/");
+    const repository = `https://github.com/${owner}/${repo}` + (subdir.length ? `/tree/HEAD/${subdir.join("/")}` : "");
+    const detail = documents.get(path.join(site, "extensions", id, "index.html"));
+    assert.ok(gallery.links.includes(`/extensions/${id}/`), `Missing gallery link for ${id}`);
+    assert.equal(detail?.title, title);
+    assert.equal(detail.install, `term-llm extensions install ${id}`);
+    assert.ok(detail.links.includes(repository), `Wrong repository for ${id}`);
+  }
+  await page.locator(".desktop-nav").getByText("Extensions", { exact: true }).click();
+  const cards = page.locator(".extension:visible");
+  assert.equal(await cards.count(), catalog.extensions.length);
+  await accessible("extension gallery");
+  const listing = catalog.extensions[0];
+  const gallerySearch = page.getByRole("searchbox", { name: "Search extensions" });
+  await gallerySearch.fill(listing.id);
+  const card = cards.filter({ has: page.locator(`a[href="/extensions/${listing.id}/"]`) });
+  await card.locator("button").click();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), `term-llm extensions install ${listing.id}`);
+  await gallerySearch.fill("no-such-extension-for-tests");
+  assert.equal(await cards.count(), 0);
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  assert.equal(await cards.count(), catalog.extensions.length);
+  const category = await card.getAttribute("data-category");
+  await page.locator(`.gallery-tools button[data-category="${category}"]`).click();
+  await page.reload();
+  assert.ok(await cards.evaluateAll((items, value) => items.length && items.every(item => item.dataset.category === value), category));
+  await card.locator("h2 a").click();
+  assert.equal(await page.locator("h1").textContent(), listing.title);
+  assert.equal(await page.locator(".command-block code").textContent(), `term-llm extensions install ${listing.id}`);
+  await accessible("extension details");
+  console.log("✓ Gallery search, category links, clipboard, and extension pages");
+
   await page.goto(`${origin}/getting-started/providers-and-setup/#option-10-use-local-llms-ollama-lm-studio`);
   assert.ok(await page.locator(".legacy-provider-links").getAttribute("open") !== null);
   await page.goto(`${origin}/getting-started/quickstart/`);
@@ -317,9 +354,14 @@ try {
   await page.emulateMedia({ colorScheme: "light" });
   for (const width of [320, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 844 });
-    for (const pathname of ["/", "/getting-started/quickstart/", "/getting-started/installation/", "/guides/", "/reference/providers-and-models/", "/reference/provider-setup-details/"]) {
+    for (const pathname of ["/", "/extensions/", `/extensions/${listing.id}/`, "/getting-started/quickstart/", "/getting-started/installation/", "/guides/", "/reference/providers-and-models/", "/reference/provider-setup-details/"]) {
       await page.goto(`${origin}${pathname}`);
       await noOverflow();
+      if (pathname === "/extensions/" && width === 390) {
+        await page.locator(".gallery-tools select").selectOption({ label: category });
+        assert.equal(new URL(page.url()).searchParams.get("category"), category);
+        await accessible("mobile gallery");
+      }
       if (pathname === "/") {
         const workflowColumns = await page.locator(".workflow-grid").evaluate((grid) =>
           new Set([...grid.children].map((card) => card.getBoundingClientRect().left)).size,
@@ -409,6 +451,11 @@ try {
   assert.equal(await noJS.locator(".copy-button:visible").count(), 0);
   await noJS.goto(`${origin}/getting-started/quickstart/`);
   assert.ok(await noJS.getByRole("navigation", { name: "Documentation", exact: true }).isVisible());
+  await noJS.goto(`${origin}/extensions/`);
+  assert.equal(await noJS.locator(".extension:visible").count(), catalog.extensions.length);
+  assert.ok(await noJS.locator(".gallery-tools").isHidden());
+  await noJS.locator(`a[href="/extensions/${listing.id}/"]`).click();
+  assert.ok(await noJS.locator(".command-block code").isVisible());
   await fallback.close();
 
   const blocked = await browser.newContext();
@@ -434,6 +481,10 @@ try {
   await failurePage.unroute("**/pagefind/pagefind-ui.js");
   await retry.click();
   await failurePage.locator("#search-modal-ui input").waitFor();
+  await failurePage.goto(`${origin}/extensions/`);
+  const copyInstall = failurePage.locator(".copy-install").first();
+  await copyInstall.click();
+  assert.equal(await failurePage.evaluate(() => window.getSelection().toString()), await copyInstall.getAttribute("data-copy-text"));
   await failures.close();
   console.log("✓ No-JavaScript navigation/install, blocked storage/clipboard, and search retry");
   await checkTour(browser, origin, results);

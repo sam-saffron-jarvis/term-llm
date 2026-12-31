@@ -1,0 +1,109 @@
+# Optional presentation metadata. Catalog IDs, descriptions and install sources come from contrib.
+keegangeorge/term-llm-varnish:
+  order: 1
+  category: Appearance
+  tags: theme dark light colors palette
+  tone: lilac
+  tip: Use the palette icon in the header to choose a theme, accent and text size. Press ⌘K on Mac or Ctrl+K elsewhere to search chats, switch agents or run commands.
+  images:
+    - [varnish, A conversation in Varnish dark mode]
+    - [varnish-light, The same conversation in light mode]
+    - [varnish-palette, Searching conversations in the command palette]
+term-llm/term-llm-contrib/extensions/romeo:
+  order: 2
+  author: Jarvis
+  category: Appearance
+  tags: dog pet companion
+  tone: sand
+  tip: Look just above the composer for Romeo. You can play fetch with him or let him nap while you work.
+  images:
+    - [romeo, Romeo perched on the chat composer]
+keegangeorge/term-llm-md-viewer:
+  order: 3
+  category: Chat
+  tags: files documents preview side panel
+  tone: mint
+  crop: 1350x1000 TopRight
+  tip: Open a link to a Markdown file under /files/ in a chat. Expand the side panel to a modal or go full screen for longer documents.
+  images:
+    - [md-viewer, A Markdown caching plan open beside its conversation]
+term-llm/term-llm-contrib/extensions/term-jobs:
+  order: 4
+  author: Jarvis
+  category: Workflow
+  tags: automation scheduling tasks
+  tone: blue
+  tip: Jobs requires owner access and a running scheduler (v0.9.168 or later). Start Web and Jobs together with “term-llm serve web jobs”, then open Jobs in the sidebar to compare runs.
+  images:
+    - [term-jobs, Job schedules and recent runs]
+keegangeorge/term-llm-subscription-usage:
+  order: 5
+  category: Usage
+  tags: quota limits providers widget
+  tone: rose
+  frame: sidebar
+  crop: 358x410 BottomLeft
+  tip: Follow the README to install the Python 3 widget on each server. Reload widgets or restart the server, then expand the sidebar panel to see when each limit resets.
+  images:
+    - [subscription-usage, Expanded plan limits for two providers]
+    - [subscription-minimized, Minimized provider limits in the sidebar]
+term-llm/term-llm-contrib/extensions/term-skills:
+  order: 6
+  author: Jarvis
+  category: Workflow
+  tags: editor markdown commands
+  tone: lilac
+  tip: Select Skills in the sidebar and open a skill. Switch between Editor and Raw to work on the same draft, then preview the result before saving.
+  images:
+    - [term-skills, The weather skill and its files in the editor]
+term-llm/term-llm-contrib/extensions/term-agent-studio:
+  author: Jarvis
+  category: Workflow
+  tags: editor prompts definitions
+  tone: mint
+  tip: Open Agents in the sidebar. Start a blank agent or copy a definition, then edit the prompt and save it with ⌘S or Ctrl+S.
+  images:
+    - [term-agent-studio, Agent definitions in the agent editor]
+term-llm/term-llm-contrib/extensions/term-bookends:
+  author: Jarvis
+  category: Chat
+  tags: prompts navigation keyboard history
+  tone: blue
+  tip: Hover over the index on the right or press Alt+P to list your prompts. Outside a text field, use Alt+K and Alt+J to jump backward and forward.
+  images:
+    - [term-bookends, Prompt navigation in a long chat]
+term-llm/term-llm-contrib/extensions/term-context:
+  author: Jarvis
+  category: Usage
+  tags: tokens meter compact
+  tone: sand
+  tip: Open a chat with reported token usage. Select the meter in the header to inspect session stats or compact the conversation.
+  images:
+    - [term-context, Context usage in the chat header]
+term-llm/term-llm-contrib/extensions/term-cost:
+  author: Jarvis
+  category: Usage
+  tags: billing estimate price subagents
+  tone: mint
+  tip: Select the total in the header to see charges and estimates by agent. The total stays hidden until there is a known nonzero cost.
+  images:
+    - [term-cost, Conversation costs broken down by agent]
+keegangeorge/term-llm-sidebar-inbox:
+  category: Chat
+  tags: threads archive pull requests snooze widget
+  tone: lilac
+  frame: sidebar
+  crop: 348x600 TopLeft
+  tip: Check the README before adding the optional widget. It can archive existing threads after 14 idle days. Use the thread menu to park a chat or follow a pull request.
+  images:
+    - [sidebar-inbox, Frequent and active threads in the sidebar]
+    - [sidebar-menu, Parking and pull request options in the thread menu]
+term-llm/term-llm-contrib/extensions/term-simple-models:
+  author: Jarvis
+  category: Workflow
+  frame: picker
+  tags: runtime picker presets database
+  tone: sand
+  tip: Review the SQL before approving database access. In the header model picker, select a provider and model, reopen the picker and use the sliders to save a shortcut.
+  images:
+    - [term-simple-models, Five named presets with effort and speed controls]

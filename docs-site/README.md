@@ -61,6 +61,29 @@ default_provider: zen
 
 Avoid static lists of “currently free” models in the quickstart: provider catalogs and service availability change. Link to model discovery and provider-specific reference instead.
 
+## Extension gallery
+
+`content/extensions/_content.gotmpl` creates a page per listing in the
+[community catalog](https://github.com/term-llm/term-llm-contrib/blob/main/extensions/catalog.json).
+The deploy workflow fetches that single file before validation. A daily comparison
+with the published catalog picks up contrib changes between docs deployments.
+If a refresh fails, a scheduled run stops without publishing. Push and manual
+builds try the last published catalog, then the checked-in snapshot. Visitors'
+browsers never fetch extension code or screenshots from third-party servers.
+
+Local builds use the checked-in snapshot at `static/extensions/catalog.json`.
+To refresh it from the repository root:
+
+```bash
+curl -fsS --max-filesize 262144 https://raw.githubusercontent.com/term-llm/term-llm-contrib/main/extensions/catalog.json -o docs-site/static/extensions/catalog.json
+```
+
+New entries work without artwork. To add screenshots, use synthetic examples,
+put optimized WebP files in `assets/extensions/` and add their names and alt
+text in `data/gallery.yaml`, keyed by the exact catalog source. The first
+image supplies the gallery thumbnail. Include only display metadata here;
+submit changes to install sources and descriptions to term-llm-contrib.
+
 ## Product and social images
 
 The homepage uses **screenshots of the real term-llm browser interface**, not a hand-drawn approximation. The conversation and file-change API responses are deterministic illustrative fixtures, clearly labeled on the site. No customer data or real credentials are included. The initial captures were made with the installed v0.9.30 interface.

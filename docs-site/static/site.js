@@ -233,6 +233,7 @@
   const copyStatus = document.getElementById("copy-status");
   document.querySelectorAll("[data-copy-text]").forEach((button) => {
     button.hidden = false;
+    const originalLabel = button.textContent;
     let reset;
     button.addEventListener("click", async () => {
       clearTimeout(reset);
@@ -245,16 +246,17 @@
         button.textContent = "Select text";
         const block = button.closest(".command-block, .code-example");
         const code = block?.querySelector("pre code, pre");
-        if (code) {
-          const range = document.createRange();
-          range.selectNodeContents(code);
-          const selection = window.getSelection();
-          selection.removeAllRanges();
-          selection.addRange(range);
-        }
+        const target = code || button;
+        if (!code) button.textContent = button.dataset.copyText;
+        const range = document.createRange();
+        range.selectNodeContents(target);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
         copyStatus.textContent = "Clipboard unavailable. The example is selected; use your browser’s copy command.";
+        if (!code) return;
       }
-      reset = window.setTimeout(() => { button.textContent = "Copy"; }, 2000);
+      reset = window.setTimeout(() => { button.textContent = originalLabel; }, 2000);
     });
   });
 
