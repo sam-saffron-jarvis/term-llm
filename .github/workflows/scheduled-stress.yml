@@ -52,7 +52,7 @@ jobs:
           done
 
       - name: Check resource release with Proof
-        # Kept on daily/manual runs instead of per-PR CI because a cold scan takes ~60s (>10s budget).
+        # A first scan after go vet still exceeds the 10s per-PR budget.
         if: ${{ !cancelled() && steps.frontend.outcome == 'success' }}
         run: make proof-release
 
