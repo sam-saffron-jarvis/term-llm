@@ -165,6 +165,9 @@ func (s *serveServer) liveSessionOptions(ctx context.Context, sessionID string, 
 	for i, j := 0, len(opts.InitialItems)-1; i < j; i, j = i+1, j-1 {
 		opts.InitialItems[i], opts.InitialItems[j] = opts.InitialItems[j], opts.InitialItems[i]
 	}
+	if len(opts.InitialItems) > 0 {
+		opts.InitialItems = append(opts.InitialItems, live.InitialItem{Role: "developer", Text: live.NewCallBoundary})
+	}
 	return opts
 }
 

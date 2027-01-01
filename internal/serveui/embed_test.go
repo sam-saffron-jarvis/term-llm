@@ -267,7 +267,8 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		"dist/assets/path-notes.css":       {raw: 4_800, gzip: 1_550},
 		// Only JavaScript extensions load the host; stock and CSS-only pages skip it.
 		// Keep optional APIs in separate chunks; host: 1.73/0.92 kB raw/gzip.
-		"dist/chunks/extension-host.js": {raw: 1_750, gzip: 940},
+		// Tool group decoration registration takes it to 1.80/0.95 kB.
+		"dist/chunks/extension-host.js": {raw: 1_820, gzip: 965},
 		// Open-chat activity phases load only with the JS host: measured
 		// 1.82/0.99 kB raw/gzip.
 		"dist/chunks/extension-activity.js": {raw: 1_900, gzip: 1_020},
@@ -288,7 +289,8 @@ func TestProductionBundleSizeBudgets(t *testing.T) {
 		// Agent files, native session navigation and project slots are only
 		// imported by that lazy host. Keep them out of the stock shell.
 		// The runtime controller registration brings this to 3.46/1.56 kB.
-		"dist/chunks/extension-projects.js": {raw: 3_500, gzip: 1_700},
+		// Tool group decoration mounts take it to 3.60/1.61 kB.
+		"dist/chunks/extension-projects.js": {raw: 3_650, gzip: 1_700},
 		// Runtime snapshots, selection and picker registration: 11.44/3.63 kB.
 		"dist/chunks/extension-runtime-api.js": {raw: 11_500, gzip: 3_700},
 		// Only database-enabled scripts load this chunk. The named operations,

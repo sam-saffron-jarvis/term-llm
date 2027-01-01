@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/term-llm/term-llm/internal/llm/core"
+	"github.com/term-llm/term-llm/internal/usage"
 )
 
 // serviceTierFast mirrors llm.ServiceTierFast, which engine cannot import.
@@ -62,7 +63,17 @@ func TestMain(m *testing.M) {
 		var target *testNonRecoverableStreamError
 		return errors.As(err, &target) || (isNonRecoverable != nil && isNonRecoverable(err))
 	}
-	os.Exit(m.Run())
+	// The shared usage logger keeps the directory it first sees, so pin it before
+	// any test can log or point XDG_DATA_HOME somewhere temporary.
+	dataHome, err := os.MkdirTemp("", "engine-data")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("XDG_DATA_HOME", dataHome)
+	usage.DefaultLogger()
+	code := m.Run()
+	_ = os.RemoveAll(dataHome)
+	os.Exit(code)
 }
 
 func testWebSearchToolSpec() core.ToolSpec {

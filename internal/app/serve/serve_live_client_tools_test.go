@@ -817,6 +817,44 @@ func TestLivePageToolRoundFailurePaths(t *testing.T) {
 	})
 }
 
+// Starting playback on a phone hangs up the call as soon as the tool's result is
+// accepted. The result must still reach the conversation, or its call is shown
+// as unconfirmed for good.
+func TestLivePageToolResultSurvivesTheHangUpItCaused(t *testing.T) {
+	// Repeated because both outcomes of a select could be ready at once.
+	for i := range 8 {
+		sessionID := fmt.Sprintf("hang-up-after-result-%d", i)
+		_, record, provider, delegator := newPageToolDelegation(t, sessionID, pageToolDefinition("webmcp__ping"))
+		provider.AddTurn(mockprovider.MockTurn{ToolCalls: []core.ToolCall{pageToolCall("call_ping")}})
+		provider.AddTextResponse("Playing.")
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		done, _ := runPageToolDelegation(ctx, delegator, "play a podcast")
+		requestID, _ := requestedCalls(t, waitForRequestedToolCalls(t, record, 1)[0])
+
+		// Accept the result and end the call before the waiter can take it.
+		record.mu.Lock()
+		entry := record.clientToolRequestLocked(requestID)
+		entry.result = &liveclient.ToolResult{Outputs: []string{"playing"}}
+		close(entry.done)
+		entry.done = nil
+		cancel()
+		record.mu.Unlock()
+
+		if err := waitForDelegationRun(t, done); !errors.Is(err, context.Canceled) {
+			t.Fatalf("Run = %v, want the hang-up", err)
+		}
+		waitForClientLiveCondition(t, "the continuation", func() bool { return len(provider.RecordedRequests()) == 2 })
+		request := provider.RecordedRequests()[1]
+		if output, ok := toolResultContent(request, "call_ping"); !ok || output != "playing" {
+			t.Fatalf("continuation carried tool result %q (found %v)", output, ok)
+		}
+		if requestOffersTool(request, "webmcp__ping") {
+			t.Fatal("the continuation was offered page tools nobody is left to run")
+		}
+	}
+}
+
 // Results that arrive after another turn took the session answer calls that
 // turn already dropped, so they are refused rather than spliced into its history.
 func TestLivePageToolResultsAreRefusedAfterAnotherTurnTookTheSession(t *testing.T) {

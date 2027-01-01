@@ -47,6 +47,9 @@ const (
 	// liveClientToolRequestHistoryLimit bounds the answered rounds kept per call
 	// for idempotent replay, like liveClientDelegationHistoryLimit.
 	liveClientToolRequestHistoryLimit = 64
+	// liveClientToolContinuationTimeout bounds starting the run that carries
+	// accepted results, which a hang-up no longer cancels.
+	liveClientToolContinuationTimeout = 30 * time.Second
 )
 
 // errLivePageToolsSuperseded reports page tool results that arrived after
@@ -612,7 +615,14 @@ func (d *serveLiveDelegator) awaitPageTools(ctx context.Context, done <-chan str
 // the model, once the run that stopped on the calls has settled. It refuses when
 // another turn took the session meanwhile, because the results would then answer
 // calls that turn has already dropped.
+//
+// The call may already be over: starting playback on a phone hangs up as soon as
+// the result is accepted. The run starts regardless, so the conversation records
+// what the device did, but without page tools, which nobody is left to run.
 func (d *serveLiveDelegator) continueWithPageTools(ctx context.Context, sessionID string, stopped *responseRun, results []core.Message, tools []json.RawMessage) (*responseRun, error) {
+	call := ctx
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), liveClientToolContinuationTimeout)
+	defer cancel()
 	if stopped.settled != nil {
 		select {
 		case <-stopped.settled:
@@ -633,6 +643,9 @@ func (d *serveLiveDelegator) continueWithPageTools(ctx context.Context, sessionI
 	previous := d.previousResponseID(ctx, runtime, sessionID)
 	if stoppedID != "" && previous != "" && previous != stoppedID {
 		return nil, errLivePageToolsSuperseded
+	}
+	if call.Err() != nil {
+		tools = nil
 	}
 	run, err := d.startDelegatedRun(runtime, sessionID, previous, results, tools, previous)
 	if errors.Is(err, errServeSessionBusy) {

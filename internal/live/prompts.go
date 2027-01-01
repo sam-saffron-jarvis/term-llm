@@ -136,6 +136,10 @@ func sanitizeClientDelegationHint(hint string) string {
 	return b.String()
 }
 
+// NewCallBoundary follows the seeded conversation. A hang-up can leave its last
+// request unanswered, which the voice model otherwise takes as just spoken.
+const NewCallBoundary = "The conversation above happened before this call and is background only. The user has just started a new voice call and has not said anything yet. Do not answer, repeat, delegate, or resume any earlier request, even one that looks unanswered, unless the user asks for it in this call. Wait for the user to speak."
+
 // ExecutionInstructions describes how the ordinary agent should handle work
 // originating from a live voice turn.
 //

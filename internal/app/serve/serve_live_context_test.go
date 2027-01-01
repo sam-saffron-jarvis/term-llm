@@ -261,8 +261,13 @@ func TestLiveStartupContextIsBoundedVisibleHistoryAndHostFacts(t *testing.T) {
 			t.Fatalf("missing %q: %s", fact, opts.Context)
 		}
 	}
+	boundary := opts.InitialItems[len(opts.InitialItems)-1]
+	if boundary.Role != "developer" || boundary.Text != live.NewCallBoundary {
+		t.Fatalf("history does not end with the new-call boundary: %+v", boundary)
+	}
+	history := opts.InitialItems[:len(opts.InitialItems)-1]
 	total := 0
-	for _, item := range opts.InitialItems {
+	for _, item := range history {
 		total += len(item.Text)
 		if len(item.Text) > 2048 || !utf8.ValidString(item.Text) {
 			t.Fatal("invalid bounded item")
@@ -271,11 +276,28 @@ func TestLiveStartupContextIsBoundedVisibleHistoryAndHostFacts(t *testing.T) {
 			t.Fatalf("internal context leaked: %+v", item)
 		}
 	}
-	if total > 8192 || len(opts.InitialItems) == 0 || len(opts.InitialItems) > 12 {
-		t.Fatalf("history bounds: %d bytes/%d items", total, len(opts.InitialItems))
+	if total > 8192 || len(history) == 0 || len(history) > 12 {
+		t.Fatalf("history bounds: %d bytes/%d items", total, len(history))
 	}
-	if opts.InitialItems[len(opts.InitialItems)-1].Text != "latest visible answer" {
+	if history[len(history)-1].Text != "latest visible answer" {
 		t.Fatal("history not chronological or latest item dropped")
+	}
+}
+
+// A call that hung up mid-turn leaves its request unanswered. The next call must
+// not read that as something the user just said.
+func TestLiveStartupSeparatesAnUnansweredRequestFromTheNewCall(t *testing.T) {
+	store := newServeRuntimeTestStore()
+	meta := &session.Session{ID: "hung-up-chat"}
+	must.NoErr(t, store.Create(context.Background(), meta))
+	s := &serveServer{store: store}
+	if items := s.liveSessionOptions(context.Background(), meta.ID, live.Capabilities{}, "").InitialItems; len(items) != 0 {
+		t.Fatalf("an empty chat was seeded: %+v", items)
+	}
+	must.NoErr(t, store.AddMessage(context.Background(), meta.ID, session.NewMessage(meta.ID, core.UserText("play a podcast"), 0)))
+	items := s.liveSessionOptions(context.Background(), meta.ID, live.Capabilities{}, "").InitialItems
+	if len(items) != 2 || items[0].Text != "play a podcast" || items[1].Role != "developer" || items[1].Text != live.NewCallBoundary {
+		t.Fatalf("seeded items = %+v", items)
 	}
 }
 
