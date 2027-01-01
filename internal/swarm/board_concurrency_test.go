@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -49,7 +50,7 @@ func TestBoardConcurrentPosts(t *testing.T) {
 		}
 		for _, got := range page.Posts {
 			expected, ok := want[got.ID]
-			if !ok || got != expected {
+			if !ok || !reflect.DeepEqual(got, expected) {
 				t.Fatalf("unexpected post: %+v (want %+v for ID %d)", got, expected, got.ID)
 			}
 			delete(want, got.ID)
@@ -105,7 +106,7 @@ func TestBoardWaitingRead(t *testing.T) {
 						return
 					}
 					must.NoErr(t, got.err)
-					if len(got.page.Posts) != 1 || got.page.Posts[0] != want {
+					if len(got.page.Posts) != 1 || !reflect.DeepEqual(got.page.Posts[0], want) {
 						t.Fatalf("read posts = %+v, want [%+v]", got.page.Posts, want)
 					}
 				default:

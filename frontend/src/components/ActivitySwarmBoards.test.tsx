@@ -91,6 +91,16 @@ describe('ActivitySheet swarm boards', () => {
     await waitFor(() => expect(scripts).toHaveBeenCalledWith('parent'));
   });
 
+  it('shows who the parent addressed', async () => {
+    const dialog = mount(activitySnapshot({ agents: [], swarm_boards: [board] }));
+    const post = { ...posts[0], from: 'parent', agent: '', to: ['err1', 'w02'] };
+    vi.spyOn(boards, 'sessionActivityBoard').mockResolvedValueOnce({ ...board, posts: [post] });
+    fireEvent.click(boardRow(dialog));
+    const list = await dialog.findByRole('list', { name: 'Board posts' });
+    expect(within(list).getByText('parent')).toBeVisible();
+    expect(within(list).getByText('to err1, w02')).toBeVisible();
+  });
+
   it('loads scoped board posts as chronological plain text and refreshes them with Activity', async () => {
     const dialog = mount(activitySnapshot({ agents: [], swarm_boards: [board] }));
     const detail = vi
@@ -98,7 +108,7 @@ describe('ActivitySheet swarm boards', () => {
       .mockResolvedValueOnce({ ...board, posts });
     expect(dialog.queryByText(/No related activity/)).toBeNull();
     fireEvent.click(boardRow(dialog));
-    const list = await dialog.findByRole('list', { name: 'Worker posts' });
+    const list = await dialog.findByRole('list', { name: 'Board posts' });
     const items = within(list).getAllByRole('listitem');
     expect(items).toHaveLength(posts.length);
     for (const [index, post] of posts.entries()) {

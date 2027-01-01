@@ -74,6 +74,10 @@ func (responseSwarmTool) CodeModeExposure() core.CodeModeExposure {
 	return core.CodeModeExposure{Allowed: true}
 }
 func (responseSwarmTool) SwarmLimit(context.Context) int { return 13 }
+func (responseSwarmTool) SwarmBoardLimit() int           { return 13 }
+func (responseSwarmTool) CallSwarmBoard(context.Context, string, json.RawMessage) (json.RawMessage, error) {
+	panic("unexpected board call")
+}
 func (responseSwarmTool) RunSwarm(context.Context, json.RawMessage, func(func() error)) (core.ToolOutput, error) {
 	panic("unexpected swarm execution in admission test")
 }

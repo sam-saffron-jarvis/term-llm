@@ -83,7 +83,10 @@ func expandSwarmMembers(assignments []Assignment, fallback string) ([]Member, er
 			return nil, fmt.Errorf("swarm cannot exceed %d members", MaxMembers)
 		}
 		if assignment.Name != "" {
-			if !memberName.MatchString(assignment.Name) || strings.EqualFold(assignment.Name, "system") {
+			if reservedName(assignment.Name) {
+				return nil, fmt.Errorf("swarm assignment %d: name %q is reserved", i+1, assignment.Name)
+			}
+			if !memberName.MatchString(assignment.Name) {
 				return nil, fmt.Errorf("swarm assignment %d: name %q must start with a letter and use at most 32 letters, digits, - or _", i+1, assignment.Name)
 			}
 			if count != 1 {

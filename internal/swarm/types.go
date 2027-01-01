@@ -60,9 +60,10 @@ type Result struct {
 }
 
 type Post struct {
-	ID      int    `json:"id"`
-	From    string `json:"from"`
-	Message string `json:"message"`
+	ID      int      `json:"id"`
+	From    string   `json:"from"`
+	To      []string `json:"to,omitempty"` // Set only on parent posts.
+	Message string   `json:"message"`
 }
 
 type Page struct {

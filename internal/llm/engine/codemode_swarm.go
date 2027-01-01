@@ -12,23 +12,67 @@ import (
 const (
 	swarmSpawnName = "spawn_agent"
 	swarmWaitName  = "wait_agent"
+
+	swarmNotAdmitted = "swarm requires admitted native spawn_agent and wait_agent"
 )
 
 type nativeSwarmTool interface {
 	core.Tool
+	// SwarmLimit is zero when this turn cannot launch a swarm.
 	SwarmLimit(context.Context) int
+	// SwarmBoardLimit is the same ceiling, but ignores turn restrictions that
+	// stop launches and not board reads.
+	SwarmBoardLimit() int
+	CallSwarmBoard(ctx context.Context, op string, args json.RawMessage) (json.RawMessage, error)
 	RunSwarm(context.Context, json.RawMessage, func(func() error)) (core.ToolOutput, error)
 }
 
-func (c *nestedCell) SwarmLimit(ctx context.Context) int {
+func (c *nestedCell) SwarmLimit(context.Context) int {
 	if tool := c.swarmSpawn(); tool != nil {
-		return tool.SwarmLimit(ctx)
+		return tool.SwarmBoardLimit()
 	}
 	return 0
 }
 
-func (c *nestedCell) CallSwarm(ctx context.Context, args json.RawMessage) (json.RawMessage, error) {
-	return c.call(ctx, swarmSpawnName, args, true)
+func (c *nestedCell) CallSwarm(ctx context.Context, op string, args json.RawMessage) (json.RawMessage, error) {
+	if op == "run" {
+		return c.call(ctx, swarmSpawnName, args, true)
+	}
+	return c.callSwarmBoard(ctx, op, args)
+}
+
+// callSwarmBoard runs an immediate in-memory operation. It takes no tool permit,
+// so it still works while swarm.run occupies them, and it is audited under its
+// own name rather than as another spawn.
+func (c *nestedCell) callSwarmBoard(ctx context.Context, op string, args json.RawMessage) (json.RawMessage, error) {
+	call := core.ToolCall{ID: core.NewSyntheticToolCallID(), Name: "swarm." + op, Arguments: args}
+	if err := ctx.Err(); err != nil {
+		return nil, c.failure(call, "cancelled", "not_dispatched", err.Error())
+	}
+	if len(args) > codemode.Limits.Arguments {
+		return nil, c.failure(call, "arguments_limit", "not_dispatched", "oversized arguments")
+	}
+	tool := c.swarmSpawn()
+	if tool == nil {
+		return nil, c.failure(call, "permission_denied", "not_dispatched", swarmNotAdmitted)
+	}
+	for _, name := range []string{swarmSpawnName, swarmWaitName} {
+		if _, err := c.identity(ctx, name); err != nil {
+			return nil, c.failure(call, errorCode(err), "not_dispatched", err.Error())
+		}
+	}
+	raw, err := tool.CallSwarmBoard(ctx, op, args)
+	if err != nil {
+		return nil, c.failure(call, errorCode(err), "not_dispatched", err.Error())
+	}
+	audit := core.CodeModeCallOutcome{ID: call.ID, Name: call.Name, Status: "completed", Outcome: "completed"}
+	if len(args) <= 4096 {
+		audit.Arguments = append(json.RawMessage(nil), args...)
+	} else {
+		audit.ArgumentsOmitted = true
+	}
+	c.record(audit)
+	return raw, nil
 }
 
 func (c *nestedCell) swarmSpawn() nativeSwarmTool {
@@ -59,8 +103,11 @@ func (c *nestedCell) swarmBinding(name string) core.Tool {
 
 func (c *nestedCell) swarmOverride(ctx context.Context) (core.Tool, error) {
 	tool := c.swarmSpawn()
-	if tool == nil || tool.SwarmLimit(ctx) <= 0 {
-		return nil, &codemode.Error{Code: "permission_denied", Message: "swarm requires admitted native spawn_agent and wait_agent"}
+	if tool == nil {
+		return nil, &codemode.Error{Code: "permission_denied", Message: swarmNotAdmitted}
+	}
+	if tool.SwarmLimit(ctx) <= 0 {
+		return nil, &codemode.Error{Code: "permission_denied", Message: "swarm.run is not available on this turn"}
 	}
 	if _, err := c.identity(ctx, swarmWaitName); err != nil {
 		return nil, err

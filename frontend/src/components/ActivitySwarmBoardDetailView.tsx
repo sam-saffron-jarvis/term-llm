@@ -111,7 +111,7 @@ export function ActivitySwarmBoardDetailView({
                     Showing last {detail.posts.length} of {plural(detail.post_count, 'post')}.
                   </p>
                 )}
-                <ol class="swarm-board-posts" role="list" aria-label="Worker posts">
+                <ol class="swarm-board-posts" role="list" aria-label="Board posts">
                   {detail.posts.map((post) => {
                     const time = new Date(post.created_at);
                     return (
@@ -119,7 +119,9 @@ export function ActivitySwarmBoardDetailView({
                         <bdi class="swarm-board-worker" data-tone={workerTone(post.from)}>
                           {post.from}
                         </bdi>
-                        <bdi class="swarm-board-agent">{post.agent}</bdi>
+                        <bdi class="swarm-board-agent">
+                          {post.to?.length ? `to ${post.to.join(', ')}` : post.agent}
+                        </bdi>
                         <time dateTime={time.toISOString()} title={time.toLocaleString()}>
                           {localClock.format(time)}
                         </time>
@@ -132,9 +134,7 @@ export function ActivitySwarmBoardDetailView({
                 </ol>
               </>
             ) : (
-              <p class="activity-notice">
-                {end === undefined ? 'No posts yet.' : 'No worker posts.'}
-              </p>
+              <p class="activity-notice">{end === undefined ? 'No posts yet.' : 'No posts.'}</p>
             ))}
         </>
       )}

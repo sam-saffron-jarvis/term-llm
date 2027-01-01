@@ -82,7 +82,7 @@ export type SharingCapabilitiesResponse = { "enabled": boolean; "provider": Shar
 
 export type SwarmBoardDetail = SwarmBoardSummary & { "posts": (SwarmBoardPost)[] | null; };
 
-export type SwarmBoardPost = { "id": number; "from": string; "agent": string; "message": string; "created_at": number; };
+export type SwarmBoardPost = { "id": number; "from": string; "agent": string; "to"?: (string)[]; "message": string; "created_at": number; };
 
 export type SwarmBoardSummary = { "id": string; "label": string; "workers": number; "post_count": number; "started_at": number; "ended_at"?: number; };
 

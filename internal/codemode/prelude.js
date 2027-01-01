@@ -157,7 +157,10 @@
     define(globalThis, "swarm", {
       value: Object.freeze({
         help: swarmHelp,
-        run: (options) => request("swarm", "", options),
+        run: (options) => request("swarm", "run", options),
+        list: () => request("swarm", "list", {}),
+        read: (id, options) => request("swarm", "read", { ...options, id }),
+        post: (id, options) => request("swarm", "post", { ...options, id }),
       }),
     });
   }

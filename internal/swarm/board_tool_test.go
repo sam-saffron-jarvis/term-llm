@@ -108,7 +108,7 @@ func checkBoardToolPage(t *testing.T, tool core.Tool, args string, want []Post) 
 	t.Helper()
 	var page Page
 	decodeBoardToolOutput(t, tool, args, &page)
-	if page.More || page.Posts == nil || !slices.Equal(page.Posts, want) {
+	if page.More || page.Posts == nil || !equalPosts(page.Posts, want) {
 		t.Fatalf("read %s returned %#v, want posts %v (non-null) and no more", args, page, want)
 	}
 }

@@ -35,6 +35,7 @@ type swarmProbeHost struct {
 	err     error
 
 	mu       sync.Mutex
+	ops      []string
 	requests []json.RawMessage
 }
 
@@ -42,9 +43,10 @@ var _ SwarmHost = (*swarmProbeHost)(nil)
 
 func (h *swarmProbeHost) SwarmLimit(context.Context) int { return h.limit }
 
-func (h *swarmProbeHost) CallSwarm(_ context.Context, args json.RawMessage) (json.RawMessage, error) {
+func (h *swarmProbeHost) CallSwarm(_ context.Context, op string, args json.RawMessage) (json.RawMessage, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.ops = append(h.ops, op)
 	h.requests = append(h.requests, append(json.RawMessage(nil), args...))
 	return h.receipt, h.err
 }
@@ -179,4 +181,18 @@ func TestSwarmUnavailableCells(t *testing.T) {
 		assertSwarmJSON(t, value, want)
 		host.requireRequests(t)
 	})
+}
+
+func TestSwarmBoardCallsCarryOperation(t *testing.T) {
+	t.Parallel()
+	host := &swarmProbeHost{limit: 1, receipt: json.RawMessage(`{"ok":true}`)}
+	startSwarmTestCell(t, host, `
+await swarm.list();
+await swarm.read('s1', { after: 4, id: 'other' });
+await swarm.read('s1');
+return await swarm.post('s1', { to: ['w01'], message: 'hi' });`)
+	host.requireRequests(t, `{}`, `{"after":4,"id":"s1"}`, `{"id":"s1"}`, `{"id":"s1","to":["w01"],"message":"hi"}`)
+	if got := strings.Join(host.ops, ","); got != "list,read,read,post" {
+		t.Fatalf("operations = %s", got)
+	}
 }

@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-
-	"github.com/term-llm/term-llm/internal/llm/core"
 )
 
 const (
@@ -40,7 +38,7 @@ func ExecuteCodeMode(ctx context.Context, plan Plan, concurrency int, board *Boa
 	if err != nil && len(results) != len(plan.Members) {
 		return nil, err
 	}
-	return encodeCodeReceipt(core.NewSyntheticToolCallID(), plan, results, board.memberPostCount())
+	return encodeCodeReceipt(board.id, plan, results, board.memberPostCount())
 }
 
 // encodeCodeReceipt encodes the Code Mode result in roster order. It never changes

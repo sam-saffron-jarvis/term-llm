@@ -26,6 +26,31 @@ func (t *SpawnAgentTool) SwarmLimit(ctx context.Context) int {
 	return t.config.swarmLimit()
 }
 
+// SwarmBoardLimit is SwarmLimit without the turn restriction, which stops new
+// work but not reading the boards of swarms already launched.
+func (t *SpawnAgentTool) SwarmBoardLimit() int {
+	if t.swarmAvailability() != nil {
+		return 0
+	}
+	return t.config.swarmLimit()
+}
+
+// CallSwarmBoard lists, reads or posts to boards launched by the calling session.
+func (t *SpawnAgentTool) CallSwarmBoard(ctx context.Context, op string, args json.RawMessage) (json.RawMessage, error) {
+	if err := t.swarmAvailability(); err != nil {
+		return nil, err
+	}
+	if op == "post" && agentLifecycleRestricted(ctx) {
+		return nil, &codemode.Error{Code: "permission_denied", Message: "this host lifecycle turn cannot steer child work"}
+	}
+	parent := resolveAgentParent(ctx, t.snapshotLocalSpawnPolicy().runner)
+	raw, err := t.SwarmBoards().ParentCall(parent, op, args)
+	if err != nil {
+		return nil, &codemode.Error{Code: "invalid_swarm", Message: err.Error()}
+	}
+	return raw, nil
+}
+
 // SwarmBoards returns the read-only activity history shared by this tool's cell bindings.
 func (t *SpawnAgentTool) SwarmBoards() *swarm.BoardHistory {
 	if t == nil || t.manager == nil {

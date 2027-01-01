@@ -241,7 +241,7 @@ func executeRequest(ctx context.Context, host Host, swarm SwarmHost, q request, 
 			c.err = errors.New("unavailable: no swarm dispatcher")
 			return
 		}
-		c.value, c.err = swarm.CallSwarm(ctx, append(json.RawMessage(nil), q.Args...))
+		c.value, c.err = swarm.CallSwarm(ctx, q.Name, append(json.RawMessage(nil), q.Args...))
 	case "describe":
 		if host == nil {
 			c.err = errors.New("unavailable: no engine dispatcher")

@@ -2,6 +2,7 @@ package swarm
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -100,7 +101,12 @@ func checkBoardPage(t *testing.T, b *Board, member string, after *int, want []Po
 	t.Helper()
 	page, err := b.Read(t.Context(), member, after, 0)
 	must.NoErr(t, err, "read board")
-	if page.Posts == nil || !slices.Equal(page.Posts, want) || page.More != more {
+	if page.Posts == nil || !equalPosts(page.Posts, want) || page.More != more {
 		t.Fatalf("Read(%q, after %v) = %+v, want non-nil posts %v and more=%t", member, after, page, want, more)
 	}
+}
+
+// equalPosts treats nil and empty alike; callers check for null separately.
+func equalPosts(a, b []Post) bool {
+	return slices.EqualFunc(a, b, func(x, y Post) bool { return reflect.DeepEqual(x, y) })
 }

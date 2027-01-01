@@ -1,7 +1,7 @@
 package swarm
 
 import (
-	"slices"
+	"reflect"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -13,7 +13,7 @@ import (
 func TestBoardWorkerSnapshot(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		b := NewBoard()
-		if posts, total := b.workerSnapshot(1); posts == nil || len(posts) != 0 || total != 0 {
+		if posts, total := b.activitySnapshot(1); posts == nil || len(posts) != 0 || total != 0 {
 			t.Fatalf("empty board snapshot = %+v, %d", posts, total)
 		}
 		raw := []Post{
@@ -41,10 +41,10 @@ func TestBoardWorkerSnapshot(t *testing.T) {
 			t.Fatal("Post accepted a blank message")
 		}
 		for _, limit := range []int{-1, 0, 1, 2, 3, 4} {
-			posts, total := b.workerSnapshot(limit)
+			posts, total := b.activitySnapshot(limit)
 			want := workers[len(workers)-min(max(limit, 0), len(workers)):]
-			if posts == nil || !slices.Equal(posts, want) || total != len(workers) {
-				t.Fatalf("workerSnapshot(%d) = %+v, %d; want %+v, %d", limit, posts, total, want, len(workers))
+			if posts == nil || !reflect.DeepEqual(posts, want) || total != len(workers) {
+				t.Fatalf("activitySnapshot(%d) = %+v, %d; want %+v, %d", limit, posts, total, want, len(workers))
 			}
 			if len(posts) != 0 {
 				posts[len(posts)-1].Message = "snapshot-only edit"
@@ -78,7 +78,7 @@ func TestBoardWorkerSnapshotConcurrent(t *testing.T) {
 		wg.Go(func() {
 			<-start
 			for range count {
-				posts, total := b.workerSnapshot(limit)
+				posts, total := b.activitySnapshot(limit)
 				if len(posts) != min(limit, total) {
 					t.Errorf("got %d posts with total %d and limit %d", len(posts), total, limit)
 					return

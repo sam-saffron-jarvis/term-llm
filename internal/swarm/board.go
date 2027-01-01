@@ -2,6 +2,7 @@ package swarm
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"strings"
 	"sync"
@@ -15,16 +16,18 @@ const (
 	boardWaitLimit    = 5 * time.Second
 )
 
-// SwarmBoardPost is a worker message in the read-only activity view.
+// SwarmBoardPost is a worker or parent message, without automatic system posts.
+// Agent is empty and To is set only when the parent wrote it.
 type SwarmBoardPost struct {
-	ID        int    `json:"id"`
-	From      string `json:"from"`
-	Agent     string `json:"agent"`
-	Message   string `json:"message"`
-	CreatedAt int64  `json:"created_at"`
+	ID        int      `json:"id"`
+	From      string   `json:"from"`
+	Agent     string   `json:"agent"`
+	To        []string `json:"to,omitempty"`
+	Message   string   `json:"message"`
+	CreatedAt int64    `json:"created_at"`
 }
 
-type workerPostRef struct {
+type activityPostRef struct {
 	id        int
 	createdAt int64
 }
@@ -32,17 +35,20 @@ type workerPostRef struct {
 // Board is the in-memory post history and per-member read cursors for one run.
 // Construct it with NewBoard.
 type Board struct {
-	mu          sync.Mutex
-	posts       []Post
-	workerPosts []workerPostRef
-	cursors     map[string]int
-	changed     chan struct{}
-	members     []string // Fixed before any member starts.
-	inboxes     map[string]*Inbox
+	id            string // Identifies the run in the activity view and its receipt.
+	mu            sync.Mutex
+	posts         []Post
+	activityPosts []activityPostRef // Worker and parent posts.
+	parentPosts   int
+	cursors       map[string]int
+	changed       chan struct{}
+	members       []string // Fixed before any member starts.
+	inboxes       map[string]*Inbox
 }
 
 func NewBoard() *Board {
 	return &Board{
+		id:      "swarm_" + rand.Text(),
 		cursors: make(map[string]int),
 		changed: make(chan struct{}),
 	}
@@ -50,6 +56,8 @@ func NewBoard() *Board {
 
 // openInboxes enables delivery to members named in a post.
 func (b *Board) openInboxes(members []Member) {
+	b.mu.Lock() // The parent can already reach this board.
+	defer b.mu.Unlock()
 	b.inboxes = make(map[string]*Inbox, len(members))
 	for _, member := range members {
 		b.members = append(b.members, member.ID)
@@ -77,46 +85,65 @@ func (b *Board) Post(from, message string) (int, error) {
 }
 
 func (b *Board) post(from, message string) (int, map[string]string, error) {
-	if strings.TrimSpace(message) == "" {
-		return 0, nil, fmt.Errorf("board message must not be blank")
+	if err := validateMessage(message); err != nil {
+		return 0, nil, err
 	}
-	if utf8.RuneCountInString(message) > boardMessageLimit {
-		return 0, nil, fmt.Errorf("board message must be at most %d characters", boardMessageLimit)
-	}
-
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	id := len(b.posts) + 1
-	post := Post{ID: id, From: from, Message: message}
-	b.posts = append(b.posts, post)
+	post := b.appendLocked(Post{From: from, Message: message})
 	var delivery map[string]string
 	if from != "system" {
 		delivery = b.deliverLocked(post)
-		b.workerPosts = append(b.workerPosts, workerPostRef{id: id, createdAt: time.Now().UnixMilli()})
+	}
+	return post.ID, delivery, nil
+}
+
+func validateMessage(message string) error {
+	if strings.TrimSpace(message) == "" {
+		return fmt.Errorf("board message must not be blank")
+	}
+	if utf8.RuneCountInString(message) > boardMessageLimit {
+		return fmt.Errorf("board message must be at most %d characters", boardMessageLimit)
+	}
+	return nil
+}
+
+// appendLocked assigns the next ID to post and wakes waiting readers.
+func (b *Board) appendLocked(post Post) Post {
+	post.ID = len(b.posts) + 1
+	b.posts = append(b.posts, post)
+	if post.From != "system" {
+		b.activityPosts = append(b.activityPosts, activityPostRef{id: post.ID, createdAt: time.Now().UnixMilli()})
 	}
 	close(b.changed)
 	b.changed = make(chan struct{})
-	return id, delivery, nil
+	return post
 }
 
-// memberPostCount excludes the host's roster and lifecycle announcements.
+// memberPostCount excludes parent posts and the host's roster and lifecycle announcements.
 func (b *Board) memberPostCount() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return len(b.workerPosts)
+	return len(b.activityPosts) - b.parentPosts
 }
 
-// workerSnapshot copies up to limit of the newest worker posts in board order
-// without advancing any read cursor. A nonpositive limit only returns the count.
-func (b *Board) workerSnapshot(limit int) ([]SwarmBoardPost, int) {
+func (b *Board) activityPostCount() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	total := len(b.workerPosts)
+	return len(b.activityPosts)
+}
+
+// activitySnapshot copies up to limit of the newest worker and parent posts in board order
+// without advancing any read cursor. A nonpositive limit only returns the count.
+func (b *Board) activitySnapshot(limit int) ([]SwarmBoardPost, int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	total := len(b.activityPosts)
 	n := min(max(limit, 0), total)
 	posts := make([]SwarmBoardPost, n)
-	for i, ref := range b.workerPosts[total-n:] {
+	for i, ref := range b.activityPosts[total-n:] {
 		post := b.posts[ref.id-1]
-		posts[i] = SwarmBoardPost{ID: post.ID, From: post.From, Message: post.Message, CreatedAt: ref.createdAt}
+		posts[i] = SwarmBoardPost{ID: post.ID, From: post.From, To: post.To, Message: post.Message, CreatedAt: ref.createdAt}
 	}
 	return posts, total
 }

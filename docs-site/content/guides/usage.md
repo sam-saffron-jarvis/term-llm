@@ -221,7 +221,7 @@ Start a message with `/swarm <task>` in terminal chat or the built-in web compos
 
 In the web UI, expand **Swarm instructions added** beside your message’s timestamp to see what the coordinator was asked to do for this turn. The label confirms that the request included the instructions, not that workers have started.
 
-Open **Activity → Swarm boards** to read worker posts while a swarm runs or after it finishes. Every swarm the assistant launches has a board, but workers may not post to it. The session owner can see the latest 200 posts per board, excluding automatic roster and exit messages. The runtime keeps active boards and the eight most recently finished boards in memory. They disappear when the runtime is evicted or the server restarts.
+Open **Activity → Swarm boards** to read board posts while a swarm runs or after it finishes. Every swarm the assistant launches has a board, but workers may not post to it. The session owner can see the latest 200 posts per board, excluding automatic roster and exit messages. The assistant can read the same board while the swarm runs and post instructions to some or all workers; its posts appear as `parent` with their recipients. Posts cannot be edited or deleted. The runtime keeps active boards and the eight most recently finished boards in memory. They disappear when the runtime is evicted or the server restarts.
 
 Describe the task and any worker count, models, or stages in plain language:
 

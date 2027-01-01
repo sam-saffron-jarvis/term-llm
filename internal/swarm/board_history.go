@@ -2,7 +2,6 @@ package swarm
 
 import (
 	"cmp"
-	"crypto/rand"
 	"slices"
 	"strings"
 	"sync"
@@ -27,7 +26,7 @@ type SwarmBoardSummary struct {
 	EndedAt   int64  `json:"ended_at,omitempty"`
 }
 
-// SwarmBoardDetail includes the latest worker posts in chronological order.
+// SwarmBoardDetail includes the latest worker and parent posts in chronological order.
 type SwarmBoardDetail struct {
 	SwarmBoardSummary
 	Posts []SwarmBoardPost `json:"posts"`
@@ -47,6 +46,8 @@ type boardHistoryEntry struct {
 	board     *Board
 	agents    map[string]string
 	posts     []SwarmBoardPost
+	// droppedThrough is the newest post ID a finished board no longer retains.
+	droppedThrough int
 }
 
 // Start tracks a board and returns an idempotent finish
@@ -55,7 +56,7 @@ func (h *BoardHistory) Start(sessionID, label string, plan Plan, board *Board) f
 	if strings.TrimSpace(sessionID) == "" || board == nil {
 		return func() {}
 	}
-	id := "swarm_" + rand.Text()
+	id := board.id
 	agents := make(map[string]string, len(plan.Members))
 	for _, member := range plan.Members {
 		agents[member.ID] = member.Agent
@@ -84,7 +85,11 @@ func (h *BoardHistory) finish(sessionID, id string) {
 	if entry == nil || entry.board == nil {
 		return
 	}
-	entry.posts, entry.summary.PostCount = entry.livePosts()
+	entry.posts, entry.summary.PostCount = entry.livePosts(boardHistoryPostLimit + 1)
+	if extra := len(entry.posts) - boardHistoryPostLimit; extra > 0 {
+		entry.droppedThrough = entry.posts[extra-1].ID
+		entry.posts = slices.Clone(entry.posts[extra:])
+	}
 	entry.summary.EndedAt = max(time.Now().UnixMilli(), entry.summary.StartedAt)
 	entry.board, entry.agents = nil, nil
 	h.finished = append(h.finished, id)
@@ -106,7 +111,7 @@ func (h *BoardHistory) Summaries(sessionID string) []SwarmBoardSummary {
 		}
 		summary := entry.summary
 		if entry.board != nil {
-			summary.PostCount = entry.board.memberPostCount()
+			summary.PostCount = entry.board.activityPostCount()
 		}
 		summaries = append(summaries, summary)
 	}
@@ -125,7 +130,7 @@ func (h *BoardHistory) Detail(sessionID, id string) (SwarmBoardDetail, bool) {
 	if entry.board == nil {
 		detail.Posts = slices.Clone(entry.posts)
 	} else {
-		detail.Posts, detail.PostCount = entry.livePosts()
+		detail.Posts, detail.PostCount = entry.livePosts(boardHistoryPostLimit)
 	}
 	return detail, true
 }
@@ -139,8 +144,8 @@ func (h *BoardHistory) find(sessionID, id string) *boardHistoryEntry {
 	return nil
 }
 
-func (e *boardHistoryEntry) livePosts() ([]SwarmBoardPost, int) {
-	posts, total := e.board.workerSnapshot(boardHistoryPostLimit)
+func (e *boardHistoryEntry) livePosts(limit int) ([]SwarmBoardPost, int) {
+	posts, total := e.board.activitySnapshot(limit)
 	for i := range posts {
 		posts[i].Agent = e.agents[posts[i].From]
 	}

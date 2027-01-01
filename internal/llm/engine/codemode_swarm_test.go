@@ -35,6 +35,10 @@ func (t codeSwarmSpawnTool) SwarmLimit(context.Context) int {
 	}
 	return 17
 }
+func (t codeSwarmSpawnTool) SwarmBoardLimit() int { return t.SwarmLimit(context.Background()) }
+func (t codeSwarmSpawnTool) CallSwarmBoard(_ context.Context, op string, args json.RawMessage) (json.RawMessage, error) {
+	return json.Marshal(op + string(args))
+}
 func (t codeSwarmSpawnTool) RunSwarm(ctx context.Context, args json.RawMessage, _ func(func() error)) (core.ToolOutput, error) {
 	return t.runSwarm(ctx, args)
 }
@@ -231,5 +235,29 @@ func TestCodeModeSwarmHintIsTurnScoped(t *testing.T) {
 		if req.Tools[0].Description != "Spawn." || req.Tools[2].Description != "" {
 			t.Fatalf("hint survived revocation of %s", name)
 		}
+	}
+}
+
+func TestCodeModeSwarmBoardCallsAreAuditedAndRevocable(t *testing.T) {
+	e := newFastSettleCodeEngine()
+	codeSwarmInstall(t, e, func(context.Context, json.RawMessage) (core.ToolOutput, error) {
+		return core.ToolOutput{}, errors.New("board call launched a swarm")
+	})
+	result := runCodeSwarmCell(t, e, asyncCodeContext("swarm-board", "outer"), `text(await swarm.read('s1'));`, `read{"id":"s1"}`)
+	if len(result.Calls) != 1 || result.Calls[0].Name != "swarm.read" || result.Calls[0].Outcome != "completed" {
+		t.Fatalf("calls = %+v", result.Calls)
+	}
+
+	started, release := make(chan struct{}, 1), make(chan struct{})
+	must.NoErr(t, e.RegisterTool(codeModeBlockingTool(started, release)))
+	ctx := asyncCodeContext("swarm-board-revoked", "outer")
+	first, err := e.ExecCodeMode(ctx, `await tools.hold({});
+		try { await swarm.post('s1', {to: 'all', message: 'x'}); text('posted'); } catch (e) { text(e.code); }`, 0, 0)
+	must.NoErr(t, err)
+	<-started
+	e.UnregisterTool("wait_agent")
+	close(release)
+	if result := awaitCodeModeTerminal(t, e, ctx, first); partsText(result) != "permission_denied" {
+		t.Fatalf("revoked post = %+v", result)
 	}
 }

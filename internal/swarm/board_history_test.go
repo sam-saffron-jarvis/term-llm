@@ -3,6 +3,7 @@ package swarm
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
@@ -73,12 +74,12 @@ func TestBoardHistoryLiveThenFrozen(t *testing.T) {
 	must.NoErr(t, err)
 	finish()
 	frozen, ok := history.Detail("parent", initial.ID)
-	if !ok || frozen.PostCount != 203 || frozen.EndedAt < initial.StartedAt || len(frozen.Posts) != 200 || frozen.Posts[199] != last {
+	if !ok || frozen.PostCount != 203 || frozen.EndedAt < initial.StartedAt || len(frozen.Posts) != 200 || !reflect.DeepEqual(frozen.Posts[199], last) {
 		t.Fatalf("frozen detail summary=%+v posts=%d found=%t", frozen.SwarmBoardSummary, len(frozen.Posts), ok)
 	}
 	frozen.Posts[199].Message = "mutated frozen view"
 	again, _ := history.Detail("parent", initial.ID)
-	if again.Posts[199] != last {
+	if !reflect.DeepEqual(again.Posts[199], last) {
 		t.Fatal("editing a returned detail changed the retained posts")
 	}
 }
