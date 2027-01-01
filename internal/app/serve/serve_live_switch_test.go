@@ -214,26 +214,23 @@ func TestLiveRebindSwapsChatIndexAndPublishesOneEvent(t *testing.T) {
 	}
 }
 
-func TestLiveRebindRejectsTargetHostingAnotherCall(t *testing.T) {
+func TestLiveRebindTakesOverTargetHostingAnotherCall(t *testing.T) {
 	srv, _ := newStubLiveHarness(t)
 	first := newLiveSession("call-one", "chat-a")
 	second := newLiveSession("call-two", "chat-c")
 	for _, record := range []*liveSession{first, second} {
 		must.NoErr(t, srv.registerLiveSession(record))
 	}
-	if _, err := srv.rebindLiveSession(first, liveSwitchTarget{SessionID: "chat-c", Number: 3, Title: "Busy"}); !errors.Is(err, errLiveTargetBusy) {
-		t.Fatalf("rebind onto a hosted chat = %v", err)
+	must.NoErr(t, must.ErrOf(srv.rebindLiveSession(first, liveSwitchTarget{SessionID: "chat-c", Number: 3, Title: "Taken"})), "rebind onto a hosted chat")
+	waitForLiveEvent(t, second, liveEventEnded)
+	if _, ok := srv.lookupLiveSession(second.id); ok {
+		t.Fatal("the displaced call is still registered")
 	}
-	if first.boundSession() != "chat-a" || len(liveSessionChangedEvents(first)) != 0 {
-		t.Fatal("refused rebind still moved the call")
-	}
-	// A stale index entry for a call that is gone does not block the move.
 	srv.liveMu.Lock()
-	delete(srv.liveSessions, second.id)
+	bound := srv.liveByChat["chat-c"]
 	srv.liveMu.Unlock()
-	must.NoErr(t, must.ErrOf(srv.rebindLiveSession(first, liveSwitchTarget{SessionID: "chat-c", Number: 3, Title: "Busy"})), "rebind onto a released chat")
-	if first.boundSession() != "chat-c" {
-		t.Fatalf("bound session = %q", first.boundSession())
+	if first.boundSession() != "chat-c" || bound != first.id {
+		t.Fatalf("first is bound to %q, chat-c maps to %q", first.boundSession(), bound)
 	}
 }
 
@@ -388,9 +385,10 @@ func TestLiveSwitchSessionEndpoint(t *testing.T) {
 	}
 
 	status, body := post(liveID, `{"session_id":"switch-other"}`)
-	if status != http.StatusConflict {
-		t.Fatalf("busy target status = %d, body = %v", status, body)
+	if status != http.StatusOK {
+		t.Fatalf("hosted target status = %d, body = %v", status, body)
 	}
+	waitForLiveEvent(t, second, liveEventEnded)
 	if status, body := post("live_unknown", `{"session_id":"switch-target"}`); status != http.StatusNotFound {
 		t.Fatalf("unknown live id status = %d, body = %v", status, body)
 	}
@@ -424,7 +422,7 @@ func TestLiveSwitchSessionEndpoint(t *testing.T) {
 	if !ok || record.boundSession() != "switch-target" {
 		t.Fatalf("binding = %+v", record)
 	}
-	if events := liveSessionChangedEvents(record); len(events) != 1 || events[0].Data["session_id"] != "switch-target" {
+	if events := liveSessionChangedEvents(record); len(events) != 2 || events[1].Data["session_id"] != "switch-target" {
 		t.Fatalf("session_changed events = %+v", events)
 	}
 	if note := providerSession.lastAppendedText(); !strings.Contains(note, "switch-target") || !strings.Contains(note, "now bound") {
@@ -435,7 +433,7 @@ func TestLiveSwitchSessionEndpoint(t *testing.T) {
 	if status != http.StatusOK || body["no_op"] != true {
 		t.Fatalf("no-op switch status = %d, body = %v", status, body)
 	}
-	if events := liveSessionChangedEvents(record); len(events) != 1 {
+	if events := liveSessionChangedEvents(record); len(events) != 2 {
 		t.Fatalf("no-op published %d events", len(events))
 	}
 	if status, body := post(liveID, `{"session_id":"switch-archived"}`); status != http.StatusOK || body["session_id"] != "switch-archived" {

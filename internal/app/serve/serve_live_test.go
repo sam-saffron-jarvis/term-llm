@@ -326,14 +326,35 @@ func TestLiveStreamsTranscriptEventsToTheBrowser(t *testing.T) {
 	}
 }
 
-func TestLiveRejectsSecondSessionForTheSameChatSession(t *testing.T) {
+// An app killed mid-call never hangs up; its call must not block the next one.
+func TestLiveSecondCallTakesOverTheChatSession(t *testing.T) {
 	harness := newLiveTestHarness(t)
-	if status, body := harness.startLive(t, "sess_single"); status != http.StatusOK {
+	status, body := harness.startLive(t, "sess_single")
+	if status != http.StatusOK {
 		t.Fatalf("status = %d, body = %v", status, body)
 	}
-	status, body := harness.startLive(t, "sess_single")
-	if status != http.StatusConflict {
+	first, ok := harness.server.lookupLiveSession(fmt.Sprint(body["live_id"]))
+	if !ok {
+		t.Fatal("first call is not registered")
+	}
+	status, body = harness.startLive(t, "sess_single")
+	if status != http.StatusOK {
 		t.Fatalf("second live session status = %d, body = %v", status, body)
+	}
+	if _, ok := harness.server.lookupLiveSession(first.id); ok {
+		t.Fatal("the first call is still registered")
+	}
+	waitForLiveEvent(t, first, liveEventEnded)
+	// A late hang-up of the old call leaves the new one alone.
+	harness.server.stopLiveSession(context.Background(), first.id, "user")
+	secondID := fmt.Sprint(body["live_id"])
+	if second, ok := harness.server.lookupLiveSession(secondID); !ok || second.boundSession() != "sess_single" {
+		t.Fatal("the second call lost the chat session")
+	}
+	harness.server.liveMu.Lock()
+	defer harness.server.liveMu.Unlock()
+	if got := harness.server.liveByChat["sess_single"]; got != secondID {
+		t.Fatalf("chat session is bound to %q, want %q", got, secondID)
 	}
 }
 

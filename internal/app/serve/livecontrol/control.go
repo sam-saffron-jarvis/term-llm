@@ -553,7 +553,7 @@ func (a *controlActivity) did() bool { return a != nil && a.acted.Load() }
 //
 // A recorded attempt means the model made a control request the host could act on,
 // so the outcome is decided on it. That is true of every result the tool returns —
-// a switch refused because the target already hosts another call is still a
+// a switch refused because the target does not exist is still a
 // session-management request, and reporting that refusal to the voice model is right
 // where re-running the request as workspace work would not be.
 //

@@ -486,7 +486,7 @@ func (s *serveServer) handleLiveSessionSwitch(w http.ResponseWriter, r *http.Req
 // failures keep their details out of the response body.
 func liveSwitchErrorResponse(err error) (int, string, string) {
 	switch {
-	case errors.Is(err, errLiveTargetBusy), errors.Is(err, errLiveCallEnded):
+	case errors.Is(err, errLiveCallEnded):
 		return http.StatusConflict, "conflict_error", err.Error()
 	case errors.Is(err, errLiveSwitchInvalidTarget):
 		return http.StatusBadRequest, "invalid_request_error", err.Error()
@@ -699,8 +699,6 @@ var (
 	// errLiveSwitchInvalidTarget rejects a selector that is missing, unknown, or
 	// not a switchable chat session.
 	errLiveSwitchInvalidTarget = errors.New("invalid live switch target")
-	// errLiveTargetBusy rejects a target another live call is already driving.
-	errLiveTargetBusy = errors.New("another live call is already bound to that chat session")
 	// errLiveCallEnded rejects a switch on a call that is tearing down.
 	errLiveCallEnded = errors.New("the live call has ended")
 )

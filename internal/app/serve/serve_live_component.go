@@ -57,7 +57,10 @@ func (s *serveLiveComponent) provider(liveConfig func() config.LiveConfig) (live
 	return provider, nil
 }
 
+// registerLiveSession reserves record's chat session, ending any call on it.
 func (s *serveLiveComponent) registerLiveSession(record *liveSession) error {
+	var displaced *liveSession
+	defer func() { displaced.endDisplaced() }() // after unlocking
 	s.liveMu.Lock()
 	defer s.liveMu.Unlock()
 	if s.liveClosed {
@@ -68,14 +71,20 @@ func (s *serveLiveComponent) registerLiveSession(record *liveSession) error {
 		s.liveByChat = make(map[string]string)
 	}
 	bound := record.boundSession()
-	if existing, ok := s.liveByChat[bound]; ok {
-		if _, live := s.liveSessions[existing]; live {
-			return errors.New("a live session is already active for this chat session")
-		}
-	}
+	displaced = s.dropLiveSessionLocked(s.liveByChat[bound])
 	s.liveSessions[record.id] = record
 	s.liveByChat[bound] = record.id
 	return nil
+}
+
+// endDisplaced ends a call, with no live lock held, that lost its chat session to
+// a newer request: the user wins, and the old app may have died mid-call.
+func (record *liveSession) endDisplaced() {
+	if record != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		record.end(ctx)
+	}
 }
 
 func (s *serveLiveComponent) lookupLiveSession(liveID string) (*liveSession, bool) {
@@ -88,6 +97,10 @@ func (s *serveLiveComponent) lookupLiveSession(liveID string) (*liveSession, boo
 func (s *serveLiveComponent) removeLiveSession(liveID string) *liveSession {
 	s.liveMu.Lock()
 	defer s.liveMu.Unlock()
+	return s.dropLiveSessionLocked(liveID)
+}
+
+func (s *serveLiveComponent) dropLiveSessionLocked(liveID string) *liveSession {
 	record, ok := s.liveSessions[liveID]
 	if !ok {
 		return nil
@@ -104,14 +117,16 @@ func (s *serveLiveComponent) removeLiveSession(liveID string) *liveSession {
 }
 
 // rebindLiveSession points a live call at another chat session and publishes
-// live.session_changed. The caller must have resolved and validated target with
-// no live locks held. It reports the previous binding so callers can tell a real
-// move (previous != target.SessionID) from a no-op, which emits no event.
+// live.session_changed, ending any call already on it. The caller must have
+// resolved and validated target with no live locks held. It reports the previous
+// binding so callers can tell a real move from a no-op, which emits no event.
 func (s *serveLiveComponent) rebindLiveSession(record *liveSession, target liveSwitchTarget) (string, error) {
 	if record == nil || strings.TrimSpace(target.SessionID) == "" {
 		return "", fmt.Errorf("%w: a session number or id is required", errLiveSwitchInvalidTarget)
 	}
 	targetID := strings.TrimSpace(target.SessionID)
+	var displaced *liveSession
+	defer func() { displaced.endDisplaced() }() // after unlocking
 	// Lock order is liveMu then record.mu, matching startLiveController.
 	s.liveMu.Lock()
 	defer s.liveMu.Unlock()
@@ -129,11 +144,7 @@ func (s *serveLiveComponent) rebindLiveSession(record *liveSession, target liveS
 	if targetID == previous {
 		return previous, nil
 	}
-	if other, hosted := s.liveByChat[targetID]; hosted && other != record.id {
-		if _, live := s.liveSessions[other]; live {
-			return "", errLiveTargetBusy
-		}
-	}
+	displaced = s.dropLiveSessionLocked(s.liveByChat[targetID])
 	delete(s.liveByChat, previous)
 	s.liveByChat[targetID] = record.id
 	record.revokeClientToolLeasesLocked("live session owner changed", -1)
@@ -159,10 +170,15 @@ func (s *serveLiveComponent) stopLiveSession(ctx context.Context, liveID, reason
 	if reason == "idle" {
 		record.appendEvent(liveEventError, map[string]any{"message": "The live session timed out."})
 	}
+	record.end(ctx)
+}
+
+// end tears down a call already removed from the component's indexes.
+func (record *liveSession) end(ctx context.Context) {
 	controller, cancel := record.running()
 	if controller != nil {
 		if err := controller.Close(ctx); err != nil {
-			log.Printf("[live] close session %s: %v", liveID, err)
+			log.Printf("[live] close session %s: %v", record.id, err)
 		}
 	}
 	if cancel != nil {

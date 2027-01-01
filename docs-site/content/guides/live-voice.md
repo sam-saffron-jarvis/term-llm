@@ -196,7 +196,7 @@ Voice changes require acknowledgement from the direct provider. Provider restric
 
 Switching is immediate. Because no chat turn is in flight, the call binds to the new session as soon as the control request completes. The session it leaves is no longer driven by voice, and its next typed turn sees the ordinary live-mode reset. The provider's `x-session-id` remains the session where the call started; it is a correlation label and is not renegotiated mid-call.
 
-A switch is refused when the target does not exist, is a subagent child session, is already driven by another live call, or the call has ended. These are execution failures rather than form refusals, so both the voice model and panel receive the reason. Archived targets are allowed and reported; `session_directory` reaches them with `include_archived`.
+A switch is refused when the target does not exist, is a subagent child session, or the call has ended. These are execution failures rather than form refusals, so both the voice model and panel receive the reason. Archived targets are allowed and reported; `session_directory` reaches them with `include_archived`.
 
 Name a target by its durable number or full session ID. A partial ID is rejected rather than resolved because every session ID begins with a timestamp and a truncated value could silently match the wrong session. A target with a task already running is allowed, but the next spoken request is queued as **guidance to that running task** rather than answered directly. The switch result names that task's last request so the voice model can describe it. After a successful switch, the host appends a short note to the voice conversation naming the new session because the model received the original `session_id` when the call started. The new session's history is not re-snapshotted.
 
@@ -269,7 +269,7 @@ For opt-in browser audio counters, provider wire diagnostics, and PCM artifact c
 
 ## Behaviour worth knowing
 
-Each chat session supports one live session. A second browser tab that clicks **Live** on the same session receives `409`; rebinding onto a session already driven by another call is also refused.
+Each chat session supports one live session. The newest request wins: starting **Live** on a session that already has a call, or moving a call onto it, ends the older call. An app or tab that closed without hanging up therefore never blocks a new call.
 
 Idle delegations start normal responses. During a Web reply, spoken follow-ups enter the **steering queue** and appear in chat when consumed. Joining mid-reply speaks the answer from that point, without replaying earlier output. Greetings and partial speech aren't steering.
 
@@ -298,7 +298,7 @@ PCM playback preserves queued speech when the provider generates faster than rea
 | `GET /v1/live/sessions/{live_id}/audio` | Attach a legacy direct-client Gemini PCM WebSocket. It shares the one-consumer capability and is not used through reverse Hub. |
 | `DELETE /v1/live/sessions/{live_id}` | End the call; idempotent. |
 | `POST /v1/live/sessions/{live_id}/text` | Inject typed text into the running conversation. |
-| `POST /v1/live/sessions/{live_id}/session` | Rebind the call with `{"session_id":"42"}` for a durable number or a full session ID. Returns `200 {"live_id","session_id","session_number","title","no_op"}`; `409` when another live call drives the target or the call has ended; `404` for an unknown `live_id`; and `400` for an invalid body, unknown target, or partial session ID. |
+| `POST /v1/live/sessions/{live_id}/session` | Rebind the call with `{"session_id":"42"}` for a durable number or a full session ID. Returns `200 {"live_id","session_id","session_number","title","no_op"}`; `409` when the call has ended; `404` for an unknown `live_id`; and `400` for an invalid body, unknown target, or partial session ID. |
 | `POST /v1/live/sessions/{live_id}/delegations/{delegation_id}/audio` | Answer `live.audio_handover_requested` with mic audio or `{"available":false}`. |
 | `POST /v1/voice-handover` | Stage dictation audio for one message or interruption. |
 | `GET /v1/sessions/{id}/voice/{playback_id}` | Play a saved microphone clip (WAV, byte ranges). |

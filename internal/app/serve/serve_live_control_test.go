@@ -68,12 +68,19 @@ func TestLiveSwitchResolverOutcomeMatrixAndRestrictedTools(t *testing.T) {
 			want: livecontrol.SwitchSucceeded,
 		},
 		{
-			name: "valid switch refused",
+			name: "switch takes over a hosted session",
 			setup: func(h *controlLaneHarness) {
-				createDirectorySession(t, h.store, &session.Session{ID: "resolver-busy", GeneratedShortTitle: "Busy target"})
-				other := newLiveSession("other-call", "resolver-busy")
+				createDirectorySession(t, h.store, &session.Session{ID: "resolver-hosted", GeneratedShortTitle: "Hosted target"})
+				other := newLiveSession("other-call", "resolver-hosted")
 				must.NoErr(t, h.server.registerLiveSession(other))
-				h.agent.AddToolCall("switch", tools.LiveSwitchSessionToolName, map[string]any{"session": "resolver-busy"}).AddTextResponse("refused")
+				h.agent.AddToolCall("switch", tools.LiveSwitchSessionToolName, map[string]any{"session": "resolver-hosted"}).AddTextResponse("done")
+			},
+			want: livecontrol.SwitchSucceeded,
+		},
+		{
+			name: "switch refused",
+			setup: func(h *controlLaneHarness) {
+				h.agent.AddToolCall("switch", tools.LiveSwitchSessionToolName, map[string]any{"session": "resolver-missing"}).AddTextResponse("refused")
 			},
 			want: livecontrol.SwitchRefused,
 		},
@@ -91,12 +98,10 @@ func TestLiveSwitchResolverOutcomeMatrixAndRestrictedTools(t *testing.T) {
 		{
 			name: "refusal outranks directory result",
 			setup: func(h *controlLaneHarness) {
-				createDirectorySession(t, h.store, &session.Session{ID: "resolver-refused-directory", GeneratedShortTitle: "Busy candidate"})
-				other := newLiveSession("other-refusal-call", "resolver-refused-directory")
-				must.NoErr(t, h.server.registerLiveSession(other))
+				createDirectorySession(t, h.store, &session.Session{ID: "resolver-refused-directory", GeneratedShortTitle: "Candidate"})
 				h.agent.
-					AddToolCall("directory", tools.SessionDirectoryToolName, map[string]any{"query": "busy"}).
-					AddToolCall("switch", tools.LiveSwitchSessionToolName, map[string]any{"session": "resolver-refused-directory"}).
+					AddToolCall("directory", tools.SessionDirectoryToolName, map[string]any{"query": "candidate"}).
+					AddToolCall("switch", tools.LiveSwitchSessionToolName, map[string]any{"session": "resolver-missing"}).
 					AddTextResponse("refused")
 			},
 			want: livecontrol.SwitchRefused,
